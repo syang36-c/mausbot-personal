@@ -14,7 +14,7 @@ import { DEFAULT_RESULT_BUDGET, type HeldResult, trimResultText, trimStructured 
 import { descendantsOf, signalTree, stopTree, type TreeProcess } from "./proc-descendants.ts";
 import { killCliTree } from "./procs.ts";
 import { readStdioLines } from "./stdio-lines.ts";
-import { TOOL_BYTES_ENV, toolBytesFromEnv, toolListBytes, toolsWithinBytes } from "./tool-byte-budget.ts";
+import { TOOL_BYTES_ENV, budgetDirectory, toolBytesFromEnv, toolListBytes, toolsWithinBytes } from "./tool-byte-budget.ts";
 import { toolSchemaProfileFromEnv } from "./tool-schema-profile.ts";
 import { capToolListResult, TOOL_LIMIT_ENV, toolLimitFromEnv } from "./tool-count-limit.ts";
 
@@ -434,7 +434,7 @@ readStdioLines(child.stdout, (line) => {
       { server: NAME },
       TOOL_LIMIT === undefined ? undefined : TOOL_LIMIT - (BUDGET > 0 ? 1 : 0),
     );
-    directory = within.directory ?? new ToolDirectory(result.tools as Array<{ name: string }>);
+    directory = within.directory ?? budgetDirectory(result.tools as Array<{ name: string }>, { server: NAME });
     result.tools = within.listed;
     if (within.directory) delete result.nextCursor;
   }

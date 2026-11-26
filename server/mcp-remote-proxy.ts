@@ -29,7 +29,7 @@ import { APP_ONLY_REFUSAL, AppObserver, REMOTE_MCP_APPS_ENV, UI_EXTENSION, model
 import { lenientToolValidator, schemaProblems } from "./mcp-schema-validator.ts";
 import { fitToolListResult } from "./mcp-tool-schema.ts";
 import { toolSchemaProfileFromEnv } from "./tool-schema-profile.ts";
-import { toolBytesFromEnv, toolsWithinBytes } from "./tool-byte-budget.ts";
+import { outboundNames, toolBytesFromEnv, toolsWithinBytes } from "./tool-byte-budget.ts";
 import { capToolListResult, toolLimitFromEnv } from "./tool-count-limit.ts";
 import { readStdioLines } from "./stdio-lines.ts";
 import { APP_EXTENSION_KEY } from "../shared/app.ts";
@@ -163,7 +163,10 @@ let loading: Promise<Catalog> | undefined;
 let generation = 0;
 /** Once searched, always searched: the engine was handed call_tool, and a tool it found must stay reachable. */
 let searching = false;
-const context: DirectoryContext = { server: directory?.server ?? "" };
+/** Under a byte budget every list is the budgeted prefix, a tool that sends something always in it and never run through call_tool. */
+const budgeted = TOOL_BYTES !== undefined && !directory;
+/** Security: a send is told by its `mcp__<server>__` spelling, so a budgeted mount without a directory name is judged under a stand-in. */
+const context: DirectoryContext = { server: directory?.server ?? (budgeted ? "remote" : "") };
 
 const closed = new AbortController();
 const viaProxy = plainHttpProxyFetch(process.env);
@@ -267,11 +270,13 @@ function currentCatalog(signal: AbortSignal): Promise<Catalog> {
   if (!loading) {
     const started = generation;
     const read = readCatalog().then((upstream) => {
-      const tools = new ToolDirectory(upstream.filter((tool) => allowed(tool.name)), {
+      const visible = upstream.filter((tool) => allowed(tool.name));
+      const tools = new ToolDirectory(visible, {
+        direct: budgeted ? outboundNames(visible, context) : undefined,
         withheld: upstream.filter((tool) => !allowed(tool.name)).map((tool) => tool.name),
         check: argumentProblems,
       });
-      searching ||= searchesCatalog(tools.tools);
+      searching ||= !budgeted && searchesCatalog(tools.tools);
       const built = { tools, searched: searching };
       if (generation === started) catalog = built;
       return built;
@@ -313,7 +318,7 @@ async function directed(message: Json, signal: AbortSignal): Promise<unknown> {
     if (isRecord(message.params) && message.params.cursor !== undefined) throw new Refusal(-32602, "Invalid cursor");
     const { tools, searched } = await currentCatalog(signal);
     if (searched) return { tools: tools.listed(context) };
-    return { tools: TOOL_BYTES === undefined ? tools.tools : toolsWithinBytes(tools.tools, TOOL_BYTES, context, TOOL_LIMIT).listed };
+    return { tools: budgeted ? toolsWithinBytes(tools.tools, TOOL_BYTES, context, TOOL_LIMIT).listed : tools.tools };
   }
   if (message.method === "tools/call") return callTool(message.params, signal);
   return upstream(message.method as string, message.params, signal);

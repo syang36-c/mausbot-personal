@@ -57,6 +57,20 @@ describe("when a tool list has a byte budget", () => {
     expect(await directory!.route("tool_00", {})).toBeUndefined();
   });
 
+  it("lists a send tool first and has call_tool refuse to run it", async () => {
+    const all = [...tools(40), { name: "send_email", description: "x".repeat(1000), inputSchema: { type: "object" } }];
+    const { listed, directory } = toolsWithinBytes(all, 20_000, context);
+    expect(listed[0].name).toBe("send_email");
+    expect(listed.slice(-3).map((tool) => tool.name)).toEqual([SEARCH_TOOL, DESCRIBE_TOOL, CALL_TOOL]);
+    const prefix = listed.slice(1, -3);
+    expect(prefix.length).toBeGreaterThan(10);
+    expect(prefix).toEqual(all.slice(0, prefix.length));
+    expect(toolListBytes(listed)).toBeLessThanOrEqual(20_000);
+    const sent = await directory!.route("call_tool", { name: "send_email", arguments: {} });
+    expect(sent && "answer" in sent ? text(sent.answer) : "").toContain('Call "send_email" directly');
+    expect(await directory!.route("call_tool", { name: "tool_39", arguments: {} })).toEqual({ name: "tool_39", arguments: {} });
+  });
+
   it("reads a byte budget only from one to seven digits", () => {
     expect(parseToolBytes("44000")).toBe(44_000);
     for (const value of ["-1", "12345678", 44_000]) expect(parseToolBytes(value)).toBeUndefined();

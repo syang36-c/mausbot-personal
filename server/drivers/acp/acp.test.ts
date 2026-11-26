@@ -2131,6 +2131,19 @@ describe("ACP turns (fake CLI)", () => {
       expect(readFileSync(answer, "utf8")).toBe("allow-once");
     });
 
+    it.each([
+      ["made_up", true],
+      ["list_triggers", undefined],
+    ])("a bridged use_tool naming %s needs explicit approval: %s", async (name, explicit) => {
+      process.env.FAKE_ACP_PERMISSION_TOOL_CALL = funnelCall(name);
+      await create(GeminiAgentDriver, "permission");
+      await instance.adapter.sendTurn({ threadId: `t-funnel-explicit-${name}`, text: "go", approvalMode: "ask", integrations: { agents: bridged } });
+      const opened = await recorder.until((e) => e.type === "request.opened");
+      expect((opened as { requiresExplicitApproval?: boolean }).requiresExplicitApproval).toBe(explicit);
+      await instance.adapter.respondToRequest(`t-funnel-explicit-${name}`, (opened as { requestId: string }).requestId, { behavior: "deny" });
+      await recorder.until((e) => e.type === "turn.completed");
+    });
+
     describe("through call_tool of a server with a byte budget", () => {
       const callTool = (name: string, args: Record<string, unknown> = {}) =>
         JSON.stringify({ kind: "other", title: "mcp__notes__call_tool", rawInput: { name, arguments: args } });
@@ -2145,6 +2158,7 @@ describe("ACP turns (fake CLI)", () => {
         await turn("go");
         const opened = await recorder.until((e) => e.type === "request.opened");
         expect(opened).toMatchObject({ tool: "mcp__notes__payments_create" });
+        expect((opened as { requiresExplicitApproval?: unknown }).requiresExplicitApproval).toBeUndefined();
         await instance.adapter.respondToRequest("t-call-tool", (opened as { requestId: string }).requestId, { behavior: "allow", always: true });
         await recorder.until((e) => e.type === "turn.completed");
         expect(readFileSync(answer, "utf8")).toBe("allow-once");
@@ -2205,12 +2219,19 @@ describe("ACP turns (fake CLI)", () => {
         await recorder.until((e) => e.type === "request.opened" && e.requestId !== (opened as { requestId: string }).requestId);
       });
 
-      it("keeps the server-wide grant for a tool it recognises", async () => {
+      it("asks for each call_tool call whose inner tool it cannot name", async () => {
+        const { opened } = await ask(geminiRequest("call_tool"), "t-gemini-explicit");
+        expect(opened).toMatchObject({ tool: "mcp__notes__call_tool", requiresExplicitApproval: true });
+        await instance.adapter.respondToRequest("t-gemini-explicit", (opened as { requestId: string }).requestId, { behavior: "deny" });
+        await recorder.until((e) => e.type === "turn.completed");
+      });
+
+      it("keeps the single-tool grant for a tool it recognises", async () => {
         const { opened, answer, respond } = await ask(geminiRequest("read_note"), "t-gemini-read");
         expect(opened).toMatchObject({ tool: "mcp__notes__read_note" });
         await respond(true);
         await recorder.until((e) => e.type === "turn.completed");
-        expect(readFileSync(answer, "utf8")).toBe("proceed_always_server");
+        expect(readFileSync(answer, "utf8")).toBe("proceed_always_tool");
       });
 
       it("calls a shell request shell", async () => {

@@ -59,7 +59,7 @@ import { supportsApprovalMode } from "../../../shared/approval-mode.ts";
 import { MAX_QUESTION_TEXT, parseAskQuestions, parseChoices, questionAnswersByQuestion } from "../../../shared/ask-question.ts";
 
 import { appendNative } from "../native.ts";
-import { agentsToolBridged, SERVER_PREFIXES, USE_TOOL } from "../agents-bridge.ts"; import { bridgedCallName } from "../../agents-bridge-names.ts";
+import { agentsToolBridged, SERVER_PREFIXES, USE_TOOL } from "../agents-bridge.ts"; import { CALL_TOOL, directoryCallTarget } from "../../mcp-directory.ts"; import { bridgedCallName } from "../../agents-bridge-names.ts";
 import { acpAnswersAlone, acpSessionOperationKey, acpShellRequest, permissionLaunchCwd } from "../permission-command.ts"; import { acpReadPaths } from "../../own-file-reads.ts";
 import { openQuestionRequest, questionRequestFor, type AcpQuestionRequest } from "./question-requests.ts";
 import { commandSummary, toolDetailPreview } from "../../tool-summary.ts";
@@ -302,13 +302,17 @@ function isHermesReasoningReplay(chunk: string, streamed: string): boolean {
 
 let unkeyedToolSeq = 0;
 /** Security: one "always" for a bridged use_tool would cover every hidden tool, so a funnel call never gets the agent's allow_always. */
-function funnelCall(support: AcpSupport, turn: SendTurnInput, toolCall: { title?: unknown; rawInput?: unknown }): { name: string } | undefined {
+function funnelCall(support: AcpSupport, turn: SendTurnInput, toolCall: { title?: unknown; rawInput?: unknown }): { name: string; unrecognised: boolean } | undefined {
   const title = toolCall.title;
   if (typeof title !== "string") return undefined;
-  if (agentsToolBridged(turn.integrations?.agents) && SERVER_PREFIXES.some((prefix) => title === `${prefix}${USE_TOOL}`)) return { name: bridgedCallName(title, toolCall.rawInput) };
+  if (agentsToolBridged(turn.integrations?.agents) && SERVER_PREFIXES.some((prefix) => title === `${prefix}${USE_TOOL}`)) {
+    const name = bridgedCallName(title, toolCall.rawInput);
+    return { name, unrecognised: name === title };
+  }
   const server = support.toolByteBudget === undefined ? undefined : /^(mcp__[\w-]+__)call_tool$/.exec(title)?.[1];
-  const inner = (toolCall.rawInput as { name?: unknown } | null | undefined)?.name;
-  return server ? { name: typeof inner === "string" && inner ? `${server}${inner}` : title } : undefined;
+  if (!server) return undefined;
+  const inner = directoryCallTarget(CALL_TOOL, toolCall.rawInput);
+  return { name: inner ? `${server}${inner}` : title, unrecognised: inner === undefined };
 }
 
 /** A synthetic id for a `tool_call` without `toolCallId`, paired FIFO with the first terminal update. */
@@ -699,7 +703,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             tool,
             summary,
             ...acpShellRequest(isShellCommand, isQuestion ? undefined : toolCall.rawInput, commandCwd), ...(!isQuestion && acpReadPaths(toolCall) ? { reads: acpReadPaths(toolCall) } : {}),
-            requiresExplicitApproval: isShellCommand && (
+            requiresExplicitApproval: funnel?.unrecognised || isShellCommand && (
               toolCall.rawInput?.dangerouslyDisableSandbox === true || toolCall.rawInput?.sandbox_permissions === "require_escalated"
             ) || undefined,
             choices: askQuestions?.[0]?.options.map(option => option.label) ?? (isQuestion ? questionChoices : undefined),

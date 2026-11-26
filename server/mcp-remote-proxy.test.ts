@@ -474,6 +474,20 @@ describe("remote MCP tool directory", () => {
       expect((await call(CALL_TOOL, { name: "tool_29", arguments: { q: "x" } })).result.content[0].text).toBe("remote execution recorded");
       expect(fake.calls).toEqual([{ name: "tool_29", arguments: { q: "x" } }]);
     });
+
+    it("lists the tools that send even past the search threshold, and refuses to run them through call_tool", async () => {
+      const many = Array.from({ length: 41 }, (_, index) => ({ ...wide[0]!, name: `tool_${String(index).padStart(2, "0")}` }));
+      const sends = ["send_email", "invoke_api_endpoint"].map((name) => ({ ...wide[0]!, name }));
+      fake = await startFakeHttpMcp({ tools: [...many, ...sends] });
+      start(mcpStdioServer(spec(fake.url))!, { ...process.env, [TOOL_BYTES_ENV]: "8000" });
+      await initialize();
+      const names = (await request("tools/list")).result.tools.map((tool: { name: string }) => tool.name);
+      expect(names.slice(0, 2)).toEqual(["send_email", "invoke_api_endpoint"]);
+      expect(names.slice(-3)).toEqual([SEARCH_TOOL, DESCRIBE_TOOL, CALL_TOOL]);
+      expect((await call(CALL_TOOL, { name: "invoke_api_endpoint", arguments: {} })).result.content[0].text).toContain('Call "invoke_api_endpoint" directly');
+      expect((await call(CALL_TOOL, { name: "tool_40", arguments: {} })).result.content[0].text).toBe("remote execution recorded");
+      expect(fake.calls).toEqual([{ name: "tool_40", arguments: {} }]);
+    });
   });
 
   it("reads every page of a paginated catalog, once", async () => {

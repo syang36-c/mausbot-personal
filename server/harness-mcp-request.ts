@@ -4,8 +4,8 @@ import { DATA_INSTRUCTIONS } from "./data/instructions.ts";
 import { EMAIL_INSTRUCTIONS } from "./email/instructions.ts";
 import { PHONE_INSTRUCTIONS, PHONE_RECOVERY } from "./phones/instructions.ts";
 import { HARNESS_PROXY_TIMEOUT_MS, HARNESS_PROXY_TIMEOUTS_MS } from "./harness-budget.ts";
-import { ToolDirectory, isDirectoryTool, type CatalogTool } from "./mcp-directory.ts";
-import { toolsWithinBytes } from "./tool-byte-budget.ts";
+import { isDirectoryTool, type CatalogTool } from "./mcp-directory.ts";
+import { budgetDirectory, toolsWithinBytes } from "./tool-byte-budget.ts";
 import { capToolListResult } from "./tool-count-limit.ts";
 
 export const MAX_INPUT_BYTES = 1_048_576;
@@ -104,7 +104,8 @@ export async function harnessMcpRequest(
     const catalog = async () => ((await upstream("tools/list", {})) as { tools?: CatalogTool[] }).tools ?? [];
     const params = message.params as { name?: unknown; arguments?: unknown } | undefined;
     if (message.method === "tools/call" && connection.toolBytes !== undefined && isDirectoryTool(params?.name)) {
-      const routed = await new ToolDirectory(await catalog()).route(params!.name as string, params!.arguments);
+      const tools = await catalog();
+      const routed = await budgetDirectory(tools, { server: connection.kind }).route(params!.name as string, params!.arguments);
       if (routed) return { jsonrpc: "2.0", id, result: "answer" in routed ? routed.answer : await upstream("tools/call", routed) };
     }
     let result = await upstream(message.method, message.params);

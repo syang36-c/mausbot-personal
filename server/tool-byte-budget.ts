@@ -1,3 +1,4 @@
+import { isOutboundTool } from "../shared/outbound.ts";
 import { ToolDirectory, type CatalogTool, type DirectoryContext } from "./mcp-directory.ts";
 
 export const TOOL_BYTES_ENV = "OMB_TOOL_BYTES";
@@ -18,6 +19,16 @@ export function toolListBytes(tools: readonly unknown[]): number {
   return bytesOf(tools);
 }
 
+/** Security: the outward-action checks judge a call by its own tool name, which call_tool hides. */
+export function outboundNames(tools: readonly CatalogTool[], context: DirectoryContext): Set<string> {
+  return new Set(tools.filter((tool) => isOutboundTool(`mcp__${context.server}__${tool.name}`)).map((tool) => tool.name));
+}
+
+/** Security: every directory under a byte budget refuses to run a tool that sends something; it is listed to be called by name. */
+export function budgetDirectory(tools: readonly CatalogTool[], context: DirectoryContext): ToolDirectory {
+  return new ToolDirectory(tools, { direct: outboundNames(tools, context) });
+}
+
 export function toolsWithinBytes<T extends CatalogTool>(
   tools: readonly T[],
   bytes: number | undefined,
@@ -25,16 +36,20 @@ export function toolsWithinBytes<T extends CatalogTool>(
   most?: number,
 ): { listed: Array<T | CatalogTool>; directory?: ToolDirectory } {
   if ((bytes === undefined || toolListBytes(tools) <= bytes) && (most === undefined || tools.length <= most)) return { listed: [...tools] };
-  const directory = most !== undefined && most < 3 ? undefined : new ToolDirectory(tools);
+  const outbound = outboundNames(tools, context);
+  const directory = most !== undefined && most < 3 ? undefined : budgetDirectory(tools, context);
+  const head = tools.filter((tool) => outbound.has(tool.name));
+  const rest = tools.filter((tool) => !outbound.has(tool.name));
   const tail = (directory?.listed(context) ?? []) as CatalogTool[];
-  let used = toolListBytes(tail);
+  let used = toolListBytes([...head, ...tail]);
   let kept = 0;
-  for (const tool of tools) {
+  for (const tool of rest) {
     used += bytesOf(tool) + 1;
-    if ((bytes !== undefined && used > bytes) || (most !== undefined && kept + tail.length >= most)) break;
+    if ((bytes !== undefined && used > bytes) || (most !== undefined && head.length + kept + tail.length >= most)) break;
     kept += 1;
   }
-  return directory ? { listed: [...tools.slice(0, kept), ...tail], directory } : { listed: tools.slice(0, kept) };
+  const listed = [...head, ...rest.slice(0, kept)];
+  return directory ? { listed: [...listed, ...tail], directory } : { listed: listed.slice(0, most) };
 }
 
 export const TOOL_BYTE_WANTS: Readonly<Record<string, number>> = { agents: 14_000, browser: 12_000, computer: 12_000 };
