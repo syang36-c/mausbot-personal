@@ -66,6 +66,16 @@ describe("starting a new conversation's engine from the bot's last launch", () =
     expect(credentials.get(FIRST)!.get("bot agents")!.token).toBe("a".repeat(48));
   });
 
+  it("gives the new conversation the bearers its engine derives, when that engine derives them", () => {
+    const derived: Array<[string, string, string]> = [];
+    const { prestart, started } = host({ derivedBearer: (instanceId, threadId, slot) => { derived.push([instanceId, threadId, slot]); return `${slot.split(" ")[1]![0]}`.repeat(48); } });
+    prestart.note("claude", firstTurn(), true);
+    prestart.threadMade("bot", NEXT);
+    expect(derived).toEqual([["claude", NEXT, "bot agents"], ["claude", NEXT, "bot data"]]);
+    expect(started[0]!.integrations!.agents!.env).toEqual({ OMB_THREAD_ID: NEXT, OMB_COMMS_TOKEN: "a".repeat(48) });
+    expect(started[0]!.integrations!.data!.env).toEqual({ OMB_MCP_TOKEN_DATA: "d".repeat(48) });
+  });
+
   it("keeps a bearer the conversation already holds for the same grants", () => {
     const { prestart, credentials, started } = host();
     credentials.set(NEXT, new Map([["bot agents", { grants: grantsOf(NEXT, "agents", "full"), token: "n".repeat(48) }]]));

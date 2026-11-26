@@ -306,6 +306,9 @@ export interface ProviderAdapter {
     nativeCompaction?: boolean;
     /** sendTurn can register the harness's hook helper with the engine (integrations.hooks). */
     hooks?: boolean;
+    /** The engine keeps every MCP server it was given in its session and adds another copy, tools and all, whenever a
+     * server's launch or headers change on resume, so a conversation's bearers must not change between its turns. */
+    stableMcpBearers?: boolean;
     /** "confined": sendTurn honours `guestConfined`; absent, a guest turn is refused. */
     guestTurns?: "confined";
     /** "meter": `contextTokens` / `contextWindow` are the engine's own report, shown on the context meter but never used to time compaction. */

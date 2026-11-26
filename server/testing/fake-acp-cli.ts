@@ -43,6 +43,7 @@
 //   FAKE_ACP_PERMISSION_OPTIONS  JSON options override in permission mode
 //   FAKE_ACP_DUMP  path for {argv, env}; with FAKE_ACP_MODES or FAKE_ACP_MODELS also <dump>.prompts.jsonl
 //     and <dump>.initialize.json for the initialize params
+//   FAKE_ACP_MCP_APPEND_FILE  one {"pid","method","mcpServers"} line appended per session/new, session/load and session/resume
 //   FAKE_ACP_LAUNCH_COUNT_FILE  process counter incremented at startup
 //   FAKE_ACP_VERSION  what `--version` prints (default "fake-acp 1.0.0"); a CLI the driver checks the shape of needs its own
 //   FAKE_ACP_PROMPT_STDERR  a line written to stderr when a prompt arrives; FAKE_ACP_PROMPT_STDERR_THEN=hang leaves it open
@@ -564,6 +565,9 @@ const resultAndConfigUpdates = (id: unknown, res: unknown, after: string, sessio
     },
   }));
   process.stdout.write([{ jsonrpc: "2.0", id, result: res }, ...updates].map((message) => JSON.stringify(message)).join("\n") + "\n");
+};
+const recordSessionMcp = (method: string, params: { mcpServers?: unknown } | undefined) => {
+  if (process.env.FAKE_ACP_MCP_APPEND_FILE) appendFileSync(process.env.FAKE_ACP_MCP_APPEND_FILE, JSON.stringify({ pid: process.pid, method, mcpServers: params?.mcpServers ?? null }) + "\n");
 };
 const rpcMethods: string[] = [];
 const recordMethod = (method: string, sessionId?: unknown, meta?: unknown) => {
@@ -1094,6 +1098,7 @@ function handle(msg: any) {
         break;
       }
       const servers: AnyMcpEntry[] = Array.isArray(msg.params?.mcpServers) ? msg.params.mcpServers : [];
+      recordSessionMcp("session/new", msg.params);
       if (process.env.FAKE_ACP_DUMP) {
         writeFileSync(`${process.env.FAKE_ACP_DUMP}.session.json`, JSON.stringify(msg.params));
         dumpState.mcpServers = servers;
@@ -1152,6 +1157,7 @@ function handle(msg: any) {
       result(msg.id, { sessionId: `${msg.params?.sessionId}-fork` });
       break;
     case "session/load": {
+      recordSessionMcp("session/load", msg.params);
       if (process.env.FAKE_ACP_LOAD_ERROR) {
         out({ jsonrpc: "2.0", id: msg.id, error: JSON.parse(process.env.FAKE_ACP_LOAD_ERROR) });
         break;
@@ -1200,6 +1206,7 @@ function handle(msg: any) {
       break;
     }
     case "session/resume": {
+      recordSessionMcp("session/resume", msg.params);
       if (rejectLiveLoadFile && existsSync(rejectLiveLoadFile) && liveSession === msg.params?.sessionId) {
         out({
           jsonrpc: "2.0",

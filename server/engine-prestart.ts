@@ -21,13 +21,14 @@ import { OPENED_PRESTART_IDLE_MS, PRESTART_IDLE_MS, PRESTART_MOST } from "./driv
 /** Each conversation's bearers: per slot, what the bearer grants and the bearer. */
 export type SessionCredentials = Map<string, Map<string, { grants: string; token: string }>>;
 
-/** The conversation's bearer for a slot: the one it holds while its grants stand, a new one otherwise. */
-export function bearerForGrants(credentials: SessionCredentials, threadId: string, slot: string, grants: string): string {
+/** The conversation's bearer for a slot: `derived` when the engine's bearers are derived, else the one it holds while its
+ * grants stand, a new one otherwise. */
+export function bearerForGrants(credentials: SessionCredentials, threadId: string, slot: string, grants: string, derived?: string): string {
   const slots = credentials.get(threadId) ?? new Map<string, { grants: string; token: string }>();
   credentials.set(threadId, slots);
   const held = slots.get(slot);
-  if (held?.grants === grants) return held.token;
-  const token = randomBytes(24).toString("hex");
+  if (derived === undefined && held?.grants === grants) return held.token;
+  const token = derived ?? randomBytes(24).toString("hex");
   slots.set(slot, { grants, token });
   return token;
 }
@@ -58,6 +59,8 @@ export interface EnginePrestartDeps {
   desktop(): boolean;
   /** The bot whose conversation this is; null for anything else (a room). */
   botOf(threadId: string): string | null;
+  /** The bearer a turn on `instanceId` derives for this slot and grants, when that engine's bearers are derived. */
+  derivedBearer?(instanceId: string, threadId: string, slot: string, grants: string): string | undefined;
   /** The engine session this conversation's next turn on `instanceId` would resume, if it would resume one. */
   cursor(botId: string, threadId: string, instanceId: string): SendTurnInput["resumeCursor"];
   /** Wall-clock time: timers stand still while the machine sleeps. */
@@ -119,8 +122,10 @@ export function createEnginePrestart(deps: EnginePrestartDeps) {
     if (!held.opened) deps.credentials.delete(threadId);
   };
 
-  const bearerFor = (botId: string, threadId: string, slot: string, grantedElsewhere: string): string =>
-    bearerForGrants(deps.credentials, threadId, slot, JSON.stringify({ ...JSON.parse(grantedElsewhere), threadId, approval: deps.approval(botId, threadId) }));
+  const bearerFor = (instanceId: string, botId: string, threadId: string, slot: string, grantedElsewhere: string): string => {
+    const grants = JSON.stringify({ ...JSON.parse(grantedElsewhere), threadId, approval: deps.approval(botId, threadId) });
+    return bearerForGrants(deps.credentials, threadId, slot, grants, deps.derivedBearer?.(instanceId, threadId, slot, grants));
+  };
 
   /** Frees the places of engines that no longer wait (taken, closed, or past their wait by the wall clock: a sleep), then
    * when `opened` and still full, the place of the conversation opened longest ago. Whether one is free now. */
@@ -149,7 +154,7 @@ export function createEnginePrestart(deps: EnginePrestartDeps) {
       return;
     }
     if (!room(opened)) return;
-    for (const bearer of from.bearers) input = input.replaceAll(bearer.token, bearerFor(botId, threadId, bearer.slot, bearer.grants));
+    for (const bearer of from.bearers) input = input.replaceAll(bearer.token, bearerFor(from.instanceId, botId, threadId, bearer.slot, bearer.grants));
     const cursor = opened ? deps.cursor(botId, threadId, from.instanceId) : undefined;
     const launch = { ...(JSON.parse(input) as SendTurnInput), text: "", ...(cursor ? { resumeCursor: cursor } : {}) };
     const waitMs = opened ? OPENED_PRESTART_IDLE_MS : deps.idleMs ?? PRESTART_IDLE_MS;

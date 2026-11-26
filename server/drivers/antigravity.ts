@@ -213,6 +213,9 @@ const support: AcpSupport = {
   // Only the native CLI takes them; agy_acp_server keeps its stdio proxies.
   ownMcpOverHttp: "advertised",
   takesUnadvertisedHttpMcp: antigravityCliTakesHttpMcp,
+  // agy 1.5.18 keeps a resumed session's earlier registration of a server whose URL, headers or environment changed and
+  // adds it again as <name>_<hash>; every copy's tools share one tool budget, and what passes it is disabled.
+  stableMcpBearers: true,
   clientReadRoots: (turn) => (turn.skillFiles ?? []).map(dirname),
   sanitizeToolPayload: true,
   updateFilter: antigravityUpdateFilter,
