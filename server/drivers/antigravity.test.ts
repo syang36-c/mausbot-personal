@@ -42,6 +42,7 @@ import {
   AntigravityDriver,
   STATIC_ANTIGRAVITY_MODELS,
   antigravityPermissionMode,
+  antigravityPermissionRequest,
   normalizeAntigravityTurn,
 } from "./antigravity.ts";
 
@@ -1700,6 +1701,31 @@ describe("Antigravity driver over shared ACP", () => {
       const again = await turn("again");
       await recorder!.until((event) => event.type === "turn.completed" && event.turnId === again.turnId);
       expect(recorder!.events.filter((event) => event.type === "request.opened")).toHaveLength(1);
+    });
+
+    // agy 1.5.18 on Windows, with the server's tools declared as its own functions (the installed app's native log).
+    const directCall = (server: string, toolName: string, args: Record<string, unknown>) => JSON.stringify({
+      name: `mcp_${server}_${toolName}`, kind: "other", title: `Run mcp_${server}_${toolName}`, rawInput: { ...args, toolSummary: "Step A: what agy says it is doing" },
+    });
+
+    it.each([
+      [directCall("agents", "use_tool", { name: "list_threads", arguments: {} }), "mcp__agents__list_threads"],
+      [directCall("browser", "call_tool", { name: "agent_browser_tab_list", arguments: {} }), "mcp__browser__agent_browser_tab_list"],
+      [directCall("my_notes", "call_tool", { name: "read_note", arguments: {} }), "mcp__my_notes__read_note"],
+    ])("names the inner tool of a funnel call agy makes as its own function %#", async (toolCall, tool) => {
+      const fake = await start(toolCall);
+      await instance!.adapter.sendTurn({ threadId: "t-agy-direct", text: "go", cwd: fake.directory, approvalMode: "ask", integrations: { agents: bridged } });
+      const opened = await recorder!.until((event) => event.type === "request.opened");
+      expect(opened).toMatchObject({ tool, summary: tool });
+      await instance!.adapter.respondToRequest("t-agy-direct", (opened as { requestId: string }).requestId, { behavior: "deny" });
+      await recorder!.until((event) => event.type === "turn.completed");
+    });
+
+    it("drops agy's own toolSummary from a funnel call, so the same operation is the same request", () => {
+      const params = { toolCall: JSON.parse(directCall("agents", "use_tool", { name: "list_threads", arguments: {} })) };
+      expect(antigravityPermissionRequest(params).toolCall).toEqual({ name: "mcp_agents_use_tool", kind: "other", title: "mcp__agents__use_tool", rawInput: { name: "list_threads", arguments: {} } });
+      const plain = { toolCall: JSON.parse(directCall("agents", "list_bots", {})) };
+      expect(antigravityPermissionRequest(plain)).toBe(plain);
     });
 
     it.each([

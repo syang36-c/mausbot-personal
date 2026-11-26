@@ -172,13 +172,21 @@ function nativeDiscoveryError(instanceId: string, error: unknown): unknown {
   return error instanceof Error && /timed out/iu.test(error.message) ? new AcpDiscoveryTimeoutError(error.message) : error;
 }
 
-/** agy 1.5.18 asks to run an MCP tool as an `execute` request titled `MCP Tool <ToolName>`, with the server and the tool's
- * arguments in its input. It is renamed to the `mcp__<server>__<tool>` card that every other engine's MCP call gets. */
+/** agy 1.5.18 asks to run an MCP tool in one of two ways, and both become the `mcp__<server>__<tool>` card every other
+ * engine's MCP call gets. Through its own `call_mcp_tool`: an `execute` request titled `MCP Tool <ToolName>`, with the
+ * server and the tool's arguments in its input. As a function it declared for the tool: `Run mcp_<server>_<tool>`, where
+ * only a funnel's fixed name says where the server's name ends, so only use_tool and call_tool are renamed; agy adds its
+ * own `toolSummary` to that input, which would make every call a different operation. */
 export function antigravityPermissionRequest(params: Record<string, any>): Record<string, any> {
   const toolCall = params.toolCall ?? {};
   const { ServerName: server, ToolName: tool, Arguments: args } = toolCall.rawInput ?? {};
-  if (toolCall.kind !== "execute" || typeof server !== "string" || typeof tool !== "string" || toolCall.title !== `MCP Tool ${tool}`) return params;
-  return { ...params, toolCall: { ...toolCall, kind: "other", title: `mcp__${server}__${tool}`, rawInput: args ?? {} } };
+  if (toolCall.kind === "execute" && typeof server === "string" && typeof tool === "string" && toolCall.title === `MCP Tool ${tool}`) {
+    return { ...params, toolCall: { ...toolCall, kind: "other", title: `mcp__${server}__${tool}`, rawInput: args ?? {} } };
+  }
+  const funnel = typeof toolCall.name === "string" && toolCall.title === `Run ${toolCall.name}` ? /^mcp_(.+)_(use_tool|call_tool)$/.exec(toolCall.name) : null;
+  if (!funnel) return params;
+  const { toolSummary: _summary, ...rawInput } = toolCall.rawInput ?? {};
+  return { ...params, toolCall: { ...toolCall, title: `mcp__${funnel[1]}__${funnel[2]}`, rawInput } };
 }
 
 const support: AcpSupport = {
