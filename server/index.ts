@@ -1646,7 +1646,7 @@ function beginInternalCapabilityGeneration(threadId: string, generation = random
   return generation;
 }
 
-// The bearer is part of the engine's launch contract, so it stays stable per bot, thread and grants; the record behind it is per turn and honoured only during one.
+// The bearer is part of the engine's launch contract, so it stays stable per bot, thread and grants (a derived one also across approval levels: derivedBearer); the record behind it is per turn and honoured only during one.
 // Security invariant: a turn's depth, the hand-off it runs for and whether it may author skills are read from that record on every call, never
 // from the engine, so a person's message and a teammate's report keep one bearer.
 const sessionCredentials = new Map<string, Map<string, { grants: string; token: string }>>();
@@ -1665,7 +1665,8 @@ function derivedBearer(instanceId: string | undefined, threadId: string, slot: s
   if (!instanceId || registry.get(instanceId)?.adapter.capabilities.stableMcpBearers !== true) return undefined;
   stableBearerKeyHeld ??= stableBearerKey(DATA_DIR);
   // Not the approval level: a changed one would be a changed bearer, which such an engine keeps as a second copy of every
-  // server. The level is enforced from the turn's capability, not from the bearer's text.
+  // server. A call is not given a level by its bearer: the thread's level is read when the call arrives. Accepted: lowering
+  // the level does not retire this bearer, as stopping the turn never did (stable-bearer.ts's known open risk).
   const { approval: _level, ...stable } = JSON.parse(grants) as Record<string, unknown>;
   return stableBearer(stableBearerKeyHeld, threadId, slot, JSON.stringify(stable));
 }

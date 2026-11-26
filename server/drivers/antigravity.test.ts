@@ -1533,6 +1533,13 @@ describe("Antigravity driver over shared ACP", () => {
     }
     expect(Number(readFileSync(launches, "utf8"))).toBe(1);
     expect((JSON.parse(readFileSync(rpcDump, "utf8")) as string[]).filter((method) => method === "session/resume")).toEqual([]);
+    // Changed servers are not handed to the process that holds the session: agy would add each again as <name>_<hash>.
+    const changed = await instance.adapter.sendTurn({
+      threadId: "thread-mode-per-turn", text: "with another server", approvalMode: "ask", model: "gemini-3.8-flash-high", cwd: fake.directory, resumeCursor: "fake-acp-session",
+      integrations: { agents: { command: "agents-mcp", args: [], env: { TOKEN: "another conversation's" } } },
+    });
+    expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === changed.turnId)).toMatchObject({ ok: true });
+    expect(Number(readFileSync(launches, "utf8"))).toBe(2);
   });
 
   it.each(["empty", "error"] as const)(
@@ -1717,6 +1724,15 @@ describe("Antigravity driver over shared ACP", () => {
       const opened = await recorder!.until((event) => event.type === "request.opened");
       expect(opened).toMatchObject({ tool, summary: tool });
       await instance!.adapter.respondToRequest("t-agy-direct", (opened as { requestId: string }).requestId, { behavior: "deny" });
+      await recorder!.until((event) => event.type === "turn.completed");
+    });
+
+    it("asks each time about a use_tool that reaches the agents server through a copy agy registered as agents_<hash>", async () => {
+      const fake = await start(directCall("agents_1a2b3c4d", "use_tool", { name: "list_threads", arguments: {} }));
+      await instance!.adapter.sendTurn({ threadId: "t-agy-copy", text: "go", cwd: fake.directory, approvalMode: "ask", integrations: { agents: bridged } });
+      const opened = await recorder!.until((event) => event.type === "request.opened");
+      expect(opened).toMatchObject({ tool: "mcp__agents_1a2b3c4d__use_tool", requiresExplicitApproval: true });
+      await instance!.adapter.respondToRequest("t-agy-copy", (opened as { requestId: string }).requestId, { behavior: "deny" });
       await recorder!.until((event) => event.type === "turn.completed");
     });
 

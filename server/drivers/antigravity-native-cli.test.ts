@@ -544,7 +544,8 @@ describe.skipIf(WINDOWS)("a native CLI set as the engine's own path", () => {
       expect(byName[gated]!.command).toBe(process.execPath);
       expect(byName[gated]!.args![0]).toContain("mcp-gate");
       const env = Object.fromEntries(byName[gated]!.env!.map((entry) => [entry.name, entry.value]));
-      expect(JSON.parse(env.OMB_GATE_UPSTREAM!)).toMatchObject({ command: launch.command, args: launch.args });
+      // The connector's proxy is told the engine's schema profile; the person's server gets nothing added.
+      expect(JSON.parse(env.OMB_GATE_UPSTREAM!)).toEqual(gated === "notes" ? launch : { ...launch, env: { ...launch.env, OMB_TOOL_SCHEMA_PROFILE: "gemini" } });
       expect(env.OMB_TOOL_BYTES).toBe("4000");
     }
   }, 90_000);

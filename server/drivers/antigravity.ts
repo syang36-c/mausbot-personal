@@ -176,7 +176,9 @@ function nativeDiscoveryError(instanceId: string, error: unknown): unknown {
  * engine's MCP call gets. Through its own `call_mcp_tool`: an `execute` request titled `MCP Tool <ToolName>`, with the
  * server and the tool's arguments in its input. As a function it declared for the tool: `Run mcp_<server>_<tool>`, where
  * only a funnel's fixed name says where the server's name ends, so only use_tool and call_tool are renamed; agy adds its
- * own `toolSummary` to that input, which would make every call a different operation. */
+ * own `toolSummary` to that input, which would make every call a different operation.
+ * shortcut: a server's own tool whose name ends in _call_tool reads as a funnel on a server of a longer name, and its card
+ * then names a tool that does not exist; resolve against the turn's mounted servers if such a tool turns up. */
 export function antigravityPermissionRequest(params: Record<string, any>): Record<string, any> {
   const toolCall = params.toolCall ?? {};
   const { ServerName: server, ToolName: tool, Arguments: args } = toolCall.rawInput ?? {};
@@ -236,7 +238,9 @@ const support: AcpSupport = {
   // adds it again as <name>_<hash>; every copy's tools share one tool budget, and what passes it is disabled.
   stableMcpBearers: true,
   // It also adds every server again when a session is resumed in the process that already holds it (a changed approval
-  // level), and the earlier copies then refuse their calls: such a turn starts in a new process.
+  // level), and the earlier copies then refuse their calls: such a turn starts in a new process. That costs the native
+  // CLI about 3 s more than resuming in place, and the pinned runtime its cold start, on each turn whose servers or
+  // system prompt differ from the last one's.
   restartOnMcpChange: true,
   clientReadRoots: (turn) => (turn.skillFiles ?? []).map(dirname),
   sanitizeToolPayload: true,

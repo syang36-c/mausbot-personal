@@ -309,6 +309,8 @@ function funnelCall(support: AcpSupport, turn: SendTurnInput, toolCall: { title?
     const name = bridgedCallName(title, toolCall.rawInput);
     return { name, unrecognised: name === title };
   }
+  // The agents server under another server's name (agy's <name>_<hash> copy of it): which tool it runs is not known here.
+  if (agentsToolBridged(turn.integrations?.agents) && /^mcp__[\w-]+__use_tool$/.test(title)) return { name: title, unrecognised: true };
   const server = support.toolByteBudget === undefined ? undefined : /^(mcp__[\w-]+__)call_tool$/.exec(title)?.[1];
   if (!server) return undefined;
   const inner = directoryCallTarget(CALL_TOOL, toolCall.rawInput);

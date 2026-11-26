@@ -41,7 +41,7 @@ export interface EnginePrestartDeps {
   /** Everything about a conversation that decides its launch besides its id: null when it is gone. Two conversations of
    * one bot with the same answer launch alike. */
   shape(botId: string, threadId: string): string | null;
-  /** The approval level a bearer of this conversation is bound to, as its grants record it. */
+  /** The approval level a bearer of this conversation is bound to, as its grants record it (a derived bearer leaves it out). */
   approval(botId: string, threadId: string): unknown;
   /** Makes the conversation's working folder as its first turn would (its skills in place), and says where it is: the
    * engine reads the folder as it starts. Null when the conversation has none of its own. */
