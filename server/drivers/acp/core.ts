@@ -59,6 +59,7 @@ import { supportsApprovalMode } from "../../../shared/approval-mode.ts";
 import { MAX_QUESTION_TEXT, parseAskQuestions, parseChoices, questionAnswersByQuestion } from "../../../shared/ask-question.ts";
 
 import { appendNative } from "../native.ts";
+import { agentsToolBridged, SERVER_PREFIXES, USE_TOOL } from "../agents-bridge.ts"; import { bridgedCallName } from "../../agents-bridge-names.ts";
 import { acpAnswersAlone, acpSessionOperationKey, acpShellRequest, permissionLaunchCwd } from "../permission-command.ts"; import { acpReadPaths } from "../../own-file-reads.ts";
 import { openQuestionRequest, questionRequestFor, type AcpQuestionRequest } from "./question-requests.ts";
 import { commandSummary, toolDetailPreview } from "../../tool-summary.ts";
@@ -298,6 +299,13 @@ function isHermesReasoningReplay(chunk: string, streamed: string): boolean {
 }
 
 let unkeyedToolSeq = 0;
+/** Security: one "always" for a bridged use_tool would cover every hidden tool, so a funnel call never gets the agent's allow_always. */
+function funnelCall(turn: SendTurnInput, toolCall: { title?: unknown; rawInput?: unknown }): { name: string } | undefined {
+  const title = toolCall.title;
+  if (typeof title !== "string" || !agentsToolBridged(turn.integrations?.agents) || !SERVER_PREFIXES.some((prefix) => title === `${prefix}${USE_TOOL}`)) return undefined;
+  return { name: bridgedCallName(title, toolCall.rawInput) };
+}
+
 /** A synthetic id for a `tool_call` without `toolCallId`, paired FIFO with the first terminal update. */
 function nextUnkeyedToolId(current: AcpTurn): string {
   const id = `acp-tool-unkeyed-${++unkeyedToolSeq}`;
@@ -600,6 +608,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             return send({ jsonrpc: "2.0", id: msg.id, result: allow ? { outcome: { outcome: "selected", optionId: allow } } : cancelled });
           }
           const kind = String(toolCall.kind ?? "");
+          const funnel = funnelCall(current.turn, toolCall);
           const operationKey = isQuestion || current.controlsHost ? null : acpSessionOperationKey(toolCall);
           if (operationKey && acpAnswersAlone(toolCall.rawInput) && sessionAllows.get(threadId)?.has(operationKey)) {
             const allow = optionFor("allow");
@@ -607,10 +616,10 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               return send({ jsonrpc: "2.0", id: msg.id, result: { outcome: { outcome: "selected", optionId: allow } } });
             }
           }
-          const mcpTitle = !isQuestion && !/^(?:execute|edit|delete|move)$/.test(kind) && typeof toolCall.title === "string" && /^mcp__[\w-]+__[\w.-]+$/.test(toolCall.title) ? toolCall.title : undefined; // an MCP call keeps its name, so a saved grant finds it
+          const mcpTitle = !isQuestion && !/^(?:execute|edit|delete|move)$/.test(kind) && typeof toolCall.title === "string" && /^mcp__[\w-]+__[\w.-]+$/.test(toolCall.title) ? funnel?.name ?? toolCall.title : undefined; // an MCP call keeps its name, so a saved grant finds it
           const tool = mcpTitle ?? (kind === "execute" ? "shell" : kind === "edit" ? "edit" : kind || "tool");
           const isShellCommand = !isQuestion && kind === "execute" && !/^mcp(?:__|[.:])/i.test(String(toolCall.title ?? ""));
-          const rawSummary = String(toolCall.rawInput?.command ?? toolCall.title ?? tool);
+          const rawSummary = String(toolCall.rawInput?.command ?? funnel?.name ?? toolCall.title ?? tool);
           const summary = rawSummary.slice(0, isQuestion ? MAX_QUESTION_TEXT : 200) + (!isQuestion && typeof toolCall.rawInput?.justification === "string" ? `\nReason: ${toolCall.rawInput.justification.slice(0, 300)}` : "");
           const questionChoices = isQuestion
             ? options.flatMap((option) => typeof option.name === "string" && option.name.trim() ? [option.name.trim()] : [])
@@ -641,9 +650,9 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               : isQuestion
                 ? named.length === 1 && typeof named[0].optionId === "string" ? named[0].optionId : null
                 : forSession
-                  ? optionAlways ?? optionFor("allow")
+                  ? (funnel ? null : optionAlways) ?? optionFor("allow")
                   : optionFor(want);
-            if (forSession && !optionAlways && optionId && operationKey) {
+            if (forSession && (funnel || !optionAlways) && optionId && operationKey) {
               const remembered = sessionAllows.get(threadId) ?? new Set<string>();
               remembered.add(operationKey);
               sessionAllows.set(threadId, remembered);

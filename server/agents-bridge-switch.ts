@@ -38,8 +38,10 @@ export function agentsToolBridgeEnabled(cfg: BridgeConfig, env: NodeJS.ProcessEn
 }
 
 /** A model on this machine or network reads the whole list on every turn, out of a small window and at laptop speed:
- * about 15,000 tokens before the person has said anything. OMB_AGENTS_TOOL_BRIDGE=0 still wins. */
-function runsLocalModel(bot: { modelSelection?: { model?: unknown } } | null | undefined, engine: BridgeEngine | null | undefined): boolean {
+ * about 15,000 tokens before the person has said anything. Antigravity is bridged by default for another reason:
+ * agy 1.5.18 disables the tools of a server whose list is too big. OMB_AGENTS_TOOL_BRIDGE=0 still wins. */
+function bridgedWithoutSwitch(bot: { modelSelection?: { model?: unknown } } | null | undefined, engine: BridgeEngine | null | undefined): boolean {
+  if (engine?.driverKind === "antigravityAgent") return true;
   const model = bot?.modelSelection?.model;
   if (typeof model === "string" && decodeInjectId(model)) return true;
   const url = (engine?.config as { url?: unknown } | undefined)?.url;
@@ -257,6 +259,9 @@ function claudeRefusal(cfg: BridgeConfig, engine: BridgeEngine, env: NodeJS.Proc
  *               block a call by the name it sees.
  *   ACP agents  keep their own permissions: one "always allow" for use_tool would cover every hidden
  *               tool, hidden reads would lose their read-only marks, and Grok has a native use_tool.
+ *               Antigravity is the exception: agy 1.5.18 disables the tools of an oversized server, which
+ *               leaves no other way to reach them, and the ACP driver asks about a bridged call's inner
+ *               tool and never answers it with allow_always.
  *   the rest    have not been shown to qualify. */
 export function engineBridgeRefusal(
   cfg: BridgeConfig,
@@ -267,7 +272,7 @@ export function engineBridgeRefusal(
   if (!engine) return "no engine";
   const { driverKind } = engine;
   if (driverKind === "claudeAgent") return claudeRefusal(cfg, engine, env, host);
-  if (CHAT_RUNTIME_DRIVERS.has(driverKind)) return null;
+  if (CHAT_RUNTIME_DRIVERS.has(driverKind) || driverKind === "antigravityAgent") return null;
   if (driverKind === "codex") return "Codex reads its own layered configuration and hooks, which this version does not examine";
   if (driverKind === "piAgent") return "Pi loads the person's own extensions, which can block a tool by its name, and this version does not examine them";
   return "this engine keeps its own tool permissions";
@@ -295,9 +300,9 @@ export function agentsToolBridgeRefusal(
   host?: EngineHost,
 ): string | null {
   try {
-    const localModel = runsLocalModel(bot, engine);
-    if (!agentsToolBridgeEnabled(cfg, env) && (env[TOOL_BRIDGE_ENV] === "0" || !localModel)) return "the switch is off";
-    if (!localModel && claudeDefersAgentsTools(engine, env, host)) return "Claude Code defers the agents tools on this turn";
+    const withoutSwitch = bridgedWithoutSwitch(bot, engine);
+    if (!agentsToolBridgeEnabled(cfg, env) && (env[TOOL_BRIDGE_ENV] === "0" || !withoutSwitch)) return "the switch is off";
+    if (!withoutSwitch && claudeDefersAgentsTools(engine, env, host)) return "Claude Code defers the agents tools on this turn";
     // Security: selection gates match the name in the call, so any selection, even one that permits
     // everything or cannot be read, means no bridge.
     const selection = bot ? parseToolScope(bot.toolScope) : undefined;

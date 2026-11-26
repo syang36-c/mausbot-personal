@@ -2042,6 +2042,81 @@ describe("ACP turns (fake CLI)", () => {
     expect(recorder.events.filter((e) => e.type === "request.opened")).toHaveLength(2);
   });
 
+  describe("a call through the agents funnel", () => {
+    const funnelCall = (name: string, args: Record<string, unknown> = {}) =>
+      JSON.stringify({ kind: "other", title: "mcp__agents__use_tool", rawInput: { name, arguments: args } });
+    const bridged = { command: "node", args: ["/fixture/agents-proxy.mjs"], env: { OMB_AGENTS_TOOL_BRIDGE: "1" } };
+
+    it("shows the inner tool on the card", async () => {
+      process.env.FAKE_ACP_PERMISSION_TOOL_CALL = funnelCall("list_triggers");
+      await create(GeminiAgentDriver, "permission");
+      await instance.adapter.sendTurn({ threadId: "t-funnel-card", text: "go", approvalMode: "ask", integrations: { agents: bridged } });
+      const opened = await recorder.until((e) => e.type === "request.opened");
+      expect(opened).toMatchObject({ tool: "mcp__agents__list_triggers", summary: "mcp__agents__list_triggers" });
+      await instance.adapter.respondToRequest("t-funnel-card", (opened as { requestId: string }).requestId, { behavior: "deny" });
+      await recorder.until((e) => e.type === "turn.completed");
+    });
+
+    it("remembers only the exact operation, never the agent's allow_always", async () => {
+      process.env.FAKE_ACP_ALLOW_ALWAYS = "1";
+      const answer = join(scratch, "funnel-answer.txt");
+      process.env.FAKE_ACP_PERMISSION_ANSWER = answer;
+      process.env.FAKE_ACP_PERMISSION_TOOL_CALL = funnelCall("list_triggers");
+      await create(GeminiAgentDriver, "permission");
+      const turn = (text: string) => instance.adapter.sendTurn({ threadId: "t-funnel-always", text, approvalMode: "ask", resumeCursor: "fake-acp-session", integrations: { agents: bridged } });
+      await turn("go");
+      const opened = await recorder.until((e) => e.type === "request.opened");
+      await instance.adapter.respondToRequest("t-funnel-always", (opened as { requestId: string }).requestId, { behavior: "allow", always: true });
+      await recorder.until((e) => e.type === "turn.completed");
+      expect(readFileSync(answer, "utf8")).toBe("allow-once");
+      const opens = () => recorder.events.filter((e) => e.type === "request.opened");
+
+      const same = await turn("again");
+      await recorder.until((e) => e.type === "turn.completed" && e.turnId === same.turnId);
+      expect(opens()).toHaveLength(1);
+
+      for (const [index, call] of [funnelCall("list_bots"), funnelCall("list_triggers", { x: 1 })].entries()) {
+        process.env.FAKE_ACP_PERMISSION_TOOL_CALL = call;
+        await instance.adapter.stopAll();
+        const asked = await turn(`other ${index}`);
+        const reopened = await recorder.until((e) => e.type === "request.opened" && e.turnId === asked.turnId);
+        await instance.adapter.respondToRequest("t-funnel-always", (reopened as { requestId: string }).requestId, { behavior: "deny" });
+        await recorder.until((e) => e.type === "turn.completed" && e.turnId === asked.turnId);
+        expect(opens()).toHaveLength(2 + index);
+      }
+    });
+
+    it.each([
+      ["names no catalog tool", funnelCall("made_up")],
+      ["has no input", JSON.stringify({ kind: "other", title: "mcp__agents__use_tool" })],
+    ])("never sends the agent's allow_always for a bridged use_tool that %s", async (_case, call) => {
+      process.env.FAKE_ACP_ALLOW_ALWAYS = "1";
+      const answer = join(scratch, "funnel-unresolved.txt");
+      process.env.FAKE_ACP_PERMISSION_ANSWER = answer;
+      process.env.FAKE_ACP_PERMISSION_TOOL_CALL = call;
+      await create(GeminiAgentDriver, "permission");
+      await instance.adapter.sendTurn({ threadId: "t-funnel-unresolved", text: "go", approvalMode: "ask", integrations: { agents: bridged } });
+      const opened = await recorder.until((e) => e.type === "request.opened");
+      await instance.adapter.respondToRequest("t-funnel-unresolved", (opened as { requestId: string }).requestId, { behavior: "allow", always: true });
+      await recorder.until((e) => e.type === "turn.completed");
+      expect(readFileSync(answer, "utf8")).toBe("allow-once");
+    });
+
+    it("leaves an unbridged use_tool as it was", async () => {
+      process.env.FAKE_ACP_ALLOW_ALWAYS = "1";
+      const answer = join(scratch, "funnel-unbridged.txt");
+      process.env.FAKE_ACP_PERMISSION_ANSWER = answer;
+      process.env.FAKE_ACP_PERMISSION_TOOL_CALL = funnelCall("list_triggers");
+      await create(GeminiAgentDriver, "permission");
+      await instance.adapter.sendTurn({ threadId: "t-funnel-plain", text: "go", approvalMode: "ask", integrations: { agents: { ...bridged, env: {} } } });
+      const opened = await recorder.until((e) => e.type === "request.opened");
+      expect(opened).toMatchObject({ tool: "mcp__agents__use_tool" });
+      await instance.adapter.respondToRequest("t-funnel-plain", (opened as { requestId: string }).requestId, { behavior: "allow", always: true });
+      await recorder.until((e) => e.type === "turn.completed");
+      expect(readFileSync(answer, "utf8")).toBe("allow-always");
+    });
+  });
+
   it.each(["grok-4.7", "grok-4.6", "grok-4.5", "local-model"])(
     "keeps native Grok Auto when selecting and resuming %s",
     async (model) => {
