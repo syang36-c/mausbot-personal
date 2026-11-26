@@ -1624,4 +1624,66 @@ describe("Antigravity driver over shared ACP", () => {
     });
     expect(await recorder.until((event) => event.type === "turn.completed")).toMatchObject({ ok: true });
   });
+  describe("a real agy MCP permission request", () => {
+    const options = JSON.stringify([{ optionId: "allow", kind: "allow_once", name: "Allow" }, { optionId: "deny", kind: "reject_once", name: "Deny" }]);
+    const mcpCall = (toolName: string, args: Record<string, unknown>) => JSON.stringify({
+      kind: "execute", title: `MCP Tool ${toolName}`, rawInput: { ServerName: "agents", ToolName: toolName, Arguments: args },
+    });
+    const start = async (toolCall: string, answer?: string) => {
+      ensureDirs();
+      const fake = fakeRuntime();
+      const instanceId = "antigravity-mcp-permission";
+      const tokenDirectory = join(antigravityProfileDirectory(instanceId), "antigravity-acp");
+      mkdirSync(tokenDirectory, { recursive: true });
+      writeFileSync(join(tokenDirectory, "acp_token.json"), "{}", { mode: 0o600 });
+      instance = await AntigravityDriver.create({
+        instanceId,
+        displayName: undefined,
+        environment: {
+          FAKE_ACP_MODE: "permission",
+          FAKE_ACP_AUTH_METHOD: "oauth-personal",
+          FAKE_ACP_MODELS: "gemini-3.8-flash-high",
+          FAKE_ACP_MODES: "default,yolo",
+          FAKE_ACP_PERMISSION_OPTIONS: options,
+          FAKE_ACP_PERMISSION_TOOL_CALL: toolCall,
+          ...(answer ? { FAKE_ACP_PERMISSION_ANSWER: answer } : {}),
+        },
+        enabled: true,
+        config: { cli: fake.executable, fullAuto: false },
+      });
+      recorder = recordEvents(instance.adapter);
+      return fake;
+    };
+    const bridged = { command: "node", args: ["/fixture/agents-proxy.mjs"], env: { OMB_AGENTS_TOOL_BRIDGE: "1" } };
+
+    it("shows the inner tool of a bridged use_tool and does not ask again for the same operation", async () => {
+      const answerDirectory = mkdtempSync(join(tmpdir(), "agy-mcp-answer-"));
+      scratch.push(answerDirectory);
+      const answer = join(answerDirectory, "answer.txt");
+      const fake = await start(mcpCall("use_tool", { name: "list_triggers", arguments: {} }), answer);
+      const turn = (text: string) => instance!.adapter.sendTurn({ threadId: "t-agy-mcp", text, cwd: fake.directory, approvalMode: "ask", resumeCursor: "fake-acp-session", integrations: { agents: bridged } });
+      await turn("go");
+      const opened = await recorder!.until((event) => event.type === "request.opened");
+      expect(opened).toMatchObject({ tool: "mcp__agents__list_triggers", summary: "mcp__agents__list_triggers" });
+      expect((opened as { command?: unknown }).command).toBeUndefined();
+      await instance!.adapter.respondToRequest("t-agy-mcp", (opened as { requestId: string }).requestId, { behavior: "allow", always: true });
+      await recorder!.until((event) => event.type === "turn.completed");
+      expect(readFileSync(answer, "utf8")).toBe("allow");
+      const again = await turn("again");
+      await recorder!.until((event) => event.type === "turn.completed" && event.turnId === again.turnId);
+      expect(recorder!.events.filter((event) => event.type === "request.opened")).toHaveLength(1);
+    });
+
+    it.each([
+      [mcpCall("list_bots", {}), "mcp__agents__list_bots"],
+      [JSON.stringify({ kind: "execute", title: "Truncated command preview", rawInput: { CommandLine: "pwd" } }), "shell"],
+    ])("names an unbridged request %#", async (toolCall, tool) => {
+      const fake = await start(toolCall);
+      await instance!.adapter.sendTurn({ threadId: "t-agy-plain", text: "go", cwd: fake.directory, approvalMode: "ask" });
+      const opened = await recorder!.until((event) => event.type === "request.opened");
+      expect(opened).toMatchObject({ tool });
+      await instance!.adapter.respondToRequest("t-agy-plain", (opened as { requestId: string }).requestId, { behavior: "deny" });
+      await recorder!.until((event) => event.type === "turn.completed");
+    });
+  });
 });

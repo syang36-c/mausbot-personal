@@ -172,6 +172,15 @@ function nativeDiscoveryError(instanceId: string, error: unknown): unknown {
   return error instanceof Error && /timed out/iu.test(error.message) ? new AcpDiscoveryTimeoutError(error.message) : error;
 }
 
+/** agy 1.5.18 asks to run an MCP tool as an `execute` request titled `MCP Tool <ToolName>`, with the server and the tool's
+ * arguments in its input. It is renamed to the `mcp__<server>__<tool>` card that every other engine's MCP call gets. */
+export function antigravityPermissionRequest(params: Record<string, any>): Record<string, any> {
+  const toolCall = params.toolCall ?? {};
+  const { ServerName: server, ToolName: tool, Arguments: args } = toolCall.rawInput ?? {};
+  if (toolCall.kind !== "execute" || typeof server !== "string" || typeof tool !== "string" || toolCall.title !== `MCP Tool ${tool}`) return params;
+  return { ...params, toolCall: { ...toolCall, kind: "other", title: `mcp__${server}__${tool}`, rawInput: args ?? {} } };
+}
+
 const support: AcpSupport = {
   driverKind: "antigravityAgent",
   // Named for what people look for: Google moved personal Gemini subscriptions (free, AI Pro, AI Ultra) from Gemini CLI to Antigravity on 2026-06-18.
@@ -210,6 +219,7 @@ const support: AcpSupport = {
     failure: (line) => antigravityHarnessLimit(support.displayName, line),
   },
   clientFileSystem: true,
+  permissionRequest: antigravityPermissionRequest,
   // Only the native CLI takes them; agy_acp_server keeps its stdio proxies.
   ownMcpOverHttp: "advertised",
   takesUnadvertisedHttpMcp: antigravityCliTakesHttpMcp,
