@@ -149,6 +149,7 @@ test("starting the phone link checks a stored address first and waits on it only
     companionLaunchGeneration: 0,
     startCompanion: async () => ({ enabled: true }),
     companionLaunchOptions: () => ({}),
+    ownerCompanionUrl: null,
     rememberCompanionRoute: async (route, on) => { if (on) routesOn.add(route); },
     phoneLinkRoutes: { touched: () => {} },
     companionRouteOn: (route) => routesOn.has(route),
