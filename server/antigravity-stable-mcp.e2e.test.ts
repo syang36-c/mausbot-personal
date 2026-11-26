@@ -11,7 +11,7 @@ import { waitForExit } from "./testing/cleanup.ts";
 // Not the default account, whose profile is the home folder of whichever process reads it.
 const antigravity = { instanceId: "antigravity-work", model: "gemini-3.8-flash" };
 
-it("an Antigravity conversation hands its engine the same MCP servers after a stop and after a restart", async () => {
+it("an Antigravity conversation hands its engine the same MCP servers after a stop, a changed approval level and a restart", async () => {
   const fixture = await launchVerificationServer();
   const { dataDir, url, logPath } = fixture.info;
   let server: ChildProcess | undefined;
@@ -95,10 +95,13 @@ it("an Antigravity conversation hands its engine the same MCP servers after a st
     await control("wait", "--bot", bot.id, "--task", threadId, "--timeout", "60");
     writeFileSync(gate, "open");
     await turn("Third message, after the stop");
+    // A changed level is not a changed bearer, which agy 1.5.18 would keep as a second copy of every server.
+    await api("PATCH", `/api/bots/${bot.id}`, { approvalMode: "ask", applyToAllThreads: true });
+    await turn("Fourth message, after the approval level changed");
 
     await waitForExit(server, { signal: "SIGTERM" });
     await startServer();
-    await turn("Fourth message, after a restart");
+    await turn("Fifth message, after a restart");
 
     // The model list is read in a session of its own, with no servers.
     const entries = recorded().filter((entry) => Array.isArray(entry.mcpServers) && entry.mcpServers.length > 0);

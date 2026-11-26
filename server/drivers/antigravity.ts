@@ -235,6 +235,9 @@ const support: AcpSupport = {
   // agy 1.5.18 keeps a resumed session's earlier registration of a server whose URL, headers or environment changed and
   // adds it again as <name>_<hash>; every copy's tools share one tool budget, and what passes it is disabled.
   stableMcpBearers: true,
+  // It also adds every server again when a session is resumed in the process that already holds it (a changed approval
+  // level), and the earlier copies then refuse their calls: such a turn starts in a new process.
+  restartOnMcpChange: true,
   clientReadRoots: (turn) => (turn.skillFiles ?? []).map(dirname),
   sanitizeToolPayload: true,
   updateFilter: antigravityUpdateFilter,

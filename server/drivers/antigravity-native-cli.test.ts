@@ -534,16 +534,19 @@ describe.skipIf(WINDOWS)("a native CLI set as the engine's own path", () => {
     const byName = Object.fromEntries(sent.map((server) => [server.name, server])) as Record<string, { command?: string; args?: string[]; env?: Array<{ name: string; value: string }> }>;
     if (own === "url") {
       expect(byName.agents).toMatchObject({ type: "http", url: `${harness}/api/internal/mcp-http/agents` });
-      expect(byName.browser).toEqual({ type: "http", name: "browser", url: `${harness}/api/internal/mcp-http/browser`, headers: [{ name: "authorization", value: "Bearer synthetic-browser-capability" }] });
+      expect(byName.browser).toEqual({ type: "http", name: "browser", url: `${harness}/api/internal/mcp-http/browser`, headers: [{ name: "authorization", value: "Bearer synthetic-browser-capability" }, { name: "x-omb-tool-bytes", value: "12000" }] });
     } else {
       expect(byName.agents).toMatchObject({ command: process.execPath, args: agents.args });
       expect(byName.browser).toMatchObject({ command: process.execPath, args: browser.args });
     }
-    expect(byName.composio).toMatchObject({ command: process.execPath, args: composio.args });
-    expect(byName.notes!.command).toBe(process.execPath);
-    expect(byName.notes!.args![0]).toContain("mcp-gate");
-    const upstream = JSON.parse(byName.notes!.env!.find((entry) => entry.name === "OMB_GATE_UPSTREAM")!.value) as { command: string; args: string[]; env: Record<string, string> };
-    expect(upstream).toEqual({ command: process.execPath, args: notes.args, env: {} });
+    // Connected apps and the person's server each list within their share of the turn's tool bytes, through the gate.
+    for (const [gated, launch] of [["composio", composio], ["notes", notes]] as const) {
+      expect(byName[gated]!.command).toBe(process.execPath);
+      expect(byName[gated]!.args![0]).toContain("mcp-gate");
+      const env = Object.fromEntries(byName[gated]!.env!.map((entry) => [entry.name, entry.value]));
+      expect(JSON.parse(env.OMB_GATE_UPSTREAM!)).toMatchObject({ command: launch.command, args: launch.args });
+      expect(env.OMB_TOOL_BYTES).toBe("4000");
+    }
   }, 90_000);
 
   it("fails closed when the CLI does not confirm default mode", async () => {
@@ -584,7 +587,7 @@ describe.skipIf(WINDOWS)("a native CLI set as the engine's own path", () => {
       resumeCursor ??= (recorder.events.find((event) => event.type === "session.started") as { sessionId: string }).sessionId;
       return JSON.parse(readFileSync(`${fake.dump}.prompt.json`, "utf8")) as Array<{ type: string; text: string }>;
     };
-    const setups = () => readFileSync(rpc, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { method: string; cwd: string; sessionId?: string; meta?: unknown })
+    const setups = () => readFileSync(rpc, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { pid: number; method: string; cwd: string; sessionId?: string; meta?: unknown })
       .filter((call) => call.cwd === realpathSync(fake.directory) && (call.method === "session/new" || call.method === "session/resume"));
     return { send, setups, sessionId: () => resumeCursor };
   }
@@ -608,6 +611,8 @@ describe.skipIf(WINDOWS)("a native CLI set as the engine's own path", () => {
     expect(thread.setups().at(-1)).toEqual(expect.objectContaining({
       method: "session/resume", sessionId: thread.sessionId(), meta: { antigravity: { systemPrompt: { append: revised } } },
     }));
+    // agy 1.5.18 adds every MCP server again as <name>_<hash> when a session is resumed in the process that holds it.
+    expect(thread.setups().at(-1)!.pid, "the resume runs in a new process").not.toBe(thread.setups()[0]!.pid);
   }, 90_000);
 
   it("keeps the system prompt in the text for a CLI that does not say it takes one", async () => {

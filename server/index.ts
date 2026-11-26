@@ -1664,7 +1664,10 @@ let stableBearerKeyHeld: Buffer | undefined;
 function derivedBearer(instanceId: string | undefined, threadId: string, slot: string, grants: string): string | undefined {
   if (!instanceId || registry.get(instanceId)?.adapter.capabilities.stableMcpBearers !== true) return undefined;
   stableBearerKeyHeld ??= stableBearerKey(DATA_DIR);
-  return stableBearer(stableBearerKeyHeld, threadId, slot, grants);
+  // Not the approval level: a changed one would be a changed bearer, which such an engine keeps as a second copy of every
+  // server. The level is enforced from the turn's capability, not from the bearer's text.
+  const { approval: _level, ...stable } = JSON.parse(grants) as Record<string, unknown>;
+  return stableBearer(stableBearerKeyHeld, threadId, slot, JSON.stringify(stable));
 }
 
 function sessionBearer(capability: Omit<InternalCapability, "orphanExpiresAt">): string {
