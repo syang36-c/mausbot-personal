@@ -764,7 +764,7 @@ export function containerRunArgs(
   const common = ["run", "-d", "--name", target.containerName];
   if (runtime === "podman") {
     // The supervisor starts as namespace-root then drops to cua (1000); keep-id preserves the host workspace owner instead of :U chown.
-    common.push("--userns", "keep-id:uid=1000,gid=1000", "--user", "0:0");
+    common.push("--userns", "keep-id:uid=1000,gid=1000", "--user", "0:0", ...loopbackProxyNetworkArgs(runtime, desktop.platform));
   }
   common.push(
     "--label",
@@ -833,16 +833,34 @@ async function ensureVmWorkspace(platform: NodeJS.Platform, target: LocalVmTarge
   });
 }
 
+const PROXY_VARIABLES = ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"];
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/** Podman 4+ hands the host's proxy variables to every build step and container, where the host's loopback is out of
+ *  reach. pasta forwards only the proxy's port to it: the rest of the host's loopback stays closed, since this server
+ *  trusts loopback callers as the owner. */
+export function loopbackProxyNetworkArgs(runtime: Runtime, platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (runtime !== "podman" || platform !== "linux") return [];
+  const ports = new Set<string>();
+  for (const name of PROXY_VARIABLES) {
+    const value = env[name];
+    if (!value) continue;
+    const url = URL.parse(value.includes("://") ? value : `http://${value}`);
+    if (url && LOOPBACK_HOSTS.has(url.hostname) && url.port) ports.add(url.port);
+  }
+  return ports.size ? ["--network", `pasta:${[...ports].flatMap((port) => ["-T", port]).join(",")}`] : [];
+}
+
 function baseImagePullArgs(runtime: Runtime): string[] {
   return runtime === "container" ? ["image", "pull", BASE_IMAGE] : ["pull", BASE_IMAGE];
 }
 
-async function prepareManagedImage(runtime: Runtime, runner: CommandRunner): Promise<void> {
+async function prepareManagedImage(runtime: Runtime, runner: CommandRunner, platform: NodeJS.Platform): Promise<void> {
   await runner(runtime, baseImagePullArgs(runtime), 10 * 60_000);
   const context = await mkdtemp(join(tmpdir(), "openmausbot-cua-image-"));
   try {
     await writeFile(join(context, "Dockerfile"), managedImageDockerfile(), { mode: 0o600 });
-    await runner(runtime, ["build", ...(runtime === "container" ? [] : ["--force-rm"]), "-t", IMAGE, context], 10 * 60_000); // the legacy builder keeps a failed step's container without --force-rm
+    await runner(runtime, ["build", ...(runtime === "container" ? [] : ["--force-rm"]), ...loopbackProxyNetworkArgs(runtime, platform), "-t", IMAGE, context], 10 * 60_000); // the legacy builder keeps a failed step's container without --force-rm
   } finally {
     await rm(context, { recursive: true, force: true });
   }
@@ -887,7 +905,7 @@ export async function containerComputerAction(
   }
 
   if (action === "pull") {
-    await prepareManagedImage(runtime, runner);
+    await prepareManagedImage(runtime, runner, platform);
   } else {
     if (action === "run") await ensureVmWorkspace(platform, target, runtime);
     if (action === "start" && runtime !== "container") {

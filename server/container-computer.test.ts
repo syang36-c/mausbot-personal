@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  loopbackProxyNetworkArgs,
   BASE_IMAGE,
   BASE_IMAGE_DIGEST,
   BASE_IMAGE_LABEL,
@@ -1532,5 +1533,21 @@ describe("Local VM resume safety", () => {
     expect((await containerComputerStatus(fake.run, "linux")).resumable).toBe(false);
     await expect(containerComputerAction("start", fake.run, "linux")).rejects.toThrow();
     expect(fake.calls).not.toContain(`docker start ${CONTAINER}`);
+  });
+});
+
+describe("a proxy on the host's loopback", () => {
+  it("reaches a Podman desktop on Linux through its port alone", () => {
+    expect(loopbackProxyNetworkArgs("podman", "linux", { http_proxy: "http://127.0.0.1:7897", HTTPS_PROXY: "127.0.0.1:7897", all_proxy: "socks5://localhost:7898" }))
+      .toEqual(["--network", "pasta:-T,7897,-T,7898"]);
+    expect(loopbackProxyNetworkArgs("podman", "linux", { https_proxy: "http://[::1]:3128" })).toEqual(["--network", "pasta:-T,3128"]);
+  });
+
+  it("leaves the network alone for a remote proxy, no proxy, a malformed one, or another runtime or host", () => {
+    expect(loopbackProxyNetworkArgs("podman", "linux", { http_proxy: "http://10.0.0.5:8080" })).toEqual([]);
+    expect(loopbackProxyNetworkArgs("podman", "linux", {})).toEqual([]);
+    expect(loopbackProxyNetworkArgs("podman", "linux", { http_proxy: "http://127.0.0.1", https_proxy: "::not a url::" })).toEqual([]);
+    expect(loopbackProxyNetworkArgs("docker", "linux", { http_proxy: "http://127.0.0.1:7897" })).toEqual([]);
+    expect(loopbackProxyNetworkArgs("podman", "win32", { http_proxy: "http://127.0.0.1:7897" })).toEqual([]);
   });
 });
