@@ -539,6 +539,12 @@ export class ToolDirectory {
     return guidance(outline(kept));
   }
 
+  async route(name: string, args: unknown): Promise<{ name: string; arguments: Json } | { answer: DirectoryResult } | undefined> {
+    if (name === SEARCH_TOOL) return { answer: await this.search(args) };
+    if (name === DESCRIBE_TOOL) return { answer: this.describe(args) };
+    return name === CALL_TOOL ? this.call(args) : undefined;
+  }
+
   call(args: unknown): { name: string; arguments: Json } | { answer: DirectoryResult } {
     const name = isRecord(args) ? args.name : undefined;
     const input = isRecord(args) ? args.arguments : undefined;

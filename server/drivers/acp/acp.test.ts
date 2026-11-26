@@ -74,6 +74,7 @@ const EnvPolicyDriver = createAcpDriver({
 
 /** A CLI that needs a newer Node.js than any there is, and one that runs on every Node.js. */
 const NodeTooOldDriver = createAcpDriver({ ...SELECT_MODEL_SUPPORT, driverKind: "nodeTooOldTest", selectModel: undefined, minNodeVersion: "999.0.0" });
+const ByteBudgetDriver = createAcpDriver({ ...SELECT_MODEL_SUPPORT, driverKind: "byteBudgetTest", selectModel: undefined, toolByteBudget: 44_000 });
 const NodeOkDriver = createAcpDriver({ ...SELECT_MODEL_SUPPORT, driverKind: "nodeOkTest", selectModel: undefined, minNodeVersion: "1.0.0" });
 
 const AsyncAuthDriver = createAcpDriver({
@@ -1471,6 +1472,34 @@ describe("ACP turns (fake CLI)", () => {
     expect(instance.adapter.capabilities.customMcp).toBe(true);
   });
 
+  describe("tool byte budget of an engine's session", () => {
+    const harness = "http://127.0.0.1:8799";
+    const integrations = {
+      agents: { command: process.execPath, args: ["/app/dist-server/drivers/agents-proxy.js"], env: { OMB_HARNESS_URL: harness, OMB_COMMS_TOKEN: "agents-capability", OMB_BOT_ID: "chief", OMB_THREAD_ID: "t-bytes" } },
+      browser: { command: process.execPath, args: ["/app/dist-server/harness-mcp-proxy.js", "browser"], env: { OMB_HARNESS_URL: harness, OMB_MCP_TOKEN_BROWSER: "synthetic-browser-capability" } },
+    };
+    const sentBytes = async (driver: typeof GrokAgentDriver) => {
+      await create(driver);
+      const dump = join(scratch, "bytes-dump.json");
+      process.env.FAKE_ACP_DUMP = dump;
+      await instance.adapter.sendTurn({ threadId: "t-bytes", text: "go", integrations });
+      expect(await recorder.until((event) => event.type === "turn.completed")).toMatchObject({ ok: true });
+      const sent = JSON.parse(readFileSync(`${dump}.mcp.json`, "utf8")) as Array<{ name: string; env?: Array<{ name: string; value: string }>; headers?: Array<{ name: string; value: string }> }>;
+      return new Map(sent.map((server) => [server.name, [...(server.env ?? []), ...(server.headers ?? [])].find((entry) => entry.name === "OMB_TOOL_BYTES" || entry.name === "x-omb-tool-bytes")?.value]));
+    };
+
+    it("gives every server of a Gemini session a share, the browser's being 12000", async () => {
+      const bytes = await sentBytes(GeminiAgentDriver);
+      expect([...bytes.keys()]).toEqual(["agents", "browser"]);
+      expect(bytes.get("browser")).toBe("12000");
+      expect(bytes.get("agents")).toBeDefined();
+    });
+
+    it("gives a Kimi session no share", async () => {
+      expect([...(await sentBytes(KimiAgentDriver)).values()]).toEqual([undefined, undefined]);
+    });
+  });
+
   const remoteServers = {
     docs: { type: "http" as const, url: "https://docs.example/mcp", headers: { Authorization: "Bearer tok-docs" } },
     legacy: { type: "sse" as const, url: "https://old.example/sse", headers: {} },
@@ -2100,6 +2129,96 @@ describe("ACP turns (fake CLI)", () => {
       await instance.adapter.respondToRequest("t-funnel-unresolved", (opened as { requestId: string }).requestId, { behavior: "allow", always: true });
       await recorder.until((e) => e.type === "turn.completed");
       expect(readFileSync(answer, "utf8")).toBe("allow-once");
+    });
+
+    describe("through call_tool of a server with a byte budget", () => {
+      const callTool = (name: string, args: Record<string, unknown> = {}) =>
+        JSON.stringify({ kind: "other", title: "mcp__notes__call_tool", rawInput: { name, arguments: args } });
+
+      it("shows the inner tool and remembers only the exact operation", async () => {
+        process.env.FAKE_ACP_ALLOW_ALWAYS = "1";
+        const answer = join(scratch, "call-tool-answer.txt");
+        process.env.FAKE_ACP_PERMISSION_ANSWER = answer;
+        process.env.FAKE_ACP_PERMISSION_TOOL_CALL = callTool("payments_create", { amount: 5 });
+        await create(ByteBudgetDriver, "permission");
+        const turn = (text: string) => instance.adapter.sendTurn({ threadId: "t-call-tool", text, approvalMode: "ask", resumeCursor: "fake-acp-session" });
+        await turn("go");
+        const opened = await recorder.until((e) => e.type === "request.opened");
+        expect(opened).toMatchObject({ tool: "mcp__notes__payments_create" });
+        await instance.adapter.respondToRequest("t-call-tool", (opened as { requestId: string }).requestId, { behavior: "allow", always: true });
+        await recorder.until((e) => e.type === "turn.completed");
+        expect(readFileSync(answer, "utf8")).toBe("allow-once");
+
+        process.env.FAKE_ACP_PERMISSION_TOOL_CALL = callTool("payments_list", { amount: 5 });
+        await instance.adapter.stopAll();
+        const other = await turn("other");
+        const reopened = await recorder.until((e) => e.type === "request.opened" && e.turnId === other.turnId);
+        await instance.adapter.respondToRequest("t-call-tool", (reopened as { requestId: string }).requestId, { behavior: "deny" });
+        await recorder.until((e) => e.type === "turn.completed" && e.turnId === other.turnId);
+        expect(recorder.events.filter((e) => e.type === "request.opened")).toHaveLength(2);
+      });
+
+      it("leaves call_tool alone when the server has no byte budget", async () => {
+        process.env.FAKE_ACP_ALLOW_ALWAYS = "1";
+        const answer = join(scratch, "call-tool-plain.txt");
+        process.env.FAKE_ACP_PERMISSION_ANSWER = answer;
+        process.env.FAKE_ACP_PERMISSION_TOOL_CALL = callTool("payments_create", { amount: 5 });
+        await create(SelectModelDriver, "permission");
+        await instance.adapter.sendTurn({ threadId: "t-call-tool-plain", text: "go", approvalMode: "ask" });
+        const opened = await recorder.until((e) => e.type === "request.opened");
+        expect(opened).toMatchObject({ tool: "mcp__notes__call_tool" });
+        await instance.adapter.respondToRequest("t-call-tool-plain", (opened as { requestId: string }).requestId, { behavior: "allow", always: true });
+        await recorder.until((e) => e.type === "turn.completed");
+        expect(readFileSync(answer, "utf8")).toBe("allow-always");
+      });
+    });
+
+    describe("a Gemini CLI MCP permission request", () => {
+      const geminiRequest = (toolName: string) =>
+        JSON.stringify({ kind: "other", title: `${toolName} (notes MCP Server)`, _meta: { "gemini-cli": { mcp: { server_name: "notes", tool_name: toolName } } } });
+      const options = [
+        { optionId: "proceed_always_server", kind: "allow_always" },
+        { optionId: "proceed_always_tool", kind: "allow_always" },
+        { optionId: "proceed_once", kind: "allow_once" },
+        { optionId: "cancel", kind: "reject_once" },
+      ];
+      const ask = async (call: string, label: string) => {
+        process.env.FAKE_ACP_PERMISSION_OPTIONS = JSON.stringify(options);
+        const answer = join(scratch, `${label}-answer.txt`);
+        process.env.FAKE_ACP_PERMISSION_ANSWER = answer;
+        process.env.FAKE_ACP_PERMISSION_TOOL_CALL = call;
+        await create(GeminiAgentDriver, "permission");
+        const turn = (text: string) => instance.adapter.sendTurn({ threadId: label, text, approvalMode: "ask", resumeCursor: "fake-acp-session" });
+        await turn("go");
+        const opened = await recorder.until((e) => e.type === "request.opened");
+        return { opened, answer, turn, respond: (always: boolean) => instance.adapter.respondToRequest(label, (opened as { requestId: string }).requestId, { behavior: "allow", always }) };
+      };
+
+      it("names the MCP tool and never sends allow_always for call_tool", async () => {
+        const { opened, answer, turn, respond } = await ask(geminiRequest("call_tool"), "t-gemini-call-tool");
+        expect(opened).toMatchObject({ tool: "mcp__notes__call_tool" });
+        await respond(true);
+        await recorder.until((e) => e.type === "turn.completed");
+        expect(readFileSync(answer, "utf8")).toBe("proceed_once");
+        await instance.adapter.stopAll();
+        await turn("again");
+        await recorder.until((e) => e.type === "request.opened" && e.requestId !== (opened as { requestId: string }).requestId);
+      });
+
+      it("keeps the server-wide grant for a tool it recognises", async () => {
+        const { opened, answer, respond } = await ask(geminiRequest("read_note"), "t-gemini-read");
+        expect(opened).toMatchObject({ tool: "mcp__notes__read_note" });
+        await respond(true);
+        await recorder.until((e) => e.type === "turn.completed");
+        expect(readFileSync(answer, "utf8")).toBe("proceed_always_server");
+      });
+
+      it("calls a shell request shell", async () => {
+        const { opened, respond } = await ask(JSON.stringify({ kind: "execute", title: "ls", rawInput: { command: "ls" } }), "t-gemini-shell");
+        expect(opened).toMatchObject({ tool: "shell" });
+        await respond(false);
+        await recorder.until((e) => e.type === "turn.completed");
+      });
     });
 
     it("leaves an unbridged use_tool as it was", async () => {

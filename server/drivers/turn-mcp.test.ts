@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SendTurnInput } from "../contracts.ts";
 import { SPAWNED_PROXIES } from "../proxy-paths.ts";
 import { AGENTS_ENV_HEADER } from "../routes/own-mcp-http-path.ts";
+import { TOOL_BYTES_ENV, TOOL_BYTES_HEADER } from "../tool-byte-budget.ts";
 import { TOOL_LIMIT_ENV, TOOL_LIMIT_HEADER } from "../tool-count-limit.ts";
 import { TOOL_SCHEMA_PROFILE_ENV } from "../tool-schema-profile.ts";
 import { agentsToolList } from "./agents-mcp.ts";
@@ -120,6 +121,60 @@ describe("the MCP servers of a turn whose model takes a limited number of tools"
     for (const server of acpMcpServers(turn(), { http: true })) {
       expect(env(server)[TOOL_LIMIT_ENV]).toBeUndefined();
       expect(header(server, TOOL_LIMIT_HEADER)).toBeUndefined();
+    }
+  });
+});
+
+describe("the MCP servers of a turn whose engine takes a limited number of tool bytes", () => {
+  const BYTES = 44_000;
+  type Server = ReturnType<typeof acpMcpServers>[number];
+  const env = (server: Server) => Object.fromEntries(("env" in server ? server.env : []).map(({ name, value }) => [name, value]));
+  const header = (server: Server, name: string) => ("headers" in server ? server.headers : []).find((entry) => entry.name === name)?.value;
+  const connected = (users: string[]) => {
+    const base = turn();
+    return { ...base, integrations: {
+      agents: { ...base.integrations!.agents!, env: { ...base.integrations!.agents!.env, OMB_AGENTS_TOOL_BRIDGE: "1" } },
+      composio: { command: "node", args: ["/app/dist-server/connector-proxy.js"], env: { OMB_CONNECTOR_TOKEN: "t" } },
+      browser: base.integrations!.browser,
+      custom: Object.fromEntries(users.map((name) => [name, { command: "npx", args: ["-y", `${name}-mcp`], env: {} }])),
+    } } as SendTurnInput;
+  };
+  const named = (servers: Server[], name: string) => servers.find((server) => server.name === name)!;
+  const agentsEnv = (server: Server) => JSON.parse(Buffer.from(header(server, AGENTS_ENV_HEADER)!, "base64url").toString("utf8")) as Record<string, string>;
+
+  it("gives each server a byte share next to its tool count, the outermost layer holding both", () => {
+    const servers = acpMcpServers(connected(["notes"]), { http: true, engine: "antigravityAgent", toolBytes: BYTES, toolBudget: 96 });
+    expect(header(named(servers, "browser"), TOOL_BYTES_HEADER)).toBe("12000");
+    expect(agentsEnv(named(servers, "agents"))[TOOL_BYTES_ENV]).toBeDefined();
+    for (const name of ["composio", "notes"]) {
+      const server = named(servers, name);
+      expect((server as { args: string[] }).args).toEqual([SPAWNED_PROXIES.mcpGate]);
+      expect(env(server)[TOOL_LIMIT_ENV]).toBeDefined();
+      expect(env(server)[TOOL_BYTES_ENV]).toBe("4000");
+      expect(JSON.parse(env(server).OMB_GATE_UPSTREAM!).env[TOOL_BYTES_ENV]).toBeUndefined();
+    }
+  });
+
+  it("keeps the own servers' shares as the person's servers come and go, and writes no tool count without a budget", () => {
+    const run = (users: string[]) => acpMcpServers(connected(users), { http: true, engine: "antigravityAgent", toolBytes: BYTES });
+    const few = run(["notes", "docs"]);
+    expect(header(named(few, "browser"), TOOL_BYTES_HEADER)).toBe("12000");
+    expect([env(named(few, "notes"))[TOOL_BYTES_ENV], env(named(few, "docs"))[TOOL_BYTES_ENV]]).toEqual(["4000", "4000"]);
+    const many = run(Array.from({ length: 10 }, (_, index) => `user${index}`));
+    expect(header(named(many, "browser"), TOOL_BYTES_HEADER)).toBe("12000");
+    for (const server of [...few, ...many]) {
+      expect(env(server)[TOOL_LIMIT_ENV]).toBeUndefined();
+      expect(header(server, TOOL_LIMIT_HEADER)).toBeUndefined();
+      if (server.name === "agents") expect(agentsEnv(server)[TOOL_LIMIT_ENV]).toBeUndefined();
+    }
+    expect(run(["notes", "docs"])).toEqual(few);
+  });
+
+  it("writes no byte share without a byte budget", () => {
+    for (const server of acpMcpServers(connected(["notes"]), { http: true, engine: "antigravityAgent", toolBudget: 96 })) {
+      expect(env(server)[TOOL_BYTES_ENV]).toBeUndefined();
+      expect(header(server, TOOL_BYTES_HEADER)).toBeUndefined();
+      if (server.name === "agents") expect(agentsEnv(server)[TOOL_BYTES_ENV]).toBeUndefined();
     }
   });
 });

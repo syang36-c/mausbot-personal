@@ -4,6 +4,8 @@ import { DATA_INSTRUCTIONS } from "./data/instructions.ts";
 import { EMAIL_INSTRUCTIONS } from "./email/instructions.ts";
 import { PHONE_INSTRUCTIONS, PHONE_RECOVERY } from "./phones/instructions.ts";
 import { HARNESS_PROXY_TIMEOUT_MS, HARNESS_PROXY_TIMEOUTS_MS } from "./harness-budget.ts";
+import { ToolDirectory, isDirectoryTool, type CatalogTool } from "./mcp-directory.ts";
+import { toolsWithinBytes } from "./tool-byte-budget.ts";
 import { capToolListResult } from "./tool-count-limit.ts";
 
 export const MAX_INPUT_BYTES = 1_048_576;
@@ -63,7 +65,7 @@ async function boundedJson(response: Response, name: string): Promise<unknown> {
 
 export async function harnessMcpRequest(
   frame: unknown,
-  connection: { url: string; token: string; kind: HarnessMcpKind; toolLimit?: number },
+  connection: { url: string; token: string; kind: HarnessMcpKind; toolLimit?: number; toolBytes?: number },
 ): Promise<unknown | undefined> {
   if (!frame || typeof frame !== "object" || Array.isArray(frame)) return failure(null, null, "Invalid request.", -32600);
   const message = frame as { id?: RpcId; jsonrpc?: unknown; method?: unknown; params?: unknown };
@@ -85,19 +87,34 @@ export async function harnessMcpRequest(
     if (!connection.token || url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
       throw new Error(`${name} connection is not configured. Start a new bot turn from OpenMausBot.`);
     }
-    const body = JSON.stringify({ method: message.method, params: message.params ?? {} });
-    if (Buffer.byteLength(body) > MAX_INPUT_BYTES) throw new Error(`${name} request exceeded the size limit.`);
-    const response = await fetch(new URL(`/api/internal/${connection.kind}/mcp`, url), {
-      method: "POST", redirect: "error",
-      headers: { "content-type": "application/json", authorization: `Bearer ${connection.token}` },
-      body, signal: AbortSignal.timeout(HARNESS_PROXY_TIMEOUTS_MS[connection.kind] ?? HARNESS_PROXY_TIMEOUT_MS),
-    });
-    const payload = await boundedJson(response, name) as { result?: unknown; error?: unknown };
-    if (!response.ok || !payload || typeof payload !== "object" || !Object.hasOwn(payload, "result")) {
-      throw new Error(typeof payload?.error === "string" ? payload.error.slice(0, 2_000) : `${name} server is unavailable. Start a new bot turn or try again.`);
+    const upstream = async (method: string, params: unknown): Promise<unknown> => {
+      const body = JSON.stringify({ method, params: params ?? {} });
+      if (Buffer.byteLength(body) > MAX_INPUT_BYTES) throw new Error(`${name} request exceeded the size limit.`);
+      const response = await fetch(new URL(`/api/internal/${connection.kind}/mcp`, url), {
+        method: "POST", redirect: "error",
+        headers: { "content-type": "application/json", authorization: `Bearer ${connection.token}` },
+        body, signal: AbortSignal.timeout(HARNESS_PROXY_TIMEOUTS_MS[connection.kind] ?? HARNESS_PROXY_TIMEOUT_MS),
+      });
+      const payload = await boundedJson(response, name) as { result?: unknown; error?: unknown };
+      if (!response.ok || !payload || typeof payload !== "object" || !Object.hasOwn(payload, "result")) {
+        throw new Error(typeof payload?.error === "string" ? payload.error.slice(0, 2_000) : `${name} server is unavailable. Start a new bot turn or try again.`);
+      }
+      return payload.result;
+    };
+    const catalog = async () => ((await upstream("tools/list", {})) as { tools?: CatalogTool[] }).tools ?? [];
+    const params = message.params as { name?: unknown; arguments?: unknown } | undefined;
+    if (message.method === "tools/call" && connection.toolBytes !== undefined && isDirectoryTool(params?.name)) {
+      const routed = await new ToolDirectory(await catalog()).route(params!.name as string, params!.arguments);
+      if (routed) return { jsonrpc: "2.0", id, result: "answer" in routed ? routed.answer : await upstream("tools/call", routed) };
     }
-    const result = message.method === "tools/list"
-      ? capToolListResult(payload.result, connection.toolLimit, (line) => console.warn(`[${connection.kind}] ${line}`)) : payload.result;
+    let result = await upstream(message.method, message.params);
+    if (message.method === "tools/list" && connection.toolBytes !== undefined && result && typeof result === "object" && Array.isArray((result as { tools?: unknown }).tools)) {
+      const { nextCursor: _next, ...rest } = result as { tools: CatalogTool[]; nextCursor?: unknown };
+      const within = toolsWithinBytes(rest.tools, connection.toolBytes, { server: connection.kind }, connection.toolLimit);
+      result = { ...(within.directory ? rest : result), tools: within.listed };
+    } else if (message.method === "tools/list") {
+      result = capToolListResult(result, connection.toolLimit, (line) => console.warn(`[${connection.kind}] ${line}`));
+    }
     return { jsonrpc: "2.0", id, result };
   } catch (error) {
     return failure(id, message.method, unansweredText(error, name, HARNESS_PROXY_TIMEOUTS_MS[connection.kind] ?? HARNESS_PROXY_TIMEOUT_MS) + RECOVERY[connection.kind]);

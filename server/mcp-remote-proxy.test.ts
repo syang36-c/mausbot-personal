@@ -19,6 +19,7 @@ import { createPageSchema } from "./testing/oversized-tool-schema.ts";
 import { whopLikeCatalog } from "./testing/whop-like-catalog.ts";
 import { schemaBytes, TOOL_SCHEMA_PROFILE_ENV } from "./tool-schema-profile.ts";
 import { TOOL_LIMIT_ENV } from "./tool-count-limit.ts";
+import { TOOL_BYTES_ENV, toolListBytes } from "./tool-byte-budget.ts";
 
 const TOKEN = "disposable-remote-fixture-token";
 type Frame = { id?: string | number; method?: string; params?: Record<string, unknown> };
@@ -439,6 +440,40 @@ describe("remote MCP tool directory", () => {
     start(mcpStdioServer(spec(fake.url))!, { ...process.env, [TOOL_LIMIT_ENV]: "1" });
     await initialize();
     expect((await request("tools/list")).result.tools).toEqual(tools.slice(0, 1));
+  });
+
+  describe("under a byte budget without a tool directory", () => {
+    const wide = Array.from({ length: 30 }, (_, index) => ({
+      name: `tool_${String(index).padStart(2, "0")}`,
+      description: "d".repeat(1000),
+      inputSchema: { type: "object" },
+    }));
+
+    it("lists a prefix and the directory tools within the budget, and lists everything without one", async () => {
+      fake = await startFakeHttpMcp({ tools: wide });
+      start(mcpStdioServer(spec(fake.url))!, { ...process.env, [TOOL_BYTES_ENV]: "8000" });
+      await initialize();
+      const listed = (await request("tools/list")).result.tools;
+      expect(listed.slice(-3).map((tool: { name: string }) => tool.name)).toEqual([SEARCH_TOOL, DESCRIBE_TOOL, CALL_TOOL]);
+      expect(toolListBytes(listed)).toBeLessThanOrEqual(8000);
+      child!.kill();
+      await once(child!, "close");
+
+      const unlimited = { ...process.env };
+      delete unlimited[TOOL_BYTES_ENV];
+      start(mcpStdioServer(spec(fake.url))!, unlimited);
+      await initialize();
+      expect((await request("tools/list")).result.tools).toEqual(wide);
+    });
+
+    it("forwards call_tool to the upstream tool it names", async () => {
+      fake = await startFakeHttpMcp({ tools: wide });
+      start(mcpStdioServer(spec(fake.url))!, { ...process.env, [TOOL_BYTES_ENV]: "8000" });
+      await initialize();
+      await request("tools/list");
+      expect((await call(CALL_TOOL, { name: "tool_29", arguments: { q: "x" } })).result.content[0].text).toBe("remote execution recorded");
+      expect(fake.calls).toEqual([{ name: "tool_29", arguments: { q: "x" } }]);
+    });
   });
 
   it("reads every page of a paginated catalog, once", async () => {

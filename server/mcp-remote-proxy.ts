@@ -29,6 +29,7 @@ import { APP_ONLY_REFUSAL, AppObserver, REMOTE_MCP_APPS_ENV, UI_EXTENSION, model
 import { lenientToolValidator, schemaProblems } from "./mcp-schema-validator.ts";
 import { fitToolListResult } from "./mcp-tool-schema.ts";
 import { toolSchemaProfileFromEnv } from "./tool-schema-profile.ts";
+import { toolBytesFromEnv, toolsWithinBytes } from "./tool-byte-budget.ts";
 import { capToolListResult, toolLimitFromEnv } from "./tool-count-limit.ts";
 import { readStdioLines } from "./stdio-lines.ts";
 import { APP_EXTENSION_KEY } from "../shared/app.ts";
@@ -112,6 +113,8 @@ const HANDSHAKE = observer?.mount.extension ? { extensions: { [APP_EXTENSION_KEY
 const appOnly = new Set<string>();
 const SCHEMA_PROFILE = toolSchemaProfileFromEnv(process.env);
 const TOOL_LIMIT = toolLimitFromEnv(process.env);
+const TOOL_BYTES = toolBytesFromEnv(process.env);
+const viaDirectory = directory !== undefined || TOOL_BYTES !== undefined;
 const logFit = (line: string) => { process.stderr.write(`mcp-remote-proxy: ${line}\n`); };
 
 const REMOTE_ERROR_CHARS = 1_000;
@@ -168,7 +171,7 @@ const client = new RemoteMcpClient(spec, {
   maxBytes: MAX_REMOTE_MCP_BYTES,
   ...(viaProxy ? { fetch: viaProxy } : {}),
   onNotification: (message) => {
-    if (directory && message.method === "notifications/tools/list_changed") {
+    if (viaDirectory && message.method === "notifications/tools/list_changed") {
       generation += 1;
       catalog = undefined;
       loading = undefined;
@@ -309,7 +312,8 @@ async function directed(message: Json, signal: AbortSignal): Promise<unknown> {
   if (message.method === "tools/list") {
     if (isRecord(message.params) && message.params.cursor !== undefined) throw new Refusal(-32602, "Invalid cursor");
     const { tools, searched } = await currentCatalog(signal);
-    return { tools: searched ? tools.listed(context) : tools.tools };
+    if (searched) return { tools: tools.listed(context) };
+    return { tools: TOOL_BYTES === undefined ? tools.tools : toolsWithinBytes(tools.tools, TOOL_BYTES, context, TOOL_LIMIT).listed };
   }
   if (message.method === "tools/call") return callTool(message.params, signal);
   return upstream(message.method as string, message.params, signal);
@@ -339,7 +343,7 @@ async function handle(message: Json): Promise<void> {
   const deadline = message.method !== "tools/call" ? 30_000 : directory ? 120_000 : undefined;
   const signal = deadline === undefined ? controller.signal : AbortSignal.any([controller.signal, AbortSignal.timeout(deadline)]);
   try {
-    const result = directory ? await directed(message, signal) : await upstream(message.method, message.params, signal);
+    const result = viaDirectory ? await directed(message, signal) : await upstream(message.method, message.params, signal);
     if (message.method === "initialize") initialized = true;
     send({ jsonrpc: "2.0", id: message.id, result: message.method === "tools/list" ? capToolListResult(fitToolListResult(result, SCHEMA_PROFILE, logFit), TOOL_LIMIT, logFit) : result });
   } catch (failure) {

@@ -9,7 +9,8 @@ import { callTool, capResult, toolCallContextFromEnv } from "./agents-call.ts";
 import { sendToolReceipt } from "./agents-timing.ts";
 import type { Json } from "./agents-client.ts";
 import { capToolListResult, toolLimitFromEnv } from "../tool-count-limit.ts";
-import { fitToolListForBudget, toolSchemaProfileFromEnv } from "../tool-schema-profile.ts";
+import { ToolDirectory, isDirectoryTool, type CatalogTool } from "../mcp-directory.ts";
+import { toolBytesFromEnv, toolsWithinBytes } from "../tool-byte-budget.ts";
 
 /** What the agents server lists for `env`, before any tool limit. */
 export function agentsToolList(env: NodeJS.ProcessEnv) {
@@ -22,7 +23,9 @@ export function agentsToolList(env: NodeJS.ProcessEnv) {
 export function agentsMcp(env: NodeJS.ProcessEnv): (msg: Json) => Promise<Json | undefined> {
   const { available, bridge, listed } = agentsToolList(env);
   const limit = toolLimitFromEnv(env);
-  const schemaProfile = toolSchemaProfileFromEnv(env);
+  const bytes = bridge ? undefined : toolBytesFromEnv(env);
+  const within = bytes === undefined ? undefined : toolsWithinBytes(listed as CatalogTool[], bytes, { server: "agents" }, limit);
+  const directory = within?.directory ?? (bytes === undefined ? undefined : new ToolDirectory(listed as CatalogTool[]));
   const context = toolCallContextFromEnv(env);
   const ok = (id: unknown, result: unknown): Json => ({ jsonrpc: "2.0", id, result } as Json);
   const rpcErr = (id: unknown, code: number, message: string): Json => ({ jsonrpc: "2.0", id, error: { code, message } } as Json);
@@ -45,9 +48,14 @@ export function agentsMcp(env: NodeJS.ProcessEnv): (msg: Json) => Promise<Json |
       case "ping":
         return ok(id, {});
       case "tools/list":
-        return ok(id, capToolListResult({ tools: fitToolListForBudget(listed as Array<{ name: string; inputSchema?: unknown }>, schemaProfile, (line) => console.warn(`[agents] ${line}`)) }, limit, (line) => console.warn(`[agents] ${line}`)));
+        return ok(id, within ? { tools: within.listed } : capToolListResult({ tools: listed }, limit, (line) => console.warn(`[agents] ${line}`)));
       case "tools/call": {
-        const called = { name: params.name as string, arguments: (params.arguments ?? {}) as Json };
+        let called = { name: params.name as string, arguments: (params.arguments ?? {}) as Json };
+        if (directory && isDirectoryTool(called.name)) {
+          const routed = await directory.route(called.name, called.arguments);
+          if (routed && "answer" in routed) return ok(id, routed.answer);
+          if (routed) called = routed;
+        }
         // Security: past the bridge a use_tool call is a direct call: same unknown-tool check, callTool and result bounds.
         const bridged = bridge ? await bridge.route(called.name, called.arguments) : undefined;
         if (bridged && "answer" in bridged) return textResult(id, bridged.answer.text, bridged.answer.isError);

@@ -8,6 +8,7 @@ import { AGENTS_ENV_HEADER, OWN_MCP_HTTP_PATH } from "../routes/own-mcp-http-pat
 import { TOOL_SCHEMA_PROFILE_ENV, toolSchemaProfileFor, type ToolSchemaProfileId } from "../tool-schema-profile.ts";
 import { AGENTS_MCP_ENV } from "./agents-mcp-env.ts";
 import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
+import { TOOL_BYTES_ENV, TOOL_BYTES_HEADER, shareToolBytes, toolListBytes } from "../tool-byte-budget.ts";
 import { shareToolBudget, TOOL_LIMIT_ENV, TOOL_LIMIT_HEADER } from "../tool-count-limit.ts";
 import { agentsToolList } from "./agents-mcp.ts";
 
@@ -21,8 +22,8 @@ export interface TurnStdioMcpServer {
 /** URL servers always go through OpenMausBot's remote proxy: agents' own MCP clients add capability
  * fields strict servers refuse. Under a schema profile OpenMausBot fits every tool list: its own proxies and gates read
  * the profile, and the person's stdio servers go through a gate. */
-export function turnStdioMcpServers(turn: SendTurnInput, options: { schemaProfile?: ToolSchemaProfileId; toolBudget?: number } = {}): TurnStdioMcpServer[] {
-  const { schemaProfile, toolBudget } = options;
+export function turnStdioMcpServers(turn: SendTurnInput, options: { schemaProfile?: ToolSchemaProfileId; toolBudget?: number; toolBytes?: number } = {}): TurnStdioMcpServer[] {
+  const { schemaProfile, toolBudget, toolBytes } = options;
   const servers: TurnStdioMcpServer[] = [];
   const observedCommands = new Map<string, AppMount>();
   const add = (name: string, server: { command: string; args: string[]; env?: Record<string, string> } | undefined) => {
@@ -37,6 +38,7 @@ export function turnStdioMcpServers(turn: SendTurnInput, options: { schemaProfil
   add("device", turn.integrations?.device);
   // Cua connections expose Cua Driver's own MCP server; a cloud turn runs on its boat, so none is mounted.
   add("computer", turn.integrations?.localComputer);
+  const own = new Set(servers.map((server) => server.name));
   // User servers after the built-ins: a residual name collision keeps the built-in.
   for (const [name, server] of Object.entries(turn.integrations?.custom ?? {})) {
     if (servers.some((existing) => existing.name === name)) continue;
@@ -58,21 +60,30 @@ export function turnStdioMcpServers(turn: SendTurnInput, options: { schemaProfil
     if (!gated) throw new Error("Tool selection requires an MCP gate.");
     return profiled({ name: server.name, command: gated.command, args: gated.args, env: gated.env });
   });
-  return toolBudget === undefined ? fitted : withToolShares(fitted, turn, toolBudget);
+  return toolBudget === undefined && toolBytes === undefined ? fitted : withToolShares(fitted, turn, own, { toolBudget, toolBytes });
 }
 
 /** OpenMausBot's proxies and gates that cap their list at OMB_TOOL_LIMIT. */
 const LIMITING_PROXY = /(?:^|[\\/])(?:agents-proxy|harness-mcp-proxy|connector-proxy|mcp-gate|mcp-remote-proxy)\.[jt]s$/;
+/** Those that list within OMB_TOOL_BYTES. */
+const BYTE_LIMITING_PROXY = /(?:^|[\\/])(?:agents-proxy|harness-mcp-proxy|mcp-gate|mcp-remote-proxy)\.[jt]s$/;
 
-/** Each server's share of `budget` tools in its environment, the agents server's whole list first; a server that would
- * not read its share goes behind a gate that does. */
-function withToolShares(servers: TurnStdioMcpServer[], turn: SendTurnInput, budget: number): TurnStdioMcpServer[] {
+/** Each server's share of the turn's tool count and tool bytes in its environment, whichever the turn has; the agents
+ * server's whole list first in the count; a server that would not read a share goes behind a gate that does. */
+function withToolShares(servers: TurnStdioMcpServer[], turn: SendTurnInput, own: ReadonlySet<string>, budgets: { toolBudget?: number; toolBytes?: number }): TurnStdioMcpServer[] {
   const agents = turn.integrations?.agents;
-  const shares = shareToolBudget(servers.map((server) => server.name === "agents" && agents
-    ? { name: server.name, tools: agentsToolList(agents.env).listed.length } : { name: server.name }), budget);
+  const { listed, bridge } = agents ? agentsToolList(agents.env) : { listed: [], bridge: undefined };
+  const counts = budgets.toolBudget === undefined ? undefined : shareToolBudget(servers.map((server) => server.name === "agents" && agents
+    ? { name: server.name, tools: listed.length } : { name: server.name }), budgets.toolBudget);
+  const bytes = budgets.toolBytes === undefined ? undefined : shareToolBytes(servers.map((server) => ({
+    name: server.name, own: own.has(server.name), ...(server.name === "agents" && bridge ? { bytes: toolListBytes(listed) } : {}) })), budgets.toolBytes);
   return servers.map((server) => {
-    const share = { [TOOL_LIMIT_ENV]: String(shares.get(server.name) ?? 0) };
-    if (server.args.some((arg) => LIMITING_PROXY.test(arg))) return { ...server, env: { ...server.env, ...share } };
+    const share = {
+      ...(counts ? { [TOOL_LIMIT_ENV]: String(counts.get(server.name) ?? 0) } : {}),
+      ...(bytes ? { [TOOL_BYTES_ENV]: String(bytes.get(server.name) ?? 0) } : {}),
+    };
+    const reads = (!counts || server.args.some((arg) => LIMITING_PROXY.test(arg))) && (!bytes || server.args.some((arg) => BYTE_LIMITING_PROXY.test(arg)));
+    if (reads) return { ...server, env: { ...server.env, ...share } };
     const gated = gateServer({ name: server.name, server: { command: server.command, args: server.args, env: server.env },
       threadId: turn.threadId, budget: 0, nodeEnv: { ELECTRON_RUN_AS_NODE: "1" }, limitsTools: true });
     if (!gated) throw new Error("A tool limit requires an MCP gate.");
@@ -103,17 +114,18 @@ export function ownMcpOverHttp(server: TurnStdioMcpServer): { url: string; heade
   const kind = HARNESS_KINDS.find((candidate) => candidate === server.args[script + 1]);
   const token = kind && server.env[harnessMcpTokenEnv(kind)];
   const limit = server.env[TOOL_LIMIT_ENV];
+  const bytes = server.env[TOOL_BYTES_ENV];
   return kind && token ? { url: `${harness}${OWN_MCP_HTTP_PATH}${kind}`,
-    headers: { authorization: `Bearer ${token}`, ...(limit === undefined ? {} : { [TOOL_LIMIT_HEADER]: limit }) } } : null;
+    headers: { authorization: `Bearer ${token}`, ...(limit === undefined ? {} : { [TOOL_LIMIT_HEADER]: limit }), ...(bytes === undefined ? {} : { [TOOL_BYTES_HEADER]: bytes }) } } : null;
 }
 
 /** The turn's MCP servers as ACP session/new takes them. stdio is the baseline every ACP agent supports; an agent that
  * reaches servers by URL (`http`) gets OpenMausBot's own as endpoints of this server instead of a proxy process each.
  * `engine` is the driver kind, whose provider may limit each tool's schema; `toolBudget`, how many MCP tools the model's
- * provider takes in all. */
-export function acpMcpServers(turn: SendTurnInput, options: { http?: boolean; engine?: string; toolBudget?: number } = {}): AcpMcpServer[] {
+ * provider takes in all; `toolBytes`, how many bytes of tool lists it takes. */
+export function acpMcpServers(turn: SendTurnInput, options: { http?: boolean; engine?: string; toolBudget?: number; toolBytes?: number } = {}): AcpMcpServer[] {
   const schemaProfile = toolSchemaProfileFor({ engine: options.engine })?.id;
-  const servers: AcpMcpServer[] = turnStdioMcpServers(turn, { schemaProfile, toolBudget: options.toolBudget }).map((server) => ({ ...server, env: pairs(server.env) }));
+  const servers: AcpMcpServer[] = turnStdioMcpServers(turn, { schemaProfile, toolBudget: options.toolBudget, toolBytes: options.toolBytes }).map((server) => ({ ...server, env: pairs(server.env) }));
   return options.http ? acpOwnServersOverHttp(servers) : servers;
 }
 

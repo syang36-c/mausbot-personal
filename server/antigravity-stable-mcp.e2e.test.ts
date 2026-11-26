@@ -66,7 +66,7 @@ it("an Antigravity conversation hands its engine the same MCP servers after a st
       driver: "antigravityAgent",
       config: { cli: join(runtime, "agy.ts") },
       environment: {
-        FAKE_ACP_AUTH_METHOD: "oauth-personal", FAKE_ACP_MODELS: antigravity.model, FAKE_ACP_MODE: "echo-gated",
+        FAKE_ACP_AUTH_METHOD: "oauth-personal", FAKE_ACP_MODELS: antigravity.model, FAKE_ACP_MODE: "echo-gated", FAKE_ACP_AGENT_NAME: "Antigravity ACP Server",
         FAKE_ACP_GATE_FILE: gate, FAKE_ACP_STARTED_FILE: started, FAKE_ACP_MCP_APPEND_FILE: sessions,
       },
     };

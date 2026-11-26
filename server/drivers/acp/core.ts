@@ -94,6 +94,8 @@ export interface AcpConfig {
 
 /** Per-CLI specifics plugged into the shared ACP runtime; `askTool` is the native tool `questionRequests` come from. */
 export interface AcpSupport extends AcpDriverHooks {
+  /** Set when the engine's servers list their tools within a byte budget: a call_tool call is then judged by the tool it names. */
+  toolByteBudget?: number;
   questionRequests?: Readonly<Record<string, AcpQuestionRequest>>; askTool?: string;
   /** Verified native catalog parameters, applied before both new and restored sessions. */
   toolScopeSessionParams?(turn: SendTurnInput, initializeResult: unknown, hasMcp: boolean,
@@ -300,10 +302,13 @@ function isHermesReasoningReplay(chunk: string, streamed: string): boolean {
 
 let unkeyedToolSeq = 0;
 /** Security: one "always" for a bridged use_tool would cover every hidden tool, so a funnel call never gets the agent's allow_always. */
-function funnelCall(turn: SendTurnInput, toolCall: { title?: unknown; rawInput?: unknown }): { name: string } | undefined {
+function funnelCall(support: AcpSupport, turn: SendTurnInput, toolCall: { title?: unknown; rawInput?: unknown }): { name: string } | undefined {
   const title = toolCall.title;
-  if (typeof title !== "string" || !agentsToolBridged(turn.integrations?.agents) || !SERVER_PREFIXES.some((prefix) => title === `${prefix}${USE_TOOL}`)) return undefined;
-  return { name: bridgedCallName(title, toolCall.rawInput) };
+  if (typeof title !== "string") return undefined;
+  if (agentsToolBridged(turn.integrations?.agents) && SERVER_PREFIXES.some((prefix) => title === `${prefix}${USE_TOOL}`)) return { name: bridgedCallName(title, toolCall.rawInput) };
+  const server = support.toolByteBudget === undefined ? undefined : /^(mcp__[\w-]+__)call_tool$/.exec(title)?.[1];
+  const inner = (toolCall.rawInput as { name?: unknown } | null | undefined)?.name;
+  return server ? { name: typeof inner === "string" && inner ? `${server}${inner}` : title } : undefined;
 }
 
 /** A synthetic id for a `tool_call` without `toolCallId`, paired FIFO with the first terminal update. */
@@ -608,7 +613,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             return send({ jsonrpc: "2.0", id: msg.id, result: allow ? { outcome: { outcome: "selected", optionId: allow } } : cancelled });
           }
           const kind = String(toolCall.kind ?? "");
-          const funnel = funnelCall(current.turn, toolCall);
+          const funnel = funnelCall(support, current.turn, toolCall);
           const operationKey = isQuestion || current.controlsHost ? null : acpSessionOperationKey(toolCall);
           if (operationKey && acpAnswersAlone(toolCall.rawInput) && sessionAllows.get(threadId)?.has(operationKey)) {
             const allow = optionFor("allow");
@@ -908,7 +913,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         const resolvedModel = support.resolveTurnModel?.(turn.model, env, catalog.models);
         const toolLimitKey = JSON.stringify([instanceId, resolvedModel ?? null]);
         const ownMcp = acpOwnMcpTransport(support), mcpServers = acpMcpServers(turn, { http: loopbackUnproxied(env, ownMcp !== "stdio") && ownMcp === "http", engine: support.driverKind,
-          toolBudget: mcpToolBudget(learnedToolCountLimit(toolLimitKey), support.engineTools ?? 32) });
+          toolBudget: mcpToolBudget(learnedToolCountLimit(toolLimitKey), support.engineTools ?? 32), toolBytes: support.toolByteBudget });
         support.applyTurnEnv?.(env, {
           model: resolvedModel, requestedModel: turn.model, fullAuto: turnConfig.fullAuto === true, botId: turn.botId, cwd, toolScope: turn.toolScope,
           threadId, mcpServers,

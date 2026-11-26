@@ -1034,6 +1034,34 @@ describe("Antigravity driver over shared ACP", () => {
     expect([dumpState.env.TEMP, dumpState.env.TMP]).toEqual([expectedTemp, expectedTemp]);
   });
 
+  it("gives the browser server of a session its share of the tool bytes", async () => {
+    ensureDirs();
+    const fake = fakeRuntime();
+    const dump = join(fake.directory, "dump.json");
+    const instanceId = "antigravity-tool-bytes";
+    const tokenDirectory = join(antigravityProfileDirectory(instanceId), "antigravity-acp");
+    mkdirSync(tokenDirectory, { recursive: true });
+    writeFileSync(join(tokenDirectory, "acp_token.json"), "{}", { mode: 0o600 });
+    instance = await AntigravityDriver.create({
+      instanceId,
+      displayName: "Antigravity",
+      environment: { FAKE_ACP_AUTH_METHOD: "oauth-personal", FAKE_ACP_MODELS: "gemini-3.8-flash", FAKE_ACP_DUMP: dump },
+      enabled: true,
+      config: { cli: fake.executable, fullAuto: false },
+    });
+    await instance.startupModelRefresh;
+    recorder = recordEvents(instance.adapter);
+    const harness = "http://127.0.0.1:8799";
+    const { turnId } = await instance.adapter.sendTurn({
+      threadId: "thread-tool-bytes", text: "go", cwd: fake.directory,
+      integrations: { browser: { command: process.execPath, args: ["/app/dist-server/harness-mcp-proxy.js", "browser"], env: { OMB_HARNESS_URL: harness, OMB_MCP_TOKEN_BROWSER: "synthetic-browser-capability" } } },
+    });
+    expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({ ok: true });
+    const mcp = JSON.parse(readFileSync(`${dump}.mcp.json`, "utf8")) as Array<{ name: string; env?: Array<{ name: string; value: string }>; headers?: Array<{ name: string; value: string }> }>;
+    const browser = mcp.find((server) => server.name === "browser")!;
+    expect([...(browser.env ?? []), ...(browser.headers ?? [])].find((entry) => entry.name === "OMB_TOOL_BYTES" || entry.name === "x-omb-tool-bytes")?.value).toBe("12000");
+  });
+
   const legacyPickTurn = async (instanceId: string, sessionModels: string, model: string) => {
     ensureDirs();
     const fake = fakeRuntime();
