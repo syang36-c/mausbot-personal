@@ -1,5 +1,5 @@
-// On a Mac, Podman runs containers inside its own small VM (a "Podman machine"), which stays stopped after the Mac
-// restarts. A bot that needs the Local VM starts that machine itself instead of failing with "Start podman first".
+// On a Mac or Windows, Podman runs containers inside its own small VM (a "Podman machine"), which stays stopped after
+// the computer (or, on Windows, WSL) restarts. A bot that needs the Local VM starts that machine itself instead of failing with "Start podman first".
 import { sh, type CommandRunner, type ContainerComputerStatus } from "./container-computer.ts";
 
 const MACHINE_START_TIMEOUT_MS = 3 * 60_000;
@@ -19,9 +19,9 @@ type Seams = { runner?: CommandRunner; platform?: NodeJS.Platform; now?: () => n
 const pauseFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Mac only: when Podman is the runtime and does not answer because its machine is set up but stopped, starts that
+ * Mac and Windows: when Podman is the runtime and does not answer because its machine is set up but stopped, starts that
  * machine (calling `onStart` first, so the person sees it starting) and returns `recheck()`'s fresh status. Otherwise
- * returns `status` unchanged: not a Mac, Podman is not the runtime, it already answers, no machine was ever set up
+ * returns `status` unchanged: Linux (Podman has no machine there), Podman is not the runtime, it already answers, no machine was ever set up
  * (this never creates or installs one), or one is already running or starting. When the start fails, returns
  * `status` with a problem the person can act on.
  */
@@ -31,7 +31,7 @@ export async function startStoppedPodmanMachine<S extends RuntimeStatus>(
   onStart: () => void = () => {},
   { runner = sh, platform = process.platform, now = Date.now, pause = pauseFor }: Seams = {},
 ): Promise<S> {
-  if (platform !== "darwin" || status.runtime !== "podman" || status.daemonUp) return status;
+  if ((platform !== "darwin" && platform !== "win32") || status.runtime !== "podman" || status.daemonUp) return status;
   if (lastFailure && now() - lastFailure.at < FAILED_START_BACKOFF_MS) return { ...status, problem: lastFailure.problem };
   // Turns that arrive together share one start.
   starting ??= startMachine(runner, onStart).finally(() => { starting = null; });

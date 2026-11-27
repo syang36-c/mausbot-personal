@@ -25,7 +25,7 @@ function podman(machines: unknown[], bootMachine: (name: string) => void | Promi
   return { run, calls, shown, start };
 }
 
-describe("starting a stopped Podman machine on a Mac", () => {
+describe("starting a stopped Podman machine", () => {
   it("starts the machine that is set up but stopped, so a bot's Local VM can come up", async () => {
     const fake = podman([
       { Name: "other", Default: false, Running: false, Starting: false },
@@ -42,9 +42,15 @@ describe("starting a stopped Podman machine on a Mac", () => {
     expect(fake.calls.at(-1)).toBe("podman machine start mine");
   });
 
+  it("starts the only machine on Windows, where it is a WSL distribution that stops with WSL", async () => {
+    const fake = podman([{ Name: "podman-machine-default", Default: false, Running: false, VMType: "wsl" }]);
+    await expect(fake.start(down, "win32")).resolves.toBe(up);
+    expect(fake.calls.at(-1)).toBe("podman machine start podman-machine-default");
+    expect(fake.shown).toEqual(["starting"]);
+  });
+
   it.each([
     ["Linux", down, "linux"],
-    ["Windows", down, "win32"],
     ["Docker", { ...down, runtime: "docker" }, "darwin"],
     ["no runtime", { ...down, runtime: null }, "darwin"],
     ["Podman already answering", up, "darwin"],
