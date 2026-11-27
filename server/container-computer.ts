@@ -764,7 +764,7 @@ export function containerRunArgs(
   const common = ["run", "-d", "--name", target.containerName];
   if (runtime === "podman") {
     // The supervisor starts as namespace-root then drops to cua (1000); keep-id preserves the host workspace owner instead of :U chown.
-    common.push("--userns", "keep-id:uid=1000,gid=1000", "--user", "0:0", ...loopbackProxyNetworkArgs(runtime, desktop.platform));
+    common.push("--userns", "keep-id:uid=1000,gid=1000", "--user", "0:0", ...loopbackProxyArgs(runtime, desktop.platform));
   }
   common.push(
     "--label",
@@ -837,10 +837,11 @@ const PROXY_VARIABLES = ["http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY",
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 /** Podman 4+ hands the host's proxy variables to every build step and container, where the host's loopback is out of
- *  reach. pasta forwards only the proxy's port to it: the rest of the host's loopback stays closed, since this server
- *  trusts loopback callers as the owner. */
-export function loopbackProxyNetworkArgs(runtime: Runtime, platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env): string[] {
-  if (runtime !== "podman" || platform !== "linux") return [];
+ *  reach. On Linux pasta forwards only the proxy's port to it: the rest of the host's loopback stays closed, since this
+ *  server trusts loopback callers as the owner. On Windows the containers run in Podman's WSL machine, whose rootful
+ *  network has no pasta, so the variables are not handed over and the container reaches the network directly. */
+export function loopbackProxyArgs(runtime: Runtime, platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (runtime !== "podman" || (platform !== "linux" && platform !== "win32")) return [];
   const ports = new Set<string>();
   for (const name of PROXY_VARIABLES) {
     const value = env[name];
@@ -848,7 +849,8 @@ export function loopbackProxyNetworkArgs(runtime: Runtime, platform: NodeJS.Plat
     const url = URL.parse(value.includes("://") ? value : `http://${value}`);
     if (url && LOOPBACK_HOSTS.has(url.hostname) && url.port) ports.add(url.port);
   }
-  return ports.size ? ["--network", `pasta:${[...ports].flatMap((port) => ["-T", port]).join(",")}`] : [];
+  if (!ports.size) return [];
+  return platform === "win32" ? ["--http-proxy=false"] : ["--network", `pasta:${[...ports].flatMap((port) => ["-T", port]).join(",")}`];
 }
 
 function baseImagePullArgs(runtime: Runtime): string[] {
@@ -860,7 +862,7 @@ async function prepareManagedImage(runtime: Runtime, runner: CommandRunner, plat
   const context = await mkdtemp(join(tmpdir(), "openmausbot-cua-image-"));
   try {
     await writeFile(join(context, "Dockerfile"), managedImageDockerfile(), { mode: 0o600 });
-    await runner(runtime, ["build", ...(runtime === "container" ? [] : ["--force-rm"]), ...loopbackProxyNetworkArgs(runtime, platform), "-t", IMAGE, context], 10 * 60_000); // the legacy builder keeps a failed step's container without --force-rm
+    await runner(runtime, ["build", ...(runtime === "container" ? [] : ["--force-rm"]), ...loopbackProxyArgs(runtime, platform), "-t", IMAGE, context], 10 * 60_000); // the legacy builder keeps a failed step's container without --force-rm
   } finally {
     await rm(context, { recursive: true, force: true });
   }

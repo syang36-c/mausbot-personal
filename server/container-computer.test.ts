@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  loopbackProxyNetworkArgs,
+  loopbackProxyArgs,
   BASE_IMAGE,
   BASE_IMAGE_DIGEST,
   BASE_IMAGE_LABEL,
@@ -1538,16 +1538,22 @@ describe("Local VM resume safety", () => {
 
 describe("a proxy on the host's loopback", () => {
   it("reaches a Podman desktop on Linux through its port alone", () => {
-    expect(loopbackProxyNetworkArgs("podman", "linux", { http_proxy: "http://127.0.0.1:7897", HTTPS_PROXY: "127.0.0.1:7897", all_proxy: "socks5://localhost:7898" }))
+    expect(loopbackProxyArgs("podman", "linux", { http_proxy: "http://127.0.0.1:7897", HTTPS_PROXY: "127.0.0.1:7897", all_proxy: "socks5://localhost:7898" }))
       .toEqual(["--network", "pasta:-T,7897,-T,7898"]);
-    expect(loopbackProxyNetworkArgs("podman", "linux", { https_proxy: "http://[::1]:3128" })).toEqual(["--network", "pasta:-T,3128"]);
+    expect(loopbackProxyArgs("podman", "linux", { https_proxy: "http://[::1]:3128" })).toEqual(["--network", "pasta:-T,3128"]);
+  });
+
+  it("is not handed to a Podman build or desktop on Windows, where the WSL machine's containers cannot reach it", () => {
+    expect(loopbackProxyArgs("podman", "win32", { http_proxy: "http://127.0.0.1:7897", HTTPS_PROXY: "http://127.0.0.1:7897" })).toEqual(["--http-proxy=false"]);
   });
 
   it("leaves the network alone for a remote proxy, no proxy, a malformed one, or another runtime or host", () => {
-    expect(loopbackProxyNetworkArgs("podman", "linux", { http_proxy: "http://10.0.0.5:8080" })).toEqual([]);
-    expect(loopbackProxyNetworkArgs("podman", "linux", {})).toEqual([]);
-    expect(loopbackProxyNetworkArgs("podman", "linux", { http_proxy: "http://127.0.0.1", https_proxy: "::not a url::" })).toEqual([]);
-    expect(loopbackProxyNetworkArgs("docker", "linux", { http_proxy: "http://127.0.0.1:7897" })).toEqual([]);
-    expect(loopbackProxyNetworkArgs("podman", "win32", { http_proxy: "http://127.0.0.1:7897" })).toEqual([]);
+    expect(loopbackProxyArgs("podman", "linux", { http_proxy: "http://10.0.0.5:8080" })).toEqual([]);
+    expect(loopbackProxyArgs("podman", "linux", {})).toEqual([]);
+    expect(loopbackProxyArgs("podman", "linux", { http_proxy: "http://127.0.0.1", https_proxy: "::not a url::" })).toEqual([]);
+    expect(loopbackProxyArgs("docker", "linux", { http_proxy: "http://127.0.0.1:7897" })).toEqual([]);
+    expect(loopbackProxyArgs("podman", "darwin", { http_proxy: "http://127.0.0.1:7897" })).toEqual([]);
+    expect(loopbackProxyArgs("podman", "win32", { http_proxy: "http://10.0.0.5:8080" })).toEqual([]);
+    expect(loopbackProxyArgs("docker", "win32", { http_proxy: "http://127.0.0.1:7897" })).toEqual([]);
   });
 });
