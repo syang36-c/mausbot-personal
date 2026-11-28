@@ -19,7 +19,8 @@ import { parseComputerHelp } from "@/lib/computer-control";
 import { viewerClosedRelease } from "@/components/computer-takeover";
 import { Sidebar } from "@/components/Sidebar";
 import { ExternalAgentCenterView } from "@/components/ExternalAgentCenterView";
-import { clearWorkspaceSelection, useSelectedExternalAgentId, useSelectedWorkspaceSpaceId } from "@/lib/external-agents-store";
+import { ExternalSessionsSideDock } from "@/components/herdr/ExternalSessionsSideDock";
+import { clearWorkspaceSelection, setExternalDockOpen, setExternalDockOverlayOpen, setExternalDockTab, useExternalDockOpen, useExternalDockOverlayOpen, useExternalDockTab, useSelectedExternalAgentId, useSelectedWorkspaceSpaceId } from "@/lib/external-agents-store";
 import { ChatView } from "@/components/ChatView";
 import { HandoffExchangeHost } from "@/components/HandoffExchange";
 import { GroupView } from "@/components/GroupView";
@@ -191,6 +192,9 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const selectedExternalAgentId = state.activeView === "chat" && !inboxShown ? rawExternalAgentId : null;
   const selectedWorkspaceSpaceId = state.activeView === "chat" && !inboxShown ? rawWorkspaceSpaceId : null;
   const hasExternalStage = Boolean(selectedWorkspaceSpaceId || selectedExternalAgentId);
+  const hasWorkspaceTerminalStage = Boolean(selectedWorkspaceSpaceId || selectedExternalAgentId?.startsWith("herdr:"));
+  const desktopDockFits = useMediaQuery("(min-width: 1200px)", true);
+  const externalDockOpen = useExternalDockOpen(), externalDockOverlayOpen = useExternalDockOverlayOpen(), externalDockTab = useExternalDockTab();
   const externalStageKey = selectedWorkspaceSpaceId ? `space:${selectedWorkspaceSpaceId}` : `ext:${selectedExternalAgentId}`;
   const group = hasExternalStage ? undefined : state.groups.find((g) => g.id === state.selectedId);
   const chiefStep = useChiefStepOpen();
@@ -524,6 +528,13 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       {!remoteClient && !state.forkPanel && state.inspectorOpen && bot && <InspectorPanel key={bot.threadId} bot={bot} />}
       {!remoteClient && state.activityOpen && bot && <ActivityPanel key={`activity:${bot.id}`} bot={bot} />}
       {inboxShown && <InboxPanel />}
+      {state.activeView === "chat" && !(!remoteClient && localVmWorkspaceBotId) && !teamWelcomeOn && !firstRun && !chiefStep && (
+        !hasWorkspaceTerminalStage && !panelOpen && externalDockOpen && desktopDockFits ? (
+          <ExternalSessionsSideDock activeTab={externalDockTab} onTabChange={setExternalDockTab} onClose={() => setExternalDockOpen(false)} />
+        ) : externalDockOverlayOpen && (!desktopDockFits || hasWorkspaceTerminalStage || panelOpen) ? (
+          <ExternalSessionsSideDock activeTab={externalDockTab} onTabChange={setExternalDockTab} onClose={() => setExternalDockOverlayOpen(false)} overlay />
+        ) : null
+      )}
       {notificationTray && state.notificationsOpen && <NotificationsPanel />}
       {notificationTray && !framed && <NotificationRail />}
       </div>

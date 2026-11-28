@@ -425,7 +425,7 @@ export function SidebarExternalAgents({
           title={space.cwd}
           aria-current={active ? "page" : undefined}
           className={cn(
-            "flex min-h-7 w-full items-center gap-2 rounded-lg ps-5 pe-8 py-1 text-start text-[13px] transition-colors",
+            "flex min-h-8 w-full items-center gap-2 rounded-lg ps-5 pe-8 py-1 text-start text-[13.5px] leading-[18px] transition-colors",
             SIMPLE_ROW_FOCUS,
             active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
           )}
@@ -435,7 +435,7 @@ export function SidebarExternalAgents({
             {space.name}
           </span>
           {space.detached && (
-            <span className="shrink-0 text-[10px] text-ink-tertiary">detached</span>
+            <span className="shrink-0 text-[11px] text-ink-tertiary">detached</span>
           )}
           {spaceStatus.hasActiveRing && (
             <AgentStatusRing
@@ -489,18 +489,18 @@ export function SidebarExternalAgents({
           onClick={() => openAgent(agent)}
           title={`${info.title}${info.subtitle ? ` — ${info.subtitle}` : ""}`}
           className={cn(
-            "flex min-h-9 w-full items-center gap-2 rounded-lg py-1 ps-3 text-start transition-colors",
+            "flex min-h-10 w-full items-center gap-2.5 rounded-lg py-1.5 ps-3 text-start transition-colors",
             canClose ? "pe-11" : "pe-2.5",
             SIMPLE_ROW_FOCUS,
             active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
           )}
         >
-          <AgentBrandIcon program={agent.program} source={agent.source} size={15} className="shrink-0" />
+          <AgentBrandIcon program={agent.program} source={agent.source} size={16} className="shrink-0" />
           <div className="min-w-0 flex-1">
-            <div dir="auto" className={cn("truncate text-[12.5px] leading-4", active ? "font-medium text-ink" : "text-ink")}>
+            <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active ? "font-semibold text-ink" : "font-medium text-ink")}>
               {title}
             </div>
-            <div className="truncate text-[10.5px] leading-3.5 text-ink-tertiary tabular-nums">
+            <div className="truncate text-[11.5px] leading-4 text-ink-secondary tabular-nums">
               {subtitle}
             </div>
           </div>
@@ -548,36 +548,43 @@ export function SidebarExternalAgents({
           </div>
         )}
 
-        {statusBuckets.working.length > 0 && (
-          <div className="flex flex-col gap-0.5">
-            <div className="flex h-5.5 items-center justify-between px-2.5 text-[11px] font-medium text-ink-secondary">
-              <span className="flex items-center gap-1.5">
-                <span className="size-1.5 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-                <span>{t("externalAgents.statusGroup.working")}</span>
-              </span>
-              <span className="text-[10px] text-ink-tertiary tabular-nums">{statusBuckets.working.length}</span>
-            </div>
-            {statusBuckets.working.map(renderAgentRow)}
-          </div>
-        )}
+        {(statusBuckets.working.length > 0 || statusBuckets.paused.length > 0) && (
+          <div
+            data-workspace-agents-scroll=""
+            className="flex max-h-[224px] flex-col gap-0.5 overflow-y-auto pe-0.5 [scrollbar-width:thin]"
+          >
+            {statusBuckets.working.length > 0 && (
+              <div className="flex flex-col gap-0.5">
+                <div className="flex h-6 items-center justify-between px-2.5 text-[11.5px] font-medium text-ink-secondary">
+                  <span className="flex items-center gap-1.5">
+                    <span className="size-1.5 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+                    <span>{t("externalAgents.statusGroup.working")}</span>
+                  </span>
+                  <span className="text-[11.5px] text-ink-tertiary tabular-nums">{statusBuckets.working.length}</span>
+                </div>
+                {statusBuckets.working.map(renderAgentRow)}
+              </div>
+            )}
 
-        {statusBuckets.paused.length > 0 && (
-          <div className="mt-0.5 flex flex-col gap-0.5">
-            <button
-              type="button"
-              onClick={() => setPausedCollapsed((v) => !v)}
-              aria-expanded={!pausedCollapsed}
-              className="flex h-5.5 items-center gap-1 rounded-md px-2 text-start text-[11px] font-medium text-ink-secondary transition-colors hover:bg-raised/70 hover:text-ink"
-            >
-              <ChevronRight
-                size={11}
-                aria-hidden="true"
-                className={cn("shrink-0 text-ink-tertiary transition-transform duration-150", !pausedCollapsed && "rotate-90")}
-              />
-              <span className="min-w-0 flex-1 truncate">{t("externalAgents.statusGroup.paused")}</span>
-              <span className="text-[10px] text-ink-tertiary tabular-nums">{statusBuckets.paused.length}</span>
-            </button>
-            {!pausedCollapsed && statusBuckets.paused.map(renderAgentRow)}
+            {statusBuckets.paused.length > 0 && (
+              <div className="mt-0.5 flex flex-col gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPausedCollapsed((v) => !v)}
+                  aria-expanded={!pausedCollapsed}
+                  className="flex h-6 items-center gap-1 rounded-md px-2 text-start text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-raised/70 hover:text-ink"
+                >
+                  <ChevronRight
+                    size={12}
+                    aria-hidden="true"
+                    className={cn("shrink-0 text-ink-tertiary transition-transform duration-150", !pausedCollapsed && "rotate-90")}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{t("externalAgents.statusGroup.paused")}</span>
+                  <span className="text-[11.5px] text-ink-tertiary tabular-nums">{statusBuckets.paused.length}</span>
+                </button>
+                {!pausedCollapsed && statusBuckets.paused.map(renderAgentRow)}
+              </div>
+            )}
           </div>
         )}
       </section>

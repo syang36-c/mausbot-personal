@@ -34,6 +34,11 @@ import {
   parseUnifiedDiffRows,
   splitChangeDisplayPath,
 } from "./HerdrSideInspector";
+import {
+  ExternalDockHeaderButton,
+  ExternalSessionsSideDock,
+  groupSessionsByProjectFolder,
+} from "./ExternalSessionsSideDock";
 import { HerdrWorkspaceHeader } from "./HerdrWorkspaceHeader";
 import { buildUnifiedTranscriptBlocks, UnifiedTranscriptView } from "./UnifiedTranscriptView";
 
@@ -370,5 +375,193 @@ describe("HerdrSideInspector, HerdrRichPreview, HerdrDocumentViewer, and HerdrWo
     expect(mdHtml).toContain('data-testid="herdr-doc-markdown"');
     expect(mdHtml).toContain("md-heading");
     expect(mdHtml).toContain("Split beside terminal");
+  });
+});
+
+describe("ExternalSessionsSideDock and groupSessionsByProjectFolder", () => {
+  const sampleSpaces: HerdrSpace[] = [
+    {
+      id: "wsl/sp-storagent",
+      machine: "wsl",
+      name: "StoraGent",
+      cwd: "/home/yangshuo/project/StoraGent",
+      color: "ansi2",
+      tabs: [],
+    },
+  ];
+
+  it("groups both agy-desktop and codex-standalone sessions into project folders sorted by active work then recency", () => {
+    const agyAgents: ExternalAgentRecord[] = [
+      {
+        id: "agy:1",
+        source: "agy-desktop",
+        machine: "win32",
+        program: "agy",
+        title: "整理权利要求书",
+        attention: "idle",
+        cwd: "C:\\Users\\admin\\专利处理",
+        updatedAt: "2026-11-28T04:00:00Z",
+        canSend: true,
+        canKeys: false,
+        canInterrupt: false,
+      },
+      {
+        id: "agy:2",
+        source: "agy-desktop",
+        machine: "win32",
+        program: "agy",
+        title: "DFT 构型收敛诊断",
+        attention: "working",
+        cwd: "C:\\Users\\admin\\分子计算",
+        updatedAt: "2026-11-28T02:00:00Z",
+        canSend: true,
+        canKeys: false,
+        canInterrupt: true,
+      },
+      {
+        id: "agy:3",
+        source: "agy-desktop",
+        machine: "win32",
+        program: "agy",
+        title: "临时快速问答",
+        attention: "idle",
+        updatedAt: "2026-11-28T03:00:00Z",
+        canSend: true,
+        canKeys: false,
+        canInterrupt: false,
+      },
+    ];
+
+    const agyGroups = groupSessionsByProjectFolder(agyAgents, sampleSpaces);
+    expect(agyGroups.map((g) => g.folderName)).toEqual(["分子计算", "专利处理", "一次性会话"]);
+    expect(agyGroups[0]?.status.attention).toBe("working");
+    expect(agyGroups[0]?.status.hasActiveRing).toBe(true);
+
+    const cliAgents: ExternalAgentRecord[] = [
+      {
+        id: "codex:1",
+        source: "codex-standalone",
+        machine: "wsl",
+        program: "codex",
+        title: "视频剪辑流水线优化",
+        attention: "idle",
+        cwd: "/home/yangshuo/project/OpenMontage",
+        updatedAt: "2026-11-28T04:30:00Z",
+        canSend: true,
+        canKeys: false,
+        canInterrupt: false,
+      },
+      {
+        id: "codex:2",
+        source: "codex-standalone",
+        machine: "wsl",
+        program: "codex",
+        title: "修复存储索引并发锁",
+        attention: "blocked",
+        cwd: "/home/yangshuo/project/StoraGent",
+        updatedAt: "2026-11-28T01:30:00Z",
+        canSend: true,
+        canKeys: false,
+        canInterrupt: true,
+      },
+      {
+        id: "claude:1",
+        source: "claude-standalone",
+        machine: "wsl",
+        program: "claude",
+        title: "补充子代理单元测试",
+        attention: "idle",
+        cwd: "/home/yangshuo/project/StoraGent",
+        updatedAt: "2026-11-28T03:30:00Z",
+        canSend: true,
+        canKeys: false,
+        canInterrupt: false,
+      },
+      {
+        id: "codex:scratch",
+        source: "codex-standalone",
+        machine: "wsl",
+        program: "codex",
+        title: "独立脚本实验",
+        attention: "idle",
+        updatedAt: "2026-11-28T02:00:00Z",
+        canSend: true,
+        canKeys: false,
+        canInterrupt: false,
+      },
+    ];
+
+    const cliGroups = groupSessionsByProjectFolder(cliAgents, sampleSpaces);
+    expect(cliGroups.map((g) => g.folderName)).toEqual(["StoraGent", "OpenMontage", "未分组会话"]);
+    expect(cliGroups[0]?.agents.map((a) => a.id)).toEqual(["codex:2", "claude:1"]);
+    expect(cliGroups[0]?.status.attention).toBe("blocked");
+  });
+
+  it("renders 12 concurrent running tasks cleanly in running tab and comfortable typography without micro-text", () => {
+    const twelveRunning: ExternalAgentRecord[] = Array.from({ length: 12 }, (_, idx) => {
+      const blocked = idx < 2;
+      return {
+        id: `run:${idx + 1}`,
+        source: idx % 3 === 0 ? "agy-desktop" : idx % 3 === 1 ? "codex-standalone" : "herdr",
+        machine: idx % 3 === 0 ? "win32" : "wsl",
+        program: idx % 3 === 0 ? "agy" : idx % 3 === 1 ? "codex" : "claude",
+        title: blocked ? `待确认任务 #${idx + 1}` : `并发工作任务 #${idx + 1}`,
+        attention: blocked ? "blocked" : "working",
+        cwd: `/home/yangshuo/project/Repo${(idx % 4) + 1}`,
+        updatedAt: `2026-11-28T04:${String(59 - idx).padStart(2, "0")}:00Z`,
+        canSend: true,
+        canKeys: true,
+        canInterrupt: true,
+      };
+    });
+
+    const runningHtml = renderWithStore(
+      createElement(ExternalSessionsSideDock, {
+        activeTab: "running",
+        onTabChange: vi.fn(),
+        onClose: vi.fn(),
+        agentsOverride: twelveRunning,
+        spacesOverride: sampleSpaces,
+      }),
+    );
+
+    expect(runningHtml).toContain('data-testid="external-dock-running-list"');
+    expect(runningHtml).toContain("等待确认");
+    expect(runningHtml).toContain("工作中");
+    expect(runningHtml.indexOf("待确认任务 #1")).toBeLessThan(runningHtml.indexOf("并发工作任务 #3"));
+    for (let i = 1; i <= 12; i++) {
+      expect(runningHtml).toContain(i <= 2 ? `待确认任务 #${i}` : `并发工作任务 #${i}`);
+    }
+    expect(runningHtml).toContain("text-[13.5px]");
+    expect(runningHtml).toContain("min-h-12");
+    expect(runningHtml).toContain("w-[352px]");
+    expect(runningHtml).not.toContain("text-[10px]");
+    expect(runningHtml).not.toContain("text-[10.5px]");
+
+    const agyFolderHtml = renderWithStore(
+      createElement(ExternalSessionsSideDock, {
+        activeTab: "agy",
+        onTabChange: vi.fn(),
+        onClose: vi.fn(),
+        overlay: true,
+        agentsOverride: twelveRunning,
+        spacesOverride: sampleSpaces,
+      }),
+    );
+    expect(agyFolderHtml).toContain('data-testid="external-dock-scrim"');
+    expect(agyFolderHtml).toContain("Repo1");
+    expect(agyFolderHtml).toContain("绑定为项目机器人");
+
+    const btnHtml = renderToStaticMarkup(
+      createElement(ExternalDockHeaderButton, {
+        open: false,
+        runningCount: 12,
+        blockedCount: 2,
+        totalCount: 37,
+        onClick: vi.fn(),
+      }),
+    );
+    expect(btnHtml).toContain('data-testid="external-dock-badge-blocked"');
+    expect(btnHtml).toContain(">2<");
   });
 });

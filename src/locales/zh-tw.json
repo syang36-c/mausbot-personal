@@ -10651,5 +10651,10 @@
   "externalAgents.projectDialog.botName": "機器人名稱",
   "externalAgents.projectDialog.createBotBtn": "建立專案機器人",
   "externalAgents.projectDialog.makeBotAction": "設為機器人",
-  "externalAgents.projectDialog.cwdRequired": "請選擇或輸入專案目錄路徑。"
+  "externalAgents.projectDialog.cwdRequired": "請選擇或輸入專案目錄路徑。",
+  "externalAgents.capsule.running": "{count} 個外部任務執行中",
+  "externalAgents.capsule.blockedOnly": "{blocked} 個待確認",
+  "externalAgents.capsule.blockedAndWorking": "{blocked} 待確認 · {working} 工作中",
+  "externalAgents.dock.openEntry": "外部工作階段面板 · {count}",
+  "externalAgents.dock.toggleAria": "外部工作階段側邊欄"
 }

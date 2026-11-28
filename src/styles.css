@@ -241,6 +241,9 @@
   --chat-prose-max: 100%;
   --chat-column-max: 100%;
 }
+:root:not([data-chat-width]) [data-look="app"] {
+  --chat-column-max: 48rem;
+}
 
 :root {
   --code-color-scheme: dark;

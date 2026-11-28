@@ -353,7 +353,26 @@ function readInitialMode(): SidebarWorkspaceMode {
 }
 
 export type BotsSubFilter = "bots" | "agy" | "cli";
+export type ExternalDockTab = "running" | "agy" | "cli";
+const DOCK_OPEN_STORAGE_KEY = "omb.externalDock.open";
+
+function readInitialDockOpen(): boolean {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const saved = localStorage.getItem(DOCK_OPEN_STORAGE_KEY);
+      if (saved === "false") return false;
+      if (saved === "true") return true;
+    }
+  } catch { /* ignore */ }
+  return true;
+}
+
 let botsSubFilter: BotsSubFilter = "bots";
+let externalDockOpen: boolean = readInitialDockOpen();
+let externalDockOverlayOpen = false;
+let externalDockTab: ExternalDockTab = "agy";
+let externalDockTabChosenByUser = false;
+let initialDockTabAutoPicked = false;
 let projectDialogRequest: { kind?: "bot" | "agy" | "codex" | "claude" | "shell"; cwd?: string; machine?: string; name?: string } | null = null;
 let sidebarWorkspaceMode: SidebarWorkspaceMode = readInitialMode();
 let selectedExternalAgentId: string | null = null;
@@ -395,6 +414,120 @@ export function useBotsSubFilter(): BotsSubFilter {
   );
 }
 
+export function getExternalDockOpen(): boolean {
+  return externalDockOpen;
+}
+
+export function setExternalDockOpen(open: boolean): void {
+  const prevOpen = externalDockOpen;
+  const prevOverlay = externalDockOverlayOpen;
+  externalDockOpen = open;
+  externalDockOverlayOpen = open;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(DOCK_OPEN_STORAGE_KEY, open ? "true" : "false");
+    }
+  } catch { /* ignore */ }
+  if (prevOpen !== open || prevOverlay !== open) {
+    emitSelectionChange();
+  }
+}
+
+export function useExternalDockOpen(): boolean {
+  return useSyncExternalStore(
+    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
+    () => externalDockOpen,
+    () => true,
+  );
+}
+
+export function getExternalDockOverlayOpen(): boolean {
+  return externalDockOverlayOpen;
+}
+
+export function setExternalDockOverlayOpen(open: boolean): void {
+  if (externalDockOverlayOpen === open) return;
+  externalDockOverlayOpen = open;
+  emitSelectionChange();
+}
+
+export function useExternalDockOverlayOpen(): boolean {
+  return useSyncExternalStore(
+    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
+    () => externalDockOverlayOpen,
+    () => false,
+  );
+}
+
+export function getExternalDockTab(): ExternalDockTab {
+  return externalDockTab;
+}
+
+export function setExternalDockTab(tab: ExternalDockTab): void {
+  externalDockTabChosenByUser = true;
+  if (externalDockTab === tab) return;
+  externalDockTab = tab;
+  emitSelectionChange();
+}
+
+export function useExternalDockTab(): ExternalDockTab {
+  return useSyncExternalStore(
+    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
+    () => externalDockTab,
+    () => "agy",
+  );
+}
+
+export function openExternalDock(tab?: ExternalDockTab): void {
+  const prevOpen = externalDockOpen;
+  const prevOverlay = externalDockOverlayOpen;
+  const prevTab = externalDockTab;
+  if (tab) {
+    externalDockTab = tab;
+    externalDockTabChosenByUser = true;
+  }
+  externalDockOpen = true;
+  externalDockOverlayOpen = true;
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(DOCK_OPEN_STORAGE_KEY, "true");
+    }
+  } catch { /* ignore */ }
+  if (prevOpen !== true || prevOverlay !== true || prevTab !== externalDockTab) {
+    emitSelectionChange();
+  }
+}
+
+export function toggleExternalDock(preferredTab?: ExternalDockTab): void {
+  if (externalDockOpen) {
+    setExternalDockOpen(false);
+  } else {
+    openExternalDock(preferredTab);
+  }
+}
+
+export function resetExternalDockForTests(): void {
+  externalDockOpen = readInitialDockOpen();
+  externalDockOverlayOpen = false;
+  externalDockTab = "agy";
+  externalDockTabChosenByUser = false;
+  initialDockTabAutoPicked = false;
+  emitSelectionChange();
+}
+
+function syncInitialDockTabFromAgents(agents: readonly ExternalAgentRecord[]): void {
+  if (initialDockTabAutoPicked || externalDockTabChosenByUser || agents.length === 0) return;
+  initialDockTabAutoPicked = true;
+  const hasRunning = agents.some((a) => a.attention === "working" || a.attention === "blocked");
+  const hasAgy = agents.some((a) => a.source === "agy-desktop");
+  const hasCli = agents.some((a) => a.source === "codex-standalone" || a.source === "claude-standalone");
+  const picked: ExternalDockTab = hasRunning ? "running" : hasAgy ? "agy" : hasCli ? "cli" : "agy";
+  if (picked !== externalDockTab) {
+    externalDockTab = picked;
+    emitSelectionChange();
+  }
+}
+
 export function openNewProjectSessionDialog(opts: { kind?: "bot" | "agy" | "codex" | "claude" | "shell"; cwd?: string; machine?: string; name?: string } = {}): void {
   projectDialogRequest = { ...opts };
   emitSelectionChange();
@@ -431,10 +564,12 @@ export function getSelectedWorkspaceSpaceId(): string | null {
 }
 
 export function selectExternalAgent(id: string | null): void {
-  const modeChanged = id !== null && sidebarWorkspaceMode !== "workspace";
-  if (selectedExternalAgentId === id && !modeChanged) return;
+  const nextSpaceId = id === null ? selectedWorkspaceSpaceId : null;
+  const shouldSwitchWorkspace = id !== null && id.startsWith("herdr:") && sidebarWorkspaceMode !== "workspace";
+  if (selectedExternalAgentId === id && selectedWorkspaceSpaceId === nextSpaceId && !shouldSwitchWorkspace) return;
   selectedExternalAgentId = id;
-  if (id !== null && sidebarWorkspaceMode !== "workspace") {
+  if (id !== null) selectedWorkspaceSpaceId = null;
+  if (shouldSwitchWorkspace) {
     sidebarWorkspaceMode = "workspace";
     try {
       if (typeof localStorage !== "undefined") localStorage.setItem(MODE_STORAGE_KEY, "workspace");
@@ -449,6 +584,7 @@ export function selectWorkspaceSpace(spaceId: string | null, preferredAgentId?: 
   if (selectedWorkspaceSpaceId === spaceId && selectedExternalAgentId === nextAgent && !modeChanged) return;
   selectedWorkspaceSpaceId = spaceId;
   selectedExternalAgentId = nextAgent;
+  if (spaceId !== null) externalDockOverlayOpen = false;
   if (spaceId !== null && sidebarWorkspaceMode !== "workspace") {
     sidebarWorkspaceMode = "workspace";
     try {
@@ -608,6 +744,7 @@ async function fetchSnapshot(): Promise<void> {
           Boolean(res.agyConnected) ||
           snapshot.spaces.length > 0;
         const filteredAgents = res.agents.filter((a) => !isExternalAgentTombstoned(a.id));
+        syncInitialDockTabFromAgents(filteredAgents);
         snapshot = {
           ...snapshot,
           agents: filteredAgents,

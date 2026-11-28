@@ -12262,5 +12262,10 @@
   "externalAgents.projectDialog.botName": "Bot name",
   "externalAgents.projectDialog.createBotBtn": "Create Project Bot",
   "externalAgents.projectDialog.makeBotAction": "Create Bot",
-  "externalAgents.projectDialog.cwdRequired": "Please enter or choose a project directory."
+  "externalAgents.projectDialog.cwdRequired": "Please enter or choose a project directory.",
+  "externalAgents.capsule.running": "{count} external tasks running",
+  "externalAgents.capsule.blockedOnly": "{blocked} awaiting approval",
+  "externalAgents.capsule.blockedAndWorking": "{blocked} awaiting · {working} working",
+  "externalAgents.dock.openEntry": "External sessions · {count}",
+  "externalAgents.dock.toggleAria": "External sessions panel"
 }

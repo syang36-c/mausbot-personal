@@ -6,6 +6,15 @@ import {
   discoverKnownProjects,
   filterWorkspaceSidebarAgents,
   getBotsSubFilter,
+  getExternalDockOpen,
+  getExternalDockOverlayOpen,
+  getExternalDockTab,
+  openExternalDock,
+  resetExternalDockForTests,
+  selectExternalAgent,
+  setExternalDockOpen,
+  setExternalDockTab,
+  toggleExternalDock,
   getSelectedExternalAgentId,
   getSelectedWorkspaceSpaceId,
   getSidebarWorkspaceMode,
@@ -239,5 +248,64 @@ describe("Herdr binary split pane tree operations", () => {
 
     const afterRemoveP2 = removeHerdrPane(resized, "p2");
     expect(collectHerdrLeafPanes(afterRemoveP2!).map((p) => p.id)).toEqual(["p1", "p3"]);
+  });
+});
+
+describe("Wave 4 ExternalSessionsSideDock store, 48rem column alignment, and non-Herdr selection", () => {
+  beforeEach(() => {
+    clearWorkspaceSelection();
+    setSidebarWorkspaceMode("bots");
+    resetExternalDockForTests();
+  });
+
+  it("defaults ExternalDockOpen to true, persists to localStorage, and opens requested tab cleanly", () => {
+    const storage = new Map<string, string>();
+    const prevStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => { storage.set(k, v); },
+      },
+    });
+    try {
+      resetExternalDockForTests();
+      expect(getExternalDockOpen()).toBe(true);
+      expect(getExternalDockOverlayOpen()).toBe(false);
+      expect(getExternalDockTab()).toBe("agy");
+
+      toggleExternalDock();
+      expect(getExternalDockOpen()).toBe(false);
+      expect(storage.get("omb.externalDock.open")).toBe("false");
+
+      openExternalDock("running");
+      expect(getExternalDockOpen()).toBe(true);
+      expect(getExternalDockOverlayOpen()).toBe(true);
+      expect(getExternalDockTab()).toBe("running");
+      expect(storage.get("omb.externalDock.open")).toBe("true");
+
+      setExternalDockTab("cli");
+      expect(getExternalDockTab()).toBe("cli");
+
+      setExternalDockOpen(false);
+      resetExternalDockForTests();
+      expect(getExternalDockOpen()).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: prevStorage });
+    }
+  });
+
+  it("keeps [机器人] mode active when selecting AGY/CLI sessions while clearing any stale Space stage", () => {
+    selectWorkspaceSpace("wsl/sp62a26465", "herdr:wsl:t36");
+    expect(getSidebarWorkspaceMode()).toBe("workspace");
+
+    setSidebarWorkspaceMode("bots");
+    selectExternalAgent("agy-desktop:win32:conv-1");
+    expect(getSelectedWorkspaceSpaceId()).toBeNull();
+    expect(getSelectedExternalAgentId()).toBe("agy-desktop:win32:conv-1");
+    expect(getSidebarWorkspaceMode()).toBe("bots");
+
+    selectExternalAgent("herdr:wsl:t2t");
+    expect(getSidebarWorkspaceMode()).toBe("workspace");
   });
 });
