@@ -16,7 +16,7 @@ export interface ThreadLabels { rows: LabelRow[]; more: number; runningMore: num
 type LabelBot = Pick<Bot, "threadId"> & Partial<Pick<Bot, "mainThreadId" | "tasks" | "busy" | "activity" | "unread" | "waitingForTeammates">>;
 
 /** The person started it: not a routine run, and not opened by a bot (its own new thread, a burst or a hand-off). */
-export const ownThread = (task: Pick<Task, "routineRunId" | "openedBy">): boolean => !task.routineRunId && !task.openedBy;
+export const ownThread = (task: Pick<Task, "routineRunId" | "openedBy" | "externalAgent">): boolean => !task.routineRunId && !task.openedBy && !task.externalAgent;
 
 /** The threads a bot unfolds to: the person's own open ones, and its main thread whoever opened it and whatever its state. */
 const ownOpen = (bot: Pick<LabelBot, "tasks" | "mainThreadId">) => (bot.tasks ?? []).filter((task) => task.threadId === bot.mainThreadId || (ownThread(task) && !isArchived(task) && !isSnoozed(task)));
@@ -67,7 +67,7 @@ export function threadLabels(
   { unfolded, current, rowThreadId, now }: { unfolded: boolean; current?: string; rowThreadId: string; now: number },
 ): ThreadLabels {
   const main = botOpensTo(bot, false);
-  const attention: LabelTask[] = [...sidebarBotActivityTasks(bot as Bot, queued), ...runningRoutineRuns(bot as Bot)];
+  const attention: LabelTask[] = [...sidebarBotActivityTasks(bot as Bot, queued), ...runningRoutineRuns(bot as Bot)].filter((tk) => !tk.externalAgent);
   const pins = pinnedThreads(bot).map((task) => ({ ...task, queued: Boolean(queued[task.threadId]?.length) }));
   const pinIds = new Set(pins.map((task) => task.threadId));
   const row = (task: LabelTask): LabelRow => ({ task, status: labelStatus(task), current: task.threadId === current, main: task.threadId === main, pinned: pinIds.has(task.threadId) });

@@ -142,6 +142,16 @@ describe("what the app may do", () => {
     ["POST", "/api/bots/bot_123/secret-cards/msg_2/save"],
     ["POST", "/api/bots/bot_123/sign-in-cards/msg_3/done"],
     ["POST", "/api/bots/bot_123/sign-in-cards/msg_3/cancel"],
+    ["GET", "/api/external-agents"],
+    ["GET", "/api/external-agents/events"],
+    ["POST", "/api/external-agents/spawn"],
+    ["GET", "/api/external-agents/herdr%3Awsl%3At2z"],
+    ["GET", "/api/external-agents/herdr:wsl:t2z/screen"],
+    ["POST", "/api/external-agents/herdr%3Awsl%3At2z/send"],
+    ["POST", "/api/external-agents/herdr%3Awsl%3At2z/keys"],
+    ["POST", "/api/external-agents/herdr%3Awsl%3At2z/interrupt"],
+    ["POST", "/api/external-agents/herdr%3Awsl%3At2z/seen"],
+    ["POST", "/api/external-agents/agy-desktop%3Awin32%3Aabc-123/adopt"],
   ];
 
   for (const [method, path] of calls) {
@@ -492,5 +502,22 @@ describe("browser control", () => {
     expect(allowed("GET", "/api/bots/b1/browser/live/../../config")).toBe(false);
     expect(allowed("GET", "/api/bots/b1/browser/live?x=1")).toBe(false);
     expect(isBrowserControlAccess("GET", "/api/bots/b1/browser/live/extra")).toBe(false);
+  });
+
+  it("allows external sub-agent control while rejecting traversal and unknown verbs", () => {
+    expect(ask("GET", "/api/external-agents", false)?.status).toBe(401);
+    for (const [method, path] of [
+      ["DELETE", "/api/external-agents"],
+      ["GET", "/api/external-agents/.."],
+      ["GET", "/api/external-agents/..."],
+      ["GET", "/api/external-agents/%2e%2e"],
+      ["GET", "/api/external-agents/herdr%2fwsl"],
+      ["POST", "/api/external-agents/../send"],
+      ["POST", "/api/external-agents/%2e%2e/send"],
+      ["POST", "/api/external-agents/herdr%3Awsl%3At2z/exec"],
+      ["GET", "/api/external-agents/spawn"],
+    ] as Array<[string, string]>) {
+      expect(allowed(method, path), `${method} ${path}`).toBe(false);
+    }
   });
 });

@@ -7,7 +7,7 @@ import { useLiveMedia } from "@/lib/live-call-media";
 import { stateForBot } from "@/lib/mascot";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { api, openBotRow, useStore, type Bot } from "@/state/store";
-import { useChiefStepOpen } from "@/lib/default-bot";
+import { useChiefStepOpen } from "@/lib/default-bot"; import { useSelectedExternalAgentId } from "@/lib/external-agents-store";
 
 import { BotAvatar } from "./Avatar"; import { useMotionBeat } from "./mascot-beat";
 import { botTooltip } from "./BotModelBadge";
@@ -24,7 +24,7 @@ const RING = "ring-2 ring-[var(--tile)]";
 type TileProps = BotRowProps & PinnedCircleDragProps & { primary?: boolean };
 
 export const SidebarBotTile = memo(function SidebarBotTile({ primary = false, drag, dragging, drop, prevId, nextId, ...row }: TileProps) {
-  const { bot, selected, deleting, mascotMotion, pendingQueued, instances, liveCall, dispatch, onMenu, renameRequest } = row;
+  const extSelected = useSelectedExternalAgentId(), { bot, selected: propSelected, deleting, mascotMotion, pendingQueued, instances, liveCall, dispatch, onMenu, renameRequest } = row, selected = propSelected && !extSelected;
   const showThreads = useShowThreads();
   const liveMedia = useLiveMedia();
   const remoteClient = typeof window !== "undefined" && window.ogb?.remoteClient?.active === true;

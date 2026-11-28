@@ -1,5 +1,6 @@
 import type { AnyProviderDriver } from "../contracts.ts";
 import { AntigravityDriver } from "./antigravity.ts";
+import { AttachedAgentDriver } from "./attached-agent.ts";
 import { ClaudeDriver } from "./claude.ts";
 import { CodexDriver } from "./codex.ts";
 import { GrokDriver } from "./grok.ts";
@@ -30,6 +31,8 @@ import { ModelgoDriver } from "./modelgo.ts";
 import { MetaDriver } from "./meta.ts";
 import { MuseCodeDriver } from "./muse-code.ts";
 import { MinimaxDriver } from "./minimax.ts";
+
+export { AttachedAgentDriver } from "./attached-agent.ts";
 
 export const BUILT_IN_DRIVERS: readonly AnyProviderDriver[] = [
   GrokDriver,
@@ -63,4 +66,10 @@ export const BUILT_IN_DRIVERS: readonly AnyProviderDriver[] = [
   MetaDriver,
   MuseCodeDriver,
   DeepSeekAgentDriver,
+];
+
+/** Full runtime driver list including internal session-attachment drivers hidden from the user engine picker. */
+export const RUNTIME_DRIVERS: readonly AnyProviderDriver[] = [
+  ...BUILT_IN_DRIVERS,
+  AttachedAgentDriver,
 ];

@@ -1,0 +1,188 @@
+import { describe, expect, it, vi } from "vitest";
+import type {
+  ExternalAgentDetail,
+  ExternalAgentRecord,
+  ExternalAgentUpdatedEvent,
+} from "../../shared/external-agents.ts";
+import {
+  createExternalAgentWatchManager,
+  createExternalAgentWatchWakeup,
+  formatWatchWakeupPrompt,
+  type ExternalAgentWatchSettledEvent,
+} from "./external-agent-watches.ts";
+
+function makeAgent(overrides: Partial<ExternalAgentRecord> = {}): ExternalAgentRecord {
+  return {
+    id: "herdr:wsl:t2n",
+    source: "herdr",
+    machine: "wsl",
+    program: "claude",
+    title: "Optimize pipeline",
+    attention: "idle",
+    turn: 2,
+    cwd: "/home/yangshuo/project/OpenMontage",
+    updatedAt: "2026-11-27T10:00:00Z",
+    canSend: true,
+    canKeys: true,
+    canInterrupt: true,
+    ...overrides,
+  };
+}
+
+describe("external-agent-watches", () => {
+  it("keeps zero poll timers when idle, respects grace debounce, and settles once working -> done", async () => {
+    vi.useFakeTimers();
+    try {
+      let clock = 1_000;
+      let detailState: ExternalAgentDetail = {
+        agent: makeAgent({ attention: "idle", turn: 2 }),
+        screenText: "ready\n",
+        steps: [{ index: 1, role: "assistant", summary: "Prior reply", content: "Prior reply" }],
+      };
+      const listeners = new Set<(ev: ExternalAgentUpdatedEvent) => void>();
+      const settled: ExternalAgentWatchSettledEvent[] = [];
+
+      const manager = createExternalAgentWatchManager({
+        host: {
+          list: vi.fn(async () => ({ herdrConnected: true, agyConnected: true, agents: [detailState.agent] })),
+          readDetail: vi.fn(async () => detailState),
+          subscribe: (fn) => {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+          },
+        },
+        onSettled: (ev) => {
+          settled.push(ev);
+        },
+        pollMs: 2_500,
+        graceMs: 3_000,
+        now: () => clock,
+      });
+
+      expect(vi.getTimerCount()).toBe(0);
+
+      manager.armWatch({
+        agentId: "herdr:wsl:t2n",
+        botId: "maus",
+        threadId: "th-1",
+        taskText: "Run benchmark suite",
+        doneWhen: "All 12 benchmarks green",
+        baselineTurn: 2,
+        baselineStepCount: 1,
+        baselineScreen: "ready\n",
+      });
+
+      expect(vi.getTimerCount()).toBe(1);
+
+      // Within first 500ms still idle -> must NOT settle prematurely
+      clock += 500;
+      for (const fn of listeners) fn({ type: "external_agent.updated", agent: detailState.agent, at: "t1" });
+      await Promise.resolve();
+      expect(settled).toHaveLength(0);
+
+      // Transitions to working at +1000ms
+      clock += 500;
+      detailState = {
+        ...detailState,
+        agent: makeAgent({ attention: "working", turn: 3 }),
+      };
+      for (const fn of listeners) fn({ type: "external_agent.updated", agent: detailState.agent, at: "t2" });
+      await Promise.resolve();
+      expect(settled).toHaveLength(0);
+
+      // Finishes after grace period (+3500ms) -> settles "done" and drops poll timer back to 0
+      clock += 2_600;
+      detailState = {
+        agent: makeAgent({ attention: "done", turn: 3 }),
+        screenText: "PASS 12/12 benchmarks\n",
+        steps: [
+          { index: 1, role: "assistant", summary: "Prior reply", content: "Prior reply" },
+          { index: 2, role: "assistant", summary: "All 12 benchmarks passed.", content: "All 12 benchmarks passed." },
+        ],
+      };
+      for (const fn of listeners) fn({ type: "external_agent.updated", agent: detailState.agent, at: "t3" });
+      await vi.runAllTimersAsync();
+
+      expect(settled).toHaveLength(1);
+      expect(settled[0]!.outcome).toBe("done");
+      expect(settled[0]!.terminalTail).toContain("PASS 12/12 benchmarks");
+      expect(settled[0]!.recentSteps).toHaveLength(2);
+      expect(vi.getTimerCount()).toBe(0);
+
+      const prompt = formatWatchWakeupPrompt(settled[0]!);
+      expect(prompt).toContain('[External sub-agent DONE] "Optimize pipeline"');
+      expect(prompt).toContain("All 12 benchmarks green");
+      expect(prompt).toContain("PASS 12/12 benchmarks");
+      manager.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("settles blocked/step-advanced watches via poll and retries wakeup while Chief thread is busy", async () => {
+    vi.useFakeTimers();
+    try {
+      let clock = 10_000;
+      let detailState: ExternalAgentDetail = {
+        agent: makeAgent({ id: "agy-desktop:win32:c1", source: "agy-desktop", machine: "win32", attention: "idle", turn: 0 }),
+        screenText: "❯ 1. Fast-forward main\n  2. Rebase",
+        steps: [{ index: 1, role: "user", summary: "merge", content: "merge" }],
+      };
+      let busy = true;
+      const startTurn = vi.fn(async (_botId: string, _threadId: string, _prompt: string) => {});
+      const onNotify = vi.fn();
+
+      const wakeup = createExternalAgentWatchWakeup({
+        threadExists: () => true,
+        threadBusy: () => busy,
+        startTurn,
+        onNotify,
+        retryMs: 500,
+      });
+
+      const manager = createExternalAgentWatchManager({
+        host: {
+          list: vi.fn(async () => ({ herdrConnected: true, agyConnected: true, agents: [detailState.agent] })),
+          readDetail: vi.fn(async () => detailState),
+          subscribe: () => () => {},
+        },
+        onSettled: wakeup.handleSettled,
+        pollMs: 1_000,
+        graceMs: 2_000,
+        now: () => clock,
+      });
+
+      manager.armWatch({
+        agentId: "agy-desktop:win32:c1",
+        botId: "maus",
+        threadId: "th-chief",
+        taskText: "Merge branch",
+        baselineTurn: 0,
+        baselineStepCount: 1,
+      });
+
+      clock += 2_500;
+      detailState = {
+        ...detailState,
+        agent: makeAgent({ id: "agy-desktop:win32:c1", source: "agy-desktop", machine: "win32", attention: "blocked", turn: 0 }),
+      };
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      // Chief is currently busy -> startTurn not called yet, retry queued
+      expect(startTurn).not.toHaveBeenCalled();
+
+      busy = false;
+      await vi.advanceTimersByTimeAsync(600);
+      expect(onNotify).toHaveBeenCalledTimes(1);
+      expect(startTurn).toHaveBeenCalledTimes(1);
+      expect(startTurn.mock.calls[0]![0]).toBe("maus");
+      expect(startTurn.mock.calls[0]![1]).toBe("th-chief");
+      expect(String(startTurn.mock.calls[0]![2])).toContain("[External sub-agent BLOCKED]");
+
+      wakeup.close();
+      manager.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

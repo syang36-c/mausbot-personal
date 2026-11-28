@@ -7,6 +7,7 @@
 // port is the box's bridge to the harness gate (bot-box/harness-gate.ts), which passes /api/internal/ only, and the box
 // keeps loopback out of its egress proxy (NO_PROXY).
 import { botBox } from "../bot-box/box.ts";
+import { isWslMirroredNetworking, launchesThroughWsl, withWslLoopbackEnv } from "../harness/wsl-launch.ts";
 import { acpOwnServersOverHttp, ownMcpOverHttp, type AcpMcpServer } from "./turn-mcp.ts";
 
 /** "1" turns the URL form on for every engine that can take it; "0" keeps every engine on stdio proxies, the ACP agents
@@ -14,23 +15,33 @@ import { acpOwnServersOverHttp, ownMcpOverHttp, type AcpMcpServer } from "./turn
 export const OWN_MCP_HTTP_ENV = "OMB_OWN_MCP_HTTP";
 
 /** Whether Claude, Codex and the ACP agents that do not take the URL form by default get OpenMausBot's own servers by URL:
- * only with OMB_OWN_MCP_HTTP=1, and not while the bot box is on, where their HTTP clients have not been checked. */
-export function ownMcpHttpEnabled(env: NodeJS.ProcessEnv = process.env, boxed: boolean = botBox.enabled()): boolean {
-  return !boxed && env[OWN_MCP_HTTP_ENV] === "1";
+ * with OMB_OWN_MCP_HTTP=1, or automatically when a Windows server launches the engine inside WSL with mirrored networking
+ * (where stdio Windows proxies cannot execute inside Linux, while 127.0.0.1 HTTP reaches the host directly). */
+export function ownMcpHttpEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+  boxed: boolean = botBox.enabled(),
+  cli?: string,
+): boolean {
+  if (boxed || env[OWN_MCP_HTTP_ENV] === "0") return false;
+  if (env[OWN_MCP_HTTP_ENV] === "1") return true;
+  return Boolean(cli && launchesThroughWsl(cli) && isWslMirroredNetworking({ env }));
 }
 
 const LOOPBACK = ["127.0.0.1", "localhost", "::1"];
 
 /** An engine set up to use a proxy for HTTP (HTTPS_PROXY, ALL_PROXY) would send its calls to this server's loopback URL
  * there too: the loopback names join NO_PROXY and no_proxy, both spellings, keeping whatever either held. */
-export function withLoopbackNoProxy(env: Record<string, string | undefined>): void {
+export function withLoopbackNoProxy(env: Record<string, string | undefined>, cli?: string): void {
   const hosts = [env.NO_PROXY, env.no_proxy].flatMap((value) => (value ?? "").split(",")).map((host) => host.trim()).filter(Boolean);
   env.NO_PROXY = env.no_proxy = [...new Set([...hosts, ...LOOPBACK])].join(",");
+  if (cli && launchesThroughWsl(cli)) {
+    withWslLoopbackEnv(env, ["OMB_HARNESS_URL/u"]);
+  }
 }
 
 /** `http` as given; an engine that will reach this server by URL gets the loopback names in its NO_PROXY first. */
-export function loopbackUnproxied(env: Record<string, string | undefined>, http: boolean): boolean {
-  if (http) withLoopbackNoProxy(env);
+export function loopbackUnproxied(env: Record<string, string | undefined>, http: boolean, cli?: string): boolean {
+  if (http) withLoopbackNoProxy(env, cli);
   return http;
 }
 
@@ -62,12 +73,12 @@ export function claudeOwnMcpOverHttp(servers: Record<string, unknown>, enabled: 
  * lets a client send an `http` server only to such an agent), else `stdio`. */
 export type AcpOwnMcpTransport = "http" | "advertised" | "stdio";
 
-export function acpOwnMcpTransport(support: { ownMcpOverHttp?: boolean | "advertised"; mcpServersFromLaunch?: boolean },
+export function acpOwnMcpTransport(support: { ownMcpOverHttp?: boolean | "advertised"; mcpServersFromLaunch?: boolean; cli?: string },
   env: NodeJS.ProcessEnv = process.env, boxed: boolean = botBox.enabled()): AcpOwnMcpTransport {
   if (support.mcpServersFromLaunch === true || env[OWN_MCP_HTTP_ENV] === "0") return "stdio";
   if (support.ownMcpOverHttp === true) return "http";
   if (support.ownMcpOverHttp === "advertised") return "advertised";
-  return ownMcpHttpEnabled(env, boxed) ? "advertised" : "stdio";
+  return ownMcpHttpEnabled(env, boxed, support.cli) ? "advertised" : "stdio";
 }
 
 export function acpAgentTakesHttpMcp(init: unknown): boolean {

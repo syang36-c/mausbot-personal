@@ -1,0 +1,270 @@
+/** Wire contract for discovering, observing, and steering external CLI and desktop agents. */
+
+export type ExternalAgentSource =
+  | "herdr"
+  | "agy-desktop"
+  | "claude-standalone"
+  | "codex-standalone";
+
+export type ExternalAgentMachine = "win32" | "wsl";
+
+export type ExternalAgentAttention =
+  | "working"
+  | "blocked"
+  | "done"
+  | "idle"
+  | "finished"
+  | "error";
+
+export interface ExternalAgentSubtask {
+  id: string;
+  state: string;
+  title?: string;
+  message?: string;
+}
+
+export interface ExternalAgentStep {
+  index: number;
+  role: "user" | "assistant" | "system" | "tool";
+  summary: string;
+  content?: string;
+  thinking?: string;
+  toolName?: string;
+  timestamp?: string;
+}
+
+export interface ExternalAgentRecord {
+  id: string;
+  source: ExternalAgentSource;
+  machine: ExternalAgentMachine;
+  program: string;
+  title: string;
+  attention: ExternalAgentAttention;
+  blockedKind?: string;
+  statusMessage?: string;
+  cwd?: string;
+  workspace?: string;
+  pid?: number;
+  terminalId?: string;
+  sessionId?: string;
+  space?: string;
+  tab?: string;
+  turn?: number;
+  seenTurn?: number;
+  unreadDone?: boolean;
+  subtasks?: ExternalAgentSubtask[];
+  costUsd?: number;
+  tokensUsed?: number;
+  updatedAt: string;
+  canSend: boolean;
+  canKeys: boolean;
+  canInterrupt: boolean;
+  adoptedBotId?: string;
+  adoptedThreadId?: string;
+}
+
+export interface ExternalAgentDetail {
+  agent: ExternalAgentRecord;
+  screenText?: string;
+  screenComplete?: boolean;
+  steps?: ExternalAgentStep[];
+}
+
+export interface ExternalAgentsListResponse {
+  agents: ExternalAgentRecord[];
+  herdrConnected?: boolean;
+  agyConnected?: boolean;
+}
+
+export interface ExternalAgentSendRequest {
+  text: string;
+  force?: boolean;
+  wait?: boolean;
+}
+
+export interface ExternalAgentSendResult {
+  ok: boolean;
+  turn?: number;
+  started?: boolean | null;
+  status?: string | null;
+}
+
+export interface ExternalAgentKeysRequest {
+  keys: string[];
+}
+
+export interface ExternalAgentKeysResult {
+  ok: boolean;
+  turn?: number;
+  status?: string | null;
+}
+
+export interface ExternalAgentInterruptResult {
+  ok: boolean;
+  key?: string;
+  outcome?: string;
+}
+
+export interface ExternalAgentSeenRequest {
+  seenTurn?: number;
+}
+
+export interface ExternalAgentAdoptRequest {
+  botId?: string;
+  title?: string;
+}
+
+export interface ExternalAgentAdoptResult {
+  ok: boolean;
+  botId: string;
+  threadId: string;
+}
+
+export type ExternalAgentSpawnProgram =
+  | "claude"
+  | "codex"
+  | "agy"
+  | "shell"
+  | (string & {});
+
+export interface ExternalAgentSpawnRequest {
+  source?: "herdr" | "agy-desktop";
+  machine?: ExternalAgentMachine;
+  program: ExternalAgentSpawnProgram;
+  task?: string;
+  cwd?: string;
+  name?: string;
+  template?: string;
+  space?: string;
+  tab?: string;
+  model?: string;
+}
+
+export interface ExternalAgentSpawnResult {
+  ok: boolean;
+  agent?: ExternalAgentRecord;
+  terminalId?: string;
+  sessionId?: string;
+  firstMessageSent?: boolean;
+}
+
+export interface ExternalAgentTargetBinding {
+  targetKind: ExternalAgentSource;
+  machine: ExternalAgentMachine;
+  agentId?: string;
+  terminalId?: string;
+  sessionId?: string;
+  cwd?: string;
+  program?: string;
+}
+
+export interface ExternalAgentUpdatedEvent {
+  type: "external_agent.updated";
+  agents?: ExternalAgentRecord[];
+  agent?: ExternalAgentRecord;
+  removedId?: string;
+  at: string;
+}
+
+const RAW_HASH_LABEL_RE =
+  /^(?:(?:wsl|win32)[/:])?(?:sp[0-9a-f]{10,}|t[0-9a-z]{1,6}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+const GENERIC_FOLDER_NAMES = new Set([
+  "", "~", "home", "users", "user", "admin", "yangshuo", "root", "mnt", "c", "d",
+]);
+
+export function isRawExternalAgentHash(value: string | undefined | null): boolean {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return true;
+  return RAW_HASH_LABEL_RE.test(trimmed);
+}
+
+export function cleanExternalAgentSpace(space: string | undefined | null): string | null {
+  const trimmed = String(space ?? "").trim();
+  if (!trimmed || trimmed === "~" || isRawExternalAgentHash(trimmed)) return null;
+  return trimmed;
+}
+
+const GENERIC_WORKSPACE_LABELS = new Set([
+  "claude", "claude code", "claude-code", "codex", "agy", "antigravity", "shell", "terminal", "bash", "zsh", "pwsh", "powershell",
+]);
+
+export function extractExternalAgentFolder(
+  cwd: string | undefined | null,
+  workspace?: string | undefined | null,
+): string | null {
+  const rawCwd = String(cwd ?? "").trim().replace(/[\\/]+$/, "");
+  if (rawCwd) {
+    const last = rawCwd.split(/[\\/]+/).map((p) => p.trim()).filter(Boolean).at(-1) ?? "";
+    const lower = last.toLowerCase();
+    if (last && !/^[a-z]:$/i.test(last) && !GENERIC_FOLDER_NAMES.has(lower) && !GENERIC_WORKSPACE_LABELS.has(lower) && !isRawExternalAgentHash(last)) {
+      return last;
+    }
+  }
+  const rawWs = String(workspace ?? "").trim();
+  if (rawWs) {
+    for (const seg of rawWs.split(/[\\/]+/).map((p) => p.trim()).filter(Boolean)) {
+      const lower = seg.toLowerCase();
+      if (/^[a-z]:$/i.test(seg) || GENERIC_FOLDER_NAMES.has(lower) || GENERIC_WORKSPACE_LABELS.has(lower) || isRawExternalAgentHash(seg)) continue;
+      return seg;
+    }
+  }
+  return null;
+}
+export function humanizeExternalProgram(program: string | undefined | null): string {
+  const lower = String(program ?? "").trim().toLowerCase();
+  if (lower === "claude" || lower === "claude-code") return "Claude Code";
+  if (lower === "codex") return "Codex";
+  if (lower === "agy" || lower === "antigravity") return "Antigravity";
+  if (lower === "shell" || lower === "bash" || lower === "zsh" || lower === "pwsh" || lower === "powershell") return "Terminal";
+  return program?.trim() || "Agent";
+}
+
+export function cleanExternalAgentTitle(agent: Pick<ExternalAgentRecord, "title" | "program" | "cwd" | "workspace" | "space">): string {
+  const folder = extractExternalAgentFolder(agent.cwd, agent.workspace);
+  const space = cleanExternalAgentSpace(agent.space);
+  const rawTitle = String(agent.title ?? "").replace(/\s+/g, " ").trim();
+  const progLabel = humanizeExternalProgram(agent.program);
+  const progLower = progLabel.toLowerCase();
+  const rawProgLower = String(agent.program ?? "").trim().toLowerCase();
+  const seen = new Set<string>();
+  const segments: string[] = [];
+  for (const part of rawTitle.split(/\s*·\s*|\s+\/\s+/)) {
+    const trimmed = part.trim();
+    if (!trimmed || trimmed === "~" || isRawExternalAgentHash(trimmed)) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    segments.push(trimmed);
+  }
+  const filteredSegments = segments.length > 1
+    ? segments.filter((s) => s.toLowerCase() !== progLower && s.toLowerCase() !== rawProgLower)
+    : segments;
+  const dedupedTitle = (filteredSegments.length > 0 ? filteredSegments : segments).join(" · ");
+  if (dedupedTitle) {
+    const genericProg = dedupedTitle.toLowerCase() === progLower || dedupedTitle.toLowerCase() === rawProgLower;
+    if (!genericProg) return dedupedTitle;
+  }
+  if (space && space.toLowerCase() !== progLower && space.toLowerCase() !== rawProgLower) return progLabel + " · " + space;
+  if (folder && folder.toLowerCase() !== progLower && folder.toLowerCase() !== rawProgLower) return progLabel + " · " + folder;
+  return progLabel;
+}
+export function isLiveExternalAgent(agent: Pick<ExternalAgentRecord, "source" | "attention">): boolean {
+  if (agent.source === "herdr") return agent.attention !== "finished";
+  if (agent.source === "agy-desktop") return agent.attention !== "finished";
+  return agent.attention === "working" || agent.attention === "blocked" || agent.attention === "done";
+}
+export function externalAgentFromCursors(cursors: Record<string, unknown> | undefined) {
+  const raw = cursors?.["attached-agent"];
+  if (!raw || typeof raw !== "object") return undefined;
+  const rec = raw as Record<string, unknown>;
+  if (typeof rec.targetKind !== "string" || (rec.machine !== "win32" && rec.machine !== "wsl")) return undefined;
+  return {
+    targetKind: rec.targetKind,
+    machine: rec.machine as ExternalAgentMachine,
+    ...(typeof rec.agentId === "string" && rec.agentId ? { agentId: rec.agentId } : {}),
+    ...(typeof rec.program === "string" && rec.program ? { program: rec.program } : {}),
+    ...(typeof rec.terminalId === "string" && rec.terminalId ? { terminalId: rec.terminalId } : {}),
+    ...(typeof rec.sessionId === "string" && rec.sessionId ? { sessionId: rec.sessionId } : {}),
+  };
+}

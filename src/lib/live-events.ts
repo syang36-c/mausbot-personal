@@ -1,4 +1,5 @@
 // EventSource hides SSE comment keepalives, so liveness comes from the server's visible `ping` frame.
+import type { ExternalAgentUpdatedEvent } from "../../shared/external-agents";
 import type { ServerFrame } from "../../shared/wire";
 import { cloudAsleep, markCloudAsleep, onCloudPower, sleepingFrame } from "./cloud-power";
 import { relayEventSource, relayLink, type LiveEventSourceLike } from "./relay-server";
@@ -79,6 +80,16 @@ export interface LiveFrameListener {
 }
 
 const liveFrameListeners = new Set<LiveFrameListener>();
+const externalAgentListeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
+
+export function listenExternalAgentEvents(listener: (event: ExternalAgentUpdatedEvent) => void): () => void {
+  externalAgentListeners.add(listener);
+  return () => externalAgentListeners.delete(listener);
+}
+
+export function publishExternalAgentEvent(event: ExternalAgentUpdatedEvent): void {
+  for (const listener of Array.from(externalAgentListeners)) listener(event);
+}
 const screenWishListeners = new Set<() => void>();
 const screensWanted = () => [...liveFrameListeners].some((listener) => listener.screens);
 
@@ -362,6 +373,9 @@ export function openLiveEvents(
         return;
       }
 
+      if (frame.kind === "external_agent.updated" && frame.event && typeof frame.event === "object") {
+        publishExternalAgentEvent(frame.event as ExternalAgentUpdatedEvent);
+      }
       if (frame.kind !== "hello") {
         tapLiveFrame(frame as ServerFrame);
         handlers.onFrame(frame);
