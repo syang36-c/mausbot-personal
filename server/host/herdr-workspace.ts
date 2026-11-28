@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
+import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 
 import type { ExternalAgentRecord } from "../../shared/external-agents.ts";
@@ -165,6 +166,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
   const gitCacheTtlMs = deps.gitCacheTtlMs ?? 5_000;
   const now = deps.now ?? (() => Date.now());
   const gitCache = new Map<string, GitPlaceCacheEntry>();
+  const homeCache = new Map<string, string>();
 
   const hostKind = () => (deps.herdrClient.endpoint() ?? discoverHerdrEndpoint())?.hostKind ?? "win32-bridge";
   const machineToOn = (machine: string | undefined): string | null => {
@@ -180,6 +182,39 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       stdout: res.stdout ? Buffer.from(res.stdout, "base64").toString("utf8") : "",
       stderr: res.stderr ? Buffer.from(res.stderr, "base64").toString("utf8") : "",
     };
+  }
+
+  async function resolveMachineCwd(machine: string, rawCwd: string | undefined): Promise<string> {
+    const trimmed = (rawCwd ?? "").trim();
+    if (!trimmed || (trimmed !== "~" && !trimmed.startsWith("~/") && !trimmed.startsWith("~\\"))) return trimmed;
+    const sub = trimmed.slice(1).replace(/^[\\/]+/, "");
+    if (machine === "win32") {
+      const base = process.platform === "win32" ? homedir() : (process.env.USERPROFILE || "C:\\Users\\admin");
+      return sub ? win32.join(base, sub) : base;
+    }
+    let remoteHome = homeCache.get(machine);
+    if (!remoteHome) {
+      const res = await execCmd(machine, "sh", ["-c", 'printf %s "$HOME"'], undefined, 6).catch(() => ({ code: 1, stdout: "", stderr: "" }));
+      remoteHome = res.code === 0 && res.stdout.trim() ? res.stdout.trim().replace(/\\/g, "/").replace(/\/+$/, "") : (process.platform !== "win32" ? homedir() : "");
+      if (remoteHome) homeCache.set(machine, remoteHome);
+    }
+    if (!remoteHome) return trimmed;
+    return sub ? posix.join(remoteHome, sub.replace(/\\/g, "/")) : remoteHome;
+  }
+
+  function stripCwdPrefix(rawPath: string | undefined, rawCwd: string | undefined, expandedCwd: string, isWin: boolean): string {
+    let clean = (rawPath ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
+    for (const candidate of [rawCwd, expandedCwd]) {
+      const base = (candidate ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
+      if (!base) continue;
+      const eq = isWin ? clean.toLowerCase() === base.toLowerCase() : clean === base;
+      if (eq) { clean = ""; break; }
+      const pfx = `${base}/`;
+      if (isWin ? clean.toLowerCase().startsWith(pfx.toLowerCase()) : clean.startsWith(pfx)) { clean = clean.slice(pfx.length); break; }
+    }
+    clean = clean.replace(/^(?:\.\/)+/, "").replace(/^\/+/, "");
+    if (clean.split("/").some((seg) => seg === "..")) throw new Error("Path traversal outside workspace folder is not allowed.");
+    return clean;
   }
 
   async function readMachineDoc(machine: string): Promise<{ doc: RawHerdrDocument; version: number }> {
@@ -304,16 +339,13 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const machine = (request.machine || "wsl").trim();
       const rawSpaceId = randomHexId("sp"), rawTabId = randomHexId("tb"), rawPaneId = randomHexId("p");
       const spawnRes = await deps.herdrClient.spawn({
-        source: "herdr", machine: machine === "win32" ? "win32" : "wsl",
-        ...(machine !== "win32" && machine !== "wsl" ? { on: machine } : {}),
-        program: request.program || "shell",
-        ...(request.task ? { task: request.task } : {}), ...(request.cwd ? { cwd: request.cwd } : {}),
+        source: "herdr", machine: machine === "win32" ? "win32" : "wsl", ...(machine !== "win32" && machine !== "wsl" ? { on: machine } : {}),
+        program: request.program || "shell", ...(request.task ? { task: request.task } : {}), ...(request.cwd ? { cwd: request.cwd } : {}),
         ...(request.name ? { name: request.name } : {}), space: rawSpaceId, tab: rawTabId,
       });
       const localTerm = localId(spawnRes.terminalId || "", machine);
       const newRawSpace: RawDocSpace = {
-        id: rawSpaceId, name: request.name?.trim() ?? "", folder: request.cwd?.trim() || spawnRes.agent?.cwd || "",
-        ...(request.color ? { color: request.color } : {}),
+        id: rawSpaceId, name: request.name?.trim() ?? "", folder: request.cwd?.trim() || spawnRes.agent?.cwd || "", ...(request.color ? { color: request.color } : {}),
         tabs: [{ id: rawTabId, name: "", root: { id: rawTabId, type: "row", children: [{ id: rawPaneId, type: "block", content: localTerm ? { terminal: localTerm } : {} }] } }],
       };
       await mutateMachineDoc(machine, (doc) => ({ spaces: [...(doc.spaces ?? []), newRawSpace] }));
@@ -321,59 +353,45 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       if (spawnRes.agent?.terminalId) byTerm.set(spawnRes.agent.terminalId, spawnRes.agent);
       return hydrateSpace(newRawSpace, machine, byTerm);
     },
-
     async updateSpace(spaceId: string, patch: HerdrUpdateSpaceRequest): Promise<HerdrSpace> {
-      const machine = parseSpaceMachine(spaceId);
-      const targetLocalId = localId(spaceId, machine);
+      const machine = parseSpaceMachine(spaceId), targetLocalId = localId(spaceId, machine);
       let updatedRaw: RawDocSpace | undefined;
       await mutateMachineDoc(machine, (doc) => {
-        const spaces = [...(doc.spaces ?? [])];
-        const idx = spaces.findIndex((s) => s.id === targetLocalId);
+        const spaces = [...(doc.spaces ?? [])], idx = spaces.findIndex((s) => s.id === targetLocalId);
         const existing: RawDocSpace = idx >= 0 ? spaces[idx]! : { id: targetLocalId, name: "", folder: "", tabs: [] };
         const nextTabs = patch.tabs
           ? patch.tabs.map((tab) => {
               const tLocal = localId(tab.id, machine) || randomHexId("tb");
-              const prevTab = (existing.tabs ?? []).find((old) => old.id === tLocal);
-              return { ...prevTab, id: tLocal, name: tab.named === false ? "" : tab.title, root: serializePaneTree(tab.root, machine, tLocal) };
+              return { ...(existing.tabs ?? []).find((old) => old.id === tLocal), id: tLocal, name: tab.named === false ? "" : tab.title, root: serializePaneTree(tab.root, machine, tLocal) };
             })
           : existing.tabs;
-        updatedRaw = {
-          ...existing, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
-          ...(patch.cwd !== undefined ? { folder: patch.cwd.trim() } : {}), ...(patch.color !== undefined ? { color: patch.color } : {}), tabs: nextTabs,
-        };
+        updatedRaw = { ...existing, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), ...(patch.cwd !== undefined ? { folder: patch.cwd.trim() } : {}), ...(patch.color !== undefined ? { color: patch.color } : {}), tabs: nextTabs };
         if (idx >= 0) spaces[idx] = updatedRaw; else spaces.push(updatedRaw);
         return { spaces };
       });
       const agents = await deps.herdrClient.listAgents({ includeShells: true });
-      const byTerm = new Map(agents.filter((a) => a.terminalId).map((a) => [a.terminalId!, a]));
-      const hydrated = await hydrateSpace(updatedRaw!, machine, byTerm);
+      const hydrated = await hydrateSpace(updatedRaw!, machine, new Map(agents.filter((a) => a.terminalId).map((a) => [a.terminalId!, a])));
       if (patch.activeTabId) hydrated.activeTabId = patch.activeTabId;
       return hydrated;
     },
-
     async deleteSpace(spaceId: string, options?: { closeTerminals?: boolean }): Promise<{ ok: boolean; removed: string }> {
-      const machine = parseSpaceMachine(spaceId);
-      const targetLocalId = localId(spaceId, machine);
+      const machine = parseSpaceMachine(spaceId), targetLocalId = localId(spaceId, machine);
       let removedRaw: RawDocSpace | undefined;
-      await mutateMachineDoc(machine, (doc) => ({
-        spaces: (doc.spaces ?? []).filter((s) => { if (s.id === targetLocalId) { removedRaw = s; return false; } return true; }),
-      }));
+      await mutateMachineDoc(machine, (doc) => ({ spaces: (doc.spaces ?? []).filter((s) => { if (s.id === targetLocalId) { removedRaw = s; return false; } return true; }) }));
       if (removedRaw && options?.closeTerminals !== false) {
         const terms = new Set<string>();
-        for (const tab of removedRaw.tabs ?? []) {
-          for (const leaf of collectHerdrLeafPanes(parsePaneTree(tab.root, machine, tab.id || "tb"))) if (leaf.terminalId) terms.add(leaf.terminalId);
-        }
+        for (const tab of removedRaw.tabs ?? []) for (const leaf of collectHerdrLeafPanes(parsePaneTree(tab.root, machine, tab.id || "tb"))) if (leaf.terminalId) terms.add(leaf.terminalId);
         await Promise.allSettled([...terms].map((t) => deps.herdrClient.closeAgent(t)));
       }
       return { ok: true, removed: spaceId };
     },
-
     async createWorktreeSpace(request: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult> {
       const machine = (request.machine || "wsl").trim(), branch = request.branch.trim();
       if (!branch) throw new Error("Branch name is required for git worktree creation.");
+      const resolvedCwd = await resolveMachineCwd(machine, request.cwd);
       const [topRes, commonRes] = await Promise.all([
-        execCmd(machine, "git", ["rev-parse", "--show-toplevel"], request.cwd, 10),
-        execCmd(machine, "git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], request.cwd, 10),
+        execCmd(machine, "git", ["rev-parse", "--show-toplevel"], resolvedCwd, 10),
+        execCmd(machine, "git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], resolvedCwd, 10),
       ]);
       if (topRes.code !== 0 || commonRes.code !== 0) throw new Error(topRes.stderr.trim() || "Target folder is not a git repository.");
       const repoTop = topRes.stdout.trim(), commonDir = commonRes.stdout.trim().replace(/\\/g, "/");
@@ -396,11 +414,10 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     async listDirectory(options): Promise<HerdrDirectoryResponse> {
-      const machine = (options.machine || "wsl").trim(), includeHidden = Boolean(options.includeHidden);
-      const rel = (options.path ?? "").trim().replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+$/, "");
-      if (rel.split("/").some((seg) => seg === "..")) throw new Error("Path traversal outside workspace folder is not allowed.");
-      const isWinTarget = machine === "win32";
-      const targetDir = rel ? (isWinTarget ? win32.join(options.cwd, rel) : posix.join(options.cwd, rel)) : options.cwd;
+      const machine = (options.machine || "wsl").trim(), includeHidden = Boolean(options.includeHidden), isWinTarget = machine === "win32";
+      const resolvedCwd = await resolveMachineCwd(machine, options.cwd);
+      const rel = stripCwdPrefix(options.path, options.cwd, resolvedCwd, isWinTarget);
+      const targetDir = rel ? (isWinTarget ? win32.join(resolvedCwd, rel) : posix.join(resolvedCwd, rel)) : resolvedCwd;
 
       let rawEntries: Array<{ name: string; isDir: boolean; size?: number }> = [];
       if (isWinTarget) {
@@ -411,7 +428,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         const parsed = JSON.parse(res.stdout.trim() || "[]") as unknown;
         rawEntries = (Array.isArray(parsed) ? parsed : [parsed]).filter(Boolean) as typeof rawEntries;
       } else {
-        const sh = 'n=0; for p in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then printf "d\\0000\\000%s\\000" "$name"; else sz=$(wc -c < "$p" 2>/dev/null || echo 0); printf "f\\000%s\\000%s\\000" "$sz" "$name"; fi; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$1"';
+        const sh = 'case "$1" in "~") d="$HOME";; "~/"*) d="$HOME/${1#~/}";; *) d="$1";; esac; n=0; for p in "$d"/* "$d"/.[!.]* "$d"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then printf "d\\0000\\000%s\\000" "$name"; else sz=$(wc -c < "$p" 2>/dev/null || echo 0); printf "f\\000%s\\000%s\\000" "$sz" "$name"; fi; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$d"';
         const res = await execCmd(machine, "sh", ["-c", sh, "files", targetDir], undefined, 15);
         if (res.code !== 0) throw new Error(res.stderr.trim() || "Cannot list directory.");
         const parts = res.stdout.split("\0");
@@ -421,7 +438,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       }
 
       const gitMarks = new Map<string, HerdrGitChangeStatus>();
-      const topRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], options.cwd, 5).catch(() => null);
+      const topRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 5).catch(() => null);
       if (topRes?.code === 0) {
         const repoRoot = topRes.stdout.trim().replace(/\\/g, "/").replace(/\/+$/, "");
         const stRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"], repoRoot, 8).catch(() => null);
@@ -433,28 +450,25 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         }
       }
 
-      const normBase = options.cwd.replace(/\\/g, "/").replace(/\/+$/, "");
-      const entries: HerdrFileEntry[] = rawEntries
-        .slice(0, 500)
-        .filter((e) => includeHidden || !e.name.startsWith("."))
+      const normBase = resolvedCwd.replace(/\\/g, "/").replace(/\/+$/, "");
+      const entries: HerdrFileEntry[] = rawEntries.slice(0, 500).filter((e) => includeHidden || !e.name.startsWith("."))
         .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name))
         .map((e) => {
           const entryRel = rel ? `${rel}/${e.name}` : e.name;
           const gitStatus = gitMarks.get(`${normBase}/${entryRel}`);
           return { name: e.name, path: entryRel, isDir: e.isDir, hidden: e.name.startsWith("."), ...(e.size !== undefined ? { size: e.size } : {}), ...(gitStatus ? { gitStatus } : {}) };
         });
-
-      return { cwd: options.cwd, path: rel, entries, ...(rawEntries.length > 500 ? { truncated: true } : {}) };
+      return { cwd: resolvedCwd, path: rel, entries, ...(rawEntries.length > 500 ? { truncated: true } : {}) };
     },
 
     async readFileContent(options): Promise<HerdrFileContentResponse> {
-      const machine = (options.machine || "wsl").trim();
+      const machine = (options.machine || "wsl").trim(), isWinTarget = machine === "win32";
       const maxBytes = Math.max(1024, Math.min(MAX_PREVIEW_BYTES, options.maxBytes ?? MAX_PREVIEW_BYTES));
-      const cleanRel = options.path.trim();
-      if (options.cwd && cleanRel.replace(/\\/g, "/").split("/").some((s) => s === "..")) throw new Error("Path traversal outside workspace folder is not allowed.");
+      const resolvedCwd = options.cwd ? await resolveMachineCwd(machine, options.cwd) : undefined;
+      const cleanRel = resolvedCwd ? stripCwdPrefix(options.path, options.cwd, resolvedCwd, isWinTarget) : await resolveMachineCwd(machine, options.path);
       const on = machineToOn(machine);
       try {
-        const res = await rpcCall<{ text: string; lines: number }>("file.read", { path: cleanRel, ...(options.cwd ? { cwd: options.cwd } : {}), ...(on ? { on } : {}), limit: 4000 }, 10_000);
+        const res = await rpcCall<{ text: string; lines: number }>("file.read", { path: cleanRel, ...(resolvedCwd ? { cwd: resolvedCwd } : {}), ...(on ? { on } : {}), limit: 4000 }, 10_000);
         const text = res.text ?? "";
         if (text.includes("\0")) return { path: cleanRel, content: "", size: 0, binary: true, truncated: false };
         const rawBytes = Buffer.byteLength(text, "utf8"), truncated = rawBytes > maxBytes;
@@ -468,10 +482,10 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
 
     async getGitChanges(options): Promise<HerdrGitStatusResponse> {
       const machine = (options.machine || "wsl").trim();
-      const topRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], options.cwd, 8);
+      const resolvedCwd = await resolveMachineCwd(machine, options.cwd);
+      const topRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 8);
       if (topRes.code !== 0) return { isRepo: false, changes: [] };
       const root = topRes.stdout.trim();
-
       const [symRes, commonRes, countsRes, statusRes, headRes] = await Promise.all([
         execCmd(machine, "git", [...GIT_READ_FLAGS, "symbolic-ref", "-q", "HEAD"], root, 8),
         execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--path-format=absolute", "--git-common-dir"], root, 8),
@@ -498,7 +512,6 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
           }
         }
       }
-
       const changes: HerdrGitChange[] = shown.map((rec) => {
         const xy = rec.slice(0, 2), filePath = rec.slice(3), untracked = xy === "??";
         const conflict = xy.includes("U") || xy === "AA" || xy === "DD";
@@ -506,7 +519,6 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         const st = stats.get(filePath) ?? { additions: 0, deletions: 0, binary: false };
         return { path: filePath, status, staged: xy[0] !== " " && xy[0] !== "?", untracked, additions: st.additions, deletions: st.deletions, ...(st.binary ? { binary: true } : {}) };
       });
-
       return {
         isRepo: true, root, branch, detached, linkedWorktree: Boolean(normCommon && normCommon !== `${normTop}/.git`),
         ahead: ahead ?? 0, behind: behind ?? 0, changes, ...(rawRecords.length > 1000 ? { truncated: true } : {}),
@@ -514,12 +526,11 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     async getGitDiff(options): Promise<HerdrGitDiffResponse> {
-      const machine = (options.machine || "wsl").trim();
-      const topRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], options.cwd, 8);
+      const machine = (options.machine || "wsl").trim(), isWinTarget = machine === "win32";
+      const resolvedCwd = await resolveMachineCwd(machine, options.cwd);
+      const topRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 8);
       if (topRes.code !== 0) throw new Error("Not a git repository.");
-      const root = topRes.stdout.trim(), filePath = options.path.trim();
-      if (filePath.replace(/\\/g, "/").split("/").some((s) => s === "..")) throw new Error("Path traversal outside repository is not allowed.");
-
+      const root = topRes.stdout.trim(), filePath = stripCwdPrefix(options.path, resolvedCwd, root, isWinTarget);
       const trackedRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "ls-files", "--error-unmatch", "--", filePath], root, 6);
       if (trackedRes.code !== 0) {
         const preview = await this.readFileContent({ machine, cwd: root, path: filePath, maxBytes: MAX_PREVIEW_BYTES });
@@ -529,7 +540,6 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         const diff = additions > 0 ? [`--- /dev/null`, `+++ b/${filePath}`, `@@ -0,0 +1,${additions} @@`, ...lines.map((l) => `+${l}`)].join("\n") : "";
         return { path: filePath, diff, additions, deletions: 0, binary: false, truncated: preview.truncated };
       }
-
       const headCheck = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--verify", "HEAD"], root, 6);
       const diffArgs = [...GIT_READ_FLAGS, "diff", ...(headCheck.code === 0 ? ["HEAD"] : ["--cached"]), "--no-ext-diff", "--no-textconv", "--no-color", "--", filePath];
       const rawDiff = (await execCmd(machine, "git", diffArgs, root, 15)).stdout;

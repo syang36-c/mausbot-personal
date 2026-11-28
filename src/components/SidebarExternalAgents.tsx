@@ -123,7 +123,7 @@ export function SidebarWorkspaceModeBar({
   };
 
   return (
-    <div className="mb-1.5 px-1.5 pt-0.5">
+    <div className="sticky top-0 z-20 -mx-1 mb-1 bg-panel/95 px-2.5 py-1 backdrop-blur-md max-md:bg-app/95">
       <div
         role="tablist"
         aria-label={t("externalAgents.mode.aria")}

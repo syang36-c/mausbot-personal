@@ -12,7 +12,12 @@ import {
   resolveSpaceColorVar,
   SpaceBadge,
 } from "./AgentBrandIcon";
-import { HerdrSideInspector, parseUnifiedDiffRows } from "./HerdrSideInspector";
+import {
+  buildFsTreeSearchParams,
+  HerdrSideInspector,
+  normalizeFileEntries,
+  parseUnifiedDiffRows,
+} from "./HerdrSideInspector";
 import { buildUnifiedTranscriptBlocks, UnifiedTranscriptView } from "./UnifiedTranscriptView";
 
 function renderWithStore(node: ReactElement): string {
@@ -192,6 +197,33 @@ describe("HerdrSideInspector and parseUnifiedDiffRows", () => {
       { kind: "add", newLine: 11, text: "const b = 3;" },
       { kind: "add", newLine: 12, text: "const c = 4;" },
     ]);
+  });
+
+  it("omits root path in fs/tree query params and preserves relative entry paths without double-joining cwd", () => {
+    const rootQuery = buildFsTreeSearchParams("/home/yangshuo/project/StoraGent", "", "wsl");
+    expect(rootQuery.get("cwd")).toBe("/home/yangshuo/project/StoraGent");
+    expect(rootQuery.has("path")).toBe(false);
+    expect(rootQuery.get("machine")).toBe("wsl");
+
+    const subQuery = buildFsTreeSearchParams("/home/yangshuo/project/StoraGent", "src/components", "wsl");
+    expect(subQuery.get("path")).toBe("src/components");
+
+    const rootEntries = normalizeFileEntries(
+      {
+        entries: [
+          { name: "README.md", isDir: false, hidden: false },
+          { name: "src", path: "src", isDir: true, hidden: false },
+        ],
+      },
+      "",
+    );
+    expect(rootEntries.map((e) => ({ name: e.name, path: e.path, isDir: e.isDir }))).toEqual([
+      { name: "src", path: "src", isDir: true },
+      { name: "README.md", path: "README.md", isDir: false },
+    ]);
+
+    const childEntries = normalizeFileEntries([{ name: "index.ts", isDir: false }], "src");
+    expect(childEntries[0]?.path).toBe("src/index.ts");
   });
 
   it("renders Files and Changes modes with filter input, dotfiles toggle, branch badge, and Worktree trigger", () => {

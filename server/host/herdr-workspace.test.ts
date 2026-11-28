@@ -293,4 +293,89 @@ describe("createHerdrWorkspaceHost", () => {
     expect(untrackedDiff.diff).toContain("+++ b/notes.txt");
     expect(untrackedDiff.additions).toBe(2);
   });
+
+  it("strips duplicate cwd prefixes on path and expands ~ / ~/... across win32 and wsl", async () => {
+    const seenExecs: Array<{ argv: string[]; cwd?: string }> = [];
+    const seenFileReads: Array<{ path: string; cwd?: string }> = [];
+
+    const host = createHerdrWorkspaceHost({
+      herdrClient: {
+        endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
+        listAgents: async () => [],
+        listMachines: async () => [],
+        spawn: vi.fn(),
+        closeAgent: vi.fn(),
+      },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
+        if (method === "file.read") {
+          seenFileReads.push({ path: String(params.path), cwd: params.cwd as string | undefined });
+          return { text: "hello world\n", first: 1, last: 1, lines: 1 } as T;
+        }
+        if (method === "machine.exec") {
+          const argv = params.argv as string[];
+          seenExecs.push({ argv, cwd: params.cwd as string | undefined });
+          if (argv[0] === "sh" && String(argv[2]).includes('printf %s "$HOME"')) {
+            return { code: 0, stdout: b64("/home/yangshuo"), stderr: "" } as T;
+          }
+          if (argv[0] === "sh") {
+            return { code: 0, stdout: b64(["d", "0", "src", "f", "18", "main.ts", ""].join("\0")), stderr: "" } as T;
+          }
+          if (argv[0] === "powershell.exe") {
+            return { code: 0, stdout: b64(JSON.stringify([{ name: "Desktop", isDir: true, size: 0 }])), stderr: "" } as T;
+          }
+          return { code: 128, stdout: "", stderr: b64("fatal: not a git repository") } as T;
+        }
+        throw new Error(`Unexpected RPC ${method}`);
+      },
+    });
+
+    // 1. Passing path === cwd or path starting with cwd + "/" must NOT double-join cwd + path
+    const sameRoot = await host.listDirectory({
+      machine: "wsl",
+      cwd: "/home/yangshuo/project/StoraGent",
+      path: "/home/yangshuo/project/StoraGent",
+    });
+    expect(sameRoot.path).toBe("");
+    const shRootCall = seenExecs.find((c) => c.argv[0] === "sh" && c.argv[3] === "files");
+    expect(shRootCall?.argv[4]).toBe("/home/yangshuo/project/StoraGent");
+
+    seenExecs.length = 0;
+    const subDir = await host.listDirectory({
+      machine: "wsl",
+      cwd: "/home/yangshuo/project/StoraGent",
+      path: "/home/yangshuo/project/StoraGent/packages/core",
+    });
+    expect(subDir.path).toBe("packages/core");
+    expect(subDir.entries[1]?.path).toBe("packages/core/main.ts");
+    const shSubCall = seenExecs.find((c) => c.argv[0] === "sh" && c.argv[3] === "files");
+    expect(shSubCall?.argv[4]).toBe("/home/yangshuo/project/StoraGent/packages/core");
+
+    // 2. readFileContent also strips duplicate cwd prefix
+    await host.readFileContent({
+      machine: "wsl",
+      cwd: "/home/yangshuo/project/StoraGent",
+      path: "/home/yangshuo/project/StoraGent/src/app.ts",
+    });
+    expect(seenFileReads.at(-1)).toEqual({
+      cwd: "/home/yangshuo/project/StoraGent",
+      path: "src/app.ts",
+    });
+
+    // 3. Tilde ("~" and "~/...") expansion on wsl and win32
+    seenExecs.length = 0;
+    const wslHomeDir = await host.listDirectory({ machine: "wsl", cwd: "~/project", path: "~/project" });
+    expect(wslHomeDir.cwd).toBe("/home/yangshuo/project");
+    expect(wslHomeDir.path).toBe("");
+
+    const winHomeDir = await host.listDirectory({ machine: "win32", cwd: "~" });
+    expect(winHomeDir.cwd).not.toBe("~");
+    expect(winHomeDir.entries[0]?.name).toBe("Desktop");
+    const psCall = seenExecs.find((c) => c.argv[0] === "powershell.exe");
+    expect(psCall?.argv[3]).not.toContain("LiteralPath '~'");
+
+    const homeGit = await host.getGitChanges({ machine: "wsl", cwd: "~" });
+    expect(homeGit.isRepo).toBe(false);
+    const gitHomeCall = seenExecs.find((c) => c.argv[0] === "git" && c.cwd === "/home/yangshuo");
+    expect(gitHomeCall).toBeDefined();
+  });
 });

@@ -17,30 +17,18 @@ export type HerdrInspectorMode = "files" | "changes";
 export type InspectorFileEntry = HerdrFileEntry;
 export type InspectorGitChange = HerdrGitChange;
 
-export interface DiffLineRow {
-  kind: "hunk" | "add" | "del" | "ctx" | "meta";
-  oldLine?: number;
-  newLine?: number;
-  text: string;
-}
+export interface DiffLineRow { kind: "hunk" | "add" | "del" | "ctx" | "meta"; oldLine?: number; newLine?: number; text: string; }
 
 const CODE_EXT_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|rs|go|json|toml|yaml|yml|sh|css|html|sql)$/i;
 
 export function parseUnifiedDiffRows(rawDiff: string): DiffLineRow[] {
   if (!rawDiff) return [];
   const lines = rawDiff.replace(/\r\n/g, "\n").split("\n");
-  let oldNum = 0;
-  let newNum = 0;
+  let oldNum = 0, newNum = 0;
   const out: DiffLineRow[] = [];
-
   for (const line of lines) {
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-    if (hunk) {
-      oldNum = Number(hunk[1]);
-      newNum = Number(hunk[2]);
-      out.push({ kind: "hunk", text: line });
-      continue;
-    }
+    if (hunk) { oldNum = Number(hunk[1]); newNum = Number(hunk[2]); out.push({ kind: "hunk", text: line }); continue; }
     if (line.startsWith("diff --git") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ")) {
       out.push({ kind: "meta", text: line });
     } else if (line.startsWith("+")) {
@@ -56,7 +44,16 @@ export function parseUnifiedDiffRows(rawDiff: string): DiffLineRow[] {
   return out;
 }
 
-function normalizeFileEntries(raw: unknown, parentPath: string): HerdrFileEntry[] {
+export function buildFsTreeSearchParams(cwd: string, dirPath: string, machine?: string): URLSearchParams {
+  return new URLSearchParams({
+    cwd,
+    ...(dirPath ? { path: dirPath } : {}),
+    includeHidden: "true",
+    ...(machine ? { machine } : {}),
+  });
+}
+
+export function normalizeFileEntries(raw: unknown, parentPath: string): HerdrFileEntry[] {
   const recObj = raw && typeof raw === "object" ? (raw as Partial<HerdrDirectoryResponse> & { files?: unknown }) : undefined;
   const list = Array.isArray(raw) ? raw : Array.isArray(recObj?.entries) ? recObj.entries : Array.isArray(recObj?.files) ? recObj.files : [];
   const sep = parentPath.includes("\\") && !parentPath.startsWith("/") ? "\\" : "/";
@@ -69,7 +66,7 @@ function normalizeFileEntries(raw: unknown, parentPath: string): HerdrFileEntry[
       const name = typeof rec.name === "string" ? rec.name : "";
       if (!name) return null;
       const isDir = Boolean(rec.isDir ?? rec.dir ?? rec.isDirectory);
-      const path = typeof rec.path === "string" && rec.path ? rec.path : `${base}${sep}${name}`;
+      const path = typeof rec.path === "string" && rec.path ? rec.path : base ? `${base}${sep}${name}` : name;
       const hidden = typeof rec.hidden === "boolean" ? rec.hidden : name.startsWith(".");
       const size = typeof rec.size === "number" ? rec.size : undefined;
       const gitStatus = typeof rec.gitStatus === "string" ? (rec.gitStatus as HerdrFileEntry["gitStatus"]) : undefined;
@@ -168,7 +165,7 @@ export function HerdrSideInspector({
 
   const loadDir = useCallback(async (dirPath: string) => {
     if (!rootPath) return;
-    const query = new URLSearchParams({ cwd: rootPath, path: dirPath, includeHidden: "true", ...(machineParam ? { machine: machineParam } : {}) });
+    const query = buildFsTreeSearchParams(rootPath, dirPath, machineParam);
     const raw = fetchTreeImpl
       ? await fetchTreeImpl({ cwd: rootPath, path: dirPath, machine: machineParam })
       : await api(`/api/external-agents/fs/tree?${query.toString()}`, { background: true });
@@ -179,7 +176,7 @@ export function HerdrSideInspector({
     if (!rootPath) return;
     setLoadingTree(true);
     setTreeError(null);
-    try { await loadDir(rootPath); }
+    try { await loadDir(""); }
     catch (err) { setTreeError(err instanceof Error ? err.message : t("files.failed")); }
     finally { setLoadingTree(false); }
   }, [rootPath, loadDir]);
@@ -389,7 +386,7 @@ export function HerdrSideInspector({
             </div>
           )}
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">{renderTreeNodes(rootPath, 0)}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">{renderTreeNodes("", 0)}</div>
 
           {selectedFilePath && (
             <div className="flex max-h-72 shrink-0 flex-col border-t border-hairline bg-app">
