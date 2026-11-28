@@ -12267,5 +12267,8 @@
   "externalAgents.capsule.blockedOnly": "{blocked} awaiting approval",
   "externalAgents.capsule.blockedAndWorking": "{blocked} awaiting · {working} working",
   "externalAgents.dock.openEntry": "External sessions · {count}",
-  "externalAgents.dock.toggleAria": "External sessions panel"
+  "externalAgents.dock.toggleAria": "External sessions panel",
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "externalAgents.atelier.button": "Atelier",
+  "externalAgents.atelier.openAria": "Open Agent Atelier"
 }

@@ -19,8 +19,9 @@ import { parseComputerHelp } from "@/lib/computer-control";
 import { viewerClosedRelease } from "@/components/computer-takeover";
 import { Sidebar } from "@/components/Sidebar";
 import { ExternalAgentCenterView } from "@/components/ExternalAgentCenterView";
+import { AgentAtelierPage } from "@/components/herdr/AgentAtelierPage";
 import { ExternalSessionsSideDock } from "@/components/herdr/ExternalSessionsSideDock";
-import { clearWorkspaceSelection, setExternalDockOpen, setExternalDockOverlayOpen, setExternalDockTab, useExternalDockOpen, useExternalDockOverlayOpen, useExternalDockTab, useSelectedExternalAgentId, useSelectedWorkspaceSpaceId } from "@/lib/external-agents-store";
+import { clearWorkspaceSelection, closeAgentAtelier, setExternalDockOpen, setExternalDockOverlayOpen, setExternalDockTab, useAgentAtelierOpen, useExternalDockOpen, useExternalDockOverlayOpen, useExternalDockTab, useSelectedExternalAgentId, useSelectedWorkspaceSpaceId } from "@/lib/external-agents-store";
 import { ChatView } from "@/components/ChatView";
 import { HandoffExchangeHost } from "@/components/HandoffExchange";
 import { GroupView } from "@/components/GroupView";
@@ -180,7 +181,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const previousViewRef = useRef(state.activeView);
   const calendarOriginRef = useRef<"chat" | "team-map" | "web-panel">("chat");
   const loading = loadingLine({ connected: state.connected, hydrated: state.hydrated === true, developer: import.meta.env.DEV });
-  const rawExternalAgentId = useSelectedExternalAgentId(), rawWorkspaceSpaceId = useSelectedWorkspaceSpaceId();
+  const rawExternalAgentId = useSelectedExternalAgentId(), rawWorkspaceSpaceId = useSelectedWorkspaceSpaceId(), rawAtelierOpen = useAgentAtelierOpen();
   const prevNavRef = useRef({ selectedId: state.selectedId, activeView: state.activeView, newChat: state.newChat, inboxShown });
   useEffect(() => {
     const prev = prevNavRef.current;
@@ -191,14 +192,15 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   }, [state.selectedId, state.activeView, state.newChat, inboxShown]);
   const selectedExternalAgentId = state.activeView === "chat" && !inboxShown ? rawExternalAgentId : null;
   const selectedWorkspaceSpaceId = state.activeView === "chat" && !inboxShown ? rawWorkspaceSpaceId : null;
+  const atelierShown = state.activeView === "chat" && !inboxShown && rawAtelierOpen;
   const hasExternalStage = Boolean(selectedWorkspaceSpaceId || selectedExternalAgentId);
   const hasWorkspaceTerminalStage = Boolean(selectedWorkspaceSpaceId || selectedExternalAgentId?.startsWith("herdr:"));
   const desktopDockFits = useMediaQuery("(min-width: 1200px)", true);
   const externalDockOpen = useExternalDockOpen(), externalDockOverlayOpen = useExternalDockOverlayOpen(), externalDockTab = useExternalDockTab();
   const externalStageKey = selectedWorkspaceSpaceId ? `space:${selectedWorkspaceSpaceId}` : `ext:${selectedExternalAgentId}`;
-  const group = hasExternalStage ? undefined : state.groups.find((g) => g.id === state.selectedId);
+  const group = hasExternalStage || atelierShown ? undefined : state.groups.find((g) => g.id === state.selectedId);
   const chiefStep = useChiefStepOpen();
-  const bot = group || chiefStep || hasExternalStage ? undefined : (state.bots.find((b) => b.id === state.selectedId) ?? state.bots[0]);
+  const bot = group || chiefStep || hasExternalStage || atelierShown ? undefined : (state.bots.find((b) => b.id === state.selectedId) ?? state.bots[0]);
   const chatBot = useMemo(() => bot && newChatBot(bot, state.newChat), [bot, state.newChat]);
   const { open: drawerOpen, show: openDrawer, hide: hideDrawer, noteAction: noteDrawerAction, back: drawerBack, backSteps: drawerBackSteps } = useBotListDrawer({ selectedId: hasExternalStage ? externalStageKey : state.selectedId, botThread: (selectedWorkspaceSpaceId ?? selectedExternalAgentId) ?? chatBot?.threadId, groupThread: group?.threadId,
     view: state.activeView, pluginsOpen: state.pluginsOpen, settingsOpen: state.settingsOpen });
@@ -479,6 +481,8 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <CloudEngineSignIn />
       ) : chiefStep ? (
         <EmptyChatShell />
+      ) : atelierShown ? (
+        <AgentAtelierPage onOpenDrawer={openDrawer} onClose={closeAgentAtelier} />
       ) : hasExternalStage ? (
         <ExternalAgentCenterView key={externalStageKey} spaceId={selectedWorkspaceSpaceId} agentId={selectedExternalAgentId} onOpenDrawer={openDrawer} />
       ) : group && roomFeed ? (
@@ -528,7 +532,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       {!remoteClient && !state.forkPanel && state.inspectorOpen && bot && <InspectorPanel key={bot.threadId} bot={bot} />}
       {!remoteClient && state.activityOpen && bot && <ActivityPanel key={`activity:${bot.id}`} bot={bot} />}
       {inboxShown && <InboxPanel />}
-      {state.activeView === "chat" && !(!remoteClient && localVmWorkspaceBotId) && !teamWelcomeOn && !firstRun && !chiefStep && (
+      {state.activeView === "chat" && !atelierShown && !(!remoteClient && localVmWorkspaceBotId) && !teamWelcomeOn && !firstRun && !chiefStep && (
         !hasWorkspaceTerminalStage && !panelOpen && externalDockOpen && desktopDockFits ? (
           <ExternalSessionsSideDock activeTab={externalDockTab} onTabChange={setExternalDockTab} onClose={() => setExternalDockOpen(false)} />
         ) : externalDockOverlayOpen && (!desktopDockFits || hasWorkspaceTerminalStage || panelOpen) ? (

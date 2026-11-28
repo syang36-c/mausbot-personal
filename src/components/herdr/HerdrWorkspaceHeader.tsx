@@ -1,14 +1,14 @@
 import { useEffect, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import {
-  Check, FileText, FolderOpen, FolderTree, GitBranch, GitCompareArrows,
+  Building2, Check, FileText, FolderOpen, FolderTree, GitBranch, GitCompareArrows,
   LoaderCircle, Menu, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Trash2, X,
 } from "lucide-react";
 import { AgentBrandIcon, AgentStatusRing, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import type { WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import type { HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { cn } from "@/lib/cn";
-import { aggregateAgentsStatus } from "@/lib/external-agents-store";
+import { aggregateAgentsStatus, openAgentAtelier } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
 import { collectHerdrLeafPanes, type HerdrSpace, type HerdrTab } from "../../../shared/herdr-workspace-types";
@@ -204,6 +204,16 @@ export function HerdrWorkspaceHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          data-testid="workspace-open-atelier-button"
+          onClick={() => openAgentAtelier()}
+          title={t("externalAgents.atelier.openAria")}
+          className="flex h-7 items-center gap-1.5 rounded-md border border-hairline/80 bg-raised/55 px-2 text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-card hover:text-ink"
+        >
+          <Building2 size={13} aria-hidden="true" />
+          <span>{t("externalAgents.atelier.button")}</span>
+        </button>
         {effectiveCwd && (
           <>
             <button

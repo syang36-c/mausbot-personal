@@ -3,22 +3,11 @@ import { t } from "@/lib/i18n";
 import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/api";
 import {
-  cleanExternalAgentSpace,
-  cleanExternalAgentTitle,
-  extractExternalAgentFolder,
-  isLiveExternalAgent,
-  type ExternalAgentAttention,
-  type ExternalAgentRecord,
-  type ExternalAgentStep,
-  type ExternalAgentsListResponse,
-  type ExternalAgentMachineInfo,
-  type ExternalAgentSource,
+  cleanExternalAgentSpace, cleanExternalAgentTitle, extractExternalAgentFolder, isLiveExternalAgent,
+  type ExternalAgentAttention, type ExternalAgentMachineInfo, type ExternalAgentRecord,
+  type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
 } from "../../shared/external-agents";
-import {
-  collectHerdrLeafPanes,
-  type HerdrSpace,
-  type HerdrWorkspaceSnapshot,
-} from "../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, type HerdrSpace, type HerdrWorkspaceSnapshot } from "../../shared/herdr-workspace-types";
 
 export const EXTERNAL_SOURCE_PRIORITY: Record<ExternalAgentSource, number> = {
   herdr: 0,
@@ -49,20 +38,12 @@ export function compareExternalAgents(a: ExternalAgentRecord, b: ExternalAgentRe
 }
 
 export function statusLabelForAgent(attention: ExternalAgentAttention): string {
-  switch (attention) {
-    case "blocked":
-      return t("externalAgents.status.blocked");
-    case "working":
-      return t("externalAgents.status.working");
-    case "done":
-      return t("externalAgents.status.done");
-    case "error":
-      return t("externalAgents.status.error");
-    case "finished":
-      return t("externalAgents.status.finished");
-    default:
-      return t("externalAgents.status.idle");
-  }
+  if (attention === "blocked") return t("externalAgents.status.blocked");
+  if (attention === "working") return t("externalAgents.status.working");
+  if (attention === "done") return t("externalAgents.status.done");
+  if (attention === "error") return t("externalAgents.status.error");
+  if (attention === "finished") return t("externalAgents.status.finished");
+  return t("externalAgents.status.idle");
 }
 
 function compactTokens(tokens: number): string {
@@ -224,9 +205,7 @@ export function isExternalAgentTombstoned(agentId: string, nowMs = Date.now()): 
   return true;
 }
 
-export function clearExternalAgentTombstonesForTests(): void {
-  recentlyClosedAgentIds.clear();
-}
+export function clearExternalAgentTombstonesForTests(): void { recentlyClosedAgentIds.clear(); }
 
 export function filterWorkspaceSidebarAgents(
   agents: readonly ExternalAgentRecord[],
@@ -370,6 +349,7 @@ function readInitialDockOpen(): boolean {
 let botsSubFilter: BotsSubFilter = "bots";
 let externalDockOpen: boolean = readInitialDockOpen();
 let externalDockOverlayOpen = false;
+let agentAtelierOpen = false;
 let externalDockTab: ExternalDockTab = "agy";
 let externalDockTabChosenByUser = false;
 let initialDockTabAutoPicked = false;
@@ -379,13 +359,10 @@ let selectedExternalAgentId: string | null = null;
 let selectedWorkspaceSpaceId: string | null = null;
 const selectionListeners = new Set<() => void>();
 
-function emitSelectionChange(): void {
-  for (const listener of selectionListeners) listener();
-}
+const subscribeSelection = (cb: () => void) => { selectionListeners.add(cb); return () => selectionListeners.delete(cb); };
+function emitSelectionChange(): void { for (const listener of selectionListeners) listener(); }
 
-export function getSidebarWorkspaceMode(): SidebarWorkspaceMode {
-  return sidebarWorkspaceMode;
-}
+export function getSidebarWorkspaceMode(): SidebarWorkspaceMode { return sidebarWorkspaceMode; }
 
 export function setSidebarWorkspaceMode(mode: SidebarWorkspaceMode): void {
   if (sidebarWorkspaceMode === mode) return;
@@ -396,9 +373,7 @@ export function setSidebarWorkspaceMode(mode: SidebarWorkspaceMode): void {
   emitSelectionChange();
 }
 
-export function getBotsSubFilter(): BotsSubFilter {
-  return botsSubFilter;
-}
+export function getBotsSubFilter(): BotsSubFilter { return botsSubFilter; }
 
 export function setBotsSubFilter(next: BotsSubFilter): void {
   if (botsSubFilter === next) return;
@@ -407,16 +382,10 @@ export function setBotsSubFilter(next: BotsSubFilter): void {
 }
 
 export function useBotsSubFilter(): BotsSubFilter {
-  return useSyncExternalStore(
-    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
-    () => botsSubFilter,
-    () => "bots",
-  );
+  return useSyncExternalStore(subscribeSelection, () => botsSubFilter, () => "bots");
 }
 
-export function getExternalDockOpen(): boolean {
-  return externalDockOpen;
-}
+export function getExternalDockOpen(): boolean { return externalDockOpen; }
 
 export function setExternalDockOpen(open: boolean): void {
   const prevOpen = externalDockOpen;
@@ -434,16 +403,10 @@ export function setExternalDockOpen(open: boolean): void {
 }
 
 export function useExternalDockOpen(): boolean {
-  return useSyncExternalStore(
-    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
-    () => externalDockOpen,
-    () => true,
-  );
+  return useSyncExternalStore(subscribeSelection, () => externalDockOpen, () => true);
 }
 
-export function getExternalDockOverlayOpen(): boolean {
-  return externalDockOverlayOpen;
-}
+export function getExternalDockOverlayOpen(): boolean { return externalDockOverlayOpen; }
 
 export function setExternalDockOverlayOpen(open: boolean): void {
   if (externalDockOverlayOpen === open) return;
@@ -452,16 +415,10 @@ export function setExternalDockOverlayOpen(open: boolean): void {
 }
 
 export function useExternalDockOverlayOpen(): boolean {
-  return useSyncExternalStore(
-    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
-    () => externalDockOverlayOpen,
-    () => false,
-  );
+  return useSyncExternalStore(subscribeSelection, () => externalDockOverlayOpen, () => false);
 }
 
-export function getExternalDockTab(): ExternalDockTab {
-  return externalDockTab;
-}
+export function getExternalDockTab(): ExternalDockTab { return externalDockTab; }
 
 export function setExternalDockTab(tab: ExternalDockTab): void {
   externalDockTabChosenByUser = true;
@@ -471,11 +428,7 @@ export function setExternalDockTab(tab: ExternalDockTab): void {
 }
 
 export function useExternalDockTab(): ExternalDockTab {
-  return useSyncExternalStore(
-    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
-    () => externalDockTab,
-    () => "agy",
-  );
+  return useSyncExternalStore(subscribeSelection, () => externalDockTab, () => "agy");
 }
 
 export function openExternalDock(tab?: ExternalDockTab): void {
@@ -506,7 +459,38 @@ export function toggleExternalDock(preferredTab?: ExternalDockTab): void {
   }
 }
 
+export function getAgentAtelierOpen(): boolean { return agentAtelierOpen; }
+
+export function openAgentAtelier(): void {
+  const prevAtelier = agentAtelierOpen;
+  const prevOverlay = externalDockOverlayOpen;
+  agentAtelierOpen = true;
+  externalDockOverlayOpen = false;
+  if (!prevAtelier || prevOverlay) {
+    emitSelectionChange();
+  }
+}
+
+export function closeAgentAtelier(): void {
+  if (!agentAtelierOpen) return;
+  agentAtelierOpen = false;
+  emitSelectionChange();
+}
+
+export function toggleAgentAtelier(): void {
+  if (agentAtelierOpen) {
+    closeAgentAtelier();
+  } else {
+    openAgentAtelier();
+  }
+}
+
+export function useAgentAtelierOpen(): boolean {
+  return useSyncExternalStore(subscribeSelection, () => agentAtelierOpen, () => false);
+}
+
 export function resetExternalDockForTests(): void {
+  agentAtelierOpen = false;
   externalDockOpen = readInitialDockOpen();
   externalDockOverlayOpen = false;
   externalDockTab = "agy";
@@ -540,33 +524,23 @@ export function closeNewProjectSessionDialog(): void {
 }
 
 export function useProjectSessionDialogRequest() {
-  return useSyncExternalStore(
-    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
-    () => projectDialogRequest,
-    () => null,
-  );
+  return useSyncExternalStore(subscribeSelection, () => projectDialogRequest, () => null);
 }
 
 export function useSidebarWorkspaceMode(): SidebarWorkspaceMode {
-  return useSyncExternalStore(
-    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
-    () => sidebarWorkspaceMode,
-    () => "bots",
-  );
+  return useSyncExternalStore(subscribeSelection, () => sidebarWorkspaceMode, () => "bots");
 }
 
-export function getSelectedExternalAgentId(): string | null {
-  return selectedExternalAgentId;
-}
+export function getSelectedExternalAgentId(): string | null { return selectedExternalAgentId; }
 
-export function getSelectedWorkspaceSpaceId(): string | null {
-  return selectedWorkspaceSpaceId;
-}
+export function getSelectedWorkspaceSpaceId(): string | null { return selectedWorkspaceSpaceId; }
 
 export function selectExternalAgent(id: string | null): void {
+  const wasAtelier = agentAtelierOpen;
+  agentAtelierOpen = false;
   const nextSpaceId = id === null ? selectedWorkspaceSpaceId : null;
   const shouldSwitchWorkspace = id !== null && id.startsWith("herdr:") && sidebarWorkspaceMode !== "workspace";
-  if (selectedExternalAgentId === id && selectedWorkspaceSpaceId === nextSpaceId && !shouldSwitchWorkspace) return;
+  if (selectedExternalAgentId === id && selectedWorkspaceSpaceId === nextSpaceId && !shouldSwitchWorkspace && !wasAtelier) return;
   selectedExternalAgentId = id;
   if (id !== null) selectedWorkspaceSpaceId = null;
   if (shouldSwitchWorkspace) {
@@ -579,9 +553,11 @@ export function selectExternalAgent(id: string | null): void {
 }
 
 export function selectWorkspaceSpace(spaceId: string | null, preferredAgentId?: string | null): void {
+  const wasAtelier = agentAtelierOpen;
+  agentAtelierOpen = false;
   const nextAgent = preferredAgentId === undefined ? selectedExternalAgentId : preferredAgentId;
   const modeChanged = spaceId !== null && sidebarWorkspaceMode !== "workspace";
-  if (selectedWorkspaceSpaceId === spaceId && selectedExternalAgentId === nextAgent && !modeChanged) return;
+  if (selectedWorkspaceSpaceId === spaceId && selectedExternalAgentId === nextAgent && !modeChanged && !wasAtelier) return;
   selectedWorkspaceSpaceId = spaceId;
   selectedExternalAgentId = nextAgent;
   if (spaceId !== null) externalDockOverlayOpen = false;
@@ -595,58 +571,34 @@ export function selectWorkspaceSpace(spaceId: string | null, preferredAgentId?: 
 }
 
 export function clearWorkspaceSelection(): void {
-  if (selectedExternalAgentId === null && selectedWorkspaceSpaceId === null) return;
+  const wasAtelier = agentAtelierOpen;
+  agentAtelierOpen = false;
+  if (selectedExternalAgentId === null && selectedWorkspaceSpaceId === null && !wasAtelier) return;
   selectedExternalAgentId = null;
   selectedWorkspaceSpaceId = null;
   emitSelectionChange();
 }
 
 export function useSelectedExternalAgentId(): string | null {
-  return useSyncExternalStore(
-    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
-    () => selectedExternalAgentId,
-    () => null,
-  );
+  return useSyncExternalStore(subscribeSelection, () => selectedExternalAgentId, () => null);
 }
 
 export function useSelectedWorkspaceSpaceId(): string | null {
-  return useSyncExternalStore(
-    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
-    () => selectedWorkspaceSpaceId,
-    () => null,
-  );
+  return useSyncExternalStore(subscribeSelection, () => selectedWorkspaceSpaceId, () => null);
 }
 
-export function hasWorkspaceSelection(): boolean {
-  return Boolean(selectedExternalAgentId || selectedWorkspaceSpaceId);
-}
+export function hasWorkspaceSelection(): boolean { return Boolean(selectedExternalAgentId || selectedWorkspaceSpaceId); }
 
 export function useHasWorkspaceSelection(): boolean {
-  return useSyncExternalStore(
-    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
-    () => Boolean(selectedExternalAgentId || selectedWorkspaceSpaceId),
-    () => false,
-  );
+  return useSyncExternalStore(subscribeSelection, () => Boolean(selectedExternalAgentId || selectedWorkspaceSpaceId), () => false);
 }
 
 interface Snapshot {
-  agents: ExternalAgentRecord[];
-  spaces: HerdrSpace[];
-  machines: ExternalAgentMachineInfo[];
-  herdrConnected: boolean;
-  agyConnected: boolean;
-  available: boolean;
-  loading: boolean;
+  agents: ExternalAgentRecord[]; spaces: HerdrSpace[]; machines: ExternalAgentMachineInfo[];
+  herdrConnected: boolean; agyConnected: boolean; available: boolean; loading: boolean;
 }
-
 let snapshot: Snapshot = {
-  agents: [],
-  spaces: [],
-  machines: [],
-  herdrConnected: false,
-  agyConnected: false,
-  available: false,
-  loading: true,
+  agents: [], spaces: [], machines: [], herdrConnected: false, agyConnected: false, available: false, loading: true,
 };
 
 const subscribers = new Set<() => void>();

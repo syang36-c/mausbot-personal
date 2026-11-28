@@ -1,11 +1,13 @@
-import { AppWindow, FolderOpen, FolderTree, Globe, Puzzle, Rocket, UsersRound, Zap } from "lucide-react";
+import { AppWindow, Building2, FolderOpen, FolderTree, Globe, Puzzle, Rocket, UsersRound, Zap } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 
 import { useAppTriggers } from "@/lib/app-triggers";
 import { automationsFrom, hasUnseenProblemRun } from "@/lib/automations";
 import { cn } from "@/lib/cn";
 import { useCloudFilesReady } from "@/lib/cloud-files";
+import { openAgentAtelier, useAgentAtelierOpen } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
+import { closeInbox } from "@/state/inbox";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useWebPanels } from "@/lib/web-panel-preferences";
 import { useSidebarToolsLayout, type SidebarDensity } from "@/lib/sidebar-preferences";
@@ -119,6 +121,7 @@ export function SidebarFooterNav({
 }) {
   const { state, dispatch } = useStore();
   const advanced = useAdvancedMode();
+  const atelierOpen = useAgentAtelierOpen();
   const webPanels = useWebPanels();
   const iconsOnly = density === "icons";
   const toolsLayout = useSidebarToolsLayout();
@@ -163,6 +166,20 @@ export function SidebarFooterNav({
     <>
       {automationsRow}
       {appsRow}
+      {(advanced || iconsOnly) && (
+        <NavRow
+          id="agent-atelier"
+          label={t("sidebar.nav.agentAtelier")}
+          iconsOnly={iconsOnly || toolbar}
+          active={state.activeView === "chat" && atelierOpen}
+          icon={(active) => <Building2 size={iconSize} className={tone(active)} />}
+          onClick={() => {
+            if (state.activeView !== "chat") dispatch({ type: "showChat" });
+            closeInbox();
+            openAgentAtelier();
+          }}
+        />
+      )}
       {(advanced || iconsOnly) && (
         <NavRow
           id="team-map"

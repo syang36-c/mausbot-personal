@@ -35,6 +35,17 @@ import {
   splitChangeDisplayPath,
 } from "./HerdrSideInspector";
 import {
+  AgentAtelierPage,
+  buildAtelierRoster,
+  stepCatPets,
+  stepEspressoGift,
+  teleportAtelierMember,
+} from "./AgentAtelierPage";
+import {
+  espressoCupsForMember,
+  resolveAtelierAtmosphere,
+} from "./AtelierSceneArt";
+import {
   ExternalDockHeaderButton,
   ExternalSessionsSideDock,
   groupSessionsByProjectFolder,
@@ -567,5 +578,176 @@ describe("ExternalSessionsSideDock and groupSessionsByProjectFolder", () => {
     );
     expect(btnHtml).toContain('data-testid="external-dock-badge-blocked"');
     expect(btnHtml).toContain(">2<");
+  });
+});
+
+describe("AgentAtelierPage and AtelierSceneArt", () => {
+  const studioSpaces: HerdrSpace[] = [
+    {
+      id: "wsl/sp-atelier",
+      machine: "wsl",
+      name: "StoraGent",
+      cwd: "/home/yangshuo/project/StoraGent",
+      color: "ansi2",
+      tabs: [],
+    },
+  ];
+
+  const studioAgents: ExternalAgentRecord[] = [
+    {
+      id: "agy:mvp",
+      source: "agy-desktop",
+      machine: "win32",
+      program: "agy",
+      title: "重构分子轨道可视化管线",
+      attention: "working",
+      cwd: "C:\\Users\\admin\\分子计算",
+      tokensUsed: 551_200,
+      updatedAt: "2026-11-28T06:50:00Z",
+      canSend: true,
+      canKeys: false,
+      canInterrupt: true,
+    },
+    {
+      id: "codex:blocked",
+      source: "codex-standalone",
+      machine: "wsl",
+      program: "codex",
+      title: "确认数据库迁移脚本",
+      attention: "blocked",
+      cwd: "/home/yangshuo/project/StoraGent",
+      tokensUsed: 84_000,
+      updatedAt: "2026-11-28T06:48:00Z",
+      canSend: true,
+      canKeys: true,
+      canInterrupt: true,
+    },
+    {
+      id: "claude:lounge",
+      source: "claude-standalone",
+      machine: "wsl",
+      program: "claude",
+      title: "编写压测报告归档",
+      attention: "done",
+      cwd: "/home/yangshuo/project/OpenMontage",
+      tokensUsed: 19_400,
+      updatedAt: "2026-11-28T06:30:00Z",
+      canSend: true,
+      canKeys: false,
+      canInterrupt: false,
+    },
+  ];
+
+  const sampleBots = [
+    {
+      id: "bot-chief",
+      name: "MausBot",
+      color: "teal",
+      threadId: "t-chief",
+      chiefOfStaff: true,
+      busy: true,
+      messages: [],
+    },
+    {
+      id: "bot-writer",
+      name: "专利助手",
+      color: "orange",
+      threadId: "t-writer",
+      busy: false,
+      messages: [],
+    },
+  ] as never[];
+
+  it("builds unified desk and espresso lounge roster, resolves atmospheres, and renders night/rain scenes without emoji", () => {
+    expect(resolveAtelierAtmosphere("auto", new Date("2026-11-28T07:30:00"))).toBe("dawn");
+    expect(resolveAtelierAtmosphere("auto", new Date("2026-11-28T13:00:00"))).toBe("noon");
+    expect(resolveAtelierAtmosphere("auto", new Date("2026-11-28T18:15:00"))).toBe("dusk");
+    expect(resolveAtelierAtmosphere("auto", new Date("2026-11-28T23:10:00"))).toBe("night");
+    expect(resolveAtelierAtmosphere("rain", new Date("2026-11-28T12:00:00"))).toBe("rain");
+
+    const roster = buildAtelierRoster(sampleBots, studioAgents, studioSpaces);
+    expect(roster.deskMembers.map((m) => m.id)).toEqual([
+      "bot:bot-chief",
+      "ext:codex:blocked",
+      "ext:agy:mvp",
+    ]);
+    expect(roster.loungeMembers.map((m) => m.id)).toEqual([
+      "bot:bot-writer",
+      "ext:claude:lounge",
+    ]);
+    expect(roster.mvp?.id).toBe("ext:agy:mvp");
+    expect(roster.workingCount).toBe(2);
+    expect(roster.blockedCount).toBe(1);
+
+    const nightHtml = renderWithStore(
+      createElement(AgentAtelierPage, {
+        onClose: vi.fn(),
+        initialAtmosphere: "night",
+        initialCatPets: 3,
+        initialSelectedMemberId: "ext:agy:mvp",
+        initialGiftedEspresso: { "ext:agy:mvp": 1 },
+        botsOverride: sampleBots,
+        agentsOverride: studioAgents,
+        spacesOverride: studioSpaces,
+      }),
+    );
+
+    expect(nightHtml).toContain('data-atmosphere="night"');
+    expect(nightHtml).toContain('data-testid="atelier-sky-night"');
+    expect(nightHtml).toContain('data-testid="atelier-split-flap"');
+    expect(nightHtml).toContain('data-testid="atelier-mvp-plaque"');
+    expect(nightHtml).toContain('data-testid="atelier-service-bell"');
+    expect(nightHtml).toContain('data-testid="atelier-espresso-lounge"');
+    expect(nightHtml).toContain('data-testid="atelier-dossier-card"');
+    expect(nightHtml).toContain("551k tok");
+    expect(nightHtml).toContain("已喝 4 杯浓缩");
+    expect(nightHtml).toContain("今日撸猫 3");
+    expect(/\p{Extended_Pictographic}/u.test(nightHtml)).toBe(false);
+
+    const rainHtml = renderWithStore(
+      createElement(AgentAtelierPage, {
+        onClose: vi.fn(),
+        initialAtmosphere: "rain",
+        botsOverride: sampleBots,
+        agentsOverride: studioAgents,
+        spacesOverride: studioSpaces,
+      }),
+    );
+    expect(rainHtml).toContain('data-atmosphere="rain"');
+    expect(rainHtml).toContain('data-testid="atelier-sky-rain"');
+  });
+
+  it("increments cat petting and espresso gifting counters and fires onClose and teleport callbacks", () => {
+    expect(stepCatPets(0)).toBe(1);
+    expect(stepCatPets(4)).toBe(5);
+    const gifts1 = stepEspressoGift({}, "ext:agy:mvp");
+    const gifts2 = stepEspressoGift(gifts1, "ext:agy:mvp");
+    expect(gifts2["ext:agy:mvp"]).toBe(2);
+    expect(espressoCupsForMember(60_000, gifts2["ext:agy:mvp"])).toBe(4);
+
+    const roster = buildAtelierRoster(sampleBots, studioAgents, studioSpaces);
+    const onClose = vi.fn();
+    const onTeleportMember = vi.fn();
+    const dispatch = vi.fn();
+
+    teleportAtelierMember(roster.deskMembers[0]!, {
+      bots: sampleBots,
+      showThreads: false,
+      dispatch,
+      onClose,
+      onTeleportMember,
+    });
+    expect(onTeleportMember).toHaveBeenCalledWith(roster.deskMembers[0]);
+    expect(dispatch).toHaveBeenCalledWith({ type: "showChat" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    teleportAtelierMember(roster.deskMembers[2]!, {
+      bots: sampleBots,
+      showThreads: false,
+      dispatch,
+      onClose,
+      onTeleportMember,
+    });
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

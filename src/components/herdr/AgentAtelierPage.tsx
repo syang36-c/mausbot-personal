@@ -1,0 +1,422 @@
+import { useEffect, useMemo, useState } from "react";
+import { ArrowUpRight, Bell, Building2, CloudRain, Coffee, Menu, Moon, Plus, Sparkles, Sun, Sunrise, Sunset, X } from "lucide-react";
+import { BotAvatar } from "@/components/Avatar";
+import { AgentBrandIcon, resolveAgentBrand } from "@/components/herdr/AgentBrandIcon";
+import {
+  AtelierArchitecturalBackdrop, AtelierDeskUnit, AtelierEspressoLounge, AtelierWallTelemetry,
+  espressoCupsForMember, formatAtelierTokens, resolveAtelierAtmosphere,
+  type AtelierAtmosphereMode, type AtelierMember, type AtelierRigKind,
+} from "@/components/herdr/AtelierSceneArt";
+import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
+import { cn } from "@/lib/cn";
+import {
+  clearWorkspaceSelection, compareExternalAgents, filterWorkspaceSidebarAgents, getSidebarWorkspaceMode,
+  openNewProjectSessionDialog, projectFolderForAgent, resolveSpaceForAgent, selectWorkspaceSpace,
+  setSidebarWorkspaceMode, statusLabelForAgent, useExternalAgentsStore,
+} from "@/lib/external-agents-store";
+import { useShowThreads } from "@/lib/thread-preferences";
+import { closeInbox } from "@/state/inbox";
+import { openBot, type Bot } from "@/state/store";
+import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { cleanExternalAgentTitle, type ExternalAgentRecord } from "../../../shared/external-agents";
+import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
+
+function mapExternalRig(agent: ExternalAgentRecord): AtelierRigKind {
+  const brand = resolveAgentBrand(agent.program, agent.source);
+  if (brand === "claude") return "claude";
+  if (brand === "codex") return "codex";
+  if (brand === "agy") return "agy";
+  return brand === "gemini" ? "gemini" : "shell";
+}
+
+function roleLabelForRig(rig: AtelierRigKind): string {
+  switch (rig) {
+    case "bot": return "MausBot";
+    case "claude": return "Claude Code";
+    case "codex": return "Codex";
+    case "agy": return "Antigravity";
+    case "gemini": return "Gemini CLI";
+    default: return "Terminal";
+  }
+}
+
+export interface AtelierRoster {
+  deskMembers: AtelierMember[];
+  loungeMembers: AtelierMember[];
+  mvp: AtelierMember | null;
+  workingCount: number;
+  blockedCount: number;
+  errorCount: number;
+}
+
+export function buildAtelierRoster(
+  bots: readonly Bot[],
+  agents: readonly ExternalAgentRecord[],
+  spaces: readonly HerdrSpace[],
+): AtelierRoster {
+  const visibleBots = bots.filter((b) => !b.hidden);
+  const chiefBot = visibleBots.find((b) => Boolean(b.chiefOfStaff)) ?? visibleBots[0];
+  const deskMembers: AtelierMember[] = [];
+  const loungeMembers: AtelierMember[] = [];
+  const placedAgentIds = new Set<string>();
+
+  if (chiefBot) {
+    const busy = Boolean(chiefBot.busy);
+    const waitingOnUser = chiefBot.activity === "waiting-on-you";
+    deskMembers.push({
+      id: `bot:${chiefBot.id}`, name: chiefBot.name, roleLabel: "工坊主理 · Chief Bot", projectLabel: "全局统筹",
+      status: waitingOnUser ? "blocked" : busy ? "working" : "idle",
+      statusText: waitingOnUser ? "等待你的确认" : busy ? "正在协同调度任务" : "坐镇主工位待命",
+      rig: "bot", botProfile: chiefBot, zone: "desk", nativeBotId: chiefBot.id,
+    });
+  }
+
+  for (const bot of visibleBots) {
+    if (chiefBot && bot.id === chiefBot.id) continue;
+    const busy = Boolean(bot.busy);
+    const waitingOnUser = bot.activity === "waiting-on-you";
+    const member: AtelierMember = {
+      id: `bot:${bot.id}`, name: bot.name, roleLabel: "MausBot", projectLabel: bot.name,
+      status: waitingOnUser ? "blocked" : busy ? "working" : "idle",
+      statusText: waitingOnUser ? "等待确认" : busy ? "正在执行任务" : "端着热美式休息中",
+      rig: "bot", botProfile: bot, zone: busy || waitingOnUser ? "desk" : "lounge", nativeBotId: bot.id,
+    };
+    if (member.zone === "desk") deskMembers.push(member);
+    else loungeMembers.push(member);
+  }
+
+  const sortedAgents = [...agents].filter((a) => a.attention !== "finished").sort(compareExternalAgents);
+  const mountedWorkspace = filterWorkspaceSidebarAgents(sortedAgents, spaces, null);
+  const mountedIds = new Set(mountedWorkspace.map((a) => a.id));
+
+  for (const agent of sortedAgents) {
+    if (agent.attention !== "blocked" && agent.attention !== "working") continue;
+    placedAgentIds.add(agent.id);
+    const sp = resolveSpaceForAgent(agent, spaces);
+    const folder = sp?.name || projectFolderForAgent(agent) || (agent.source === "agy-desktop" ? "Antigravity" : "独立会话");
+    const rig = mapExternalRig(agent);
+    deskMembers.push({
+      id: `ext:${agent.id}`, name: cleanExternalAgentTitle(agent), roleLabel: roleLabelForRig(rig), projectLabel: folder,
+      status: agent.attention, statusText: statusLabelForAgent(agent.attention), rig,
+      tokensUsed: agent.tokensUsed, cwd: sp?.cwd ?? agent.cwd, machine: sp?.machine ?? agent.machine,
+      zone: "desk", externalAgentId: agent.id, spaceId: agent.source === "herdr" ? sp?.id : undefined,
+    });
+  }
+
+  for (const agent of mountedWorkspace) {
+    if (placedAgentIds.has(agent.id) || deskMembers.length >= 4) break;
+    placedAgentIds.add(agent.id);
+    const sp = resolveSpaceForAgent(agent, spaces);
+    const rig = mapExternalRig(agent);
+    deskMembers.push({
+      id: `ext:${agent.id}`, name: cleanExternalAgentTitle(agent), roleLabel: roleLabelForRig(rig),
+      projectLabel: sp?.name || projectFolderForAgent(agent) || "工作区",
+      status: agent.attention === "error" ? "error" : agent.attention === "done" ? "done" : "idle",
+      statusText: statusLabelForAgent(agent.attention), rig,
+      tokensUsed: agent.tokensUsed, cwd: sp?.cwd ?? agent.cwd, machine: sp?.machine ?? agent.machine,
+      zone: "desk", externalAgentId: agent.id, spaceId: agent.source === "herdr" ? sp?.id : undefined,
+    });
+  }
+
+  for (const agent of sortedAgents) {
+    if (placedAgentIds.has(agent.id)) continue;
+    if (!mountedIds.has(agent.id) && loungeMembers.length >= 8) continue;
+    placedAgentIds.add(agent.id);
+    const sp = resolveSpaceForAgent(agent, spaces);
+    const rig = mapExternalRig(agent);
+    loungeMembers.push({
+      id: `ext:${agent.id}`, name: cleanExternalAgentTitle(agent), roleLabel: roleLabelForRig(rig),
+      projectLabel: sp?.name || projectFolderForAgent(agent) || (agent.source === "agy-desktop" ? "一次性会话" : "未分组会话"),
+      status: agent.attention === "error" ? "error" : agent.attention === "done" ? "done" : "idle",
+      statusText: "在吧台品尝手冲咖啡", rig,
+      tokensUsed: agent.tokensUsed, cwd: sp?.cwd ?? agent.cwd, machine: sp?.machine ?? agent.machine,
+      zone: "lounge", externalAgentId: agent.id, spaceId: agent.source === "herdr" ? sp?.id : undefined,
+    });
+  }
+
+  const all = [...deskMembers, ...loungeMembers];
+  const mvp = [...all].sort((a, b) => (b.tokensUsed ?? 0) - (a.tokensUsed ?? 0))[0] ?? deskMembers[0] ?? null;
+  const workingCount = all.filter((m) => m.status === "working").length;
+  const blockedCount = all.filter((m) => m.status === "blocked").length;
+  const errorCount = agents.filter((a) => a.attention === "error").length;
+
+  return { deskMembers, loungeMembers, mvp, workingCount, blockedCount, errorCount };
+}
+
+export function stepCatPets(current: number): number {
+  return current + 1;
+}
+
+export function stepEspressoGift(current: Readonly<Record<string, number>>, memberId: string): Record<string, number> {
+  return { ...current, [memberId]: (current[memberId] ?? 0) + 1 };
+}
+
+export function teleportAtelierMember(
+  member: AtelierMember,
+  ctx: {
+    bots: readonly Bot[];
+    showThreads: boolean;
+    dispatch: ReturnType<typeof useStoreDispatch>;
+    onClose: () => void;
+    onTeleportMember?: (member: AtelierMember) => void;
+  },
+): void {
+  ctx.onTeleportMember?.(member);
+  ctx.dispatch({ type: "showChat" });
+  closeInbox();
+  if (member.nativeBotId) {
+    const targetBot = ctx.bots.find((b) => b.id === member.nativeBotId);
+    clearWorkspaceSelection();
+    if (targetBot) openBot(ctx.dispatch, targetBot, ctx.showThreads);
+    ctx.onClose();
+    return;
+  }
+  if (member.spaceId) {
+    selectWorkspaceSpace(member.spaceId, member.externalAgentId ?? null);
+    ctx.onClose();
+    return;
+  }
+  if (member.externalAgentId) {
+    const priorMode = getSidebarWorkspaceMode();
+    selectWorkspaceSpace(null, member.externalAgentId);
+    if (priorMode === "bots") setSidebarWorkspaceMode("bots");
+    ctx.onClose();
+  }
+}
+
+export interface AgentAtelierPageProps {
+  onClose: () => void;
+  onOpenDrawer?: () => void;
+  initialAtmosphere?: AtelierAtmosphereMode;
+  initialSelectedMemberId?: string | null;
+  initialCatPets?: number;
+  initialGiftedEspresso?: Record<string, number>;
+  agentsOverride?: readonly ExternalAgentRecord[];
+  spacesOverride?: readonly HerdrSpace[];
+  botsOverride?: readonly Bot[];
+  onTeleportMember?: (member: AtelierMember) => void;
+}
+
+const ATMOSPHERE_OPTIONS: ReadonlyArray<{ id: AtelierAtmosphereMode; label: string; Icon: typeof Sparkles }> = [
+  { id: "auto", label: "实时", Icon: Sparkles },
+  { id: "dawn", label: "清晨", Icon: Sunrise },
+  { id: "noon", label: "午后", Icon: Sun },
+  { id: "dusk", label: "黄昏", Icon: Sunset },
+  { id: "night", label: "深夜", Icon: Moon },
+  { id: "rain", label: "听雨", Icon: CloudRain },
+];
+
+export function AgentAtelierPage({
+  onClose, onOpenDrawer, initialAtmosphere = "auto", initialSelectedMemberId = null,
+  initialCatPets = 0, initialGiftedEspresso = {}, agentsOverride, spacesOverride, botsOverride, onTeleportMember,
+}: AgentAtelierPageProps) {
+  const dispatch = useStoreDispatch();
+  const storeBots = useStoreSelector((s) => s.bots);
+  const showThreads = useShowThreads();
+  const extStore = useExternalAgentsStore();
+
+  const bots = botsOverride ?? storeBots;
+  const agents = agentsOverride ?? extStore.agents;
+  const spaces = spacesOverride ?? extStore.spaces;
+
+  const [atmosphereMode, setAtmosphereMode] = useState<AtelierAtmosphereMode>(initialAtmosphere);
+  const [selectedId, setSelectedId] = useState<string | null>(initialSelectedMemberId);
+  const [catPets, setCatPets] = useState<number>(initialCatPets);
+  const [catPurring, setCatPurring] = useState<boolean>(initialCatPets > 0);
+  const [giftedEspresso, setGiftedEspresso] = useState<Record<string, number>>(initialGiftedEspresso);
+  const [rollCallActive, setRollCallActive] = useState<boolean>(false);
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!rollCallActive) return;
+    const t = setTimeout(() => setRollCallActive(false), 4_500);
+    return () => clearTimeout(t);
+  }, [rollCallActive]);
+
+  useEffect(() => {
+    if (!catPurring) return;
+    const t = setTimeout(() => setCatPurring(false), 2_200);
+    return () => clearTimeout(t);
+  }, [catPurring, catPets]);
+
+  const resolvedAtmosphere = resolveAtelierAtmosphere(atmosphereMode, now);
+  const darkInterior = resolvedAtmosphere === "night";
+  const roster = useMemo(() => buildAtelierRoster(bots, agents, spaces), [bots, agents, spaces]);
+  const selectedMember = useMemo(
+    () => [...roster.deskMembers, ...roster.loungeMembers].find((m) => m.id === selectedId) ?? null,
+    [roster.deskMembers, roster.loungeMembers, selectedId],
+  );
+
+  const handlePetCat = () => { setCatPets((prev) => stepCatPets(prev)); setCatPurring(true); };
+  const handleGiftEspresso = (memberId: string) => setGiftedEspresso((prev) => stepEspressoGift(prev, memberId));
+  const handleTeleport = (member: AtelierMember) => teleportAtelierMember(member, { bots, showThreads, dispatch, onClose, onTeleportMember });
+
+  return (
+    <main
+      data-testid="agent-atelier-page"
+      data-atmosphere={resolvedAtmosphere}
+      className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink select-none"
+    >
+      <AtelierArchitecturalBackdrop atmosphere={resolvedAtmosphere} now={now} />
+
+      <header className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-hairline/60 bg-panel/85 px-4 py-2.5 backdrop-blur-md">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {onOpenDrawer && (
+            <button type="button" onClick={onOpenDrawer} aria-label="打开导航栏" className={cn("flex size-8 items-center justify-center rounded-lg text-ink-secondary hover:bg-raised hover:text-ink md:hidden", SIMPLE_ROW_FOCUS)}>
+              <Menu size={16} aria-hidden="true" />
+            </button>
+          )}
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+            <Building2 size={16} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="truncate text-[14px] font-semibold text-ink">Maus工坊 · Agent Atelier</h1>
+            <p className="truncate text-[12px] text-ink-secondary tabular-nums">{roster.deskMembers.length} 在岗 · {roster.loungeMembers.length} 咖啡休息</p>
+          </div>
+        </div>
+
+        <div role="group" aria-label="工坊天色氛围" className="flex items-center gap-0.5 rounded-xl border border-hairline bg-raised/70 p-0.5">
+          {ATMOSPHERE_OPTIONS.map(({ id, label, Icon }) => {
+            const active = atmosphereMode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                data-testid={`atelier-atmo-${id}`}
+                aria-pressed={active}
+                onClick={() => setAtmosphereMode(id)}
+                className={cn("inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[12px] font-medium transition-colors motion-reduce:transition-none", SIMPLE_ROW_FOCUS, active ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
+              >
+                <Icon size={13} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="atelier-roll-call-btn"
+            onClick={() => setRollCallActive(true)}
+            className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-raised/80 px-2.5 text-[12.5px] font-medium text-ink transition-colors motion-reduce:transition-none hover:bg-card", SIMPLE_ROW_FOCUS)}
+          >
+            <Bell size={13} aria-hidden="true" />
+            <span>巡视点名</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openNewProjectSessionDialog({ kind: "bot" })}
+            className={cn("inline-flex h-8 items-center gap-1 rounded-lg bg-accent px-3 text-[12.5px] font-medium text-accent-ink transition-opacity motion-reduce:transition-none hover:opacity-90", SIMPLE_ROW_FOCUS)}
+          >
+            <Plus size={14} aria-hidden="true" />
+            <span>招募工位</span>
+          </button>
+          <button
+            type="button"
+            data-testid="atelier-close-btn"
+            onClick={onClose}
+            aria-label="返回工作台"
+            title="返回工作台"
+            className={cn("inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-panel px-2.5 text-[12.5px] font-medium text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-raised hover:text-ink", SIMPLE_ROW_FOCUS)}
+          >
+            <span>返回工作台</span>
+            <X size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+
+      <div className="relative z-10 shrink-0">
+        <AtelierWallTelemetry
+          workingCount={roster.workingCount}
+          blockedCount={roster.blockedCount}
+          loungeCount={roster.loungeMembers.length}
+          errorCount={roster.errorCount}
+          mvp={roster.mvp}
+          onSelectMvp={(m) => setSelectedId(m.id)}
+        />
+      </div>
+
+      {selectedMember && (
+        <section aria-label="工位详情卡" data-testid="atelier-dossier-card" className="relative z-30 mx-5 mt-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-edge bg-panel/95 px-4 py-3 shadow-lg backdrop-blur-md">
+          <div className="flex min-w-0 items-center gap-3">
+            {selectedMember.rig === "bot" && selectedMember.botProfile ? (
+              <BotAvatar bot={selectedMember.botProfile} size={40} state={selectedMember.status === "working" ? "working" : "happy"} />
+            ) : (
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-raised">
+                <AgentBrandIcon program={selectedMember.rig} size={22} />
+              </span>
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span dir="auto" className="truncate text-[14px] font-semibold text-ink">{selectedMember.name}</span>
+                <span className="rounded-full bg-raised px-2 py-0.5 text-[11.5px] font-medium text-ink-secondary">{selectedMember.roleLabel}</span>
+                <span className="rounded-full bg-inset px-2 py-0.5 text-[11.5px] font-medium text-ink-secondary tabular-nums">
+                  {formatAtelierTokens(selectedMember.tokensUsed)} · 已喝 {espressoCupsForMember(selectedMember.tokensUsed, giftedEspresso[selectedMember.id] ?? 0)} 杯浓缩
+                </span>
+              </div>
+              <p dir="auto" className="mt-0.5 truncate text-[12.5px] text-ink-secondary">项目：{selectedMember.projectLabel} · 状态：{selectedMember.statusText}</p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              data-testid="atelier-gift-espresso-btn"
+              onClick={() => handleGiftEspresso(selectedMember.id)}
+              className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-raised px-3 text-[12.5px] font-medium text-ink transition-colors motion-reduce:transition-none hover:bg-card", SIMPLE_ROW_FOCUS)}
+            >
+              <Coffee size={14} aria-hidden="true" />
+              <span>递一杯浓缩</span>
+            </button>
+            <button
+              type="button"
+              data-testid="atelier-teleport-btn"
+              onClick={() => handleTeleport(selectedMember)}
+              className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[12.5px] font-medium text-accent-ink transition-opacity motion-reduce:transition-none hover:opacity-90", SIMPLE_ROW_FOCUS)}
+            >
+              <span>进入工作台</span>
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </button>
+            <button type="button" onClick={() => setSelectedId(null)} aria-label="关闭详情卡" className="flex size-7 items-center justify-center rounded-lg text-ink-tertiary hover:bg-raised hover:text-ink">
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      <div className="relative z-10 mt-auto flex min-h-[290px] w-full items-end justify-between gap-6 overflow-x-auto px-6 pb-6 pt-4 [scrollbar-width:thin]">
+        <div data-testid="atelier-desks-floor" className="flex min-w-0 flex-1 items-end gap-4">
+          {roster.deskMembers.map((member) => (
+            <AtelierDeskUnit
+              key={member.id}
+              member={member}
+              selected={selectedId === member.id}
+              giftedCups={giftedEspresso[member.id] ?? 0}
+              rollCallActive={rollCallActive}
+              darkInterior={darkInterior}
+              onSelect={() => setSelectedId((prev) => (prev === member.id ? null : member.id))}
+              onTeleport={() => handleTeleport(member)}
+            />
+          ))}
+        </div>
+
+        <AtelierEspressoLounge
+          loungeMembers={roster.loungeMembers}
+          selectedId={selectedId}
+          rollCallActive={rollCallActive}
+          catPets={catPets}
+          catPurring={catPurring}
+          onPetCat={handlePetCat}
+          onSelectMember={(m) => setSelectedId((prev) => (prev === m.id ? null : m.id))}
+          onTeleportMember={handleTeleport}
+        />
+      </div>
+    </main>
+  );
+}

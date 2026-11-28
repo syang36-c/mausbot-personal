@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot as BotIcon, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, PanelRight, Plus, Search, X } from "lucide-react";
+import { Bot as BotIcon, Building2, ChevronRight, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, PanelRight, Plus, Search, X } from "lucide-react";
 import { ELEVATED_FLOAT, ELEVATED_HOVER } from "@/components/elevated";
 import { AgentBrandIcon, AgentStatusRing } from "@/components/herdr/AgentBrandIcon";
 import { rowSelectedSurface } from "@/components/SidebarRowMarkers";
@@ -7,7 +7,7 @@ import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 import {
   aggregateAgentsStatus, compactSidebarRowTitle, compareExternalAgents, EXTERNAL_ATTENTION_PRIORITY,
-  formatRelativeAge, getSidebarWorkspaceMode, openNewProjectSessionDialog, projectFolderForAgent,
+  formatRelativeAge, getSidebarWorkspaceMode, openAgentAtelier, openNewProjectSessionDialog, projectFolderForAgent,
   resolveSpaceForAgent, selectWorkspaceSpace, setSidebarWorkspaceMode, shortenAgentHomePath,
   statusLabelForAgent, useExternalAgentsStore, useSelectedExternalAgentId, type AggregatedWorkspaceStatus,
 } from "@/lib/external-agents-store";
@@ -252,6 +252,21 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
           <h2 className="truncate text-[14px] font-semibold text-ink">外部会话</h2>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            data-testid="dock-open-atelier-button"
+            onClick={() => {
+              if (!isChatView) dispatch({ type: "showChat" });
+              closeInbox();
+              openAgentAtelier();
+              if (overlay) onClose();
+            }}
+            title="打开智能体工坊"
+            className={cn("inline-flex h-7 items-center gap-1 rounded-lg border border-hairline/80 bg-raised/60 px-2 text-[12.5px] font-medium text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}
+          >
+            <Building2 size={13.5} aria-hidden="true" />
+            <span>工坊</span>
+          </button>
           <button
             type="button"
             onClick={() => openNewProjectSessionDialog({ kind: activeTab === "agy" ? "agy" : activeTab === "cli" ? "codex" : "bot" })}

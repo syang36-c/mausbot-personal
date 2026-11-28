@@ -5,7 +5,11 @@ import {
   clearWorkspaceSelection,
   discoverKnownProjects,
   filterWorkspaceSidebarAgents,
+  closeAgentAtelier,
+  getAgentAtelierOpen,
   getBotsSubFilter,
+  openAgentAtelier,
+  toggleAgentAtelier,
   getExternalDockOpen,
   getExternalDockOverlayOpen,
   getExternalDockTab,
@@ -307,5 +311,40 @@ describe("Wave 4 ExternalSessionsSideDock store, 48rem column alignment, and non
 
     selectExternalAgent("herdr:wsl:t2t");
     expect(getSidebarWorkspaceMode()).toBe("workspace");
+  });
+});
+
+describe("Wave 5 Agent Atelier store state and auto-exit on selection", () => {
+  beforeEach(() => {
+    resetExternalDockForTests();
+    clearWorkspaceSelection();
+  });
+
+  it("opens, toggles, and auto-closes Atelier when selecting any Space, external agent, or clearing selection", () => {
+    expect(getAgentAtelierOpen()).toBe(false);
+    openAgentAtelier();
+    expect(getAgentAtelierOpen()).toBe(true);
+
+    // Selecting a Space exits Atelier even if that Space was already selected
+    selectWorkspaceSpace("wsl/sp62a26465", "herdr:wsl:t36");
+    expect(getAgentAtelierOpen()).toBe(false);
+
+    openAgentAtelier();
+    expect(getAgentAtelierOpen()).toBe(true);
+    selectWorkspaceSpace("wsl/sp62a26465", "herdr:wsl:t36");
+    expect(getAgentAtelierOpen()).toBe(false);
+
+    toggleAgentAtelier();
+    expect(getAgentAtelierOpen()).toBe(true);
+    selectExternalAgent("agy-desktop:win32:conv-1");
+    expect(getAgentAtelierOpen()).toBe(false);
+
+    openAgentAtelier();
+    clearWorkspaceSelection();
+    expect(getAgentAtelierOpen()).toBe(false);
+
+    openAgentAtelier();
+    closeAgentAtelier();
+    expect(getAgentAtelierOpen()).toBe(false);
   });
 });

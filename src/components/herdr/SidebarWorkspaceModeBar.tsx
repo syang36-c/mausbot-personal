@@ -5,7 +5,7 @@ import { NewProjectSessionDialog } from "@/components/herdr/NewProjectSessionDia
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 import {
-  aggregateAgentsStatus, clearWorkspaceSelection, closeNewProjectSessionDialog,
+  aggregateAgentsStatus, clearWorkspaceSelection, closeAgentAtelier, closeNewProjectSessionDialog,
   filterWorkspaceSidebarAgents, hasWorkspaceSelection, openExternalDock,
   resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace,
   setSidebarWorkspaceMode, useExternalAgentsStore, useExternalDockOpen,
@@ -60,6 +60,7 @@ export function SidebarWorkspaceModeBar({
   };
 
   const handleSelectWorkspace = () => {
+    closeAgentAtelier();
     ensureChat();
     setSidebarWorkspaceMode("workspace");
     if (!hasWorkspaceSelection()) {
