@@ -535,6 +535,10 @@ describe("ExternalSessionsSideDock and groupSessionsByProjectFolder", () => {
     expect(runningHtml).toContain("text-[13.5px]");
     expect(runningHtml).toContain("min-h-12");
     expect(runningHtml).toContain("w-[352px]");
+    expect(runningHtml).not.toContain("grid-cols-3");
+    expect(runningHtml).toContain("whitespace-nowrap");
+    expect(runningHtml).toContain("<span>Antigravity</span>");
+    expect(runningHtml).toContain("<span>Codex · CLI</span>");
     expect(runningHtml).not.toContain("text-[10px]");
     expect(runningHtml).not.toContain("text-[10.5px]");
 

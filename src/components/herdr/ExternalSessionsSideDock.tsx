@@ -272,8 +272,8 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
         </div>
       </div>
 
-      <div className="shrink-0 border-b border-hairline px-3 py-2">
-        <div role="tablist" aria-label="外部会话分类" className="grid grid-cols-3 gap-1 rounded-xl border border-hairline/70 bg-raised/60 p-1">
+      <div className="shrink-0 border-b border-hairline px-2.5 py-2">
+        <div role="tablist" aria-label="外部会话分类" className="flex items-center gap-0.5 rounded-xl border border-hairline/70 bg-raised/60 p-0.5">
           {tabs.map((tab) => {
             const selected = activeTab === tab.id;
             return (
@@ -284,14 +284,14 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
                 aria-selected={selected}
                 onClick={() => onTabChange(tab.id)}
                 className={cn(
-                  "flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] transition-colors motion-reduce:transition-none",
+                  "flex h-8 flex-1 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12.5px] transition-colors motion-reduce:transition-none",
                   SIMPLE_ROW_FOCUS,
                   selected ? "bg-card font-semibold text-ink shadow-2xs" : "font-medium text-ink-secondary hover:text-ink",
                 )}
               >
-                {tab.id === "running" && tab.count > 0 && <AgentStatusRing attention={blockedRunning.length > 0 ? "blocked" : "working"} size={12} />}
-                <span className="truncate">{tab.label}</span>
-                {tab.count > 0 && <span className={cn("text-[12px] tabular-nums", selected ? "text-ink-secondary" : "text-ink-tertiary")}>{tab.count}</span>}
+                {tab.id === "running" && tab.count > 0 && <AgentStatusRing attention={blockedRunning.length > 0 ? "blocked" : "working"} size={11} />}
+                <span>{tab.label}</span>
+                {tab.count > 0 && <span className={cn("text-[11.5px] tabular-nums", selected ? "text-ink-secondary" : "text-ink-tertiary")}>{tab.count}</span>}
               </button>
             );
           })}

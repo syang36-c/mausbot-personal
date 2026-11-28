@@ -20,7 +20,7 @@ export const CLAUDE_STANDALONE_PREFIX = "claude-standalone:";
 export const CODEX_STANDALONE_PREFIX = "codex-standalone:";
 
 const SYSTEM_WIN_USERS = new Set(["All Users", "Default", "Default User", "Public"]);
-const HEADER_SNIFF_BYTES = 8_192;
+const HEADER_SNIFF_BYTES = 65_536;
 const TAIL_SNIFF_BYTES = 16_384;
 const PID_CACHE_TTL_MS = 4_000;
 const DEFAULT_STALE_SESSION_MS = 90_000;
@@ -329,7 +329,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   const claudeCache = new Map<string, { size: number; mtimeMs: number } & ClaudeStepsResult>();
   const claudeTailCache = new Map<string, { size: number; mtimeMs: number; costUsd?: number; tokensUsed?: number }>();
   const codexCache = new Map<string, { size: number; mtimeMs: number; steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string }>();
-  const codexHeaderCache = new Map<string, { size: number; mtimeMs: number; cwd?: string }>();
+  const codexHeaderCache = new Map<string, { size: number; mtimeMs: number; cwd?: string; isGuardian?: boolean }>();
   const rolloutPathCache = new Map<string, string>();
   const claudeMeta = new Map<string, { sessionId: string; bgId?: string; pid?: number; cwd?: string }>();
 
@@ -662,7 +662,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     try {
       for (const y of (await readdir(sessionsDir)).sort().reverse().slice(0, 2)) {
         for (const m of (await readdir(join(sessionsDir, y))).sort().reverse().slice(0, 3)) {
-          for (const d of (await readdir(join(sessionsDir, y, m))).sort().reverse().slice(0, 10)) {
+          for (const d of (await readdir(join(sessionsDir, y, m))).sort().reverse().slice(0, 31)) {
             const dayDir = join(sessionsDir, y, m, d);
             const found = (await readdir(dayDir)).find((f) => f.endsWith(suffix));
             if (found) { const full = join(dayDir, found); rolloutPathCache.set(key, full); return full; }
@@ -673,34 +673,41 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     return undefined;
   }
 
-  async function readCodexHeaderByPath(filePath: string): Promise<{ cwd?: string; mtimeMs?: number; tokensUsed?: number }> {
+  async function readCodexHeaderByPath(filePath: string): Promise<{ cwd?: string; mtimeMs?: number; tokensUsed?: number; isGuardian?: boolean }> {
     let fh;
     try {
       fh = await openFile(filePath, "r");
       const stat = await fh.stat();
-      const fullHit = codexCache.get(filePath);
-      if (fullHit && fullHit.size === stat.size && fullHit.mtimeMs === stat.mtimeMs) {
-        return { cwd: fullHit.cwd, mtimeMs: stat.mtimeMs, tokensUsed: fullHit.tokensUsed };
-      }
       const hdrHit = codexHeaderCache.get(filePath);
       if (hdrHit && hdrHit.size === stat.size && hdrHit.mtimeMs === stat.mtimeMs) {
-        return { cwd: hdrHit.cwd, mtimeMs: stat.mtimeMs };
+        const fullHit = codexCache.get(filePath);
+        return { cwd: hdrHit.cwd, mtimeMs: stat.mtimeMs, tokensUsed: fullHit?.tokensUsed, isGuardian: hdrHit.isGuardian };
       }
       const len = Math.min(stat.size, HEADER_SNIFF_BYTES);
       let cwd: string | undefined;
+      let isGuardian = false;
       if (len > 0) {
         const buf = Buffer.allocUnsafe(len);
         const { bytesRead } = await fh.read(buf, 0, len, 0);
         const firstLine = buf.subarray(0, bytesRead).toString("utf8").split(/\r?\n/)[0]?.trim();
         if (firstLine) {
           try {
-            const parsed = JSON.parse(firstLine) as { type?: string; payload?: { cwd?: unknown } };
-            if (parsed.type === "session_meta" && typeof parsed.payload?.cwd === "string" && parsed.payload.cwd) cwd = parsed.payload.cwd;
-          } catch { /* ignore */ }
+            const parsed = JSON.parse(firstLine) as { type?: string; payload?: { cwd?: unknown; source?: { subagent?: { other?: unknown } } } };
+            if (parsed.type === "session_meta") {
+              if (typeof parsed.payload?.cwd === "string" && parsed.payload.cwd) cwd = parsed.payload.cwd;
+              if (parsed.payload?.source?.subagent?.other === "guardian") isGuardian = true;
+            }
+          } catch {
+            if (firstLine.includes('"session_meta"')) {
+              const m = /"cwd"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(firstLine);
+              if (m) { try { cwd = JSON.parse(`"${m[1]}"`) as string; } catch { /* ignore */ } }
+              if (/"subagent"\s*:\s*\{\s*"other"\s*:\s*"guardian"/.test(firstLine)) isGuardian = true;
+            }
+          }
         }
       }
-      codexHeaderCache.set(filePath, { size: stat.size, mtimeMs: stat.mtimeMs, cwd });
-      return { cwd, mtimeMs: stat.mtimeMs };
+      codexHeaderCache.set(filePath, { size: stat.size, mtimeMs: stat.mtimeMs, cwd, isGuardian });
+      return { cwd, mtimeMs: stat.mtimeMs, isGuardian };
     } catch { return {}; } finally { await fh?.close().catch(() => {}); }
   }
 
@@ -734,10 +741,11 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     try {
       const raw = await readFile(join(root, "session_index.jsonl"), "utf8");
       const byId = new Map<string, CodexIndexItem>();
-      for (const line of raw.trim().split(/\r?\n/).slice(-Math.max(limit * 4, 60))) {
+      for (const line of raw.trim().split(/\r?\n/).slice(-Math.max(limit * 30, 400))) {
         if (!line.trim()) continue;
         try {
           const parsed = JSON.parse(line) as CodexIndexItem;
+          if (String(parsed.thread_name ?? "").trim().toLowerCase() === "guardian review") continue;
           if (typeof parsed.id === "string" && parsed.id) byId.set(parsed.id, parsed);
         } catch { /* ignore */ }
       }
@@ -769,9 +777,10 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
       const procAlive = machine === "wsl" ? wslCodexAlive : winCodexAlive;
       const visible = recent.filter((item) => !options.excludeSessionIds?.has(item.id));
 
-      return await Promise.all(visible.map(async (item): Promise<ExternalAgentRecord> => {
+      const resolved = await Promise.all(visible.map(async (item): Promise<ExternalAgentRecord | null> => {
         const rolloutPath = await findCodexRollout(root, item.id, item.updated_at);
         const header = rolloutPath ? await readCodexHeaderByPath(rolloutPath) : undefined;
+        if (header?.isGuardian) return null;
         const parsedTs = item.updated_at ? Date.parse(item.updated_at) : Number.NaN;
         const mtimeMs = header?.mtimeMs ?? (!Number.isNaN(parsedTs) ? parsedTs : undefined);
         const recentWrite = mtimeMs !== undefined && now - mtimeMs <= activeRolloutWindowMs;
@@ -796,6 +805,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
           canInterrupt: false,
         };
       }));
+      return resolved.filter((r): r is ExternalAgentRecord => r !== null);
     }));
     return batches.flat();
   }

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -350,5 +350,56 @@ describe("createClaudeCodexSessionsAdapter", () => {
 
     const codexSent = await adapter.sendMessage(`codex-standalone:win32:${winThreadId}`, "Add claim 12");
     expect(codexSent).toEqual({ ok: true, started: true, status: "queued" });
+  });
+
+  it("extracts cwd from >30KB/70KB Codex session_meta, filters Guardian review subagents, and scans full 31-day month", async () => {
+    const tmpCodex = mkdtempSync(join(tmpdir(), "codex-guardian-test-"));
+    try {
+      // Create 20 empty day dirs (10..29) and put the real rollout in day 05 (earlier in month, no updatedAt match)
+      for (let day = 10; day <= 29; day++) {
+        mkdirSync(join(tmpCodex, "sessions", "2026", "11", String(day).padStart(2, "0")), { recursive: true });
+      }
+      const day05 = join(tmpCodex, "sessions", "2026", "11", "05");
+      mkdirSync(day05, { recursive: true });
+
+      const hugeInstructions = "X".repeat(72_000);
+      writeFileSync(
+        join(day05, "rollout-2026-11-05T10-00-00-real-user-thread.jsonl"),
+        JSON.stringify({
+          type: "session_meta",
+          payload: { id: "real-user-thread", cwd: "/home/yangshuo/project/StoraGent", base_instructions: hugeInstructions },
+        }) + "\n",
+      );
+      writeFileSync(
+        join(day05, "rollout-2026-11-05T10-01-00-sneaky-guardian.jsonl"),
+        JSON.stringify({
+          type: "session_meta",
+          payload: { id: "sneaky-guardian", cwd: "/home/yangshuo/project/StoraGent", source: { subagent: { other: "guardian" } } },
+        }) + "\n",
+      );
+
+      const indexLines = [
+        JSON.stringify({ id: "real-user-thread", thread_name: "Conformer search pipeline", updated_at: "2026-11-28T01:00:00Z" }),
+        JSON.stringify({ id: "sneaky-guardian", thread_name: "Custom approval check", updated_at: "2026-11-28T01:05:00Z" }),
+      ];
+      for (let i = 0; i < 25; i++) {
+        indexLines.push(JSON.stringify({ id: `guardian-${i}`, thread_name: "Guardian review", updated_at: "2026-11-28T02:00:00Z" }));
+      }
+      writeFileSync(join(tmpCodex, "session_index.jsonl"), indexLines.join("\n") + "\n");
+
+      const adapter = createClaudeCodexSessionsAdapter({
+        platform: "linux",
+        wslClaudeDir: join(tmpCodex, "no-claude"),
+        wslCodexDir: tmpCodex,
+        winCodexDir: "",
+        execFileImpl: async () => ({ stdout: "[]", stderr: "" }),
+      });
+
+      const list = await adapter.listAgents();
+      expect(list.map((a) => a.id)).toEqual(["codex-standalone:wsl:real-user-thread"]);
+      expect(list[0]?.cwd).toBe("/home/yangshuo/project/StoraGent");
+    } finally {
+      rmSync(tmpCodex, { recursive: true, force: true });
+    }
   });
 });
