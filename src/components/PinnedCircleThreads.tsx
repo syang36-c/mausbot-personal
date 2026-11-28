@@ -11,7 +11,7 @@ import { searchMatchesThreads, useSearchDisclosure } from "@/lib/search-disclosu
 import { lastNonReceipt } from "@/lib/receipts";
 import { t } from "@/lib/i18n";
 import { BotProjectDialog } from "./BotProjects";
-import { useShowThreads } from "@/lib/thread-preferences"; import { useSelectedExternalAgentId } from "@/lib/external-agents-store";
+import { useShowThreads } from "@/lib/thread-preferences"; import { useHasWorkspaceSelection } from "@/lib/external-agents-store";
 import { sidebarBotActivityTasks } from "./SidebarBotActivity";
 import { setPinnedCircleOrder, usePinnedCircleOrder, type SidebarDensity } from "@/lib/sidebar-preferences";
 import { PINNED_CIRCLE_DRAG_TYPE, pinnedCircleDropPlace, rankPinnedCircles, reorderPinnedCircles, type PinnedCircleDrop, type PinnedCircleDropPlace } from "@/lib/pinned-circle-order";
@@ -176,7 +176,7 @@ export const PinnedBotCircle = memo(function PinnedBotCircle({
   nextId,
   ...props
 }: BotRowProps & PinnedCircleDragProps & { threadPanelHost?: HTMLElement | null }) {
-  const extSelected = useSelectedExternalAgentId(), { bot, selected: propSelected, mascotMotion, pendingQueued, reveal, density, query, dispatch, onMenu } = props, selected = propSelected && !extSelected;
+  const extSelected = useHasWorkspaceSelection(), { bot, selected: propSelected, mascotMotion, pendingQueued, reveal, density, query, dispatch, onMenu } = props, selected = propSelected && !extSelected;
   const showThreads = useShowThreads();
   const visible = useVisibleMessages(bot);
   const [threadsOpen, setThreadsOpen] = useSearchDisclosure(`bot:${bot.id}`, showThreads ? query : "", searchMatchesThreads(query, bot.tasks, bot.projects));

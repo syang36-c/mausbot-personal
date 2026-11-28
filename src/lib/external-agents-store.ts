@@ -11,8 +11,13 @@ import {
   type ExternalAgentRecord,
   type ExternalAgentStep,
   type ExternalAgentsListResponse,
+  type ExternalAgentMachineInfo,
   type ExternalAgentSource,
 } from "../../shared/external-agents";
+import type {
+  HerdrSpace,
+  HerdrWorkspaceSnapshot,
+} from "../../shared/herdr-workspace-types";
 
 export const EXTERNAL_SOURCE_PRIORITY: Record<ExternalAgentSource, number> = {
   herdr: 0,
@@ -142,32 +147,123 @@ export function formatAgentDisplay(agent: ExternalAgentRecord, advanced: boolean
   };
 }
 
+export type SidebarWorkspaceMode = "bots" | "workspace";
+const MODE_STORAGE_KEY = "omb.sidebar.workspaceMode";
+
+function readInitialMode(): SidebarWorkspaceMode {
+  try {
+    if (typeof localStorage !== "undefined") {
+      return localStorage.getItem(MODE_STORAGE_KEY) === "workspace" ? "workspace" : "bots";
+    }
+  } catch { /* ignore */ }
+  return "bots";
+}
+
+let sidebarWorkspaceMode: SidebarWorkspaceMode = readInitialMode();
 let selectedExternalAgentId: string | null = null;
+let selectedWorkspaceSpaceId: string | null = null;
 const selectionListeners = new Set<() => void>();
+
+function emitSelectionChange(): void {
+  for (const listener of selectionListeners) listener();
+}
+
+export function getSidebarWorkspaceMode(): SidebarWorkspaceMode {
+  return sidebarWorkspaceMode;
+}
+
+export function setSidebarWorkspaceMode(mode: SidebarWorkspaceMode): void {
+  if (sidebarWorkspaceMode === mode) return;
+  sidebarWorkspaceMode = mode;
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(MODE_STORAGE_KEY, mode);
+  } catch { /* ignore */ }
+  emitSelectionChange();
+}
+
+export function useSidebarWorkspaceMode(): SidebarWorkspaceMode {
+  return useSyncExternalStore(
+    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
+    () => sidebarWorkspaceMode,
+    () => "bots",
+  );
+}
 
 export function getSelectedExternalAgentId(): string | null {
   return selectedExternalAgentId;
 }
 
+export function getSelectedWorkspaceSpaceId(): string | null {
+  return selectedWorkspaceSpaceId;
+}
+
 export function selectExternalAgent(id: string | null): void {
-  if (selectedExternalAgentId === id) return;
+  const modeChanged = id !== null && sidebarWorkspaceMode !== "workspace";
+  if (selectedExternalAgentId === id && !modeChanged) return;
   selectedExternalAgentId = id;
-  for (const listener of selectionListeners) listener();
+  if (id !== null && sidebarWorkspaceMode !== "workspace") {
+    sidebarWorkspaceMode = "workspace";
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(MODE_STORAGE_KEY, "workspace");
+    } catch { /* ignore */ }
+  }
+  emitSelectionChange();
+}
+
+export function selectWorkspaceSpace(spaceId: string | null, preferredAgentId?: string | null): void {
+  const nextAgent = preferredAgentId === undefined ? selectedExternalAgentId : preferredAgentId;
+  const modeChanged = spaceId !== null && sidebarWorkspaceMode !== "workspace";
+  if (selectedWorkspaceSpaceId === spaceId && selectedExternalAgentId === nextAgent && !modeChanged) return;
+  selectedWorkspaceSpaceId = spaceId;
+  selectedExternalAgentId = nextAgent;
+  if (spaceId !== null && sidebarWorkspaceMode !== "workspace") {
+    sidebarWorkspaceMode = "workspace";
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem(MODE_STORAGE_KEY, "workspace");
+    } catch { /* ignore */ }
+  }
+  emitSelectionChange();
+}
+
+export function clearWorkspaceSelection(): void {
+  if (selectedExternalAgentId === null && selectedWorkspaceSpaceId === null) return;
+  selectedExternalAgentId = null;
+  selectedWorkspaceSpaceId = null;
+  emitSelectionChange();
 }
 
 export function useSelectedExternalAgentId(): string | null {
   return useSyncExternalStore(
-    (listener) => {
-      selectionListeners.add(listener);
-      return () => selectionListeners.delete(listener);
-    },
+    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
     () => selectedExternalAgentId,
     () => null,
   );
 }
 
+export function useSelectedWorkspaceSpaceId(): string | null {
+  return useSyncExternalStore(
+    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
+    () => selectedWorkspaceSpaceId,
+    () => null,
+  );
+}
+
+export function hasWorkspaceSelection(): boolean {
+  return Boolean(selectedExternalAgentId || selectedWorkspaceSpaceId);
+}
+
+export function useHasWorkspaceSelection(): boolean {
+  return useSyncExternalStore(
+    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
+    () => Boolean(selectedExternalAgentId || selectedWorkspaceSpaceId),
+    () => false,
+  );
+}
+
 interface Snapshot {
   agents: ExternalAgentRecord[];
+  spaces: HerdrSpace[];
+  machines: ExternalAgentMachineInfo[];
   herdrConnected: boolean;
   agyConnected: boolean;
   available: boolean;
@@ -176,6 +272,8 @@ interface Snapshot {
 
 let snapshot: Snapshot = {
   agents: [],
+  spaces: [],
+  machines: [],
   herdrConnected: false,
   agyConnected: false,
   available: false,
@@ -186,6 +284,71 @@ const subscribers = new Set<() => void>();
 let unsubEvents: (() => void) | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let inflight: Promise<void> | null = null;
+let spacesInflight: Promise<void> | null = null;
+let spacesRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+export async function refreshWorkspaceSpaces(): Promise<void> {
+  if (spacesInflight) return spacesInflight;
+  spacesInflight = Promise.all([
+    api<HerdrWorkspaceSnapshot>("/api/external-agents/spaces", { background: true }).catch(() => null),
+    api<{ machines?: ExternalAgentMachineInfo[] }>("/api/external-agents/machines", { background: true }).catch(() => null),
+  ])
+    .then(([spacesRes, machinesRes]) => {
+      let changed = false;
+      let nextSpaces = snapshot.spaces;
+      let nextMachines = snapshot.machines;
+      if (spacesRes && Array.isArray(spacesRes.spaces)) {
+        nextSpaces = spacesRes.spaces;
+        changed = true;
+      }
+      if (machinesRes && Array.isArray(machinesRes.machines)) {
+        nextMachines = machinesRes.machines;
+        changed = true;
+      }
+      if (changed) {
+        snapshot = {
+          ...snapshot,
+          spaces: nextSpaces,
+          machines: nextMachines,
+          available: snapshot.available || nextSpaces.length > 0,
+        };
+        notify();
+      }
+    })
+    .finally(() => {
+      spacesInflight = null;
+    });
+  return spacesInflight;
+}
+
+function scheduleWorkspaceSpacesRefresh(): void {
+  if (spacesRefreshTimer) return;
+  spacesRefreshTimer = setTimeout(() => {
+    spacesRefreshTimer = null;
+    if (subscribers.size > 0 && (snapshot.available || sidebarWorkspaceMode === "workspace")) {
+      void refreshWorkspaceSpaces();
+    }
+  }, 350);
+}
+
+export function upsertWorkspaceSpace(space: HerdrSpace): void {
+  const idx = snapshot.spaces.findIndex((s) => s.id === space.id);
+  const nextSpaces =
+    idx === -1
+      ? [...snapshot.spaces, space]
+      : snapshot.spaces.map((item, i) => (i === idx ? space : item));
+  snapshot = { ...snapshot, spaces: nextSpaces, available: true };
+  notify();
+}
+
+export function removeWorkspaceSpace(spaceId: string): void {
+  if (selectedWorkspaceSpaceId === spaceId) {
+    selectedWorkspaceSpaceId = null;
+    emitSelectionChange();
+  }
+  snapshot = { ...snapshot, spaces: snapshot.spaces.filter((s) => s.id !== spaceId) };
+  notify();
+}
 
 function notify() {
   for (const sub of subscribers) sub();
@@ -196,14 +359,23 @@ async function fetchSnapshot(): Promise<void> {
   inflight = api<ExternalAgentsListResponse>("/api/external-agents", { background: true })
     .then((res) => {
       if (res && Array.isArray(res.agents)) {
+        const available =
+          res.agents.length > 0 ||
+          Boolean(res.herdrConnected) ||
+          Boolean(res.agyConnected) ||
+          snapshot.spaces.length > 0;
         snapshot = {
+          ...snapshot,
           agents: res.agents,
           herdrConnected: Boolean(res.herdrConnected),
           agyConnected: Boolean(res.agyConnected),
-          available: res.agents.length > 0 || Boolean(res.herdrConnected) || Boolean(res.agyConnected),
+          available,
           loading: false,
         };
         notify();
+        if (available || sidebarWorkspaceMode === "workspace") {
+          void refreshWorkspaceSpaces();
+        }
       } else if (snapshot.loading) {
         snapshot = { ...snapshot, loading: false };
         notify();
@@ -228,6 +400,7 @@ function attachSharedSubscription() {
     if (Array.isArray(event.agents)) {
       snapshot = { ...snapshot, agents: event.agents, available: true, loading: false };
       notify();
+      scheduleWorkspaceSpacesRefresh();
       return;
     }
     if (event.removedId) {
@@ -236,6 +409,7 @@ function attachSharedSubscription() {
       }
       snapshot = { ...snapshot, agents: snapshot.agents.filter((a) => a.id !== event.removedId) };
       notify();
+      scheduleWorkspaceSpacesRefresh();
       return;
     }
     if (event.agent) {
@@ -247,6 +421,9 @@ function attachSharedSubscription() {
           : snapshot.agents.map((item, i) => (i === idx ? updated : item));
       snapshot = { ...snapshot, agents: next, available: true, loading: false };
       notify();
+      if (idx === -1 || updated.source === "herdr") {
+        scheduleWorkspaceSpacesRefresh();
+      }
     }
   });
   pollTimer = setInterval(() => {
@@ -260,6 +437,8 @@ function detachSharedSubscriptionIfIdle() {
   unsubEvents = null;
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
+  if (spacesRefreshTimer) clearTimeout(spacesRefreshTimer);
+  spacesRefreshTimer = null;
 }
 
 export function useExternalAgentsStore() {
@@ -276,8 +455,13 @@ export function useExternalAgentsStore() {
     };
   }, []);
 
-  const refresh = useCallback(() => fetchSnapshot(), []);
-  return { ...state, refresh };
+  const refresh = useCallback(async () => {
+    await fetchSnapshot();
+    if (snapshot.available || sidebarWorkspaceMode === "workspace") {
+      await refreshWorkspaceSpaces();
+    }
+  }, []);
+  return { ...state, refresh, refreshSpaces: refreshWorkspaceSpaces };
 }
 
 export function trimTerminalScreen(raw: string): string {

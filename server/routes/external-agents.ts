@@ -1,8 +1,11 @@
-/** HTTP and SSE routes for listing, inspecting, steering, spawning, resizing, labeling, closing, and adopting external agents. */
+/** HTTP, SSE, and WebSocket routes for external agents, live PTY streaming, Herdr Spaces/Tabs/Splits, Files, and Git Changes. */
+import { WebSocketServer } from "ws";
 import { z } from "zod";
-import { ownerOrAdmin } from "../request-auth.ts";
+import { attachHerdrPtyWebSocket } from "../host/herdr-pty-bridge.ts";
+import { isSameOrigin, ownerOrAdmin } from "../request-auth.ts";
 import { deliverSseFrame, openSseHeartbeat, type SseFanoutClient } from "../sse-fanout.ts";
 import { PASS, type RouteHandler } from "./table.ts";
+import type { Upgrades } from "./upgrades.ts";
 import type {
   ExternalAgentAdoptRequest,
   ExternalAgentAdoptResult,
@@ -28,6 +31,18 @@ import type {
   ExternalAgentTemplateInfo,
   ExternalAgentUpdatedEvent,
 } from "../../shared/external-agents.ts";
+import type {
+  HerdrCreateSpaceRequest,
+  HerdrCreateWorktreeRequest,
+  HerdrCreateWorktreeResult,
+  HerdrDirectoryResponse,
+  HerdrFileContentResponse,
+  HerdrGitDiffResponse,
+  HerdrGitStatusResponse,
+  HerdrSpace,
+  HerdrUpdateSpaceRequest,
+  HerdrWorkspaceSnapshot,
+} from "../../shared/herdr-workspace-types.ts";
 
 export interface ExternalAgentsRouteHost {
   list(): Promise<ExternalAgentsListResponse>;
@@ -45,8 +60,19 @@ export interface ExternalAgentsRouteHost {
   listTemplates?(): Promise<{ templates: ExternalAgentTemplateInfo[] }>;
   listMachines?(): Promise<{ machines: ExternalAgentMachineInfo[] }>;
   manageMachine?(req: ExternalAgentMachineManageRequest): Promise<ExternalAgentMachineManageResult>;
+  listSpaces?(): Promise<HerdrWorkspaceSnapshot>;
+  createSpace?(req: HerdrCreateSpaceRequest): Promise<HerdrSpace>;
+  updateSpace?(spaceId: string, req: HerdrUpdateSpaceRequest): Promise<HerdrSpace>;
+  deleteSpace?(spaceId: string, opts?: { closeTerminals?: boolean }): Promise<{ ok: boolean; removed?: string }>;
+  createWorktreeSpace?(req: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult>;
+  listDirectory?(opts: { machine?: string; cwd: string; path?: string; includeHidden?: boolean }): Promise<HerdrDirectoryResponse>;
+  readFileContent?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
+  getGitChanges?(opts: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
+  getGitDiff?(opts: { machine?: string; cwd?: string; path: string }): Promise<HerdrGitDiffResponse>;
   subscribe(listener: (event: ExternalAgentUpdatedEvent) => void): () => void;
 }
+
+const PTY_STREAM_RE = /^\/api\/external-agents\/([^/]+)\/pty-stream$/;
 
 const sendSchema = z.object({
   text: z.string().min(1).max(100_000),
@@ -103,6 +129,15 @@ const machineManageSchema = z.object({
   temporary: z.boolean().optional(),
 }).strict();
 
+const worktreeSchema = z.object({
+  machine: z.string().max(120).optional(),
+  cwd: z.string().min(1).max(1024),
+  branch: z.string().min(1).max(200),
+  name: z.string().max(160).optional(),
+  program: z.string().max(64).optional(),
+  task: z.string().max(100_000).optional(),
+}).strict();
+
 function decodeAgentId(raw: string): string | null {
   try {
     const decoded = decodeURIComponent(raw).trim();
@@ -118,14 +153,46 @@ function statusOf(error: unknown, fallback = 500): number {
   return typeof status === "number" && status >= 400 && status < 600 ? status : fallback;
 }
 
-export function createExternalAgentsRoutes(host: ExternalAgentsRouteHost): RouteHandler {
-  return async ({ req, res, path, method, auth, json, readBody }) => {
+export function createExternalAgentsRoutes(
+  host: ExternalAgentsRouteHost,
+  upgrades?: Upgrades,
+): RouteHandler {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1_048_576 });
+  upgrades?.route((path) => PTY_STREAM_RE.test(path));
+
+  return async ({ req, res, url, path, method, auth, json, readBody }) => {
     if (path !== "/api/external-agents" && !path.startsWith("/api/external-agents/")) return PASS;
     if (!ownerOrAdmin(auth)) {
       return json(res, 403, { error: "Only the owner or an administrator can access external agents." });
     }
 
     try {
+      const ptyMatch = PTY_STREAM_RE.exec(path);
+      if (ptyMatch) {
+        const pending = upgrades?.pending(req);
+        if (method !== "GET") return json(res, 405, { error: "Method not allowed." });
+        if (!pending) return json(res, 426, { error: "WebSocket upgrade required." });
+        if (req.headers.origin && !isSameOrigin(req)) {
+          return json(res, 403, { error: "Forbidden cross-origin WebSocket upgrade." });
+        }
+        const agentId = decodeAgentId(ptyMatch[1]!);
+        if (!agentId) return json(res, 400, { error: "Invalid external agent id." });
+        const cols = Math.max(40, Math.min(300, Number(url.searchParams.get("cols")) || 120));
+        const rows = Math.max(10, Math.min(150, Number(url.searchParams.get("rows")) || 36));
+        pending.release();
+        wss.handleUpgrade(req, pending.socket, pending.head, (ws) => {
+          void attachHerdrPtyWebSocket(ws, {
+            terminalOrAgentId: agentId,
+            cols,
+            rows,
+            history: 1500,
+          }).catch(() => {
+            try { ws.close(); } catch { /* ignore */ }
+          });
+        });
+        return;
+      }
+
       if (path === "/api/external-agents" && method === "GET") {
         return json(res, 200, await host.list());
       }
@@ -137,21 +204,12 @@ export function createExternalAgentsRoutes(host: ExternalAgentsRouteHost): Route
           connection: "keep-alive",
         });
         let unsub = () => {};
-        const client: SseFanoutClient = {
-          res,
-          backpressured: false,
-          close: () => stop(),
-        };
-        const stop = openSseHeartbeat(res, {
-          everyMs: 15_000,
-          live: () => !req.destroyed,
-          onClose: () => unsub(),
-        });
+        const client: SseFanoutClient = { res, backpressured: false, close: () => stop() };
+        const stop = openSseHeartbeat(res, { everyMs: 15_000, live: () => !req.destroyed, onClose: () => unsub() });
         req.on("close", stop);
         res.write(`data: ${JSON.stringify({ kind: "hello", cursor: "0", resumed: true })}\n\n`);
         unsub = host.subscribe((event) => {
-          const frame = `data: ${JSON.stringify({ kind: "external_agent.updated", event })}\n\n`;
-          deliverSseFrame(client, "external_agent.updated", frame);
+          deliverSseFrame(client, "external_agent.updated", `data: ${JSON.stringify({ kind: "external_agent.updated", event })}\n\n`);
         });
         return;
       }
@@ -159,7 +217,6 @@ export function createExternalAgentsRoutes(host: ExternalAgentsRouteHost): Route
       if (path === "/api/external-agents/machines" && method === "GET") {
         return json(res, 200, host.listMachines ? await host.listMachines() : { machines: [] });
       }
-
       if (path === "/api/external-agents/machines" && method === "POST") {
         if (!host.manageMachine) return json(res, 501, { error: "Machine management is unavailable." });
         const parsed = machineManageSchema.safeParse((await readBody(req)) ?? {});
@@ -170,9 +227,74 @@ export function createExternalAgentsRoutes(host: ExternalAgentsRouteHost): Route
       if (path === "/api/external-agents/templates" && method === "GET") {
         return json(res, 200, host.listTemplates ? await host.listTemplates() : { templates: [] });
       }
-
       if (path === "/api/external-agents/prune" && method === "POST") {
         return json(res, 200, host.pruneFinished ? await host.pruneFinished() : { ok: true, removed: [] });
+      }
+
+      // Herdr Spaces / Tabs / Splits endpoints
+      if (path === "/api/external-agents/spaces" && method === "GET") {
+        return json(res, 200, host.listSpaces ? await host.listSpaces() : { spaces: [], versions: {} });
+      }
+      if (path === "/api/external-agents/spaces" && method === "POST") {
+        if (!host.createSpace) return json(res, 501, { error: "Spaces unavailable." });
+        const body = ((await readBody(req)) ?? {}) as HerdrCreateSpaceRequest;
+        return json(res, 200, { space: await host.createSpace(body) });
+      }
+      const spaceItemMatch = /^\/api\/external-agents\/spaces\/([^/]+)$/.exec(path);
+      if (spaceItemMatch) {
+        const spaceId = decodeAgentId(spaceItemMatch[1]!);
+        if (!spaceId) return json(res, 400, { error: "Invalid space id." });
+        if (method === "PUT" || method === "PATCH") {
+          if (!host.updateSpace) return json(res, 501, { error: "Spaces unavailable." });
+          const body = ((await readBody(req)) ?? {}) as HerdrUpdateSpaceRequest;
+          return json(res, 200, { space: await host.updateSpace(spaceId, body) });
+        }
+        if (method === "DELETE") {
+          if (!host.deleteSpace) return json(res, 501, { error: "Spaces unavailable." });
+          const closeTerminals = url.searchParams.get("closeTerminals") !== "false";
+          return json(res, 200, await host.deleteSpace(spaceId, { closeTerminals }));
+        }
+      }
+
+      // Files Explorer & Git Changes Inspector endpoints
+      if (path === "/api/external-agents/fs/tree" && method === "GET") {
+        if (!host.listDirectory) return json(res, 501, { error: "File explorer unavailable." });
+        const machine = url.searchParams.get("machine") || undefined;
+        const cwd = url.searchParams.get("cwd") || url.searchParams.get("root") || "";
+        const relPath = url.searchParams.get("path") || url.searchParams.get("dir") || undefined;
+        const hiddenFlag = url.searchParams.get("includeHidden") ?? url.searchParams.get("hidden") ?? url.searchParams.get("showHidden");
+        const includeHidden = hiddenFlag === "1" || hiddenFlag === "true";
+        if (!cwd) return json(res, 400, { error: "cwd query parameter is required." });
+        return json(res, 200, await host.listDirectory({ machine, cwd, path: relPath, includeHidden }));
+      }
+      if (path === "/api/external-agents/fs/file" && method === "GET") {
+        if (!host.readFileContent) return json(res, 501, { error: "File reader unavailable." });
+        const machine = url.searchParams.get("machine") || undefined;
+        const cwd = url.searchParams.get("cwd") || url.searchParams.get("root") || undefined;
+        const filePath = url.searchParams.get("path") || url.searchParams.get("file") || "";
+        if (!filePath) return json(res, 400, { error: "path query parameter is required." });
+        return json(res, 200, await host.readFileContent({ machine, cwd, path: filePath }));
+      }
+      if (path === "/api/external-agents/git/changes" && method === "GET") {
+        if (!host.getGitChanges) return json(res, 501, { error: "Git inspector unavailable." });
+        const machine = url.searchParams.get("machine") || undefined;
+        const cwd = url.searchParams.get("cwd") || url.searchParams.get("root") || url.searchParams.get("path") || "";
+        if (!cwd) return json(res, 400, { error: "cwd query parameter is required." });
+        return json(res, 200, await host.getGitChanges({ machine, cwd }));
+      }
+      if (path === "/api/external-agents/git/diff" && method === "GET") {
+        if (!host.getGitDiff) return json(res, 501, { error: "Git diff unavailable." });
+        const machine = url.searchParams.get("machine") || undefined;
+        const cwd = url.searchParams.get("cwd") || url.searchParams.get("root") || undefined;
+        const filePath = url.searchParams.get("path") || url.searchParams.get("file") || "";
+        if (!filePath) return json(res, 400, { error: "path query parameter is required." });
+        return json(res, 200, await host.getGitDiff({ machine, cwd, path: filePath }));
+      }
+      if (path === "/api/external-agents/git/worktree" && method === "POST") {
+        if (!host.createWorktreeSpace) return json(res, 501, { error: "Worktree creation unavailable." });
+        const parsed = worktreeSchema.safeParse((await readBody(req)) ?? {});
+        if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid worktree request." });
+        return json(res, 200, await host.createWorktreeSpace(parsed.data));
       }
 
       if (path === "/api/external-agents/spawn" && method === "POST") {
@@ -192,54 +314,43 @@ export function createExternalAgentsRoutes(host: ExternalAgentsRouteHost): Route
           if (!detail) return json(res, 404, { error: "External agent not found." });
           return json(res, 200, detail);
         }
-
         if (action === "send" && method === "POST") {
           const parsed = sendSchema.safeParse((await readBody(req)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid send request." });
           return json(res, 200, await host.send(agentId, parsed.data));
         }
-
         if (action === "keys" && method === "POST") {
           const parsed = keysSchema.safeParse((await readBody(req)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid keys request." });
           return json(res, 200, await host.sendKeys(agentId, parsed.data));
         }
-
-        if (action === "interrupt" && method === "POST") {
-          return json(res, 200, await host.interrupt(agentId));
-        }
-
+        if (action === "interrupt" && method === "POST") return json(res, 200, await host.interrupt(agentId));
         if (action === "seen" && method === "POST") {
           const parsed = seenSchema.safeParse((await readBody(req)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid seen request." });
           return json(res, 200, await host.markSeen(agentId, parsed.data));
         }
-
         if (action === "adopt" && method === "POST") {
           const parsed = adoptSchema.safeParse((await readBody(req)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid adopt request." });
           return json(res, 200, await host.adopt(agentId, parsed.data));
         }
-
         if (action === "close" && method === "POST") {
           if (!host.closeAgent) return json(res, 501, { error: "Terminal close is unavailable." });
           return json(res, 200, await host.closeAgent(agentId));
         }
-
         if (action === "resize" && method === "POST") {
           if (!host.resizeAgent) return json(res, 501, { error: "Terminal resize is unavailable." });
           const parsed = resizeSchema.safeParse((await readBody(req)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid resize request." });
           return json(res, 200, await host.resizeAgent(agentId, parsed.data));
         }
-
         if (action === "label" && method === "POST") {
           if (!host.labelAgent) return json(res, 501, { error: "Terminal labeling is unavailable." });
           const parsed = labelSchema.safeParse((await readBody(req)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid label request." });
           return json(res, 200, await host.labelAgent(agentId, parsed.data));
         }
-
         return PASS;
       }
 

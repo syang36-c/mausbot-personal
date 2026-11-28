@@ -104,7 +104,7 @@ import { PinnedBotRoster, PinnedCircleThreadSection } from "./PinnedCircleThread
 import { archiveBotWithNotice, onArchiveNotice, type ArchiveNotice } from "./bot-archive";
 import { ArchivedBotsPanel, botConfirmProps, type BotConfirmKind } from "./ArchivedBotsPanel"; import { MovedBotRows } from "./MoveToTeam"; import { MovedToMyCloudRow } from "./MoveToMyCloud";
 import { NewRoomPanel } from "./SidebarNewRoomPanel";
-import { SectionPicker } from "./SidebarSectionPicker"; import { SidebarExternalAgents } from "./SidebarExternalAgents"; import { getSelectedExternalAgentId, selectExternalAgent, useSelectedExternalAgentId } from "@/lib/external-agents-store";
+import { SectionPicker } from "./SidebarSectionPicker"; import { SidebarExternalAgents, SidebarWorkspaceModeBar } from "./SidebarExternalAgents"; import { clearWorkspaceSelection, hasWorkspaceSelection, useHasWorkspaceSelection, useSidebarWorkspaceMode } from "@/lib/external-agents-store";
 
 export { PinnedBotCircle, PinnedCircleThreadPanel, PinnedCircleThreadSection } from "./PinnedCircleThreads";
 export { ArchivedBotRow, ArchivedBotsPanel, archivedDeleteAllCopy, botConfirmCopy, type BotConfirmKind } from "./ArchivedBotsPanel";
@@ -150,7 +150,7 @@ export const GroupListItem = memo(function GroupListItem({
 }) {
   const dispatch = useStoreDispatch(), bots = useStoreSelector((s) => s.bots, sameDrawnBots), instances = useStoreSelector((s) => s.instances);
   const advanced = useAdvancedMode(), feed = useRoomFeed(group);
-  const extSelected = useSelectedExternalAgentId(), selected = useStoreSelector((s) => s.activeView === "chat" && s.selectedId === group.id) && !extSelected;
+  const extSelected = useHasWorkspaceSelection(), selected = useStoreSelector((s) => s.activeView === "chat" && s.selectedId === group.id) && !extSelected;
   const [threadsOpen, setThreadsOpen] = useSearchDisclosure(`group:${group.id}`, query ?? "", searchMatchesThreads(query ?? "", group.tasks), selected);
   const wasSelected = useRef(selected);
   useEffect(() => {
@@ -672,7 +672,7 @@ export function botRowProps<State extends Pick<AppState, "activeView" | "selecte
   bot: Bot,
   layout: Pick<BotRowProps, "density" | "query" | "onMenu" | "renameRequest" | "botDrag" | "botDrop" | "botDragging" | "placeHere">,
 ): BotRowProps {
-  const selected = state.activeView === "chat" && state.selectedId === bot.id && !getSelectedExternalAgentId();
+  const selected = state.activeView === "chat" && state.selectedId === bot.id && !hasWorkspaceSelection();
   const reveal = state.revealThread;
   return {
     ...layout,
@@ -698,7 +698,7 @@ export function useVisibleMessages(bot: Bot): Message[] {
 export const BotListItem = memo(function BotListItem(props: BotRowProps) {
   const advanced = useAdvancedMode();
   const { bot, selected: propSelected, deleting, mascotMotion, reveal, pendingQueued, instances, liveCall, density, query, dispatch, onMenu, renameRequest, botDrag: drag, botDrop: drop, botDragging: dragging } = props;
-  const showThreads = useShowThreads(), extSelected = useSelectedExternalAgentId(), selected = propSelected && !extSelected;
+  const showThreads = useShowThreads(), extSelected = useHasWorkspaceSelection(), selected = propSelected && !extSelected;
   const liveMedia = useLiveMedia();
   const remoteClient = typeof window !== "undefined" && window.ogb?.remoteClient?.active === true, placed = isPlacedBot(bot);
   const [renaming, setRenaming] = useState(false);
@@ -987,7 +987,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
   const searchShown = searchOpen || query !== "";
   const searchToggleRef = useRef<HTMLButtonElement>(null);
   const closeSearch = () => { setSearchOpen(false); setQuery(""); searchToggleRef.current?.focus(); };
-  const pinnedCircles = usePinnedCircles(); useSelectedExternalAgentId();
+  const pinnedCircles = usePinnedCircles(), sidebarWorkspaceMode = useSidebarWorkspaceMode(); useHasWorkspaceSelection();
   const universalPins = useUniversalPins();
   const [pinnedCircleThreadsCollapsed, setPinnedCircleThreadsCollapsed] = useState(true);
 
@@ -1218,9 +1218,9 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
       aria-label={t("sidebar.aria")}
       data-native-view-overlay
       data-sidebar
-      onKeyDownCapture={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target instanceof Element && !(e.target instanceof HTMLInputElement) && e.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) selectExternalAgent(null); }} onClick={(event) => {
+      onKeyDownCapture={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target instanceof Element && !(e.target instanceof HTMLInputElement) && e.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection(); }} onClick={(event) => {
         // The phone's list covers the whole screen: choosing the bot that is already open has to dismiss it too.
-        if (event.target instanceof Element && !(event.target instanceof HTMLInputElement) && event.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) selectExternalAgent(null); if (phone && open && event.target instanceof Element && !(event.target instanceof HTMLInputElement) && event.target.closest("[data-sidebar-bot-row], [data-sidebar-hero]")) onClose();
+        if (event.target instanceof Element && !(event.target instanceof HTMLInputElement) && event.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection(); if (phone && open && event.target instanceof Element && !(event.target instanceof HTMLInputElement) && event.target.closest("[data-sidebar-bot-row], [data-sidebar-hero]")) onClose();
       }}
       style={{ "--sidebar-width": `${sizing.width}px`, "--sidebar-max": sidePanelOpen ? "280px" : "calc(100vw - 320px)" } as CSSProperties}
       className={cn(
@@ -1355,7 +1355,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
               <BotListItem {...botRow(unsectionedChief)} />
             </div>
           ))}
-          {sectionIds.map((id, index) => {
+          <SidebarWorkspaceModeBar density={density} query={query} />{(sidebarWorkspaceMode === "bots" || Boolean(q)) && sectionIds.map((id, index) => {
             const sectionName = userSectionName(id);
             const sectionChiefItems = sectionName
               ? sectionChiefs.filter((bot) => bot.section === sectionName)
@@ -1457,8 +1457,8 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
               </div>
             );
           })}
-          <SidebarExternalAgents density={density} query={query} onOpened={phone ? onClose : undefined} /><OtherPlaceLine query={query} icons={density === "icons"} /><MovedBotRows bots={state.bots} /><MovedToMyCloudRow bots={state.bots} /><SearchResults query={query} onLanded={() => { setQuery(""); setSearchOpen(false); }} />
-          {showPinnedCircleThreads && (
+          <SidebarExternalAgents density={density} query={query} mode={sidebarWorkspaceMode} onOpened={phone ? onClose : undefined} />{(sidebarWorkspaceMode === "bots" || Boolean(q)) && <><OtherPlaceLine query={query} icons={density === "icons"} /><MovedBotRows bots={state.bots} /><MovedToMyCloudRow bots={state.bots} /></>}<SearchResults query={query} onLanded={() => { setQuery(""); setSearchOpen(false); }} />
+          {(sidebarWorkspaceMode === "bots" || Boolean(q)) && showPinnedCircleThreads && (
             <PinnedCircleThreadSection
               bots={pinnedBots}
               collapsed={pinnedCircleThreadsCollapsed}

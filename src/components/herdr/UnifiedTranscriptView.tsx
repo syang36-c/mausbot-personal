@@ -1,0 +1,474 @@
+import {
+  useCallback, useEffect, useId, useMemo, useRef, useState,
+  type FormEvent, type KeyboardEvent,
+} from "react";
+import { AlertCircle, ArrowUp, ChevronRight, Plus, Square, X } from "lucide-react";
+import { ChatMarkdown } from "@/components/ChatMarkdown";
+import { JumpToLatestButton } from "@/components/JumpToLatestButton";
+import { CopyButton, MESSAGE_ROW, messageActionClass } from "@/components/MessageActions";
+import { WorkingDots } from "@/components/WorkingIndicator";
+import {
+  bubbleJoins, joinedCorners, SIMPLE_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT,
+  SIMPLE_STACKED, SIMPLE_USER_BUBBLE, type BubbleJoin, type TranscriptSlot,
+} from "@/components/chat-bubble";
+import { SIMPLE_CONTROL } from "@/components/composer-simple";
+import { ELEVATED_CARD, ELEVATED_COMPOSER } from "@/components/elevated";
+import { cn } from "@/lib/cn";
+import { cleanHarnessStepText, formatAgentDisplay } from "@/lib/external-agents-store";
+import { t } from "@/lib/i18n";
+import { useAdvancedMode } from "@/lib/interface-mode";
+import type { MausColor } from "@/lib/mascot";
+import { imeComposing } from "@/lib/send-key";
+import { useColorUserBubbles } from "@/lib/user-bubble-preference";
+import { userBubbleStyle } from "@/lib/user-bubble-tone";
+import { formatTime } from "@/state/store";
+import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
+import { extractBlockedPrompt, type ExternalAgentPromptOption } from "../../../shared/prompt-options";
+import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
+
+const USER_COLLAPSE_CHARS = 600;
+const USER_COLLAPSE_LINES = 8;
+
+export type UnifiedTranscriptBlock =
+  | { kind: "user"; index: number; text: string; timestamp?: string }
+  | { kind: "assistant"; index: number; text: string; timestamp?: string }
+  | { kind: "activity_group"; startIndex: number; toolsLabel: string; steps: Array<{ index: number; label: string; detail: string }> };
+
+export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]): UnifiedTranscriptBlock[] {
+  const blocks: UnifiedTranscriptBlock[] = [];
+  const pushActivity = (index: number, label: string, detail: string) => {
+    const compactDetail = detail.length > 260 ? `${detail.slice(0, 259)}…` : detail;
+    const prev = blocks.at(-1);
+    if (prev && prev.kind === "activity_group") prev.steps.push({ index, label, detail: compactDetail });
+    else blocks.push({ kind: "activity_group", startIndex: index, toolsLabel: "", steps: [{ index, label, detail: compactDetail }] });
+  };
+
+  for (const step of steps) {
+    const sourceRaw = String(step.content || step.summary || "").trim();
+    if (/^<task-notification>/i.test(sourceRaw)) {
+      pushActivity(step.index, "subagent", sourceRaw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+      continue;
+    }
+    const rawText = cleanHarnessStepText(sourceRaw);
+    const toolPrefixMatch = /^Tool(?:\s+call)?:\s*([A-Za-z0-9_.:-]+)/i.exec(rawText);
+    const isAssistantToolCall = step.role === "assistant" && ((!step.content?.trim() && Boolean(step.toolName)) || Boolean(toolPrefixMatch));
+
+    if (step.role === "user") {
+      if (rawText) blocks.push({ kind: "user", index: step.index, text: rawText, timestamp: step.timestamp });
+      continue;
+    }
+    if (step.role === "assistant" && !isAssistantToolCall) {
+      if (rawText) blocks.push({ kind: "assistant", index: step.index, text: rawText, timestamp: step.timestamp });
+      continue;
+    }
+    const label = (step.toolName?.trim() || toolPrefixMatch?.[1] || step.role).trim();
+    const detail = toolPrefixMatch ? rawText.slice(toolPrefixMatch[0].length).replace(/^[·:\-\s]+/, "").trim() : rawText;
+    pushActivity(step.index, label, detail);
+  }
+
+  for (const block of blocks) {
+    if (block.kind !== "activity_group") continue;
+    const uniqueTools = [...new Set(block.steps.map((s) => s.label).filter((l) => l && l !== "tool" && l !== "system" && l !== "assistant"))];
+    block.toolsLabel = uniqueTools.slice(0, 3).join(", ");
+  }
+  return blocks;
+}
+
+function formatStepClock(timestamp: string | undefined): string | null {
+  if (!timestamp) return null;
+  const ms = Date.parse(timestamp);
+  return Number.isFinite(ms) ? formatTime(ms) : null;
+}
+
+function ActivityDisclosure({ block, defaultOpen }: { block: Extract<UnifiedTranscriptBlock, { kind: "activity_group" }>; defaultOpen: boolean }) {
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const open = toggled ?? defaultOpen;
+  const panelId = useId();
+
+  return (
+    <div className="my-0.5 flex w-full flex-col items-start">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setToggled((prev) => !(prev ?? defaultOpen))}
+        className="group inline-flex max-w-full items-center gap-1.5 rounded-md py-0.5 pe-2 text-start text-[13px] leading-[18px] text-ink-tertiary transition-colors duration-[120ms] hover:text-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none"
+      >
+        <ChevronRight
+          size={12}
+          aria-hidden="true"
+          className={cn("shrink-0 text-ink-tertiary transition-transform duration-150 group-hover:text-ink-secondary motion-reduce:transition-none rtl:-scale-x-100", open && "rotate-90 rtl:-rotate-90")}
+        />
+        <span className="truncate tabular-nums">
+          {t("externalAgents.steps.activityGroup", { count: block.steps.length })}
+          {block.toolsLabel ? ` · ${block.toolsLabel}` : ""}
+        </span>
+      </button>
+      <div id={panelId} hidden={!open} className="mt-1.5 flex w-full max-w-(--chat-prose-max) flex-col gap-1.5 ps-4">
+        {block.steps.map((item) => (
+          <div key={`${item.index}-${item.label}`} dir="auto" className="text-[12px] leading-4 text-ink-secondary">
+            <span className="me-1.5 font-medium text-ink-tertiary">{item.label}</span>
+            {item.detail && <span className="font-mono break-words whitespace-pre-wrap text-ink-secondary">{item.detail}</span>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function UserMessageRow({
+  block, join, ownBubbleStyle,
+}: {
+  block: Extract<UnifiedTranscriptBlock, { kind: "user" }>;
+  join: BubbleJoin;
+  ownBubbleStyle: ReturnType<typeof userBubbleStyle> | undefined;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const longText = block.text.length > USER_COLLAPSE_CHARS || block.text.split("\n").length > USER_COLLAPSE_LINES;
+  const collapsible = longText && !expanded;
+  const clock = formatStepClock(block.timestamp);
+
+  return (
+    <div {...{ [MESSAGE_ROW]: "" }} data-look="message-user" className={cn("group flex w-full flex-col items-end", join.above && SIMPLE_STACKED)}>
+      <div className="flex w-full items-center justify-end gap-1.5">
+        <div className="flex items-center gap-1 self-end pb-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100 motion-reduce:transition-none">
+          {clock && <span className="text-[12px] font-medium leading-4 tabular-nums text-ink-tertiary">{clock}</span>}
+          <CopyButton text={block.text} className={messageActionClass} />
+        </div>
+        <div
+          data-chat-bubble="simple"
+          data-look="user-bubble"
+          dir="auto"
+          style={ownBubbleStyle}
+          className={cn(
+            "w-fit whitespace-pre-wrap [overflow-wrap:anywhere] text-ink",
+            SIMPLE_BUBBLE_MAX, SIMPLE_USER_BUBBLE,
+            ownBubbleStyle && "user-bubble-colored antialiased",
+            joinedCorners("end", join),
+          )}
+        >
+          <div className={cn("chat-text", collapsible && "max-h-40 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]")}>
+            {block.text}
+          </div>
+          {collapsible && (
+            <button type="button" onClick={() => setExpanded(true)} className="mt-1 text-[13px] leading-[18px] text-ink-secondary hover:text-ink">{t("chat.showFull")}</button>
+          )}
+          {longText && expanded && (
+            <button type="button" onClick={() => setExpanded(false)} className="mt-1 text-[13px] leading-[18px] text-ink-secondary hover:text-ink">{t("chat.showLess")}</button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AssistantMessageRow({ block }: { block: Extract<UnifiedTranscriptBlock, { kind: "assistant" }> }) {
+  const clock = formatStepClock(block.timestamp);
+  return (
+    <div {...{ [MESSAGE_ROW]: "" }} data-look="message-bot" className="group flex w-full flex-col items-start">
+      <div data-chat-bubble="simple" data-look="bot-bubble" className={cn("w-full max-w-(--chat-prose-max) text-ink", SIMPLE_BUBBLE_TEXT)}>
+        <ChatMarkdown text={block.text} />
+      </div>
+      <div className="mt-1 flex w-full max-w-(--chat-prose-max) items-center justify-end gap-1.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100 motion-reduce:transition-none">
+        <CopyButton text={block.text} className={messageActionClass} />
+        {clock && <span className="text-[12px] font-medium leading-4 tabular-nums text-ink-tertiary">{clock}</span>}
+      </div>
+    </div>
+  );
+}
+
+export interface UnifiedTranscriptViewProps {
+  agent: ExternalAgentRecord;
+  steps: readonly ExternalAgentStep[];
+  screenText?: string;
+  error?: string | null;
+  busyAction?: string | null;
+  bubbleColor?: MausColor;
+  onSendMessage: (text: string, options?: { force?: boolean; attachments?: File[] }) => Promise<void> | void;
+  onSendKeys?: (keys: string[]) => Promise<void> | void;
+  onInterrupt?: () => Promise<void> | void;
+  onSwitchToTerminal?: () => void;
+  hideComposer?: boolean;
+  className?: string;
+}
+
+export function UnifiedTranscriptView({
+  agent, steps, screenText, error, busyAction = null, bubbleColor = "chrome",
+  onSendMessage, onSendKeys, onInterrupt, onSwitchToTerminal, hideComposer = false, className,
+}: UnifiedTranscriptViewProps) {
+  const advanced = useAdvancedMode();
+  const colorBubbles = useColorUserBubbles();
+  const ownBubbleStyle = useMemo(() => (colorBubbles ? userBubbleStyle(bubbleColor, { flat: true }) : undefined), [colorBubbles, bubbleColor]);
+
+  const [draft, setDraft] = useState("");
+  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const stickToBottomRef = useRef(true);
+
+  const blocks = useMemo(() => buildUnifiedTranscriptBlocks(steps.slice(-200)), [steps]);
+  const joins = useMemo(() => {
+    const slots: TranscriptSlot[] = blocks.map((b, idx) => ({
+      group: b.kind === "user" ? "user" : b.kind === "assistant" ? "bot" : null,
+      hidden: false, breakBefore: idx === 0, breakAfter: false,
+    }));
+    return bubbleJoins(slots);
+  }, [blocks]);
+
+  const blockedPrompt = useMemo(
+    () => (agent.attention === "blocked" && screenText ? extractBlockedPrompt(screenText) : { options: [] }),
+    [agent.attention, screenText],
+  );
+
+  const display = formatAgentDisplay(agent, advanced);
+  const brandName = agentBrandLabel(agent.program, agent.source);
+  const canStop = Boolean(onInterrupt) && agent.canInterrupt && (agent.attention === "working" || agent.attention === "blocked");
+
+  const jumpToLatest = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    stickToBottomRef.current = true;
+    setShowJumpToLatest(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, []);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (el && stickToBottomRef.current) el.scrollTop = el.scrollHeight;
+  }, [blocks.length, agent.id, agent.attention]);
+
+  const handleScroll = () => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distance < 120;
+    stickToBottomRef.current = nearBottom;
+    setShowJumpToLatest(!nearBottom && distance > 220);
+  };
+
+  const adjustHeight = () => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  };
+
+  const handlePickOption = async (opt: ExternalAgentPromptOption) => {
+    if (busyAction) return;
+    if (opt.action.type === "keys") {
+      if (agent.canKeys && onSendKeys) await onSendKeys(opt.action.keys);
+      return;
+    }
+    if (agent.canSend) {
+      stickToBottomRef.current = true;
+      setShowJumpToLatest(false);
+      await onSendMessage(opt.action.text, { force: true });
+    }
+  };
+
+  const submitDraft = async () => {
+    const trimmed = draft.trim();
+    const attachmentNames = attachedFiles.map((f) => (f as File & { path?: string }).path || f.name);
+    const combined = [trimmed, ...attachmentNames.map((n) => `[${n}]`)].filter(Boolean).join("\n");
+    if (!combined || busyAction || !agent.canSend) return;
+
+    const filesSnapshot = attachedFiles;
+    setDraft("");
+    setAttachedFiles([]);
+    if (textareaRef.current) textareaRef.current.style.height = "auto";
+    stickToBottomRef.current = true;
+    setShowJumpToLatest(false);
+    await onSendMessage(combined, {
+      force: agent.attention === "blocked" || agent.attention === "working",
+      ...(filesSnapshot.length > 0 ? { attachments: filesSnapshot } : {}),
+    });
+  };
+
+  const handleFormSubmit = (e: FormEvent) => { e.preventDefault(); void submitDraft(); };
+  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!imeComposing(e.nativeEvent) && e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void submitDraft();
+    }
+  };
+
+  const contextSuffix = [display.placeLabel, display.folder].filter(Boolean).join(" · ");
+  const hasDraft = Boolean(draft.trim() || attachedFiles.length > 0);
+  const pillContent = (
+    <>
+      <AgentBrandIcon program={agent.program} source={agent.source} size={14} />
+      <span className="shrink-0 font-medium text-ink">{brandName}</span>
+      {contextSuffix && <span className="truncate text-ink-tertiary">· {contextSuffix}</span>}
+    </>
+  );
+
+  return (
+    <div className={cn("relative flex min-h-0 flex-1 flex-col bg-app", className)}>
+      <div ref={scrollerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto px-6 max-md:px-4">
+        <div className="mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-4 py-6">
+          {error && (
+            <div role="alert" className="flex w-full items-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[13px] leading-[18px] text-danger">
+              <AlertCircle size={16} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1 break-words">{error}</span>
+            </div>
+          )}
+
+          {blocks.length > 0 ? (
+            blocks.map((block, idx) => {
+              if (block.kind === "user") return <UserMessageRow key={`u-${block.index}`} block={block} join={joins[idx] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
+              if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
+              return <ActivityDisclosure key={`g-${block.startIndex}`} block={block} defaultOpen={idx === blocks.length - 1 && agent.attention === "working"} />;
+            })
+          ) : (
+            <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t("externalAgents.noSteps")}</div>
+          )}
+
+          {agent.attention === "working" && <div className="py-1 ps-1"><WorkingDots /></div>}
+
+          {agent.attention === "blocked" && (
+            <div data-testid="blocked-decision-card" className={cn("flex w-full flex-col gap-2.5 rounded-xl px-4 py-3", ELEVATED_CARD)}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span dir="auto" className="min-w-0 flex-1 text-[13px] font-medium leading-[18px] text-ink">
+                  {blockedPrompt.question || t("externalAgents.blockedPrompt")}
+                </span>
+                {agent.canKeys && onSendKeys && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {blockedPrompt.options.length === 0 && (
+                      <button type="button" disabled={busyAction !== null} onClick={() => void onSendKeys(["Enter"])} className="ui-button ui-button-sm ui-button-pill ui-button-primary">
+                        {t("externalAgents.allowEnter")}
+                      </button>
+                    )}
+                    <button type="button" disabled={busyAction !== null} onClick={() => void onSendKeys(["Escape"])} className="ui-button ui-button-sm ui-button-pill">
+                      {t("externalAgents.cancelEsc")}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {blockedPrompt.options.length > 0 && (
+                <div role="group" aria-label={t("externalAgents.decisionAria")} className="flex flex-wrap items-center gap-1.5">
+                  {blockedPrompt.options.map((opt, idx) => {
+                    const enabled = opt.action.type === "keys" ? Boolean(agent.canKeys && onSendKeys) : agent.canSend;
+                    if (!enabled) return null;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        dir="auto"
+                        disabled={busyAction !== null}
+                        onClick={() => void handlePickOption(opt)}
+                        className={cn("ui-button ui-button-sm ui-button-pill max-w-full truncate", idx === 0 && "ui-button-primary")}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {!hideComposer && (
+        <div className="relative shrink-0 bg-app px-5 pt-2 pb-4 max-md:px-3">
+          {showJumpToLatest && <JumpToLatestButton onClick={jumpToLatest} className="-top-10 bottom-auto" />}
+          <form onSubmit={handleFormSubmit} data-look="composer" className={cn("mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-2 rounded-[18px] px-3.5 pt-3 pb-2.5", ELEVATED_COMPOSER)}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const picked = e.target.files ? Array.from(e.target.files) : [];
+                if (picked.length > 0) setAttachedFiles((prev) => [...prev, ...picked]);
+                e.target.value = "";
+              }}
+            />
+
+            {attachedFiles.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {attachedFiles.map((file, i) => (
+                  <span key={`${file.name}-${i}`} className="ui-chip gap-1.5 bg-inset text-ink-secondary">
+                    <span className="max-w-40 truncate">{file.name}</span>
+                    <button type="button" aria-label={t("common.delete")} onClick={() => setAttachedFiles((prev) => prev.filter((_, idx) => idx !== i))} className="rounded-full p-0.5 text-ink-tertiary hover:text-ink">
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              dir="auto"
+              disabled={!agent.canSend}
+              value={draft}
+              onChange={(e) => { setDraft(e.target.value); adjustHeight(); }}
+              onKeyDown={handleKeyDown}
+              placeholder={agent.canSend ? t("externalAgents.composer.placeholder", { name: display.title }) : t("externalAgents.composer.readOnly")}
+              aria-label={t("externalAgents.composer.sendAria", { name: display.title })}
+              className="block max-h-36 min-h-6 w-full resize-none overflow-y-auto bg-transparent px-0.5 text-[15px] leading-[22px] text-ink placeholder:text-ink-tertiary focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+            />
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!agent.canSend}
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-label={t("common.add")}
+                  title={t("common.add")}
+                  className={cn("inline-flex shrink-0 items-center justify-center transition-colors duration-[120ms] disabled:opacity-40 motion-reduce:transition-none", SIMPLE_CONTROL)}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                </button>
+
+                {onSwitchToTerminal ? (
+                  <button
+                    type="button"
+                    onClick={onSwitchToTerminal}
+                    className="inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[13px] leading-[18px] text-ink-secondary transition-colors duration-[120ms] hover:bg-ink/[0.06] hover:text-ink motion-reduce:transition-none"
+                  >
+                    {pillContent}
+                  </button>
+                ) : (
+                  <span className="inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 text-[13px] leading-[18px] text-ink-secondary">{pillContent}</span>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                {canStop && (
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void onInterrupt?.()}
+                    aria-label={t("externalAgents.interrupt")}
+                    title={t("externalAgents.interrupt")}
+                    className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.08] text-ink transition-colors duration-[120ms] hover:bg-danger/15 hover:text-danger disabled:opacity-40 motion-reduce:transition-none"
+                  >
+                    <Square size={12} aria-hidden="true" className="fill-current" />
+                  </button>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={!agent.canSend || !hasDraft || busyAction === "send"}
+                  aria-label={t("externalAgents.composer.sendAria", { name: display.title })}
+                  title={t("externalAgents.send")}
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-app transition-opacity duration-[120ms] hover:opacity-90 disabled:opacity-25 motion-reduce:transition-none"
+                >
+                  <ArrowUp size={16} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

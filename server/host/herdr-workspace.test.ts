@@ -1,0 +1,296 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  collectHerdrLeafPanes,
+  removeHerdrPane,
+  splitHerdrPane,
+  updateHerdrSplitRatio,
+} from "../../shared/herdr-workspace-types.ts";
+import { createHerdrWorkspaceHost } from "./herdr-workspace.ts";
+import type { ExternalAgentRecord } from "../../shared/external-agents.ts";
+
+function b64(text: string): string {
+  return Buffer.from(text, "utf8").toString("base64");
+}
+
+function sampleAgent(overrides: Partial<ExternalAgentRecord>): ExternalAgentRecord {
+  return {
+    id: "herdr:wsl:t36",
+    source: "herdr",
+    machine: "wsl",
+    program: "claude",
+    title: "Claude Code",
+    attention: "working",
+    cwd: "/home/yangshuo/project/StoraGent",
+    terminalId: "wsl/t36",
+    updatedAt: "2026-11-28T00:00:00.000Z",
+    canSend: true,
+    canKeys: true,
+    canInterrupt: true,
+    ...overrides,
+  };
+}
+
+describe("shared split-tree helpers", () => {
+  it("splits, updates ratios, and removes panes cleanly", () => {
+    const leafA = { kind: "leaf" as const, id: "p1", terminalId: "wsl/t1", agentId: "herdr:wsl:t1" };
+    const leafB = { kind: "leaf" as const, id: "p2", terminalId: "wsl/t2", agentId: "herdr:wsl:t2" };
+
+    const split = splitHerdrPane(leafA, "p1", "row", leafB, "s1");
+    expect(split.kind).toBe("split");
+    expect(collectHerdrLeafPanes(split).map((l) => l.id)).toEqual(["p1", "p2"]);
+
+    const resized = updateHerdrSplitRatio(split, "s1", 0.35);
+    expect(resized.kind === "split" && resized.ratio).toBe(0.35);
+
+    const collapsed = removeHerdrPane(resized, "p1");
+    expect(collapsed).toEqual(leafB);
+  });
+});
+
+describe("createHerdrWorkspaceHost", () => {
+  it("reconstructs real Win + WSL Spaces/Tabs/Splits from doc.get(herdr-app), preserves unknown fields on update, and detects detached git HEAD", async () => {
+    const docs = new Map<string, { version: number; value: unknown }>([
+      [
+        "local",
+        {
+          version: 2,
+          value: {
+            spaces: [
+              {
+                id: "sp-win",
+                name: "",
+                folder: "C:\\Users\\admin",
+                tabs: [
+                  {
+                    id: "tb-win",
+                    name: "~",
+                    root: {
+                      id: "tb-win",
+                      type: "row",
+                      children: [{ id: "p-win", type: "block", content: { terminal: "t1" } }],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      [
+        "wsl",
+        {
+          version: 274,
+          value: {
+            spaces: [
+              {
+                id: "sp210",
+                name: "storagent 子代理",
+                folder: "/home/yangshuo/project/StoraGent",
+                color: "ansi5",
+                extraFutureField: { pinned: true },
+                tabs: [
+                  {
+                    id: "tb1",
+                    name: "Antigravity",
+                    root: {
+                      id: "tb1",
+                      type: "row",
+                      children: [{ id: "p1", type: "block", content: { terminal: "t2t" } }],
+                    },
+                  },
+                ],
+              },
+              {
+                id: "sp62a",
+                name: "",
+                folder: "",
+                tabs: [
+                  {
+                    id: "tb2",
+                    name: "Conformer-search 合并后审查计划",
+                    root: {
+                      id: "tb2",
+                      type: "row",
+                      children: [
+                        { id: "p2", type: "block", size: { weight: 0.44 }, content: { terminal: "t36" } },
+                        { id: "p3", type: "block", size: { weight: 0.56 }, content: { terminal: "t3f" } },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    ]);
+
+    const agents: ExternalAgentRecord[] = [
+      sampleAgent({ id: "herdr:win32:t1", machine: "win32", terminalId: "t1", cwd: "C:\\Users\\admin" }),
+      sampleAgent({ id: "herdr:wsl:t2t", terminalId: "wsl/t2t", cwd: "/home/yangshuo/.herdr/worktrees/StoraGent/fix-1" }),
+      sampleAgent({ id: "herdr:wsl:t36", terminalId: "wsl/t36", cwd: "/home/yangshuo/project/StoraGent" }),
+      sampleAgent({ id: "herdr:wsl:t3f", terminalId: "wsl/t3f", cwd: "/home/yangshuo/project/StoraGent" }),
+    ];
+
+    const host = createHerdrWorkspaceHost({
+      herdrClient: {
+        endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
+        listAgents: async () => agents,
+        listMachines: async () => [
+          { name: "wsl", target: "wsl.exe", state: "connected", via: true },
+        ],
+        spawn: vi.fn(async () => ({
+          ok: true,
+          terminalId: "wsl/t99",
+          agent: sampleAgent({ id: "herdr:wsl:t99", terminalId: "wsl/t99", cwd: "/home/yangshuo/.herdr/worktrees/StoraGent/feat-ui" }),
+        })),
+        closeAgent: vi.fn(async () => ({ ok: true })),
+      },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
+        if (method === "doc.get") {
+          const slot = docs.get(typeof params.on === "string" ? params.on : "local")!;
+          return structuredClone(slot) as T;
+        }
+        if (method === "doc.set") {
+          const key = typeof params.on === "string" ? params.on : "local";
+          const slot = docs.get(key)!;
+          if (params.version !== slot.version) {
+            throw Object.assign(new Error("conflict"), { kind: "conflict" });
+          }
+          slot.version += 1;
+          slot.value = structuredClone(params.value);
+          return { version: slot.version } as T;
+        }
+        if (method === "machine.exec") {
+          const argv = params.argv as string[];
+          const cwd = String(params.cwd ?? "");
+          if (argv[0] === "git") {
+            if (cwd.startsWith("C:\\")) return { code: 128, stdout: "", stderr: b64("fatal: not a git repository") } as T;
+            if (argv.includes("--show-toplevel")) return { code: 0, stdout: b64(`${cwd}\n`), stderr: "" } as T;
+            if (argv.includes("--git-common-dir")) return { code: 0, stdout: b64("/home/yangshuo/project/StoraGent/.git\n"), stderr: "" } as T;
+            if (argv.includes("symbolic-ref")) return { code: 1, stdout: "", stderr: "" } as T; // detached HEAD!
+            if (argv.includes("rev-list")) return { code: 0, stdout: b64("2\t1\n"), stderr: "" } as T;
+            if (argv.includes("show-ref")) return { code: 1, stdout: "", stderr: "" } as T;
+            if (argv.includes("worktree")) return { code: 0, stdout: "", stderr: "" } as T;
+          }
+          if (argv[0] === "sh" && String(argv[2]).includes("$HOME")) {
+            return { code: 0, stdout: b64("/home/yangshuo"), stderr: "" } as T;
+          }
+          return { code: 0, stdout: "", stderr: "" } as T;
+        }
+        throw new Error(`Unexpected RPC ${method}`);
+      },
+    });
+
+    const snap = await host.listSpaces();
+    expect(snap.spaces.map((s) => [s.machine, s.name, s.detached ?? false, s.linkedWorktree ?? false])).toEqual([
+      ["win32", "~", false, false],
+      ["wsl", "storagent 子代理", true, true],
+      ["wsl", "StoraGent", true, false],
+    ]);
+
+    // Verify 2-pane split ratio & qualified IDs on sp62a ("StoraGent")
+    const splitSpace = snap.spaces[2]!;
+    expect(splitSpace.tabs[0]?.root.kind).toBe("split");
+    if (splitSpace.tabs[0]?.root.kind === "split") {
+      expect(splitSpace.tabs[0].root.ratio).toBeCloseTo(0.44, 2);
+      expect(collectHerdrLeafPanes(splitSpace.tabs[0].root).map((p) => p.agentId)).toEqual([
+        "herdr:wsl:t36",
+        "herdr:wsl:t3f",
+      ]);
+    }
+
+    // Update space preserves unknown extraFutureField and strips wsl/ prefixes in doc.set
+    await host.updateSpace("wsl/sp210", { name: "StoraGent Core" });
+    const savedWsl = docs.get("wsl")!.value as { spaces: Array<Record<string, unknown>> };
+    expect(savedWsl.spaces[0]).toMatchObject({
+      id: "sp210",
+      name: "StoraGent Core",
+      extraFutureField: { pinned: true },
+    });
+
+    // Create worktree space runs git worktree add -b and appends Space
+    const wt = await host.createWorktreeSpace({
+      machine: "wsl",
+      cwd: "/home/yangshuo/project/StoraGent",
+      branch: "feat/ui-unify",
+    });
+    expect(wt.ok).toBe(true);
+    expect(wt.worktreePath).toBe("/home/yangshuo/.herdr/worktrees/StoraGent/feat-ui-unify");
+  });
+
+  it("lists directories with git badges, reads files capped at maxBytes, and computes git changes & diffs", async () => {
+    const host = createHerdrWorkspaceHost({
+      herdrClient: {
+        endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
+        listAgents: async () => [],
+        listMachines: async () => [],
+        spawn: vi.fn(),
+        closeAgent: vi.fn(),
+      },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
+        if (method === "file.read") {
+          return { text: "export const x = 1;\nexport const y = 2;\n", first: 1, last: 2, lines: 2 } as T;
+        }
+        if (method === "machine.exec") {
+          const argv = params.argv as string[];
+          if (argv[0] === "sh") {
+            return {
+              code: 0,
+              stdout: b64(["d", "0", "src", "f", "42", "README.md", "f", "12", ".env", ""].join("\0")),
+              stderr: "",
+            } as T;
+          }
+          if (argv[0] === "git") {
+            if (argv.includes("--show-toplevel")) return { code: 0, stdout: b64("/repo\n"), stderr: "" } as T;
+            if (argv.includes("--git-common-dir")) return { code: 0, stdout: b64("/repo/.git\n"), stderr: "" } as T;
+            if (argv.includes("symbolic-ref")) return { code: 0, stdout: b64("refs/heads/main\n"), stderr: "" } as T;
+            if (argv.includes("rev-list")) return { code: 0, stdout: b64("1\t0\n"), stderr: "" } as T;
+            if (argv.includes("--verify")) return { code: 0, stdout: b64("abc123\n"), stderr: "" } as T;
+            if (argv.includes("status")) return { code: 0, stdout: b64(" M README.md\0?? notes.txt\0"), stderr: "" } as T;
+            if (argv.includes("--numstat")) return { code: 0, stdout: b64("5\t2\tREADME.md\0"), stderr: "" } as T;
+            if (argv.includes("ls-files")) {
+              const target = argv.at(-1);
+              return { code: target === "README.md" ? 0 : 1, stdout: "", stderr: "" } as T;
+            }
+            if (argv.includes("diff")) {
+              return { code: 0, stdout: b64("--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n-old\n+new1\n+new2\n"), stderr: "" } as T;
+            }
+          }
+        }
+        throw new Error(`Unexpected RPC ${method}`);
+      },
+    });
+
+    const dirHiddenExcluded = await host.listDirectory({ machine: "wsl", cwd: "/repo", includeHidden: false });
+    expect(dirHiddenExcluded.entries).toEqual([
+      { name: "src", path: "src", isDir: true, hidden: false },
+      { name: "README.md", path: "README.md", isDir: false, hidden: false, size: 42, gitStatus: "M" },
+    ]);
+
+    const fileRes = await host.readFileContent({ machine: "wsl", cwd: "/repo", path: "src/index.ts" });
+    expect(fileRes.binary).toBe(false);
+    expect(fileRes.content).toContain("export const x = 1;");
+
+    const status = await host.getGitChanges({ machine: "wsl", cwd: "/repo" });
+    expect(status).toMatchObject({
+      isRepo: true,
+      branch: "main",
+      detached: false,
+      ahead: 1,
+      behind: 0,
+    });
+    expect(status.changes).toEqual([
+      { path: "README.md", status: "M", staged: false, untracked: false, additions: 5, deletions: 2 },
+      { path: "notes.txt", status: "?", staged: false, untracked: true, additions: 0, deletions: 0 },
+    ]);
+
+    const trackedDiff = await host.getGitDiff({ machine: "wsl", cwd: "/repo", path: "README.md" });
+    expect(trackedDiff).toMatchObject({ additions: 2, deletions: 1, binary: false });
+
+    const untrackedDiff = await host.getGitDiff({ machine: "wsl", cwd: "/repo", path: "notes.txt" });
+    expect(untrackedDiff.diff).toContain("+++ b/notes.txt");
+    expect(untrackedDiff.additions).toBe(2);
+  });
+});

@@ -1,909 +1,938 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-} from "react";
-import {
-  AlertCircle,
-  ArrowUp,
   Check,
-  ChevronRight,
-  Copy,
-  ListOrdered,
+  FolderTree,
+  GitBranch,
   Menu,
-  Pencil,
-  Pin,
-  Square,
+  MessageSquare,
+  MessageSquarePlus,
+  Plus,
+  RefreshCw,
   Terminal,
-  Trash2,
   X,
 } from "lucide-react";
-import { ChatMarkdown } from "@/components/ChatMarkdown";
-import { useCaptionChrome } from "@/components/DesktopCapabilities";
-import { JumpToLatestButton } from "@/components/JumpToLatestButton";
-import { cn } from "@/lib/cn";
-import { useCopyFeedback } from "@/lib/copy-text";
 import {
-  cleanStepDisplayText,
+  AgentBrandIcon,
+  AgentStatusRing,
+  SpaceBadge,
+} from "@/components/herdr/AgentBrandIcon";
+import { HerdrSideInspector, type HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
+import { HerdrSplitStage } from "@/components/herdr/HerdrSplitStage";
+import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
+import { cn } from "@/lib/cn";
+import {
+  clearWorkspaceSelection,
   formatAgentDisplay,
-  groupExternalAgentSteps,
   selectExternalAgent,
+  selectWorkspaceSpace,
   shortenAgentHomePath,
-  trimTerminalScreen,
+  upsertWorkspaceSpace,
   useExternalAgentsStore,
-  type StepRenderBlock,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
-import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
+import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import {
-  cleanExternalAgentSpace,
-  type ExternalAgentAttention,
+  isLiveExternalAgent,
+  type ExternalAgentAdoptResult,
   type ExternalAgentDetail,
   type ExternalAgentRecord,
+  type ExternalAgentSpawnResult,
 } from "../../shared/external-agents";
 import {
-  extractBlockedPrompt,
-  type ExternalAgentPromptOption,
-} from "../../shared/prompt-options";
+  collectHerdrLeafPanes,
+  findHerdrPane,
+  removeHerdrPane,
+  splitHerdrPane,
+  updateHerdrSplitRatio,
+  type HerdrCreateWorktreeResult,
+  type HerdrLeafPane,
+  type HerdrPaneNode,
+  type HerdrSpace,
+  type HerdrTab,
+} from "../../shared/herdr-workspace-types";
 
-type OutputLens = "screen" | "steps";
-type AgentWithPtyMeta = ExternalAgentRecord & {
-  cols?: number;
-  rows?: number;
-  keep?: boolean;
-};
-
-function statusDotClass(attention: ExternalAgentAttention): string {
-  switch (attention) {
-    case "blocked":
-      return "bg-warning animate-pulse motion-reduce:animate-none";
-    case "working":
-      return "bg-success animate-pulse motion-reduce:animate-none";
-    case "done":
-      return "bg-accent";
-    case "error":
-      return "bg-danger";
-    default:
-      return "bg-ink-tertiary/60";
-  }
+function mapPaneNodeLeaves(
+  node: HerdrPaneNode,
+  fn: (leaf: HerdrLeafPane) => HerdrLeafPane,
+): HerdrPaneNode {
+  if (node.kind === "leaf") return fn(node);
+  return {
+    ...node,
+    first: mapPaneNodeLeaves(node.first, fn),
+    second: mapPaneNodeLeaves(node.second, fn),
+  };
 }
 
-function ActivityRunDisclosure({
-  block,
-  defaultOpen,
-}: {
-  block: Extract<StepRenderBlock, { kind: "activity_group" }>;
-  defaultOpen: boolean;
-}) {
-  const [toggledOpen, setToggledOpen] = useState<boolean | null>(null);
-  const open = toggledOpen ?? defaultOpen;
-  const panelId = useId();
-
-  return (
-    <div className="my-0.5 flex flex-col items-start">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setToggledOpen((prev) => !(prev ?? defaultOpen))}
-        className="group inline-flex max-w-full items-center gap-1.5 rounded-md py-0.5 pe-2 text-start text-[13px] leading-5 text-ink-tertiary transition-colors duration-120 hover:text-ink-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
-      >
-        <ChevronRight
-          size={13}
-          aria-hidden="true"
-          className={cn(
-            "shrink-0 text-ink-tertiary transition-transform duration-150 group-hover:text-ink-secondary motion-reduce:transition-none rtl:-scale-x-100",
-            open && "rotate-90 rtl:-rotate-90",
-          )}
-        />
-        <span className="truncate tabular-nums">
-          {t("externalAgents.steps.activityGroup", { count: block.steps.length })}
-          {block.toolsLabel ? ` · ${block.toolsLabel}` : ""}
-        </span>
-      </button>
-
-      <div
-        id={panelId}
-        hidden={!open}
-        className="ms-1.5 mt-1.5 flex w-full max-w-[72ch] flex-col gap-1 border-s-2 border-hairline/70 py-0.5 ps-3"
-      >
-        {block.steps.map((item) => (
-          <div
-            key={`${item.index}-${item.label}`}
-            dir="auto"
-            className="text-[12px] leading-[18px] text-ink-secondary"
-          >
-            <span className="me-1.5 font-medium text-ink-tertiary">{item.label}</span>
-            {item.detail && (
-              <span className="font-mono break-words whitespace-pre-wrap text-ink-secondary">
-                {item.detail}
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+function makeLocalId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
 export function ExternalAgentCenterView({
+  spaceId,
   agentId,
   onOpenDrawer,
 }: {
-  agentId: string;
+  spaceId?: string | null;
+  agentId?: string | null;
   onOpenDrawer?: () => void;
 }) {
   const advanced = useAdvancedMode();
-  const { dragProps, noDragStyle, windowsCaption } = useCaptionChrome();
-  const { agents, loading, refresh } = useExternalAgentsStore();
+  const dispatch = useStoreDispatch();
+  const bots = useStoreSelector((s) => s.bots);
+  const chiefBot = useMemo(() => bots.find((b) => Boolean(b.chiefOfStaff)) ?? bots[0], [bots]);
 
-  const [detail, setDetail] = useState<ExternalAgentDetail | null>(null);
-  const [userPickedLens, setUserPickedLens] = useState<OutputLens | null>(null);
-  const [draft, setDraft] = useState("");
-  const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  const { agents, spaces, refresh } = useExternalAgentsStore();
 
-  const [editingMeta, setEditingMeta] = useState(false);
-  const [editTitle, setEditTitle] = useState("");
-  const [editSpace, setEditSpace] = useState("");
-
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const terminalWrapRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const stickToBottomRef = useRef(true);
-  const lastSentPtySizeRef = useRef<{ id: string; cols: number; rows: number } | null>(null);
-
-  const selectedAgent: AgentWithPtyMeta | null = useMemo(() => {
-    const storeItem = agents.find((a) => a.id === agentId);
-    const detailItem = detail?.agent.id === agentId ? detail.agent : null;
-    if (detailItem && storeItem) return { ...storeItem, ...detailItem } as AgentWithPtyMeta;
-    return ((detailItem ?? storeItem) as AgentWithPtyMeta | undefined) ?? null;
-  }, [agents, agentId, detail]);
-
-  const loadDetail = useCallback(async (id: string) => {
-    try {
-      const res = (await api(`/api/external-agents/${encodeURIComponent(id)}/screen`, {
-        background: true,
-      })) as ExternalAgentDetail;
-      if (res?.agent) setDetail(res);
-    } catch {
-      // Preserve last rendered snapshot on transient poll errors
+  const agentsById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
+  const agentsByTerminal = useMemo(() => {
+    const map = new Map<string, ExternalAgentRecord>();
+    for (const a of agents) {
+      if (a.terminalId) map.set(a.terminalId, a);
     }
-  }, []);
+    return map;
+  }, [agents]);
 
-  useEffect(() => {
-    stickToBottomRef.current = true;
-    setShowJumpToLatest(false);
-    setUserPickedLens(null);
-    setEditingMeta(false);
-    setError(null);
-    void loadDetail(agentId);
-    const unsub = listenExternalAgentEvents((ev) => {
-      if (!ev.agent || ev.agent.id === agentId) void loadDetail(agentId);
-    });
-    const timer = setInterval(() => void loadDetail(agentId), 2_500);
-    return () => {
-      unsub();
-      clearInterval(timer);
-    };
-  }, [agentId, loadDetail]);
-
-  const cleanedScreen = useMemo(
-    () => trimTerminalScreen(detail?.screenText ?? ""),
-    [detail?.screenText],
-  );
-  const steps = detail?.steps ?? [];
-  const stepBlocks = useMemo(
-    () => groupExternalAgentSteps(steps.slice(-160)),
-    [steps],
-  );
-  const blockedPrompt = useMemo(
-    () =>
-      selectedAgent?.attention === "blocked" && detail?.screenText
-        ? extractBlockedPrompt(detail.screenText)
-        : { options: [] },
-    [selectedAgent?.attention, detail?.screenText],
-  );
-
-  const hasTerminal = Boolean(selectedAgent?.terminalId) || Boolean(cleanedScreen);
-  const effectiveLens: OutputLens = !hasTerminal
-    ? "steps"
-    : (userPickedLens ?? (cleanedScreen ? "screen" : steps.length > 0 ? "steps" : "screen"));
-
-  const { state: copyState, copy: copyScreen } = useCopyFeedback(cleanedScreen);
-
-  useEffect(() => {
-    if (!selectedAgent || selectedAgent.source !== "herdr" || effectiveLens !== "screen") return;
-    const scroller = scrollerRef.current;
-    if (!scroller || typeof ResizeObserver === "undefined") return;
-
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const targetId = selectedAgent.id;
-    const reportedCols = selectedAgent.cols ?? 0;
-
-    const scheduleResize = () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        const boxEl = terminalWrapRef.current ?? scroller;
-        const boxWidth = boxEl.clientWidth;
-        const scrollerHeight = scroller.clientHeight;
-        if (boxWidth < 260 || scrollerHeight < 160) return;
-
-        const cols = Math.max(84, Math.min(160, Math.floor((boxWidth - 40) / 7.85)));
-        const rows = Math.max(28, Math.min(60, Math.floor(scrollerHeight / 20)));
-        const prev = lastSentPtySizeRef.current;
-        if (
-          prev &&
-          prev.id === targetId &&
-          Math.abs(prev.cols - cols) < 4 &&
-          Math.abs(prev.rows - rows) < 3
-        ) {
-          return;
-        }
-        if (reportedCols > 0 && Math.abs(reportedCols - cols) < 4 && prev?.id === targetId) {
-          return;
-        }
-        if (reportedCols > 0 && Math.abs(reportedCols - cols) < 4 && !prev) {
-          lastSentPtySizeRef.current = { id: targetId, cols, rows };
-          return;
-        }
-
-        lastSentPtySizeRef.current = { id: targetId, cols, rows };
-        void api(`/api/external-agents/${encodeURIComponent(targetId)}/resize`, {
-          method: "POST",
-          background: true,
-          body: JSON.stringify({ cols, rows }),
-        })
-          .then(() => loadDetail(targetId))
-          .catch(() => {});
-      }, 250);
-    };
-
-    scheduleResize();
-    const observer = new ResizeObserver(() => scheduleResize());
-    observer.observe(scroller);
-    return () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      observer.disconnect();
-    };
-  }, [selectedAgent, effectiveLens, loadDetail]);
-
-  const jumpToLatest = useCallback(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    stickToBottomRef.current = true;
-    setShowJumpToLatest(false);
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, []);
-
-  useEffect(() => {
-    const el = scrollerRef.current;
-    if (!el || !stickToBottomRef.current) return;
-    el.scrollTop = el.scrollHeight;
-  }, [cleanedScreen, steps.length, effectiveLens]);
-
-  const syncScrollStickiness = () => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const nearBottom = distance < 120;
-    stickToBottomRef.current = nearBottom;
-    setShowJumpToLatest(!nearBottom && distance > 220);
-  };
-
-  const adjustTextareaHeight = () => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
-  };
-
-  const handleInterrupt = async () => {
-    if (!selectedAgent || busyAction) return;
-    setBusyAction("interrupt");
-    setError(null);
-    try {
-      await api(`/api/external-agents/${encodeURIComponent(selectedAgent.id)}/interrupt`, {
-        method: "POST",
-        body: "{}",
-      });
-      await loadDetail(selectedAgent.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyAction(null);
+  const activeSpace = useMemo<HerdrSpace | null>(() => {
+    if (spaceId) {
+      const found = spaces.find((s) => s.id === spaceId);
+      if (found) return found;
     }
-  };
-
-  const handleCloseTerminal = async () => {
-    if (!selectedAgent || busyAction) return;
-    setBusyAction("close");
-    setError(null);
-    try {
-      await api(`/api/external-agents/${encodeURIComponent(selectedAgent.id)}/close`, {
-        method: "POST",
-        body: "{}",
-      });
-      selectExternalAgent(null);
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setBusyAction(null);
+    if (agentId) {
+      const target = agentsById.get(agentId);
+      if (target?.source === "herdr") {
+        const byPane = spaces.find((s) =>
+          s.tabs.some((tab) =>
+            collectHerdrLeafPanes(tab.root).some(
+              (leaf) => leaf.agentId === agentId || (target.terminalId && leaf.terminalId === target.terminalId),
+            ),
+          ),
+        );
+        if (byPane) return byPane;
+      }
     }
-  };
+    return null;
+  }, [spaceId, agentId, spaces, agentsById]);
 
-  const handleToggleKeep = async () => {
-    if (!selectedAgent || busyAction) return;
-    setBusyAction("keep");
-    setError(null);
-    try {
-      await api(`/api/external-agents/${encodeURIComponent(selectedAgent.id)}/label`, {
-        method: "POST",
-        body: JSON.stringify({ keep: !selectedAgent.keep }),
-      });
-      await Promise.all([loadDetail(selectedAgent.id), refresh()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyAction(null);
-    }
-  };
+  const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null);
+  const [inspectorMode, setInspectorMode] = useState<HerdrInspectorMode | null>(null);
+  const [detailsById, setDetailsById] = useState<Record<string, ExternalAgentDetail | undefined>>({});
+  const [busyActionAgentId, setBusyActionAgentId] = useState<string | null>(null);
+  const [adopting, setAdopting] = useState(false);
+  const [adoptedFlash, setAdoptedFlash] = useState(false);
+  const [spawningPane, setSpawningPane] = useState(false);
 
-  const openEditMeta = () => {
-    if (!selectedAgent) return;
-    const disp = formatAgentDisplay(selectedAgent, advanced);
-    setEditTitle(disp.title);
-    setEditSpace(cleanExternalAgentSpace(selectedAgent.space) ?? "");
-    setEditingMeta((v) => !v);
-  };
-
-  const handleSaveMeta = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!selectedAgent || busyAction) return;
-    setBusyAction("label");
-    setError(null);
-    try {
-      await api(`/api/external-agents/${encodeURIComponent(selectedAgent.id)}/label`, {
-        method: "POST",
-        body: JSON.stringify({
-          title: editTitle.trim(),
-          space: editSpace.trim(),
+  const activeTab = useMemo<HerdrTab | null>(() => {
+    if (!activeSpace || activeSpace.tabs.length === 0) return null;
+    if (agentId) {
+      const tabWithAgent = activeSpace.tabs.find((tab) =>
+        collectHerdrLeafPanes(tab.root).some((leaf) => {
+          const a = leaf.agentId ? agentsById.get(leaf.agentId) : leaf.terminalId ? agentsByTerminal.get(leaf.terminalId) : undefined;
+          return leaf.agentId === agentId || a?.id === agentId;
         }),
-      });
-      setEditingMeta(false);
-      await Promise.all([loadDetail(selectedAgent.id), refresh()]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyAction(null);
+      );
+      if (tabWithAgent) return tabWithAgent;
     }
-  };
-
-  const handleKeys = async (keys: string[]) => {
-    if (!selectedAgent || busyAction) return;
-    setBusyAction(keys.join("+"));
-    setError(null);
-    try {
-      await api(`/api/external-agents/${encodeURIComponent(selectedAgent.id)}/keys`, {
-        method: "POST",
-        body: JSON.stringify({ keys }),
-      });
-      await loadDetail(selectedAgent.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyAction(null);
+    if (activeSpace.activeTabId) {
+      const matched = activeSpace.tabs.find((tab) => tab.id === activeSpace.activeTabId);
+      if (matched) return matched;
     }
-  };
+    return activeSpace.tabs[0] ?? null;
+  }, [activeSpace, agentId, agentsById, agentsByTerminal]);
 
-  const handlePromptOption = async (option: ExternalAgentPromptOption) => {
-    if (!selectedAgent || busyAction) return;
-    if (option.action.type === "keys") {
-      await handleKeys(option.action.keys);
+  useEffect(() => {
+    if (!activeTab) {
+      setFocusedPaneId(null);
       return;
     }
-    if (!selectedAgent.canSend) return;
-    setBusyAction(`opt:${option.id}`);
-    setError(null);
-    try {
-      await api(`/api/external-agents/${encodeURIComponent(selectedAgent.id)}/send`, {
-        method: "POST",
-        body: JSON.stringify({ text: option.action.text, force: true }),
+    const leaves = collectHerdrLeafPanes(activeTab.root);
+    if (agentId) {
+      const matchedLeaf = leaves.find((leaf) => {
+        const a = leaf.agentId ? agentsById.get(leaf.agentId) : leaf.terminalId ? agentsByTerminal.get(leaf.terminalId) : undefined;
+        return leaf.agentId === agentId || a?.id === agentId;
       });
-      stickToBottomRef.current = true;
-      setShowJumpToLatest(false);
-      await loadDetail(selectedAgent.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusyAction(null);
+      if (matchedLeaf) {
+        setFocusedPaneId(matchedLeaf.id);
+        return;
+      }
     }
-  };
+    if (!focusedPaneId || !leaves.some((l) => l.id === focusedPaneId)) {
+      setFocusedPaneId(leaves[0]?.id ?? null);
+    }
+  }, [activeTab, agentId, agentsById, agentsByTerminal, focusedPaneId]);
 
-  const submitMessage = async () => {
-    const trimmed = draft.trim();
-    if (!selectedAgent || !trimmed || busyAction || !selectedAgent.canSend) return;
-    setBusyAction("send");
-    setError(null);
+  const focusedLeaf = useMemo<HerdrLeafPane | null>(() => {
+    if (!activeTab) return null;
+    const leaves = collectHerdrLeafPanes(activeTab.root);
+    return leaves.find((l) => l.id === focusedPaneId) ?? leaves[0] ?? null;
+  }, [activeTab, focusedPaneId]);
+
+  const activeAgent = useMemo<ExternalAgentRecord | null>(() => {
+    if (focusedLeaf) {
+      const byId = focusedLeaf.agentId ? agentsById.get(focusedLeaf.agentId) : undefined;
+      if (byId) return byId;
+      const byTerm = focusedLeaf.terminalId ? agentsByTerminal.get(focusedLeaf.terminalId) : undefined;
+      if (byTerm) return byTerm;
+    }
+    if (agentId && agentsById.has(agentId)) return agentsById.get(agentId)!;
+    return null;
+  }, [focusedLeaf, agentId, agentsById, agentsByTerminal]);
+
+  const syntheticTab = useMemo<HerdrTab | null>(() => {
+    if (activeTab) return activeTab;
+    if (activeAgent?.source === "herdr") {
+      return {
+        id: `tab-${activeAgent.id}`,
+        title: activeAgent.title || "Terminal",
+        root: {
+          kind: "leaf",
+          id: `pane-${activeAgent.id}`,
+          terminalId: activeAgent.terminalId,
+          agentId: activeAgent.id,
+          viewMode: "terminal",
+        },
+      };
+    }
+    return null;
+  }, [activeTab, activeAgent]);
+
+  const detailAgentIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!syntheticTab && activeAgent?.id) ids.add(activeAgent.id);
+    if (syntheticTab) {
+      for (const leaf of collectHerdrLeafPanes(syntheticTab.root)) {
+        const a = leaf.agentId ? agentsById.get(leaf.agentId) : leaf.terminalId ? agentsByTerminal.get(leaf.terminalId) : undefined;
+        const resolvedId = a?.id ?? leaf.agentId;
+        if (resolvedId && (leaf.viewMode === "chat" || (!leaf.terminalId && !a?.terminalId))) {
+          ids.add(resolvedId);
+        }
+      }
+    }
+    return [...ids];
+  }, [syntheticTab, activeAgent, agentsById, agentsByTerminal]);
+
+  const fetchAgentDetail = useCallback(async (targetId: string) => {
     try {
-      await api(`/api/external-agents/${encodeURIComponent(selectedAgent.id)}/send`, {
+      const d = await api<ExternalAgentDetail>(
+        `/api/external-agents/${encodeURIComponent(targetId)}/screen`,
+        { background: true },
+      );
+      if (d) setDetailsById((prev) => ({ ...prev, [targetId]: d }));
+    } catch {
+      // ignore transient poll failures
+    }
+  }, []);
+
+  useEffect(() => {
+    if (detailAgentIds.length === 0) return;
+    for (const id of detailAgentIds) void fetchAgentDetail(id);
+    const timer = setInterval(() => {
+      for (const id of detailAgentIds) void fetchAgentDetail(id);
+    }, 3_000);
+    return () => clearInterval(timer);
+  }, [detailAgentIds, fetchAgentDetail]);
+
+  const persistSpaceTabs = useCallback(
+    async (space: HerdrSpace, nextTabs: HerdrTab[], nextActiveTabId?: string) => {
+      const optimistic: HerdrSpace = {
+        ...space,
+        tabs: nextTabs,
+        activeTabId: nextActiveTabId ?? space.activeTabId,
+      };
+      upsertWorkspaceSpace(optimistic);
+      try {
+        const res = (await api(`/api/external-agents/spaces/${encodeURIComponent(space.id)}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            tabs: nextTabs,
+            ...(nextActiveTabId ? { activeTabId: nextActiveTabId } : {}),
+          }),
+          background: true,
+        })) as { space?: HerdrSpace };
+        if (res?.space) upsertWorkspaceSpace(res.space);
+      } catch {
+        // keep optimistic layout
+      }
+    },
+    [],
+  );
+
+  const spawnInWorkspace = useCallback(
+    async (program = "claude"): Promise<ExternalAgentRecord | null> => {
+      const machine = activeSpace?.machine ?? activeAgent?.machine ?? "wsl";
+      const cwd = activeSpace?.cwd ?? activeAgent?.cwd;
+      const spaceName = activeSpace?.rawName || activeSpace?.name || activeAgent?.space;
+      setSpawningPane(true);
+      try {
+        const created = (await api("/api/external-agents/spawn", {
+          method: "POST",
+          body: JSON.stringify({
+            ...(machine === "wsl" || machine === "win32" || machine === "local"
+              ? { machine: machine === "local" ? "win32" : machine }
+              : { machine: "wsl", on: machine }),
+            program,
+            ...(cwd ? { cwd } : {}),
+            ...(spaceName ? { space: spaceName } : {}),
+            keep: true,
+          }),
+        })) as ExternalAgentSpawnResult;
+        await refresh();
+        return created?.agent ?? null;
+      } catch {
+        return null;
+      } finally {
+        setSpawningPane(false);
+      }
+    },
+    [activeSpace, activeAgent, refresh],
+  );
+
+  const handleAddTab = useCallback(
+    async (program = "claude") => {
+      const spawned = await spawnInWorkspace(program);
+      if (!spawned) return;
+      if (!activeSpace) {
+        selectExternalAgent(spawned.id);
+        return;
+      }
+      const newLeaf: HerdrLeafPane = {
+        kind: "leaf",
+        id: makeLocalId("pane"),
+        terminalId: spawned.terminalId,
+        agentId: spawned.id,
+        viewMode: "terminal",
+      };
+      const newTab: HerdrTab = {
+        id: makeLocalId("tab"),
+        title: spawned.title || program,
+        root: newLeaf,
+      };
+      await persistSpaceTabs(activeSpace, [...activeSpace.tabs, newTab], newTab.id);
+      setFocusedPaneId(newLeaf.id);
+      selectWorkspaceSpace(activeSpace.id, spawned.id);
+    },
+    [activeSpace, spawnInWorkspace, persistSpaceTabs],
+  );
+
+  const handleCloseTab = useCallback(
+    async (tab: HerdrTab) => {
+      if (!activeSpace) return;
+      for (const leaf of collectHerdrLeafPanes(tab.root)) {
+        const a = leaf.agentId ? agentsById.get(leaf.agentId) : leaf.terminalId ? agentsByTerminal.get(leaf.terminalId) : undefined;
+        const targetId = a?.id ?? leaf.agentId ?? (leaf.terminalId ? `herdr:${leaf.terminalId}` : null);
+        if (targetId) {
+          void api(`/api/external-agents/${encodeURIComponent(targetId)}/close`, {
+            method: "POST",
+            body: "{}",
+            background: true,
+          }).catch(() => {});
+        }
+      }
+      const remaining = activeSpace.tabs.filter((item) => item.id !== tab.id);
+      const nextActiveId = activeSpace.activeTabId === tab.id ? remaining[0]?.id : activeSpace.activeTabId;
+      await persistSpaceTabs(activeSpace, remaining, nextActiveId);
+      await refresh();
+    },
+    [activeSpace, agentsById, agentsByTerminal, persistSpaceTabs, refresh],
+  );
+
+  const handleSplitPane = useCallback(
+    async (paneId: string, direction: "row" | "col") => {
+      const spawned = await spawnInWorkspace("shell");
+      if (!spawned || !activeSpace || !activeTab) {
+        if (spawned) selectExternalAgent(spawned.id);
+        return;
+      }
+      const newLeaf: HerdrLeafPane = {
+        kind: "leaf",
+        id: makeLocalId("pane"),
+        terminalId: spawned.terminalId,
+        agentId: spawned.id,
+        viewMode: "terminal",
+      };
+      const nextTabs = activeSpace.tabs.map((tab) =>
+        tab.id === activeTab.id
+          ? {
+              ...tab,
+              zoomedPaneId: undefined,
+              root: splitHerdrPane(tab.root, paneId, direction, newLeaf, makeLocalId("split")),
+            }
+          : tab,
+      );
+      await persistSpaceTabs(activeSpace, nextTabs, activeTab.id);
+      setFocusedPaneId(newLeaf.id);
+      selectWorkspaceSpace(activeSpace.id, spawned.id);
+    },
+    [activeSpace, activeTab, spawnInWorkspace, persistSpaceTabs],
+  );
+
+  const handleToggleZoom = useCallback(
+    async (paneId: string) => {
+      if (!activeSpace || !activeTab) return;
+      const nextTabs = activeSpace.tabs.map((tab) =>
+        tab.id === activeTab.id
+          ? { ...tab, zoomedPaneId: tab.zoomedPaneId === paneId ? undefined : paneId }
+          : tab,
+      );
+      await persistSpaceTabs(activeSpace, nextTabs, activeTab.id);
+    },
+    [activeSpace, activeTab, persistSpaceTabs],
+  );
+
+  const handleRenamePane = useCallback(
+    async (_paneId: string, targetAgentId: string | null, newTitle: string) => {
+      if (!targetAgentId || !newTitle.trim()) return;
+      try {
+        await api(`/api/external-agents/${encodeURIComponent(targetAgentId)}/label`, {
+          method: "POST",
+          body: JSON.stringify({ title: newTitle.trim() }),
+        });
+        await refresh();
+      } catch {
+        // ignore
+      }
+    },
+    [refresh],
+  );
+
+  const handleClosePane = useCallback(
+    async (paneId: string, targetAgentId: string | null) => {
+      if (targetAgentId) {
+        void api(`/api/external-agents/${encodeURIComponent(targetAgentId)}/close`, {
+          method: "POST",
+          body: "{}",
+          background: true,
+        }).catch(() => {});
+      }
+      if (!activeSpace || !activeTab) {
+        clearWorkspaceSelection();
+        await refresh();
+        return;
+      }
+      const nextRoot = removeHerdrPane(activeTab.root, paneId);
+      const nextTabs = nextRoot
+        ? activeSpace.tabs.map((tab) =>
+            tab.id === activeTab.id
+              ? { ...tab, root: nextRoot, zoomedPaneId: tab.zoomedPaneId === paneId ? undefined : tab.zoomedPaneId }
+              : tab,
+          )
+        : activeSpace.tabs.filter((tab) => tab.id !== activeTab.id);
+      const nextActiveTabId = nextRoot ? activeTab.id : nextTabs[0]?.id;
+      await persistSpaceTabs(activeSpace, nextTabs, nextActiveTabId);
+      await refresh();
+    },
+    [activeSpace, activeTab, persistSpaceTabs, refresh],
+  );
+
+  const handleToggleViewMode = useCallback(
+    async (paneId: string, mode: "terminal" | "chat") => {
+      if (!activeSpace || !activeTab) return;
+      const nextTabs = activeSpace.tabs.map((tab) =>
+        tab.id === activeTab.id
+          ? { ...tab, root: mapPaneNodeLeaves(tab.root, (leaf) => (leaf.id === paneId ? { ...leaf, viewMode: mode } : leaf)) }
+          : tab,
+      );
+      await persistSpaceTabs(activeSpace, nextTabs, activeTab.id);
+    },
+    [activeSpace, activeTab, persistSpaceTabs],
+  );
+
+  const handleCommitSplitRatio = useCallback(
+    async (splitId: string, ratio: number) => {
+      if (!activeSpace || !activeTab) return;
+      const nextTabs = activeSpace.tabs.map((tab) =>
+        tab.id === activeTab.id ? { ...tab, root: updateHerdrSplitRatio(tab.root, splitId, ratio) } : tab,
+      );
+      await persistSpaceTabs(activeSpace, nextTabs, activeTab.id);
+    },
+    [activeSpace, activeTab, persistSpaceTabs],
+  );
+
+  const handleSendMessage = useCallback(
+    async (targetAgentId: string, text: string, options?: { force?: boolean }) => {
+      setBusyActionAgentId(targetAgentId);
+      try {
+        await api(`/api/external-agents/${encodeURIComponent(targetAgentId)}/send`, {
+          method: "POST",
+          body: JSON.stringify({ text, ...(options?.force ? { force: true } : {}) }),
+        });
+        await fetchAgentDetail(targetAgentId);
+        await refresh();
+      } finally {
+        setBusyActionAgentId(null);
+      }
+    },
+    [fetchAgentDetail, refresh],
+  );
+
+  const handleSendKeys = useCallback(
+    async (targetAgentId: string, keys: string[]) => {
+      setBusyActionAgentId(targetAgentId);
+      try {
+        await api(`/api/external-agents/${encodeURIComponent(targetAgentId)}/keys`, {
+          method: "POST",
+          body: JSON.stringify({ keys }),
+        });
+        await fetchAgentDetail(targetAgentId);
+        await refresh();
+      } finally {
+        setBusyActionAgentId(null);
+      }
+    },
+    [fetchAgentDetail, refresh],
+  );
+
+  const handleInterrupt = useCallback(
+    async (targetAgentId: string) => {
+      setBusyActionAgentId(targetAgentId);
+      try {
+        await api(`/api/external-agents/${encodeURIComponent(targetAgentId)}/interrupt`, {
+          method: "POST",
+          body: "{}",
+        });
+        await fetchAgentDetail(targetAgentId);
+        await refresh();
+      } finally {
+        setBusyActionAgentId(null);
+      }
+    },
+    [fetchAgentDetail, refresh],
+  );
+
+  const handleAdopt = useCallback(async () => {
+    const target = activeAgent;
+    if (!target || adopting) return;
+    setAdopting(true);
+    try {
+      const payload = chiefBot?.id ? { botId: chiefBot.id } : {};
+      const res = (await api(`/api/external-agents/${encodeURIComponent(target.id)}/adopt`, {
         method: "POST",
-        body: JSON.stringify({
-          text: trimmed,
-          force: selectedAgent.attention === "blocked" || selectedAgent.attention === "working",
-        }),
-      });
-      setDraft("");
-      if (textareaRef.current) textareaRef.current.style.height = "auto";
-      stickToBottomRef.current = true;
-      setShowJumpToLatest(false);
-      await loadDetail(selectedAgent.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+        body: JSON.stringify(payload),
+      })) as ExternalAgentAdoptResult;
+      if (res?.botId && res?.threadId) {
+        setAdoptedFlash(true);
+        clearWorkspaceSelection();
+        dispatch({ type: "showChat" });
+        dispatch({ type: "select", id: res.botId }); dispatch({ type: "revealThread", threadId: res.threadId });
+      }
     } finally {
-      setBusyAction(null);
+      setAdopting(false);
     }
-  };
+  }, [activeAgent, adopting, chiefBot?.id, dispatch]);
 
-  const handleFormSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    void submitMessage();
-  };
+  const handleCreateWorktree = useCallback(
+    async (branchName: string) => {
+      const cwd = activeSpace?.cwd ?? activeAgent?.cwd;
+      const machine = activeSpace?.machine ?? activeAgent?.machine ?? "wsl";
+      if (!cwd || !branchName.trim()) return;
+      const res = (await api("/api/external-agents/git/worktree", {
+        method: "POST",
+        body: JSON.stringify({ machine, cwd, branch: branchName.trim(), program: "claude" }),
+      })) as HerdrCreateWorktreeResult;
+      if (res?.space) {
+        upsertWorkspaceSpace(res.space);
+        await refresh();
+        selectWorkspaceSpace(res.space.id, null);
+      }
+    },
+    [activeSpace, activeAgent, refresh],
+  );
 
-  const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      void submitMessage();
-    }
-  };
+  const effectiveCwd = activeSpace?.cwd ?? activeAgent?.cwd ?? null;
+  const effectiveMachine = activeSpace?.machine ?? activeAgent?.machine ?? "wsl";
+  const isWorkspaceMode = Boolean(activeSpace || activeAgent?.source === "herdr");
 
-  if (loading && !selectedAgent) {
-    return (
-      <main data-look="chat" className="relative flex h-full min-w-0 flex-1 items-center justify-center bg-app text-[14px] text-ink-secondary">
-        {t("externalAgents.loading")}
-      </main>
+  // MODE 1: HERDR WORKSPACE (Spaces · Multi-Tabs · Binary Split PTY Panes)
+  if (isWorkspaceMode) {
+    const spaceLiveAgents = agents.filter(
+      (a) =>
+        isLiveExternalAgent(a) &&
+        (activeSpace
+          ? activeSpace.tabs.some((tab) =>
+              collectHerdrLeafPanes(tab.root).some(
+                (leaf) => leaf.agentId === a.id || (a.terminalId && leaf.terminalId === a.terminalId),
+              ),
+            )
+          : a.id === activeAgent?.id),
     );
-  }
+    const focusedPaneNode = syntheticTab && focusedPaneId ? findHerdrPane(syntheticTab.root, focusedPaneId) : null;
+    const focusedViewMode = focusedPaneNode?.kind === "leaf" ? (focusedPaneNode.viewMode ?? "terminal") : "terminal";
 
-  if (!selectedAgent) {
     return (
-      <main data-look="chat" className="relative flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-2 bg-app px-6 text-center">
-        <Terminal size={22} className="text-ink-tertiary" aria-hidden="true" />
-        <div className="text-[15px] font-medium text-ink">{t("externalAgents.emptyTitle")}</div>
-        <p className="max-w-sm text-[13px] leading-5 text-ink-secondary">{t("externalAgents.emptyBody")}</p>
-      </main>
-    );
-  }
-
-  const display = formatAgentDisplay(selectedAgent, advanced);
-  const shortCwd = shortenAgentHomePath(selectedAgent.cwd);
-  const isHerdr = selectedAgent.source === "herdr";
-  const canStop =
-    selectedAgent.canInterrupt &&
-    (selectedAgent.attention === "working" || selectedAgent.attention === "blocked");
-  const contextMeta = [display.placeLabel, display.folder].filter(Boolean).join(" · ");
-
-  return (
-    <main
-      data-look="chat"
-      data-external-agent-center={selectedAgent.id}
-      className="relative flex h-full min-w-0 flex-1 flex-col bg-app"
-    >
-      {/* Clean Solid Non-Clipping 48px Header Bar */}
-      <header
-        {...dragProps}
-        data-look="chat-header"
-        className={cn(
-          "flex h-12 shrink-0 items-center justify-between gap-3 border-b border-hairline/50 bg-app px-5 max-md:px-3",
-          windowsCaption && "pe-36",
-        )}
-      >
-        <div className="flex min-w-0 items-center gap-2.5" style={noDragStyle}>
-          {onOpenDrawer && (
-            <button
-              type="button"
-              onClick={onOpenDrawer}
-              aria-label={t("app.openBotList")}
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors duration-120 hover:bg-ink/[0.06] hover:text-ink motion-reduce:transition-none md:hidden"
-            >
-              <Menu size={18} aria-hidden="true" />
-            </button>
-          )}
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-2 shrink-0 rounded-full",
-              statusDotClass(selectedAgent.attention),
+      <main data-herdr-workspace="" className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink">
+        <header className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-edge bg-panel px-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]">
+            {onOpenDrawer && (
+              <button
+                type="button"
+                aria-label={t("app.openBotList")}
+                onClick={onOpenDrawer}
+                className="flex size-7 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink md:hidden"
+              >
+                <Menu size={16} aria-hidden="true" />
+              </button>
             )}
-          />
-          <span className="truncate text-[14px] font-medium leading-5 text-ink">
-            {display.title}
-          </span>
-          {contextMeta && (
-            <span className="hidden truncate text-[12px] leading-4 text-ink-tertiary sm:inline">
-              {contextMeta}
-            </span>
-          )}
-        </div>
 
-        <div className="flex shrink-0 items-center gap-1.5" style={noDragStyle}>
-          {hasTerminal && (
-            <div
-              role="group"
-              aria-label={t("externalAgents.viewAria")}
-              className="inline-flex h-7 items-center rounded-lg border border-hairline/60 bg-inset p-0.5 text-[12px]"
-            >
-              <button
-                type="button"
-                onClick={() => setUserPickedLens("screen")}
-                aria-pressed={effectiveLens === "screen"}
-                className={cn(
-                  "inline-flex h-6 items-center gap-1 rounded-md px-2.5 transition-colors duration-120 motion-reduce:transition-none",
-                  effectiveLens === "screen"
-                    ? "bg-app font-medium text-ink shadow-xs"
-                    : "text-ink-secondary hover:text-ink",
+            {activeSpace && (
+              <div className="flex shrink-0 items-center gap-1.5 pe-1">
+                <SpaceBadge name={activeSpace.name} color={activeSpace.color} size="sm" />
+                <span dir="auto" className="max-w-[140px] truncate text-[12.5px] font-semibold text-ink">
+                  {activeSpace.name}
+                </span>
+                {activeSpace.detached && (
+                  <span className="rounded bg-raised px-1.5 py-0.5 text-[10px] text-ink-tertiary">detached</span>
                 )}
-              >
-                <Terminal size={12} aria-hidden="true" />
-                <span>{t("externalAgents.center.terminal")}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setUserPickedLens("steps")}
-                aria-pressed={effectiveLens === "steps"}
-                className={cn(
-                  "inline-flex h-6 items-center gap-1 rounded-md px-2.5 transition-colors duration-120 motion-reduce:transition-none",
-                  effectiveLens === "steps"
-                    ? "bg-app font-medium text-ink shadow-xs"
-                    : "text-ink-secondary hover:text-ink",
-                )}
-              >
-                <ListOrdered size={12} aria-hidden="true" />
-                <span>{t("externalAgents.center.steps")}</span>
-                {steps.length > 0 && (
-                  <span className="tabular-nums text-[11px] text-ink-tertiary">
-                    {steps.length}
-                  </span>
-                )}
-              </button>
-            </div>
-          )}
+              </div>
+            )}
 
-          {isHerdr && (
-            <>
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                aria-pressed={Boolean(selectedAgent.keep)}
-                onClick={() => void handleToggleKeep()}
-                aria-label={t("externalAgents.keepToggle")}
-                title={t("externalAgents.keepHint")}
-                className={cn(
-                  "ui-icon-button size-7 min-h-0 rounded-md p-1",
-                  selectedAgent.keep && "bg-ink/[0.08] text-ink",
-                )}
-              >
-                <Pin size={14} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                aria-expanded={editingMeta}
-                onClick={openEditMeta}
-                aria-label={t("externalAgents.editMeta")}
-                title={t("externalAgents.editMeta")}
-                className="ui-icon-button size-7 min-h-0 rounded-md p-1"
-              >
-                <Pencil size={14} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => void handleCloseTerminal()}
-                aria-label={t("externalAgents.closeTerminal")}
-                title={t("externalAgents.closeTerminal")}
-                className="ui-icon-button size-7 min-h-0 rounded-md p-1 hover:text-danger"
-              >
-                <Trash2 size={14} aria-hidden="true" />
-              </button>
-            </>
-          )}
-
-          {canStop && (
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => void handleInterrupt()}
-              className="ui-button ui-button-sm border-danger/30 bg-danger/10 text-danger hover:bg-danger/15 disabled:opacity-50"
-            >
-              <Square size={11} aria-hidden="true" />
-              <span>{t("externalAgents.interrupt")}</span>
-            </button>
-          )}
-        </div>
-      </header>
-
-      {/* Inline Rename / Space Bar for Herdr Terminals */}
-      {isHerdr && editingMeta && (
-        <form
-          onSubmit={(e) => void handleSaveMeta(e)}
-          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-hairline/50 bg-inset px-5 py-2 max-md:px-3"
-        >
-          <input
-            type="text"
-            dir="auto"
-            value={editTitle}
-            onChange={(e) => setEditTitle(e.target.value)}
-            placeholder={t("externalAgents.editTitlePlaceholder")}
-            aria-label={t("externalAgents.editTitle")}
-            className="h-7 min-w-[160px] flex-1 rounded-md border border-hairline/60 bg-app px-2.5 text-[12px] text-ink placeholder:text-ink-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          />
-          <input
-            type="text"
-            dir="auto"
-            value={editSpace}
-            onChange={(e) => setEditSpace(e.target.value)}
-            placeholder={t("externalAgents.spawn.spacePlaceholder")}
-            aria-label={t("externalAgents.spawn.space")}
-            className="h-7 w-40 rounded-md border border-hairline/60 bg-app px-2.5 text-[12px] text-ink placeholder:text-ink-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          />
-          <button
-            type="submit"
-            disabled={busyAction !== null}
-            className="ui-button ui-button-sm ui-button-primary"
-          >
-            {t("externalAgents.editSave")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setEditingMeta(false)}
-            aria-label={t("externalAgents.spawn.cancel")}
-            className="ui-icon-button size-7 min-h-0 rounded-md p-1"
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
-        </form>
-      )}
-
-      {/* Non-Overlapping Blocked Banner + One-Tap Decision Pills */}
-      {selectedAgent.attention === "blocked" && (
-        <div className="shrink-0 border-b border-warning/25 bg-warning/[0.08] px-5 py-2.5 max-md:px-3">
-          <div className="mx-auto flex w-full max-w-[760px] flex-col gap-2 text-[13px]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span dir="auto" className="min-w-0 flex-1 font-medium text-ink">
-                {blockedPrompt.question || t("externalAgents.blockedPrompt")}
-              </span>
-              {selectedAgent.canKeys && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {blockedPrompt.options.length === 0 && (
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => void handleKeys(["Enter"])}
-                      className="ui-button ui-button-sm ui-button-pill ui-button-primary"
-                    >
-                      {t("externalAgents.allowEnter")}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    aria-label="Up"
-                    onClick={() => void handleKeys(["Up"])}
-                    className="ui-button ui-button-sm ui-button-pill font-mono"
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    aria-label="Down"
-                    onClick={() => void handleKeys(["Down"])}
-                    className="ui-button ui-button-sm ui-button-pill font-mono"
-                  >
-                    ↓
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void handleKeys(["Tab"])}
-                    className="ui-button ui-button-sm ui-button-pill font-mono"
-                  >
-                    Tab
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => void handleKeys(["Escape"])}
-                    className="ui-button ui-button-sm ui-button-pill"
-                  >
-                    {t("externalAgents.cancelEsc")}
-                  </button>
-                </div>
-              )}
-            </div>
-            {blockedPrompt.options.length > 0 && (
-              <div
-                role="group"
-                aria-label={t("externalAgents.decisionAria")}
-                className="flex flex-wrap items-center gap-1.5"
-              >
-                {blockedPrompt.options.map((opt, idx) => {
-                  const canRun =
-                    opt.action.type === "keys"
-                      ? selectedAgent.canKeys
-                      : selectedAgent.canSend;
-                  if (!canRun) return null;
+            {activeSpace && activeSpace.tabs.length > 0 && (
+              <div role="tablist" aria-label={activeSpace.name} className="flex items-center gap-1">
+                {activeSpace.tabs.map((tab) => {
+                  const isTabActive = syntheticTab?.id === tab.id;
+                  const leaves = collectHerdrLeafPanes(tab.root);
+                  const leadLeaf = leaves[0];
+                  const leadAgent = leadLeaf
+                    ? (leadLeaf.agentId ? agentsById.get(leadLeaf.agentId) : undefined) ??
+                      (leadLeaf.terminalId ? agentsByTerminal.get(leadLeaf.terminalId) : undefined)
+                    : undefined;
+                  const tabTitle = leadAgent?.title || tab.title || "Terminal";
                   return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      dir="auto"
-                      disabled={busyAction !== null}
-                      onClick={() => void handlePromptOption(opt)}
+                    <div
+                      key={tab.id}
                       className={cn(
-                        "ui-button ui-button-sm ui-button-pill max-w-full truncate",
-                        idx === 0 && "ui-button-primary",
+                        "group flex h-7 items-center gap-1.5 rounded-md border px-2 text-[12px] transition-colors",
+                        isTabActive
+                          ? "border-edge bg-app font-medium text-ink shadow-2xs"
+                          : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
                       )}
                     >
-                      {opt.label}
-                    </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={isTabActive}
+                        onClick={() => {
+                          void persistSpaceTabs(activeSpace, activeSpace.tabs, tab.id);
+                          if (leadAgent) selectWorkspaceSpace(activeSpace.id, leadAgent.id);
+                        }}
+                        className="flex min-w-0 items-center gap-1.5 outline-none"
+                      >
+                        <AgentBrandIcon program={leadAgent?.program} source={leadAgent?.source ?? "herdr"} size={13} className="shrink-0" />
+                        <span dir="auto" className="max-w-[150px] truncate">{tabTitle}</span>
+                        {leaves.length > 1 && (
+                          <span className="rounded bg-raised px-1 text-[10px] text-ink-tertiary tabular-nums">{leaves.length}</span>
+                        )}
+                        {leadAgent && (
+                          <AgentStatusRing attention={leadAgent.attention} unreadDone={leadAgent.unreadDone} size={12} className="shrink-0" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCloseTab(tab)}
+                        title={t("externalAgents.pane.close")}
+                        aria-label={t("externalAgents.pane.close")}
+                        className="flex size-4 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+                      >
+                        <X size={11} aria-hidden="true" />
+                      </button>
+                    </div>
                   );
                 })}
               </div>
             )}
-          </div>
-        </div>
-      )}
 
-      {/* Clean Non-Clipping Scrollable Open Canvas */}
-      <div
-        ref={scrollerRef}
-        onScroll={syncScrollStickiness}
-        className="min-h-0 flex-1 overflow-y-auto px-6 max-md:px-4"
-      >
-        {error && (
-          <div
-            role="alert"
-            className="mx-auto mt-4 flex w-full max-w-[760px] items-center gap-2 rounded-xl border border-danger/30 bg-danger/10 px-3.5 py-2 text-[13px] text-danger"
-          >
-            <AlertCircle size={15} className="shrink-0" aria-hidden="true" />
-            <span className="min-w-0 flex-1 break-words">{error}</span>
+            <button
+              type="button"
+              disabled={spawningPane}
+              onClick={() => void handleAddTab("claude")}
+              title={t("externalAgents.herdr.newTab")}
+              aria-label={t("externalAgents.herdr.newTab")}
+              className="flex size-7 shrink-0 items-center justify-center rounded-md text-ink-tertiary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50"
+            >
+              <Plus size={14} aria-hidden="true" />
+            </button>
           </div>
-        )}
 
-        {effectiveLens === "screen" && hasTerminal ? (
-          <div ref={terminalWrapRef} className="mx-auto w-full max-w-[1080px] py-4">
-            <div className="overflow-hidden rounded-xl border border-hairline bg-inset">
-              <div className="flex h-9 items-center justify-between gap-2 border-b border-hairline/60 px-3.5 text-[12px] text-ink-secondary">
-                <div className="flex min-w-0 items-center gap-2">
-                  <Terminal size={13} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
-                  {shortCwd && (
-                    <span className="truncate font-mono text-[12px] text-ink-secondary">
-                      {shortCwd}
-                    </span>
-                  )}
-                  <span className="ui-chip shrink-0 bg-control text-ink-secondary">
-                    {selectedAgent.program}
-                  </span>
-                  {selectedAgent.cols && selectedAgent.rows && (
-                    <span className="hidden font-mono text-[11px] tabular-nums text-ink-tertiary sm:inline">
-                      {selectedAgent.cols}×{selectedAgent.rows}
-                    </span>
-                  )}
-                </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {focusedLeaf && activeSpace && (
+              <div className="flex items-center rounded-md border border-hairline/70 bg-raised/60 p-0.5">
                 <button
                   type="button"
-                  onClick={copyScreen}
-                  aria-label={t("externalAgents.console.copy")}
-                  title={t("externalAgents.console.copy")}
-                  className="ui-icon-button size-7 min-h-0 shrink-0 rounded-md p-1"
-                >
-                  {copyState === "copied" ? (
-                    <Check size={14} aria-hidden="true" className="text-success" />
-                  ) : (
-                    <Copy size={14} aria-hidden="true" />
+                  onClick={() => void handleToggleViewMode(focusedLeaf.id, "terminal")}
+                  title={t("externalAgents.center.terminal")}
+                  className={cn(
+                    "flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors",
+                    focusedViewMode === "terminal" ? "bg-card text-ink shadow-2xs" : "text-ink-secondary hover:text-ink",
                   )}
+                >
+                  <Terminal size={12} aria-hidden="true" />
+                  <span className="hidden sm:inline">{t("externalAgents.center.terminal")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleViewMode(focusedLeaf.id, "chat")}
+                  title={t("externalAgents.center.steps")}
+                  className={cn(
+                    "flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors",
+                    focusedViewMode === "chat" ? "bg-card text-ink shadow-2xs" : "text-ink-secondary hover:text-ink",
+                  )}
+                >
+                  <MessageSquare size={12} aria-hidden="true" />
+                  <span className="hidden sm:inline">{t("externalAgents.center.steps")}</span>
                 </button>
               </div>
-              <pre
-                dir="auto"
-                className="m-0 overflow-x-auto whitespace-pre-wrap break-words px-4 py-3.5 font-mono text-[13px] leading-[20px] text-ink"
-              >
-                {cleanedScreen}
-              </pre>
-            </div>
-          </div>
-        ) : stepBlocks.length > 0 ? (
-          <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 py-6">
-            {stepBlocks.map((block, idx) => {
-              if (block.kind === "user") {
-                return (
-                  <div
-                    key={`u-${block.index}`}
-                    dir="auto"
-                    className="ms-auto w-fit max-w-[75%] rounded-3xl bg-raised px-4 py-2.5 text-[14px] leading-[22px] whitespace-pre-wrap break-words text-ink"
-                  >
-                    {block.text}
-                  </div>
-                );
-              }
-              if (block.kind === "assistant") {
-                return (
-                  <div
-                    key={`a-${block.index}`}
-                    dir="auto"
-                    className="chat-text w-full space-y-3 text-[15px] leading-[26px] break-words text-ink"
-                  >
-                    <ChatMarkdown text={cleanStepDisplayText(block.text)} />
-                  </div>
-                );
-              }
-              const isLatestRunning =
-                idx === stepBlocks.length - 1 && selectedAgent.attention === "working";
-              return (
-                <ActivityRunDisclosure
-                  key={`g-${block.startIndex}`}
-                  block={block}
-                  defaultOpen={isLatestRunning}
-                />
-              );
-            })}
-          </div>
-        ) : (
-          <div className="mx-auto my-12 w-full max-w-[760px] text-center text-[13px] text-ink-tertiary">
-            {t("externalAgents.noSteps")}
-          </div>
-        )}
-      </div>
+            )}
 
-      {/* Calm Non-Overlapping Bottom Composer Footer */}
-      <div className="relative shrink-0 bg-app px-5 pt-2 pb-4 max-md:px-3">
-        {showJumpToLatest && (
-          <JumpToLatestButton
-            onClick={jumpToLatest}
-            className="-top-10 bottom-auto"
+            {effectiveCwd && (
+              <>
+                <button
+                  type="button"
+                  aria-pressed={inspectorMode === "files"}
+                  onClick={() => setInspectorMode((m) => (m === "files" ? null : "files"))}
+                  className={cn(
+                    "flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors",
+                    inspectorMode === "files" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
+                  )}
+                >
+                  <FolderTree size={13} aria-hidden="true" />
+                  <span>{t("externalAgents.herdr.files")}</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={inspectorMode === "changes"}
+                  onClick={() => setInspectorMode((m) => (m === "changes" ? null : "changes"))}
+                  className={cn(
+                    "flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors",
+                    inspectorMode === "changes" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
+                  )}
+                >
+                  <GitBranch size={13} aria-hidden="true" />
+                  <span>{t("externalAgents.herdr.changes")}</span>
+                </button>
+              </>
+            )}
+
+            {activeAgent && (
+              <button
+                type="button"
+                disabled={adopting}
+                onClick={() => void handleAdopt()}
+                title={t("externalAgents.openInChat")}
+                className="flex h-7 items-center gap-1 rounded-md border border-hairline bg-card px-2 text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50"
+              >
+                {adoptedFlash ? <Check size={12} aria-hidden="true" /> : <MessageSquarePlus size={12} aria-hidden="true" />}
+                <span className="hidden lg:inline">
+                  {adoptedFlash ? t("externalAgents.openedInChat") : t("externalAgents.openInChat")}
+                </span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {syntheticTab ? (
+            <HerdrSplitStage
+              space={activeSpace}
+              tab={syntheticTab}
+              agentsById={agentsById}
+              agentsByTerminal={agentsByTerminal}
+              detailsById={detailsById}
+              focusedPaneId={focusedPaneId}
+              busyActionAgentId={busyActionAgentId}
+              bubbleColor={chiefBot?.color}
+              onFocusPane={(paneId, aId) => {
+                setFocusedPaneId(paneId);
+                if (activeSpace) selectWorkspaceSpace(activeSpace.id, aId ?? null);
+                else if (aId) selectExternalAgent(aId);
+              }}
+              onSplitPane={(paneId, dir) => void handleSplitPane(paneId, dir)}
+              onToggleZoom={(paneId) => void handleToggleZoom(paneId)}
+              onRenamePane={(paneId, aId, title) => void handleRenamePane(paneId, aId, title)}
+              onClosePane={(paneId, aId) => void handleClosePane(paneId, aId)}
+              onToggleViewMode={(paneId, mode) => void handleToggleViewMode(paneId, mode)}
+              onCommitSplitRatio={(splitId, ratio) => void handleCommitSplitRatio(splitId, ratio)}
+              onSendMessage={(aId, text, opts) => handleSendMessage(aId, text, opts)}
+              onSendKeys={(aId, keys) => handleSendKeys(aId, keys)}
+              onInterrupt={(aId) => handleInterrupt(aId)}
+            />
+          ) : (
+            <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
+              {activeSpace && <SpaceBadge name={activeSpace.name} color={activeSpace.color} size="md" />}
+              <div className="space-y-1">
+                <h2 dir="auto" className="text-[16px] font-semibold text-ink">
+                  {activeSpace?.name ?? t("externalAgents.mode.workspace")}
+                </h2>
+                {effectiveCwd && (
+                  <p className="font-mono text-[12px] text-ink-tertiary">{shortenAgentHomePath(effectiveCwd) ?? effectiveCwd}</p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {(["claude", "codex", "gemini", "shell"] as const).map((prog) => (
+                  <button
+                    key={prog}
+                    type="button"
+                    disabled={spawningPane}
+                    onClick={() => void handleAddTab(prog)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-card px-3 text-[12.5px] font-medium text-ink transition-colors hover:bg-raised disabled:opacity-50"
+                  >
+                    <AgentBrandIcon program={prog} source="herdr" size={14} />
+                    <span>{prog === "claude" ? "Claude Code" : prog === "codex" ? "Codex" : prog === "gemini" ? "Gemini" : "Shell"}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {inspectorMode && effectiveCwd && (
+            <HerdrSideInspector
+              mode={inspectorMode}
+              cwd={effectiveCwd}
+              spaceName={activeSpace?.name}
+              machine={effectiveMachine}
+              onModeChange={setInspectorMode}
+              onClose={() => setInspectorMode(null)}
+              onCreateWorktree={handleCreateWorktree}
+            />
+          )}
+        </div>
+
+        <footer className="flex h-6 shrink-0 items-center justify-between gap-3 border-t border-edge bg-panel px-3 text-[11px] text-ink-tertiary select-none">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="font-medium text-ink-secondary">
+              {effectiveMachine === "win32" || effectiveMachine === "local" ? t("externalAgents.herdr.thisComputer") : effectiveMachine}
+            </span>
+            <span>·</span>
+            <span className="tabular-nums">{t("externalAgents.herdr.agentsCount", { count: spaceLiveAgents.length })}</span>
+            {effectiveCwd && (
+              <>
+                <span>·</span>
+                <span className="truncate font-mono">{shortenAgentHomePath(effectiveCwd) ?? effectiveCwd}</span>
+              </>
+            )}
+          </div>
+          <div className="hidden shrink-0 font-mono text-[10.5px] sm:block">Ctrl+Shift+D/E split · Ctrl+Shift+Z zoom</div>
+        </footer>
+      </main>
+    );
+  }
+
+  // MODE 2: UNIFIED TRANSCRIPT VIEW (Antigravity Desktop / Standalone CLI)
+  if (!activeAgent) {
+    return (
+      <main className="relative flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-3 bg-app p-6 text-ink-secondary">
+        <p className="text-[14px]">{t("externalAgents.emptyTitle")}</p>
+        <button type="button" onClick={() => clearWorkspaceSelection()} className="ui-button ui-button-outline h-8 px-3 text-[13px]">
+          {t("externalAgents.mode.bots")}
+        </button>
+      </main>
+    );
+  }
+
+  const display = formatAgentDisplay(activeAgent, advanced);
+  const agentDetail = detailsById[activeAgent.id];
+
+  return (
+    <main data-unified-external-chat="" className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-edge bg-app px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {onOpenDrawer && (
+            <button
+              type="button"
+              aria-label={t("app.openBotList")}
+              onClick={onOpenDrawer}
+              className="flex size-8 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink md:hidden"
+            >
+              <Menu size={18} aria-hidden="true" />
+            </button>
+          )}
+          <AgentBrandIcon program={activeAgent.program} source={activeAgent.source} size={18} className="shrink-0" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 dir="auto" className="truncate text-[15px] font-semibold leading-5 text-ink">{display.title}</h1>
+              <AgentStatusRing attention={activeAgent.attention} unreadDone={activeAgent.unreadDone} size={14} />
+            </div>
+            {display.subtitle && <p dir="auto" className="truncate text-[11.5px] leading-4 text-ink-tertiary">{display.subtitle}</p>}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {effectiveCwd && (
+            <>
+              <button
+                type="button"
+                aria-pressed={inspectorMode === "files"}
+                onClick={() => setInspectorMode((m) => (m === "files" ? null : "files"))}
+                className={cn(
+                  "flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors",
+                  inspectorMode === "files" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
+                )}
+              >
+                <FolderTree size={13} aria-hidden="true" />
+                <span className="hidden sm:inline">{t("externalAgents.herdr.files")}</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={inspectorMode === "changes"}
+                onClick={() => setInspectorMode((m) => (m === "changes" ? null : "changes"))}
+                className={cn(
+                  "flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors",
+                  inspectorMode === "changes" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
+                )}
+              >
+                <GitBranch size={13} aria-hidden="true" />
+                <span className="hidden sm:inline">{t("externalAgents.herdr.changes")}</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            disabled={adopting}
+            onClick={() => void handleAdopt()}
+            className="flex h-7.5 items-center gap-1.5 rounded-lg border border-hairline bg-card px-2.5 text-[12px] font-medium text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50"
+          >
+            {adoptedFlash ? <Check size={13} aria-hidden="true" /> : <MessageSquarePlus size={13} aria-hidden="true" />}
+            <span>{adoptedFlash ? t("externalAgents.openedInChat") : t("externalAgents.openInChat")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void fetchAgentDetail(activeAgent.id)}
+            title={t("externalAgents.refresh")}
+            aria-label={t("externalAgents.refresh")}
+            className="flex size-7.5 items-center justify-center rounded-lg text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <UnifiedTranscriptView
+          agent={activeAgent}
+          steps={agentDetail?.steps ?? []}
+          screenText={agentDetail?.screenText}
+          busyAction={busyActionAgentId === activeAgent.id ? "send" : null}
+          bubbleColor={chiefBot?.color}
+          onSendMessage={(text, opts) => handleSendMessage(activeAgent.id, text, opts)}
+          onSendKeys={(keys) => handleSendKeys(activeAgent.id, keys)}
+          onInterrupt={() => handleInterrupt(activeAgent.id)}
+          className="min-h-0 flex-1"
+        />
+
+        {inspectorMode && effectiveCwd && (
+          <HerdrSideInspector
+            mode={inspectorMode}
+            cwd={effectiveCwd}
+            spaceName={display.title}
+            machine={effectiveMachine}
+            onModeChange={setInspectorMode}
+            onClose={() => setInspectorMode(null)}
+            onCreateWorktree={handleCreateWorktree}
           />
         )}
-        <form
-          onSubmit={handleFormSubmit}
-          className="mx-auto flex w-full max-w-[760px] items-end gap-2.5 rounded-2xl border border-hairline/80 bg-card px-4 py-2.5 shadow-xs transition-colors focus-within:border-ink/25"
-        >
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            dir="auto"
-            disabled={!selectedAgent.canSend || busyAction === "send"}
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              adjustTextareaHeight();
-            }}
-            onKeyDown={handleComposerKeyDown}
-            placeholder={
-              selectedAgent.canSend
-                ? t("externalAgents.composer.placeholder", { name: display.title })
-                : t("externalAgents.composer.readOnly")
-            }
-            className="max-h-[180px] min-h-[24px] flex-1 resize-none bg-transparent py-0.5 text-[14px] leading-5 text-ink placeholder:text-ink-tertiary focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-          />
-          <button
-            type="submit"
-            disabled={!selectedAgent.canSend || !draft.trim() || busyAction === "send"}
-            aria-label={t("externalAgents.composer.sendAria", { name: display.title })}
-            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-app transition-opacity duration-120 hover:opacity-90 disabled:opacity-30 motion-reduce:transition-none"
-          >
-            <ArrowUp size={16} aria-hidden="true" />
-          </button>
-        </form>
       </div>
     </main>
   );

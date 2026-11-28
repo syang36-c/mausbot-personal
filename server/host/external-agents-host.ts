@@ -40,6 +40,7 @@ import {
   type ClaudeCodexSessionsAdapter,
 } from "./adapters/claude-codex-sessions.ts";
 import { createHerdrClient, HerdrRpcError, type HerdrClient } from "./herdr-client.ts";
+import { createHerdrWorkspaceHost, type HerdrWorkspaceHost } from "./herdr-workspace.ts";
 
 export interface AdoptedBindingEntry {
   botId: string;
@@ -49,6 +50,7 @@ export interface AdoptedBindingEntry {
 
 export interface ExternalAgentsHostDeps {
   herdr?: HerdrClient;
+  workspace?: HerdrWorkspaceHost;
   agy?: AgyDesktopAdapter;
   sessions?: ClaudeCodexSessionsAdapter;
   enabled?: boolean;
@@ -72,6 +74,15 @@ export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markS
   listTemplates(): Promise<{ templates: ExternalAgentTemplateInfo[] }>;
   listMachines(): Promise<{ machines: ExternalAgentMachineInfo[] }>;
   manageMachine(req: ExternalAgentMachineManageRequest): Promise<ExternalAgentMachineManageResult>;
+  listSpaces: HerdrWorkspaceHost["listSpaces"];
+  createSpace: HerdrWorkspaceHost["createSpace"];
+  updateSpace: HerdrWorkspaceHost["updateSpace"];
+  deleteSpace: HerdrWorkspaceHost["deleteSpace"];
+  createWorktreeSpace: HerdrWorkspaceHost["createWorktreeSpace"];
+  listDirectory: HerdrWorkspaceHost["listDirectory"];
+  readFileContent: HerdrWorkspaceHost["readFileContent"];
+  getGitChanges: HerdrWorkspaceHost["getGitChanges"];
+  getGitDiff: HerdrWorkspaceHost["getGitDiff"];
   start(): Promise<void>;
   close(): Promise<void>;
 }
@@ -116,6 +127,7 @@ function conflict(message: string): Error {
 export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): ExternalAgentsHost {
   const enabled = deps.enabled ?? true;
   const herdr = deps.herdr ?? createHerdrClient();
+  const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr });
   const agy = deps.agy ?? createAgyDesktopAdapter();
   const sessions = deps.sessions ?? createClaudeCodexSessionsAdapter();
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
@@ -589,6 +601,15 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     listTemplates,
     listMachines,
     manageMachine,
+    listSpaces: async () => { if (!enabled) return { spaces: [], versions: {} }; await ensureStarted(); return workspace.listSpaces(); },
+    createSpace: async (req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const sp = await workspace.createSpace(req); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return sp; },
+    updateSpace: async (id, req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); return workspace.updateSpace(id, req); },
+    deleteSpace: async (id, opts) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const out = await workspace.deleteSpace(id, opts); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return out; },
+    createWorktreeSpace: async (req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const out = await workspace.createWorktreeSpace(req); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return out; },
+    listDirectory: async (opts) => { await ensureStarted(); return workspace.listDirectory(opts); },
+    readFileContent: async (opts) => { await ensureStarted(); return workspace.readFileContent(opts); },
+    getGitChanges: async (opts) => { await ensureStarted(); return workspace.getGitChanges(opts); },
+    getGitDiff: async (opts) => { await ensureStarted(); return workspace.getGitDiff(opts); },
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

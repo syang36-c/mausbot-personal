@@ -1,0 +1,251 @@
+/** Shared wire types and pure split-tree helpers for Herdr Spaces, Tabs, Panes, Files, and Git Changes. */
+
+export type HerdrSpaceColor =
+  | "ansi1"
+  | "ansi2"
+  | "ansi3"
+  | "ansi4"
+  | "ansi5"
+  | "ansi6"
+  | (string & {});
+
+export const HERDR_SPACE_COLORS: Readonly<Record<string, string>> = {
+  ansi6: "#22a99a",
+  ansi3: "#e3814f",
+  ansi4: "#5b8def",
+  ansi5: "#8b7cf6",
+  ansi2: "#3fae6a",
+  ansi1: "#d9649a",
+};
+
+const COLOR_KEYS = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"] as const;
+
+export interface HerdrLeafPane {
+  kind: "leaf";
+  id: string;
+  terminalId?: string;
+  agentId?: string;
+  viewMode?: "terminal" | "chat";
+}
+
+export interface HerdrSplitPane {
+  kind: "split";
+  id: string;
+  direction: "row" | "col";
+  ratio: number;
+  first: HerdrPaneNode;
+  second: HerdrPaneNode;
+}
+
+export type HerdrPaneNode = HerdrLeafPane | HerdrSplitPane;
+
+export interface HerdrTab {
+  id: string;
+  title: string;
+  named?: boolean;
+  root: HerdrPaneNode;
+  zoomedPaneId?: string;
+}
+
+export interface HerdrSpace {
+  id: string;
+  machine: string;
+  name: string;
+  rawName?: string;
+  cwd: string;
+  color: HerdrSpaceColor;
+  detached?: boolean;
+  linkedWorktree?: boolean;
+  branch?: string;
+  ahead?: number;
+  behind?: number;
+  repoName?: string;
+  tabs: HerdrTab[];
+  activeTabId?: string;
+}
+
+export interface HerdrWorkspaceSnapshot {
+  spaces: HerdrSpace[];
+  versions: Record<string, number>;
+}
+
+export interface HerdrCreateSpaceRequest {
+  machine?: string;
+  name?: string;
+  cwd?: string;
+  color?: HerdrSpaceColor;
+  program?: string;
+  task?: string;
+}
+
+export interface HerdrUpdateSpaceRequest {
+  name?: string;
+  cwd?: string;
+  color?: HerdrSpaceColor;
+  activeTabId?: string;
+  tabs?: HerdrTab[];
+}
+
+export interface HerdrCreateWorktreeRequest {
+  machine?: string;
+  cwd: string;
+  branch: string;
+  name?: string;
+  program?: string;
+  task?: string;
+}
+
+export interface HerdrCreateWorktreeResult {
+  ok: boolean;
+  worktreePath: string;
+  branch: string;
+  space: HerdrSpace;
+}
+
+export type HerdrGitChangeStatus = "M" | "A" | "D" | "U" | "?";
+
+export interface HerdrFileEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  hidden: boolean;
+  size?: number;
+  gitStatus?: HerdrGitChangeStatus;
+}
+
+export interface HerdrDirectoryResponse {
+  cwd: string;
+  path: string;
+  entries: HerdrFileEntry[];
+  truncated?: boolean;
+}
+
+export interface HerdrFileContentResponse {
+  path: string;
+  content: string;
+  size: number;
+  binary: boolean;
+  truncated: boolean;
+}
+
+export interface HerdrGitChange {
+  path: string;
+  status: HerdrGitChangeStatus;
+  staged: boolean;
+  untracked: boolean;
+  additions: number;
+  deletions: number;
+  binary?: boolean;
+}
+
+export interface HerdrGitStatusResponse {
+  isRepo: boolean;
+  root?: string;
+  branch?: string;
+  detached?: boolean;
+  linkedWorktree?: boolean;
+  ahead?: number;
+  behind?: number;
+  changes: HerdrGitChange[];
+  truncated?: boolean;
+}
+
+export interface HerdrGitDiffResponse {
+  path: string;
+  diff: string;
+  additions: number;
+  deletions: number;
+  binary: boolean;
+  truncated: boolean;
+}
+
+export type HerdrPtyClientMessage =
+  | { type: "input"; data: string }
+  | { type: "resize"; cols: number; rows: number }
+  | { type: "focus"; focused: boolean }
+  | { type: "ping" };
+
+export type HerdrPtyServerMessage =
+  | { type: "ready"; terminal: string; cols: number; rows: number }
+  | { type: "data"; data: string }
+  | { type: "exit"; reason?: string }
+  | { type: "error"; message: string }
+  | { type: "pong" };
+
+export function pickHerdrSpaceColor(seed: string, explicitColor?: string): HerdrSpaceColor {
+  if (explicitColor && explicitColor.trim()) return explicitColor.trim();
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = Math.imul(hash ^ seed.charCodeAt(i), 16777619);
+  }
+  return COLOR_KEYS[(hash >>> 0) % COLOR_KEYS.length]!;
+}
+
+export function resolveHerdrSpaceHexColor(color: HerdrSpaceColor | undefined, seed = ""): string {
+  const key = color || pickHerdrSpaceColor(seed);
+  if (key.startsWith("#")) return key;
+  return HERDR_SPACE_COLORS[key] ?? HERDR_SPACE_COLORS.ansi4!;
+}
+
+export function collectHerdrLeafPanes(node: HerdrPaneNode): HerdrLeafPane[] {
+  if (node.kind === "leaf") return [node];
+  return [...collectHerdrLeafPanes(node.first), ...collectHerdrLeafPanes(node.second)];
+}
+
+export function findHerdrPane(node: HerdrPaneNode, paneId: string): HerdrPaneNode | null {
+  if (node.id === paneId) return node;
+  if (node.kind === "leaf") return null;
+  return findHerdrPane(node.first, paneId) ?? findHerdrPane(node.second, paneId);
+}
+
+export function splitHerdrPane(
+  root: HerdrPaneNode,
+  targetPaneId: string,
+  direction: "row" | "col",
+  newLeaf: HerdrLeafPane,
+  splitId: string,
+): HerdrPaneNode {
+  if (root.id === targetPaneId) {
+    return {
+      kind: "split",
+      id: splitId,
+      direction,
+      ratio: 0.5,
+      first: root,
+      second: newLeaf,
+    };
+  }
+  if (root.kind === "leaf") return root;
+  return {
+    ...root,
+    first: splitHerdrPane(root.first, targetPaneId, direction, newLeaf, splitId),
+    second: splitHerdrPane(root.second, targetPaneId, direction, newLeaf, splitId),
+  };
+}
+
+export function removeHerdrPane(root: HerdrPaneNode, targetPaneId: string): HerdrPaneNode | null {
+  if (root.id === targetPaneId) return null;
+  if (root.kind === "leaf") return root;
+  const nextFirst = removeHerdrPane(root.first, targetPaneId);
+  const nextSecond = removeHerdrPane(root.second, targetPaneId);
+  if (!nextFirst && !nextSecond) return null;
+  if (!nextFirst) return nextSecond;
+  if (!nextSecond) return nextFirst;
+  if (nextFirst === root.first && nextSecond === root.second) return root;
+  return { ...root, first: nextFirst, second: nextSecond };
+}
+
+export function updateHerdrSplitRatio(
+  root: HerdrPaneNode,
+  splitId: string,
+  ratio: number,
+): HerdrPaneNode {
+  const clamped = Math.max(0.12, Math.min(0.88, ratio));
+  if (root.kind === "leaf") return root;
+  if (root.id === splitId) return { ...root, ratio: clamped };
+  return {
+    ...root,
+    first: updateHerdrSplitRatio(root.first, splitId, clamped),
+    second: updateHerdrSplitRatio(root.second, splitId, clamped),
+  };
+}

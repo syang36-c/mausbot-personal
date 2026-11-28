@@ -19,7 +19,7 @@ import { parseComputerHelp } from "@/lib/computer-control";
 import { viewerClosedRelease } from "@/components/computer-takeover";
 import { Sidebar } from "@/components/Sidebar";
 import { ExternalAgentCenterView } from "@/components/ExternalAgentCenterView";
-import { selectExternalAgent, useSelectedExternalAgentId } from "@/lib/external-agents-store";
+import { clearWorkspaceSelection, useSelectedExternalAgentId, useSelectedWorkspaceSpaceId } from "@/lib/external-agents-store";
 import { ChatView } from "@/components/ChatView";
 import { HandoffExchangeHost } from "@/components/HandoffExchange";
 import { GroupView } from "@/components/GroupView";
@@ -179,21 +179,24 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const previousViewRef = useRef(state.activeView);
   const calendarOriginRef = useRef<"chat" | "team-map" | "web-panel">("chat");
   const loading = loadingLine({ connected: state.connected, hydrated: state.hydrated === true, developer: import.meta.env.DEV });
-  const rawExternalAgentId = useSelectedExternalAgentId();
+  const rawExternalAgentId = useSelectedExternalAgentId(), rawWorkspaceSpaceId = useSelectedWorkspaceSpaceId();
   const prevNavRef = useRef({ selectedId: state.selectedId, activeView: state.activeView, newChat: state.newChat, inboxShown });
   useEffect(() => {
     const prev = prevNavRef.current;
     if (prev.selectedId !== state.selectedId || state.activeView !== "chat" || (prev.newChat !== state.newChat && state.newChat !== null) || (!prev.inboxShown && inboxShown)) {
-      selectExternalAgent(null);
+      clearWorkspaceSelection();
     }
     prevNavRef.current = { selectedId: state.selectedId, activeView: state.activeView, newChat: state.newChat, inboxShown };
   }, [state.selectedId, state.activeView, state.newChat, inboxShown]);
   const selectedExternalAgentId = state.activeView === "chat" && !inboxShown ? rawExternalAgentId : null;
-  const group = selectedExternalAgentId ? undefined : state.groups.find((g) => g.id === state.selectedId);
+  const selectedWorkspaceSpaceId = state.activeView === "chat" && !inboxShown ? rawWorkspaceSpaceId : null;
+  const hasExternalStage = Boolean(selectedWorkspaceSpaceId || selectedExternalAgentId);
+  const externalStageKey = selectedWorkspaceSpaceId ? `space:${selectedWorkspaceSpaceId}` : `ext:${selectedExternalAgentId}`;
+  const group = hasExternalStage ? undefined : state.groups.find((g) => g.id === state.selectedId);
   const chiefStep = useChiefStepOpen();
-  const bot = group || chiefStep || selectedExternalAgentId ? undefined : (state.bots.find((b) => b.id === state.selectedId) ?? state.bots[0]);
+  const bot = group || chiefStep || hasExternalStage ? undefined : (state.bots.find((b) => b.id === state.selectedId) ?? state.bots[0]);
   const chatBot = useMemo(() => bot && newChatBot(bot, state.newChat), [bot, state.newChat]);
-  const { open: drawerOpen, show: openDrawer, hide: hideDrawer, noteAction: noteDrawerAction, back: drawerBack, backSteps: drawerBackSteps } = useBotListDrawer({ selectedId: selectedExternalAgentId ? `ext:${selectedExternalAgentId}` : state.selectedId, botThread: selectedExternalAgentId ?? chatBot?.threadId, groupThread: group?.threadId,
+  const { open: drawerOpen, show: openDrawer, hide: hideDrawer, noteAction: noteDrawerAction, back: drawerBack, backSteps: drawerBackSteps } = useBotListDrawer({ selectedId: hasExternalStage ? externalStageKey : state.selectedId, botThread: (selectedWorkspaceSpaceId ?? selectedExternalAgentId) ?? chatBot?.threadId, groupThread: group?.threadId,
     view: state.activeView, pluginsOpen: state.pluginsOpen, settingsOpen: state.settingsOpen });
   const closeDrawer = useCallback(() => { hideDrawer(); menuButtonRef.current?.focus(); }, [hideDrawer]);
   const notificationFeed = useNotificationFeed() && !remoteClient;
@@ -275,13 +278,13 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         const target = bots[Number(e.key) - 1];
         if (target) {
           e.preventDefault();
-          selectExternalAgent(null); openBot(dispatch, target, showThreads);
+          clearWorkspaceSelection(); openBot(dispatch, target, showThreads);
         }
       } else if (step !== null) {
         const next = nextShortcutBot(bots, state.selectedId, step);
         if (next) {
           e.preventDefault();
-          selectExternalAgent(null); openBot(dispatch, next, showThreads);
+          clearWorkspaceSelection(); openBot(dispatch, next, showThreads);
         }
       }
     };
@@ -406,7 +409,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       <ConversationShareDialogs />
       {!framed && strips}
       <div className="relative flex min-h-0 flex-1 overflow-x-clip">
-      {!calendarFocus && !selectedExternalAgentId && <button
+      {!calendarFocus && !hasExternalStage && <button
         type="button"
         ref={menuButtonRef}
         aria-label={t("app.openBotList")}
@@ -472,8 +475,8 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <CloudEngineSignIn />
       ) : chiefStep ? (
         <EmptyChatShell />
-      ) : selectedExternalAgentId ? (
-        <ExternalAgentCenterView key={`ext:${selectedExternalAgentId}`} agentId={selectedExternalAgentId} onOpenDrawer={openDrawer} />
+      ) : hasExternalStage ? (
+        <ExternalAgentCenterView key={externalStageKey} spaceId={selectedWorkspaceSpaceId} agentId={selectedExternalAgentId} onOpenDrawer={openDrawer} />
       ) : group && roomFeed ? (
         <RoomFeedView key={group.id} group={group} />
       ) : group ? (

@@ -262,12 +262,18 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   // Nothing secret crosses this route, only "done" or "cancel".
   { method: "POST", path: /^\/api\/bots\/[\w-]+\/sign-in-cards\/[\w-]+\/(?:done|cancel)$/ },
 
-  // External sub-agents fleet: list, SSE events, machines, templates, spawn, prune, inspect, steer, resize, label, and close.
+  // External sub-agents fleet & Herdr workspace: list, SSE, PTY stream, spaces, files, git, spawn, steer, close.
   { method: "GET", path: /^\/api\/external-agents$/ },
-  { method: "GET", path: /^\/api\/external-agents\/(?:events|machines|templates)$/ },
-  { method: "POST", path: /^\/api\/external-agents\/(?:spawn|prune|machines)$/ },
-  { method: "GET", path: /^\/api\/external-agents\/(?!events$|spawn$|machines$|templates$|prune$)(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+$/ },
-  { method: "GET", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/screen$/ },
+  { method: "GET", path: /^\/api\/external-agents\/(?:events|machines|templates|spaces)$/ },
+  { method: "GET", path: /^\/api\/external-agents\/fs\/(?:tree|file)$/ },
+  { method: "GET", path: /^\/api\/external-agents\/git\/(?:changes|diff)$/ },
+  { method: "POST", path: /^\/api\/external-agents\/(?:spawn|prune|machines|spaces)$/ },
+  { method: "POST", path: /^\/api\/external-agents\/git\/worktree$/ },
+  { method: "PUT", path: /^\/api\/external-agents\/spaces\/[\w.:-]+$/ },
+  { method: "PATCH", path: /^\/api\/external-agents\/spaces\/[\w.:-]+$/ },
+  { method: "DELETE", path: /^\/api\/external-agents\/spaces\/[\w.:-]+$/ },
+  { method: "GET", path: /^\/api\/external-agents\/(?!events$|spawn$|machines$|templates$|prune$|spaces$|fs$|git$)(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+$/ },
+  { method: "GET", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:screen|pty-stream)$/ },
   { method: "POST", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:send|keys|interrupt|seen|adopt|close|resize|label)$/ },
 ];
 
