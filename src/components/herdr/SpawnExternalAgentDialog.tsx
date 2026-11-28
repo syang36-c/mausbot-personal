@@ -27,6 +27,7 @@ export interface SpawnDialogPresets {
   machine?: string;
   cwd?: string;
   space?: string;
+  program?: string;
   addMachine?: boolean;
   createSpaceOnly?: boolean;
 }
@@ -46,7 +47,8 @@ export function SpawnExternalAgentDialog({
 }) {
   const dialogRef = useRef<HTMLFormElement>(null);
   const [spawnMachine, setSpawnMachine] = useState<string>(presets.machine ?? "wsl");
-  const [spawnChoice, setSpawnChoice] = useState<string>("claude");
+  // Default to "shell" (Screenshot 10: 默认应该新建所在位置的终端，而不是cc等)
+  const [spawnChoice, setSpawnChoice] = useState<string>(presets.program ?? "shell");
   const [spawnCwd, setSpawnCwd] = useState(presets.cwd ?? "");
   const [spawnSpace, setSpawnSpace] = useState(presets.space ?? "");
   const [spawnTask, setSpawnTask] = useState("");
@@ -139,7 +141,6 @@ export function SpawnExternalAgentDialog({
       const trimmedCwd = spawnCwd.trim();
       const targetBucket = normalizeWorkspaceMachineBucket(spawnMachine);
 
-      // Find an existing Space on the target machine if any matches space name/id or cwd
       const existingSpace = spaces.find((s) => {
         if (normalizeWorkspaceMachineBucket(s.machine) !== targetBucket) return false;
         if (trimmedSpace && (s.id === trimmedSpace || s.name === trimmedSpace || s.rawName === trimmedSpace)) {
@@ -154,8 +155,6 @@ export function SpawnExternalAgentDialog({
         return false;
       });
 
-      // Creating a brand-new Space OR spawning a Herdr terminal when no matching Space exists yet:
-      // POST /api/external-agents/spaces creates the Space AND spawns the terminal inside its initial tab!
       if (presets.createSpaceOnly || (!existingSpace && program !== "agy" && !templateName)) {
         const res = (await api("/api/external-agents/spaces", {
           method: "POST",
@@ -180,14 +179,13 @@ export function SpawnExternalAgentDialog({
             : { machine: "wsl", on: spawnMachine }),
           program,
           ...(templateName ? { template: templateName } : {}),
-          ...(trimmedCwd || existingSpace?.cwd ? { cwd: trimmedCwd || existingSpace?.cwd } : {}),
+          ...(trimmedCwd || (existingSpace?.cwd && existingSpace.cwd !== "~") ? { cwd: trimmedCwd || existingSpace?.cwd } : {}),
           ...(existingSpace?.id ? { space: existingSpace.id } : trimmedSpace ? { space: trimmedSpace } : {}),
           ...(spawnTask.trim() ? { task: spawnTask.trim() } : {}),
           keep: spawnKeep,
         }),
       })) as ExternalAgentSpawnResult;
 
-      // Mount newly spawned Herdr terminal as a new Tab inside existingSpace
       if (existingSpace && created?.agent?.source === "herdr") {
         const newLeaf: HerdrLeafPane = {
           kind: "leaf",
@@ -296,11 +294,11 @@ export function SpawnExternalAgentDialog({
                   }
                 }}
               >
+                <option value="shell">Shell</option>
                 <option value="claude">Claude Code</option>
                 <option value="codex">Codex</option>
                 <option value="gemini">Gemini CLI</option>
                 <option value="agy">Antigravity</option>
-                <option value="shell">Shell</option>
                 {templates.map((tpl) => (
                   <option key={`tpl:${tpl.name}`} value={`tpl:${tpl.name}`}>
                     {tpl.name}

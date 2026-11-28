@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle, Check, Columns2, Copy, FileCode, FileText, GitCompareArrows, RefreshCw, X,
+  AlertCircle, Check, Columns2, Copy, FileCode, FileImage, FileText, GitCompareArrows, RefreshCw, X,
 } from "lucide-react";
-import { ChatMarkdown } from "@/components/ChatMarkdown";
-import { SIMPLE_BUBBLE_TEXT } from "@/components/chat-bubble";
 import { cn } from "@/lib/cn";
 import { useCopyFeedback } from "@/lib/copy-text";
 import { activeLocale, t } from "@/lib/i18n";
@@ -11,6 +9,14 @@ import { api } from "@/state/api";
 import type {
   HerdrFileContentResponse, HerdrGitChangeStatus, HerdrGitDiffResponse,
 } from "../../../shared/herdr-workspace-types";
+import {
+  buildRawFileUrl,
+  detectRichPreviewKind,
+  formatByteSize,
+  HerdrRichPreview,
+  isBinaryMediaPreviewKind,
+  supportsRichSourceToggle,
+} from "./HerdrRichPreview";
 import { parseUnifiedDiffRows } from "./HerdrSideInspector";
 
 export interface WorkspaceDocItem {
@@ -32,6 +38,7 @@ interface CachedDocPayload {
   binary: boolean;
   truncated: boolean;
   size?: number;
+  mimeType?: string;
   additions?: number;
   deletions?: number;
 }
@@ -55,6 +62,11 @@ export function splitPathSegments(filePath: string): string[] {
   return filePath.replace(/^[\\/]+|[\\/]+$/g, "").split(/[\\/]+/).filter(Boolean);
 }
 
+type ExtendedFileResponse = Partial<HerdrFileContentResponse> & {
+  text?: string;
+  mimeType?: string;
+};
+
 export interface HerdrDocumentViewerProps {
   doc: WorkspaceDocItem;
   splitBeside?: boolean;
@@ -62,7 +74,7 @@ export interface HerdrDocumentViewerProps {
   onClose: () => void;
   defaultMarkdownView?: MarkdownDocViewMode;
   initialContent?: string;
-  fetchFileImpl?: (params: { cwd: string; path: string; machine?: string }) => Promise<string | (Partial<HerdrFileContentResponse> & { text?: string })>;
+  fetchFileImpl?: (params: { cwd: string; path: string; machine?: string }) => Promise<string | ExtendedFileResponse>;
   fetchDiffImpl?: (params: { cwd: string; path: string; machine?: string }) => Promise<string | (Partial<HerdrGitDiffResponse> & { text?: string })>;
   className?: string;
 }
@@ -78,21 +90,23 @@ export function HerdrDocumentViewer({
   fetchDiffImpl,
   className,
 }: HerdrDocumentViewerProps) {
-  const isMarkdown = doc.kind === "file" && isMarkdownPath(doc.path);
-  const [markdownView, setMarkdownView] = useState<MarkdownDocViewMode>(defaultMarkdownView);
+  const [viewMode, setViewMode] = useState<MarkdownDocViewMode>(defaultMarkdownView);
+  const [rawEpoch, setRawEpoch] = useState(0);
+
+  const initialPreviewKind = useMemo(() => detectRichPreviewKind(doc.path), [doc.path]);
+  const isDirectMedia = doc.kind === "file" && isBinaryMediaPreviewKind(initialPreviewKind);
 
   const seeded: CachedDocPayload | null = useMemo(() => {
-    if (initialContent !== undefined) {
-      return { text: initialContent, binary: false, truncated: false };
-    }
+    if (initialContent !== undefined) return { text: initialContent, binary: false, truncated: false };
     return docPayloadCache.get(doc.id) ?? null;
   }, [doc.id, initialContent]);
 
   const [payload, setPayload] = useState<CachedDocPayload | null>(seeded);
-  const [loading, setLoading] = useState(seeded === null);
+  const [loading, setLoading] = useState(seeded === null && !isDirectMedia);
   const [error, setError] = useState<string | null>(null);
 
   const loadDocument = useCallback(async (force = false) => {
+    if (force) setRawEpoch((n) => n + 1);
     if (!force && initialContent !== undefined) {
       setPayload({ text: initialContent, binary: false, truncated: false });
       setLoading(false);
@@ -109,7 +123,7 @@ export function HerdrDocumentViewer({
       }
     }
 
-    setLoading(true);
+    if (!isDirectMedia) setLoading(true);
     setError(null);
     try {
       const query = new URLSearchParams({
@@ -121,7 +135,7 @@ export function HerdrDocumentViewer({
       if (doc.kind === "file") {
         const res = fetchFileImpl
           ? await fetchFileImpl({ cwd: doc.cwd, path: doc.path, machine: doc.machine })
-          : ((await api(`/api/external-agents/fs/file?${query.toString()}`, { background: true })) as Partial<HerdrFileContentResponse> & { text?: string } | string);
+          : ((await api(`/api/external-agents/fs/file?${query.toString()}`, { background: true })) as ExtendedFileResponse | string);
         const next: CachedDocPayload = typeof res === "string"
           ? { text: res, binary: false, truncated: false }
           : {
@@ -129,13 +143,14 @@ export function HerdrDocumentViewer({
               binary: Boolean(res?.binary),
               truncated: Boolean(res?.truncated),
               ...(typeof res?.size === "number" ? { size: res.size } : {}),
+              ...(typeof res?.mimeType === "string" ? { mimeType: res.mimeType } : {}),
             };
         rememberDocPayload(doc.id, next);
         setPayload(next);
       } else {
         const res = fetchDiffImpl
           ? await fetchDiffImpl({ cwd: doc.cwd, path: doc.path, machine: doc.machine })
-          : ((await api(`/api/external-agents/git/diff?${query.toString()}`, { background: true })) as Partial<HerdrGitDiffResponse> & { text?: string } | string);
+          : ((await api(`/api/external-agents/git/diff?${query.toString()}`, { background: true })) as (Partial<HerdrGitDiffResponse> & { text?: string }) | string);
         const next: CachedDocPayload = typeof res === "string"
           ? { text: res, binary: false, truncated: false }
           : {
@@ -149,37 +164,52 @@ export function HerdrDocumentViewer({
         setPayload(next);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("files.failed"));
+      if (!isDirectMedia) setError(err instanceof Error ? err.message : t("files.failed"));
     } finally {
       setLoading(false);
     }
-  }, [doc.id, doc.kind, doc.cwd, doc.path, doc.machine, initialContent, fetchFileImpl, fetchDiffImpl]);
+  }, [doc.id, doc.kind, doc.cwd, doc.path, doc.machine, initialContent, isDirectMedia, fetchFileImpl, fetchDiffImpl]);
 
   useEffect(() => {
-    setMarkdownView(defaultMarkdownView);
+    setViewMode(defaultMarkdownView);
     void loadDocument(false);
   }, [doc.id, defaultMarkdownView, loadDocument]);
 
+  const previewKind = useMemo(
+    () => detectRichPreviewKind(doc.path, payload?.mimeType),
+    [doc.path, payload?.mimeType],
+  );
+  const mediaPreview = doc.kind === "file" && isBinaryMediaPreviewKind(previewKind);
+  const canToggleSource = doc.kind === "file" && !payload?.binary && supportsRichSourceToggle(previewKind);
+
+  const rawUrl = useMemo(() => {
+    const base = buildRawFileUrl(doc.cwd, doc.path, doc.machine);
+    return rawEpoch > 0 ? `${base}&v=${rawEpoch}` : base;
+  }, [doc.cwd, doc.path, doc.machine, rawEpoch]);
+
   const content = payload?.text ?? "";
-  const isBinary = Boolean(payload?.binary);
-  const { state: copyState, copy } = useCopyFeedback(content);
+  const isUnhandledBinary = Boolean(payload?.binary) && !mediaPreview;
+  const { state: copyState, copy } = useCopyFeedback(content || doc.path);
 
   const segments = useMemo(() => splitPathSegments(doc.path), [doc.path]);
   const sourceLines = useMemo(
-    () => (doc.kind === "file" && !isBinary ? content.replace(/\r\n/g, "\n").split("\n") : []),
-    [doc.kind, isBinary, content],
+    () => (doc.kind === "file" && !mediaPreview && !isUnhandledBinary ? content.replace(/\r\n/g, "\n").split("\n") : []),
+    [doc.kind, mediaPreview, isUnhandledBinary, content],
   );
   const diffRows = useMemo(
-    () => (doc.kind === "diff" && !isBinary ? parseUnifiedDiffRows(content) : []),
-    [doc.kind, isBinary, content],
+    () => (doc.kind === "diff" && !isUnhandledBinary ? parseUnifiedDiffRows(content) : []),
+    [doc.kind, isUnhandledBinary, content],
   );
 
   const additions = payload?.additions ?? doc.additions ?? diffRows.filter((r) => r.kind === "add").length;
   const deletions = payload?.deletions ?? doc.deletions ?? diffRows.filter((r) => r.kind === "del").length;
   const lineCount = sourceLines.length;
+  const sizeBadge = formatByteSize(payload?.size);
 
   const isZh = activeLocale().toLowerCase().startsWith("zh");
-  const previewLabel = isZh ? "预览" : "Preview";
+  const renderedLabel = previewKind === "csv" || previewKind === "tsv"
+    ? (isZh ? "表格" : "Table")
+    : (isZh ? "预览" : "Preview");
   const sourceLabel = isZh ? "源码" : "Source";
   const splitLabel = isZh ? "在终端旁分屏查看" : "Split beside terminal";
 
@@ -187,15 +217,17 @@ export function HerdrDocumentViewer({
     <section
       data-testid="herdr-document-viewer"
       data-doc-kind={doc.kind}
+      data-preview-kind={doc.kind === "file" ? previewKind : "diff"}
       aria-label={doc.title || doc.path}
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-app text-ink", className)}
     >
-      {/* Document Workbench Header */}
       <header className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-hairline bg-panel px-3.5">
         <div className="flex min-w-0 items-center gap-2">
           {doc.kind === "diff" ? (
             <GitCompareArrows size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-          ) : isMarkdown ? (
+          ) : previewKind === "image" || previewKind === "svg" ? (
+            <FileImage size={14} aria-hidden="true" className="shrink-0 text-accent" />
+          ) : previewKind === "markdown" || previewKind === "pdf" ? (
             <FileText size={14} aria-hidden="true" className="shrink-0 text-accent" />
           ) : (
             <FileCode size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
@@ -220,8 +252,14 @@ export function HerdrDocumentViewer({
                 {deletions > 0 && <span className="text-danger">-{deletions}</span>}
               </span>
             )
+          ) : mediaPreview ? (
+            sizeBadge && (
+              <span className="hidden shrink-0 text-[11px] leading-4 tabular-nums text-ink-tertiary sm:inline">
+                {sizeBadge}
+              </span>
+            )
           ) : (
-            payload && !isBinary && (
+            payload && !isUnhandledBinary && (
               <span className="hidden shrink-0 text-[11px] leading-4 tabular-nums text-ink-tertiary sm:inline">
                 {lineCount === 1 ? t("code.lineOne") : t("code.lines", { count: lineCount })}
               </span>
@@ -230,26 +268,26 @@ export function HerdrDocumentViewer({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {isMarkdown && !isBinary && (
-            <div role="group" aria-label="Markdown view mode" className="me-1 inline-flex h-6 items-center rounded-md bg-inset p-0.5 text-[12px] leading-4">
+          {canToggleSource && (
+            <div role="group" aria-label="Document view mode" className="me-1 inline-flex h-6 items-center rounded-md bg-inset p-0.5 text-[12px] leading-4">
               <button
                 type="button"
-                aria-pressed={markdownView === "rendered"}
-                onClick={() => setMarkdownView("rendered")}
+                aria-pressed={viewMode === "rendered"}
+                onClick={() => setViewMode("rendered")}
                 className={cn(
                   "rounded-md px-2 py-0.5 transition-colors duration-[120ms] motion-reduce:transition-none",
-                  markdownView === "rendered" ? "bg-app font-medium text-ink" : "text-ink-secondary hover:text-ink",
+                  viewMode === "rendered" ? "bg-app font-medium text-ink" : "text-ink-secondary hover:text-ink",
                 )}
               >
-                {previewLabel}
+                {renderedLabel}
               </button>
               <button
                 type="button"
-                aria-pressed={markdownView === "source"}
-                onClick={() => setMarkdownView("source")}
+                aria-pressed={viewMode === "source"}
+                onClick={() => setViewMode("source")}
                 className={cn(
                   "rounded-md px-2 py-0.5 transition-colors duration-[120ms] motion-reduce:transition-none",
-                  markdownView === "source" ? "bg-app font-medium text-ink" : "text-ink-secondary hover:text-ink",
+                  viewMode === "source" ? "bg-app font-medium text-ink" : "text-ink-secondary hover:text-ink",
                 )}
               >
                 {sourceLabel}
@@ -257,20 +295,22 @@ export function HerdrDocumentViewer({
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={!content || isBinary}
-            onClick={copy}
-            aria-label={copyState === "copied" ? t("code.copied") : t("code.copy")}
-            title={copyState === "copied" ? t("code.copied") : t("code.copy")}
-            className="ui-icon-button size-6 min-h-0 rounded-md p-1"
-          >
-            {copyState === "copied" ? (
-              <Check size={13} aria-hidden="true" className="text-success" />
-            ) : (
-              <Copy size={13} aria-hidden="true" />
-            )}
-          </button>
+          {!mediaPreview && (
+            <button
+              type="button"
+              disabled={!content || isUnhandledBinary}
+              onClick={copy}
+              aria-label={copyState === "copied" ? t("code.copied") : t("code.copy")}
+              title={copyState === "copied" ? t("code.copied") : t("code.copy")}
+              className="ui-icon-button size-6 min-h-0 rounded-md p-1"
+            >
+              {copyState === "copied" ? (
+                <Check size={13} aria-hidden="true" className="text-success" />
+              ) : (
+                <Copy size={13} aria-hidden="true" />
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -307,8 +347,7 @@ export function HerdrDocumentViewer({
         </div>
       </header>
 
-      {/* Document Workbench Body */}
-      <div className="min-h-0 flex-1 overflow-auto bg-app">
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-app">
         {error ? (
           <div className="mx-auto my-8 flex max-w-md flex-col items-center gap-3 px-6 text-center">
             <div role="alert" className="flex items-center gap-2 rounded-xl bg-danger/10 px-3.5 py-2 text-[13px] leading-[18px] text-danger">
@@ -319,11 +358,19 @@ export function HerdrDocumentViewer({
               {t("common.tryAgain")}
             </button>
           </div>
+        ) : mediaPreview ? (
+          <HerdrRichPreview
+            kind={previewKind}
+            title={doc.title || doc.path}
+            rawUrl={rawUrl}
+            content={content}
+            byteSize={payload?.size}
+          />
         ) : loading && !payload ? (
           <div className="flex h-full items-center justify-center p-6 text-[13px] leading-[18px] text-ink-tertiary">
             {t("common.checking")}
           </div>
-        ) : isBinary ? (
+        ) : isUnhandledBinary ? (
           <div className="flex h-full items-center justify-center p-6 text-[13px] leading-[18px] text-ink-tertiary">
             Binary {doc.kind === "diff" ? "diff" : "file"}
           </div>
@@ -341,8 +388,7 @@ export function HerdrDocumentViewer({
                     "flex whitespace-pre px-3",
                     row.kind === "add" && "bg-success/10",
                     row.kind === "del" && "bg-danger/10",
-                    row.kind === "hunk" && "bg-raised/70 py-0.5 text-ink-tertiary",
-                    row.kind === "meta" && "text-ink-tertiary",
+                    row.kind === "hunk" && "bg-raised/70 py-1 text-[12px] text-ink-tertiary",
                     row.kind === "ctx" && "text-ink-secondary",
                   )}
                 >
@@ -366,13 +412,14 @@ export function HerdrDocumentViewer({
               ))}
             </div>
           )
-        ) : isMarkdown && markdownView === "rendered" ? (
-          <article
-            data-testid="herdr-doc-markdown"
-            className={cn("mx-auto w-full max-w-[860px] px-8 py-6 max-md:px-4 text-ink", SIMPLE_BUBBLE_TEXT)}
-          >
-            <ChatMarkdown text={content} />
-          </article>
+        ) : canToggleSource && viewMode === "rendered" ? (
+          <HerdrRichPreview
+            kind={previewKind}
+            title={doc.title || doc.path}
+            rawUrl={rawUrl}
+            content={content}
+            byteSize={payload?.size}
+          />
         ) : (
           <div dir="ltr" data-testid="herdr-doc-source" className="min-w-fit py-3 font-mono text-[13px] leading-5">
             {sourceLines.map((line, idx) => (

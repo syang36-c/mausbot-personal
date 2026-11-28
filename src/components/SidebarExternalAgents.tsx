@@ -1,5 +1,17 @@
-import { useEffect, useMemo, useState, type MouseEvent } from "react";
-import { ChevronRight, Monitor, Plus, Server, X } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
+import {
+  ChevronRight,
+  FolderOpen,
+  Monitor,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Server,
+  Terminal,
+  Trash2,
+  X,
+} from "lucide-react";
+import { createPortal } from "react-dom";
 import {
   AgentBrandIcon,
   AgentStatusRing,
@@ -12,23 +24,23 @@ import {
 import { cn } from "@/lib/cn";
 import {
   aggregateAgentsStatus,
-  clearWorkspaceSelection,
   compactSidebarRowTitle,
   compareExternalAgents,
   filterWorkspaceSidebarAgents,
   formatAgentDisplay,
   formatRelativeAge,
-  hasWorkspaceSelection,
+  groupWorkspaceAgentsByStatus,
   normalizeWorkspaceMachineBucket,
   projectFolderForAgent,
+  removeExternalAgentOptimistically,
+  removeWorkspaceSpace,
   resolveSpaceForAgent,
   selectExternalAgent,
   selectWorkspaceSpace,
-  setSidebarWorkspaceMode,
+  upsertWorkspaceSpace,
   useExternalAgentsStore,
   useSelectedExternalAgentId,
   useSelectedWorkspaceSpaceId,
-  useSidebarWorkspaceMode,
   type SidebarWorkspaceMode,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
@@ -37,10 +49,21 @@ import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { closeInbox } from "@/state/inbox";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import type { ExternalAgentRecord } from "../../shared/external-agents";
-import type { HerdrSpace } from "../../shared/herdr-workspace-types";
+import type {
+  ExternalAgentRecord,
+  ExternalAgentSpawnResult,
+} from "../../shared/external-agents";
+import {
+  collectHerdrLeafPanes,
+  removeHerdrPane,
+  type HerdrLeafPane,
+  type HerdrSpace,
+  type HerdrTab,
+} from "../../shared/herdr-workspace-types";
 import { rowSelectedSurface } from "./SidebarRowMarkers";
 import { SIMPLE_ROW_FOCUS } from "./SidebarSimpleTop";
+
+export { SidebarWorkspaceModeBar } from "@/components/herdr/SidebarWorkspaceModeBar";
 
 function WslGridMark({ className }: { className?: string }) {
   return (
@@ -54,103 +77,9 @@ function WslGridMark({ className }: { className?: string }) {
 }
 
 /**
- * F-Pattern 2-tab mode switcher (`机器人 | 工作区`) placed directly below pinned Chief `MausBot`.
- */
-export function SidebarWorkspaceModeBar({
-  density,
-  query,
-}: {
-  density: SidebarDensity;
-  query: string;
-}) {
-  const mode = useSidebarWorkspaceMode();
-  const { agents, spaces, available } = useExternalAgentsStore();
-  const dispatch = useStoreDispatch();
-  const isChatView = useStoreSelector((s) => s.activeView === "chat");
-
-  if (density === "icons" || query.trim()) return null;
-  if (!available && mode === "bots") return null;
-
-  const openWorkspaceAgents = filterWorkspaceSidebarAgents(agents, spaces, null);
-  const overallStatus = aggregateAgentsStatus(openWorkspaceAgents);
-  const workspaceCount = openWorkspaceAgents.length || spaces.length;
-
-  const handleSelectBots = () => {
-    clearWorkspaceSelection();
-    setSidebarWorkspaceMode("bots");
-  };
-
-  const handleSelectWorkspace = () => {
-    if (!isChatView) dispatch({ type: "showChat" });
-    closeInbox();
-    setSidebarWorkspaceMode("workspace");
-    if (!hasWorkspaceSelection()) {
-      const firstSpace = spaces[0];
-      if (firstSpace) {
-        const match = openWorkspaceAgents.find(
-          (a) => resolveSpaceForAgent(a, spaces)?.id === firstSpace.id,
-        );
-        selectWorkspaceSpace(firstSpace.id, match?.id ?? null);
-      } else if (openWorkspaceAgents[0]) {
-        selectExternalAgent(openWorkspaceAgents[0].id);
-      }
-    }
-  };
-
-  return (
-    <div className="sticky top-0 z-20 -mx-1 mb-1 bg-panel/95 px-2.5 py-1 backdrop-blur-md max-md:bg-app/95">
-      <div
-        role="tablist"
-        aria-label={t("externalAgents.mode.aria")}
-        className="grid grid-cols-2 gap-0.5 rounded-lg border border-hairline/60 bg-raised/60 p-0.5"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "bots"}
-          onClick={handleSelectBots}
-          className={cn(
-            "flex h-7 items-center justify-center rounded-[6px] px-2 text-[12px] font-medium transition-colors",
-            SIMPLE_ROW_FOCUS,
-            mode === "bots"
-              ? "bg-card text-ink shadow-2xs"
-              : "text-ink-secondary hover:text-ink",
-          )}
-        >
-          <span className="truncate">{t("externalAgents.mode.bots")}</span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "workspace"}
-          onClick={handleSelectWorkspace}
-          className={cn(
-            "flex h-7 items-center justify-center gap-1.5 rounded-[6px] px-2 text-[12px] font-medium transition-colors",
-            SIMPLE_ROW_FOCUS,
-            mode === "workspace"
-              ? "bg-card text-ink shadow-2xs"
-              : "text-ink-secondary hover:text-ink",
-          )}
-        >
-          <span className="truncate">{t("externalAgents.mode.workspace")}</span>
-          {overallStatus.attention === "blocked" ? (
-            <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
-          ) : overallStatus.attention === "working" ? (
-            <span className="size-1.5 shrink-0 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-          ) : workspaceCount > 0 ? (
-            <span className="rounded-full bg-raised px-1.5 text-[10px] font-medium leading-4 text-ink-tertiary tabular-nums">
-              {workspaceCount}
-            </span>
-          ) : null}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Herdr 2-Section Workspace Sidebar (`Spaces` terminal workspaces by Machine + active `Agents` grouped by Space).
+ * Herdr Workspace Sidebar (`[工作区]` mode):
+ * 1. Top Section: Status-grouped `Agents` (`工作中` at top, `暂停中` below — NO folder clutter, deleted terminals never appear).
+ * 2. Bottom Section: `Spaces` terminal workspaces (`🖥 这台电脑`, `⊞ wsl`, SSH) with Rename / Reveal / Delete / New Shell menu.
  */
 export function SidebarExternalAgents({
   density,
@@ -171,8 +100,11 @@ export function SidebarExternalAgents({
   const selectedSpaceId = useSelectedWorkspaceSpaceId();
 
   const [spawnPresets, setSpawnPresets] = useState<SpawnDialogPresets | null>(null);
-  const [collapsedAgentGroups, setCollapsedAgentGroups] = useState<Record<string, boolean>>({});
+  const [pausedCollapsed, setPausedCollapsed] = useState(false);
   const [closingAgentId, setClosingAgentId] = useState<string | null>(null);
+  const [spaceMenu, setSpaceMenu] = useState<{ space: HerdrSpace; x: number; y: number } | null>(null);
+  const [renamingSpaceId, setRenamingSpaceId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string>("");
   const [, setClockTick] = useState(0);
 
   const q = query.trim().toLowerCase();
@@ -186,16 +118,35 @@ export function SidebarExternalAgents({
     return () => clearInterval(timer);
   }, [available, visibleInSidebar]);
 
-  // Strictly filter workspace sidebar agents: ONLY un-deleted workspace terminals + actively running/blocked sessions!
+  useEffect(() => {
+    if (!spaceMenu) return;
+    const close = () => setSpaceMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [spaceMenu]);
+
   const openWorkspaceAgents = useMemo(() => {
     const filtered = isSearchMode
       ? agents.filter((a) => {
+          if (a.attention === "finished") return false;
           const hay = `${a.title} ${a.space ?? ""} ${a.cwd ?? ""} ${a.workspace ?? ""} ${a.program} ${a.statusMessage ?? ""}`.toLowerCase();
           return hay.includes(q);
         })
       : filterWorkspaceSidebarAgents(agents, spaces, activeSelectedAgentId);
     return [...filtered].sort(compareExternalAgents);
   }, [agents, spaces, activeSelectedAgentId, isSearchMode, q]);
+
+  const statusBuckets = useMemo(
+    () => groupWorkspaceAgentsByStatus(openWorkspaceAgents),
+    [openWorkspaceAgents],
+  );
 
   const filteredSpaces = useMemo(() => {
     if (!q) return spaces;
@@ -222,25 +173,6 @@ export function SidebarExternalAgents({
     }
     return { winSpaces, wslSpaces, remotes: [...remoteMap.values()] };
   }, [filteredSpaces, machines]);
-
-  const liveGroups = useMemo(() => {
-    const grouped = new Map<string, { key: string; label: string; agents: ExternalAgentRecord[] }>();
-    for (const agent of openWorkspaceAgents) {
-      const matchedSpace = resolveSpaceForAgent(agent, spaces);
-      const label =
-        matchedSpace?.name ||
-        projectFolderForAgent(agent) ||
-        (agent.source === "agy-desktop" ? t("externalAgents.herdr.agyDesktop") : t("externalAgents.sidebar.scratchGroup"));
-      const key = matchedSpace ? `space:${matchedSpace.id}` : `group:${label}`;
-      const existing = grouped.get(key);
-      if (existing) {
-        existing.agents.push(agent);
-      } else {
-        grouped.set(key, { key, label, agents: [agent] });
-      }
-    }
-    return [...grouped.values()];
-  }, [openWorkspaceAgents, spaces]);
 
   if (!visibleInSidebar) return null;
   if (!available && !isSearchMode) return null;
@@ -285,17 +217,137 @@ export function SidebarExternalAgents({
     e.stopPropagation();
     if (closingAgentId) return;
     setClosingAgentId(agent.id);
+    removeExternalAgentOptimistically(agent.id);
     try {
+      // Strip closed terminal leaf from its Space tabs so it never lingers as a ghost
+      const ownerSpace = resolveSpaceForAgent(agent, spaces);
+      if (ownerSpace) {
+        const nextTabs: HerdrTab[] = [];
+        for (const tab of ownerSpace.tabs) {
+          const leaves = collectHerdrLeafPanes(tab.root);
+          const matchingLeaf = leaves.find(
+            (l) => l.agentId === agent.id || (Boolean(agent.terminalId) && l.terminalId === agent.terminalId),
+          );
+          if (!matchingLeaf) {
+            nextTabs.push(tab);
+          } else {
+            const prunedRoot = removeHerdrPane(tab.root, matchingLeaf.id);
+            if (prunedRoot) nextTabs.push({ ...tab, root: prunedRoot });
+          }
+        }
+        if (nextTabs.length !== ownerSpace.tabs.length || ownerSpace.tabs.some((t, i) => nextTabs[i] !== t)) {
+          upsertWorkspaceSpace({ ...ownerSpace, tabs: nextTabs });
+          void api(`/api/external-agents/spaces/${encodeURIComponent(ownerSpace.id)}`, {
+            method: "PUT",
+            body: JSON.stringify({ tabs: nextTabs }),
+            background: true,
+          }).catch(() => {});
+        }
+      }
       await api(`/api/external-agents/${encodeURIComponent(agent.id)}/close`, {
         method: "POST",
         body: "{}",
       });
-      if (selectedAgentId === agent.id) selectExternalAgent(null);
       await refresh();
     } catch {
-      // ignore transient close race
+      // ignore close race
     } finally {
       setClosingAgentId(null);
+    }
+  };
+
+  const handleSpawnShellInSpace = async (space: HerdrSpace) => {
+    setSpaceMenu(null);
+    try {
+      const created = (await api("/api/external-agents/spawn", {
+        method: "POST",
+        body: JSON.stringify({
+          ...(space.machine === "wsl" || space.machine === "win32"
+            ? { machine: space.machine }
+            : { machine: "wsl", on: space.machine }),
+          program: "shell",
+          ...(space.cwd && space.cwd !== "~" ? { cwd: space.cwd } : {}),
+          space: space.id,
+          keep: true,
+        }),
+      })) as ExternalAgentSpawnResult;
+      if (created?.agent) {
+        const newLeaf: HerdrLeafPane = {
+          kind: "leaf",
+          id: `pane-${Date.now().toString(36)}`,
+          terminalId: created.agent.terminalId,
+          agentId: created.agent.id,
+          viewMode: "terminal",
+        };
+        const newTab: HerdrTab = {
+          id: `tab-${Date.now().toString(36)}`,
+          title: created.agent.title || "Shell",
+          root: newLeaf,
+        };
+        const nextTabs = [...space.tabs, newTab];
+        const optimistic: HerdrSpace = { ...space, tabs: nextTabs, activeTabId: newTab.id };
+        upsertWorkspaceSpace(optimistic);
+        void api(`/api/external-agents/spaces/${encodeURIComponent(space.id)}`, {
+          method: "PUT",
+          body: JSON.stringify({ tabs: nextTabs, activeTabId: newTab.id }),
+          background: true,
+        }).catch(() => {});
+        await refresh();
+        ensureChatView();
+        selectWorkspaceSpace(space.id, created.agent.id);
+        onOpened?.();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCommitSpaceRename = async (space: HerdrSpace, e?: FormEvent) => {
+    e?.preventDefault();
+    const nextName = renameDraft.trim();
+    setRenamingSpaceId(null);
+    if (!nextName || nextName === space.name) return;
+    upsertWorkspaceSpace({ ...space, name: nextName, rawName: nextName });
+    try {
+      const res = (await api(`/api/external-agents/spaces/${encodeURIComponent(space.id)}`, {
+        method: "PUT",
+        body: JSON.stringify({ name: nextName }),
+      })) as { space?: HerdrSpace };
+      if (res?.space) upsertWorkspaceSpace(res.space);
+      await refresh();
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleRevealSpace = async (space: HerdrSpace) => {
+    setSpaceMenu(null);
+    try {
+      await api("/api/external-agents/fs/reveal", {
+        method: "POST",
+        body: JSON.stringify({ machine: space.machine, cwd: space.cwd || "~", path: "" }),
+      });
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeleteSpace = async (space: HerdrSpace) => {
+    setSpaceMenu(null);
+    for (const tab of space.tabs) {
+      for (const leaf of collectHerdrLeafPanes(tab.root)) {
+        if (leaf.agentId) removeExternalAgentOptimistically(leaf.agentId);
+        if (leaf.terminalId) removeExternalAgentOptimistically(`herdr:${leaf.terminalId.replace(/\//g, ":")}`);
+      }
+    }
+    removeWorkspaceSpace(space.id);
+    try {
+      await api(`/api/external-agents/spaces/${encodeURIComponent(space.id)}?closeTerminals=true`, {
+        method: "DELETE",
+      });
+      await refresh();
+    } catch {
+      // ignore
     }
   };
 
@@ -332,36 +384,83 @@ export function SidebarExternalAgents({
     );
     const spaceStatus = aggregateAgentsStatus(spaceAgents);
 
-    return (
-      <button
-        key={space.id}
-        type="button"
-        data-sidebar-space-id={space.id}
-        onClick={() => openSpace(space)}
-        title={space.cwd}
-        aria-current={active ? "page" : undefined}
-        className={cn(
-          "group flex min-h-7 w-full items-center gap-2 rounded-lg ps-5 pe-2.5 py-1 text-start text-[13px] transition-colors",
-          SIMPLE_ROW_FOCUS,
-          active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
-        )}
-      >
-        <SpaceBadge name={space.name} color={space.color} size="sm" />
-        <span dir="auto" className={cn("min-w-0 flex-1 truncate", active && "font-medium text-ink")}>
-          {space.name}
-        </span>
-        {space.detached && (
-          <span className="shrink-0 text-[10px] text-ink-tertiary">detached</span>
-        )}
-        {spaceStatus.hasActiveRing && (
-          <AgentStatusRing
-            attention={spaceStatus.attention}
-            unreadDone={spaceStatus.unreadDone}
-            size={13}
-            className="shrink-0"
+    if (renamingSpaceId === space.id) {
+      return (
+        <form
+          key={space.id}
+          onSubmit={(e) => void handleCommitSpaceRename(space, e)}
+          className="flex items-center gap-1.5 ps-5 pe-2 py-0.5"
+        >
+          <SpaceBadge name={renameDraft || space.name} color={space.color} size="sm" />
+          <input
+            type="text"
+            dir="auto"
+            autoFocus
+            value={renameDraft}
+            onChange={(e) => setRenameDraft(e.target.value)}
+            onBlur={() => void handleCommitSpaceRename(space)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setRenamingSpaceId(null);
+            }}
+            className="ui-field h-6 flex-1 px-1.5 text-[12.5px]"
           />
-        )}
-      </button>
+        </form>
+      );
+    }
+
+    return (
+      <div
+        key={space.id}
+        className="group relative flex items-center"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setSpaceMenu({ space, x: e.clientX, y: e.clientY });
+        }}
+      >
+        <button
+          type="button"
+          data-sidebar-space-id={space.id}
+          onClick={() => openSpace(space)}
+          title={space.cwd}
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            "flex min-h-7 w-full items-center gap-2 rounded-lg ps-5 pe-8 py-1 text-start text-[13px] transition-colors",
+            SIMPLE_ROW_FOCUS,
+            active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
+          )}
+        >
+          <SpaceBadge name={space.name} color={space.color} size="sm" />
+          <span dir="auto" className={cn("min-w-0 flex-1 truncate", active && "font-medium text-ink")}>
+            {space.name}
+          </span>
+          {space.detached && (
+            <span className="shrink-0 text-[10px] text-ink-tertiary">detached</span>
+          )}
+          {spaceStatus.hasActiveRing && (
+            <AgentStatusRing
+              attention={spaceStatus.attention}
+              unreadDone={spaceStatus.unreadDone}
+              size={13}
+              className="shrink-0"
+            />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            setSpaceMenu({ space, x: rect.left, y: rect.bottom + 4 });
+          }}
+          title={t("externalAgents.spaceMenu.more")}
+          aria-label={`${space.name} · ${t("externalAgents.spaceMenu.more")}`}
+          className="absolute end-1.5 flex size-5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+        >
+          <MoreHorizontal size={13} aria-hidden="true" />
+        </button>
+      </div>
     );
   };
 
@@ -370,12 +469,15 @@ export function SidebarExternalAgents({
     const info = formatAgentDisplay(agent, advanced);
     const title = compactSidebarRowTitle(agent, info.title);
     const age = formatRelativeAge(agent.updatedAt);
+    const matchedSpace = resolveSpaceForAgent(agent, spaces);
+    const contextLabel = matchedSpace?.name || projectFolderForAgent(agent);
     const machineText =
       agent.source === "agy-desktop"
         ? "agy"
         : normalizeWorkspaceMachineBucket(agent.machine) === "win32"
           ? "local"
           : String(agent.machine || "wsl");
+    const subtitle = [machineText, contextLabel, age].filter(Boolean).join(" · ");
     const canClose = agent.source === "herdr" && Boolean(agent.terminalId);
 
     return (
@@ -387,7 +489,7 @@ export function SidebarExternalAgents({
           onClick={() => openAgent(agent)}
           title={`${info.title}${info.subtitle ? ` — ${info.subtitle}` : ""}`}
           className={cn(
-            "flex min-h-9 w-full items-center gap-2 rounded-lg py-1 ps-4 text-start transition-colors",
+            "flex min-h-9 w-full items-center gap-2 rounded-lg py-1 ps-3 text-start transition-colors",
             canClose ? "pe-11" : "pe-2.5",
             SIMPLE_ROW_FOCUS,
             active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
@@ -399,7 +501,7 @@ export function SidebarExternalAgents({
               {title}
             </div>
             <div className="truncate text-[10.5px] leading-3.5 text-ink-tertiary tabular-nums">
-              {age ? `${machineText} · ${age}` : machineText}
+              {subtitle}
             </div>
           </div>
           <AgentStatusRing attention={agent.attention} unreadDone={agent.unreadDone} size={13} className="shrink-0" />
@@ -423,7 +525,66 @@ export function SidebarExternalAgents({
 
   return (
     <div className="flex flex-col gap-2 pt-1" data-herdr-sidebar="">
-      {/* SECTION 1: SPACES (Terminal Workspaces Only — win32 / wsl / SSH) */}
+      {/* SECTION 1 (TOP): STATUS-GROUPED AGENTS (工作中 -> 暂停中, NO folder clutter!) */}
+      <section aria-label={t("externalAgents.herdr.agents")} className="flex flex-col gap-0.5">
+        <div className="flex h-6 items-center justify-between px-2.5">
+          <span className="text-[11px] font-medium tracking-wide text-ink-tertiary">
+            {t("externalAgents.herdr.agents")}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSpawnPresets({ machine: "wsl", program: "shell" })}
+            title={t("externalAgents.startToggle")}
+            aria-label={t("externalAgents.startToggle")}
+            className="flex size-5 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
+          >
+            <Plus size={12} aria-hidden="true" />
+          </button>
+        </div>
+
+        {statusBuckets.working.length === 0 && statusBuckets.paused.length === 0 && (
+          <div className="px-3 py-2 text-[12px] text-ink-tertiary">
+            {t("externalAgents.emptyTitle")}
+          </div>
+        )}
+
+        {statusBuckets.working.length > 0 && (
+          <div className="flex flex-col gap-0.5">
+            <div className="flex h-5.5 items-center justify-between px-2.5 text-[11px] font-medium text-ink-secondary">
+              <span className="flex items-center gap-1.5">
+                <span className="size-1.5 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+                <span>{t("externalAgents.statusGroup.working")}</span>
+              </span>
+              <span className="text-[10px] text-ink-tertiary tabular-nums">{statusBuckets.working.length}</span>
+            </div>
+            {statusBuckets.working.map(renderAgentRow)}
+          </div>
+        )}
+
+        {statusBuckets.paused.length > 0 && (
+          <div className="mt-0.5 flex flex-col gap-0.5">
+            <button
+              type="button"
+              onClick={() => setPausedCollapsed((v) => !v)}
+              aria-expanded={!pausedCollapsed}
+              className="flex h-5.5 items-center gap-1 rounded-md px-2 text-start text-[11px] font-medium text-ink-secondary transition-colors hover:bg-raised/70 hover:text-ink"
+            >
+              <ChevronRight
+                size={11}
+                aria-hidden="true"
+                className={cn("shrink-0 text-ink-tertiary transition-transform duration-150", !pausedCollapsed && "rotate-90")}
+              />
+              <span className="min-w-0 flex-1 truncate">{t("externalAgents.statusGroup.paused")}</span>
+              <span className="text-[10px] text-ink-tertiary tabular-nums">{statusBuckets.paused.length}</span>
+            </button>
+            {!pausedCollapsed && statusBuckets.paused.map(renderAgentRow)}
+          </div>
+        )}
+      </section>
+
+      {!isSearchMode && <div className="mx-2 border-t border-hairline/50" />}
+
+      {/* SECTION 2 (BOTTOM): SPACES (Terminal Workspaces by Machine + Rename/Reveal/Delete) */}
       {!isSearchMode && (
         <section aria-label={t("externalAgents.herdr.spaces")} className="flex flex-col gap-0.5">
           <div className="flex h-6 items-center justify-between px-2.5">
@@ -432,7 +593,7 @@ export function SidebarExternalAgents({
             </span>
             <button
               type="button"
-              onClick={() => setSpawnPresets({ machine: "wsl", createSpaceOnly: true })}
+              onClick={() => setSpawnPresets({ machine: "wsl", program: "shell", createSpaceOnly: true })}
               title={t("externalAgents.herdr.newSpace")}
               aria-label={t("externalAgents.herdr.newSpace")}
               className="flex size-5 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
@@ -448,7 +609,7 @@ export function SidebarExternalAgents({
               <span className="min-w-0 flex-1 truncate font-medium">{t("externalAgents.herdr.thisComputer")}</span>
               <button
                 type="button"
-                onClick={() => setSpawnPresets({ machine: "win32", createSpaceOnly: true })}
+                onClick={() => setSpawnPresets({ machine: "win32", program: "shell", createSpaceOnly: true })}
                 title={t("externalAgents.herdr.newSpace")}
                 aria-label={`${t("externalAgents.herdr.thisComputer")} · ${t("externalAgents.herdr.newSpace")}`}
                 className="flex size-4.5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
@@ -470,7 +631,7 @@ export function SidebarExternalAgents({
               <span className="min-w-0 flex-1 truncate font-medium">wsl</span>
               <button
                 type="button"
-                onClick={() => setSpawnPresets({ machine: "wsl", createSpaceOnly: true })}
+                onClick={() => setSpawnPresets({ machine: "wsl", program: "shell", createSpaceOnly: true })}
                 title={t("externalAgents.herdr.newSpace")}
                 aria-label={`wsl · ${t("externalAgents.herdr.newSpace")}`}
                 className="flex size-4.5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
@@ -493,7 +654,7 @@ export function SidebarExternalAgents({
                 <span className="min-w-0 flex-1 truncate font-medium">{remote.name}</span>
                 <button
                   type="button"
-                  onClick={() => setSpawnPresets({ machine: remote.name, createSpaceOnly: true })}
+                  onClick={() => setSpawnPresets({ machine: remote.name, program: "shell", createSpaceOnly: true })}
                   title={t("externalAgents.herdr.newSpace")}
                   aria-label={`${remote.name} · ${t("externalAgents.herdr.newSpace")}`}
                   className="flex size-4.5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
@@ -512,7 +673,7 @@ export function SidebarExternalAgents({
           {/* + 添加机器 */}
           <button
             type="button"
-            onClick={() => setSpawnPresets({ machine: "wsl", addMachine: true })}
+            onClick={() => setSpawnPresets({ machine: "wsl", program: "shell", addMachine: true })}
             className="mt-0.5 flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-start text-[12px] text-ink-tertiary transition-colors hover:bg-raised hover:text-ink-secondary"
           >
             <Plus size={12} aria-hidden="true" />
@@ -521,56 +682,64 @@ export function SidebarExternalAgents({
         </section>
       )}
 
-      {!isSearchMode && <div className="mx-2 border-t border-hairline/50" />}
-
-      {/* SECTION 2: AGENTS (Un-deleted Workspace Terminals + Actively Running Desktop/CLI Sessions Only) */}
-      <section aria-label={t("externalAgents.herdr.agents")} className="flex flex-col gap-0.5">
-        <div className="flex h-6 items-center justify-between px-2.5">
-          <span className="text-[11px] font-medium tracking-wide text-ink-tertiary">
-            {t("externalAgents.herdr.agents")}
-          </span>
-          <button
-            type="button"
-            onClick={() => setSpawnPresets({ machine: "wsl" })}
-            title={t("externalAgents.startToggle")}
-            aria-label={t("externalAgents.startToggle")}
-            className="flex size-5 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
+      {/* Space Right-Click / More Actions Menu */}
+      {spaceMenu &&
+        createPortal(
+          <div
+            role="menu"
+            aria-label={spaceMenu.space.name}
+            style={{
+              left: Math.min(spaceMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 210),
+              top: Math.min(spaceMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 170),
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            className="fixed z-[80] min-w-[196px] rounded-xl border border-edge bg-card p-1 text-[12.5px] text-ink shadow-lg"
           >
-            <Plus size={12} aria-hidden="true" />
-          </button>
-        </div>
-
-        {liveGroups.length === 0 && (
-          <div className="px-3 py-3 text-[12px] text-ink-tertiary">
-            {t("externalAgents.emptyTitle")}
-          </div>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => void handleSpawnShellInSpace(spaceMenu.space)}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start hover:bg-raised"
+            >
+              <Terminal size={13} className="text-ink-secondary" aria-hidden="true" />
+              <span>{t("externalAgents.spaceMenu.newTerminal")}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const sp = spaceMenu.space;
+                setSpaceMenu(null);
+                setRenameDraft(sp.name);
+                setRenamingSpaceId(sp.id);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start hover:bg-raised"
+            >
+              <Pencil size={13} className="text-ink-secondary" aria-hidden="true" />
+              <span>{t("externalAgents.spaceMenu.rename")}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => void handleRevealSpace(spaceMenu.space)}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start hover:bg-raised"
+            >
+              <FolderOpen size={13} className="text-ink-secondary" aria-hidden="true" />
+              <span>{t("externalAgents.spaceMenu.reveal")}</span>
+            </button>
+            <div className="my-1 border-t border-hairline/60" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => void handleDeleteSpace(spaceMenu.space)}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-danger hover:bg-danger/10"
+            >
+              <Trash2 size={13} aria-hidden="true" />
+              <span>{t("externalAgents.spaceMenu.delete")}</span>
+            </button>
+          </div>,
+          document.body,
         )}
-
-        {liveGroups.map((group) => {
-          const isCollapsed = Boolean(collapsedAgentGroups[group.key]);
-          return (
-            <div key={group.key} className="flex flex-col gap-0.5">
-              <button
-                type="button"
-                onClick={() =>
-                  setCollapsedAgentGroups((prev) => ({ ...prev, [group.key]: !prev[group.key] }))
-                }
-                aria-expanded={!isCollapsed}
-                className="flex h-6 items-center gap-1 rounded-md px-2 text-start text-[11px] font-medium text-ink-secondary transition-colors hover:bg-raised/70 hover:text-ink"
-              >
-                <ChevronRight
-                  size={11}
-                  aria-hidden="true"
-                  className={cn("shrink-0 text-ink-tertiary transition-transform duration-150", !isCollapsed && "rotate-90")}
-                />
-                <span dir="auto" className="min-w-0 flex-1 truncate">{group.label}</span>
-                <span className="text-[10px] text-ink-tertiary tabular-nums">{group.agents.length}</span>
-              </button>
-              {!isCollapsed && group.agents.map(renderAgentRow)}
-            </div>
-          );
-        })}
-      </section>
 
       {spawnPresets && (
         <SpawnExternalAgentDialog

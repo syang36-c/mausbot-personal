@@ -211,11 +211,29 @@ export function resolveSpaceForAgent(
 /**
  * Filters workspace sidebar agents to ONLY un-deleted workspace terminals + actively running/blocked desktop/CLI sessions.
  */
+const TOMBSTONE_TTL_MS = 15_000;
+const recentlyClosedAgentIds = new Map<string, number>();
+
+export function isExternalAgentTombstoned(agentId: string, nowMs = Date.now()): boolean {
+  const exp = recentlyClosedAgentIds.get(agentId);
+  if (exp === undefined) return false;
+  if (nowMs >= exp) {
+    recentlyClosedAgentIds.delete(agentId);
+    return false;
+  }
+  return true;
+}
+
+export function clearExternalAgentTombstonesForTests(): void {
+  recentlyClosedAgentIds.clear();
+}
+
 export function filterWorkspaceSidebarAgents(
   agents: readonly ExternalAgentRecord[],
   spaces: readonly HerdrSpace[],
   selectedAgentId?: string | null,
 ): ExternalAgentRecord[] {
+  const nowMs = Date.now();
   const mountedAgentIds = new Set<string>();
   const mountedTerminalIds = new Set<string>();
   for (const space of spaces) {
@@ -228,8 +246,9 @@ export function filterWorkspaceSidebarAgents(
   }
 
   return agents.filter((agent) => {
+    if (isExternalAgentTombstoned(agent.id, nowMs)) return false;
+    if (agent.attention === "finished") return false;
     if (agent.source === "herdr") {
-      if (agent.attention === "finished") return agent.id === selectedAgentId;
       const isMounted =
         spaces.length === 0 ||
         mountedAgentIds.has(agent.id) ||
@@ -237,8 +256,7 @@ export function filterWorkspaceSidebarAgents(
       return (
         isMounted ||
         agent.attention === "working" ||
-        agent.attention === "blocked" ||
-        agent.id === selectedAgentId
+        agent.attention === "blocked"
       );
     }
     return (
@@ -247,6 +265,51 @@ export function filterWorkspaceSidebarAgents(
       agent.id === selectedAgentId
     );
   });
+}
+
+export function groupWorkspaceAgentsByStatus(
+  agents: readonly ExternalAgentRecord[],
+): { working: ExternalAgentRecord[]; paused: ExternalAgentRecord[] } {
+  const working: ExternalAgentRecord[] = [];
+  const paused: ExternalAgentRecord[] = [];
+  for (const agent of agents) {
+    if (agent.attention === "finished") continue;
+    if (agent.attention === "working" || agent.attention === "blocked") {
+      working.push(agent);
+    } else {
+      paused.push(agent);
+    }
+  }
+  return { working, paused };
+}
+
+export interface DiscoveredProjectLocation {
+  key: string;
+  name: string;
+  cwd: string;
+  machine: string;
+}
+
+export function discoverKnownProjects(
+  spaces: readonly HerdrSpace[],
+  agents: readonly ExternalAgentRecord[],
+): DiscoveredProjectLocation[] {
+  const map = new Map<string, DiscoveredProjectLocation>();
+  const add = (machineRaw: string | undefined, cwdRaw: string | undefined, explicitName?: string) => {
+    const cwd = String(cwdRaw ?? "").trim().replace(/[\\/]+$/, "");
+    if (!cwd || cwd === "~" || /^\/home\/[^/]+$/.test(cwd) || /^[A-Za-z]:\\Users\\[^\\]+$/i.test(cwd) || /^\/mnt\/[a-z]\/Users\/[^/]+$/i.test(cwd)) {
+      return;
+    }
+    const machine = normalizeWorkspaceMachineBucket(machineRaw);
+    const key = `${machine}:${cwd}`;
+    if (map.has(key)) return;
+    const leaf = cwd.split(/[\\/]/).pop() || cwd;
+    const name = explicitName?.trim() && explicitName.trim() !== "~" ? explicitName.trim() : leaf;
+    map.set(key, { key, name, cwd, machine });
+  };
+  for (const sp of spaces) add(sp.machine, sp.cwd, sp.name);
+  for (const ag of agents) add(ag.machine, ag.cwd, projectFolderForAgent(ag) ?? undefined);
+  return [...map.values()];
 }
 
 export interface AggregatedWorkspaceStatus {
@@ -289,6 +352,9 @@ function readInitialMode(): SidebarWorkspaceMode {
   return "bots";
 }
 
+export type BotsSubFilter = "bots" | "agy" | "cli";
+let botsSubFilter: BotsSubFilter = "bots";
+let projectDialogRequest: { kind?: "bot" | "agy" | "codex" | "claude" | "shell"; cwd?: string; machine?: string; name?: string } | null = null;
 let sidebarWorkspaceMode: SidebarWorkspaceMode = readInitialMode();
 let selectedExternalAgentId: string | null = null;
 let selectedWorkspaceSpaceId: string | null = null;
@@ -309,6 +375,43 @@ export function setSidebarWorkspaceMode(mode: SidebarWorkspaceMode): void {
     if (typeof localStorage !== "undefined") localStorage.setItem(MODE_STORAGE_KEY, mode);
   } catch { /* ignore */ }
   emitSelectionChange();
+}
+
+export function getBotsSubFilter(): BotsSubFilter {
+  return botsSubFilter;
+}
+
+export function setBotsSubFilter(next: BotsSubFilter): void {
+  if (botsSubFilter === next) return;
+  botsSubFilter = next;
+  emitSelectionChange();
+}
+
+export function useBotsSubFilter(): BotsSubFilter {
+  return useSyncExternalStore(
+    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
+    () => botsSubFilter,
+    () => "bots",
+  );
+}
+
+export function openNewProjectSessionDialog(opts: { kind?: "bot" | "agy" | "codex" | "claude" | "shell"; cwd?: string; machine?: string; name?: string } = {}): void {
+  projectDialogRequest = { ...opts };
+  emitSelectionChange();
+}
+
+export function closeNewProjectSessionDialog(): void {
+  if (!projectDialogRequest) return;
+  projectDialogRequest = null;
+  emitSelectionChange();
+}
+
+export function useProjectSessionDialogRequest() {
+  return useSyncExternalStore(
+    (listener) => { selectionListeners.add(listener); return () => selectionListeners.delete(listener); },
+    () => projectDialogRequest,
+    () => null,
+  );
 }
 
 export function useSidebarWorkspaceMode(): SidebarWorkspaceMode {
@@ -471,6 +574,16 @@ export function upsertWorkspaceSpace(space: HerdrSpace): void {
   notify();
 }
 
+export function removeExternalAgentOptimistically(agentId: string): void {
+  recentlyClosedAgentIds.set(agentId, Date.now() + TOMBSTONE_TTL_MS);
+  if (selectedExternalAgentId === agentId) {
+    selectedExternalAgentId = null;
+    emitSelectionChange();
+  }
+  snapshot = { ...snapshot, agents: snapshot.agents.filter((a) => a.id !== agentId) };
+  notify();
+}
+
 export function removeWorkspaceSpace(spaceId: string): void {
   if (selectedWorkspaceSpaceId === spaceId) {
     selectedWorkspaceSpaceId = null;
@@ -494,9 +607,10 @@ async function fetchSnapshot(): Promise<void> {
           Boolean(res.herdrConnected) ||
           Boolean(res.agyConnected) ||
           snapshot.spaces.length > 0;
+        const filteredAgents = res.agents.filter((a) => !isExternalAgentTombstoned(a.id));
         snapshot = {
           ...snapshot,
-          agents: res.agents,
+          agents: filteredAgents,
           herdrConnected: Boolean(res.herdrConnected),
           agyConnected: Boolean(res.agyConnected),
           available,
@@ -528,7 +642,7 @@ function attachSharedSubscription() {
   void fetchSnapshot();
   unsubEvents = listenExternalAgentEvents((event) => {
     if (Array.isArray(event.agents)) {
-      snapshot = { ...snapshot, agents: event.agents, available: true, loading: false };
+      snapshot = { ...snapshot, agents: event.agents.filter((a) => !isExternalAgentTombstoned(a.id)), available: true, loading: false };
       notify();
       scheduleWorkspaceSpacesRefresh();
       return;
@@ -544,6 +658,7 @@ function attachSharedSubscription() {
     }
     if (event.agent) {
       const updated = event.agent;
+      if (isExternalAgentTombstoned(updated.id)) return;
       const idx = snapshot.agents.findIndex((a) => a.id === updated.id);
       const next =
         idx === -1

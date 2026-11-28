@@ -122,10 +122,41 @@ export interface HerdrDirectoryResponse {
 
 export interface HerdrFileContentResponse {
   path: string;
+  relativePath?: string;
+  absolutePath?: string;
+  mimeType?: string;
   content: string;
   size: number;
   binary: boolean;
   truncated: boolean;
+}
+
+export interface HerdrRawFileResponse {
+  buffer: Uint8Array;
+  mimeType: string;
+  size: number;
+  fileName: string;
+}
+
+export interface HerdrRevealResponse {
+  ok: boolean;
+  revealedPath: string;
+}
+
+export interface HerdrProjectSkillInfo {
+  name: string;
+  description: string;
+  text: string;
+}
+
+export interface HerdrProjectContextResponse {
+  cwd: string;
+  winPath: string;
+  name: string;
+  contextFiles: string[];
+  instructionText: string;
+  skills: HerdrProjectSkillInfo[];
+  hasMcpJson: boolean;
 }
 
 export interface HerdrGitChange {

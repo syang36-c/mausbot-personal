@@ -264,15 +264,16 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
 
   // External sub-agents fleet & Herdr workspace: list, SSE, PTY stream, spaces, files, git, spawn, steer, close.
   { method: "GET", path: /^\/api\/external-agents$/ },
-  { method: "GET", path: /^\/api\/external-agents\/(?:events|machines|templates|spaces)$/ },
-  { method: "GET", path: /^\/api\/external-agents\/fs\/(?:tree|file)$/ },
+  { method: "GET", path: /^\/api\/external-agents\/(?:events|machines|templates|spaces|project-context)$/ },
+  { method: "GET", path: /^\/api\/external-agents\/fs\/(?:tree|file|raw)$/ },
+  { method: "POST", path: /^\/api\/external-agents\/fs\/reveal$/ },
   { method: "GET", path: /^\/api\/external-agents\/git\/(?:changes|diff)$/ },
   { method: "POST", path: /^\/api\/external-agents\/(?:spawn|prune|machines|spaces)$/ },
   { method: "POST", path: /^\/api\/external-agents\/git\/worktree$/ },
   { method: "PUT", path: /^\/api\/external-agents\/spaces\/[\w.:-]+$/ },
   { method: "PATCH", path: /^\/api\/external-agents\/spaces\/[\w.:-]+$/ },
   { method: "DELETE", path: /^\/api\/external-agents\/spaces\/[\w.:-]+$/ },
-  { method: "GET", path: /^\/api\/external-agents\/(?!events$|spawn$|machines$|templates$|prune$|spaces$|fs$|git$)(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+$/ },
+  { method: "GET", path: /^\/api\/external-agents\/(?!events$|spawn$|machines$|templates$|prune$|spaces$|project-context$|fs$|git$)(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+$/ },
   { method: "GET", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:screen|pty-stream)$/ },
   { method: "POST", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:send|keys|interrupt|seen|adopt|close|resize|label)$/ },
 ];

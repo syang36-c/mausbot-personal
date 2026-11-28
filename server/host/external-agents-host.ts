@@ -81,6 +81,9 @@ export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markS
   createWorktreeSpace: HerdrWorkspaceHost["createWorktreeSpace"];
   listDirectory: HerdrWorkspaceHost["listDirectory"];
   readFileContent: HerdrWorkspaceHost["readFileContent"];
+  readRawFile: HerdrWorkspaceHost["readRawFile"];
+  revealInExplorer: HerdrWorkspaceHost["revealInExplorer"];
+  inspectProjectContext: HerdrWorkspaceHost["inspectProjectContext"];
   getGitChanges: HerdrWorkspaceHost["getGitChanges"];
   getGitDiff: HerdrWorkspaceHost["getGitDiff"];
   start(): Promise<void>;
@@ -608,6 +611,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     createWorktreeSpace: async (req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const out = await workspace.createWorktreeSpace(req); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return out; },
     listDirectory: async (opts) => { await ensureStarted(); return workspace.listDirectory(opts); },
     readFileContent: async (opts) => { await ensureStarted(); return workspace.readFileContent(opts); },
+    readRawFile: async (opts) => { await ensureStarted(); return workspace.readRawFile(opts); },
+    revealInExplorer: async (opts) => { await ensureStarted(); return workspace.revealInExplorer(opts); },
+    inspectProjectContext: async (opts) => { await ensureStarted(); return workspace.inspectProjectContext(opts); },
     getGitChanges: async (opts) => { await ensureStarted(); return workspace.getGitChanges(opts); },
     getGitDiff: async (opts) => { await ensureStarted(); return workspace.getGitDiff(opts); },
     subscribe: (listener) => {

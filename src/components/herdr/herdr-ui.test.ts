@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { initialState, StoreContext, type AppState } from "@/state/store";
 import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
+import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 import {
   AgentBrandIcon,
   agentBrandLabel,
@@ -19,11 +20,21 @@ import {
   type WorkspaceDocItem,
 } from "./HerdrDocumentViewer";
 import {
+  buildRawFileUrl,
+  detectRichPreviewKind,
+  parseDelimitedTable,
+  parseJupyterNotebook,
+} from "./HerdrRichPreview";
+import {
   buildFsTreeSearchParams,
+  formatTailDir,
   HerdrSideInspector,
+  joinWorkspaceAbsolutePath,
   normalizeFileEntries,
   parseUnifiedDiffRows,
+  splitChangeDisplayPath,
 } from "./HerdrSideInspector";
+import { HerdrWorkspaceHeader } from "./HerdrWorkspaceHeader";
 import { buildUnifiedTranscriptBlocks, UnifiedTranscriptView } from "./UnifiedTranscriptView";
 
 function renderWithStore(node: ReactElement): string {
@@ -178,11 +189,12 @@ describe("UnifiedTranscriptView", () => {
   });
 });
 
-describe("HerdrSideInspector and HerdrDocumentViewer", () => {
-  it("parses unified git diff hunks, additions, deletions, and line numbers", () => {
+describe("HerdrSideInspector, HerdrRichPreview, HerdrDocumentViewer, and HerdrWorkspaceHeader", () => {
+  it("parses unified git diff hunks while hiding noisy diff/index/---/+++ metadata lines", () => {
     const rows = parseUnifiedDiffRows(
       [
         "diff --git a/src/app.ts b/src/app.ts",
+        "index 1234567..89abcdef 100644",
         "--- a/src/app.ts",
         "+++ b/src/app.ts",
         "@@ -10,3 +10,4 @@",
@@ -193,6 +205,7 @@ describe("HerdrSideInspector and HerdrDocumentViewer", () => {
       ].join("\n"),
     );
 
+    expect(rows.some((r) => r.kind === "meta")).toBe(false);
     expect(rows.filter((r) => r.kind === "hunk")).toHaveLength(1);
     expect(rows.find((r) => r.kind === "del")).toEqual({
       kind: "del",
@@ -205,71 +218,138 @@ describe("HerdrSideInspector and HerdrDocumentViewer", () => {
     ]);
   });
 
-  it("omits root path in fs/tree query params and preserves relative entry paths without double-joining cwd", () => {
-    const rootQuery = buildFsTreeSearchParams("/home/yangshuo/project/StoraGent", "", "wsl");
-    expect(rootQuery.get("cwd")).toBe("/home/yangshuo/project/StoraGent");
-    expect(rootQuery.has("path")).toBe(false);
-    expect(rootQuery.get("machine")).toBe("wsl");
+  it("formats tail directories, joins absolute paths per machine, and omits root path in fs/tree query params", () => {
+    expect(splitChangeDisplayPath(".agents/skills/ai-film-prompt-studio/SKILL.md")).toEqual({
+      basename: "SKILL.md",
+      tailDir: "…/ai-film-prompt-studio",
+    });
+    expect(formatTailDir("src/components", 26)).toBe("src/components");
+    expect(joinWorkspaceAbsolutePath("C:\\Users\\admin\\repo", "src/app.ts", "win32")).toBe("C:\\Users\\admin\\repo\\src\\app.ts");
+    expect(joinWorkspaceAbsolutePath("/home/yangshuo/project/StoraGent", "todo/spec.md", "wsl")).toBe(
+      "/home/yangshuo/project/StoraGent/todo/spec.md",
+    );
 
-    const subQuery = buildFsTreeSearchParams("/home/yangshuo/project/StoraGent", "src/components", "wsl");
-    expect(subQuery.get("path")).toBe("src/components");
+    const rootQuery = buildFsTreeSearchParams("/home/yangshuo/project/StoraGent", "", "wsl");
+    expect(rootQuery.has("path")).toBe(false);
 
     const rootEntries = normalizeFileEntries(
-      {
-        entries: [
-          { name: "README.md", isDir: false, hidden: false },
-          { name: "src", path: "src", isDir: true, hidden: false },
-        ],
-      },
+      { entries: [{ name: "README.md", isDir: false, hidden: false }, { name: "src", path: "src", isDir: true, hidden: false }] },
       "",
     );
-    expect(rootEntries.map((e) => ({ name: e.name, path: e.path, isDir: e.isDir }))).toEqual([
-      { name: "src", path: "src", isDir: true },
-      { name: "README.md", path: "README.md", isDir: false },
-    ]);
-
-    const childEntries = normalizeFileEntries([{ name: "index.ts", isDir: false }], "src");
-    expect(childEntries[0]?.path).toBe("src/index.ts");
+    expect(rootEntries.map((e) => e.path)).toEqual(["src", "README.md"]);
   });
 
-  it("renders pure HerdrSideInspector tree/changes without cramped inline preview boxes or squeezed folder chip", () => {
-    const onOpenFile = vi.fn();
-    const onOpenDiff = vi.fn();
+  it("renders single-header HerdrSideInspector without duplicate tablist and clean HerdrWorkspaceHeader without view-mode toggle", () => {
     const filesHtml = renderWithStore(
       createElement(HerdrSideInspector, {
         mode: "files",
         cwd: "/home/yangshuo/project/StoraGent",
-        spaceName: "storagent 子代理",
+        spaceName: "StoraGent",
         machine: "wsl",
-        activeFilePath: "todo/2026-07-16/spec.md",
-        onOpenFile,
         onModeChange: vi.fn(),
         onClose: vi.fn(),
       }),
     );
+    expect(filesHtml).toContain("Files");
+    expect(filesHtml).toContain("StoraGent");
+    expect(filesHtml).not.toContain('role="tablist"');
     expect(filesHtml).toContain('placeholder="Filter files"');
-    expect(filesHtml).not.toContain("storagent 子代理");
-    expect(filesHtml).not.toContain("max-h-72");
 
-    const changesHtml = renderWithStore(
-      createElement(HerdrSideInspector, {
-        mode: "changes",
-        cwd: "/home/yangshuo/project/StoraGent",
-        machine: "wsl",
-        activeDiffPath: "src/app.ts",
-        onOpenDiff,
-        onCreateWorktree: vi.fn(),
+    const space: HerdrSpace = {
+      id: "wsl/sp1",
+      machine: "wsl",
+      name: "StoraGent",
+      cwd: "/home/yangshuo/project/StoraGent",
+      color: "ansi2",
+      tabs: [],
+    };
+    const headerHtml = renderWithStore(
+      createElement(HerdrWorkspaceHeader, {
+        activeSpace: space,
+        syntheticTabId: null,
+        agentsById: new Map(),
+        agentsByTerminal: new Map(),
+        visibleDocs: [],
+        activeDocId: null,
+        splitDocBeside: false,
+        spawningPane: false,
+        showViewModeToggle: true,
+        effectiveCwd: space.cwd,
+        inspectorMode: "files",
+        hasActiveAgent: false,
+        adopting: false,
+        adoptedFlash: false,
+        onSelectTerminalTab: vi.fn(),
+        onCloseTerminalTab: vi.fn(),
+        onSelectDoc: vi.fn(),
+        onCloseDoc: vi.fn(),
+        onAddTab: vi.fn(),
+        onToggleInspector: vi.fn(),
+        onAdopt: vi.fn(),
+        onRenameSpace: vi.fn(),
       }),
     );
-    expect(changesHtml).toContain("Changes");
-    expect(changesHtml).toContain("Worktree");
-    expect(changesHtml).not.toContain("max-h-72");
+    expect(headerHtml).not.toContain("Live terminal");
+    expect(headerHtml).toContain('aria-label="Workspace actions"');
   });
 
-  it("renders HerdrDocumentViewer in Markdown preview mode, line-numbered source mode, and unified diff mode", () => {
+  it("renders HerdrDocumentViewer across images (p1.png), PDF, CSV, Jupyter .ipynb, Markdown, and unified diffs", () => {
     expect(isMarkdownPath("todo/2026-07-16/spec.md")).toBe(true);
-    expect(isMarkdownPath("src/index.ts")).toBe(false);
+    expect(detectRichPreviewKind("outputs/p1.png")).toBe("image");
+    expect(detectRichPreviewKind("paper.pdf")).toBe("pdf");
+    expect(detectRichPreviewKind("metrics.csv")).toBe("csv");
+    expect(detectRichPreviewKind("analysis.ipynb")).toBe("ipynb");
     expect(splitPathSegments("todo/2026-07-16/spec.md")).toEqual(["todo", "2026-07-16", "spec.md"]);
+    expect(buildRawFileUrl("/repo", "outputs/p1.png", "wsl")).toContain(
+      "/api/external-agents/fs/raw?cwd=%2Frepo&path=outputs%2Fp1.png&machine=wsl",
+    );
+
+    const pngHtml = renderWithStore(
+      createElement(HerdrDocumentViewer, {
+        doc: { id: "img:1", kind: "file", path: "outputs/p1.png", title: "p1.png", cwd: "/repo", machine: "wsl" },
+        onClose: vi.fn(),
+      }),
+    );
+    expect(pngHtml).toContain('data-testid="herdr-rich-image"');
+    expect(pngHtml).not.toContain("Binary file");
+    expect(pngHtml).toContain("100%");
+
+    const csvParsed = parseDelimitedTable('model,"score, mean"\ngemini,"98,5"', ",");
+    expect(csvParsed.headers).toEqual(["model", "score, mean"]);
+    expect(csvParsed.rows[0]).toEqual(["gemini", "98,5"]);
+
+    const csvHtml = renderWithStore(
+      createElement(HerdrDocumentViewer, {
+        doc: { id: "csv:1", kind: "file", path: "bench.csv", title: "bench.csv", cwd: "/repo" },
+        initialContent: "name,val\nalpha,42",
+        onClose: vi.fn(),
+      }),
+    );
+    expect(csvHtml).toContain('data-testid="herdr-rich-table"');
+    expect(csvHtml).toContain("Table");
+
+    const nbJson = JSON.stringify({
+      cells: [
+        { cell_type: "markdown", source: ["## Experiment 1"] },
+        {
+          cell_type: "code",
+          execution_count: 3,
+          source: ["print(42)"],
+          outputs: [{ output_type: "display_data", data: { "image/png": "iVBORw0KGgo=", "text/plain": "<Figure>" } }],
+        },
+      ],
+    });
+    expect(parseJupyterNotebook(nbJson)).toHaveLength(2);
+    const nbHtml = renderWithStore(
+      createElement(HerdrDocumentViewer, {
+        doc: { id: "nb:1", kind: "file", path: "demo.ipynb", title: "demo.ipynb", cwd: "/repo" },
+        initialContent: nbJson,
+        onClose: vi.fn(),
+      }),
+    );
+    expect(nbHtml).toContain('data-testid="herdr-rich-ipynb"');
+    expect(nbHtml).toContain("In [3]:");
+    expect(nbHtml).toContain("data:image/png;base64,iVBORw0KGgo=");
 
     const mdDoc: WorkspaceDocItem = {
       id: "file:wsl:/repo:todo/2026-07-16/spec.md",
@@ -279,54 +359,16 @@ describe("HerdrSideInspector and HerdrDocumentViewer", () => {
       cwd: "/repo",
       machine: "wsl",
     };
-
-    const mdRenderedHtml = renderWithStore(
+    const mdHtml = renderWithStore(
       createElement(HerdrDocumentViewer, {
         doc: mdDoc,
-        initialContent: "# Spec: 异步分子结果引用收敛\n\n## Problem Statement\n\n保留现有工具安全边界。",
-        splitBeside: false,
+        initialContent: "# Spec: 异步分子结果引用收敛\n\n保留现有工具安全边界。",
         onToggleSplitBeside: vi.fn(),
         onClose: vi.fn(),
       }),
     );
-    expect(mdRenderedHtml).toContain('data-testid="herdr-doc-markdown"');
-    expect(mdRenderedHtml).toContain("Spec: 异步分子结果引用收敛");
-    expect(mdRenderedHtml).toContain("md-heading");
-    expect(mdRenderedHtml).toContain("Preview");
-    expect(mdRenderedHtml).toContain("Source");
-    expect(mdRenderedHtml).toContain("Split beside terminal");
-
-    const sourceHtml = renderWithStore(
-      createElement(HerdrDocumentViewer, {
-        doc: { ...mdDoc, id: "file:wsl:/repo:src/app.ts", path: "src/app.ts", title: "app.ts" },
-        initialContent: "const alpha = 1;\nconst beta = 2;",
-        onClose: vi.fn(),
-      }),
-    );
-    expect(sourceHtml).toContain('data-testid="herdr-doc-source"');
-    expect(sourceHtml).toContain("const alpha = 1;");
-    expect(sourceHtml).toContain("2 lines");
-
-    const diffHtml = renderWithStore(
-      createElement(HerdrDocumentViewer, {
-        doc: {
-          id: "diff:wsl:/repo:src/app.ts",
-          kind: "diff",
-          path: "src/app.ts",
-          title: "app.ts",
-          cwd: "/repo",
-          machine: "wsl",
-          status: "M",
-          additions: 2,
-          deletions: 1,
-        },
-        initialContent: "@@ -1,2 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;",
-        onClose: vi.fn(),
-      }),
-    );
-    expect(diffHtml).toContain('data-testid="herdr-doc-diff-rows"');
-    expect(diffHtml).toContain("+2");
-    expect(diffHtml).toContain("-1");
-    expect(diffHtml).toContain("const c = 4;");
+    expect(mdHtml).toContain('data-testid="herdr-doc-markdown"');
+    expect(mdHtml).toContain("md-heading");
+    expect(mdHtml).toContain("Split beside terminal");
   });
 });

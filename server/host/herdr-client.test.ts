@@ -339,7 +339,7 @@ describe("discoverHerdrEndpoint & herdr-daemon", () => {
       version: "0.1.22",
       wslState: "connected",
     });
-    expect(invoked.some((c) => c.includes("machine add --name wsl --via wsl.exe -d Ubuntu-24.04 -e sh -c"))).toBe(true);
+    expect(invoked.some((c) => c.includes("machine add --name wsl --via wsl.exe -d Ubuntu-24.04 --cd ~ -e sh -c"))).toBe(true);
   });
 
   it("speaks herdr-core binary framed protocol in resizeHerdrTerminal", async () => {

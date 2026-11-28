@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+const remoteHomeCache = new Map<string, string>();
 /**
  * Client and state reducer for herdr-core (v0.1.22+, OpenRPC 1.3.2 over JSON-RPC 2.0).
  * In plain newline mode, `events.subscribe` converts its stream into a push-only
@@ -820,6 +822,36 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
           throw new HerdrRpcError("Cannot spawn a win32 terminal from a WSL-only herdr-core connection", { kind: "invalid_params" });
         }
       }
+      const resolveTargetHome = async (): Promise<string> => {
+        if (!onMachine && requestedMachine === "win32") return homedir();
+        const cacheKey = onMachine || requestedMachine;
+        const cached = remoteHomeCache.get(cacheKey);
+        if (cached) return cached;
+        try {
+          const res = await rpcCall<{ stdout?: string; code?: number }>(
+            "machine.exec",
+            { ...(onMachine ? { on: onMachine } : {}), argv: ["sh", "-c", 'printf %s "$HOME"'], timeout_s: 5 },
+            6_000,
+          );
+          const detected = (res.stdout ?? "").trim();
+          if (res.code === 0 && detected.startsWith("/")) {
+            remoteHomeCache.set(cacheKey, detected);
+            return detected;
+          }
+        } catch {
+          // fallback below
+        }
+        return hostKind === "wsl-local" ? homedir() : "/home/yangshuo";
+      };
+      let effectiveCwd = request.cwd?.trim() || "";
+      if (effectiveCwd === "~" || effectiveCwd.startsWith("~/") || effectiveCwd.startsWith("~\\")) {
+        const home = await resolveTargetHome();
+        const rest = effectiveCwd.slice(1).replace(/^[\\/]+/, "");
+        const sep = !onMachine && requestedMachine === "win32" ? "\\" : "/";
+        effectiveCwd = rest ? `${home.replace(/[\\/]+$/, "")}${sep}${rest}` : home;
+      } else if (!effectiveCwd && (onMachine || requestedMachine === "wsl")) {
+        effectiveCwd = await resolveTargetHome();
+      }
       const argv = buildSpawnArgv(request, { availableTemplates: await templatesForTarget(onMachine) });
       const trimmedName = request.name?.trim() || "";
       const validCoreName = /^[a-z0-9][a-z0-9._-]{0,31}$/.test(trimmedName) && !/^t[0-9a-z]+$/.test(trimmedName) &&
@@ -832,7 +864,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       const params: Record<string, unknown> = {
         argv, keep: request.keep ?? true, labels, wait: false,
         env: { TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "herdr" },
-        ...(request.cwd ? { cwd: request.cwd } : {}), ...(validCoreName ? { name: trimmedName } : {}), ...(onMachine ? { on: onMachine } : {}),
+        ...(effectiveCwd ? { cwd: effectiveCwd } : {}), ...(validCoreName ? { name: trimmedName } : {}), ...(onMachine ? { on: onMachine } : {}),
       };
       let runResult: HerdrTerminal;
       try { runResult = await rpcCall<HerdrTerminal>("terminal.run", params, 65_000); }

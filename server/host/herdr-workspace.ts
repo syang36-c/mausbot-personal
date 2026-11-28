@@ -5,7 +5,11 @@
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
+import { spawn as spawnChild } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import { join as winJoin } from "node:path";
 import { posix, win32 } from "node:path";
 
 import type { ExternalAgentRecord } from "../../shared/external-agents.ts";
@@ -14,7 +18,8 @@ import {
   type HerdrCreateSpaceRequest, type HerdrCreateWorktreeRequest, type HerdrCreateWorktreeResult,
   type HerdrDirectoryResponse, type HerdrFileContentResponse, type HerdrFileEntry,
   type HerdrGitChange, type HerdrGitChangeStatus, type HerdrGitDiffResponse, type HerdrGitStatusResponse,
-  type HerdrPaneNode, type HerdrSpace, type HerdrTab, type HerdrUpdateSpaceRequest, type HerdrWorkspaceSnapshot,
+  type HerdrPaneNode, type HerdrProjectContextResponse, type HerdrProjectSkillInfo, type HerdrRawFileResponse,
+  type HerdrRevealResponse, type HerdrSpace, type HerdrTab, type HerdrUpdateSpaceRequest, type HerdrWorkspaceSnapshot,
 } from "../../shared/herdr-workspace-types.ts";
 import type { HerdrClient } from "./herdr-client.ts";
 import { discoverHerdrEndpoint, ensureHerdrDaemon, type HerdrEndpoint } from "./herdr-daemon.ts";
@@ -47,6 +52,9 @@ export interface HerdrWorkspaceHost {
   createWorktreeSpace(request: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult>;
   listDirectory(options: { machine?: string; cwd: string; path?: string; includeHidden?: boolean }): Promise<HerdrDirectoryResponse>;
   readFileContent(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
+  readRawFile(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrRawFileResponse>;
+  revealInExplorer(options: { machine?: string; cwd: string; path?: string }): Promise<HerdrRevealResponse>;
+  inspectProjectContext(options: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges(options: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
   getGitDiff(options: { machine?: string; cwd: string; path: string }): Promise<HerdrGitDiffResponse>;
 }
@@ -159,6 +167,109 @@ function repoLeafFromCommonDir(commonDir: string): string {
 
 function slugifyBranch(branch: string): string {
   return branch.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "") || `branch-${randomBytes(4).toString("hex")}`;
+}
+
+
+const MIME_BY_EXT: Readonly<Record<string, string>> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  bmp: "image/bmp",
+  ico: "image/x-icon",
+  avif: "image/avif",
+  pdf: "application/pdf",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  m4a: "audio/mp4",
+  flac: "audio/flac",
+  json: "application/json; charset=utf-8",
+  csv: "text/csv; charset=utf-8",
+  tsv: "text/tab-separated-values; charset=utf-8",
+  ipynb: "application/x-ipynb+json; charset=utf-8",
+  html: "text/html; charset=utf-8",
+  htm: "text/html; charset=utf-8",
+  md: "text/markdown; charset=utf-8",
+  mdx: "text/markdown; charset=utf-8",
+  markdown: "text/markdown; charset=utf-8",
+  txt: "text/plain; charset=utf-8",
+};
+
+export function mimeTypeForPath(filePath: string): string {
+  const ext = filePath.split(".").pop()?.trim().toLowerCase() ?? "";
+  return MIME_BY_EXT[ext] ?? "application/octet-stream";
+}
+
+let cachedWslDistroUnc: string | null = null;
+function detectWslDistroUncRoot(): string | null {
+  if (process.platform !== "win32") return null;
+  if (cachedWslDistroUnc) return cachedWslDistroUnc;
+  const preferred = "\\\\wsl.localhost\\Ubuntu-24.04";
+  if (existsSync(preferred)) {
+    cachedWslDistroUnc = preferred;
+    return preferred;
+  }
+  try {
+    const entries = readdirSync("\\\\wsl.localhost");
+    const match = entries.find((d) => !d.toLowerCase().startsWith("docker-desktop"));
+    if (match) {
+      cachedWslDistroUnc = `\\\\wsl.localhost\\${match}`;
+      return cachedWslDistroUnc;
+    }
+  } catch {
+    // ignore
+  }
+  return preferred;
+}
+
+export function mapWorkspacePathToHostFs(machine: string, targetPath: string): string | null {
+  const m = machine.trim().toLowerCase();
+  if (process.platform === "win32") {
+    if (!m || m === "win32" || m === "local") return targetPath.replace(/\//g, "\\");
+    if (m === "wsl") {
+      const mntMatch = /^\/mnt\/([a-zA-Z])(\/.*)?$/.exec(targetPath);
+      if (mntMatch) {
+        const drive = mntMatch[1]!.toUpperCase();
+        const rest = (mntMatch[2] || "\\").replace(/\//g, "\\");
+        return `${drive}:${rest}`;
+      }
+      if (targetPath.startsWith("/")) {
+        const uncRoot = detectWslDistroUncRoot();
+        return uncRoot ? `${uncRoot}${targetPath.replace(/\//g, "\\")}` : null;
+      }
+    }
+    return null;
+  }
+  // Running inside Linux/WSL directly
+  if (m === "wsl" || m === "local" || !m) {
+    if (targetPath.startsWith("/")) return targetPath;
+  }
+  if (m === "win32") {
+    const winDrive = /^([a-zA-Z]):[\\/](.*)$/.exec(targetPath);
+    if (winDrive) {
+      return `/mnt/${winDrive[1]!.toLowerCase()}/${winDrive[2]!.replace(/\\/g, "/")}`;
+    }
+  }
+  return null;
+}
+
+function parseSkillFrontmatter(raw: string, fallbackName: string): HerdrProjectSkillInfo {
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
+  let name = fallbackName;
+  let description = "";
+  if (fm) {
+    const nameMatch = /^name:\s*["']?([^"'\r\n]+)["']?/m.exec(fm[1]!);
+    const descMatch = /^description:\s*["']?([^"'\r\n]+)["']?/m.exec(fm[1]!);
+    if (nameMatch?.[1]?.trim()) name = nameMatch[1].trim();
+    if (descMatch?.[1]?.trim()) description = descMatch[1].trim();
+  }
+  return { name, description: description || `Project skill ${name}`, text: raw.slice(0, 16_000) };
 }
 
 export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWorkspaceHost {
@@ -337,15 +448,19 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
 
     async createSpace(request: HerdrCreateSpaceRequest): Promise<HerdrSpace> {
       const machine = (request.machine || "wsl").trim();
+      const requestedCwdRaw = request.cwd?.trim() || "";
+      const isHomeSpace = !requestedCwdRaw || requestedCwdRaw === "~";
+      const resolvedCwd = await resolveMachineCwd(machine, requestedCwdRaw || "~");
       const rawSpaceId = randomHexId("sp"), rawTabId = randomHexId("tb"), rawPaneId = randomHexId("p");
+      const explicitName = request.name?.trim() || (isHomeSpace ? "~" : "");
       const spawnRes = await deps.herdrClient.spawn({
         source: "herdr", machine: machine === "win32" ? "win32" : "wsl", ...(machine !== "win32" && machine !== "wsl" ? { on: machine } : {}),
-        program: request.program || "shell", ...(request.task ? { task: request.task } : {}), ...(request.cwd ? { cwd: request.cwd } : {}),
-        ...(request.name ? { name: request.name } : {}), space: rawSpaceId, tab: rawTabId,
+        program: request.program || "shell", ...(request.task ? { task: request.task } : {}), ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
+        ...(explicitName && explicitName !== "~" ? { name: explicitName } : {}), space: rawSpaceId, tab: rawTabId,
       });
       const localTerm = localId(spawnRes.terminalId || "", machine);
       const newRawSpace: RawDocSpace = {
-        id: rawSpaceId, name: request.name?.trim() ?? "", folder: request.cwd?.trim() || spawnRes.agent?.cwd || "", ...(request.color ? { color: request.color } : {}),
+        id: rawSpaceId, name: explicitName, folder: isHomeSpace ? "~" : (resolvedCwd || spawnRes.agent?.cwd || ""), ...(request.color ? { color: request.color } : {}),
         tabs: [{ id: rawTabId, name: "", root: { id: rawTabId, type: "row", children: [{ id: rawPaneId, type: "block", content: localTerm ? { terminal: localTerm } : {} }] } }],
       };
       await mutateMachineDoc(machine, (doc) => ({ spaces: [...(doc.spaces ?? []), newRawSpace] }));
@@ -378,10 +493,20 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const machine = parseSpaceMachine(spaceId), targetLocalId = localId(spaceId, machine);
       let removedRaw: RawDocSpace | undefined;
       await mutateMachineDoc(machine, (doc) => ({ spaces: (doc.spaces ?? []).filter((s) => { if (s.id === targetLocalId) { removedRaw = s; return false; } return true; }) }));
-      if (removedRaw && options?.closeTerminals !== false) {
+      if (options?.closeTerminals !== false) {
         const terms = new Set<string>();
-        for (const tab of removedRaw.tabs ?? []) for (const leaf of collectHerdrLeafPanes(parsePaneTree(tab.root, machine, tab.id || "tb"))) if (leaf.terminalId) terms.add(leaf.terminalId);
-        await Promise.allSettled([...terms].map((t) => deps.herdrClient.closeAgent(t)));
+        if (removedRaw) {
+          for (const tab of removedRaw.tabs ?? []) for (const leaf of collectHerdrLeafPanes(parsePaneTree(tab.root, machine, tab.id || "tb"))) if (leaf.terminalId) terms.add(leaf.terminalId);
+        }
+        const allAgents = await deps.herdrClient.listAgents({ includeShells: true }).catch(() => []);
+        for (const a of allAgents) {
+          if (a.source === "herdr" && a.terminalId && (a.space === targetLocalId || a.space === spaceId)) {
+            terms.add(a.terminalId);
+          }
+        }
+        if (terms.size > 0) {
+          await Promise.allSettled([...terms].map((t) => deps.herdrClient.closeAgent(t)));
+        }
       }
       return { ok: true, removed: spaceId };
     },
@@ -462,22 +587,120 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     async readFileContent(options): Promise<HerdrFileContentResponse> {
-      const machine = (options.machine || "wsl").trim(), isWinTarget = machine === "win32";
+      const machine = (options.machine || "wsl").trim(), isWinTarget = machine === "win32" || machine === "local";
       const maxBytes = Math.max(1024, Math.min(MAX_PREVIEW_BYTES, options.maxBytes ?? MAX_PREVIEW_BYTES));
       const resolvedCwd = options.cwd ? await resolveMachineCwd(machine, options.cwd) : undefined;
       const cleanRel = resolvedCwd ? stripCwdPrefix(options.path, options.cwd, resolvedCwd, isWinTarget) : await resolveMachineCwd(machine, options.path);
+      const sep = isWinTarget ? "\\" : "/";
+      const absolutePath = resolvedCwd ? (cleanRel ? `${resolvedCwd.replace(/[\\/]+$/, "")}${sep}${cleanRel.replace(/\//g, sep)}` : resolvedCwd) : cleanRel;
+      const mimeType = mimeTypeForPath(cleanRel || absolutePath);
+      const hostFsPath = mapWorkspacePathToHostFs(machine, absolutePath);
+      const statSize = async (): Promise<number> => {
+        if (hostFsPath) {
+          try { return (await stat(hostFsPath)).size; } catch { /* ignore */ }
+        }
+        return 0;
+      };
       const on = machineToOn(machine);
       try {
         const res = await rpcCall<{ text: string; lines: number }>("file.read", { path: cleanRel, ...(resolvedCwd ? { cwd: resolvedCwd } : {}), ...(on ? { on } : {}), limit: 4000 }, 10_000);
         const text = res.text ?? "";
-        if (text.includes("\0")) return { path: cleanRel, content: "", size: 0, binary: true, truncated: false };
+        if (text.includes("\0")) {
+          return { path: cleanRel, relativePath: cleanRel, absolutePath, mimeType, content: "", size: await statSize(), binary: true, truncated: false };
+        }
         const rawBytes = Buffer.byteLength(text, "utf8"), truncated = rawBytes > maxBytes;
         const content = truncated ? Buffer.from(text, "utf8").subarray(0, maxBytes).toString("utf8") : text;
-        return { path: cleanRel, content, size: rawBytes, binary: false, truncated };
+        return { path: cleanRel, relativePath: cleanRel, absolutePath, mimeType, content, size: rawBytes, binary: false, truncated };
       } catch (err) {
-        if ((err as { kind?: string }).kind === "not_text") return { path: cleanRel, content: "", size: 0, binary: true, truncated: false };
+        if ((err as { kind?: string }).kind === "not_text") {
+          return { path: cleanRel, relativePath: cleanRel, absolutePath, mimeType, content: "", size: await statSize(), binary: true, truncated: false };
+        }
         throw err;
       }
+    },
+
+    async readRawFile(options): Promise<HerdrRawFileResponse> {
+      const machine = (options.machine || "wsl").trim(), maxBytes = options.maxBytes ?? 30 * 1024 * 1024;
+      const isWinTarget = machine === "win32" || machine === "local";
+      const resolvedCwd = options.cwd ? await resolveMachineCwd(machine, options.cwd) : "";
+      const cleanRel = resolvedCwd ? stripCwdPrefix(options.path, options.cwd, resolvedCwd, isWinTarget) : await resolveMachineCwd(machine, options.path);
+      if (!cleanRel) throw new Error("File path is required.");
+      const sep = isWinTarget ? "\\" : "/";
+      const absolutePath = resolvedCwd ? `${resolvedCwd.replace(/[\\/]+$/, "")}${sep}${cleanRel.replace(/\//g, sep)}` : cleanRel;
+      const fileName = cleanRel.split(/[\\/]/).pop() || "file";
+      const mimeType = mimeTypeForPath(fileName);
+      const hostFsPath = mapWorkspacePathToHostFs(machine, absolutePath);
+      if (hostFsPath) {
+        const info = await stat(hostFsPath);
+        if (info.isDirectory()) throw new Error("Cannot stream a directory.");
+        const buf = await readFile(hostFsPath);
+        const slice = buf.byteLength > maxBytes ? buf.subarray(0, maxBytes) : buf;
+        return { buffer: slice, mimeType, size: info.size, fileName };
+      }
+      const b64Res = await execCmd(machine, "sh", ["-c", 'head -c "$2" "$1" | base64', "sh", absolutePath, String(maxBytes)], resolvedCwd || "/", 20);
+      if (b64Res.code !== 0) throw new Error(b64Res.stderr.trim() || "Failed to read raw file.");
+      const buf = Buffer.from(b64Res.stdout.replace(/\s+/g, ""), "base64");
+      return { buffer: buf, mimeType, size: buf.byteLength, fileName };
+    },
+
+    async revealInExplorer(options): Promise<HerdrRevealResponse> {
+      const machine = (options.machine || "wsl").trim(), isWinTarget = machine === "win32" || machine === "local";
+      const resolvedCwd = await resolveMachineCwd(machine, options.cwd);
+      const cleanRel = options.path?.trim() ? stripCwdPrefix(options.path, options.cwd, resolvedCwd, isWinTarget) : "";
+      const sep = isWinTarget ? "\\" : "/";
+      const targetFull = cleanRel ? `${resolvedCwd.replace(/[\\/]+$/, "")}${sep}${cleanRel.replace(/\//g, sep)}` : resolvedCwd;
+      const winPath = mapWorkspacePathToHostFs(machine, targetFull) ?? targetFull;
+      if (process.platform === "win32") {
+        const args = cleanRel ? [`/select,${winPath}`] : [winPath];
+        const child = spawnChild("explorer.exe", args, { detached: true, stdio: "ignore", windowsHide: false });
+        child.unref();
+      }
+      return { ok: true, revealedPath: winPath };
+    },
+
+    async inspectProjectContext(options): Promise<HerdrProjectContextResponse> {
+      const machine = (options.machine || "wsl").trim();
+      const resolvedCwd = await resolveMachineCwd(machine, options.cwd);
+      const winPath = mapWorkspacePathToHostFs(machine, resolvedCwd) ?? resolvedCwd;
+      const name = resolvedCwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Project";
+      const contextFiles: string[] = [], chunks: string[] = [], skills: HerdrProjectSkillInfo[] = [];
+      let hasMcpJson = false;
+      const hostDir = mapWorkspacePathToHostFs(machine, resolvedCwd);
+      if (hostDir && existsSync(hostDir)) {
+        for (const candidate of ["AGENTS.md", "CLAUDE.md", "GEMINI.md"]) {
+          const fp = winJoin(hostDir, candidate);
+          if (existsSync(fp)) {
+            try {
+              const txt = (await readFile(fp, "utf8")).trim();
+              if (txt) { contextFiles.push(candidate); chunks.push(`# ${candidate}\n${txt.slice(0, 6000)}`); }
+            } catch { /* ignore */ }
+          }
+        }
+        hasMcpJson = existsSync(winJoin(hostDir, ".mcp.json"));
+        const seenSkills = new Set<string>();
+        for (const relRoot of [".agents/skills", ".claude/skills"]) {
+          const skillsDir = winJoin(hostDir, ...relRoot.split("/"));
+          if (!existsSync(skillsDir)) continue;
+          try {
+            const entries = await readdir(skillsDir, { withFileTypes: true });
+            for (const entry of entries) {
+              if (!entry.isDirectory() || seenSkills.has(entry.name) || skills.length >= 24) continue;
+              const skillMd = winJoin(skillsDir, entry.name, "SKILL.md");
+              if (!existsSync(skillMd)) continue;
+              const raw = await readFile(skillMd, "utf8");
+              if (raw.trim()) { seenSkills.add(entry.name); skills.push(parseSkillFrontmatter(raw, entry.name)); }
+            }
+          } catch { /* ignore */ }
+        }
+      } else {
+        for (const candidate of ["AGENTS.md", "CLAUDE.md", "GEMINI.md"]) {
+          try {
+            const f = await this.readFileContent({ machine, cwd: resolvedCwd, path: candidate, maxBytes: 8_000 });
+            if (!f.binary && f.content.trim()) { contextFiles.push(candidate); chunks.push(`# ${candidate}\n${f.content.trim().slice(0, 6000)}`); }
+          } catch { /* ignore */ }
+        }
+      }
+      return { cwd: resolvedCwd, winPath, name, contextFiles, instructionText: chunks.join("\n\n").slice(0, 12_000), skills, hasMcpJson };
     },
 
     async getGitChanges(options): Promise<HerdrGitStatusResponse> {

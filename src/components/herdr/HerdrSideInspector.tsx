@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { createPortal } from "react-dom";
 import {
-  AlertCircle, ChevronRight, ChevronsDownUp, Eye, EyeOff,
+  AlertCircle, ChevronRight, ChevronsDownUp, Copy, Eye, EyeOff,
   FileCode, FileText, Folder, FolderOpen, GitBranch, Plus, RefreshCw, Search, X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
 import type { ExternalAgentMachine } from "../../../shared/external-agents";
@@ -24,8 +26,8 @@ export function parseUnifiedDiffRows(rawDiff: string): DiffLineRow[] {
   for (const line of lines) {
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
     if (hunk) { oldNum = Number(hunk[1]); newNum = Number(hunk[2]); out.push({ kind: "hunk", text: line }); continue; }
-    if (line.startsWith("diff --git") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ")) out.push({ kind: "meta", text: line });
-    else if (line.startsWith("+")) out.push({ kind: "add", newLine: newNum++, text: line.slice(1) });
+    if (line.startsWith("diff --git") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ")) continue;
+    if (line.startsWith("+")) out.push({ kind: "add", newLine: newNum++, text: line.slice(1) });
     else if (line.startsWith("-")) out.push({ kind: "del", oldLine: oldNum++, text: line.slice(1) });
     else if (line.startsWith(" ")) out.push({ kind: "ctx", oldLine: oldNum++, newLine: newNum++, text: line.slice(1) });
     else if (line.length > 0) out.push({ kind: "ctx", text: line });
@@ -35,6 +37,35 @@ export function parseUnifiedDiffRows(rawDiff: string): DiffLineRow[] {
 
 export function buildFsTreeSearchParams(cwd: string, dirPath: string, machine?: string): URLSearchParams {
   return new URLSearchParams({ cwd, ...(dirPath ? { path: dirPath } : {}), includeHidden: "true", ...(machine ? { machine } : {}) });
+}
+
+export function formatTailDir(dirPath: string, maxChars = 26): string {
+  const clean = dirPath.replace(/^[\\/]+|[\\/]+$/g, "");
+  if (!clean || clean.length <= maxChars) return clean;
+  const parts = clean.split(/[\\/]+/).filter(Boolean);
+  if (parts.length === 0) return "";
+  const last = parts[parts.length - 1]!;
+  if (parts.length === 1) return `…${last.slice(-(maxChars - 1))}`;
+  const twoTail = `${parts[parts.length - 2]!}/${last}`;
+  return twoTail.length + 2 <= maxChars ? `…/${twoTail}` : `…/${last}`;
+}
+
+export function splitChangeDisplayPath(relPath: string): { basename: string; tailDir: string } {
+  const clean = relPath.replace(/^[\\/]+|[\\/]+$/g, "");
+  const parts = clean.split(/[\\/]+/).filter(Boolean);
+  if (parts.length <= 1) return { basename: parts[0] ?? relPath, tailDir: "" };
+  return { basename: parts[parts.length - 1]!, tailDir: formatTailDir(parts.slice(0, -1).join("/")) };
+}
+
+export function joinWorkspaceAbsolutePath(rootPath: string, relPath: string, machine?: string): string {
+  const root = rootPath.trim();
+  const rel = relPath.trim();
+  if (!rel) return root;
+  if (/^(?:[a-zA-Z]:[\\/]|\\\\|\/)/.test(rel)) return rel;
+  const isWin = machine === "win32" || /^[a-zA-Z]:[\\/]/.test(root) || root.startsWith("\\\\");
+  return isWin
+    ? `${root.replace(/[\\/]+$/, "")}\\${rel.replace(/\//g, "\\").replace(/^\\+/, "")}`
+    : `${root.replace(/\/+$/, "")}/${rel.replace(/\\/g, "/").replace(/^\/+/, "")}`;
 }
 
 export function normalizeFileEntries(raw: unknown, parentPath: string): HerdrFileEntry[] {
@@ -105,13 +136,15 @@ export interface HerdrSideInspectorProps {
 }
 
 export function HerdrSideInspector({
-  mode, cwd, machine, activeFilePath, activeDiffPath, onOpenFile, onOpenDiff,
-  onModeChange, onClose, onCreateWorktree, fetchTreeImpl, fetchChangesImpl, className,
+  mode, cwd, spaceName, machine, activeFilePath, activeDiffPath, onOpenFile, onOpenDiff,
+  onClose, onCreateWorktree, fetchTreeImpl, fetchChangesImpl, className,
 }: HerdrSideInspectorProps) {
   const rootPath = (cwd ?? "").trim();
   const machineParam = machine ? String(machine) : undefined;
+  const headerSubLabel = spaceName?.trim() || "";
 
   const [filterText, setFilterText] = useState("");
+  const [changesFilter, setChangesFilter] = useState("");
   const [showHidden, setShowHidden] = useState(true);
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => new Set());
   const [dirMap, setDirMap] = useState<Record<string, HerdrFileEntry[]>>({});
@@ -123,6 +156,32 @@ export function HerdrSideInspector({
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   const [worktreeBranch, setWorktreeBranch] = useState("");
   const [creatingWorktree, setCreatingWorktree] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; relPath: string } | null>(null);
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setCtxMenu(null); };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", onKey); };
+  }, [ctxMenu]);
+
+  const openItemContextMenu = (e: ReactMouseEvent<HTMLElement>, relPath: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const maxW = typeof window !== "undefined" ? window.innerWidth - 220 : 1000;
+    const maxH = typeof window !== "undefined" ? window.innerHeight - 140 : 700;
+    setCtxMenu({ x: Math.max(8, Math.min(e.clientX, maxW)), y: Math.max(8, Math.min(e.clientY, maxH)), relPath });
+  };
+
+  const handleRevealInExplorer = async (relPath: string) => {
+    setCtxMenu(null);
+    if (!rootPath) return;
+    await api("/api/external-agents/fs/reveal", {
+      method: "POST", body: JSON.stringify({ machine: machineParam, cwd: rootPath, path: relPath }),
+    }).catch(() => {});
+  };
 
   const loadDir = useCallback(async (dirPath: string) => {
     if (!rootPath) return;
@@ -159,6 +218,7 @@ export function HerdrSideInspector({
   useEffect(() => {
     setExpandedDirs(new Set());
     setDirMap({});
+    setChangesFilter("");
     if (!rootPath) return;
     if (mode === "files") void refreshRootTree();
     else void refreshGitChanges();
@@ -185,6 +245,8 @@ export function HerdrSideInspector({
   };
 
   const needle = filterText.trim().toLowerCase();
+  const changesNeedle = changesFilter.trim().toLowerCase();
+  const filteredChanges = changesNeedle ? gitStatus.changes.filter((c) => c.path.toLowerCase().includes(changesNeedle)) : gitStatus.changes;
 
   const renderTreeNodes = (dirPath: string, depth: number) => {
     const entries = (dirMap[dirPath] ?? []).filter((entry) => {
@@ -199,14 +261,11 @@ export function HerdrSideInspector({
       return (
         <div key={entry.path}>
           <button
-            type="button"
-            aria-current={isSelected ? "true" : undefined}
+            type="button" aria-current={isSelected ? "true" : undefined}
             onClick={() => (entry.isDir ? void toggleDirectory(entry) : onOpenFile?.(entry))}
+            onContextMenu={(e) => openItemContextMenu(e, entry.path)}
             style={{ paddingInlineStart: `${8 + depth * 14}px` }}
-            className={cn(
-              "flex h-7 w-full items-center gap-1.5 rounded-md pe-2 text-start text-[13px] leading-[18px] transition-colors duration-[120ms] hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none",
-              isSelected ? "bg-raised font-medium text-ink" : "text-ink",
-            )}
+            className={cn("flex h-7 w-full items-center gap-1.5 rounded-md pe-2 text-start text-[13px] leading-[18px] transition-colors duration-[120ms] hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none", isSelected ? "bg-raised font-medium text-ink" : "text-ink")}
             title={entry.path}
           >
             {entry.isDir ? (
@@ -230,24 +289,19 @@ export function HerdrSideInspector({
 
   return (
     <aside
-      data-testid="herdr-side-inspector"
-      aria-label={modeLabel}
-      className={cn("flex h-full w-72 shrink-0 flex-col border-s border-edge bg-panel text-ink animate-panel-beside-in motion-reduce:animate-none", className)}
+      data-testid="herdr-side-inspector" aria-label={modeLabel}
+      className={cn("flex h-full w-80 shrink-0 flex-col border-s border-edge bg-panel text-ink animate-panel-beside-in motion-reduce:animate-none", className)}
     >
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-hairline px-3">
-        {onModeChange ? (
-          <div role="tablist" className="inline-flex items-center gap-1">
-            {(["files", "changes"] as const).map((tab) => (
-              <button
-                key={tab} type="button" role="tab" aria-selected={mode === tab} onClick={() => onModeChange(tab)}
-                className={cn("rounded-md px-2 py-1 text-[13px] leading-[18px] transition-colors duration-[120ms] motion-reduce:transition-none", mode === tab ? "bg-raised font-medium text-ink" : "text-ink-secondary hover:text-ink")}
-              >
-                {tab === "files" ? t("externalAgents.herdr.files") : t("externalAgents.herdr.changes")}
-              </button>
-            ))}
-          </div>
-        ) : <span className="text-[14px] font-semibold leading-5 text-ink">{modeLabel}</span>}
-
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 text-[13px] font-semibold leading-[18px] text-ink">{modeLabel}</span>
+          {mode === "changes" && gitStatus.changes.length > 0 && (
+            <span className="shrink-0 rounded-full bg-ink/[0.08] px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums text-ink-secondary">
+              {gitStatus.changes.length}
+            </span>
+          )}
+          {headerSubLabel && <span dir="auto" className="min-w-0 truncate text-[12px] leading-4 text-ink-tertiary">{headerSubLabel}</span>}
+        </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <button type="button" onClick={() => (mode === "files" ? void refreshRootTree() : void refreshGitChanges())} aria-label={t("common.checkAgain")} title={t("common.checkAgain")} className="ui-icon-button size-7 min-h-0 rounded-md p-1">
             <RefreshCw size={14} aria-hidden="true" className={cn((loadingTree || loadingGit) && "animate-spin motion-reduce:animate-none")} />
@@ -320,6 +374,18 @@ export function HerdrSideInspector({
               <button type="submit" disabled={!worktreeBranch.trim() || creatingWorktree} className="ui-button ui-button-sm ui-button-primary">{t("common.add")}</button>
             </form>
           )}
+          {gitStatus.changes.length > 5 && (
+            <div className="shrink-0 px-3 pt-2">
+              <div className="relative flex items-center">
+                <Search size={14} aria-hidden="true" className="pointer-events-none absolute start-2.5 text-ink-tertiary" />
+                <input
+                  type="text" dir="auto" value={changesFilter} onChange={(e) => setChangesFilter(e.target.value)}
+                  placeholder="Filter changes" aria-label="Filter changes"
+                  className="h-8 w-full rounded-lg bg-inset ps-8 pe-2.5 text-[13px] leading-[18px] text-ink placeholder:text-ink-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                />
+              </div>
+            </div>
+          )}
           {gitError && (
             <div role="alert" className="m-3 flex items-center gap-1.5 rounded-lg bg-danger/10 px-2.5 py-1.5 text-[12px] leading-4 text-danger">
               <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
@@ -327,19 +393,25 @@ export function HerdrSideInspector({
             </div>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            {gitStatus.changes.length === 0 && !loadingGit ? (
+            {filteredChanges.length === 0 && !loadingGit ? (
               <div className="py-8 text-center text-[13px] leading-[18px] text-ink-tertiary">{t("files.status.synced")}</div>
             ) : (
-              gitStatus.changes.map((change) => {
+              filteredChanges.map((change) => {
                 const badge = statusBadgeTone(change.status);
                 const selected = activeDiffPath === change.path;
+                const { basename, tailDir } = splitChangeDisplayPath(change.path);
                 return (
                   <button
-                    key={`${change.status}:${change.path}`} type="button" aria-current={selected ? "true" : undefined} onClick={() => onOpenDiff?.(change)}
+                    key={`${change.status}:${change.path}`} type="button" aria-current={selected ? "true" : undefined}
+                    onClick={() => onOpenDiff?.(change)} onContextMenu={(e) => openItemContextMenu(e, change.path)}
                     className={cn("flex h-7 w-full items-center justify-between gap-2 rounded-md px-2 text-start text-[13px] leading-[18px] transition-colors duration-[120ms] hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none", selected && "bg-raised font-medium text-ink")}
                     title={change.path}
                   >
-                    <span className="min-w-0 flex-1 truncate">{change.path}</span>
+                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                      {CODE_EXT_RE.test(basename) ? <FileCode size={13} aria-hidden="true" className="shrink-0 text-ink-secondary" /> : <FileText size={13} aria-hidden="true" className="shrink-0 text-ink-tertiary" />}
+                      <span className="max-w-[136px] shrink-0 truncate font-medium text-ink">{basename}</span>
+                      {tailDir && <span dir="ltr" className="min-w-0 flex-1 truncate text-[11.5px] text-ink-tertiary">{tailDir}</span>}
+                    </span>
                     <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
                       {change.additions > 0 && <span className="text-success">+{change.additions}</span>}
                       {change.deletions > 0 && <span className="text-danger">-{change.deletions}</span>}
@@ -351,6 +423,32 @@ export function HerdrSideInspector({
             )}
           </div>
         </>
+      )}
+
+      {ctxMenu && typeof document !== "undefined" && createPortal(
+        <div
+          role="menu" style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }} onMouseDown={(e) => e.stopPropagation()}
+          className="fixed z-[95] min-w-[216px] rounded-xl border border-hairline bg-menu p-1.5 text-[13px] leading-[18px] text-ink shadow-lg"
+        >
+          <button type="button" role="menuitem" onClick={() => { void copyText(ctxMenu.relPath); setCtxMenu(null); }} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
+            <Copy size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+            <span>复制相对路径</span>
+          </button>
+          <button
+            type="button" role="menuitem"
+            onClick={() => { void copyText(joinWorkspaceAbsolutePath(rootPath, ctxMenu.relPath, machineParam)); setCtxMenu(null); }}
+            className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover"
+          >
+            <Copy size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+            <span>复制绝对路径</span>
+          </button>
+          <div role="separator" className="my-1 border-t border-hairline/60" />
+          <button type="button" role="menuitem" onClick={() => void handleRevealInExplorer(ctxMenu.relPath)} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
+            <FolderOpen size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+            <span>在文件资源管理器中打开</span>
+          </button>
+        </div>,
+        document.body,
       )}
     </aside>
   );

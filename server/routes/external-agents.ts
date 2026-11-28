@@ -41,6 +41,9 @@ import type {
   HerdrGitStatusResponse,
   HerdrSpace,
   HerdrUpdateSpaceRequest,
+  HerdrProjectContextResponse,
+  HerdrRawFileResponse,
+  HerdrRevealResponse,
   HerdrWorkspaceSnapshot,
 } from "../../shared/herdr-workspace-types.ts";
 
@@ -67,6 +70,9 @@ export interface ExternalAgentsRouteHost {
   createWorktreeSpace?(req: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult>;
   listDirectory?(opts: { machine?: string; cwd: string; path?: string; includeHidden?: boolean }): Promise<HerdrDirectoryResponse>;
   readFileContent?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
+  readRawFile?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrRawFileResponse>;
+  revealInExplorer?(opts: { machine?: string; cwd: string; path?: string }): Promise<HerdrRevealResponse>;
+  inspectProjectContext?(opts: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges?(opts: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
   getGitDiff?(opts: { machine?: string; cwd?: string; path: string }): Promise<HerdrGitDiffResponse>;
   subscribe(listener: (event: ExternalAgentUpdatedEvent) => void): () => void;
@@ -240,7 +246,7 @@ export function createExternalAgentsRoutes(
         const body = ((await readBody(req)) ?? {}) as HerdrCreateSpaceRequest;
         return json(res, 200, { space: await host.createSpace(body) });
       }
-      const spaceItemMatch = /^\/api\/external-agents\/spaces\/([^/]+)$/.exec(path);
+      const spaceItemMatch = /^\/api\/external-agents\/spaces\/(.+)$/.exec(path);
       if (spaceItemMatch) {
         const spaceId = decodeAgentId(spaceItemMatch[1]!);
         if (!spaceId) return json(res, 400, { error: "Invalid space id." });
@@ -274,6 +280,38 @@ export function createExternalAgentsRoutes(
         const filePath = url.searchParams.get("path") || url.searchParams.get("file") || "";
         if (!filePath) return json(res, 400, { error: "path query parameter is required." });
         return json(res, 200, await host.readFileContent({ machine, cwd, path: filePath }));
+      }
+      if (path === "/api/external-agents/fs/raw" && method === "GET") {
+        if (!host.readRawFile) return json(res, 501, { error: "Raw file reader unavailable." });
+        const machine = url.searchParams.get("machine") || undefined;
+        const cwd = url.searchParams.get("cwd") || url.searchParams.get("root") || undefined;
+        const filePath = url.searchParams.get("path") || url.searchParams.get("file") || "";
+        if (!filePath) return json(res, 400, { error: "path query parameter is required." });
+        const raw = await host.readRawFile({ machine, cwd, path: filePath });
+        res.writeHead(200, {
+          "content-type": raw.mimeType,
+          "content-length": String(raw.buffer.byteLength),
+          "cache-control": "no-store",
+        });
+        res.end(Buffer.from(raw.buffer));
+        return;
+      }
+      if (path === "/api/external-agents/fs/reveal" && method === "POST") {
+        if (!host.revealInExplorer) return json(res, 501, { error: "Explorer reveal unavailable." });
+        const body = ((await readBody(req)) ?? {}) as { machine?: string; cwd?: string; path?: string };
+        if (!body.cwd || typeof body.cwd !== "string") return json(res, 400, { error: "cwd is required." });
+        return json(res, 200, await host.revealInExplorer({
+          machine: typeof body.machine === "string" ? body.machine : undefined,
+          cwd: body.cwd,
+          path: typeof body.path === "string" ? body.path : undefined,
+        }));
+      }
+      if (path === "/api/external-agents/project-context" && method === "GET") {
+        if (!host.inspectProjectContext) return json(res, 501, { error: "Project context inspector unavailable." });
+        const machine = url.searchParams.get("machine") || undefined;
+        const cwd = url.searchParams.get("cwd") || "";
+        if (!cwd) return json(res, 400, { error: "cwd query parameter is required." });
+        return json(res, 200, await host.inspectProjectContext({ machine, cwd }));
       }
       if (path === "/api/external-agents/git/changes" && method === "GET") {
         if (!host.getGitChanges) return json(res, 501, { error: "Git inspector unavailable." });

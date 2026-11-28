@@ -133,7 +133,7 @@ async function detectWslViaCommand(runCmd: NonNullable<EnsureHerdrDaemonOptions[
   for (const distro of distros.length > 0 ? distros : [""]) {
     const probeArgs = distro ? ["-d", distro, "-e", "sh", "-c", probeScript] : ["-e", "sh", "-c", probeScript];
     const probe = await runCmd("wsl.exe", probeArgs, 5_000);
-    if (probe.code === 0 && probe.stdout.trim()) return distro ? `wsl.exe -d ${distro} -e sh -c` : "wsl.exe -e sh -c";
+    if (probe.code === 0 && probe.stdout.trim()) return distro ? `wsl.exe -d ${distro} --cd ~ -e sh -c` : "wsl.exe --cd ~ -e sh -c";
   }
   return null;
 }

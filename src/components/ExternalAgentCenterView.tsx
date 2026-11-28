@@ -1,64 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Check,
-  FolderTree,
-  GitBranch,
-  Menu,
-  MessageSquarePlus,
-  RefreshCw,
-} from "lucide-react";
-import {
-  AgentBrandIcon,
-  AgentStatusRing,
-  SpaceBadge,
-} from "@/components/herdr/AgentBrandIcon";
-import {
-  HerdrDocumentViewer,
-  type WorkspaceDocItem,
-} from "@/components/herdr/HerdrDocumentViewer";
+import { AlertCircle, Check, FolderTree, GitBranch, Menu, MessageSquarePlus, RefreshCw, X } from "lucide-react";
+import { AgentBrandIcon, AgentStatusRing, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
+import { HerdrDocumentViewer, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import { HerdrSideInspector, type HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { HerdrSplitStage } from "@/components/herdr/HerdrSplitStage";
-import {
-  HerdrWorkspaceHeader,
-  WorkspaceDocTabPills,
-} from "@/components/herdr/HerdrWorkspaceHeader";
+import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { cn } from "@/lib/cn";
-import {
-  clearWorkspaceSelection,
-  formatAgentDisplay,
-  resolveSpaceForAgent,
-  selectExternalAgent,
-  selectWorkspaceSpace,
-  shortenAgentHomePath,
-  upsertWorkspaceSpace,
-  useExternalAgentsStore,
-} from "@/lib/external-agents-store";
+import { clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import {
-  isLiveExternalAgent,
-  type ExternalAgentAdoptResult,
-  type ExternalAgentDetail,
-  type ExternalAgentRecord,
-  type ExternalAgentSpawnResult,
-} from "../../shared/external-agents";
-import {
-  collectHerdrLeafPanes,
-  findHerdrPane,
-  removeHerdrPane,
-  splitHerdrPane,
-  updateHerdrSplitRatio,
-  type HerdrCreateWorktreeResult,
-  type HerdrFileEntry,
-  type HerdrGitChange,
-  type HerdrLeafPane,
-  type HerdrPaneNode,
-  type HerdrSpace,
-  type HerdrTab,
-} from "../../shared/herdr-workspace-types";
+import { isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSpawnResult } from "../../shared/external-agents";
+import { collectHerdrLeafPanes, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 function mapPaneNodeLeaves(
   node: HerdrPaneNode,
@@ -89,9 +44,7 @@ export function ExternalAgentCenterView({
   const dispatch = useStoreDispatch();
   const bots = useStoreSelector((s) => s.bots);
   const chiefBot = useMemo(() => bots.find((b) => Boolean(b.chiefOfStaff)) ?? bots[0], [bots]);
-
   const { agents, spaces, refresh } = useExternalAgentsStore();
-
   const agentsById = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
   const agentsByTerminal = useMemo(() => {
     const map = new Map<string, ExternalAgentRecord>();
@@ -100,7 +53,6 @@ export function ExternalAgentCenterView({
     }
     return map;
   }, [agents]);
-
   const activeSpace = useMemo<HerdrSpace | null>(() => {
     if (spaceId) {
       const found = spaces.find((s) => s.id === spaceId);
@@ -114,7 +66,6 @@ export function ExternalAgentCenterView({
     }
     return null;
   }, [spaceId, agentId, spaces, agentsById]);
-
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null);
   const [inspectorMode, setInspectorMode] = useState<HerdrInspectorMode | null>(null);
   const [openDocs, setOpenDocs] = useState<WorkspaceDocItem[]>([]);
@@ -125,7 +76,7 @@ export function ExternalAgentCenterView({
   const [adopting, setAdopting] = useState(false);
   const [adoptedFlash, setAdoptedFlash] = useState(false);
   const [spawningPane, setSpawningPane] = useState(false);
-
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const activeTab = useMemo<HerdrTab | null>(() => {
     if (!activeSpace || activeSpace.tabs.length === 0) return null;
     if (agentId) {
@@ -143,7 +94,6 @@ export function ExternalAgentCenterView({
     }
     return activeSpace.tabs[0] ?? null;
   }, [activeSpace, agentId, agentsById, agentsByTerminal]);
-
   useEffect(() => {
     if (!activeTab) {
       setFocusedPaneId(null);
@@ -164,13 +114,11 @@ export function ExternalAgentCenterView({
       setFocusedPaneId(leaves[0]?.id ?? null);
     }
   }, [activeTab, agentId, agentsById, agentsByTerminal, focusedPaneId]);
-
   const focusedLeaf = useMemo<HerdrLeafPane | null>(() => {
     if (!activeTab) return null;
     const leaves = collectHerdrLeafPanes(activeTab.root);
     return leaves.find((l) => l.id === focusedPaneId) ?? leaves[0] ?? null;
   }, [activeTab, focusedPaneId]);
-
   const activeAgent = useMemo<ExternalAgentRecord | null>(() => {
     if (focusedLeaf) {
       const byId = focusedLeaf.agentId ? agentsById.get(focusedLeaf.agentId) : undefined;
@@ -181,10 +129,8 @@ export function ExternalAgentCenterView({
     if (agentId && agentsById.has(agentId)) return agentsById.get(agentId)!;
     return null;
   }, [focusedLeaf, agentId, agentsById, agentsByTerminal]);
-
   const effectiveCwd = activeSpace?.cwd ?? activeAgent?.cwd ?? null;
   const effectiveMachine = activeSpace?.machine ?? activeAgent?.machine ?? "wsl";
-
   const visibleDocs = useMemo(
     () => (effectiveCwd ? openDocs.filter((d) => d.cwd === effectiveCwd && (d.machine ?? "wsl") === effectiveMachine) : []),
     [openDocs, effectiveCwd, effectiveMachine],
@@ -193,21 +139,12 @@ export function ExternalAgentCenterView({
     () => (activeDocId ? visibleDocs.find((d) => d.id === activeDocId) ?? null : null),
     [visibleDocs, activeDocId],
   );
-
   const handleOpenFileDoc = useCallback(
     (entry: HerdrFileEntry) => {
       if (entry.isDir || !effectiveCwd) return;
       const id = `file:${effectiveMachine}:${effectiveCwd}:${entry.path}`;
       setOpenDocs((prev) => {
-        const nextItem: WorkspaceDocItem = {
-          id,
-          kind: "file",
-          path: entry.path,
-          title: entry.name || entry.path.split(/[\\/]/).pop() || entry.path,
-          cwd: effectiveCwd,
-          machine: effectiveMachine,
-          status: entry.gitStatus,
-        };
+        const nextItem: WorkspaceDocItem = { id, kind: "file", path: entry.path, title: entry.name || entry.path.split(/[\\/]/).pop() || entry.path, cwd: effectiveCwd, machine: effectiveMachine, status: entry.gitStatus, };
         const idx = prev.findIndex((d) => d.id === id);
         return idx === -1 ? [...prev, nextItem] : prev.map((d, i) => (i === idx ? nextItem : d));
       });
@@ -215,7 +152,6 @@ export function ExternalAgentCenterView({
     },
     [effectiveCwd, effectiveMachine],
   );
-
   const handleOpenDiffDoc = useCallback(
     (change: HerdrGitChange) => {
       if (!effectiveCwd) return;
@@ -240,7 +176,6 @@ export function ExternalAgentCenterView({
     },
     [effectiveCwd, effectiveMachine],
   );
-
   const handleCloseDoc = useCallback(
     (docId: string) => {
       setOpenDocs((prev) => prev.filter((d) => d.id !== docId));
@@ -252,25 +187,17 @@ export function ExternalAgentCenterView({
     },
     [visibleDocs],
   );
-
   const syntheticTab = useMemo<HerdrTab | null>(() => {
     if (activeTab) return activeTab;
     if (activeAgent?.source === "herdr") {
       return {
         id: `tab-${activeAgent.id}`,
         title: activeAgent.title || "Terminal",
-        root: {
-          kind: "leaf",
-          id: `pane-${activeAgent.id}`,
-          terminalId: activeAgent.terminalId,
-          agentId: activeAgent.id,
-          viewMode: "terminal",
-        },
+        root: { kind: "leaf", id: `pane-${activeAgent.id}`, terminalId: activeAgent.terminalId, agentId: activeAgent.id, viewMode: "terminal" },
       };
     }
     return null;
   }, [activeTab, activeAgent]);
-
   const detailAgentIds = useMemo(() => {
     const ids = new Set<string>();
     if (!syntheticTab && activeAgent?.id) ids.add(activeAgent.id);
@@ -285,7 +212,6 @@ export function ExternalAgentCenterView({
     }
     return [...ids];
   }, [syntheticTab, activeAgent, agentsById, agentsByTerminal]);
-
   const fetchAgentDetail = useCallback(async (targetId: string) => {
     try {
       const d = await api<ExternalAgentDetail>(
@@ -297,7 +223,6 @@ export function ExternalAgentCenterView({
       // ignore transient poll failures
     }
   }, []);
-
   useEffect(() => {
     if (detailAgentIds.length === 0) return;
     for (const id of detailAgentIds) void fetchAgentDetail(id);
@@ -306,7 +231,6 @@ export function ExternalAgentCenterView({
     }, 3_000);
     return () => clearInterval(timer);
   }, [detailAgentIds, fetchAgentDetail]);
-
   const persistSpaceTabs = useCallback(
     async (space: HerdrSpace, nextTabs: HerdrTab[], nextActiveTabId?: string) => {
       const optimistic: HerdrSpace = {
@@ -331,13 +255,14 @@ export function ExternalAgentCenterView({
     },
     [],
   );
-
   const spawnInWorkspace = useCallback(
-    async (program = "claude"): Promise<ExternalAgentRecord | null> => {
+    async (program = "shell"): Promise<ExternalAgentRecord | null> => {
       const machine = activeSpace?.machine ?? activeAgent?.machine ?? "wsl";
-      const cwd = activeSpace?.cwd ?? activeAgent?.cwd;
+      const rawCwd = activeSpace?.cwd ?? activeAgent?.cwd;
+      const cwd = rawCwd && rawCwd !== "~" ? rawCwd : undefined;
       const spaceTarget = activeSpace?.id || activeSpace?.rawName || activeSpace?.name || activeAgent?.space;
       setSpawningPane(true);
+      setWorkspaceError(null);
       try {
         const created = (await api("/api/external-agents/spawn", {
           method: "POST",
@@ -353,7 +278,8 @@ export function ExternalAgentCenterView({
         })) as ExternalAgentSpawnResult;
         await refresh();
         return created?.agent ?? null;
-      } catch {
+      } catch (err) {
+        setWorkspaceError(err instanceof Error ? err.message : String(err));
         return null;
       } finally {
         setSpawningPane(false);
@@ -361,42 +287,54 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, activeAgent, refresh],
   );
-
   const handleAddTab = useCallback(
-    async (program = "claude") => {
-      const spawned = await spawnInWorkspace(program);
-      if (!spawned) return;
+    async (program = "shell") => {
       setActiveDocId(null);
+      setWorkspaceError(null);
       if (!activeSpace) {
-        selectExternalAgent(spawned.id);
+        setSpawningPane(true);
+        try {
+          const machine = activeAgent?.machine ?? "wsl";
+          const rawCwd = activeAgent?.cwd;
+          const res = (await api("/api/external-agents/spaces", {
+            method: "POST",
+            body: JSON.stringify({
+              machine,
+              ...(rawCwd && rawCwd !== "~" ? { cwd: rawCwd } : {}),
+              program,
+            }),
+          })) as { space?: HerdrSpace };
+          if (res?.space) {
+            upsertWorkspaceSpace(res.space);
+            await refresh();
+            selectWorkspaceSpace(res.space.id, null);
+          }
+        } catch (err) {
+          setWorkspaceError(err instanceof Error ? err.message : String(err));
+        } finally {
+          setSpawningPane(false);
+        }
         return;
       }
-      const newLeaf: HerdrLeafPane = {
-        kind: "leaf",
-        id: makeLocalId("pane"),
-        terminalId: spawned.terminalId,
-        agentId: spawned.id,
-        viewMode: "terminal",
-      };
-      const newTab: HerdrTab = {
-        id: makeLocalId("tab"),
-        title: spawned.title || program,
-        root: newLeaf,
-      };
+
+      const spawned = await spawnInWorkspace(program);
+      if (!spawned) return;
+      const newLeaf: HerdrLeafPane = { kind: "leaf", id: makeLocalId("pane"), terminalId: spawned.terminalId, agentId: spawned.id, viewMode: "terminal" };
+      const newTab: HerdrTab = { id: makeLocalId("tab"), title: spawned.title || program, root: newLeaf };
       await persistSpaceTabs(activeSpace, [...activeSpace.tabs, newTab], newTab.id);
       setFocusedPaneId(newLeaf.id);
       selectWorkspaceSpace(activeSpace.id, spawned.id);
     },
-    [activeSpace, spawnInWorkspace, persistSpaceTabs],
+    [activeSpace, activeAgent, spawnInWorkspace, persistSpaceTabs, refresh],
   );
-
   const handleCloseTab = useCallback(
     async (tab: HerdrTab) => {
       if (!activeSpace) return;
       for (const leaf of collectHerdrLeafPanes(tab.root)) {
         const a = leaf.agentId ? agentsById.get(leaf.agentId) : leaf.terminalId ? agentsByTerminal.get(leaf.terminalId) : undefined;
-        const targetId = a?.id ?? leaf.agentId ?? (leaf.terminalId ? `herdr:${leaf.terminalId}` : null);
+        const targetId = a?.id ?? leaf.agentId ?? (leaf.terminalId ? `herdr:${leaf.terminalId.replace(/\//g, ":")}` : null);
         if (targetId) {
+          removeExternalAgentOptimistically(targetId);
           void api(`/api/external-agents/${encodeURIComponent(targetId)}/close`, {
             method: "POST",
             body: "{}",
@@ -411,7 +349,6 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, agentsById, agentsByTerminal, persistSpaceTabs, refresh],
   );
-
   const handleSplitPane = useCallback(
     async (paneId: string, direction: "row" | "col") => {
       const spawned = await spawnInWorkspace("shell");
@@ -419,13 +356,7 @@ export function ExternalAgentCenterView({
         if (spawned) selectExternalAgent(spawned.id);
         return;
       }
-      const newLeaf: HerdrLeafPane = {
-        kind: "leaf",
-        id: makeLocalId("pane"),
-        terminalId: spawned.terminalId,
-        agentId: spawned.id,
-        viewMode: "terminal",
-      };
+      const newLeaf: HerdrLeafPane = { kind: "leaf", id: makeLocalId("pane"), terminalId: spawned.terminalId, agentId: spawned.id, viewMode: "terminal" };
       const nextTabs = activeSpace.tabs.map((tab) =>
         tab.id === activeTab.id
           ? {
@@ -441,7 +372,6 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, activeTab, spawnInWorkspace, persistSpaceTabs],
   );
-
   const handleToggleZoom = useCallback(
     async (paneId: string) => {
       if (!activeSpace || !activeTab) return;
@@ -454,7 +384,6 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, activeTab, persistSpaceTabs],
   );
-
   const handleRenamePane = useCallback(
     async (_paneId: string, targetAgentId: string | null, newTitle: string) => {
       if (!targetAgentId || !newTitle.trim()) return;
@@ -470,10 +399,10 @@ export function ExternalAgentCenterView({
     },
     [refresh],
   );
-
   const handleClosePane = useCallback(
     async (paneId: string, targetAgentId: string | null) => {
       if (targetAgentId) {
+        removeExternalAgentOptimistically(targetAgentId);
         void api(`/api/external-agents/${encodeURIComponent(targetAgentId)}/close`, {
           method: "POST",
           body: "{}",
@@ -499,7 +428,6 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, activeTab, persistSpaceTabs, refresh],
   );
-
   const handleToggleViewMode = useCallback(
     async (paneId: string, mode: "terminal" | "chat") => {
       if (!activeSpace || !activeTab) return;
@@ -512,7 +440,6 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, activeTab, persistSpaceTabs],
   );
-
   const handleCommitSplitRatio = useCallback(
     async (splitId: string, ratio: number) => {
       if (!activeSpace || !activeTab) return;
@@ -523,7 +450,54 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, activeTab, persistSpaceTabs],
   );
-
+  const handleRenameSpace = useCallback(
+    async (space: HerdrSpace, nextName: string) => {
+      const trimmed = nextName.trim();
+      if (!trimmed || trimmed === space.name) return;
+      upsertWorkspaceSpace({ ...space, name: trimmed, rawName: trimmed });
+      try {
+        const res = (await api(`/api/external-agents/spaces/${encodeURIComponent(space.id)}`, {
+          method: "PUT",
+          body: JSON.stringify({ name: trimmed }),
+        })) as { space?: HerdrSpace };
+        if (res?.space) upsertWorkspaceSpace(res.space);
+        await refresh();
+      } catch {
+        // ignore
+      }
+    },
+    [refresh],
+  );
+  const handleRevealSpace = useCallback(async (space: HerdrSpace) => {
+    try {
+      await api("/api/external-agents/fs/reveal", {
+        method: "POST",
+        body: JSON.stringify({ machine: space.machine, cwd: space.cwd || "~", path: "" }),
+      });
+    } catch {
+      // ignore
+    }
+  }, []);
+  const handleDeleteSpace = useCallback(
+    async (space: HerdrSpace) => {
+      for (const tab of space.tabs) {
+        for (const leaf of collectHerdrLeafPanes(tab.root)) {
+          if (leaf.agentId) removeExternalAgentOptimistically(leaf.agentId);
+          if (leaf.terminalId) removeExternalAgentOptimistically(`herdr:${leaf.terminalId.replace(/\//g, ":")}`);
+        }
+      }
+      removeWorkspaceSpace(space.id);
+      try {
+        await api(`/api/external-agents/spaces/${encodeURIComponent(space.id)}?closeTerminals=true`, {
+          method: "DELETE",
+        });
+        await refresh();
+      } catch {
+        // ignore
+      }
+    },
+    [refresh],
+  );
   const handleSendMessage = useCallback(
     async (targetAgentId: string, text: string, options?: { force?: boolean }) => {
       setBusyActionAgentId(targetAgentId);
@@ -540,7 +514,6 @@ export function ExternalAgentCenterView({
     },
     [fetchAgentDetail, refresh],
   );
-
   const handleSendKeys = useCallback(
     async (targetAgentId: string, keys: string[]) => {
       setBusyActionAgentId(targetAgentId);
@@ -557,7 +530,6 @@ export function ExternalAgentCenterView({
     },
     [fetchAgentDetail, refresh],
   );
-
   const handleInterrupt = useCallback(
     async (targetAgentId: string) => {
       setBusyActionAgentId(targetAgentId);
@@ -574,7 +546,6 @@ export function ExternalAgentCenterView({
     },
     [fetchAgentDetail, refresh],
   );
-
   const handleAdopt = useCallback(async () => {
     const target = activeAgent;
     if (!target || adopting) return;
@@ -596,7 +567,6 @@ export function ExternalAgentCenterView({
       setAdopting(false);
     }
   }, [activeAgent, adopting, chiefBot?.id, dispatch]);
-
   const handleCreateWorktree = useCallback(
     async (branchName: string) => {
       const cwd = activeSpace?.cwd ?? activeAgent?.cwd;
@@ -604,7 +574,7 @@ export function ExternalAgentCenterView({
       if (!cwd || !branchName.trim()) return;
       const res = (await api("/api/external-agents/git/worktree", {
         method: "POST",
-        body: JSON.stringify({ machine, cwd, branch: branchName.trim(), program: "claude" }),
+        body: JSON.stringify({ machine, cwd, branch: branchName.trim(), program: "shell" }),
       })) as HerdrCreateWorktreeResult;
       if (res?.space) {
         upsertWorkspaceSpace(res.space);
@@ -614,17 +584,13 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, activeAgent, refresh],
   );
-
   const isWorkspaceMode = Boolean(activeSpace || activeAgent?.source === "herdr");
-
   if (isWorkspaceMode) {
     const spaceLiveAgents = agents.filter(
       (a) =>
         isLiveExternalAgent(a) &&
         (activeSpace ? resolveSpaceForAgent(a, spaces)?.id === activeSpace.id : a.id === activeAgent?.id),
     );
-    const focusedPaneNode = syntheticTab && focusedPaneId ? findHerdrPane(syntheticTab.root, focusedPaneId) : null;
-    const focusedViewMode = focusedPaneNode?.kind === "leaf" ? (focusedPaneNode.viewMode ?? "terminal") : "terminal";
     const shortenedCwd = effectiveCwd ? (shortenAgentHomePath(effectiveCwd) ?? effectiveCwd) : null;
     const emptySpaceSubtitle =
       effectiveCwd && effectiveCwd !== "~"
@@ -632,7 +598,6 @@ export function ExternalAgentCenterView({
           ? effectiveCwd
           : shortenedCwd
         : null;
-
     return (
       <main data-herdr-workspace="" className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink">
         <HerdrWorkspaceHeader
@@ -644,8 +609,6 @@ export function ExternalAgentCenterView({
           activeDocId={activeDoc?.id ?? null}
           splitDocBeside={splitDocBeside}
           spawningPane={spawningPane}
-          showViewModeToggle={Boolean(focusedLeaf && activeSpace && (!activeDoc || splitDocBeside))}
-          focusedViewMode={focusedViewMode}
           effectiveCwd={effectiveCwd}
           inspectorMode={inspectorMode}
           hasActiveAgent={Boolean(activeAgent)}
@@ -662,11 +625,25 @@ export function ExternalAgentCenterView({
           onCloseTerminalTab={(tab) => void handleCloseTab(tab)}
           onSelectDoc={setActiveDocId}
           onCloseDoc={handleCloseDoc}
-          onAddTab={() => void handleAddTab("claude")}
-          onSetViewMode={(mode) => focusedLeaf && void handleToggleViewMode(focusedLeaf.id, mode)}
+          onAddTab={() => void handleAddTab("shell")}
           onToggleInspector={(mode) => setInspectorMode((m) => (m === mode ? null : mode))}
           onAdopt={() => void handleAdopt()}
+          onRenameSpace={handleRenameSpace}
+          onRevealSpace={handleRevealSpace}
+          onDeleteSpace={handleDeleteSpace}
         />
+
+        {workspaceError && (
+          <div role="alert" className="flex items-center justify-between gap-2 border-b border-danger/30 bg-danger/10 px-3.5 py-1.5 text-[12px] text-danger">
+            <span className="flex items-center gap-1.5 min-w-0 truncate">
+              <AlertCircle size={13} className="shrink-0" aria-hidden="true" />
+              <span className="truncate">{workspaceError}</span>
+            </span>
+            <button type="button" onClick={() => setWorkspaceError(null)} className="shrink-0 rounded p-0.5 hover:bg-danger/15" aria-label={t("externalAgents.spawn.cancel")}>
+              <X size={13} aria-hidden="true" />
+            </button>
+          </div>
+        )}
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <div
@@ -716,7 +693,7 @@ export function ExternalAgentCenterView({
                   )}
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  {(["claude", "codex", "gemini", "shell"] as const).map((prog) => (
+                  {(["shell", "claude", "codex", "gemini"] as const).map((prog) => (
                     <button
                       key={prog}
                       type="button"
@@ -725,7 +702,7 @@ export function ExternalAgentCenterView({
                       className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-card px-3 text-[12.5px] font-medium text-ink transition-colors hover:bg-raised disabled:opacity-50"
                     >
                       <AgentBrandIcon program={prog} source="herdr" size={14} />
-                      <span>{prog === "claude" ? "Claude Code" : prog === "codex" ? "Codex" : prog === "gemini" ? "Gemini" : "Shell"}</span>
+                      <span>{prog === "shell" ? "Shell" : prog === "claude" ? "Claude Code" : prog === "codex" ? "Codex" : "Gemini"}</span>
                     </button>
                   ))}
                 </div>
@@ -799,7 +776,6 @@ export function ExternalAgentCenterView({
 
   const display = formatAgentDisplay(activeAgent, advanced);
   const agentDetail = detailsById[activeAgent.id];
-
   return (
     <main data-unified-external-chat="" className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink">
       <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-edge bg-app px-4">
@@ -844,11 +820,7 @@ export function ExternalAgentCenterView({
         <div className="flex shrink-0 items-center gap-1.5">
           {effectiveCwd && (
             <>
-              <button
-                type="button"
-                aria-pressed={inspectorMode === "files"}
-                onClick={() => setInspectorMode((m) => (m === "files" ? null : "files"))}
-                className={cn(
+              <button type="button" aria-pressed={inspectorMode === "files"} onClick={() => setInspectorMode((m) => (m === "files" ? null : "files"))} className={cn(
                   "flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors",
                   inspectorMode === "files" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
                 )}
@@ -857,11 +829,7 @@ export function ExternalAgentCenterView({
                 <span className="hidden sm:inline">{t("externalAgents.herdr.files")}</span>
               </button>
 
-              <button
-                type="button"
-                aria-pressed={inspectorMode === "changes"}
-                onClick={() => setInspectorMode((m) => (m === "changes" ? null : "changes"))}
-                className={cn(
+              <button type="button" aria-pressed={inspectorMode === "changes"} onClick={() => setInspectorMode((m) => (m === "changes" ? null : "changes"))} className={cn(
                   "flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors",
                   inspectorMode === "changes" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
                 )}
@@ -882,12 +850,7 @@ export function ExternalAgentCenterView({
             <span>{adoptedFlash ? t("externalAgents.openedInChat") : t("externalAgents.openInChat")}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => void fetchAgentDetail(activeAgent.id)}
-            title={t("externalAgents.refresh")}
-            aria-label={t("externalAgents.refresh")}
-            className="flex size-7.5 items-center justify-center rounded-lg text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
+          <button type="button" onClick={() => void fetchAgentDetail(activeAgent.id)} title={t("externalAgents.refresh")} aria-label={t("externalAgents.refresh")} className="flex size-7.5 items-center justify-center rounded-lg text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
           >
             <RefreshCw size={14} aria-hidden="true" />
           </button>
