@@ -58,10 +58,68 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
       "user",
     )).toBe("天环星联与「烬海防线」");
 
-    // Handles compact truncated <USER_REQUEST> without closing tag
+    // Handles compact truncated <USER_REQUEST> without closing tag and <USER_SETTINGS_CHANGE>
     expect(cleanHarnessStepText("<USER_REQUEST>\nTruncated prompt body", "user")).toBe("Truncated prompt body");
+    expect(cleanHarnessStepText("<USER_SETTINGS_CHANGE>\nModel changed\n</USER_SETTINGS_CHANGE>\nActual text", "user")).toBe("Actual text");
     expect(cleanHarnessStepText("<SYSTEM_MESSAGE>\n[swarm] ping\n</SYSTEM_MESSAGE>", "system")).toBe("");
     expect(cleanHarnessStepText("Hello<system-reminder>secret</system-reminder>", "user")).toBe("Hello");
+  });
+
+  it("maps USER_EXPLICIT + USER_INPUT turns to role 'user' and strips <USER_SETTINGS_CHANGE>", () => {
+    const jsonl = [
+      JSON.stringify({
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-28T01:05:25Z",
+        content: "<USER_REQUEST>\n识别提土旁\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-11-27.\n</ADDITIONAL_METADATA>\n<USER_SETTINGS_CHANGE>\nThe user changed setting Model Selection.\n</USER_SETTINGS_CHANGE>",
+      }),
+      JSON.stringify({
+        step_index: 1,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-28T01:05:26Z",
+        content: "图片中完整可见的文字为 https://www.googleapis.com/auth/drive",
+      }),
+      JSON.stringify({
+        step_index: 2,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-28T01:05:33Z",
+        content: "<USER_REQUEST>\n图片\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>",
+      }),
+    ].join("\n");
+
+    const parsed = parseAgyTranscriptJsonl(jsonl);
+    expect(parsed.steps).toEqual([
+      {
+        index: 0,
+        role: "user",
+        summary: "识别提土旁",
+        content: "识别提土旁",
+        thinking: undefined,
+        toolName: undefined,
+        timestamp: "2026-11-28T01:05:25Z",
+      },
+      {
+        index: 1,
+        role: "assistant",
+        summary: "图片中完整可见的文字为 https://www.googleapis.com/auth/drive",
+        content: "图片中完整可见的文字为 https://www.googleapis.com/auth/drive",
+        thinking: undefined,
+        toolName: undefined,
+        timestamp: "2026-11-28T01:05:26Z",
+      },
+      {
+        index: 2,
+        role: "user",
+        summary: "图片",
+        content: "图片",
+        thinking: undefined,
+        toolName: undefined,
+        timestamp: "2026-11-28T01:05:33Z",
+      },
+    ]);
   });
 
   it("extracts user, planner thinking/tool calls, tool outputs, and total tokens while dropping empty system wrappers", () => {

@@ -96,6 +96,8 @@ describe("formatAgentDisplay & selection store", () => {
     const wrapped = "<CONTEXT_SUMMARY>old summary</CONTEXT_SUMMARY>\n<USER_REQUEST>\n天环星联与「烬海防线」设定讨论\n</USER_REQUEST>\n<ADDITIONAL_METADATA>meta</ADDITIONAL_METADATA>";
     expect(cleanHarnessStepText(wrapped)).toBe("天环星联与「烬海防线」设定讨论");
 
+    const settingsWrapped = "<USER_SETTINGS_CHANGE>model=fast</USER_SETTINGS_CHANGE>\n<USER_REQUEST>\n识别提土旁\n</USER_REQUEST>";
+    expect(cleanHarnessStepText(settingsWrapped)).toBe("识别提土旁");
     const truncatedWrapped = "<USER_REQUEST>\n天环星联未闭合摘要";
     expect(cleanHarnessStepText(truncatedWrapped)).toBe("天环星联未闭合摘要");
 

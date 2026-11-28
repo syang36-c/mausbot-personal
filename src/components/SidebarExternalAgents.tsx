@@ -184,7 +184,7 @@ function SpawnExternalAgentDialog({
           program,
           ...(templateName ? { template: templateName } : {}),
           ...(spawnCwd.trim() ? { cwd: spawnCwd.trim() } : {}),
-          ...(spawnSpace.trim() ? { space: spawnSpace.trim(), name: spawnSpace.trim() } : {}),
+          ...(spawnSpace.trim() ? { space: spawnSpace.trim() } : {}),
           ...(spawnTask.trim() ? { task: spawnTask.trim() } : {}),
           keep: spawnKeep,
         }),
@@ -477,15 +477,23 @@ export function SidebarExternalAgents({
   const scratchLabel = t("externalAgents.sidebar.scratchGroup");
   const folderGroups = useMemo<ProjectFolderGroup[]>(() => {
     const map = new Map<string, ProjectFolderGroup>();
+    const scratchAliases = new Set([
+      scratchLabel.trim().toLowerCase(),
+      "一次性会话",
+      "一次性工作階段",
+      "one-off sessions",
+      "scratch",
+    ]);
     for (const agent of visibleRows) {
       const folder = projectFolderForAgent(agent);
-      const key = folder ? `proj:${folder.toLowerCase()}` : "__scratch__";
+      const isScratch = !folder || scratchAliases.has(folder.trim().toLowerCase());
+      const key = isScratch ? "__scratch__" : `proj:${folder.trim().toLowerCase()}`;
       let group = map.get(key);
       if (!group) {
         group = {
           key,
-          name: folder ?? scratchLabel,
-          isScratch: !folder,
+          name: isScratch ? scratchLabel : folder!.trim(),
+          isScratch,
           items: [],
           hasBlocked: false,
           hasWorking: false,

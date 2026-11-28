@@ -209,8 +209,20 @@ class FakeHerdrCore {
         return;
       }
       case "terminal.run": {
+        if (typeof req.params.name === "string") {
+          const n = req.params.name;
+          if (!/^[a-z0-9][a-z0-9._-]{0,31}$/.test(n) || /^t[0-9a-z]+$/.test(n)) {
+            fail("invalid_params", `bad name "${n}": use 1-32 of a-z 0-9 - _ . starting with a letter or digit, not shaped like an id (t7)`);
+            return;
+          }
+          if (this.terminals.some((t) => t.state === "live" && t.name === n)) {
+            fail("name_taken", `name "${n}" is already in use`);
+            return;
+          }
+        }
         const on = typeof req.params.on === "string" ? req.params.on : null;
-        const address = on ? `${on}/t99` : "t99";
+        const seqNum = 99 + this.terminals.length;
+        const address = on ? `${on}/t${seqNum}` : `t${seqNum}`;
         const created: HerdrTerminal = {
           address,
           argv: (req.params.argv as string[]) ?? [],
@@ -526,14 +538,34 @@ describe("createHerdrClient", () => {
     expect(removedMachine.removed).toBe("gpu-box");
     expect((await client.listMachines()).map((m) => m.name)).toEqual(["wsl"]);
 
-    // Spawn respects explicit keep: false
+    // Spawn respects explicit keep: false and valid core name
     const spawned = await client.spawn({
       machine: "wsl",
       program: "codex",
+      name: "worker-1",
       task: "Write unit tests",
       keep: false,
     });
     expect(spawned.agent?.keep).toBe(false);
+    expect(spawned.agent?.title).toBe("worker-1");
+
+    // Spawn with Chinese/non-slug folder name ("分子计算") omits invalid params.name and preserves herdr.title
+    const cnSpawn = await client.spawn({
+      machine: "wsl",
+      program: "claude",
+      name: "分子计算",
+      space: "分子计算",
+    });
+    const lastRunCall = [...fake.calls].reverse().find((c) => c.method === "terminal.run");
+    expect(lastRunCall?.params.name).toBeUndefined();
+    expect(lastRunCall?.params.labels).toMatchObject({
+      "herdr.title": "分子计算",
+      "herdr.space": "分子计算",
+    });
+    expect(cnSpawn.agent).toMatchObject({
+      title: "分子计算",
+      space: "wsl/分子计算",
+    });
 
     await client.stop();
     expect(client.isConnected()).toBe(false);

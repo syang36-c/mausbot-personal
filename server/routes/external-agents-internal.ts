@@ -283,7 +283,7 @@ export function createExternalAgentsInternalRoutes(deps: ExternalAgentsInternalD
         program: req.program,
         ...(req.cwd ? { cwd: req.cwd } : {}),
         ...(req.space ? { space: req.space } : {}),
-        ...(req.title ? { name: req.title } : req.space ? { name: req.space } : {}),
+        ...(req.title ? { name: req.title } : {}),
         ...(req.keep !== undefined ? { keep: req.keep } : {}),
         ...(req.text ? { task: req.text } : {}),
       });

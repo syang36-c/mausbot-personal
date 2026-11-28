@@ -130,7 +130,9 @@ export function cleanHarnessStepText(text: string | undefined, _role?: ExternalA
   } else {
     const openUserReq = /<USER_REQUEST>\s*([\s\S]*)$/i.exec(out);
     if (openUserReq) {
-      out = openUserReq[1]!.replace(/<ADDITIONAL_METADATA>[\s\S]*$/i, "");
+      out = openUserReq[1]!
+        .replace(/<ADDITIONAL_METADATA>[\s\S]*$/i, "")
+        .replace(/<USER_SETTINGS_CHANGE>[\s\S]*$/i, "");
     }
   }
 
@@ -138,11 +140,12 @@ export function cleanHarnessStepText(text: string | undefined, _role?: ExternalA
     .replace(/The following is a <(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>[\s\S]*?<(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>[\s\S]*?(?:<\/(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>|$)/gi, "")
     .replace(/<CONTEXT_SUMMARY>[\s\S]*?(?:<\/CONTEXT_SUMMARY>|$)/gi, "")
     .replace(/<ADDITIONAL_METADATA>[\s\S]*?(?:<\/ADDITIONAL_METADATA>|$)/gi, "")
+    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?(?:<\/USER_SETTINGS_CHANGE>|$)/gi, "")
     .replace(/<SYSTEM_MESSAGE>[\s\S]*?(?:<\/SYSTEM_MESSAGE>|$)/gi, "")
     .replace(/<EPHEMERAL_MESSAGE>[\s\S]*?(?:<\/EPHEMERAL_MESSAGE>|$)/gi, "")
     .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/gi, "")
     .replace(/<local-command-stdout>[\s\S]*?(?:<\/local-command-stdout>|$)/gi, "")
-    .replace(/<\/?USER_REQUEST>/gi, "");
+    .replace(/<\/?(?:USER_REQUEST|USER_SETTINGS_CHANGE)>/gi, "");
 
   return out.trim();
 }
@@ -314,10 +317,12 @@ export function parseAgyTranscriptJsonl(raw: string): { steps: ExternalAgentStep
       .filter((name): name is string => typeof name === "string" && name.length > 0);
     const toolName = toolNames.length ? toolNames.join(", ") : undefined;
 
+    const src = typeof entry.source === "string" ? entry.source : "";
+    const typ = typeof entry.type === "string" ? entry.type : "";
     let role: ExternalAgentStep["role"] = "assistant";
-    if (entry.source === "USER") role = "user";
-    else if (entry.source === "SYSTEM") role = "system";
-    else if (entry.source === "TOOL" || (entry.type === "GENERIC" && !entry.thinking && !toolName)) role = "tool";
+    if (src === "USER" || src.startsWith("USER_") || typ === "USER_INPUT") role = "user";
+    else if (src.startsWith("SYSTEM") || typ === "SYSTEM_MESSAGE" || typ === "EPHEMERAL_MESSAGE") role = "system";
+    else if (src.startsWith("TOOL") || typ === "TOOL_RESPONSE" || typ === "TOOL_RESULT" || (typ === "GENERIC" && !entry.thinking && !toolName)) role = "tool";
 
     const cleanedContent = cleanHarnessStepText(entry.content, role);
     const content = cleanedContent.length > 0 ? cleanedContent : undefined;

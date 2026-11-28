@@ -821,17 +821,27 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
         }
       }
       const argv = buildSpawnArgv(request, { availableTemplates: await templatesForTarget(onMachine) });
+      const trimmedName = request.name?.trim() || "";
+      const validCoreName = /^[a-z0-9][a-z0-9._-]{0,31}$/.test(trimmedName) && !/^t[0-9a-z]+$/.test(trimmedName) &&
+        !reducer.allTerminals().some((t) => t.state === "live" && t.name === trimmedName);
       const labels: Record<string, string> = {
-        "herdr.seen": "0",
+        "herdr.seen": "0", ...(trimmedName ? { "herdr.title": trimmedName } : {}),
         ...(request.space ? { "herdr.space": stripMachinePrefix(request.space, onMachine) } : {}),
         ...(request.tab ? { "herdr.tab": stripMachinePrefix(request.tab, onMachine) } : {}),
       };
       const params: Record<string, unknown> = {
         argv, keep: request.keep ?? true, labels, wait: false,
         env: { TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "herdr" },
-        ...(request.cwd ? { cwd: request.cwd } : {}), ...(request.name ? { name: request.name } : {}), ...(onMachine ? { on: onMachine } : {}),
+        ...(request.cwd ? { cwd: request.cwd } : {}), ...(validCoreName ? { name: trimmedName } : {}), ...(onMachine ? { on: onMachine } : {}),
       };
-      const runResult = await rpcCall<HerdrTerminal>("terminal.run", params, 65_000);
+      let runResult: HerdrTerminal;
+      try { runResult = await rpcCall<HerdrTerminal>("terminal.run", params, 65_000); }
+      catch (err) {
+        if (validCoreName && err instanceof HerdrRpcError && err.kind === "name_taken") {
+          const { name: _omit, ...retryParams } = params;
+          runResult = await rpcCall<HerdrTerminal>("terminal.run", retryParams, 65_000);
+        } else throw err;
+      }
       const stored = reducer.upsert(runResult);
       const agent = toExternalAgentRecord(stored, reducer.allTerminals());
       emitChange({ changedAddress: stored.address });

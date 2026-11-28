@@ -316,9 +316,10 @@ export function cleanHarnessStepText(raw: string | undefined | null): string {
     .replace(/<ADDITIONAL_METADATA>[\s\S]*?(?:<\/ADDITIONAL_METADATA>|$)/gi, "")
     .replace(/<SYSTEM_MESSAGE>[\s\S]*?(?:<\/SYSTEM_MESSAGE>|$)/gi, "")
     .replace(/<EPHEMERAL_MESSAGE>[\s\S]*?(?:<\/EPHEMERAL_MESSAGE>|$)/gi, "")
+    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?(?:<\/USER_SETTINGS_CHANGE>|$)/gi, "")
     .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/gi, "")
     .replace(/<local-command-stdout>[\s\S]*?(?:<\/local-command-stdout>|$)/gi, "")
-    .replace(/<\/?(?:USER_REQUEST|CONTEXT_SUMMARY|ADDITIONAL_METADATA|SYSTEM_MESSAGE|EPHEMERAL_MESSAGE|system-reminder|local-command-stdout)>/gi, "");
+    .replace(/<\/?(?:USER_REQUEST|CONTEXT_SUMMARY|ADDITIONAL_METADATA|SYSTEM_MESSAGE|EPHEMERAL_MESSAGE|USER_SETTINGS_CHANGE|system-reminder|local-command-stdout)>/gi, "");
 
   return text
     .replace(/\uFFFD/g, "")
