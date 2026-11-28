@@ -260,11 +260,12 @@ export function AgentAtelierPage({
     <main
       data-testid="agent-atelier-page"
       data-atmosphere={resolvedAtmosphere}
+      data-skin={darkInterior ? "midnight" : undefined}
       className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink select-none"
     >
       <AtelierArchitecturalBackdrop atmosphere={resolvedAtmosphere} now={now} />
 
-      <header className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-hairline/60 bg-panel/85 px-4 py-2.5 backdrop-blur-md">
+      <header className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-hairline/60 bg-panel/85 px-4 py-2 backdrop-blur-md">
         <div className="flex min-w-0 items-center gap-2.5">
           {onOpenDrawer && (
             <button type="button" onClick={onOpenDrawer} aria-label="打开导航栏" className={cn("flex size-8 items-center justify-center rounded-lg text-ink-secondary hover:bg-raised hover:text-ink md:hidden", SIMPLE_ROW_FOCUS)}>
@@ -331,67 +332,80 @@ export function AgentAtelierPage({
         </div>
       </header>
 
-      <div className="relative z-10 shrink-0">
-        <AtelierWallTelemetry
-          workingCount={roster.workingCount}
-          blockedCount={roster.blockedCount}
-          loungeCount={roster.loungeMembers.length}
-          errorCount={roster.errorCount}
-          mvp={roster.mvp}
-          onSelectMvp={(m) => setSelectedId(m.id)}
-        />
-      </div>
+      {/* 3-Bay Un-Cropped Architectural Wall (Split-Flap + Credenza | 2 Grand Arches | Clock + MVP + Pendants) */}
+      <AtelierWallTelemetry
+        atmosphere={resolvedAtmosphere}
+        now={now}
+        workingCount={roster.workingCount}
+        blockedCount={roster.blockedCount}
+        loungeCount={roster.loungeMembers.length}
+        errorCount={roster.errorCount}
+        mvp={roster.mvp}
+        onSelectMvp={(m) => setSelectedId(m.id)}
+      />
 
+      {/* Sleek Compact Floating Atelier Dossier Popover (Never Obscures Windows or Desks) */}
       {selectedMember && (
-        <section aria-label="工位详情卡" data-testid="atelier-dossier-card" className="relative z-30 mx-5 mt-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-edge bg-panel/95 px-4 py-3 shadow-lg backdrop-blur-md">
-          <div className="flex min-w-0 items-center gap-3">
-            {selectedMember.rig === "bot" && selectedMember.botProfile ? (
-              <BotAvatar bot={selectedMember.botProfile} size={40} state={selectedMember.status === "working" ? "working" : "happy"} />
-            ) : (
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-raised">
-                <AgentBrandIcon program={selectedMember.rig} size={22} />
-              </span>
-            )}
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span dir="auto" className="truncate text-[14px] font-semibold text-ink">{selectedMember.name}</span>
-                <span className="rounded-full bg-raised px-2 py-0.5 text-[11.5px] font-medium text-ink-secondary">{selectedMember.roleLabel}</span>
-                <span className="rounded-full bg-inset px-2 py-0.5 text-[11.5px] font-medium text-ink-secondary tabular-nums">
-                  {formatAtelierTokens(selectedMember.tokensUsed)} · 已喝 {espressoCupsForMember(selectedMember.tokensUsed, giftedEspresso[selectedMember.id] ?? 0)} 杯浓缩
+        <section
+          aria-label="工位详情卡"
+          data-testid="atelier-dossier-card"
+          className="absolute start-6 bottom-12 z-30 flex w-[440px] max-w-[calc(100%-3rem)] flex-col gap-2.5 rounded-2xl border border-edge bg-panel/92 p-3.5 shadow-2xl backdrop-blur-md md:bottom-[256px]"
+        >
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              {selectedMember.rig === "bot" && selectedMember.botProfile ? (
+                <BotAvatar bot={selectedMember.botProfile} size={38} state={selectedMember.status === "working" ? "working" : "happy"} />
+              ) : (
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-raised">
+                  <AgentBrandIcon program={selectedMember.rig} size={20} />
                 </span>
+              )}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span dir="auto" className="truncate text-[13.5px] font-semibold text-ink">{selectedMember.name}</span>
+                  <span className="rounded-full bg-raised px-2 py-0.5 text-[11px] font-medium text-ink-secondary">{selectedMember.roleLabel}</span>
+                </div>
+                <p dir="auto" className="mt-0.5 truncate text-[12px] text-ink-secondary">
+                  {selectedMember.projectLabel} · {selectedMember.statusText}
+                </p>
               </div>
-              <p dir="auto" className="mt-0.5 truncate text-[12.5px] text-ink-secondary">项目：{selectedMember.projectLabel} · 状态：{selectedMember.statusText}</p>
             </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              data-testid="atelier-gift-espresso-btn"
-              onClick={() => handleGiftEspresso(selectedMember.id)}
-              className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-raised px-3 text-[12.5px] font-medium text-ink transition-colors motion-reduce:transition-none hover:bg-card", SIMPLE_ROW_FOCUS)}
-            >
-              <Coffee size={14} aria-hidden="true" />
-              <span>递一杯浓缩</span>
-            </button>
-            <button
-              type="button"
-              data-testid="atelier-teleport-btn"
-              onClick={() => handleTeleport(selectedMember)}
-              className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[12.5px] font-medium text-accent-ink transition-opacity motion-reduce:transition-none hover:opacity-90", SIMPLE_ROW_FOCUS)}
-            >
-              <span>进入工作台</span>
-              <ArrowUpRight size={14} aria-hidden="true" />
-            </button>
-            <button type="button" onClick={() => setSelectedId(null)} aria-label="关闭详情卡" className="flex size-7 items-center justify-center rounded-lg text-ink-tertiary hover:bg-raised hover:text-ink">
+            <button type="button" onClick={() => setSelectedId(null)} aria-label="关闭详情卡" className="flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-tertiary hover:bg-raised hover:text-ink">
               <X size={14} aria-hidden="true" />
             </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-t border-hairline/70 pt-2">
+            <span className="text-[11.5px] font-medium text-ink-secondary tabular-nums">
+              {formatAtelierTokens(selectedMember.tokensUsed)} · 已喝 {espressoCupsForMember(selectedMember.tokensUsed, giftedEspresso[selectedMember.id] ?? 0)} 杯浓缩
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="atelier-gift-espresso-btn"
+                onClick={() => handleGiftEspresso(selectedMember.id)}
+                className={cn("inline-flex h-7 items-center gap-1 rounded-lg border border-hairline bg-raised px-2.5 text-[12px] font-medium text-ink transition-colors motion-reduce:transition-none hover:bg-card", SIMPLE_ROW_FOCUS)}
+              >
+                <Coffee size={13} aria-hidden="true" />
+                <span>递一杯浓缩</span>
+              </button>
+              <button
+                type="button"
+                data-testid="atelier-teleport-btn"
+                onClick={() => handleTeleport(selectedMember)}
+                className={cn("inline-flex h-7 items-center gap-1 rounded-lg bg-accent px-2.5 text-[12px] font-medium text-accent-ink transition-opacity motion-reduce:transition-none hover:opacity-90", SIMPLE_ROW_FOCUS)}
+              >
+                <span>进入工作台</span>
+                <ArrowUpRight size={13} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </section>
       )}
 
-      <div className="relative z-10 mt-auto flex min-h-[290px] w-full items-end justify-between gap-6 overflow-x-auto px-6 pb-6 pt-4 [scrollbar-width:thin]">
-        <div data-testid="atelier-desks-floor" className="flex min-w-0 flex-1 items-end gap-4">
+      {/* Panoramic Studio Floor: Sculptural Drafting Desks (Left/Center) + Illustrated Espresso Sofa Scene (Right) */}
+      <div className="relative z-10 mt-auto flex w-full items-end justify-between gap-5 overflow-x-auto px-6 pb-4 pt-2 [scrollbar-width:thin]">
+        <div data-testid="atelier-desks-floor" className="flex min-w-0 flex-1 items-end gap-3.5">
           {roster.deskMembers.map((member) => (
             <AtelierDeskUnit
               key={member.id}

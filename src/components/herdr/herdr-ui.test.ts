@@ -693,12 +693,15 @@ describe("AgentAtelierPage and AtelierSceneArt", () => {
     );
 
     expect(nightHtml).toContain('data-atmosphere="night"');
+    expect(nightHtml).toContain('data-skin="midnight"');
     expect(nightHtml).toContain('data-testid="atelier-sky-night"');
     expect(nightHtml).toContain('data-testid="atelier-split-flap"');
+    expect(nightHtml).toContain('data-testid="atelier-analog-clock"');
     expect(nightHtml).toContain('data-testid="atelier-mvp-plaque"');
     expect(nightHtml).toContain('data-testid="atelier-service-bell"');
     expect(nightHtml).toContain('data-testid="atelier-espresso-lounge"');
     expect(nightHtml).toContain('data-testid="atelier-dossier-card"');
+    expect(nightHtml).toContain("w-[440px]");
     expect(nightHtml).toContain("551k tok");
     expect(nightHtml).toContain("已喝 4 杯浓缩");
     expect(nightHtml).toContain("今日撸猫 3");
