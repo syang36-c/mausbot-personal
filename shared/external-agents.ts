@@ -49,6 +49,9 @@ export interface ExternalAgentRecord {
   sessionId?: string;
   space?: string;
   tab?: string;
+  cols?: number;
+  rows?: number;
+  keep?: boolean;
   turn?: number;
   seenTurn?: number;
   unreadDone?: boolean;
@@ -130,6 +133,7 @@ export type ExternalAgentSpawnProgram =
 export interface ExternalAgentSpawnRequest {
   source?: "herdr" | "agy-desktop";
   machine?: ExternalAgentMachine;
+  on?: string;
   program: ExternalAgentSpawnProgram;
   task?: string;
   cwd?: string;
@@ -138,6 +142,70 @@ export interface ExternalAgentSpawnRequest {
   space?: string;
   tab?: string;
   model?: string;
+  keep?: boolean;
+}
+
+export interface ExternalAgentCloseResult {
+  ok: boolean;
+  removed?: string;
+}
+
+export interface ExternalAgentPruneResult {
+  ok: boolean;
+  removed: string[];
+}
+
+export interface ExternalAgentResizeRequest {
+  cols: number;
+  rows: number;
+}
+
+export interface ExternalAgentResizeResult {
+  ok: boolean;
+  cols: number;
+  rows: number;
+}
+
+export interface ExternalAgentLabelRequest {
+  title?: string;
+  space?: string;
+  tab?: string;
+  keep?: boolean;
+  labels?: Record<string, string>;
+}
+
+export interface ExternalAgentTemplateInfo {
+  name: string;
+  description: string;
+  command: string;
+  error?: string | null;
+}
+
+export interface ExternalAgentMachineInfo {
+  name: string;
+  target: string;
+  id?: string;
+  host?: string;
+  version?: string;
+  state: string;
+  via?: boolean;
+  temporary?: boolean;
+  why?: string | null;
+}
+
+export interface ExternalAgentMachineManageRequest {
+  action: "add" | "connect" | "rm";
+  name?: string;
+  target?: string;
+  via?: string;
+  temporary?: boolean;
+}
+
+export interface ExternalAgentMachineManageResult {
+  ok: boolean;
+  machine?: ExternalAgentMachineInfo;
+  removed?: string;
+  machines: ExternalAgentMachineInfo[];
 }
 
 export interface ExternalAgentSpawnResult {

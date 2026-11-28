@@ -22,7 +22,7 @@ export const SUB_AGENT_WATCH_ARMED_NOTE =
 export interface ExternalAgentsInternalDeps {
   host: ExternalAgentsRouteHost;
   bot(id: string): BotRecord | null;
-  watches?: Pick<ExternalAgentWatchManager, "armWatch">;
+  watches?: Pick<ExternalAgentWatchManager, "armWatch"> & Partial<Pick<ExternalAgentWatchManager, "cancelWatch">>;
 }
 
 export interface ExternalAgentsInternalContext {
@@ -39,7 +39,7 @@ export interface ExternalAgentsInternalContext {
 const PATH = "/api/internal/external-agents";
 
 const requestSchema = z.object({
-  action: z.enum(["list", "read", "send", "keys", "interrupt", "spawn"]),
+  action: z.enum(["list", "read", "send", "keys", "interrupt", "spawn", "close", "prune", "label"]),
   agent_id: z.string().min(1).max(256).optional(),
   machine: z.enum(["wsl", "win32"]).optional(),
   active_only: z.boolean().optional(),
@@ -51,6 +51,8 @@ const requestSchema = z.object({
   program: z.enum(["claude", "codex", "agy", "shell"]).optional(),
   cwd: z.string().max(1024).optional(),
   space: z.string().max(120).optional(),
+  title: z.string().max(200).optional(),
+  keep: z.boolean().optional(),
   watch: z.boolean().optional(),
   done_when: z.string().max(1000).optional(),
 }).strict();
@@ -126,7 +128,7 @@ export function createExternalAgentsInternalRoutes(deps: ExternalAgentsInternalD
           .slice()
           .sort((a, b) =>
             SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source] ||
-            ATTENTION_ORDER[a.attention] - ATTENTION_ORDER[b.attention] ||
+            ATTENTION_ORDER[a.attention] - ATTENTION_ORDER[a.attention] ||
             b.updatedAt.localeCompare(a.updatedAt),
           );
         const hiddenCount = machineFiltered.length - shown.length;
@@ -231,6 +233,47 @@ export function createExternalAgentsInternalRoutes(deps: ExternalAgentsInternalD
         });
       }
 
+      if (req.action === "close") {
+        if (!req.agent_id) {
+          return void ctx.json(ctx.res, 400, { error: "agent_id is required for action=\"close\"." });
+        }
+        if (!deps.host.closeAgent) {
+          return void ctx.json(ctx.res, 501, { error: "Terminal close is unavailable." });
+        }
+        deps.watches?.cancelWatch?.(req.agent_id);
+        await deps.host.closeAgent(req.agent_id);
+        return void ctx.json(ctx.res, 200, {
+          text: `Closed and removed sub-agent terminal ${req.agent_id}.`,
+        });
+      }
+
+      if (req.action === "prune") {
+        if (!deps.host.pruneFinished) {
+          return void ctx.json(ctx.res, 501, { error: "Terminal prune is unavailable." });
+        }
+        const pRes = await deps.host.pruneFinished();
+        return void ctx.json(ctx.res, 200, {
+          text: `Pruned ${pRes.removed.length} finished terminal(s).`,
+        });
+      }
+
+      if (req.action === "label") {
+        if (!req.agent_id) {
+          return void ctx.json(ctx.res, 400, { error: "agent_id is required for action=\"label\"." });
+        }
+        if (!deps.host.labelAgent) {
+          return void ctx.json(ctx.res, 501, { error: "Terminal labeling is unavailable." });
+        }
+        await deps.host.labelAgent(req.agent_id, {
+          ...(req.title !== undefined ? { title: req.title } : {}),
+          ...(req.space !== undefined ? { space: req.space } : {}),
+          ...(req.keep !== undefined ? { keep: req.keep } : {}),
+        });
+        return void ctx.json(ctx.res, 200, {
+          text: `Updated metadata on ${req.agent_id}.`,
+        });
+      }
+
       if (!req.program) {
         return void ctx.json(ctx.res, 400, { error: "program is required for action=\"spawn\"." });
       }
@@ -239,7 +282,9 @@ export function createExternalAgentsInternalRoutes(deps: ExternalAgentsInternalD
         machine,
         program: req.program,
         ...(req.cwd ? { cwd: req.cwd } : {}),
-        ...(req.space ? { space: req.space, name: req.space } : {}),
+        ...(req.space ? { space: req.space } : {}),
+        ...(req.title ? { name: req.title } : req.space ? { name: req.space } : {}),
+        ...(req.keep !== undefined ? { keep: req.keep } : {}),
         ...(req.text ? { task: req.text } : {}),
       });
       const watchTargetId =

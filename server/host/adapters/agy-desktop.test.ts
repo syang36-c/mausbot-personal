@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { removeTempDir } from "../../testing/cleanup.ts";
 import {
+  cleanHarnessStepText,
   createAgyDesktopAdapter,
   parseAgyTranscriptJsonl,
   stripAgyPrefix,
@@ -50,18 +51,36 @@ afterAll(async () => {
   for (const dir of tempDirs) await removeTempDir(dir);
 });
 
-describe("parseAgyTranscriptJsonl", () => {
-  it("extracts user, planner thinking/tool calls, tool outputs, and total tokens", () => {
+describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
+  it("strips <USER_REQUEST>, <CONTEXT_SUMMARY>, <SYSTEM_MESSAGE>, and <system-reminder> wrappers cleanly", () => {
+    expect(cleanHarnessStepText(
+      "<CONTEXT_SUMMARY>\nhidden\n</CONTEXT_SUMMARY>\n<USER_REQUEST>\n天环星联与「烬海防线」\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nfoo\n</ADDITIONAL_METADATA>",
+      "user",
+    )).toBe("天环星联与「烬海防线」");
+
+    // Handles compact truncated <USER_REQUEST> without closing tag
+    expect(cleanHarnessStepText("<USER_REQUEST>\nTruncated prompt body", "user")).toBe("Truncated prompt body");
+    expect(cleanHarnessStepText("<SYSTEM_MESSAGE>\n[swarm] ping\n</SYSTEM_MESSAGE>", "system")).toBe("");
+    expect(cleanHarnessStepText("Hello<system-reminder>secret</system-reminder>", "user")).toBe("Hello");
+  });
+
+  it("extracts user, planner thinking/tool calls, tool outputs, and total tokens while dropping empty system wrappers", () => {
     const jsonl = [
       JSON.stringify({
         step_index: 0,
-        source: "USER",
-        type: "USER_INPUT",
-        created_at: "2026-11-27T13:00:00Z",
-        content: "Inspect the auth service\nand report issues.",
+        source: "SYSTEM",
+        type: "SYSTEM_MESSAGE",
+        content: "The following is a <SYSTEM_MESSAGE>\n<SYSTEM_MESSAGE>internal</SYSTEM_MESSAGE>",
       }),
       JSON.stringify({
         step_index: 1,
+        source: "USER",
+        type: "USER_INPUT",
+        created_at: "2026-11-27T13:00:00Z",
+        content: "<USER_REQUEST>\nInspect the auth service\nand report issues.\n</USER_REQUEST>",
+      }),
+      JSON.stringify({
+        step_index: 2,
         source: "MODEL",
         type: "PLANNER_RESPONSE",
         created_at: "2026-11-27T13:00:02Z",
@@ -71,7 +90,7 @@ describe("parseAgyTranscriptJsonl", () => {
         tool_calls: [{ name: "read_file", args: { Path: "auth.ts" } }],
       }),
       JSON.stringify({
-        step_index: 2,
+        step_index: 3,
         source: "MODEL",
         type: "GENERIC",
         created_at: "2026-11-27T13:00:03Z",
@@ -83,7 +102,7 @@ describe("parseAgyTranscriptJsonl", () => {
     expect(parsed.tokensUsed).toBe(1500);
     expect(parsed.steps).toEqual([
       {
-        index: 0,
+        index: 1,
         role: "user",
         summary: "Inspect the auth service",
         content: "Inspect the auth service\nand report issues.",
@@ -92,7 +111,7 @@ describe("parseAgyTranscriptJsonl", () => {
         timestamp: "2026-11-27T13:00:00Z",
       },
       {
-        index: 1,
+        index: 2,
         role: "assistant",
         summary: "Tool call: read_file",
         content: undefined,
@@ -101,7 +120,7 @@ describe("parseAgyTranscriptJsonl", () => {
         timestamp: "2026-11-27T13:00:02Z",
       },
       {
-        index: 2,
+        index: 3,
         role: "tool",
         summary: "export function login() {}",
         content: "export function login() {}",
@@ -114,11 +133,25 @@ describe("parseAgyTranscriptJsonl", () => {
 });
 
 describe("createAgyDesktopAdapter", () => {
-  it("skips stale hub_*.json files, connects with Connect + CSRF headers, reads brain transcripts, and steers/cancels", async () => {
-    const agyDir = makeTempDir("omb-agy-win-");
+  it("resolves human project names from config/projects/*.json, skips stale hubs, reads transcripts, and steers/cancels", async () => {
+    const geminiRoot = makeTempDir("omb-gemini-win-");
+    const agyDir = join(geminiRoot, "antigravity");
+    const projectsDir = join(geminiRoot, "config", "projects");
     const wslCliDir = makeTempDir("omb-agy-cli-");
     const daemonDir = join(agyDir, "daemon");
     mkdirSync(daemonDir, { recursive: true });
+    mkdirSync(projectsDir, { recursive: true });
+
+    const projectUuid = "1bc98904-2e2d-4227-b50e-14be9b2b87f7";
+    writeFileSync(
+      join(projectsDir, `${projectUuid}.json`),
+      JSON.stringify({
+        id: projectUuid,
+        name: "分子计算",
+        projectResources: { resources: [{ folderUri: "file:///d%3A/agy/%E5%88%86%E5%AD%90%E8%AE%A1%E7%AE%97" }] },
+      }),
+      "utf8",
+    );
 
     const seenRequests: Array<{ url: string; csrf: string | undefined; proto: string | undefined; body: Record<string, unknown> }> = [];
     const liveCsrf = "csrf-live-token-999";
@@ -139,8 +172,8 @@ describe("createAgyDesktopAdapter", () => {
             conversations: [
               {
                 id: "conv-12345678",
-                metadata: { createTime: "2026-11-27T12:00:00Z", projectId: "proj-alpha" },
-                annotations: { title: "Refactor Router" },
+                metadata: { createTime: "2026-11-27T12:00:00Z", projectId: projectUuid },
+                annotations: { title: "StoraGent 与 Ester 对照分析" },
                 state: { summary: "Running unit tests", runState: "RUN_STATE_RUNNING", updateTime: "2026-11-27T12:05:00Z" },
               },
             ],
@@ -151,8 +184,8 @@ describe("createAgyDesktopAdapter", () => {
         return {
           json: {
             id: "conv-12345678",
-            metadata: { projectId: "proj-alpha" },
-            annotations: { title: "Refactor Router" },
+            metadata: { projectId: projectUuid },
+            annotations: { title: "StoraGent 与 Ester 对照分析" },
             state: { summary: "Running unit tests", runState: "RUN_STATE_RUNNING", updateTime: "2026-11-27T12:05:00Z" },
           },
         };
@@ -174,7 +207,6 @@ describe("createAgyDesktopAdapter", () => {
       return { status: 404, json: {} };
     });
 
-    // Write a newer-looking dead hub file and a live hub file to verify active probing skips dead ports.
     const deadFile = join(daemonDir, "hub_1.json");
     writeFileSync(deadFile, JSON.stringify({ pid: 99999, httpPort: 1, csrfToken: "dead" }), "utf8");
     const liveFile = join(daemonDir, `hub_${livePort}.json`);
@@ -187,7 +219,7 @@ describe("createAgyDesktopAdapter", () => {
     mkdirSync(logDir, { recursive: true });
     writeFileSync(
       join(logDir, "transcript.jsonl"),
-      JSON.stringify({ step_index: 0, source: "USER", content: "Fix router bug", input_tokens: 100, output_tokens: 50 }) + "\n",
+      JSON.stringify({ step_index: 0, source: "USER", content: "<USER_REQUEST>\nFix router bug\n</USER_REQUEST>", input_tokens: 100, output_tokens: 50 }) + "\n",
       "utf8",
     );
 
@@ -203,6 +235,7 @@ describe("createAgyDesktopAdapter", () => {
     const adapter = createAgyDesktopAdapter({
       platform: "linux",
       agyDataDir: agyDir,
+      projectsDir,
       wslCliDataDir: wslCliDir,
       languageServerExe: "C:\\Users\\admin\\AppData\\Local\\Programs\\antigravity\\resources\\bin\\language_server.exe",
       probeTimeoutMs: 250,
@@ -225,9 +258,11 @@ describe("createAgyDesktopAdapter", () => {
         source: "agy-desktop",
         machine: "win32",
         program: "agy",
-        title: "Refactor Router",
+        title: "StoraGent 与 Ester 对照分析",
         attention: "working",
-        workspace: "proj-alpha",
+        workspace: "分子计算",
+        space: "分子计算",
+        cwd: "d:\\agy\\分子计算",
         sessionId: "conv-12345678",
         canSend: true,
         canInterrupt: true,
@@ -236,7 +271,7 @@ describe("createAgyDesktopAdapter", () => {
       const detail = await adapter.getDetail("agy-desktop:conv-12345678");
       expect(detail?.agent.tokensUsed).toBe(150);
       expect(detail?.steps).toHaveLength(1);
-      expect(detail?.steps?.[0]?.summary).toBe("Fix router bug");
+      expect(detail?.steps?.[0]?.content).toBe("Fix router bug");
 
       const cliMatch = await adapter.correlateWslCliSession({ cwd: "/home/yangshuo/project/OpenMausBot" });
       expect(cliMatch?.sessionId).toBe("cli-conv-42");

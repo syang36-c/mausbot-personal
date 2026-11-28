@@ -10497,5 +10497,20 @@
   "externalAgents.composer.readOnly": "历史会话（只读）",
   "externalAgents.steps.activityGroup": "执行了 {count} 步工具调用",
   "externalAgents.console.copy": "复制终端内容",
-  "externalAgents.decisionAria": "确认选项"
+  "externalAgents.decisionAria": "确认选项",
+  "externalAgents.closeTerminal": "关闭终端",
+  "externalAgents.pruneFinished": "清理 {count} 个已结束终端",
+  "externalAgents.keepToggle": "保持常驻",
+  "externalAgents.keepHint": "进程退出后保留终端画面",
+  "externalAgents.editMeta": "重命名与分组",
+  "externalAgents.editTitle": "会话名称",
+  "externalAgents.editTitlePlaceholder": "输入自定义名称…",
+  "externalAgents.editSave": "保存",
+  "externalAgents.spawn.template": "启动模板 / 程序",
+  "externalAgents.spawn.addMachineToggle": "连接 WSL / 远程机器",
+  "externalAgents.spawn.machineName": "机器名称",
+  "externalAgents.spawn.machineVia": "SSH 地址或连接命令",
+  "externalAgents.spawn.machineViaPlaceholder": "user@host 或 wsl.exe -d Ubuntu-24.04 -e sh -c",
+  "externalAgents.spawn.machineConnectBtn": "添加并连接",
+  "externalAgents.sidebar.scratchGroup": "一次性会话"
 }

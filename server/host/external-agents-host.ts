@@ -3,17 +3,26 @@ import {
   cleanExternalAgentTitle,
   type ExternalAgentAdoptRequest,
   type ExternalAgentAdoptResult,
+  type ExternalAgentCloseResult,
   type ExternalAgentDetail,
   type ExternalAgentInterruptResult,
   type ExternalAgentKeysRequest,
   type ExternalAgentKeysResult,
+  type ExternalAgentLabelRequest,
+  type ExternalAgentMachineInfo,
+  type ExternalAgentMachineManageRequest,
+  type ExternalAgentMachineManageResult,
+  type ExternalAgentPruneResult,
   type ExternalAgentRecord,
+  type ExternalAgentResizeRequest,
+  type ExternalAgentResizeResult,
   type ExternalAgentSeenRequest,
   type ExternalAgentSendRequest,
   type ExternalAgentSendResult,
   type ExternalAgentsListResponse,
   type ExternalAgentSpawnRequest,
   type ExternalAgentSpawnResult,
+  type ExternalAgentTemplateInfo,
   type ExternalAgentTargetBinding,
   type ExternalAgentUpdatedEvent,
 } from "../../shared/external-agents.ts";
@@ -56,6 +65,13 @@ export interface ExternalAgentsHostDeps {
 
 export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markSeen">, Omit<AttachedAgentBridge, "markSeen"> {
   markSeen(id: string, req?: number | ExternalAgentSeenRequest): Promise<{ ok: boolean }>;
+  closeAgent(id: string): Promise<ExternalAgentCloseResult>;
+  pruneFinished(): Promise<ExternalAgentPruneResult>;
+  resizeAgent(id: string, req: ExternalAgentResizeRequest): Promise<ExternalAgentResizeResult>;
+  labelAgent(id: string, req: ExternalAgentLabelRequest): Promise<{ ok: boolean; agent?: ExternalAgentRecord | null }>;
+  listTemplates(): Promise<{ templates: ExternalAgentTemplateInfo[] }>;
+  listMachines(): Promise<{ machines: ExternalAgentMachineInfo[] }>;
+  manageMachine(req: ExternalAgentMachineManageRequest): Promise<ExternalAgentMachineManageResult>;
   start(): Promise<void>;
   close(): Promise<void>;
 }
@@ -467,6 +483,81 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return spawned;
   };
 
+  const assertHerdrTarget = (id: string) => {
+    if (
+      id.startsWith(AGY_AGENT_ID_PREFIX) ||
+      id.startsWith(CLAUDE_STANDALONE_PREFIX) ||
+      id.startsWith(CODEX_STANDALONE_PREFIX)
+    ) {
+      throw conflict("Only Herdr terminal sessions support this operation.");
+    }
+  };
+
+  const closeAgent = async (id: string): Promise<ExternalAgentCloseResult> => {
+    if (!enabled) throw conflict("External agents bridge is disabled.");
+    assertHerdrTarget(id);
+    await ensureStarted();
+    const res = await herdr.closeAgent(id);
+    correlationCache.delete(id);
+    seenTurns.delete(id);
+    emit({ type: "external_agent.updated", removedId: id, at: new Date().toISOString() });
+    return res;
+  };
+
+  const pruneFinished = async (): Promise<ExternalAgentPruneResult> => {
+    if (!enabled) throw conflict("External agents bridge is disabled.");
+    await ensureStarted();
+    const res = await herdr.pruneFinished();
+    const fresh = await list();
+    emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() });
+    return res;
+  };
+
+  const resizeAgent = async (
+    id: string,
+    req: ExternalAgentResizeRequest,
+  ): Promise<ExternalAgentResizeResult> => {
+    if (!enabled) throw conflict("External agents bridge is disabled.");
+    assertHerdrTarget(id);
+    await ensureStarted();
+    return herdr.resizeAgent(id, req.cols, req.rows);
+  };
+
+  const labelAgent = async (
+    id: string,
+    req: ExternalAgentLabelRequest,
+  ): Promise<{ ok: boolean; agent?: ExternalAgentRecord | null }> => {
+    if (!enabled) throw conflict("External agents bridge is disabled.");
+    assertHerdrTarget(id);
+    await ensureStarted();
+    const updated = await herdr.labelAgent(id, req);
+    const wrapped = updated ? withAdoptionAndSeen(updated) : null;
+    if (wrapped) {
+      emit({ type: "external_agent.updated", agent: wrapped, at: new Date().toISOString() });
+    }
+    return { ok: true, agent: wrapped };
+  };
+
+  const listTemplates = async (): Promise<{ templates: ExternalAgentTemplateInfo[] }> => {
+    if (!enabled) return { templates: [] };
+    await ensureStarted();
+    return { templates: await herdr.listTemplates() };
+  };
+
+  const listMachines = async (): Promise<{ machines: ExternalAgentMachineInfo[] }> => {
+    if (!enabled) return { machines: [] };
+    await ensureStarted();
+    return { machines: await herdr.listMachines() };
+  };
+
+  const manageMachine = async (
+    req: ExternalAgentMachineManageRequest,
+  ): Promise<ExternalAgentMachineManageResult> => {
+    if (!enabled) throw conflict("External agents bridge is disabled.");
+    await ensureStarted();
+    return herdr.manageMachine(req);
+  };
+
   return {
     start: ensureStarted,
     close: async () => {
@@ -491,6 +582,13 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     },
     adopt,
     spawn,
+    closeAgent,
+    pruneFinished,
+    resizeAgent,
+    labelAgent,
+    listTemplates,
+    listMachines,
+    manageMachine,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

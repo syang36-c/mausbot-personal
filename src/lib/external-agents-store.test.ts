@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  cleanHarnessStepText,
   cleanStepDisplayText,
+  compactSidebarRowTitle,
   formatAgentDisplay,
+  formatRelativeAge,
   getSelectedExternalAgentId,
   groupExternalAgentSteps,
+  projectFolderForAgent,
   selectExternalAgent,
   shortenAgentHomePath,
   trimTerminalScreen,
@@ -28,7 +32,7 @@ const baseAgent: ExternalAgentRecord = {
 };
 
 describe("formatAgentDisplay & selection store", () => {
-  it("strips raw wsl/sp... hashes, extracts project folder basename, and hides token noise in Simple mode", () => {
+  it("strips raw wsl/sp... and UUID hashes, extracts project folder basename, and hides token noise in Simple mode", () => {
     const simple = formatAgentDisplay(baseAgent, false);
     expect(simple.title).toBe("Claude Code · OpenMontage");
     expect(simple.title).not.toContain("sp62a26465");
@@ -36,6 +40,23 @@ describe("formatAgentDisplay & selection store", () => {
     expect(simple.subtitle).not.toContain("tok");
     expect(simple.subtitle).not.toContain("45.9");
     expect(simple.subtitle).toContain("WSL");
+
+    expect(compactSidebarRowTitle(baseAgent, "OpenMontage")).toBe("Claude Code");
+    expect(
+      projectFolderForAgent({
+        ...baseAgent,
+        cwd: undefined,
+        workspace: "0414a52a-1e82-41ba-a1c5-8c37c7b3aac6",
+        space: "0414a52a-1e82-41ba-a1c5-8c37c7b3aac6",
+      }),
+    ).toBeNull();
+    expect(
+      projectFolderForAgent({
+        ...baseAgent,
+        cwd: undefined,
+        workspace: "分子计算",
+      }),
+    ).toBe("分子计算");
 
     const advanced = formatAgentDisplay(baseAgent, true);
     expect(advanced.subtitle).toContain("1.5M tok");
@@ -71,28 +92,35 @@ describe("formatAgentDisplay & selection store", () => {
     expect(homeShell.title).toBe("Terminal");
   });
 
-  it("groups consecutive tool steps, cleans replacement chars & ASCII divider spam, and trims PTY blank tails", () => {
+  it("strips <USER_REQUEST> / <CONTEXT_SUMMARY> / <SYSTEM_MESSAGE> XML wrappers and formats relative ages", () => {
+    const wrapped = "<CONTEXT_SUMMARY>old summary</CONTEXT_SUMMARY>\n<USER_REQUEST>\n天环星联与「烬海防线」设定讨论\n</USER_REQUEST>\n<ADDITIONAL_METADATA>meta</ADDITIONAL_METADATA>";
+    expect(cleanHarnessStepText(wrapped)).toBe("天环星联与「烬海防线」设定讨论");
+
+    const truncatedWrapped = "<USER_REQUEST>\n天环星联未闭合摘要";
+    expect(cleanHarnessStepText(truncatedWrapped)).toBe("天环星联未闭合摘要");
+
     const blocks = groupExternalAgentSteps([
-      { index: 1, role: "user", summary: "启动服务" },
-      { index: 2, role: "assistant", toolName: "Bash", summary: "Tool call: Bash" },
-      { index: 3, role: "tool", summary: "\uFFFD ======================== 后端已启动" },
-      { index: 4, role: "tool", toolName: "Read", summary: "config.json" },
-      { index: 5, role: "user", summary: "<task-notification><summary>Worker done</summary></task-notification>" },
-      { index: 6, role: "assistant", content: "前后端都已启动。", summary: "前后端都已启动。" },
+      { index: 1, role: "user", summary: wrapped },
+      { index: 2, role: "user", summary: "<SYSTEM_MESSAGE>internal wakeup</SYSTEM_MESSAGE>" },
+      { index: 3, role: "assistant", toolName: "Bash", summary: "Tool call: Bash" },
+      { index: 4, role: "tool", summary: "\uFFFD ======================== 后端已启动" },
+      { index: 5, role: "tool", toolName: "Read", summary: "config.json" },
+      { index: 6, role: "user", summary: "<task-notification><summary>Worker done</summary></task-notification>" },
+      { index: 7, role: "assistant", content: "前后端都已启动。", summary: "前后端都已启动。" },
     ]);
     expect(blocks).toHaveLength(3);
-    expect(blocks[0]).toEqual({ kind: "user", index: 1, text: "启动服务" });
+    expect(blocks[0]).toEqual({ kind: "user", index: 1, text: "天环星联与「烬海防线」设定讨论" });
     expect(blocks[1]).toMatchObject({
       kind: "activity_group",
-      startIndex: 2,
+      startIndex: 3,
       toolsLabel: "Bash, Read, subagent",
     });
-    if (blocks[1]?.kind === "activity_group") {
-      expect(blocks[1].steps).toHaveLength(4);
-      expect(blocks[1].steps[1]!.detail).not.toContain("\uFFFD");
-      expect(blocks[1].steps[1]!.detail).not.toContain("==========");
-    }
-    expect(blocks[2]).toEqual({ kind: "assistant", index: 6, text: "前后端都已启动。" });
+    expect(blocks[2]).toEqual({ kind: "assistant", index: 7, text: "前后端都已启动。" });
+
+    const refNow = Date.parse("2026-11-27T12:00:00Z");
+    expect(formatRelativeAge("2026-11-27T11:55:00Z", refNow)).toBe("5m");
+    expect(formatRelativeAge("2026-11-27T06:00:00Z", refNow)).toBe("6h");
+    expect(formatRelativeAge("2026-11-25T12:00:00Z", refNow)).toBe("2d");
 
     expect(trimTerminalScreen("hello\uFFFD\nworld\n   \n\n\n")).toBe("hello\nworld");
     expect(cleanStepDisplayText("a\uFFFD====================b")).toBe("a───b");

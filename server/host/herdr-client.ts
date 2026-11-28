@@ -5,36 +5,31 @@
  * imperative commands lazily share a separate request/response connection.
  */
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
 import { createConnection } from "node:net";
-import { homedir, userInfo } from "node:os";
-import { basename, join, posix, win32 } from "node:path";
+import { basename } from "node:path";
 import type { Readable } from "node:stream";
 
 import type {
-  ExternalAgentAttention, ExternalAgentDetail, ExternalAgentInterruptResult, ExternalAgentKeysResult,
-  ExternalAgentMachine, ExternalAgentRecord, ExternalAgentSendResult, ExternalAgentSpawnRequest,
-  ExternalAgentSpawnResult, ExternalAgentSubtask,
+  ExternalAgentAttention, ExternalAgentCloseResult, ExternalAgentDetail, ExternalAgentInterruptResult,
+  ExternalAgentKeysResult, ExternalAgentLabelRequest, ExternalAgentMachine, ExternalAgentMachineInfo,
+  ExternalAgentMachineManageRequest, ExternalAgentMachineManageResult, ExternalAgentPruneResult,
+  ExternalAgentRecord, ExternalAgentResizeResult, ExternalAgentSendResult, ExternalAgentSpawnRequest,
+  ExternalAgentSpawnResult, ExternalAgentSubtask, ExternalAgentTemplateInfo,
 } from "../../shared/external-agents.ts";
+import {
+  createHerdrFramedSizer, discoverHerdrEndpoint, ensureHerdrDaemon, resizeHerdrTerminal, type HerdrEndpoint, type HerdrHostKind,
+} from "./herdr-daemon.ts";
 
-export type HerdrHostKind = "win32-bridge" | "wsl-local";
-export type HerdrEndpoint =
-  | { kind: "command"; command: string; args: string[]; hostKind: HerdrHostKind }
-  | { kind: "socket"; path: string; hostKind: HerdrHostKind };
+export { createHerdrFramedSizer, discoverHerdrEndpoint, ensureHerdrDaemon, resizeHerdrTerminal };
+export type { HerdrEndpoint, HerdrHostKind };
 
 export interface HerdrTransport {
-  writeLine(line: string): void;
-  onLine(listener: (line: string) => void): void;
-  onClose(listener: (error?: Error) => void): void;
-  close(): void;
+  writeLine(line: string): void; onLine(listener: (line: string) => void): void;
+  onClose(listener: (error?: Error) => void): void; close(): void;
 }
-
-export interface HerdrStatusRecord {
-  state: string; kind?: string | null; progress?: number | null; app?: string; title?: string; msg?: string;
-}
+export interface HerdrStatusRecord { state: string; kind?: string | null; progress?: number | null; app?: string; title?: string; msg?: string }
 export interface HerdrForeground { pid: number; name: string; argv: string[]; cwd: string }
 export interface HerdrFirstMessage { sent: boolean; reason?: string | null; started?: boolean | null; turn?: number | null }
-
 export interface HerdrTerminal {
   address: string; argv?: string[]; cols?: number; rows?: number; created_ms?: number; finished_ms?: number | null;
   cwd?: string; exit_code?: number | null; signal?: number | null; reason?: string | null; state: string;
@@ -43,9 +38,8 @@ export interface HerdrTerminal {
   records?: Record<string, HerdrStatusRecord>; reported?: boolean; template?: string | null; title?: string;
   turn?: number; first_message?: HerdrFirstMessage | null;
 }
-
 export interface HerdrMachineView {
-  name: string; target: string; id: string; host: string; version: string; state: string; via?: boolean; temporary?: boolean;
+  name: string; target: string; id: string; host: string; version: string; state: string; via?: boolean; temporary?: boolean; why?: string | null;
 }
 export interface HerdrHelloResult {
   generation: number; version: string; core: { id: string; name: string }; framed: boolean; methods: string[]; features: string[];
@@ -56,10 +50,12 @@ export interface HerdrListOptions { includeFinished?: boolean; includeShells?: b
 export interface HerdrChangeEvent { agents: ExternalAgentRecord[]; changed?: ExternalAgentRecord; removedId?: string; docsChanged?: boolean }
 
 export interface HerdrClientDeps {
-  platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; resourcesPath?: string;
   exists?: (path: string) => boolean; readDir?: (path: string) => string[];
   endpoint?: HerdrEndpoint | null;
   openTransport?: (endpoint: HerdrEndpoint) => Promise<HerdrTransport> | HerdrTransport;
+  resizeTerminal?: (terminal: string, cols: number, rows: number) => Promise<{ cols: number; rows: number }>;
+  autoEnsureDaemon?: boolean;
   callTimeoutMs?: number; reconnectInitialMs?: number; reconnectMaxMs?: number; now?: () => string;
 }
 
@@ -76,6 +72,13 @@ export interface HerdrClient {
   interrupt(idOrTerminal: string, timeoutSec?: number): Promise<ExternalAgentInterruptResult>;
   markSeen(idOrTerminal: string, seenTurn?: number): Promise<void>;
   spawn(request: ExternalAgentSpawnRequest): Promise<ExternalAgentSpawnResult>;
+  closeAgent(idOrTerminal: string): Promise<ExternalAgentCloseResult>;
+  pruneFinished(): Promise<ExternalAgentPruneResult>;
+  resizeAgent(idOrTerminal: string, cols: number, rows: number): Promise<ExternalAgentResizeResult>;
+  labelAgent(idOrTerminal: string, options: ExternalAgentLabelRequest): Promise<ExternalAgentRecord | null>;
+  listTemplates(): Promise<ExternalAgentTemplateInfo[]>;
+  listMachines(): Promise<ExternalAgentMachineInfo[]>;
+  manageMachine(request: ExternalAgentMachineManageRequest): Promise<ExternalAgentMachineManageResult>;
   subscribe(listener: (event: HerdrChangeEvent) => void): () => void;
 }
 
@@ -209,59 +212,6 @@ export function buildSpawnArgv(
   return task ? [...parts, task] : [...parts];
 }
 
-/** Discovers the preferred herdr-core endpoint on Windows or WSL. */
-export function discoverHerdrEndpoint(
-  options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; exists?: (p: string) => boolean; readDir?: (p: string) => string[] } = {},
-): HerdrEndpoint | null {
-  const platform = options.platform ?? process.platform;
-  const env = options.env ?? process.env;
-  const exists = options.exists ?? existsSync;
-  const listDir = options.readDir ?? ((dir: string) => { try { return readdirSync(dir); } catch { return []; } });
-
-  const explicitSocket = env.HC_SOCKET?.trim();
-  if (explicitSocket) return { kind: "socket", path: explicitSocket, hostKind: platform === "win32" ? "win32-bridge" : "wsl-local" };
-  const explicitBin = env.HERDR_CORE_BIN?.trim() || env.HC_BIN?.trim();
-  if (explicitBin && exists(explicitBin)) {
-    const isExe = explicitBin.toLowerCase().endsWith(".exe") || platform === "win32";
-    return { kind: "command", command: explicitBin, args: ["connect"], hostKind: isExe ? "win32-bridge" : "wsl-local" };
-  }
-  if (platform === "win32") {
-    const localAppData = env.LOCALAPPDATA || win32.join(env.USERPROFILE || homedir(), "AppData", "Local");
-    for (const binName of ["hc.exe", "herdr-core.exe"]) {
-      const candidate = win32.join(localAppData, "Programs", "herdr-core", binName);
-      if (exists(candidate)) return { kind: "command", command: candidate, args: ["connect"], hostKind: "win32-bridge" };
-    }
-    const username = env.USERNAME || safeUsername();
-    if (username) {
-      const pipe = `\\\\.\\pipe\\herdr-core-${username}-${env.HC_SESSION?.trim() || "default"}.sock`;
-      if (exists(pipe)) return { kind: "socket", path: pipe, hostKind: "win32-bridge" };
-    }
-    return null;
-  }
-  const wslInterop = Boolean(env.WSL_DISTRO_NAME || env.WSL_INTEROP) || exists("/proc/sys/fs/binfmt_misc/WSLInterop");
-  if (wslInterop && exists("/mnt/c/Users")) {
-    const skip = new Set(["Public", "Default", "Default User", "All Users"]);
-    for (const user of ["admin", ...listDir("/mnt/c/Users").filter((u) => u !== "admin" && !skip.has(u))]) {
-      for (const binName of ["hc.exe", "herdr-core.exe"]) {
-        const winBin = posix.join("/mnt/c/Users", user, "AppData/Local/Programs/herdr-core", binName);
-        if (exists(winBin)) return { kind: "command", command: winBin, args: ["connect"], hostKind: "win32-bridge" };
-      }
-    }
-  }
-  const home = env.HOME || homedir();
-  for (const binName of ["hc", "herdr-core"]) {
-    const localBin = join(home, ".local", "bin", binName);
-    if (exists(localBin)) return { kind: "command", command: localBin, args: ["connect"], hostKind: "wsl-local" };
-  }
-  const runtimeDir = env.XDG_RUNTIME_DIR?.trim() || (typeof process.getuid === "function" ? `/run/user/${process.getuid()}` : "");
-  if (runtimeDir) {
-    const sock = posix.join(runtimeDir, "herdr-core", `${env.HC_SESSION?.trim() || "default"}.sock`);
-    if (exists(sock)) return { kind: "socket", path: sock, hostKind: "wsl-local" };
-  }
-  return null;
-}
-
-function safeUsername(): string { try { return userInfo().username; } catch { return ""; } }
 function cleanTerminalTitle(raw: string | undefined): string {
   return (raw ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}~/\\])+/u, "").trim();
 }
@@ -292,6 +242,7 @@ export class HerdrEventReducer {
   getTerminal(address: string): HerdrTerminal | null { return this.terminals.get(address) ?? null; }
   allTerminals(): HerdrTerminal[] { return [...this.terminals.values()]; }
   seenTurnOf(address: string): number | undefined { return this.highSeen.get(address); }
+  remove(address: string): boolean { this.highSeen.delete(address); return this.terminals.delete(address); }
 
   reset(snapshot: { seq?: number; terminals?: HerdrTerminal[] }): void {
     this.seq = typeof snapshot.seq === "number" ? snapshot.seq : this.seq;
@@ -346,8 +297,7 @@ export class HerdrEventReducer {
       return { terminalsChanged: true, docsChanged: false, changedAddress: address };
     }
     if (kind === "removed") {
-      const existed = this.terminals.delete(address);
-      this.highSeen.delete(address);
+      const existed = this.remove(address);
       return { terminalsChanged: existed, docsChanged: false, ...(existed ? { removedAddress: address } : {}) };
     }
     const current = this.terminals.get(address);
@@ -544,25 +494,22 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   const reconnectInitialMs = deps.reconnectInitialMs ?? 500;
   const reconnectMaxMs = deps.reconnectMaxMs ?? 15_000;
   const openTransport = deps.openTransport ?? defaultOpenTransport;
+  const autoEnsureDaemon = deps.autoEnsureDaemon ?? (deps.openTransport === undefined && deps.endpoint === undefined);
   const nowIso = deps.now ?? (() => new Date().toISOString());
 
   const reducer = new HerdrEventReducer();
+  const sizer = createHerdrFramedSizer();
   const listeners = new Set<(event: HerdrChangeEvent) => void>();
   const localTemplates = new Set<string>();
   const remoteTemplateCache = new Map<string, Set<string>>();
 
-  let activeEndpoint: HerdrEndpoint | null = null;
-  let subSession: JsonRpcLineSession | null = null;
-  let rpcSession: JsonRpcLineSession | null = null;
-  let rpcConnecting: Promise<JsonRpcLineSession> | null = null;
-  let wslMachineName: string | null = null;
-  let running = false;
-  let connected = false;
-  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  let reconnectDelay = reconnectInitialMs;
+  let activeEndpoint: HerdrEndpoint | null = null, subSession: JsonRpcLineSession | null = null;
+  let rpcSession: JsonRpcLineSession | null = null, rpcConnecting: Promise<JsonRpcLineSession> | null = null;
+  let wslMachineName: string | null = null, running = false, connected = false;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null, reconnectDelay = reconnectInitialMs;
 
   const resolveEndpoint = (): HerdrEndpoint | null =>
-    deps.endpoint !== undefined ? deps.endpoint : discoverHerdrEndpoint({ platform: deps.platform, env: deps.env, exists: deps.exists, readDir: deps.readDir });
+    deps.endpoint !== undefined ? deps.endpoint : discoverHerdrEndpoint({ platform: deps.platform, env: deps.env, resourcesPath: deps.resourcesPath, exists: deps.exists, readDir: deps.readDir });
 
   function machineOfAddress(address: string): { machine: ExternalAgentMachine; machinePrefix: string | null; localTerminalId: string } {
     const hostKind = activeEndpoint?.hostKind ?? "wsl-local";
@@ -576,6 +523,10 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   }
 
   const agentIdFor = (machine: ExternalAgentMachine, localId: string) => `herdr:${machine}:${localId}`;
+  const idFromAddress = (address: string) => {
+    const m = machineOfAddress(address);
+    return agentIdFor(m.machine, m.machinePrefix && m.machine !== "wsl" ? `${m.machinePrefix}/${m.localTerminalId}` : m.localTerminalId);
+  };
 
   function resolveTerminalAddress(idOrTerminal: string): string {
     const trimmed = idOrTerminal.trim();
@@ -604,13 +555,14 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const whereLabel = terminal.labels?.where?.trim() || undefined;
     const workspace = whereLabel || folderLeaf(cwd);
 
+    const customLabelTitle = terminal.labels?.["herdr.title"]?.trim() || "";
     const cleanedTitle = cleanTerminalTitle(terminal.title);
     const usableScreenTitle = isGenericShellTitle(cleanedTitle, terminal.address) ? "" : cleanedTitle;
     const statusTitle = terminal.status?.title?.trim() || "";
     const statusMsg = terminal.status?.msg?.trim() || "";
     const shortMsg = statusMsg.split(/\r?\n/)[0]?.replace(/[*#`]+/g, "").trim().slice(0, 80) ?? "";
     const title =
-      terminal.name?.trim() || usableScreenTitle || statusTitle ||
+      customLabelTitle || terminal.name?.trim() || usableScreenTitle || statusTitle ||
       (program === "antigravity" && shortMsg ? shortMsg : "") || whereLabel || `${program} (${terminal.address})`;
     const statusMessage = statusMsg || statusTitle || (terminal.state === "finished" && terminal.reason ? terminal.reason : undefined);
 
@@ -634,21 +586,20 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const updatedAt = typeof updatedMs === "number" && updatedMs > 0 ? new Date(updatedMs).toISOString() : nowIso();
     const isLive = terminal.state === "live" && terminal.reason !== "spawn_pending";
     const pid = terminal.foreground?.pid ?? terminal.pid ?? undefined;
-    const canonicalTerminalId = machine === "wsl" ? `${wslMachineName ?? "wsl"}/${localTerminalId}` : localTerminalId;
+    const canonicalTerminalId = machinePrefix ? `${machinePrefix}/${localTerminalId}` : (machine === "wsl" ? `${wslMachineName ?? "wsl"}/${localTerminalId}` : localTerminalId);
 
     return {
-      id: agentIdFor(machine, localTerminalId), source: "herdr", machine, program, title, attention,
-      ...(blockedKind ? { blockedKind } : {}),
-      ...(statusMessage ? { statusMessage } : {}),
-      ...(cwd ? { cwd } : {}),
-      ...(workspace ? { workspace } : {}),
-      ...(typeof pid === "number" ? { pid } : {}),
+      id: idFromAddress(terminal.address), source: "herdr", machine, program, title, attention,
+      ...(blockedKind ? { blockedKind } : {}), ...(statusMessage ? { statusMessage } : {}),
+      ...(cwd ? { cwd } : {}), ...(workspace ? { workspace } : {}), ...(typeof pid === "number" ? { pid } : {}),
       terminalId: activeEndpoint?.hostKind === "wsl-local" ? localTerminalId : canonicalTerminalId,
       ...(terminal.labels?.["herdr.space"] ? { space: qualifyWithMachine(terminal.labels["herdr.space"], machinePrefix) } : {}),
       ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix) } : {}),
+      ...(typeof terminal.cols === "number" && terminal.cols > 0 ? { cols: terminal.cols } : {}),
+      ...(typeof terminal.rows === "number" && terminal.rows > 0 ? { rows: terminal.rows } : {}),
+      ...(typeof terminal.keep === "boolean" ? { keep: terminal.keep } : {}),
       turn: typeof terminal.turn === "number" ? terminal.turn : 0,
-      ...(seenTurn !== undefined ? { seenTurn } : {}),
-      unreadDone,
+      ...(seenTurn !== undefined ? { seenTurn } : {}), unreadDone,
       ...(subtasks.length > 0 ? { subtasks } : {}),
       updatedAt, canSend: isLive, canKeys: isLive, canInterrupt: isLive,
     };
@@ -671,13 +622,10 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     if (listeners.size === 0) return;
     const allTerminals = reducer.allTerminals();
     const changedTerm = info.changedAddress ? reducer.getTerminal(info.changedAddress) : null;
-    const removedId = info.removedAddress
-      ? (() => { const m = machineOfAddress(info.removedAddress!); return agentIdFor(m.machine, m.localTerminalId); })()
-      : undefined;
     const payload: HerdrChangeEvent = {
       agents: filterAndProject(allTerminals),
       ...(changedTerm ? { changed: toExternalAgentRecord(changedTerm, allTerminals) } : {}),
-      ...(removedId ? { removedId } : {}),
+      ...(info.removedAddress ? { removedId: idFromAddress(info.removedAddress) } : {}),
       ...(info.docsChanged ? { docsChanged: true } : {}),
     };
     for (const listener of listeners) listener(payload);
@@ -686,6 +634,9 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   async function ensureRpcSession(): Promise<JsonRpcLineSession> {
     if (rpcSession && !rpcSession.isClosed()) return rpcSession;
     if (rpcConnecting) return rpcConnecting;
+    if (autoEnsureDaemon) {
+      try { await ensureHerdrDaemon({ platform: deps.platform, env: deps.env, resourcesPath: deps.resourcesPath }); } catch { /* best-effort */ }
+    }
     const endpoint = activeEndpoint ?? resolveEndpoint();
     if (!endpoint) throw new HerdrRpcError("herdr-core is not installed or running", { kind: "unavailable" });
     activeEndpoint = endpoint;
@@ -711,6 +662,9 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   }
 
   async function connectSubscriber(): Promise<void> {
+    if (autoEnsureDaemon) {
+      try { await ensureHerdrDaemon({ platform: deps.platform, env: deps.env, resourcesPath: deps.resourcesPath }); } catch { /* best-effort */ }
+    }
     const endpoint = resolveEndpoint();
     activeEndpoint = endpoint;
     if (!endpoint) { connected = false; scheduleReconnect(); return; }
@@ -727,10 +681,17 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       });
 
       const hello = await session.call<HerdrHelloResult>("hello", { generation: 1 }, callTimeoutMs);
-      const machines = hello.methods?.includes("machine.list")
+      let machines = hello.methods?.includes("machine.list")
         ? ((await session.call<{ machines?: HerdrMachineView[] }>("machine.list", {}, callTimeoutMs)).machines ?? [])
         : [];
-      const wslEntry = machines.find((m) => m.name.toLowerCase() === "wsl" || (m.via && m.target.toLowerCase().includes("wsl.exe")));
+      let wslEntry = machines.find((m) => m.name.toLowerCase() === "wsl" || (m.via && m.target.toLowerCase().includes("wsl.exe")));
+      if (wslEntry && wslEntry.state !== "connected" && hello.methods?.includes("machine.connect")) {
+        try {
+          const view = await session.call<HerdrMachineView>("machine.connect", { machine: wslEntry.name }, callTimeoutMs);
+          machines = machines.map((m) => (m.name === view.name ? view : m));
+          wslEntry = view;
+        } catch { /* retry later */ }
+      }
       wslMachineName = wslEntry?.name ?? (endpoint.hostKind === "win32-bridge" ? "wsl" : null);
       reducer.setTopology(hello.core ?? null, machines);
 
@@ -769,7 +730,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   async function stop(): Promise<void> {
     running = false; connected = false;
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-    subSession?.close(); subSession = null; rpcSession?.close(); rpcSession = null;
+    sizer.close(); subSession?.close(); subSession = null; rpcSession?.close(); rpcSession = null;
   }
 
   return {
@@ -779,7 +740,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     getAgents: (options) => filterAndProject(reducer.allTerminals(), options),
 
     async listAgents(options?: HerdrListOptions): Promise<ExternalAgentRecord[]> {
-      if (connected) return filterAndProject(reducer.allTerminals(), options);
+      if (connected && !options?.includeFinished) return filterAndProject(reducer.allTerminals(), options);
       try {
         const res = await rpcCall<{ terminals?: HerdrTerminal[]; machines?: HerdrMachineView[] }>("terminal.list", { all: Boolean(options?.includeFinished) });
         if (res.machines) {
@@ -797,12 +758,10 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       const terminal = reducer.getTerminal(resolveTerminalAddress(idOrTerminal));
       return terminal ? toExternalAgentRecord(terminal, reducer.allTerminals()) : null;
     },
-
     async readScreen(idOrTerminal: string, options?: { lines?: number }): Promise<HerdrScreenResult> {
       const res = await rpcCall<{ text: string; complete: boolean; how: string; why?: string | null }>("terminal.read", { terminal: resolveTerminalAddress(idOrTerminal), lines: options?.lines ?? 120 });
       return { text: res.text ?? "", complete: Boolean(res.complete), how: res.how ?? "screen", why: res.why ?? null };
     },
-
     async getDetail(idOrTerminal: string, options?: { lines?: number }): Promise<ExternalAgentDetail | null> {
       const address = resolveTerminalAddress(idOrTerminal);
       let agent = this.getAgent(address);
@@ -810,12 +769,9 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
         try { agent = toExternalAgentRecord(reducer.upsert(await rpcCall<HerdrTerminal>("terminal.get", { terminal: address })), reducer.allTerminals()); }
         catch { return null; }
       }
-      try {
-        const screen = await this.readScreen(address, options);
-        return { agent, screenText: screen.text, screenComplete: screen.complete };
-      } catch { return agent.attention === "finished" ? { agent } : null; }
+      try { const screen = await this.readScreen(address, options); return { agent, screenText: screen.text, screenComplete: screen.complete }; }
+      catch { return agent.attention === "finished" ? { agent } : null; }
     },
-
     async send(idOrTerminal: string, optionsOrText: HerdrSendOptions | string): Promise<ExternalAgentSendResult> {
       const options = typeof optionsOrText === "string" ? { text: optionsOrText } : optionsOrText;
       const terminal = resolveTerminalAddress(idOrTerminal);
@@ -825,23 +781,18 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       }
       const params: Record<string, unknown> = {
         terminal, text: options.text, force: Boolean(options.force), wait: Boolean(options.wait),
-        ...(options.ifStatus ? { if: options.ifStatus } : {}),
-        ...(options.timeoutSec !== undefined ? { timeout: options.timeoutSec } : {}),
+        ...(options.ifStatus ? { if: options.ifStatus } : {}), ...(options.timeoutSec !== undefined ? { timeout: options.timeoutSec } : {}),
       };
       const rpcTimeout = options.wait ? Math.max(callTimeoutMs, ((options.timeoutSec ?? 180) + 5) * 1000) : callTimeoutMs;
       const res = await rpcCall<{ turn: number; started?: boolean | null; status?: string | null }>("terminal.send", params, rpcTimeout);
       return { ok: true, turn: res.turn, started: res.started ?? null, status: res.status ?? null };
     },
-
     async sendKeys(idOrTerminal: string, keys: string[]): Promise<ExternalAgentKeysResult> {
       const res = await rpcCall<{ turn: number; status?: string | null }>("terminal.keys", { terminal: resolveTerminalAddress(idOrTerminal), keys });
       return { ok: true, turn: res.turn, status: res.status ?? null };
     },
-
     async interrupt(idOrTerminal: string, timeoutSec = 10): Promise<ExternalAgentInterruptResult> {
-      const res = await rpcCall<{ key: string; outcome: string }>(
-        "terminal.interrupt", { terminal: resolveTerminalAddress(idOrTerminal), timeout: timeoutSec }, Math.max(callTimeoutMs, (timeoutSec + 5) * 1000),
-      );
+      const res = await rpcCall<{ key: string; outcome: string }>("terminal.interrupt", { terminal: resolveTerminalAddress(idOrTerminal), timeout: timeoutSec }, Math.max(callTimeoutMs, (timeoutSec + 5) * 1000));
       return { ok: true, key: res.key, outcome: res.outcome };
     },
 
@@ -862,10 +813,12 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     async spawn(request: ExternalAgentSpawnRequest): Promise<ExternalAgentSpawnResult> {
       const hostKind = (activeEndpoint ?? resolveEndpoint())?.hostKind ?? "wsl-local";
       const requestedMachine: ExternalAgentMachine = request.machine ?? "wsl";
-      let onMachine: string | null = null;
-      if (hostKind === "win32-bridge" && requestedMachine === "wsl") onMachine = wslMachineName ?? "wsl";
-      else if (hostKind === "wsl-local" && requestedMachine === "win32") {
-        throw new HerdrRpcError("Cannot spawn a win32 terminal from a WSL-only herdr-core connection", { kind: "invalid_params" });
+      let onMachine: string | null = request.on?.trim() || null;
+      if (!onMachine) {
+        if (hostKind === "win32-bridge" && requestedMachine === "wsl") onMachine = wslMachineName ?? "wsl";
+        else if (hostKind === "wsl-local" && requestedMachine === "win32") {
+          throw new HerdrRpcError("Cannot spawn a win32 terminal from a WSL-only herdr-core connection", { kind: "invalid_params" });
+        }
       }
       const argv = buildSpawnArgv(request, { availableTemplates: await templatesForTarget(onMachine) });
       const labels: Record<string, string> = {
@@ -874,17 +827,115 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
         ...(request.tab ? { "herdr.tab": stripMachinePrefix(request.tab, onMachine) } : {}),
       };
       const params: Record<string, unknown> = {
-        argv, keep: true, labels, wait: false,
+        argv, keep: request.keep ?? true, labels, wait: false,
         env: { TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "herdr" },
-        ...(request.cwd ? { cwd: request.cwd } : {}),
-        ...(request.name ? { name: request.name } : {}),
-        ...(onMachine ? { on: onMachine } : {}),
+        ...(request.cwd ? { cwd: request.cwd } : {}), ...(request.name ? { name: request.name } : {}), ...(onMachine ? { on: onMachine } : {}),
       };
       const runResult = await rpcCall<HerdrTerminal>("terminal.run", params, 65_000);
       const stored = reducer.upsert(runResult);
       const agent = toExternalAgentRecord(stored, reducer.allTerminals());
       emitChange({ changedAddress: stored.address });
       return { ok: true, agent, terminalId: agent.terminalId, firstMessageSent: runResult.first_message?.sent };
+    },
+
+    async closeAgent(idOrTerminal: string): Promise<ExternalAgentCloseResult> {
+      const terminal = resolveTerminalAddress(idOrTerminal);
+      sizer.detach(terminal);
+      let current = reducer.getTerminal(terminal);
+      if (!current) {
+        try { current = reducer.upsert(await rpcCall<HerdrTerminal>("terminal.get", { terminal })); }
+        catch (err) {
+          if (err instanceof HerdrRpcError && err.kind === "not_found") { reducer.remove(terminal); return { ok: true, removed: terminal }; }
+          throw err;
+        }
+      }
+      if (current.state !== "finished") {
+        if (current.keep !== false) { try { current = reducer.upsert(await rpcCall<HerdrTerminal>("terminal.keep", { terminal, keep: false })); } catch { /* exited */ } }
+        try { current = reducer.upsert(await rpcCall<HerdrTerminal>("terminal.kill", { terminal })); } catch { /* exited */ }
+      }
+      try {
+        await rpcCall<{ removed: string }>("terminal.rm", { terminal });
+      } catch (err) {
+        if (err instanceof HerdrRpcError && err.kind === "live") {
+          await new Promise((r) => setTimeout(r, 150));
+          try { await rpcCall("terminal.kill", { terminal }); } catch { /* ignore */ }
+          await rpcCall<{ removed: string }>("terminal.rm", { terminal });
+        } else if (!(err instanceof HerdrRpcError && err.kind === "not_found")) throw err;
+      }
+      reducer.remove(terminal);
+      emitChange({ removedAddress: terminal });
+      return { ok: true, removed: terminal };
+    },
+
+    async pruneFinished(): Promise<ExternalAgentPruneResult> {
+      const res = await rpcCall<{ terminals?: HerdrTerminal[] }>("terminal.list", { all: true });
+      const removed: string[] = [];
+      for (const term of res.terminals ?? []) {
+        if (term.state !== "finished") continue;
+        sizer.detach(term.address);
+        try { await rpcCall<{ removed: string }>("terminal.rm", { terminal: term.address }); reducer.remove(term.address); removed.push(term.address); }
+        catch (err) { if (err instanceof HerdrRpcError && err.kind === "not_found") reducer.remove(term.address); }
+      }
+      if (removed.length > 0) emitChange({});
+      return { ok: true, removed };
+    },
+
+    async resizeAgent(idOrTerminal: string, cols: number, rows: number): Promise<ExternalAgentResizeResult> {
+      const terminal = resolveTerminalAddress(idOrTerminal);
+      const clampedCols = Math.max(20, Math.min(500, Math.trunc(cols)));
+      const clampedRows = Math.max(8, Math.min(300, Math.trunc(rows)));
+      const applied = deps.resizeTerminal
+        ? await deps.resizeTerminal(terminal, clampedCols, clampedRows)
+        : await sizer.resize(activeEndpoint ?? resolveEndpoint(), terminal, clampedCols, clampedRows);
+      const cached = reducer.getTerminal(terminal);
+      if (cached) { cached.cols = applied.cols; cached.rows = applied.rows; emitChange({ changedAddress: terminal }); }
+      return { ok: true, cols: applied.cols, rows: applied.rows };
+    },
+
+    async labelAgent(idOrTerminal: string, options: ExternalAgentLabelRequest): Promise<ExternalAgentRecord | null> {
+      const terminal = resolveTerminalAddress(idOrTerminal);
+      const { machinePrefix } = machineOfAddress(terminal);
+      const labels: Record<string, string> = { ...options.labels };
+      if (options.title !== undefined) labels["herdr.title"] = options.title.trim();
+      if (options.space !== undefined) labels["herdr.space"] = options.space.trim() ? stripMachinePrefix(options.space.trim(), machinePrefix) : "";
+      if (options.tab !== undefined) labels["herdr.tab"] = options.tab.trim() ? stripMachinePrefix(options.tab.trim(), machinePrefix) : "";
+      if (Object.keys(labels).length > 0) reducer.upsert(await rpcCall<HerdrTerminal>("terminal.label", { terminal, labels }));
+      if (typeof options.keep === "boolean") reducer.upsert(await rpcCall<HerdrTerminal>("terminal.keep", { terminal, keep: options.keep }));
+      emitChange({ changedAddress: terminal });
+      return this.getAgent(terminal);
+    },
+
+    async listTemplates(): Promise<ExternalAgentTemplateInfo[]> {
+      return (await rpcCall<{ templates?: ExternalAgentTemplateInfo[] }>("templates.list", {})).templates ?? [];
+    },
+
+    async listMachines(): Promise<ExternalAgentMachineInfo[]> {
+      const list = (await rpcCall<{ machines?: HerdrMachineView[] }>("machine.list", {})).machines ?? [];
+      const wslEntry = list.find((m) => m.name.toLowerCase() === "wsl" || (m.via && m.target.toLowerCase().includes("wsl.exe")));
+      if (wslEntry) wslMachineName = wslEntry.name;
+      reducer.setTopology(null, list);
+      return list;
+    },
+
+    async manageMachine(request: ExternalAgentMachineManageRequest): Promise<ExternalAgentMachineManageResult> {
+      if (request.action === "add") {
+        const machine = await rpcCall<HerdrMachineView>("machine.add", {
+          ...(request.name ? { name: request.name.trim() } : {}), ...(request.target ? { target: request.target.trim() } : {}),
+          ...(request.via ? { via: request.via.trim() } : {}), ...(request.temporary !== undefined ? { temporary: request.temporary } : {}),
+        }, 30_000);
+        return { ok: true, machine, machines: await this.listMachines() };
+      }
+      const name = request.name?.trim();
+      if (!name) throw new HerdrRpcError(`machine.${request.action} requires a machine name`, { kind: "invalid_params" });
+      if (request.action === "connect") {
+        const machine = await rpcCall<HerdrMachineView>("machine.connect", { machine: name }, 20_000);
+        return { ok: true, machine, machines: await this.listMachines() };
+      }
+      if (request.action === "rm") {
+        const res = await rpcCall<{ removed: string }>("machine.rm", { machine: name });
+        return { ok: true, removed: res.removed, machines: await this.listMachines() };
+      }
+      throw new HerdrRpcError(`Unsupported machine action: ${String(request.action)}`, { kind: "invalid_params" });
     },
 
     subscribe(listener: (event: HerdrChangeEvent) => void): () => void {

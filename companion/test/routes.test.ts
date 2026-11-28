@@ -144,6 +144,10 @@ describe("what the app may do", () => {
     ["POST", "/api/bots/bot_123/sign-in-cards/msg_3/cancel"],
     ["GET", "/api/external-agents"],
     ["GET", "/api/external-agents/events"],
+    ["GET", "/api/external-agents/machines"],
+    ["POST", "/api/external-agents/machines"],
+    ["GET", "/api/external-agents/templates"],
+    ["POST", "/api/external-agents/prune"],
     ["POST", "/api/external-agents/spawn"],
     ["GET", "/api/external-agents/herdr%3Awsl%3At2z"],
     ["GET", "/api/external-agents/herdr:wsl:t2z/screen"],
@@ -152,6 +156,9 @@ describe("what the app may do", () => {
     ["POST", "/api/external-agents/herdr%3Awsl%3At2z/interrupt"],
     ["POST", "/api/external-agents/herdr%3Awsl%3At2z/seen"],
     ["POST", "/api/external-agents/agy-desktop%3Awin32%3Aabc-123/adopt"],
+    ["POST", "/api/external-agents/herdr%3Awsl%3At2z/close"],
+    ["POST", "/api/external-agents/herdr%3Awsl%3At2z/resize"],
+    ["POST", "/api/external-agents/herdr%3Awsl%3At2z/label"],
   ];
 
   for (const [method, path] of calls) {

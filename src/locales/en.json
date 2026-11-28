@@ -12199,5 +12199,20 @@
   "externalAgents.composer.readOnly": "Historical transcript (read-only)",
   "externalAgents.steps.activityGroup": "Ran {count} tool steps",
   "externalAgents.console.copy": "Copy terminal output",
-  "externalAgents.decisionAria": "Prompt choices"
+  "externalAgents.decisionAria": "Prompt choices",
+  "externalAgents.closeTerminal": "Close terminal",
+  "externalAgents.pruneFinished": "Clear {count} finished",
+  "externalAgents.keepToggle": "Keep open",
+  "externalAgents.keepHint": "Keep terminal after command exits",
+  "externalAgents.editMeta": "Rename or group",
+  "externalAgents.editTitle": "Session title",
+  "externalAgents.editTitlePlaceholder": "Custom title…",
+  "externalAgents.editSave": "Save",
+  "externalAgents.spawn.template": "Template / program",
+  "externalAgents.spawn.addMachineToggle": "Connect WSL / SSH machine",
+  "externalAgents.spawn.machineName": "Machine name",
+  "externalAgents.spawn.machineVia": "SSH host or WSL command",
+  "externalAgents.spawn.machineViaPlaceholder": "user@host or wsl.exe -d Ubuntu-24.04 -e sh -c",
+  "externalAgents.spawn.machineConnectBtn": "Connect",
+  "externalAgents.sidebar.scratchGroup": "One-off sessions"
 }

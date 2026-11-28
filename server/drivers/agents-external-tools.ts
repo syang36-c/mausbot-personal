@@ -13,9 +13,9 @@ export const EXTERNAL_AGENTS_TOOL_DEFINITION = {
     properties: {
       action: {
         type: "string",
-        enum: ["list", "read", "send", "keys", "interrupt", "spawn"],
+        enum: ["list", "read", "send", "keys", "interrupt", "spawn", "close", "prune", "label"],
         description:
-          "list: live sub-agents across WSL/Windows; read: latest terminal screen & structured steps; send: send a message/prompt; keys: send TUI keystrokes (Enter, Up, Down, Tab, Escape); interrupt: stop current turn; spawn: launch a new sub-agent.",
+          "list: live sub-agents; read: terminal screen & steps; send: send prompt; keys: TUI keys (Enter, Up, Down, Escape); interrupt: stop turn; spawn: launch sub-agent; close: close & remove terminal; prune: remove finished terminals; label: update title/space/keep.",
       },
       agent_id: {
         type: "string",
@@ -64,7 +64,15 @@ export const EXTERNAL_AGENTS_TOOL_DEFINITION = {
       },
       space: {
         type: "string",
-        description: "For spawn: optional workspace/group label.",
+        description: "For spawn or label: workspace/group label.",
+      },
+      title: {
+        type: "string",
+        description: "For label or spawn: custom display title.",
+      },
+      keep: {
+        type: "boolean",
+        description: "For label or spawn: keep terminal open after exit.",
       },
       watch: {
         type: "boolean",

@@ -4,7 +4,7 @@ import { execFile as execFileCb } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { readdir, readFile, stat as statAsync } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import { promisify } from "node:util";
 import { Agent, fetch as undiciFetch } from "undici";
 import type {
@@ -23,6 +23,7 @@ const execFileAsync = promisify(execFileCb);
 export const AGY_AGENT_ID_PREFIX = "agy-desktop:";
 
 const SYSTEM_WINDOWS_USERS = new Set(["All Users", "Default", "Default User", "Public"]);
+const UUID_LIKE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface AgyHubDaemonInfo {
   pid: number;
@@ -32,6 +33,12 @@ export interface AgyHubDaemonInfo {
   csrfToken: string;
   filePath: string;
   mtimeMs: number;
+}
+
+export interface AgyProjectMeta {
+  id: string;
+  name: string;
+  cwd?: string;
 }
 
 export interface AgyConversationWire {
@@ -78,6 +85,7 @@ export interface AgyCliCorrelationMatch {
 export interface AgyDesktopAdapterDeps {
   platform?: NodeJS.Platform;
   agyDataDir?: string;
+  projectsDir?: string;
   wslCliDataDir?: string;
   languageServerExe?: string;
   host?: string;
@@ -111,6 +119,48 @@ export function stripAgyPrefix(idOrConvId: string): string {
     : idOrConvId;
 }
 
+/** Strips harness XML wrappers (`<USER_REQUEST>`, `<CONTEXT_SUMMARY>`, `<SYSTEM_MESSAGE>`, `<system-reminder>`, etc.). */
+export function cleanHarnessStepText(text: string | undefined, _role?: ExternalAgentStep["role"]): string {
+  if (!text) return "";
+  let out = text;
+
+  const closedUserReq = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i.exec(out);
+  if (closedUserReq) {
+    out = closedUserReq[1]!;
+  } else {
+    const openUserReq = /<USER_REQUEST>\s*([\s\S]*)$/i.exec(out);
+    if (openUserReq) {
+      out = openUserReq[1]!.replace(/<ADDITIONAL_METADATA>[\s\S]*$/i, "");
+    }
+  }
+
+  out = out
+    .replace(/The following is a <(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>[\s\S]*?<(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>[\s\S]*?(?:<\/(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>|$)/gi, "")
+    .replace(/<CONTEXT_SUMMARY>[\s\S]*?(?:<\/CONTEXT_SUMMARY>|$)/gi, "")
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?(?:<\/ADDITIONAL_METADATA>|$)/gi, "")
+    .replace(/<SYSTEM_MESSAGE>[\s\S]*?(?:<\/SYSTEM_MESSAGE>|$)/gi, "")
+    .replace(/<EPHEMERAL_MESSAGE>[\s\S]*?(?:<\/EPHEMERAL_MESSAGE>|$)/gi, "")
+    .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/gi, "")
+    .replace(/<local-command-stdout>[\s\S]*?(?:<\/local-command-stdout>|$)/gi, "")
+    .replace(/<\/?USER_REQUEST>/gi, "");
+
+  return out.trim();
+}
+
+export function decodeFileUriToPath(uri: string | undefined): string | undefined {
+  if (!uri || !uri.startsWith("file://")) return undefined;
+  try {
+    const parsed = new URL(uri);
+    let pathname = decodeURIComponent(parsed.pathname);
+    if (/^\/[a-zA-Z]:/.test(pathname)) {
+      pathname = pathname.slice(1).replace(/\//g, "\\");
+    }
+    return pathname || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function detectWindowsUserRootOnWsl(): string | undefined {
   const usersDir = "/mnt/c/Users";
   try {
@@ -130,6 +180,7 @@ function detectWindowsUserRootOnWsl(): string | undefined {
 
 export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platform): {
   agyDataDir: string;
+  projectsDir: string;
   wslCliDataDir: string;
   languageServerExe: string;
 } {
@@ -155,6 +206,7 @@ export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platf
     }
     return {
       agyDataDir: win32.join(home, ".gemini", "antigravity"),
+      projectsDir: win32.join(home, ".gemini", "config", "projects"),
       wslCliDataDir,
       languageServerExe: win32.join(localAppData, "Programs", "antigravity", "resources", "bin", "language_server.exe"),
     };
@@ -163,6 +215,7 @@ export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platf
   const winUser = detectWindowsUserRootOnWsl() ?? "/mnt/c/Users/admin";
   return {
     agyDataDir: posix.join(winUser, ".gemini", "antigravity"),
+    projectsDir: posix.join(winUser, ".gemini", "config", "projects"),
     wslCliDataDir: join(homedir(), ".gemini", "antigravity-cli"),
     languageServerExe: posix.join(winUser, "AppData", "Local", "Programs", "antigravity", "resources", "bin", "language_server.exe"),
   };
@@ -181,13 +234,15 @@ function mapRunStateToAttention(runState: string | undefined): ExternalAgentAtte
 
 export function toAgyAgentRecord(
   conv: AgyConversationWire,
-  extra?: { tokensUsed?: number },
+  extra?: { tokensUsed?: number; projectMeta?: AgyProjectMeta | null },
 ): ExternalAgentRecord {
   const runState = conv.state?.runState;
-  const projectId = conv.metadata?.projectId;
-  const workspace = projectId && projectId !== "outside-of-project" ? projectId : undefined;
+  const rawProjectId = conv.metadata?.projectId;
+  const projectName = extra?.projectMeta?.name?.trim()
+    || (rawProjectId && rawProjectId !== "outside-of-project" && !UUID_LIKE_RE.test(rawProjectId) ? rawProjectId : undefined);
+  const cleanedSummary = cleanHarnessStepText(conv.state?.summary, "user");
   const title = conv.annotations?.title?.trim()
-    || conv.state?.summary?.trim()
+    || cleanedSummary
     || `AGY ${conv.id.slice(0, 8)}`;
   return {
     id: `${AGY_AGENT_ID_PREFIX}${conv.id}`,
@@ -198,8 +253,10 @@ export function toAgyAgentRecord(
     attention: mapRunStateToAttention(runState),
     statusMessage: runState === "RUN_STATE_CANCELLING"
       ? "Cancelling turn"
-      : conv.state?.summary?.trim() || undefined,
-    workspace,
+      : cleanedSummary || undefined,
+    cwd: extra?.projectMeta?.cwd,
+    workspace: projectName,
+    space: projectName,
     sessionId: conv.id,
     tokensUsed: extra?.tokensUsed,
     updatedAt: conv.state?.updateTime || conv.metadata?.createTime || new Date().toISOString(),
@@ -262,9 +319,11 @@ export function parseAgyTranscriptJsonl(raw: string): { steps: ExternalAgentStep
     else if (entry.source === "SYSTEM") role = "system";
     else if (entry.source === "TOOL" || (entry.type === "GENERIC" && !entry.thinking && !toolName)) role = "tool";
 
-    const content = typeof entry.content === "string" && entry.content.length > 0 ? entry.content : undefined;
-    const thinking = typeof entry.thinking === "string" && entry.thinking.length > 0 ? entry.thinking : undefined;
+    const cleanedContent = cleanHarnessStepText(entry.content, role);
+    const content = cleanedContent.length > 0 ? cleanedContent : undefined;
+    const thinking = typeof entry.thinking === "string" && entry.thinking.trim().length > 0 ? entry.thinking : undefined;
     if (!content && !thinking && !toolName) continue;
+    if (role === "system" && !content) continue;
 
     const fallbackSummary = toolName
       ? `Tool: ${toolName}`
@@ -291,6 +350,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   const platform = deps.platform ?? process.platform;
   const defaults = resolveDefaultAgyPaths(platform);
   const agyDataDir = deps.agyDataDir ?? defaults.agyDataDir;
+  const projectsDir = deps.projectsDir ?? (deps.agyDataDir ? join(dirname(deps.agyDataDir), "config", "projects") : defaults.projectsDir);
   const wslCliDataDir = deps.wslCliDataDir ?? defaults.wslCliDataDir;
   const rawLsExe = deps.languageServerExe ?? defaults.languageServerExe;
   const languageServerExe = platform === "win32" ? rawLsExe : windowsToWslPath(rawLsExe);
@@ -303,6 +363,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   const directDispatcher = new Agent({ connect: { timeout: requestTimeoutMs } });
   let cachedHub: AgyHubDaemonInfo | null = null;
   const transcriptCache = new Map<string, { size: number; mtimeMs: number; steps: ExternalAgentStep[]; tokensUsed?: number }>();
+  const projectMetaCache = new Map<string, { mtimeMs: number; meta: AgyProjectMeta | null }>();
 
   const runExecFile = deps.execFileImpl ?? (async (file, args, options) => {
     const { stdout, stderr } = await execFileAsync(file, [...args], {
@@ -312,6 +373,48 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     });
     return { stdout: String(stdout), stderr: String(stderr) };
   });
+
+  async function resolveProjectMeta(projectId: string | undefined): Promise<AgyProjectMeta | null> {
+    if (!projectId || projectId === "outside-of-project" || !/^[a-zA-Z0-9_-]+$/.test(projectId) || !projectsDir) {
+      return null;
+    }
+    const filePath = join(projectsDir, `${projectId}.json`);
+    try {
+      const stat = await statAsync(filePath);
+      const cached = projectMetaCache.get(projectId);
+      if (cached && cached.mtimeMs === stat.mtimeMs) return cached.meta;
+
+      const parsed = JSON.parse(await readFile(filePath, "utf8")) as {
+        name?: unknown;
+        title?: unknown;
+        rootPath?: unknown;
+        sidecar?: unknown;
+        projectResources?: { resources?: Array<{ folderUri?: unknown }> };
+      };
+      if (parsed.sidecar) {
+        projectMetaCache.set(projectId, { mtimeMs: stat.mtimeMs, meta: null });
+        return null;
+      }
+      const rawName = typeof parsed.name === "string" && parsed.name.trim()
+        ? parsed.name.trim()
+        : typeof parsed.title === "string" && parsed.title.trim()
+          ? parsed.title.trim()
+          : "";
+      if (!rawName) {
+        projectMetaCache.set(projectId, { mtimeMs: stat.mtimeMs, meta: null });
+        return null;
+      }
+      const firstUri = parsed.projectResources?.resources?.[0]?.folderUri;
+      const cwd = typeof parsed.rootPath === "string" && parsed.rootPath.trim()
+        ? parsed.rootPath.trim()
+        : decodeFileUriToPath(typeof firstUri === "string" ? firstUri : undefined);
+      const meta: AgyProjectMeta = { id: projectId, name: rawName, ...(cwd ? { cwd } : {}) };
+      projectMetaCache.set(projectId, { mtimeMs: stat.mtimeMs, meta });
+      return meta;
+    } catch {
+      return null;
+    }
+  }
 
   async function connectPost<T>(
     hub: AgyHubDaemonInfo,
@@ -508,11 +611,13 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
         "product.v1.ConversationService/ListConversations",
         { pageSize: options.pageSize ?? 30, includeArchived: options.includeArchived ?? false },
       );
-      const agents = (data.conversations ?? []).map((conv) => {
+      const conversations = data.conversations ?? [];
+      const agents = await Promise.all(conversations.map(async (conv) => {
         const cachedPath = join(agyDataDir, "brain", conv.id, ".system_generated", "logs", "transcript.jsonl");
         const cached = transcriptCache.get(cachedPath);
-        return toAgyAgentRecord(conv, { tokensUsed: cached?.tokensUsed });
-      });
+        const projectMeta = await resolveProjectMeta(conv.metadata?.projectId);
+        return toAgyAgentRecord(conv, { tokensUsed: cached?.tokensUsed, projectMeta });
+      }));
       return { connected: true, agents };
     } catch {
       cachedHub = null;
@@ -526,8 +631,11 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
       const conv = await withLiveHub((hub) =>
         connectPost<AgyConversationWire>(hub, "product.v1.ConversationService/GetConversation", { conversationId }),
       );
-      const { tokensUsed } = await readSteps(conversationId, "desktop");
-      return toAgyAgentRecord(conv, { tokensUsed });
+      const [{ tokensUsed }, projectMeta] = await Promise.all([
+        readSteps(conversationId, "desktop"),
+        resolveProjectMeta(conv.metadata?.projectId),
+      ]);
+      return toAgyAgentRecord(conv, { tokensUsed, projectMeta });
     } catch {
       return null;
     }
@@ -564,10 +672,11 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     );
     const conv = response.conversation;
     if (!conv?.id) return { ok: false };
+    const projectMeta = await resolveProjectMeta(conv.metadata?.projectId);
     return {
       ok: true,
       sessionId: conv.id,
-      agent: toAgyAgentRecord(conv),
+      agent: toAgyAgentRecord(conv, { projectMeta }),
       firstMessageSent: Boolean(input.prompt),
     };
   }
@@ -580,8 +689,6 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     const conversationId = stripAgyPrefix(idOrConvId);
     if (!text.trim()) return { ok: false, status: "empty_message" };
 
-    // Prefer the official `language_server.exe agentapi send-message` CLI when the binary is accessible,
-    // falling back to the Connect `SendUserCascadeMessage` endpoint.
     if (languageServerExe && (deps.execFileImpl || existsSync(languageServerExe))) {
       try {
         const args = [

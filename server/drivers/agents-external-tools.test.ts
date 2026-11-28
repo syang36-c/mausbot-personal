@@ -84,6 +84,9 @@ describe("external_agents Chief MCP tool & internal route", () => {
       markSeen: vi.fn(async () => ({ ok: true })),
       adopt: vi.fn(async () => ({ ok: true, botId: "maus", threadId: "t-adopted" })),
       spawn: vi.fn(async () => ({ ok: true, terminalId: "wsl/t99", firstMessageSent: true })),
+      closeAgent: vi.fn(async () => ({ ok: true, removed: "wsl/t2n" })),
+      pruneFinished: vi.fn(async () => ({ ok: true, removed: ["wsl/t1", "wsl/t2"] })),
+      labelAgent: vi.fn(async () => ({ ok: true, agent: null })),
       subscribe: () => () => {},
     };
 
@@ -156,6 +159,16 @@ describe("external_agents Chief MCP tool & internal route", () => {
 
     const intRes = await invoke("maus", { action: "interrupt", agent_id: "herdr:wsl:t2n" });
     expect(intRes.status).toBe(200);
+
+    const labelRes = await invoke("maus", { action: "label", agent_id: "herdr:wsl:t2n", title: "My Agent", space: "Core", keep: true });
+    expect(labelRes.status).toBe(200);
+
+    const pruneRes = await invoke("maus", { action: "prune" });
+    expect(pruneRes.status).toBe(200);
+    expect(String(pruneRes.payload.text)).toContain("Pruned 2");
+
+    const closeRes = await invoke("maus", { action: "close", agent_id: "herdr:wsl:t2n" });
+    expect(closeRes.status).toBe(200);
 
     const spawnRes = await invoke("maus", {
       action: "spawn",

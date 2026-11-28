@@ -3,6 +3,7 @@ import { t } from "@/lib/i18n";
 import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/api";
 import {
+  cleanExternalAgentSpace,
   cleanExternalAgentTitle,
   extractExternalAgentFolder,
   isLiveExternalAgent,
@@ -28,6 +29,8 @@ export const EXTERNAL_ATTENTION_PRIORITY: Record<ExternalAgentAttention, number>
   idle: 4,
   finished: 5,
 };
+
+const UUID_LIKE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function compareExternalAgents(a: ExternalAgentRecord, b: ExternalAgentRecord): number {
   const liveDiff = Number(isLiveExternalAgent(b)) - Number(isLiveExternalAgent(a));
@@ -62,6 +65,47 @@ function compactTokens(tokens: number): string {
   return `${tokens} tok`;
 }
 
+export function projectFolderForAgent(agent: ExternalAgentRecord): string | null {
+  const fromCwd = extractExternalAgentFolder(agent.cwd, agent.workspace);
+  if (fromCwd && !UUID_LIKE_RE.test(fromCwd)) return fromCwd;
+  const fromSpace = cleanExternalAgentSpace(agent.space);
+  if (fromSpace && !UUID_LIKE_RE.test(fromSpace)) return fromSpace;
+  return null;
+}
+
+export function compactSidebarRowTitle(
+  agent: ExternalAgentRecord,
+  folder: string | null,
+): string {
+  const base = cleanExternalAgentTitle(agent);
+  if (!folder) return base;
+  const suffix = ` · ${folder}`;
+  if (base.length > suffix.length && base.toLowerCase().endsWith(suffix.toLowerCase())) {
+    return base.slice(0, base.length - suffix.length).trim();
+  }
+  const prefix = `${folder} · `;
+  if (base.length > prefix.length && base.toLowerCase().startsWith(prefix.toLowerCase())) {
+    return base.slice(prefix.length).trim();
+  }
+  return base;
+}
+
+export function formatRelativeAge(isoDate: string | undefined, nowMs = Date.now()): string {
+  if (!isoDate) return "";
+  const parsed = Date.parse(isoDate);
+  if (!Number.isFinite(parsed)) return "";
+  const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1_000));
+  if (diffSec < 60) return "1m";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d`;
+  const months = Math.floor(days / 30);
+  return `${months}mo`;
+}
+
 export interface AgentDisplayInfo {
   title: string;
   subtitle: string;
@@ -70,10 +114,10 @@ export interface AgentDisplayInfo {
   statusLabel: string;
 }
 
-/** Humanized 2-line display with zero raw wsl/sp... hashes and DESIGN.md §13 Simple-mode calm metrics. */
+/** Humanized display metadata with zero raw wsl/sp... or UUID hashes. */
 export function formatAgentDisplay(agent: ExternalAgentRecord, advanced: boolean): AgentDisplayInfo {
   const title = cleanExternalAgentTitle(agent);
-  const folder = extractExternalAgentFolder(agent.cwd, agent.workspace);
+  const folder = projectFolderForAgent(agent);
   const placeLabel =
     agent.source === "agy-desktop"
       ? "AGY"
@@ -252,11 +296,38 @@ export function shortenAgentHomePath(cwd: string | undefined | null): string | n
     .replace(/^[A-Za-z]:\\Users\\[^\\]+(?=\\|$)/, "~");
 }
 
-export function cleanStepDisplayText(raw: string | undefined | null): string {
-  return String(raw ?? "")
+/** Strips harness XML wrappers (<USER_REQUEST>, <CONTEXT_SUMMARY>, <SYSTEM_MESSAGE>, etc.) for clean display. */
+export function cleanHarnessStepText(raw: string | undefined | null): string {
+  let text = String(raw ?? "");
+  if (!text) return "";
+
+  const closedUserReq = /<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i.exec(text);
+  if (closedUserReq) {
+    text = closedUserReq[1]!;
+  } else {
+    const openUserReq = /<USER_REQUEST>\s*([\s\S]*)$/i.exec(text);
+    if (openUserReq) {
+      text = openUserReq[1]!;
+    }
+  }
+
+  text = text
+    .replace(/<CONTEXT_SUMMARY>[\s\S]*?(?:<\/CONTEXT_SUMMARY>|$)/gi, "")
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?(?:<\/ADDITIONAL_METADATA>|$)/gi, "")
+    .replace(/<SYSTEM_MESSAGE>[\s\S]*?(?:<\/SYSTEM_MESSAGE>|$)/gi, "")
+    .replace(/<EPHEMERAL_MESSAGE>[\s\S]*?(?:<\/EPHEMERAL_MESSAGE>|$)/gi, "")
+    .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/gi, "")
+    .replace(/<local-command-stdout>[\s\S]*?(?:<\/local-command-stdout>|$)/gi, "")
+    .replace(/<\/?(?:USER_REQUEST|CONTEXT_SUMMARY|ADDITIONAL_METADATA|SYSTEM_MESSAGE|EPHEMERAL_MESSAGE|system-reminder|local-command-stdout)>/gi, "");
+
+  return text
     .replace(/\uFFFD/g, "")
     .replace(/[=\u2500\u2550]{14,}/g, "───")
     .trim();
+}
+
+export function cleanStepDisplayText(raw: string | undefined | null): string {
+  return cleanHarnessStepText(raw);
 }
 
 export type StepRenderBlock =
@@ -287,25 +358,26 @@ export function groupExternalAgentSteps(steps: readonly ExternalAgentStep[]): St
   };
 
   for (const step of steps) {
-    const rawText = cleanStepDisplayText(step.content || step.summary);
+    const sourceRaw = String(step.content || step.summary || "").trim();
+    const isTaskNotification = /^<task-notification>/i.test(sourceRaw);
+    if (isTaskNotification) {
+      const cleanedXml = sourceRaw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      pushActivity(step.index, "subagent", cleanedXml);
+      continue;
+    }
+
+    const rawText = cleanHarnessStepText(sourceRaw);
     const toolPrefixMatch = /^Tool(?:\s+call)?:\s*([A-Za-z0-9_.:-]+)/i.exec(rawText);
-    const isTaskNotification = /^<task-notification>/i.test(rawText);
     const isAssistantToolCall =
       step.role === "assistant" &&
       ((!step.content?.trim() && Boolean(step.toolName)) || Boolean(toolPrefixMatch));
 
-    if (step.role === "user" && !isTaskNotification) {
+    if (step.role === "user") {
       if (rawText) blocks.push({ kind: "user", index: step.index, text: rawText });
       continue;
     }
     if (step.role === "assistant" && !isAssistantToolCall) {
       if (rawText) blocks.push({ kind: "assistant", index: step.index, text: rawText });
-      continue;
-    }
-
-    if (isTaskNotification) {
-      const cleanedXml = rawText.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-      pushActivity(step.index, "subagent", cleanedXml);
       continue;
     }
 

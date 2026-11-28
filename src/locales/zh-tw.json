@@ -10588,5 +10588,20 @@
   "externalAgents.composer.readOnly": "歷史工作階段（唯讀）",
   "externalAgents.steps.activityGroup": "執行了 {count} 步工具呼叫",
   "externalAgents.console.copy": "複製終端內容",
-  "externalAgents.decisionAria": "確認選項"
+  "externalAgents.decisionAria": "確認選項",
+  "externalAgents.closeTerminal": "關閉終端",
+  "externalAgents.pruneFinished": "清理 {count} 個已結束終端",
+  "externalAgents.keepToggle": "保持常駐",
+  "externalAgents.keepHint": "程序退出後保留終端畫面",
+  "externalAgents.editMeta": "重新命名與分組",
+  "externalAgents.editTitle": "工作階段名稱",
+  "externalAgents.editTitlePlaceholder": "輸入自訂名稱…",
+  "externalAgents.editSave": "儲存",
+  "externalAgents.spawn.template": "啟動範本 / 程式",
+  "externalAgents.spawn.addMachineToggle": "連線 WSL / 遠端機器",
+  "externalAgents.spawn.machineName": "機器名稱",
+  "externalAgents.spawn.machineVia": "SSH 位址或連線指令",
+  "externalAgents.spawn.machineViaPlaceholder": "user@host 或 wsl.exe -d Ubuntu-24.04 -e sh -c",
+  "externalAgents.spawn.machineConnectBtn": "新增並連線",
+  "externalAgents.sidebar.scratchGroup": "一次性工作階段"
 }

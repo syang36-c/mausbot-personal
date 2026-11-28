@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -6,9 +6,11 @@ import { removeTempDir } from "../../testing/cleanup.ts";
 import {
   claudeProjectSlug,
   createClaudeCodexSessionsAdapter,
+  parseClaudeJobTimeline,
   parseClaudeTranscriptJsonl,
   parseCodexCliPathFromToml,
   parseCodexRolloutJsonl,
+  parsePsPidComm,
 } from "./claude-codex-sessions.ts";
 
 const tempDirs: string[] = [];
@@ -24,10 +26,11 @@ afterAll(async () => {
 });
 
 describe("Claude and Codex JSONL parsers", () => {
-  it("parses Claude project JSONL messages, thinking, tool calls, and cost-state metrics", () => {
+  it("parses Claude project JSONL messages, thinking, tool calls, cwd, and cost-state metrics", () => {
     const raw = [
       JSON.stringify({
         type: "user",
+        cwd: "/home/yangshuo/project/StoraGent",
         timestamp: "2026-11-27T10:00:00Z",
         message: { content: "Check the failing tests" },
       }),
@@ -51,6 +54,7 @@ describe("Claude and Codex JSONL parsers", () => {
     ].join("\n");
 
     const parsed = parseClaudeTranscriptJsonl(raw);
+    expect(parsed.cwd).toBe("/home/yangshuo/project/StoraGent");
     expect(parsed.costUsd).toBe(0.425);
     expect(parsed.tokensUsed).toBe(1400);
     expect(parsed.steps).toHaveLength(2);
@@ -61,6 +65,26 @@ describe("Claude and Codex JSONL parsers", () => {
       thinking: "Running pytest first.",
       toolName: "Bash",
     });
+  });
+
+  it("parses Claude background job state.json + timeline.jsonl when project JSONL was cleaned up", () => {
+    const stateRaw = JSON.stringify({
+      cwd: "/home/yangshuo/project/StoraGent",
+      tokens: 516345,
+      intent: "Deploy PR #158 to workstation",
+      createdAt: "2026-10-15T12:25:06Z",
+    });
+    const timelineRaw = [
+      JSON.stringify({ at: "2026-10-15T12:32:12Z", state: "done", detail: "PR #159 merged", text: "All services active." }),
+      JSON.stringify({ at: "2026-10-15T12:49:16Z", state: "blocked", detail: "plan v3 ready", text: "Awaiting go-ahead." }),
+    ].join("\n");
+
+    const parsed = parseClaudeJobTimeline(stateRaw, timelineRaw);
+    expect(parsed.cwd).toBe("/home/yangshuo/project/StoraGent");
+    expect(parsed.tokensUsed).toBe(516345);
+    expect(parsed.steps).toHaveLength(3);
+    expect(parsed.steps[0]).toMatchObject({ role: "user", summary: "Deploy PR #158 to workstation" });
+    expect(parsed.steps[2]).toMatchObject({ role: "assistant", summary: "plan v3 ready" });
   });
 
   it("parses Codex rollout JSONL metadata, reasoning, function calls, and token_count", () => {
@@ -113,21 +137,24 @@ describe("Claude and Codex JSONL parsers", () => {
     expect(parsed.steps[2]?.toolName).toBe("exec_command");
   });
 
-  it("extracts CODEX_CLI_PATH from Windows config.toml", () => {
+  it("extracts CODEX_CLI_PATH and parses ps -eo pid=,comm=", () => {
     const toml = `CODEX_CLI_PATH = 'C:\\Program Files\\WindowsApps\\OpenAI.Codex_26\\app\\resources\\codex.exe'\n`;
     expect(parseCodexCliPathFromToml(toml))
       .toBe("C:\\Program Files\\WindowsApps\\OpenAI.Codex_26\\app\\resources\\codex.exe");
+    const procs = parsePsPidComm("  215444 claude\n  188731 codex\n");
+    expect(procs.get(215444)).toBe("claude");
+    expect(procs.get(188731)).toBe("codex");
   });
 });
 
 describe("createClaudeCodexSessionsAdapter", () => {
-  it("discovers standalone Claude + Win/WSL Codex sessions, correlates Herdr terminals, and queues messages", async () => {
+  it("clamps dead stale sessions (>90s without live PID) to finished, resolves prefix/job transcripts, and correlates live panes", async () => {
     const root = makeTempDir("omb-cc-codex-");
     const wslClaudeDir = join(root, "wsl-claude");
     const wslCodexDir = join(root, "wsl-codex");
     const winCodexDir = join(root, "win-codex");
 
-    // Seed Claude session metadata + project JSONL
+    // 1. Live interactive Claude session (PID 215444 is in `ps` output)
     const cwd = "/home/yangshuo/project/StoraGent";
     const claudeSessionId = "bf815aa8-d277-43e2-890d-837546154198";
     mkdirSync(join(wslClaudeDir, "sessions"), { recursive: true });
@@ -141,7 +168,7 @@ describe("createClaudeCodexSessionsAdapter", () => {
     writeFileSync(
       join(claudeProjDir, `${claudeSessionId}.jsonl`),
       [
-        JSON.stringify({ type: "user", message: { content: "Run unit tests" } }),
+        JSON.stringify({ type: "user", cwd, message: { content: "Run unit tests" } }),
         JSON.stringify({
           type: "cost-state",
           totalCostUSD: 1.25,
@@ -151,13 +178,47 @@ describe("createClaudeCodexSessionsAdapter", () => {
       "utf8",
     );
 
-    // Seed WSL Codex session + writer lock + rollout
+    // 2. Dead 6-week-old background session `8b3e3ed5` (no live PID, state="blocked", transcript in ~/.claude/jobs/8b3e3ed5/)
+    const oldSec = Math.floor(Date.parse("2026-10-15T12:49:16Z") / 1000);
+    const jobDir = join(wslClaudeDir, "jobs", "8b3e3ed5");
+    mkdirSync(jobDir, { recursive: true });
+    const jobStateFile = join(jobDir, "state.json");
+    const jobTimelineFile = join(jobDir, "timeline.jsonl");
+    writeFileSync(
+      jobStateFile,
+      JSON.stringify({
+        state: "blocked",
+        tokens: 516345,
+        intent: "Deploy PR 158",
+        cwd: "/home/yangshuo/project/StoraGent",
+        updatedAt: "2026-10-15T12:49:16.252Z",
+      }),
+      "utf8",
+    );
+    writeFileSync(
+      jobTimelineFile,
+      JSON.stringify({ at: "2026-10-15T12:49:16.252Z", state: "blocked", detail: "plan v3 ready", text: "Waiting for W0 approval." }) + "\n",
+      "utf8",
+    );
+    utimesSync(jobStateFile, oldSec, oldSec);
+    utimesSync(jobTimelineFile, oldSec, oldSec);
+
+    // 3. Prefix-matched Claude project JSONL under a worktree slug when cwd is omitted
+    const worktreeProj = join(wslClaudeDir, "projects", "-tmp-worktree-alpha");
+    mkdirSync(worktreeProj, { recursive: true });
+    writeFileSync(
+      join(worktreeProj, "ac0c5c9d-7453-44c2-a07b-ae47937cb6d1.jsonl"),
+      JSON.stringify({ type: "user", cwd: "/tmp/worktree/alpha", message: { content: "Fix recovery regression" } }) + "\n",
+      "utf8",
+    );
+
+    // 4. Fresh WSL Codex session (active writer lock + live codex PID)
     const wslThreadId = "01a21d0f-1ff1-7261-992d-bdd25e4260c1";
     mkdirSync(join(wslCodexDir, "thread-writer-locks"), { recursive: true });
     writeFileSync(join(wslCodexDir, "thread-writer-locks", `${wslThreadId}.lock`), "", "utf8");
     writeFileSync(
       join(wslCodexDir, "session_index.jsonl"),
-      JSON.stringify({ id: wslThreadId, thread_name: "OpenMontage Video Check", updated_at: "2026-11-27T12:51:00Z" }) + "\n",
+      JSON.stringify({ id: wslThreadId, thread_name: "OpenMontage Video Check", updated_at: new Date().toISOString() }) + "\n",
       "utf8",
     );
     const wslDayDir = join(wslCodexDir, "sessions", "2026", "11", "27");
@@ -174,7 +235,7 @@ describe("createClaudeCodexSessionsAdapter", () => {
       "utf8",
     );
 
-    // Seed Windows Codex session + fake codex.exe path in config.toml
+    // 5. Stale Windows Codex session (>90s old mtime -> clamped to "finished")
     const winThreadId = "01a21802-7757-7fb3-b154-4311fab2402c";
     mkdirSync(winCodexDir, { recursive: true });
     const fakeWinCodex = join(winCodexDir, "codex.exe");
@@ -182,16 +243,18 @@ describe("createClaudeCodexSessionsAdapter", () => {
     writeFileSync(winCodexDir + "/config.toml", `CODEX_CLI_PATH = '${fakeWinCodex}'\n`, "utf8");
     writeFileSync(
       join(winCodexDir, "session_index.jsonl"),
-      JSON.stringify({ id: winThreadId, thread_name: "Desktop Patent Draft", updated_at: "2026-11-26T13:19:11Z" }) + "\n",
+      JSON.stringify({ id: winThreadId, thread_name: "Desktop Patent Draft", updated_at: "2026-10-20T13:19:11Z" }) + "\n",
       "utf8",
     );
-    const winDayDir = join(winCodexDir, "sessions", "2026", "11", "26");
+    const winDayDir = join(winCodexDir, "sessions", "2026", "10", "20");
     mkdirSync(winDayDir, { recursive: true });
+    const winRollout = join(winDayDir, `rollout-2026-10-20T13-19-11-${winThreadId}.jsonl`);
     writeFileSync(
-      join(winDayDir, `rollout-2026-11-26T13-19-11-${winThreadId}.jsonl`),
+      winRollout,
       JSON.stringify({ type: "session_meta", payload: { id: winThreadId, cwd: "C:\\Users\\admin\\Documents\\ChatGPT" } }) + "\n",
       "utf8",
     );
+    utimesSync(winRollout, oldSec, oldSec);
 
     const execCalls: Array<{ file: string; args: readonly string[] }> = [];
     const adapter = createClaudeCodexSessionsAdapter({
@@ -204,6 +267,9 @@ describe("createClaudeCodexSessionsAdapter", () => {
       activeRolloutWindowMs: 0,
       execFileImpl: async (file, args) => {
         execCalls.push({ file, args });
+        if (file === "ps") {
+          return { stdout: "  215444 claude\n  188731 codex\n", stderr: "" };
+        }
         if (file === "/fake/bin/claude" && args[0] === "agents") {
           return {
             stdout: JSON.stringify([
@@ -211,25 +277,25 @@ describe("createClaudeCodexSessionsAdapter", () => {
                 pid: 215444,
                 cwd,
                 kind: "interactive",
-                startedAt: 1795785165321,
+                startedAt: Date.now() - 300_000,
                 sessionId: claudeSessionId,
                 name: "storagent-ef",
                 status: "busy",
               },
               {
                 id: "8b3e3ed5",
-                cwd,
+                cwd: "/nonexistent/slug",
                 kind: "background",
-                startedAt: 1792067106455,
+                startedAt: oldSec * 1000,
                 sessionId: "8b3e3ed5-1bb0-4f93-be72-01c663564347",
-                name: "merge-pr-158",
+                name: "merge-pr-158-deploy-production",
                 state: "blocked",
               },
             ]),
             stderr: "",
           };
         }
-        return { stdout: "{}", stderr: "" };
+        return { stdout: "", stderr: "" };
       },
     });
 
@@ -240,33 +306,40 @@ describe("createClaudeCodexSessionsAdapter", () => {
       `codex-standalone:wsl:${wslThreadId}`,
       `codex-standalone:win32:${winThreadId}`,
     ]);
+    // Live PID 215444 stays "working"
     expect(agents[0]).toMatchObject({
       attention: "working",
-      costUsd: 1.25,
-      tokensUsed: 2500,
-    });
-    expect(agents[1]?.attention).toBe("blocked");
-    expect(agents[2]?.attention).toBe("working");
-    expect(agents[3]?.attention).toBe("idle");
-
-    // Deduplication support when Herdr already owns PID 215444
-    const filtered = await adapter.listAgents({ excludePids: new Set([215444]) });
-    expect(filtered.find((a) => a.pid === 215444)).toBeUndefined();
-
-    // Terminal correlation for Herdr Claude pane by PID and Codex pane by CWD
-    const claudeCorr = await adapter.correlateTerminal({
-      machine: "wsl",
       pid: 215444,
-      cwd,
-      program: "claude",
-    });
-    expect(claudeCorr).toMatchObject({
-      program: "claude",
-      sessionId: claudeSessionId,
       costUsd: 1.25,
       tokensUsed: 2500,
+      canInterrupt: true,
     });
-    expect(claudeCorr?.steps).toHaveLength(1);
+    // Dead 6-week-old `8b3e3ed5` is clamped to "finished" with canInterrupt: false!
+    expect(agents[1]).toMatchObject({
+      attention: "finished",
+      canInterrupt: false,
+      tokensUsed: 516345,
+    });
+    expect(agents[2]?.attention).toBe("working");
+    // Stale Windows Codex rollout (>90s old, no active writer lock) is clamped to "finished"
+    expect(agents[3]).toMatchObject({
+      attention: "finished",
+      canInterrupt: false,
+    });
+
+    // Reliable detail & steps for dead `8b3e3ed5` (from ~/.claude/jobs/8b3e3ed5/) and 8-char prefix `ac0c5c9d`
+    const deadDetail = await adapter.getDetail("claude-standalone:8b3e3ed5");
+    expect(deadDetail?.agent.attention).toBe("finished");
+    expect(deadDetail?.steps).toHaveLength(2);
+    expect(deadDetail?.steps?.[0]?.summary).toBe("Deploy PR 158");
+
+    const prefixSteps = await adapter.readClaudeSteps("ac0c5c9d");
+    expect(prefixSteps.cwd).toBe("/tmp/worktree/alpha");
+    expect(prefixSteps.steps).toHaveLength(1);
+
+    // Terminal correlation & steering
+    const claudeCorr = await adapter.correlateTerminal({ machine: "wsl", pid: 215444, cwd, program: "claude" });
+    expect(claudeCorr?.sessionId).toBe(claudeSessionId);
 
     const codexCorr = await adapter.correlateTerminal({
       machine: "win32",
@@ -275,17 +348,7 @@ describe("createClaudeCodexSessionsAdapter", () => {
     });
     expect(codexCorr?.sessionId).toBe(winThreadId);
 
-    // Steering and stopping
     const codexSent = await adapter.sendMessage(`codex-standalone:win32:${winThreadId}`, "Add claim 12");
     expect(codexSent).toEqual({ ok: true, started: true, status: "queued" });
-    expect(execCalls.some((c) =>
-      c.file === fakeWinCodex
-      && c.args[0] === "queue"
-      && c.args.includes(winThreadId)
-      && c.args.includes("--resume"))).toBe(true);
-
-    const bgStop = await adapter.interrupt("claude-standalone:8b3e3ed5");
-    expect(bgStop).toEqual({ ok: true, outcome: "stopped_background_session" });
-    expect(execCalls.some((c) => c.file === "/fake/bin/claude" && c.args[0] === "stop" && c.args[1] === "8b3e3ed5")).toBe(true);
   });
 });

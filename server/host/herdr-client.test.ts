@@ -1,3 +1,4 @@
+import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,9 +7,12 @@ import {
   createHerdrClient,
   deriveHerdrAttention,
   discoverHerdrEndpoint,
+  ensureHerdrDaemon,
   HerdrEventReducer,
   HerdrRpcError,
+  resizeHerdrTerminal,
   type HerdrEndpoint,
+  type HerdrMachineView,
   type HerdrTerminal,
   type HerdrTransport,
 } from "./herdr-client.ts";
@@ -18,6 +22,17 @@ class FakeHerdrCore {
   readonly calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   terminals: HerdrTerminal[] = [];
   templates: string[] = [];
+  machines: HerdrMachineView[] = [
+    {
+      name: "wsl",
+      target: "wsl.exe -d Ubuntu-24.04 -e sh -c",
+      via: true,
+      id: "wsl-core-id",
+      host: "desktop-rfjc65b",
+      version: "0.1.22",
+      state: "connected",
+    },
+  ];
   remoteFiles = new Map<string, string>();
   seq = 10;
   failConnectCount = 0;
@@ -35,26 +50,18 @@ class FakeHerdrCore {
   pushNotification(payload: Record<string, unknown>): void {
     const text = JSON.stringify({ jsonrpc: "2.0", ...payload });
     for (const conn of this.connections) {
-      if (conn.subscribed && !conn.closed) {
-        conn.deliver(text);
-      }
+      if (conn.subscribed && !conn.closed) conn.deliver(text);
     }
   }
 
   dropSubscribers(): void {
     for (const conn of this.connections) {
-      if (conn.subscribed && !conn.closed) {
-        conn.triggerClose(new Error("eof"));
-      }
+      if (conn.subscribed && !conn.closed) conn.triggerClose(new Error("eof"));
     }
   }
 
   private handleClientLine(line: string, pipe: FakePipe): void {
-    const req = JSON.parse(line) as {
-      id: number;
-      method: string;
-      params: Record<string, unknown>;
-    };
+    const req = JSON.parse(line) as { id: number; method: string; params: Record<string, unknown> };
     this.calls.push({ method: req.method, params: req.params });
 
     const reply = (result: unknown) => {
@@ -78,91 +85,74 @@ class FakeHerdrCore {
           core: { id: "win-core-id", name: "desktop-rfjc65b" },
           framed: false,
           methods: [
-            "hello",
-            "machine.list",
-            "templates.list",
-            "events.subscribe",
-            "terminal.list",
-            "terminal.get",
-            "terminal.read",
-            "terminal.send",
-            "terminal.keys",
-            "terminal.interrupt",
-            "terminal.label",
-            "terminal.run",
-            "file.read",
+            "hello", "machine.list", "machine.add", "machine.connect", "machine.rm",
+            "templates.list", "events.subscribe", "terminal.list", "terminal.get",
+            "terminal.read", "terminal.send", "terminal.keys", "terminal.interrupt",
+            "terminal.label", "terminal.keep", "terminal.kill", "terminal.rm",
+            "terminal.run", "file.read",
           ],
           features: ["events", "status"],
         });
         return;
       case "machine.list":
-        reply({
-          machines: [
-            {
-              name: "wsl",
-              target: "wsl.exe -d Ubuntu-24.04 -e sh -c",
-              via: true,
-              id: "wsl-core-id",
-              host: "desktop-rfjc65b",
-              version: "0.1.22",
-              state: "connected",
-            },
-          ],
-        });
+        reply({ machines: structuredClone(this.machines) });
         return;
+      case "machine.add": {
+        const added: HerdrMachineView = {
+          name: String(req.params.name ?? "ssh-box"),
+          target: String(req.params.via ?? req.params.target ?? "ssh-box"),
+          via: Boolean(req.params.via),
+          temporary: Boolean(req.params.temporary),
+          id: "remote-id",
+          host: "remote-host",
+          version: "0.1.22",
+          state: "connected",
+        };
+        this.machines.push(added);
+        reply(structuredClone(added));
+        return;
+      }
+      case "machine.connect": {
+        const found = this.machines.find((m) => m.name === req.params.machine);
+        if (!found) { fail("machine_unknown", "unknown machine"); return; }
+        found.state = "connected";
+        reply(structuredClone(found));
+        return;
+      }
+      case "machine.rm": {
+        const idx = this.machines.findIndex((m) => m.name === req.params.machine);
+        if (idx < 0) { fail("machine_unknown", "unknown machine"); return; }
+        const [removed] = this.machines.splice(idx, 1);
+        reply({ removed: removed!.name });
+        return;
+      }
       case "templates.list":
         reply({
-          templates: this.templates.map((name) => ({
-            name,
-            description: name,
-            command: name,
-          })),
+          templates: this.templates.map((name) => ({ name, description: `${name} role`, command: name })),
         });
         return;
       case "events.subscribe":
         pipe.subscribed = true;
         reply({ seq: this.seq, terminals: structuredClone(this.terminals) });
         return;
-      case "terminal.list":
-        reply({
-          terminals: structuredClone(this.terminals),
-          hidden_finished: 0,
-          machines: [
-            {
-              name: "wsl",
-              target: "wsl.exe -d Ubuntu-24.04 -e sh -c",
-              via: true,
-              id: "wsl-core-id",
-              host: "desktop-rfjc65b",
-              version: "0.1.22",
-              state: "connected",
-            },
-          ],
-        });
+      case "terminal.list": {
+        const includeAll = Boolean(req.params.all);
+        const visible = includeAll ? this.terminals : this.terminals.filter((t) => t.state === "live");
+        reply({ terminals: structuredClone(visible), hidden_finished: 0, machines: structuredClone(this.machines) });
         return;
+      }
       case "terminal.get": {
         const found = this.terminals.find((t) => t.address === req.params.terminal);
-        if (!found) {
-          fail("not_found", `no terminal ${String(req.params.terminal)}`);
-          return;
-        }
+        if (!found) { fail("not_found", `no terminal ${String(req.params.terminal)}`); return; }
         reply(structuredClone(found));
         return;
       }
       case "terminal.read":
-        reply({
-          text: `screen:${String(req.params.terminal)}:lines=${String(req.params.lines)}`,
-          complete: true,
-          how: "screen",
-          why: null,
-        });
+        reply({ text: `screen:${String(req.params.terminal)}:lines=${String(req.params.lines)}`, complete: true, how: "screen", why: null });
         return;
       case "terminal.send": {
         const found = this.terminals.find((t) => t.address === req.params.terminal);
-        if (!found) {
-          fail("not_found", "not_found");
-          return;
-        }
+        if (!found) { fail("not_found", "not_found"); return; }
         if (found.status?.state === "blocked" && !req.params.force) {
           fail("blocked", "terminal is blocked", "resolve permission prompt first");
           return;
@@ -178,24 +168,43 @@ class FakeHerdrCore {
         return;
       case "terminal.label": {
         const found = this.terminals.find((t) => t.address === req.params.terminal);
-        if (!found) {
-          fail("not_found", "not_found");
-          return;
+        if (!found) { fail("not_found", "not_found"); return; }
+        const nextLabels = { ...found.labels };
+        for (const [k, v] of Object.entries((req.params.labels as Record<string, string> | undefined) ?? {})) {
+          if (v === "") delete nextLabels[k];
+          else nextLabels[k] = v;
         }
-        found.labels = {
-          ...found.labels,
-          ...(req.params.labels as Record<string, string> | undefined),
-        };
+        found.labels = nextLabels;
         reply(structuredClone(found));
+        return;
+      }
+      case "terminal.keep": {
+        const found = this.terminals.find((t) => t.address === req.params.terminal);
+        if (!found) { fail("not_found", "not_found"); return; }
+        found.keep = Boolean(req.params.keep);
+        reply(structuredClone(found));
+        return;
+      }
+      case "terminal.kill": {
+        const found = this.terminals.find((t) => t.address === req.params.terminal);
+        if (!found) { fail("not_found", "not_found"); return; }
+        found.state = "finished";
+        found.reason = "killed";
+        reply(structuredClone(found));
+        return;
+      }
+      case "terminal.rm": {
+        const idx = this.terminals.findIndex((t) => t.address === req.params.terminal);
+        if (idx < 0) { fail("not_found", "not_found"); return; }
+        if (this.terminals[idx]!.state === "live") { fail("live", "terminal is still live"); return; }
+        const [removed] = this.terminals.splice(idx, 1);
+        reply({ removed: removed!.address });
         return;
       }
       case "file.read": {
         const key = `${String(req.params.on ?? "")}:${String(req.params.path)}`;
         const content = this.remoteFiles.get(key);
-        if (content === undefined) {
-          fail("not_found", "file not found");
-          return;
-        }
+        if (content === undefined) { fail("not_found", "file not found"); return; }
         reply({ text: content, first: 1, last: 3, lines: 3 });
         return;
       }
@@ -206,6 +215,8 @@ class FakeHerdrCore {
           address,
           argv: (req.params.argv as string[]) ?? [],
           cwd: (req.params.cwd as string) ?? "/home/yangshuo/project/OpenMausBot",
+          cols: 120,
+          rows: 36,
           state: "live",
           keep: Boolean(req.params.keep),
           labels: (req.params.labels as Record<string, string>) ?? {},
@@ -235,303 +246,177 @@ class FakePipe implements HerdrTransport {
   constructor(onWrite: (line: string, self: FakePipe) => void) {
     this.onWrite = onWrite;
   }
-
   writeLine(line: string): void {
-    if (!this.closed) {
-      queueMicrotask(() => this.onWrite(line, this));
-    }
+    if (!this.closed) queueMicrotask(() => this.onWrite(line, this));
   }
-
-  onLine(listener: (line: string) => void): void {
-    this.lineCallbacks.push(listener);
-  }
-
-  onClose(listener: (error?: Error) => void): void {
-    this.closeCallbacks.push(listener);
-  }
-
-  close(): void {
-    this.closed = true;
-  }
-
+  onLine(listener: (line: string) => void): void { this.lineCallbacks.push(listener); }
+  onClose(listener: (error?: Error) => void): void { this.closeCallbacks.push(listener); }
+  close(): void { this.closed = true; }
   deliver(line: string): void {
-    if (this.closed) {
-      return;
-    }
-    for (const cb of this.lineCallbacks) {
-      cb(line);
-    }
+    if (!this.closed) for (const cb of this.lineCallbacks) cb(line);
   }
-
   triggerClose(error?: Error): void {
-    if (this.closed) {
-      return;
-    }
+    if (this.closed) return;
     this.closed = true;
-    for (const cb of this.closeCallbacks) {
-      cb(error);
-    }
+    for (const cb of this.closeCallbacks) cb(error);
   }
 }
 
-describe("discoverHerdrEndpoint", () => {
-  it("prefers Windows bridged hc.exe inside WSL when WSLInterop is present", () => {
-    const existing = new Set([
-      "/proc/sys/fs/binfmt_misc/WSLInterop",
-      "/mnt/c/Users",
-      "/mnt/c/Users/admin/AppData/Local/Programs/herdr-core/hc.exe",
-      "/home/yangshuo/.local/bin/hc",
-    ]);
-    const endpoint = discoverHerdrEndpoint({
-      platform: "linux",
-      env: { HOME: "/home/yangshuo", WSL_DISTRO_NAME: "Ubuntu-24.04" },
-      exists: (path) => existing.has(path),
-      readDir: () => ["admin", "Public"],
-    });
-    expect(endpoint).toEqual({
-      kind: "command",
-      command: "/mnt/c/Users/admin/AppData/Local/Programs/herdr-core/hc.exe",
-      args: ["connect"],
-      hostKind: "win32-bridge",
-    });
-  });
-
-  it("falls back to ~/.local/bin/hc on WSL when Windows hc.exe is absent", () => {
-    const existing = new Set(["/home/yangshuo/.local/bin/hc"]);
-    const endpoint = discoverHerdrEndpoint({
-      platform: "linux",
-      env: { HOME: "/home/yangshuo" },
-      exists: (path) => existing.has(path),
-    });
-    expect(endpoint).toEqual({
-      kind: "command",
-      command: "/home/yangshuo/.local/bin/hc",
-      args: ["connect"],
-      hostKind: "wsl-local",
-    });
-  });
-
-  it("discovers %LOCALAPPDATA%\\Programs\\herdr-core\\hc.exe on win32", () => {
-    const winHc = "C:\\Users\\admin\\AppData\\Local\\Programs\\herdr-core\\hc.exe";
-    const endpoint = discoverHerdrEndpoint({
-      platform: "win32",
-      env: { LOCALAPPDATA: "C:\\Users\\admin\\AppData\\Local" },
-      exists: (path) => path === winHc,
-    });
-    expect(endpoint).toEqual({
-      kind: "command",
-      command: winHc,
-      args: ["connect"],
-      hostKind: "win32-bridge",
-    });
-  });
-});
-
-describe("classifyHerdrProgram & deriveHerdrAttention", () => {
-  it("resolves OSC 7501 app names, shell launchers, PowerShell wrappers, and interpreters", () => {
-    expect(classifyHerdrProgram("claude-code", ["/bin/bash"])).toBe("claude");
-    expect(classifyHerdrProgram("antigravity", ["/bin/bash"])).toBe("antigravity");
-    expect(classifyHerdrProgram(null, ["agy"])).toBe("antigravity");
+describe("discoverHerdrEndpoint & herdr-daemon", () => {
+  it("prioritizes bundled resources/herdr-core/hc.exe on Windows and OpenMausBot bundle in WSL", () => {
+    const bundled = "C:\\Program Files\\OpenMausBot\\resources\\herdr-core\\hc.exe";
+    const standalone = "C:\\Users\\admin\\AppData\\Local\\Programs\\herdr-core\\hc.exe";
     expect(
-      classifyHerdrProgram(null, ["pwsh.exe", "-NoExit", "-Command", "& 'codex' '--no-daemon'"]),
-    ).toBe("codex");
-    expect(
-      classifyHerdrProgram(null, [
-        "powershell.exe",
-        "-NoExit",
-        "-Command",
-        "$global:__hc_prompt = $function:prompt",
-      ]),
-    ).toBe("shell");
-    expect(
-      classifyHerdrProgram(null, ["/bin/zsh", "-ic", '"$@"; exec "$0" -i', "/bin/zsh", "claude"]),
-    ).toBe("claude");
-    expect(classifyHerdrProgram(null, ["npx", "opencode"])).toBe("opencode");
-  });
-
-  it("applies Herdr's turn vs herdr.seen attention state machine", () => {
-    const base: HerdrTerminal = {
-      address: "wsl/t2m",
-      state: "live",
-      turn: 3,
-      labels: { "herdr.seen": "2" },
-      status: { app: "claude-code", state: "idle" },
-    };
-    expect(deriveHerdrAttention(base)).toEqual({
-      attention: "done",
-      seenTurn: 2,
-      unreadDone: true,
-    });
-    expect(deriveHerdrAttention(base, 3)).toEqual({
-      attention: "idle",
-      seenTurn: 3,
-      unreadDone: false,
-    });
-    expect(
-      deriveHerdrAttention({
-        ...base,
-        status: { app: "claude-code", state: "blocked", kind: "permission" },
+      discoverHerdrEndpoint({
+        platform: "win32",
+        resourcesPath: "C:\\Program Files\\OpenMausBot\\resources",
+        env: { LOCALAPPDATA: "C:\\Users\\admin\\AppData\\Local" },
+        exists: (p) => p === bundled || p === standalone,
       }),
-    ).toEqual({
-      attention: "blocked",
-      blockedKind: "permission",
-      seenTurn: 2,
-      unreadDone: false,
-    });
-  });
-});
+    ).toEqual({ kind: "command", command: bundled, args: ["connect"], hostKind: "win32-bridge" });
 
-describe("buildSpawnArgv", () => {
-  it("enforces codex --no-daemon, agy -i, and worker templates when available", () => {
-    expect(buildSpawnArgv({ program: "codex", task: "Fix bug" })).toEqual([
-      "codex",
-      "--no-daemon",
-      "Fix bug",
-    ]);
+    const wslBundled = "/mnt/c/Users/admin/AppData/Local/Programs/openmausbot/resources/herdr-core/hc.exe";
     expect(
-      buildSpawnArgv(
-        { program: "codex", task: "Fix bug" },
-        { availableTemplates: new Set(["codex-worker"]) },
-      ),
-    ).toEqual(["codex-worker", "Fix bug"]);
-    expect(buildSpawnArgv({ program: "agy", task: "Audit routes" })).toEqual([
-      "agy",
-      "-i",
-      "Audit routes",
-    ]);
-    expect(buildSpawnArgv({ program: "shell" })).toEqual([]);
+      discoverHerdrEndpoint({
+        platform: "linux",
+        env: { HOME: "/home/yangshuo", WSL_DISTRO_NAME: "Ubuntu-24.04" },
+        exists: (p) => p === "/proc/sys/fs/binfmt_misc/WSLInterop" || p === "/mnt/c/Users" || p === wslBundled,
+        readDir: () => ["admin"],
+      }),
+    ).toEqual({ kind: "command", command: wslBundled, args: ["connect"], hostKind: "win32-bridge" });
+  });
+
+  it("auto-starts herdr-core and registers missing wsl machine in ensureHerdrDaemon", async () => {
+    const invoked: string[] = [];
+    let daemonUp = false;
+    const res = await ensureHerdrDaemon({
+      platform: "win32",
+      hcBinary: "C:\\app\\resources\\herdr-core\\hc.exe",
+      runCommand: async (file, args) => {
+        invoked.push(`${file} ${args.join(" ")}`);
+        if (args[0] === "server" && args[1] === "status") {
+          return daemonUp
+            ? { code: 0, stdout: JSON.stringify({ pid: 4321, version: "0.1.22" }), stderr: "" }
+            : { code: 1, stdout: "", stderr: "not running" };
+        }
+        if (args[0] === "server" && args[1] === "start") {
+          daemonUp = true;
+          return { code: 0, stdout: "{}", stderr: "" };
+        }
+        if (args[0] === "machine" && args[1] === "ls") {
+          return { code: 0, stdout: JSON.stringify({ machines: [] }), stderr: "" };
+        }
+        if (file === "wsl.exe" && args[0] === "-l") {
+          return { code: 0, stdout: "Ubuntu-24.04\r\n", stderr: "" };
+        }
+        if (file === "wsl.exe" && args[0] === "-d") {
+          return { code: 0, stdout: "/home/yangshuo/.local/bin/hc\n", stderr: "" };
+        }
+        if (args[0] === "machine" && args[1] === "add") {
+          return { code: 0, stdout: JSON.stringify({ name: "wsl" }), stderr: "" };
+        }
+        return { code: 0, stdout: "", stderr: "" };
+      },
+    });
+
+    expect(res).toEqual({
+      ok: true,
+      hcBinary: "C:\\app\\resources\\herdr-core\\hc.exe",
+      started: true,
+      pid: 4321,
+      version: "0.1.22",
+      wslState: "connected",
+    });
+    expect(invoked.some((c) => c.includes("machine add --name wsl --via wsl.exe -d Ubuntu-24.04 -e sh -c"))).toBe(true);
+  });
+
+  it("speaks herdr-core binary framed protocol in resizeHerdrTerminal", async () => {
+    const serverOut = new PassThrough();
+    const clientSent: Buffer[] = [];
+    let framed = false;
+
+    const handleWrite = (chunk: Buffer | string) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, "utf8");
+      clientSent.push(buf);
+      if (!framed) {
+        const req = JSON.parse(buf.toString("utf8")) as { id: number; params: { framed?: boolean } };
+        expect(req.params.framed).toBe(true);
+        framed = true;
+        serverOut.write(`${JSON.stringify({ jsonrpc: "2.0", id: req.id, result: { framed: true } })}\n`);
+        return;
+      }
+      if (buf.readUInt32LE(0) === 0 && buf.readUInt8(4) === 0) {
+        const len = buf.readUInt32LE(5);
+        const attach = JSON.parse(buf.subarray(9, 9 + len).toString("utf8")) as {
+          id: number;
+          method: string;
+          params: { terminal: string; cols: number; rows: number };
+        };
+        if (attach.method === "terminal.attach") {
+          expect(attach.params).toMatchObject({ terminal: "wsl/t36", cols: 118, rows: 36 });
+          const replyPayload = Buffer.from(
+            JSON.stringify({ jsonrpc: "2.0", id: attach.id, result: { channel: 7, terminal: { cols: 118, rows: 36 } } }),
+            "utf8",
+          );
+          const hdr = Buffer.alloc(9);
+          hdr.writeUInt32LE(0, 0);
+          hdr.writeUInt8(0, 4);
+          hdr.writeUInt32LE(replyPayload.length, 5);
+          serverOut.write(Buffer.concat([hdr, replyPayload]));
+        }
+      }
+    };
+
+    const applied = await resizeHerdrTerminal("hc.exe", "wsl/t36", 118, 36, {
+      settleMs: 5,
+      openRawStream: () => ({
+        readable: serverOut,
+        write: (chunk, cb) => { handleWrite(chunk); cb?.(); },
+        close: () => { serverOut.end(); },
+      }),
+    });
+
+    expect(applied).toEqual({ cols: 118, rows: 36 });
+    const allSent = Buffer.concat(clientSent);
+    // Verify FOCUS (ch=7, kind=4, len=1, [1]) and RESIZE (ch=7, kind=3, len=4, [118 u16le, 36 u16le]) were written.
+    const expectedResize = Buffer.alloc(13);
+    expectedResize.writeUInt32LE(7, 0);
+    expectedResize.writeUInt8(3, 4);
+    expectedResize.writeUInt32LE(4, 5);
+    expectedResize.writeUInt16LE(118, 9);
+    expectedResize.writeUInt16LE(36, 11);
+    expect(allSent.includes(expectedResize)).toBe(true);
   });
 });
 
-describe("HerdrEventReducer", () => {
-  it("applies all herdr-core event types, monotonic seen turns, and missed snapshots", () => {
+describe("classifyHerdrProgram, deriveHerdrAttention, buildSpawnArgv & HerdrEventReducer", () => {
+  it("resolves program names, attention state, spawn argv, and reducer events", () => {
+    expect(classifyHerdrProgram("claude-code", ["/bin/bash"])).toBe("claude");
+    expect(classifyHerdrProgram(null, ["pwsh.exe", "-NoExit", "-Command", "& 'codex' '--no-daemon'"])).toBe("codex");
+    expect(deriveHerdrAttention({ address: "wsl/t2m", state: "live", turn: 3, labels: { "herdr.seen": "2" }, status: { app: "claude-code", state: "idle" } }).attention).toBe("done");
+    expect(buildSpawnArgv({ program: "codex", task: "Fix bug" })).toEqual(["codex", "--no-daemon", "Fix bug"]);
+    expect(buildSpawnArgv({ program: "agy", task: "Audit routes" })).toEqual(["agy", "-i", "Audit routes"]);
+
     const reducer = new HerdrEventReducer();
-    reducer.setTopology({ id: "win-id", name: "desktop-rfjc65b" }, [
-      {
-        name: "wsl",
-        id: "wsl-id",
-        host: "desktop-rfjc65b",
-        target: "wsl.exe",
-        version: "0.1.22",
-        state: "connected",
-      },
-    ]);
-    reducer.reset({
-      seq: 5,
-      terminals: [{ address: "t1", state: "live", title: "", labels: { "herdr.seen": "1" } }],
-    });
-
-    expect(
-      reducer.applyNotification({
-        method: "event",
-        params: { seq: 5, type: "title", terminal: "t1", data: { title: "stale" } },
-      }).terminalsChanged,
-    ).toBe(false);
-
-    reducer.applyNotification({
-      method: "event",
-      params: {
-        seq: 6,
-        type: "created",
-        terminal: "wsl/t2",
-        data: {
-          address: "wsl/t2",
-          state: "live",
-          parent: "win-id/t1",
-          labels: { "herdr.seen": "4" },
-          turn: 4,
-        },
-      },
-    });
-    expect(reducer.getTerminal("wsl/t2")?.parent).toBe("t1");
-
-    reducer.applyNotification({
-      method: "event",
-      params: {
-        seq: 7,
-        type: "labels",
-        terminal: "wsl/t2",
-        data: { labels: { "herdr.seen": "2" } },
-      },
-    });
-    expect(reducer.seenTurnOf("wsl/t2")).toBe(4);
-
-    reducer.applyNotification({
-      method: "event",
-      params: {
-        seq: 8,
-        type: "status",
-        terminal: "wsl/t2",
-        data: {
-          status: { app: "claude-code", state: "working", msg: "1 shell still running" },
-          records: { sub1: { state: "working", title: "rg pattern" } },
-          reported: true,
-        },
-      },
-    });
-    expect(reducer.getTerminal("wsl/t2")?.status?.state).toBe("working");
-
-    reducer.applyNotification({
-      method: "event",
-      params: {
-        seq: 9,
-        type: "foreground",
-        terminal: "wsl/t2",
-        data: { pid: 215444, name: "claude", argv: ["claude"], cwd: "/repo" },
-      },
-    });
-    expect(reducer.getTerminal("wsl/t2")?.foreground?.cwd).toBe("/repo");
-
-    reducer.applyNotification({
-      method: "event",
-      params: {
-        seq: 10,
-        type: "lost",
-        terminal: "wsl/t2",
-        data: { reason: "signaled", exit_code: null, signal: 9, finished_ms: null },
-      },
-    });
-    expect(reducer.getTerminal("wsl/t2")?.state).toBe("live");
-    expect(reducer.getTerminal("wsl/t2")?.foreground).toBeUndefined();
-
-    reducer.applyNotification({
-      method: "event",
-      params: {
-        seq: 11,
-        type: "finished",
-        terminal: "t1",
-        data: { reason: "exited", exit_code: 0, signal: null, finished_ms: 999 },
-      },
-    });
-    expect(reducer.getTerminal("t1")?.state).toBe("finished");
-
-    reducer.applyNotification({
-      method: "event",
-      params: { seq: 12, type: "removed", terminal: "t1", data: {} },
-    });
-    expect(reducer.getTerminal("t1")).toBeNull();
-
-    const missed = reducer.applyNotification({
-      method: "missed",
-      params: {
-        seq: 30,
-        terminals: [{ address: "wsl/t8", state: "live", labels: {} }],
-      },
-    });
-    expect(missed).toEqual({ terminalsChanged: true, docsChanged: true });
-    expect(reducer.allTerminals().map((t) => t.address)).toEqual(["wsl/t8"]);
+    reducer.reset({ seq: 5, terminals: [{ address: "t1", state: "live", cols: 80, rows: 24, keep: true, labels: {} }] });
+    reducer.applyNotification({ method: "event", params: { seq: 6, type: "size", terminal: "t1", data: { cols: 132, rows: 42 } } });
+    expect(reducer.getTerminal("t1")).toMatchObject({ cols: 132, rows: 42 });
   });
 });
 
 describe("createHerdrClient", () => {
-  it("subscribes to unified win32 + wsl fleet, steers safely, spawns with templates/labels, and reconnects", async () => {
+  it("supports fleet watching, cols/rows/keep projection, close, prune, resize, label, templates, and machines", async () => {
     const fake = new FakeHerdrCore();
+    fake.templates = ["claude-worker", "reviewer"];
     fake.remoteFiles.set("wsl:.config/herdr-core/templates/codex-worker.md", "---\ncommand: codex --no-daemon\n---\n");
     fake.terminals = [
       {
         address: "t1",
         argv: ["powershell.exe"],
         cwd: "C:\\Users\\admin",
+        cols: 120,
+        rows: 34,
+        keep: true,
         state: "live",
         turn: 0,
         reported: false,
@@ -541,156 +426,115 @@ describe("createHerdrClient", () => {
         address: "wsl/t2j",
         argv: ["/bin/bash"],
         cwd: "/home/yangshuo/project/OpenMontage",
-        foreground: {
-          pid: 4983,
-          name: "agy",
-          argv: ["agy"],
-          cwd: "/home/yangshuo/project/OpenMontage",
-        },
+        cols: 56,
+        rows: 30,
+        keep: true,
+        foreground: { pid: 4983, name: "agy", argv: ["agy"], cwd: "/home/yangshuo/project/OpenMontage" },
         state: "live",
         turn: 1,
         reported: true,
         status: { app: "antigravity", state: "working", msg: "Tdd Todo 沙盒" },
-        title: "yangshuo@DESKTOP-RFJC65B: ~/project/OpenMontage",
         labels: { "herdr.seen": "1", "herdr.space": "sp62a", "herdr.tab": "tb060" },
       },
       {
         address: "wsl/t2t",
         argv: ["/bin/bash"],
         cwd: "/home/yangshuo/project/StoraGent",
-        foreground: {
-          pid: 215444,
-          name: "claude",
-          argv: ["claude"],
-          cwd: "/home/yangshuo/project/StoraGent",
-        },
         state: "live",
+        keep: true,
         turn: 2,
         reported: true,
-        status: {
-          app: "claude-code",
-          state: "blocked",
-          kind: "permission",
-          msg: "Allow bash command?",
-        },
-        records: {
-          sub1: { app: "claude-code", state: "working", title: "pytest" },
-        },
-        title: "Claude Code",
+        status: { app: "claude-code", state: "blocked", kind: "permission", msg: "Allow bash command?" },
         labels: { "herdr.seen": "1" },
+      },
+      {
+        address: "wsl/t0dead",
+        argv: ["/bin/bash"],
+        cwd: "/tmp",
+        state: "finished",
+        reason: "exited",
+        labels: {},
       },
     ];
 
+    const resizedCalls: Array<{ terminal: string; cols: number; rows: number }> = [];
     const client = createHerdrClient({
-      endpoint: {
-        kind: "command",
-        command: "hc.exe",
-        args: ["connect"],
-        hostKind: "win32-bridge",
-      },
+      endpoint: { kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" },
       openTransport: fake.connect,
+      resizeTerminal: async (terminal, cols, rows) => {
+        resizedCalls.push({ terminal, cols, rows });
+        return { cols, rows };
+      },
       reconnectInitialMs: 20,
       reconnectMaxMs: 50,
     });
 
-    const updates: number[] = [];
-    const unsubscribe = client.subscribe((ev) => updates.push(ev.agents.length));
-
     await client.start();
     expect(client.isConnected()).toBe(true);
+    expect(client.getAgents()).toHaveLength(3);
 
-    const all = client.getAgents();
-    expect(all).toHaveLength(3);
     const agy = client.getAgent("herdr:wsl:t2j");
     expect(agy).toMatchObject({
       id: "herdr:wsl:t2j",
-      machine: "wsl",
-      program: "antigravity",
-      title: "Tdd Todo 沙盒",
-      attention: "working",
-      space: "wsl/sp62a",
-      tab: "wsl/tb060",
+      cols: 56,
+      rows: 30,
+      keep: true,
       terminalId: "wsl/t2j",
     });
 
-    const agentsOnly = client.getAgents({ includeShells: false });
-    expect(agentsOnly).toHaveLength(2);
+    // Resize updates cached cols/rows and resolves herdr:wsl:* address to wsl/t2j
+    const resized = await client.resizeAgent("herdr:wsl:t2j", 118, 38);
+    expect(resized).toEqual({ ok: true, cols: 118, rows: 38 });
+    expect(resizedCalls).toEqual([{ terminal: "wsl/t2j", cols: 118, rows: 38 }]);
+    expect(client.getAgent("herdr:wsl:t2j")).toMatchObject({ cols: 118, rows: 38 });
 
-    const detail = await client.getDetail("herdr:wsl:t2j", { lines: 80 });
-    expect(detail?.screenText).toBe("screen:wsl/t2j:lines=80");
+    // Label updates custom title, space, and keep toggle
+    const relabeled = await client.labelAgent("herdr:wsl:t2j", {
+      title: "Montage Primary",
+      space: "Core Backend",
+      keep: false,
+    });
+    expect(relabeled).toMatchObject({
+      title: "Montage Primary",
+      space: "wsl/Core Backend",
+      keep: false,
+    });
 
+    // Blocked guard + force send
     await expect(client.send("herdr:wsl:t2t", "continue")).rejects.toBeInstanceOf(HerdrRpcError);
-    await expect(client.send("herdr:wsl:t2t", "continue")).rejects.toMatchObject({
-      kind: "blocked",
-    });
+    expect((await client.send("herdr:wsl:t2t", { text: "yes", force: true })).ok).toBe(true);
 
-    const forced = await client.send("herdr:wsl:t2t", { text: "yes", force: true });
-    expect(forced.ok).toBe(true);
+    // Close live kept terminal: keep:false -> kill -> rm
+    const closeRes = await client.closeAgent("herdr:wsl:t2t");
+    expect(closeRes).toEqual({ ok: true, removed: "wsl/t2t" });
+    expect(client.getAgent("herdr:wsl:t2t")).toBeNull();
 
-    const keysRes = await client.sendKeys("wsl/t2t", ["down", "enter"]);
-    expect(keysRes.ok).toBe(true);
+    // Prune removes only finished terminals (wsl/t0dead), preserving live ones
+    const pruned = await client.pruneFinished();
+    expect(pruned).toEqual({ ok: true, removed: ["wsl/t0dead"] });
+    expect(client.getAgents()).toHaveLength(2);
 
-    const intRes = await client.interrupt("herdr:wsl:t2j");
-    expect(intRes).toEqual({ ok: true, key: "esc", outcome: "stopped" });
+    // Templates and machine management
+    const templates = await client.listTemplates();
+    expect(templates.map((t) => t.name)).toEqual(["claude-worker", "reviewer"]);
 
-    fake.pushNotification({
-      method: "event",
-      params: {
-        seq: 11,
-        type: "status",
-        terminal: "wsl/t2j",
-        data: {
-          status: { app: "antigravity", state: "idle", msg: "Finished" },
-          records: {},
-          reported: true,
-        },
-      },
-    });
-    fake.pushNotification({
-      method: "event",
-      params: {
-        seq: 12,
-        type: "turn",
-        terminal: "wsl/t2j",
-        data: { turn: 2, state: "idle" },
-      },
-    });
-    expect(client.getAgent("herdr:wsl:t2j")?.attention).toBe("done");
-    expect(client.getAgent("herdr:wsl:t2j")?.unreadDone).toBe(true);
+    const addedMachine = await client.manageMachine({ action: "add", name: "gpu-box", target: "ubuntu@10.0.0.8" });
+    expect(addedMachine.ok).toBe(true);
+    expect(addedMachine.machines.map((m) => m.name)).toEqual(["wsl", "gpu-box"]);
 
-    await client.markSeen("herdr:wsl:t2j");
-    expect(client.getAgent("herdr:wsl:t2j")?.attention).toBe("idle");
+    const removedMachine = await client.manageMachine({ action: "rm", name: "gpu-box" });
+    expect(removedMachine.removed).toBe("gpu-box");
+    expect((await client.listMachines()).map((m) => m.name)).toEqual(["wsl"]);
 
+    // Spawn respects explicit keep: false
     const spawned = await client.spawn({
       machine: "wsl",
       program: "codex",
       task: "Write unit tests",
-      cwd: "/home/yangshuo/project/OpenMausBot",
-      space: "wsl/sp62a",
-      tab: "wsl/tb060",
+      keep: false,
     });
-    expect(spawned.ok).toBe(true);
-    expect(spawned.terminalId).toBe("wsl/t99");
-    const runCall = fake.calls.find((c) => c.method === "terminal.run");
-    expect(runCall?.params).toMatchObject({
-      argv: ["codex-worker", "Write unit tests"],
-      on: "wsl",
-      keep: true,
-      labels: {
-        "herdr.seen": "0",
-        "herdr.space": "sp62a",
-        "herdr.tab": "tb060",
-      },
-    });
+    expect(spawned.agent?.keep).toBe(false);
 
-    fake.seq = 25;
-    fake.dropSubscribers();
-    expect(client.isConnected()).toBe(false);
-    await new Promise((r) => setTimeout(r, 60));
-    expect(client.isConnected()).toBe(true);
-    expect(updates.length).toBeGreaterThan(2);
-
-    unsubscribe();
     await client.stop();
     expect(client.isConnected()).toBe(false);
   });

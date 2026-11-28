@@ -262,13 +262,13 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   // Nothing secret crosses this route, only "done" or "cancel".
   { method: "POST", path: /^\/api\/bots\/[\w-]+\/sign-in-cards\/[\w-]+\/(?:done|cancel)$/ },
 
-  // External sub-agents fleet: list, SSE events, spawn, inspect, steer, and stop.
+  // External sub-agents fleet: list, SSE events, machines, templates, spawn, prune, inspect, steer, resize, label, and close.
   { method: "GET", path: /^\/api\/external-agents$/ },
-  { method: "GET", path: /^\/api\/external-agents\/events$/ },
-  { method: "POST", path: /^\/api\/external-agents\/spawn$/ },
-  { method: "GET", path: /^\/api\/external-agents\/(?!events$|spawn$)(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+$/ },
+  { method: "GET", path: /^\/api\/external-agents\/(?:events|machines|templates)$/ },
+  { method: "POST", path: /^\/api\/external-agents\/(?:spawn|prune|machines)$/ },
+  { method: "GET", path: /^\/api\/external-agents\/(?!events$|spawn$|machines$|templates$|prune$)(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+$/ },
   { method: "GET", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/screen$/ },
-  { method: "POST", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:send|keys|interrupt|seen|adopt)$/ },
+  { method: "POST", path: /^\/api\/external-agents\/(?!\.+(?:\/|$))(?!.*%(?:2[EeFf]|5[Cc]|00))[\w.%:-]+\/(?:send|keys|interrupt|seen|adopt|close|resize|label)$/ },
 ];
 
 /** Sent by the companion itself, never a device: not in ALLOWED, so a phone is

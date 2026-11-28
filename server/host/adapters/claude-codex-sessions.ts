@@ -1,4 +1,4 @@
-// Adapter for standalone WSL Claude Code (`claude agents --json --all` + `~/.claude/projects/<slug>/<id>.jsonl`)
+// Adapter for standalone WSL Claude Code (`claude agents --json --all` + `~/.claude/projects/<slug>/<id>.jsonl` + `~/.claude/jobs/<id>/`)
 // and Windows/WSL OpenAI Codex (`session_index.jsonl`, `thread-writer-locks/`, `sessions/.../rollout-*.jsonl`, `codex queue`),
 // plus `correlateTerminal` to enrich Herdr PTY panes with structured JSONL transcripts and token/USD metrics.
 import { execFile as execFileCb } from "node:child_process";
@@ -8,15 +8,11 @@ import { homedir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { promisify } from "node:util";
 import type {
-  ExternalAgentAttention,
-  ExternalAgentDetail,
-  ExternalAgentInterruptResult,
-  ExternalAgentMachine,
-  ExternalAgentRecord,
-  ExternalAgentSendResult,
-  ExternalAgentStep,
+  ExternalAgentAttention, ExternalAgentDetail, ExternalAgentInterruptResult,
+  ExternalAgentMachine, ExternalAgentRecord, ExternalAgentSendResult, ExternalAgentStep,
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath, wslToWindowsPath } from "../../harness/wsl-launch.ts";
+import { cleanHarnessStepText } from "./agy-desktop.ts";
 
 const execFileAsync = promisify(execFileCb);
 
@@ -26,54 +22,31 @@ export const CODEX_STANDALONE_PREFIX = "codex-standalone:";
 const SYSTEM_WIN_USERS = new Set(["All Users", "Default", "Default User", "Public"]);
 const HEADER_SNIFF_BYTES = 8_192;
 const TAIL_SNIFF_BYTES = 16_384;
+const PID_CACHE_TTL_MS = 4_000;
+const DEFAULT_STALE_SESSION_MS = 90_000;
 
-export interface TerminalCorrelationInput {
-  machine: ExternalAgentMachine;
-  pid?: number;
-  cwd?: string;
-  program?: string;
-}
-
+export interface TerminalCorrelationInput { machine: ExternalAgentMachine; pid?: number; cwd?: string; program?: string; }
 export interface TerminalCorrelationMatch {
-  program: "claude" | "codex";
-  sessionId: string;
-  cwd?: string;
-  title?: string;
-  costUsd?: number;
-  tokensUsed?: number;
-  steps: ExternalAgentStep[];
+  program: "claude" | "codex"; sessionId: string; cwd?: string; title?: string;
+  costUsd?: number; tokensUsed?: number; steps: ExternalAgentStep[];
 }
-
-export interface ClaudeCodexExecResult {
-  stdout: string;
-  stderr: string;
-}
+export interface ClaudeCodexExecResult { stdout: string; stderr: string; }
 
 export interface ClaudeCodexSessionsDeps {
-  platform?: NodeJS.Platform;
-  wslDistro?: string;
-  wslHomeDir?: string;
-  winHomeDir?: string;
-  wslClaudeDir?: string;
-  wslCodexDir?: string;
-  winCodexDir?: string;
-  wslClaudeBin?: string;
-  wslCodexBin?: string;
-  winCodexBin?: string;
-  maxCodexThreadsPerMachine?: number;
-  activeRolloutWindowMs?: number;
-  commandTimeoutMs?: number;
+  platform?: NodeJS.Platform; wslDistro?: string; wslHomeDir?: string; winHomeDir?: string;
+  wslClaudeDir?: string; wslCodexDir?: string; winCodexDir?: string;
+  wslClaudeBin?: string; wslCodexBin?: string; winCodexBin?: string;
+  maxCodexThreadsPerMachine?: number; activeRolloutWindowMs?: number; staleSessionMs?: number; commandTimeoutMs?: number;
   execFileImpl?: (
-    file: string,
-    args: readonly string[],
-    options: { timeout?: number; env?: NodeJS.ProcessEnv; cwd?: string },
+    file: string, args: readonly string[], options: { timeout?: number; env?: NodeJS.ProcessEnv; cwd?: string },
   ) => Promise<ClaudeCodexExecResult>;
 }
 
 export interface ListStandaloneOptions {
-  excludePids?: ReadonlySet<number>;
-  excludeSessionIds?: ReadonlySet<string>;
-  maxCodexThreadsPerMachine?: number;
+  excludePids?: ReadonlySet<number>; excludeSessionIds?: ReadonlySet<string>; maxCodexThreadsPerMachine?: number;
+}
+export interface ClaudeStepsResult {
+  steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number; cwd?: string; mtimeMs?: number;
 }
 
 export interface ClaudeCodexSessionsAdapter {
@@ -81,7 +54,7 @@ export interface ClaudeCodexSessionsAdapter {
   listClaudeAgents(options?: ListStandaloneOptions): Promise<ExternalAgentRecord[]>;
   listCodexAgents(options?: ListStandaloneOptions): Promise<ExternalAgentRecord[]>;
   getDetail(idOrSessionId: string): Promise<ExternalAgentDetail | null>;
-  readClaudeSteps(sessionId: string, cwd?: string): Promise<{ steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number }>;
+  readClaudeSteps(sessionId: string, cwd?: string): Promise<ClaudeStepsResult>;
   readCodexSteps(threadId: string, machine?: ExternalAgentMachine): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string }>;
   correlateTerminal(input: TerminalCorrelationInput): Promise<TerminalCorrelationMatch | null>;
   sendMessage(idOrSessionId: string, text: string, options?: { machine?: ExternalAgentMachine; cwd?: string }): Promise<ExternalAgentSendResult>;
@@ -89,22 +62,10 @@ export interface ClaudeCodexSessionsAdapter {
 }
 
 interface RawClaudeAgentEntry {
-  id?: string;
-  pid?: number;
-  cwd?: string;
-  kind?: string;
-  startedAt?: number;
-  sessionId?: string;
-  name?: string;
-  status?: string;
-  state?: string;
+  id?: string; pid?: number; cwd?: string; kind?: string; startedAt?: number;
+  sessionId?: string; name?: string; status?: string; state?: string;
 }
-
-interface CodexIndexItem {
-  id: string;
-  thread_name?: string;
-  updated_at?: string;
-}
+interface CodexIndexItem { id: string; thread_name?: string; updated_at?: string; }
 
 function summarizeLine(text: string | undefined, fallback: string): string {
   const first = (text ?? "").split(/\r?\n/).map((l) => l.trim()).find(Boolean);
@@ -112,9 +73,7 @@ function summarizeLine(text: string | undefined, fallback: string): string {
   return first.length > 160 ? `${first.slice(0, 157)}...` : first;
 }
 
-export function claudeProjectSlug(cwd: string): string {
-  return cwd.replace(/[^a-zA-Z0-9-]/g, "-");
-}
+export const claudeProjectSlug = (cwd: string): string => cwd.replace(/[^a-zA-Z0-9-]/g, "-");
 
 export function parseCodexCliPathFromToml(configToml: string): string | undefined {
   for (const line of configToml.split(/\r?\n/)) {
@@ -124,25 +83,26 @@ export function parseCodexCliPathFromToml(configToml: string): string | undefine
   return undefined;
 }
 
-const normalizePath = (p?: string) => (p ? windowsToWslPath(p).replace(/\/+$/, "") || "/" : undefined);
-
-function isIgnoredWindowsUserDir(name: string): boolean {
-  return SYSTEM_WIN_USERS.has(name) || /^(?:CodexSandbox|TEMP|UMFD-|WDAGUtilityAccount)/i.test(name);
+export function parsePsPidComm(stdout: string): Map<number, string> {
+  const map = new Map<number, string>();
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const m = /^\s*(\d+)\s+(.+?)\s*$/.exec(rawLine);
+    if (m) map.set(Number(m[1]), m[2]!.toLowerCase());
+  }
+  return map;
 }
+
+const normalizePath = (p?: string) => (p ? windowsToWslPath(p).replace(/\/+$/, "") || "/" : undefined);
 
 function detectWindowsHomeOnWsl(): string {
   try {
     if (existsSync("/mnt/c/Users")) {
       let fallback = "";
       for (const entry of readdirSync("/mnt/c/Users", { withFileTypes: true })) {
-        if (!entry.isDirectory() || isIgnoredWindowsUserDir(entry.name)) continue;
+        if (!entry.isDirectory() || SYSTEM_WIN_USERS.has(entry.name) || /^(?:CodexSandbox|TEMP|UMFD-|WDAGUtilityAccount)/i.test(entry.name)) continue;
         const candidate = posix.join("/mnt/c/Users", entry.name);
-        if (existsSync(posix.join(candidate, ".codex", "session_index.jsonl")) || existsSync(posix.join(candidate, ".gemini", "antigravity", "daemon"))) {
-          return candidate;
-        }
-        if (!fallback && (existsSync(posix.join(candidate, ".codex")) || existsSync(posix.join(candidate, ".gemini")))) {
-          fallback = candidate;
-        }
+        if (existsSync(posix.join(candidate, ".codex", "session_index.jsonl")) || existsSync(posix.join(candidate, ".gemini", "antigravity", "daemon"))) return candidate;
+        if (!fallback && (existsSync(posix.join(candidate, ".codex")) || existsSync(posix.join(candidate, ".gemini")))) fallback = candidate;
       }
       if (fallback) return fallback;
     }
@@ -169,8 +129,7 @@ function findNvmBin(wslHome: string, binName: string): string | undefined {
   const nvmDir = join(wslHome, ".nvm", "versions", "node");
   try {
     if (existsSync(nvmDir)) {
-      const versions = readdirSync(nvmDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort().reverse();
-      for (const ver of versions) {
+      for (const ver of readdirSync(nvmDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort().reverse()) {
         const candidate = join(nvmDir, ver, "bin", binName);
         if (existsSync(candidate)) return candidate;
       }
@@ -217,9 +176,10 @@ function parseClaudeCostMetrics(rawSlice: string): { costUsd?: number; tokensUse
   return { ...(costUsd !== undefined ? { costUsd } : {}), ...(tokensUsed !== undefined ? { tokensUsed } : {}) };
 }
 
-export function parseClaudeTranscriptJsonl(raw: string): { steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number } {
+export function parseClaudeTranscriptJsonl(raw: string): ClaudeStepsResult {
   const steps: ExternalAgentStep[] = [];
   const metrics = parseClaudeCostMetrics(raw);
+  let cwd: string | undefined;
   let stepIndex = 0;
 
   for (const rawLine of raw.split(/\r?\n/)) {
@@ -227,13 +187,15 @@ export function parseClaudeTranscriptJsonl(raw: string): { steps: ExternalAgentS
     if (!line) continue;
     let entry: Record<string, unknown>;
     try { entry = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
+    if (!cwd && typeof entry.cwd === "string" && entry.cwd) cwd = entry.cwd;
     const type = typeof entry.type === "string" ? entry.type : "";
     if (type !== "user" && type !== "assistant") continue;
 
     const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : undefined;
     const rawContent = (entry.message as { content?: unknown } | undefined)?.content ?? entry.content;
-    if (typeof rawContent === "string" && rawContent.trim()) {
-      steps.push({ index: stepIndex++, role: type, summary: summarizeLine(rawContent, `${type} message`), content: rawContent, timestamp });
+    if (typeof rawContent === "string") {
+      const cleaned = cleanHarnessStepText(rawContent, type);
+      if (cleaned) steps.push({ index: stepIndex++, role: type, summary: summarizeLine(cleaned, `${type} message`), content: cleaned, timestamp });
       continue;
     }
     if (!Array.isArray(rawContent)) continue;
@@ -243,33 +205,67 @@ export function parseClaudeTranscriptJsonl(raw: string): { steps: ExternalAgentS
     const tools: string[] = [];
     for (const block of rawContent as Array<Record<string, unknown>>) {
       if (!block || typeof block !== "object") continue;
-      if (block.type === "text" && typeof block.text === "string" && block.text.trim()) texts.push(block.text);
-      else if (block.type === "thinking" && typeof block.thinking === "string" && block.thinking.trim()) thoughts.push(block.thinking);
-      else if (block.type === "tool_use" && typeof block.name === "string") tools.push(block.name);
-      else if (block.type === "tool_result") {
+      if (block.type === "text" && typeof block.text === "string") {
+        const cleaned = cleanHarnessStepText(block.text, type);
+        if (cleaned) texts.push(cleaned);
+      } else if (block.type === "thinking" && typeof block.thinking === "string" && block.thinking.trim()) {
+        thoughts.push(block.thinking);
+      } else if (block.type === "tool_use" && typeof block.name === "string") {
+        tools.push(block.name);
+      } else if (block.type === "tool_result") {
         const resText = typeof block.content === "string"
           ? block.content
           : Array.isArray(block.content)
             ? (block.content as Array<Record<string, unknown>>).map((i) => (typeof i?.text === "string" ? i.text : "")).filter(Boolean).join("\n")
             : "";
-        if (resText.trim()) steps.push({ index: stepIndex++, role: "tool", summary: summarizeLine(resText, "Tool result"), content: resText, timestamp });
+        const cleaned = cleanHarnessStepText(resText, "tool");
+        if (cleaned) steps.push({ index: stepIndex++, role: "tool", summary: summarizeLine(cleaned, "Tool result"), content: cleaned, timestamp });
       }
     }
     const content = texts.length ? texts.join("\n") : undefined;
     const thinking = thoughts.length ? thoughts.join("\n") : undefined;
     const toolName = tools.length ? tools.join(", ") : undefined;
     if (!content && !thinking && !toolName) continue;
-    steps.push({
-      index: stepIndex++,
-      role: type,
-      summary: toolName && !content ? `Tool call: ${toolName}` : summarizeLine(content ?? thinking, `${type} step`),
-      content,
-      thinking,
-      toolName,
-      timestamp,
-    });
+    const summary = toolName && !content ? `Tool call: ${toolName}` : summarizeLine(content ?? thinking, `${type} step`);
+    steps.push({ index: stepIndex++, role: type, summary, content, thinking, toolName, timestamp });
   }
-  return { steps, ...metrics };
+  return { steps, ...metrics, ...(cwd ? { cwd } : {}) };
+}
+
+export function parseClaudeJobTimeline(stateRaw: string | undefined, timelineRaw: string | undefined): ClaudeStepsResult {
+  const steps: ExternalAgentStep[] = [];
+  let tokensUsed: number | undefined;
+  let cwd: string | undefined;
+  let stepIndex = 0;
+
+  if (stateRaw) {
+    try {
+      const state = JSON.parse(stateRaw) as Record<string, unknown>;
+      if (typeof state.cwd === "string" && state.cwd) cwd = state.cwd;
+      if (typeof state.tokens === "number") tokensUsed = state.tokens;
+      const intent = typeof state.intent === "string" ? cleanHarnessStepText(state.intent, "user") : "";
+      if (intent) {
+        const timestamp = typeof state.createdAt === "string" ? state.createdAt : undefined;
+        steps.push({ index: stepIndex++, role: "user", summary: summarizeLine(intent, "Task intent"), content: intent, timestamp });
+      }
+    } catch { /* ignore */ }
+  }
+  if (timelineRaw) {
+    for (const rawLine of timelineRaw.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      try {
+        const item = JSON.parse(line) as { at?: unknown; detail?: unknown; text?: unknown };
+        const detail = typeof item.detail === "string" ? cleanHarnessStepText(item.detail, "assistant") : "";
+        const text = typeof item.text === "string" ? cleanHarnessStepText(item.text, "assistant") : "";
+        if (!detail && !text) continue;
+        const body = text && detail && !text.startsWith(detail) ? `${detail}\n\n${text}` : (text || detail);
+        const timestamp = typeof item.at === "string" ? item.at : undefined;
+        steps.push({ index: stepIndex++, role: "assistant", summary: summarizeLine(detail || text, "Background step"), content: body, timestamp });
+      } catch { /* ignore */ }
+    }
+  }
+  return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(cwd ? { cwd } : {}) };
 }
 
 export function parseCodexRolloutJsonl(raw: string): { steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string } {
@@ -302,7 +298,7 @@ export function parseCodexRolloutJsonl(raw: string): { steps: ExternalAgentStep[
       if (payload.role === "system" || payload.role === "developer") continue;
       const role: ExternalAgentStep["role"] = payload.role === "user" ? "user" : "assistant";
       const blocks = Array.isArray(payload.content) ? (payload.content as Array<Record<string, unknown>>) : [];
-      const text = blocks.map((b) => (typeof b?.text === "string" ? b.text : "")).filter(Boolean).join("\n").trim();
+      const text = cleanHarnessStepText(blocks.map((b) => (typeof b?.text === "string" ? b.text : "")).filter(Boolean).join("\n"), role);
       if (text) steps.push({ index: stepIndex++, role, summary: summarizeLine(text, `${role} message`), content: text, timestamp });
     } else if (pType === "reasoning") {
       const summaries = Array.isArray(payload.summary) ? (payload.summary as Array<Record<string, unknown>>) : [];
@@ -327,21 +323,22 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   const winCodexDir = deps.winCodexDir ?? (winHomeDir ? join(winHomeDir, ".codex") : "");
   const defaultMaxCodex = deps.maxCodexThreadsPerMachine ?? 12;
   const activeRolloutWindowMs = deps.activeRolloutWindowMs ?? 15_000;
+  const staleSessionMs = deps.staleSessionMs ?? DEFAULT_STALE_SESSION_MS;
   const commandTimeoutMs = deps.commandTimeoutMs ?? 5_000;
 
-  const claudeCache = new Map<string, { size: number; mtimeMs: number; steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number }>();
+  const claudeCache = new Map<string, { size: number; mtimeMs: number } & ClaudeStepsResult>();
   const claudeTailCache = new Map<string, { size: number; mtimeMs: number; costUsd?: number; tokensUsed?: number }>();
   const codexCache = new Map<string, { size: number; mtimeMs: number; steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string }>();
   const codexHeaderCache = new Map<string, { size: number; mtimeMs: number; cwd?: string }>();
   const rolloutPathCache = new Map<string, string>();
   const claudeMeta = new Map<string, { sessionId: string; bgId?: string; pid?: number; cwd?: string }>();
 
+  let cachedWslPids: { at: number; map: Map<number, string> } | null = null;
+  let cachedWinCodexAlive: { at: number; alive: boolean } | null = null;
+
   const runExecFile = deps.execFileImpl ?? (async (file, args, options) => {
     const { stdout, stderr } = await execFileAsync(file, [...args], {
-      timeout: options.timeout ?? commandTimeoutMs,
-      env: options.env,
-      cwd: options.cwd,
-      windowsHide: true,
+      timeout: options.timeout ?? commandTimeoutMs, env: options.env, cwd: options.cwd, windowsHide: true,
     });
     return { stdout: String(stdout), stderr: String(stderr) };
   });
@@ -359,6 +356,48 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
       NO_PROXY: "127.0.0.1,localhost,::1",
       no_proxy: "127.0.0.1,localhost,::1",
     };
+  }
+
+  async function getWslLiveProcesses(): Promise<Map<number, string>> {
+    const now = Date.now();
+    if (cachedWslPids && now - cachedWslPids.at < PID_CACHE_TTL_MS) return cachedWslPids.map;
+    try {
+      const { stdout } = platform === "win32"
+        ? await runExecFile("wsl.exe", ["-d", wslDistro, "-e", "sh", "-c", "ps -eo pid=,comm="], { timeout: 2_500, env: buildEnv() })
+        : await runExecFile("ps", ["-eo", "pid=,comm="], { timeout: 2_500, env: buildEnv() });
+      const map = parsePsPidComm(stdout);
+      cachedWslPids = { at: now, map };
+      return map;
+    } catch {
+      const empty = new Map<number, string>();
+      cachedWslPids = { at: now, map: empty };
+      return empty;
+    }
+  }
+
+  function isWslAgentPidAlive(pid: number | undefined, wslProcs: Map<number, string>): boolean {
+    if (typeof pid !== "number" || pid <= 0) return false;
+    const comm = wslProcs.get(pid);
+    if (comm !== undefined) return /(?:claude|codex|node)/.test(comm);
+    if (platform === "linux" && wslProcs.size === 0) {
+      try { process.kill(pid, 0); return true; } catch { return false; }
+    }
+    return false;
+  }
+
+  async function isWindowsCodexRunning(): Promise<boolean> {
+    const now = Date.now();
+    if (cachedWinCodexAlive && now - cachedWinCodexAlive.at < PID_CACHE_TTL_MS) return cachedWinCodexAlive.alive;
+    const tasklist = platform === "win32" ? "tasklist.exe" : "/mnt/c/WINDOWS/System32/tasklist.exe";
+    try {
+      const { stdout } = await runExecFile(tasklist, ["/FI", "IMAGENAME eq codex.exe", "/NH"], { timeout: 2_500, env: buildEnv() });
+      const alive = /codex\.exe/i.test(stdout);
+      cachedWinCodexAlive = { at: now, alive };
+      return alive;
+    } catch {
+      cachedWinCodexAlive = { at: now, alive: false };
+      return false;
+    }
   }
 
   async function runWslTool(toolName: "claude" | "codex", args: readonly string[], cwd?: string): Promise<ClaudeCodexExecResult> {
@@ -403,18 +442,67 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   async function findClaudeFile(sessionId: string, cwd?: string): Promise<string | undefined> {
     if (!wslClaudeDir || !/^[a-zA-Z0-9_-]+$/.test(sessionId)) return undefined;
     const projects = join(wslClaudeDir, "projects");
+    const prefix8 = sessionId.length >= 8 ? sessionId.slice(0, 8) : "";
+
     if (cwd) {
-      const direct = join(projects, claudeProjectSlug(windowsToWslPath(cwd)), `${sessionId}.jsonl`);
-      try { await statAsync(direct); return direct; } catch { /* scan projects */ }
+      const slugDir = join(projects, claudeProjectSlug(windowsToWslPath(cwd)));
+      const direct = join(slugDir, `${sessionId}.jsonl`);
+      try { await statAsync(direct); return direct; } catch { /* check prefix in slugDir */ }
+      if (prefix8) {
+        try {
+          const match = (await readdir(slugDir)).find((f) => f.startsWith(prefix8) && f.endsWith(".jsonl"));
+          if (match) return join(slugDir, match);
+        } catch { /* scan all project subdirs */ }
+      }
     }
     try {
+      let best: { path: string; mtimeMs: number } | undefined;
       for (const d of await readdir(projects, { withFileTypes: true })) {
         if (!d.isDirectory()) continue;
-        const candidate = join(projects, d.name, `${sessionId}.jsonl`);
-        try { await statAsync(candidate); return candidate; } catch { /* continue */ }
+        const subDir = join(projects, d.name);
+        const exact = join(subDir, `${sessionId}.jsonl`);
+        try { await statAsync(exact); return exact; } catch { /* try prefix */ }
+        if (!prefix8) continue;
+        try {
+          for (const f of await readdir(subDir)) {
+            if (!f.startsWith(prefix8) || !f.endsWith(".jsonl")) continue;
+            const full = join(subDir, f);
+            const st = await statAsync(full);
+            if (!best || st.mtimeMs > best.mtimeMs) best = { path: full, mtimeMs: st.mtimeMs };
+          }
+        } catch { /* continue */ }
       }
+      return best?.path;
     } catch { return undefined; }
-    return undefined;
+  }
+
+  async function readClaudeJobFallback(idOrSessionId: string): Promise<ClaudeStepsResult & { updatedAtMs?: number }> {
+    if (!wslClaudeDir) return { steps: [] };
+    const shortId = idOrSessionId.slice(0, 8);
+    if (!/^[a-zA-Z0-9_-]+$/.test(shortId)) return { steps: [] };
+    const jobDir = join(wslClaudeDir, "jobs", shortId);
+    let stateRaw: string | undefined;
+    let timelineRaw: string | undefined;
+    let mtimeMs: number | undefined;
+    let updatedAtMs: number | undefined;
+    try {
+      const st = await statAsync(join(jobDir, "state.json"));
+      mtimeMs = st.mtimeMs;
+      stateRaw = await readFile(join(jobDir, "state.json"), "utf8");
+      const ts = Date.parse(String((JSON.parse(stateRaw) as { updatedAt?: unknown }).updatedAt ?? ""));
+      if (!Number.isNaN(ts)) updatedAtMs = ts;
+    } catch { /* ignore */ }
+    try {
+      const st = await statAsync(join(jobDir, "timeline.jsonl"));
+      if (mtimeMs === undefined || st.mtimeMs > mtimeMs) mtimeMs = st.mtimeMs;
+      timelineRaw = await readFile(join(jobDir, "timeline.jsonl"), "utf8");
+    } catch { /* ignore */ }
+    if (!stateRaw && !timelineRaw) return { steps: [] };
+    return {
+      ...parseClaudeJobTimeline(stateRaw, timelineRaw),
+      ...(mtimeMs !== undefined ? { mtimeMs } : {}),
+      ...(updatedAtMs !== undefined ? { updatedAtMs } : {}),
+    };
   }
 
   async function readClaudeSummaryByPath(filePath: string): Promise<{ mtimeMs?: number; costUsd?: number; tokensUsed?: number }> {
@@ -437,29 +525,32 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
       const metrics = parseClaudeCostMetrics(buf.subarray(0, bytesRead).toString("utf8"));
       claudeTailCache.set(filePath, { size: stat.size, mtimeMs: stat.mtimeMs, ...metrics });
       return { mtimeMs: stat.mtimeMs, ...metrics };
-    } catch {
-      return {};
-    } finally {
-      await fh?.close().catch(() => {});
-    }
+    } catch { return {}; } finally { await fh?.close().catch(() => {}); }
   }
 
-  async function readClaudeByPath(filePath: string): Promise<{ steps: ExternalAgentStep[]; costUsd?: number; tokensUsed?: number }> {
+  async function readClaudeByPath(filePath: string): Promise<ClaudeStepsResult> {
     try {
       const stat = await statAsync(filePath);
       const hit = claudeCache.get(filePath);
-      if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return { steps: hit.steps, costUsd: hit.costUsd, tokensUsed: hit.tokensUsed };
+      if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) {
+        return { steps: hit.steps, costUsd: hit.costUsd, tokensUsed: hit.tokensUsed, cwd: hit.cwd, mtimeMs: stat.mtimeMs };
+      }
       const parsed = parseClaudeTranscriptJsonl(await readFile(filePath, "utf8"));
       claudeCache.set(filePath, { size: stat.size, mtimeMs: stat.mtimeMs, ...parsed });
-      return parsed;
+      return { ...parsed, mtimeMs: stat.mtimeMs };
     } catch { return { steps: [] }; }
   }
 
-  async function readClaudeSteps(sessionId: string, cwd?: string) {
+  async function readClaudeSteps(sessionId: string, cwd?: string): Promise<ClaudeStepsResult> {
     const clean = sessionId.startsWith(CLAUDE_STANDALONE_PREFIX) ? sessionId.slice(CLAUDE_STANDALONE_PREFIX.length) : sessionId;
     const meta = claudeMeta.get(clean);
-    const filePath = await findClaudeFile(meta?.sessionId ?? clean, cwd ?? meta?.cwd);
-    return filePath ? await readClaudeByPath(filePath) : { steps: [] };
+    const targetId = meta?.sessionId ?? clean;
+    const filePath = await findClaudeFile(targetId, cwd ?? meta?.cwd);
+    if (filePath) {
+      const primary = await readClaudeByPath(filePath);
+      if (primary.steps.length > 0) return primary;
+    }
+    return await readClaudeJobFallback(meta?.bgId ?? targetId);
   }
 
   async function queryRawClaudeAgents(): Promise<RawClaudeAgentEntry[]> {
@@ -475,9 +566,6 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
       const entries = await Promise.all(files.map(async (f): Promise<RawClaudeAgentEntry | null> => {
         try {
           const parsed = JSON.parse(await readFile(join(dir, f), "utf8")) as RawClaudeAgentEntry;
-          if (typeof parsed.pid === "number" && platform === "linux") {
-            try { process.kill(parsed.pid, 0); } catch { return null; }
-          }
           return { ...parsed, status: parsed.status ?? "idle" };
         } catch { return null; }
       }));
@@ -486,7 +574,8 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   }
 
   async function listClaudeAgents(options: ListStandaloneOptions = {}): Promise<ExternalAgentRecord[]> {
-    const rawList = await queryRawClaudeAgents();
+    const [rawList, wslProcs] = await Promise.all([queryRawClaudeAgents(), getWslLiveProcesses()]);
+    const now = Date.now();
     const filtered = rawList.filter((item) => {
       const sessionId = typeof item.sessionId === "string" && item.sessionId ? item.sessionId : item.id;
       if (!sessionId) return false;
@@ -501,31 +590,46 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
       claudeMeta.set(sessionId, { sessionId, bgId: item.id, pid: item.pid, cwd: item.cwd });
 
       const transcriptPath = await findClaudeFile(sessionId, item.cwd);
-      const summary = transcriptPath ? await readClaudeSummaryByPath(transcriptPath) : {};
-      const updatedAt = summary.mtimeMs !== undefined
-        ? new Date(summary.mtimeMs).toISOString()
-        : typeof item.startedAt === "number"
-          ? new Date(item.startedAt).toISOString()
-          : new Date().toISOString();
+      let mtimeMs: number | undefined;
+      let costUsd: number | undefined;
+      let tokensUsed: number | undefined;
+      let resolvedCwd = item.cwd;
+
+      if (transcriptPath) {
+        const summary = await readClaudeSummaryByPath(transcriptPath);
+        mtimeMs = summary.mtimeMs;
+        costUsd = summary.costUsd;
+        tokensUsed = summary.tokensUsed;
+      } else {
+        const job = await readClaudeJobFallback(item.id ?? sessionId);
+        mtimeMs = job.updatedAtMs ?? job.mtimeMs;
+        tokensUsed = job.tokensUsed;
+        if (!resolvedCwd && job.cwd) resolvedCwd = job.cwd;
+      }
+
+      const lastActivityMs = mtimeMs ?? (typeof item.startedAt === "number" ? item.startedAt : undefined);
+      const pidAlive = isWslAgentPidAlive(item.pid, wslProcs);
+      const isStaleExited = !pidAlive && (lastActivityMs === undefined || now - lastActivityMs > staleSessionMs);
+      const attention: ExternalAgentAttention = isStaleExited ? "finished" : mapClaudeAttention(item);
 
       return {
         id: `${CLAUDE_STANDALONE_PREFIX}${key}`,
         source: "claude-standalone" as const,
         machine: "wsl" as const,
         program: "claude",
-        title: item.name?.trim() || (item.cwd ? posix.basename(windowsToWslPath(item.cwd)) : `Claude ${sessionId.slice(0, 8)}`),
-        attention: mapClaudeAttention(item),
-        statusMessage: item.kind === "background" ? `background (${item.state ?? "idle"})` : item.status,
-        cwd: item.cwd,
-        workspace: item.cwd,
-        pid: item.pid,
+        title: item.name?.trim() || (resolvedCwd ? posix.basename(windowsToWslPath(resolvedCwd)) : `Claude ${sessionId.slice(0, 8)}`),
+        attention,
+        statusMessage: isStaleExited ? "exited" : item.kind === "background" ? `background (${item.state ?? "idle"})` : item.status,
+        cwd: resolvedCwd,
+        workspace: resolvedCwd,
+        pid: pidAlive ? item.pid : undefined,
         sessionId,
-        costUsd: summary.costUsd,
-        tokensUsed: summary.tokensUsed,
-        updatedAt,
+        costUsd,
+        tokensUsed,
+        updatedAt: lastActivityMs !== undefined ? new Date(lastActivityMs).toISOString() : new Date().toISOString(),
         canSend: true,
         canKeys: false,
-        canInterrupt: Boolean(item.id || item.pid),
+        canInterrupt: !isStaleExited && Boolean(item.id || pidAlive),
       };
     }));
   }
@@ -569,7 +673,6 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     return undefined;
   }
 
-  // Reads only the first 8 KB asynchronously to extract `session_meta.payload.cwd` without blocking on multi-MB rollouts.
   async function readCodexHeaderByPath(filePath: string): Promise<{ cwd?: string; mtimeMs?: number; tokensUsed?: number }> {
     let fh;
     try {
@@ -592,27 +695,16 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
         if (firstLine) {
           try {
             const parsed = JSON.parse(firstLine) as { type?: string; payload?: { cwd?: unknown } };
-            if (parsed.type === "session_meta" && typeof parsed.payload?.cwd === "string" && parsed.payload.cwd) {
-              cwd = parsed.payload.cwd;
-            }
-          } catch { /* header line exceeded 8 KB or malformed */ }
+            if (parsed.type === "session_meta" && typeof parsed.payload?.cwd === "string" && parsed.payload.cwd) cwd = parsed.payload.cwd;
+          } catch { /* ignore */ }
         }
       }
       codexHeaderCache.set(filePath, { size: stat.size, mtimeMs: stat.mtimeMs, cwd });
       return { cwd, mtimeMs: stat.mtimeMs };
-    } catch {
-      return {};
-    } finally {
-      await fh?.close().catch(() => {});
-    }
+    } catch { return {}; } finally { await fh?.close().catch(() => {}); }
   }
 
-  async function readCodexByPath(filePath: string): Promise<{
-    steps: ExternalAgentStep[];
-    tokensUsed?: number;
-    cwd?: string;
-    mtimeMs?: number;
-  }> {
+  async function readCodexByPath(filePath: string): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string; mtimeMs?: number }> {
     try {
       const stat = await statAsync(filePath);
       const hit = codexCache.get(filePath);
@@ -628,7 +720,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     const dir = join(root, "thread-writer-locks");
     try {
       const names = await readdir(dir);
-      const cutoff = Date.now() - 120_000;
+      const cutoff = Date.now() - staleSessionMs;
       await Promise.all(names.map(async (name) => {
         try {
           if ((await statAsync(join(dir, name))).mtimeMs >= cutoff) active.add(name.replace(/\.lock$/i, ""));
@@ -639,9 +731,8 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   }
 
   async function readRecentCodexIndex(root: string, limit: number): Promise<CodexIndexItem[]> {
-    const indexPath = join(root, "session_index.jsonl");
     try {
-      const raw = await readFile(indexPath, "utf8");
+      const raw = await readFile(join(root, "session_index.jsonl"), "utf8");
       const byId = new Map<string, CodexIndexItem>();
       for (const line of raw.trim().split(/\r?\n/).slice(-Math.max(limit * 4, 60))) {
         if (!line.trim()) continue;
@@ -667,35 +758,46 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
 
   async function listCodexAgents(options: ListStandaloneOptions = {}): Promise<ExternalAgentRecord[]> {
     const limit = options.maxCodexThreadsPerMachine ?? defaultMaxCodex;
+    const [wslProcs, winCodexAlive] = await Promise.all([getWslLiveProcesses(), isWindowsCodexRunning()]);
+    const wslCodexAlive = [...wslProcs.values()].some((comm) => /(?:codex|node)/.test(comm)) || wslProcs.size === 0;
     const now = Date.now();
-    const machineBatches = await Promise.all((["wsl", "win32"] as const).map(async (machine) => {
+
+    const batches = await Promise.all((["wsl", "win32"] as const).map(async (machine) => {
       const root = codexRootFor(machine);
       if (!root) return [];
       const [locks, recent] = await Promise.all([readActiveWriterLocks(root), readRecentCodexIndex(root, limit)]);
+      const procAlive = machine === "wsl" ? wslCodexAlive : winCodexAlive;
       const visible = recent.filter((item) => !options.excludeSessionIds?.has(item.id));
+
       return await Promise.all(visible.map(async (item): Promise<ExternalAgentRecord> => {
         const rolloutPath = await findCodexRollout(root, item.id, item.updated_at);
         const header = rolloutPath ? await readCodexHeaderByPath(rolloutPath) : undefined;
-        const recentWrite = header?.mtimeMs !== undefined && now - header.mtimeMs <= activeRolloutWindowMs;
+        const parsedTs = item.updated_at ? Date.parse(item.updated_at) : Number.NaN;
+        const mtimeMs = header?.mtimeMs ?? (!Number.isNaN(parsedTs) ? parsedTs : undefined);
+        const recentWrite = mtimeMs !== undefined && now - mtimeMs <= activeRolloutWindowMs;
+        const fresh = mtimeMs !== undefined && now - mtimeMs <= staleSessionMs;
+        const attention: ExternalAgentAttention = (locks.has(item.id) && (procAlive || fresh)) || recentWrite
+          ? "working" : fresh ? "idle" : "finished";
+
         return {
           id: `${CODEX_STANDALONE_PREFIX}${machine}:${item.id}`,
           source: "codex-standalone",
           machine,
           program: "codex",
           title: item.thread_name?.trim() || `Codex ${item.id.slice(0, 8)}`,
-          attention: locks.has(item.id) || recentWrite ? "working" : "idle",
+          attention,
           cwd: header?.cwd,
           workspace: header?.cwd,
           sessionId: item.id,
           tokensUsed: header?.tokensUsed,
-          updatedAt: item.updated_at || (header?.mtimeMs ? new Date(header.mtimeMs).toISOString() : new Date().toISOString()),
+          updatedAt: item.updated_at || (mtimeMs !== undefined ? new Date(mtimeMs).toISOString() : new Date().toISOString()),
           canSend: true,
           canKeys: false,
           canInterrupt: false,
         };
       }));
     }));
-    return machineBatches.flat();
+    return batches.flat();
   }
 
   async function listAgents(options: ListStandaloneOptions = {}): Promise<ExternalAgentRecord[]> {
@@ -723,12 +825,22 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
       const sessionId = agent?.sessionId ?? parsed.rawId;
       const t = await readClaudeSteps(sessionId, agent?.cwd);
       if (!agent && t.steps.length === 0) return null;
+      const isStale = t.mtimeMs === undefined || Date.now() - t.mtimeMs > staleSessionMs;
       const base: ExternalAgentRecord = agent ?? {
         id: `${CLAUDE_STANDALONE_PREFIX}${sessionId}`, source: "claude-standalone", machine: "wsl", program: "claude",
-        title: `Claude ${sessionId.slice(0, 8)}`, attention: "idle", sessionId, updatedAt: new Date().toISOString(),
+        title: `Claude ${sessionId.slice(0, 8)}`, attention: isStale ? "finished" : "idle", sessionId,
+        cwd: t.cwd, workspace: t.cwd, updatedAt: t.mtimeMs ? new Date(t.mtimeMs).toISOString() : new Date().toISOString(),
         canSend: true, canKeys: false, canInterrupt: false,
       };
-      return { agent: { ...base, ...(t.costUsd !== undefined ? { costUsd: t.costUsd } : {}), ...(t.tokensUsed !== undefined ? { tokensUsed: t.tokensUsed } : {}) }, steps: t.steps };
+      return {
+        agent: {
+          ...base,
+          ...(t.cwd && !base.cwd ? { cwd: t.cwd, workspace: t.cwd } : {}),
+          ...(t.costUsd !== undefined ? { costUsd: t.costUsd } : {}),
+          ...(t.tokensUsed !== undefined ? { tokensUsed: t.tokensUsed } : {}),
+        },
+        steps: t.steps,
+      };
     }
     const machine = parsed.machine ?? agent?.machine ?? "wsl";
     const threadId = agent?.sessionId ?? parsed.rawId;
@@ -736,7 +848,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     if (!agent && t.steps.length === 0) return null;
     const base: ExternalAgentRecord = agent ?? {
       id: `${CODEX_STANDALONE_PREFIX}${machine}:${threadId}`, source: "codex-standalone", machine, program: "codex",
-      title: `Codex ${threadId.slice(0, 8)}`, attention: "idle", cwd: t.cwd, workspace: t.cwd, sessionId: threadId,
+      title: `Codex ${threadId.slice(0, 8)}`, attention: "finished", cwd: t.cwd, workspace: t.cwd, sessionId: threadId,
       updatedAt: new Date().toISOString(), canSend: true, canKeys: false, canInterrupt: false,
     };
     return { agent: { ...base, ...(t.tokensUsed !== undefined ? { tokensUsed: t.tokensUsed } : {}) }, steps: t.steps };
@@ -748,12 +860,11 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
 
     if ((!prog || prog.includes("claude")) && input.machine === "wsl" && wslClaudeDir) {
       if (typeof input.pid === "number") {
-        const sessionFile = join(wslClaudeDir, "sessions", `${input.pid}.json`);
         try {
-          const meta = JSON.parse(await readFile(sessionFile, "utf8")) as RawClaudeAgentEntry;
+          const meta = JSON.parse(await readFile(join(wslClaudeDir, "sessions", `${input.pid}.json`), "utf8")) as RawClaudeAgentEntry;
           if (meta.sessionId) {
             const t = await readClaudeSteps(meta.sessionId, meta.cwd ?? input.cwd);
-            return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? input.cwd, title: meta.name, ...t };
+            return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? t.cwd ?? input.cwd, title: meta.name, ...t };
           }
         } catch { /* fall through */ }
       }
@@ -761,10 +872,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
         const slugDir = join(wslClaudeDir, "projects", claudeProjectSlug(windowsToWslPath(input.cwd)));
         try {
           const names = (await readdir(slugDir)).filter((n) => n.endsWith(".jsonl"));
-          const stats = await Promise.all(names.map(async (n) => {
-            const full = join(slugDir, n);
-            return { n, full, mtime: (await statAsync(full)).mtimeMs };
-          }));
+          const stats = await Promise.all(names.map(async (n) => ({ n, full: join(slugDir, n), mtime: (await statAsync(join(slugDir, n))).mtimeMs })));
           const latest = stats.sort((a, b) => b.mtime - a.mtime)[0];
           if (latest) {
             const t = await readClaudeByPath(latest.full);
@@ -791,9 +899,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   }
 
   async function sendMessage(
-    idOrSessionId: string,
-    text: string,
-    options?: { machine?: ExternalAgentMachine; cwd?: string },
+    idOrSessionId: string, text: string, options?: { machine?: ExternalAgentMachine; cwd?: string },
   ): Promise<ExternalAgentSendResult> {
     if (!text.trim()) return { ok: false, status: "empty_message" };
     const parsed = parseCompositeId(idOrSessionId);
@@ -858,14 +964,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   }
 
   return {
-    listAgents,
-    listClaudeAgents,
-    listCodexAgents,
-    getDetail,
-    readClaudeSteps,
-    readCodexSteps,
-    correlateTerminal,
-    sendMessage,
-    interrupt,
+    listAgents, listClaudeAgents, listCodexAgents, getDetail,
+    readClaudeSteps, readCodexSteps, correlateTerminal, sendMessage, interrupt,
   };
 }
