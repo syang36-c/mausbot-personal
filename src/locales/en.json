@@ -12233,5 +12233,10 @@
   "externalAgents.pane.splitDown": "Split down",
   "externalAgents.pane.zoom": "Zoom",
   "externalAgents.pane.sendRightClicks": "Send right-clicks to pane",
-  "externalAgents.pane.close": "Close pane"
+  "externalAgents.pane.close": "Close pane",
+  "externalAgents.doc.preview": "Preview",
+  "externalAgents.doc.source": "Source",
+  "externalAgents.doc.splitBeside": "Split beside terminal",
+  "externalAgents.doc.fullStage": "Full width",
+  "externalAgents.doc.binary": "Binary file cannot be previewed as text."
 }

@@ -13,6 +13,12 @@ import {
   SpaceBadge,
 } from "./AgentBrandIcon";
 import {
+  HerdrDocumentViewer,
+  isMarkdownPath,
+  splitPathSegments,
+  type WorkspaceDocItem,
+} from "./HerdrDocumentViewer";
+import {
   buildFsTreeSearchParams,
   HerdrSideInspector,
   normalizeFileEntries,
@@ -172,7 +178,7 @@ describe("UnifiedTranscriptView", () => {
   });
 });
 
-describe("HerdrSideInspector and parseUnifiedDiffRows", () => {
+describe("HerdrSideInspector and HerdrDocumentViewer", () => {
   it("parses unified git diff hunks, additions, deletions, and line numbers", () => {
     const rows = parseUnifiedDiffRows(
       [
@@ -226,30 +232,101 @@ describe("HerdrSideInspector and parseUnifiedDiffRows", () => {
     expect(childEntries[0]?.path).toBe("src/index.ts");
   });
 
-  it("renders Files and Changes modes with filter input, dotfiles toggle, branch badge, and Worktree trigger", () => {
+  it("renders pure HerdrSideInspector tree/changes without cramped inline preview boxes or squeezed folder chip", () => {
+    const onOpenFile = vi.fn();
+    const onOpenDiff = vi.fn();
     const filesHtml = renderWithStore(
       createElement(HerdrSideInspector, {
         mode: "files",
         cwd: "/home/yangshuo/project/StoraGent",
-        spaceName: "StoraGent",
+        spaceName: "storagent 子代理",
         machine: "wsl",
+        activeFilePath: "todo/2026-07-16/spec.md",
+        onOpenFile,
         onModeChange: vi.fn(),
         onClose: vi.fn(),
       }),
     );
-    expect(filesHtml).toContain("StoraGent");
     expect(filesHtml).toContain('placeholder="Filter files"');
+    expect(filesHtml).not.toContain("storagent 子代理");
+    expect(filesHtml).not.toContain("max-h-72");
 
     const changesHtml = renderWithStore(
       createElement(HerdrSideInspector, {
         mode: "changes",
         cwd: "/home/yangshuo/project/StoraGent",
-        spaceName: "StoraGent",
         machine: "wsl",
+        activeDiffPath: "src/app.ts",
+        onOpenDiff,
         onCreateWorktree: vi.fn(),
       }),
     );
     expect(changesHtml).toContain("Changes");
     expect(changesHtml).toContain("Worktree");
+    expect(changesHtml).not.toContain("max-h-72");
+  });
+
+  it("renders HerdrDocumentViewer in Markdown preview mode, line-numbered source mode, and unified diff mode", () => {
+    expect(isMarkdownPath("todo/2026-07-16/spec.md")).toBe(true);
+    expect(isMarkdownPath("src/index.ts")).toBe(false);
+    expect(splitPathSegments("todo/2026-07-16/spec.md")).toEqual(["todo", "2026-07-16", "spec.md"]);
+
+    const mdDoc: WorkspaceDocItem = {
+      id: "file:wsl:/repo:todo/2026-07-16/spec.md",
+      kind: "file",
+      path: "todo/2026-07-16/spec.md",
+      title: "spec.md",
+      cwd: "/repo",
+      machine: "wsl",
+    };
+
+    const mdRenderedHtml = renderWithStore(
+      createElement(HerdrDocumentViewer, {
+        doc: mdDoc,
+        initialContent: "# Spec: 异步分子结果引用收敛\n\n## Problem Statement\n\n保留现有工具安全边界。",
+        splitBeside: false,
+        onToggleSplitBeside: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    );
+    expect(mdRenderedHtml).toContain('data-testid="herdr-doc-markdown"');
+    expect(mdRenderedHtml).toContain("Spec: 异步分子结果引用收敛");
+    expect(mdRenderedHtml).toContain("md-heading");
+    expect(mdRenderedHtml).toContain("Preview");
+    expect(mdRenderedHtml).toContain("Source");
+    expect(mdRenderedHtml).toContain("Split beside terminal");
+
+    const sourceHtml = renderWithStore(
+      createElement(HerdrDocumentViewer, {
+        doc: { ...mdDoc, id: "file:wsl:/repo:src/app.ts", path: "src/app.ts", title: "app.ts" },
+        initialContent: "const alpha = 1;\nconst beta = 2;",
+        onClose: vi.fn(),
+      }),
+    );
+    expect(sourceHtml).toContain('data-testid="herdr-doc-source"');
+    expect(sourceHtml).toContain("const alpha = 1;");
+    expect(sourceHtml).toContain("2 lines");
+
+    const diffHtml = renderWithStore(
+      createElement(HerdrDocumentViewer, {
+        doc: {
+          id: "diff:wsl:/repo:src/app.ts",
+          kind: "diff",
+          path: "src/app.ts",
+          title: "app.ts",
+          cwd: "/repo",
+          machine: "wsl",
+          status: "M",
+          additions: 2,
+          deletions: 1,
+        },
+        initialContent: "@@ -1,2 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = 4;",
+        onClose: vi.fn(),
+      }),
+    );
+    expect(diffHtml).toContain('data-testid="herdr-doc-diff-rows"');
+    expect(diffHtml).toContain("+2");
+    expect(diffHtml).toContain("-1");
+    expect(diffHtml).toContain("const c = 4;");
   });
 });

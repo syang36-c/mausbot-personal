@@ -14,9 +14,10 @@ import {
   type ExternalAgentMachineInfo,
   type ExternalAgentSource,
 } from "../../shared/external-agents";
-import type {
-  HerdrSpace,
-  HerdrWorkspaceSnapshot,
+import {
+  collectHerdrLeafPanes,
+  type HerdrSpace,
+  type HerdrWorkspaceSnapshot,
 } from "../../shared/herdr-workspace-types";
 
 export const EXTERNAL_SOURCE_PRIORITY: Record<ExternalAgentSource, number> = {
@@ -145,6 +146,135 @@ export function formatAgentDisplay(agent: ExternalAgentRecord, advanced: boolean
     folder,
     statusLabel,
   };
+}
+
+
+export function normalizeWorkspaceMachineBucket(machine: string | undefined): string {
+  const raw = String(machine ?? "").trim().toLowerCase();
+  if (!raw || raw === "local" || raw === "win32") return "win32";
+  if (raw === "wsl") return "wsl";
+  return String(machine ?? "").trim();
+}
+
+/**
+ * Deterministic 4-pass Space resolver so two Spaces sharing a repo folder (e.g. `storagent 子代理`
+ * and `StoraGent`) never steal each other's terminals via `cwd` fallback.
+ */
+export function resolveSpaceForAgent(
+  agent: ExternalAgentRecord,
+  spaces: readonly HerdrSpace[],
+): HerdrSpace | undefined {
+  // Pass 1: Exact mounted pane match (agentId or terminalId)
+  const byPane = spaces.find((s) =>
+    s.tabs.some((tab) =>
+      collectHerdrLeafPanes(tab.root).some(
+        (leaf) =>
+          leaf.agentId === agent.id ||
+          (Boolean(agent.terminalId) && leaf.terminalId === agent.terminalId),
+      ),
+    ),
+  );
+  if (byPane) return byPane;
+
+  // Pass 2: Exact Space ID match (e.g. wsl/sp62a26465...)
+  if (agent.space) {
+    const byId = spaces.find((s) => s.id === agent.space);
+    if (byId) return byId;
+  }
+
+  // Pass 3: Exact Space name / rawName match on the same machine (Herdr terminals only)
+  const agentBucket = normalizeWorkspaceMachineBucket(agent.machine);
+  if (agent.source === "herdr" && agent.space) {
+    const byName = spaces.find(
+      (s) =>
+        normalizeWorkspaceMachineBucket(s.machine) === agentBucket &&
+        (s.name === agent.space || s.rawName === agent.space),
+    );
+    if (byName) return byName;
+  }
+
+  // Pass 4: cwd fallback ONLY for active non-Herdr sessions (never Herdr terminals!)
+  if (agent.source !== "herdr" && agent.cwd) {
+    const normAgentCwd = agent.cwd.replace(/[\\/]+$/, "");
+    if (normAgentCwd) {
+      return spaces.find(
+        (s) =>
+          normalizeWorkspaceMachineBucket(s.machine) === agentBucket &&
+          Boolean(s.cwd) &&
+          s.cwd.replace(/[\\/]+$/, "") === normAgentCwd,
+      );
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Filters workspace sidebar agents to ONLY un-deleted workspace terminals + actively running/blocked desktop/CLI sessions.
+ */
+export function filterWorkspaceSidebarAgents(
+  agents: readonly ExternalAgentRecord[],
+  spaces: readonly HerdrSpace[],
+  selectedAgentId?: string | null,
+): ExternalAgentRecord[] {
+  const mountedAgentIds = new Set<string>();
+  const mountedTerminalIds = new Set<string>();
+  for (const space of spaces) {
+    for (const tab of space.tabs) {
+      for (const leaf of collectHerdrLeafPanes(tab.root)) {
+        if (leaf.agentId) mountedAgentIds.add(leaf.agentId);
+        if (leaf.terminalId) mountedTerminalIds.add(leaf.terminalId);
+      }
+    }
+  }
+
+  return agents.filter((agent) => {
+    if (agent.source === "herdr") {
+      if (agent.attention === "finished") return agent.id === selectedAgentId;
+      const isMounted =
+        spaces.length === 0 ||
+        mountedAgentIds.has(agent.id) ||
+        (Boolean(agent.terminalId) && mountedTerminalIds.has(agent.terminalId!));
+      return (
+        isMounted ||
+        agent.attention === "working" ||
+        agent.attention === "blocked" ||
+        agent.id === selectedAgentId
+      );
+    }
+    return (
+      agent.attention === "working" ||
+      agent.attention === "blocked" ||
+      agent.id === selectedAgentId
+    );
+  });
+}
+
+export interface AggregatedWorkspaceStatus {
+  attention: ExternalAgentAttention;
+  unreadDone: boolean;
+  hasActiveRing: boolean;
+}
+
+export function aggregateAgentsStatus(
+  agents: readonly Pick<ExternalAgentRecord, "attention" | "unreadDone">[],
+): AggregatedWorkspaceStatus {
+  if (agents.length === 0) {
+    return { attention: "idle", unreadDone: false, hasActiveRing: false };
+  }
+  const unreadDone = agents.some((a) => Boolean(a.unreadDone));
+  if (agents.some((a) => a.attention === "blocked")) {
+    return { attention: "blocked", unreadDone, hasActiveRing: true };
+  }
+  if (agents.some((a) => a.attention === "working")) {
+    return { attention: "working", unreadDone, hasActiveRing: true };
+  }
+  if (agents.some((a) => a.attention === "error")) {
+    return { attention: "error", unreadDone, hasActiveRing: true };
+  }
+  if (unreadDone) {
+    return { attention: "done", unreadDone: true, hasActiveRing: true };
+  }
+  return { attention: "idle", unreadDone: false, hasActiveRing: false };
 }
 
 export type SidebarWorkspaceMode = "bots" | "workspace";

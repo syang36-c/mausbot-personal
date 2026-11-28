@@ -10531,5 +10531,10 @@
   "externalAgents.pane.splitDown": "Split down",
   "externalAgents.pane.zoom": "Zoom",
   "externalAgents.pane.sendRightClicks": "Send right-clicks to pane",
-  "externalAgents.pane.close": "Close pane"
+  "externalAgents.pane.close": "Close pane",
+  "externalAgents.doc.preview": "预览",
+  "externalAgents.doc.source": "源码",
+  "externalAgents.doc.splitBeside": "分屏并排查看",
+  "externalAgents.doc.fullStage": "全宽查看",
+  "externalAgents.doc.binary": "二进制文件无法作为文本预览。"
 }

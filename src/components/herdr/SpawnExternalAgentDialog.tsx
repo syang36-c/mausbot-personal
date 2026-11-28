@@ -3,7 +3,10 @@ import { Server, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Select } from "@/components/Select";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
-import { upsertWorkspaceSpace } from "@/lib/external-agents-store";
+import {
+  normalizeWorkspaceMachineBucket,
+  upsertWorkspaceSpace,
+} from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/store";
 import type {
@@ -11,7 +14,7 @@ import type {
   ExternalAgentRecord,
   ExternalAgentSpawnResult,
 } from "../../../shared/external-agents";
-import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
+import type { HerdrLeafPane, HerdrSpace, HerdrTab } from "../../../shared/herdr-workspace-types";
 
 interface TemplateSummary {
   name: string;
@@ -31,11 +34,13 @@ export interface SpawnDialogPresets {
 export function SpawnExternalAgentDialog({
   presets,
   machines,
+  spaces = [],
   onClose,
   onCompleted,
 }: {
   presets: SpawnDialogPresets;
   machines: readonly ExternalAgentMachineInfo[];
+  spaces?: readonly HerdrSpace[];
   onClose: () => void;
   onCompleted: (result: { agent?: ExternalAgentRecord; space?: HerdrSpace }) => Promise<void>;
 }) {
@@ -130,14 +135,34 @@ export function SpawnExternalAgentDialog({
       const isTemplate = spawnChoice.startsWith("tpl:");
       const templateName = isTemplate ? spawnChoice.slice(4) : undefined;
       const program = isTemplate ? "shell" : spawnChoice;
+      const trimmedSpace = spawnSpace.trim();
+      const trimmedCwd = spawnCwd.trim();
+      const targetBucket = normalizeWorkspaceMachineBucket(spawnMachine);
 
-      if (presets.createSpaceOnly) {
+      // Find an existing Space on the target machine if any matches space name/id or cwd
+      const existingSpace = spaces.find((s) => {
+        if (normalizeWorkspaceMachineBucket(s.machine) !== targetBucket) return false;
+        if (trimmedSpace && (s.id === trimmedSpace || s.name === trimmedSpace || s.rawName === trimmedSpace)) {
+          return true;
+        }
+        if (!trimmedSpace && trimmedCwd && s.cwd && s.cwd.replace(/[\\/]+$/, "") === trimmedCwd.replace(/[\\/]+$/, "")) {
+          return true;
+        }
+        if (!trimmedSpace && !trimmedCwd && (s.name === "~" || s.cwd === "~")) {
+          return true;
+        }
+        return false;
+      });
+
+      // Creating a brand-new Space OR spawning a Herdr terminal when no matching Space exists yet:
+      // POST /api/external-agents/spaces creates the Space AND spawns the terminal inside its initial tab!
+      if (presets.createSpaceOnly || (!existingSpace && program !== "agy" && !templateName)) {
         const res = (await api("/api/external-agents/spaces", {
           method: "POST",
           body: JSON.stringify({
             machine: spawnMachine,
-            ...(spawnSpace.trim() ? { name: spawnSpace.trim() } : {}),
-            ...(spawnCwd.trim() ? { cwd: spawnCwd.trim() } : {}),
+            ...(trimmedSpace ? { name: trimmedSpace } : {}),
+            ...(trimmedCwd ? { cwd: trimmedCwd } : {}),
             program,
             ...(spawnTask.trim() ? { task: spawnTask.trim() } : {}),
           }),
@@ -155,12 +180,44 @@ export function SpawnExternalAgentDialog({
             : { machine: "wsl", on: spawnMachine }),
           program,
           ...(templateName ? { template: templateName } : {}),
-          ...(spawnCwd.trim() ? { cwd: spawnCwd.trim() } : {}),
-          ...(spawnSpace.trim() ? { space: spawnSpace.trim() } : {}),
+          ...(trimmedCwd || existingSpace?.cwd ? { cwd: trimmedCwd || existingSpace?.cwd } : {}),
+          ...(existingSpace?.id ? { space: existingSpace.id } : trimmedSpace ? { space: trimmedSpace } : {}),
           ...(spawnTask.trim() ? { task: spawnTask.trim() } : {}),
           keep: spawnKeep,
         }),
       })) as ExternalAgentSpawnResult;
+
+      // Mount newly spawned Herdr terminal as a new Tab inside existingSpace
+      if (existingSpace && created?.agent?.source === "herdr") {
+        const newLeaf: HerdrLeafPane = {
+          kind: "leaf",
+          id: `pane-${Date.now().toString(36)}`,
+          terminalId: created.agent.terminalId,
+          agentId: created.agent.id,
+          viewMode: "terminal",
+        };
+        const newTab: HerdrTab = {
+          id: `tab-${Date.now().toString(36)}`,
+          title: created.agent.title || program,
+          root: newLeaf,
+        };
+        const updatedTabs = [...existingSpace.tabs, newTab];
+        const optimistic: HerdrSpace = { ...existingSpace, tabs: updatedTabs, activeTabId: newTab.id };
+        upsertWorkspaceSpace(optimistic);
+        try {
+          const putRes = (await api(`/api/external-agents/spaces/${encodeURIComponent(existingSpace.id)}`, {
+            method: "PUT",
+            body: JSON.stringify({ tabs: updatedTabs, activeTabId: newTab.id }),
+            background: true,
+          })) as { space?: HerdrSpace };
+          if (putRes?.space) upsertWorkspaceSpace(putRes.space);
+        } catch {
+          // keep optimistic tab
+        }
+        await onCompleted({ agent: created.agent, space: optimistic });
+        return;
+      }
+
       await onCompleted({ agent: created?.agent });
     } catch (err) {
       setSpawnError(err instanceof Error ? err.message : String(err));

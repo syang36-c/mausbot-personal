@@ -319,8 +319,7 @@ export function cleanExternalAgentTitle(agent: Pick<ExternalAgentRecord, "title"
 }
 export function isLiveExternalAgent(agent: Pick<ExternalAgentRecord, "source" | "attention">): boolean {
   if (agent.source === "herdr") return agent.attention !== "finished";
-  if (agent.source === "agy-desktop") return agent.attention !== "finished";
-  return agent.attention === "working" || agent.attention === "blocked" || agent.attention === "done";
+  return agent.attention === "working" || agent.attention === "blocked";
 }
 export function externalAgentFromCursors(cursors: Record<string, unknown> | undefined) {
   const raw = cursors?.["attached-agent"];

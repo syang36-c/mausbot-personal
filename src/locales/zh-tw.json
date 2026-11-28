@@ -10622,5 +10622,10 @@
   "externalAgents.pane.splitDown": "Split down",
   "externalAgents.pane.zoom": "Zoom",
   "externalAgents.pane.sendRightClicks": "Send right-clicks to pane",
-  "externalAgents.pane.close": "Close pane"
+  "externalAgents.pane.close": "Close pane",
+  "externalAgents.doc.preview": "預覽",
+  "externalAgents.doc.source": "原始碼",
+  "externalAgents.doc.splitBeside": "分屏並排檢視",
+  "externalAgents.doc.fullStage": "全寬檢視",
+  "externalAgents.doc.binary": "二進位檔案無法作為文字預覽。"
 }
