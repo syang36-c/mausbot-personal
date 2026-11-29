@@ -51,7 +51,10 @@ import {
 } from "./AtelierSceneArt";
 import {
   createInitialAtelierWorld,
+  findTownPath,
+  TOWN_NODES,
   stepAtelierWorld,
+  townZoneLabelForNode,
 } from "./AtelierLivingWorld";
 import {
   ExternalDockHeaderButton,
@@ -789,10 +792,10 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     // Step another 8s: actors reach destinations, pick new waypoints, and stay bounded inside studio floor
     const after10500 = stepAtelierWorld(after2500, 8_000);
     for (const actor of after10500.actors) {
-      expect(actor.xPct).toBeGreaterThanOrEqual(8);
-      expect(actor.xPct).toBeLessThanOrEqual(90);
-      expect(actor.yPct).toBeGreaterThanOrEqual(47);
-      expect(actor.yPct).toBeLessThanOrEqual(69);
+      expect(actor.xPct).toBeGreaterThanOrEqual(4);
+      expect(actor.xPct).toBeLessThanOrEqual(96);
+      expect(actor.yPct).toBeGreaterThanOrEqual(8);
+      expect(actor.yPct).toBeLessThanOrEqual(95);
     }
   });
 
@@ -811,6 +814,15 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     );
     expect(html).toContain("data-testid=\"atelier-roaming-layer\"");
     expect(html).toContain("data-testid=\"atelier-roaming-cat\"");
+    expect(html).toContain("data-testid=\"atelier-town-feed\"");
+    const path = findTownPath("cmd-desk-1", "garden-gazebo");
+    expect(path.length).toBeGreaterThanOrEqual(4);
+    expect(path.at(-1)).toBe("garden-gazebo");
+    const chain = ["cmd-desk-1" as const, ...path];
+    for (let i = 1; i < chain.length; i++) {
+      expect(TOWN_NODES[chain[i - 1]!].neighbors).toContain(chain[i]);
+    }
+    expect(townZoneLabelForNode("bridge-west")).toBeTruthy();
     expect(html).not.toContain("lucide-menu");
     expect(/\p{Extended_Pictographic}/u.test(html)).toBe(false);
 
@@ -830,6 +842,11 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
       ".atelier-leg-stride-l",
       ".atelier-cat-walk",
       ".atelier-cat-tail",
+      ".atelier-water-ripple",
+      ".atelier-firefly-drift",
+      ".atelier-chat-link",
+      ".atelier-footstep-puff",
+      ".atelier-beacon-ping",
     ]) {
       expect(stylesSource).toContain(cls);
     }

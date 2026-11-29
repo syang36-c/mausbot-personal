@@ -1,161 +1,327 @@
 import { useEffect, useState } from "react";
-import { Coffee, Heart, Sparkles } from "lucide-react";
+import { AlertCircle, Coffee, Heart, Sparkles } from "lucide-react";
 import { BotAvatar } from "@/components/Avatar";
 import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
 import type { AtelierMember, AtelierRigKind } from "@/components/herdr/AtelierSceneArt";
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 
-export type AtelierWaypointId = "espresso-bar" | "velvet-sofa" | "window-console" | "vinyl-credenza" | "rug-promenade" | "desk-visit";
-export type AtelierCatSpotId = "sunbeam-1" | "rug-center" | "chief-desk-side" | "sofa-rug";
+export type AtelierDirection = "up" | "down" | "left" | "right";
+
+export type TownNodeId =
+  | "cmd-desk-1" | "cmd-desk-2" | "cmd-vinyl" | "cmd-board" | "cmd-hall" | "cmd-door"
+  | "foundry-desk-1" | "foundry-desk-2" | "foundry-desk-3" | "foundry-desk-4" | "foundry-board" | "foundry-rack" | "foundry-hall" | "foundry-door"
+  | "road-nw" | "road-ne"
+  | "plaza-north" | "plaza-west" | "plaza-east" | "plaza-south"
+  | "cafe-bar" | "cafe-sofa" | "cafe-door" | "cafe-terrace"
+  | "bridge-west" | "bridge-center" | "bridge-east"
+  | "garden-gazebo" | "garden-bench" | "pond-overlook";
+
+export interface TownNode {
+  id: TownNodeId; xPct: number; yPct: number; zoneLabel: string;
+  neighbors: readonly TownNodeId[]; lines: readonly string[];
+}
+
+export const TOWN_NODES: Record<TownNodeId, TownNode> = {
+  "cmd-desk-1": { id: "cmd-desk-1", xPct: 15, yPct: 23, zoneLabel: "主理中枢署", neighbors: ["cmd-hall"], lines: ["统筹全局任务排期", "审阅多代理进度"] },
+  "cmd-desk-2": { id: "cmd-desk-2", xPct: 28, yPct: 23, zoneLabel: "主理中枢署", neighbors: ["cmd-hall"], lines: ["核对关键模块接口", "专注推进核心研发"] },
+  "cmd-vinyl": { id: "cmd-vinyl", xPct: 12, yPct: 33, zoneLabel: "主理中枢署 · 黑胶角", neighbors: ["cmd-hall"], lines: ["换张爵士黑胶提神", "微调胆机音量"] },
+  "cmd-board": { id: "cmd-board", xPct: 32, yPct: 32, zoneLabel: "主理中枢署 · 沙盘桌", neighbors: ["cmd-hall"], lines: ["查阅系统架构蓝图", "比对里程碑节点"] },
+  "cmd-hall": { id: "cmd-hall", xPct: 24, yPct: 31, zoneLabel: "主理中枢署", neighbors: ["cmd-desk-1", "cmd-desk-2", "cmd-vinyl", "cmd-board", "cmd-door"], lines: ["准备返回工位"] },
+  "cmd-door": { id: "cmd-door", xPct: 24, yPct: 40, zoneLabel: "主理中枢署门廊", neighbors: ["cmd-hall", "road-nw"], lines: ["呼吸下新鲜空气"] },
+  "foundry-desk-1": { id: "foundry-desk-1", xPct: 66.5, yPct: 22, zoneLabel: "极客代码舱", neighbors: ["foundry-hall"], lines: ["并发流水线编译中", "正在收敛单元测试"] },
+  "foundry-desk-2": { id: "foundry-desk-2", xPct: 76, yPct: 22, zoneLabel: "极客代码舱", neighbors: ["foundry-hall"], lines: ["重构核心状态机", "优化内存索引开销"] },
+  "foundry-desk-3": { id: "foundry-desk-3", xPct: 85.5, yPct: 22, zoneLabel: "极客代码舱", neighbors: ["foundry-hall"], lines: ["跑通端到端回归测试", "清理边界条件告警"] },
+  "foundry-desk-4": { id: "foundry-desk-4", xPct: 66.5, yPct: 31, zoneLabel: "极客代码舱", neighbors: ["foundry-hall"], lines: ["调优推理吞吐延迟", "校验类型契约"] },
+  "foundry-board": { id: "foundry-board", xPct: 78.5, yPct: 32, zoneLabel: "极客代码舱 · 白板区", neighbors: ["foundry-hall"], lines: ["推演数据流拓扑", "标记下一轮优化点"] },
+  "foundry-rack": { id: "foundry-rack", xPct: 89, yPct: 32, zoneLabel: "极客代码舱 · 算力机柜", neighbors: ["foundry-hall"], lines: ["巡检本地算力负载", "节点温度一切正常"] },
+  "foundry-hall": { id: "foundry-hall", xPct: 75, yPct: 30, zoneLabel: "极客代码舱", neighbors: ["foundry-desk-1", "foundry-desk-2", "foundry-desk-3", "foundry-desk-4", "foundry-board", "foundry-rack", "foundry-door"], lines: ["回到代码工位"] },
+  "foundry-door": { id: "foundry-door", xPct: 75, yPct: 40, zoneLabel: "极客代码舱门廊", neighbors: ["foundry-hall", "road-ne"], lines: ["去广场透透气"] },
+  "road-nw": { id: "road-nw", xPct: 35, yPct: 46, zoneLabel: "西北林荫步道", neighbors: ["cmd-door", "plaza-north", "plaza-west"], lines: ["沿着石板路漫步"] },
+  "road-ne": { id: "road-ne", xPct: 62, yPct: 46, zoneLabel: "东北林荫步道", neighbors: ["foundry-door", "plaza-north", "plaza-east"], lines: ["路过梧桐树荫"] },
+  "plaza-north": { id: "plaza-north", xPct: 49, yPct: 48, zoneLabel: "梧桐中心广场", neighbors: ["road-nw", "road-ne", "plaza-west", "plaza-east"], lines: ["听着喷泉水声放空", "今天小镇真热闹"] },
+  "plaza-west": { id: "plaza-west", xPct: 41, yPct: 53, zoneLabel: "梧桐中心广场", neighbors: ["road-nw", "plaza-north", "plaza-south", "cafe-terrace"], lines: ["准备去买杯手冲", "广场微风真舒服"] },
+  "plaza-east": { id: "plaza-east", xPct: 56, yPct: 53, zoneLabel: "梧桐中心广场", neighbors: ["road-ne", "plaza-north", "plaza-south", "bridge-west"], lines: ["在长椅旁小憩片刻", "准备去木桥散步"] },
+  "plaza-south": { id: "plaza-south", xPct: 49, yPct: 59, zoneLabel: "中心喷泉南侧", neighbors: ["plaza-west", "plaza-east", "cafe-terrace", "bridge-west"], lines: ["喷泉水雾清凉提神", "顺路打个招呼"] },
+  "cafe-bar": { id: "cafe-bar", xPct: 17, yPct: 56, zoneLabel: "手冲咖啡吧台", neighbors: ["cafe-door", "cafe-sofa"], lines: ["手冲耶加雪菲真香", "萃一杯双份浓缩"] },
+  "cafe-sofa": { id: "cafe-sofa", xPct: 18, yPct: 65, zoneLabel: "咖啡馆丝绒卡座", neighbors: ["cafe-bar", "cafe-door"], lines: ["窝在丝绒沙发歇口气", "翻看灵感速写本"] },
+  "cafe-door": { id: "cafe-door", xPct: 31, yPct: 58, zoneLabel: "咖啡馆门廊", neighbors: ["cafe-bar", "cafe-sofa", "cafe-terrace"], lines: ["推门闻到咖啡香"] },
+  "cafe-terrace": { id: "cafe-terrace", xPct: 37, yPct: 63, zoneLabel: "阳光遮阳伞露台", neighbors: ["cafe-door", "plaza-west", "plaza-south"], lines: ["在露台晒太阳喝美式", "刚跑完一轮验证"] },
+  "bridge-west": { id: "bridge-west", xPct: 60.5, yPct: 58, zoneLabel: "湖畔木桥西口", neighbors: ["plaza-east", "plaza-south", "bridge-center"], lines: ["踏上湖畔拱桥"] },
+  "bridge-center": { id: "bridge-center", xPct: 66.5, yPct: 58, zoneLabel: "湖畔木桥", neighbors: ["bridge-west", "bridge-east"], lines: ["凭栏看溪水涟漪", "桥上视野真开阔"] },
+  "bridge-east": { id: "bridge-east", xPct: 73, yPct: 58, zoneLabel: "湖畔木桥东口", neighbors: ["bridge-center", "garden-gazebo", "pond-overlook"], lines: ["漫步前往灵感书苑"] },
+  "pond-overlook": { id: "pond-overlook", xPct: 76, yPct: 66, zoneLabel: "荷塘观景台", neighbors: ["bridge-east", "garden-bench"], lines: ["看水面睡莲轻晃", "静心构思新方案"] },
+  "garden-gazebo": { id: "garden-gazebo", xPct: 83.5, yPct: 57, zoneLabel: "灵感书苑凉亭", neighbors: ["bridge-east", "garden-bench"], lines: ["在书苑翻阅论文", "记录刚冒出的点子"] },
+  "garden-bench": { id: "garden-bench", xPct: 86, yPct: 65, zoneLabel: "银杏林石凳", neighbors: ["garden-gazebo", "pond-overlook"], lines: ["银杏叶落得真美", "享受片刻宁静"] },
+};
+
+const LOUNGE_ROAM_GOALS: readonly TownNodeId[] = [
+  "cafe-bar", "cafe-sofa", "cafe-terrace", "plaza-north", "plaza-west", "plaza-east", "plaza-south",
+  "bridge-center", "pond-overlook", "garden-gazebo", "garden-bench",
+];
+const CAT_ROAM_GOALS: readonly TownNodeId[] = ["plaza-south", "bridge-center", "cafe-terrace", "garden-gazebo", "plaza-west"];
+const DESK_HOME_SLOTS: readonly TownNodeId[] = ["cmd-desk-1", "foundry-desk-1", "foundry-desk-2", "foundry-desk-3", "cmd-desk-2", "foundry-desk-4"];
+
+export function findTownPath(fromId: TownNodeId, toId: TownNodeId): TownNodeId[] {
+  if (fromId === toId) return [];
+  const queue: TownNodeId[][] = [[fromId]];
+  const visited = new Set<TownNodeId>([fromId]);
+  while (queue.length > 0) {
+    const path = queue.shift()!;
+    const last = path[path.length - 1]!;
+    for (const nb of TOWN_NODES[last].neighbors) {
+      if (nb === toId) return [...path.slice(1), nb];
+      if (!visited.has(nb)) {
+        visited.add(nb);
+        queue.push([...path, nb]);
+      }
+    }
+  }
+  return [toId];
+}
+
+export function townZoneLabelForNode(nodeId: TownNodeId): string {
+  return TOWN_NODES[nodeId]?.zoneLabel ?? "梧桐中心广场";
+}
 
 export interface AtelierRoamingActor {
   memberId: string; xPct: number; yPct: number; targetXPct: number; targetYPct: number;
-  waypoint: AtelierWaypointId; facing: "left" | "right"; moving: boolean;
-  pauseRemainingMs: number; bubbleText: string | null; seed: number;
+  currentNode: TownNodeId; homeNode?: TownNodeId; routeQueue: TownNodeId[];
+  facing: AtelierDirection; moving: boolean; pauseRemainingMs: number;
+  bubbleText: string | null; activityText: string; seed: number;
 }
 
 export interface AtelierCatState {
   xPct: number; yPct: number; targetXPct: number; targetYPct: number;
-  spot: AtelierCatSpotId; facing: "left" | "right"; moving: boolean;
-  pauseRemainingMs: number; sleeping: boolean; seed: number;
+  currentNode: TownNodeId; routeQueue: TownNodeId[];
+  facing: AtelierDirection; moving: boolean; pauseRemainingMs: number; sleeping: boolean; seed: number;
+}
+
+export interface AtelierSocialEncounter {
+  id: string; actorAId: string; actorBId: string; zoneLabel: string;
+  lineA: string; lineB: string; remainingMs: number;
+}
+
+export interface AtelierTownEvent {
+  id: string; actorId: string; text: string; zoneLabel: string;
 }
 
 export interface AtelierWorldState {
-  tickCount: number; elapsedMs: number; actors: AtelierRoamingActor[]; cat: AtelierCatState;
+  tickCount: number; elapsedMs: number;
+  actors: AtelierRoamingActor[]; deskActors: AtelierRoamingActor[];
+  socialEncounters: AtelierSocialEncounter[]; townEvents: AtelierTownEvent[];
+  cat: AtelierCatState;
 }
-
-const WAYPOINTS: ReadonlyArray<{ id: AtelierWaypointId; xPct: number; yPct: number; lines: readonly string[] }> = [
-  { id: "espresso-bar", xPct: 76, yPct: 54, lines: ["手冲耶加雪菲真香", "萃一杯双份浓缩"] },
-  { id: "velvet-sofa", xPct: 83, yPct: 64, lines: ["刚跑完一轮验证", "在沙发歇口气"] },
-  { id: "window-console", xPct: 48, yPct: 50, lines: ["窗外风景不错", "翻看架构蓝图"] },
-  { id: "vinyl-credenza", xPct: 16, yPct: 52, lines: ["换张爵士黑胶", "胆机音色真暖"] },
-  { id: "rug-promenade", xPct: 58, yPct: 60, lines: ["伸个懒腰活动下", "整理下阶段思路"] },
-  { id: "desk-visit", xPct: 33, yPct: 58, lines: ["顺路看看工位进度", "这版代码很稳"] },
-];
-
-const CAT_SPOTS: ReadonlyArray<{ id: AtelierCatSpotId; xPct: number; yPct: number; sleep: boolean }> = [
-  { id: "sunbeam-1", xPct: 42, yPct: 63, sleep: true },
-  { id: "rug-center", xPct: 55, yPct: 66, sleep: false },
-  { id: "chief-desk-side", xPct: 22, yPct: 65, sleep: false },
-  { id: "sofa-rug", xPct: 73, yPct: 68, sleep: true },
-];
 
 function nextRand(seed: number): { seed: number; unit: number } {
   const next = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
   return { seed: next, unit: next / 0x100000000 };
 }
 
-function hashMemberSeed(id: string, index: number): number {
-  let h = (2166136261 ^ (index * 977)) >>> 0;
-  for (let i = 0; i < id.length; i++) {
-    h = Math.imul(h ^ id.charCodeAt(i), 16777619) >>> 0;
-  }
-  return h || 1;
+function hashSeed(id: string, idx: number): number {
+  let h = (2166136261 ^ (idx * 1091)) >>> 0;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619) >>> 0;
+  return h || 7;
 }
 
-export function createInitialAtelierWorld(loungeMembers: readonly AtelierMember[]): AtelierWorldState {
-  const visible = loungeMembers.slice(0, 6);
-  const actors: AtelierRoamingActor[] = visible.map((member, idx) => {
-    const startWp = WAYPOINTS[idx % WAYPOINTS.length]!;
-    const destWp = WAYPOINTS[(idx + 2) % WAYPOINTS.length]!;
-    const seed = hashMemberSeed(member.id, idx);
-    const offsetX = ((idx % 3) - 1) * 3.2;
-    const offsetY = (idx % 2) * 2.4;
-    const startMoving = idx % 2 === 0;
+function directionFromDelta(dx: number, dy: number): AtelierDirection {
+  if (Math.abs(dy) > Math.abs(dx) * 1.15) return dy < 0 ? "up" : "down";
+  return dx < 0 ? "left" : "right";
+}
+
+export function createInitialAtelierWorld(
+  loungeMembers: readonly AtelierMember[],
+  deskMembers: readonly AtelierMember[] = [],
+): AtelierWorldState {
+  const actors: AtelierRoamingActor[] = loungeMembers.slice(0, 8).map((member, idx) => {
+    const startId = LOUNGE_ROAM_GOALS[idx % LOUNGE_ROAM_GOALS.length]!;
+    const goalId = LOUNGE_ROAM_GOALS[(idx + 3) % LOUNGE_ROAM_GOALS.length]!;
+    const startNode = TOWN_NODES[startId];
+    const route = idx % 2 === 0 ? findTownPath(startId, goalId) : [];
+    const nextStep = route[0] ? TOWN_NODES[route[0]] : startNode;
+    const line = startNode.lines[idx % startNode.lines.length]!;
     return {
-      memberId: member.id,
-      xPct: startWp.xPct + offsetX,
-      yPct: startWp.yPct + offsetY,
-      targetXPct: startMoving ? destWp.xPct + offsetX * 0.5 : startWp.xPct + offsetX,
-      targetYPct: startMoving ? destWp.yPct + offsetY * 0.5 : startWp.yPct + offsetY,
-      waypoint: startMoving ? destWp.id : startWp.id,
-      facing: destWp.xPct < startWp.xPct ? "left" : "right",
-      moving: startMoving,
-      pauseRemainingMs: startMoving ? 0 : 1_800 + idx * 950,
-      bubbleText: startMoving ? null : startWp.lines[idx % startWp.lines.length]!,
-      seed,
+      memberId: member.id, xPct: startNode.xPct + ((idx % 3) - 1) * 1.1, yPct: startNode.yPct + ((idx % 2) - 0.5) * 0.9,
+      targetXPct: nextStep.xPct, targetYPct: nextStep.yPct, currentNode: route[0] ?? startId, routeQueue: route.slice(1),
+      facing: route.length > 0 ? directionFromDelta(nextStep.xPct - startNode.xPct, nextStep.yPct - startNode.yPct) : "down",
+      moving: route.length > 0, pauseRemainingMs: route.length > 0 ? 0 : 2_000 + idx * 900,
+      bubbleText: route.length > 0 ? null : line, activityText: route.length > 0 ? `漫步前往${TOWN_NODES[goalId].zoneLabel}` : line,
+      seed: hashSeed(member.id, idx),
     };
   });
 
+  const deskActors: AtelierRoamingActor[] = deskMembers.slice(0, 8).map((member, idx) => {
+    const slotId = idx === 0 ? "cmd-desk-1" : DESK_HOME_SLOTS[((idx - 1) % (DESK_HOME_SLOTS.length - 1)) + 1]!;
+    const node = TOWN_NODES[slotId];
+    const extraOffset = idx >= DESK_HOME_SLOTS.length ? 4.2 : 0;
+    const line = node.lines[idx % node.lines.length]!;
+    return {
+      memberId: member.id, xPct: node.xPct + extraOffset, yPct: node.yPct, targetXPct: node.xPct + extraOffset, targetYPct: node.yPct,
+      currentNode: slotId, homeNode: slotId, routeQueue: [], facing: "down", moving: false,
+      pauseRemainingMs: 9_000 + idx * 3_500, bubbleText: null,
+      activityText: member.status === "blocked" ? "等待人工确认指令" : line, seed: hashSeed(member.id, idx + 50),
+    };
+  });
+
+  const townEvents: AtelierTownEvent[] = [];
+  if (deskMembers[0]) {
+    townEvents.push({ id: "init-0", actorId: deskMembers[0].id, zoneLabel: "主理中枢署", text: `${deskMembers[0].name} 正在主理中枢署统筹小镇工作` });
+  }
+  if (deskMembers[1]) {
+    townEvents.push({ id: "init-1", actorId: deskMembers[1].id, zoneLabel: "极客代码舱", text: `${deskMembers[1].name} 在极客代码舱推进 ${deskMembers[1].projectLabel}` });
+  }
+  if (loungeMembers[0]) {
+    const startZone = actors[0] ? townZoneLabelForNode(actors[0].currentNode) : "手冲咖啡吧台";
+    townEvents.push({ id: "init-2", actorId: loungeMembers[0].id, zoneLabel: startZone, text: `${loungeMembers[0].name} 在${startZone}享受手冲咖啡时光` });
+  }
+
+  const catStart = TOWN_NODES["plaza-south"];
   return {
-    tickCount: 0,
-    elapsedMs: 0,
-    actors,
+    tickCount: 0, elapsedMs: 0, actors, deskActors, socialEncounters: [], townEvents,
     cat: {
-      xPct: CAT_SPOTS[0]!.xPct,
-      yPct: CAT_SPOTS[0]!.yPct,
-      targetXPct: CAT_SPOTS[1]!.xPct,
-      targetYPct: CAT_SPOTS[1]!.yPct,
-      spot: "sunbeam-1",
-      facing: "right",
-      moving: false,
-      pauseRemainingMs: 1_200,
-      sleeping: true,
-      seed: 0x9e3779b9,
+      xPct: catStart.xPct - 3, yPct: catStart.yPct + 2,
+      targetXPct: catStart.xPct - 3, targetYPct: catStart.yPct + 2,
+      currentNode: "plaza-south", routeQueue: [], facing: "right",
+      moving: false, pauseRemainingMs: 1_200, sleeping: true, seed: 0x9e3779b9,
     },
   };
 }
 
-function stepSingleChunk(state: AtelierWorldState, chunkMs: number): AtelierWorldState {
-  const actorSpeedPctPerSec = 7.2;
-  const catSpeedPctPerSec = 4.6;
-
-  const nextActors = state.actors.map((actor, idx): AtelierRoamingActor => {
-    if (!actor.moving) {
-      const rem = actor.pauseRemainingMs - chunkMs;
-      if (rem > 0) return { ...actor, pauseRemainingMs: rem };
-      const r1 = nextRand(actor.seed);
-      const r2 = nextRand(r1.seed);
-      const candidates = WAYPOINTS.filter((w) => w.id !== actor.waypoint);
-      const chosen = candidates[Math.floor(r1.unit * candidates.length)] ?? WAYPOINTS[0]!;
-      const jitterX = (r2.unit - 0.5) * 5 + ((idx % 3) - 1) * 1.8;
-      const jitterY = ((r1.unit * 7) % 1 - 0.5) * 3;
-      const tx = Math.max(9, Math.min(89, chosen.xPct + jitterX));
-      const ty = Math.max(48, Math.min(68, chosen.yPct + jitterY));
-      return {
-        ...actor,
-        waypoint: chosen.id,
-        targetXPct: tx,
-        targetYPct: ty,
-        facing: tx < actor.xPct ? "left" : "right",
-        moving: true,
-        pauseRemainingMs: 0,
-        bubbleText: null,
-        seed: r2.seed,
-      };
+function advanceActorAlongGraph(
+  actor: AtelierRoamingActor,
+  chunkMs: number,
+  speedPctPerSec: number,
+  pickDestination: (actor: AtelierRoamingActor, r1: number, r2: number) => TownNodeId,
+  clampLoungeBounds: boolean,
+): AtelierRoamingActor {
+  if (!actor.moving) {
+    const rem = actor.pauseRemainingMs - chunkMs;
+    if (rem > 0) return { ...actor, pauseRemainingMs: rem };
+    const r1 = nextRand(actor.seed);
+    const r2 = nextRand(r1.seed);
+    const destId = pickDestination(actor, r1.unit, r2.unit);
+    const path = findTownPath(actor.currentNode, destId);
+    if (path.length === 0) {
+      return { ...actor, pauseRemainingMs: 3_500, seed: r2.seed };
     }
-
-    const dx = actor.targetXPct - actor.xPct;
-    const dy = actor.targetYPct - actor.yPct;
-    const dist = Math.hypot(dx, dy);
-    const maxStep = (actorSpeedPctPerSec * chunkMs) / 1_000;
-    if (dist <= maxStep || dist < 0.15) {
-      const r1 = nextRand(actor.seed);
-      const r2 = nextRand(r1.seed);
-      const wpMeta = WAYPOINTS.find((w) => w.id === actor.waypoint) ?? WAYPOINTS[0]!;
-      const showLine = r1.unit < 0.72;
-      const line = showLine ? wpMeta.lines[Math.floor(r2.unit * wpMeta.lines.length)] ?? null : null;
-      return {
-        ...actor,
-        xPct: actor.targetXPct,
-        yPct: actor.targetYPct,
-        moving: false,
-        pauseRemainingMs: 3_200 + Math.round(r1.unit * 3_600),
-        bubbleText: line,
-        seed: r2.seed,
-      };
-    }
-
-    const ratio = maxStep / dist;
+    const firstHop = TOWN_NODES[path[0]!];
+    const tx = clampLoungeBounds ? Math.max(10, Math.min(89, firstHop.xPct)) : firstHop.xPct;
+    const ty = clampLoungeBounds ? Math.max(47.5, Math.min(68.5, firstHop.yPct)) : firstHop.yPct;
     return {
-      ...actor,
-      xPct: actor.xPct + dx * ratio,
-      yPct: actor.yPct + dy * ratio,
-      facing: dx < 0 ? "left" : "right",
+      ...actor, currentNode: path[0]!, routeQueue: path.slice(1), targetXPct: tx, targetYPct: ty,
+      facing: directionFromDelta(tx - actor.xPct, ty - actor.yPct), moving: true, pauseRemainingMs: 0,
+      bubbleText: null, activityText: `漫步前往${TOWN_NODES[destId].zoneLabel}`, seed: r2.seed,
     };
+  }
+
+  const dx = actor.targetXPct - actor.xPct;
+  const dy = actor.targetYPct - actor.yPct;
+  const dist = Math.hypot(dx, dy);
+  const maxStep = (speedPctPerSec * chunkMs) / 1_000;
+  if (dist <= maxStep || dist < 0.12) {
+    if (actor.routeQueue.length > 0) {
+      const nextHopId = actor.routeQueue[0]!;
+      const nextNode = TOWN_NODES[nextHopId];
+      const tx = clampLoungeBounds ? Math.max(10, Math.min(89, nextNode.xPct)) : nextNode.xPct;
+      const ty = clampLoungeBounds ? Math.max(47.5, Math.min(68.5, nextNode.yPct)) : nextNode.yPct;
+      return {
+        ...actor, xPct: actor.targetXPct, yPct: actor.targetYPct, currentNode: nextHopId, routeQueue: actor.routeQueue.slice(1),
+        targetXPct: tx, targetYPct: ty, facing: directionFromDelta(tx - actor.targetXPct, ty - actor.targetYPct),
+      };
+    }
+    const r1 = nextRand(actor.seed);
+    const nodeMeta = TOWN_NODES[actor.currentNode];
+    const line = nodeMeta.lines[Math.floor(r1.unit * nodeMeta.lines.length)] ?? nodeMeta.zoneLabel;
+    const atHomeDesk = actor.homeNode && actor.currentNode === actor.homeNode;
+    return {
+      ...actor, xPct: actor.targetXPct, yPct: actor.targetYPct,
+      facing: atHomeDesk ? "down" : actor.facing === "up" ? "down" : actor.facing, moving: false,
+      pauseRemainingMs: atHomeDesk ? 11_000 + Math.round(r1.unit * 6_000) : 3_200 + Math.round(r1.unit * 3_400),
+      bubbleText: !atHomeDesk && r1.unit < 0.7 ? line : null, activityText: line, seed: r1.seed,
+    };
+  }
+
+  const ratio = maxStep / dist;
+  return {
+    ...actor,
+    xPct: actor.xPct + dx * ratio,
+    yPct: actor.yPct + dy * ratio,
+    facing: directionFromDelta(dx, dy),
+  };
+}
+
+function stepSingleChunk(state: AtelierWorldState, chunkMs: number): AtelierWorldState {
+  const activeEncounters = state.socialEncounters
+    .map((enc) => ({ ...enc, remainingMs: enc.remainingMs - chunkMs }))
+    .filter((enc) => enc.remainingMs > 0);
+  const conversingIds = new Set<string>();
+  for (const enc of activeEncounters) { conversingIds.add(enc.actorAId); conversingIds.add(enc.actorBId); }
+
+  const nextActors = state.actors.map((actor) => {
+    if (conversingIds.has(actor.memberId)) return actor;
+    return advanceActorAlongGraph(
+      actor,
+      chunkMs,
+      7.4,
+      (cur, u1) => {
+        const choices = LOUNGE_ROAM_GOALS.filter((g) => g !== cur.currentNode);
+        return choices[Math.floor(u1 * choices.length)] ?? "plaza-south";
+      },
+      true,
+    );
   });
 
+  const nextDeskActors = state.deskActors.map((actor) =>
+    advanceActorAlongGraph(
+      actor,
+      chunkMs,
+      6.8,
+      (cur, u1) => {
+        const home = cur.homeNode ?? "cmd-desk-1";
+        if (cur.currentNode !== home) return home;
+        const inCmd = home.startsWith("cmd-");
+        const spots: readonly TownNodeId[] = inCmd ? ["cmd-board", "cmd-vinyl"] : ["foundry-board", "foundry-rack"];
+        return spots[Math.floor(u1 * spots.length)] ?? home;
+      },
+      false,
+    ),
+  );
+
+  let nextEvents = state.townEvents;
+  // Detect Face-to-Face AI Town Social Encounters between nearby non-moving lounge citizens
+  if (activeEncounters.length < 2 && state.tickCount % 6 === 0) {
+    for (let i = 0; i < nextActors.length; i++) {
+      const a = nextActors[i]!;
+      if (a.moving || conversingIds.has(a.memberId)) continue;
+      for (let j = i + 1; j < nextActors.length; j++) {
+        const b = nextActors[j]!;
+        if (b.moving || conversingIds.has(b.memberId)) continue;
+        const dist = Math.hypot(a.xPct - b.xPct, a.yPct - b.yPct);
+        if (dist > 0.2 && dist <= 10.5) {
+          const zone = townZoneLabelForNode(a.currentNode);
+          const enc: AtelierSocialEncounter = {
+            id: `enc-${state.elapsedMs}-${i}-${j}`,
+            actorAId: a.memberId,
+            actorBId: b.memberId,
+            zoneLabel: zone,
+            lineA: `在${zone}聊起新思路`,
+            lineB: "太棒了 · 稍后一起联调验证",
+            remainingMs: 5_800,
+          };
+          activeEncounters.push(enc);
+          conversingIds.add(a.memberId);
+          conversingIds.add(b.memberId);
+          nextActors[i] = { ...a, facing: b.xPct < a.xPct ? "left" : "right", pauseRemainingMs: Math.max(a.pauseRemainingMs, 5_800) };
+          nextActors[j] = { ...b, facing: a.xPct < b.xPct ? "left" : "right", pauseRemainingMs: Math.max(b.pauseRemainingMs, 5_800) };
+          nextEvents = [{ id: enc.id, actorId: a.memberId, zoneLabel: zone, text: `两位智能体在${zone}偶遇交流进展` }, ...nextEvents].slice(0, 6);
+          break;
+        }
+      }
+      if (activeEncounters.length >= 2) break;
+    }
+  }
+
+  // Advance Town Cat 橘猫阿斑 along roads & bridge
   const cat = state.cat;
   let nextCat: AtelierCatState;
   if (!cat.moving) {
@@ -164,53 +330,48 @@ function stepSingleChunk(state: AtelierWorldState, chunkMs: number): AtelierWorl
       nextCat = { ...cat, pauseRemainingMs: rem };
     } else {
       const r1 = nextRand(cat.seed);
-      const others = CAT_SPOTS.filter((s) => s.id !== cat.spot);
-      const chosen = others[Math.floor(r1.unit * others.length)] ?? CAT_SPOTS[0]!;
+      const goals = CAT_ROAM_GOALS.filter((g) => g !== cat.currentNode);
+      const dest = goals[Math.floor(r1.unit * goals.length)] ?? "bridge-center";
+      const path = findTownPath(cat.currentNode, dest);
+      const hop = path[0] ? TOWN_NODES[path[0]] : TOWN_NODES[dest];
       nextCat = {
-        ...cat,
-        spot: chosen.id,
-        targetXPct: chosen.xPct,
-        targetYPct: chosen.yPct,
-        facing: chosen.xPct < cat.xPct ? "left" : "right",
-        moving: true,
-        sleeping: false,
-        pauseRemainingMs: 0,
-        seed: r1.seed,
+        ...cat, currentNode: path[0] ?? dest, routeQueue: path.slice(1),
+        targetXPct: hop.xPct, targetYPct: hop.yPct + 1.5,
+        facing: directionFromDelta(hop.xPct - cat.xPct, hop.yPct - cat.yPct),
+        moving: true, sleeping: false, pauseRemainingMs: 0, seed: r1.seed,
       };
     }
   } else {
     const dx = cat.targetXPct - cat.xPct;
     const dy = cat.targetYPct - cat.yPct;
     const dist = Math.hypot(dx, dy);
-    const maxStep = (catSpeedPctPerSec * chunkMs) / 1_000;
-    if (dist <= maxStep || dist < 0.15) {
-      const r1 = nextRand(cat.seed);
-      const meta = CAT_SPOTS.find((s) => s.id === cat.spot) ?? CAT_SPOTS[0]!;
-      nextCat = {
-        ...cat,
-        xPct: cat.targetXPct,
-        yPct: cat.targetYPct,
-        moving: false,
-        sleeping: meta.sleep,
-        pauseRemainingMs: 4_000 + Math.round(r1.unit * 4_500),
-        seed: r1.seed,
-      };
+    const maxStep = (5.4 * chunkMs) / 1_000;
+    if (dist <= maxStep || dist < 0.12) {
+      if (cat.routeQueue.length > 0) {
+        const nextHop = cat.routeQueue[0]!;
+        const hopNode = TOWN_NODES[nextHop];
+        nextCat = {
+          ...cat, xPct: cat.targetXPct, yPct: cat.targetYPct, currentNode: nextHop, routeQueue: cat.routeQueue.slice(1),
+          targetXPct: hopNode.xPct, targetYPct: hopNode.yPct + 1.5,
+          facing: directionFromDelta(hopNode.xPct - cat.targetXPct, hopNode.yPct - cat.targetYPct),
+        };
+      } else {
+        const r1 = nextRand(cat.seed);
+        nextCat = {
+          ...cat, xPct: cat.targetXPct, yPct: cat.targetYPct, moving: false,
+          sleeping: cat.currentNode !== "bridge-center", pauseRemainingMs: 4_200 + Math.round(r1.unit * 4_000), seed: r1.seed,
+        };
+      }
     } else {
       const ratio = maxStep / dist;
-      nextCat = {
-        ...cat,
-        xPct: cat.xPct + dx * ratio,
-        yPct: cat.yPct + dy * ratio,
-        facing: dx < 0 ? "left" : "right",
-      };
+      nextCat = { ...cat, xPct: cat.xPct + dx * ratio, yPct: cat.yPct + dy * ratio, facing: directionFromDelta(dx, dy) };
     }
   }
 
   return {
-    tickCount: state.tickCount + 1,
-    elapsedMs: state.elapsedMs + chunkMs,
-    actors: nextActors,
-    cat: nextCat,
+    tickCount: state.tickCount + 1, elapsedMs: state.elapsedMs + chunkMs,
+    actors: nextActors, deskActors: nextDeskActors,
+    socialEncounters: activeEncounters, townEvents: nextEvents, cat: nextCat,
   };
 }
 
@@ -232,44 +393,39 @@ export function useReducedMotionPreference(): boolean {
     const byAttr = typeof document !== "undefined" && document.documentElement.dataset.reducedMotion === "true";
     return byAttr || Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   });
-
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => {
-      const byAttr = document.documentElement.dataset.reducedMotion === "true";
-      setReduced(byAttr || mq.matches);
-    };
+    const update = () => setReduced(document.documentElement.dataset.reducedMotion === "true" || mq.matches);
     update();
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
   }, []);
-
   return reduced;
 }
 
 export function useAtelierWorldSimulation({
-  loungeMembers,
-  reducedMotion,
+  deskMembers, loungeMembers, reducedMotion,
 }: {
-  deskMembers: readonly AtelierMember[];
-  loungeMembers: readonly AtelierMember[];
-  rollCallActive: boolean;
-  reducedMotion: boolean;
+  deskMembers: readonly AtelierMember[]; loungeMembers: readonly AtelierMember[];
+  rollCallActive: boolean; reducedMotion: boolean;
 }): AtelierWorldState {
-  const [world, setWorld] = useState<AtelierWorldState>(() => createInitialAtelierWorld(loungeMembers));
-  const memberKey = loungeMembers.slice(0, 6).map((m) => m.id).join("|");
+  const [world, setWorld] = useState<AtelierWorldState>(() => createInitialAtelierWorld(loungeMembers, deskMembers));
+  const rosterSig = `${deskMembers.map((m) => m.id).join(",")}|${loungeMembers.slice(0, 8).map((m) => m.id).join(",")}`;
 
   useEffect(() => {
     setWorld((prev) => {
-      const fresh = createInitialAtelierWorld(loungeMembers);
-      const prevById = new Map(prev.actors.map((a) => [a.memberId, a]));
+      const fresh = createInitialAtelierWorld(loungeMembers, deskMembers);
+      const prevL = new Map(prev.actors.map((a) => [a.memberId, a]));
+      const prevD = new Map(prev.deskActors.map((a) => [a.memberId, a]));
       return {
         ...prev,
-        actors: fresh.actors.map((actor) => prevById.get(actor.memberId) ?? actor),
+        actors: fresh.actors.map((a) => prevL.get(a.memberId) ?? a),
+        deskActors: fresh.deskActors.map((a) => prevD.get(a.memberId) ?? a),
+        townEvents: prev.townEvents.length > 0 ? prev.townEvents : fresh.townEvents,
       };
     });
-  }, [memberKey, loungeMembers]);
+  }, [rosterSig, deskMembers, loungeMembers]);
 
   useEffect(() => {
     if (reducedMotion || typeof window === "undefined") return;
@@ -283,206 +439,192 @@ export function useAtelierWorldSimulation({
   return world;
 }
 
-export function AtelierStandingCharacterSvg({
-  rig,
-  moving,
+/** 4-Direction (`up`, `down`, `left`, `right`) Top-Down RPG / AI Town Character Sprite */
+function AtelierTownCitizenSvg({
+  rig, facing, moving, typingAtDesk,
 }: {
-  rig: Exclude<AtelierRigKind, "bot">;
-  moving: boolean;
+  rig: Exclude<AtelierRigKind, "bot">; facing: AtelierDirection; moving: boolean; typingAtDesk: boolean;
 }) {
   const coat = rig === "claude" ? "#D97757" : rig === "codex" ? "#4361EE" : rig === "agy" ? "#EDE6DA" : "#2A9D8F";
-  const trouser = rig === "agy" ? "#475569" : "#334155";
   const hair = rig === "claude" ? "#58392A" : rig === "codex" ? "#1E293B" : rig === "agy" ? "#3B332B" : "#283618";
   const accent = rig === "claude" ? "#F4A261" : rig === "codex" ? "#90E0EF" : rig === "agy" ? "#3186FF" : "#52B788";
+  const sideFlip = facing === "left";
 
   return (
-    <svg width="58" height="74" viewBox="0 0 58 74" aria-hidden="true" className={cn("overflow-visible", moving ? "atelier-walk-bob" : "atelier-breath-bob")}>
-      <ellipse cx="29" cy="70" rx="14" ry="3.5" fill="#0F172A" opacity="0.2" />
-      {/* Striding Legs */}
-      <g className={cn(moving && "atelier-leg-stride-l")}>
-        <rect x="21" y="48" width="6" height="17" rx="3" fill={trouser} />
-        <rect x="19" y="63" width="9" height="4.5" rx="2" fill="#1E293B" />
-      </g>
-      <g className={cn(moving && "atelier-leg-stride-r")}>
-        <rect x="31" y="48" width="6" height="17" rx="3" fill={trouser} />
-        <rect x="30" y="63" width="9" height="4.5" rx="2" fill="#1E293B" />
-      </g>
-      {/* Coat & Torso */}
-      <path d="M16 50 C17 34 22 30 29 30 C36 30 41 34 42 50 Z" fill={coat} />
-      <path d="M25 30 L29 37 L33 30" fill="none" stroke={accent} strokeWidth="2" strokeLinecap="round" />
-      {/* Swinging Arm Holding Warm Ceramic Coffee Mug */}
-      <g className={cn(moving && "atelier-arm-swing")}>
-        <path d="M39 34 Q45 40 43 46" fill="none" stroke={coat} strokeWidth="5" strokeLinecap="round" />
-        <rect x="40" y="42" width="9" height="8" rx="2" fill="#FAF5EF" stroke="#64748B" strokeWidth="1" />
-        <path d="M44 40 Q43 36 45 33" fill="none" stroke="#E2E8F0" strokeWidth="1.2" strokeLinecap="round" className="atelier-steam-rise" />
-      </g>
-      {/* Head, Accessories & Blinking Eyes */}
-      {rig === "codex" && <path d="M17 20 A12 11 0 0 1 41 20" fill="none" stroke="#334155" strokeWidth="3.2" strokeLinecap="round" />}
-      <circle cx="29" cy="19" r="10.5" fill="#F4D3B2" />
-      <path d="M18 18 C18 7 40 7 40 18 C37 13 31 12 27 14 C23 12 20 14 18 18 Z" fill={hair} />
-      <g className="atelier-eye-blink">
-        {rig === "claude" ? (
-          <g stroke="#4A3525" strokeWidth="1.4" fill="none"><circle cx="25.5" cy="19.5" r="3.1" /><circle cx="32.5" cy="19.5" r="3.1" /><line x1="28.6" y1="19.5" x2="29.4" y2="19.5" /></g>
-        ) : (
-          <><circle cx="25.5" cy="19.5" r="1.4" fill="#1E293B" /><circle cx="32.5" cy="19.5" r="1.4" fill="#1E293B" /></>
-        )}
-      </g>
-      <path d="M26.5 24 Q29 26 31.5 24" fill="none" stroke="#6B4F3B" strokeWidth="1.3" strokeLinecap="round" />
+    <svg width="46" height="54" viewBox="0 0 46 54" aria-hidden="true" className={cn("overflow-visible", moving ? "atelier-walk-bob" : "atelier-breath-bob", sideFlip && "-scale-x-100")}>
+      <ellipse cx="23" cy="49" rx="12" ry="4" fill="#0F172A" opacity="0.24" />
+      {moving && <circle cx="15" cy="49" r="3" fill="#E2E8F0" opacity="0.65" className="atelier-footstep-puff" />}
+      {/* Striding Feet */}
+      <rect x="16" y="37" width="5.5" height="11" rx="2.5" fill="#334155" className={cn(moving && "atelier-leg-stride-l")} />
+      <rect x="24.5" y="37" width="5.5" height="11" rx="2.5" fill="#334155" className={cn(moving && "atelier-leg-stride-r")} />
+      {/* Torso */}
+      <path d="M13 39 C14 26 18 23 23 23 C28 23 32 26 33 39 Z" fill={coat} stroke="#1E293B" strokeWidth="0.9" />
+      {facing === "up" ? (
+        <>
+          {/* Back-of-head & Studio Backpack when walking North */}
+          <rect x="17" y="26" width="12" height="10" rx="3" fill={accent} opacity="0.88" />
+          <circle cx="23" cy="14" r="9.5" fill={hair} />
+        </>
+      ) : facing === "down" ? (
+        <>
+          <path d="M19 23 L23 29 L27 23" fill="none" stroke={accent} strokeWidth="2" />
+          <circle cx="23" cy="14" r="9.5" fill="#F4D3B2" />
+          <path d="M13.5 13 C13.5 4 32.5 4 32.5 13 C29 9 17 9 13.5 13 Z" fill={hair} />
+          <g className="atelier-eye-blink">
+            <circle cx="20" cy="14.5" r="1.3" fill="#1E293B" /><circle cx="26" cy="14.5" r="1.3" fill="#1E293B" />
+          </g>
+          {typingAtDesk && (
+            <>
+              <ellipse cx="17" cy="36" rx="3" ry="2.2" fill="#F4D3B2" className="atelier-hand-type-l" />
+              <ellipse cx="29" cy="36" rx="3" ry="2.2" fill="#F4D3B2" className="atelier-hand-type-r" />
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          {/* 3/4 Profile Stride with Swinging Arm & Mug */}
+          <g className={cn(moving && "atelier-arm-swing")}>
+            <path d="M26 27 Q33 32 32 37" fill="none" stroke={coat} strokeWidth="4.5" strokeLinecap="round" />
+            <rect x="30" y="33" width="7" height="6.5" rx="1.5" fill="#FAF5EF" stroke="#64748B" strokeWidth="0.9" />
+          </g>
+          <circle cx="23" cy="14" r="9.5" fill="#F4D3B2" />
+          <path d="M13.5 14 C13.5 4 31.5 4 32 13 C27 9 18 10 13.5 14 Z" fill={hair} />
+          <circle cx="26.5" cy="14.5" r="1.4" fill="#1E293B" className="atelier-eye-blink" />
+        </>
+      )}
     </svg>
   );
 }
 
 export function AtelierLivingPromenadeLayer({
-  world,
-  loungeMembers,
-  selectedId,
-  rollCallActive,
-  recentGiftMemberId,
-  catPurring,
-  onPetCat,
-  onSelectMember,
-  onTeleportMember,
+  world, deskMembers, loungeMembers, selectedId, rollCallActive, recentGiftMemberId,
+  catPurring, onPetCat, onSelectMember, onTeleportMember,
 }: {
-  world: AtelierWorldState;
-  loungeMembers: readonly AtelierMember[];
-  selectedId: string | null;
-  rollCallActive: boolean;
-  recentGiftMemberId: string | null;
-  catPurring: boolean;
-  onPetCat: () => void;
-  onSelectMember: (member: AtelierMember) => void;
-  onTeleportMember: (member: AtelierMember) => void;
+  world: AtelierWorldState; deskMembers: readonly AtelierMember[]; loungeMembers: readonly AtelierMember[];
+  selectedId: string | null; rollCallActive: boolean; recentGiftMemberId: string | null;
+  catPurring: boolean; onPetCat: () => void;
+  onSelectMember: (member: AtelierMember) => void; onTeleportMember: (member: AtelierMember) => void;
 }) {
-  const memberById = new Map(loungeMembers.map((m) => [m.id, m]));
-  const cat = world.cat;
+  const memberById = new Map([...deskMembers, ...loungeMembers].map((m) => [m.id, m]));
+  const actorById = new Map([...world.deskActors, ...world.actors].map((a) => [a.memberId, a]));
+  const encounterLineByActor = new Map<string, string>();
+  for (const enc of world.socialEncounters) {
+    encounterLineByActor.set(enc.actorAId, enc.remainingMs > 2_900 ? enc.lineA : "");
+    encounterLineByActor.set(enc.actorBId, enc.remainingMs <= 2_900 ? enc.lineB : "");
+  }
 
+  const renderCitizen = (actor: AtelierRoamingActor, idx: number, isDeskRole: boolean) => {
+    const member = memberById.get(actor.memberId);
+    if (!member) return null;
+    const isBlocked = member.status === "blocked";
+    const isWorking = member.status === "working";
+    const atDeskTyping = isDeskRole && !actor.moving && actor.currentNode === actor.homeNode && (isWorking || Boolean(member.nativeBotId));
+    const giftedNow = recentGiftMemberId === member.id;
+    const socialLine = encounterLineByActor.get(member.id);
+    const bubble = giftedNow ? null : isBlocked ? `等待确认 · ${member.projectLabel}` : socialLine || (rollCallActive ? `${townZoneLabelForNode(actor.currentNode)} · ${member.projectLabel}` : actor.bubbleText);
+
+    return (
+      <button
+        key={member.id}
+        type="button"
+        data-testid={isDeskRole ? `atelier-desk-${member.id}` : `atelier-lounge-${member.id}`}
+        onClick={() => onSelectMember(member)}
+        onDoubleClick={() => onTeleportMember(member)}
+        style={{
+          left: `${actor.xPct.toFixed(2)}%`,
+          top: `${actor.yPct.toFixed(2)}%`,
+          zIndex: Math.round(actor.yPct) + (selectedId === member.id ? 25 : 5),
+          willChange: actor.moving ? "left, top" : undefined,
+        }}
+        className={cn(
+          "group pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-2xl p-1 text-start transition-[left,top] duration-150 ease-linear motion-reduce:transition-none",
+          SIMPLE_ROW_FOCUS,
+          selectedId === member.id && "ring-2 ring-accent bg-accent/15",
+        )}
+      >
+        {giftedNow && (
+          <span data-testid="atelier-espresso-toast" className="pointer-events-none absolute -top-9 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-warning/50 bg-panel px-2.5 py-0.5 text-[11px] font-semibold text-warning shadow-md">
+            <Sparkles size={11} aria-hidden="true" />
+            <span>+1 Espresso</span>
+          </span>
+        )}
+        {bubble && (
+          <span dir="auto" className={cn("pointer-events-none absolute left-1/2 z-20 max-w-[164px] -translate-x-1/2 truncate whitespace-nowrap rounded-xl border px-2 py-0.5 text-[11px] font-medium shadow-sm", idx % 2 === 0 ? "-top-7" : "-top-10", isBlocked ? "border-warning bg-panel text-warning" : "border-edge bg-panel/95 text-ink")}>
+            {bubble}
+          </span>
+        )}
+        {isBlocked && (
+          <span data-testid="atelier-service-bell" className="atelier-bell-ring pointer-events-none absolute -end-1 -top-1 z-20 flex size-5 items-center justify-center rounded-full bg-warning text-app shadow-sm">
+            <span aria-hidden="true" className="atelier-beacon-ping absolute inset-0 rounded-full bg-warning opacity-65" />
+            <AlertCircle size={12} aria-hidden="true" />
+          </span>
+        )}
+
+        <div className="atelier-actor-surface flex flex-col items-center transition-transform duration-150 group-hover:-translate-y-0.5 motion-reduce:transition-none">
+          {member.rig === "bot" && member.botProfile ? (
+            <div className={cn("relative flex flex-col items-center", actor.moving ? "atelier-walk-bob" : "atelier-breath-bob")}>
+              <BotAvatar bot={member.botProfile} size={38} state={isWorking ? "working" : isBlocked ? "alerting" : "happy"} animated />
+              <svg width="24" height="9" viewBox="0 0 24 9" aria-hidden="true" className="-mt-1">
+                <ellipse cx="8" cy="5" rx="3.5" ry="2" fill="#334155" className={cn(actor.moving && "atelier-leg-stride-l")} />
+                <ellipse cx="16" cy="5" rx="3.5" ry="2" fill="#334155" className={cn(actor.moving && "atelier-leg-stride-r")} />
+              </svg>
+            </div>
+          ) : (
+            <AtelierTownCitizenSvg rig={member.rig === "bot" ? "claude" : member.rig} facing={actor.facing} moving={actor.moving} typingAtDesk={atDeskTyping} />
+          )}
+
+          <span className="-mt-1 inline-flex max-w-[108px] items-center gap-1 rounded-full border border-hairline bg-panel/92 px-2 py-0.5 text-[11px] font-semibold text-ink shadow-2xs">
+            {member.rig !== "bot" ? <AgentBrandIcon program={member.rig} size={11} className="shrink-0" /> : isDeskRole ? <span className={cn("size-2 shrink-0 rounded-full", isBlocked ? "bg-warning" : "bg-success")} /> : <Coffee size={10} className="shrink-0 text-ink-secondary" aria-hidden="true" />}
+            <span dir="auto" className="truncate">{member.name}</span>
+          </span>
+        </div>
+      </button>
+    );
+  };
+
+  const cat = world.cat;
   return (
     <div data-testid="atelier-roaming-layer" className="pointer-events-none absolute inset-0 z-15 overflow-hidden">
-      {world.actors.map((actor, idx) => {
-        const member = memberById.get(actor.memberId);
-        if (!member) return null;
-        const selected = selectedId === member.id;
-        const giftedNow = recentGiftMemberId === member.id;
-        const bubble = giftedNow
-          ? "收到热浓缩 · 灵感满满"
-          : rollCallActive
-            ? `${member.projectLabel} · ${member.statusText}`
-            : actor.bubbleText;
+      {/* Animated SVG Social Conversation Links Between Conversing Citizens */}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" data-testid="atelier-social-links" className="pointer-events-none absolute inset-0 h-full w-full">
+        {world.socialEncounters.map((enc) => {
+          const a = actorById.get(enc.actorAId);
+          const b = actorById.get(enc.actorBId);
+          if (!a || !b) return null;
+          const mx = (a.xPct + b.xPct) / 2;
+          const my = Math.min(a.yPct, b.yPct) - 3.5;
+          return (
+            <path key={enc.id} d={`M ${a.xPct} ${a.yPct} Q ${mx} ${my} ${b.xPct} ${b.yPct}`} fill="none" stroke="#F59E0B" strokeWidth="0.45" strokeDasharray="1.2 1" className="atelier-chat-link" />
+          );
+        })}
+      </svg>
 
-        return (
-          <button
-            key={member.id}
-            type="button"
-            data-testid={`atelier-lounge-${member.id}`}
-            onClick={() => onSelectMember(member)}
-            onDoubleClick={() => onTeleportMember(member)}
-            style={{
-              left: `${actor.xPct.toFixed(2)}%`,
-              top: `${actor.yPct.toFixed(2)}%`,
-              zIndex: Math.round(actor.yPct),
-              willChange: actor.moving ? "left, top" : undefined,
-            }}
-            className={cn(
-              "group pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-2xl p-1 text-start transition-[left,top] duration-150 ease-linear motion-reduce:transition-none",
-              SIMPLE_ROW_FOCUS,
-              selected && "ring-2 ring-accent bg-accent/15",
-            )}
-          >
-            {giftedNow && (
-              <span data-testid="atelier-espresso-toast" className="pointer-events-none absolute -top-11 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-warning/50 bg-panel px-2.5 py-0.5 text-[11px] font-semibold text-warning shadow-md">
-                <Sparkles size={11} aria-hidden="true" />
-                <span>+1 Espresso</span>
-              </span>
-            )}
-            {bubble && !giftedNow && (
-              <span
-                dir="auto"
-                className={cn(
-                  "pointer-events-none absolute left-1/2 z-20 max-w-[148px] -translate-x-1/2 truncate whitespace-nowrap rounded-xl border border-edge bg-panel/95 px-2 py-0.5 text-[11px] font-medium text-ink shadow-sm",
-                  idx % 2 === 0 ? "-top-7" : "-top-10",
-                )}
-              >
-                {bubble}
-              </span>
-            )}
+      {world.deskActors.map((actor, idx) => renderCitizen(actor, idx, true))}
+      {world.actors.map((actor, idx) => renderCitizen(actor, idx + world.deskActors.length, false))}
 
-            {/* Inner Surface Carries Hover Lift & Directional Flip — Hit Box Never Shifts */}
-            <div className="atelier-actor-surface flex flex-col items-center transition-transform duration-150 group-hover:-translate-y-0.5 motion-reduce:transition-none">
-              <div className={cn("flex items-end justify-center", actor.facing === "left" && "-scale-x-100")}>
-                {member.rig === "bot" && member.botProfile ? (
-                  <div className={cn("relative flex flex-col items-center", actor.moving ? "atelier-walk-bob" : "atelier-breath-bob")}>
-                    <BotAvatar bot={member.botProfile} size={42} state="happy" animated />
-                    <svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true" className="-mt-1">
-                      <ellipse cx="9" cy="6" rx="4" ry="2.2" fill="#334155" className={cn(actor.moving && "atelier-leg-stride-l")} />
-                      <ellipse cx="17" cy="6" rx="4" ry="2.2" fill="#334155" className={cn(actor.moving && "atelier-leg-stride-r")} />
-                    </svg>
-                  </div>
-                ) : (
-                  <AtelierStandingCharacterSvg rig={member.rig === "bot" ? "claude" : member.rig} moving={actor.moving} />
-                )}
-              </div>
-
-              <span className="-mt-1 inline-flex max-w-[104px] items-center gap-1 rounded-full border border-hairline bg-panel/92 px-2 py-0.5 text-[11px] font-medium text-ink shadow-2xs">
-                {member.rig !== "bot" ? <AgentBrandIcon program={member.rig} size={11} className="shrink-0" /> : <Coffee size={10} className="shrink-0 text-ink-secondary" aria-hidden="true" />}
-                <span dir="auto" className="truncate">{member.name}</span>
-              </span>
-            </div>
-          </button>
-        );
-      })}
-
-      {/* Autonomous Roaming Studio Cat 橘猫阿斑 */}
+      {/* Roaming Town Cat 橘猫阿斑 */}
       <button
         type="button"
         data-testid="atelier-roaming-cat"
         onClick={onPetCat}
-        aria-label="轻抚巡游中的橘猫阿斑"
-        style={{
-          left: `${cat.xPct.toFixed(2)}%`,
-          top: `${cat.yPct.toFixed(2)}%`,
-          zIndex: Math.round(cat.yPct) + 1,
-          willChange: cat.moving ? "left, top" : undefined,
-        }}
-        className={cn(
-          "group pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-full p-1.5 transition-[left,top] duration-150 ease-linear motion-reduce:transition-none",
-          SIMPLE_ROW_FOCUS,
-        )}
+        aria-label="轻抚小镇橘猫阿斑"
+        style={{ left: `${cat.xPct.toFixed(2)}%`, top: `${cat.yPct.toFixed(2)}%`, zIndex: Math.round(cat.yPct) + 6 }}
+        className={cn("group pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 rounded-full p-1 transition-[left,top] duration-150 ease-linear motion-reduce:transition-none", SIMPLE_ROW_FOCUS)}
       >
         <div className="atelier-actor-surface relative flex flex-col items-center transition-transform duration-150 group-hover:-translate-y-0.5 motion-reduce:transition-none">
           {catPurring && (
-            <span className="pointer-events-none absolute -top-5 flex items-center gap-0.5 rounded-full bg-panel/90 px-1.5 py-0.5 text-[10.5px] font-semibold text-warning shadow-xs">
-              <Heart size={11} aria-hidden="true" />
+            <span className="pointer-events-none absolute -top-5 flex items-center gap-0.5 rounded-full bg-panel/92 px-1.5 py-0.5 text-[10px] font-semibold text-warning shadow-xs">
+              <Heart size={10} aria-hidden="true" />
               <span>呼噜</span>
             </span>
           )}
           <div className={cn(cat.facing === "left" && "-scale-x-100")}>
-            <svg width="54" height="34" viewBox="0 0 54 34" aria-hidden="true" className={cn("overflow-visible", cat.moving && "atelier-cat-walk")}>
-              <ellipse cx="27" cy="30" rx="16" ry="3" fill="#0F172A" opacity="0.2" />
-              {cat.moving ? (
-                <>
-                  <line x1="19" y1="22" x2="17" y2="29" stroke="#C86D2D" strokeWidth="3" strokeLinecap="round" className="atelier-leg-stride-l" />
-                  <line x1="24" y1="22" x2="25" y2="29" stroke="#E78A3E" strokeWidth="3" strokeLinecap="round" className="atelier-leg-stride-r" />
-                  <line x1="32" y1="22" x2="31" y2="29" stroke="#C86D2D" strokeWidth="3" strokeLinecap="round" className="atelier-leg-stride-r" />
-                  <line x1="36" y1="22" x2="38" y2="29" stroke="#E78A3E" strokeWidth="3" strokeLinecap="round" className="atelier-leg-stride-l" />
-                  <ellipse cx="28" cy="18" rx="12" ry="6.5" fill="#E78A3E" />
-                  <circle cx="40" cy="14" r="5.8" fill="#F09A4F" />
-                  <polygon points="36,10 38,5 41,9" fill="#E78A3E" /><polygon points="41,9 45,5 45,10" fill="#E78A3E" />
-                  <circle cx="42" cy="13.5" r="1.1" fill="#432818" />
-                  <path d="M16 17 Q9 10 12 4" fill="none" stroke="#E78A3E" strokeWidth="3.2" strokeLinecap="round" className="atelier-cat-tail" />
-                </>
-              ) : (
-                <>
-                  <ellipse cx="26" cy="22" rx="13.5" ry="7" fill="#E78A3E" />
-                  <path d="M21 16 L23 20 M27 15 L28 20 M32 16 L31 20" stroke="#B45309" strokeWidth="1.5" strokeLinecap="round" />
-                  <circle cx="16" cy="19" r="5.8" fill="#F09A4F" />
-                  <polygon points="11,15 13,9 17,14" fill="#E78A3E" /><polygon points="17,14 21,9 22,15" fill="#E78A3E" />
-                  <path d="M13.5 19 Q15 20.5 16.5 19" fill="none" stroke="#5C3415" strokeWidth="1.3" strokeLinecap="round" />
-                  <path d="M38 22 Q46 15 43 9" fill="none" stroke="#E78A3E" strokeWidth="3.2" strokeLinecap="round" className="atelier-cat-tail" />
-                </>
-              )}
-              {cat.sleeping && !cat.moving && !catPurring && (
-                <text x="20" y="9" fill="#94A3B8" fontSize="8.5" fontWeight="600" className="atelier-float-note">zZ</text>
-              )}
+            <svg width="46" height="30" viewBox="0 0 54 34" aria-hidden="true" className={cn("overflow-visible", cat.moving && "atelier-cat-walk")}>
+              <ellipse cx="27" cy="30" rx="14" ry="3" fill="#0F172A" opacity="0.22" />
+              <ellipse cx="27" cy="20" rx="12" ry="6.5" fill="#E78A3E" />
+              <circle cx={cat.moving ? "39" : "16"} cy="16" r="5.5" fill="#F09A4F" />
+              <path d={cat.moving ? "M15 19 Q8 12 11 5" : "M38 21 Q45 15 42 9"} fill="none" stroke="#E78A3E" strokeWidth="3.2" strokeLinecap="round" className="atelier-cat-tail" />
+              {cat.sleeping && !cat.moving && !catPurring && <text x="20" y="9" fill="#FFFBEB" fontSize="8.5" fontWeight="600" className="atelier-float-note">zZ</text>}
             </svg>
           </div>
         </div>

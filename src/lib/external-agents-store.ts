@@ -349,7 +349,16 @@ function readInitialDockOpen(): boolean {
 let botsSubFilter: BotsSubFilter = "bots";
 let externalDockOpen: boolean = readInitialDockOpen();
 let externalDockOverlayOpen = false;
-let agentAtelierOpen = false;
+function readInitialAtelierOpen(): boolean {
+  try {
+    if (typeof window !== "undefined" && window.location) {
+      const params = new URLSearchParams(window.location.search);
+      return params.get("atelier") === "1" || window.location.hash === "#atelier";
+    }
+  } catch { /* ignore */ }
+  return false;
+}
+let agentAtelierOpen = readInitialAtelierOpen();
 let externalDockTab: ExternalDockTab = "agy";
 let externalDockTabChosenByUser = false;
 let initialDockTabAutoPicked = false;

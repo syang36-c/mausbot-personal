@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, Bell, Building2, CloudRain, Coffee, Moon, Plus, Sparkles, Sun, Sunrise, Sunset, X } from "lucide-react";
+import { ArrowUpRight, Bell, Building2, ChevronDown, ChevronUp, CloudRain, Coffee, MapPin, Moon, Plus, Radio, Sparkles, Sun, Sunrise, Sunset, X } from "lucide-react";
 import { BotAvatar } from "@/components/Avatar";
 import { AgentBrandIcon, resolveAgentBrand } from "@/components/herdr/AgentBrandIcon";
 import {
   AtelierLivingPromenadeLayer,
+  townZoneLabelForNode,
   useAtelierWorldSimulation,
   useReducedMotionPreference,
 } from "@/components/herdr/AtelierLivingWorld";
 import {
-  AtelierArchitecturalBackdrop, AtelierDeskUnit, AtelierEspressoLounge, AtelierWallTelemetry,
+  AtelierArchitecturalBackdrop, AtelierWallTelemetry,
   espressoCupsForMember, formatAtelierTokens, resolveAtelierAtmosphere,
   type AtelierAtmosphereMode, type AtelierMember, type AtelierRigKind,
 } from "@/components/herdr/AtelierSceneArt";
@@ -69,9 +70,9 @@ export function buildAtelierRoster(
     const busy = Boolean(chiefBot.busy);
     const waitingOnUser = chiefBot.activity === "waiting-on-you";
     deskMembers.push({
-      id: `bot:${chiefBot.id}`, name: chiefBot.name, roleLabel: "工坊主理 · Chief Bot", projectLabel: "全局统筹",
+      id: `bot:${chiefBot.id}`, name: chiefBot.name, roleLabel: "小镇主理 · Chief Bot", projectLabel: "全局统筹",
       status: waitingOnUser ? "blocked" : busy ? "working" : "idle",
-      statusText: waitingOnUser ? "等待你的确认" : busy ? "正在协同调度任务" : "坐镇主工位待命",
+      statusText: waitingOnUser ? "等待你的确认" : busy ? "正在协同调度任务" : "坐镇主理中枢署",
       rig: "bot", botProfile: chiefBot, zone: "desk", nativeBotId: chiefBot.id,
     });
   }
@@ -83,7 +84,7 @@ export function buildAtelierRoster(
     const member: AtelierMember = {
       id: `bot:${bot.id}`, name: bot.name, roleLabel: "MausBot", projectLabel: bot.name,
       status: waitingOnUser ? "blocked" : busy ? "working" : "idle",
-      statusText: waitingOnUser ? "等待确认" : busy ? "正在执行任务" : "端着热美式漫步中",
+      statusText: waitingOnUser ? "等待确认" : busy ? "正在执行任务" : "在小镇漫步休整",
       rig: "bot", botProfile: bot, zone: busy || waitingOnUser ? "desk" : "lounge", nativeBotId: bot.id,
     };
     if (member.zone === "desk") deskMembers.push(member);
@@ -133,7 +134,7 @@ export function buildAtelierRoster(
       id: `ext:${agent.id}`, name: cleanExternalAgentTitle(agent), roleLabel: roleLabelForRig(rig),
       projectLabel: sp?.name || projectFolderForAgent(agent) || (agent.source === "agy-desktop" ? "一次性会话" : "未分组会话"),
       status: agent.attention === "error" ? "error" : agent.attention === "done" ? "done" : "idle",
-      statusText: "端着手冲在工坊漫步", rig,
+      statusText: "在小镇广场与咖啡露台漫步", rig,
       tokensUsed: agent.tokensUsed, cwd: sp?.cwd ?? agent.cwd, machine: sp?.machine ?? agent.machine,
       zone: "lounge", externalAgentId: agent.id, spaceId: agent.source === "herdr" ? sp?.id : undefined,
     });
@@ -236,6 +237,7 @@ export function AgentAtelierPage({
   const [giftedEspresso, setGiftedEspresso] = useState<Record<string, number>>(initialGiftedEspresso);
   const [recentGiftMemberId, setRecentGiftMemberId] = useState<string | null>(null);
   const [rollCallActive, setRollCallActive] = useState<boolean>(false);
+  const [feedCollapsed, setFeedCollapsed] = useState<boolean>(false);
   const [now, setNow] = useState<Date>(() => new Date());
 
   useEffect(() => {
@@ -247,11 +249,8 @@ export function AgentAtelierPage({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
-      if (resolveAtelierEscapeAction(selectedId) === "close-dossier") {
-        setSelectedId(null);
-      } else {
-        onClose();
-      }
+      if (resolveAtelierEscapeAction(selectedId) === "close-dossier") setSelectedId(null);
+      else onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -285,9 +284,11 @@ export function AgentAtelierPage({
     reducedMotion,
   });
 
-  const selectedMember = useMemo(
-    () => [...roster.deskMembers, ...roster.loungeMembers].find((m) => m.id === selectedId) ?? null,
-    [roster.deskMembers, roster.loungeMembers, selectedId],
+  const allMembers = useMemo(() => [...roster.deskMembers, ...roster.loungeMembers], [roster.deskMembers, roster.loungeMembers]);
+  const selectedMember = useMemo(() => allMembers.find((m) => m.id === selectedId) ?? null, [allMembers, selectedId]);
+  const selectedActor = useMemo(
+    () => [...world.deskActors, ...world.actors].find((a) => a.memberId === selectedId) ?? null,
+    [world.deskActors, world.actors, selectedId],
   );
 
   const handlePetCat = () => { setCatPets((prev) => stepCatPets(prev)); setCatPurring(true); };
@@ -304,20 +305,19 @@ export function AgentAtelierPage({
       data-skin={darkInterior ? "midnight" : undefined}
       className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink select-none"
     >
-      <AtelierArchitecturalBackdrop atmosphere={resolvedAtmosphere} now={now} />
-
-      <header className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-hairline/60 bg-panel/85 px-5 py-2 backdrop-blur-md">
+      {/* Top Full-Bleed Glass Town Toolbar */}
+      <header className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-hairline/60 bg-panel/88 px-5 py-2 backdrop-blur-md">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
             <Building2 size={16} aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h1 className="truncate text-[14px] font-semibold text-ink">Maus工坊 · Agent Atelier</h1>
-            <p className="truncate text-[12px] text-ink-secondary tabular-nums">{roster.deskMembers.length} 在岗 · {roster.loungeMembers.length} 漫步小憩</p>
+            <h1 className="truncate text-[14px] font-semibold text-ink">Maus工坊 · 智能体小镇</h1>
+            <p className="truncate text-[12px] text-ink-secondary tabular-nums">{roster.deskMembers.length} 专注研发 · {roster.loungeMembers.length} 漫步休整</p>
           </div>
         </div>
 
-        <div role="group" aria-label="工坊天色氛围" className="flex items-center gap-0.5 rounded-xl border border-hairline bg-raised/70 p-0.5">
+        <div role="group" aria-label="小镇天色氛围" className="flex items-center gap-0.5 rounded-xl border border-hairline bg-raised/70 p-0.5">
           {ATMOSPHERE_OPTIONS.map(({ id, label, Icon }) => {
             const active = atmosphereMode === id;
             return (
@@ -368,113 +368,136 @@ export function AgentAtelierPage({
         </div>
       </header>
 
-      <AtelierWallTelemetry
-        atmosphere={resolvedAtmosphere}
-        now={now}
-        workingCount={roster.workingCount}
-        blockedCount={roster.blockedCount}
-        loungeCount={roster.loungeMembers.length}
-        errorCount={roster.errorCount}
-        mvp={roster.mvp}
-        onSelectMvp={(m) => setSelectedId(m.id)}
-      />
+      {/* 1:1 Shared Coordinate World Stage (SVG Campus Map + 2D Graph Walking Citizens + HUD Overlays) */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <AtelierArchitecturalBackdrop atmosphere={resolvedAtmosphere} now={now} />
 
-      {/* Autonomous Roaming Agents & Studio Cat Promenade Across Mid-Floor */}
-      <AtelierLivingPromenadeLayer
-        world={world}
-        loungeMembers={roster.loungeMembers}
-        selectedId={selectedId}
-        rollCallActive={rollCallActive}
-        recentGiftMemberId={recentGiftMemberId}
-        catPurring={catPurring}
-        onPetCat={handlePetCat}
-        onSelectMember={(m) => setSelectedId((prev) => (prev === m.id ? null : m.id))}
-        onTeleportMember={handleTeleport}
-      />
-
-      {selectedMember && (
-        <section
-          aria-label="工位详情卡"
-          data-testid="atelier-dossier-card"
-          className="absolute start-6 bottom-12 z-30 flex w-[440px] max-w-[calc(100%-3rem)] flex-col gap-2.5 rounded-2xl border border-edge bg-panel/92 p-3.5 shadow-2xl backdrop-blur-md md:bottom-[256px]"
-        >
-          <div className="flex items-start justify-between gap-2.5">
-            <div className="flex min-w-0 items-center gap-2.5">
-              {selectedMember.rig === "bot" && selectedMember.botProfile ? (
-                <BotAvatar bot={selectedMember.botProfile} size={38} state={selectedMember.status === "working" ? "working" : "happy"} animated />
-              ) : (
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-raised">
-                  <AgentBrandIcon program={selectedMember.rig} size={20} />
-                </span>
-              )}
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span dir="auto" className="truncate text-[13.5px] font-semibold text-ink">{selectedMember.name}</span>
-                  <span className="rounded-full bg-raised px-2 py-0.5 text-[11px] font-medium text-ink-secondary">{selectedMember.roleLabel}</span>
-                </div>
-                <p dir="auto" className="mt-0.5 truncate text-[12px] text-ink-secondary">
-                  {selectedMember.projectLabel} · {selectedMember.statusText}
-                </p>
-              </div>
-            </div>
-            <button type="button" onClick={() => setSelectedId(null)} aria-label="关闭详情卡" className="flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-tertiary hover:bg-raised hover:text-ink">
-              <X size={14} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 border-t border-hairline/70 pt-2">
-            <span className="text-[11.5px] font-medium text-ink-secondary tabular-nums">
-              {formatAtelierTokens(selectedMember.tokensUsed)} · 已喝 {espressoCupsForMember(selectedMember.tokensUsed, giftedEspresso[selectedMember.id] ?? 0)} 杯浓缩
-            </span>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="atelier-gift-espresso-btn"
-                onClick={() => handleGiftEspresso(selectedMember.id)}
-                className={cn("inline-flex h-7 items-center gap-1 rounded-lg border border-hairline bg-raised px-2.5 text-[12px] font-medium text-ink transition-colors motion-reduce:transition-none hover:bg-card", SIMPLE_ROW_FOCUS)}
-              >
-                <Coffee size={13} aria-hidden="true" />
-                <span>递一杯浓缩</span>
-              </button>
-              <button
-                type="button"
-                data-testid="atelier-teleport-btn"
-                onClick={() => handleTeleport(selectedMember)}
-                className={cn("inline-flex h-7 items-center gap-1 rounded-lg bg-accent px-2.5 text-[12px] font-medium text-accent-ink transition-opacity motion-reduce:transition-none hover:opacity-90", SIMPLE_ROW_FOCUS)}
-              >
-                <span>进入工作台</span>
-                <ArrowUpRight size={13} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      <div className="relative z-20 mt-auto flex w-full items-end justify-between gap-5 overflow-x-auto px-6 pb-4 pt-2 [scrollbar-width:thin]">
-        <div data-testid="atelier-desks-floor" className="flex min-w-0 flex-1 items-end gap-3.5">
-          {roster.deskMembers.map((member, idx) => (
-            <AtelierDeskUnit
-              key={member.id}
-              member={member}
-              deskIndex={idx}
-              selected={selectedId === member.id}
-              giftedCups={giftedEspresso[member.id] ?? 0}
-              giftedNow={recentGiftMemberId === member.id}
-              rollCallActive={rollCallActive}
-              darkInterior={darkInterior}
-              onSelect={() => setSelectedId((prev) => (prev === member.id ? null : member.id))}
-              onTeleport={() => handleTeleport(member)}
-            />
-          ))}
-        </div>
-
-        <AtelierEspressoLounge
+        <AtelierWallTelemetry
+          atmosphere={resolvedAtmosphere}
+          now={now}
+          workingCount={roster.workingCount}
+          blockedCount={roster.blockedCount}
           loungeCount={roster.loungeMembers.length}
-          roamingCount={world.actors.length}
+          errorCount={roster.errorCount}
+          mvp={roster.mvp}
           catPets={catPets}
           catPurring={catPurring}
           onPetCat={handlePetCat}
+          onSelectMvp={(m) => setSelectedId(m.id)}
         />
+
+        <AtelierLivingPromenadeLayer
+          world={world}
+          deskMembers={roster.deskMembers}
+          loungeMembers={roster.loungeMembers}
+          selectedId={selectedId}
+          rollCallActive={rollCallActive}
+          recentGiftMemberId={recentGiftMemberId}
+          catPurring={catPurring}
+          onPetCat={handlePetCat}
+          onSelectMember={(m) => setSelectedId((prev) => (prev === m.id ? null : m.id))}
+          onTeleportMember={handleTeleport}
+        />
+
+        {/* Bottom-Left Floating Citizen Dossier Card */}
+        {selectedMember && (
+          <section
+            aria-label="小镇居民详情卡"
+            data-testid="atelier-dossier-card"
+            className="absolute start-5 bottom-5 z-30 flex w-[440px] max-w-[calc(100%-2.5rem)] flex-col gap-2.5 rounded-2xl border border-edge bg-panel/92 p-3.5 shadow-2xl backdrop-blur-md"
+          >
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                {selectedMember.rig === "bot" && selectedMember.botProfile ? (
+                  <BotAvatar bot={selectedMember.botProfile} size={38} state={selectedMember.status === "working" ? "working" : "happy"} animated />
+                ) : (
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-raised">
+                    <AgentBrandIcon program={selectedMember.rig} size={20} />
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span dir="auto" className="truncate text-[13.5px] font-semibold text-ink">{selectedMember.name}</span>
+                    <span className="rounded-full bg-raised px-2 py-0.5 text-[11px] font-medium text-ink-secondary">{selectedMember.roleLabel}</span>
+                  </div>
+                  <p dir="auto" className="mt-0.5 flex items-center gap-1 truncate text-[12px] text-ink-secondary">
+                    <MapPin size={12} className="shrink-0 text-accent" aria-hidden="true" />
+                    <span>所在位置：{selectedActor ? townZoneLabelForNode(selectedActor.currentNode) : "梧桐中心广场"} · {selectedActor?.activityText ?? selectedMember.statusText}</span>
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setSelectedId(null)} aria-label="关闭详情卡" className="flex size-6 shrink-0 items-center justify-center rounded-lg text-ink-tertiary hover:bg-raised hover:text-ink">
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 border-t border-hairline/70 pt-2">
+              <span className="text-[11.5px] font-medium text-ink-secondary tabular-nums">
+                {formatAtelierTokens(selectedMember.tokensUsed)} · 已喝 {espressoCupsForMember(selectedMember.tokensUsed, giftedEspresso[selectedMember.id] ?? 0)} 杯浓缩
+              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="atelier-gift-espresso-btn"
+                  onClick={() => handleGiftEspresso(selectedMember.id)}
+                  className={cn("inline-flex h-7 items-center gap-1 rounded-lg border border-hairline bg-raised px-2.5 text-[12px] font-medium text-ink transition-colors motion-reduce:transition-none hover:bg-card", SIMPLE_ROW_FOCUS)}
+                >
+                  <Coffee size={13} aria-hidden="true" />
+                  <span>递一杯浓缩</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="atelier-teleport-btn"
+                  onClick={() => handleTeleport(selectedMember)}
+                  className={cn("inline-flex h-7 items-center gap-1 rounded-lg bg-accent px-2.5 text-[12px] font-medium text-accent-ink transition-opacity motion-reduce:transition-none hover:opacity-90", SIMPLE_ROW_FOCUS)}
+                >
+                  <span>进入工作台</span>
+                  <ArrowUpRight size={13} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Bottom-Right Collapsible AI Town Live Activity Feed (小镇实况动态) */}
+        <aside
+          aria-label="小镇实况动态"
+          data-testid="atelier-town-feed"
+          className="absolute end-5 bottom-5 z-30 flex w-[312px] max-w-[calc(100%-2.5rem)] flex-col rounded-2xl border border-edge bg-panel/90 shadow-xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            aria-expanded={!feedCollapsed}
+            onClick={() => setFeedCollapsed((prev) => !prev)}
+            className={cn("flex items-center justify-between gap-2 px-3.5 py-2 text-start", SIMPLE_ROW_FOCUS)}
+          >
+            <span className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
+              <Radio size={13} className="text-success" aria-hidden="true" />
+              <span>小镇实况动态</span>
+              {world.socialEncounters.length > 0 && (
+                <span className="rounded-full bg-warning/15 px-1.5 py-0.5 text-[10.5px] font-medium text-warning">
+                  {world.socialEncounters.length} 场对话中
+                </span>
+              )}
+            </span>
+            {feedCollapsed ? <ChevronUp size={14} className="text-ink-tertiary" aria-hidden="true" /> : <ChevronDown size={14} className="text-ink-tertiary" aria-hidden="true" />}
+          </button>
+          {!feedCollapsed && (
+            <div className="flex flex-col gap-1 border-t border-hairline/60 px-2.5 py-2">
+              {world.townEvents.slice(0, 4).map((ev) => (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => setSelectedId(ev.actorId)}
+                  className={cn("flex flex-col rounded-xl px-2 py-1 text-start transition-colors hover:bg-raised", SIMPLE_ROW_FOCUS)}
+                >
+                  <span dir="auto" className="line-clamp-1 text-[11.5px] font-medium text-ink">{ev.text}</span>
+                  <span className="text-[10.5px] text-ink-tertiary">{ev.zoneLabel}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </aside>
       </div>
     </main>
   );
