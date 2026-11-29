@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { codeUntil, lastSeen } from "../lib/pairing-time";
-import { canPairDevices, pairingBlockedReason, phoneSecretNote, sameWifiOnlyLink, ServerPairingCard, shownDevices } from "./ServerPairingCard";
+import { canPairDevices, computerLink, pairingBlockedReason, phoneSecretNote, sameWifiOnlyLink, ServerPairingCard, shownDevices } from "./ServerPairingCard";
 
 describe("pairing devices from a hosted server's settings", () => {
   it("is offered to the owner on the box and to admin sessions, never to chat-only sessions", () => {
@@ -115,5 +115,13 @@ describe("pairing devices from a hosted server's settings", () => {
     expect(sameWifiOnlyLink("http://bots.example.com/pair#code=ABCD-EFGH-IJKL")).toBe(false);
     expect(sameWifiOnlyLink(null)).toBe(false);
     expect(sameWifiOnlyLink("not a link")).toBe(false);
+  });
+
+  it("builds a clean /pair link and pairPageUrl for an HTTPS custom domain computer pairing offer", () => {
+    expect(computerLink({ url: null, code: "ABCD-EFGH-IJKL" }, "https://bot.zhigroup.net/")).toEqual({
+      link: "https://bot.zhigroup.net/pair#code=ABCD-EFGH-IJKL",
+      address: "https://bot.zhigroup.net",
+      pairPageUrl: "https://bot.zhigroup.net/pair",
+    });
   });
 });

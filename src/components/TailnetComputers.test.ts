@@ -7,6 +7,7 @@ import type { CompanionBridge } from "../lib/companion-types";
 import type { CompanionState, PhoneSetupController } from "./PhoneSetupFlow";
 
 vi.mock("@/state/store", () => ({ useStore: () => ({ state: { config: {} } }) }));
+vi.mock("@/state/api", () => ({ api: async () => ({ publicUrl: null }) }));
 vi.mock("./PhonesList", () => ({ PhonesList: () => null }));
 vi.mock("./ServerPairingCard", async () => {
   const { createElement: h } = await import("react");
@@ -15,7 +16,7 @@ vi.mock("./ServerPairingCard", async () => {
 vi.mock("../lib/session", async (original) => ({ ...await original<typeof import("../lib/session")>(), readSessionState: async () => ({ kind: "loopback" }) }));
 
 const { deriveTailscalePairingStatus } = await import("./PhoneDevicesSection");
-const { TailnetComputers, tailnetShareLine } = await import("./TailnetComputers");
+const { normalizeHttpsPublicOrigin, TailnetComputers, tailnetShareLine } = await import("./TailnetComputers");
 
 const controller = { busy: false, accountBusy: false, act: async () => {} } as unknown as PhoneSetupController;
 const tailscale = (on: boolean, computers = false) => (on ? { on: true, since: 1, name: "macmini.tail1234.ts.net", computers } : { on: false, since: null });
@@ -115,5 +116,50 @@ describe("the switch", () => {
     host.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
     await vi.waitFor(() => expect(calls).toEqual(["computers:true"]));
     flushSync(() => root.unmount());
+  });
+});
+
+describe("HTTPS custom domain / Cloudflare Tunnel remote computer pairing", () => {
+  it("normalizes non-loopback https origins and rejects http or loopback urls", () => {
+    expect(normalizeHttpsPublicOrigin("https://bot.zhigroup.net/")).toBe("https://bot.zhigroup.net");
+    expect(normalizeHttpsPublicOrigin("https://bot.zhigroup.net/pair")).toBe("https://bot.zhigroup.net");
+    expect(normalizeHttpsPublicOrigin("http://bot.zhigroup.net")).toBeNull();
+    expect(normalizeHttpsPublicOrigin("https://localhost:8799")).toBeNull();
+    expect(normalizeHttpsPublicOrigin("https://127.0.0.1:8799")).toBeNull();
+    expect(normalizeHttpsPublicOrigin(null)).toBeNull();
+  });
+
+  it("renders HTTPS domain card and single ServerPairingCard when Tailscale computer share is off, and never renders two ServerPairingCards when Tailscale is on", () => {
+    const tunnelOnlyState = { routes: { tailscale: tailscale(false) } } as CompanionState;
+    const tunnelHtml = renderToStaticMarkup(
+      createElement(TailnetComputers, {
+        c: controller,
+        blocked: null,
+        simple: true,
+        state: tunnelOnlyState,
+        status: deriveTailscalePairingStatus(tunnelOnlyState),
+        initialPublicUrl: "https://bot.zhigroup.net",
+      }),
+    ).replaceAll("&#x27;", "'");
+
+    expect(tunnelHtml).toContain('data-https-remote-domain="https://bot.zhigroup.net"');
+    expect(tunnelHtml).toContain("https://bot.zhigroup.net/?atelier=1");
+    expect(tunnelHtml).toContain('data-pairing-card="computer"');
+    expect(tunnelHtml).toContain('data-address="https://bot.zhigroup.net"');
+    expect(tunnelHtml.match(/data-pairing-card=/g)?.length).toBe(1);
+
+    const bothActiveState = { routes: { tailscale: tailscale(true, true) }, tailnetShare: shared } as CompanionState;
+    const bothHtml = renderToStaticMarkup(
+      createElement(TailnetComputers, {
+        c: controller,
+        blocked: null,
+        simple: true,
+        state: bothActiveState,
+        status: deriveTailscalePairingStatus(bothActiveState),
+        initialPublicUrl: "https://bot.zhigroup.net",
+      }),
+    );
+    expect(bothHtml.match(/data-pairing-card=/g)?.length).toBe(1);
+    expect(bothHtml).toContain('data-address="http://macmini.tail1234.ts.net:8799"');
   });
 });

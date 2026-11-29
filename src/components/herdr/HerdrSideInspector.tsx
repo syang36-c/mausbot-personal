@@ -68,6 +68,17 @@ export function joinWorkspaceAbsolutePath(rootPath: string, relPath: string, mac
     : `${root.replace(/\/+$/, "")}/${rel.replace(/\\/g, "/").replace(/^\/+/, "")}`;
 }
 
+/** True only on the host machine itself (desktop shell or loopback browser), never on a remote computer's browser. */
+export function canRevealOnHostClient(
+  loc: { hostname?: string } | undefined = typeof window !== "undefined" ? window.location : undefined,
+  ogb: { ownPage?: boolean; remoteClient?: { active?: boolean } } | undefined =
+    typeof window !== "undefined" ? window.ogb : undefined,
+): boolean {
+  if (ogb?.remoteClient?.active) return false;
+  if (ogb?.ownPage) return true;
+  return /^(?:localhost|127\.|\[::1\]|::1$|0:0:0:0:0:0:0:1$)/i.test((loc?.hostname ?? "").trim());
+}
+
 export function normalizeFileEntries(raw: unknown, parentPath: string): HerdrFileEntry[] {
   const recObj = raw && typeof raw === "object" ? (raw as Partial<HerdrDirectoryResponse> & { files?: unknown }) : undefined;
   const list = Array.isArray(raw) ? raw : Array.isArray(recObj?.entries) ? recObj.entries : Array.isArray(recObj?.files) ? recObj.files : [];
@@ -442,11 +453,15 @@ export function HerdrSideInspector({
             <Copy size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
             <span>复制绝对路径</span>
           </button>
-          <div role="separator" className="my-1 border-t border-hairline/60" />
-          <button type="button" role="menuitem" onClick={() => void handleRevealInExplorer(ctxMenu.relPath)} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
-            <FolderOpen size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-            <span>在文件资源管理器中打开</span>
-          </button>
+          {canRevealOnHostClient() && (
+            <>
+              <div role="separator" className="my-1 border-t border-hairline/60" />
+              <button type="button" role="menuitem" onClick={() => void handleRevealInExplorer(ctxMenu.relPath)} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
+                <FolderOpen size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+                <span>在文件资源管理器中打开</span>
+              </button>
+            </>
+          )}
         </div>,
         document.body,
       )}

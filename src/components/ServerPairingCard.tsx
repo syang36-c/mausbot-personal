@@ -72,12 +72,14 @@ export function sameWifiOnlyLink(url: string | null): boolean {
   }
 }
 
-/** The link another computer pastes into Connect to another computer, and the address it names: the server's own link, else one made from the shared address. */
-export function computerLink(offer: Pick<PairingOffer, "url" | "code">, address: string | null): { link: string; address: string } | null {
-  const link = offer.url ?? (address ? `${address}/pair#code=${offer.code}` : null);
+/** The link another computer pastes into Connect to another computer (or opens directly in a browser), and the address it names. */
+export function computerLink(offer: Pick<PairingOffer, "url" | "code">, address: string | null): { link: string; address: string; pairPageUrl: string } | null {
+  const trimmed = address ? address.replace(/\/+$/, "") : null;
+  const link = offer.url ?? (trimmed ? `${trimmed}/pair#code=${offer.code}` : null);
   if (!link) return null;
   try {
-    return { link, address: new URL(link).origin };
+    const parsed = new URL(link);
+    return { link, address: parsed.origin, pairPageUrl: `${parsed.origin}/pair` };
   } catch {
     return null;
   }
@@ -230,7 +232,9 @@ export function ServerPairingCard({ initialSession = null, initialPairingCodes =
               {forOtherComputer && (
                 <div className="flex flex-col gap-1">
                   <div className="text-[12px] leading-4 text-ink-secondary">{t("devices.computers.address")}</div>
-                  <div className="select-text break-all text-[14px] leading-5 text-ink" data-pairing-address="">{forOtherComputer.address}</div>
+                  <div className="select-text break-all text-[14px] leading-5 text-ink" data-pairing-address="">
+                    {forOtherComputer.address.startsWith("https://") ? forOtherComputer.pairPageUrl : forOtherComputer.address}
+                  </div>
                 </div>
               )}
               <div className="flex flex-col gap-1">

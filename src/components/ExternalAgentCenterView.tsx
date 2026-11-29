@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Check, FolderTree, GitBranch, Menu, MessageSquarePlus, RefreshCw, X } from "lucide-react";
 import { AgentBrandIcon, AgentStatusRing, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { HerdrDocumentViewer, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
-import { HerdrSideInspector, type HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
+import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { HerdrSplitStage } from "@/components/herdr/HerdrSplitStage";
 import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
 import { ExternalDockToggleButton } from "@/components/herdr/ExternalDockToggleButton";
@@ -630,7 +630,7 @@ export function ExternalAgentCenterView({
           onToggleInspector={(mode) => setInspectorMode((m) => (m === mode ? null : mode))}
           onAdopt={() => void handleAdopt()}
           onRenameSpace={handleRenameSpace}
-          onRevealSpace={handleRevealSpace}
+          onRevealSpace={canRevealOnHostClient() ? handleRevealSpace : undefined}
           onDeleteSpace={handleDeleteSpace}
         />
 

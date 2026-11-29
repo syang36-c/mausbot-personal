@@ -178,14 +178,15 @@ export function requestOrigin(req: IncomingMessage): string | null {
   const host = headerValue(req.headers.host)?.trim();
   if (!host) return null;
   const forwarded = headerValue(req.headers["x-forwarded-proto"])?.split(",")[0]?.trim().toLowerCase();
-  const proto = forwarded === "https" || forwarded === "http" ? forwarded : "http";
+  const cfScheme = !forwarded ? headerValue(req.headers["cf-visitor"])?.match(/"scheme"\s*:\s*"(https|http)"/i)?.[1]?.toLowerCase() : undefined;
+  const proto = forwarded === "https" || forwarded === "http" ? forwarded : cfScheme === "https" || cfScheme === "http" ? cfScheme : "http";
   return `${proto}://${host.toLowerCase()}`;
 }
 
 /** Every header a reverse proxy uses to name its client, so one that sets only X-Real-IP is still not loopback. */
 export const PROXY_HEADERS = [
   "x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "forwarded",
-  "x-real-ip", "cf-connecting-ip", "true-client-ip", "x-client-ip",
+  "x-real-ip", "cf-connecting-ip", "cf-visitor", "true-client-ip", "x-client-ip",
 ] as const;
 
 /** Security: loopback trust rests on the Host header, which any client writes, so a request is remote (never the owner)
@@ -654,6 +655,8 @@ function mutatingPublicRoute(method: string, path: string): boolean {
   if (/^\/api\/bots\/[\w-]+\/browser\/(?:stream|desktop)$/.test(path)) return true;
   // Shows the bots' USB phone: a WebSocket upgrade is a GET that a local process could send without an Origin.
   if (/^\/api\/usb-phones\/[^/]+\/stream$/.test(path)) return true;
+  // Drives an external agent's terminal: a WebSocket upgrade is a GET, but what it carries is interactive PTY input.
+  if (/^\/api\/external-agents\/[^/]+\/pty-stream$/.test(path)) return true;
   if (["GET", "HEAD", "OPTIONS"].includes(upper)) return false;
   // Internal routes carry their own per-boot authorization; pairing-code exchange is public (the one-time code is its authorization).
   return !path.startsWith("/api/internal/") &&

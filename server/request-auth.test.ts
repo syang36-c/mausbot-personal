@@ -966,4 +966,80 @@ describe("a browser on this machine is not the owner", () => {
     expect(pick({ OMB_DEV_TRUST_LOCAL_BROWSER: "true" }, { fromSource: true })).toEqual({ trust: "owner", reason: "self-hosted default", localBrowsers: false });
     expect(resolveLoopbackTrust({ env: dev, desktopManaged: false, hostedWorkspace: false, cloudHome: true, fromSource: true }).localBrowsers).toBe(false);
   });
+
+  it("honors Cloudflare cf-visitor scheme for requestOrigin, proxy detection, and same-origin WebSocket upgrades", () => {
+    const cfHeaders = {
+      host: "bot.zhigroup.net",
+      "cf-visitor": '{"scheme":"https"}',
+      origin: "https://bot.zhigroup.net",
+    };
+    const req = request(cfHeaders);
+    expect(isProxied(req)).toBe(true);
+    expect(requestOrigin(req)).toBe("https://bot.zhigroup.net");
+    expect(isSameOrigin(req)).toBe(true);
+    // Explicit x-forwarded-proto still wins when both headers are present.
+    expect(requestOrigin(request({ ...cfHeaders, "x-forwarded-proto": "http" }))).toBe("http://bot.zhigroup.net");
+  });
+
+  it("treats external-agent PTY WebSocket upgrades as mutating and requires admin + same-origin proof", () => {
+    const ptyPath = "/api/external-agents/herdr%3Awsl%3At2t/pty-stream";
+    const desktop = { desktopToken: "owner-token-123" };
+    // Unauthenticated local non-browser callers cannot attach to a PTY when the desktop mutation token is active.
+    expect(check({ host: "127.0.0.1:8799" }, ptyPath, "GET", desktop).status).toBe(403);
+    expect(
+      check(
+        { ...socket, origin: "http://127.0.0.1:8799", "x-openmausbot-desktop-owner": "owner-token-123" },
+        ptyPath,
+        "GET",
+        desktop,
+      ).auth?.kind,
+    ).toBe("loopback");
+
+    // 1. Remote laptop paired via 12-char computer pairing code over Cloudflare Tunnel (cf-visitor https):
+    const { code: adminCode } = sessions.openPairing({ scopes: ["admin", "client"] });
+    const adminPaired = sessions.exchange({ code: adminCode, label: "Remote laptop", source: "203.0.113.10" });
+    if (!adminPaired.ok) throw new Error(adminPaired.error);
+    const cfSocket = {
+      host: "bot.zhigroup.net",
+      "cf-visitor": '{"scheme":"https"}',
+      upgrade: "websocket",
+      "sec-fetch-mode": "websocket",
+      "sec-fetch-dest": "websocket",
+      cookie: `${cookieName}=${adminPaired.token}`,
+    };
+    const admitted = check({ ...cfSocket, origin: "https://bot.zhigroup.net", "sec-fetch-site": "same-origin" }, ptyPath, "GET", desktop);
+    expect(admitted.auth?.kind).toBe("session");
+    expect(admitted.auth?.scopes).toContain("admin");
+    const evilOrigin = check({ ...cfSocket, origin: "https://evil.example", "sec-fetch-site": "cross-site" }, ptyPath, "GET", desktop);
+    expect(evilOrigin.auth).toBeNull();
+    expect(evilOrigin.status).toBe(403);
+
+    // 2. Browser sign-in (cookieOnly) also enforces provesSameOrigin on PTY GET upgrades when Origin & Sec-Fetch-Site are absent:
+    const { credential } = sessions.openPairing({ browser: true, scopes: ["admin", "client"], owner: "owner@example.test" });
+    const browserSignedIn = sessions.exchange({ code: credential, label: "Browser", source: "203.0.113.10", browser: true });
+    if (!browserSignedIn.ok) throw new Error(browserSignedIn.error);
+    const cfBrowserSocket = { ...cfSocket, cookie: `${cookieName}=${browserSignedIn.token}` };
+    expect(check(cfBrowserSocket, ptyPath, "GET", desktop).status).toBe(403);
+    expect(
+      check({ ...cfBrowserSocket, origin: "https://bot.zhigroup.net", "sec-fetch-site": "same-origin" }, ptyPath, "GET", desktop).auth?.kind,
+    ).toBe("session");
+
+    // 3. A phone/client-only session lacks admin scope required by /api/external-agents/*.
+    const { code: clientCode } = sessions.openPairing({ scopes: ["client"] });
+    const clientPaired = sessions.exchange({ code: clientCode, label: "Phone", source: "203.0.113.11" });
+    if (!clientPaired.ok) throw new Error(clientPaired.error);
+    const clientAuth = check(
+      {
+        ...cfSocket,
+        cookie: `${cookieName}=${clientPaired.token}`,
+        origin: "https://bot.zhigroup.net",
+        "sec-fetch-site": "same-origin",
+      },
+      ptyPath,
+      "GET",
+      desktop,
+    );
+    expect(clientAuth.auth).toBeNull();
+    expect(clientAuth.status).toBe(403);
+  });
 });

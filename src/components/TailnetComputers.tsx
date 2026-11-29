@@ -1,11 +1,31 @@
+import { useEffect, useState } from "react";
+import { Copy, Check, Globe } from "lucide-react";
+import { copyText, type CopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
+import { api } from "@/state/api";
+import { useStore } from "@/state/store";
 import { productName } from "../lib/brand";
 import type { TailnetShareState } from "../lib/companion-types";
-import { usePhoneSetupController, type CompanionState, type PhoneSetupController } from "./PhoneSetupFlow";
 import { deriveTailscalePairingStatus, type TailscalePairingStatus } from "./PhoneDevicesSection";
-import { useStore } from "@/state/store";
+import { usePhoneSetupController, type CompanionState, type PhoneSetupController } from "./PhoneSetupFlow";
 import { ServerPairingCard } from "./ServerPairingCard";
 import { SettingRow, SettingsGroup, SettingsRows, Switch } from "./SettingsPrimitives";
+
+/** Validates a non-loopback public `https://` origin (such as a Cloudflare Tunnel custom domain). */
+export function normalizeHttpsPublicOrigin(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!host || host === "localhost" || host.startsWith("127.") || host === "::1" || host === "[::1]" || host === "0.0.0.0") {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
 
 /** What the row says about the share right now; null while it is off. */
 export function tailnetShareLine(share: TailnetShareState | undefined): string | null {
@@ -20,15 +40,76 @@ function tailscaleTrouble(status: TailscalePairingStatus): string | null {
   return status.detail ? `${status.title} ${status.detail}` : status.title;
 }
 
-/** Your other computers: lets them open this one over Tailscale, and makes them a pairing link. */
-export function TailnetComputers({ c, state, blocked, simple, status }: { c: PhoneSetupController; state: CompanionState; blocked: string | null; simple: boolean; status: TailscalePairingStatus }) {
+/** Your other computers: lets them open this one over HTTPS custom domain or Tailscale, and makes them a pairing link. */
+export function TailnetComputers({
+  c,
+  state,
+  blocked,
+  simple,
+  status,
+  initialPublicUrl = null,
+}: {
+  c: PhoneSetupController;
+  state: CompanionState;
+  blocked: string | null;
+  simple: boolean;
+  status: TailscalePairingStatus;
+  initialPublicUrl?: string | null;
+}) {
+  const [fetchedPublicUrl, setFetchedPublicUrl] = useState<string | null>(initialPublicUrl);
+  const [copiedUrl, setCopiedUrl] = useState<CopyFeedback>("idle");
+
+  useEffect(() => {
+    if (blocked) return;
+    let cancelled = false;
+    void api<{ publicUrl?: string | null }>("/api/auth/pairing", { background: true })
+      .then((res) => {
+        if (!cancelled && typeof res?.publicUrl === "string") {
+          setFetchedPublicUrl(res.publicUrl);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [blocked]);
+
   const on = state.routes?.tailscale?.on === true && state.routes.tailscale.computers === true;
   const trouble = tailscaleTrouble(status);
   // On with nothing answering: Tailscale's own reason says what to fix; "isn't connected yet" is only for when it gives none.
   const line = on && !(trouble && !state.tailnetShare?.origin) ? tailnetShareLine(state.tailnetShare) : null;
-  const address = on ? state.tailnetShare?.origin ?? null : null;
+  const tailscaleAddress = on ? state.tailnetShare?.origin ?? null : null;
+  const httpsPublicUrl = blocked ? null : normalizeHttpsPublicOrigin(fetchedPublicUrl ?? initialPublicUrl);
+  const effectiveAddress = tailscaleAddress ?? httpsPublicUrl;
+
   return (
     <>
+      {httpsPublicUrl && !tailscaleAddress && (
+        <SettingsGroup block="https-domain">
+          <SettingsRows>
+            <SettingRow
+              title={httpsPublicUrl}
+              subtitle={`${httpsPublicUrl}/?atelier=1`}
+            >
+              <span data-https-remote-domain={httpsPublicUrl} className="inline-flex items-center gap-2">
+                <Globe size={15} aria-hidden="true" className="text-success" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    void copyText(httpsPublicUrl).then((res) => {
+                      if (res !== "empty") setCopiedUrl(res);
+                    });
+                  }}
+                  className="ui-button inline-flex items-center gap-1.5"
+                >
+                  {copiedUrl === "copied" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                  <span>{t(copiedUrl === "copied" ? "remote.serverPairing.copied" : "remote.serverPairing.copyLink")}</span>
+                </button>
+              </span>
+            </SettingRow>
+          </SettingsRows>
+        </SettingsGroup>
+      )}
       <SettingsGroup block="computers">
         <SettingsRows>
           <SettingRow title={t("devices.computers.title")} subtitle={t("devices.computers.detail")}
@@ -41,7 +122,7 @@ export function TailnetComputers({ c, state, blocked, simple, status }: { c: Pho
           </SettingRow>
         </SettingsRows>
       </SettingsGroup>
-      {address && <ServerPairingCard simple={simple} reveal={false} forComputer address={address} />}
+      {effectiveAddress && <ServerPairingCard simple={simple} reveal={false} forComputer address={effectiveAddress} />}
     </>
   );
 }

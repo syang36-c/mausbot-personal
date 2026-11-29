@@ -30,6 +30,7 @@ import {
 } from "./HerdrRichPreview";
 import {
   buildFsTreeSearchParams,
+  canRevealOnHostClient,
   formatTailDir,
   HerdrSideInspector,
   joinWorkspaceAbsolutePath,
@@ -850,5 +851,15 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     ]) {
       expect(stylesSource).toContain(cls);
     }
+  });
+
+  it("allows host Explorer reveal only on local desktop or loopback browsers, never on remote domains", () => {
+    expect(canRevealOnHostClient({ hostname: "127.0.0.1" }, undefined)).toBe(true);
+    expect(canRevealOnHostClient({ hostname: "localhost" }, undefined)).toBe(true);
+    expect(canRevealOnHostClient({ hostname: "[::1]" }, undefined)).toBe(true);
+    expect(canRevealOnHostClient({ hostname: "bot.zhigroup.net" }, { ownPage: true })).toBe(true);
+    expect(canRevealOnHostClient({ hostname: "bot.zhigroup.net" }, undefined)).toBe(false);
+    expect(canRevealOnHostClient({ hostname: "127.0.0.1" }, { ownPage: true, remoteClient: { active: true } })).toBe(false);
+    expect(canRevealOnHostClient(undefined, undefined)).toBe(false);
   });
 });
