@@ -182,15 +182,16 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const calendarOriginRef = useRef<"chat" | "team-map" | "web-panel">("chat");
   const loading = loadingLine({ connected: state.connected, hydrated: state.hydrated === true, developer: import.meta.env.DEV });
   const rawExternalAgentId = useSelectedExternalAgentId(), rawWorkspaceSpaceId = useSelectedWorkspaceSpaceId(), rawAtelierOpen = useAgentAtelierOpen();
-  const prevNavRef = useRef({ selectedId: state.selectedId, activeView: state.activeView, newChat: state.newChat, inboxShown });
+  const hydratedNow = state.hydrated === true;
+  const prevNavRef = useRef({ hydrated: hydratedNow, selectedId: state.selectedId, activeView: state.activeView, newChat: state.newChat, inboxShown });
   useEffect(() => {
     const prev = prevNavRef.current;
-    const botSwitched = prev.selectedId !== null && prev.selectedId !== state.selectedId;
+    const botSwitched = prev.hydrated && hydratedNow && prev.selectedId !== state.selectedId;
     if (botSwitched || state.activeView !== "chat" || (prev.newChat !== state.newChat && state.newChat !== null) || (!prev.inboxShown && inboxShown)) {
       clearWorkspaceSelection();
     }
-    prevNavRef.current = { selectedId: state.selectedId, activeView: state.activeView, newChat: state.newChat, inboxShown };
-  }, [state.selectedId, state.activeView, state.newChat, inboxShown]);
+    prevNavRef.current = { hydrated: hydratedNow, selectedId: state.selectedId, activeView: state.activeView, newChat: state.newChat, inboxShown };
+  }, [hydratedNow, state.selectedId, state.activeView, state.newChat, inboxShown]);
   const selectedExternalAgentId = state.activeView === "chat" && !inboxShown ? rawExternalAgentId : null;
   const selectedWorkspaceSpaceId = state.activeView === "chat" && !inboxShown ? rawWorkspaceSpaceId : null;
   const atelierShown = state.activeView === "chat" && !inboxShown && rawAtelierOpen;
