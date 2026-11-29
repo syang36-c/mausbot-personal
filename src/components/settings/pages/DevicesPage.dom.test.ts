@@ -39,6 +39,7 @@ let saved: Array<{ id: string; kind: string; name: string; origin?: string; home
 let account: Record<string, unknown>;
 let vpsState: string;
 let alwaysOn: Record<string, unknown> | null;
+let publicUrl: string | null;
 
 const reply = async () => companion;
 function install(tailscaleProblem?: CompanionState["tailscaleProblem"]) {
@@ -92,6 +93,7 @@ beforeEach(() => {
   account = { available: true, status: "ready", email: "ada@example.com" };
   vpsState = "cantReach";
   alwaysOn = null;
+  publicUrl = null;
   companion = {
     enabled: true, keepAwake: false, port: 8810, pairing: null,
     devices: [
@@ -108,7 +110,7 @@ beforeEach(() => {
     if (path === "/api/auth/session") return Response.json(session);
     if (path === "/api/auth/sessions") return Response.json({ sessions, current: null });
     if (path === "/api/auth/pairing" && init?.method === "POST") return Response.json({ id: "p1", code: "7KQ2-M9XD-H4TP", expiresAt: NOW + 600_000, url: null, hint: null });
-    if (path === "/api/auth/pairing") return Response.json({ pairings: openCodes.map((id) => ({ id })) });
+    if (path === "/api/auth/pairing") return Response.json({ pairings: openCodes.map((id) => ({ id })), ...(publicUrl ? { publicUrl } : {}) });
     if (path === "/api/phones") return Response.json({ phones: phoneApps });
     if (path === "/api/computers/bots") return botRows === "forbidden" ? Response.json({ error: "admin only" }, { status: 403 }) : Response.json({ now: NOW, rows: botRows });
     if (path === "/api/config" && init?.method === "PUT") return Response.json({ notice: "GPU box is no longer used. Its desktops stay on it.", vps: { configured: false, sshAlias: "", servers: [] } });
@@ -658,6 +660,33 @@ describe("Add a device, in the page", () => {
     expect($("[data-add-network]")?.getAttribute("data-add-network")).toBe("unknown");
     expect([...document.querySelectorAll("[data-step]")].map((step) => step.getAttribute("data-step-state"))).toEqual(["now", "later", "later"]);
     expect(requests).not.toContain("POST /api/auth/pairing");
+  });
+
+  it("shows the HTTPS custom domain in HereSection and unblocks Add a computer on Desktop even when Tailscale is off", async () => {
+    alwaysOn = { available: true, on: false, platform: "darwin", openAtLogin: false, awake: "off", updates: "by-itself" };
+    install("signed-out");
+    publicUrl = "https://bot.zhigroup.net";
+    await render();
+    const domainRow = $("[data-https-remote-domain='https://bot.zhigroup.net']");
+    expect(domainRow).not.toBeNull();
+    expect(domainRow?.textContent).toContain("https://bot.zhigroup.net/?atelier=1");
+    const blocks = [...document.querySelectorAll("section[data-settings-block]")].map((section) => section.getAttribute("data-settings-block"));
+    expect(blocks).toEqual(["attention", "here", "phones", "reach", "group-computers", "group-servers", "always-on", "other-places"]);
+    await click("[data-add-group=computers]");
+    expect($("[data-add-network]")).toBeNull();
+    expect([...document.querySelectorAll("[data-step]")].map((step) => step.getAttribute("data-step-state"))).toEqual(["now", "now"]);
+    expect(requests).toContain("POST /api/auth/pairing");
+    expect($("[data-pair-link]")?.getAttribute("data-pair-link")).toBe("https://bot.zhigroup.net/pair#code=7KQ2-M9XD-H4TP");
+  });
+
+  it("also renders the HTTPS custom domain row on a paired admin remote browser", async () => {
+    delete (window as unknown as { ogb?: unknown }).ogb;
+    session = { kind: "session", id: "s-admin", label: "Chrome on Windows", scopes: ["admin", "client"], expiresAt: 0 };
+    publicUrl = "https://bot.zhigroup.net";
+    await render({ here: false, desktop: false, home: false });
+    expect($("[data-https-remote-domain='https://bot.zhigroup.net']")).not.toBeNull();
+    await click("[data-https-pair-computer]");
+    expect($("[data-pair-link]")?.getAttribute("data-pair-link")).toBe("https://bot.zhigroup.net/pair#code=7KQ2-M9XD-H4TP");
   });
 
   it("gives another computer a link over the private network, says when it connected, and confirms it in the page", async () => {

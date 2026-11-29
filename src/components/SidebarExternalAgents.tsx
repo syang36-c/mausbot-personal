@@ -17,6 +17,7 @@ import {
   AgentStatusRing,
   SpaceBadge,
 } from "@/components/herdr/AgentBrandIcon";
+import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
 import {
   SpawnExternalAgentDialog,
   type SpawnDialogPresets,
@@ -725,15 +726,17 @@ export function SidebarExternalAgents({
               <Pencil size={13} className="text-ink-secondary" aria-hidden="true" />
               <span>{t("externalAgents.spaceMenu.rename")}</span>
             </button>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => void handleRevealSpace(spaceMenu.space)}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start hover:bg-raised"
-            >
-              <FolderOpen size={13} className="text-ink-secondary" aria-hidden="true" />
-              <span>{t("externalAgents.spaceMenu.reveal")}</span>
-            </button>
+            {canRevealOnHostClient() && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void handleRevealSpace(spaceMenu.space)}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start hover:bg-raised"
+              >
+                <FolderOpen size={13} className="text-ink-secondary" aria-hidden="true" />
+                <span>{t("externalAgents.spaceMenu.reveal")}</span>
+              </button>
+            )}
             <div className="my-1 border-t border-hairline/60" />
             <button
               type="button"

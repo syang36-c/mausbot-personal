@@ -110,6 +110,8 @@ export interface AddDeviceProps {
   networkAction: NetworkAction | null;
   /** Where another computer on the private network opens this one. */
   tailnetAddress: string | null;
+  /** Non-loopback public HTTPS origin (such as a Cloudflare Tunnel custom domain) when active. */
+  httpsPublicUrl?: string | null;
   start: AddKind | null;
   /** Back to the list; with an id, that new device's row opens. */
   onBack: (opened?: string) => void;
@@ -134,7 +136,7 @@ export interface AddDeviceProps {
  * Settings: a phone on This computer gets its own steps, a server Connect to another computer's own form.
  */
 export function AddDevicePanel(props: AddDeviceProps) {
-  const { here, cloud, devices, network, networkAction, tailnetAddress, start, onBack, onConnected, phoneSteps, canConnectServer, onGetCloud, onCheck, checking = false, setSub } = props;
+  const { here, cloud, devices, network, networkAction, tailnetAddress, httpsPublicUrl = null, start, onBack, onConnected, phoneSteps, canConnectServer, onGetCloud, onCheck, checking = false, setSub } = props;
   const [kind, setKind] = useState<AddKind | null>(start);
   // The devices there before this step, read once every source has answered: one that joins after is the new one.
   const [known, setKnown] = useState<ReadonlySet<string> | null>(() => (props.loaded ? new Set(devices.map((device) => device.id)) : null));
@@ -160,6 +162,9 @@ export function AddDevicePanel(props: AddDeviceProps) {
   const joined = kind && known ? devices.find((device) => !known.has(device.id) && GROUP_OF[kind](device)) : undefined;
   const shared = network?.state === "ready" && network.shared;
   const networkReady = Boolean(shared && tailnetAddress);
+  const httpsReady = Boolean(httpsPublicUrl);
+  const computerReady = !here || networkReady || httpsReady;
+  const showNetworkStep = Boolean(here && network && !httpsReady);
   // On and shared, but nothing answers at the address yet: the step is to check again.
   const stepAction: NetworkAction | null = shared && !tailnetAddress ? (onCheck ? { label: t("remote.checkAgain"), run: onCheck, busy: checking } : null) : networkAction;
   const title = kind ? t(TITLE[kind]) : t("devicesPage.add");
@@ -208,21 +213,21 @@ export function AddDevicePanel(props: AddDeviceProps) {
             {kind === "computer" && (cloud
               ? <p className={BODY}>{t("devicesPage.addFlow.computerCloud", { app: productName() })}</p>
               : <Steps>
-                {here && network && <Step n={1} title={t("devicesPage.addFlow.networkFirst")} state={networkReady ? "done" : "now"}>
+                {showNetworkStep && network && <Step n={1} title={t("devicesPage.addFlow.networkFirst")} state={networkReady ? "done" : "now"}>
                   {!networkReady && <>
                     <p data-add-network-why="" className={BODY}>{t("devicesPage.addFlow.networkWhy", { app: productName() })}</p>
                     <NetworkStep network={network} action={stepAction} waiting={Boolean(shared && !tailnetAddress)} onCheck={onCheck} checking={checking} />
                   </>}
                 </Step>}
-                <Step n={here && network ? 2 : 1} title={t(here && network ? "devicesPage.addFlow.installOther" : "devicesPage.addFlow.installStep", { app: productName() })} state={!here || networkReady ? "now" : "later"}>
-                  {here && network && <p data-add-install-why="" className={BODY}>{t("devicesPage.addFlow.installOtherLine")}</p>}
+                <Step n={showNetworkStep ? 2 : 1} title={t(showNetworkStep ? "devicesPage.addFlow.installOther" : "devicesPage.addFlow.installStep", { app: productName() })} state={computerReady ? "now" : "later"}>
+                  {showNetworkStep && <p data-add-install-why="" className={BODY}>{t("devicesPage.addFlow.installOtherLine")}</p>}
                   <span className="flex flex-wrap gap-2">
                     <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer" className="ui-button ui-button-sm w-fit">{t("computerAsk.action.getApp", { app: productName() })}</a>
-                    {here && network && <a href={TAILSCALE_GET} target="_blank" rel="noreferrer" className="ui-button ui-button-sm w-fit">{t("remote.tailscale.getIt")}</a>}
+                    {showNetworkStep && <a href={TAILSCALE_GET} target="_blank" rel="noreferrer" className="ui-button ui-button-sm w-fit">{t("remote.tailscale.getIt")}</a>}
                   </span>
                 </Step>
-                <Step n={here && network ? 3 : 2} title={t("devicesPage.addFlow.pasteStep")} state={!here || networkReady ? "now" : "later"}>
-                  <PairCodePanel kind="computer" address={tailnetAddress} onConnected={onConnected} />
+                <Step n={showNetworkStep ? 3 : 2} title={t("devicesPage.addFlow.pasteStep")} state={computerReady ? "now" : "later"}>
+                  <PairCodePanel kind="computer" address={tailnetAddress ?? httpsPublicUrl ?? null} onConnected={onConnected} />
                 </Step>
               </Steps>)}
             {kind === "server" && <Steps>

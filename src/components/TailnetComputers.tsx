@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Copy, Check, Globe } from "lucide-react";
 import { copyText, type CopyFeedback } from "@/lib/copy-text";
+import { companionBridge } from "@/lib/companion-bridge";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
 import { useStore } from "@/state/store";
@@ -48,6 +49,7 @@ export function TailnetComputers({
   simple,
   status,
   initialPublicUrl = null,
+  canManageTailscale = true,
 }: {
   c: PhoneSetupController;
   state: CompanionState;
@@ -55,6 +57,7 @@ export function TailnetComputers({
   simple: boolean;
   status: TailscalePairingStatus;
   initialPublicUrl?: string | null;
+  canManageTailscale?: boolean;
 }) {
   const [fetchedPublicUrl, setFetchedPublicUrl] = useState<string | null>(initialPublicUrl);
   const [copiedUrl, setCopiedUrl] = useState<CopyFeedback>("idle");
@@ -110,28 +113,39 @@ export function TailnetComputers({
           </SettingsRows>
         </SettingsGroup>
       )}
-      <SettingsGroup block="computers">
-        <SettingsRows>
-          <SettingRow title={t("devices.computers.title")} subtitle={t("devices.computers.detail")}
-            message={line || trouble || blocked ? <span data-tailnet-share={line ? "" : undefined} data-tailnet-trouble={!line && trouble ? status.kind : undefined} className="break-words" aria-live="polite">{line ?? trouble ?? blocked}</span> : undefined}>
-            <span data-route-row="tailscale-computers" className="contents">
-              {!on && status.kind === "not-installed" && <a href="https://tailscale.com/download" target="_blank" rel="noreferrer" className="ui-button">{t("remote.tailscale.getIt")}</a>}
-              <Switch checked={on} aria-label={t("devices.computers.title")} disabled={c.busy || c.accountBusy || (Boolean(blocked) && !on)} title={blocked ?? undefined}
-                onClick={() => void c.act((companion) => companion.setTailscaleComputers?.(!on) ?? companion.state())} />
-            </span>
-          </SettingRow>
-        </SettingsRows>
-      </SettingsGroup>
+      {canManageTailscale && (
+        <SettingsGroup block="computers">
+          <SettingsRows>
+            <SettingRow title={t("devices.computers.title")} subtitle={t("devices.computers.detail")}
+              message={line || trouble || blocked ? <span data-tailnet-share={line ? "" : undefined} data-tailnet-trouble={!line && trouble ? status.kind : undefined} className="break-words" aria-live="polite">{line ?? trouble ?? blocked}</span> : undefined}>
+              <span data-route-row="tailscale-computers" className="contents">
+                {!on && status.kind === "not-installed" && <a href="https://tailscale.com/download" target="_blank" rel="noreferrer" className="ui-button">{t("remote.tailscale.getIt")}</a>}
+                <Switch checked={on} aria-label={t("devices.computers.title")} disabled={c.busy || c.accountBusy || (Boolean(blocked) && !on)} title={blocked ?? undefined}
+                  onClick={() => void c.act((companion) => companion.setTailscaleComputers?.(!on) ?? companion.state())} />
+              </span>
+            </SettingRow>
+          </SettingsRows>
+        </SettingsGroup>
+      )}
       {effectiveAddress && <ServerPairingCard simple={simple} reveal={false} forComputer address={effectiveAddress} />}
     </>
   );
 }
 
+const EMPTY_REMOTE_COMPANION_STATE: CompanionState = {
+  enabled: false,
+  keepAwake: false,
+  port: 0,
+  devices: [],
+  pairing: null,
+};
+
 /** The same row wherever it is shown outside its Settings page: its own link to the app, the organization's policy and Tailscale's state. */
 export function OtherComputersSetting({ simple = true }: { simple?: boolean }) {
   const c = usePhoneSetupController(useStore().state.config?.profile?.email);
   const policy = useStore().state.config?.managedPolicy;
-  if (!c.state) return null;
+  if (!c.state && Boolean(companionBridge())) return null;
+  const state = c.state ?? EMPTY_REMOTE_COMPANION_STATE;
   const blocked = policy?.remoteAccess === false ? t("policy.managedBy", { organization: policy.organizationName }) : null;
-  return <TailnetComputers c={c} state={c.state} blocked={blocked} simple={simple} status={deriveTailscalePairingStatus(c.state)} />;
+  return <TailnetComputers c={c} state={state} blocked={blocked} simple={simple} status={deriveTailscalePairingStatus(state)} canManageTailscale={Boolean(c.state)} />;
 }

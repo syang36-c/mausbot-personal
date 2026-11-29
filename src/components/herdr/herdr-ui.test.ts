@@ -861,5 +861,9 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     expect(canRevealOnHostClient({ hostname: "bot.zhigroup.net" }, undefined)).toBe(false);
     expect(canRevealOnHostClient({ hostname: "127.0.0.1" }, { ownPage: true, remoteClient: { active: true } })).toBe(false);
     expect(canRevealOnHostClient(undefined, undefined)).toBe(false);
+
+    const here = dirname(fileURLToPath(import.meta.url));
+    const sidebarSource = readFileSync(join(here, "../SidebarExternalAgents.tsx"), "utf8");
+    expect(sidebarSource).toContain("canRevealOnHostClient()");
   });
 });

@@ -6,8 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { CompanionBridge } from "../lib/companion-types";
 import type { CompanionState, PhoneSetupController } from "./PhoneSetupFlow";
 
+let mockPublicUrl: string | null = null;
 vi.mock("@/state/store", () => ({ useStore: () => ({ state: { config: {} } }) }));
-vi.mock("@/state/api", () => ({ api: async () => ({ publicUrl: null }) }));
+vi.mock("@/state/api", () => ({ api: async () => ({ publicUrl: mockPublicUrl }) }));
 vi.mock("./PhonesList", () => ({ PhonesList: () => null }));
 vi.mock("./ServerPairingCard", async () => {
   const { createElement: h } = await import("react");
@@ -16,7 +17,7 @@ vi.mock("./ServerPairingCard", async () => {
 vi.mock("../lib/session", async (original) => ({ ...await original<typeof import("../lib/session")>(), readSessionState: async () => ({ kind: "loopback" }) }));
 
 const { deriveTailscalePairingStatus } = await import("./PhoneDevicesSection");
-const { normalizeHttpsPublicOrigin, TailnetComputers, tailnetShareLine } = await import("./TailnetComputers");
+const { normalizeHttpsPublicOrigin, OtherComputersSetting, TailnetComputers, tailnetShareLine } = await import("./TailnetComputers");
 
 const controller = { busy: false, accountBusy: false, act: async () => {} } as unknown as PhoneSetupController;
 const tailscale = (on: boolean, computers = false) => (on ? { on: true, since: 1, name: "macmini.tail1234.ts.net", computers } : { on: false, since: null });
@@ -161,5 +162,25 @@ describe("HTTPS custom domain / Cloudflare Tunnel remote computer pairing", () =
     );
     expect(bothHtml.match(/data-pairing-card=/g)?.length).toBe(1);
     expect(bothHtml).toContain('data-address="http://macmini.tail1234.ts.net:8799"');
+  });
+
+  it("renders OtherComputersSetting on remote browsers without window.ogb.companion using HTTPS publicUrl fallback", async () => {
+    const { createRoot } = await import("react-dom/client");
+    const { flushSync } = await import("react-dom");
+    delete (window as unknown as { ogb?: unknown }).ogb;
+    mockPublicUrl = "https://bot.zhigroup.net";
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      flushSync(() => root.render(createElement(OtherComputersSetting)));
+      await vi.waitFor(() => {
+        expect(host.querySelector('[data-https-remote-domain="https://bot.zhigroup.net"]')).not.toBeNull();
+        expect(host.querySelector('[data-pairing-card="computer"]')?.getAttribute("data-address")).toBe("https://bot.zhigroup.net");
+      });
+      expect(host.querySelector('[data-route-row="tailscale-computers"]')).toBeNull();
+    } finally {
+      mockPublicUrl = null;
+      flushSync(() => root.unmount());
+    }
   });
 });

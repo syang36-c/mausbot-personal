@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Laptop, Loader2 } from "lucide-react";
+import { Check, Copy, Globe, Laptop, Loader2 } from "lucide-react";
 import { deviceGroup, privateNetwork, groupByKind, type Device, type DeviceAction, type DeviceGroup, type PrivateNetwork } from "@/lib/devices";
-import { copyText } from "@/lib/copy-text";
+import { copyText, type CopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { showTunnelRetiredNotice } from "@/lib/phone-link";
 import { revealPhonePairing, takePairOnOpen } from "@/lib/phone-pairing";
@@ -23,6 +23,7 @@ import { PhoneControls } from "../../PairedPhones";
 import { OpenCodeRow, PairPhoneSteps, ReachSection, RouteNotices, setCompanionTailscale, shouldResumePausedAddress, type PairAsk } from "../../PhoneDevicesSection";
 import { companionAccountBridge, usePhoneSetupController } from "../../PhoneSetupFlow";
 import { canPairDevices, pairingBlockedReason } from "../../ServerPairingCard";
+import { normalizeHttpsPublicOrigin } from "../../TailnetComputers";
 import { SettingsGroup, SettingsMark } from "../../SettingsPrimitives";
 import { PlaceBadge } from "../SettingsNav";
 import { SettingsSkeletonCard } from "../SettingsStates";
@@ -76,12 +77,30 @@ export function DevicesPage() {
   const [problem, setProblem] = useState<CompanionState["tailscaleProblem"] | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; group: DeviceGroup | null } | null>(null);
+  const [fetchedPublicUrl, setFetchedPublicUrl] = useState<string | null>(null);
+  const [copiedHttpsUrl, setCopiedHttpsUrl] = useState<CopyFeedback>("idle");
   const asked = useRef(0);
   const refreshNow = useRef(refresh);
   refreshNow.current = refresh;
   useEffect(() => { if (c.state) refreshNow.current(); }, [c.state]);
   const policy = config?.managedPolicy?.remoteAccess === false ? config.managedPolicy.organizationName : null;
   const blocked = policy ? t("policy.managedBy", { organization: policy }) : null;
+  const canOfferHttpsPairing = !blocked && canPairDevices(access.session) && access.pairingCodes !== false;
+  useEffect(() => {
+    if (!canOfferHttpsPairing) return;
+    let cancelled = false;
+    void api<{ publicUrl?: string | null }>("/api/auth/pairing", { background: true })
+      .then((res) => {
+        if (!cancelled && typeof res?.publicUrl === "string") {
+          setFetchedPublicUrl(res.publicUrl);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [canOfferHttpsPairing]);
+  const httpsPublicUrl = canOfferHttpsPairing ? normalizeHttpsPublicOrigin(fetchedPublicUrl) : null;
   const companion = ctx.here ? c.state ?? polled : null;
   const network = ctx.here ? privateNetwork(companion, problem) : null;
 
@@ -273,7 +292,7 @@ export function DevicesPage() {
       : c.state ? <PairPhoneSteps c={c} state={c.state} ask={adding.ask} codeView={<PhoneCodeInline c={c} started={adding.ask === "https"} />} />
       : <p aria-busy="true" className="text-ink-secondary"><Loader2 size={14} aria-hidden="true" className="motion-safe:animate-spin" /></p>;
     return <AddDevicePanel here={ctx.here} cloud={ctx.cloud} devices={devices} loaded={loaded} network={network} networkAction={networkAction}
-      tailnetAddress={companion?.tailnetShare?.origin ?? null} start={adding.start} viaKeys={adding.keys} onBack={leave} onConnected={refresh}
+      tailnetAddress={companion?.tailnetShare?.origin ?? httpsPublicUrl} httpsPublicUrl={httpsPublicUrl} start={adding.start} viaKeys={adding.keys} onBack={leave} onConnected={refresh}
       phoneSteps={phoneSteps} advanced={ctx.advanced} setSub={setSub}
       canConnectServer={Boolean(workspaces?.add)} onCheck={() => void check()} checking={c.busy}
       onGetCloud={workspaces?.add ? () => { setAdding(null); dispatch({ type: "toggleAppSettings", open: false }); void workspaces.add?.("cloud"); } : null} />;
@@ -312,6 +331,46 @@ export function DevicesPage() {
   const error = failure ?? (ctx.here ? c.error ?? state?.error ?? null : null);
   const noticeLine = notice && <DevicesNotice text={notice.text} onDismiss={() => setNotice(null)} />;
   const mapShown = deviceMapShown();
+  const showComputerNameMore = !ctx.here && ctx.advanced && !ctx.cloud && access.pairingCodes === true && canPairDevices(access.session);
+  const hereMore: ReactNode = httpsPublicUrl || showComputerNameMore ? <>
+    {httpsPublicUrl && (
+      <div data-https-remote-domain={httpsPublicUrl} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+        <div className="flex min-w-[min(100%,14rem)] flex-1 gap-3">
+          <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center text-ink-secondary">
+            <SettingsMark><Globe /></SettingsMark>
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="break-all text-[14px] font-medium leading-5 text-ink">{httpsPublicUrl}</span>
+            <span className="break-all text-[13px] leading-[18px] text-ink-secondary">{`${httpsPublicUrl}/?atelier=1`}</span>
+          </div>
+        </div>
+        <span className="ms-auto flex shrink-0 flex-wrap items-center gap-2 ps-11 @min-[480px]/rows:ps-0">
+          <button
+            type="button"
+            data-https-copy-domain=""
+            onClick={() => {
+              void copyText(httpsPublicUrl).then((res) => {
+                if (res !== "empty") setCopiedHttpsUrl(res);
+              });
+            }}
+            className="ui-button ui-button-sm inline-flex items-center gap-1.5"
+          >
+            {copiedHttpsUrl === "copied" ? <Check size={14} aria-hidden="true" className="text-success" /> : <Copy size={14} aria-hidden="true" />}
+            <span>{t(copiedHttpsUrl === "copied" ? "remote.serverPairing.copied" : "remote.serverPairing.copyLink")}</span>
+          </button>
+          <button
+            type="button"
+            data-https-pair-computer=""
+            onClick={() => startAdding("computer", "[data-https-pair-computer]")}
+            className="ui-button ui-button-primary ui-button-sm"
+          >
+            {t("devices.computers.pairButton")}
+          </button>
+        </span>
+      </div>
+    )}
+    {showComputerNameMore && <ComputerNameMore />}
+  </> : null;
   return <>
     {state && <RouteNotices c={c} notices={state.notices ?? []} />}
     {error && <p role="alert" className="px-4 text-[13px] leading-[18px] text-danger">{error}</p>}
@@ -321,7 +380,7 @@ export function DevicesPage() {
     {mapShown && <DeviceMap devices={devices} mark={mark} network={network} loaded={loaded} onOpen={openRow} now={now} />}
     <HereSection device={here} mark={mark} opened={opened} onAction={onAction} now={now} titled={!mapShown}
       network={network && { network, line: blocked ?? (network.state === "ready" && !network.shared ? null : networkLine(network)), action: network.state === "ready" ? null : networkAction, secondary, share }} pending={ctx.here}
-      more={!ctx.here && ctx.advanced && !ctx.cloud && access.pairingCodes === true && canPairDevices(access.session) ? <ComputerNameMore /> : null} />
+      more={hereMore} />
     {groups.map((entry) => {
       const phones = entry.group === "phones";
       return <div key={entry.group} className="contents">

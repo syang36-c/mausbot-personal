@@ -44,6 +44,7 @@ async function startFixture(authOverride?: RequestAuth) {
     markSeen: vi.fn(async () => ({ ok: true })),
     adopt: vi.fn(async (_id, req) => ({ ok: true, botId: req.botId ?? "bot-1", threadId: "thread-99" })),
     spawn: vi.fn(async (req) => ({ ok: true, terminalId: "wsl/t9", firstMessageSent: Boolean(req.task) })),
+    revealInExplorer: vi.fn(async (opts) => ({ ok: true, revealedPath: opts.path ?? opts.cwd })),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -309,5 +310,46 @@ describe("createExternalAgentsHost integration", () => {
     expect(agy.createConversation).toHaveBeenCalledOnce();
 
     await host.close();
+  });
+
+  it("allows fs/reveal only on local loopback and rejects remote admin sessions with 403", async () => {
+    const local = await startFixture({ kind: "loopback", scopes: ["admin", "client"] } as RequestAuth);
+    const okRes = await fetch(`${local.base}/api/external-agents/fs/reveal`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ machine: "wsl", cwd: "/home/yangshuo/project/OpenMausBot", path: "README.md" }),
+    });
+    expect(okRes.status).toBe(200);
+    expect(local.host.revealInExplorer).toHaveBeenCalledWith({
+      machine: "wsl",
+      cwd: "/home/yangshuo/project/OpenMausBot",
+      path: "README.md",
+    });
+
+    const remoteAdminSession = {
+      kind: "session",
+      via: "cookie",
+      scopes: ["admin", "client"],
+      session: {
+        id: "sess-remote-1",
+        tokenHash: "abc",
+        scopes: ["admin", "client"],
+        label: "Remote Laptop",
+        createdAt: 1,
+        lastSeenAt: 1,
+        expiresAt: 9999999999999,
+      },
+    } as unknown as RequestAuth;
+    const remote = await startFixture(remoteAdminSession);
+    const forbiddenRes = await fetch(`${remote.base}/api/external-agents/fs/reveal`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ machine: "wsl", cwd: "/home/yangshuo/project/OpenMausBot" }),
+    });
+    expect(forbiddenRes.status).toBe(403);
+    expect(await forbiddenRes.json()).toEqual({
+      error: "Opening a host file manager is only available on the local desktop.",
+    });
+    expect(remote.host.revealInExplorer).not.toHaveBeenCalled();
   });
 });

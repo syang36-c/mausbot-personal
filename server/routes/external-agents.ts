@@ -297,6 +297,9 @@ export function createExternalAgentsRoutes(
         return;
       }
       if (path === "/api/external-agents/fs/reveal" && method === "POST") {
+        if (auth.kind !== "loopback") {
+          return json(res, 403, { error: "Opening a host file manager is only available on the local desktop." });
+        }
         if (!host.revealInExplorer) return json(res, 501, { error: "Explorer reveal unavailable." });
         const body = ((await readBody(req)) ?? {}) as { machine?: string; cwd?: string; path?: string };
         if (!body.cwd || typeof body.cwd !== "string") return json(res, 400, { error: "cwd is required." });
