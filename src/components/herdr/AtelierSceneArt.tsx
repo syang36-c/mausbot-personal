@@ -248,20 +248,20 @@ export function AtelierArchitecturalBackdrop({ atmosphere }: { atmosphere: Resol
       <g data-testid="atelier-espresso-lounge">
         <rect x="80" y="310" width="234" height="124" rx="10" fill="#0F172A" opacity="0.15" />
         <rect x="76" y="304" width="234" height="124" rx="10" fill={pal.floorCafe} />
-        <rect x="114" y="362" width="146" height="52" rx="8" fill="#C86D51" opacity="0.55" />
+        <rect x="114" y="368" width="146" height="48" rx="8" fill="#C86D51" opacity="0.55" />
         {/* Cutaway Walls Leaving East Terrace Doorway Gap at x=310, y=336..378 */}
         <path d="M 310 336 L 310 304 L 76 304 L 76 428 L 310 428 L 310 378" fill="none" stroke={pal.wallCutaway} strokeWidth="7.5" strokeLinecap="round" strokeLinejoin="round" />
+        <text x="88" y="321" fill={pal.darkInterior ? "#FDE68A" : "#6E4726"} fontSize="10.5" fontWeight="600">手冲咖啡馆 · ESPRESSO CAFÉ</text>
         {/* Espresso Counter + Steaming La Marzocco */}
-        <rect x="92" y="320" width="154" height="22" rx="4" fill="#8C6542" stroke="#5E4229" strokeWidth="1.4" />
-        <rect x="104" y="315" width="38" height="14" rx="2.5" fill="#CBD5E1" stroke="#64748B" strokeWidth="1.2" />
-        <path d="M116 312 Q114 304 118 299" fill="none" stroke="#F8FAFC" strokeWidth="1.6" strokeLinecap="round" className="atelier-steam-rise" />
-        <path d="M130 312 Q128 304 132 299" fill="none" stroke="#F8FAFC" strokeWidth="1.6" strokeLinecap="round" className="atelier-steam-rise" />
+        <rect x="96" y="335" width="154" height="22" rx="4" fill="#8C6542" stroke="#5E4229" strokeWidth="1.4" />
+        <rect x="108" y="329" width="38" height="14" rx="2.5" fill="#CBD5E1" stroke="#64748B" strokeWidth="1.2" />
+        <path d="M120 326 Q118 319 122 314" fill="none" stroke="#F8FAFC" strokeWidth="1.6" strokeLinecap="round" className="atelier-steam-rise" />
+        <path d="M134 326 Q132 319 136 314" fill="none" stroke="#F8FAFC" strokeWidth="1.6" strokeLinecap="round" className="atelier-steam-rise" />
         {/* Moss-Green Velvet Booth Sofa */}
-        <rect x="96" y="384" width="112" height="26" rx="7" fill="#3A5A40" stroke="#2D4732" strokeWidth="1.5" />
+        <rect x="96" y="392" width="112" height="24" rx="7" fill="#3A5A40" stroke="#2D4732" strokeWidth="1.5" />
         {/* Outdoor Bistro Parasol Tables on Terrace (355, 392) */}
         <circle cx="352" cy="396" r="18" fill="#FDE68A" stroke="#D97757" strokeWidth="3" />
         <circle cx="404" cy="392" r="16" fill="#FAF5EF" stroke="#4F6EF7" strokeWidth="3" />
-        <text x="90" y="420" fill={pal.darkInterior ? "#FDE68A" : "#6E4726"} fontSize="10.5" fontWeight="600">手冲咖啡馆 · ESPRESSO CAFÉ</text>
       </g>
 
       {/* ZONE 5: 灵感书苑 Reading Garden Gazebo (SE: x=786..918, y=306..418) */}

@@ -185,7 +185,8 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const prevNavRef = useRef({ selectedId: state.selectedId, activeView: state.activeView, newChat: state.newChat, inboxShown });
   useEffect(() => {
     const prev = prevNavRef.current;
-    if (prev.selectedId !== state.selectedId || state.activeView !== "chat" || (prev.newChat !== state.newChat && state.newChat !== null) || (!prev.inboxShown && inboxShown)) {
+    const botSwitched = prev.selectedId !== null && prev.selectedId !== state.selectedId;
+    if (botSwitched || state.activeView !== "chat" || (prev.newChat !== state.newChat && state.newChat !== null) || (!prev.inboxShown && inboxShown)) {
       clearWorkspaceSelection();
     }
     prevNavRef.current = { selectedId: state.selectedId, activeView: state.activeView, newChat: state.newChat, inboxShown };
@@ -407,8 +408,8 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
     <LiveConnectionStrip connected={state.connected} hydrated={state.hydrated === true} />
     <CloudSendStrip cloudHome={state.config?.cloudHome === true} />
     <HomeLine />
-    <AppNotices quiet={paletteOpen || drawerOpen || Boolean(localVmWorkspaceBotId)} viewer={viewer} />
-    <CliLoginCard />
+    {!atelierShown && <AppNotices quiet={paletteOpen || drawerOpen || Boolean(localVmWorkspaceBotId)} viewer={viewer} />}
+    {!atelierShown && <CliLoginCard />}
   </>;
   return (
     <div data-look="app" className={cn("flex h-full flex-col", framed && "bg-frame")} onClickCapture={drawerOpen ? noteDrawerAction : undefined} onKeyDownCapture={drawerOpen ? noteDrawerAction : undefined}>
@@ -473,6 +474,8 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
           onClose={() => setLocalVmWorkspaceBotId(null)}
           onOpenComputer={openComputerFromWorkspace}
         />
+      ) : atelierShown ? (
+        <AgentAtelierPage onClose={closeAgentAtelier} />
       ) : teamWelcomeOn && team ? (
         <TeamWelcome team={team} invitedBy={teamWelcomeRecord?.invitedBy ?? null} />
       ) : firstRun === "welcome" ? (
@@ -483,8 +486,6 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <CloudEngineSignIn />
       ) : chiefStep ? (
         <EmptyChatShell />
-      ) : atelierShown ? (
-        <AgentAtelierPage onClose={closeAgentAtelier} />
       ) : hasExternalStage ? (
         <ExternalAgentCenterView key={externalStageKey} spaceId={selectedWorkspaceSpaceId} agentId={selectedExternalAgentId} onOpenDrawer={openDrawer} />
       ) : group && roomFeed ? (
@@ -583,6 +584,7 @@ function AppLoadSignal() {
 
 function Application() {
   const viewer = useWelcomeViewer();
+  const atelierOpen = useAgentAtelierOpen();
   return (
     <DesktopCapabilitiesProvider>
       <StoreProvider>
@@ -590,13 +592,13 @@ function Application() {
         <ThreadRefsProvider>
           <Shell viewer={viewer} />
         </ThreadRefsProvider>
-        <WelcomeGate viewer={viewer} />
-        <MausBotWelcome viewer={viewer} />
+        {!atelierOpen && <WelcomeGate viewer={viewer} />}
+        {!atelierOpen && <MausBotWelcome viewer={viewer} />}
         <NewBotNameHost />
         <CloudTimeZoneSync viewer={viewer} />
-        <GuidedTour />
+        {!atelierOpen && <GuidedTour />}
         <LiveCallHost />
-        <FirstConversationTour quiet={spotlightsQuiet(viewer)} />
+        {!atelierOpen && <FirstConversationTour quiet={spotlightsQuiet(viewer)} />}
       </StoreProvider>
     </DesktopCapabilitiesProvider>
   );

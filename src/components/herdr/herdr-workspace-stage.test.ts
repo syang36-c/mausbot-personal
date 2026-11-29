@@ -343,8 +343,23 @@ describe("Wave 5 Agent Atelier store state and auto-exit on selection", () => {
     clearWorkspaceSelection();
     expect(getAgentAtelierOpen()).toBe(false);
 
-    openAgentAtelier();
-    closeAgentAtelier();
-    expect(getAgentAtelierOpen()).toBe(false);
+    const replaceState = (href: string) => { replacedHref = href; };
+    let replacedHref = "";
+    const prevWin = globalThis.window;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        location: { href: "http://127.0.0.1:5199/?atelier=1", search: "?atelier=1", hash: "" },
+        history: { state: null, replaceState: (_s: unknown, _t: string, url: string) => replaceState(url) },
+      },
+    });
+    try {
+      openAgentAtelier();
+      closeAgentAtelier();
+      expect(getAgentAtelierOpen()).toBe(false);
+      expect(replacedHref).toBe("/");
+    } finally {
+      Object.defineProperty(globalThis, "window", { configurable: true, value: prevWin });
+    }
   });
 });

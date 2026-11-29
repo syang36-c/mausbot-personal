@@ -358,6 +358,16 @@ function readInitialAtelierOpen(): boolean {
   } catch { /* ignore */ }
   return false;
 }
+function stripAtelierUrlParam(): void {
+  try {
+    if (typeof window === "undefined" || !window.location || !window.history?.replaceState) return;
+    const url = new URL(window.location.href);
+    let changed = false;
+    if (url.searchParams.has("atelier")) { url.searchParams.delete("atelier"); changed = true; }
+    if (url.hash === "#atelier") { url.hash = ""; changed = true; }
+    if (changed) window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  } catch { /* ignore */ }
+}
 let agentAtelierOpen = readInitialAtelierOpen();
 let externalDockTab: ExternalDockTab = "agy";
 let externalDockTabChosenByUser = false;
@@ -483,6 +493,7 @@ export function openAgentAtelier(): void {
 export function closeAgentAtelier(): void {
   if (!agentAtelierOpen) return;
   agentAtelierOpen = false;
+  stripAtelierUrlParam();
   emitSelectionChange();
 }
 
@@ -546,7 +557,7 @@ export function getSelectedWorkspaceSpaceId(): string | null { return selectedWo
 
 export function selectExternalAgent(id: string | null): void {
   const wasAtelier = agentAtelierOpen;
-  agentAtelierOpen = false;
+  if (wasAtelier) { agentAtelierOpen = false; stripAtelierUrlParam(); }
   const nextSpaceId = id === null ? selectedWorkspaceSpaceId : null;
   const shouldSwitchWorkspace = id !== null && id.startsWith("herdr:") && sidebarWorkspaceMode !== "workspace";
   if (selectedExternalAgentId === id && selectedWorkspaceSpaceId === nextSpaceId && !shouldSwitchWorkspace && !wasAtelier) return;
@@ -563,7 +574,7 @@ export function selectExternalAgent(id: string | null): void {
 
 export function selectWorkspaceSpace(spaceId: string | null, preferredAgentId?: string | null): void {
   const wasAtelier = agentAtelierOpen;
-  agentAtelierOpen = false;
+  if (wasAtelier) { agentAtelierOpen = false; stripAtelierUrlParam(); }
   const nextAgent = preferredAgentId === undefined ? selectedExternalAgentId : preferredAgentId;
   const modeChanged = spaceId !== null && sidebarWorkspaceMode !== "workspace";
   if (selectedWorkspaceSpaceId === spaceId && selectedExternalAgentId === nextAgent && !modeChanged && !wasAtelier) return;
@@ -581,7 +592,7 @@ export function selectWorkspaceSpace(spaceId: string | null, preferredAgentId?: 
 
 export function clearWorkspaceSelection(): void {
   const wasAtelier = agentAtelierOpen;
-  agentAtelierOpen = false;
+  if (wasAtelier) { agentAtelierOpen = false; stripAtelierUrlParam(); }
   if (selectedExternalAgentId === null && selectedWorkspaceSpaceId === null && !wasAtelier) return;
   selectedExternalAgentId = null;
   selectedWorkspaceSpaceId = null;
