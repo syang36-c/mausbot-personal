@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -36,6 +39,7 @@ import {
 } from "./HerdrSideInspector";
 import {
   AgentAtelierPage,
+  resolveAtelierEscapeAction,
   buildAtelierRoster,
   stepCatPets,
   stepEspressoGift,
@@ -45,6 +49,10 @@ import {
   espressoCupsForMember,
   resolveAtelierAtmosphere,
 } from "./AtelierSceneArt";
+import {
+  createInitialAtelierWorld,
+  stepAtelierWorld,
+} from "./AtelierLivingWorld";
 import {
   ExternalDockHeaderButton,
   ExternalSessionsSideDock,
@@ -752,5 +760,78 @@ describe("AgentAtelierPage and AtelierSceneArt", () => {
       onTeleportMember,
     });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, and 60fps CSS keyframes", () => {
+  const sampleBots = [
+    { id: "chief", name: "MausBot", chiefOfStaff: true, busy: true } as never,
+    { id: "helper-1", name: "测试用", busy: false } as never,
+    { id: "helper-2", name: "代码巡检", busy: false } as never,
+  ];
+  const sampleAgents: ExternalAgentRecord[] = [
+    { id: "codex:break-1", source: "codex-standalone", machine: "wsl", program: "codex", title: "StoraGent pipeline", attention: "idle", canSend: true, canKeys: false, canInterrupt: false, updatedAt: "2026-11-28T06:00:00Z" },
+    { id: "agy:break-2", source: "agy-desktop", machine: "win32", program: "antigravity", title: "OpenMontage review", attention: "done", canSend: true, canKeys: false, canInterrupt: false, updatedAt: "2026-11-28T06:05:00Z" },
+  ];
+
+  it("advances strolling actors and roaming studio cat across floor waypoints deterministically", () => {
+    const roster = buildAtelierRoster(sampleBots, sampleAgents, []);
+    const initial = createInitialAtelierWorld(roster.loungeMembers);
+    expect(initial.actors.length).toBeGreaterThanOrEqual(2);
+    expect(initial.cat.sleeping).toBe(true);
+
+    // Step 2.5s: moving actors interpolate toward target waypoint and cat finishes initial nap to start walking
+    const after2500 = stepAtelierWorld(initial, 2_500);
+    expect(after2500.elapsedMs).toBe(2_500);
+    expect(after2500.actors[0]?.xPct).not.toBe(initial.actors[0]?.xPct);
+    expect(after2500.cat.moving || after2500.cat.xPct !== initial.cat.xPct).toBe(true);
+
+    // Step another 8s: actors reach destinations, pick new waypoints, and stay bounded inside studio floor
+    const after10500 = stepAtelierWorld(after2500, 8_000);
+    for (const actor of after10500.actors) {
+      expect(actor.xPct).toBeGreaterThanOrEqual(8);
+      expect(actor.xPct).toBeLessThanOrEqual(90);
+      expect(actor.yPct).toBeGreaterThanOrEqual(47);
+      expect(actor.yPct).toBeLessThanOrEqual(69);
+    }
+  });
+
+  it("resolves Escape key priority (dossier first, then Atelier) and renders full-bleed stage with all CSS keyframes", () => {
+    expect(resolveAtelierEscapeAction("bot:chief")).toBe("close-dossier");
+    expect(resolveAtelierEscapeAction(null)).toBe("close-atelier");
+
+    const html = renderWithStore(
+      createElement(AgentAtelierPage, {
+        onClose: vi.fn(),
+        initialAtmosphere: "noon",
+        botsOverride: sampleBots,
+        agentsOverride: sampleAgents,
+        spacesOverride: [],
+      }),
+    );
+    expect(html).toContain("data-testid=\"atelier-roaming-layer\"");
+    expect(html).toContain("data-testid=\"atelier-roaming-cat\"");
+    expect(html).not.toContain("lucide-menu");
+    expect(/\p{Extended_Pictographic}/u.test(html)).toBe(false);
+
+    const here = dirname(fileURLToPath(import.meta.url));
+    const appSource = readFileSync(join(here, "../../App.tsx"), "utf8");
+    expect(appSource).toContain("const immersiveStage = calendarFocus || atelierShown;");
+    expect(appSource).toContain("{!immersiveStage && <PlacesRail />}");
+    expect(appSource).toContain("{!immersiveStage && <Sidebar");
+
+    const stylesSource = readFileSync(join(here, "../../styles.css"), "utf8");
+    for (const cls of [
+      ".atelier-cloud-drift",
+      ".atelier-vinyl-spin",
+      ".atelier-hand-type-l",
+      ".atelier-bell-ring",
+      ".atelier-walk-bob",
+      ".atelier-leg-stride-l",
+      ".atelier-cat-walk",
+      ".atelier-cat-tail",
+    ]) {
+      expect(stylesSource).toContain(cls);
+    }
   });
 });

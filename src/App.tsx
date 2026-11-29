@@ -217,11 +217,13 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   // On a phone, back closes the open list or side panel, and from a chat picked in the list goes back to the list.
   const phoneLayout = useMediaQuery(PHONE_LAYOUT, false);
   const calendarFocus = state.activeView === "routines" && state.routinesFocus.view === "calendar";
+  const immersiveStage = calendarFocus || atelierShown;
   const appPreview = useAppPreview();
   const filePreview = useFilePreview();
   const preview = state.activeView === "chat" && (appPreview !== null || filePreview !== null);
   const backPlace = { calendar: calendarFocus, drawerOpen, panelOpen, preview, appsPage: state.pluginsOpen, drawerSteps: drawerBackSteps };
-  usePhoneBack(phoneLayout, phoneBackSteps(backPlace), () => {
+  usePhoneBack(phoneLayout, phoneBackSteps(backPlace) + (atelierShown ? 1 : 0), () => {
+    if (atelierShown) { closeAgentAtelier(); return; }
     const step = phoneBackStep(backPlace);
     if (step === "calendar") return dispatch({ type: "showRoutines", view: "list", botId: state.routinesFocus.botId });
     if (step === "apps-page") dispatch({ type: "togglePlugins", open: false });
@@ -398,7 +400,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
 
   const framed = windowFramed(capabilities);
   // The sidebar is on screen, so its update button is too. In Simple that button is the one; the top bar leaves its own out.
-  const sidebarShown = !calendarFocus && (sidebarInline || drawerOpen);
+  const sidebarShown = !immersiveStage && (sidebarInline || drawerOpen);
   const strips = <>
     <UpdateBanner sidebarIndicator={framed || sidebarShown} />
     <CloudAsleepStrip />
@@ -415,7 +417,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       <ConversationShareDialogs />
       {!framed && strips}
       <div className="relative flex min-h-0 flex-1 overflow-x-clip">
-      {!calendarFocus && !hasExternalStage && <button
+      {!immersiveStage && !hasExternalStage && <button
         type="button"
         ref={menuButtonRef}
         aria-label={t("app.openBotList")}
@@ -426,14 +428,14 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         <Menu size={18} className="max-md:hidden" />
         <ChevronLeft size={20} aria-hidden="true" className="hidden max-md:block" />
       </button>}
-      {drawerOpen && !calendarFocus && (
+      {drawerOpen && !immersiveStage && (
         <div
           aria-hidden
           onMouseDown={(e) => e.target === e.currentTarget && hideDrawer()}
           className="absolute inset-0 z-30 bg-black/50 md:hidden"
         />
       )}
-      {!calendarFocus && <PlacesRail />}
+      {!immersiveStage && <PlacesRail />}
       <NewLocalFromMenu />
       {/* A framed window shows the app, its sidebar and the chat or page, in a rounded card under the top bar and beside
           the window's rail: its top corners and its bottom-left corner are round, and it runs to the window's right and
@@ -442,7 +444,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         data-look={framed ? "window" : undefined} className={framed ? "relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-t-[12px] rounded-bl-[12px] bg-app" : "contents"}>
       {framed && strips}
       <div className={framed ? "relative flex min-h-0 flex-1 overflow-x-clip" : "contents"}>
-      {!calendarFocus && <Sidebar
+      {!immersiveStage && <Sidebar
         collapseToIcons={collapseSidebar}
         besidePanel={sidebarBesidePanel}
         open={drawerOpen}
@@ -482,7 +484,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       ) : chiefStep ? (
         <EmptyChatShell />
       ) : atelierShown ? (
-        <AgentAtelierPage onOpenDrawer={openDrawer} onClose={closeAgentAtelier} />
+        <AgentAtelierPage onClose={closeAgentAtelier} />
       ) : hasExternalStage ? (
         <ExternalAgentCenterView key={externalStageKey} spaceId={selectedWorkspaceSpaceId} agentId={selectedExternalAgentId} onOpenDrawer={openDrawer} />
       ) : group && roomFeed ? (
@@ -540,7 +542,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         ) : null
       )}
       {notificationTray && state.notificationsOpen && <NotificationsPanel />}
-      {notificationTray && !framed && <NotificationRail />}
+      {notificationTray && !framed && !immersiveStage && <NotificationRail />}
       </div>
       </div>
       {state.appSettingsOpen && <SettingsModal />}
@@ -559,7 +561,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       {/* After the modals: same z-50 tier, so DOM order keeps the palette on top. */}
       <CommandPalette onOpenChange={setPaletteOpen} />
       {/* Blink resolves -webkit-app-region in DOM order, so this no-drag twin after the headers cuts the drawer button back out. */}
-      {!calendarFocus && <span
+      {!immersiveStage && <span
         aria-hidden
         data-drawer-button-no-drag
         style={captionChrome.noDragStyle}

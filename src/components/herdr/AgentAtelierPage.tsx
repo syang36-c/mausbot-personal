@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, Bell, Building2, CloudRain, Coffee, Menu, Moon, Plus, Sparkles, Sun, Sunrise, Sunset, X } from "lucide-react";
+import { ArrowUpRight, Bell, Building2, CloudRain, Coffee, Moon, Plus, Sparkles, Sun, Sunrise, Sunset, X } from "lucide-react";
 import { BotAvatar } from "@/components/Avatar";
 import { AgentBrandIcon, resolveAgentBrand } from "@/components/herdr/AgentBrandIcon";
+import {
+  AtelierLivingPromenadeLayer,
+  useAtelierWorldSimulation,
+  useReducedMotionPreference,
+} from "@/components/herdr/AtelierLivingWorld";
 import {
   AtelierArchitecturalBackdrop, AtelierDeskUnit, AtelierEspressoLounge, AtelierWallTelemetry,
   espressoCupsForMember, formatAtelierTokens, resolveAtelierAtmosphere,
@@ -78,7 +83,7 @@ export function buildAtelierRoster(
     const member: AtelierMember = {
       id: `bot:${bot.id}`, name: bot.name, roleLabel: "MausBot", projectLabel: bot.name,
       status: waitingOnUser ? "blocked" : busy ? "working" : "idle",
-      statusText: waitingOnUser ? "等待确认" : busy ? "正在执行任务" : "端着热美式休息中",
+      statusText: waitingOnUser ? "等待确认" : busy ? "正在执行任务" : "端着热美式漫步中",
       rig: "bot", botProfile: bot, zone: busy || waitingOnUser ? "desk" : "lounge", nativeBotId: bot.id,
     };
     if (member.zone === "desk") deskMembers.push(member);
@@ -128,7 +133,7 @@ export function buildAtelierRoster(
       id: `ext:${agent.id}`, name: cleanExternalAgentTitle(agent), roleLabel: roleLabelForRig(rig),
       projectLabel: sp?.name || projectFolderForAgent(agent) || (agent.source === "agy-desktop" ? "一次性会话" : "未分组会话"),
       status: agent.attention === "error" ? "error" : agent.attention === "done" ? "done" : "idle",
-      statusText: "在吧台品尝手冲咖啡", rig,
+      statusText: "端着手冲在工坊漫步", rig,
       tokensUsed: agent.tokensUsed, cwd: sp?.cwd ?? agent.cwd, machine: sp?.machine ?? agent.machine,
       zone: "lounge", externalAgentId: agent.id, spaceId: agent.source === "herdr" ? sp?.id : undefined,
     });
@@ -149,6 +154,10 @@ export function stepCatPets(current: number): number {
 
 export function stepEspressoGift(current: Readonly<Record<string, number>>, memberId: string): Record<string, number> {
   return { ...current, [memberId]: (current[memberId] ?? 0) + 1 };
+}
+
+export function resolveAtelierEscapeAction(selectedId: string | null): "close-dossier" | "close-atelier" {
+  return selectedId !== null ? "close-dossier" : "close-atelier";
 }
 
 export function teleportAtelierMember(
@@ -207,13 +216,14 @@ const ATMOSPHERE_OPTIONS: ReadonlyArray<{ id: AtelierAtmosphereMode; label: stri
 ];
 
 export function AgentAtelierPage({
-  onClose, onOpenDrawer, initialAtmosphere = "auto", initialSelectedMemberId = null,
+  onClose, initialAtmosphere = "auto", initialSelectedMemberId = null,
   initialCatPets = 0, initialGiftedEspresso = {}, agentsOverride, spacesOverride, botsOverride, onTeleportMember,
 }: AgentAtelierPageProps) {
   const dispatch = useStoreDispatch();
   const storeBots = useStoreSelector((s) => s.bots);
   const showThreads = useShowThreads();
   const extStore = useExternalAgentsStore();
+  const reducedMotion = useReducedMotionPreference();
 
   const bots = botsOverride ?? storeBots;
   const agents = agentsOverride ?? extStore.agents;
@@ -224,6 +234,7 @@ export function AgentAtelierPage({
   const [catPets, setCatPets] = useState<number>(initialCatPets);
   const [catPurring, setCatPurring] = useState<boolean>(initialCatPets > 0);
   const [giftedEspresso, setGiftedEspresso] = useState<Record<string, number>>(initialGiftedEspresso);
+  const [recentGiftMemberId, setRecentGiftMemberId] = useState<string | null>(null);
   const [rollCallActive, setRollCallActive] = useState<boolean>(false);
   const [now, setNow] = useState<Date>(() => new Date());
 
@@ -231,6 +242,20 @@ export function AgentAtelierPage({
     const timer = setInterval(() => setNow(new Date()), 1_000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      if (resolveAtelierEscapeAction(selectedId) === "close-dossier") {
+        setSelectedId(null);
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedId, onClose]);
 
   useEffect(() => {
     if (!rollCallActive) return;
@@ -244,16 +269,32 @@ export function AgentAtelierPage({
     return () => clearTimeout(t);
   }, [catPurring, catPets]);
 
+  useEffect(() => {
+    if (!recentGiftMemberId) return;
+    const t = setTimeout(() => setRecentGiftMemberId(null), 2_200);
+    return () => clearTimeout(t);
+  }, [recentGiftMemberId, giftedEspresso]);
+
   const resolvedAtmosphere = resolveAtelierAtmosphere(atmosphereMode, now);
   const darkInterior = resolvedAtmosphere === "night";
   const roster = useMemo(() => buildAtelierRoster(bots, agents, spaces), [bots, agents, spaces]);
+  const world = useAtelierWorldSimulation({
+    deskMembers: roster.deskMembers,
+    loungeMembers: roster.loungeMembers,
+    rollCallActive,
+    reducedMotion,
+  });
+
   const selectedMember = useMemo(
     () => [...roster.deskMembers, ...roster.loungeMembers].find((m) => m.id === selectedId) ?? null,
     [roster.deskMembers, roster.loungeMembers, selectedId],
   );
 
   const handlePetCat = () => { setCatPets((prev) => stepCatPets(prev)); setCatPurring(true); };
-  const handleGiftEspresso = (memberId: string) => setGiftedEspresso((prev) => stepEspressoGift(prev, memberId));
+  const handleGiftEspresso = (memberId: string) => {
+    setGiftedEspresso((prev) => stepEspressoGift(prev, memberId));
+    setRecentGiftMemberId(memberId);
+  };
   const handleTeleport = (member: AtelierMember) => teleportAtelierMember(member, { bots, showThreads, dispatch, onClose, onTeleportMember });
 
   return (
@@ -265,19 +306,14 @@ export function AgentAtelierPage({
     >
       <AtelierArchitecturalBackdrop atmosphere={resolvedAtmosphere} now={now} />
 
-      <header className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-hairline/60 bg-panel/85 px-4 py-2 backdrop-blur-md">
+      <header className="relative z-20 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-hairline/60 bg-panel/85 px-5 py-2 backdrop-blur-md">
         <div className="flex min-w-0 items-center gap-2.5">
-          {onOpenDrawer && (
-            <button type="button" onClick={onOpenDrawer} aria-label="打开导航栏" className={cn("flex size-8 items-center justify-center rounded-lg text-ink-secondary hover:bg-raised hover:text-ink md:hidden", SIMPLE_ROW_FOCUS)}>
-              <Menu size={16} aria-hidden="true" />
-            </button>
-          )}
           <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
             <Building2 size={16} aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <h1 className="truncate text-[14px] font-semibold text-ink">Maus工坊 · Agent Atelier</h1>
-            <p className="truncate text-[12px] text-ink-secondary tabular-nums">{roster.deskMembers.length} 在岗 · {roster.loungeMembers.length} 咖啡休息</p>
+            <p className="truncate text-[12px] text-ink-secondary tabular-nums">{roster.deskMembers.length} 在岗 · {roster.loungeMembers.length} 漫步小憩</p>
           </div>
         </div>
 
@@ -323,7 +359,7 @@ export function AgentAtelierPage({
             data-testid="atelier-close-btn"
             onClick={onClose}
             aria-label="返回工作台"
-            title="返回工作台"
+            title="返回工作台 (Esc)"
             className={cn("inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-panel px-2.5 text-[12.5px] font-medium text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-raised hover:text-ink", SIMPLE_ROW_FOCUS)}
           >
             <span>返回工作台</span>
@@ -332,7 +368,6 @@ export function AgentAtelierPage({
         </div>
       </header>
 
-      {/* 3-Bay Un-Cropped Architectural Wall (Split-Flap + Credenza | 2 Grand Arches | Clock + MVP + Pendants) */}
       <AtelierWallTelemetry
         atmosphere={resolvedAtmosphere}
         now={now}
@@ -344,7 +379,19 @@ export function AgentAtelierPage({
         onSelectMvp={(m) => setSelectedId(m.id)}
       />
 
-      {/* Sleek Compact Floating Atelier Dossier Popover (Never Obscures Windows or Desks) */}
+      {/* Autonomous Roaming Agents & Studio Cat Promenade Across Mid-Floor */}
+      <AtelierLivingPromenadeLayer
+        world={world}
+        loungeMembers={roster.loungeMembers}
+        selectedId={selectedId}
+        rollCallActive={rollCallActive}
+        recentGiftMemberId={recentGiftMemberId}
+        catPurring={catPurring}
+        onPetCat={handlePetCat}
+        onSelectMember={(m) => setSelectedId((prev) => (prev === m.id ? null : m.id))}
+        onTeleportMember={handleTeleport}
+      />
+
       {selectedMember && (
         <section
           aria-label="工位详情卡"
@@ -354,7 +401,7 @@ export function AgentAtelierPage({
           <div className="flex items-start justify-between gap-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
               {selectedMember.rig === "bot" && selectedMember.botProfile ? (
-                <BotAvatar bot={selectedMember.botProfile} size={38} state={selectedMember.status === "working" ? "working" : "happy"} />
+                <BotAvatar bot={selectedMember.botProfile} size={38} state={selectedMember.status === "working" ? "working" : "happy"} animated />
               ) : (
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-raised">
                   <AgentBrandIcon program={selectedMember.rig} size={20} />
@@ -403,15 +450,16 @@ export function AgentAtelierPage({
         </section>
       )}
 
-      {/* Panoramic Studio Floor: Sculptural Drafting Desks (Left/Center) + Illustrated Espresso Sofa Scene (Right) */}
-      <div className="relative z-10 mt-auto flex w-full items-end justify-between gap-5 overflow-x-auto px-6 pb-4 pt-2 [scrollbar-width:thin]">
+      <div className="relative z-20 mt-auto flex w-full items-end justify-between gap-5 overflow-x-auto px-6 pb-4 pt-2 [scrollbar-width:thin]">
         <div data-testid="atelier-desks-floor" className="flex min-w-0 flex-1 items-end gap-3.5">
-          {roster.deskMembers.map((member) => (
+          {roster.deskMembers.map((member, idx) => (
             <AtelierDeskUnit
               key={member.id}
               member={member}
+              deskIndex={idx}
               selected={selectedId === member.id}
               giftedCups={giftedEspresso[member.id] ?? 0}
+              giftedNow={recentGiftMemberId === member.id}
               rollCallActive={rollCallActive}
               darkInterior={darkInterior}
               onSelect={() => setSelectedId((prev) => (prev === member.id ? null : member.id))}
@@ -421,14 +469,11 @@ export function AgentAtelierPage({
         </div>
 
         <AtelierEspressoLounge
-          loungeMembers={roster.loungeMembers}
-          selectedId={selectedId}
-          rollCallActive={rollCallActive}
+          loungeCount={roster.loungeMembers.length}
+          roamingCount={world.actors.length}
           catPets={catPets}
           catPurring={catPurring}
           onPetCat={handlePetCat}
-          onSelectMember={(m) => setSelectedId((prev) => (prev === m.id ? null : m.id))}
-          onTeleportMember={handleTeleport}
         />
       </div>
     </main>

@@ -3986,3 +3986,161 @@ button:disabled.bg-danger {
 :root[data-reduced-motion="true"] .thread-tab,
 :root[data-reduced-motion="true"] .thread-tab::before,
 :root[data-reduced-motion="true"] .thread-tab-indicator { animation: none !important; transition: none !important; }
+
+/* ─── Agent Atelier Living World Motion ─── */
+@keyframes atelier-cloud-drift {
+  0% { transform: translate3d(-18px, 0, 0); }
+  50% { transform: translate3d(22px, -2px, 0); }
+  100% { transform: translate3d(-18px, 0, 0); }
+}
+@keyframes atelier-cloud-drift-slow {
+  0% { transform: translate3d(16px, 0, 0); }
+  50% { transform: translate3d(-20px, 2px, 0); }
+  100% { transform: translate3d(16px, 0, 0); }
+}
+@keyframes atelier-bird-glide {
+  0% { transform: translate3d(-90px, 6px, 0); opacity: 0; }
+  12% { opacity: 0.72; }
+  88% { opacity: 0.72; }
+  100% { transform: translate3d(220px, -14px, 0); opacity: 0; }
+}
+@keyframes atelier-rain-fall {
+  0% { transform: translate3d(6px, -24px, 0); opacity: 0.2; }
+  30% { opacity: 0.78; }
+  100% { transform: translate3d(-10px, 34px, 0); opacity: 0.15; }
+}
+@keyframes atelier-star-twinkle {
+  0% { opacity: 0.28; transform: scale(0.88); }
+  100% { opacity: 0.96; transform: scale(1.12); }
+}
+@keyframes atelier-vinyl-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes atelier-vu-pulse {
+  0% { transform: scaleY(0.45); opacity: 0.72; }
+  100% { transform: scaleY(1.08); opacity: 1; }
+}
+@keyframes atelier-foliage-sway {
+  0% { transform: rotate(-2.2deg); }
+  100% { transform: rotate(2.4deg); }
+}
+@keyframes atelier-mote-float {
+  0% { transform: translate3d(-4px, 5px, 0); opacity: 0.25; }
+  50% { opacity: 0.8; }
+  100% { transform: translate3d(5px, -7px, 0); opacity: 0.35; }
+}
+@keyframes atelier-steam-rise {
+  0% { transform: translate3d(0, 2px, 0) scale(0.92); opacity: 0; }
+  30% { opacity: 0.72; }
+  100% { transform: translate3d(1.5px, -9px, 0) scale(1.08); opacity: 0; }
+}
+@keyframes atelier-lamp-breathe {
+  0% { opacity: 0.82; transform: scale(0.985); }
+  100% { opacity: 1; transform: scale(1.02); }
+}
+@keyframes atelier-float-note {
+  0% { transform: translate3d(0, 3px, 0) scale(0.85); opacity: 0; }
+  25% { opacity: 0.85; }
+  100% { transform: translate3d(6px, -14px, 0) scale(1.05); opacity: 0; }
+}
+@keyframes atelier-hand-type {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(0, -2.2px, 0); }
+}
+@keyframes atelier-head-scan {
+  0% { transform: translate3d(-1.2px, 0, 0) rotate(-1.4deg); }
+  100% { transform: translate3d(1.4px, -0.6px, 0) rotate(1.6deg); }
+}
+@keyframes atelier-eye-blink {
+  0%, 90%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.12); }
+}
+@keyframes atelier-code-stream {
+  0% { transform: scaleX(0.76); opacity: 0.68; }
+  100% { transform: scaleX(1.04); opacity: 1; }
+}
+@keyframes atelier-bell-ring {
+  0%, 62%, 100% { transform: rotate(0deg); }
+  12% { transform: rotate(-9deg); }
+  24% { transform: rotate(9deg); }
+  36% { transform: rotate(-6deg); }
+  48% { transform: rotate(5deg); }
+}
+@keyframes atelier-breath-bob {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(0, -1.8px, 0); }
+}
+@keyframes atelier-walk-bob {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(0, -3.2px, 0); }
+}
+@keyframes atelier-leg-stride-l {
+  0% { transform: rotate(-16deg) translate3d(-1px, 0, 0); }
+  100% { transform: rotate(16deg) translate3d(1px, -1px, 0); }
+}
+@keyframes atelier-leg-stride-r {
+  0% { transform: rotate(16deg) translate3d(1px, -1px, 0); }
+  100% { transform: rotate(-16deg) translate3d(-1px, 0, 0); }
+}
+@keyframes atelier-arm-swing {
+  0% { transform: rotate(-11deg); }
+  100% { transform: rotate(11deg); }
+}
+@keyframes atelier-cat-walk {
+  0% { transform: translate3d(0, 0, 0) rotate(-1.2deg); }
+  100% { transform: translate3d(0, -2.4px, 0) rotate(1.2deg); }
+}
+@keyframes atelier-cat-tail {
+  0% { transform: rotate(-12deg); }
+  100% { transform: rotate(14deg); }
+}
+
+.atelier-cloud-drift { transform-box: fill-box; transform-origin: center; animation: atelier-cloud-drift 38s linear infinite; }
+.atelier-cloud-drift-slow { transform-box: fill-box; transform-origin: center; animation: atelier-cloud-drift-slow 56s linear infinite; }
+.atelier-bird-glide { transform-box: fill-box; transform-origin: center; animation: atelier-bird-glide 26s linear infinite; }
+.atelier-rain-fall { transform-box: fill-box; transform-origin: center; animation: atelier-rain-fall 0.85s linear infinite; }
+.atelier-rain-fall-fast { transform-box: fill-box; transform-origin: center; animation: atelier-rain-fall 0.62s linear infinite; }
+.atelier-star-twinkle { transform-box: fill-box; transform-origin: center; animation: atelier-star-twinkle 3.2s ease-in-out infinite alternate; }
+.atelier-vinyl-spin { transform-box: fill-box; transform-origin: center; animation: atelier-vinyl-spin 4.5s linear infinite; }
+.atelier-vu-pulse { transform-box: fill-box; transform-origin: bottom center; animation: atelier-vu-pulse 0.7s ease-in-out infinite alternate; }
+.atelier-foliage-sway { transform-box: fill-box; transform-origin: top center; animation: atelier-foliage-sway 5.5s ease-in-out infinite alternate; }
+.atelier-mote-float { transform-box: fill-box; transform-origin: center; animation: atelier-mote-float 7s ease-in-out infinite alternate; }
+.atelier-steam-rise { transform-box: fill-box; transform-origin: bottom center; animation: atelier-steam-rise 2.6s ease-out infinite; }
+.atelier-lamp-breathe { transform-box: fill-box; transform-origin: top center; animation: atelier-lamp-breathe 4.2s ease-in-out infinite alternate; }
+.atelier-float-note { transform-box: fill-box; transform-origin: center; animation: atelier-float-note 3s ease-out infinite; }
+
+.atelier-hand-type-l { transform-box: fill-box; transform-origin: center; animation: atelier-hand-type 0.28s ease-in-out infinite alternate; }
+.atelier-hand-type-r { transform-box: fill-box; transform-origin: center; animation: atelier-hand-type 0.28s ease-in-out 0.14s infinite alternate; }
+.atelier-head-scan { transform-box: fill-box; transform-origin: bottom center; animation: atelier-head-scan 3.8s ease-in-out infinite alternate; }
+.atelier-eye-blink { transform-box: fill-box; transform-origin: center; animation: atelier-eye-blink 4.6s ease-in-out infinite; }
+.atelier-code-stream { transform-box: fill-box; transform-origin: left center; animation: atelier-code-stream 1.8s ease-in-out infinite alternate; }
+.atelier-bell-ring { transform-box: fill-box; transform-origin: bottom center; animation: atelier-bell-ring 0.9s ease-in-out infinite; }
+.atelier-breath-bob { transform-box: fill-box; transform-origin: bottom center; animation: atelier-breath-bob 2.8s ease-in-out infinite alternate; }
+
+.atelier-walk-bob { transform-box: fill-box; transform-origin: bottom center; animation: atelier-walk-bob 0.44s ease-in-out infinite alternate; }
+.atelier-leg-stride-l { transform-box: fill-box; transform-origin: top center; animation: atelier-leg-stride-l 0.44s ease-in-out infinite alternate; }
+.atelier-leg-stride-r { transform-box: fill-box; transform-origin: top center; animation: atelier-leg-stride-r 0.44s ease-in-out 0.22s infinite alternate; }
+.atelier-arm-swing { transform-box: fill-box; transform-origin: top center; animation: atelier-arm-swing 0.44s ease-in-out infinite alternate; }
+.atelier-cat-walk { transform-box: fill-box; transform-origin: bottom center; animation: atelier-cat-walk 0.52s ease-in-out infinite alternate; }
+.atelier-cat-tail { transform-box: fill-box; transform-origin: left center; animation: atelier-cat-tail 2.1s ease-in-out infinite alternate; }
+
+.atelier-actor-surface {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+button:hover > .atelier-actor-surface,
+button:focus-visible > .atelier-actor-surface {
+  transform: translate3d(0, -2px, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="atelier-"] {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+:root[data-reduced-motion="true"] [class*="atelier-"] {
+  animation: none !important;
+  transition: none !important;
+}
