@@ -64,7 +64,8 @@ import {
 import { rowSelectedSurface } from "./SidebarRowMarkers";
 import { SIMPLE_ROW_FOCUS } from "./SidebarSimpleTop";
 
-export { SidebarWorkspaceModeBar } from "@/components/herdr/SidebarWorkspaceModeBar";
+export { SidebarAtelierTopPill, SidebarWorkspaceModeBar } from "@/components/herdr/SidebarWorkspaceModeBar";
+export { SidebarExternalSessions } from "@/components/herdr/SidebarExternalSessions";
 
 function WslGridMark({ className }: { className?: string }) {
   return (
@@ -79,8 +80,8 @@ function WslGridMark({ className }: { className?: string }) {
 
 /**
  * Herdr Workspace Sidebar (`[工作区]` mode):
- * 1. Top Section: Status-grouped `Agents` (`工作中` at top, `暂停中` below — NO folder clutter, deleted terminals never appear).
- * 2. Bottom Section: `Spaces` terminal workspaces (`🖥 这台电脑`, `⊞ wsl`, SSH) with Rename / Reveal / Delete / New Shell menu.
+ * 1. Top Section: `Spaces` persistent terminal workspaces (`🖥 这台电脑`, `⊞ wsl`, SSH) — rock-solid spatial landmarks (zero layout shift).
+ * 2. Bottom Section: Status-grouped `Agents` (`工作中` at top, `暂停中` below).
  */
 export function SidebarExternalAgents({
   density,
@@ -526,73 +527,7 @@ export function SidebarExternalAgents({
 
   return (
     <div className="flex flex-col gap-2 pt-1" data-herdr-sidebar="">
-      {/* SECTION 1 (TOP): STATUS-GROUPED AGENTS (工作中 -> 暂停中, NO folder clutter!) */}
-      <section aria-label={t("externalAgents.herdr.agents")} className="flex flex-col gap-0.5">
-        <div className="flex h-6 items-center justify-between px-2.5">
-          <span className="text-[11px] font-medium tracking-wide text-ink-tertiary">
-            {t("externalAgents.herdr.agents")}
-          </span>
-          <button
-            type="button"
-            onClick={() => setSpawnPresets({ machine: "wsl", program: "shell" })}
-            title={t("externalAgents.startToggle")}
-            aria-label={t("externalAgents.startToggle")}
-            className="flex size-5 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
-          >
-            <Plus size={12} aria-hidden="true" />
-          </button>
-        </div>
-
-        {statusBuckets.working.length === 0 && statusBuckets.paused.length === 0 && (
-          <div className="px-3 py-2 text-[12px] text-ink-tertiary">
-            {t("externalAgents.emptyTitle")}
-          </div>
-        )}
-
-        {(statusBuckets.working.length > 0 || statusBuckets.paused.length > 0) && (
-          <div
-            data-workspace-agents-scroll=""
-            className="flex max-h-[224px] flex-col gap-0.5 overflow-y-auto pe-0.5 [scrollbar-width:thin]"
-          >
-            {statusBuckets.working.length > 0 && (
-              <div className="flex flex-col gap-0.5">
-                <div className="flex h-6 items-center justify-between px-2.5 text-[11.5px] font-medium text-ink-secondary">
-                  <span className="flex items-center gap-1.5">
-                    <span className="size-1.5 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-                    <span>{t("externalAgents.statusGroup.working")}</span>
-                  </span>
-                  <span className="text-[11.5px] text-ink-tertiary tabular-nums">{statusBuckets.working.length}</span>
-                </div>
-                {statusBuckets.working.map(renderAgentRow)}
-              </div>
-            )}
-
-            {statusBuckets.paused.length > 0 && (
-              <div className="mt-0.5 flex flex-col gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => setPausedCollapsed((v) => !v)}
-                  aria-expanded={!pausedCollapsed}
-                  className="flex h-6 items-center gap-1 rounded-md px-2 text-start text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-raised/70 hover:text-ink"
-                >
-                  <ChevronRight
-                    size={12}
-                    aria-hidden="true"
-                    className={cn("shrink-0 text-ink-tertiary transition-transform duration-150", !pausedCollapsed && "rotate-90")}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{t("externalAgents.statusGroup.paused")}</span>
-                  <span className="text-[11.5px] text-ink-tertiary tabular-nums">{statusBuckets.paused.length}</span>
-                </button>
-                {!pausedCollapsed && statusBuckets.paused.map(renderAgentRow)}
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {!isSearchMode && <div className="mx-2 border-t border-hairline/50" />}
-
-      {/* SECTION 2 (BOTTOM): SPACES (Terminal Workspaces by Machine + Rename/Reveal/Delete) */}
+      {/* SECTION 1 (TOP): SPACES (Persistent Terminal Workspaces by Machine — zero vertical shift when agents change) */}
       {!isSearchMode && (
         <section aria-label={t("externalAgents.herdr.spaces")} className="flex flex-col gap-0.5">
           <div className="flex h-6 items-center justify-between px-2.5">
@@ -689,6 +624,72 @@ export function SidebarExternalAgents({
           </button>
         </section>
       )}
+
+      {!isSearchMode && <div className="mx-2 border-t border-hairline/50" />}
+
+      {/* SECTION 2 (BOTTOM): STATUS-GROUPED AGENTS (工作中 -> 暂停中) */}
+      <section aria-label={t("externalAgents.herdr.agents")} className="flex flex-col gap-0.5">
+        <div className="flex h-6 items-center justify-between px-2.5">
+          <span className="text-[11px] font-medium tracking-wide text-ink-tertiary">
+            {t("externalAgents.herdr.agents")}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSpawnPresets({ machine: "wsl", program: "shell" })}
+            title={t("externalAgents.startToggle")}
+            aria-label={t("externalAgents.startToggle")}
+            className="flex size-5 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
+          >
+            <Plus size={12} aria-hidden="true" />
+          </button>
+        </div>
+
+        {statusBuckets.working.length === 0 && statusBuckets.paused.length === 0 && (
+          <div className="px-3 py-2 text-[12px] text-ink-tertiary">
+            {t("externalAgents.emptyTitle")}
+          </div>
+        )}
+
+        {(statusBuckets.working.length > 0 || statusBuckets.paused.length > 0) && (
+          <div
+            data-workspace-agents-scroll=""
+            className="flex max-h-[248px] flex-col gap-0.5 overflow-y-auto pe-0.5 [scrollbar-width:thin]"
+          >
+            {statusBuckets.working.length > 0 && (
+              <div className="flex flex-col gap-0.5">
+                <div className="flex h-6 items-center justify-between px-2.5 text-[11.5px] font-medium text-ink-secondary">
+                  <span className="flex items-center gap-1.5">
+                    <span className="size-1.5 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+                    <span>{t("externalAgents.statusGroup.working")}</span>
+                  </span>
+                  <span className="text-[11.5px] text-ink-tertiary tabular-nums">{statusBuckets.working.length}</span>
+                </div>
+                {statusBuckets.working.map(renderAgentRow)}
+              </div>
+            )}
+
+            {statusBuckets.paused.length > 0 && (
+              <div className="mt-0.5 flex flex-col gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPausedCollapsed((v) => !v)}
+                  aria-expanded={!pausedCollapsed}
+                  className="flex h-6 items-center gap-1 rounded-md px-2 text-start text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-raised/70 hover:text-ink"
+                >
+                  <ChevronRight
+                    size={12}
+                    aria-hidden="true"
+                    className={cn("shrink-0 text-ink-tertiary transition-transform duration-150", !pausedCollapsed && "rotate-90")}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{t("externalAgents.statusGroup.paused")}</span>
+                  <span className="text-[11.5px] text-ink-tertiary tabular-nums">{statusBuckets.paused.length}</span>
+                </button>
+                {!pausedCollapsed && statusBuckets.paused.map(renderAgentRow)}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Space Right-Click / More Actions Menu */}
       {spaceMenu &&

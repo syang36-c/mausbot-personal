@@ -63,6 +63,10 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
     expect(cleanHarnessStepText("<USER_SETTINGS_CHANGE>\nModel changed\n</USER_SETTINGS_CHANGE>\nActual text", "user")).toBe("Actual text");
     expect(cleanHarnessStepText("<SYSTEM_MESSAGE>\n[swarm] ping\n</SYSTEM_MESSAGE>", "system")).toBe("");
     expect(cleanHarnessStepText("Hello<system-reminder>secret</system-reminder>", "user")).toBe("Hello");
+    expect(cleanHarnessStepText(
+      "Created At: 2026-11-30T00:40:08-08:00\nCompleted At: 2026-11-30T00:40:11-08:00\nCreated At: 2026-11-30T00:40:08-08:00\nCompleted At: 2026-11-30T00:40:11-08:00\nSearch result payload",
+      "tool",
+    )).toBe("Search result payload");
   });
 
   it("maps USER_EXPLICIT + USER_INPUT turns to role 'user' and strips <USER_SETTINGS_CHANGE>", () => {

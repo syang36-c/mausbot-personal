@@ -63,6 +63,9 @@ import {
   groupSessionsByProjectFolder,
 } from "./ExternalSessionsSideDock";
 import { HerdrWorkspaceHeader } from "./HerdrWorkspaceHeader";
+import { resolveTerminalContextMenuState } from "./HerdrTerminalPane";
+import { SidebarExternalSessions } from "./SidebarExternalSessions";
+import { SidebarAtelierTopPill, SidebarWorkspaceModeBar } from "./SidebarWorkspaceModeBar";
 import { buildUnifiedTranscriptBlocks, UnifiedTranscriptView } from "./UnifiedTranscriptView";
 
 function renderWithStore(node: ReactElement): string {
@@ -183,7 +186,7 @@ describe("UnifiedTranscriptView", () => {
     });
     expect(blocks[1]).toMatchObject({
       kind: "activity_group",
-      toolsLabel: "read_file",
+      toolsLabel: "读取文件",
     });
     expect(blocks[2]).toMatchObject({
       kind: "assistant",
@@ -577,7 +580,8 @@ describe("ExternalSessionsSideDock and groupSessionsByProjectFolder", () => {
     );
     expect(agyFolderHtml).toContain('data-testid="external-dock-scrim"');
     expect(agyFolderHtml).toContain("Repo1");
-    expect(agyFolderHtml).toContain("绑定为项目机器人");
+    expect(agyFolderHtml).toContain('aria-expanded="false"');
+    expect(agyFolderHtml).not.toContain("绑定为项目机器人");
 
     const btnHtml = renderToStaticMarkup(
       createElement(ExternalDockHeaderButton, {
@@ -865,5 +869,110 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     const here = dirname(fileURLToPath(import.meta.url));
     const sidebarSource = readFileSync(join(here, "../SidebarExternalAgents.tsx"), "utf8");
     expect(sidebarSource).toContain("canRevealOnHostClient()");
+    // Spaces section is placed ABOVE Agents section for spatial muscle-memory stability (Screenshot 5)
+    expect(sidebarSource.indexOf("externalAgents.herdr.spaces")).toBeLessThan(
+      sidebarSource.indexOf("externalAgents.herdr.agents"),
+    );
+  });
+
+  it("Consolidates sessions into Left Sidebar (3-tab switcher, default collapsed folders, search expand, top-left Atelier pill, clean AGY tool steps, and terminal context menu)", () => {
+    // 1. Terminal right-click opens clamped context menu with captured selection instead of blind paste
+    const ctxState = resolveTerminalContextMenuState(1180, 760, "echo hello", { width: 1200, height: 800 });
+    expect(ctxState).toEqual({ x: 952, y: 460, selectedText: "echo hello" });
+
+    // 2. AGY tool call timestamps & housekeeping OK steps are stripped and collapsed by default even when working
+    const noisySteps: ExternalAgentStep[] = [
+      { index: 0, role: "user", summary: "自动化移液方案", content: "自动化移液方案" },
+      { index: 1, role: "assistant", summary: "Tool call: update_focus, search_web, search_web", toolName: "update_focus, search_web, search_web" },
+      { index: 2, role: "tool", summary: "OK", content: "Created At: 2026-11-30T00:40:08-08:00\nCompleted At: 2026-11-30T00:40:09-08:00\nOK" },
+      {
+        index: 3,
+        role: "tool",
+        summary: "search",
+        content: "Created At: 2026-11-30T00:40:08-08:00\nCompleted At: 2026-11-30T00:40:11-08:00\nCreated At: 2026-11-30T00:40:08-08:00\nCompleted At: 2026-11-30T00:40:11-08:00\nThe search for '\"10.1126/sciadv.adu4391\" science advances' returned the following summary:\n...",
+      },
+      {
+        index: 4,
+        role: "tool",
+        summary: "search2",
+        content: "Created At: 2026-11-30T00:40:12-08:00\nCompleted At: 2026-11-30T00:40:14-08:00\nThe search for '\"adu4391\" aqueous battery' returned the following summary:\n...",
+      },
+    ];
+    const blocks = buildUnifiedTranscriptBlocks(noisySteps);
+    expect(blocks).toHaveLength(2);
+    const activity = blocks[1];
+    expect(activity?.kind).toBe("activity_group");
+    if (activity?.kind === "activity_group") {
+      expect(activity.totalCount).toBe(2);
+      expect(activity.toolsLabel).toBe("网页检索 ×2");
+      expect(activity.steps.map((s) => s.detail).join(" ")).not.toContain("Created At:");
+      expect(activity.steps[0]?.detail).toContain("10.1126/sciadv.adu4391");
+    }
+
+    const testSpaces: HerdrSpace[] = [
+      { id: "wsl/sp-mol", machine: "wsl", name: "分子计算", cwd: "C:\\Users\\admin\\分子计算", color: "ansi2", tabs: [] },
+    ];
+    const testAgents: ExternalAgentRecord[] = [
+      {
+        id: "agy:mvp",
+        source: "agy-desktop",
+        machine: "win32",
+        program: "agy",
+        title: "重构分子轨道可视化管线",
+        attention: "working",
+        cwd: "C:\\Users\\admin\\分子计算",
+        tokensUsed: 551_200,
+        updatedAt: "2026-11-28T06:50:00Z",
+        canSend: true,
+        canKeys: false,
+        canInterrupt: true,
+      },
+    ];
+
+    const workingTranscriptHtml = renderWithStore(
+      createElement(UnifiedTranscriptView, {
+        agent: testAgents[0]!,
+        steps: noisySteps,
+        onSendMessage: vi.fn(),
+      }),
+    );
+    expect(workingTranscriptHtml).toContain('aria-expanded="false"');
+    expect(workingTranscriptHtml).toContain("网页检索 ×2");
+    expect(workingTranscriptHtml).not.toContain("Created At:");
+
+    // 3. Left Sidebar External Sessions: default collapsed folders, expands on search query
+    const collapsedLeftHtml = renderWithStore(
+      createElement(SidebarExternalSessions, {
+        density: "comfortable",
+        query: "",
+        mode: "sessions",
+        agentsOverride: testAgents,
+        spacesOverride: testSpaces,
+      }),
+    );
+    expect(collapsedLeftHtml).toContain("分子计算");
+    expect(collapsedLeftHtml).toContain('aria-expanded="false"');
+    expect(collapsedLeftHtml).not.toContain("绑定为项目机器人");
+
+    const searchedLeftHtml = renderWithStore(
+      createElement(SidebarExternalSessions, {
+        density: "comfortable",
+        query: "分子轨道",
+        mode: "bots",
+        agentsOverride: testAgents,
+        spacesOverride: testSpaces,
+      }),
+    );
+    expect(searchedLeftHtml).toContain('aria-expanded="true"');
+    expect(searchedLeftHtml).toContain("重构分子轨道可视化管线");
+    expect(searchedLeftHtml).toContain("绑定为项目机器人");
+
+    // 4. Top-left Atelier pill + 3-way Mode Bar
+    const pillHtml = renderWithStore(createElement(SidebarAtelierTopPill));
+    expect(pillHtml).toContain('data-sidebar-atelier-pill="inline"');
+    const modeBarHtml = renderWithStore(
+      createElement(SidebarWorkspaceModeBar, { density: "comfortable", query: "" }),
+    );
+    expect(modeBarHtml).toBeDefined();
   });
 });

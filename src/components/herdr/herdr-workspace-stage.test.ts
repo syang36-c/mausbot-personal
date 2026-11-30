@@ -286,7 +286,9 @@ describe("Wave 4 ExternalSessionsSideDock store, 48rem column alignment, and non
       expect(getExternalDockOpen()).toBe(true);
       expect(getExternalDockOverlayOpen()).toBe(true);
       expect(getExternalDockTab()).toBe("running");
+      expect(getSidebarWorkspaceMode()).toBe("sessions");
       expect(storage.get("omb.externalDock.open")).toBe("true");
+      expect(storage.get("omb.sidebar.workspaceMode")).toBe("sessions");
 
       setExternalDockTab("cli");
       expect(getExternalDockTab()).toBe("cli");

@@ -1,25 +1,110 @@
-import { useMemo } from "react";
-import { ChevronRight, PanelRight } from "lucide-react";
+import { useMemo, type CSSProperties } from "react";
+import { Building2, ChevronRight } from "lucide-react";
 import { AgentBrandIcon, AgentStatusRing } from "@/components/herdr/AgentBrandIcon";
 import { NewProjectSessionDialog } from "@/components/herdr/NewProjectSessionDialog";
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 import {
   aggregateAgentsStatus, clearWorkspaceSelection, closeAgentAtelier, closeNewProjectSessionDialog,
-  filterWorkspaceSidebarAgents, hasWorkspaceSelection, openExternalDock,
+  filterWorkspaceSidebarAgents, hasWorkspaceSelection, openAgentAtelier, openExternalDock,
   resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace,
-  setSidebarWorkspaceMode, useExternalAgentsStore, useExternalDockOpen,
+  setSidebarWorkspaceMode, useAgentAtelierOpen, useExternalAgentsStore,
   useProjectSessionDialogRequest, useSidebarWorkspaceMode,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
-import { useMediaQuery } from "@/lib/use-media-query";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
 /**
- * Sticky F-Pattern Mode Switcher (`机器人 | 工作区`) + Scalable 1-Row Live Summary Capsule +
- * Right-Dock Entry Button (when dock is closed or viewport < 1200px) + Project Session Dialog host.
+ * Top-left Primary Optical Anchor Pill (`🏛 智能体工坊`) reclaiming the unused left titlebar dead space
+ * on Desktop/Web while providing 1-click access to the full-bleed AI Town (`/?atelier=1`).
+ */
+export function SidebarAtelierTopPill({
+  compact = false,
+  style,
+}: {
+  compact?: boolean;
+  style?: CSSProperties;
+}) {
+  const atelierOpen = useAgentAtelierOpen();
+  const { agents } = useExternalAgentsStore();
+  const dispatch = useStoreDispatch();
+  const isChatView = useStoreSelector((s) => s.activeView === "chat");
+
+  const activeCount = useMemo(
+    () => agents.filter((a) => a.attention === "working" || a.attention === "blocked").length,
+    [agents],
+  );
+  const hasBlocked = useMemo(
+    () => agents.some((a) => a.attention === "blocked"),
+    [agents],
+  );
+
+  const handleOpen = () => {
+    if (!isChatView) dispatch({ type: "showChat" });
+    closeInbox();
+    openAgentAtelier();
+  };
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        data-sidebar-atelier-pill="compact"
+        style={style}
+        onClick={handleOpen}
+        aria-label={t("externalAgents.atelier.openAria")}
+        title={t("sidebar.nav.agentAtelier")}
+        className={cn(
+          "relative flex size-[42px] shrink-0 items-center justify-center rounded-xl text-ink-secondary transition-colors hover:bg-raised hover:text-ink",
+          SIMPLE_ROW_FOCUS,
+          atelierOpen && "bg-raised text-ink",
+        )}
+      >
+        <Building2 size={18} aria-hidden="true" />
+        {activeCount > 0 && (
+          <span
+            aria-hidden="true"
+            className={cn("absolute end-1.5 top-1.5 size-2 rounded-full", hasBlocked ? "bg-warning" : "bg-success")}
+          />
+        )}
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      data-sidebar-atelier-pill="inline"
+      style={style}
+      onClick={handleOpen}
+      aria-label={t("externalAgents.atelier.openAria")}
+      title={t("sidebar.nav.agentAtelier")}
+      className={cn(
+        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-hairline/75 bg-raised/65 px-2.5 text-[12.5px] font-medium text-ink-secondary transition-colors duration-[120ms] hover:bg-card hover:text-ink active:bg-ink/[0.08] motion-reduce:transition-none",
+        SIMPLE_ROW_FOCUS,
+        atelierOpen && "border-accent/40 bg-card text-ink",
+      )}
+    >
+      <Building2 size={13.5} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+      <span className="truncate">{t("sidebar.nav.agentAtelier")}</span>
+      {activeCount > 0 && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            hasBlocked ? "bg-warning" : "bg-success animate-pulse motion-reduce:animate-none",
+          )}
+        />
+      )}
+    </button>
+  );
+}
+
+/**
+ * Sticky F-Pattern 3-Mode Switcher (`机器人 | 会话 | 工作区`) + Scalable 1-Row Live Summary Capsule +
+ * Project Session Dialog host. Consolidates all navigation onto the Left Rail (Fitts's Law + Hick's Law).
  */
 export function SidebarWorkspaceModeBar({
   density,
@@ -31,8 +116,6 @@ export function SidebarWorkspaceModeBar({
   onOpened?: () => void;
 }) {
   const mode = useSidebarWorkspaceMode();
-  const externalDockOpen = useExternalDockOpen();
-  const desktopDockFits = useMediaQuery("(min-width: 1200px)", true);
   const projectDialogReq = useProjectSessionDialogRequest();
   const { agents, spaces, available } = useExternalAgentsStore();
   const dispatch = useStoreDispatch();
@@ -41,13 +124,14 @@ export function SidebarWorkspaceModeBar({
   const openWorkspaceAgents = useMemo(() => filterWorkspaceSidebarAgents(agents, spaces, null), [agents, spaces]);
   const activelyRunning = useMemo(() => agents.filter((a) => a.attention === "working" || a.attention === "blocked"), [agents]);
   const blockedCount = useMemo(() => activelyRunning.filter((a) => a.attention === "blocked").length, [activelyRunning]);
-  const totalExternalSessions = useMemo(
-    () => agents.filter((a) => a.source === "agy-desktop" || a.source === "codex-standalone" || a.source === "claude-standalone").length,
+  const externalSessions = useMemo(
+    () => agents.filter((a) => a.source === "agy-desktop" || a.source === "codex-standalone" || a.source === "claude-standalone"),
     [agents],
   );
 
-  const overallStatus = aggregateAgentsStatus(openWorkspaceAgents);
-  const workspaceCount = openWorkspaceAgents.length || spaces.length;
+  const sessionsStatus = useMemo(() => aggregateAgentsStatus(externalSessions), [externalSessions]);
+  const overallWorkspaceStatus = useMemo(() => aggregateAgentsStatus(openWorkspaceAgents), [openWorkspaceAgents]);
+  const workspaceCount = spaces.length || openWorkspaceAgents.length;
 
   const ensureChat = () => {
     if (!isChatView) dispatch({ type: "showChat" });
@@ -59,12 +143,18 @@ export function SidebarWorkspaceModeBar({
     setSidebarWorkspaceMode("bots");
   };
 
+  const handleSelectSessions = () => {
+    closeAgentAtelier();
+    ensureChat();
+    setSidebarWorkspaceMode("sessions");
+  };
+
   const handleSelectWorkspace = () => {
     closeAgentAtelier();
     ensureChat();
     setSidebarWorkspaceMode("workspace");
     if (!hasWorkspaceSelection()) {
-      const firstWorking = activelyRunning[0];
+      const firstWorking = activelyRunning.find((a) => a.source === "herdr");
       if (firstWorking) {
         const sp = resolveSpaceForAgent(firstWorking, spaces);
         if (sp) selectWorkspaceSpace(sp.id, firstWorking.id);
@@ -78,7 +168,7 @@ export function SidebarWorkspaceModeBar({
     }
   };
 
-  const showModeBar = density !== "icons" && !query.trim() && (available || mode === "workspace");
+  const showModeBar = density !== "icons" && !query.trim() && (available || mode !== "bots");
   const workingCount = activelyRunning.length - blockedCount;
   const capsuleLabel =
     blockedCount > 0 && workingCount > 0
@@ -86,7 +176,6 @@ export function SidebarWorkspaceModeBar({
       : blockedCount > 0
         ? t("externalAgents.capsule.blockedOnly", { blocked: blockedCount })
         : t("externalAgents.capsule.running", { count: activelyRunning.length });
-  const showDockEntryButton = mode === "bots" && totalExternalSessions > 0 && (!externalDockOpen || !desktopDockFits);
 
   return (
     <>
@@ -118,41 +207,42 @@ export function SidebarWorkspaceModeBar({
             </button>
           )}
 
-          <div role="tablist" aria-label={t("externalAgents.mode.aria")} className="grid grid-cols-2 gap-0.5 rounded-lg border border-hairline/60 bg-raised/60 p-0.5">
+          <div role="tablist" aria-label={t("externalAgents.mode.aria")} className="grid grid-cols-3 gap-0.5 rounded-lg border border-hairline/60 bg-raised/60 p-0.5">
             <button
               type="button" role="tab" aria-selected={mode === "bots"} onClick={handleSelectBots}
-              className={cn("flex h-8 items-center justify-center rounded-[6px] px-2 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "bots" ? "bg-card text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
+              className={cn("flex h-7.5 items-center justify-center rounded-[6px] px-1.5 text-[12.5px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "bots" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
             >
               <span className="truncate">{t("externalAgents.mode.bots")}</span>
             </button>
 
             <button
+              type="button" role="tab" aria-selected={mode === "sessions"} onClick={handleSelectSessions}
+              className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[12.5px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "sessions" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
+            >
+              <span className="truncate">{t("externalAgents.group.default")}</span>
+              {sessionsStatus.attention === "blocked" ? (
+                <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
+              ) : sessionsStatus.attention === "working" ? (
+                <span className="size-1.5 shrink-0 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+              ) : externalSessions.length > 0 ? (
+                <span className="text-[11px] font-normal text-ink-tertiary tabular-nums">{externalSessions.length}</span>
+              ) : null}
+            </button>
+
+            <button
               type="button" role="tab" aria-selected={mode === "workspace"} onClick={handleSelectWorkspace}
-              className={cn("flex h-8 items-center justify-center gap-1.5 rounded-[6px] px-2 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "workspace" ? "bg-card text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
+              className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[12.5px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "workspace" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
             >
               <span className="truncate">{t("externalAgents.mode.workspace")}</span>
-              {overallStatus.attention === "blocked" ? (
+              {overallWorkspaceStatus.attention === "blocked" ? (
                 <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
-              ) : overallStatus.attention === "working" ? (
+              ) : overallWorkspaceStatus.attention === "working" ? (
                 <span className="size-1.5 shrink-0 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
               ) : workspaceCount > 0 ? (
-                <span className="rounded-full bg-raised px-1.5 text-[11px] font-medium leading-4 text-ink-tertiary tabular-nums">{workspaceCount}</span>
+                <span className="text-[11px] font-normal text-ink-tertiary tabular-nums">{workspaceCount}</span>
               ) : null}
             </button>
           </div>
-
-          {showDockEntryButton && (
-            <button
-              type="button"
-              data-open-external-dock-entry=""
-              onClick={() => { ensureChat(); openExternalDock(); onOpened?.(); }}
-              className={cn("mt-1.5 flex h-9 w-full items-center gap-2 rounded-lg border border-hairline/70 bg-raised/55 px-2.5 text-start text-[13px] font-medium text-ink-secondary transition-colors hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}
-            >
-              <PanelRight size={14} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate tabular-nums">{t("externalAgents.dock.openEntry", { count: totalExternalSessions })}</span>
-              <ChevronRight size={14} className="shrink-0 text-ink-tertiary rtl:rotate-180" aria-hidden="true" />
-            </button>
-          )}
         </div>
       )}
 

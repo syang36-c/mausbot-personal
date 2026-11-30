@@ -6,13 +6,12 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import {
-  Columns2, Maximize2, Minimize2, MoreHorizontal, Pencil, Rows2,
-  Square, Terminal as TerminalIcon, Trash2, X,
+  CheckSquare, ClipboardPaste, Columns2, Copy, Eraser, Maximize2, Minimize2,
+  MoreHorizontal, Pencil, Rows2, Square, Terminal as TerminalIcon, Trash2, X,
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
-import { socketUrl } from "@/lib/desktop-connection";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
@@ -34,6 +33,33 @@ export interface HerdrTerminalPaneProps {
   onClosePane?: () => void;
 }
 
+function buildPtySocketUrl(path: string): string {
+  const websocket = new URL(path, window.location.href);
+  websocket.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return websocket.href;
+}
+
+export interface TerminalContextMenuState {
+  x: number;
+  y: number;
+  selectedText: string;
+}
+
+export function resolveTerminalContextMenuState(
+  clientX: number,
+  clientY: number,
+  selectedText: string,
+  viewport = { width: 1200, height: 800 },
+): TerminalContextMenuState {
+  const x = Math.min(clientX, viewport.width - 248);
+  const y = Math.min(clientY, viewport.height - 340);
+  return {
+    x: Math.max(8, x),
+    y: Math.max(8, y),
+    selectedText,
+  };
+}
+
 async function pasteClipboardIntoTerminal(term: XTerm): Promise<void> {
   try {
     const text = await navigator.clipboard?.readText?.();
@@ -53,7 +79,7 @@ export function HerdrTerminalPane({
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(agent.title);
   const [copiedFlash, setCopiedFlash] = useState(false);
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<TerminalContextMenuState | null>(null);
 
   const callbacksRef = useRef({ onSplitRight, onSplitDown, onToggleZoom, onClosePane });
   callbacksRef.current = { onSplitRight, onSplitDown, onToggleZoom, onClosePane };
@@ -67,9 +93,11 @@ export function HerdrTerminalPane({
   const closeMenu = useCallback(() => setCtxMenu(null), []);
   const openMenuAt = useCallback((clientX: number, clientY: number) => {
     onFocus();
-    const x = Math.min(clientX, (typeof window !== "undefined" ? window.innerWidth : 1200) - 240);
-    const y = Math.min(clientY, (typeof window !== "undefined" ? window.innerHeight : 800) - 220);
-    setCtxMenu({ x: Math.max(8, x), y: Math.max(8, y) });
+    const sel = termRef.current?.getSelection() ?? "";
+    const viewport = typeof window !== "undefined"
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : { width: 1200, height: 800 };
+    setCtxMenu(resolveTerminalContextMenuState(clientX, clientY, sel, viewport));
   }, [onFocus]);
 
   useEffect(() => {
@@ -155,7 +183,7 @@ export function HerdrTerminalPane({
       if (disposed) return;
       const cols = Math.max(40, term.cols || 100);
       const rows = Math.max(12, term.rows || 30);
-      const ws = new WebSocket(socketUrl(`/api/external-agents/${encodeURIComponent(agent.id)}/pty-stream?cols=${cols}&rows=${rows}`));
+      const ws = new WebSocket(buildPtySocketUrl(`/api/external-agents/${encodeURIComponent(agent.id)}/pty-stream?cols=${cols}&rows=${rows}`));
       ws.binaryType = "arraybuffer";
       wsRef.current = ws;
 
@@ -247,17 +275,7 @@ export function HerdrTerminalPane({
   const handleTerminalContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    if (e.shiftKey) { openMenuAt(e.clientX, e.clientY); return; }
-    onFocus();
-    const term = termRef.current;
-    if (!term) return;
-    if (term.hasSelection()) {
-      void copyText(term.getSelection());
-      term.clearSelection();
-      flashCopied();
-      return;
-    }
-    void pasteClipboardIntoTerminal(term);
+    openMenuAt(e.clientX, e.clientY);
   };
 
   const submitRename = async (e: FormEvent) => {
@@ -361,8 +379,67 @@ export function HerdrTerminalPane({
       </div>
 
       {ctxMenu && typeof document !== "undefined" && createPortal(
-        <div role="menu" style={menuStyle} onMouseDown={(e) => e.stopPropagation()}
-          className="fixed z-[90] min-w-[224px] rounded-xl border border-hairline bg-card p-1.5 text-[13px] text-ink shadow-lg">
+        <div role="menu" data-testid="herdr-terminal-context-menu" style={menuStyle} onMouseDown={(e) => e.stopPropagation()}
+          className="fixed z-[90] min-w-[232px] rounded-xl border border-hairline bg-card p-1.5 text-[13px] text-ink shadow-lg">
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!ctxMenu.selectedText}
+            onClick={() => {
+              const sel = ctxMenu.selectedText || termRef.current?.getSelection() || "";
+              closeMenu();
+              if (sel) {
+                void copyText(sel).then((res) => { if (res === "copied") flashCopied(); });
+              }
+            }}
+            className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06] disabled:pointer-events-none disabled:opacity-40"
+          >
+            <Copy size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+            <span className="flex-1">{activeLocale().toLowerCase().startsWith("zh") ? "复制" : "Copy"}</span>
+            <span className="font-mono text-[11px] text-ink-tertiary">ctrl-c</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              closeMenu();
+              const term = termRef.current;
+              if (term) {
+                term.focus();
+                void pasteClipboardIntoTerminal(term);
+              }
+            }}
+            className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
+          >
+            <ClipboardPaste size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+            <span className="flex-1">{activeLocale().toLowerCase().startsWith("zh") ? "粘贴到命令行" : "Paste"}</span>
+            <span className="font-mono text-[11px] text-ink-tertiary">ctrl-v</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              closeMenu();
+              termRef.current?.selectAll();
+            }}
+            className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
+          >
+            <CheckSquare size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+            <span className="flex-1">{activeLocale().toLowerCase().startsWith("zh") ? "全选" : "Select all"}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              closeMenu();
+              termRef.current?.clear();
+            }}
+            className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
+          >
+            <Eraser size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+            <span className="flex-1">{activeLocale().toLowerCase().startsWith("zh") ? "清空屏幕" : "Clear terminal"}</span>
+          </button>
+          <div className="my-1 border-t border-hairline/60" role="separator" />
           <button type="button" role="menuitem"
             onClick={() => { closeMenu(); setRenameDraft(agent.title || agent.program); setRenaming(true); }}
             className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]">

@@ -166,13 +166,13 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
     [activeTab, folderSourceAgents, spaces],
   );
 
-  const isFolderExpanded = (group: ProjectSessionFolderGroup, index: number): boolean => {
+  const isFolderExpanded = (group: ProjectSessionFolderGroup): boolean => {
     if (normalizedQuery) return true;
     const explicit = collapsedByTab[activeTab]?.[group.key];
-    return explicit !== undefined ? !explicit : isGroupActivelyRunning(group) || index < 3;
+    return explicit !== undefined ? !explicit : false;
   };
 
-  const anyExpanded = folderGroups.some((g, idx) => isFolderExpanded(g, idx));
+  const anyExpanded = folderGroups.some((g) => isFolderExpanded(g));
   const handleToggleFolder = (key: string, currentlyExpanded: boolean) => {
     setCollapsedByTab((prev) => ({ ...prev, [activeTab]: { ...prev[activeTab], [key]: currentlyExpanded } }));
   };
@@ -383,8 +383,8 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
               </div>
             ) : (
               <div className="flex flex-col gap-1.5">
-                {folderGroups.map((group, index) => {
-                  const expanded = isFolderExpanded(group, index);
+                {folderGroups.map((group) => {
+                  const expanded = isFolderExpanded(group);
                   const launchKind = activeTab === "agy" ? "agy" : "codex";
                   return (
                     <section key={group.key} className="flex flex-col">

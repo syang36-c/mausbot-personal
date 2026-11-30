@@ -5,7 +5,6 @@ import { HerdrDocumentViewer, type WorkspaceDocItem } from "@/components/herdr/H
 import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { HerdrSplitStage } from "@/components/herdr/HerdrSplitStage";
 import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
-import { ExternalDockToggleButton } from "@/components/herdr/ExternalDockToggleButton";
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { cn } from "@/lib/cn";
 import { clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
@@ -855,7 +854,6 @@ export function ExternalAgentCenterView({
           >
             <RefreshCw size={14} aria-hidden="true" />
           </button>
-          <ExternalDockToggleButton />
         </div>
       </header>
 

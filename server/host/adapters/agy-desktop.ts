@@ -145,7 +145,8 @@ export function cleanHarnessStepText(text: string | undefined, _role?: ExternalA
     .replace(/<EPHEMERAL_MESSAGE>[\s\S]*?(?:<\/EPHEMERAL_MESSAGE>|$)/gi, "")
     .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/gi, "")
     .replace(/<local-command-stdout>[\s\S]*?(?:<\/local-command-stdout>|$)/gi, "")
-    .replace(/<\/?(?:USER_REQUEST|USER_SETTINGS_CHANGE)>/gi, "");
+    .replace(/<\/?(?:USER_REQUEST|USER_SETTINGS_CHANGE)>/gi, "")
+    .replace(/(?:^|\r?\n)(?:Created|Completed)\s+At:\s*\d{4}-\d{2}-\d{2}T[^\r\n]*/gi, "");
 
   return out.trim();
 }
@@ -329,6 +330,7 @@ export function parseAgyTranscriptJsonl(raw: string): { steps: ExternalAgentStep
     const thinking = typeof entry.thinking === "string" && entry.thinking.trim().length > 0 ? entry.thinking : undefined;
     if (!content && !thinking && !toolName) continue;
     if (role === "system" && !content) continue;
+    if (role === "tool" && content === "OK" && !toolName) continue;
 
     const fallbackSummary = toolName
       ? `Tool: ${toolName}`

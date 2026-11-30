@@ -29,49 +29,147 @@ import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
 const USER_COLLAPSE_CHARS = 600;
 const USER_COLLAPSE_LINES = 8;
 
+const HOUSEKEEPING_TOOLS = new Set(["update_focus", "update_steps"]);
+
+const FRIENDLY_TOOL_NAMES: Record<string, string> = {
+  search_web: "网页检索",
+  read_file: "读取文件",
+  edit_file: "修改文件",
+  write_file: "写入文件",
+  run_command: "终端命令",
+  invoke_subagent: "子代理",
+  send_message: "智能体通信",
+  swarm: "蜂群协作",
+  post_message: "看板消息",
+  read_board: "读取看板",
+  search_marketplace: "插件检索",
+  ask_question: "向你提问",
+  subagent: "子代理汇报",
+};
+
+function humanizeToolName(rawName: string): string {
+  const key = rawName.trim();
+  return FRIENDLY_TOOL_NAMES[key] || key;
+}
+
+function summarizeToolDetail(rawDetail: string): string {
+  const stripped = rawDetail
+    .replace(/(?:^|\r?\n)(?:tool\s+)?(?:Created|Completed)\s+At:\s*\d{4}-\d{2}-\d{2}T[^\r\n]*/gi, "")
+    .trim();
+  if (!stripped || stripped === "OK") return "";
+  const searchMatch = /^The search for\s+(['"`][\s\S]+?['"`])\s+returned the following summary:/i.exec(stripped);
+  if (searchMatch) return searchMatch[1]!.replace(/\s+/g, " ").trim();
+  const linesMatch = /^Showing lines\s+(\d+-\d+\s+of\s+\d+)/i.exec(stripped);
+  if (linesMatch) return `Lines ${linesMatch[1]}`;
+  const firstMeaningful = stripped.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+  return firstMeaningful.length > 140 ? `${firstMeaningful.slice(0, 139)}…` : firstMeaningful;
+}
+
 export type UnifiedTranscriptBlock =
   | { kind: "user"; index: number; text: string; timestamp?: string }
   | { kind: "assistant"; index: number; text: string; timestamp?: string }
-  | { kind: "activity_group"; startIndex: number; toolsLabel: string; steps: Array<{ index: number; label: string; detail: string }> };
+  | { kind: "activity_group"; startIndex: number; totalCount: number; toolsLabel: string; steps: Array<{ index: number; label: string; detail: string }> };
 
 export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]): UnifiedTranscriptBlock[] {
   const blocks: UnifiedTranscriptBlock[] = [];
-  const pushActivity = (index: number, label: string, detail: string) => {
-    const compactDetail = detail.length > 260 ? `${detail.slice(0, 259)}…` : detail;
+  let pendingToolQueue: string[] = [];
+
+  const ensureActivityGroup = (index: number) => {
     const prev = blocks.at(-1);
-    if (prev && prev.kind === "activity_group") prev.steps.push({ index, label, detail: compactDetail });
-    else blocks.push({ kind: "activity_group", startIndex: index, toolsLabel: "", steps: [{ index, label, detail: compactDetail }] });
+    if (prev && prev.kind === "activity_group") return prev;
+    const created: Extract<UnifiedTranscriptBlock, { kind: "activity_group" }> = {
+      kind: "activity_group",
+      startIndex: index,
+      totalCount: 0,
+      toolsLabel: "",
+      steps: [],
+    };
+    blocks.push(created);
+    return created;
   };
 
   for (const step of steps) {
     const sourceRaw = String(step.content || step.summary || "").trim();
     if (/^<task-notification>/i.test(sourceRaw)) {
-      pushActivity(step.index, "subagent", sourceRaw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+      const group = ensureActivityGroup(step.index);
+      group.totalCount += 1;
+      group.steps.push({
+        index: step.index,
+        label: humanizeToolName("subagent"),
+        detail: summarizeToolDetail(sourceRaw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")),
+      });
       continue;
     }
+
     const rawText = cleanHarnessStepText(sourceRaw);
-    const toolPrefixMatch = /^Tool(?:\s+call)?:\s*([A-Za-z0-9_.:-]+)/i.exec(rawText);
+    const toolPrefixMatch = /^Tool(?:\s+call)?:\s*([A-Za-z0-9_.,\s:-]+)$/i.exec(rawText);
     const isAssistantToolCall = step.role === "assistant" && ((!step.content?.trim() && Boolean(step.toolName)) || Boolean(toolPrefixMatch));
 
     if (step.role === "user") {
+      pendingToolQueue = [];
       if (rawText) blocks.push({ kind: "user", index: step.index, text: rawText, timestamp: step.timestamp });
       continue;
     }
     if (step.role === "assistant" && !isAssistantToolCall) {
+      pendingToolQueue = [];
       if (rawText) blocks.push({ kind: "assistant", index: step.index, text: rawText, timestamp: step.timestamp });
       continue;
     }
-    const label = (step.toolName?.trim() || toolPrefixMatch?.[1] || step.role).trim();
-    const detail = toolPrefixMatch ? rawText.slice(toolPrefixMatch[0].length).replace(/^[·:\-\s]+/, "").trim() : rawText;
-    pushActivity(step.index, label, detail);
+
+    if (isAssistantToolCall) {
+      const rawNames = (step.toolName || toolPrefixMatch?.[1] || "")
+        .split(",")
+        .map((n) => n.trim())
+        .filter(Boolean);
+      const meaningful = rawNames.filter((n) => !HOUSEKEEPING_TOOLS.has(n));
+      if (meaningful.length === 0 && rawNames.length > 0) continue;
+      const group = ensureActivityGroup(step.index);
+      const effectiveNames = meaningful.length > 0 ? meaningful : ["tool"];
+      group.totalCount += effectiveNames.length;
+      pendingToolQueue.push(...effectiveNames);
+      for (const name of effectiveNames) {
+        group.steps.push({ index: step.index, label: humanizeToolName(name), detail: "" });
+      }
+      continue;
+    }
+
+    // Tool result / system activity step
+    const detail = summarizeToolDetail(rawText);
+    if (!detail && !step.toolName) continue;
+    const group = ensureActivityGroup(step.index);
+    const matchedPending = pendingToolQueue.shift();
+    if (matchedPending) {
+      // Attach clean 1-line summary onto the corresponding tool call entry in FIFO order
+      const target = group.steps.find((s) => s.label === humanizeToolName(matchedPending) && !s.detail);
+      if (target) {
+        target.detail = detail;
+        continue;
+      }
+    }
+    const rawLabel = (step.toolName?.trim() || "tool").split(",")[0]!.trim();
+    if (HOUSEKEEPING_TOOLS.has(rawLabel) && !detail) continue;
+    group.totalCount += 1;
+    group.steps.push({
+      index: step.index,
+      label: rawLabel === "tool" ? "执行结果" : humanizeToolName(rawLabel),
+      detail,
+    });
   }
 
   for (const block of blocks) {
     if (block.kind !== "activity_group") continue;
-    const uniqueTools = [...new Set(block.steps.map((s) => s.label).filter((l) => l && l !== "tool" && l !== "system" && l !== "assistant"))];
-    block.toolsLabel = uniqueTools.slice(0, 3).join(", ");
+    const counts = new Map<string, number>();
+    for (const item of block.steps) {
+      if (!item.label || item.label === "执行结果" || item.label === "system" || item.label === "assistant") continue;
+      counts.set(item.label, (counts.get(item.label) ?? 0) + 1);
+    }
+    block.toolsLabel = [...counts.entries()]
+      .slice(0, 3)
+      .map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
+      .join(" · ");
+    if (block.totalCount === 0) block.totalCount = block.steps.length;
   }
-  return blocks;
+  return blocks.filter((b) => b.kind !== "activity_group" || b.steps.length > 0);
 }
 
 function formatStepClock(timestamp: string | undefined): string | null {
@@ -80,7 +178,15 @@ function formatStepClock(timestamp: string | undefined): string | null {
   return Number.isFinite(ms) ? formatTime(ms) : null;
 }
 
-function ActivityDisclosure({ block, defaultOpen }: { block: Extract<UnifiedTranscriptBlock, { kind: "activity_group" }>; defaultOpen: boolean }) {
+function ActivityDisclosure({
+  block,
+  defaultOpen = false,
+  live = false,
+}: {
+  block: Extract<UnifiedTranscriptBlock, { kind: "activity_group" }>;
+  defaultOpen?: boolean;
+  live?: boolean;
+}) {
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? defaultOpen;
   const panelId = useId();
@@ -92,23 +198,37 @@ function ActivityDisclosure({ block, defaultOpen }: { block: Extract<UnifiedTran
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setToggled((prev) => !(prev ?? defaultOpen))}
-        className="group inline-flex max-w-full items-center gap-1.5 rounded-md py-0.5 pe-2 text-start text-[13px] leading-[18px] text-ink-tertiary transition-colors duration-[120ms] hover:text-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none"
+        className={cn(
+          "group inline-flex h-7.5 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-start text-[12.5px] leading-4 transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none",
+          live
+            ? "border-accent/25 bg-accent/[0.06] text-ink-secondary hover:bg-accent/[0.1]"
+            : "border-hairline/70 bg-raised/45 text-ink-tertiary hover:bg-raised/80 hover:text-ink-secondary",
+        )}
       >
+        {live && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-success motion-reduce:animate-none" aria-hidden="true" />}
         <ChevronRight
           size={12}
           aria-hidden="true"
           className={cn("shrink-0 text-ink-tertiary transition-transform duration-150 group-hover:text-ink-secondary motion-reduce:transition-none rtl:-scale-x-100", open && "rotate-90 rtl:-rotate-90")}
         />
         <span className="truncate tabular-nums">
-          {t("externalAgents.steps.activityGroup", { count: block.steps.length })}
+          {t("externalAgents.steps.activityGroup", { count: block.totalCount })}
           {block.toolsLabel ? ` · ${block.toolsLabel}` : ""}
         </span>
       </button>
-      <div id={panelId} hidden={!open} className="mt-1.5 flex w-full max-w-(--chat-prose-max) flex-col gap-1.5 ps-4">
-        {block.steps.map((item) => (
-          <div key={`${item.index}-${item.label}`} dir="auto" className="text-[12px] leading-4 text-ink-secondary">
-            <span className="me-1.5 font-medium text-ink-tertiary">{item.label}</span>
-            {item.detail && <span className="font-mono break-words whitespace-pre-wrap text-ink-secondary">{item.detail}</span>}
+      <div
+        id={panelId}
+        hidden={!open}
+        className="mt-1.5 flex w-full max-w-(--chat-prose-max) flex-col gap-1 rounded-xl border border-hairline/65 bg-raised/30 px-3 py-2"
+      >
+        {block.steps.map((item, idx) => (
+          <div key={`${item.index}-${idx}`} dir="auto" className="flex items-baseline gap-2 text-[12px] leading-[18px]">
+            <span className="shrink-0 rounded bg-card px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary ring-1 ring-hairline/60">
+              {item.label}
+            </span>
+            <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink-tertiary">
+              {item.detail || "已完成"}
+            </span>
           </div>
         ))}
       </div>
@@ -320,7 +440,7 @@ export function UnifiedTranscriptView({
             blocks.map((block, idx) => {
               if (block.kind === "user") return <UserMessageRow key={`u-${block.index}`} block={block} join={joins[idx] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
               if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
-              return <ActivityDisclosure key={`g-${block.startIndex}`} block={block} defaultOpen={idx === blocks.length - 1 && agent.attention === "working"} />;
+              return <ActivityDisclosure key={`g-${block.startIndex}`} block={block} defaultOpen={false} live={idx === blocks.length - 1 && agent.attention === "working"} />;
             })
           ) : (
             <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t("externalAgents.noSteps")}</div>

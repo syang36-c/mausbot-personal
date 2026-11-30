@@ -319,13 +319,14 @@ export function aggregateAgentsStatus(
   return { attention: "idle", unreadDone: false, hasActiveRing: false };
 }
 
-export type SidebarWorkspaceMode = "bots" | "workspace";
+export type SidebarWorkspaceMode = "bots" | "sessions" | "workspace";
 const MODE_STORAGE_KEY = "omb.sidebar.workspaceMode";
 
 function readInitialMode(): SidebarWorkspaceMode {
   try {
     if (typeof localStorage !== "undefined") {
-      return localStorage.getItem(MODE_STORAGE_KEY) === "workspace" ? "workspace" : "bots";
+      const saved = localStorage.getItem(MODE_STORAGE_KEY);
+      if (saved === "workspace" || saved === "sessions") return saved;
     }
   } catch { /* ignore */ }
   return "bots";
@@ -454,18 +455,21 @@ export function openExternalDock(tab?: ExternalDockTab): void {
   const prevOpen = externalDockOpen;
   const prevOverlay = externalDockOverlayOpen;
   const prevTab = externalDockTab;
+  const prevMode = sidebarWorkspaceMode;
   if (tab) {
     externalDockTab = tab;
     externalDockTabChosenByUser = true;
   }
   externalDockOpen = true;
   externalDockOverlayOpen = true;
+  sidebarWorkspaceMode = "sessions";
   try {
     if (typeof localStorage !== "undefined") {
       localStorage.setItem(DOCK_OPEN_STORAGE_KEY, "true");
+      localStorage.setItem(MODE_STORAGE_KEY, "sessions");
     }
   } catch { /* ignore */ }
-  if (prevOpen !== true || prevOverlay !== true || prevTab !== externalDockTab) {
+  if (prevOpen !== true || prevOverlay !== true || prevTab !== externalDockTab || prevMode !== sidebarWorkspaceMode) {
     emitSelectionChange();
   }
 }
@@ -522,10 +526,10 @@ export function resetExternalDockForTests(): void {
 function syncInitialDockTabFromAgents(agents: readonly ExternalAgentRecord[]): void {
   if (initialDockTabAutoPicked || externalDockTabChosenByUser || agents.length === 0) return;
   initialDockTabAutoPicked = true;
-  const hasRunning = agents.some((a) => a.attention === "working" || a.attention === "blocked");
   const hasAgy = agents.some((a) => a.source === "agy-desktop");
   const hasCli = agents.some((a) => a.source === "codex-standalone" || a.source === "claude-standalone");
-  const picked: ExternalDockTab = hasRunning ? "running" : hasAgy ? "agy" : hasCli ? "cli" : "agy";
+  const hasRunning = agents.some((a) => a.attention === "working" || a.attention === "blocked");
+  const picked: ExternalDockTab = hasAgy ? "agy" : hasCli ? "cli" : hasRunning ? "running" : "agy";
   if (picked !== externalDockTab) {
     externalDockTab = picked;
     emitSelectionChange();
@@ -857,7 +861,8 @@ export function cleanHarnessStepText(raw: string | undefined | null): string {
     .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?(?:<\/USER_SETTINGS_CHANGE>|$)/gi, "")
     .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/gi, "")
     .replace(/<local-command-stdout>[\s\S]*?(?:<\/local-command-stdout>|$)/gi, "")
-    .replace(/<\/?(?:USER_REQUEST|CONTEXT_SUMMARY|ADDITIONAL_METADATA|SYSTEM_MESSAGE|EPHEMERAL_MESSAGE|USER_SETTINGS_CHANGE|system-reminder|local-command-stdout)>/gi, "");
+    .replace(/<\/?(?:USER_REQUEST|CONTEXT_SUMMARY|ADDITIONAL_METADATA|SYSTEM_MESSAGE|EPHEMERAL_MESSAGE|USER_SETTINGS_CHANGE|system-reminder|local-command-stdout)>/gi, "")
+    .replace(/(?:^|\r?\n)(?:Created|Completed)\s+At:\s*\d{4}-\d{2}-\d{2}T[^\r\n]*/gi, "");
 
   return text
     .replace(/\uFFFD/g, "")
