@@ -322,7 +322,7 @@ export function AgentStatusRing({
           height={size}
           viewBox="0 0 16 16"
           fill="none"
-          className="shrink-0 animate-spin text-warning motion-reduce:animate-none"
+          className="shrink-0 animate-spin text-success motion-reduce:animate-none"
         >
           <circle cx="8" cy="8" r="5.5" stroke="currentColor" strokeOpacity="0.24" strokeWidth="2.2" />
           <path

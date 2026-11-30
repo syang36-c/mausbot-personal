@@ -686,6 +686,25 @@ export function upsertWorkspaceSpace(space: HerdrSpace): void {
   notify();
 }
 
+export function upsertExternalAgentSnapshot(updated: ExternalAgentRecord): void {
+  if (isExternalAgentTombstoned(updated.id)) return;
+  const idx = snapshot.agents.findIndex((a) => a.id === updated.id);
+  const current = idx === -1 ? undefined : snapshot.agents[idx];
+  if (
+    current &&
+    current.attention === updated.attention &&
+    current.updatedAt === updated.updatedAt &&
+    current.statusMessage === updated.statusMessage &&
+    current.tokensUsed === updated.tokensUsed &&
+    current.unreadDone === updated.unreadDone
+  ) {
+    return;
+  }
+  const next = idx === -1 ? [updated, ...snapshot.agents] : snapshot.agents.map((item, i) => (i === idx ? updated : item));
+  snapshot = { ...snapshot, agents: next, available: true, loading: false };
+  notify();
+}
+
 export function removeExternalAgentOptimistically(agentId: string): void {
   recentlyClosedAgentIds.set(agentId, Date.now() + TOMBSTONE_TTL_MS);
   if (selectedExternalAgentId === agentId) {
@@ -786,7 +805,7 @@ function attachSharedSubscription() {
   });
   pollTimer = setInterval(() => {
     void fetchSnapshot();
-  }, 10_000);
+  }, 4_000);
 }
 
 function detachSharedSubscriptionIfIdle() {

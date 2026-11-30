@@ -408,4 +408,118 @@ describe("createAgyDesktopAdapter", () => {
       await agy.close();
     }
   });
+
+  it("rolls up active child subagent/swarm runState to idle parent conversations while keeping stopped swarms idle", async () => {
+    const agyDir = makeTempDir("omb-agy-sub-");
+    mkdirSync(join(agyDir, "daemon"), { recursive: true });
+    mkdirSync(join(agyDir, "brain", "conv-pipette", ".system_generated", "subagents"), { recursive: true });
+    mkdirSync(join(agyDir, "brain", "conv-stopped-swarm", ".system_generated", "swarm"), { recursive: true });
+
+    writeFileSync(
+      join(agyDir, "brain", "conv-pipette", ".system_generated", "subagents", "child-browser-1.json"),
+      JSON.stringify({
+        conversationId: "child-browser-1",
+        subagentDescriptor: { typeName: "browser", role: "Daken ZADP Pipettors Browser Inspector" },
+      }),
+      "utf8",
+    );
+
+    const cancelledIds: string[] = [];
+    const livePort = await listenJson((url, headers, body) => {
+      if (headers["x-antigravity-csrf-token"] !== "tok-sub") return { status: 403, json: {} };
+      if (url === "/product.v1.ConversationService/ListConversations") {
+        if (body.parentConversationId === "conv-pipette") {
+          return {
+            json: {
+              conversations: [
+                {
+                  id: "child-browser-1",
+                  metadata: { parentConversationId: "conv-pipette", rootConversationId: "conv-pipette" },
+                  state: { runState: "RUN_STATE_RUNNING", updateTime: "2026-11-30T09:32:35Z" },
+                },
+                {
+                  id: "child-worker-idle",
+                  metadata: { parentConversationId: "conv-pipette", rootConversationId: "conv-pipette" },
+                  state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T09:28:10Z" },
+                },
+              ],
+            },
+          };
+        }
+        if (body.parentConversationId === "conv-stopped-swarm") {
+          return {
+            json: {
+              conversations: [
+                {
+                  id: "child-stopped-1",
+                  metadata: { parentConversationId: "conv-stopped-swarm" },
+                  state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-29T13:00:00Z" },
+                },
+              ],
+            },
+          };
+        }
+        return {
+          json: {
+            conversations: [
+              {
+                id: "conv-pipette",
+                annotations: { title: "自动化移液设备项目文件夹创建" },
+                state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T09:28:31Z" },
+              },
+              {
+                id: "conv-stopped-swarm",
+                annotations: { title: "已完成的历史蜂群任务" },
+                state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-29T13:05:00Z" },
+              },
+            ],
+          },
+        };
+      }
+      if (url === "/product.v1.ConversationService/GetConversation" && body.conversationId === "conv-pipette") {
+        return {
+          json: {
+            id: "conv-pipette",
+            annotations: { title: "自动化移液设备项目文件夹创建" },
+            state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T09:28:31Z" },
+          },
+        };
+      }
+      if (url === "/exa.language_server_pb.LanguageServerService/CancelCascadeInvocation") {
+        cancelledIds.push(String(body.cascadeId ?? ""));
+        return { json: {} };
+      }
+      return { status: 404, json: {} };
+    });
+
+    writeFileSync(
+      join(agyDir, "daemon", `hub_${livePort}.json`),
+      JSON.stringify({ pid: 1, httpPort: livePort, csrfToken: "tok-sub" }),
+      "utf8",
+    );
+
+    const adapter = createAgyDesktopAdapter({ platform: "linux", agyDataDir: agyDir, wslCliDataDir: "" });
+    try {
+      const listed = await adapter.listAgents();
+      const pipette = listed.agents.find((a) => a.sessionId === "conv-pipette");
+      const stoppedSwarm = listed.agents.find((a) => a.sessionId === "conv-stopped-swarm");
+
+      expect(pipette?.attention).toBe("working");
+      expect(pipette?.canInterrupt).toBe(true);
+      expect(pipette?.updatedAt).toBe("2026-11-30T09:32:35Z");
+      expect(pipette?.statusMessage).toContain("Daken ZADP Pipettors Browser Inspector");
+
+      expect(stoppedSwarm?.attention).toBe("idle");
+      expect(stoppedSwarm?.canInterrupt).toBe(false);
+
+      const single = await adapter.getConversation("agy-desktop:conv-pipette");
+      expect(single?.attention).toBe("working");
+      expect(single?.canInterrupt).toBe(true);
+
+      await adapter.interrupt("agy-desktop:conv-pipette");
+      expect(cancelledIds).toEqual(expect.arrayContaining(["conv-pipette", "child-browser-1"]));
+    } finally {
+      await adapter.close();
+    }
+  });
 });

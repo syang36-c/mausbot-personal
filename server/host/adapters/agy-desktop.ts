@@ -238,9 +238,15 @@ function mapRunStateToAttention(runState: string | undefined): ExternalAgentAtte
 
 export function toAgyAgentRecord(
   conv: AgyConversationWire,
-  extra?: { tokensUsed?: number; projectMeta?: AgyProjectMeta | null },
+  extra?: {
+    tokensUsed?: number;
+    projectMeta?: AgyProjectMeta | null;
+    overrideRunState?: string;
+    overrideUpdateTime?: string;
+    activeSubagentSummary?: string;
+  },
 ): ExternalAgentRecord {
-  const runState = conv.state?.runState;
+  const runState = extra?.overrideRunState ?? conv.state?.runState;
   const rawProjectId = conv.metadata?.projectId;
   const projectName = extra?.projectMeta?.name?.trim()
     || (rawProjectId && rawProjectId !== "outside-of-project" && !UUID_LIKE_RE.test(rawProjectId) ? rawProjectId : undefined);
@@ -248,6 +254,7 @@ export function toAgyAgentRecord(
   const title = conv.annotations?.title?.trim()
     || cleanedSummary
     || `AGY ${conv.id.slice(0, 8)}`;
+  const effectiveUpdateTime = extra?.overrideUpdateTime || conv.state?.updateTime || conv.metadata?.createTime || new Date().toISOString();
   return {
     id: `${AGY_AGENT_ID_PREFIX}${conv.id}`,
     source: "agy-desktop",
@@ -257,13 +264,13 @@ export function toAgyAgentRecord(
     attention: mapRunStateToAttention(runState),
     statusMessage: runState === "RUN_STATE_CANCELLING"
       ? "Cancelling turn"
-      : cleanedSummary || undefined,
+      : extra?.activeSubagentSummary || cleanedSummary || undefined,
     cwd: extra?.projectMeta?.cwd,
     workspace: projectName,
     space: projectName,
     sessionId: conv.id,
     tokensUsed: extra?.tokensUsed,
-    updatedAt: conv.state?.updateTime || conv.metadata?.createTime || new Date().toISOString(),
+    updatedAt: effectiveUpdateTime,
     canSend: true,
     canKeys: false,
     canInterrupt: runState === "RUN_STATE_RUNNING",
@@ -607,6 +614,107 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     return null;
   }
 
+  function hasSubagentArtifacts(convId: string): boolean {
+    if (!agyDataDir || !/^[a-zA-Z0-9_-]+$/.test(convId)) return false;
+    const sysDir = join(agyDataDir, "brain", convId, ".system_generated");
+    return existsSync(join(sysDir, "subagents")) || existsSync(join(sysDir, "swarm"));
+  }
+
+  async function readSubagentRoleLabel(parentConvId: string, childConvId: string): Promise<string | undefined> {
+    if (!agyDataDir) return undefined;
+    try {
+      const raw = await readFile(join(agyDataDir, "brain", parentConvId, ".system_generated", "subagents", `${childConvId}.json`), "utf8");
+      const parsed = JSON.parse(raw) as { subagentDescriptor?: { role?: unknown; typeName?: unknown } };
+      if (typeof parsed.subagentDescriptor?.role === "string" && parsed.subagentDescriptor.role.trim()) {
+        return parsed.subagentDescriptor.role.trim();
+      }
+      if (typeof parsed.subagentDescriptor?.typeName === "string" && parsed.subagentDescriptor.typeName.trim()) {
+        return parsed.subagentDescriptor.typeName.trim();
+      }
+    } catch {
+      // ignore missing subagent descriptor
+    }
+    return undefined;
+  }
+
+  async function resolveDescendantActivity(
+    hub: AgyHubDaemonInfo,
+    convId: string,
+    depth = 0,
+  ): Promise<{ runningIds: string[]; latestUpdateTime?: string; activeSummary?: string }> {
+    if (!hasSubagentArtifacts(convId)) return { runningIds: [] };
+    try {
+      const data = await connectPost<{ conversations?: AgyConversationWire[] }>(
+        hub,
+        "product.v1.ConversationService/ListConversations",
+        { parentConversationId: convId, pageSize: 60 },
+      );
+      const children = data.conversations ?? [];
+      const runningIds: string[] = [];
+      let latestUpdateTime: string | undefined;
+      let firstDirectRole: string | undefined;
+
+      for (const child of children) {
+        const upd = child.state?.updateTime;
+        if (upd && (!latestUpdateTime || upd > latestUpdateTime)) {
+          latestUpdateTime = upd;
+        }
+        const rs = child.state?.runState;
+        if (rs === "RUN_STATE_RUNNING" || rs === "RUN_STATE_CANCELLING") {
+          runningIds.push(child.id);
+          if (!firstDirectRole) {
+            firstDirectRole = await readSubagentRoleLabel(convId, child.id);
+          }
+        } else if (depth < 1 && hasSubagentArtifacts(child.id)) {
+          const nested = await resolveDescendantActivity(hub, child.id, depth + 1);
+          if (nested.latestUpdateTime && (!latestUpdateTime || nested.latestUpdateTime > latestUpdateTime)) {
+            latestUpdateTime = nested.latestUpdateTime;
+          }
+          if (nested.runningIds.length > 0) {
+            runningIds.push(...nested.runningIds);
+            if (!firstDirectRole && nested.activeSummary) {
+              firstDirectRole = nested.activeSummary;
+            }
+          }
+        }
+      }
+
+      const activeSummary = runningIds.length > 0
+        ? firstDirectRole
+          ? runningIds.length > 1
+            ? `${firstDirectRole} (+${runningIds.length - 1})`
+            : firstDirectRole
+          : `${runningIds.length} 个子智能体运行中`
+        : undefined;
+
+      return { runningIds, latestUpdateTime, activeSummary };
+    } catch {
+      return { runningIds: [] };
+    }
+  }
+
+  async function hydrateConversationRecord(
+    hub: AgyHubDaemonInfo,
+    conv: AgyConversationWire,
+    tokensUsed?: number,
+  ): Promise<ExternalAgentRecord> {
+    const projectMeta = await resolveProjectMeta(conv.metadata?.projectId);
+    const ownRunning = conv.state?.runState === "RUN_STATE_RUNNING" || conv.state?.runState === "RUN_STATE_CANCELLING";
+    const descendants = ownRunning ? { runningIds: [] as string[] } : await resolveDescendantActivity(hub, conv.id);
+    const hasRunningDescendants = descendants.runningIds.length > 0;
+    const ownUpd = conv.state?.updateTime;
+    const effectiveUpdateTime =
+      descendants.latestUpdateTime && (!ownUpd || descendants.latestUpdateTime > ownUpd)
+        ? descendants.latestUpdateTime
+        : ownUpd;
+    return toAgyAgentRecord(conv, {
+      tokensUsed,
+      projectMeta,
+      ...(hasRunningDescendants ? { overrideRunState: "RUN_STATE_RUNNING", activeSubagentSummary: descendants.activeSummary } : {}),
+      ...(effectiveUpdateTime ? { overrideUpdateTime: effectiveUpdateTime } : {}),
+    });
+  }
+
   async function listAgents(
     options: { pageSize?: number; includeArchived?: boolean } = {},
   ): Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> {
@@ -622,8 +730,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
       const agents = await Promise.all(conversations.map(async (conv) => {
         const cachedPath = join(agyDataDir, "brain", conv.id, ".system_generated", "logs", "transcript.jsonl");
         const cached = transcriptCache.get(cachedPath);
-        const projectMeta = await resolveProjectMeta(conv.metadata?.projectId);
-        return toAgyAgentRecord(conv, { tokensUsed: cached?.tokensUsed, projectMeta });
+        return await hydrateConversationRecord(hub, conv, cached?.tokensUsed);
       }));
       return { connected: true, agents };
     } catch {
@@ -635,14 +742,13 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   async function getConversation(idOrConvId: string): Promise<ExternalAgentRecord | null> {
     const conversationId = stripAgyPrefix(idOrConvId);
     try {
-      const conv = await withLiveHub((hub) =>
-        connectPost<AgyConversationWire>(hub, "product.v1.ConversationService/GetConversation", { conversationId }),
-      );
-      const [{ tokensUsed }, projectMeta] = await Promise.all([
-        readSteps(conversationId, "desktop"),
-        resolveProjectMeta(conv.metadata?.projectId),
-      ]);
-      return toAgyAgentRecord(conv, { tokensUsed, projectMeta });
+      return await withLiveHub(async (hub) => {
+        const [conv, { tokensUsed }] = await Promise.all([
+          connectPost<AgyConversationWire>(hub, "product.v1.ConversationService/GetConversation", { conversationId }),
+          readSteps(conversationId, "desktop"),
+        ]);
+        return await hydrateConversationRecord(hub, conv, tokensUsed);
+      });
     } catch {
       return null;
     }
@@ -736,13 +842,19 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   async function interrupt(idOrConvId: string): Promise<ExternalAgentInterruptResult> {
     const conversationId = stripAgyPrefix(idOrConvId);
     try {
-      await withLiveHub((hub) =>
-        connectPost<Record<string, unknown>>(
-          hub,
-          "exa.language_server_pb.LanguageServerService/CancelCascadeInvocation",
-          { cascadeId: conversationId },
-        ),
-      );
+      await withLiveHub(async (hub) => {
+        const descendants = await resolveDescendantActivity(hub, conversationId);
+        const targets = [conversationId, ...descendants.runningIds];
+        await Promise.allSettled(
+          targets.map((cascadeId) =>
+            connectPost<Record<string, unknown>>(
+              hub,
+              "exa.language_server_pb.LanguageServerService/CancelCascadeInvocation",
+              { cascadeId },
+            ),
+          ),
+        );
+      });
       return { ok: true, outcome: "cancelled" };
     } catch (err) {
       return { ok: false, outcome: err instanceof Error ? err.message : "cancel_failed" };

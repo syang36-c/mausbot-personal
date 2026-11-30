@@ -248,7 +248,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       }
     });
 
-    const pollMs = deps.pollMs ?? 8_000;
+    const pollMs = deps.pollMs ?? 2_500;
     if (pollMs > 0) {
       agyPollTimer = setInterval(() => {
         void agy

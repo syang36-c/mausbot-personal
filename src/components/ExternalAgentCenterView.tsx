@@ -7,7 +7,7 @@ import { HerdrSplitStage } from "@/components/herdr/HerdrSplitStage";
 import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { cn } from "@/lib/cn";
-import { clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
+import { clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { api } from "@/state/store";
@@ -218,7 +218,10 @@ export function ExternalAgentCenterView({
         `/api/external-agents/${encodeURIComponent(targetId)}/screen`,
         { background: true },
       );
-      if (d) setDetailsById((prev) => ({ ...prev, [targetId]: d }));
+      if (d) {
+        if (d.agent) upsertExternalAgentSnapshot(d.agent);
+        setDetailsById((prev) => ({ ...prev, [targetId]: d }));
+      }
     } catch {
       // ignore transient poll failures
     }
@@ -799,7 +802,9 @@ export function ExternalAgentCenterView({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 dir="auto" className="truncate text-[15px] font-semibold leading-5 text-ink">{display.title}</h1>
-                <AgentStatusRing attention={activeAgent.attention} unreadDone={activeAgent.unreadDone} size={14} />
+                {(activeAgent.attention === "working" || activeAgent.attention === "blocked" || activeAgent.attention === "error" || Boolean(activeAgent.unreadDone)) && (
+                  <AgentStatusRing attention={activeAgent.attention} unreadDone={activeAgent.unreadDone} size={14} />
+                )}
               </div>
               {display.subtitle && <p dir="auto" className="truncate text-[11.5px] leading-4 text-ink-tertiary">{display.subtitle}</p>}
             </div>
