@@ -230,14 +230,32 @@ function pathLabel(value: unknown): string | undefined {
   return base;
 }
 
-export function summarizeAgyToolCallDetail(name: string, args?: Record<string, unknown>): string | undefined {
-  if (!args) return undefined;
+export function unwrapAgyArgValue(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  if (!trimmed) return value;
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || /^(?:true|false|-?\d+(?:\.\d+)?|\{[\s\S]*\}|\[[\s\S]*\])$/.test(trimmed)) {
+    try { return JSON.parse(trimmed); } catch { /* keep raw string */ }
+  }
+  return value;
+}
+
+function asFiniteNumber(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value.trim())) return Number(value.trim());
+  return undefined;
+}
+
+export function summarizeAgyToolCallDetail(name: string, rawArgs?: Record<string, unknown>): string | undefined {
+  if (!rawArgs) return undefined;
+  const args: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rawArgs)) args[k] = unwrapAgyArgValue(v);
   const lower = name.toLowerCase();
   if (lower === "read_file" || lower === "view_file" || lower === "view_file_outline") {
     const file = pathLabel(args.Path ?? args.AbsolutePath ?? args.FilePath ?? args.TargetFile);
     if (!file) return undefined;
-    const s = typeof args.StartLine === "number" ? args.StartLine : typeof args.startLine === "number" ? args.startLine : undefined;
-    const e = typeof args.EndLine === "number" ? args.EndLine : typeof args.endLine === "number" ? args.endLine : undefined;
+    const s = asFiniteNumber(args.StartLine ?? args.startLine);
+    const e = asFiniteNumber(args.EndLine ?? args.endLine);
     if (s !== undefined && e !== undefined) return `${file} (L${s}-${e})`;
     if (s !== undefined) return `${file} (L${s}+)`;
     if (e !== undefined) return `${file} (L1-${e})`;
@@ -251,8 +269,9 @@ export function summarizeAgyToolCallDetail(name: string, args?: Record<string, u
     const cmd = oneLine(args.CommandLine ?? args.command, 90);
     return summary && cmd ? `${summary}: ${cmd}` : cmd ?? summary;
   }
-  if (lower === "search_web") {
-    const q = oneLine(args.query ?? args.Query, 90);
+  if (lower === "search_web" || lower === "search_marketplace") {
+    const listQ = Array.isArray(args.queries) ? args.queries.filter((q): q is string => typeof q === "string").join(", ") : undefined;
+    const q = oneLine(args.query ?? args.Query ?? listQ, 90);
     const dom = oneLine(args.domain, 40);
     return q && dom ? `${q} (${dom})` : q;
   }
@@ -271,11 +290,13 @@ export function summarizeAgyToolCallDetail(name: string, args?: Record<string, u
   }
   if (lower === "post_message") return oneLine(args.text, 72);
   if (lower === "read_board") {
-    if (typeof args.since === "number") return `since #${args.since}`;
-    return args.status === true ? "status" : "latest";
+    const since = asFiniteNumber(args.since);
+    if (since !== undefined) return `since #${since}`;
+    return args.status === true || args.status === "true" ? "status" : "latest";
   }
   if (lower === "swarm_wait") {
-    return typeof args.since === "number" ? `since #${args.since}` : "idle";
+    const since = asFiniteNumber(args.since);
+    return since !== undefined ? `since #${since}` : "idle";
   }
   return (
     pathLabel(args.Path ?? args.path ?? args.TargetFile) ??

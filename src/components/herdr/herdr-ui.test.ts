@@ -30,6 +30,7 @@ import {
   extractClipboardImageItem,
   formatStagedTerminalPaste,
   resolveTerminalContextMenuState,
+  stripBracketedPasteWrapper,
 } from "./HerdrTerminalPane";
 import { SidebarExternalSessions } from "./SidebarExternalSessions";
 import { SidebarAtelierTopPill, SidebarWorkspaceModeBar } from "./SidebarWorkspaceModeBar";
@@ -877,6 +878,7 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     expect(extractClipboardImageItem([{ types: ["text/plain"] }])).toBeNull();
     expect(formatStagedTerminalPaste({ shellText: "/tmp/openmausbot-clipboard/paste-1.png " })).toBe("/tmp/openmausbot-clipboard/paste-1.png ");
     expect(formatStagedTerminalPaste({ path: "/tmp/p.png" })).toBe("/tmp/p.png ");
+    expect(stripBracketedPasteWrapper("\x1b[200~/tmp/openmausbot-clipboard/paste-1.png \x1b[201~")).toBe("/tmp/openmausbot-clipboard/paste-1.png ");
 
     // 2. Relaxed frontend fallback & /screen polling intervals
     expect(resolveStoreFallbackPollMs(true)).toBe(30_000);
@@ -929,14 +931,15 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
       {
         index: 1,
         role: "assistant",
-        summary: "Tool call: update_focus, read_file, read_file, run_command, run_command",
-        toolName: "update_focus, read_file, read_file, run_command, run_command",
+        summary: "Tool call: update_focus, read_file, read_file, run_command, run_command, exit_plan_mode",
+        toolName: "update_focus, read_file, read_file, run_command, run_command, exit_plan_mode",
         toolCalls: [
           { name: "update_focus", detail: "Inspecting skill and running tests" },
           { name: "read_file", detail: "SKILL.md" },
           { name: "read_file", detail: "agy-desktop.ts (L1-800)" },
           { name: "run_command", detail: "Unit test execution: pnpm test" },
           { name: "run_command", detail: "Typecheck: pnpm typecheck" },
+          { name: "exit_plan_mode", detail: "提交方案审批" },
         ],
       },
       { index: 2, role: "tool", summary: "OK", content: "Created At: 2026-11-30T10:00:00Z\nOK" },
@@ -949,12 +952,14 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     const richGroup = richBlocks[1];
     expect(richGroup?.kind).toBe("activity_group");
     if (richGroup?.kind === "activity_group") {
-      expect(richGroup.totalCount).toBe(4);
+      expect(richGroup.totalCount).toBe(5);
+      expect(richGroup.toolsLabel).toBe("读取文件 ×2 · 终端命令 ×2 · 退出规划");
       expect(richGroup.steps.map((s) => `${s.label} | ${s.detail}`)).toEqual([
         "读取文件 | SKILL.md · L1-375",
         "读取文件 | agy-desktop.ts · L1-800 / 853",
         "终端命令 | Unit test execution: pnpm test · 完成",
         "终端命令 | Typecheck: pnpm typecheck · 退出码 1",
+        "退出规划 | 提交方案审批",
       ]);
     }
   });

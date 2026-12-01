@@ -94,7 +94,7 @@ const sendSchema = z.object({
 }).strict();
 
 const keysSchema = z.object({
-  keys: z.array(z.string().min(1).max(64)).min(1).max(32),
+  keys: z.array(z.string().min(1).max(16_384)).min(1).max(64),
 }).strict();
 
 const seenSchema = z.object({

@@ -226,6 +226,56 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
       { name: "swarm_wait", detail: "since #179" },
     ]);
   });
+
+  it("unwraps JSON-stringified tool_calls.args values from real transcript.jsonl without stray quotes", () => {
+    const jsonl = JSON.stringify({
+      step_index: 12,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      tool_calls: [
+        {
+          name: "read_file",
+          args: {
+            Path: JSON.stringify("C:\\Users\\admin\\repo\\EXPLORER_GAPS_REPORT.md"),
+            StartLine: "1",
+            EndLine: "165",
+          },
+        },
+        {
+          name: "swarm",
+          args: { action: JSON.stringify("kill"), name: JSON.stringify("explorer-gaps") },
+        },
+        {
+          name: "swarm",
+          args: { action: JSON.stringify("status") },
+        },
+        {
+          name: "post_message",
+          args: { text: JSON.stringify("@infra-harness ready for check") },
+        },
+        {
+          name: "read_board",
+          args: { since: "179" },
+        },
+        {
+          name: "swarm_wait",
+          args: { since: "179", mentions_only: "true" },
+        },
+      ],
+    });
+    const parsed = parseAgyTranscriptJsonl(jsonl);
+    expect(parsed.steps[0]?.toolCalls).toEqual([
+      { name: "read_file", detail: "EXPLORER_GAPS_REPORT.md (L1-165)" },
+      { name: "swarm", detail: "kill explorer-gaps" },
+      { name: "swarm", detail: "status" },
+      { name: "post_message", detail: "@infra-harness ready for check" },
+      { name: "read_board", detail: "since #179" },
+      { name: "swarm_wait", detail: "since #179" },
+    ]);
+    for (const tc of parsed.steps[0]?.toolCalls ?? []) {
+      expect(tc.detail).not.toContain('"');
+    }
+  });
 });
 
 describe("createAgyDesktopAdapter", () => {

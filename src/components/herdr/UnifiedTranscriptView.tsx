@@ -35,13 +35,25 @@ const FRIENDLY_TOOL_NAMES: Record<string, string> = {
   search_web: "网页检索",
   read_file: "读取文件",
   view_file: "读取文件",
+  view_file_outline: "文件大纲",
+  view_code_item: "查看符号",
   edit_file: "修改文件",
   multi_edit: "修改文件",
   write_file: "写入文件",
   run_command: "终端命令",
   grep_search: "代码搜索",
+  code_search: "代码搜索",
   find_by_name: "查找文件",
   list_dir: "浏览目录",
+  exit_plan_mode: "退出规划",
+  enter_plan_mode: "进入规划",
+  manage_task: "后台任务",
+  schedule: "定时任务",
+  run_workflow: "运行工作流",
+  list_resources: "列出资源",
+  read_resource: "读取资源",
+  list_plugin_accounts: "插件账号",
+  define_subagent: "定义子代理",
   invoke_subagent: "子代理",
   send_message: "智能体通信",
   swarm: "蜂群协作",
@@ -81,7 +93,7 @@ export function mergeToolCallAndResultDetail(
   callDetail: string,
   rawResultText: string,
 ): string {
-  const baseDetail = callDetail.trim();
+  const baseDetail = callDetail.trim().replace(/^"+|"+$/g, "").trim();
   if (!baseDetail) return summarizeToolDetail(rawResultText);
 
   const stripped = stripToolResultBoilerplate(rawResultText);

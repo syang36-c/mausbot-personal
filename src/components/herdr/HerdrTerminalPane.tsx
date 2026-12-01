@@ -93,6 +93,14 @@ export function formatStagedTerminalPaste(
   return null;
 }
 
+const ESC_CHAR = String.fromCharCode(0x1b);
+
+export function stripBracketedPasteWrapper(raw: string): string {
+  return String(raw ?? "")
+    .replaceAll(`${ESC_CHAR}[200~`, "")
+    .replaceAll(`${ESC_CHAR}[201~`, "");
+}
+
 function normalizeImageMimeType(rawType: string | undefined, fileName?: string): string {
   const lower = String(rawType ?? "").trim().toLowerCase();
   if (lower === "image/png" || lower === "image/jpeg" || lower === "image/webp" || lower === "image/gif") return lower;
@@ -128,6 +136,7 @@ async function pasteImageBlobIntoTerminal(
     );
     const staged = formatStagedTerminalPaste(res);
     if (staged) {
+      term.focus();
       term.paste(staged);
       onToast("image-ok");
     } else {
@@ -168,6 +177,7 @@ export function HerdrTerminalPane({
   const xtermHostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const pendingInputsRef = useRef<string[]>([]);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [renaming, setRenaming] = useState(false);
@@ -289,12 +299,21 @@ export function HerdrTerminalPane({
       return false;
     };
 
+    const postFallbackKeys = (raw: string) => {
+      const cleanData = stripBracketedPasteWrapper(raw);
+      if (!cleanData) return;
+      void api(`/api/external-agents/${encodeURIComponent(agent.id)}/keys`, {
+        method: "POST", background: true, body: JSON.stringify({ keys: [cleanData] }),
+      }).catch(() => {});
+    };
+
     const dataSub = term.onData((data) => {
-      if (!sendWsJson({ type: "input", data })) {
-        void api(`/api/external-agents/${encodeURIComponent(agent.id)}/keys`, {
-          method: "POST", background: true, body: JSON.stringify({ keys: [data] }),
-        }).catch(() => {});
+      if (sendWsJson({ type: "input", data })) return;
+      if (wsRef.current && wsRef.current.readyState === WebSocket.CONNECTING) {
+        pendingInputsRef.current.push(data);
+        return;
       }
+      postFallbackKeys(data);
     });
 
     const connectStream = () => {
@@ -308,6 +327,11 @@ export function HerdrTerminalPane({
       ws.addEventListener("open", () => {
         if (disposed) { ws.close(); return; }
         try { fitAddon.fit(); ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows })); } catch { /* ignore */ }
+        if (pendingInputsRef.current.length > 0) {
+          for (const chunk of pendingInputsRef.current.splice(0)) {
+            try { ws.send(JSON.stringify({ type: "input", data: chunk })); } catch { postFallbackKeys(chunk); }
+          }
+        }
       });
 
       ws.addEventListener("message", (ev) => {
@@ -323,6 +347,9 @@ export function HerdrTerminalPane({
 
       ws.addEventListener("close", () => {
         if (disposed) return;
+        if (pendingInputsRef.current.length > 0) {
+          for (const chunk of pendingInputsRef.current.splice(0)) postFallbackKeys(chunk);
+        }
         if (!receivedStreamData) {
           void api<{ screenText?: string }>(`/api/external-agents/${encodeURIComponent(agent.id)}/screen`, { background: true })
             .then((res) => {
@@ -374,6 +401,7 @@ export function HerdrTerminalPane({
       dataSub.dispose();
       wsRef.current?.close();
       wsRef.current = null;
+      pendingInputsRef.current = [];
       term.dispose();
       termRef.current = null;
     };

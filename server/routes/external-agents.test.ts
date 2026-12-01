@@ -123,6 +123,15 @@ describe("external-agents routes", () => {
     expect(keysRes.status).toBe(200);
     expect(host.sendKeys).toHaveBeenCalledWith("herdr:wsl/t2", { keys: ["Enter"] });
 
+    const longPastePath = "C:\\Users\\admin\\AppData\\Local\\Temp\\openmausbot-clipboard\\paste-1796090000000-a1b2c3d4.png ";
+    const longKeysRes = await fetch(`${base}/api/external-agents/${encodedId}/keys`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ keys: [longPastePath] }),
+    });
+    expect(longKeysRes.status).toBe(200);
+    expect(host.sendKeys).toHaveBeenCalledWith("herdr:wsl/t2", { keys: [longPastePath] });
+
     const interruptRes = await fetch(`${base}/api/external-agents/${encodedId}/interrupt`, { method: "POST" });
     expect(interruptRes.status).toBe(200);
     expect(host.interrupt).toHaveBeenCalledWith("herdr:wsl/t2");
