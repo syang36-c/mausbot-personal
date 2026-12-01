@@ -2,7 +2,7 @@
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { attachHerdrPtyWebSocket } from "../host/herdr-pty-bridge.ts";
-import { isSameOrigin, ownerOrAdmin } from "../request-auth.ts";
+import { fromPairedDevice, isLoopbackHost, isProxied, isSameOrigin, ownerOrAdmin } from "../request-auth.ts";
 import { deliverSseFrame, openSseHeartbeat, type SseFanoutClient } from "../sse-fanout.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 import type { Upgrades } from "./upgrades.ts";
@@ -351,7 +351,15 @@ export function createExternalAgentsRoutes(
         return;
       }
       if (path === "/api/external-agents/fs/reveal" && method === "POST") {
-        if (auth.kind !== "loopback") {
+        if (req.headers.origin && !isSameOrigin(req)) {
+          return json(res, 403, { error: "Forbidden cross-origin request." });
+        }
+        const rawHost = Array.isArray(req.headers.host) ? req.headers.host[0] : req.headers.host;
+        const canRevealOnLocalHost =
+          !fromPairedDevice(req, auth)
+          && ((auth.kind === "loopback" && auth.trust !== "service")
+            || (ownerOrAdmin(auth) && !isProxied(req) && isLoopbackHost(String(rawHost ?? ""))));
+        if (!canRevealOnLocalHost) {
           return json(res, 403, { error: "Opening a host file manager is only available on the local desktop." });
         }
         if (!host.revealInExplorer) return json(res, 501, { error: "Explorer reveal unavailable." });

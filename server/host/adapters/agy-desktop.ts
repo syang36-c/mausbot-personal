@@ -20,6 +20,7 @@ import { windowsToWslPath } from "../../harness/wsl-launch.ts";
 import {
   cleanHarnessStepText,
   decodeFileUriToPath,
+  formatAgyConversationTitle,
   inspectAgyTranscriptTailText,
   parseAgyPbtxtLastViewMs,
   parseAgyTranscriptJsonl,
@@ -32,6 +33,7 @@ import {
 export {
   cleanHarnessStepText,
   decodeFileUriToPath,
+  formatAgyConversationTitle,
   inspectAgyTranscriptTailText,
   parseAgyPbtxtLastViewMs,
   parseAgyTranscriptJsonl,
@@ -164,8 +166,10 @@ export function toAgyAgentRecord(
   const rawProjectId = conv.metadata?.projectId;
   const projectName = extra?.projectMeta?.name?.trim()
     || (rawProjectId && rawProjectId !== "outside-of-project" && !UUID_LIKE_RE.test(rawProjectId) ? rawProjectId : undefined);
-  const cleanedSummary = cleanHarnessStepText(conv.state?.summary, "user");
-  const title = conv.annotations?.title?.trim() || cleanedSummary || `AGY ${conv.id.slice(0, 8)}`;
+  const cleanedSummary = formatAgyConversationTitle(conv.state?.summary, 140);
+  const title = formatAgyConversationTitle(conv.annotations?.title, 96)
+    || formatAgyConversationTitle(conv.state?.summary, 96)
+    || `AGY ${conv.id.slice(0, 8)}`;
   const effectiveUpdateTime = extra?.overrideUpdateTime || conv.state?.updateTime || conv.metadata?.createTime || new Date().toISOString();
   const effectiveUpdateMs = Date.parse(effectiveUpdateTime) || 0;
 

@@ -7,8 +7,10 @@ import { removeTempDir } from "../../testing/cleanup.ts";
 import {
   cleanHarnessStepText,
   createAgyDesktopAdapter,
+  formatAgyConversationTitle,
   parseAgyTranscriptJsonl,
   stripAgyPrefix,
+  toAgyAgentRecord,
 } from "./agy-desktop.ts";
 import { createClaudeCodexSessionsAdapter } from "./claude-codex-sessions.ts";
 
@@ -67,6 +69,20 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
       "Created At: 2026-11-30T00:40:08-08:00\nCompleted At: 2026-11-30T00:40:11-08:00\nCreated At: 2026-11-30T00:40:08-08:00\nCompleted At: 2026-11-30T00:40:11-08:00\nSearch result payload",
       "tool",
     )).toBe("Search result payload");
+
+    const rawCitationTitle = "4 倍率（4x quota） 指的是 Google Antigravity CLI（agy）在 1.5.17 版本起，针对自定义 Agent（Custom Agent）扣减 Gemini 5 小时与周额度时，单位 Token 消耗约为默认 Agent 的 4 倍。 [[1](https://discuss.ai.google.dev/t/antigravity-cli-custom-agents/206231), [2](https://apidog.com/blog/antigravity-acp-custom-agent-quota/)]";
+    const formattedTitle = formatAgyConversationTitle(rawCitationTitle);
+    expect(formattedTitle).not.toContain("https://");
+    expect(formattedTitle.length).toBeLessThanOrEqual(96);
+    expect(formatAgyConversationTitle("查看 [ChatMarkdown.tsx](file:///repo/src/ChatMarkdown.tsx#L10) 与 [Wiki](https://en.wikipedia.org/wiki/Foo_(bar))"))
+      .toBe("查看 ChatMarkdown.tsx 与 Wiki");
+
+    const rec = toAgyAgentRecord({
+      id: "1fa22c48-955f-4fc3-8a7c-b710b32fb4d6",
+      state: { summary: rawCitationTitle, runState: "RUN_STATE_IDLE" },
+    });
+    expect(rec.title).toBe(formattedTitle);
+    expect(rec.title).not.toContain("https://");
   });
 
   it("maps USER_EXPLICIT + USER_INPUT turns to role 'user' and strips <USER_SETTINGS_CHANGE>", () => {

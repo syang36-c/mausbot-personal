@@ -3,7 +3,7 @@ import {
   type MouseEvent as ReactMouseEvent, type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Copy, Eye, FileText, FolderOpen, Loader2, X } from "lucide-react";
+import { Copy, Eye, FileText, FolderOpen, Loader2 } from "lucide-react";
 import { copyText } from "@/lib/copy-text";
 import { activeLocale } from "@/lib/i18n";
 import { api } from "@/state/api";
@@ -330,24 +330,29 @@ export function UniversalFilePreviewHost() {
           className="fixed inset-0 z-[100] flex items-center justify-center bg-ink/35 p-4 backdrop-blur-[2px] max-md:p-2"
         >
           <div onMouseDown={(e) => e.stopPropagation()} className="flex h-[min(86vh,860px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-edge bg-app shadow-2xl">
-            {snap.onOpenInWorkbench && (
-              <div className="flex h-8 shrink-0 items-center justify-between border-b border-hairline bg-raised/55 px-3.5 text-[12px] text-ink-secondary">
-                <span className="truncate font-mono text-[11.5px] text-ink-tertiary">{snap.resolvedPath ?? snap.doc.path}</span>
-                <div className="flex items-center gap-2">
+            <HerdrDocumentViewer
+              doc={snap.doc}
+              displayPath={snap.resolvedPath ?? undefined}
+              headerActions={
+                snap.onOpenInWorkbench ? (
                   <button
                     type="button"
-                    onClick={() => { const doc = snap.doc!; const openBench = snap.onOpenInWorkbench!; closeUniversalFilePreview(); openBench(doc); }}
-                    className="rounded-md bg-card px-2 py-0.5 text-[11.5px] font-medium text-ink ring-1 ring-hairline hover:bg-raised"
+                    data-testid="herdr-doc-pin-workbench"
+                    onClick={() => {
+                      const doc = snap.doc!;
+                      const openBench = snap.onOpenInWorkbench!;
+                      closeUniversalFilePreview();
+                      openBench(doc);
+                    }}
+                    className="me-1 rounded-md bg-card px-2 py-0.5 text-[11.5px] font-medium text-ink ring-1 ring-hairline transition-colors hover:bg-raised"
                   >
                     固定到工作区标签
                   </button>
-                  <button type="button" onClick={closeUniversalFilePreview} aria-label="关闭预览" className="flex size-5 items-center justify-center rounded text-ink-tertiary hover:text-ink">
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            )}
-            <HerdrDocumentViewer doc={snap.doc} onClose={closeUniversalFilePreview} className="min-h-0 flex-1" />
+                ) : undefined
+              }
+              onClose={closeUniversalFilePreview}
+              className="min-h-0 flex-1"
+            />
           </div>
         </div>
       )}

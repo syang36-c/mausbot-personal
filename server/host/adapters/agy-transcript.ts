@@ -59,6 +59,25 @@ export function cleanHarnessStepText(text: string | undefined, _role?: ExternalA
   return out.trim();
 }
 
+/** Strips inline Markdown links/images (`[label](url)` -> `label`), headings/emphasis, and caps conversation titles. */
+export function formatAgyConversationTitle(raw: string | undefined, maxLen = 96): string {
+  const cleaned = cleanHarnessStepText(raw, "user");
+  if (!cleaned) return "";
+  let line = cleaned.split(/\r?\n/).map((s) => s.trim()).find(Boolean) ?? "";
+  if (!line) return "";
+  for (let pass = 0; pass < 2; pass++) {
+    line = line.replace(/!?\[([^\][\r\n]+)\]\((?:[^()\r\n]|\([^()\r\n]*\))+\)/g, "$1");
+  }
+  line = line
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!line) return "";
+  return line.length > maxLen ? `${line.slice(0, maxLen - 1).trimEnd()}…` : line;
+}
+
 export function decodeFileUriToPath(uri: string | undefined): string | undefined {
   if (!uri || !uri.startsWith("file://")) return undefined;
   try {

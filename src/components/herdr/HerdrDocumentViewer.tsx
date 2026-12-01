@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertCircle, Check, Columns2, Copy, FileCode, FileImage, FileText, FolderOpen, GitCompareArrows, Link2, RefreshCw, X,
 } from "lucide-react";
@@ -73,6 +73,8 @@ export interface HerdrDocumentViewerProps {
   onToggleSplitBeside?: () => void;
   onClose: () => void;
   defaultMarkdownView?: MarkdownDocViewMode;
+  displayPath?: string;
+  headerActions?: ReactNode;
   initialContent?: string;
   fetchFileImpl?: (params: { cwd: string; path: string; machine?: string }) => Promise<string | ExtendedFileResponse>;
   fetchDiffImpl?: (params: { cwd: string; path: string; machine?: string }) => Promise<string | (Partial<HerdrGitDiffResponse> & { text?: string })>;
@@ -85,6 +87,8 @@ export function HerdrDocumentViewer({
   onToggleSplitBeside,
   onClose,
   defaultMarkdownView = "rendered",
+  displayPath,
+  headerActions,
   initialContent,
   fetchFileImpl,
   fetchDiffImpl,
@@ -250,7 +254,7 @@ export function HerdrDocumentViewer({
             <FileCode size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
           )}
 
-          <nav aria-label="Document path" dir="ltr" className="flex min-w-0 items-center gap-1 truncate font-mono text-[12px] leading-4">
+          <nav aria-label="Document path" title={displayPath || fullPathForCopy} dir="ltr" className="flex min-w-0 items-center gap-1 truncate font-mono text-[12px] leading-4">
             {segments.map((seg, idx) => {
               const last = idx === segments.length - 1;
               return (
@@ -311,6 +315,8 @@ export function HerdrDocumentViewer({
               </button>
             </div>
           )}
+
+          {headerActions}
 
           {!mediaPreview && (
             <button

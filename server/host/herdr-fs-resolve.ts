@@ -53,9 +53,35 @@ export const MIME_BY_EXT: Readonly<Record<string, string>> = {
 };
 
 const BINARY_MIME_PREFIXES = ["image/", "video/", "audio/"];
+const MAX_SEARCH_VISITED = 25_000;
+const MAX_SEARCH_DEPTH = 7;
 const SKIP_SEARCH_DIRS = new Set([
-  ".git", "node_modules", "dist", "release", ".venv", "venv", "__pycache__", ".next", "target", "build", ".turbo", ".cache",
+  ".git", "node_modules", "dist", "dist-server", "out", "coverage", "win-unpacked", "release",
+  ".venv", "venv", "__pycache__", ".next", ".nuxt", ".output", ".svelte-kit", ".wrangler",
+  "target", "build", "vendor", ".turbo", ".cache", ".parcel-cache", ".pytest_cache",
+  ".mypy_cache", ".ruff_cache", ".gradle", "Pods", "DerivedData",
 ]);
+const PRIORITY_ROOT_DIRS = new Set([
+  "src", "server", "shared", "packages", "apps", "lib", "scripts", ".agents",
+  "app", "client", "frontend", "backend", "companion", "electron", "cmd", "pkg", "internal", "crates", "tools",
+]);
+const DEFERRED_ROOT_DIRS = new Set([
+  "docs", "evals", "examples", "fixtures", "benchmarks", "archive", "public", "static", "assets", "test-results",
+]);
+
+function shouldSkipSearchDir(name: string): boolean {
+  if (SKIP_SEARCH_DIRS.has(name)) return true;
+  const lower = name.toLowerCase();
+  return lower.startsWith("dist-") || lower.startsWith(".venv") || lower.startsWith("cmake-build-");
+}
+
+function rootEntryRank(name: string, isDir: boolean): number {
+  if (!isDir) return 0;
+  if (PRIORITY_ROOT_DIRS.has(name)) return 1;
+  if (DEFERRED_ROOT_DIRS.has(name)) return 3;
+  if (name.startsWith(".")) return 3;
+  return 2;
+}
 
 export function mimeTypeForPath(filePath: string): string {
   const ext = filePath.split(".").pop()?.trim().toLowerCase() ?? "";
@@ -383,7 +409,7 @@ async function searchInsideHostCwd(hostCwd: string, needleRel: string): Promise<
   let visited = 0;
   let ciFallback: { relPath: string; isDir: boolean } | null = null;
 
-  while (queue.length > 0 && visited < 2_500) {
+  while (queue.length > 0 && visited < MAX_SEARCH_VISITED) {
     const cur = queue.shift()!;
     let dirents;
     try {
@@ -391,10 +417,16 @@ async function searchInsideHostCwd(hostCwd: string, needleRel: string): Promise<
     } catch {
       continue;
     }
+    if (cur.depth === 0 && dirents.length > 1) {
+      dirents.sort((a, b) => {
+        const rankDiff = rootEntryRank(a.name, a.isDirectory()) - rootEntryRank(b.name, b.isDirectory());
+        return rankDiff !== 0 ? rankDiff : a.name.localeCompare(b.name);
+      });
+    }
     for (const d of dirents) {
+      if (d.isDirectory() && shouldSkipSearchDir(d.name)) continue;
       visited++;
-      if (visited > 2_500) break;
-      if (SKIP_SEARCH_DIRS.has(d.name)) continue;
+      if (visited > MAX_SEARCH_VISITED) break;
       const rel = cur.relPrefix ? `${cur.relPrefix}/${d.name}` : d.name;
       const isDir = d.isDirectory();
 
@@ -408,7 +440,7 @@ async function searchInsideHostCwd(hostCwd: string, needleRel: string): Promise<
         }
       }
 
-      if (isDir && cur.depth < 5) {
+      if (isDir && cur.depth < MAX_SEARCH_DEPTH) {
         queue.push({ hostDir: hostJoin(cur.hostDir, d.name), relPrefix: rel, depth: cur.depth + 1 });
       }
     }

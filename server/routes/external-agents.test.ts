@@ -339,7 +339,7 @@ describe("createExternalAgentsHost integration", () => {
     await host.close();
   });
 
-  it("allows fs/reveal only on local loopback and rejects remote admin sessions with 403", async () => {
+  it("allows fs/reveal on local desktop and local loopback owner browsers, while rejecting proxied/remote/companion/service callers with 403", async () => {
     const local = await startFixture({ kind: "loopback", scopes: ["admin", "client"] } as RequestAuth);
     const okRes = await fetch(`${local.base}/api/external-agents/fs/reveal`, {
       method: "POST",
@@ -353,31 +353,57 @@ describe("createExternalAgentsHost integration", () => {
       path: "README.md",
     });
 
-    const remoteAdminSession = {
+    const ownerSession = {
       kind: "session",
       via: "cookie",
       scopes: ["admin", "client"],
       session: {
-        id: "sess-remote-1",
+        id: "sess-browser-1",
         tokenHash: "abc",
         scopes: ["admin", "client"],
-        label: "Remote Laptop",
+        label: "Local Chromium",
         createdAt: 1,
         lastSeenAt: 1,
         expiresAt: 9999999999999,
       },
     } as unknown as RequestAuth;
-    const remote = await startFixture(remoteAdminSession);
-    const forbiddenRes = await fetch(`${remote.base}/api/external-agents/fs/reveal`, {
+    const sessionSrv = await startFixture(ownerSession);
+
+    // Local loopback browser (127.0.0.1, no proxy headers) -> 200 OK
+    const loopbackBrowserRes = await fetch(`${sessionSrv.base}/api/external-agents/fs/reveal`, {
       method: "POST",
       headers: { "content-type": "application/json" },
+      body: JSON.stringify({ machine: "wsl", cwd: "/home/yangshuo/project/OpenMausBot", path: "URS.md" }),
+    });
+    expect(loopbackBrowserRes.status).toBe(200);
+    expect(sessionSrv.host.revealInExplorer).toHaveBeenCalledTimes(1);
+
+    // Cloudflare tunnel / reverse-proxied request -> 403 Forbidden
+    const proxiedRes = await fetch(`${sessionSrv.base}/api/external-agents/fs/reveal`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "cf-connecting-ip": "203.0.113.42",
+        "cf-visitor": "{\"scheme\":\"https\"}",
+      },
       body: JSON.stringify({ machine: "wsl", cwd: "/home/yangshuo/project/OpenMausBot" }),
     });
-    expect(forbiddenRes.status).toBe(403);
-    expect(await forbiddenRes.json()).toEqual({
+    expect(proxiedRes.status).toBe(403);
+    expect(await proxiedRes.json()).toEqual({
       error: "Opening a host file manager is only available on the local desktop.",
     });
-    expect(remote.host.revealInExplorer).not.toHaveBeenCalled();
+
+    // Paired phone forwarded through companion sidecar -> 403 Forbidden
+    const companionRes = await fetch(`${sessionSrv.base}/api/external-agents/fs/reveal`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-openmausbot-companion": "1",
+      },
+      body: JSON.stringify({ machine: "wsl", cwd: "/home/yangshuo/project/OpenMausBot" }),
+    });
+    expect(companionRes.status).toBe(403);
+    expect(sessionSrv.host.revealInExplorer).toHaveBeenCalledTimes(1);
   });
 
   it("enforces Desktop provider manual opt-in (AGY on, Codex/Claude off by default except adopted) and stages paste-image files", async () => {
@@ -719,6 +745,47 @@ describe("createExternalAgentsHost integration", () => {
         title: "narrative-rules.md",
         line: 2,
         endLine: 5,
+      });
+
+      // 3b. POST /fs/resolve skips dist-server/ and prioritizes src/ & server/ ahead of 3,200+ sibling files in dist-server/ + docs/
+      const distServerDir = join(projectDir, "dist-server");
+      const docsBulkDir = join(projectDir, "docs");
+      const srcCompDir = join(projectDir, "src", "components");
+      const serverAdaptersDir = join(projectDir, "server", "host", "adapters");
+      mkdirSync(distServerDir, { recursive: true });
+      mkdirSync(docsBulkDir, { recursive: true });
+      mkdirSync(srcCompDir, { recursive: true });
+      mkdirSync(serverAdaptersDir, { recursive: true });
+      for (let i = 0; i < 2_100; i++) writeFileSync(join(distServerDir, `chunk-${i}.js`), "", "utf8");
+      for (let i = 0; i < 1_200; i++) writeFileSync(join(docsBulkDir, `note-${i}.md`), "", "utf8");
+      writeFileSync(join(srcCompDir, "ChatMarkdown.tsx"), "export const ok = 1;\n", "utf8");
+      writeFileSync(join(serverAdaptersDir, "agy-transcript.ts"), "export const ok = 2;\n", "utf8");
+
+      const resolveChatMd = await (await fetch(`${base}/api/external-agents/fs/resolve`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ rawRef: "ChatMarkdown.tsx", cwd: projectDir }),
+      })).json();
+      expect(resolveChatMd).toMatchObject({
+        ok: true,
+        found: true,
+        isDir: false,
+        path: "src/components/ChatMarkdown.tsx",
+        title: "ChatMarkdown.tsx",
+      });
+
+      const resolveAgyTranscript = await (await fetch(`${base}/api/external-agents/fs/resolve`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ rawRef: "agy-transcript.ts:42", cwd: projectDir }),
+      })).json();
+      expect(resolveAgyTranscript).toMatchObject({
+        ok: true,
+        found: true,
+        isDir: false,
+        path: "server/host/adapters/agy-transcript.ts",
+        title: "agy-transcript.ts",
+        line: 42,
       });
 
       // 4. GET /fs/file previews arbitrary valid file OUTSIDE cwd without throwing traversal error!

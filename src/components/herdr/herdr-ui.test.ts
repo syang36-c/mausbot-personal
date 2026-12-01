@@ -970,5 +970,19 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     expect(mdHtml).toContain('data-file-chip="narrative-rules.md"');
     expect(mdHtml).not.toContain('data-file-chip="0.1.181"');
     expect(mdHtml).toContain('data-workspace-file-link="/home/yangshuo/project/StoraGent/SKILL.md"');
+
+    // 4. Single-header preview with pinned workbench action and exactly one Close button
+    const singleHeaderHtml = renderWithStore(
+      createElement(HerdrDocumentViewer, {
+        doc: { id: "u:1", kind: "file", path: "docs/URS.md", title: "URS.md", cwd: "/repo", machine: "wsl" },
+        initialContent: "# URS",
+        displayPath: "/repo/docs/URS.md",
+        headerActions: createElement("button", { type: "button", "data-testid": "herdr-doc-pin-workbench" }, "固定到工作区标签"),
+        onClose: vi.fn(),
+      }),
+    );
+    expect(singleHeaderHtml).toContain('data-testid="herdr-doc-pin-workbench"');
+    expect(singleHeaderHtml.match(/<header\b/g)?.length).toBe(1);
+    expect(singleHeaderHtml.match(/aria-label="Close"/g)?.length).toBe(1);
   });
 });
