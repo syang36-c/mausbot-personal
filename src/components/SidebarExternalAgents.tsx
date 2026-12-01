@@ -479,7 +479,13 @@ export function SidebarExternalAgents({
         : normalizeWorkspaceMachineBucket(agent.machine) === "win32"
           ? "local"
           : String(agent.machine || "wsl");
-    const subtitle = [machineText, contextLabel, age].filter(Boolean).join(" · ");
+    const isUnreadDone = Boolean(agent.unreadDone) || agent.attention === "done";
+    const statusHint = agent.attention === "blocked"
+      ? t("externalAgents.status.blocked")
+      : isUnreadDone
+        ? t("externalAgents.status.done")
+        : null;
+    const subtitle = [machineText, contextLabel, statusHint, age].filter(Boolean).join(" · ");
     const canClose = agent.source === "herdr" && Boolean(agent.terminalId);
 
     return (
@@ -499,14 +505,14 @@ export function SidebarExternalAgents({
         >
           <AgentBrandIcon program={agent.program} source={agent.source} size={16} className="shrink-0" />
           <div className="min-w-0 flex-1">
-            <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active ? "font-semibold text-ink" : "font-medium text-ink")}>
+            <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-medium text-ink")}>
               {title}
             </div>
             <div className="truncate text-[11.5px] leading-4 text-ink-secondary tabular-nums">
               {subtitle}
             </div>
           </div>
-          <AgentStatusRing attention={agent.attention} unreadDone={agent.unreadDone} size={13} className="shrink-0" />
+          <AgentStatusRing attention={agent.attention} unreadDone={isUnreadDone} size={13} className="shrink-0" />
         </button>
 
         {canClose && (
@@ -668,25 +674,32 @@ export function SidebarExternalAgents({
               </div>
             )}
 
-            {statusBuckets.paused.length > 0 && (
-              <div className="mt-0.5 flex flex-col gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => setPausedCollapsed((v) => !v)}
-                  aria-expanded={!pausedCollapsed}
-                  className="flex h-6 items-center gap-1 rounded-md px-2 text-start text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-raised/70 hover:text-ink"
-                >
-                  <ChevronRight
-                    size={12}
-                    aria-hidden="true"
-                    className={cn("shrink-0 text-ink-tertiary transition-transform duration-150", !pausedCollapsed && "rotate-90")}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{t("externalAgents.statusGroup.paused")}</span>
-                  <span className="text-[11.5px] text-ink-tertiary tabular-nums">{statusBuckets.paused.length}</span>
-                </button>
-                {!pausedCollapsed && statusBuckets.paused.map(renderAgentRow)}
-              </div>
-            )}
+            {statusBuckets.paused.length > 0 && (() => {
+              const pausedHasAttention = statusBuckets.paused.some(
+                (a) => Boolean(a.unreadDone) || a.attention === "done" || a.attention === "blocked",
+              );
+              const isCollapsed = pausedCollapsed && !pausedHasAttention;
+              return (
+                <div className="mt-0.5 flex flex-col gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setPausedCollapsed((v) => !v)}
+                    aria-expanded={!isCollapsed}
+                    className="flex h-6 items-center gap-1 rounded-md px-2 text-start text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-raised/70 hover:text-ink"
+                  >
+                    <ChevronRight
+                      size={12}
+                      aria-hidden="true"
+                      className={cn("shrink-0 text-ink-tertiary transition-transform duration-150", !isCollapsed && "rotate-90")}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{t("externalAgents.statusGroup.paused")}</span>
+                    {pausedHasAttention && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />}
+                    <span className="text-[11.5px] text-ink-tertiary tabular-nums">{statusBuckets.paused.length}</span>
+                  </button>
+                  {!isCollapsed && statusBuckets.paused.map(renderAgentRow)}
+                </div>
+              );
+            })()}
           </div>
         )}
       </section>

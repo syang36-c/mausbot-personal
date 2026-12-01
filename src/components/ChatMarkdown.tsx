@@ -36,6 +36,7 @@ export { CodeBlock, HIGHLIGHT_CACHE_MAX, HIGHLIGHT_CACHE_MAX_CHARS, HIGHLIGHT_MA
 import { FilePreviewButton } from "./FilePreviewButton";
 import { SaveIconButton, useHtmlPreview } from "./HtmlFilePreview";
 import { useRevealOriginalMenu } from "./RevealOriginalMenu";
+import { InlineFileCodeChip, openFileReferencePreview, useWorkspaceFileContext, WorkspaceLocalFileLink } from "./herdr/UniversalFilePreview";
 
 const mermaidCache = new Map<string, string>();
 const MERMAID_CACHE_MAX = 50;
@@ -54,7 +55,7 @@ export const localFilePath = (href?: string): string | null => {
   if (/^file:\/\//i.test(href)) {
     try {
       const url = new URL(href);
-      if (url.username || url.password || url.port || url.search || url.hash) return null;
+      if (url.username || url.password || url.port || url.search || (url.hash && !/^#L\d+(?:-L?\d+)?$/i.test(url.hash))) return null;
       const path = decodeURIComponent(url.pathname);
       if (url.hostname && url.hostname !== "localhost") return `//${url.hostname}${path}`;
       // WHATWG file URLs spell a Windows drive as /C:/ on every host; a raw /C:/… Markdown target is a POSIX path.
@@ -313,13 +314,8 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
         </span>
         <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
           <button
-            type="button"
-            onClick={() => setShowSource((visible) => !visible)}
-            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors ${
-              showSource
-                ? "bg-accent/15 text-accent font-medium"
-                : "text-ink-secondary hover:bg-raised hover:text-ink"
-            }`}
+            type="button" onClick={() => setShowSource((visible) => !visible)}
+            className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] transition-colors", showSource ? "bg-accent/15 text-accent font-medium" : "text-ink-secondary hover:bg-raised hover:text-ink")}
             title={t(showSource ? "chat.mermaid.hideSourceTitle" : "chat.mermaid.showSourceTitle")}
             aria-label={t(showSource ? "chat.mermaid.hideSourceTitle" : "chat.mermaid.showSourceTitle")}
             aria-pressed={showSource}
@@ -328,27 +324,17 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
             <span className="hidden sm:inline">{t(showSource ? "chat.mermaid.hideSource" : "chat.mermaid.showSource")}</span>
           </button>
           <button
-            type="button"
-            onClick={copy}
+            type="button" onClick={copy}
             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-secondary hover:bg-raised hover:text-ink transition-colors"
             title={copied === "copied" ? t("chat.code.copied") : copied === "failed" ? t("common.copyFailed") : t("chat.mermaid.copy")}
             aria-label={copied === "copied" ? t("chat.mermaid.copiedLabel") : copied === "failed" ? t("common.copyFailed") : t("chat.mermaid.copyLabel")}
           >
             {copied === "failed" ? (
-              <>
-                <X size={12} className="text-danger" aria-hidden="true" />
-                <span className="text-danger font-medium hidden sm:inline">{t("common.copyFailed")}</span>
-              </>
+              <><X size={12} className="text-danger" aria-hidden="true" /><span className="text-danger font-medium hidden sm:inline">{t("common.copyFailed")}</span></>
             ) : copied === "copied" ? (
-              <>
-                <Check size={12} className="text-success" aria-hidden="true" />
-                <span className="text-success font-medium hidden sm:inline">{t("chat.code.copiedShort")}</span>
-              </>
+              <><Check size={12} className="text-success" aria-hidden="true" /><span className="text-success font-medium hidden sm:inline">{t("chat.code.copiedShort")}</span></>
             ) : (
-              <>
-                <Copy size={12} aria-hidden="true" />
-                <span className="hidden sm:inline">{t("common.copy")}</span>
-              </>
+              <><Copy size={12} aria-hidden="true" /><span className="hidden sm:inline">{t("common.copy")}</span></>
             )}
           </button>
         </div>
@@ -362,6 +348,7 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
 // which calls shell.openExternal without main's containment check.
 // source: the original a delivered copy came from, offered on right-click (Show in Finder) like in the gallery.
 function LocalFileLink({ filePath, shownPath, shownName, name, source, children, message }: { filePath: string; shownPath: string; shownName: string; name?: string; source?: string; children?: ReactNode; message?: MessageAttachmentContext }) {
+  const wsCtx = useWorkspaceFileContext();
   const save = useLocalFileSave(filePath, name, message);
   const revealMenu = useRevealOriginalMenu();
   const fileOutsideWorkspace = useMessageFileOutsideWorkspace(filePath, message);
@@ -371,11 +358,15 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
   const revealOnClick = fileOutsideWorkspace === true && canRevealHostPath(shownPath) && revealHere;
   const [revealProblem, setRevealProblem] = useState("");
   if (!message) {
-    return <span title={t("chat.file.legacy")} className="break-words text-ink-secondary">{children}</span>;
+    return <WorkspaceLocalFileLink shownPath={shownPath} legacyTitle={t("chat.file.legacy")}>{children}</WorkspaceLocalFileLink>;
   }
   // Only the desktop app probes; elsewhere the hook stays null and the link must stay usable.
   const probing = revealHere && canRevealHostPath(filePath) && fileOutsideWorkspace === null;
-  const pathAction = async (event: { currentTarget: HTMLElement }) => {
+  const pathAction = async (event: { currentTarget: HTMLElement; ctrlKey?: boolean; metaKey?: boolean }) => {
+    if (event.ctrlKey || event.metaKey) {
+      void openFileReferencePreview(shownPath, wsCtx);
+      return;
+    }
     if (preview.opens) {
       preview.show(event);
       return;
@@ -751,9 +742,7 @@ const MARKDOWN_COMPONENTS: Components = {
   pre: MarkdownCode,
   img: MarkdownImage,
   code({ children }: { children?: ReactNode }) {
-    return (
-      <code dir="ltr" className="ui-code-chip break-words [unicode-bidi:isolate]">{children}</code>
-    );
+    return <InlineFileCodeChip>{children}</InlineFileCodeChip>;
   },
   span(props) {
     // SAFETY: react-markdown hands hast data-* attributes through as string props

@@ -1,0 +1,398 @@
+import {
+  createContext, useContext, useEffect, useState, useSyncExternalStore,
+  type MouseEvent as ReactMouseEvent, type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import { Copy, Eye, FileText, FolderOpen, Loader2, X } from "lucide-react";
+import { copyText } from "@/lib/copy-text";
+import { activeLocale } from "@/lib/i18n";
+import { api } from "@/state/api";
+import { HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
+import { canRevealOnHostClient } from "./HerdrSideInspector";
+
+export interface ResolvedWorkspaceFile {
+  ok: boolean;
+  found: boolean;
+  isDir: boolean;
+  machine: string;
+  cwd: string;
+  path: string;
+  absolutePath: string;
+  hostPath?: string;
+  title: string;
+  line?: number;
+  endLine?: number;
+}
+
+export interface WorkspaceFileContextValue {
+  enabled?: boolean;
+  cwd?: string | null;
+  machine?: string | null;
+  onOpenInWorkbench?: (doc: WorkspaceDocItem) => void;
+}
+
+export const WorkspaceFileContext = createContext<WorkspaceFileContextValue>({});
+
+export function useWorkspaceFileContext(): WorkspaceFileContextValue {
+  return useContext(WorkspaceFileContext);
+}
+
+const KNOWN_FILE_EXTENSIONS = new Set([
+  "md", "mdx", "markdown", "txt", "log", "rst", "adoc",
+  "ts", "tsx", "js", "jsx", "mjs", "cjs", "mts", "cts",
+  "py", "pyi", "ipynb", "rs", "go", "java", "kt", "swift",
+  "c", "h", "cpp", "hpp", "cc", "cs", "rb", "php", "lua", "r", "jl", "zig",
+  "sh", "bash", "zsh", "ps1", "psm1", "cmd", "bat",
+  "json", "jsonc", "jsonl", "yaml", "yml", "toml", "ini", "cfg", "conf", "env", "lock", "xml", "plist",
+  "csv", "tsv", "parquet", "sql", "sqlite",
+  "html", "htm", "css", "scss", "less", "svg",
+  "png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "avif",
+  "pdf", "mp3", "wav", "ogg", "m4a", "mp4", "webm", "mov",
+  "step", "stp", "iges", "igs", "stl", "obj", "gltf", "glb", "dxf", "dwg", "scad", "fcstd", "urdf", "xacro", "sdf", "mjcf",
+  "tex", "bib", "docx", "xlsx", "pptx", "zip", "tar", "gz", "wasm", "proto", "graphql", "prisma",
+]);
+
+const EXACT_SPECIAL_FILENAMES = new Set([
+  "dockerfile", "makefile", "cmakelists.txt", ".gitignore", ".dockerignore", ".env", ".env.local", ".env.example",
+]);
+
+const NON_FILE_SCHEME_RE = /^(?:https?|mailto|tel|javascript|data|wss?|obsidian|openmausbot|conversation|about|blob|chrome):/i;
+const VERSION_OR_IP_RE = /^v?\d+(?:\.\d+)+$/i;
+
+export function stripFileReferenceAnchor(raw: string): string {
+  return raw.trim().replace(/(?:#L\d+(?:-L?\d+)?|:\d+(?::\d+)?)$/i, "").trim();
+}
+
+/**
+ * Pure detector for WSL (`/home/...`, `/tmp/...`, `/mnt/...`, `~/...`), Windows (`C:\...`, `\\wsl.localhost\...`),
+ * `file://` URLs, and relative/bare filenames with real extensions (`SKILL.md`, `project_ledger.py`, `src/foo.tsx:42`).
+ */
+export function looksLikeFileReference(raw: string): boolean {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 360 || /[\r\n\0]/.test(trimmed)) return false;
+  if (trimmed !== raw && /^\s|\s$/.test(raw)) return false;
+  if (NON_FILE_SCHEME_RE.test(trimmed) || /^www\./i.test(trimmed)) return false;
+  if (trimmed.startsWith("-") || trimmed.startsWith("@") || trimmed.startsWith("$")) return false;
+  if (/^file:\/\/\S+$/i.test(trimmed)) return true;
+
+  const clean = stripFileReferenceAnchor(trimmed);
+  if (!clean || VERSION_OR_IP_RE.test(clean)) return false;
+  if (/[*?<>|"`{};()[\]=&]/.test(clean) || /\.\.\d/.test(clean)) return false;
+
+  if (/^[a-zA-Z]:[\\/][^\0<>:"|?*]+$/.test(clean)) return true;
+  if (/^\\\\(?:wsl\.localhost|wsl\$|[a-zA-Z0-9._-]+)\\[^\0<>:"|?*]+$/i.test(clean)) return true;
+  if (/^\/\/wsl\.localhost\/\S+$/i.test(clean)) return true;
+  if (/^(?:~\/|\/(?:home|tmp|mnt|root|etc|var|opt|usr|workspace|repo|app)\/)[^\s<>:"|?*]+$/.test(clean)) return true;
+
+  if (/\s/.test(clean)) return false;
+  const normalized = clean.replace(/\\/g, "/").replace(/^(?:\.\/|\.\.\/)+/, "");
+  if (!normalized || normalized.endsWith("/") || normalized.includes("..")) return false;
+  const segments = normalized.split("/");
+  const base = segments.at(-1) ?? "";
+  if (!base) return false;
+  if (EXACT_SPECIAL_FILENAMES.has(base.toLowerCase())) return true;
+
+  const dotIdx = base.lastIndexOf(".");
+  if (dotIdx <= 0 || dotIdx === base.length - 1) return false;
+  const stem = base.slice(0, dotIdx);
+  const ext = base.slice(dotIdx + 1).toLowerCase();
+  if (!KNOWN_FILE_EXTENSIONS.has(ext)) return false;
+  if (/^\d+$/.test(stem) && segments.length === 1) return false;
+  return segments.every((seg) => /^[\w.\-\u4e00-\u9fff]+$/.test(seg));
+}
+
+export interface TerminalFileLinkMatch { text: string; startIndex: number; endIndex: number; }
+
+const TRIM_PUNCT_CHARS = "'\"`()[]{}<>,;，。；：！？";
+
+/** Scans a terminal buffer line and extracts file/path tokens with exact 0-based character bounds. */
+export function extractTerminalFileLinks(lineText: string): TerminalFileLinkMatch[] {
+  if (!lineText || lineText.length > 2_000) return [];
+  const matches: TerminalFileLinkMatch[] = [];
+  const tokenRe = /\S+/g;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(lineText)) !== null) {
+    let start = m.index;
+    let end = m.index + m[0].length;
+    while (start < end && TRIM_PUNCT_CHARS.includes(lineText[start]!)) start++;
+    while (end > start && (TRIM_PUNCT_CHARS.includes(lineText[end - 1]!) || (lineText[end - 1] === "." && end - start > 2))) {
+      if (lineText[end - 1] === "." && looksLikeFileReference(lineText.slice(start, end))) break;
+      end--;
+    }
+    if (end <= start) continue;
+    const candidate = lineText.slice(start, end);
+    if (looksLikeFileReference(candidate)) matches.push({ text: candidate, startIndex: start, endIndex: end });
+  }
+  return matches;
+}
+
+interface UniversalPreviewState {
+  doc: WorkspaceDocItem | null;
+  resolvedPath: string | null;
+  onOpenInWorkbench?: (doc: WorkspaceDocItem) => void;
+  resolving: boolean;
+  toast: string | null;
+  menu: { x: number; y: number; rawRef: string; ctx?: WorkspaceFileContextValue } | null;
+}
+
+let state: UniversalPreviewState = { doc: null, resolvedPath: null, resolving: false, toast: null, menu: null };
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+const listeners = new Set<() => void>();
+
+function emit(): void { for (const cb of listeners) cb(); }
+function setPreviewState(patch: Partial<UniversalPreviewState>): void { state = { ...state, ...patch }; emit(); }
+
+function flashPreviewToast(message: string): void {
+  if (toastTimer) clearTimeout(toastTimer);
+  setPreviewState({ toast: message });
+  toastTimer = setTimeout(() => setPreviewState({ toast: null }), 2_400);
+}
+
+const subscribe = (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); };
+const getSnapshot = () => state;
+
+export async function resolveWorkspaceFileReference(rawRef: string, ctx?: WorkspaceFileContextValue): Promise<ResolvedWorkspaceFile | null> {
+  try {
+    return await api<ResolvedWorkspaceFile>("/api/external-agents/fs/resolve", {
+      method: "POST",
+      body: JSON.stringify({ rawRef: rawRef.trim(), ...(ctx?.cwd ? { cwd: ctx.cwd } : {}), ...(ctx?.machine ? { machine: ctx.machine } : {}) }),
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function closeUniversalFilePreview(): void {
+  setPreviewState({ doc: null, resolvedPath: null, onOpenInWorkbench: undefined, menu: null });
+}
+
+export function closeFileReferenceMenu(): void {
+  if (state.menu) setPreviewState({ menu: null });
+}
+
+export async function openFileReferencePreview(rawRef: string, ctx?: WorkspaceFileContextValue): Promise<void> {
+  const trimmed = rawRef.trim();
+  if (!trimmed) return;
+  setPreviewState({ menu: null, resolving: true });
+  const res = await resolveWorkspaceFileReference(trimmed, ctx);
+  setPreviewState({ resolving: false });
+
+  if (!res || !res.found) {
+    flashPreviewToast(`未找到文件：${stripFileReferenceAnchor(trimmed)}`);
+    return;
+  }
+  if (res.isDir) {
+    if (canRevealOnHostClient()) {
+      await api("/api/external-agents/fs/reveal", {
+        method: "POST", body: JSON.stringify({ machine: res.machine, cwd: res.cwd, path: res.path }),
+      }).catch(() => {});
+      flashPreviewToast(`已在文件资源管理器中打开：${res.title || res.absolutePath}`);
+    } else {
+      flashPreviewToast(`目录路径：${res.absolutePath}`);
+    }
+    return;
+  }
+
+  const doc: WorkspaceDocItem = {
+    id: `universal:${res.machine}:${res.absolutePath}`,
+    kind: "file",
+    path: res.path || res.absolutePath,
+    title: res.title || res.absolutePath.split(/[\\/]/).pop() || trimmed,
+    cwd: res.cwd || "",
+    machine: res.machine,
+  };
+  setPreviewState({ doc, resolvedPath: res.hostPath || res.absolutePath, onOpenInWorkbench: ctx?.onOpenInWorkbench });
+}
+
+export async function revealFileReferenceInExplorer(rawRef: string, ctx?: WorkspaceFileContextValue): Promise<void> {
+  setPreviewState({ menu: null });
+  if (!canRevealOnHostClient()) return;
+  const trimmed = rawRef.trim();
+  if (!trimmed) return;
+  const res = await resolveWorkspaceFileReference(trimmed, ctx);
+  try {
+    const body = res?.found
+      ? { machine: res.machine, cwd: res.cwd, path: res.path }
+      : { ...(ctx?.machine ? { machine: ctx.machine } : {}), cwd: ctx?.cwd ?? "", path: stripFileReferenceAnchor(trimmed) };
+    await api("/api/external-agents/fs/reveal", { method: "POST", body: JSON.stringify(body) });
+    flashPreviewToast("已在文件资源管理器中打开");
+  } catch {
+    flashPreviewToast(`无法打开路径：${stripFileReferenceAnchor(trimmed)}`);
+  }
+}
+
+export function openFileReferenceMenu(clientX: number, clientY: number, rawRef: string, ctx?: WorkspaceFileContextValue): void {
+  const maxW = typeof window !== "undefined" ? window.innerWidth - 236 : 1000;
+  const maxH = typeof window !== "undefined" ? window.innerHeight - 160 : 700;
+  setPreviewState({ menu: { x: Math.max(8, Math.min(clientX, maxW)), y: Math.max(8, Math.min(clientY, maxH)), rawRef: rawRef.trim(), ctx } });
+}
+
+/** Inline backtick `code` chip upgraded with VS Code-style `Ctrl+Click` preview and Right-Click file menu. */
+export function InlineFileCodeChip({ children }: { children?: ReactNode }) {
+  const ctx = useWorkspaceFileContext();
+  const text = typeof children === "string"
+    ? children
+    : Array.isArray(children) && children.length === 1 && typeof children[0] === "string"
+      ? children[0]
+      : null;
+
+  if (!text || !looksLikeFileReference(text)) {
+    return <code dir="ltr" className="ui-code-chip break-words [unicode-bidi:isolate]">{children}</code>;
+  }
+
+  const isZh = activeLocale().toLowerCase().startsWith("zh");
+  return (
+    <code
+      dir="ltr" data-file-chip={text}
+      title={isZh ? "按住 Ctrl 单击预览文件 · 右键打开菜单" : "Ctrl+Click to preview · Right-click for options"}
+      onClick={(e: ReactMouseEvent<HTMLElement>) => {
+        if (e.ctrlKey || e.metaKey) { e.preventDefault(); e.stopPropagation(); void openFileReferencePreview(text, ctx); }
+      }}
+      onContextMenu={(e: ReactMouseEvent<HTMLElement>) => {
+        e.preventDefault(); e.stopPropagation(); openFileReferenceMenu(e.clientX, e.clientY, text, ctx);
+      }}
+      className="ui-code-chip cursor-pointer break-words decoration-accent/55 underline-offset-2 transition-colors hover:bg-accent/10 hover:text-ink hover:underline [unicode-bidi:isolate]"
+    >
+      {children}
+    </code>
+  );
+}
+
+/** File link renderer for transcripts without a message-attachment scope (e.g. AGY/CLI `file:///...` links). */
+export function WorkspaceLocalFileLink({ shownPath, legacyTitle, children }: { shownPath: string; legacyTitle: string; children?: ReactNode }) {
+  const ctx = useWorkspaceFileContext();
+  if (!ctx.enabled) {
+    return (
+      <span
+        title={legacyTitle}
+        onClick={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); void openFileReferencePreview(shownPath, ctx); } }}
+        onContextMenu={(e) => { e.preventDefault(); openFileReferenceMenu(e.clientX, e.clientY, shownPath, ctx); }}
+        className="break-words text-ink-secondary"
+      >
+        {children}
+      </span>
+    );
+  }
+
+  return (
+    <span dir="ltr" className="inline-flex flex-wrap items-center gap-1 [unicode-bidi:isolate]">
+      <button
+        type="button" data-workspace-file-link={shownPath} title={`预览文件：${shownPath}`}
+        onClick={(e) => { e.preventDefault(); void openFileReferencePreview(shownPath, ctx); }}
+        onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openFileReferenceMenu(e.clientX, e.clientY, shownPath, ctx); }}
+        className="inline-flex items-center gap-1 break-words text-start text-accent underline decoration-accent/40 hover:decoration-accent"
+      >
+        <FileText size={12} className="shrink-0" aria-hidden="true" />
+        <span>{children}</span>
+      </button>
+      {canRevealOnHostClient() && (
+        <button
+          type="button" title="在文件资源管理器中打开" aria-label="在文件资源管理器中打开"
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); void revealFileReferenceInExplorer(shownPath, ctx); }}
+          className="inline-flex size-5 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
+        >
+          <FolderOpen size={12} aria-hidden="true" />
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** Singleton root overlay hosting the universal file preview modal, right-click file menu, and status toast. */
+export function UniversalFilePreviewHost() {
+  const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const [, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!snap.menu && !snap.doc) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (snap.menu) { e.preventDefault(); closeFileReferenceMenu(); }
+      else if (snap.doc) { e.preventDefault(); closeUniversalFilePreview(); }
+    };
+    const onMouseDown = () => { if (snap.menu) closeFileReferenceMenu(); };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("mousedown", onMouseDown);
+    return () => { window.removeEventListener("keydown", onKeyDown); window.removeEventListener("mousedown", onMouseDown); };
+  }, [snap.menu, snap.doc]);
+
+  if (typeof document === "undefined") return null;
+  if (!snap.doc && !snap.menu && !snap.toast && !snap.resolving) return null;
+  const canReveal = canRevealOnHostClient();
+
+  return createPortal(
+    <>
+      {snap.doc && (
+        <div
+          data-testid="universal-file-preview-modal" role="dialog" aria-modal="true" aria-label={snap.doc.title}
+          onMouseDown={(e) => { if (e.target === e.currentTarget) closeUniversalFilePreview(); }}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-ink/35 p-4 backdrop-blur-[2px] max-md:p-2"
+        >
+          <div onMouseDown={(e) => e.stopPropagation()} className="flex h-[min(86vh,860px)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-edge bg-app shadow-2xl">
+            {snap.onOpenInWorkbench && (
+              <div className="flex h-8 shrink-0 items-center justify-between border-b border-hairline bg-raised/55 px-3.5 text-[12px] text-ink-secondary">
+                <span className="truncate font-mono text-[11.5px] text-ink-tertiary">{snap.resolvedPath ?? snap.doc.path}</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { const doc = snap.doc!; const openBench = snap.onOpenInWorkbench!; closeUniversalFilePreview(); openBench(doc); }}
+                    className="rounded-md bg-card px-2 py-0.5 text-[11.5px] font-medium text-ink ring-1 ring-hairline hover:bg-raised"
+                  >
+                    固定到工作区标签
+                  </button>
+                  <button type="button" onClick={closeUniversalFilePreview} aria-label="关闭预览" className="flex size-5 items-center justify-center rounded text-ink-tertiary hover:text-ink">
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+            <HerdrDocumentViewer doc={snap.doc} onClose={closeUniversalFilePreview} className="min-h-0 flex-1" />
+          </div>
+        </div>
+      )}
+
+      {snap.menu && (
+        <div
+          role="menu" data-testid="universal-file-context-menu" style={{ left: `${snap.menu.x}px`, top: `${snap.menu.y}px` }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="fixed z-[110] min-w-[228px] rounded-xl border border-edge bg-card p-1.5 text-[13px] text-ink shadow-xl"
+        >
+          <button type="button" role="menuitem" onClick={() => void openFileReferencePreview(snap.menu!.rawRef, snap.menu!.ctx)} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised">
+            <Eye size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+            <span className="flex-1">预览文件</span>
+            <span className="font-mono text-[11px] text-ink-tertiary">Ctrl+单击</span>
+          </button>
+          {canReveal && (
+            <button type="button" role="menuitem" onClick={() => void revealFileReferenceInExplorer(snap.menu!.rawRef, snap.menu!.ctx)} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised">
+              <FolderOpen size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+              <span className="flex-1">在文件资源管理器中打开</span>
+            </button>
+          )}
+          <button
+            type="button" role="menuitem"
+            onClick={() => {
+              const target = stripFileReferenceAnchor(snap.menu!.rawRef);
+              closeFileReferenceMenu();
+              void resolveWorkspaceFileReference(target, snap.menu!.ctx).then((res) => {
+                void copyText(res?.found ? (res.hostPath || res.absolutePath) : target).then(() => { setCopied(true); flashPreviewToast("已复制文件路径"); });
+              });
+            }}
+            className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised"
+          >
+            <Copy size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+            <span className="flex-1">复制路径</span>
+          </button>
+        </div>
+      )}
+
+      {(snap.resolving || snap.toast) && (
+        <div role="status" aria-live="polite" className="pointer-events-none fixed bottom-5 end-5 z-[115] inline-flex items-center gap-2 rounded-full border border-edge bg-card px-3.5 py-1.5 text-[12.5px] font-medium text-ink shadow-lg">
+          {snap.resolving && <Loader2 size={13} className="animate-spin text-accent motion-reduce:animate-none" aria-hidden="true" />}
+          <span>{snap.resolving ? "正在定位文件…" : snap.toast}</span>
+        </div>
+      )}
+    </>,
+    document.body,
+  );
+}

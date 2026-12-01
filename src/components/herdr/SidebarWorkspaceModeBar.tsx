@@ -195,6 +195,8 @@ export function SidebarWorkspaceModeBar({
                 <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
               ) : sessionsStatus.attention === "working" ? (
                 <span className="size-1.5 shrink-0 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+              ) : sessionsStatus.unreadDone || sessionsStatus.attention === "done" ? (
+                <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
               ) : externalSessions.length > 0 ? (
                 <span className="text-[11px] font-normal text-ink-tertiary tabular-nums">{externalSessions.length}</span>
               ) : null}
@@ -209,6 +211,8 @@ export function SidebarWorkspaceModeBar({
                 <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
               ) : overallWorkspaceStatus.attention === "working" ? (
                 <span className="size-1.5 shrink-0 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+              ) : overallWorkspaceStatus.unreadDone || overallWorkspaceStatus.attention === "done" ? (
+                <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
               ) : workspaceCount > 0 ? (
                 <span className="text-[11px] font-normal text-ink-tertiary tabular-nums">{workspaceCount}</span>
               ) : null}

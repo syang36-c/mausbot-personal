@@ -25,6 +25,7 @@ import { formatTime } from "@/state/store";
 import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
 import { extractBlockedPrompt, type ExternalAgentPromptOption } from "../../../shared/prompt-options";
 import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
+import { openFileReferenceMenu, openFileReferencePreview, useWorkspaceFileContext } from "./UniversalFilePreview";
 
 const USER_COLLAPSE_CHARS = 600;
 const USER_COLLAPSE_LINES = 8;
@@ -139,12 +140,14 @@ export function mergeToolCallAndResultDetail(
 export type UnifiedTranscriptBlock =
   | { kind: "user"; index: number; text: string; timestamp?: string }
   | { kind: "assistant"; index: number; text: string; timestamp?: string }
-  | { kind: "activity_group"; startIndex: number; totalCount: number; toolsLabel: string; steps: Array<{ index: number; label: string; detail: string }> };
+  | { kind: "activity_group"; startIndex: number; totalCount: number; toolsLabel: string; steps: Array<{ index: number; label: string; detail: string; filePath?: string }> };
+
+const FILE_TOOL_NAMES = new Set(["read_file", "view_file", "view_file_outline", "edit_file", "multi_edit", "write_file"]);
 
 interface PendingToolEntry {
   rawName: string;
   initialDetail: string;
-  stepItem: { index: number; label: string; detail: string };
+  stepItem: { index: number; label: string; detail: string; filePath?: string };
 }
 
 export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]): UnifiedTranscriptBlock[] {
@@ -167,9 +170,11 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
 
   const enqueueStepToolCalls = (step: ExternalAgentStep, fallbackRaw: string | undefined) => {
     const structured = step.toolCalls;
-    const rawCalls: Array<{ name: string; detail: string }> =
+    const rawCalls: Array<{ name: string; detail: string; filePath?: string }> =
       structured && structured.length > 0
-        ? structured.map((c) => ({ name: c.name.trim(), detail: (c.detail ?? "").trim() })).filter((c) => Boolean(c.name))
+        ? structured
+            .map((c) => ({ name: c.name.trim(), detail: (c.detail ?? "").trim(), ...(c.filePath ? { filePath: c.filePath } : {}) }))
+            .filter((c) => Boolean(c.name))
         : (step.toolName || fallbackRaw || "")
             .split(",")
             .map((n) => n.trim())
@@ -182,7 +187,16 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
     group.totalCount += effective.length;
     for (const call of effective) {
       const normalizedInitial = call.detail ? mergeToolCallAndResultDetail(call.name, call.detail, "") : "";
-      const stepItem = { index: step.index, label: humanizeToolName(call.name), detail: normalizedInitial };
+      const inferredFilePath = call.filePath
+        || (FILE_TOOL_NAMES.has(call.name) && call.detail
+          ? call.detail.replace(/\s*\(L\d+-\d+\)\s*$/i, "").replace(/^"+|"+$/g, "").trim() || undefined
+          : undefined);
+      const stepItem = {
+        index: step.index,
+        label: humanizeToolName(call.name),
+        detail: normalizedInitial,
+        ...(inferredFilePath ? { filePath: inferredFilePath } : {}),
+      };
       group.steps.push(stepItem);
       pendingToolQueue.push({ rawName: call.name, initialDetail: call.detail, stepItem });
     }
@@ -281,6 +295,7 @@ function ActivityDisclosure({
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? defaultOpen;
   const panelId = useId();
+  const wsCtx = useWorkspaceFileContext();
 
   return (
     <div className="my-0.5 flex w-full flex-col items-start">
@@ -312,16 +327,40 @@ function ActivityDisclosure({
         hidden={!open}
         className="mt-1.5 flex w-full max-w-(--chat-prose-max) flex-col gap-1 rounded-xl border border-hairline/65 bg-raised/30 px-3 py-2"
       >
-        {block.steps.map((item, idx) => (
-          <div key={`${item.index}-${idx}`} dir="auto" className="flex items-baseline gap-2 text-[12px] leading-[18px]">
-            <span className="shrink-0 rounded bg-card px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary ring-1 ring-hairline/60">
-              {item.label}
-            </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink-tertiary">
-              {item.detail || "已完成"}
-            </span>
-          </div>
-        ))}
+        {block.steps.map((item, idx) =>
+          item.filePath ? (
+            <button
+              key={`${item.index}-${idx}`}
+              type="button"
+              dir="auto"
+              data-step-file-path={item.filePath}
+              title={`点击预览文件 · 右键更多操作 (${item.filePath})`}
+              onClick={() => void openFileReferencePreview(item.filePath!, wsCtx)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                openFileReferenceMenu(e.clientX, e.clientY, item.filePath!, wsCtx);
+              }}
+              className="group/step flex w-full cursor-pointer items-baseline gap-2 rounded-md px-1 py-0.5 text-start text-[12px] leading-[18px] transition-colors hover:bg-raised/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              <span className="shrink-0 rounded bg-card px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary ring-1 ring-hairline/60">
+                {item.label}
+              </span>
+              <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink-secondary underline-offset-2 group-hover/step:text-accent group-hover/step:underline">
+                {item.detail || "已完成"}
+              </span>
+            </button>
+          ) : (
+            <div key={`${item.index}-${idx}`} dir="auto" className="flex items-baseline gap-2 px-1 py-0.5 text-[12px] leading-[18px]">
+              <span className="shrink-0 rounded bg-card px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary ring-1 ring-hairline/60">
+                {item.label}
+              </span>
+              <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink-tertiary">
+                {item.detail || "已完成"}
+              </span>
+            </div>
+          ),
+        )}
       </div>
     </div>
   );

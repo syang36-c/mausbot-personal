@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle, Check, Columns2, Copy, FileCode, FileImage, FileText, GitCompareArrows, RefreshCw, X,
+  AlertCircle, Check, Columns2, Copy, FileCode, FileImage, FileText, FolderOpen, GitCompareArrows, Link2, RefreshCw, X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useCopyFeedback } from "@/lib/copy-text";
@@ -17,7 +17,7 @@ import {
   isBinaryMediaPreviewKind,
   supportsRichSourceToggle,
 } from "./HerdrRichPreview";
-import { parseUnifiedDiffRows } from "./HerdrSideInspector";
+import { canRevealOnHostClient, joinWorkspaceAbsolutePath, parseUnifiedDiffRows } from "./HerdrSideInspector";
 
 export interface WorkspaceDocItem {
   id: string;
@@ -189,7 +189,24 @@ export function HerdrDocumentViewer({
 
   const content = payload?.text ?? "";
   const isUnhandledBinary = Boolean(payload?.binary) && !mediaPreview;
+  const fullPathForCopy = useMemo(
+    () => (doc.cwd ? joinWorkspaceAbsolutePath(doc.cwd, doc.path, doc.machine) : doc.path),
+    [doc.cwd, doc.machine, doc.path],
+  );
   const { state: copyState, copy } = useCopyFeedback(content || doc.path);
+  const { state: copyPathState, copy: copyPath } = useCopyFeedback(fullPathForCopy);
+  const canReveal = canRevealOnHostClient();
+
+  const handleRevealDocInExplorer = useCallback(() => {
+    void api("/api/external-agents/fs/reveal", {
+      method: "POST",
+      body: JSON.stringify({
+        ...(doc.machine ? { machine: doc.machine } : {}),
+        cwd: doc.cwd || "",
+        path: doc.path,
+      }),
+    }).catch(() => {});
+  }, [doc.cwd, doc.machine, doc.path]);
 
   const segments = useMemo(() => splitPathSegments(doc.path), [doc.path]);
   const sourceLines = useMemo(
@@ -309,6 +326,34 @@ export function HerdrDocumentViewer({
               ) : (
                 <Copy size={13} aria-hidden="true" />
               )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            data-testid="herdr-doc-copy-path"
+            onClick={copyPath}
+            aria-label={copyPathState === "copied" ? (isZh ? "已复制路径" : "Path copied") : (isZh ? "复制路径" : "Copy path")}
+            title={copyPathState === "copied" ? (isZh ? "已复制路径" : "Path copied") : (isZh ? "复制路径" : "Copy path")}
+            className="ui-icon-button size-6 min-h-0 rounded-md p-1"
+          >
+            {copyPathState === "copied" ? (
+              <Check size={13} aria-hidden="true" className="text-success" />
+            ) : (
+              <Link2 size={13} aria-hidden="true" />
+            )}
+          </button>
+
+          {canReveal && (
+            <button
+              type="button"
+              data-testid="herdr-doc-reveal-explorer"
+              onClick={handleRevealDocInExplorer}
+              aria-label={isZh ? "在文件资源管理器中打开" : "Show in File Explorer"}
+              title={isZh ? "在文件资源管理器中打开" : "Show in File Explorer"}
+              className="ui-icon-button size-6 min-h-0 rounded-md p-1"
+            >
+              <FolderOpen size={13} aria-hidden="true" />
             </button>
           )}
 

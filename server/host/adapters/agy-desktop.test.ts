@@ -179,7 +179,7 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
         content: undefined,
         thinking: "Checking auth handler first.",
         toolName: "read_file",
-        toolCalls: [{ name: "read_file", detail: "auth.ts" }],
+        toolCalls: [{ name: "read_file", detail: "auth.ts", filePath: "auth.ts" }],
         timestamp: "2026-11-27T13:00:02Z",
       },
       {
@@ -215,8 +215,8 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
     const parsed = parseAgyTranscriptJsonl(jsonl);
     expect(parsed.steps).toHaveLength(1);
     expect(parsed.steps[0]?.toolCalls).toEqual([
-      { name: "read_file", detail: "SKILL.md (L1-375)" },
-      { name: "edit_file", detail: "routes/index.ts" },
+      { name: "read_file", detail: "SKILL.md (L1-375)", filePath: "C:\\repo\\skills\\SKILL.md", startLine: 1, endLine: 375 },
+      { name: "edit_file", detail: "routes/index.ts", filePath: "/home/user/src/routes/index.ts" },
       { name: "run_command", detail: "Unit test execution: pnpm test --run" },
       { name: "search_web", detail: "\"adu4391\" aqueous battery" },
       { name: "grep_search", detail: "ListConversations in server" },
@@ -265,7 +265,13 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
     });
     const parsed = parseAgyTranscriptJsonl(jsonl);
     expect(parsed.steps[0]?.toolCalls).toEqual([
-      { name: "read_file", detail: "EXPLORER_GAPS_REPORT.md (L1-165)" },
+      {
+        name: "read_file",
+        detail: "EXPLORER_GAPS_REPORT.md (L1-165)",
+        filePath: "C:\\Users\\admin\\repo\\EXPLORER_GAPS_REPORT.md",
+        startLine: 1,
+        endLine: 165,
+      },
       { name: "swarm", detail: "kill explorer-gaps" },
       { name: "swarm", detail: "status" },
       { name: "post_message", detail: "@infra-harness ready for check" },
@@ -671,6 +677,81 @@ describe("createAgyDesktopAdapter", () => {
       // Cold swarm root NEVER queried! And at most 2 warm roots queried in one listAgents() pass!
       expect(parentRpcTargets).not.toContain("conv-cold-swarm");
       expect(parentRpcTargets.length).toBeLessThanOrEqual(2);
+    } finally {
+      await adapter.close();
+    }
+  });
+
+  it("maps ask_question / RequestFeedback to blocked and annotations last_user_view_time to done + unreadDone", async () => {
+    const agyDir = makeTempDir("omb-agy-attention-");
+    mkdirSync(join(agyDir, "daemon"), { recursive: true });
+    mkdirSync(join(agyDir, "annotations"), { recursive: true });
+
+    // 1. Blocked conversation waiting on ask_question
+    const qLogDir = join(agyDir, "brain", "conv-ask", ".system_generated", "logs");
+    mkdirSync(qLogDir, { recursive: true });
+    writeFileSync(
+      join(qLogDir, "transcript.jsonl"),
+      [
+        JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", content: "<USER_REQUEST>Deploy service</USER_REQUEST>" }),
+        JSON.stringify({
+          step_index: 1,
+          source: "MODEL",
+          type: "PLANNER_RESPONSE",
+          tool_calls: [{ name: "ask_question", args: { questions: JSON.stringify([{ question: "Which region should we deploy to?" }]) } }],
+        }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+
+    // 2. Completed unread conversation (updateTime newer than annotations/<id>.pbtxt last_user_view_time)
+    const doneLogDir = join(agyDir, "brain", "conv-unread-done", ".system_generated", "logs");
+    mkdirSync(doneLogDir, { recursive: true });
+    writeFileSync(
+      join(doneLogDir, "transcript.jsonl"),
+      [
+        JSON.stringify({ step_index: 0, source: "USER", type: "USER_INPUT", content: "<USER_REQUEST>Run blind audit</USER_REQUEST>" }),
+        JSON.stringify({ step_index: 1, source: "MODEL", type: "PLANNER_RESPONSE", content: "All 10 stages passed blind audit." }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+    const updIso = new Date().toISOString();
+    const viewedSec = Math.floor((Date.parse(updIso) - 300_000) / 1000);
+    writeFileSync(
+      join(agyDir, "annotations", "conv-unread-done.pbtxt"),
+      `title:"Swarm Workflow For Mechanical Engineering" last_user_view_time:{seconds:${viewedSec} nanos:0}`,
+      "utf8",
+    );
+
+    const livePort = await listenJson((url, headers) => {
+      if (headers["x-antigravity-csrf-token"] !== "tok-att") return { status: 403, json: {} };
+      if (url === "/product.v1.ConversationService/ListConversations") {
+        return {
+          json: {
+            conversations: [
+              { id: "conv-ask", annotations: { title: "Deploy Flow" }, state: { runState: "RUN_STATE_IDLE", updateTime: updIso } },
+              { id: "conv-unread-done", annotations: { title: "Swarm Workflow For Mechanical Engineering" }, state: { runState: "RUN_STATE_IDLE", updateTime: updIso } },
+            ],
+          },
+        };
+      }
+      return { status: 404, json: {} };
+    });
+    writeFileSync(join(agyDir, "daemon", `hub_${livePort}.json`), JSON.stringify({ pid: 1, httpPort: livePort, csrfToken: "tok-att" }), "utf8");
+
+    const adapter = createAgyDesktopAdapter({ platform: "linux", agyDataDir: agyDir, wslCliDataDir: "" });
+    try {
+      const { agents } = await adapter.listAgents();
+      const askAgent = agents.find((a) => a.sessionId === "conv-ask");
+      const doneAgent = agents.find((a) => a.sessionId === "conv-unread-done");
+
+      expect(askAgent?.attention).toBe("blocked");
+      expect(askAgent?.blockedKind).toBe("question");
+      expect(askAgent?.statusMessage).toContain("Which region should we deploy to?");
+
+      expect(doneAgent?.attention).toBe("done");
+      expect(doneAgent?.unreadDone).toBe(true);
+      expect(typeof doneAgent?.turn).toBe("number");
     } finally {
       await adapter.close();
     }

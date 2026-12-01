@@ -167,7 +167,7 @@ export function HerdrSideInspector({
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   const [worktreeBranch, setWorktreeBranch] = useState("");
   const [creatingWorktree, setCreatingWorktree] = useState(false);
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; relPath: string } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; relPath: string; entry?: HerdrFileEntry; change?: HerdrGitChange } | null>(null);
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -178,12 +178,12 @@ export function HerdrSideInspector({
     return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", onKey); };
   }, [ctxMenu]);
 
-  const openItemContextMenu = (e: ReactMouseEvent<HTMLElement>, relPath: string) => {
+  const openItemContextMenu = (e: ReactMouseEvent<HTMLElement>, relPath: string, extra?: { entry?: HerdrFileEntry; change?: HerdrGitChange }) => {
     e.preventDefault();
     e.stopPropagation();
-    const maxW = typeof window !== "undefined" ? window.innerWidth - 220 : 1000;
-    const maxH = typeof window !== "undefined" ? window.innerHeight - 140 : 700;
-    setCtxMenu({ x: Math.max(8, Math.min(e.clientX, maxW)), y: Math.max(8, Math.min(e.clientY, maxH)), relPath });
+    const maxW = typeof window !== "undefined" ? window.innerWidth - 224 : 1000;
+    const maxH = typeof window !== "undefined" ? window.innerHeight - 172 : 700;
+    setCtxMenu({ x: Math.max(8, Math.min(e.clientX, maxW)), y: Math.max(8, Math.min(e.clientY, maxH)), relPath, ...extra });
   };
 
   const handleRevealInExplorer = async (relPath: string) => {
@@ -273,8 +273,12 @@ export function HerdrSideInspector({
         <div key={entry.path}>
           <button
             type="button" aria-current={isSelected ? "true" : undefined}
-            onClick={() => (entry.isDir ? void toggleDirectory(entry) : onOpenFile?.(entry))}
-            onContextMenu={(e) => openItemContextMenu(e, entry.path)}
+            onClick={(e) => {
+              if (e.ctrlKey || e.metaKey) e.preventDefault();
+              if (entry.isDir) void toggleDirectory(entry);
+              else onOpenFile?.(entry);
+            }}
+            onContextMenu={(e) => openItemContextMenu(e, entry.path, { entry })}
             style={{ paddingInlineStart: `${8 + depth * 14}px` }}
             className={cn("flex h-7 w-full items-center gap-1.5 rounded-md pe-2 text-start text-[13px] leading-[18px] transition-colors duration-[120ms] hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none", isSelected ? "bg-raised font-medium text-ink" : "text-ink")}
             title={entry.path}
@@ -414,7 +418,11 @@ export function HerdrSideInspector({
                 return (
                   <button
                     key={`${change.status}:${change.path}`} type="button" aria-current={selected ? "true" : undefined}
-                    onClick={() => onOpenDiff?.(change)} onContextMenu={(e) => openItemContextMenu(e, change.path)}
+                    onClick={(e) => {
+                      if (e.ctrlKey || e.metaKey) e.preventDefault();
+                      onOpenDiff?.(change);
+                    }}
+                    onContextMenu={(e) => openItemContextMenu(e, change.path, { change })}
                     className={cn("flex h-7 w-full items-center justify-between gap-2 rounded-md px-2 text-start text-[13px] leading-[18px] transition-colors duration-[120ms] hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none", selected && "bg-raised font-medium text-ink")}
                     title={change.path}
                   >
@@ -441,6 +449,24 @@ export function HerdrSideInspector({
           role="menu" style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }} onMouseDown={(e) => e.stopPropagation()}
           className="fixed z-[95] min-w-[216px] rounded-xl border border-hairline bg-menu p-1.5 text-[13px] leading-[18px] text-ink shadow-lg"
         >
+          {((ctxMenu.entry && !ctxMenu.entry.isDir && onOpenFile) || (ctxMenu.change && onOpenDiff)) && (
+            <>
+              <button
+                type="button" role="menuitem"
+                onClick={() => {
+                  const snap = ctxMenu;
+                  setCtxMenu(null);
+                  if (snap.entry && !snap.entry.isDir) onOpenFile?.(snap.entry);
+                  else if (snap.change) onOpenDiff?.(snap.change);
+                }}
+                className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover"
+              >
+                <Eye size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+                <span>预览文件</span>
+              </button>
+              <div role="separator" className="my-1 border-t border-hairline/60" />
+            </>
+          )}
           <button type="button" role="menuitem" onClick={() => { void copyText(ctxMenu.relPath); setCtxMenu(null); }} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
             <Copy size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
             <span>复制相对路径</span>

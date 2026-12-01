@@ -453,7 +453,8 @@ export function SidebarExternalSessions({
                         advanced ? compactTokenLabel(agent.tokensUsed) : null,
                       ].filter(Boolean);
                       const bindCwd = agent.cwd ?? group.cwd;
-                      const showRing = agent.attention === "working" || agent.attention === "blocked" || agent.attention === "error" || Boolean(agent.unreadDone);
+                      const isUnreadDone = Boolean(agent.unreadDone) || agent.attention === "done";
+                      const showRing = agent.attention === "working" || agent.attention === "blocked" || agent.attention === "error" || isUnreadDone;
 
                       return (
                         <div key={agent.id} className="group/row relative flex items-center">
@@ -468,14 +469,14 @@ export function SidebarExternalSessions({
                           >
                             <AgentBrandIcon program={agent.program} source={agent.source} size={15} className="shrink-0" />
                             <div className="min-w-0 flex-1">
-                              <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active ? "font-semibold text-ink" : "font-medium text-ink")}>
+                              <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-medium text-ink")}>
                                 {compactSidebarRowTitle(agent, group.folderName)}
                               </div>
                               <div className="truncate text-[11.5px] leading-4 text-ink-secondary tabular-nums">
                                 {subParts.join(" · ")}
                               </div>
                             </div>
-                            {showRing && <AgentStatusRing attention={agent.attention} unreadDone={agent.unreadDone} size={12} className="shrink-0" />}
+                            {showRing && <AgentStatusRing attention={agent.attention} unreadDone={isUnreadDone} size={12} className="shrink-0" />}
                           </button>
                           {bindCwd && (
                             <button

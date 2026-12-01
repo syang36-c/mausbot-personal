@@ -20,6 +20,7 @@ import { viewerClosedRelease } from "@/components/computer-takeover";
 import { Sidebar } from "@/components/Sidebar";
 import { ExternalAgentCenterView } from "@/components/ExternalAgentCenterView";
 import { AgentAtelierPage } from "@/components/herdr/AgentAtelierPage";
+import { UniversalFilePreviewHost } from "@/components/herdr/UniversalFilePreview";
 import { clearWorkspaceSelection, closeAgentAtelier, useAgentAtelierOpen, useSelectedExternalAgentId, useSelectedWorkspaceSpaceId } from "@/lib/external-agents-store";
 import { ChatView } from "@/components/ChatView";
 import { HandoffExchangeHost } from "@/components/HandoffExchange";
@@ -588,6 +589,7 @@ function Application() {
         <CloudTimeZoneSync viewer={viewer} />
         {!atelierOpen && <GuidedTour />}
         <LiveCallHost />
+        <UniversalFilePreviewHost />
         {!atelierOpen && <FirstConversationTour quiet={spotlightsQuiet(viewer)} />}
       </StoreProvider>
     </DesktopCapabilitiesProvider>

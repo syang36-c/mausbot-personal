@@ -243,6 +243,8 @@ export function filterWorkspaceSidebarAgents(
     return (
       agent.attention === "working" ||
       agent.attention === "blocked" ||
+      agent.attention === "done" ||
+      Boolean(agent.unreadDone) ||
       agent.id === selectedAgentId
     );
   });
@@ -302,22 +304,12 @@ export interface AggregatedWorkspaceStatus {
 export function aggregateAgentsStatus(
   agents: readonly Pick<ExternalAgentRecord, "attention" | "unreadDone">[],
 ): AggregatedWorkspaceStatus {
-  if (agents.length === 0) {
-    return { attention: "idle", unreadDone: false, hasActiveRing: false };
-  }
-  const unreadDone = agents.some((a) => Boolean(a.unreadDone));
-  if (agents.some((a) => a.attention === "blocked")) {
-    return { attention: "blocked", unreadDone, hasActiveRing: true };
-  }
-  if (agents.some((a) => a.attention === "working")) {
-    return { attention: "working", unreadDone, hasActiveRing: true };
-  }
-  if (agents.some((a) => a.attention === "error")) {
-    return { attention: "error", unreadDone, hasActiveRing: true };
-  }
-  if (unreadDone) {
-    return { attention: "done", unreadDone: true, hasActiveRing: true };
-  }
+  if (agents.length === 0) return { attention: "idle", unreadDone: false, hasActiveRing: false };
+  const unreadDone = agents.some((a) => Boolean(a.unreadDone) || a.attention === "done");
+  if (agents.some((a) => a.attention === "blocked")) return { attention: "blocked", unreadDone, hasActiveRing: true };
+  if (agents.some((a) => a.attention === "working")) return { attention: "working", unreadDone, hasActiveRing: true };
+  if (agents.some((a) => a.attention === "error")) return { attention: "error", unreadDone, hasActiveRing: true };
+  if (unreadDone) return { attention: "done", unreadDone: true, hasActiveRing: true };
   return { attention: "idle", unreadDone: false, hasActiveRing: false };
 }
 

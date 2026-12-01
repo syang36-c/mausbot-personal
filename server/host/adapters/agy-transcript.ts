@@ -1,0 +1,370 @@
+/** Transcript parsing, tool-call metadata extraction, and tail/annotation state signals for Desktop Antigravity. */
+import type { ExternalAgentStep, ExternalAgentToolCall } from "../../../shared/external-agents.ts";
+
+interface RawTranscriptLine {
+  step_index?: number;
+  source?: string;
+  type?: string;
+  created_at?: string;
+  content?: string;
+  thinking?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  tool_calls?: Array<{ name?: string; args?: Record<string, unknown> }>;
+}
+
+export interface AgyToolCallSummaryInfo {
+  detail?: string;
+  filePath?: string;
+  startLine?: number;
+  endLine?: number;
+}
+
+export interface AgyTranscriptTailSignals {
+  hasModelResponse: boolean;
+  blocked?: { kind: string; message: string };
+  mtimeMs: number;
+  stepCount: number;
+}
+
+/** Strips harness XML wrappers (`<USER_REQUEST>`, `<CONTEXT_SUMMARY>`, `<SYSTEM_MESSAGE>`, `<system-reminder>`, etc.). */
+export function cleanHarnessStepText(text: string | undefined, _role?: ExternalAgentStep["role"]): string {
+  if (!text) return "";
+  let out = text;
+
+  const closedUserReq = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i.exec(out);
+  if (closedUserReq) {
+    out = closedUserReq[1]!;
+  } else {
+    const openUserReq = /<USER_REQUEST>\s*([\s\S]*)$/i.exec(out);
+    if (openUserReq) {
+      out = openUserReq[1]!
+        .replace(/<ADDITIONAL_METADATA>[\s\S]*$/i, "")
+        .replace(/<USER_SETTINGS_CHANGE>[\s\S]*$/i, "");
+    }
+  }
+
+  out = out
+    .replace(/The following is a <(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>[\s\S]*?<(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>[\s\S]*?(?:<\/(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>|$)/gi, "")
+    .replace(/<CONTEXT_SUMMARY>[\s\S]*?(?:<\/CONTEXT_SUMMARY>|$)/gi, "")
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?(?:<\/ADDITIONAL_METADATA>|$)/gi, "")
+    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?(?:<\/USER_SETTINGS_CHANGE>|$)/gi, "")
+    .replace(/<SYSTEM_MESSAGE>[\s\S]*?(?:<\/SYSTEM_MESSAGE>|$)/gi, "")
+    .replace(/<EPHEMERAL_MESSAGE>[\s\S]*?(?:<\/EPHEMERAL_MESSAGE>|$)/gi, "")
+    .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/gi, "")
+    .replace(/<local-command-stdout>[\s\S]*?(?:<\/local-command-stdout>|$)/gi, "")
+    .replace(/<\/?(?:USER_REQUEST|USER_SETTINGS_CHANGE)>/gi, "")
+    .replace(/(?:^|\r?\n)(?:Created|Completed)\s+At:\s*\d{4}-\d{2}-\d{2}T[^\r\n]*/gi, "");
+
+  return out.trim();
+}
+
+export function decodeFileUriToPath(uri: string | undefined): string | undefined {
+  if (!uri || !uri.startsWith("file://")) return undefined;
+  try {
+    const parsed = new URL(uri);
+    let pathname = decodeURIComponent(parsed.pathname);
+    if (parsed.host && (parsed.host === "wsl.localhost" || parsed.host === "wsl$")) {
+      return `\\\\${parsed.host}${pathname.replace(/\//g, "\\")}`;
+    }
+    if (/^\/[a-zA-Z]:/.test(pathname)) {
+      pathname = pathname.slice(1).replace(/\//g, "\\");
+    }
+    return pathname || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function unwrapAgyArgValue(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  if (!trimmed) return value;
+  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || /^(?:true|false|-?\d+(?:\.\d+)?|\{[\s\S]*\}|\[[\s\S]*\])$/.test(trimmed)) {
+    try { return JSON.parse(trimmed); } catch { /* keep raw string */ }
+  }
+  return value;
+}
+
+function asFiniteNumber(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value.trim())) return Number(value.trim());
+  return undefined;
+}
+
+function oneLine(value: unknown, maxLen = 90): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 3)}...` : cleaned;
+}
+
+function normalizeRawFilePath(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("file://")) return decodeFileUriToPath(trimmed) ?? trimmed;
+  return trimmed;
+}
+
+function pathLabel(value: unknown): string | undefined {
+  const normalized = normalizeRawFilePath(value);
+  if (!normalized) return undefined;
+  const trimmed = normalized.replace(/[\\/]+$/, "");
+  if (!trimmed) return undefined;
+  const parts = trimmed.split(/[\\/]+/).filter(Boolean);
+  const base = parts.at(-1);
+  if (!base) return undefined;
+  if (/^(?:index|route|page|layout)\.[a-z0-9]+$/i.test(base) && parts.length >= 2) {
+    return `${parts.at(-2)}/${base}`;
+  }
+  return base;
+}
+
+export function summarizeAgyToolCallInfo(name: string, rawArgs?: Record<string, unknown>): AgyToolCallSummaryInfo {
+  if (!rawArgs) return {};
+  const args: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rawArgs)) args[k] = unwrapAgyArgValue(v);
+  const lower = name.toLowerCase();
+
+  if (lower === "read_file" || lower === "view_file" || lower === "view_file_outline") {
+    const rawTarget = args.Path ?? args.AbsolutePath ?? args.FilePath ?? args.TargetFile;
+    const filePath = normalizeRawFilePath(rawTarget);
+    const file = pathLabel(rawTarget);
+    if (!file) return {};
+    const s = asFiniteNumber(args.StartLine ?? args.startLine);
+    const e = asFiniteNumber(args.EndLine ?? args.endLine);
+    const detail = s !== undefined && e !== undefined
+      ? `${file} (L${s}-${e})`
+      : s !== undefined
+        ? `${file} (L${s}+)`
+        : e !== undefined
+          ? `${file} (L1-${e})`
+          : file;
+    return {
+      detail,
+      ...(filePath ? { filePath } : {}),
+      ...(s !== undefined ? { startLine: s } : {}),
+      ...(e !== undefined ? { endLine: e } : {}),
+    };
+  }
+  if (lower === "write_file" || lower === "edit_file" || lower === "multi_edit" || lower === "replace_file_content" || lower === "multi_replace_file_content") {
+    const rawTarget = args.Path ?? args.TargetFile ?? args.FilePath ?? args.AbsolutePath;
+    const filePath = normalizeRawFilePath(rawTarget);
+    const detail = pathLabel(rawTarget);
+    return { ...(detail ? { detail } : {}), ...(filePath ? { filePath } : {}) };
+  }
+  if (lower === "run_command") {
+    const summary = oneLine(args.toolSummary ?? args.Description, 60);
+    const cmd = oneLine(args.CommandLine ?? args.command, 90);
+    return { detail: summary && cmd ? `${summary}: ${cmd}` : cmd ?? summary };
+  }
+  if (lower === "search_web" || lower === "search_marketplace") {
+    const listQ = Array.isArray(args.queries) ? args.queries.filter((q): q is string => typeof q === "string").join(", ") : undefined;
+    const q = oneLine(args.query ?? args.Query ?? listQ, 90);
+    const dom = oneLine(args.domain, 40);
+    return { detail: q && dom ? `${q} (${dom})` : q };
+  }
+  if (lower === "grep_search" || lower === "find_by_name" || lower === "code_search") {
+    const q = oneLine(args.Query ?? args.Pattern ?? args.query ?? args.pattern, 70);
+    const sp = pathLabel(args.SearchPath ?? args.SearchDirectory ?? args.Directory ?? args.Path);
+    return { detail: q && sp ? `${q} in ${sp}` : q ?? sp };
+  }
+  if (lower === "invoke_subagent") {
+    return { detail: oneLine(args.Role ?? args.TypeName ?? args.SubagentName ?? args.Name ?? args.Prompt, 80) };
+  }
+  if (lower === "swarm") {
+    const action = oneLine(args.action, 24);
+    const target = oneLine(args.name ?? args.title, 40);
+    return { detail: action ? (target ? `${action} ${target}` : action) : target };
+  }
+  if (lower === "post_message") return { detail: oneLine(args.text, 72) };
+  if (lower === "read_board") {
+    const since = asFiniteNumber(args.since);
+    if (since !== undefined) return { detail: `since #${since}` };
+    return { detail: args.status === true || args.status === "true" ? "status" : "latest" };
+  }
+  if (lower === "swarm_wait") {
+    const since = asFiniteNumber(args.since);
+    return { detail: since !== undefined ? `since #${since}` : "idle" };
+  }
+  const fallbackFile = normalizeRawFilePath(args.Path ?? args.path ?? args.TargetFile);
+  const fallbackDetail = pathLabel(fallbackFile)
+    ?? oneLine(args.query ?? args.Query ?? args.url ?? args.Url ?? args.Action ?? args.action ?? args.name ?? args.Name ?? args.TaskId, 80);
+  return {
+    ...(fallbackDetail ? { detail: fallbackDetail } : {}),
+    ...(fallbackFile ? { filePath: fallbackFile } : {}),
+  };
+}
+
+export function summarizeAgyToolCallDetail(name: string, rawArgs?: Record<string, unknown>): string | undefined {
+  return summarizeAgyToolCallInfo(name, rawArgs).detail;
+}
+
+function summarizeStepText(text: string | undefined, fallback: string): string {
+  const firstLine = (text ?? "").split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+  if (!firstLine) return fallback;
+  return firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
+}
+
+export function parseAgyTranscriptJsonl(raw: string): { steps: ExternalAgentStep[]; tokensUsed?: number } {
+  const steps: ExternalAgentStep[] = [];
+  let totalTokens = 0;
+  let hasTokens = false;
+
+  const lines = raw.split(/\r?\n/);
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx]!.trim();
+    if (!line) continue;
+    let entry: RawTranscriptLine;
+    try {
+      entry = JSON.parse(line) as RawTranscriptLine;
+    } catch {
+      continue;
+    }
+
+    if (typeof entry.input_tokens === "number" || typeof entry.output_tokens === "number") {
+      totalTokens += (entry.input_tokens ?? 0) + (entry.output_tokens ?? 0);
+      hasTokens = true;
+    }
+
+    const stepIndex = typeof entry.step_index === "number" ? entry.step_index : idx;
+    const toolCalls: ExternalAgentToolCall[] = [];
+    for (const call of entry.tool_calls ?? []) {
+      if (typeof call.name !== "string" || !call.name) continue;
+      const info = summarizeAgyToolCallInfo(call.name, call.args);
+      toolCalls.push({
+        name: call.name,
+        ...(info.detail ? { detail: info.detail } : {}),
+        ...(info.filePath ? { filePath: info.filePath } : {}),
+        ...(info.startLine !== undefined ? { startLine: info.startLine } : {}),
+        ...(info.endLine !== undefined ? { endLine: info.endLine } : {}),
+      });
+    }
+    const toolNames = toolCalls.map((call) => call.name);
+    const toolName = toolNames.length ? toolNames.join(", ") : undefined;
+
+    const src = typeof entry.source === "string" ? entry.source : "";
+    const typ = typeof entry.type === "string" ? entry.type : "";
+    let role: ExternalAgentStep["role"] = "assistant";
+    if (src === "USER" || src.startsWith("USER_") || typ === "USER_INPUT") role = "user";
+    else if (src.startsWith("SYSTEM") || typ === "SYSTEM_MESSAGE" || typ === "EPHEMERAL_MESSAGE") role = "system";
+    else if (src.startsWith("TOOL") || typ === "TOOL_RESPONSE" || typ === "TOOL_RESULT" || (typ === "GENERIC" && !entry.thinking && !toolName)) role = "tool";
+
+    const cleanedContent = cleanHarnessStepText(entry.content, role);
+    const content = cleanedContent.length > 0 ? cleanedContent : undefined;
+    const thinking = typeof entry.thinking === "string" && entry.thinking.trim().length > 0 ? entry.thinking : undefined;
+    if (!content && !thinking && !toolName) continue;
+    if (role === "system" && !content) continue;
+    if (role === "tool" && content === "OK" && !toolName) continue;
+
+    const fallbackSummary = toolName ? `Tool: ${toolName}` : `${role} step #${stepIndex}`;
+    const summary = toolName && !content
+      ? `Tool call: ${toolName}`
+      : summarizeStepText(content ?? thinking, fallbackSummary);
+
+    steps.push({
+      index: stepIndex,
+      role,
+      summary,
+      content,
+      thinking,
+      toolName,
+      ...(toolCalls.length > 0 ? { toolCalls } : {}),
+      timestamp: typeof entry.created_at === "string" ? entry.created_at : undefined,
+    });
+  }
+
+  return { steps, ...(hasTokens ? { tokensUsed: totalTokens } : {}) };
+}
+
+export function parseAgyPbtxtLastViewMs(rawPbtxt: string): number | undefined {
+  const m = /last_user_view_time:\s*\{\s*seconds:\s*(\d+)(?:\s+nanos:\s*(\d+))?\s*\}/.exec(rawPbtxt);
+  if (!m) return undefined;
+  const sec = Number(m[1]);
+  const nanos = Number(m[2] ?? "0");
+  if (!Number.isFinite(sec) || sec <= 0) return undefined;
+  return sec * 1000 + Math.floor((Number.isFinite(nanos) ? nanos : 0) / 1_000_000);
+}
+
+/** Inspects the tail of `transcript.jsonl` to detect waiting-for-user (`blocked`) or completed assistant output. */
+export function inspectAgyTranscriptTailText(rawTail: string, mtimeMs = 0): AgyTranscriptTailSignals {
+  const parsedEntries: RawTranscriptLine[] = [];
+  for (const rawLine of rawTail.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || !trimmed.startsWith("{")) continue;
+    try {
+      parsedEntries.push(JSON.parse(trimmed) as RawTranscriptLine);
+    } catch { /* skip partial first line in tail slice */ }
+  }
+
+  let lastUserIdx = -1;
+  let maxStepIndex = 0;
+  for (let i = 0; i < parsedEntries.length; i++) {
+    const e = parsedEntries[i]!;
+    if (typeof e.step_index === "number" && e.step_index > maxStepIndex) maxStepIndex = e.step_index;
+    const src = typeof e.source === "string" ? e.source : "";
+    const typ = typeof e.type === "string" ? e.type : "";
+    if (src === "USER" || src.startsWith("USER_") || typ === "USER_INPUT") {
+      lastUserIdx = i;
+    }
+  }
+
+  const afterUser = parsedEntries.slice(lastUserIdx + 1);
+  let hasModelResponse = false;
+  let pendingBlocked: { kind: string; message: string } | undefined;
+
+  for (let i = 0; i < afterUser.length; i++) {
+    const entry = afterUser[i]!;
+    const src = typeof entry.source === "string" ? entry.source : "";
+    const typ = typeof entry.type === "string" ? entry.type : "";
+    const isModel = src === "MODEL" || typ === "PLANNER_RESPONSE";
+    if (isModel && (entry.content?.trim() || (entry.tool_calls && entry.tool_calls.length > 0))) {
+      hasModelResponse = true;
+    }
+
+    for (const call of entry.tool_calls ?? []) {
+      const name = String(call.name ?? "").toLowerCase();
+      const rawArgs = call.args ?? {};
+      if (name === "ask_question") {
+        const questionsVal = unwrapAgyArgValue(rawArgs.questions);
+        const firstQ = Array.isArray(questionsVal) && questionsVal[0] && typeof questionsVal[0] === "object"
+          ? oneLine((questionsVal[0] as Record<string, unknown>).question, 80)
+          : oneLine(unwrapAgyArgValue(rawArgs.question), 80);
+        // Only treat ask_question as still blocked if no subsequent tool result answered it, OR if it is at the end of the turn.
+        const answered = afterUser.slice(i + 1).some((later) => {
+          const lTyp = String(later.type ?? "");
+          const lContent = cleanHarnessStepText(later.content, "tool");
+          return (lTyp === "GENERIC" || lTyp.startsWith("TOOL")) && Boolean(lContent) && !/waiting|cancelled|error/i.test(lContent);
+        });
+        if (!answered) {
+          pendingBlocked = { kind: "question", message: firstQ ? `等待输入: ${firstQ}` : "等待用户输入或选择" };
+        }
+      } else if (name === "exit_plan_mode") {
+        pendingBlocked = { kind: "plan_review", message: "等待计划确认 (Plan Review)" };
+      } else if (name === "write_file" || name === "edit_file") {
+        const meta = unwrapAgyArgValue(rawArgs.ArtifactMetadata);
+        if (meta && typeof meta === "object" && (meta as Record<string, unknown>).RequestFeedback === true) {
+          const targetName = pathLabel(unwrapAgyArgValue(rawArgs.Path)) ?? "方案文档";
+          // If this was one of the final 3 steps of the turn, the agent paused requesting user feedback on the plan/artifact.
+          if (i >= afterUser.length - 4) {
+            pendingBlocked = { kind: "feedback", message: `等待审阅确认: ${targetName}` };
+          }
+        }
+      }
+    }
+
+    if (typeof entry.content === "string" && i >= afterUser.length - 2) {
+      if (/\b(?:PAYMENT_REQUIRED|APPROVAL_REQUIRED|WAITING_FOR_USER_APPROVAL)\b/.test(entry.content)) {
+        pendingBlocked = { kind: "approval", message: "等待权限或操作确认" };
+      }
+    }
+  }
+
+  return {
+    hasModelResponse,
+    ...(pendingBlocked ? { blocked: pendingBlocked } : {}),
+    mtimeMs,
+    stepCount: maxStepIndex > 0 ? maxStepIndex + 1 : parsedEntries.length,
+  };
+}

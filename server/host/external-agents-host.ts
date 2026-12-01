@@ -1,55 +1,29 @@
 /** Unified host coordinator combining Herdr Core, Desktop Antigravity, and standalone Claude/Codex sessions. */
-import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join, posix, win32 } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import {
-  cleanExternalAgentTitle,
-  DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
-  type ExternalAgentAdoptRequest,
-  type ExternalAgentAdoptResult,
-  type ExternalAgentCloseResult,
-  type ExternalAgentDetail,
-  type ExternalAgentInterruptResult,
-  type ExternalAgentKeysRequest,
-  type ExternalAgentKeysResult,
-  type ExternalAgentLabelRequest,
-  type ExternalAgentMachine,
-  type ExternalAgentMachineInfo,
-  type ExternalAgentMachineManageRequest,
-  type ExternalAgentMachineManageResult,
-  type ExternalAgentPasteImageRequest,
-  type ExternalAgentPasteImageResult,
-  type ExternalAgentPruneResult,
-  type ExternalAgentRecord,
-  type ExternalAgentResizeRequest,
-  type ExternalAgentResizeResult,
-  type ExternalAgentSeenRequest,
-  type ExternalAgentSendRequest,
-  type ExternalAgentSendResult,
-  type ExternalAgentsListResponse,
-  type ExternalAgentSpawnRequest,
-  type ExternalAgentSpawnResult,
-  type ExternalAgentTemplateInfo,
-  type ExternalAgentTargetBinding,
-  type ExternalAgentUpdatedEvent,
+  cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
+  type ExternalAgentAdoptRequest, type ExternalAgentAdoptResult, type ExternalAgentCloseResult,
+  type ExternalAgentDetail, type ExternalAgentInterruptResult, type ExternalAgentKeysRequest,
+  type ExternalAgentKeysResult, type ExternalAgentLabelRequest, type ExternalAgentMachine,
+  type ExternalAgentMachineInfo, type ExternalAgentMachineManageRequest, type ExternalAgentMachineManageResult,
+  type ExternalAgentPasteImageRequest, type ExternalAgentPasteImageResult, type ExternalAgentPruneResult,
+  type ExternalAgentRecord, type ExternalAgentResizeRequest, type ExternalAgentResizeResult,
+  type ExternalAgentSeenRequest, type ExternalAgentSendRequest, type ExternalAgentSendResult,
+  type ExternalAgentsListResponse, type ExternalAgentSpawnRequest, type ExternalAgentSpawnResult,
+  type ExternalAgentTemplateInfo, type ExternalAgentTargetBinding, type ExternalAgentUpdatedEvent,
   type ExternalDesktopProvidersConfig,
 } from "../../shared/external-agents.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
+import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter } from "./adapters/agy-desktop.ts";
 import {
-  AGY_AGENT_ID_PREFIX,
-  createAgyDesktopAdapter,
-  type AgyDesktopAdapter,
-} from "./adapters/agy-desktop.ts";
-import {
-  CLAUDE_STANDALONE_PREFIX,
-  CODEX_STANDALONE_PREFIX,
-  createClaudeCodexSessionsAdapter,
-  type ClaudeCodexSessionsAdapter,
+  CLAUDE_STANDALONE_PREFIX, CODEX_STANDALONE_PREFIX,
+  createClaudeCodexSessionsAdapter, type ClaudeCodexSessionsAdapter,
 } from "./adapters/claude-codex-sessions.ts";
 import { createHerdrClient, HerdrRpcError, type HerdrClient } from "./herdr-client.ts";
+import { stageClipboardPasteImage } from "./herdr-fs-resolve.ts";
 import { createHerdrWorkspaceHost, type HerdrWorkspaceHost } from "./herdr-workspace.ts";
 
 export interface AdoptedBindingEntry {
@@ -86,6 +60,7 @@ export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markS
   deleteSpace: HerdrWorkspaceHost["deleteSpace"];
   createWorktreeSpace: HerdrWorkspaceHost["createWorktreeSpace"];
   listDirectory: HerdrWorkspaceHost["listDirectory"];
+  resolveFile: HerdrWorkspaceHost["resolveFile"];
   readFileContent: HerdrWorkspaceHost["readFileContent"];
   readRawFile: HerdrWorkspaceHost["readRawFile"];
   revealInExplorer: HerdrWorkspaceHost["revealInExplorer"];
@@ -96,35 +71,14 @@ export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markS
   close(): Promise<void>;
 }
 
-interface CorrelationCacheEntry {
-  at: number;
-  turn: number | undefined;
-  sessionId?: string;
-  costUsd?: number;
-  tokensUsed?: number;
-}
+interface CorrelationCacheEntry { at: number; turn: number | undefined; sessionId?: string; costUsd?: number; tokensUsed?: number; }
+interface PersistedSeenEntry { turn?: number; updatedAt?: string; }
 
 const CORRELATION_TTL_MS = 10_000;
 const POLL_NO_LISTENERS_MS = 45_000;
 const POLL_IDLE_LISTENERS_MS = 15_000;
 const POLL_ACTIVE_LISTENERS_MS = 6_000;
-const MAX_PASTE_IMAGE_BYTES = 15 * 1024 * 1024;
-const STAGED_PASTE_TTL_MS = 24 * 60 * 60 * 1000;
-
-const IMAGE_MIME_EXT: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/webp": "webp",
-  "image/gif": "gif",
-};
-
-function badRequest(message: string): Error {
-  return Object.assign(new Error(message), { status: 400 });
-}
-
-function payloadTooLarge(message: string): Error {
-  return Object.assign(new Error(message), { status: 413 });
-}
+const UNREAD_SEED_WINDOW_MS = 12 * 3600 * 1000;
 
 function normalizeProvidersConfig(raw: unknown): ExternalDesktopProvidersConfig {
   const rec = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
@@ -136,17 +90,16 @@ function normalizeProvidersConfig(raw: unknown): ExternalDesktopProvidersConfig 
 }
 
 function matchesBinding(agent: ExternalAgentRecord, binding: ExternalAgentTargetBinding): boolean {
-  if (binding.agentId && agent.id === binding.agentId) return true;
-  if (binding.terminalId && agent.terminalId && agent.terminalId === binding.terminalId) return true;
-  if (binding.sessionId && agent.sessionId && agent.sessionId === binding.sessionId) return true;
-  return false;
+  return Boolean(
+    (binding.agentId && agent.id === binding.agentId) ||
+    (binding.terminalId && agent.terminalId && agent.terminalId === binding.terminalId) ||
+    (binding.sessionId && agent.sessionId && agent.sessionId === binding.sessionId),
+  );
 }
 
 export function bindingForAgent(agent: ExternalAgentRecord): ExternalAgentTargetBinding {
   return {
-    targetKind: agent.source,
-    machine: agent.machine,
-    agentId: agent.id,
+    targetKind: agent.source, machine: agent.machine, agentId: agent.id,
     ...(agent.terminalId ? { terminalId: agent.terminalId } : {}),
     ...(agent.sessionId ? { sessionId: agent.sessionId } : {}),
     ...(agent.cwd ? { cwd: agent.cwd } : {}),
@@ -167,21 +120,51 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const platform = deps.platform ?? process.platform;
   const dataDir = deps.dataDir ?? (process.env.OMB_DATA_DIR?.trim() || join(homedir(), ".openmausbot"));
   const providersFile = join(dataDir, "external-providers.json");
+  const seenFile = join(dataDir, "seen-external-agents.json");
   const herdr = deps.herdr ?? createHerdrClient();
   const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr });
   const agy = deps.agy ?? createAgyDesktopAdapter();
   const sessions = deps.sessions ?? createClaudeCodexSessionsAdapter();
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
   const seenTurns = new Map<string, number>();
+  const previouslyWorkingIds = new Set<string>();
   const correlationCache = new Map<string, CorrelationCacheEntry>();
   const agySignatureCache = new Map<string, string>();
   let started = false;
   let closed = false;
   let unsubHerdr: (() => void) | null = null;
   let agyPollTimer: ReturnType<typeof setTimeout> | null = null;
+  let seenFlushTimer: ReturnType<typeof setTimeout> | null = null;
   let pollInFlight: Promise<boolean> | null = null;
   let inFlightAgyFetch: Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> | null = null;
   let lastAgyActive = false;
+
+  const loadSeenStoreFromDisk = (): Record<string, PersistedSeenEntry> => {
+    try {
+      if (existsSync(seenFile)) {
+        const parsed = JSON.parse(readFileSync(seenFile, "utf8")) as unknown;
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return parsed as Record<string, PersistedSeenEntry>;
+        }
+      }
+    } catch { /* ignore corrupt file */ }
+    return {};
+  };
+  const seenStore: Record<string, PersistedSeenEntry> = loadSeenStoreFromDisk();
+
+  const saveSeenStoreNow = (): void => {
+    if (seenFlushTimer) { clearTimeout(seenFlushTimer); seenFlushTimer = null; }
+    try {
+      mkdirSync(dirname(seenFile), { recursive: true });
+      writeFileSync(seenFile, `${JSON.stringify(seenStore, null, 2)}\n`, "utf8");
+    } catch { /* ignore read-only test envs */ }
+  };
+
+  const scheduleSaveSeenStore = (): void => {
+    if (seenFlushTimer || closed) return;
+    seenFlushTimer = setTimeout(() => { seenFlushTimer = null; saveSeenStoreNow(); }, 250);
+    seenFlushTimer.unref?.();
+  };
 
   const fetchAgySingleFlight = (): Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> => {
     if (inFlightAgyFetch) return inFlightAgyFetch;
@@ -218,7 +201,60 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
 
   const withAdoptionAndSeen = (agent: ExternalAgentRecord): ExternalAgentRecord => {
     const adopted = deps.adoptedBindings?.().find((entry) => matchesBinding(agent, entry.binding));
-    const localSeen = seenTurns.get(agent.id);
+    const adoptFields = adopted ? { adoptedBotId: adopted.botId, adoptedThreadId: adopted.threadId } : {};
+
+    if (agent.attention === "working") {
+      previouslyWorkingIds.add(agent.id);
+    }
+
+    if (agent.source === "agy-desktop") {
+      if (agent.attention === "working" || agent.attention === "blocked") {
+        return { ...agent, ...adoptFields };
+      }
+      const seenEntry = seenStore[agent.id];
+      const memSeen = seenTurns.get(agent.id);
+      const effectiveSeen = typeof memSeen === "number" ? memSeen : seenEntry?.turn;
+      const seenByTurn = typeof effectiveSeen === "number" && typeof agent.turn === "number" && effectiveSeen >= agent.turn;
+      const seenByTime = Boolean(seenEntry?.updatedAt && agent.updatedAt && seenEntry.updatedAt >= agent.updatedAt);
+
+      if (seenByTurn || seenByTime) {
+        previouslyWorkingIds.delete(agent.id);
+        return {
+          ...agent,
+          attention: "idle",
+          unreadDone: false,
+          ...(effectiveSeen !== undefined ? { seenTurn: effectiveSeen } : {}),
+          ...adoptFields,
+        };
+      }
+
+      const updMs = Date.parse(agent.updatedAt) || 0;
+      const ageMs = updMs > 0 ? Math.max(0, Date.now() - updMs) : 0;
+      const justFinished = previouslyWorkingIds.has(agent.id);
+      const nativeUnread = agent.unreadDone === true;
+
+      if (!seenEntry && (updMs <= 0 || ageMs > UNREAD_SEED_WINDOW_MS) && !nativeUnread && !justFinished) {
+        seenStore[agent.id] = { ...(agent.turn !== undefined ? { turn: agent.turn } : {}), updatedAt: agent.updatedAt };
+        scheduleSaveSeenStore();
+        return {
+          ...agent,
+          attention: "idle",
+          unreadDone: false,
+          ...(agent.turn !== undefined ? { seenTurn: agent.turn } : {}),
+          ...adoptFields,
+        };
+      }
+
+      return {
+        ...agent,
+        attention: "done",
+        unreadDone: true,
+        ...(effectiveSeen !== undefined ? { seenTurn: effectiveSeen } : {}),
+        ...adoptFields,
+      };
+    }
+
+    const localSeen = seenTurns.get(agent.id) ?? seenStore[agent.id]?.turn;
     const effectiveSeen =
       typeof localSeen === "number" && (agent.seenTurn === undefined || localSeen > agent.seenTurn)
         ? localSeen
@@ -231,7 +267,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       ...agent,
       ...(effectiveSeen !== undefined ? { seenTurn: effectiveSeen } : {}),
       ...(unreadDone !== undefined ? { unreadDone } : {}),
-      ...(adopted ? { adoptedBotId: adopted.botId, adoptedThreadId: adopted.threadId } : {}),
+      ...adoptFields,
     };
   };
 
@@ -310,17 +346,18 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         const { agents } = await fetchAgySingleFlight();
         let anyActive = false;
         for (const item of agents) {
-          if (item.attention === "working" || item.attention === "blocked") anyActive = true;
-          const sig = `${item.attention}:${item.updatedAt}:${item.statusMessage ?? ""}`;
-          const prev = agySignatureCache.get(item.id);
+          const wrapped = withAdoptionAndSeen(item);
+          if (wrapped.attention === "working" || wrapped.attention === "blocked") anyActive = true;
+          const sig = `${wrapped.attention}:${wrapped.unreadDone ? 1 : 0}:${wrapped.updatedAt}:${wrapped.statusMessage ?? ""}`;
+          const prev = agySignatureCache.get(wrapped.id);
           if (prev !== undefined && prev !== sig) {
             emit({
               type: "external_agent.updated",
-              agent: withAdoptionAndSeen(item),
+              agent: wrapped,
               at: new Date().toISOString(),
             });
           }
-          agySignatureCache.set(item.id, sig);
+          agySignatureCache.set(wrapped.id, sig);
         }
         lastAgyActive = anyActive;
         return anyActive;
@@ -459,15 +496,17 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     ]);
 
     let anyActive = false;
-    for (const item of agyResult.agents) {
-      if (item.attention === "working" || item.attention === "blocked") anyActive = true;
-      agySignatureCache.set(item.id, `${item.attention}:${item.updatedAt}:${item.statusMessage ?? ""}`);
-    }
+    const wrappedAgy = agyResult.agents.map((item) => {
+      const wrapped = withAdoptionAndSeen(item);
+      if (wrapped.attention === "working" || wrapped.attention === "blocked") anyActive = true;
+      agySignatureCache.set(wrapped.id, `${wrapped.attention}:${wrapped.unreadDone ? 1 : 0}:${wrapped.updatedAt}:${wrapped.statusMessage ?? ""}`);
+      return wrapped;
+    });
     lastAgyActive = anyActive;
 
     const merged = [
       ...enrichedHerdr,
-      ...agyResult.agents.map(withAdoptionAndSeen),
+      ...wrappedAgy,
       ...standalone.map(withAdoptionAndSeen),
     ];
 
@@ -617,13 +656,21 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const markSeen = async (id: string, seenOrReq?: number | ExternalAgentSeenRequest): Promise<{ ok: boolean }> => {
     await ensureStarted();
     const requestedTurn = typeof seenOrReq === "number" ? seenOrReq : seenOrReq?.seenTurn;
-    if (typeof requestedTurn === "number") {
-      seenTurns.set(id, requestedTurn);
+    const current = id.startsWith(AGY_AGENT_ID_PREFIX) ? await agy.getConversation(id).catch(() => null) : null;
+    const effectiveTurn = typeof requestedTurn === "number" ? requestedTurn : current?.turn;
+    if (typeof effectiveTurn === "number") {
+      seenTurns.set(id, effectiveTurn);
     }
+    seenStore[id] = {
+      ...(typeof effectiveTurn === "number" ? { turn: effectiveTurn } : {}),
+      updatedAt: current?.updatedAt ?? new Date().toISOString(),
+    };
+    saveSeenStoreNow();
+    previouslyWorkingIds.delete(id);
     if (!id.startsWith(AGY_AGENT_ID_PREFIX) && !id.startsWith(CLAUDE_STANDALONE_PREFIX) && !id.startsWith(CODEX_STANDALONE_PREFIX)) {
       await herdr.markSeen(id, requestedTurn).catch(() => {});
     }
-    void notifyAgentChanged(id);
+    await notifyAgentChanged(id);
     return { ok: true };
   };
 
@@ -775,76 +822,16 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return platform === "win32" ? "win32" : "wsl";
   };
 
-  const pruneStagedImages = async (dirPath: string): Promise<void> => {
-    try {
-      const cutoff = Date.now() - STAGED_PASTE_TTL_MS;
-      const entries = await readdir(dirPath);
-      await Promise.all(entries.map(async (entry) => {
-        if (!entry.startsWith("paste-")) return;
-        const full = join(dirPath, entry);
-        const st = await stat(full).catch(() => null);
-        if (st && st.isFile() && st.mtimeMs < cutoff) {
-          await unlink(full).catch(() => {});
-        }
-      }));
-    } catch { /* best-effort cleanup */ }
-  };
-
   const pasteImage = async (
     id: string,
     req: ExternalAgentPasteImageRequest,
   ): Promise<ExternalAgentPasteImageResult> => {
     if (!enabled) throw conflict("External agents bridge is disabled.");
-    if (req.fileName && (req.fileName.includes("..") || /[\\/\0]/.test(req.fileName))) {
-      throw badRequest("Invalid image fileName.");
-    }
-    const mime = String(req.mimeType ?? "").split(";")[0]!.trim().toLowerCase();
-    const ext = IMAGE_MIME_EXT[mime];
-    if (!ext) throw badRequest("Unsupported image mimeType.");
-
-    const rawB64 = String(req.dataBase64 ?? "").trim().replace(/^data:image\/[a-z0-9.+-]+;base64,/i, "");
-    if (!rawB64 || !/^[A-Za-z0-9+/=\r\n]+$/.test(rawB64)) {
-      throw badRequest("Invalid base64 image payload.");
-    }
-    const decoded = Buffer.from(rawB64, "base64");
-    if (decoded.byteLength === 0) throw badRequest("Empty image payload.");
-    if (decoded.byteLength > MAX_PASTE_IMAGE_BYTES) {
-      throw payloadTooLarge("Image exceeds the 15 MB paste limit.");
-    }
-
-    const targetMachine = inferAgentMachine(id);
-    const fileName = `paste-${Date.now()}-${randomBytes(4).toString("hex")}.${ext}`;
-
-    if (targetMachine === "wsl") {
-      const posixPath = deps.clipboardTempDir
-        ? `${deps.clipboardTempDir.replace(/\\/g, "/").replace(/\/+$/, "")}/${fileName}`
-        : posix.join("/tmp/openmausbot-clipboard", fileName);
-      let hostDir: string;
-      if (deps.clipboardTempDir) {
-        hostDir = deps.clipboardTempDir;
-      } else if (platform === "win32") {
-        const distro = deps.wslDistro || process.env.OMB_WSL_DISTRO || "Ubuntu-24.04";
-        const wslLocalhostRoot = `\\\\wsl.localhost\\${distro}\\tmp`;
-        const wslDollarRoot = `\\\\wsl$\\${distro}\\tmp`;
-        const baseTmp = existsSync(wslLocalhostRoot) || !existsSync(wslDollarRoot) ? wslLocalhostRoot : wslDollarRoot;
-        hostDir = win32.join(baseTmp, "openmausbot-clipboard");
-      } else {
-        hostDir = "/tmp/openmausbot-clipboard";
-      }
-      await mkdir(hostDir, { recursive: true });
-      await writeFile(join(hostDir, fileName), decoded);
-      void pruneStagedImages(hostDir);
-      const shellSafe = /\s/.test(posixPath) ? `'${posixPath.replace(/'/g, "'\\''")}' ` : `${posixPath} `;
-      return { ok: true, path: posixPath, shellText: shellSafe };
-    }
-
-    const hostDir = deps.clipboardTempDir ?? (platform === "win32" ? win32.join(tmpdir(), "openmausbot-clipboard") : join(tmpdir(), "openmausbot-clipboard"));
-    await mkdir(hostDir, { recursive: true });
-    const fullWinPath = platform === "win32" && !deps.clipboardTempDir ? win32.join(hostDir, fileName) : join(hostDir, fileName);
-    await writeFile(fullWinPath, decoded);
-    void pruneStagedImages(hostDir);
-    const shellText = /\s/.test(fullWinPath) ? `"${fullWinPath}" ` : `${fullWinPath} `;
-    return { ok: true, path: fullWinPath, shellText };
+    return stageClipboardPasteImage(inferAgentMachine(id), req, {
+      clipboardTempDir: deps.clipboardTempDir,
+      platform,
+      wslDistro: deps.wslDistro,
+    });
   };
 
   return {
@@ -853,6 +840,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       closed = true;
       if (agyPollTimer) clearTimeout(agyPollTimer);
       agyPollTimer = null;
+      if (seenFlushTimer) saveSeenStoreNow();
       unsubHerdr?.();
       unsubHerdr = null;
       await Promise.all([herdr.close().catch(() => {}), agy.close().catch(() => {})]);
@@ -888,6 +876,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     deleteSpace: async (id, opts) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const out = await workspace.deleteSpace(id, opts); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return out; },
     createWorktreeSpace: async (req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const out = await workspace.createWorktreeSpace(req); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return out; },
     listDirectory: async (opts) => { await ensureStarted(); return workspace.listDirectory(opts); },
+    resolveFile: async (req) => { await ensureStarted(); return workspace.resolveFile(req); },
     readFileContent: async (opts) => { await ensureStarted(); return workspace.readFileContent(opts); },
     readRawFile: async (opts) => { await ensureStarted(); return workspace.readRawFile(opts); },
     revealInExplorer: async (opts) => { await ensureStarted(); return workspace.revealInExplorer(opts); },
@@ -912,30 +901,19 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
 
 export interface ExternalAgentStorePort {
   readonly bots: ReadonlyArray<{
-    id: string;
-    hidden?: boolean;
-    chiefOfStaff?: boolean;
+    id: string; hidden?: boolean; chiefOfStaff?: boolean;
     tasks?: ReadonlyArray<{ threadId: string; archivedAt?: number; resumeCursors: Record<string, unknown> }>;
   }>;
   bot(id: string): { id: string; hidden?: boolean } | null | undefined;
   createTask(botId: string, title?: string, activate?: boolean): { threadId: string; resumeCursors: Record<string, unknown> } | null;
-  patchTask(
-    botId: string,
-    threadId: string,
-    patch: {
-      title?: string;
-      modelSelection?: { instanceId: string; model: string };
-      lastInstanceId?: string;
-      resumeCursors?: Record<string, unknown>;
-      cwd?: string;
-    },
-  ): unknown;
+  patchTask(botId: string, threadId: string, patch: {
+    title?: string; modelSelection?: { instanceId: string; model: string };
+    lastInstanceId?: string; resumeCursors?: Record<string, unknown>; cwd?: string;
+  }): unknown;
 }
 
 export function collectAdoptedBindings(
-  store: ExternalAgentStorePort,
-  instanceId: string,
-  parseBinding: (raw: unknown) => ExternalAgentTargetBinding | null,
+  store: ExternalAgentStorePort, instanceId: string, parseBinding: (raw: unknown) => ExternalAgentTargetBinding | null,
 ): AdoptedBindingEntry[] {
   const entries: AdoptedBindingEntry[] = [];
   for (const bot of store.bots) {
@@ -943,9 +921,7 @@ export function collectAdoptedBindings(
     for (const task of bot.tasks ?? []) {
       if (task.archivedAt !== undefined) continue;
       const parsed = parseBinding(task.resumeCursors?.[instanceId]);
-      if (parsed) {
-        entries.push({ botId: bot.id, threadId: task.threadId, binding: parsed });
-      }
+      if (parsed) entries.push({ botId: bot.id, threadId: task.threadId, binding: parsed });
     }
   }
   return entries;
@@ -953,32 +929,19 @@ export function collectAdoptedBindings(
 
 export function adoptAgentIntoStore(
   store: ExternalAgentStorePort,
-  options: {
-    instanceId: string;
-    modelId: string;
-    onBotChanged?: (botId: string) => void;
-  },
-  agent: ExternalAgentRecord,
-  binding: ExternalAgentTargetBinding,
-  req: ExternalAgentAdoptRequest,
+  options: { instanceId: string; modelId: string; onBotChanged?: (botId: string) => void },
+  agent: ExternalAgentRecord, binding: ExternalAgentTargetBinding, req: ExternalAgentAdoptRequest,
 ): ExternalAgentAdoptResult {
-  const targetBot =
-    (req.botId ? store.bot(req.botId) : undefined) ??
-    store.bots.find((candidate) => !candidate.hidden && candidate.chiefOfStaff) ??
-    store.bots.find((candidate) => !candidate.hidden);
-  if (!targetBot || targetBot.hidden) {
-    throw notFound("No available bot found to host the adopted thread.");
-  }
+  const targetBot = (req.botId ? store.bot(req.botId) : undefined)
+    ?? store.bots.find((c) => !c.hidden && c.chiefOfStaff)
+    ?? store.bots.find((c) => !c.hidden);
+  if (!targetBot || targetBot.hidden) throw notFound("No available bot found to host the adopted thread.");
   const title = (req.title?.trim() || cleanExternalAgentTitle(agent)).slice(0, 120);
   const created = store.createTask(targetBot.id, title, true);
-  if (!created) {
-    throw conflict("Could not create an adopted conversation on the selected bot.");
-  }
+  if (!created) throw conflict("Could not create an adopted conversation on the selected bot.");
   store.patchTask(targetBot.id, created.threadId, {
-    title,
-    modelSelection: { instanceId: options.instanceId, model: options.modelId },
-    lastInstanceId: options.instanceId,
-    resumeCursors: { ...created.resumeCursors, [options.instanceId]: binding },
+    title, modelSelection: { instanceId: options.instanceId, model: options.modelId },
+    lastInstanceId: options.instanceId, resumeCursors: { ...created.resumeCursors, [options.instanceId]: binding },
     ...(agent.cwd ? { cwd: agent.cwd } : {}),
   });
   options.onBotChanged?.(targetBot.id);

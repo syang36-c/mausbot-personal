@@ -2,7 +2,7 @@
 // `brain/<id>/.system_generated/logs/transcript.jsonl`) and WSL Antigravity CLI (`~/.gemini/antigravity-cli`) trajectories.
 import { execFile as execFileCb } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { readdir, readFile, stat as statAsync } from "node:fs/promises";
+import { open as openFile, readdir, readFile, stat as statAsync } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
 import { promisify } from "node:util";
@@ -15,9 +15,30 @@ import type {
   ExternalAgentSendResult,
   ExternalAgentSpawnResult,
   ExternalAgentStep,
-  ExternalAgentToolCall,
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath } from "../../harness/wsl-launch.ts";
+import {
+  cleanHarnessStepText,
+  decodeFileUriToPath,
+  inspectAgyTranscriptTailText,
+  parseAgyPbtxtLastViewMs,
+  parseAgyTranscriptJsonl,
+  summarizeAgyToolCallDetail,
+  summarizeAgyToolCallInfo,
+  unwrapAgyArgValue,
+  type AgyTranscriptTailSignals,
+} from "./agy-transcript.ts";
+
+export {
+  cleanHarnessStepText,
+  decodeFileUriToPath,
+  inspectAgyTranscriptTailText,
+  parseAgyPbtxtLastViewMs,
+  parseAgyTranscriptJsonl,
+  summarizeAgyToolCallDetail,
+  summarizeAgyToolCallInfo,
+  unwrapAgyArgValue,
+};
 
 const execFileAsync = promisify(execFileCb);
 
@@ -25,6 +46,8 @@ export const AGY_AGENT_ID_PREFIX = "agy-desktop:";
 
 const SYSTEM_WINDOWS_USERS = new Set(["All Users", "Default", "Default User", "Public"]);
 const UUID_LIKE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TAIL_SNIFF_BYTES = 32_768;
+const TAIL_INSPECT_WINDOW_MS = 48 * 3600 * 1000;
 
 export interface AgyHubDaemonInfo {
   pid: number; httpPort: number; httpsPort?: number; lsVersion?: string; csrfToken: string; filePath: string; mtimeMs: number;
@@ -33,8 +56,14 @@ export interface AgyProjectMeta { id: string; name: string; cwd?: string; }
 export interface AgyConversationWire {
   id: string;
   metadata?: { createTime?: string; projectId?: string; environmentId?: string; parentConversationId?: string; rootConversationId?: string; tags?: string[] };
-  annotations?: { title?: string; tags?: string[]; archived?: boolean; pinned?: boolean; starred?: boolean; conversationGroupId?: string };
-  state?: { summary?: string; runState?: string; updateTime?: string };
+  annotations?: {
+    title?: string; tags?: string[]; archived?: boolean; pinned?: boolean; starred?: boolean; conversationGroupId?: string;
+    unread?: boolean; lastViewedTime?: string; lastReadTime?: string;
+  };
+  state?: {
+    summary?: string; runState?: string; updateTime?: string;
+    unread?: boolean; waitingForUser?: boolean; pendingApproval?: boolean; blockedKind?: string;
+  };
 }
 export interface AgyCreateConversationInput {
   title?: string; prompt?: string; model?: string; projectId?: string; environmentId?: string; tags?: string[];
@@ -63,55 +92,7 @@ export interface AgyDesktopAdapter {
 }
 
 export function stripAgyPrefix(idOrConvId: string): string {
-  return idOrConvId.startsWith(AGY_AGENT_ID_PREFIX)
-    ? idOrConvId.slice(AGY_AGENT_ID_PREFIX.length)
-    : idOrConvId;
-}
-
-/** Strips harness XML wrappers (`<USER_REQUEST>`, `<CONTEXT_SUMMARY>`, `<SYSTEM_MESSAGE>`, `<system-reminder>`, etc.). */
-export function cleanHarnessStepText(text: string | undefined, _role?: ExternalAgentStep["role"]): string {
-  if (!text) return "";
-  let out = text;
-
-  const closedUserReq = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i.exec(out);
-  if (closedUserReq) {
-    out = closedUserReq[1]!;
-  } else {
-    const openUserReq = /<USER_REQUEST>\s*([\s\S]*)$/i.exec(out);
-    if (openUserReq) {
-      out = openUserReq[1]!
-        .replace(/<ADDITIONAL_METADATA>[\s\S]*$/i, "")
-        .replace(/<USER_SETTINGS_CHANGE>[\s\S]*$/i, "");
-    }
-  }
-
-  out = out
-    .replace(/The following is a <(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>[\s\S]*?<(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>[\s\S]*?(?:<\/(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>|$)/gi, "")
-    .replace(/<CONTEXT_SUMMARY>[\s\S]*?(?:<\/CONTEXT_SUMMARY>|$)/gi, "")
-    .replace(/<ADDITIONAL_METADATA>[\s\S]*?(?:<\/ADDITIONAL_METADATA>|$)/gi, "")
-    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?(?:<\/USER_SETTINGS_CHANGE>|$)/gi, "")
-    .replace(/<SYSTEM_MESSAGE>[\s\S]*?(?:<\/SYSTEM_MESSAGE>|$)/gi, "")
-    .replace(/<EPHEMERAL_MESSAGE>[\s\S]*?(?:<\/EPHEMERAL_MESSAGE>|$)/gi, "")
-    .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/gi, "")
-    .replace(/<local-command-stdout>[\s\S]*?(?:<\/local-command-stdout>|$)/gi, "")
-    .replace(/<\/?(?:USER_REQUEST|USER_SETTINGS_CHANGE)>/gi, "")
-    .replace(/(?:^|\r?\n)(?:Created|Completed)\s+At:\s*\d{4}-\d{2}-\d{2}T[^\r\n]*/gi, "");
-
-  return out.trim();
-}
-
-export function decodeFileUriToPath(uri: string | undefined): string | undefined {
-  if (!uri || !uri.startsWith("file://")) return undefined;
-  try {
-    const parsed = new URL(uri);
-    let pathname = decodeURIComponent(parsed.pathname);
-    if (/^\/[a-zA-Z]:/.test(pathname)) {
-      pathname = pathname.slice(1).replace(/\//g, "\\");
-    }
-    return pathname || undefined;
-  } catch {
-    return undefined;
-  }
+  return idOrConvId.startsWith(AGY_AGENT_ID_PREFIX) ? idOrConvId.slice(AGY_AGENT_ID_PREFIX.length) : idOrConvId;
 }
 
 function detectWindowsUserRootOnWsl(): string | undefined {
@@ -121,21 +102,14 @@ function detectWindowsUserRootOnWsl(): string | undefined {
     for (const entry of readdirSync(usersDir, { withFileTypes: true })) {
       if (!entry.isDirectory() || SYSTEM_WINDOWS_USERS.has(entry.name) || /^(?:CodexSandbox|TEMP|UMFD-|WDAGUtilityAccount)/i.test(entry.name)) continue;
       const candidate = posix.join(usersDir, entry.name);
-      if (existsSync(posix.join(candidate, ".gemini", "antigravity"))) {
-        return candidate;
-      }
+      if (existsSync(posix.join(candidate, ".gemini", "antigravity"))) return candidate;
     }
-  } catch {
-    return undefined;
-  }
+  } catch { return undefined; }
   return undefined;
 }
 
 export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platform): {
-  agyDataDir: string;
-  projectsDir: string;
-  wslCliDataDir: string;
-  languageServerExe: string;
+  agyDataDir: string; projectsDir: string; wslCliDataDir: string; languageServerExe: string;
 } {
   if (platform === "win32") {
     const home = homedir();
@@ -148,15 +122,10 @@ export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platf
         for (const entry of readdirSync(wslHomes, { withFileTypes: true })) {
           if (!entry.isDirectory()) continue;
           const cliCandidate = win32.join(wslHomes, entry.name, ".gemini", "antigravity-cli");
-          if (existsSync(cliCandidate)) {
-            wslCliDataDir = cliCandidate;
-            break;
-          }
+          if (existsSync(cliCandidate)) { wslCliDataDir = cliCandidate; break; }
         }
       }
-    } catch {
-      wslCliDataDir = "";
-    }
+    } catch { wslCliDataDir = ""; }
     return {
       agyDataDir: win32.join(home, ".gemini", "antigravity"),
       projectsDir: win32.join(home, ".gemini", "config", "projects"),
@@ -164,7 +133,6 @@ export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platf
       languageServerExe: win32.join(localAppData, "Programs", "antigravity", "resources", "bin", "language_server.exe"),
     };
   }
-
   const winUser = detectWindowsUserRootOnWsl() ?? "/mnt/c/Users/admin";
   return {
     agyDataDir: posix.join(winUser, ".gemini", "antigravity"),
@@ -175,12 +143,22 @@ export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platf
 }
 
 function mapRunStateToAttention(runState: string | undefined): ExternalAgentAttention {
-  return runState === "RUN_STATE_RUNNING" || runState === "RUN_STATE_CANCELLING" ? "working" : "idle";
+  if (runState === "RUN_STATE_RUNNING" || runState === "RUN_STATE_CANCELLING") return "working";
+  if (runState === "RUN_STATE_WAITING_FOR_USER" || runState === "RUN_STATE_BLOCKED") return "blocked";
+  return "idle";
 }
 
 export function toAgyAgentRecord(
   conv: AgyConversationWire,
-  extra?: { tokensUsed?: number; projectMeta?: AgyProjectMeta | null; overrideRunState?: string; overrideUpdateTime?: string; activeSubagentSummary?: string },
+  extra?: {
+    tokensUsed?: number;
+    projectMeta?: AgyProjectMeta | null;
+    overrideRunState?: string;
+    overrideUpdateTime?: string;
+    activeSubagentSummary?: string;
+    tailSignals?: AgyTranscriptTailSignals | null;
+    lastUserViewMs?: number;
+  },
 ): ExternalAgentRecord {
   const runState = extra?.overrideRunState ?? conv.state?.runState;
   const rawProjectId = conv.metadata?.projectId;
@@ -189,186 +167,62 @@ export function toAgyAgentRecord(
   const cleanedSummary = cleanHarnessStepText(conv.state?.summary, "user");
   const title = conv.annotations?.title?.trim() || cleanedSummary || `AGY ${conv.id.slice(0, 8)}`;
   const effectiveUpdateTime = extra?.overrideUpdateTime || conv.state?.updateTime || conv.metadata?.createTime || new Date().toISOString();
+  const effectiveUpdateMs = Date.parse(effectiveUpdateTime) || 0;
+
+  let attention = mapRunStateToAttention(runState);
+  let blockedKind: string | undefined;
+  let statusOverride: string | undefined;
+  let unreadDone: boolean | undefined;
+
+  const wireWaiting = conv.state?.waitingForUser === true || conv.state?.pendingApproval === true;
+  if (attention !== "working") {
+    if (wireWaiting || attention === "blocked") {
+      attention = "blocked";
+      blockedKind = conv.state?.blockedKind || "approval";
+      statusOverride = "等待确认或输入";
+    } else if (extra?.tailSignals?.blocked) {
+      attention = "blocked";
+      blockedKind = extra.tailSignals.blocked.kind;
+      statusOverride = extra.tailSignals.blocked.message;
+    } else {
+      const wireViewedStr = conv.annotations?.lastViewedTime ?? conv.annotations?.lastReadTime;
+      const wireViewedMs = wireViewedStr ? Date.parse(wireViewedStr) : NaN;
+      const viewMs = extra?.lastUserViewMs ?? (Number.isFinite(wireViewedMs) ? wireViewedMs : undefined);
+      const wireUnread = conv.state?.unread === true || conv.annotations?.unread === true;
+      const nativeUnread = wireUnread || (viewMs !== undefined && effectiveUpdateMs > viewMs + 1_500);
+      if (nativeUnread && (extra?.tailSignals?.hasModelResponse !== false)) {
+        attention = "done";
+        unreadDone = true;
+      }
+    }
+  }
+
+  const maxMs = Math.max(effectiveUpdateMs, extra?.tailSignals?.mtimeMs ?? 0);
+  const turn = maxMs > 0 ? Math.max(1, Math.floor(maxMs / 1000)) : (extra?.tailSignals?.stepCount || undefined);
+
   return {
-    id: `${AGY_AGENT_ID_PREFIX}${conv.id}`, source: "agy-desktop", machine: "win32", program: "agy", title,
-    attention: mapRunStateToAttention(runState),
-    statusMessage: runState === "RUN_STATE_CANCELLING" ? "Cancelling turn" : extra?.activeSubagentSummary || cleanedSummary || undefined,
-    cwd: extra?.projectMeta?.cwd, workspace: projectName, space: projectName, sessionId: conv.id,
-    tokensUsed: extra?.tokensUsed, updatedAt: effectiveUpdateTime, canSend: true, canKeys: false,
+    id: `${AGY_AGENT_ID_PREFIX}${conv.id}`,
+    source: "agy-desktop",
+    machine: "win32",
+    program: "agy",
+    title,
+    attention,
+    ...(blockedKind ? { blockedKind } : {}),
+    statusMessage: runState === "RUN_STATE_CANCELLING"
+      ? "Cancelling turn"
+      : statusOverride || extra?.activeSubagentSummary || cleanedSummary || undefined,
+    cwd: extra?.projectMeta?.cwd,
+    workspace: projectName,
+    space: projectName,
+    sessionId: conv.id,
+    ...(turn !== undefined ? { turn } : {}),
+    ...(unreadDone !== undefined ? { unreadDone } : {}),
+    tokensUsed: extra?.tokensUsed,
+    updatedAt: effectiveUpdateTime,
+    canSend: true,
+    canKeys: false,
     canInterrupt: runState === "RUN_STATE_RUNNING",
   };
-}
-
-function summarizeStepText(text: string | undefined, fallback: string): string {
-  const firstLine = (text ?? "").split(/\r?\n/).map((line) => line.trim()).find(Boolean);
-  if (!firstLine) return fallback;
-  return firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
-}
-
-interface RawTranscriptLine {
-  step_index?: number; source?: string; type?: string; created_at?: string; content?: string; thinking?: string;
-  input_tokens?: number; output_tokens?: number; tool_calls?: Array<{ name?: string; args?: Record<string, unknown> }>;
-}
-
-function oneLine(value: unknown, maxLen = 90): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const cleaned = value.replace(/\s+/g, " ").trim();
-  if (!cleaned) return undefined;
-  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 3)}...` : cleaned;
-}
-
-function pathLabel(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim().replace(/[\\/]+$/, "");
-  if (!trimmed) return undefined;
-  const parts = trimmed.split(/[\\/]+/).filter(Boolean);
-  const base = parts.at(-1);
-  if (!base) return undefined;
-  if (/^(?:index|route|page|layout)\.[a-z0-9]+$/i.test(base) && parts.length >= 2) {
-    return `${parts.at(-2)}/${base}`;
-  }
-  return base;
-}
-
-export function unwrapAgyArgValue(value: unknown): unknown {
-  if (typeof value !== "string") return value;
-  const trimmed = value.trim();
-  if (!trimmed) return value;
-  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || /^(?:true|false|-?\d+(?:\.\d+)?|\{[\s\S]*\}|\[[\s\S]*\])$/.test(trimmed)) {
-    try { return JSON.parse(trimmed); } catch { /* keep raw string */ }
-  }
-  return value;
-}
-
-function asFiniteNumber(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value.trim())) return Number(value.trim());
-  return undefined;
-}
-
-export function summarizeAgyToolCallDetail(name: string, rawArgs?: Record<string, unknown>): string | undefined {
-  if (!rawArgs) return undefined;
-  const args: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(rawArgs)) args[k] = unwrapAgyArgValue(v);
-  const lower = name.toLowerCase();
-  if (lower === "read_file" || lower === "view_file" || lower === "view_file_outline") {
-    const file = pathLabel(args.Path ?? args.AbsolutePath ?? args.FilePath ?? args.TargetFile);
-    if (!file) return undefined;
-    const s = asFiniteNumber(args.StartLine ?? args.startLine);
-    const e = asFiniteNumber(args.EndLine ?? args.endLine);
-    if (s !== undefined && e !== undefined) return `${file} (L${s}-${e})`;
-    if (s !== undefined) return `${file} (L${s}+)`;
-    if (e !== undefined) return `${file} (L1-${e})`;
-    return file;
-  }
-  if (lower === "write_file" || lower === "edit_file" || lower === "multi_edit" || lower === "replace_file_content" || lower === "multi_replace_file_content") {
-    return pathLabel(args.Path ?? args.TargetFile ?? args.FilePath ?? args.AbsolutePath);
-  }
-  if (lower === "run_command") {
-    const summary = oneLine(args.toolSummary ?? args.Description, 60);
-    const cmd = oneLine(args.CommandLine ?? args.command, 90);
-    return summary && cmd ? `${summary}: ${cmd}` : cmd ?? summary;
-  }
-  if (lower === "search_web" || lower === "search_marketplace") {
-    const listQ = Array.isArray(args.queries) ? args.queries.filter((q): q is string => typeof q === "string").join(", ") : undefined;
-    const q = oneLine(args.query ?? args.Query ?? listQ, 90);
-    const dom = oneLine(args.domain, 40);
-    return q && dom ? `${q} (${dom})` : q;
-  }
-  if (lower === "grep_search" || lower === "find_by_name" || lower === "code_search") {
-    const q = oneLine(args.Query ?? args.Pattern ?? args.query ?? args.pattern, 70);
-    const sp = pathLabel(args.SearchPath ?? args.SearchDirectory ?? args.Directory ?? args.Path);
-    return q && sp ? `${q} in ${sp}` : q ?? sp;
-  }
-  if (lower === "invoke_subagent") {
-    return oneLine(args.Role ?? args.TypeName ?? args.SubagentName ?? args.Name ?? args.Prompt, 80);
-  }
-  if (lower === "swarm") {
-    const action = oneLine(args.action, 24);
-    const target = oneLine(args.name ?? args.title, 40);
-    return action ? (target ? `${action} ${target}` : action) : target;
-  }
-  if (lower === "post_message") return oneLine(args.text, 72);
-  if (lower === "read_board") {
-    const since = asFiniteNumber(args.since);
-    if (since !== undefined) return `since #${since}`;
-    return args.status === true || args.status === "true" ? "status" : "latest";
-  }
-  if (lower === "swarm_wait") {
-    const since = asFiniteNumber(args.since);
-    return since !== undefined ? `since #${since}` : "idle";
-  }
-  return (
-    pathLabel(args.Path ?? args.path ?? args.TargetFile) ??
-    oneLine(args.query ?? args.Query ?? args.url ?? args.Url ?? args.Action ?? args.action ?? args.name ?? args.Name ?? args.TaskId, 80)
-  );
-}
-
-export function parseAgyTranscriptJsonl(raw: string): { steps: ExternalAgentStep[]; tokensUsed?: number } {
-  const steps: ExternalAgentStep[] = [];
-  let totalTokens = 0;
-  let hasTokens = false;
-
-  const lines = raw.split(/\r?\n/);
-  for (let idx = 0; idx < lines.length; idx++) {
-    const line = lines[idx]!.trim();
-    if (!line) continue;
-    let entry: RawTranscriptLine;
-    try {
-      entry = JSON.parse(line) as RawTranscriptLine;
-    } catch {
-      continue;
-    }
-
-    if (typeof entry.input_tokens === "number" || typeof entry.output_tokens === "number") {
-      totalTokens += (entry.input_tokens ?? 0) + (entry.output_tokens ?? 0);
-      hasTokens = true;
-    }
-
-    const stepIndex = typeof entry.step_index === "number" ? entry.step_index : idx;
-    const toolCalls: ExternalAgentToolCall[] = [];
-    for (const call of entry.tool_calls ?? []) {
-      if (typeof call.name !== "string" || !call.name) continue;
-      const detail = summarizeAgyToolCallDetail(call.name, call.args);
-      toolCalls.push(detail ? { name: call.name, detail } : { name: call.name });
-    }
-    const toolNames = toolCalls.map((call) => call.name);
-    const toolName = toolNames.length ? toolNames.join(", ") : undefined;
-
-    const src = typeof entry.source === "string" ? entry.source : "";
-    const typ = typeof entry.type === "string" ? entry.type : "";
-    let role: ExternalAgentStep["role"] = "assistant";
-    if (src === "USER" || src.startsWith("USER_") || typ === "USER_INPUT") role = "user";
-    else if (src.startsWith("SYSTEM") || typ === "SYSTEM_MESSAGE" || typ === "EPHEMERAL_MESSAGE") role = "system";
-    else if (src.startsWith("TOOL") || typ === "TOOL_RESPONSE" || typ === "TOOL_RESULT" || (typ === "GENERIC" && !entry.thinking && !toolName)) role = "tool";
-
-    const cleanedContent = cleanHarnessStepText(entry.content, role);
-    const content = cleanedContent.length > 0 ? cleanedContent : undefined;
-    const thinking = typeof entry.thinking === "string" && entry.thinking.trim().length > 0 ? entry.thinking : undefined;
-    if (!content && !thinking && !toolName) continue;
-    if (role === "system" && !content) continue;
-    if (role === "tool" && content === "OK" && !toolName) continue;
-
-    const fallbackSummary = toolName
-      ? `Tool: ${toolName}`
-      : `${role} step #${stepIndex}`;
-    const summary = toolName && !content
-      ? `Tool call: ${toolName}`
-      : summarizeStepText(content ?? thinking, fallbackSummary);
-
-    steps.push({
-      index: stepIndex,
-      role,
-      summary,
-      content,
-      thinking,
-      toolName,
-      ...(toolCalls.length > 0 ? { toolCalls } : {}),
-      timestamp: typeof entry.created_at === "string" ? entry.created_at : undefined,
-    });
-  }
-
-  return { steps, ...(hasTokens ? { tokensUsed: totalTokens } : {}) };
 }
 
 export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDesktopAdapter {
@@ -394,6 +248,8 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   let cachedHub: AgyHubDaemonInfo | null = null;
   let cachedHubVerifiedAt = 0;
   const transcriptCache = new Map<string, { size: number; mtimeMs: number; steps: ExternalAgentStep[]; tokensUsed?: number }>();
+  const tailSignalsCache = new Map<string, { size: number; mtimeMs: number; signals: AgyTranscriptTailSignals }>();
+  const annotationViewCache = new Map<string, { mtimeMs: number; lastViewMs?: number }>();
   const projectMetaCache = new Map<string, { mtimeMs: number; meta: AgyProjectMeta | null }>();
   const swarmMembersCache = new Map<string, { mtimeMs: number; ids: string[] }>();
   const descendantActivityCache = new Map<string, {
@@ -430,35 +286,21 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   });
 
   async function resolveProjectMeta(projectId: string | undefined): Promise<AgyProjectMeta | null> {
-    if (!projectId || projectId === "outside-of-project" || !/^[a-zA-Z0-9_-]+$/.test(projectId) || !projectsDir) {
-      return null;
-    }
+    if (!projectId || projectId === "outside-of-project" || !/^[a-zA-Z0-9_-]+$/.test(projectId) || !projectsDir) return null;
     const filePath = join(projectsDir, `${projectId}.json`);
     try {
       const stat = await statAsync(filePath);
       const cached = projectMetaCache.get(projectId);
       if (cached && cached.mtimeMs === stat.mtimeMs) return cached.meta;
-
       const parsed = JSON.parse(await readFile(filePath, "utf8")) as {
-        name?: unknown;
-        title?: unknown;
-        rootPath?: unknown;
-        sidecar?: unknown;
+        name?: unknown; title?: unknown; rootPath?: unknown; sidecar?: unknown;
         projectResources?: { resources?: Array<{ folderUri?: unknown }> };
       };
-      if (parsed.sidecar) {
-        projectMetaCache.set(projectId, { mtimeMs: stat.mtimeMs, meta: null });
-        return null;
-      }
+      if (parsed.sidecar) { projectMetaCache.set(projectId, { mtimeMs: stat.mtimeMs, meta: null }); return null; }
       const rawName = typeof parsed.name === "string" && parsed.name.trim()
         ? parsed.name.trim()
-        : typeof parsed.title === "string" && parsed.title.trim()
-          ? parsed.title.trim()
-          : "";
-      if (!rawName) {
-        projectMetaCache.set(projectId, { mtimeMs: stat.mtimeMs, meta: null });
-        return null;
-      }
+        : typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : "";
+      if (!rawName) { projectMetaCache.set(projectId, { mtimeMs: stat.mtimeMs, meta: null }); return null; }
       const firstUri = parsed.projectResources?.resources?.[0]?.folderUri;
       const cwd = typeof parsed.rootPath === "string" && parsed.rootPath.trim()
         ? parsed.rootPath.trim()
@@ -466,9 +308,48 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
       const meta: AgyProjectMeta = { id: projectId, name: rawName, ...(cwd ? { cwd } : {}) };
       projectMetaCache.set(projectId, { mtimeMs: stat.mtimeMs, meta });
       return meta;
-    } catch {
-      return null;
-    }
+    } catch { return null; }
+  }
+
+  async function readAnnotationLastViewMs(convId: string): Promise<number | undefined> {
+    if (!agyDataDir || !/^[a-zA-Z0-9_-]+$/.test(convId)) return undefined;
+    const pbPath = join(agyDataDir, "annotations", `${convId}.pbtxt`);
+    try {
+      const st = await statAsync(pbPath);
+      const cached = annotationViewCache.get(convId);
+      if (cached && cached.mtimeMs === st.mtimeMs) return cached.lastViewMs;
+      const lastViewMs = parseAgyPbtxtLastViewMs(await readFile(pbPath, "utf8"));
+      annotationViewCache.set(convId, { mtimeMs: st.mtimeMs, lastViewMs });
+      return lastViewMs;
+    } catch { return undefined; }
+  }
+
+  async function readTranscriptTailSignals(convId: string): Promise<AgyTranscriptTailSignals | null> {
+    if (!agyDataDir || !/^[a-zA-Z0-9_-]+$/.test(convId)) return null;
+    const transcriptPath = join(agyDataDir, "brain", convId, ".system_generated", "logs", "transcript.jsonl");
+    try {
+      const st = await statAsync(transcriptPath);
+      const cached = tailSignalsCache.get(transcriptPath);
+      if (cached && cached.size === st.size && cached.mtimeMs === st.mtimeMs) return cached.signals;
+      let rawTail: string;
+      if (st.size <= TAIL_SNIFF_BYTES) {
+        rawTail = await readFile(transcriptPath, "utf8");
+      } else {
+        const fh = await openFile(transcriptPath, "r");
+        try {
+          const buf = Buffer.allocUnsafe(TAIL_SNIFF_BYTES);
+          const { bytesRead } = await fh.read(buf, 0, TAIL_SNIFF_BYTES, st.size - TAIL_SNIFF_BYTES);
+          const text = buf.subarray(0, bytesRead).toString("utf8");
+          const firstNl = text.indexOf("\n");
+          rawTail = firstNl >= 0 ? text.slice(firstNl + 1) : text;
+        } finally {
+          await fh.close().catch(() => {});
+        }
+      }
+      const signals = inspectAgyTranscriptTailText(rawTail, st.mtimeMs);
+      tailSignalsCache.set(transcriptPath, { size: st.size, mtimeMs: st.mtimeMs, signals });
+      return signals;
+    } catch { return null; }
   }
 
   async function connectPost<T>(hub: AgyHubDaemonInfo, servicePath: string, body: Record<string, unknown>, timeoutMs = requestTimeoutMs): Promise<T> {
@@ -513,10 +394,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     const now = Date.now();
     if (!forceRefresh && cachedHub) {
       if (now - cachedHubVerifiedAt < HUB_REPROBE_TTL_MS) return cachedHub;
-      if (await probeHub(cachedHub)) {
-        cachedHubVerifiedAt = Date.now();
-        return cachedHub;
-      }
+      if (await probeHub(cachedHub)) { cachedHubVerifiedAt = Date.now(); return cachedHub; }
     }
     cachedHub = null;
     cachedHubVerifiedAt = 0;
@@ -533,19 +411,14 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   async function withLiveHub<T>(fn: (hub: AgyHubDaemonInfo) => Promise<T>): Promise<T> {
     const first = await discoverHub(false);
     if (!first) throw new Error("Antigravity Desktop language_server is not reachable");
-    try {
-      return await fn(first);
-    } catch {
+    try { return await fn(first); } catch {
       const refreshed = await discoverHub(true);
       if (!refreshed) throw new Error("Antigravity Desktop language_server is not reachable");
       return await fn(refreshed);
     }
   }
 
-  async function readTranscriptFromRoot(
-    rootDir: string,
-    convId: string,
-  ): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number }> {
+  async function readTranscriptFromRoot(rootDir: string, convId: string): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number }> {
     if (!rootDir) return { steps: [] };
     const cleanId = stripAgyPrefix(convId);
     if (!/^[a-zA-Z0-9_-]+$/.test(cleanId)) return { steps: [] };
@@ -557,79 +430,42 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
         return { steps: cached.steps, tokensUsed: cached.tokensUsed };
       }
       const parsed = parseAgyTranscriptJsonl(await readFile(transcriptPath, "utf8"));
-      transcriptCache.set(transcriptPath, {
-        size: stat.size,
-        mtimeMs: stat.mtimeMs,
-        steps: parsed.steps,
-        tokensUsed: parsed.tokensUsed,
-      });
+      transcriptCache.set(transcriptPath, { size: stat.size, mtimeMs: stat.mtimeMs, steps: parsed.steps, tokensUsed: parsed.tokensUsed });
       return parsed;
-    } catch {
-      return { steps: [] };
-    }
+    } catch { return { steps: [] }; }
   }
 
-  async function readSteps(
-    idOrConvId: string,
-    source: "desktop" | "wsl-cli" = "desktop",
-  ): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number }> {
+  async function readSteps(idOrConvId: string, source: "desktop" | "wsl-cli" = "desktop"): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number }> {
     return await readTranscriptFromRoot(source === "wsl-cli" ? wslCliDataDir : agyDataDir, idOrConvId);
   }
 
-  async function correlateWslCliSession(
-    hint?: { sessionId?: string; cwd?: string },
-  ): Promise<AgyCliCorrelationMatch | null> {
+  async function correlateWslCliSession(hint?: { sessionId?: string; cwd?: string }): Promise<AgyCliCorrelationMatch | null> {
     if (!wslCliDataDir) return null;
     if (hint?.sessionId) {
       const exact = await readTranscriptFromRoot(wslCliDataDir, hint.sessionId);
-      if (exact.steps.length > 0) {
-        return { sessionId: stripAgyPrefix(hint.sessionId), ...exact };
-      }
+      if (exact.steps.length > 0) return { sessionId: stripAgyPrefix(hint.sessionId), ...exact };
     }
-
     const brainDir = join(wslCliDataDir, "brain");
     try {
       const dirents = await readdir(brainDir, { withFileTypes: true });
       const stats = await Promise.all(dirents.map(async (dirent) => {
         if (!dirent.isDirectory()) return null;
         const transcriptPath = join(brainDir, dirent.name, ".system_generated", "logs", "transcript.jsonl");
-        try {
-          const stat = await statAsync(transcriptPath);
-          return { id: dirent.name, mtimeMs: stat.mtimeMs };
-        } catch {
-          return null;
-        }
+        try { const stat = await statAsync(transcriptPath); return { id: dirent.name, mtimeMs: stat.mtimeMs }; } catch { return null; }
       }));
-      const entries = stats
-        .filter((item): item is { id: string; mtimeMs: number } => item !== null)
-        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+      const entries = stats.filter((item): item is { id: string; mtimeMs: number } => item !== null).sort((a, b) => b.mtimeMs - a.mtimeMs);
       for (const candidate of entries.slice(0, 12)) {
         const parsed = await readTranscriptFromRoot(wslCliDataDir, candidate.id);
         if (parsed.steps.length === 0) continue;
-        if (hint?.cwd) {
-          const mentionsCwd = parsed.steps.some((step) =>
-            step.content?.includes(hint.cwd!) || step.thinking?.includes(hint.cwd!));
-          if (!mentionsCwd) continue;
-        }
-        return {
-          sessionId: candidate.id,
-          steps: parsed.steps,
-          tokensUsed: parsed.tokensUsed,
-          updatedAt: new Date(candidate.mtimeMs).toISOString(),
-        };
+        if (hint?.cwd && !parsed.steps.some((s) => s.content?.includes(hint.cwd!) || s.thinking?.includes(hint.cwd!))) continue;
+        return { sessionId: candidate.id, steps: parsed.steps, tokensUsed: parsed.tokensUsed, updatedAt: new Date(candidate.mtimeMs).toISOString() };
       }
-    } catch {
-      return null;
-    }
+    } catch { return null; }
     return null;
   }
 
   function safeMtimeMs(targetPath: string): number {
-    try {
-      return statSync(targetPath).mtimeMs;
-    } catch {
-      return 0;
-    }
+    try { return statSync(targetPath).mtimeMs; } catch { return 0; }
   }
 
   function readSwarmMemberConvIds(membersPath: string, mtimeMs: number): string[] {
@@ -640,18 +476,14 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
       const parsed = JSON.parse(readFileSync(membersPath, "utf8")) as { members?: unknown };
       const entries = Array.isArray(parsed.members)
         ? parsed.members
-        : parsed.members && typeof parsed.members === "object"
-          ? Object.values(parsed.members as Record<string, unknown>)
-          : [];
+        : parsed.members && typeof parsed.members === "object" ? Object.values(parsed.members as Record<string, unknown>) : [];
       for (const item of entries) {
         if (!item || typeof item !== "object") continue;
         const rec = item as Record<string, unknown>;
         const cid = rec.conversation_id ?? rec.conversationId ?? rec.id;
         if (typeof cid === "string" && /^[a-zA-Z0-9_-]+$/.test(cid)) ids.push(cid);
       }
-    } catch {
-      // ignore malformed members.json
-    }
+    } catch { /* ignore */ }
     swarmMembersCache.set(membersPath, { mtimeMs, ids });
     return ids;
   }
@@ -697,15 +529,9 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     try {
       const raw = await readFile(join(agyDataDir, "brain", parentConvId, ".system_generated", "subagents", `${childConvId}.json`), "utf8");
       const parsed = JSON.parse(raw) as { subagentDescriptor?: { role?: unknown; typeName?: unknown } };
-      if (typeof parsed.subagentDescriptor?.role === "string" && parsed.subagentDescriptor.role.trim()) {
-        return parsed.subagentDescriptor.role.trim();
-      }
-      if (typeof parsed.subagentDescriptor?.typeName === "string" && parsed.subagentDescriptor.typeName.trim()) {
-        return parsed.subagentDescriptor.typeName.trim();
-      }
-    } catch {
-      // ignore missing subagent descriptor
-    }
+      if (typeof parsed.subagentDescriptor?.role === "string" && parsed.subagentDescriptor.role.trim()) return parsed.subagentDescriptor.role.trim();
+      if (typeof parsed.subagentDescriptor?.typeName === "string" && parsed.subagentDescriptor.typeName.trim()) return parsed.subagentDescriptor.typeName.trim();
+    } catch { /* ignore */ }
     return undefined;
   }
 
@@ -717,12 +543,8 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     if (!fp.exists) return { hit: true, result: { runningIds: [] } };
     const cached = descendantActivityCache.get(convId);
     if (cached) {
-      if (cached.result.runningIds.length > 0 && now - cached.checkedAt < RUNNING_DESCENDANT_TTL_MS) {
-        return { hit: true, result: cached.result };
-      }
-      if (cached.result.runningIds.length === 0 && fp.maxMtimeMs === cached.maxMtimeMs && now - cached.checkedAt < IDLE_DESCENDANT_TTL_MS) {
-        return { hit: true, result: cached.result };
-      }
+      if (cached.result.runningIds.length > 0 && now - cached.checkedAt < RUNNING_DESCENDANT_TTL_MS) return { hit: true, result: cached.result };
+      if (cached.result.runningIds.length === 0 && fp.maxMtimeMs === cached.maxMtimeMs && now - cached.checkedAt < IDLE_DESCENDANT_TTL_MS) return { hit: true, result: cached.result };
     }
     const wasRunning = Boolean(cached && cached.result.runningIds.length > 0);
     if (!wasRunning && (fp.maxMtimeMs <= 0 || now - fp.maxMtimeMs > COLD_SUBAGENT_WINDOW_MS)) {
@@ -743,9 +565,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     const fp = subagentTreeFingerprint(convId);
     const fast = fastPathDescendantActivity(convId, fp, now);
     if (fast.hit) return fast.result;
-    if (!allowRpc) {
-      return descendantActivityCache.get(convId)?.result ?? { runningIds: [] };
-    }
+    if (!allowRpc) return descendantActivityCache.get(convId)?.result ?? { runningIds: [] };
     try {
       const data = await connectPost<{ conversations?: AgyConversationWire[] }>(
         hub,
@@ -759,46 +579,31 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
 
       for (const child of children) {
         const upd = child.state?.updateTime;
-        if (upd && (!latestUpdateTime || upd > latestUpdateTime)) {
-          latestUpdateTime = upd;
-        }
+        if (upd && (!latestUpdateTime || upd > latestUpdateTime)) latestUpdateTime = upd;
         const rs = child.state?.runState;
         if (rs === "RUN_STATE_RUNNING" || rs === "RUN_STATE_CANCELLING") {
           runningIds.push(child.id);
-          if (!firstDirectRole) {
-            firstDirectRole = await readSubagentRoleLabel(convId, child.id);
-          }
+          if (!firstDirectRole) firstDirectRole = await readSubagentRoleLabel(convId, child.id);
         } else if (depth < 1) {
           const childFp = subagentTreeFingerprint(child.id);
           if (childFp.exists && Date.now() - childFp.maxMtimeMs <= COLD_SUBAGENT_WINDOW_MS) {
             const nested = await resolveDescendantActivity(hub, child.id, depth + 1, true);
-            if (nested.latestUpdateTime && (!latestUpdateTime || nested.latestUpdateTime > latestUpdateTime)) {
-              latestUpdateTime = nested.latestUpdateTime;
-            }
+            if (nested.latestUpdateTime && (!latestUpdateTime || nested.latestUpdateTime > latestUpdateTime)) latestUpdateTime = nested.latestUpdateTime;
             if (nested.runningIds.length > 0) {
               runningIds.push(...nested.runningIds);
-              if (!firstDirectRole && nested.activeSummary) {
-                firstDirectRole = nested.activeSummary;
-              }
+              if (!firstDirectRole && nested.activeSummary) firstDirectRole = nested.activeSummary;
             }
           }
         }
       }
 
       const activeSummary = runningIds.length > 0
-        ? firstDirectRole
-          ? runningIds.length > 1
-            ? `${firstDirectRole} (+${runningIds.length - 1})`
-            : firstDirectRole
-          : `${runningIds.length} 个子智能体运行中`
+        ? firstDirectRole ? (runningIds.length > 1 ? `${firstDirectRole} (+${runningIds.length - 1})` : firstDirectRole) : `${runningIds.length} 个子智能体运行中`
         : undefined;
-
       const result = { runningIds, latestUpdateTime, activeSummary };
       descendantActivityCache.set(convId, { checkedAt: Date.now(), maxMtimeMs: fp.maxMtimeMs, result });
       return result;
-    } catch {
-      return { runningIds: [] };
-    }
+    } catch { return { runningIds: [] }; }
   }
 
   async function hydrateConversationRecord(
@@ -806,6 +611,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     conv: AgyConversationWire,
     tokensUsed?: number,
     allowDescendantRpc = true,
+    forceTailInspect = false,
   ): Promise<ExternalAgentRecord> {
     const projectMeta = await resolveProjectMeta(conv.metadata?.projectId);
     const ownRunning = conv.state?.runState === "RUN_STATE_RUNNING" || conv.state?.runState === "RUN_STATE_CANCELLING";
@@ -813,14 +619,20 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     const hasRunningDescendants = descendants.runningIds.length > 0;
     const ownUpd = conv.state?.updateTime;
     const effectiveUpdateTime =
-      descendants.latestUpdateTime && (!ownUpd || descendants.latestUpdateTime > ownUpd)
-        ? descendants.latestUpdateTime
-        : ownUpd;
+      descendants.latestUpdateTime && (!ownUpd || descendants.latestUpdateTime > ownUpd) ? descendants.latestUpdateTime : ownUpd;
+    const updMs = Date.parse(effectiveUpdateTime ?? "") || 0;
+    const shouldInspectTail = !ownRunning && !hasRunningDescendants && (forceTailInspect || updMs === 0 || Date.now() - updMs <= TAIL_INSPECT_WINDOW_MS);
+    const [tailSignals, lastUserViewMs] = shouldInspectTail
+      ? await Promise.all([readTranscriptTailSignals(conv.id), readAnnotationLastViewMs(conv.id)])
+      : [null, await readAnnotationLastViewMs(conv.id)];
+
     return toAgyAgentRecord(conv, {
       tokensUsed,
       projectMeta,
       ...(hasRunningDescendants ? { overrideRunState: "RUN_STATE_RUNNING", activeSubagentSummary: descendants.activeSummary } : {}),
       ...(effectiveUpdateTime ? { overrideUpdateTime: effectiveUpdateTime } : {}),
+      tailSignals,
+      ...(lastUserViewMs !== undefined ? { lastUserViewMs } : {}),
     });
   }
 
@@ -843,28 +655,24 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
             { pageSize: options.pageSize ?? 30, includeArchived: options.includeArchived ?? false },
           );
           const conversations = data.conversations ?? [];
-          // Pick at most 2 warm roots needing descendant RPCs, ordered by freshest disk activity, and run serially.
           const checkNow = Date.now();
           const warmCandidates: Array<{ id: string; mtimeMs: number }> = [];
           for (const conv of conversations) {
             const ownRunning = conv.state?.runState === "RUN_STATE_RUNNING" || conv.state?.runState === "RUN_STATE_CANCELLING";
             if (ownRunning) continue;
             const fp = subagentTreeFingerprint(conv.id);
-            if (!fastPathDescendantActivity(conv.id, fp, checkNow).hit) {
-              warmCandidates.push({ id: conv.id, mtimeMs: fp.maxMtimeMs });
-            }
+            if (!fastPathDescendantActivity(conv.id, fp, checkNow).hit) warmCandidates.push({ id: conv.id, mtimeMs: fp.maxMtimeMs });
           }
           warmCandidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
-          const allowedRpcIds = new Set(warmCandidates.slice(0, MAX_WARM_DESCENDANT_RPCS_PER_LIST).map((c) => c.id));
-          for (const id of allowedRpcIds) {
-            await resolveDescendantActivity(hub, id, 0, true);
+          for (const c of warmCandidates.slice(0, MAX_WARM_DESCENDANT_RPCS_PER_LIST)) {
+            await resolveDescendantActivity(hub, c.id, 0, true);
           }
 
           const agents: ExternalAgentRecord[] = [];
           for (const conv of conversations) {
             const cachedPath = join(agyDataDir, "brain", conv.id, ".system_generated", "logs", "transcript.jsonl");
             const cached = transcriptCache.get(cachedPath);
-            agents.push(await hydrateConversationRecord(hub, conv, cached?.tokensUsed, false));
+            agents.push(await hydrateConversationRecord(hub, conv, cached?.tokensUsed, false, false));
           }
           const value = { connected: true, agents };
           listCache.set(cacheKey, { expiresAt: Date.now() + LIST_CACHE_TTL_MS, value });
@@ -878,11 +686,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     })();
 
     inFlightList.set(cacheKey, task);
-    try {
-      return await task;
-    } finally {
-      inFlightList.delete(cacheKey);
-    }
+    try { return await task; } finally { inFlightList.delete(cacheKey); }
   }
 
   async function getConversation(idOrConvId: string): Promise<ExternalAgentRecord | null> {
@@ -900,21 +704,15 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
             connectPost<AgyConversationWire>(hub, "product.v1.ConversationService/GetConversation", { conversationId }),
             readSteps(conversationId, "desktop"),
           ]);
-          return await hydrateConversationRecord(hub, conv, tokensUsed, true);
+          return await hydrateConversationRecord(hub, conv, tokensUsed, true, true);
         });
         convCache.set(conversationId, { expiresAt: Date.now() + CONV_CACHE_TTL_MS, value });
         return value;
-      } catch {
-        return null;
-      }
+      } catch { return null; }
     })();
 
     inFlightConv.set(conversationId, task);
-    try {
-      return await task;
-    } finally {
-      inFlightConv.delete(conversationId);
-    }
+    try { return await task; } finally { inFlightConv.delete(conversationId); }
   }
 
   async function getDetail(idOrConvId: string): Promise<ExternalAgentDetail | null> {

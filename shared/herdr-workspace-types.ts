@@ -143,6 +143,26 @@ export interface HerdrRevealResponse {
   revealedPath: string;
 }
 
+export interface HerdrResolveFileRequest {
+  rawRef: string;
+  cwd?: string;
+  machine?: string;
+}
+
+export interface HerdrResolveFileResponse {
+  ok: boolean;
+  found: boolean;
+  isDir: boolean;
+  machine: string;
+  cwd: string;
+  path: string;
+  absolutePath: string;
+  hostPath?: string;
+  title: string;
+  line?: number;
+  endLine?: number;
+}
+
 export interface HerdrProjectSkillInfo {
   name: string;
   description: string;

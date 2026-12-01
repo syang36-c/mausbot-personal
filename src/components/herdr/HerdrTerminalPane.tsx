@@ -15,6 +15,7 @@ import { copyText } from "@/lib/copy-text";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
 import type { ExternalAgentPasteImageResult, ExternalAgentRecord } from "../../../shared/external-agents";
+import { extractTerminalFileLinks, openFileReferencePreview } from "./UniversalFilePreview";
 import { buildSkinXtermTheme } from "./xterm-skin-theme";
 
 export interface HerdrTerminalPaneProps {
@@ -188,6 +189,8 @@ export function HerdrTerminalPane({
 
   const callbacksRef = useRef({ onSplitRight, onSplitDown, onToggleZoom, onClosePane });
   callbacksRef.current = { onSplitRight, onSplitDown, onToggleZoom, onClosePane };
+  const agentContextRef = useRef({ cwd: agent.cwd, machine: agent.machine });
+  agentContextRef.current = { cwd: agent.cwd, machine: agent.machine };
 
   const flashToast = useCallback((next: TerminalToastState) => {
     setToastState(next);
@@ -237,6 +240,31 @@ export function HerdrTerminalPane({
     const selectionSub = term.onSelectionChange(() => {
       const sel = term.getSelection();
       if (sel) void copyText(sel).then((res) => { if (res === "copied") flashCopied(); });
+    });
+
+    const linkProviderSub = term.registerLinkProvider({
+      provideLinks(bufferLineNumber, callback) {
+        const line = term.buffer.active.getLine(bufferLineNumber - 1);
+        if (!line) { callback(undefined); return; }
+        const found = extractTerminalFileLinks(line.translateToString(true));
+        if (found.length === 0) { callback(undefined); return; }
+        callback(
+          found.map((m) => ({
+            range: { start: { x: m.startIndex + 1, y: bufferLineNumber }, end: { x: m.endIndex, y: bufferLineNumber } },
+            text: m.text,
+            activate(event, text) {
+              if (event.ctrlKey || event.metaKey) {
+                event.preventDefault();
+                void openFileReferencePreview(text, {
+                  enabled: true,
+                  cwd: agentContextRef.current.cwd,
+                  machine: agentContextRef.current.machine,
+                });
+              }
+            },
+          })),
+        );
+      },
     });
 
     const onPasteCapture = (ev: ClipboardEvent) => {
@@ -397,6 +425,7 @@ export function HerdrTerminalPane({
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       resizeObserver?.disconnect();
       skinObserver?.disconnect();
+      linkProviderSub.dispose();
       selectionSub.dispose();
       dataSub.dispose();
       wsRef.current?.close();

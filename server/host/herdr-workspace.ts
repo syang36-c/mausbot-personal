@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
 import { spawn as spawnChild } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join as winJoin } from "node:path";
@@ -19,10 +19,21 @@ import {
   type HerdrDirectoryResponse, type HerdrFileContentResponse, type HerdrFileEntry,
   type HerdrGitChange, type HerdrGitChangeStatus, type HerdrGitDiffResponse, type HerdrGitStatusResponse,
   type HerdrPaneNode, type HerdrProjectContextResponse, type HerdrProjectSkillInfo, type HerdrRawFileResponse,
+  type HerdrResolveFileRequest, type HerdrResolveFileResponse,
   type HerdrRevealResponse, type HerdrSpace, type HerdrTab, type HerdrUpdateSpaceRequest, type HerdrWorkspaceSnapshot,
 } from "../../shared/herdr-workspace-types.ts";
 import type { HerdrClient } from "./herdr-client.ts";
 import { discoverHerdrEndpoint, ensureHerdrDaemon, type HerdrEndpoint } from "./herdr-daemon.ts";
+import {
+  mapWorkspacePathToHostFs,
+  mimeTypeForPath,
+  readDirectHostFileContent,
+  resolveNormalizedTarget,
+  resolveWorkspaceFileReference,
+  revealHostPathInExplorer,
+} from "./herdr-fs-resolve.ts";
+
+export { mapWorkspacePathToHostFs, mimeTypeForPath };
 
 interface RawDocNode {
   id?: string; type?: string; size?: { weight?: number; px?: number };
@@ -40,6 +51,7 @@ interface GitPlaceCacheEntry {
 export interface HerdrWorkspaceHostDeps {
   herdrClient: Pick<HerdrClient, "listAgents" | "listMachines" | "spawn" | "closeAgent" | "endpoint">;
   rpcCall?: <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<T>;
+  spawnExplorerImpl?: typeof spawnChild;
   gitCacheTtlMs?: number;
   now?: () => number;
 }
@@ -51,6 +63,7 @@ export interface HerdrWorkspaceHost {
   deleteSpace(spaceId: string, options?: { closeTerminals?: boolean }): Promise<{ ok: boolean; removed: string }>;
   createWorktreeSpace(request: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult>;
   listDirectory(options: { machine?: string; cwd: string; path?: string; includeHidden?: boolean }): Promise<HerdrDirectoryResponse>;
+  resolveFile(request: HerdrResolveFileRequest): Promise<HerdrResolveFileResponse>;
   readFileContent(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
   readRawFile(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrRawFileResponse>;
   revealInExplorer(options: { machine?: string; cwd: string; path?: string }): Promise<HerdrRevealResponse>;
@@ -167,96 +180,6 @@ function repoLeafFromCommonDir(commonDir: string): string {
 
 function slugifyBranch(branch: string): string {
   return branch.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "") || `branch-${randomBytes(4).toString("hex")}`;
-}
-
-
-const MIME_BY_EXT: Readonly<Record<string, string>> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  svg: "image/svg+xml",
-  bmp: "image/bmp",
-  ico: "image/x-icon",
-  avif: "image/avif",
-  pdf: "application/pdf",
-  mp4: "video/mp4",
-  webm: "video/webm",
-  mov: "video/quicktime",
-  mp3: "audio/mpeg",
-  wav: "audio/wav",
-  ogg: "audio/ogg",
-  m4a: "audio/mp4",
-  flac: "audio/flac",
-  json: "application/json; charset=utf-8",
-  csv: "text/csv; charset=utf-8",
-  tsv: "text/tab-separated-values; charset=utf-8",
-  ipynb: "application/x-ipynb+json; charset=utf-8",
-  html: "text/html; charset=utf-8",
-  htm: "text/html; charset=utf-8",
-  md: "text/markdown; charset=utf-8",
-  mdx: "text/markdown; charset=utf-8",
-  markdown: "text/markdown; charset=utf-8",
-  txt: "text/plain; charset=utf-8",
-};
-
-export function mimeTypeForPath(filePath: string): string {
-  const ext = filePath.split(".").pop()?.trim().toLowerCase() ?? "";
-  return MIME_BY_EXT[ext] ?? "application/octet-stream";
-}
-
-let cachedWslDistroUnc: string | null = null;
-function detectWslDistroUncRoot(): string | null {
-  if (process.platform !== "win32") return null;
-  if (cachedWslDistroUnc) return cachedWslDistroUnc;
-  const preferred = "\\\\wsl.localhost\\Ubuntu-24.04";
-  if (existsSync(preferred)) {
-    cachedWslDistroUnc = preferred;
-    return preferred;
-  }
-  try {
-    const entries = readdirSync("\\\\wsl.localhost");
-    const match = entries.find((d) => !d.toLowerCase().startsWith("docker-desktop"));
-    if (match) {
-      cachedWslDistroUnc = `\\\\wsl.localhost\\${match}`;
-      return cachedWslDistroUnc;
-    }
-  } catch {
-    // ignore
-  }
-  return preferred;
-}
-
-export function mapWorkspacePathToHostFs(machine: string, targetPath: string): string | null {
-  const m = machine.trim().toLowerCase();
-  if (process.platform === "win32") {
-    if (!m || m === "win32" || m === "local") return targetPath.replace(/\//g, "\\");
-    if (m === "wsl") {
-      const mntMatch = /^\/mnt\/([a-zA-Z])(\/.*)?$/.exec(targetPath);
-      if (mntMatch) {
-        const drive = mntMatch[1]!.toUpperCase();
-        const rest = (mntMatch[2] || "\\").replace(/\//g, "\\");
-        return `${drive}:${rest}`;
-      }
-      if (targetPath.startsWith("/")) {
-        const uncRoot = detectWslDistroUncRoot();
-        return uncRoot ? `${uncRoot}${targetPath.replace(/\//g, "\\")}` : null;
-      }
-    }
-    return null;
-  }
-  // Running inside Linux/WSL directly
-  if (m === "wsl" || m === "local" || !m) {
-    if (targetPath.startsWith("/")) return targetPath;
-  }
-  if (m === "win32") {
-    const winDrive = /^([a-zA-Z]):[\\/](.*)$/.exec(targetPath);
-    if (winDrive) {
-      return `/mnt/${winDrive[1]!.toLowerCase()}/${winDrive[2]!.replace(/\\/g, "/")}`;
-    }
-  }
-  return null;
 }
 
 function parseSkillFrontmatter(raw: string, fallbackName: string): HerdrProjectSkillInfo {
@@ -586,76 +509,92 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       return { cwd: resolvedCwd, path: rel, entries, ...(rawEntries.length > 500 ? { truncated: true } : {}) };
     },
 
+    async resolveFile(request): Promise<HerdrResolveFileResponse> {
+      return resolveWorkspaceFileReference(request, { resolveMachineCwd });
+    },
+
     async readFileContent(options): Promise<HerdrFileContentResponse> {
-      const machine = (options.machine || "wsl").trim(), isWinTarget = machine === "win32" || machine === "local";
       const maxBytes = Math.max(1024, Math.min(MAX_PREVIEW_BYTES, options.maxBytes ?? MAX_PREVIEW_BYTES));
-      const resolvedCwd = options.cwd ? await resolveMachineCwd(machine, options.cwd) : undefined;
-      const cleanRel = resolvedCwd ? stripCwdPrefix(options.path, options.cwd, resolvedCwd, isWinTarget) : await resolveMachineCwd(machine, options.path);
-      const sep = isWinTarget ? "\\" : "/";
-      const absolutePath = resolvedCwd ? (cleanRel ? `${resolvedCwd.replace(/[\\/]+$/, "")}${sep}${cleanRel.replace(/\//g, sep)}` : resolvedCwd) : cleanRel;
-      const mimeType = mimeTypeForPath(cleanRel || absolutePath);
-      const hostFsPath = mapWorkspacePathToHostFs(machine, absolutePath);
+      const target = await resolveNormalizedTarget({
+        path: options.path,
+        cwd: options.cwd,
+        machine: options.machine,
+        resolveMachineCwd,
+      });
+      const shownPath = target.outsideCwd ? target.absolutePath : (target.relPath || target.absolutePath);
+      if (target.hostFsPath) {
+        const direct = await readDirectHostFileContent(target.hostFsPath, {
+          path: shownPath,
+          relativePath: target.relPath || shownPath,
+          absolutePath: target.absolutePath,
+          maxBytes,
+        });
+        if (direct) return direct;
+      }
+
+      const mimeType = mimeTypeForPath(shownPath || target.absolutePath);
       const statSize = async (): Promise<number> => {
-        if (hostFsPath) {
-          try { return (await stat(hostFsPath)).size; } catch { /* ignore */ }
+        if (target.hostFsPath) {
+          try { return (await stat(target.hostFsPath)).size; } catch { /* ignore */ }
         }
         return 0;
       };
-      const on = machineToOn(machine);
+      const on = machineToOn(target.machine);
+      const rpcPath = target.outsideCwd ? target.absolutePath : target.relPath;
+      const rpcCwd = target.outsideCwd ? undefined : (target.resolvedCwd || undefined);
       try {
-        const res = await rpcCall<{ text: string; lines: number }>("file.read", { path: cleanRel, ...(resolvedCwd ? { cwd: resolvedCwd } : {}), ...(on ? { on } : {}), limit: 4000 }, 10_000);
+        const res = await rpcCall<{ text: string; lines: number }>("file.read", { path: rpcPath, ...(rpcCwd ? { cwd: rpcCwd } : {}), ...(on ? { on } : {}), limit: 4000 }, 10_000);
         const text = res.text ?? "";
         if (text.includes("\0")) {
-          return { path: cleanRel, relativePath: cleanRel, absolutePath, mimeType, content: "", size: await statSize(), binary: true, truncated: false };
+          return { path: shownPath, relativePath: target.relPath || shownPath, absolutePath: target.absolutePath, mimeType, content: "", size: await statSize(), binary: true, truncated: false };
         }
         const rawBytes = Buffer.byteLength(text, "utf8"), truncated = rawBytes > maxBytes;
         const content = truncated ? Buffer.from(text, "utf8").subarray(0, maxBytes).toString("utf8") : text;
-        return { path: cleanRel, relativePath: cleanRel, absolutePath, mimeType, content, size: rawBytes, binary: false, truncated };
+        return { path: shownPath, relativePath: target.relPath || shownPath, absolutePath: target.absolutePath, mimeType, content, size: rawBytes, binary: false, truncated };
       } catch (err) {
         if ((err as { kind?: string }).kind === "not_text") {
-          return { path: cleanRel, relativePath: cleanRel, absolutePath, mimeType, content: "", size: await statSize(), binary: true, truncated: false };
+          return { path: shownPath, relativePath: target.relPath || shownPath, absolutePath: target.absolutePath, mimeType, content: "", size: await statSize(), binary: true, truncated: false };
         }
         throw err;
       }
     },
 
     async readRawFile(options): Promise<HerdrRawFileResponse> {
-      const machine = (options.machine || "wsl").trim(), maxBytes = options.maxBytes ?? 30 * 1024 * 1024;
-      const isWinTarget = machine === "win32" || machine === "local";
-      const resolvedCwd = options.cwd ? await resolveMachineCwd(machine, options.cwd) : "";
-      const cleanRel = resolvedCwd ? stripCwdPrefix(options.path, options.cwd, resolvedCwd, isWinTarget) : await resolveMachineCwd(machine, options.path);
-      if (!cleanRel) throw new Error("File path is required.");
-      const sep = isWinTarget ? "\\" : "/";
-      const absolutePath = resolvedCwd ? `${resolvedCwd.replace(/[\\/]+$/, "")}${sep}${cleanRel.replace(/\//g, sep)}` : cleanRel;
-      const fileName = cleanRel.split(/[\\/]/).pop() || "file";
+      const maxBytes = options.maxBytes ?? 30 * 1024 * 1024;
+      const target = await resolveNormalizedTarget({
+        path: options.path,
+        cwd: options.cwd,
+        machine: options.machine,
+        resolveMachineCwd,
+      });
+      if (!target.absolutePath) throw new Error("File path is required.");
+      const fileName = target.absolutePath.split(/[\\/]/).pop() || "file";
       const mimeType = mimeTypeForPath(fileName);
-      const hostFsPath = mapWorkspacePathToHostFs(machine, absolutePath);
-      if (hostFsPath) {
-        const info = await stat(hostFsPath);
-        if (info.isDirectory()) throw new Error("Cannot stream a directory.");
-        const buf = await readFile(hostFsPath);
-        const slice = buf.byteLength > maxBytes ? buf.subarray(0, maxBytes) : buf;
-        return { buffer: slice, mimeType, size: info.size, fileName };
+      if (target.hostFsPath) {
+        const info = await stat(target.hostFsPath).catch(() => null);
+        if (info) {
+          if (info.isDirectory()) throw Object.assign(new Error("Cannot stream a directory."), { status: 400 });
+          const buf = await readFile(target.hostFsPath);
+          const slice = buf.byteLength > maxBytes ? buf.subarray(0, maxBytes) : buf;
+          return { buffer: slice, mimeType, size: info.size, fileName };
+        }
       }
-      const b64Res = await execCmd(machine, "sh", ["-c", 'head -c "$2" "$1" | base64', "sh", absolutePath, String(maxBytes)], resolvedCwd || "/", 20);
+      const b64Res = await execCmd(target.machine, "sh", ["-c", 'head -c "$2" "$1" | base64', "sh", target.absolutePath, String(maxBytes)], target.resolvedCwd || "/", 20);
       if (b64Res.code !== 0) throw new Error(b64Res.stderr.trim() || "Failed to read raw file.");
       const buf = Buffer.from(b64Res.stdout.replace(/\s+/g, ""), "base64");
       return { buffer: buf, mimeType, size: buf.byteLength, fileName };
     },
 
     async revealInExplorer(options): Promise<HerdrRevealResponse> {
-      const machine = (options.machine || "wsl").trim(), isWinTarget = machine === "win32" || machine === "local";
-      const resolvedCwd = await resolveMachineCwd(machine, options.cwd);
-      const cleanRel = options.path?.trim() ? stripCwdPrefix(options.path, options.cwd, resolvedCwd, isWinTarget) : "";
-      const sep = isWinTarget ? "\\" : "/";
-      const targetFull = cleanRel ? `${resolvedCwd.replace(/[\\/]+$/, "")}${sep}${cleanRel.replace(/\//g, sep)}` : resolvedCwd;
-      const winPath = mapWorkspacePathToHostFs(machine, targetFull) ?? targetFull;
-      if (process.platform === "win32") {
-        const args = cleanRel ? [`/select,${winPath}`] : [winPath];
-        const child = spawnChild("explorer.exe", args, { detached: true, stdio: "ignore", windowsHide: false });
-        child.unref();
-      }
-      return { ok: true, revealedPath: winPath };
+      const hasExplicitSubpath = Boolean(options.path && options.path.trim());
+      const target = await resolveNormalizedTarget({
+        path: hasExplicitSubpath ? options.path : options.cwd,
+        cwd: hasExplicitSubpath ? options.cwd : undefined,
+        machine: options.machine,
+        resolveMachineCwd,
+      });
+      const winPath = target.hostFsPath ?? target.absolutePath;
+      return revealHostPathInExplorer(winPath, deps.spawnExplorerImpl);
     },
 
     async inspectProjectContext(options): Promise<HerdrProjectContextResponse> {

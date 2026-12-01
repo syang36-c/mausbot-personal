@@ -26,6 +26,9 @@ export interface ExternalAgentSubtask {
 export interface ExternalAgentToolCall {
   name: string;
   detail?: string;
+  filePath?: string;
+  startLine?: number;
+  endLine?: number;
 }
 
 export interface ExternalAgentStep {

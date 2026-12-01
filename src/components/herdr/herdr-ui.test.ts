@@ -39,7 +39,13 @@ import {
   mergeToolCallAndResultDetail,
   UnifiedTranscriptView,
 } from "./UnifiedTranscriptView";
-import { resolveStoreFallbackPollMs } from "@/lib/external-agents-store";
+import {
+  extractTerminalFileLinks,
+  looksLikeFileReference,
+  WorkspaceFileContext,
+} from "./UniversalFilePreview";
+import { ChatMarkdown } from "../ChatMarkdown";
+import { filterWorkspaceSidebarAgents, resolveStoreFallbackPollMs } from "@/lib/external-agents-store";
 import { resolveDetailScreenPollMs } from "../ExternalAgentCenterView";
 
 function renderWithStore(node: ReactElement): string {
@@ -502,68 +508,14 @@ describe("AgentAtelierPage and AtelierSceneArt", () => {
   ];
 
   const studioAgents: ExternalAgentRecord[] = [
-    {
-      id: "agy:mvp",
-      source: "agy-desktop",
-      machine: "win32",
-      program: "agy",
-      title: "重构分子轨道可视化管线",
-      attention: "working",
-      cwd: "C:\\Users\\admin\\分子计算",
-      tokensUsed: 551_200,
-      updatedAt: "2026-11-28T06:50:00Z",
-      canSend: true,
-      canKeys: false,
-      canInterrupt: true,
-    },
-    {
-      id: "codex:blocked",
-      source: "codex-standalone",
-      machine: "wsl",
-      program: "codex",
-      title: "确认数据库迁移脚本",
-      attention: "blocked",
-      cwd: "/home/yangshuo/project/StoraGent",
-      tokensUsed: 84_000,
-      updatedAt: "2026-11-28T06:48:00Z",
-      canSend: true,
-      canKeys: true,
-      canInterrupt: true,
-    },
-    {
-      id: "claude:lounge",
-      source: "claude-standalone",
-      machine: "wsl",
-      program: "claude",
-      title: "编写压测报告归档",
-      attention: "done",
-      cwd: "/home/yangshuo/project/OpenMontage",
-      tokensUsed: 19_400,
-      updatedAt: "2026-11-28T06:30:00Z",
-      canSend: true,
-      canKeys: false,
-      canInterrupt: false,
-    },
+    { id: "agy:mvp", source: "agy-desktop", machine: "win32", program: "agy", title: "重构分子轨道可视化管线", attention: "working", cwd: "C:\\Users\\admin\\分子计算", tokensUsed: 551_200, updatedAt: "2026-11-28T06:50:00Z", canSend: true, canKeys: false, canInterrupt: true },
+    { id: "codex:blocked", source: "codex-standalone", machine: "wsl", program: "codex", title: "确认数据库迁移脚本", attention: "blocked", cwd: "/home/yangshuo/project/StoraGent", tokensUsed: 84_000, updatedAt: "2026-11-28T06:48:00Z", canSend: true, canKeys: true, canInterrupt: true },
+    { id: "claude:lounge", source: "claude-standalone", machine: "wsl", program: "claude", title: "编写压测报告归档", attention: "done", cwd: "/home/yangshuo/project/OpenMontage", tokensUsed: 19_400, updatedAt: "2026-11-28T06:30:00Z", canSend: true, canKeys: false, canInterrupt: false },
   ];
 
   const sampleBots = [
-    {
-      id: "bot-chief",
-      name: "MausBot",
-      color: "teal",
-      threadId: "t-chief",
-      chiefOfStaff: true,
-      busy: true,
-      messages: [],
-    },
-    {
-      id: "bot-writer",
-      name: "专利助手",
-      color: "orange",
-      threadId: "t-writer",
-      busy: false,
-      messages: [],
-    },
+    { id: "bot-chief", name: "MausBot", color: "teal", threadId: "t-chief", chiefOfStaff: true, busy: true, messages: [] },
+    { id: "bot-writer", name: "专利助手", color: "orange", threadId: "t-writer", busy: false, messages: [] },
   ] as never[];
 
   it("builds unified desk and espresso lounge roster, resolves atmospheres, and renders night/rain scenes without emoji", () => {
@@ -961,6 +913,62 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
         "终端命令 | Typecheck: pnpm typecheck · 退出码 1",
         "退出规划 | 提交方案审批",
       ]);
+      expect(richGroup.steps[0]?.filePath).toBe("SKILL.md");
+      expect(richGroup.steps[1]?.filePath).toBe("agy-desktop.ts");
     }
+  });
+
+  it("Wave 10: retains done/unreadDone & blocked AGY sessions in workspace, detects WSL/Windows/relative file references, and renders Ctrl+Click file chips & links", () => {
+    // 1. Workspace retention for unread completion ("done" / unreadDone: true) & blocked AGY sessions
+    const candidates: ExternalAgentRecord[] = [
+      { id: "agy:done-unread", source: "agy-desktop", machine: "win32", program: "agy", title: "Swarm Workflow For Mec", attention: "done", unreadDone: true, cwd: "C:\\Users\\admin\\自动化实验室", updatedAt: "2026-12-01T01:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
+      { id: "agy:blocked", source: "agy-desktop", machine: "win32", program: "agy", title: "等待确认方案", attention: "blocked", cwd: "C:\\Users\\admin\\自动化实验室", updatedAt: "2026-12-01T01:02:00Z", canSend: true, canKeys: false, canInterrupt: true },
+      { id: "agy:cold-idle", source: "agy-desktop", machine: "win32", program: "agy", title: "历史已读会话", attention: "idle", unreadDone: false, cwd: "C:\\Users\\admin\\专利处理", updatedAt: "2026-11-25T01:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
+    ];
+    const retained = filterWorkspaceSidebarAgents(candidates, [], null);
+    expect(retained.map((a) => a.id)).toEqual(["agy:done-unread", "agy:blocked"]);
+
+    const sessionsWithUnreadHtml = renderWithStore(
+      createElement(SidebarExternalSessions, {
+        density: "comfortable",
+        query: "",
+        mode: "sessions",
+        agentsOverride: [candidates[0]!],
+        spacesOverride: [],
+      }),
+    );
+    expect(sessionsWithUnreadHtml).toContain("自动化实验室");
+    expect(sessionsWithUnreadHtml).toContain("bg-accent");
+
+    // 2. looksLikeFileReference & terminal line scanner across WSL, Windows, UNC, file://, and bare/relative filenames
+    for (const valid of [
+      "/home/yangshuo/project/StoraGent/README.md", "/tmp/openmausbot-clipboard/paste-1.png", "/mnt/c/Users/admin/notes.md",
+      "~/project/spec.md", "C:\\Users\\admin\\project\\SKILL.md", "\\\\wsl.localhost\\Ubuntu-24.04\\home\\yangshuo\\a.py",
+      "file:///C:/Users/admin/SKILL.md#L1-L50", "SKILL.md", "narrative-rules.md", "project_ledger.py",
+      "anti_ai_lexicon.json", "co-creation-qa-p1.md", "src/foo.tsx:42", "diagram.png", "model.step",
+    ]) {
+      expect(looksLikeFileReference(valid), valid).toBe(true);
+    }
+    for (const invalid of ["https://bot.zhigroup.net/pair", "http://127.0.0.1:8799", "--list", "-rf", "0.1.181", "v0.1.181", "ask_question", "pnpm test", "stages/01..05"]) {
+      expect(looksLikeFileReference(invalid), invalid).toBe(false);
+    }
+
+    const termLinks = extractTerminalFileLinks("Edited /home/yangshuo/project/src/app.tsx:28 and `SKILL.md` (0.1.181).");
+    expect(termLinks.map((m) => m.text)).toEqual(["/home/yangshuo/project/src/app.tsx:28", "SKILL.md"]);
+
+    // 3. ChatMarkdown inline file code chips + workspace file:/// links
+    const mdHtml = renderWithStore(
+      createElement(
+        WorkspaceFileContext.Provider,
+        { value: { enabled: true, cwd: "/home/yangshuo/project/StoraGent", machine: "wsl" } },
+        createElement(ChatMarkdown, {
+          text: "请检查 `project_ledger.py`、`narrative-rules.md` 与 [SKILL.md](file:///home/yangshuo/project/StoraGent/SKILL.md#L1-L50)（版本 `0.1.181`）。",
+        }),
+      ),
+    );
+    expect(mdHtml).toContain('data-file-chip="project_ledger.py"');
+    expect(mdHtml).toContain('data-file-chip="narrative-rules.md"');
+    expect(mdHtml).not.toContain('data-file-chip="0.1.181"');
+    expect(mdHtml).toContain('data-workspace-file-link="/home/yangshuo/project/StoraGent/SKILL.md"');
   });
 });

@@ -47,6 +47,8 @@ import type {
   HerdrUpdateSpaceRequest,
   HerdrProjectContextResponse,
   HerdrRawFileResponse,
+  HerdrResolveFileRequest,
+  HerdrResolveFileResponse,
   HerdrRevealResponse,
   HerdrWorkspaceSnapshot,
 } from "../../shared/herdr-workspace-types.ts";
@@ -76,6 +78,7 @@ export interface ExternalAgentsRouteHost {
   deleteSpace?(spaceId: string, opts?: { closeTerminals?: boolean }): Promise<{ ok: boolean; removed?: string }>;
   createWorktreeSpace?(req: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult>;
   listDirectory?(opts: { machine?: string; cwd: string; path?: string; includeHidden?: boolean }): Promise<HerdrDirectoryResponse>;
+  resolveFile?(req: HerdrResolveFileRequest): Promise<HerdrResolveFileResponse>;
   readFileContent?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
   readRawFile?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrRawFileResponse>;
   revealInExplorer?(opts: { machine?: string; cwd: string; path?: string }): Promise<HerdrRevealResponse>;
@@ -161,6 +164,12 @@ const pasteImageSchema = z.object({
   mimeType: z.string().min(1).max(120),
   dataBase64: z.string().min(1).max(22_000_000),
   fileName: z.string().max(240).optional(),
+}).strict();
+
+const resolveFileSchema = z.object({
+  rawRef: z.string().min(1).max(2_048),
+  cwd: z.string().max(1_024).optional(),
+  machine: z.string().max(120).optional(),
 }).strict();
 
 function decodeAgentId(raw: string): string | null {
@@ -299,6 +308,15 @@ export function createExternalAgentsRoutes(
       }
 
       // Files Explorer & Git Changes Inspector endpoints
+      if (path === "/api/external-agents/fs/resolve" && method === "POST") {
+        if (req.headers.origin && !isSameOrigin(req)) {
+          return json(res, 403, { error: "Forbidden cross-origin request." });
+        }
+        if (!host.resolveFile) return json(res, 501, { error: "File resolver unavailable." });
+        const parsed = resolveFileSchema.safeParse((await readBody(req)) ?? {});
+        if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid fs/resolve request." });
+        return json(res, 200, await host.resolveFile(parsed.data));
+      }
       if (path === "/api/external-agents/fs/tree" && method === "GET") {
         if (!host.listDirectory) return json(res, 501, { error: "File explorer unavailable." });
         const machine = url.searchParams.get("machine") || undefined;

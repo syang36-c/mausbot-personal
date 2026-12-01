@@ -6,6 +6,7 @@ import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } fr
 import { HerdrSplitStage } from "@/components/herdr/HerdrSplitStage";
 import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
+import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
 import { clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
@@ -146,6 +147,33 @@ export function ExternalAgentCenterView({
     () => (activeDocId ? visibleDocs.find((d) => d.id === activeDocId) ?? null : null),
     [visibleDocs, activeDocId],
   );
+  const handleOpenWorkbenchDoc = useCallback((doc: WorkspaceDocItem) => {
+    setOpenDocs((prev) => {
+      const idx = prev.findIndex((d) => d.id === doc.id);
+      return idx === -1 ? [...prev, doc] : prev.map((d, i) => (i === idx ? doc : d));
+    });
+    setActiveDocId(doc.id);
+  }, []);
+  const workspaceFileCtx = useMemo(
+    () => ({ enabled: true, cwd: effectiveCwd, machine: effectiveMachine, onOpenInWorkbench: handleOpenWorkbenchDoc }),
+    [effectiveCwd, effectiveMachine, handleOpenWorkbenchDoc],
+  );
+  useEffect(() => {
+    if (!activeAgent || (!activeAgent.unreadDone && activeAgent.attention !== "done")) return;
+    const targetId = activeAgent.id;
+    const targetTurn = activeAgent.turn;
+    const timer = setTimeout(() => {
+      upsertExternalAgentSnapshot({
+        ...activeAgent,
+        unreadDone: false,
+        attention: activeAgent.attention === "done" ? "idle" : activeAgent.attention,
+      });
+      void api(`/api/external-agents/${encodeURIComponent(targetId)}/seen`, {
+        method: "POST", background: true, body: JSON.stringify(typeof targetTurn === "number" ? { seenTurn: targetTurn } : {}),
+      }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [activeAgent]);
   const handleOpenFileDoc = useCallback(
     (entry: HerdrFileEntry) => {
       if (entry.isDir || !effectiveCwd) return;
@@ -626,6 +654,7 @@ export function ExternalAgentCenterView({
           : shortenedCwd
         : null;
     return (
+      <WorkspaceFileContext.Provider value={workspaceFileCtx}>
       <main data-herdr-workspace="" className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink">
         <HerdrWorkspaceHeader
           activeSpace={activeSpace}
@@ -787,6 +816,7 @@ export function ExternalAgentCenterView({
           <div className="hidden shrink-0 font-mono text-[10.5px] sm:block">Ctrl+Shift+D/E split · Ctrl+Shift+Z zoom</div>
         </footer>
       </main>
+      </WorkspaceFileContext.Provider>
     );
   }
 
@@ -804,30 +834,22 @@ export function ExternalAgentCenterView({
   const display = formatAgentDisplay(activeAgent, advanced);
   const agentDetail = detailsById[activeAgent.id];
   return (
+    <WorkspaceFileContext.Provider value={workspaceFileCtx}>
     <main data-unified-external-chat="" className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink">
       <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-edge bg-app px-4">
         <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-x-auto [scrollbar-width:none]">
           {onOpenDrawer && (
-            <button
-              type="button"
-              aria-label={t("app.openBotList")}
-              onClick={onOpenDrawer}
-              className="flex size-8 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink md:hidden"
-            >
+            <button type="button" aria-label={t("app.openBotList")} onClick={onOpenDrawer} className="flex size-8 shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink md:hidden">
               <Menu size={18} aria-hidden="true" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setActiveDocId(null)}
-            className="flex min-w-0 items-center gap-2.5 text-start outline-none"
-          >
+          <button type="button" onClick={() => setActiveDocId(null)} className="flex min-w-0 items-center gap-2.5 text-start outline-none">
             <AgentBrandIcon program={activeAgent.program} source={activeAgent.source} size={18} className="shrink-0" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 dir="auto" className="truncate text-[15px] font-semibold leading-5 text-ink">{display.title}</h1>
-                {(activeAgent.attention === "working" || activeAgent.attention === "blocked" || activeAgent.attention === "error" || Boolean(activeAgent.unreadDone)) && (
-                  <AgentStatusRing attention={activeAgent.attention} unreadDone={activeAgent.unreadDone} size={14} />
+                {(activeAgent.attention === "working" || activeAgent.attention === "blocked" || activeAgent.attention === "error" || activeAgent.attention === "done" || Boolean(activeAgent.unreadDone)) && (
+                  <AgentStatusRing attention={activeAgent.attention} unreadDone={Boolean(activeAgent.unreadDone) || activeAgent.attention === "done"} size={14} />
                 )}
               </div>
               {display.subtitle && <p dir="auto" className="truncate text-[11.5px] leading-4 text-ink-tertiary">{display.subtitle}</p>}
@@ -836,12 +858,7 @@ export function ExternalAgentCenterView({
 
           {visibleDocs.length > 0 && (
             <div role="tablist" aria-label={display.title} className="ms-2 flex items-center gap-1">
-              <WorkspaceDocTabPills
-                docs={visibleDocs}
-                activeDocId={activeDoc?.id ?? null}
-                onSelectDoc={setActiveDocId}
-                onCloseDoc={handleCloseDoc}
-              />
+              <WorkspaceDocTabPills docs={visibleDocs} activeDocId={activeDoc?.id ?? null} onSelectDoc={setActiveDocId} onCloseDoc={handleCloseDoc} />
             </div>
           )}
         </div>
@@ -849,60 +866,33 @@ export function ExternalAgentCenterView({
         <div className="flex shrink-0 items-center gap-1.5">
           {effectiveCwd && (
             <>
-              <button type="button" aria-pressed={inspectorMode === "files"} onClick={() => setInspectorMode((m) => (m === "files" ? null : "files"))} className={cn(
-                  "flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors",
-                  inspectorMode === "files" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
-                )}
-              >
+              <button type="button" aria-pressed={inspectorMode === "files"} onClick={() => setInspectorMode((m) => (m === "files" ? null : "files"))} className={cn("flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors", inspectorMode === "files" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink")}>
                 <FolderTree size={13} aria-hidden="true" />
                 <span className="hidden sm:inline">{t("externalAgents.herdr.files")}</span>
               </button>
-
-              <button type="button" aria-pressed={inspectorMode === "changes"} onClick={() => setInspectorMode((m) => (m === "changes" ? null : "changes"))} className={cn(
-                  "flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors",
-                  inspectorMode === "changes" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
-                )}
-              >
+              <button type="button" aria-pressed={inspectorMode === "changes"} onClick={() => setInspectorMode((m) => (m === "changes" ? null : "changes"))} className={cn("flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors", inspectorMode === "changes" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink")}>
                 <GitBranch size={13} aria-hidden="true" />
                 <span className="hidden sm:inline">{t("externalAgents.herdr.changes")}</span>
               </button>
             </>
           )}
 
-          <button
-            type="button"
-            disabled={adopting}
-            onClick={() => void handleAdopt()}
-            className="flex h-7.5 items-center gap-1.5 rounded-lg border border-hairline bg-card px-2.5 text-[12px] font-medium text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50"
-          >
+          <button type="button" disabled={adopting} onClick={() => void handleAdopt()} className="flex h-7.5 items-center gap-1.5 rounded-lg border border-hairline bg-card px-2.5 text-[12px] font-medium text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50">
             {adoptedFlash ? <Check size={13} aria-hidden="true" /> : <MessageSquarePlus size={13} aria-hidden="true" />}
             <span>{adoptedFlash ? t("externalAgents.openedInChat") : t("externalAgents.openInChat")}</span>
           </button>
 
-          <button type="button" onClick={() => void fetchAgentDetail(activeAgent.id)} title={t("externalAgents.refresh")} aria-label={t("externalAgents.refresh")} className="flex size-7.5 items-center justify-center rounded-lg text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
-          >
+          <button type="button" onClick={() => void fetchAgentDetail(activeAgent.id)} title={t("externalAgents.refresh")} aria-label={t("externalAgents.refresh")} className="flex size-7.5 items-center justify-center rounded-lg text-ink-tertiary transition-colors hover:bg-raised hover:text-ink">
             <RefreshCw size={14} aria-hidden="true" />
           </button>
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div
-          className={cn(
-            "flex min-h-0 min-w-0 overflow-hidden",
-            activeDoc && !splitDocBeside
-              ? "hidden"
-              : activeDoc && splitDocBeside
-                ? "w-1/2 shrink-0"
-                : "flex-1",
-          )}
-        >
+        <div className={cn("flex min-h-0 min-w-0 overflow-hidden", activeDoc && !splitDocBeside ? "hidden" : activeDoc && splitDocBeside ? "w-1/2 shrink-0" : "flex-1")}>
           <UnifiedTranscriptView
-            agent={activeAgent}
-            steps={agentDetail?.steps ?? []}
-            screenText={agentDetail?.screenText}
-            busyAction={busyActionAgentId === activeAgent.id ? "send" : null}
-            bubbleColor={chiefBot?.color}
+            agent={activeAgent} steps={agentDetail?.steps ?? []} screenText={agentDetail?.screenText}
+            busyAction={busyActionAgentId === activeAgent.id ? "send" : null} bubbleColor={chiefBot?.color}
             onSendMessage={(text, opts) => handleSendMessage(activeAgent.id, text, opts)}
             onSendKeys={(keys) => handleSendKeys(activeAgent.id, keys)}
             onInterrupt={() => handleInterrupt(activeAgent.id)}
@@ -911,37 +901,22 @@ export function ExternalAgentCenterView({
         </div>
 
         {activeDoc && (
-          <div
-            className={cn(
-              "flex min-h-0 min-w-0 flex-col overflow-hidden",
-              splitDocBeside ? "w-1/2 shrink-0 border-s border-edge" : "flex-1",
-            )}
-          >
-            <HerdrDocumentViewer
-              doc={activeDoc}
-              splitBeside={splitDocBeside}
-              onToggleSplitBeside={() => setSplitDocBeside((v) => !v)}
-              onClose={() => handleCloseDoc(activeDoc.id)}
-            />
+          <div className={cn("flex min-h-0 min-w-0 flex-col overflow-hidden", splitDocBeside ? "w-1/2 shrink-0 border-s border-edge" : "flex-1")}>
+            <HerdrDocumentViewer doc={activeDoc} splitBeside={splitDocBeside} onToggleSplitBeside={() => setSplitDocBeside((v) => !v)} onClose={() => handleCloseDoc(activeDoc.id)} />
           </div>
         )}
 
         {inspectorMode && effectiveCwd && (
           <HerdrSideInspector
-            mode={inspectorMode}
-            cwd={effectiveCwd}
-            spaceName={display.title}
-            machine={effectiveMachine}
+            mode={inspectorMode} cwd={effectiveCwd} spaceName={display.title} machine={effectiveMachine}
             activeFilePath={activeDoc?.kind === "file" ? activeDoc.path : null}
             activeDiffPath={activeDoc?.kind === "diff" ? activeDoc.path : null}
-            onOpenFile={handleOpenFileDoc}
-            onOpenDiff={handleOpenDiffDoc}
-            onModeChange={setInspectorMode}
-            onClose={() => setInspectorMode(null)}
-            onCreateWorktree={handleCreateWorktree}
+            onOpenFile={handleOpenFileDoc} onOpenDiff={handleOpenDiffDoc}
+            onModeChange={setInspectorMode} onClose={() => setInspectorMode(null)} onCreateWorktree={handleCreateWorktree}
           />
         )}
       </div>
     </main>
+    </WorkspaceFileContext.Provider>
   );
 }

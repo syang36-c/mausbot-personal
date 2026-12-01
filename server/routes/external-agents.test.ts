@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -560,6 +560,188 @@ describe("createExternalAgentsHost integration", () => {
         body: JSON.stringify({ mimeType: "image/png", dataBase64: pngBytes.toString("base64"), fileName: "../bad.png" }),
       });
       expect(travRes.status).toBe(400);
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("persists AGY unread-done seen state across POST /seen and resolves/previews/reveals files across directories", async () => {
+    const dataDir = makeTempDir("omb-ext-seen-");
+    const projectDir = makeTempDir("omb-proj-root-");
+    const outsideDir = makeTempDir("omb-outside-root-");
+    mkdirSync(join(projectDir, "stages"), { recursive: true });
+    const stageFile = join(projectDir, "stages", "narrative-rules.md");
+    const outsideFile = join(outsideDir, "EXPLORER_GAPS_REPORT.md");
+    writeFileSync(stageFile, "# Narrative Rules\nLine 2\n", "utf8");
+    writeFileSync(outsideFile, "# Outside Report\nVerified\n", "utf8");
+
+    const recentIso = new Date().toISOString();
+    const recentTurn = Math.floor(Date.parse(recentIso) / 1000);
+    const agyRecentDone: ExternalAgentRecord = {
+      id: "agy-desktop:conv-recent-done",
+      source: "agy-desktop",
+      machine: "win32",
+      program: "agy",
+      title: "Swarm Workflow For Mec",
+      attention: "idle",
+      turn: recentTurn,
+      sessionId: "conv-recent-done",
+      updatedAt: recentIso,
+      canSend: true,
+      canKeys: false,
+      canInterrupt: false,
+    };
+    const agyOldHistorical: ExternalAgentRecord = {
+      id: "agy-desktop:conv-old-hist",
+      source: "agy-desktop",
+      machine: "win32",
+      program: "agy",
+      title: "Old Historical Thread",
+      attention: "idle",
+      turn: 1700000000,
+      sessionId: "conv-old-hist",
+      updatedAt: "2026-11-20T00:00:00.000Z",
+      canSend: true,
+      canKeys: false,
+      canInterrupt: false,
+    };
+
+    const herdr = {
+      start: vi.fn(async () => {}),
+      stop: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+      isConnected: () => true,
+      endpoint: () => null,
+      getAgents: () => [],
+      listAgents: vi.fn(async () => []),
+      getAgent: () => null,
+      getDetail: vi.fn(async () => null),
+      readScreen: vi.fn(),
+      send: vi.fn(),
+      sendKeys: vi.fn(),
+      interrupt: vi.fn(),
+      markSeen: vi.fn(),
+      spawn: vi.fn(),
+      subscribe: () => () => {},
+    } as unknown as HerdrClient;
+
+    const agy = {
+      discoverHub: vi.fn(async () => null),
+      listAgents: vi.fn(async () => ({ connected: true, agents: [agyRecentDone, agyOldHistorical] })),
+      getConversation: vi.fn(async (id: string) => (id.includes("conv-recent-done") ? agyRecentDone : agyOldHistorical)),
+      getDetail: vi.fn(async (id: string) => (id.includes("conv-recent-done") ? { agent: agyRecentDone, steps: [] } : null)),
+      readSteps: vi.fn(),
+      correlateWslCliSession: vi.fn(async () => null),
+      createConversation: vi.fn(),
+      sendMessage: vi.fn(),
+      interrupt: vi.fn(),
+      invalidateCache: vi.fn(),
+      close: vi.fn(async () => {}),
+    } as unknown as AgyDesktopAdapter;
+
+    const sessions = {
+      listAgents: vi.fn(async () => []),
+      listClaudeAgents: vi.fn(async () => []),
+      listCodexAgents: vi.fn(async () => []),
+      getDetail: vi.fn(async () => null),
+      readClaudeSteps: vi.fn(),
+      readCodexSteps: vi.fn(),
+      correlateTerminal: vi.fn(async () => null),
+      sendMessage: vi.fn(),
+      interrupt: vi.fn(),
+    } as unknown as ClaudeCodexSessionsAdapter;
+
+    const spawnedExplorerCalls: Array<{ cmd: string; args: readonly string[]; opts: unknown }> = [];
+    const { createHerdrWorkspaceHost } = await import("../host/herdr-workspace.ts");
+    const workspace = createHerdrWorkspaceHost({
+      herdrClient: herdr,
+      spawnExplorerImpl: ((cmd: string, args: readonly string[], opts: unknown) => {
+        spawnedExplorerCalls.push({ cmd, args, opts });
+        return { unref: () => {} };
+      }) as unknown as typeof import("node:child_process").spawn,
+    });
+
+    const events: ExternalAgentUpdatedEvent[] = [];
+    const host = createExternalAgentsHost({
+      herdr,
+      workspace,
+      agy,
+      sessions,
+      dataDir,
+      pollMs: 0,
+      onBroadcast: (ev) => events.push(ev),
+    });
+
+    const routes = [createExternalAgentsRoutes(host)];
+    const server = createServer(async (req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const auth: RequestAuth = { kind: "loopback", scopes: ["admin", "client"] } as RequestAuth;
+      const handled = await dispatchRoutes(routes, { req, res, url, path: url.pathname, method: req.method ?? "GET", auth, json, readBody });
+      if (!handled) json(res, 404, { error: "not found" });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    try {
+      // 1. Recent (<12h) AGY completion starts as attention="done" + unreadDone=true, while >12h historical is seeded as idle!
+      const initial = (await (await fetch(`${base}/api/external-agents`)).json()) as { agents: ExternalAgentRecord[] };
+      const recent = initial.agents.find((a) => a.id === agyRecentDone.id);
+      const old = initial.agents.find((a) => a.id === agyOldHistorical.id);
+      expect(recent).toMatchObject({ attention: "done", unreadDone: true, turn: recentTurn });
+      expect(old).toMatchObject({ attention: "idle", unreadDone: false });
+
+      // 2. POST /seen clears unreadDone -> false & attention -> "idle", persists seen-external-agents.json, and broadcasts update!
+      const seenRes = await fetch(`${base}/api/external-agents/${encodeURIComponent(agyRecentDone.id)}/seen`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ seenTurn: recentTurn }),
+      });
+      expect(seenRes.status).toBe(200);
+      expect(events.some((e) => e.agent?.id === agyRecentDone.id && e.agent.attention === "idle" && e.agent.unreadDone === false)).toBe(true);
+
+      const afterSeen = (await (await fetch(`${base}/api/external-agents`)).json()) as { agents: ExternalAgentRecord[] };
+      expect(afterSeen.agents.find((a) => a.id === agyRecentDone.id)).toMatchObject({ attention: "idle", unreadDone: false });
+
+      // 3. POST /fs/resolve finds bare filename inside nested subfolder + parses #L2-L5
+      const resolveBare = await fetch(`${base}/api/external-agents/fs/resolve`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ rawRef: "narrative-rules.md#L2-L5", cwd: projectDir }),
+      });
+      expect(resolveBare.status).toBe(200);
+      const resolvedBareJson = await resolveBare.json();
+      expect(resolvedBareJson).toMatchObject({
+        ok: true,
+        found: true,
+        isDir: false,
+        path: "stages/narrative-rules.md",
+        title: "narrative-rules.md",
+        line: 2,
+        endLine: 5,
+      });
+
+      // 4. GET /fs/file previews arbitrary valid file OUTSIDE cwd without throwing traversal error!
+      const outsidePreviewRes = await fetch(
+        `${base}/api/external-agents/fs/file?cwd=${encodeURIComponent(projectDir)}&path=${encodeURIComponent(outsideFile)}`,
+      );
+      expect(outsidePreviewRes.status).toBe(200);
+      const outsidePreview = (await outsidePreviewRes.json()) as { content: string };
+      expect(outsidePreview.content).toContain("# Outside Report");
+
+      // 5. POST /fs/reveal on Windows passes /select,"<path>" with windowsVerbatimArguments: true
+      const revealRes = await fetch(`${base}/api/external-agents/fs/reveal`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cwd: projectDir, path: outsideFile }),
+      });
+      expect(revealRes.status).toBe(200);
+      if (process.platform === "win32") {
+        expect(spawnedExplorerCalls).toHaveLength(1);
+        expect(spawnedExplorerCalls[0]?.cmd).toBe("explorer.exe");
+        expect(spawnedExplorerCalls[0]?.args[0]).toMatch(/^\/select,".+EXPLORER_GAPS_REPORT\.md"$/);
+        expect((spawnedExplorerCalls[0]?.opts as { windowsVerbatimArguments?: boolean })?.windowsVerbatimArguments).toBe(true);
+      }
     } finally {
       await host.close();
     }
