@@ -1,33 +1,16 @@
-import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 
 type Identity = { email: string; method: "login" } | undefined;
-const identities = new Map<string, { fingerprint: string; expires: number; result: Promise<Identity> }>();
 
-/** The pinned runtime's file stores refresh credentials, not the account email; the native CLI's stores an access token
- * and no OAuth client, so it is read only while that token is fresh (the CLI refreshes it itself). Resolve display
- * identity through Google only; never expose or rewrite tokens. */
+/** The email the native CLI saved beside its sign-in (`id_token_email`), read from the file alone. Antigravity's terms
+ * (antigravity.google/terms §6a) forbid using its OAuth tokens outside the official runtime, so no token leaves the file. */
 export async function antigravityAccount(tokenPath: string): Promise<Identity> {
   try {
     const info = await stat(tokenPath);
     if (!info.isFile() || info.size > 1024 * 1024) return undefined;
-    const raw = await readFile(tokenPath, "utf8");
-    const fingerprint = createHash("sha256").update(raw).digest("hex");
-    const cached = identities.get(tokenPath);
-    if (cached?.fingerprint === fingerprint && cached.expires > Date.now()) return cached.result;
-    const credentials = JSON.parse(raw);
-    const cliAccess = antigravityCliAccessToken(credentials);
-    if (!cliAccess && (!credentials || !["client_id", "client_secret", "refresh_token"].every((key) => typeof credentials[key] === "string" && credentials[key].length > 0))) return undefined;
-    const entry = { fingerprint, expires: Date.now() + 60_000, result: Promise.resolve<Identity>(undefined) };
-    entry.result = lookup(cliAccess ? { accessToken: cliAccess.accessToken } : credentials).then((account) => {
-      if (account) entry.expires = Date.now() + 60 * 60_000;
-      return account;
-    });
-    if (identities.size >= 128) identities.delete(identities.keys().next().value!);
-    identities.set(tokenPath, entry);
-    return entry.result;
+    const email = (JSON.parse(await readFile(tokenPath, "utf8")) as { id_token_email?: unknown } | null)?.id_token_email;
+    return typeof email === "string" && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? { email, method: "login" } : undefined;
   } catch {
-    identities.delete(tokenPath);
     return undefined;
   }
 }
@@ -61,22 +44,4 @@ export async function refreshAntigravityAccess(
   const token = await response.json() as { access_token?: unknown; expires_in?: unknown };
   if (typeof token.access_token !== "string" || !token.access_token) return undefined;
   return { accessToken: token.access_token, expiresInSeconds: typeof token.expires_in === "number" && token.expires_in > 0 ? token.expires_in : null };
-}
-
-async function lookup(credentials: AntigravityStoredSignIn | { accessToken: string }): Promise<Identity> {
-  try {
-    const signal = AbortSignal.timeout(3_000);
-    const access = "accessToken" in credentials ? credentials : await refreshAntigravityAccess(credentials, signal);
-    if (!access) return undefined;
-    const identity = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-      headers: { Authorization: `Bearer ${access.accessToken}` }, redirect: "error", signal,
-    });
-    if (!identity.ok) return undefined;
-    const user = await identity.json() as { email?: unknown };
-    if (typeof user.email !== "string" || user.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email)) return undefined;
-    return { email: user.email, method: "login" };
-  } catch {
-    // Identity lookup failure must not mark a working engine as signed out.
-    return undefined;
-  }
 }

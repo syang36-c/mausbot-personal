@@ -272,16 +272,16 @@ describe("Antigravity subscription limits", () => {
   it("re-reads changed credentials and asks for access again after the sign-in was removed", async () => {
     const { deps, requests, writeToken, tokenPath } = fixture();
     const refreshes = () => requests.filter((request) => request.url.endsWith("/token")).length;
-    expect(await antigravityPlanUsage("instance", deps, tokenPath)).not.toBeNull();
+    expect(await antigravityPlanUsage("instance", deps, tokenPath, true)).not.toBeNull();
     writeToken("refresh-b");
-    expect(await antigravityPlanUsage("instance", deps, tokenPath)).not.toBeNull();
+    expect(await antigravityPlanUsage("instance", deps, tokenPath, true)).not.toBeNull();
     expect(refreshes()).toBe(2);
     rmSync(tokenPath);
     const before = requests.length;
-    expect(await antigravityPlanUsage("instance", deps, tokenPath)).toBeNull();
+    expect(await antigravityPlanUsage("instance", deps, tokenPath, true)).toBeNull();
     expect(requests).toHaveLength(before);
     writeToken("refresh-b");
-    await antigravityPlanUsage("instance", deps, tokenPath);
+    await antigravityPlanUsage("instance", deps, tokenPath, true);
     expect(refreshes()).toBe(3);
   });
 
@@ -353,7 +353,7 @@ describe("the Antigravity row of the usage report", () => {
   ] as Array<[string, FixtureOptions, number]>)("is no row at all, and says nothing, when %s", async (_name, options, calls) => {
     const { deps, requests, tokenPath } = fixture(options);
     const warn = vi.spyOn(console, "warn"), error = vi.spyOn(console, "error"), log = vi.spyOn(console, "log");
-    expect(await antigravityPlanUsage("instance", deps, tokenPath)).toBeNull();
+    expect(await antigravityPlanUsage("instance", deps, tokenPath, true)).toBeNull();
     expect(requests).toHaveLength(calls);
     for (const spy of [warn, error, log]) expect(spy).not.toHaveBeenCalled();
   });
@@ -365,7 +365,7 @@ describe("the Antigravity row of the usage report", () => {
   ])("gives up on the whole read after one deadline when %s never answers", async (_name, hangs) => {
     const { deps, tokenPath } = fixture({ hangs });
     const started = Date.now();
-    const usage = await antigravityPlanUsage("instance", { ...deps, timeoutMs: 300 }, tokenPath);
+    const usage = await antigravityPlanUsage("instance", { ...deps, timeoutMs: 300 }, tokenPath, true);
     expect(Date.now() - started).toBeLessThan(2_000);
     if (hangs[0] === "daily-cloudcode-pa.googleapis.com") expect(usage).not.toBeNull();
     else expect(usage).toBeNull();
@@ -373,16 +373,16 @@ describe("the Antigravity row of the usage report", () => {
 
   it("does not ask Google again for a sign-in it refused until a quarter of an hour has passed or the sign-in changed", async () => {
     const { deps, requests, tokenPath, writeToken, advance } = fixture({ tokenStatus: 401 });
-    for (let read = 0; read < 3; read += 1) expect(await antigravityPlanUsage("instance", deps, tokenPath)).toBeNull();
+    for (let read = 0; read < 3; read += 1) expect(await antigravityPlanUsage("instance", deps, tokenPath, true)).toBeNull();
     expect(requests).toHaveLength(1);
     advance(15 * 60_000 - 1);
-    await antigravityPlanUsage("instance", deps, tokenPath);
+    await antigravityPlanUsage("instance", deps, tokenPath, true);
     expect(requests).toHaveLength(1);
     advance(1);
-    await antigravityPlanUsage("instance", deps, tokenPath);
+    await antigravityPlanUsage("instance", deps, tokenPath, true);
     expect(requests).toHaveLength(2);
     writeToken("refresh-b");
-    await antigravityPlanUsage("instance", deps, tokenPath);
+    await antigravityPlanUsage("instance", deps, tokenPath, true);
     expect(requests).toHaveLength(3);
   });
 
@@ -394,21 +394,20 @@ describe("the Antigravity row of the usage report", () => {
 
   it("never returns the sign-in, the access token or the account", async () => {
     const { deps, tokenPath } = fixture();
-    expect(JSON.stringify(await antigravityPlanUsage("instance", deps, tokenPath))).not.toMatch(/client-secret|client-id|refresh-a|access-token|project-id/);
+    expect(JSON.stringify(await antigravityPlanUsage("instance", deps, tokenPath, true))).not.toMatch(/client-secret|client-id|refresh-a|access-token|project-id/);
   });
 
-  it("joins the report beside the other engines, and is left out when it cannot be read", async () => {
+  it("is left out of the report, and asks Google nothing, even with a stored sign-in", async () => {
     const instanceId = "antigravity-usage-row";
     const accounts = planAccountsFromInstances({ [instanceId]: { driver: "antigravityAgent", displayName: "", enabled: true, config: { cli: "agy_acp_server" }, environment: {} } } as never);
     expect(accounts).toEqual([{ id: instanceId, name: "Antigravity", driver: "antigravity", environment: {}, antigravityCli: "agy_acp_server" }]);
-    const { deps } = fixture();
+    const { deps, requests } = fixture();
     const credentials = { read: () => { throw new Error("the report's own credential reader is not used for Antigravity"); } };
-    expect((await fetchPlanUsage(accounts, { ...deps, credentials })).providers).toEqual([]);
     const tokenPath = antigravityTokenPath(instanceId);
     mkdirSync(join(tokenPath, ".."), { recursive: true });
     writeFileSync(tokenPath, JSON.stringify({ client_id: "client-id", client_secret: "client-secret", refresh_token: "refresh-a", project_id: "project-id" }));
-    const report = await fetchPlanUsage(accounts, { ...deps, credentials });
-    expect(report.providers).toMatchObject([{ id: instanceId, name: "Antigravity", driver: "antigravity", ok: true, error: null, fiveHour: { available: true }, weekly: { available: true } }]);
-    expect(JSON.stringify(report)).not.toMatch(/client-secret|refresh-a|access-token/);
+    expect((await fetchPlanUsage(accounts, { ...deps, credentials })).providers).toEqual([]);
+    expect(requests).toEqual([]);
   });
+
 });

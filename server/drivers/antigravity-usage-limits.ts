@@ -19,7 +19,7 @@ import { antigravityQuotaFamily } from "./antigravity-turn-outcome.ts";
 import { readNativeAccessToken } from "./antigravity-native-sign-in.ts";
 
 /** Whether Antigravity accounts are asked for their limits at all. Off, they have no row in the usage report. */
-export const ANTIGRAVITY_USAGE_LIMITS = true;
+export const ANTIGRAVITY_USAGE_LIMITS = false;
 
 /** Whether an instance with this CLI path runs the native CLI, or would once installed. Its limits come from the sign-in
  * that CLI keeps: a token file left from the pinned runtime must not stand for its account. */

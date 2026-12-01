@@ -79,7 +79,7 @@ describe("a native-CLI account's limits", () => {
   it("are Google's quota summary for the CLI's access token, asked without a project and without refreshing", async () => {
     const { requests, deps } = fixture();
     const readAccessToken = vi.fn(async () => "native-access");
-    const usage = await antigravityNativePlanUsage("native", { HOME: "/Users/person" }, deps, readAccessToken);
+    const usage = await antigravityNativePlanUsage("native", { HOME: "/Users/person" }, deps, readAccessToken, true);
     expect(usage).toMatchObject({ fiveHour: { available: true, usedPercent: 25 }, weekly: { available: true, usedPercent: 50 } });
     expect(readAccessToken).toHaveBeenCalledWith("native", expect.objectContaining({ HOME: "/Users/person" }), NOW);
     expect(requests.map((request) => new URL(request.url).pathname)).toEqual(["/v1internal:retrieveUserQuotaSummary", "/v1internal:retrieveUserQuotaSummary"]);
