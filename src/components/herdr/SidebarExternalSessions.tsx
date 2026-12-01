@@ -1,17 +1,18 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot as BotIcon,
+  Check,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
   Folder,
   FolderOpen,
+  Plug,
   Plus,
 } from "lucide-react";
 import { AgentBrandIcon, AgentStatusRing } from "@/components/herdr/AgentBrandIcon";
 import {
   groupSessionsByProjectFolder,
-  type ExternalDockTab,
   type ProjectSessionFolderGroup,
 } from "@/components/herdr/ExternalSessionsSideDock";
 import { rowSelectedSurface } from "@/components/SidebarRowMarkers";
@@ -25,11 +26,9 @@ import {
   projectFolderForAgent,
   resolveSpaceForAgent,
   selectWorkspaceSpace,
-  setExternalDockTab,
-  shortenAgentHomePath,
   statusLabelForAgent,
+  updateExternalDesktopProviders,
   useExternalAgentsStore,
-  useExternalDockTab,
   useSelectedExternalAgentId,
   type SidebarWorkspaceMode,
 } from "@/lib/external-agents-store";
@@ -37,8 +36,10 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import type { ExternalAgentRecord } from "../../../shared/external-agents";
+import type { ExternalAgentRecord, ExternalDesktopProvidersConfig } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
+
+type SessionSourceFilter = "agy" | "codex" | "claude";
 
 function compactTokenLabel(tokens: number | undefined): string | null {
   if (typeof tokens !== "number" || tokens <= 0) return null;
@@ -57,6 +58,7 @@ export interface SidebarExternalSessionsProps {
   onOpened?: () => void;
   agentsOverride?: readonly ExternalAgentRecord[];
   spacesOverride?: readonly HerdrSpace[];
+  providersOverride?: ExternalDesktopProvidersConfig;
 }
 
 export function SidebarExternalSessions({
@@ -66,51 +68,85 @@ export function SidebarExternalSessions({
   onOpened,
   agentsOverride,
   spacesOverride,
+  providersOverride,
 }: SidebarExternalSessionsProps) {
   const advanced = useAdvancedMode();
   const storeSnapshot = useExternalAgentsStore();
   const agents = agentsOverride ?? storeSnapshot.agents;
   const spaces = spacesOverride ?? storeSnapshot.spaces;
-  const activeTab = useExternalDockTab();
+  const providers = providersOverride ?? storeSnapshot.providers;
   const selectedAgentId = useSelectedExternalAgentId();
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
 
-  // Progressive disclosure: ALL folders default to collapsed (false) unless explicitly opened or searched
-  const [expandedByTab, setExpandedByTab] = useState<Record<string, Record<string, boolean>>>({});
+  const [sourceFilter, setSourceFilter] = useState<SessionSourceFilter>("agy");
+  const [expandedBySource, setExpandedBySource] = useState<Record<string, Record<string, boolean>>>({});
+  const [providersMenuOpen, setProvidersMenuOpen] = useState(false);
+  const [savingProvider, setSavingProvider] = useState<keyof ExternalDesktopProvidersConfig | null>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!providersMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setProvidersMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setProvidersMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [providersMenuOpen]);
 
   const normalizedQuery = query.trim().toLowerCase();
   const isSearchMode = Boolean(normalizedQuery);
   const visible = mode === "sessions" || isSearchMode;
 
-  const activelyRunning = useMemo(
-    () => agents.filter((a) => a.attention === "blocked" || a.attention === "working").sort(compareExternalAgents),
-    [agents],
-  );
-  const blockedRunning = useMemo(() => activelyRunning.filter((a) => a.attention === "blocked"), [activelyRunning]);
-  const workingRunning = useMemo(() => activelyRunning.filter((a) => a.attention === "working"), [activelyRunning]);
   const agyConversations = useMemo(
-    () => agents.filter((a) => a.source === "agy-desktop").sort(compareExternalAgents),
-    [agents],
+    () => (providers.agyDesktop ? agents.filter((a) => a.source === "agy-desktop").sort(compareExternalAgents) : []),
+    [agents, providers.agyDesktop],
   );
-  const cliSessions = useMemo(
-    () => agents.filter((a) => a.source === "codex-standalone" || a.source === "claude-standalone").sort(compareExternalAgents),
-    [agents],
+  const codexConversations = useMemo(
+    () => (providers.codexDesktop ? agents.filter((a) => a.source === "codex-standalone").sort(compareExternalAgents) : []),
+    [agents, providers.codexDesktop],
   );
+  const claudeConversations = useMemo(
+    () => (providers.claudeDesktop ? agents.filter((a) => a.source === "claude-standalone").sort(compareExternalAgents) : []),
+    [agents, providers.claudeDesktop],
+  );
+
+  const enabledSources = useMemo(() => {
+    const items: Array<{ id: SessionSourceFilter; label: string; program: string; count: number }> = [];
+    if (providers.agyDesktop) items.push({ id: "agy", label: "AGY", program: "agy", count: agyConversations.length });
+    if (providers.codexDesktop) items.push({ id: "codex", label: "Codex", program: "codex", count: codexConversations.length });
+    if (providers.claudeDesktop) items.push({ id: "claude", label: "Claude", program: "claude", count: claudeConversations.length });
+    return items;
+  }, [agyConversations.length, claudeConversations.length, codexConversations.length, providers.agyDesktop, providers.claudeDesktop, providers.codexDesktop]);
+
+  const activeSource: SessionSourceFilter = enabledSources.some((s) => s.id === sourceFilter)
+    ? sourceFilter
+    : (enabledSources[0]?.id ?? "agy");
 
   const folderSourceAgents = useMemo(() => {
     if (isSearchMode) {
-      return [...agyConversations, ...cliSessions].filter((agent) => {
+      return [...agyConversations, ...codexConversations, ...claudeConversations].filter((agent) => {
         const folder = resolveSpaceForAgent(agent, spaces)?.name || projectFolderForAgent(agent) || "";
         return `${agent.title} ${folder} ${agent.cwd ?? ""} ${agent.program}`.toLowerCase().includes(normalizedQuery);
       });
     }
-    return activeTab === "agy" ? agyConversations : cliSessions;
-  }, [activeTab, agyConversations, cliSessions, isSearchMode, normalizedQuery, spaces]);
+    if (activeSource === "codex") return codexConversations;
+    if (activeSource === "claude") return claudeConversations;
+    return agyConversations;
+  }, [activeSource, agyConversations, claudeConversations, codexConversations, isSearchMode, normalizedQuery, spaces]);
 
   const folderGroups = useMemo(
-    () => (!isSearchMode && activeTab === "running" ? [] : groupSessionsByProjectFolder(folderSourceAgents, spaces)),
-    [activeTab, folderSourceAgents, isSearchMode, spaces],
+    () => groupSessionsByProjectFolder(folderSourceAgents, spaces),
+    [folderSourceAgents, spaces],
   );
 
   if (!visible) return null;
@@ -129,7 +165,9 @@ export function SidebarExternalSessions({
   };
 
   if (density === "icons") {
-    const iconItems = (activelyRunning.length > 0 ? activelyRunning : [...agyConversations, ...cliSessions]).slice(0, 6);
+    const connectedAll = [...agyConversations, ...codexConversations, ...claudeConversations];
+    const activelyRunning = connectedAll.filter((a) => a.attention === "blocked" || a.attention === "working");
+    const iconItems = (activelyRunning.length > 0 ? activelyRunning : connectedAll).slice(0, 6);
     return (
       <div className="flex flex-col items-center gap-1.5 pt-2">
         {iconItems.map((agent) => {
@@ -160,270 +198,309 @@ export function SidebarExternalSessions({
 
   const isFolderExpanded = (group: ProjectSessionFolderGroup): boolean => {
     if (isSearchMode) return true;
-    return Boolean(expandedByTab[activeTab]?.[group.key]);
+    return Boolean(expandedBySource[activeSource]?.[group.key]);
   };
 
   const anyExpanded = folderGroups.some((g) => isFolderExpanded(g));
   const handleToggleFolder = (key: string, currentlyExpanded: boolean) => {
-    setExpandedByTab((prev) => ({
+    setExpandedBySource((prev) => ({
       ...prev,
-      [activeTab]: { ...prev[activeTab], [key]: !currentlyExpanded },
+      [activeSource]: { ...prev[activeSource], [key]: !currentlyExpanded },
     }));
   };
   const handleToggleAllFolders = () => {
     const nextState = !anyExpanded;
     const nextMap: Record<string, boolean> = {};
     for (const group of folderGroups) nextMap[group.key] = nextState;
-    setExpandedByTab((prev) => ({ ...prev, [activeTab]: nextMap }));
+    setExpandedBySource((prev) => ({ ...prev, [activeSource]: nextMap }));
   };
 
-  const renderRunningRow = (agent: ExternalAgentRecord, highlightBlocked: boolean) => {
-    const active = isChatView && selectedAgentId === agent.id;
-    const folderLabel = resolveSpaceForAgent(agent, spaces)?.name || projectFolderForAgent(agent) || shortenAgentHomePath(agent.cwd);
-    const metaParts = [
-      machineBadgeLabel(agent),
-      folderLabel,
-      statusLabelForAgent(agent.attention),
-      formatRelativeAge(agent.updatedAt),
-    ].filter(Boolean);
-
-    return (
-      <button
-        key={agent.id}
-        type="button"
-        onClick={() => handleOpenAgent(agent)}
-        className={cn(
-          "flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start transition-colors motion-reduce:transition-none",
-          SIMPLE_ROW_FOCUS,
-          highlightBlocked ? "bg-warning/10 ring-1 ring-warning/30 hover:bg-warning/15" : active ? rowSelectedSurface : "hover:bg-raised",
-        )}
-      >
-        <AgentBrandIcon program={agent.program} source={agent.source} size={15} className="shrink-0" />
-        <div className="min-w-0 flex-1">
-          <div dir="auto" className="truncate text-[13px] font-medium leading-[18px] text-ink">
-            {compactSidebarRowTitle(agent, folderLabel ?? null)}
-          </div>
-          <div className="truncate text-[11.5px] leading-4 text-ink-secondary tabular-nums">{metaParts.join(" · ")}</div>
-        </div>
-        <AgentStatusRing attention={agent.attention} unreadDone={agent.unreadDone} size={12} className="shrink-0" />
-      </button>
-    );
+  const handleToggleProvider = async (key: keyof ExternalDesktopProvidersConfig) => {
+    setSavingProvider(key);
+    try {
+      const nextVal = !providers[key];
+      await updateExternalDesktopProviders({ [key]: nextVal });
+      if (nextVal) {
+        if (key === "codexDesktop") setSourceFilter("codex");
+        if (key === "claudeDesktop") setSourceFilter("claude");
+        if (key === "agyDesktop") setSourceFilter("agy");
+      }
+    } finally {
+      setSavingProvider(null);
+    }
   };
 
-  const subTabs: ReadonlyArray<{ id: ExternalDockTab; label: string; count: number }> = [
-    { id: "agy", label: "AGY", count: agyConversations.length },
-    { id: "cli", label: "CLI", count: cliSessions.length },
-    { id: "running", label: "运行", count: activelyRunning.length },
+  const extraConnectedCount = Number(providers.codexDesktop) + Number(providers.claudeDesktop);
+  const showMultiSourcePills = enabledSources.length > 1;
+  const launchKind: "agy" | "codex" | "claude" = activeSource === "codex" ? "codex" : activeSource === "claude" ? "claude" : "agy";
+
+  const providerRows: ReadonlyArray<{
+    key: keyof ExternalDesktopProvidersConfig;
+    title: string;
+    subtitle: string;
+    program: string;
+    source: ExternalAgentRecord["source"];
+  }> = [
+    { key: "agyDesktop", title: "Antigravity (AGY)", subtitle: "桌面端对话与子代理任务", program: "agy", source: "agy-desktop" },
+    { key: "codexDesktop", title: "Codex Desktop", subtitle: "手动接入本地 Codex 历史会话", program: "codex", source: "codex-standalone" },
+    { key: "claudeDesktop", title: "Claude Code", subtitle: "手动接入本地 Claude 独立会话", program: "claude", source: "claude-standalone" },
   ];
 
   return (
     <div data-sidebar-external-sessions="" className="flex flex-col gap-1.5 pt-0.5">
       {!isSearchMode && (
-        <div className="flex items-center gap-1 px-1">
-          <div role="tablist" aria-label="外部会话分类" className="flex min-w-0 flex-1 items-center gap-0.5 rounded-lg border border-hairline/65 bg-raised/55 p-0.5">
-            {subTabs.map((tab) => {
-              const selected = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => setExternalDockTab(tab.id)}
-                  className={cn(
-                    "flex h-7 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[12px] transition-colors motion-reduce:transition-none",
-                    SIMPLE_ROW_FOCUS,
-                    selected ? "bg-card font-semibold text-ink shadow-2xs" : "font-medium text-ink-secondary hover:text-ink",
-                  )}
-                >
-                  {tab.id === "running" && tab.count > 0 && (
-                    <AgentStatusRing attention={blockedRunning.length > 0 ? "blocked" : "working"} size={10} />
-                  )}
-                  <span>{tab.label}</span>
-                  {tab.count > 0 && (
-                    <span className={cn("text-[11px] tabular-nums", selected ? "text-ink-secondary" : "text-ink-tertiary")}>
-                      {tab.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+        <div ref={popoverRef} className="relative flex items-center justify-between gap-1 px-1">
+          {showMultiSourcePills ? (
+            <div role="tablist" aria-label="已接入桌面端会话" className="flex min-w-0 flex-1 items-center gap-0.5 rounded-lg border border-hairline/65 bg-raised/55 p-0.5">
+              {enabledSources.map((src) => {
+                const selected = activeSource === src.id;
+                return (
+                  <button
+                    key={src.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setSourceFilter(src.id)}
+                    className={cn(
+                      "flex h-6.5 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[12px] transition-colors motion-reduce:transition-none",
+                      SIMPLE_ROW_FOCUS,
+                      selected ? "bg-card font-semibold text-ink shadow-2xs" : "font-medium text-ink-secondary hover:text-ink",
+                    )}
+                  >
+                    <span>{src.label}</span>
+                    {src.count > 0 && (
+                      <span className={cn("text-[11px] tabular-nums", selected ? "text-ink-secondary" : "text-ink-tertiary")}>
+                        {src.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 ps-1.5 text-[12.5px]">
+              <AgentBrandIcon program={enabledSources[0]?.program ?? "agy"} source="agy-desktop" size={14} className="shrink-0" />
+              <span className="truncate font-semibold text-ink">{enabledSources[0]?.label ?? "AGY"}</span>
+              {(enabledSources[0]?.count ?? 0) > 0 && (
+                <span className="text-[11.5px] font-normal text-ink-tertiary tabular-nums">
+                  {enabledSources[0]!.count}
+                </span>
+              )}
+            </div>
+          )}
 
-          {activeTab !== "running" && folderGroups.length > 0 && (
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
-              onClick={handleToggleAllFolders}
-              title={anyExpanded ? "折叠全部文件夹" : "展开全部文件夹"}
-              aria-label={anyExpanded ? "折叠全部文件夹" : "展开全部文件夹"}
+              data-testid="external-providers-trigger"
+              aria-expanded={providersMenuOpen}
+              aria-haspopup="dialog"
+              onClick={() => setProvidersMenuOpen((prev) => !prev)}
+              title="手动接入外部桌面端"
+              className={cn(
+                "inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[12px] font-medium transition-colors motion-reduce:transition-none",
+                SIMPLE_ROW_FOCUS,
+                providersMenuOpen
+                  ? "border-accent/40 bg-card text-ink"
+                  : "border-hairline/70 bg-raised/55 text-ink-secondary hover:bg-card hover:text-ink",
+              )}
+            >
+              <Plug size={12} aria-hidden="true" />
+              <span>接入</span>
+              {extraConnectedCount > 0 && (
+                <span className="text-[11px] text-accent-text tabular-nums">{extraConnectedCount + Number(providers.agyDesktop)}</span>
+              )}
+            </button>
+
+            {folderGroups.length > 0 && (
+              <button
+                type="button"
+                onClick={handleToggleAllFolders}
+                title={anyExpanded ? "折叠全部文件夹" : "展开全部文件夹"}
+                aria-label={anyExpanded ? "折叠全部文件夹" : "展开全部文件夹"}
+                className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg border border-hairline/70 bg-raised/55 text-ink-secondary transition-colors hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}
+              >
+                {anyExpanded ? <ChevronsDownUp size={13} aria-hidden="true" /> : <ChevronsUpDown size={13} aria-hidden="true" />}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => openNewProjectSessionDialog({ kind: launchKind })}
+              title="新建项目会话"
+              aria-label="新建项目会话"
               className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg border border-hairline/70 bg-raised/55 text-ink-secondary transition-colors hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}
             >
-              {anyExpanded ? <ChevronsDownUp size={13} aria-hidden="true" /> : <ChevronsUpDown size={13} aria-hidden="true" />}
+              <Plus size={14} aria-hidden="true" />
             </button>
-          )}
+          </div>
 
-          <button
-            type="button"
-            onClick={() => openNewProjectSessionDialog({ kind: activeTab === "cli" ? "codex" : "agy" })}
-            title="新建项目会话"
-            aria-label="新建项目会话"
-            className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg border border-hairline/70 bg-raised/55 text-ink-secondary transition-colors hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}
-          >
-            <Plus size={14} aria-hidden="true" />
-          </button>
+          {providersMenuOpen && (
+            <div
+              role="dialog"
+              aria-label="接入桌面端会话"
+              data-testid="external-providers-popover"
+              className="absolute inset-x-1 top-8.5 z-30 flex flex-col gap-1 rounded-xl border border-edge bg-card p-2 text-ink shadow-lg"
+            >
+              <div className="px-1.5 pt-0.5 pb-1 text-[11.5px] font-medium text-ink-secondary">
+                选择要接入侧边栏的桌面端来源
+              </div>
+              {providerRows.map((row) => {
+                const enabled = providers[row.key];
+                const busy = savingProvider === row.key;
+                return (
+                  <button
+                    key={row.key}
+                    type="button"
+                    data-provider-option={row.key}
+                    aria-pressed={enabled}
+                    disabled={busy}
+                    onClick={() => void handleToggleProvider(row.key)}
+                    className={cn(
+                      "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start transition-colors hover:bg-raised disabled:opacity-50",
+                      SIMPLE_ROW_FOCUS,
+                    )}
+                  >
+                    <AgentBrandIcon program={row.program} source={row.source} size={15} className="shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[12.5px] font-medium leading-4 text-ink">{row.title}</div>
+                      <div className="truncate text-[11px] leading-4 text-ink-tertiary">{row.subtitle}</div>
+                    </div>
+                    <span
+                      className={cn(
+                        "inline-flex h-5.5 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium",
+                        enabled ? "bg-accent/15 text-accent-text" : "bg-inset text-ink-tertiary",
+                      )}
+                    >
+                      {enabled && <Check size={11} aria-hidden="true" />}
+                      <span>{enabled ? "已接入" : "点击接入"}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      {!isSearchMode && activeTab === "running" ? (
-        <div data-testid="sidebar-sessions-running-list" className="flex flex-col gap-2 px-0.5 pt-0.5">
-          {activelyRunning.length === 0 ? (
-            <div className="px-3 py-6 text-center text-[12.5px] leading-5 text-ink-tertiary">
-              当前没有运行中的外部会话
-            </div>
-          ) : (
-            <>
-              {blockedRunning.length > 0 && (
-                <section aria-label="等待确认" className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between px-2 text-[11.5px] font-semibold text-warning">
-                    <span>等待确认</span>
-                    <span className="tabular-nums">{blockedRunning.length}</span>
-                  </div>
-                  {blockedRunning.map((agent) => renderRunningRow(agent, true))}
-                </section>
-              )}
-              {workingRunning.length > 0 && (
-                <section aria-label="工作中" className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between px-2 text-[11.5px] font-medium text-ink-secondary">
-                    <span>工作中</span>
-                    <span className="text-ink-tertiary tabular-nums">{workingRunning.length}</span>
-                  </div>
-                  {workingRunning.map((agent) => renderRunningRow(agent, false))}
-                </section>
-              )}
-            </>
-          )}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-0.5">
-          {isSearchMode && (
-            <div className="px-2.5 pt-1 text-[11px] font-medium tracking-wide text-ink-tertiary">
-              外部会话
-            </div>
-          )}
-          {folderGroups.length === 0 ? (
-            <div className="px-3 py-6 text-center text-[12.5px] text-ink-tertiary">
-              暂无发现的外部会话
-            </div>
-          ) : (
-            folderGroups.map((group) => {
-              const expanded = isFolderExpanded(group);
-              const launchKind = activeTab === "cli" ? "codex" : "agy";
-              return (
-                <section key={group.key} className="flex flex-col">
-                  <div className="group/folder relative flex h-8.5 items-center">
-                    <button
-                      type="button"
-                      aria-expanded={expanded}
-                      onClick={() => handleToggleFolder(group.key, expanded)}
-                      className={cn(
-                        "flex h-8.5 min-w-0 flex-1 items-center gap-1.5 rounded-lg ps-2 pe-8 text-start transition-colors hover:bg-raised",
-                        SIMPLE_ROW_FOCUS,
-                      )}
-                    >
-                      <ChevronRight
-                        size={12}
-                        aria-hidden="true"
-                        className={cn("shrink-0 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", expanded && "rotate-90 rtl:-rotate-90")}
-                      />
-                      {expanded ? (
-                        <FolderOpen size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-                      ) : (
-                        <Folder size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-                      )}
-                      <span dir="auto" className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
-                        {group.folderName}
-                      </span>
-                      {group.status.hasActiveRing && (
-                        <AgentStatusRing attention={group.status.attention} unreadDone={group.status.unreadDone} size={12} className="shrink-0" />
-                      )}
-                      <span className="rounded-full bg-raised px-1.5 py-0.5 text-[11px] font-medium leading-3.5 text-ink-tertiary tabular-nums">
-                        {group.agents.length}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openNewProjectSessionDialog({ kind: launchKind, cwd: group.cwd, machine: group.machine, name: group.folderName });
-                      }}
-                      title={`在 ${group.folderName} 中新建会话`}
-                      aria-label={`在 ${group.folderName} 中新建会话`}
-                      className="absolute end-1 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 touch:opacity-100"
-                    >
-                      <Plus size={13} aria-hidden="true" />
-                    </button>
-                  </div>
+      <div className="flex flex-col gap-0.5">
+        {isSearchMode && (
+          <div className="px-2.5 pt-1 text-[11px] font-medium tracking-wide text-ink-tertiary">
+            外部会话
+          </div>
+        )}
+        {folderGroups.length === 0 ? (
+          <div className="px-3 py-6 text-center text-[12.5px] text-ink-tertiary">
+            {enabledSources.length === 0 ? "点击右上角「接入」选择要连接的桌面端" : "暂无发现的外部会话"}
+          </div>
+        ) : (
+          folderGroups.map((group) => {
+            const expanded = isFolderExpanded(group);
+            return (
+              <section key={group.key} className="flex flex-col">
+                <div className="group/folder relative flex h-8.5 items-center">
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    onClick={() => handleToggleFolder(group.key, expanded)}
+                    className={cn(
+                      "flex h-8.5 min-w-0 flex-1 items-center gap-1.5 rounded-lg ps-2 pe-8 text-start transition-colors hover:bg-raised",
+                      SIMPLE_ROW_FOCUS,
+                    )}
+                  >
+                    <ChevronRight
+                      size={12}
+                      aria-hidden="true"
+                      className={cn("shrink-0 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", expanded && "rotate-90 rtl:-rotate-90")}
+                    />
+                    {expanded ? (
+                      <FolderOpen size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+                    ) : (
+                      <Folder size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+                    )}
+                    <span dir="auto" className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                      {group.folderName}
+                    </span>
+                    {group.status.hasActiveRing && (
+                      <AgentStatusRing attention={group.status.attention} unreadDone={group.status.unreadDone} size={12} className="shrink-0" />
+                    )}
+                    <span className="rounded-full bg-raised px-1.5 py-0.5 text-[11px] font-medium leading-3.5 text-ink-tertiary tabular-nums">
+                      {group.agents.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openNewProjectSessionDialog({ kind: launchKind, cwd: group.cwd, machine: group.machine, name: group.folderName });
+                    }}
+                    title={`在 ${group.folderName} 中新建会话`}
+                    aria-label={`在 ${group.folderName} 中新建会话`}
+                    className="absolute end-1 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+                  >
+                    <Plus size={13} aria-hidden="true" />
+                  </button>
+                </div>
 
-                  {expanded && (
-                    <div className="ms-2.5 mt-0.5 mb-1 flex flex-col gap-0.5 border-s border-hairline ps-1.5">
-                      {group.agents.map((agent) => {
-                        const active = isChatView && selectedAgentId === agent.id;
-                        const subParts = [
-                          activeTab === "cli" || isSearchMode ? machineBadgeLabel(agent) : null,
-                          statusLabelForAgent(agent.attention),
-                          formatRelativeAge(agent.updatedAt),
-                          advanced ? compactTokenLabel(agent.tokensUsed) : null,
-                        ].filter(Boolean);
-                        const bindCwd = agent.cwd ?? group.cwd;
-                        const showRing = agent.attention === "working" || agent.attention === "blocked" || agent.attention === "error" || Boolean(agent.unreadDone);
+                {expanded && (
+                  <div className="ms-2.5 mt-0.5 mb-1 flex flex-col gap-0.5 border-s border-hairline ps-1.5">
+                    {group.agents.map((agent) => {
+                      const active = isChatView && selectedAgentId === agent.id;
+                      const subParts = [
+                        activeSource !== "agy" || isSearchMode ? machineBadgeLabel(agent) : null,
+                        statusLabelForAgent(agent.attention),
+                        formatRelativeAge(agent.updatedAt),
+                        advanced ? compactTokenLabel(agent.tokensUsed) : null,
+                      ].filter(Boolean);
+                      const bindCwd = agent.cwd ?? group.cwd;
+                      const showRing = agent.attention === "working" || agent.attention === "blocked" || agent.attention === "error" || Boolean(agent.unreadDone);
 
-                        return (
-                          <div key={agent.id} className="group/row relative flex items-center">
+                      return (
+                        <div key={agent.id} className="group/row relative flex items-center">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAgent(agent)}
+                            className={cn(
+                              "flex min-h-10 w-full items-center gap-2 rounded-lg py-1.5 ps-2 pe-8 text-start transition-colors",
+                              SIMPLE_ROW_FOCUS,
+                              active ? rowSelectedSurface : "hover:bg-raised",
+                            )}
+                          >
+                            <AgentBrandIcon program={agent.program} source={agent.source} size={15} className="shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active ? "font-semibold text-ink" : "font-medium text-ink")}>
+                                {compactSidebarRowTitle(agent, group.folderName)}
+                              </div>
+                              <div className="truncate text-[11.5px] leading-4 text-ink-secondary tabular-nums">
+                                {subParts.join(" · ")}
+                              </div>
+                            </div>
+                            {showRing && <AgentStatusRing attention={agent.attention} unreadDone={agent.unreadDone} size={12} className="shrink-0" />}
+                          </button>
+                          {bindCwd && (
                             <button
                               type="button"
-                              onClick={() => handleOpenAgent(agent)}
-                              className={cn(
-                                "flex min-h-10 w-full items-center gap-2 rounded-lg py-1.5 ps-2 pe-8 text-start transition-colors",
-                                SIMPLE_ROW_FOCUS,
-                                active ? rowSelectedSurface : "hover:bg-raised",
-                              )}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openNewProjectSessionDialog({ kind: "bot", cwd: bindCwd, machine: agent.machine ?? group.machine, name: group.folderName });
+                              }}
+                              title="绑定为项目机器人"
+                              aria-label="绑定为项目机器人"
+                              className="absolute end-1 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 touch:opacity-100"
                             >
-                              <AgentBrandIcon program={agent.program} source={agent.source} size={15} className="shrink-0" />
-                              <div className="min-w-0 flex-1">
-                                <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active ? "font-semibold text-ink" : "font-medium text-ink")}>
-                                  {compactSidebarRowTitle(agent, group.folderName)}
-                                </div>
-                                <div className="truncate text-[11.5px] leading-4 text-ink-secondary tabular-nums">
-                                  {subParts.join(" · ")}
-                                </div>
-                              </div>
-                              {showRing && <AgentStatusRing attention={agent.attention} unreadDone={agent.unreadDone} size={12} className="shrink-0" />}
+                              <BotIcon size={13} aria-hidden="true" />
                             </button>
-                            {bindCwd && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openNewProjectSessionDialog({ kind: "bot", cwd: bindCwd, machine: agent.machine ?? group.machine, name: group.folderName });
-                                }}
-                                title="绑定为项目机器人"
-                                aria-label="绑定为项目机器人"
-                                className="absolute end-1 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 touch:opacity-100"
-                              >
-                                <BotIcon size={13} aria-hidden="true" />
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              );
-            })
-          )}
-        </div>
-      )}
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })
+        )}
+      </div>
     </div>
   );
 }

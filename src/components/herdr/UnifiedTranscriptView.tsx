@@ -34,12 +34,18 @@ const HOUSEKEEPING_TOOLS = new Set(["update_focus", "update_steps"]);
 const FRIENDLY_TOOL_NAMES: Record<string, string> = {
   search_web: "网页检索",
   read_file: "读取文件",
+  view_file: "读取文件",
   edit_file: "修改文件",
+  multi_edit: "修改文件",
   write_file: "写入文件",
   run_command: "终端命令",
+  grep_search: "代码搜索",
+  find_by_name: "查找文件",
+  list_dir: "浏览目录",
   invoke_subagent: "子代理",
   send_message: "智能体通信",
   swarm: "蜂群协作",
+  swarm_wait: "等待消息",
   post_message: "看板消息",
   read_board: "读取看板",
   search_marketplace: "插件检索",
@@ -52,10 +58,15 @@ function humanizeToolName(rawName: string): string {
   return FRIENDLY_TOOL_NAMES[key] || key;
 }
 
-function summarizeToolDetail(rawDetail: string): string {
-  const stripped = rawDetail
+function stripToolResultBoilerplate(rawDetail: string): string {
+  return rawDetail
     .replace(/(?:^|\r?\n)(?:tool\s+)?(?:Created|Completed)\s+At:\s*\d{4}-\d{2}-\d{2}T[^\r\n]*/gi, "")
+    .replace(/^The tool's output was truncated due to being too long\.[^\r\n]*(?:\r?\n+Here is a preview[^\r\n]*:)?/i, "")
     .trim();
+}
+
+function summarizeToolDetail(rawDetail: string): string {
+  const stripped = stripToolResultBoilerplate(rawDetail);
   if (!stripped || stripped === "OK") return "";
   const searchMatch = /^The search for\s+(['"`][\s\S]+?['"`])\s+returned the following summary:/i.exec(stripped);
   if (searchMatch) return searchMatch[1]!.replace(/\s+/g, " ").trim();
@@ -65,14 +76,68 @@ function summarizeToolDetail(rawDetail: string): string {
   return firstMeaningful.length > 140 ? `${firstMeaningful.slice(0, 139)}…` : firstMeaningful;
 }
 
+export function mergeToolCallAndResultDetail(
+  rawToolName: string,
+  callDetail: string,
+  rawResultText: string,
+): string {
+  const baseDetail = callDetail.trim();
+  if (!baseDetail) return summarizeToolDetail(rawResultText);
+
+  const stripped = stripToolResultBoilerplate(rawResultText);
+  const toolKey = rawToolName.trim();
+
+  if (toolKey === "read_file" || toolKey === "view_file") {
+    const reqRangeMatch = /^(.*?)\s*\(L(\d+-\d+)\)\s*$/i.exec(baseDetail);
+    const fileLabel = (reqRangeMatch ? reqRangeMatch[1]! : baseDetail).trim() || baseDetail;
+    const reqRange = reqRangeMatch?.[2];
+    const shownMatch = /(?:^|\r?\n)Showing lines\s+(\d+-\d+)\s+of\s+(\d+)/i.exec(stripped);
+    if (shownMatch) {
+      const range = shownMatch[1]!;
+      const total = shownMatch[2]!;
+      return range === `1-${total}` ? `${fileLabel} · L${range}` : `${fileLabel} · L${range} / ${total}`;
+    }
+    const binaryMatch = /^Showing binary file of type\s+(\S+)/i.exec(stripped);
+    if (binaryMatch) return `${fileLabel} · ${binaryMatch[1]}`;
+    if (/^Encountered error/i.test(stripped)) return `${fileLabel} · 读取失败`;
+    return reqRange ? `${fileLabel} · L${reqRange}` : fileLabel;
+  }
+
+  if (toolKey === "run_command") {
+    const exitMatch = /(?:^|\r?\n)Command exited with code\s+(-?\d+)/i.exec(stripped);
+    if (exitMatch) {
+      const code = exitMatch[1]!;
+      return code === "0" ? `${baseDetail} · 完成` : `${baseDetail} · 退出码 ${code}`;
+    }
+    if (/^Tool is running as a background task/i.test(stripped)) return `${baseDetail} · 后台运行中`;
+    if (/^Encountered error/i.test(stripped)) return `${baseDetail} · 执行失败`;
+    return baseDetail;
+  }
+
+  if (toolKey === "edit_file" || toolKey === "multi_edit" || toolKey === "write_file") {
+    const diffMatch = /\(([+-]\d+\/[+-]\d+)\s+lines\)/i.exec(stripped);
+    if (diffMatch) return `${baseDetail} · ${diffMatch[1]}`;
+    if (/^Encountered error/i.test(stripped)) return `${baseDetail} · 写入失败`;
+    return baseDetail;
+  }
+
+  return baseDetail;
+}
+
 export type UnifiedTranscriptBlock =
   | { kind: "user"; index: number; text: string; timestamp?: string }
   | { kind: "assistant"; index: number; text: string; timestamp?: string }
   | { kind: "activity_group"; startIndex: number; totalCount: number; toolsLabel: string; steps: Array<{ index: number; label: string; detail: string }> };
 
+interface PendingToolEntry {
+  rawName: string;
+  initialDetail: string;
+  stepItem: { index: number; label: string; detail: string };
+}
+
 export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]): UnifiedTranscriptBlock[] {
   const blocks: UnifiedTranscriptBlock[] = [];
-  let pendingToolQueue: string[] = [];
+  let pendingToolQueue: PendingToolEntry[] = [];
 
   const ensureActivityGroup = (index: number) => {
     const prev = blocks.at(-1);
@@ -86,6 +151,29 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
     };
     blocks.push(created);
     return created;
+  };
+
+  const enqueueStepToolCalls = (step: ExternalAgentStep, fallbackRaw: string | undefined) => {
+    const structured = step.toolCalls;
+    const rawCalls: Array<{ name: string; detail: string }> =
+      structured && structured.length > 0
+        ? structured.map((c) => ({ name: c.name.trim(), detail: (c.detail ?? "").trim() })).filter((c) => Boolean(c.name))
+        : (step.toolName || fallbackRaw || "")
+            .split(",")
+            .map((n) => n.trim())
+            .filter(Boolean)
+            .map((name) => ({ name, detail: "" }));
+    const meaningful = rawCalls.filter((c) => !HOUSEKEEPING_TOOLS.has(c.name));
+    if (meaningful.length === 0 && rawCalls.length > 0) return;
+    const effective = meaningful.length > 0 ? meaningful : [{ name: "tool", detail: "" }];
+    const group = ensureActivityGroup(step.index);
+    group.totalCount += effective.length;
+    for (const call of effective) {
+      const normalizedInitial = call.detail ? mergeToolCallAndResultDetail(call.name, call.detail, "") : "";
+      const stepItem = { index: step.index, label: humanizeToolName(call.name), detail: normalizedInitial };
+      group.steps.push(stepItem);
+      pendingToolQueue.push({ rawName: call.name, initialDetail: call.detail, stepItem });
+    }
   };
 
   for (const step of steps) {
@@ -103,49 +191,40 @@ export function buildUnifiedTranscriptBlocks(steps: readonly ExternalAgentStep[]
 
     const rawText = cleanHarnessStepText(sourceRaw);
     const toolPrefixMatch = /^Tool(?:\s+call)?:\s*([A-Za-z0-9_.,\s:-]+)$/i.exec(rawText);
-    const isAssistantToolCall = step.role === "assistant" && ((!step.content?.trim() && Boolean(step.toolName)) || Boolean(toolPrefixMatch));
+    const hasToolCalls = Boolean(step.toolCalls?.length) || Boolean(step.toolName) || Boolean(toolPrefixMatch);
+    const isPureToolCall = step.role === "assistant" && ((!step.content?.trim() && hasToolCalls) || Boolean(toolPrefixMatch));
 
     if (step.role === "user") {
       pendingToolQueue = [];
       if (rawText) blocks.push({ kind: "user", index: step.index, text: rawText, timestamp: step.timestamp });
       continue;
     }
-    if (step.role === "assistant" && !isAssistantToolCall) {
+    if (step.role === "assistant" && !isPureToolCall) {
       pendingToolQueue = [];
       if (rawText) blocks.push({ kind: "assistant", index: step.index, text: rawText, timestamp: step.timestamp });
+      if (hasToolCalls) enqueueStepToolCalls(step, toolPrefixMatch?.[1]);
       continue;
     }
 
-    if (isAssistantToolCall) {
-      const rawNames = (step.toolName || toolPrefixMatch?.[1] || "")
-        .split(",")
-        .map((n) => n.trim())
-        .filter(Boolean);
-      const meaningful = rawNames.filter((n) => !HOUSEKEEPING_TOOLS.has(n));
-      if (meaningful.length === 0 && rawNames.length > 0) continue;
-      const group = ensureActivityGroup(step.index);
-      const effectiveNames = meaningful.length > 0 ? meaningful : ["tool"];
-      group.totalCount += effectiveNames.length;
-      pendingToolQueue.push(...effectiveNames);
-      for (const name of effectiveNames) {
-        group.steps.push({ index: step.index, label: humanizeToolName(name), detail: "" });
-      }
+    if (isPureToolCall) {
+      enqueueStepToolCalls(step, toolPrefixMatch?.[1]);
       continue;
     }
 
     // Tool result / system activity step
-    const detail = summarizeToolDetail(rawText);
-    if (!detail && !step.toolName) continue;
+    const strippedRaw = stripToolResultBoilerplate(rawText);
+    if ((!strippedRaw || strippedRaw === "OK") && !step.toolName) continue;
     const group = ensureActivityGroup(step.index);
     const matchedPending = pendingToolQueue.shift();
     if (matchedPending) {
-      // Attach clean 1-line summary onto the corresponding tool call entry in FIFO order
-      const target = group.steps.find((s) => s.label === humanizeToolName(matchedPending) && !s.detail);
-      if (target) {
-        target.detail = detail;
-        continue;
-      }
+      matchedPending.stepItem.detail = mergeToolCallAndResultDetail(
+        matchedPending.rawName,
+        matchedPending.initialDetail,
+        rawText,
+      );
+      continue;
     }
+    const detail = summarizeToolDetail(rawText);
     const rawLabel = (step.toolName?.trim() || "tool").split(",")[0]!.trim();
     if (HOUSEKEEPING_TOOLS.has(rawLabel) && !detail) continue;
     group.totalCount += 1;

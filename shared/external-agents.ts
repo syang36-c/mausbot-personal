@@ -23,6 +23,11 @@ export interface ExternalAgentSubtask {
   message?: string;
 }
 
+export interface ExternalAgentToolCall {
+  name: string;
+  detail?: string;
+}
+
 export interface ExternalAgentStep {
   index: number;
   role: "user" | "assistant" | "system" | "tool";
@@ -30,6 +35,7 @@ export interface ExternalAgentStep {
   content?: string;
   thinking?: string;
   toolName?: string;
+  toolCalls?: ReadonlyArray<ExternalAgentToolCall>;
   timestamp?: string;
 }
 
@@ -224,6 +230,30 @@ export interface ExternalAgentTargetBinding {
   sessionId?: string;
   cwd?: string;
   program?: string;
+}
+
+export interface ExternalDesktopProvidersConfig {
+  agyDesktop: boolean;
+  codexDesktop: boolean;
+  claudeDesktop: boolean;
+}
+
+export const DEFAULT_EXTERNAL_DESKTOP_PROVIDERS: ExternalDesktopProvidersConfig = {
+  agyDesktop: true,
+  codexDesktop: false,
+  claudeDesktop: false,
+};
+
+export interface ExternalAgentPasteImageRequest {
+  mimeType: string;
+  dataBase64: string;
+  fileName?: string;
+}
+
+export interface ExternalAgentPasteImageResult {
+  ok: boolean;
+  path: string;
+  shellText: string;
 }
 
 export interface ExternalAgentUpdatedEvent {

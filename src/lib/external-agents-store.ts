@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { t } from "@/lib/i18n";
-import { listenExternalAgentEvents } from "@/lib/live-events";
+import { listenExternalAgentEvents, livePhase } from "@/lib/live-events";
 import { api } from "@/state/api";
 import {
-  cleanExternalAgentSpace, cleanExternalAgentTitle, extractExternalAgentFolder, isLiveExternalAgent,
+  cleanExternalAgentSpace, cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
+  extractExternalAgentFolder, isLiveExternalAgent,
   type ExternalAgentAttention, type ExternalAgentMachineInfo, type ExternalAgentRecord,
   type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
+  type ExternalDesktopProvidersConfig,
 } from "../../shared/external-agents";
 import { collectHerdrLeafPanes, type HerdrSpace, type HerdrWorkspaceSnapshot } from "../../shared/herdr-workspace-types";
 
@@ -617,18 +619,25 @@ export function useHasWorkspaceSelection(): boolean {
   return useSyncExternalStore(subscribeSelection, () => Boolean(selectedExternalAgentId || selectedWorkspaceSpaceId), () => false);
 }
 
+export function resolveStoreFallbackPollMs(sseConnected: boolean): number {
+  return sseConnected ? 30_000 : 12_000;
+}
+
 interface Snapshot {
   agents: ExternalAgentRecord[]; spaces: HerdrSpace[]; machines: ExternalAgentMachineInfo[];
+  providers: ExternalDesktopProvidersConfig;
   herdrConnected: boolean; agyConnected: boolean; available: boolean; loading: boolean;
 }
 let snapshot: Snapshot = {
-  agents: [], spaces: [], machines: [], herdrConnected: false, agyConnected: false, available: false, loading: true,
+  agents: [], spaces: [], machines: [], providers: { ...DEFAULT_EXTERNAL_DESKTOP_PROVIDERS },
+  herdrConnected: false, agyConnected: false, available: false, loading: true,
 };
 
 const subscribers = new Set<() => void>();
 let unsubEvents: (() => void) | null = null;
-let pollTimer: ReturnType<typeof setInterval> | null = null;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let inflight: Promise<void> | null = null;
+let providersInflight: Promise<void> | null = null;
 let spacesInflight: Promise<void> | null = null;
 let spacesRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -642,27 +651,14 @@ export async function refreshWorkspaceSpaces(): Promise<void> {
       let changed = false;
       let nextSpaces = snapshot.spaces;
       let nextMachines = snapshot.machines;
-      if (spacesRes && Array.isArray(spacesRes.spaces)) {
-        nextSpaces = spacesRes.spaces;
-        changed = true;
-      }
-      if (machinesRes && Array.isArray(machinesRes.machines)) {
-        nextMachines = machinesRes.machines;
-        changed = true;
-      }
+      if (spacesRes && Array.isArray(spacesRes.spaces)) { nextSpaces = spacesRes.spaces; changed = true; }
+      if (machinesRes && Array.isArray(machinesRes.machines)) { nextMachines = machinesRes.machines; changed = true; }
       if (changed) {
-        snapshot = {
-          ...snapshot,
-          spaces: nextSpaces,
-          machines: nextMachines,
-          available: snapshot.available || nextSpaces.length > 0,
-        };
+        snapshot = { ...snapshot, spaces: nextSpaces, machines: nextMachines, available: snapshot.available || nextSpaces.length > 0 };
         notify();
       }
     })
-    .finally(() => {
-      spacesInflight = null;
-    });
+    .finally(() => { spacesInflight = null; });
   return spacesInflight;
 }
 
@@ -728,49 +724,81 @@ function notify() {
   for (const sub of subscribers) sub();
 }
 
+function normalizeProviders(raw: Partial<ExternalDesktopProvidersConfig> | undefined): ExternalDesktopProvidersConfig {
+  return {
+    agyDesktop: typeof raw?.agyDesktop === "boolean" ? raw.agyDesktop : DEFAULT_EXTERNAL_DESKTOP_PROVIDERS.agyDesktop,
+    codexDesktop: typeof raw?.codexDesktop === "boolean" ? raw.codexDesktop : DEFAULT_EXTERNAL_DESKTOP_PROVIDERS.codexDesktop,
+    claudeDesktop: typeof raw?.claudeDesktop === "boolean" ? raw.claudeDesktop : DEFAULT_EXTERNAL_DESKTOP_PROVIDERS.claudeDesktop,
+  };
+}
+
+async function fetchDesktopProviders(): Promise<void> {
+  if (providersInflight) return providersInflight;
+  providersInflight = api<{ providers?: Partial<ExternalDesktopProvidersConfig> }>("/api/external-agents/providers", { background: true })
+    .then((res) => {
+      if (res?.providers) {
+        snapshot = { ...snapshot, providers: normalizeProviders(res.providers) };
+        notify();
+      }
+    })
+    .catch(() => {})
+    .finally(() => { providersInflight = null; });
+  return providersInflight;
+}
+
+export async function updateExternalDesktopProviders(patch: Partial<ExternalDesktopProvidersConfig>): Promise<ExternalDesktopProvidersConfig> {
+  const optimistic = normalizeProviders({ ...snapshot.providers, ...patch });
+  snapshot = { ...snapshot, providers: optimistic };
+  notify();
+  try {
+    const res = await api<{ ok?: boolean; providers?: Partial<ExternalDesktopProvidersConfig> }>("/api/external-agents/providers", {
+      method: "POST",
+      body: JSON.stringify(patch),
+    });
+    const saved = res?.providers ? normalizeProviders(res.providers) : optimistic;
+    snapshot = { ...snapshot, providers: saved };
+    notify();
+    await fetchSnapshot();
+    return saved;
+  } catch {
+    return snapshot.providers;
+  }
+}
+
 async function fetchSnapshot(): Promise<void> {
   if (inflight) return inflight;
   inflight = api<ExternalAgentsListResponse>("/api/external-agents", { background: true })
     .then((res) => {
       if (res && Array.isArray(res.agents)) {
-        const available =
-          res.agents.length > 0 ||
-          Boolean(res.herdrConnected) ||
-          Boolean(res.agyConnected) ||
-          snapshot.spaces.length > 0;
+        const available = res.agents.length > 0 || Boolean(res.herdrConnected) || Boolean(res.agyConnected) || snapshot.spaces.length > 0;
         const filteredAgents = res.agents.filter((a) => !isExternalAgentTombstoned(a.id));
         syncInitialDockTabFromAgents(filteredAgents);
-        snapshot = {
-          ...snapshot,
-          agents: filteredAgents,
-          herdrConnected: Boolean(res.herdrConnected),
-          agyConnected: Boolean(res.agyConnected),
-          available,
-          loading: false,
-        };
+        snapshot = { ...snapshot, agents: filteredAgents, herdrConnected: Boolean(res.herdrConnected), agyConnected: Boolean(res.agyConnected), available, loading: false };
         notify();
-        if (available || sidebarWorkspaceMode === "workspace") {
-          void refreshWorkspaceSpaces();
-        }
+        if (available || sidebarWorkspaceMode === "workspace") void refreshWorkspaceSpaces();
       } else if (snapshot.loading) {
         snapshot = { ...snapshot, loading: false };
         notify();
       }
     })
-    .catch(() => {
-      if (snapshot.loading) {
-        snapshot = { ...snapshot, loading: false };
-        notify();
-      }
-    })
-    .finally(() => {
-      inflight = null;
-    });
+    .catch(() => { if (snapshot.loading) { snapshot = { ...snapshot, loading: false }; notify(); } })
+    .finally(() => { inflight = null; });
   return inflight;
+}
+
+function scheduleFallbackPoll(): void {
+  if (pollTimer || subscribers.size === 0) return;
+  pollTimer = setTimeout(async () => {
+    pollTimer = null;
+    if (subscribers.size === 0) return;
+    await fetchSnapshot();
+    scheduleFallbackPoll();
+  }, resolveStoreFallbackPollMs(livePhase() === "open"));
 }
 
 function attachSharedSubscription() {
   if (unsubEvents) return;
+  void fetchDesktopProviders();
   void fetchSnapshot();
   unsubEvents = listenExternalAgentEvents((event) => {
     if (Array.isArray(event.agents)) {
@@ -780,9 +808,7 @@ function attachSharedSubscription() {
       return;
     }
     if (event.removedId) {
-      if (selectedExternalAgentId === event.removedId) {
-        selectExternalAgent(null);
-      }
+      if (selectedExternalAgentId === event.removedId) selectExternalAgent(null);
       snapshot = { ...snapshot, agents: snapshot.agents.filter((a) => a.id !== event.removedId) };
       notify();
       scheduleWorkspaceSpacesRefresh();
@@ -792,27 +818,20 @@ function attachSharedSubscription() {
       const updated = event.agent;
       if (isExternalAgentTombstoned(updated.id)) return;
       const idx = snapshot.agents.findIndex((a) => a.id === updated.id);
-      const next =
-        idx === -1
-          ? [updated, ...snapshot.agents]
-          : snapshot.agents.map((item, i) => (i === idx ? updated : item));
+      const next = idx === -1 ? [updated, ...snapshot.agents] : snapshot.agents.map((item, i) => (i === idx ? updated : item));
       snapshot = { ...snapshot, agents: next, available: true, loading: false };
       notify();
-      if (idx === -1 || updated.source === "herdr") {
-        scheduleWorkspaceSpacesRefresh();
-      }
+      if (idx === -1 || updated.source === "herdr") scheduleWorkspaceSpacesRefresh();
     }
   });
-  pollTimer = setInterval(() => {
-    void fetchSnapshot();
-  }, 4_000);
+  scheduleFallbackPoll();
 }
 
 function detachSharedSubscriptionIfIdle() {
   if (subscribers.size > 0) return;
   unsubEvents?.();
   unsubEvents = null;
-  if (pollTimer) clearInterval(pollTimer);
+  if (pollTimer) clearTimeout(pollTimer);
   pollTimer = null;
   if (spacesRefreshTimer) clearTimeout(spacesRefreshTimer);
   spacesRefreshTimer = null;
@@ -838,7 +857,7 @@ export function useExternalAgentsStore() {
       await refreshWorkspaceSpaces();
     }
   }, []);
-  return { ...state, refresh, refreshSpaces: refreshWorkspaceSpaces };
+  return { ...state, refresh, refreshSpaces: refreshWorkspaceSpaces, updateProviders: updateExternalDesktopProviders };
 }
 
 export function trimTerminalScreen(raw: string): string {

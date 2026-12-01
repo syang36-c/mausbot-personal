@@ -1,6 +1,12 @@
 /** Unified host coordinator combining Herdr Core, Desktop Antigravity, and standalone Claude/Codex sessions. */
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, posix, win32 } from "node:path";
 import {
   cleanExternalAgentTitle,
+  DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
   type ExternalAgentAdoptRequest,
   type ExternalAgentAdoptResult,
   type ExternalAgentCloseResult,
@@ -9,9 +15,12 @@ import {
   type ExternalAgentKeysRequest,
   type ExternalAgentKeysResult,
   type ExternalAgentLabelRequest,
+  type ExternalAgentMachine,
   type ExternalAgentMachineInfo,
   type ExternalAgentMachineManageRequest,
   type ExternalAgentMachineManageResult,
+  type ExternalAgentPasteImageRequest,
+  type ExternalAgentPasteImageResult,
   type ExternalAgentPruneResult,
   type ExternalAgentRecord,
   type ExternalAgentResizeRequest,
@@ -25,6 +34,7 @@ import {
   type ExternalAgentTemplateInfo,
   type ExternalAgentTargetBinding,
   type ExternalAgentUpdatedEvent,
+  type ExternalDesktopProvidersConfig,
 } from "../../shared/external-agents.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
@@ -49,24 +59,20 @@ export interface AdoptedBindingEntry {
 }
 
 export interface ExternalAgentsHostDeps {
-  herdr?: HerdrClient;
-  workspace?: HerdrWorkspaceHost;
-  agy?: AgyDesktopAdapter;
-  sessions?: ClaudeCodexSessionsAdapter;
-  enabled?: boolean;
-  pollMs?: number;
+  herdr?: HerdrClient; workspace?: HerdrWorkspaceHost; agy?: AgyDesktopAdapter; sessions?: ClaudeCodexSessionsAdapter;
+  enabled?: boolean; pollMs?: number; dataDir?: string; clipboardTempDir?: string; platform?: NodeJS.Platform; wslDistro?: string;
+  initialProviders?: Partial<ExternalDesktopProvidersConfig>;
   adoptedBindings?: () => ReadonlyArray<AdoptedBindingEntry>;
   rawUserText?: (threadId: string) => string | undefined;
-  adoptIntoStore?: (
-    agent: ExternalAgentRecord,
-    binding: ExternalAgentTargetBinding,
-    req: ExternalAgentAdoptRequest,
-  ) => ExternalAgentAdoptResult;
+  adoptIntoStore?: (agent: ExternalAgentRecord, binding: ExternalAgentTargetBinding, req: ExternalAgentAdoptRequest) => ExternalAgentAdoptResult;
   onBroadcast?: (event: ExternalAgentUpdatedEvent) => void;
 }
 
 export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markSeen">, Omit<AttachedAgentBridge, "markSeen"> {
   markSeen(id: string, req?: number | ExternalAgentSeenRequest): Promise<{ ok: boolean }>;
+  getProviders(): Promise<{ providers: ExternalDesktopProvidersConfig }>;
+  updateProviders(patch: Partial<ExternalDesktopProvidersConfig>): Promise<{ ok: boolean; providers: ExternalDesktopProvidersConfig }>;
+  pasteImage(id: string, req: ExternalAgentPasteImageRequest): Promise<ExternalAgentPasteImageResult>;
   closeAgent(id: string): Promise<ExternalAgentCloseResult>;
   pruneFinished(): Promise<ExternalAgentPruneResult>;
   resizeAgent(id: string, req: ExternalAgentResizeRequest): Promise<ExternalAgentResizeResult>;
@@ -99,6 +105,35 @@ interface CorrelationCacheEntry {
 }
 
 const CORRELATION_TTL_MS = 10_000;
+const POLL_NO_LISTENERS_MS = 45_000;
+const POLL_IDLE_LISTENERS_MS = 15_000;
+const POLL_ACTIVE_LISTENERS_MS = 6_000;
+const MAX_PASTE_IMAGE_BYTES = 15 * 1024 * 1024;
+const STAGED_PASTE_TTL_MS = 24 * 60 * 60 * 1000;
+
+const IMAGE_MIME_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+
+function badRequest(message: string): Error {
+  return Object.assign(new Error(message), { status: 400 });
+}
+
+function payloadTooLarge(message: string): Error {
+  return Object.assign(new Error(message), { status: 413 });
+}
+
+function normalizeProvidersConfig(raw: unknown): ExternalDesktopProvidersConfig {
+  const rec = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  return {
+    agyDesktop: typeof rec.agyDesktop === "boolean" ? rec.agyDesktop : DEFAULT_EXTERNAL_DESKTOP_PROVIDERS.agyDesktop,
+    codexDesktop: typeof rec.codexDesktop === "boolean" ? rec.codexDesktop : DEFAULT_EXTERNAL_DESKTOP_PROVIDERS.codexDesktop,
+    claudeDesktop: typeof rec.claudeDesktop === "boolean" ? rec.claudeDesktop : DEFAULT_EXTERNAL_DESKTOP_PROVIDERS.claudeDesktop,
+  };
+}
 
 function matchesBinding(agent: ExternalAgentRecord, binding: ExternalAgentTargetBinding): boolean {
   if (binding.agentId && agent.id === binding.agentId) return true;
@@ -129,6 +164,9 @@ function conflict(message: string): Error {
 
 export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): ExternalAgentsHost {
   const enabled = deps.enabled ?? true;
+  const platform = deps.platform ?? process.platform;
+  const dataDir = deps.dataDir ?? (process.env.OMB_DATA_DIR?.trim() || join(homedir(), ".openmausbot"));
+  const providersFile = join(dataDir, "external-providers.json");
   const herdr = deps.herdr ?? createHerdrClient();
   const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr });
   const agy = deps.agy ?? createAgyDesktopAdapter();
@@ -138,8 +176,40 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const correlationCache = new Map<string, CorrelationCacheEntry>();
   const agySignatureCache = new Map<string, string>();
   let started = false;
+  let closed = false;
   let unsubHerdr: (() => void) | null = null;
-  let agyPollTimer: ReturnType<typeof setInterval> | null = null;
+  let agyPollTimer: ReturnType<typeof setTimeout> | null = null;
+  let pollInFlight: Promise<boolean> | null = null;
+  let inFlightAgyFetch: Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> | null = null;
+  let lastAgyActive = false;
+
+  const fetchAgySingleFlight = (): Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> => {
+    if (inFlightAgyFetch) return inFlightAgyFetch;
+    inFlightAgyFetch = agy
+      .listAgents()
+      .catch(() => ({ connected: false, agents: [] as ExternalAgentRecord[] }))
+      .finally(() => {
+        inFlightAgyFetch = null;
+      });
+    return inFlightAgyFetch;
+  };
+
+  const loadProvidersFromDisk = (): ExternalDesktopProvidersConfig => {
+    try {
+      if (existsSync(providersFile)) {
+        return normalizeProvidersConfig(JSON.parse(readFileSync(providersFile, "utf8")));
+      }
+    } catch { /* fall back to defaults */ }
+    return normalizeProvidersConfig(deps.initialProviders);
+  };
+  let providers: ExternalDesktopProvidersConfig = loadProvidersFromDisk();
+
+  const saveProvidersToDisk = (next: ExternalDesktopProvidersConfig): void => {
+    try {
+      mkdirSync(dirname(providersFile), { recursive: true });
+      writeFileSync(providersFile, `${JSON.stringify(next, null, 2)}\n`, "utf8");
+    } catch { /* ignore read-only test envs without dataDir */ }
+  };
 
   const emit = (event: ExternalAgentUpdatedEvent) => {
     for (const listener of Array.from(listeners)) listener(event);
@@ -223,9 +293,67 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return withAdoptionAndSeen(agent);
   };
 
+  const computeNextPollDelayMs = (hasActiveAgy: boolean): number => {
+    if (deps.pollMs !== undefined) return deps.pollMs;
+    if (listeners.size === 0) return POLL_NO_LISTENERS_MS;
+    return hasActiveAgy ? POLL_ACTIVE_LISTENERS_MS : POLL_IDLE_LISTENERS_MS;
+  };
+
+  const pollOnce = (): Promise<boolean> => {
+    if (pollInFlight) return pollInFlight;
+    pollInFlight = (async (): Promise<boolean> => {
+      if (!enabled || closed || !providers.agyDesktop) {
+        lastAgyActive = false;
+        return false;
+      }
+      try {
+        const { agents } = await fetchAgySingleFlight();
+        let anyActive = false;
+        for (const item of agents) {
+          if (item.attention === "working" || item.attention === "blocked") anyActive = true;
+          const sig = `${item.attention}:${item.updatedAt}:${item.statusMessage ?? ""}`;
+          const prev = agySignatureCache.get(item.id);
+          if (prev !== undefined && prev !== sig) {
+            emit({
+              type: "external_agent.updated",
+              agent: withAdoptionAndSeen(item),
+              at: new Date().toISOString(),
+            });
+          }
+          agySignatureCache.set(item.id, sig);
+        }
+        lastAgyActive = anyActive;
+        return anyActive;
+      } catch {
+        return lastAgyActive;
+      }
+    })().finally(() => {
+      pollInFlight = null;
+    });
+    return pollInFlight;
+  };
+
+  const scheduleNextPoll = (overrideMs?: number): void => {
+    if (agyPollTimer) {
+      clearTimeout(agyPollTimer);
+      agyPollTimer = null;
+    }
+    if (!started || closed || !enabled) return;
+    const delayMs = overrideMs ?? computeNextPollDelayMs(lastAgyActive);
+    if (delayMs <= 0) return;
+    agyPollTimer = setTimeout(() => {
+      agyPollTimer = null;
+      void pollOnce().finally(() => {
+        scheduleNextPoll();
+      });
+    }, delayMs);
+    agyPollTimer.unref?.();
+  };
+
   const ensureStarted = async () => {
     if (started || !enabled) return;
     started = true;
+    closed = false;
     await herdr.start().catch(() => {});
     unsubHerdr = herdr.subscribe((change) => {
       if (change.removedId) {
@@ -248,29 +376,52 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       }
     });
 
-    const pollMs = deps.pollMs ?? 2_500;
-    if (pollMs > 0) {
-      agyPollTimer = setInterval(() => {
-        void agy
-          .listAgents()
-          .then(({ agents }) => {
-            for (const item of agents) {
-              const sig = `${item.attention}:${item.updatedAt}:${item.statusMessage ?? ""}`;
-              const prev = agySignatureCache.get(item.id);
-              if (prev !== undefined && prev !== sig) {
-                emit({
-                  type: "external_agent.updated",
-                  agent: withAdoptionAndSeen(item),
-                  at: new Date().toISOString(),
-                });
-              }
-              agySignatureCache.set(item.id, sig);
-            }
-          })
-          .catch(() => {});
-      }, pollMs);
-      agyPollTimer.unref?.();
+    scheduleNextPoll();
+  };
+
+  const collectStandaloneAgents = async (
+    excludePids: ReadonlySet<number>,
+    excludeSessionIds: ReadonlySet<string>,
+  ): Promise<ExternalAgentRecord[]> => {
+    const out: ExternalAgentRecord[] = [];
+    const seen = new Set<string>();
+    const opts = { excludePids, excludeSessionIds };
+
+    if (providers.claudeDesktop && providers.codexDesktop && typeof sessions.listAgents === "function" &&
+      (!sessions.listClaudeAgents || !sessions.listCodexAgents)) {
+      for (const item of await sessions.listAgents(opts).catch(() => [])) {
+        if (!seen.has(item.id)) { seen.add(item.id); out.push(item); }
+      }
+    } else {
+      const [claudeList, codexList] = await Promise.all([
+        providers.claudeDesktop
+          ? (sessions.listClaudeAgents ? sessions.listClaudeAgents(opts) : sessions.listAgents(opts).then((all) => all.filter((a) => a.source === "claude-standalone"))).catch(() => [])
+          : Promise.resolve([] as ExternalAgentRecord[]),
+        providers.codexDesktop
+          ? (sessions.listCodexAgents ? sessions.listCodexAgents(opts) : sessions.listAgents(opts).then((all) => all.filter((a) => a.source === "codex-standalone"))).catch(() => [])
+          : Promise.resolve([] as ExternalAgentRecord[]),
+      ]);
+      for (const item of [...(claudeList ?? []), ...(codexList ?? [])]) {
+        if (!seen.has(item.id)) { seen.add(item.id); out.push(item); }
+      }
     }
+
+    // Always retain standalone sessions that have an active adopted bot binding even when Desktop opt-in is off.
+    for (const entry of deps.adoptedBindings?.() ?? []) {
+      const kind = entry.binding.targetKind;
+      if (kind !== "claude-standalone" && kind !== "codex-standalone") continue;
+      const lookupId = entry.binding.agentId
+        ?? (entry.binding.sessionId
+          ? `${kind === "claude-standalone" ? CLAUDE_STANDALONE_PREFIX : CODEX_STANDALONE_PREFIX}${entry.binding.sessionId}`
+          : undefined);
+      if (!lookupId || seen.has(lookupId)) continue;
+      const detail = await sessions.getDetail?.(lookupId)?.catch(() => null);
+      if (detail?.agent && !seen.has(detail.agent.id)) {
+        seen.add(detail.agent.id);
+        out.push(detail.agent);
+      }
+    }
+    return out;
   };
 
   const list = async (): Promise<ExternalAgentsListResponse> => {
@@ -287,14 +438,32 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       if (item.sessionId) excludeSessionIds.add(item.sessionId);
     }
 
+    const fetchAgy = async (): Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> => {
+      if (providers.agyDesktop) {
+        return fetchAgySingleFlight();
+      }
+      const adoptedAgy: ExternalAgentRecord[] = [];
+      for (const entry of deps.adoptedBindings?.() ?? []) {
+        if (entry.binding.targetKind !== "agy-desktop") continue;
+        const target = entry.binding.sessionId ?? entry.binding.agentId;
+        if (!target) continue;
+        const conv = await agy.getConversation(target).catch(() => null);
+        if (conv && !adoptedAgy.some((a) => a.id === conv.id)) adoptedAgy.push(conv);
+      }
+      return { connected: false, agents: adoptedAgy };
+    };
+
     const [agyResult, standalone] = await Promise.all([
-      agy.listAgents().catch(() => ({ connected: false, agents: [] as ExternalAgentRecord[] })),
-      sessions.listAgents({ excludePids, excludeSessionIds }).catch(() => [] as ExternalAgentRecord[]),
+      fetchAgy(),
+      collectStandaloneAgents(excludePids, excludeSessionIds),
     ]);
 
+    let anyActive = false;
     for (const item of agyResult.agents) {
+      if (item.attention === "working" || item.attention === "blocked") anyActive = true;
       agySignatureCache.set(item.id, `${item.attention}:${item.updatedAt}:${item.statusMessage ?? ""}`);
     }
+    lastAgyActive = anyActive;
 
     const merged = [
       ...enrichedHerdr,
@@ -573,10 +742,116 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     return herdr.manageMachine(req);
   };
 
+  const getProviders = async (): Promise<{ providers: ExternalDesktopProvidersConfig }> => {
+    return { providers: { ...providers } };
+  };
+
+  const updateProviders = async (
+    patch: Partial<ExternalDesktopProvidersConfig>,
+  ): Promise<{ ok: boolean; providers: ExternalDesktopProvidersConfig }> => {
+    providers = normalizeProvidersConfig({ ...providers, ...patch });
+    saveProvidersToDisk(providers);
+    correlationCache.clear();
+    agySignatureCache.clear();
+    agy.invalidateCache?.();
+    scheduleNextPoll();
+    const fresh = await list();
+    emit({
+      type: "external_agent.updated",
+      agents: fresh.agents,
+      at: new Date().toISOString(),
+    });
+    return { ok: true, providers: { ...providers } };
+  };
+
+  const inferAgentMachine = (id: string): ExternalAgentMachine => {
+    const lower = id.toLowerCase();
+    if (lower.startsWith("herdr:wsl") || lower.startsWith("wsl/") || lower.startsWith("wsl:")) return "wsl";
+    if (lower.startsWith("herdr:win32") || lower.startsWith("win32/") || lower.startsWith("win32:") || lower.startsWith(AGY_AGENT_ID_PREFIX)) {
+      return "win32";
+    }
+    const found = herdr.getAgent?.(id);
+    if (found?.machine === "wsl" || found?.machine === "win32") return found.machine;
+    return platform === "win32" ? "win32" : "wsl";
+  };
+
+  const pruneStagedImages = async (dirPath: string): Promise<void> => {
+    try {
+      const cutoff = Date.now() - STAGED_PASTE_TTL_MS;
+      const entries = await readdir(dirPath);
+      await Promise.all(entries.map(async (entry) => {
+        if (!entry.startsWith("paste-")) return;
+        const full = join(dirPath, entry);
+        const st = await stat(full).catch(() => null);
+        if (st && st.isFile() && st.mtimeMs < cutoff) {
+          await unlink(full).catch(() => {});
+        }
+      }));
+    } catch { /* best-effort cleanup */ }
+  };
+
+  const pasteImage = async (
+    id: string,
+    req: ExternalAgentPasteImageRequest,
+  ): Promise<ExternalAgentPasteImageResult> => {
+    if (!enabled) throw conflict("External agents bridge is disabled.");
+    if (req.fileName && (req.fileName.includes("..") || /[\\/\0]/.test(req.fileName))) {
+      throw badRequest("Invalid image fileName.");
+    }
+    const mime = String(req.mimeType ?? "").split(";")[0]!.trim().toLowerCase();
+    const ext = IMAGE_MIME_EXT[mime];
+    if (!ext) throw badRequest("Unsupported image mimeType.");
+
+    const rawB64 = String(req.dataBase64 ?? "").trim().replace(/^data:image\/[a-z0-9.+-]+;base64,/i, "");
+    if (!rawB64 || !/^[A-Za-z0-9+/=\r\n]+$/.test(rawB64)) {
+      throw badRequest("Invalid base64 image payload.");
+    }
+    const decoded = Buffer.from(rawB64, "base64");
+    if (decoded.byteLength === 0) throw badRequest("Empty image payload.");
+    if (decoded.byteLength > MAX_PASTE_IMAGE_BYTES) {
+      throw payloadTooLarge("Image exceeds the 15 MB paste limit.");
+    }
+
+    const targetMachine = inferAgentMachine(id);
+    const fileName = `paste-${Date.now()}-${randomBytes(4).toString("hex")}.${ext}`;
+
+    if (targetMachine === "wsl") {
+      const posixPath = deps.clipboardTempDir
+        ? `${deps.clipboardTempDir.replace(/\\/g, "/").replace(/\/+$/, "")}/${fileName}`
+        : posix.join("/tmp/openmausbot-clipboard", fileName);
+      let hostDir: string;
+      if (deps.clipboardTempDir) {
+        hostDir = deps.clipboardTempDir;
+      } else if (platform === "win32") {
+        const distro = deps.wslDistro || process.env.OMB_WSL_DISTRO || "Ubuntu-24.04";
+        const wslLocalhostRoot = `\\\\wsl.localhost\\${distro}\\tmp`;
+        const wslDollarRoot = `\\\\wsl$\\${distro}\\tmp`;
+        const baseTmp = existsSync(wslLocalhostRoot) || !existsSync(wslDollarRoot) ? wslLocalhostRoot : wslDollarRoot;
+        hostDir = win32.join(baseTmp, "openmausbot-clipboard");
+      } else {
+        hostDir = "/tmp/openmausbot-clipboard";
+      }
+      await mkdir(hostDir, { recursive: true });
+      await writeFile(join(hostDir, fileName), decoded);
+      void pruneStagedImages(hostDir);
+      const shellSafe = /\s/.test(posixPath) ? `'${posixPath.replace(/'/g, "'\\''")}' ` : `${posixPath} `;
+      return { ok: true, path: posixPath, shellText: shellSafe };
+    }
+
+    const hostDir = deps.clipboardTempDir ?? (platform === "win32" ? win32.join(tmpdir(), "openmausbot-clipboard") : join(tmpdir(), "openmausbot-clipboard"));
+    await mkdir(hostDir, { recursive: true });
+    const fullWinPath = platform === "win32" && !deps.clipboardTempDir ? win32.join(hostDir, fileName) : join(hostDir, fileName);
+    await writeFile(fullWinPath, decoded);
+    void pruneStagedImages(hostDir);
+    const shellText = /\s/.test(fullWinPath) ? `"${fullWinPath}" ` : `${fullWinPath} `;
+    return { ok: true, path: fullWinPath, shellText };
+  };
+
   return {
     start: ensureStarted,
     close: async () => {
-      if (agyPollTimer) clearInterval(agyPollTimer);
+      closed = true;
+      if (agyPollTimer) clearTimeout(agyPollTimer);
       agyPollTimer = null;
       unsubHerdr?.();
       unsubHerdr = null;
@@ -585,6 +860,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     },
     list,
     readDetail,
+    getProviders,
+    updateProviders,
+    pasteImage,
     resolveAgent,
     bindingForThread: (threadId: string) =>
       deps.adoptedBindings?.().find((entry) => entry.threadId === threadId)?.binding ?? null,
@@ -617,8 +895,17 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     getGitChanges: async (opts) => { await ensureStarted(); return workspace.getGitChanges(opts); },
     getGitDiff: async (opts) => { await ensureStarted(); return workspace.getGitDiff(opts); },
     subscribe: (listener) => {
+      const wasEmpty = listeners.size === 0;
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      if (wasEmpty && started && !closed && deps.pollMs === undefined && !pollInFlight) {
+        scheduleNextPoll(1_000);
+      }
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0 && started && !closed && deps.pollMs === undefined && !pollInFlight) {
+          scheduleNextPoll(POLL_NO_LISTENERS_MS);
+        }
+      };
     },
   };
 }

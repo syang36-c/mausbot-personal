@@ -10,10 +10,17 @@ import { cn } from "@/lib/cn";
 import { clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
+import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSpawnResult } from "../../shared/external-agents";
 import { collectHerdrLeafPanes, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
+
+export function resolveDetailScreenPollMs(targets: ReadonlyArray<Pick<ExternalAgentRecord, "source" | "attention">>): number {
+  if (targets.length === 0) return 25_000;
+  if (targets.some((a) => a.attention === "working" || a.attention === "blocked")) return 5_000;
+  return targets.every((a) => a.source === "agy-desktop") ? 25_000 : 15_000;
+}
 
 function mapPaneNodeLeaves(
   node: HerdrPaneNode,
@@ -226,14 +233,31 @@ export function ExternalAgentCenterView({
       // ignore transient poll failures
     }
   }, []);
+  const detailPollMs = useMemo(
+    () => resolveDetailScreenPollMs(detailAgentIds.map((id) => agentsById.get(id)).filter((a): a is ExternalAgentRecord => Boolean(a))),
+    [detailAgentIds, agentsById],
+  );
   useEffect(() => {
     if (detailAgentIds.length === 0) return;
     for (const id of detailAgentIds) void fetchAgentDetail(id);
-    const timer = setInterval(() => {
-      for (const id of detailAgentIds) void fetchAgentDetail(id);
-    }, 3_000);
-    return () => clearInterval(timer);
   }, [detailAgentIds, fetchAgentDetail]);
+  useEffect(() => {
+    if (detailAgentIds.length === 0) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleNext = () => {
+      timer = setTimeout(async () => {
+        if (cancelled) return;
+        await Promise.all(detailAgentIds.map((id) => fetchAgentDetail(id)));
+        if (!cancelled) scheduleNext();
+      }, detailPollMs);
+    };
+    scheduleNext();
+    const unsub = listenExternalAgentEvents((ev) => {
+      if (ev.agent && detailAgentIds.includes(ev.agent.id)) void fetchAgentDetail(ev.agent.id);
+    });
+    return () => { cancelled = true; if (timer) clearTimeout(timer); unsub(); };
+  }, [detailAgentIds, detailPollMs, fetchAgentDetail]);
   const persistSpaceTabs = useCallback(
     async (space: HerdrSpace, nextTabs: HerdrTab[], nextActiveTabId?: string) => {
       const optimistic: HerdrSpace = {

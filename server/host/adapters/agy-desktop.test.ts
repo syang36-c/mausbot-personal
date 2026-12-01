@@ -179,6 +179,7 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
         content: undefined,
         thinking: "Checking auth handler first.",
         toolName: "read_file",
+        toolCalls: [{ name: "read_file", detail: "auth.ts" }],
         timestamp: "2026-11-27T13:00:02Z",
       },
       {
@@ -190,6 +191,39 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
         toolName: undefined,
         timestamp: "2026-11-27T13:00:03Z",
       },
+    ]);
+  });
+
+  it("extracts rich toolCalls details for read_file line ranges, run_command summaries, search, grep, subagent, and swarm", () => {
+    const jsonl = JSON.stringify({
+      step_index: 7,
+      source: "MODEL",
+      type: "PLANNER_RESPONSE",
+      created_at: "2026-11-30T10:00:00Z",
+      tool_calls: [
+        { name: "read_file", args: { Path: "C:\\repo\\skills\\SKILL.md", StartLine: 1, EndLine: 375 } },
+        { name: "edit_file", args: { Path: "/home/user/src/routes/index.ts" } },
+        { name: "run_command", args: { toolSummary: "Unit test execution", CommandLine: "pnpm test\n--run" } },
+        { name: "search_web", args: { query: "\"adu4391\" aqueous battery" } },
+        { name: "grep_search", args: { Query: "ListConversations", SearchPath: "/home/user/src/server" } },
+        { name: "invoke_subagent", args: { Role: "Frontend Audit" } },
+        { name: "swarm", args: { action: "add", name: "verifier" } },
+        { name: "read_board", args: { since: 174 } },
+        { name: "swarm_wait", args: { since: 179 } },
+      ],
+    });
+    const parsed = parseAgyTranscriptJsonl(jsonl);
+    expect(parsed.steps).toHaveLength(1);
+    expect(parsed.steps[0]?.toolCalls).toEqual([
+      { name: "read_file", detail: "SKILL.md (L1-375)" },
+      { name: "edit_file", detail: "routes/index.ts" },
+      { name: "run_command", detail: "Unit test execution: pnpm test --run" },
+      { name: "search_web", detail: "\"adu4391\" aqueous battery" },
+      { name: "grep_search", detail: "ListConversations in server" },
+      { name: "invoke_subagent", detail: "Frontend Audit" },
+      { name: "swarm", detail: "add verifier" },
+      { name: "read_board", detail: "since #174" },
+      { name: "swarm_wait", detail: "since #179" },
     ]);
   });
 });
@@ -518,6 +552,75 @@ describe("createAgyDesktopAdapter", () => {
 
       await adapter.interrupt("agy-desktop:conv-pipette");
       expect(cancelledIds).toEqual(expect.arrayContaining(["conv-pipette", "child-browser-1"]));
+    } finally {
+      await adapter.close();
+    }
+  });
+
+  it("deduplicates single-flight listAgents, skips cold swarm/subagent roots with 0 child RPCs, and caps warm child RPCs", async () => {
+    const agyDir = makeTempDir("omb-agy-cold-");
+    mkdirSync(join(agyDir, "daemon"), { recursive: true });
+
+    // Cold historical swarm (>10 minutes old on disk -> must emit ZERO parentConversationId RPCs!)
+    const coldSwarmDir = join(agyDir, "brain", "conv-cold-swarm", ".system_generated", "swarm");
+    const coldMemberLogDir = join(agyDir, "brain", "worker-cold-1", ".system_generated", "logs");
+    mkdirSync(coldSwarmDir, { recursive: true });
+    mkdirSync(coldMemberLogDir, { recursive: true });
+    const membersFile = join(coldSwarmDir, "members.json");
+    const boardFile = join(coldSwarmDir, "board.jsonl");
+    const coldTranscript = join(coldMemberLogDir, "transcript.jsonl");
+    writeFileSync(membersFile, JSON.stringify({ members: { w1: { conversation_id: "worker-cold-1" } } }), "utf8");
+    writeFileSync(boardFile, "{}\n", "utf8");
+    writeFileSync(coldTranscript, "{}\n", "utf8");
+    const tenMinAgoSec = (Date.now() - 10 * 60 * 1000) / 1000;
+    for (const p of [coldTranscript, membersFile, boardFile, coldSwarmDir]) {
+      utimesSync(p, tenMinAgoSec, tenMinAgoSec);
+    }
+
+    // 3 warm subagent roots -> at most 2 child ListConversations RPCs per listAgents() call
+    for (const id of ["warm-1", "warm-2", "warm-3"]) {
+      const subDir = join(agyDir, "brain", id, ".system_generated", "subagents");
+      mkdirSync(subDir, { recursive: true });
+      writeFileSync(join(subDir, `${id}-child.json`), JSON.stringify({ conversationId: `${id}-child` }), "utf8");
+    }
+
+    const parentRpcTargets: string[] = [];
+    let rootListCalls = 0;
+    const livePort = await listenJson((url, headers, body) => {
+      if (headers["x-antigravity-csrf-token"] !== "tok-cold") return { status: 403, json: {} };
+      if (url === "/product.v1.ConversationService/ListConversations") {
+        if (body.pageSize === 1) return { json: { conversations: [] } };
+        if (typeof body.parentConversationId === "string") {
+          parentRpcTargets.push(body.parentConversationId);
+          return { json: { conversations: [] } };
+        }
+        rootListCalls++;
+        return {
+          json: {
+            conversations: [
+              { id: "conv-cold-swarm", state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-29T00:00:00Z" } },
+              { id: "warm-1", state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T10:00:00Z" } },
+              { id: "warm-2", state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T10:00:00Z" } },
+              { id: "warm-3", state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T10:00:00Z" } },
+            ],
+          },
+        };
+      }
+      return { status: 404, json: {} };
+    });
+    writeFileSync(join(agyDir, "daemon", `hub_${livePort}.json`), JSON.stringify({ pid: 1, httpPort: livePort, csrfToken: "tok-cold" }), "utf8");
+
+    const adapter = createAgyDesktopAdapter({ platform: "linux", agyDataDir: agyDir, wslCliDataDir: "" });
+    try {
+      // Concurrent listAgents() calls share a single in-flight request + 3s TTL cache
+      const [r1, r2, r3] = await Promise.all([adapter.listAgents(), adapter.listAgents(), adapter.listAgents()]);
+      expect(r1.agents).toHaveLength(4);
+      expect(r2.agents).toHaveLength(4);
+      expect(r3.agents).toHaveLength(4);
+      expect(rootListCalls).toBe(1);
+      // Cold swarm root NEVER queried! And at most 2 warm roots queried in one listAgents() pass!
+      expect(parentRpcTargets).not.toContain("conv-cold-swarm");
+      expect(parentRpcTargets.length).toBeLessThanOrEqual(2);
     } finally {
       await adapter.close();
     }

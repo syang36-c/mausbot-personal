@@ -1,6 +1,6 @@
 import {
   useCallback, useEffect, useMemo, useRef, useState,
-  type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode,
+  type DragEvent as ReactDragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode,
 } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm } from "@xterm/xterm";
@@ -14,7 +14,7 @@ import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
-import type { ExternalAgentRecord } from "../../../shared/external-agents";
+import type { ExternalAgentPasteImageResult, ExternalAgentRecord } from "../../../shared/external-agents";
 import { buildSkinXtermTheme } from "./xterm-skin-theme";
 
 export interface HerdrTerminalPaneProps {
@@ -32,6 +32,8 @@ export interface HerdrTerminalPaneProps {
   onRename?: (nextTitle: string) => Promise<void> | void;
   onClosePane?: () => void;
 }
+
+type TerminalToastState = "copied" | "image-ok" | "image-err" | "uploading" | null;
 
 function buildPtySocketUrl(path: string): string {
   const websocket = new URL(path, window.location.href);
@@ -53,14 +55,106 @@ export function resolveTerminalContextMenuState(
 ): TerminalContextMenuState {
   const x = Math.min(clientX, viewport.width - 248);
   const y = Math.min(clientY, viewport.height - 340);
-  return {
-    x: Math.max(8, x),
-    y: Math.max(8, y),
-    selectedText,
-  };
+  return { x: Math.max(8, x), y: Math.max(8, y), selectedText };
 }
 
-async function pasteClipboardIntoTerminal(term: XTerm): Promise<void> {
+export function encodeBytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 8_192;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const slice = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+export function extractClipboardImageItem<T extends { types?: readonly string[]; type?: string }>(
+  items: Iterable<T> | ArrayLike<T> | null | undefined,
+): { item: T; mimeType: string } | null {
+  if (!items) return null;
+  const list = Array.from(items);
+  for (const item of list) {
+    if (Array.isArray(item.types) || (item.types && typeof item.types[Symbol.iterator] === "function")) {
+      const matched = Array.from(item.types).find((tp) => tp.toLowerCase().startsWith("image/"));
+      if (matched) return { item, mimeType: matched };
+    }
+    if (typeof item.type === "string" && item.type.toLowerCase().startsWith("image/")) {
+      return { item, mimeType: item.type };
+    }
+  }
+  return null;
+}
+
+export function formatStagedTerminalPaste(
+  res: { shellText?: string; path?: string } | null | undefined,
+): string | null {
+  if (typeof res?.shellText === "string" && res.shellText.length > 0) return res.shellText;
+  if (typeof res?.path === "string" && res.path.trim().length > 0) return `${res.path.trim()} `;
+  return null;
+}
+
+function normalizeImageMimeType(rawType: string | undefined, fileName?: string): string {
+  const lower = String(rawType ?? "").trim().toLowerCase();
+  if (lower === "image/png" || lower === "image/jpeg" || lower === "image/webp" || lower === "image/gif") return lower;
+  const nameLower = String(fileName ?? "").trim().toLowerCase();
+  if (nameLower.endsWith(".jpg") || nameLower.endsWith(".jpeg")) return "image/jpeg";
+  if (nameLower.endsWith(".webp")) return "image/webp";
+  if (nameLower.endsWith(".gif")) return "image/gif";
+  return "image/png";
+}
+
+async function pasteImageBlobIntoTerminal(
+  term: XTerm,
+  agentId: string,
+  blob: Blob,
+  fileName: string | undefined,
+  onToast: (next: TerminalToastState) => void,
+): Promise<void> {
+  onToast("uploading");
+  try {
+    const buffer = await blob.arrayBuffer();
+    const dataBase64 = encodeBytesToBase64(new Uint8Array(buffer));
+    const mimeType = normalizeImageMimeType(blob.type, fileName);
+    const res = await api<ExternalAgentPasteImageResult>(
+      `/api/external-agents/${encodeURIComponent(agentId)}/paste-image`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          mimeType,
+          dataBase64,
+          ...(fileName ? { fileName } : {}),
+        }),
+      },
+    );
+    const staged = formatStagedTerminalPaste(res);
+    if (staged) {
+      term.paste(staged);
+      onToast("image-ok");
+    } else {
+      onToast("image-err");
+    }
+  } catch {
+    onToast("image-err");
+  }
+}
+
+async function pasteClipboardIntoTerminal(
+  term: XTerm,
+  agentId: string,
+  onToast: (next: TerminalToastState) => void,
+): Promise<void> {
+  try {
+    if (typeof navigator.clipboard?.read === "function") {
+      const items = await navigator.clipboard.read();
+      const matched = extractClipboardImageItem(items);
+      if (matched && typeof matched.item.getType === "function") {
+        const blob = await matched.item.getType(matched.mimeType);
+        await pasteImageBlobIntoTerminal(term, agentId, blob, undefined, onToast);
+        return;
+      }
+    }
+  } catch { /* fall through to readText */ }
+
   try {
     const text = await navigator.clipboard?.readText?.();
     if (text) term.paste(text);
@@ -74,21 +168,26 @@ export function HerdrTerminalPane({
   const xtermHostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState(agent.title);
-  const [copiedFlash, setCopiedFlash] = useState(false);
+  const [toastState, setToastState] = useState<TerminalToastState>(null);
+  const [dragOverImage, setDragOverImage] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<TerminalContextMenuState | null>(null);
 
   const callbacksRef = useRef({ onSplitRight, onSplitDown, onToggleZoom, onClosePane });
   callbacksRef.current = { onSplitRight, onSplitDown, onToggleZoom, onClosePane };
 
-  const flashCopied = useCallback(() => {
-    setCopiedFlash(true);
-    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
-    copiedTimerRef.current = setTimeout(() => setCopiedFlash(false), 1_200);
+  const flashToast = useCallback((next: TerminalToastState) => {
+    setToastState(next);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    if (next && next !== "uploading") {
+      toastTimerRef.current = setTimeout(() => setToastState(null), 1_600);
+    }
   }, []);
+
+  const flashCopied = useCallback(() => flashToast("copied"), [flashToast]);
 
   const closeMenu = useCallback(() => setCtxMenu(null), []);
   const openMenuAt = useCallback((clientX: number, clientY: number) => {
@@ -130,6 +229,25 @@ export function HerdrTerminalPane({
       if (sel) void copyText(sel).then((res) => { if (res === "copied") flashCopied(); });
     });
 
+    const onPasteCapture = (ev: ClipboardEvent) => {
+      const data = ev.clipboardData;
+      if (!data) return;
+      let imageFile: File | null = null;
+      const itemMatch = extractClipboardImageItem(data.items);
+      if (itemMatch && typeof itemMatch.item.getAsFile === "function") {
+        imageFile = itemMatch.item.getAsFile();
+      }
+      if (!imageFile && data.files?.length) {
+        const fileMatch = extractClipboardImageItem(data.files);
+        if (fileMatch) imageFile = fileMatch.item;
+      }
+      if (!imageFile) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      void pasteImageBlobIntoTerminal(term, agent.id, imageFile, imageFile.name || undefined, flashToast);
+    };
+    host.addEventListener("paste", onPasteCapture, true);
+
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type !== "keydown") return true;
       const k = ev.key.toLowerCase();
@@ -145,7 +263,7 @@ export function HerdrTerminalPane({
           ev.preventDefault();
           return false;
         }
-        if (k === "v") { ev.preventDefault(); void pasteClipboardIntoTerminal(term); return false; }
+        if (k === "v") { ev.preventDefault(); void pasteClipboardIntoTerminal(term, agent.id, flashToast); return false; }
       }
 
       if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && !ev.metaKey) {
@@ -156,7 +274,7 @@ export function HerdrTerminalPane({
           ev.preventDefault();
           return false;
         }
-        if (k === "v") { ev.preventDefault(); void pasteClipboardIntoTerminal(term); return false; }
+        if (k === "v") { ev.preventDefault(); void pasteClipboardIntoTerminal(term, agent.id, flashToast); return false; }
       }
       return true;
     });
@@ -246,9 +364,10 @@ export function HerdrTerminalPane({
 
     return () => {
       disposed = true;
+      host.removeEventListener("paste", onPasteCapture, true);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (resizeTimer) clearTimeout(resizeTimer);
-      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       resizeObserver?.disconnect();
       skinObserver?.disconnect();
       selectionSub.dispose();
@@ -258,7 +377,7 @@ export function HerdrTerminalPane({
       term.dispose();
       termRef.current = null;
     };
-  }, [agent.id, flashCopied]);
+  }, [agent.id, flashCopied, flashToast]);
 
   useEffect(() => {
     const sock = wsRef.current;
@@ -278,6 +397,37 @@ export function HerdrTerminalPane({
     openMenuAt(e.clientX, e.clientY);
   };
 
+  const handleDragOver = (e: ReactDragEvent<HTMLDivElement>) => {
+    const hasFiles = Array.from(e.dataTransfer?.types ?? []).includes("Files");
+    if (!hasFiles) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!dragOverImage) setDragOverImage(true);
+  };
+
+  const handleDragLeave = () => {
+    if (dragOverImage) setDragOverImage(false);
+  };
+
+  const handleDrop = (e: ReactDragEvent<HTMLDivElement>) => {
+    setDragOverImage(false);
+    const files = Array.from(e.dataTransfer?.files ?? []).filter(
+      (f) => f.type.toLowerCase().startsWith("image/") || /\.(?:png|jpe?g|webp|gif)$/i.test(f.name),
+    );
+    if (files.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onFocus();
+    const term = termRef.current;
+    if (!term) return;
+    term.focus();
+    void (async () => {
+      for (const file of files) {
+        await pasteImageBlobIntoTerminal(term, agent.id, file, file.name || undefined, flashToast);
+      }
+    })();
+  };
+
   const submitRename = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = renameDraft.trim();
@@ -292,16 +442,29 @@ export function HerdrTerminalPane({
   };
 
   const menuStyle = useMemo(() => (ctxMenu ? { left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` } : undefined), [ctxMenu]);
-  const copiedToastLabel = activeLocale().toLowerCase().startsWith("zh") ? "已复制" : t("code.copied");
+  const isZh = activeLocale().toLowerCase().startsWith("zh");
+  const toastLabel =
+    toastState === "copied"
+      ? (isZh ? "已复制" : t("code.copied"))
+      : toastState === "uploading"
+        ? (isZh ? "正在粘贴图片…" : "Pasting image…")
+        : toastState === "image-ok"
+          ? (isZh ? "已粘贴图片" : "Image pasted")
+          : toastState === "image-err"
+            ? (isZh ? "粘贴图片失败" : "Image paste failed")
+            : null;
 
   return (
     <div
       data-herdr-pane={agent.id}
       onMouseDown={onFocus}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
       onContextMenu={(e) => { if (e.shiftKey) handleHeaderContextMenu(e); }}
       className={cn(
         "relative flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-app transition-shadow duration-[120ms] motion-reduce:transition-none",
-        focused ? "border-focus ring-1 ring-focus/30" : "border-hairline",
+        dragOverImage ? "border-accent ring-2 ring-accent/35" : focused ? "border-focus ring-1 ring-focus/30" : "border-hairline",
       )}
     >
       <div onContextMenu={handleHeaderContextMenu} className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-hairline/60 bg-app px-3 text-[12px]">
@@ -370,9 +533,16 @@ export function HerdrTerminalPane({
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden" onContextMenu={handleTerminalContextMenu}>
-        {copiedFlash && (
-          <span role="status" aria-live="polite" className="pointer-events-none absolute top-2 end-3 z-10 rounded-full bg-raised px-2.5 py-0.5 text-[11px] font-medium leading-4 text-ink ring-1 ring-hairline">
-            {copiedToastLabel}
+        {toastLabel && (
+          <span
+            role="status"
+            aria-live="polite"
+            className={cn(
+              "pointer-events-none absolute top-2 end-3 z-10 rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-4 ring-1",
+              toastState === "image-err" ? "bg-danger/10 text-danger ring-danger/35" : "bg-raised text-ink ring-hairline",
+            )}
+          >
+            {toastLabel}
           </span>
         )}
         <div ref={xtermHostRef} className="min-h-0 flex-1 overflow-hidden px-2 py-1.5" />
@@ -395,7 +565,7 @@ export function HerdrTerminalPane({
             className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06] disabled:pointer-events-none disabled:opacity-40"
           >
             <Copy size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-            <span className="flex-1">{activeLocale().toLowerCase().startsWith("zh") ? "复制" : "Copy"}</span>
+            <span className="flex-1">{isZh ? "复制" : "Copy"}</span>
             <span className="font-mono text-[11px] text-ink-tertiary">ctrl-c</span>
           </button>
           <button
@@ -406,38 +576,32 @@ export function HerdrTerminalPane({
               const term = termRef.current;
               if (term) {
                 term.focus();
-                void pasteClipboardIntoTerminal(term);
+                void pasteClipboardIntoTerminal(term, agent.id, flashToast);
               }
             }}
             className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
           >
             <ClipboardPaste size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-            <span className="flex-1">{activeLocale().toLowerCase().startsWith("zh") ? "粘贴到命令行" : "Paste"}</span>
+            <span className="flex-1">{isZh ? "粘贴到命令行" : "Paste"}</span>
             <span className="font-mono text-[11px] text-ink-tertiary">ctrl-v</span>
           </button>
           <button
             type="button"
             role="menuitem"
-            onClick={() => {
-              closeMenu();
-              termRef.current?.selectAll();
-            }}
+            onClick={() => { closeMenu(); termRef.current?.selectAll(); }}
             className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
           >
             <CheckSquare size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-            <span className="flex-1">{activeLocale().toLowerCase().startsWith("zh") ? "全选" : "Select all"}</span>
+            <span className="flex-1">{isZh ? "全选" : "Select all"}</span>
           </button>
           <button
             type="button"
             role="menuitem"
-            onClick={() => {
-              closeMenu();
-              termRef.current?.clear();
-            }}
+            onClick={() => { closeMenu(); termRef.current?.clear(); }}
             className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-ink/[0.06]"
           >
             <Eraser size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-            <span className="flex-1">{activeLocale().toLowerCase().startsWith("zh") ? "清空屏幕" : "Clear terminal"}</span>
+            <span className="flex-1">{isZh ? "清空屏幕" : "Clear terminal"}</span>
           </button>
           <div className="my-1 border-t border-hairline/60" role="separator" />
           <button type="button" role="menuitem"

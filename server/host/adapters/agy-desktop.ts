@@ -1,7 +1,7 @@
 // Adapter for Windows Desktop Antigravity (`Antigravity.exe` / `language_server.exe` Connect HTTP+JSON API +
 // `brain/<id>/.system_generated/logs/transcript.jsonl`) and WSL Antigravity CLI (`~/.gemini/antigravity-cli`) trajectories.
 import { execFile as execFileCb } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { readdir, readFile, stat as statAsync } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
@@ -15,6 +15,7 @@ import type {
   ExternalAgentSendResult,
   ExternalAgentSpawnResult,
   ExternalAgentStep,
+  ExternalAgentToolCall,
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath } from "../../harness/wsl-launch.ts";
 
@@ -26,78 +27,25 @@ const SYSTEM_WINDOWS_USERS = new Set(["All Users", "Default", "Default User", "P
 const UUID_LIKE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface AgyHubDaemonInfo {
-  pid: number;
-  httpPort: number;
-  httpsPort?: number;
-  lsVersion?: string;
-  csrfToken: string;
-  filePath: string;
-  mtimeMs: number;
+  pid: number; httpPort: number; httpsPort?: number; lsVersion?: string; csrfToken: string; filePath: string; mtimeMs: number;
 }
-
-export interface AgyProjectMeta {
-  id: string;
-  name: string;
-  cwd?: string;
-}
-
+export interface AgyProjectMeta { id: string; name: string; cwd?: string; }
 export interface AgyConversationWire {
   id: string;
-  metadata?: {
-    createTime?: string;
-    projectId?: string;
-    environmentId?: string;
-    parentConversationId?: string;
-    rootConversationId?: string;
-    tags?: string[];
-  };
-  annotations?: {
-    title?: string;
-    tags?: string[];
-    archived?: boolean;
-    pinned?: boolean;
-    starred?: boolean;
-    conversationGroupId?: string;
-  };
-  state?: {
-    summary?: string;
-    runState?: string;
-    updateTime?: string;
-  };
+  metadata?: { createTime?: string; projectId?: string; environmentId?: string; parentConversationId?: string; rootConversationId?: string; tags?: string[] };
+  annotations?: { title?: string; tags?: string[]; archived?: boolean; pinned?: boolean; starred?: boolean; conversationGroupId?: string };
+  state?: { summary?: string; runState?: string; updateTime?: string };
 }
-
 export interface AgyCreateConversationInput {
-  title?: string;
-  prompt?: string;
-  model?: string;
-  projectId?: string;
-  environmentId?: string;
-  tags?: string[];
+  title?: string; prompt?: string; model?: string; projectId?: string; environmentId?: string; tags?: string[];
 }
-
 export interface AgyCliCorrelationMatch {
-  sessionId: string;
-  steps: ExternalAgentStep[];
-  tokensUsed?: number;
-  updatedAt?: string;
+  sessionId: string; steps: ExternalAgentStep[]; tokensUsed?: number; updatedAt?: string;
 }
-
 export interface AgyDesktopAdapterDeps {
-  platform?: NodeJS.Platform;
-  agyDataDir?: string;
-  projectsDir?: string;
-  wslCliDataDir?: string;
-  languageServerExe?: string;
-  host?: string;
-  probeTimeoutMs?: number;
-  requestTimeoutMs?: number;
-  maxHubCandidates?: number;
-  fetchImpl?: typeof fetch;
-  execFileImpl?: (
-    file: string,
-    args: readonly string[],
-    options: { timeout?: number; env?: NodeJS.ProcessEnv },
-  ) => Promise<{ stdout: string; stderr: string }>;
+  platform?: NodeJS.Platform; agyDataDir?: string; projectsDir?: string; wslCliDataDir?: string; languageServerExe?: string;
+  host?: string; probeTimeoutMs?: number; requestTimeoutMs?: number; maxHubCandidates?: number; fetchImpl?: typeof fetch;
+  execFileImpl?: (file: string, args: readonly string[], options: { timeout?: number; env?: NodeJS.ProcessEnv }) => Promise<{ stdout: string; stderr: string }>;
 }
 
 export interface AgyDesktopAdapter {
@@ -110,6 +58,7 @@ export interface AgyDesktopAdapter {
   createConversation(input: AgyCreateConversationInput): Promise<ExternalAgentSpawnResult>;
   sendMessage(idOrConvId: string, text: string, options?: { title?: string }): Promise<ExternalAgentSendResult>;
   interrupt(idOrConvId: string): Promise<ExternalAgentInterruptResult>;
+  invalidateCache?(): void;
   close(): Promise<void>;
 }
 
@@ -226,76 +175,112 @@ export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platf
 }
 
 function mapRunStateToAttention(runState: string | undefined): ExternalAgentAttention {
-  switch (runState) {
-    case "RUN_STATE_RUNNING":
-    case "RUN_STATE_CANCELLING":
-      return "working";
-    case "RUN_STATE_IDLE":
-    default:
-      return "idle";
-  }
+  return runState === "RUN_STATE_RUNNING" || runState === "RUN_STATE_CANCELLING" ? "working" : "idle";
 }
 
 export function toAgyAgentRecord(
   conv: AgyConversationWire,
-  extra?: {
-    tokensUsed?: number;
-    projectMeta?: AgyProjectMeta | null;
-    overrideRunState?: string;
-    overrideUpdateTime?: string;
-    activeSubagentSummary?: string;
-  },
+  extra?: { tokensUsed?: number; projectMeta?: AgyProjectMeta | null; overrideRunState?: string; overrideUpdateTime?: string; activeSubagentSummary?: string },
 ): ExternalAgentRecord {
   const runState = extra?.overrideRunState ?? conv.state?.runState;
   const rawProjectId = conv.metadata?.projectId;
   const projectName = extra?.projectMeta?.name?.trim()
     || (rawProjectId && rawProjectId !== "outside-of-project" && !UUID_LIKE_RE.test(rawProjectId) ? rawProjectId : undefined);
   const cleanedSummary = cleanHarnessStepText(conv.state?.summary, "user");
-  const title = conv.annotations?.title?.trim()
-    || cleanedSummary
-    || `AGY ${conv.id.slice(0, 8)}`;
+  const title = conv.annotations?.title?.trim() || cleanedSummary || `AGY ${conv.id.slice(0, 8)}`;
   const effectiveUpdateTime = extra?.overrideUpdateTime || conv.state?.updateTime || conv.metadata?.createTime || new Date().toISOString();
   return {
-    id: `${AGY_AGENT_ID_PREFIX}${conv.id}`,
-    source: "agy-desktop",
-    machine: "win32",
-    program: "agy",
-    title,
+    id: `${AGY_AGENT_ID_PREFIX}${conv.id}`, source: "agy-desktop", machine: "win32", program: "agy", title,
     attention: mapRunStateToAttention(runState),
-    statusMessage: runState === "RUN_STATE_CANCELLING"
-      ? "Cancelling turn"
-      : extra?.activeSubagentSummary || cleanedSummary || undefined,
-    cwd: extra?.projectMeta?.cwd,
-    workspace: projectName,
-    space: projectName,
-    sessionId: conv.id,
-    tokensUsed: extra?.tokensUsed,
-    updatedAt: effectiveUpdateTime,
-    canSend: true,
-    canKeys: false,
+    statusMessage: runState === "RUN_STATE_CANCELLING" ? "Cancelling turn" : extra?.activeSubagentSummary || cleanedSummary || undefined,
+    cwd: extra?.projectMeta?.cwd, workspace: projectName, space: projectName, sessionId: conv.id,
+    tokensUsed: extra?.tokensUsed, updatedAt: effectiveUpdateTime, canSend: true, canKeys: false,
     canInterrupt: runState === "RUN_STATE_RUNNING",
   };
 }
 
 function summarizeStepText(text: string | undefined, fallback: string): string {
-  const firstLine = (text ?? "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .find(Boolean);
+  const firstLine = (text ?? "").split(/\r?\n/).map((line) => line.trim()).find(Boolean);
   if (!firstLine) return fallback;
   return firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
 }
 
 interface RawTranscriptLine {
-  step_index?: number;
-  source?: string;
-  type?: string;
-  created_at?: string;
-  content?: string;
-  thinking?: string;
-  input_tokens?: number;
-  output_tokens?: number;
-  tool_calls?: Array<{ name?: string; args?: Record<string, unknown> }>;
+  step_index?: number; source?: string; type?: string; created_at?: string; content?: string; thinking?: string;
+  input_tokens?: number; output_tokens?: number; tool_calls?: Array<{ name?: string; args?: Record<string, unknown> }>;
+}
+
+function oneLine(value: unknown, maxLen = 90): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 3)}...` : cleaned;
+}
+
+function pathLabel(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim().replace(/[\\/]+$/, "");
+  if (!trimmed) return undefined;
+  const parts = trimmed.split(/[\\/]+/).filter(Boolean);
+  const base = parts.at(-1);
+  if (!base) return undefined;
+  if (/^(?:index|route|page|layout)\.[a-z0-9]+$/i.test(base) && parts.length >= 2) {
+    return `${parts.at(-2)}/${base}`;
+  }
+  return base;
+}
+
+export function summarizeAgyToolCallDetail(name: string, args?: Record<string, unknown>): string | undefined {
+  if (!args) return undefined;
+  const lower = name.toLowerCase();
+  if (lower === "read_file" || lower === "view_file" || lower === "view_file_outline") {
+    const file = pathLabel(args.Path ?? args.AbsolutePath ?? args.FilePath ?? args.TargetFile);
+    if (!file) return undefined;
+    const s = typeof args.StartLine === "number" ? args.StartLine : typeof args.startLine === "number" ? args.startLine : undefined;
+    const e = typeof args.EndLine === "number" ? args.EndLine : typeof args.endLine === "number" ? args.endLine : undefined;
+    if (s !== undefined && e !== undefined) return `${file} (L${s}-${e})`;
+    if (s !== undefined) return `${file} (L${s}+)`;
+    if (e !== undefined) return `${file} (L1-${e})`;
+    return file;
+  }
+  if (lower === "write_file" || lower === "edit_file" || lower === "multi_edit" || lower === "replace_file_content" || lower === "multi_replace_file_content") {
+    return pathLabel(args.Path ?? args.TargetFile ?? args.FilePath ?? args.AbsolutePath);
+  }
+  if (lower === "run_command") {
+    const summary = oneLine(args.toolSummary ?? args.Description, 60);
+    const cmd = oneLine(args.CommandLine ?? args.command, 90);
+    return summary && cmd ? `${summary}: ${cmd}` : cmd ?? summary;
+  }
+  if (lower === "search_web") {
+    const q = oneLine(args.query ?? args.Query, 90);
+    const dom = oneLine(args.domain, 40);
+    return q && dom ? `${q} (${dom})` : q;
+  }
+  if (lower === "grep_search" || lower === "find_by_name" || lower === "code_search") {
+    const q = oneLine(args.Query ?? args.Pattern ?? args.query ?? args.pattern, 70);
+    const sp = pathLabel(args.SearchPath ?? args.SearchDirectory ?? args.Directory ?? args.Path);
+    return q && sp ? `${q} in ${sp}` : q ?? sp;
+  }
+  if (lower === "invoke_subagent") {
+    return oneLine(args.Role ?? args.TypeName ?? args.SubagentName ?? args.Name ?? args.Prompt, 80);
+  }
+  if (lower === "swarm") {
+    const action = oneLine(args.action, 24);
+    const target = oneLine(args.name ?? args.title, 40);
+    return action ? (target ? `${action} ${target}` : action) : target;
+  }
+  if (lower === "post_message") return oneLine(args.text, 72);
+  if (lower === "read_board") {
+    if (typeof args.since === "number") return `since #${args.since}`;
+    return args.status === true ? "status" : "latest";
+  }
+  if (lower === "swarm_wait") {
+    return typeof args.since === "number" ? `since #${args.since}` : "idle";
+  }
+  return (
+    pathLabel(args.Path ?? args.path ?? args.TargetFile) ??
+    oneLine(args.query ?? args.Query ?? args.url ?? args.Url ?? args.Action ?? args.action ?? args.name ?? args.Name ?? args.TaskId, 80)
+  );
 }
 
 export function parseAgyTranscriptJsonl(raw: string): { steps: ExternalAgentStep[]; tokensUsed?: number } {
@@ -320,9 +305,13 @@ export function parseAgyTranscriptJsonl(raw: string): { steps: ExternalAgentStep
     }
 
     const stepIndex = typeof entry.step_index === "number" ? entry.step_index : idx;
-    const toolNames = (entry.tool_calls ?? [])
-      .map((call) => call.name)
-      .filter((name): name is string => typeof name === "string" && name.length > 0);
+    const toolCalls: ExternalAgentToolCall[] = [];
+    for (const call of entry.tool_calls ?? []) {
+      if (typeof call.name !== "string" || !call.name) continue;
+      const detail = summarizeAgyToolCallDetail(call.name, call.args);
+      toolCalls.push(detail ? { name: call.name, detail } : { name: call.name });
+    }
+    const toolNames = toolCalls.map((call) => call.name);
     const toolName = toolNames.length ? toolNames.join(", ") : undefined;
 
     const src = typeof entry.source === "string" ? entry.source : "";
@@ -353,6 +342,7 @@ export function parseAgyTranscriptJsonl(raw: string): { steps: ExternalAgentStep
       content,
       thinking,
       toolName,
+      ...(toolCalls.length > 0 ? { toolCalls } : {}),
       timestamp: typeof entry.created_at === "string" ? entry.created_at : undefined,
     });
   }
@@ -373,11 +363,41 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   const requestTimeoutMs = deps.requestTimeoutMs ?? 5_000;
   const maxHubCandidates = deps.maxHubCandidates ?? 10;
 
-  // Direct Undici Agent ensures 127.0.0.1 calls bypass system HTTP_PROXY (:7897) in WSL mirrored mode.
-  const directDispatcher = new Agent({ connect: { timeout: requestTimeoutMs } });
+  // Hard-cap concurrent sockets (max 2) and bypass system HTTP_PROXY (:7897) so polling can never storm language_server.exe.
+  const directDispatcher = new Agent({
+    connect: { timeout: requestTimeoutMs },
+    connections: 2,
+    pipelining: 1,
+    keepAliveTimeout: 10_000,
+  });
   let cachedHub: AgyHubDaemonInfo | null = null;
+  let cachedHubVerifiedAt = 0;
   const transcriptCache = new Map<string, { size: number; mtimeMs: number; steps: ExternalAgentStep[]; tokensUsed?: number }>();
   const projectMetaCache = new Map<string, { mtimeMs: number; meta: AgyProjectMeta | null }>();
+  const swarmMembersCache = new Map<string, { mtimeMs: number; ids: string[] }>();
+  const descendantActivityCache = new Map<string, {
+    checkedAt: number;
+    maxMtimeMs: number;
+    result: { runningIds: string[]; latestUpdateTime?: string; activeSummary?: string };
+  }>();
+  const listCache = new Map<string, { expiresAt: number; value: { connected: boolean; agents: ExternalAgentRecord[] } }>();
+  const inFlightList = new Map<string, Promise<{ connected: boolean; agents: ExternalAgentRecord[] }>>();
+  const convCache = new Map<string, { expiresAt: number; value: ExternalAgentRecord | null }>();
+  const inFlightConv = new Map<string, Promise<ExternalAgentRecord | null>>();
+
+  const LIST_CACHE_TTL_MS = 3_000;
+  const CONV_CACHE_TTL_MS = 2_500;
+  const HUB_REPROBE_TTL_MS = 15_000;
+  const COLD_SUBAGENT_WINDOW_MS = 180_000;
+  const IDLE_DESCENDANT_TTL_MS = 60_000;
+  const RUNNING_DESCENDANT_TTL_MS = 6_000;
+  const MAX_WARM_DESCENDANT_RPCS_PER_LIST = 2;
+
+  function invalidateCache(): void {
+    listCache.clear();
+    convCache.clear();
+    descendantActivityCache.clear();
+  }
 
   const runExecFile = deps.execFileImpl ?? (async (file, args, options) => {
     const { stdout, stderr } = await execFileAsync(file, [...args], {
@@ -430,38 +450,12 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     }
   }
 
-  async function connectPost<T>(
-    hub: AgyHubDaemonInfo,
-    servicePath: string,
-    body: Record<string, unknown>,
-    timeoutMs = requestTimeoutMs,
-  ): Promise<T> {
+  async function connectPost<T>(hub: AgyHubDaemonInfo, servicePath: string, body: Record<string, unknown>, timeoutMs = requestTimeoutMs): Promise<T> {
     const endpoint = `http://${host}:${hub.httpPort}/${servicePath}`;
-    const headers = {
-      "content-type": "application/json",
-      "connect-protocol-version": "1",
-      "x-antigravity-csrf-token": hub.csrfToken,
-    };
-    const response = deps.fetchImpl
-      ? await deps.fetchImpl(endpoint, {
-          method: "POST",
-          headers,
-          body: JSON.stringify(body),
-          redirect: "error",
-          signal: AbortSignal.timeout(timeoutMs),
-        })
-      : await undiciFetch(endpoint, {
-          method: "POST",
-          headers,
-          body: JSON.stringify(body),
-          redirect: "error",
-          signal: AbortSignal.timeout(timeoutMs),
-          dispatcher: directDispatcher,
-        });
-
-    if (!response.ok) {
-      throw new Error(`AGY ${servicePath} returned HTTP ${response.status}`);
-    }
+    const headers = { "content-type": "application/json", "connect-protocol-version": "1", "x-antigravity-csrf-token": hub.csrfToken };
+    const init = { method: "POST", headers, body: JSON.stringify(body), redirect: "error" as const, signal: AbortSignal.timeout(timeoutMs) };
+    const response = deps.fetchImpl ? await deps.fetchImpl(endpoint, init) : await undiciFetch(endpoint, { ...init, dispatcher: directDispatcher });
+    if (!response.ok) throw new Error(`AGY ${servicePath} returned HTTP ${response.status}`);
     return (await response.json()) as T;
   }
 
@@ -476,44 +470,39 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
           const parsed = JSON.parse(raw) as Partial<AgyHubDaemonInfo>;
           if (typeof parsed.httpPort !== "number" || typeof parsed.csrfToken !== "string" || !parsed.csrfToken) return null;
           return {
-            pid: typeof parsed.pid === "number" ? parsed.pid : 0,
-            httpPort: parsed.httpPort,
+            pid: typeof parsed.pid === "number" ? parsed.pid : 0, httpPort: parsed.httpPort,
             httpsPort: typeof parsed.httpsPort === "number" ? parsed.httpsPort : undefined,
             lsVersion: typeof parsed.lsVersion === "string" ? parsed.lsVersion : undefined,
-            csrfToken: parsed.csrfToken,
-            filePath,
-            mtimeMs: stat.mtimeMs,
+            csrfToken: parsed.csrfToken, filePath, mtimeMs: stat.mtimeMs,
           };
-        } catch {
-          return null;
-        }
+        } catch { return null; }
       }));
-      return candidates
-        .filter((item): item is AgyHubDaemonInfo => item !== null)
-        .sort((a, b) => b.mtimeMs - a.mtimeMs)
-        .slice(0, maxHubCandidates);
-    } catch {
-      return [];
-    }
+      return candidates.filter((item): item is AgyHubDaemonInfo => item !== null).sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, maxHubCandidates);
+    } catch { return []; }
   }
 
   async function probeHub(hub: AgyHubDaemonInfo): Promise<boolean> {
     try {
       await connectPost(hub, "product.v1.ConversationService/ListConversations", { pageSize: 1 }, probeTimeoutMs);
       return true;
-    } catch {
-      return false;
-    }
+    } catch { return false; }
   }
 
   async function discoverHub(forceRefresh = false): Promise<AgyHubDaemonInfo | null> {
-    if (!forceRefresh && cachedHub && await probeHub(cachedHub)) {
-      return cachedHub;
+    const now = Date.now();
+    if (!forceRefresh && cachedHub) {
+      if (now - cachedHubVerifiedAt < HUB_REPROBE_TTL_MS) return cachedHub;
+      if (await probeHub(cachedHub)) {
+        cachedHubVerifiedAt = Date.now();
+        return cachedHub;
+      }
     }
     cachedHub = null;
+    cachedHubVerifiedAt = 0;
     for (const candidate of await readHubCandidates()) {
       if (await probeHub(candidate)) {
         cachedHub = candidate;
+        cachedHubVerifiedAt = Date.now();
         return candidate;
       }
     }
@@ -614,10 +603,72 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     return null;
   }
 
-  function hasSubagentArtifacts(convId: string): boolean {
-    if (!agyDataDir || !/^[a-zA-Z0-9_-]+$/.test(convId)) return false;
+  function safeMtimeMs(targetPath: string): number {
+    try {
+      return statSync(targetPath).mtimeMs;
+    } catch {
+      return 0;
+    }
+  }
+
+  function readSwarmMemberConvIds(membersPath: string, mtimeMs: number): string[] {
+    const cached = swarmMembersCache.get(membersPath);
+    if (cached && cached.mtimeMs === mtimeMs) return cached.ids;
+    const ids: string[] = [];
+    try {
+      const parsed = JSON.parse(readFileSync(membersPath, "utf8")) as { members?: unknown };
+      const entries = Array.isArray(parsed.members)
+        ? parsed.members
+        : parsed.members && typeof parsed.members === "object"
+          ? Object.values(parsed.members as Record<string, unknown>)
+          : [];
+      for (const item of entries) {
+        if (!item || typeof item !== "object") continue;
+        const rec = item as Record<string, unknown>;
+        const cid = rec.conversation_id ?? rec.conversationId ?? rec.id;
+        if (typeof cid === "string" && /^[a-zA-Z0-9_-]+$/.test(cid)) ids.push(cid);
+      }
+    } catch {
+      // ignore malformed members.json
+    }
+    swarmMembersCache.set(membersPath, { mtimeMs, ids });
+    return ids;
+  }
+
+  function subagentTreeFingerprint(convId: string): { exists: boolean; maxMtimeMs: number } {
+    if (!agyDataDir || !/^[a-zA-Z0-9_-]+$/.test(convId)) return { exists: false, maxMtimeMs: 0 };
     const sysDir = join(agyDataDir, "brain", convId, ".system_generated");
-    return existsSync(join(sysDir, "subagents")) || existsSync(join(sysDir, "swarm"));
+    const subagentsDir = join(sysDir, "subagents");
+    const swarmDir = join(sysDir, "swarm");
+    const subMtime = safeMtimeMs(subagentsDir);
+    const swarmMtime = safeMtimeMs(swarmDir);
+    if (subMtime <= 0 && swarmMtime <= 0) return { exists: false, maxMtimeMs: 0 };
+
+    let maxMtimeMs = Math.max(subMtime, swarmMtime, safeMtimeMs(join(sysDir, "logs", "transcript.jsonl")));
+    if (subMtime > 0) {
+      try {
+        for (const name of readdirSync(subagentsDir)) {
+          if (!name.endsWith(".json")) continue;
+          maxMtimeMs = Math.max(maxMtimeMs, safeMtimeMs(join(subagentsDir, name)));
+          const childId = name.slice(0, -5);
+          if (/^[a-zA-Z0-9_-]+$/.test(childId)) {
+            maxMtimeMs = Math.max(maxMtimeMs, safeMtimeMs(join(agyDataDir, "brain", childId, ".system_generated", "logs", "transcript.jsonl")));
+          }
+        }
+      } catch { /* ignore */ }
+    }
+    if (swarmMtime > 0) {
+      const membersPath = join(swarmDir, "members.json");
+      const membersMtime = safeMtimeMs(membersPath);
+      maxMtimeMs = Math.max(maxMtimeMs, membersMtime, safeMtimeMs(join(swarmDir, "board.jsonl")));
+      if (membersMtime > 0) {
+        for (const memberConvId of readSwarmMemberConvIds(membersPath, membersMtime)) {
+          if (memberConvId === convId) continue;
+          maxMtimeMs = Math.max(maxMtimeMs, safeMtimeMs(join(agyDataDir, "brain", memberConvId, ".system_generated", "logs", "transcript.jsonl")));
+        }
+      }
+    }
+    return { exists: true, maxMtimeMs };
   }
 
   async function readSubagentRoleLabel(parentConvId: string, childConvId: string): Promise<string | undefined> {
@@ -637,12 +688,43 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     return undefined;
   }
 
+  function fastPathDescendantActivity(
+    convId: string,
+    fp: { exists: boolean; maxMtimeMs: number },
+    now: number,
+  ): { hit: true; result: { runningIds: string[]; latestUpdateTime?: string; activeSummary?: string } } | { hit: false } {
+    if (!fp.exists) return { hit: true, result: { runningIds: [] } };
+    const cached = descendantActivityCache.get(convId);
+    if (cached) {
+      if (cached.result.runningIds.length > 0 && now - cached.checkedAt < RUNNING_DESCENDANT_TTL_MS) {
+        return { hit: true, result: cached.result };
+      }
+      if (cached.result.runningIds.length === 0 && fp.maxMtimeMs === cached.maxMtimeMs && now - cached.checkedAt < IDLE_DESCENDANT_TTL_MS) {
+        return { hit: true, result: cached.result };
+      }
+    }
+    const wasRunning = Boolean(cached && cached.result.runningIds.length > 0);
+    if (!wasRunning && (fp.maxMtimeMs <= 0 || now - fp.maxMtimeMs > COLD_SUBAGENT_WINDOW_MS)) {
+      const idle = { runningIds: [] as string[] };
+      descendantActivityCache.set(convId, { checkedAt: now, maxMtimeMs: fp.maxMtimeMs, result: idle });
+      return { hit: true, result: idle };
+    }
+    return { hit: false };
+  }
+
   async function resolveDescendantActivity(
     hub: AgyHubDaemonInfo,
     convId: string,
     depth = 0,
+    allowRpc = true,
   ): Promise<{ runningIds: string[]; latestUpdateTime?: string; activeSummary?: string }> {
-    if (!hasSubagentArtifacts(convId)) return { runningIds: [] };
+    const now = Date.now();
+    const fp = subagentTreeFingerprint(convId);
+    const fast = fastPathDescendantActivity(convId, fp, now);
+    if (fast.hit) return fast.result;
+    if (!allowRpc) {
+      return descendantActivityCache.get(convId)?.result ?? { runningIds: [] };
+    }
     try {
       const data = await connectPost<{ conversations?: AgyConversationWire[] }>(
         hub,
@@ -665,15 +747,18 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
           if (!firstDirectRole) {
             firstDirectRole = await readSubagentRoleLabel(convId, child.id);
           }
-        } else if (depth < 1 && hasSubagentArtifacts(child.id)) {
-          const nested = await resolveDescendantActivity(hub, child.id, depth + 1);
-          if (nested.latestUpdateTime && (!latestUpdateTime || nested.latestUpdateTime > latestUpdateTime)) {
-            latestUpdateTime = nested.latestUpdateTime;
-          }
-          if (nested.runningIds.length > 0) {
-            runningIds.push(...nested.runningIds);
-            if (!firstDirectRole && nested.activeSummary) {
-              firstDirectRole = nested.activeSummary;
+        } else if (depth < 1) {
+          const childFp = subagentTreeFingerprint(child.id);
+          if (childFp.exists && Date.now() - childFp.maxMtimeMs <= COLD_SUBAGENT_WINDOW_MS) {
+            const nested = await resolveDescendantActivity(hub, child.id, depth + 1, true);
+            if (nested.latestUpdateTime && (!latestUpdateTime || nested.latestUpdateTime > latestUpdateTime)) {
+              latestUpdateTime = nested.latestUpdateTime;
+            }
+            if (nested.runningIds.length > 0) {
+              runningIds.push(...nested.runningIds);
+              if (!firstDirectRole && nested.activeSummary) {
+                firstDirectRole = nested.activeSummary;
+              }
             }
           }
         }
@@ -687,7 +772,9 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
           : `${runningIds.length} 个子智能体运行中`
         : undefined;
 
-      return { runningIds, latestUpdateTime, activeSummary };
+      const result = { runningIds, latestUpdateTime, activeSummary };
+      descendantActivityCache.set(convId, { checkedAt: Date.now(), maxMtimeMs: fp.maxMtimeMs, result });
+      return result;
     } catch {
       return { runningIds: [] };
     }
@@ -697,10 +784,11 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     hub: AgyHubDaemonInfo,
     conv: AgyConversationWire,
     tokensUsed?: number,
+    allowDescendantRpc = true,
   ): Promise<ExternalAgentRecord> {
     const projectMeta = await resolveProjectMeta(conv.metadata?.projectId);
     const ownRunning = conv.state?.runState === "RUN_STATE_RUNNING" || conv.state?.runState === "RUN_STATE_CANCELLING";
-    const descendants = ownRunning ? { runningIds: [] as string[] } : await resolveDescendantActivity(hub, conv.id);
+    const descendants = ownRunning ? { runningIds: [] as string[] } : await resolveDescendantActivity(hub, conv.id, 0, allowDescendantRpc);
     const hasRunningDescendants = descendants.runningIds.length > 0;
     const ownUpd = conv.state?.updateTime;
     const effectiveUpdateTime =
@@ -718,53 +806,101 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   async function listAgents(
     options: { pageSize?: number; includeArchived?: boolean } = {},
   ): Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> {
-    const hub = await discoverHub(false);
-    if (!hub) return { connected: false, agents: [] };
+    const cacheKey = `${options.pageSize ?? 30}:${options.includeArchived ? 1 : 0}`;
+    const now = Date.now();
+    const hit = listCache.get(cacheKey);
+    if (hit && now < hit.expiresAt) return hit.value;
+    const pending = inFlightList.get(cacheKey);
+    if (pending) return pending;
+
+    const task = (async (): Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> => {
+      try {
+        return await withLiveHub(async (hub) => {
+          const data = await connectPost<{ conversations?: AgyConversationWire[] }>(
+            hub,
+            "product.v1.ConversationService/ListConversations",
+            { pageSize: options.pageSize ?? 30, includeArchived: options.includeArchived ?? false },
+          );
+          const conversations = data.conversations ?? [];
+          // Pick at most 2 warm roots needing descendant RPCs, ordered by freshest disk activity, and run serially.
+          const checkNow = Date.now();
+          const warmCandidates: Array<{ id: string; mtimeMs: number }> = [];
+          for (const conv of conversations) {
+            const ownRunning = conv.state?.runState === "RUN_STATE_RUNNING" || conv.state?.runState === "RUN_STATE_CANCELLING";
+            if (ownRunning) continue;
+            const fp = subagentTreeFingerprint(conv.id);
+            if (!fastPathDescendantActivity(conv.id, fp, checkNow).hit) {
+              warmCandidates.push({ id: conv.id, mtimeMs: fp.maxMtimeMs });
+            }
+          }
+          warmCandidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+          const allowedRpcIds = new Set(warmCandidates.slice(0, MAX_WARM_DESCENDANT_RPCS_PER_LIST).map((c) => c.id));
+          for (const id of allowedRpcIds) {
+            await resolveDescendantActivity(hub, id, 0, true);
+          }
+
+          const agents: ExternalAgentRecord[] = [];
+          for (const conv of conversations) {
+            const cachedPath = join(agyDataDir, "brain", conv.id, ".system_generated", "logs", "transcript.jsonl");
+            const cached = transcriptCache.get(cachedPath);
+            agents.push(await hydrateConversationRecord(hub, conv, cached?.tokensUsed, false));
+          }
+          const value = { connected: true, agents };
+          listCache.set(cacheKey, { expiresAt: Date.now() + LIST_CACHE_TTL_MS, value });
+          return value;
+        });
+      } catch {
+        cachedHub = null;
+        cachedHubVerifiedAt = 0;
+        return { connected: false, agents: [] };
+      }
+    })();
+
+    inFlightList.set(cacheKey, task);
     try {
-      const data = await connectPost<{ conversations?: AgyConversationWire[] }>(
-        hub,
-        "product.v1.ConversationService/ListConversations",
-        { pageSize: options.pageSize ?? 30, includeArchived: options.includeArchived ?? false },
-      );
-      const conversations = data.conversations ?? [];
-      const agents = await Promise.all(conversations.map(async (conv) => {
-        const cachedPath = join(agyDataDir, "brain", conv.id, ".system_generated", "logs", "transcript.jsonl");
-        const cached = transcriptCache.get(cachedPath);
-        return await hydrateConversationRecord(hub, conv, cached?.tokensUsed);
-      }));
-      return { connected: true, agents };
-    } catch {
-      cachedHub = null;
-      return { connected: false, agents: [] };
+      return await task;
+    } finally {
+      inFlightList.delete(cacheKey);
     }
   }
 
   async function getConversation(idOrConvId: string): Promise<ExternalAgentRecord | null> {
     const conversationId = stripAgyPrefix(idOrConvId);
+    const now = Date.now();
+    const hit = convCache.get(conversationId);
+    if (hit && now < hit.expiresAt) return hit.value;
+    const pending = inFlightConv.get(conversationId);
+    if (pending) return pending;
+
+    const task = (async (): Promise<ExternalAgentRecord | null> => {
+      try {
+        const value = await withLiveHub(async (hub) => {
+          const [conv, { tokensUsed }] = await Promise.all([
+            connectPost<AgyConversationWire>(hub, "product.v1.ConversationService/GetConversation", { conversationId }),
+            readSteps(conversationId, "desktop"),
+          ]);
+          return await hydrateConversationRecord(hub, conv, tokensUsed, true);
+        });
+        convCache.set(conversationId, { expiresAt: Date.now() + CONV_CACHE_TTL_MS, value });
+        return value;
+      } catch {
+        return null;
+      }
+    })();
+
+    inFlightConv.set(conversationId, task);
     try {
-      return await withLiveHub(async (hub) => {
-        const [conv, { tokensUsed }] = await Promise.all([
-          connectPost<AgyConversationWire>(hub, "product.v1.ConversationService/GetConversation", { conversationId }),
-          readSteps(conversationId, "desktop"),
-        ]);
-        return await hydrateConversationRecord(hub, conv, tokensUsed);
-      });
-    } catch {
-      return null;
+      return await task;
+    } finally {
+      inFlightConv.delete(conversationId);
     }
   }
 
   async function getDetail(idOrConvId: string): Promise<ExternalAgentDetail | null> {
     const conversationId = stripAgyPrefix(idOrConvId);
-    const [agent, transcript] = await Promise.all([
-      getConversation(conversationId),
-      readSteps(conversationId, "desktop"),
-    ]);
+    const [agent, transcript] = await Promise.all([getConversation(conversationId), readSteps(conversationId, "desktop")]);
     if (!agent) return null;
-    return {
-      agent: transcript.tokensUsed !== undefined ? { ...agent, tokensUsed: transcript.tokensUsed } : agent,
-      steps: transcript.steps,
-    };
+    return { agent: transcript.tokensUsed !== undefined ? { ...agent, tokensUsed: transcript.tokensUsed } : agent, steps: transcript.steps };
   }
 
   async function createConversation(input: AgyCreateConversationInput): Promise<ExternalAgentSpawnResult> {
@@ -776,63 +912,31 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
       ...(input.tags?.length ? { tags: input.tags } : {}),
       ...(input.prompt ? { prompt: [{ text: input.prompt }] } : {}),
     };
-    const response = await withLiveHub((hub) =>
-      connectPost<{ conversation?: AgyConversationWire }>(
-        hub,
-        "product.v1.ConversationService/CreateConversation",
-        body,
-      ),
-    );
+    const response = await withLiveHub((hub) => connectPost<{ conversation?: AgyConversationWire }>(hub, "product.v1.ConversationService/CreateConversation", body));
     const conv = response.conversation;
     if (!conv?.id) return { ok: false };
+    invalidateCache();
     const projectMeta = await resolveProjectMeta(conv.metadata?.projectId);
-    return {
-      ok: true,
-      sessionId: conv.id,
-      agent: toAgyAgentRecord(conv, { projectMeta }),
-      firstMessageSent: Boolean(input.prompt),
-    };
+    return { ok: true, sessionId: conv.id, agent: toAgyAgentRecord(conv, { projectMeta }), firstMessageSent: Boolean(input.prompt) };
   }
 
-  async function sendMessage(
-    idOrConvId: string,
-    text: string,
-    options?: { title?: string },
-  ): Promise<ExternalAgentSendResult> {
+  async function sendMessage(idOrConvId: string, text: string, options?: { title?: string }): Promise<ExternalAgentSendResult> {
     const conversationId = stripAgyPrefix(idOrConvId);
     if (!text.trim()) return { ok: false, status: "empty_message" };
-
     if (languageServerExe && (deps.execFileImpl || existsSync(languageServerExe))) {
       try {
-        const args = [
-          "agentapi",
-          "send-message",
-          ...(options?.title ? [`--title=${options.title}`] : []),
-          conversationId,
-          text,
-        ];
+        const args = ["agentapi", "send-message", ...(options?.title ? [`--title=${options.title}`] : []), conversationId, text];
         await runExecFile(languageServerExe, args, {
           timeout: requestTimeoutMs,
-          env: {
-            ...process.env,
-            NO_PROXY: "127.0.0.1,localhost,::1",
-            no_proxy: "127.0.0.1,localhost,::1",
-          },
+          env: { ...process.env, NO_PROXY: "127.0.0.1,localhost,::1", no_proxy: "127.0.0.1,localhost,::1" },
         });
+        invalidateCache();
         return { ok: true, started: true, status: "sent_via_agentapi" };
-      } catch {
-        // Fall through to Connect RPC fallback.
-      }
+      } catch { /* Fall through to Connect RPC fallback. */ }
     }
-
     try {
-      await withLiveHub((hub) =>
-        connectPost<Record<string, unknown>>(
-          hub,
-          "exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
-          { cascadeId: conversationId, items: [{ text }] },
-        ),
-      );
+      await withLiveHub((hub) => connectPost<Record<string, unknown>>(hub, "exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", { cascadeId: conversationId, items: [{ text }] }));
+      invalidateCache();
       return { ok: true, started: true, status: "sent_via_rpc" };
     } catch (err) {
       return { ok: false, status: err instanceof Error ? err.message : "send_failed" };
@@ -843,18 +947,12 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     const conversationId = stripAgyPrefix(idOrConvId);
     try {
       await withLiveHub(async (hub) => {
-        const descendants = await resolveDescendantActivity(hub, conversationId);
-        const targets = [conversationId, ...descendants.runningIds];
-        await Promise.allSettled(
-          targets.map((cascadeId) =>
-            connectPost<Record<string, unknown>>(
-              hub,
-              "exa.language_server_pb.LanguageServerService/CancelCascadeInvocation",
-              { cascadeId },
-            ),
-          ),
-        );
+        const descendants = await resolveDescendantActivity(hub, conversationId, 0, true);
+        for (const cascadeId of [conversationId, ...descendants.runningIds]) {
+          await connectPost<Record<string, unknown>>(hub, "exa.language_server_pb.LanguageServerService/CancelCascadeInvocation", { cascadeId }).catch(() => {});
+        }
       });
+      invalidateCache();
       return { ok: true, outcome: "cancelled" };
     } catch (err) {
       return { ok: false, outcome: err instanceof Error ? err.message : "cancel_failed" };
@@ -862,19 +960,9 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   }
 
   async function close(): Promise<void> {
+    invalidateCache();
     await directDispatcher.close().catch(() => {});
   }
 
-  return {
-    discoverHub,
-    listAgents,
-    getConversation,
-    getDetail,
-    readSteps,
-    correlateWslCliSession,
-    createConversation,
-    sendMessage,
-    interrupt,
-    close,
-  };
+  return { discoverHub, listAgents, getConversation, getDetail, readSteps, correlateWslCliSession, createConversation, sendMessage, interrupt, invalidateCache, close };
 }

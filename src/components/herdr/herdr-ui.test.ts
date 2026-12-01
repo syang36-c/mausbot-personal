@@ -8,65 +8,38 @@ import { initialState, StoreContext, type AppState } from "@/state/store";
 import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 import {
-  AgentBrandIcon,
-  agentBrandLabel,
-  AgentStatusRing,
-  extractSpaceGlyph,
-  resolveAgentBrand,
-  resolveSpaceColorVar,
-  SpaceBadge,
+  AgentBrandIcon, agentBrandLabel, AgentStatusRing, extractSpaceGlyph,
+  resolveAgentBrand, resolveSpaceColorVar, SpaceBadge,
 } from "./AgentBrandIcon";
+import { HerdrDocumentViewer, isMarkdownPath, splitPathSegments, type WorkspaceDocItem } from "./HerdrDocumentViewer";
+import { buildRawFileUrl, detectRichPreviewKind, parseDelimitedTable, parseJupyterNotebook } from "./HerdrRichPreview";
 import {
-  HerdrDocumentViewer,
-  isMarkdownPath,
-  splitPathSegments,
-  type WorkspaceDocItem,
-} from "./HerdrDocumentViewer";
-import {
-  buildRawFileUrl,
-  detectRichPreviewKind,
-  parseDelimitedTable,
-  parseJupyterNotebook,
-} from "./HerdrRichPreview";
-import {
-  buildFsTreeSearchParams,
-  canRevealOnHostClient,
-  formatTailDir,
-  HerdrSideInspector,
-  joinWorkspaceAbsolutePath,
-  normalizeFileEntries,
-  parseUnifiedDiffRows,
-  splitChangeDisplayPath,
+  buildFsTreeSearchParams, canRevealOnHostClient, formatTailDir, HerdrSideInspector,
+  joinWorkspaceAbsolutePath, normalizeFileEntries, parseUnifiedDiffRows, splitChangeDisplayPath,
 } from "./HerdrSideInspector";
 import {
-  AgentAtelierPage,
-  resolveAtelierEscapeAction,
-  buildAtelierRoster,
-  stepCatPets,
-  stepEspressoGift,
-  teleportAtelierMember,
+  AgentAtelierPage, resolveAtelierEscapeAction, buildAtelierRoster,
+  stepCatPets, stepEspressoGift, teleportAtelierMember,
 } from "./AgentAtelierPage";
-import {
-  espressoCupsForMember,
-  resolveAtelierAtmosphere,
-} from "./AtelierSceneArt";
-import {
-  createInitialAtelierWorld,
-  findTownPath,
-  TOWN_NODES,
-  stepAtelierWorld,
-  townZoneLabelForNode,
-} from "./AtelierLivingWorld";
-import {
-  ExternalDockHeaderButton,
-  ExternalSessionsSideDock,
-  groupSessionsByProjectFolder,
-} from "./ExternalSessionsSideDock";
+import { espressoCupsForMember, resolveAtelierAtmosphere } from "./AtelierSceneArt";
+import { createInitialAtelierWorld, findTownPath, TOWN_NODES, stepAtelierWorld, townZoneLabelForNode } from "./AtelierLivingWorld";
+import { ExternalDockHeaderButton, ExternalSessionsSideDock, groupSessionsByProjectFolder } from "./ExternalSessionsSideDock";
 import { HerdrWorkspaceHeader } from "./HerdrWorkspaceHeader";
-import { resolveTerminalContextMenuState } from "./HerdrTerminalPane";
+import {
+  encodeBytesToBase64,
+  extractClipboardImageItem,
+  formatStagedTerminalPaste,
+  resolveTerminalContextMenuState,
+} from "./HerdrTerminalPane";
 import { SidebarExternalSessions } from "./SidebarExternalSessions";
 import { SidebarAtelierTopPill, SidebarWorkspaceModeBar } from "./SidebarWorkspaceModeBar";
-import { buildUnifiedTranscriptBlocks, UnifiedTranscriptView } from "./UnifiedTranscriptView";
+import {
+  buildUnifiedTranscriptBlocks,
+  mergeToolCallAndResultDetail,
+  UnifiedTranscriptView,
+} from "./UnifiedTranscriptView";
+import { resolveStoreFallbackPollMs } from "@/lib/external-agents-store";
+import { resolveDetailScreenPollMs } from "../ExternalAgentCenterView";
 
 function renderWithStore(node: ReactElement): string {
   return renderToStaticMarkup(
@@ -418,44 +391,9 @@ describe("ExternalSessionsSideDock and groupSessionsByProjectFolder", () => {
 
   it("groups both agy-desktop and codex-standalone sessions into project folders sorted by active work then recency", () => {
     const agyAgents: ExternalAgentRecord[] = [
-      {
-        id: "agy:1",
-        source: "agy-desktop",
-        machine: "win32",
-        program: "agy",
-        title: "整理权利要求书",
-        attention: "idle",
-        cwd: "C:\\Users\\admin\\专利处理",
-        updatedAt: "2026-11-28T04:00:00Z",
-        canSend: true,
-        canKeys: false,
-        canInterrupt: false,
-      },
-      {
-        id: "agy:2",
-        source: "agy-desktop",
-        machine: "win32",
-        program: "agy",
-        title: "DFT 构型收敛诊断",
-        attention: "working",
-        cwd: "C:\\Users\\admin\\分子计算",
-        updatedAt: "2026-11-28T02:00:00Z",
-        canSend: true,
-        canKeys: false,
-        canInterrupt: true,
-      },
-      {
-        id: "agy:3",
-        source: "agy-desktop",
-        machine: "win32",
-        program: "agy",
-        title: "临时快速问答",
-        attention: "idle",
-        updatedAt: "2026-11-28T03:00:00Z",
-        canSend: true,
-        canKeys: false,
-        canInterrupt: false,
-      },
+      { id: "agy:1", source: "agy-desktop", machine: "win32", program: "agy", title: "整理权利要求书", attention: "idle", cwd: "C:\\Users\\admin\\专利处理", updatedAt: "2026-11-28T04:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
+      { id: "agy:2", source: "agy-desktop", machine: "win32", program: "agy", title: "DFT 构型收敛诊断", attention: "working", cwd: "C:\\Users\\admin\\分子计算", updatedAt: "2026-11-28T02:00:00Z", canSend: true, canKeys: false, canInterrupt: true },
+      { id: "agy:3", source: "agy-desktop", machine: "win32", program: "agy", title: "临时快速问答", attention: "idle", updatedAt: "2026-11-28T03:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
     ];
 
     const agyGroups = groupSessionsByProjectFolder(agyAgents, sampleSpaces);
@@ -464,57 +402,10 @@ describe("ExternalSessionsSideDock and groupSessionsByProjectFolder", () => {
     expect(agyGroups[0]?.status.hasActiveRing).toBe(true);
 
     const cliAgents: ExternalAgentRecord[] = [
-      {
-        id: "codex:1",
-        source: "codex-standalone",
-        machine: "wsl",
-        program: "codex",
-        title: "视频剪辑流水线优化",
-        attention: "idle",
-        cwd: "/home/yangshuo/project/OpenMontage",
-        updatedAt: "2026-11-28T04:30:00Z",
-        canSend: true,
-        canKeys: false,
-        canInterrupt: false,
-      },
-      {
-        id: "codex:2",
-        source: "codex-standalone",
-        machine: "wsl",
-        program: "codex",
-        title: "修复存储索引并发锁",
-        attention: "blocked",
-        cwd: "/home/yangshuo/project/StoraGent",
-        updatedAt: "2026-11-28T01:30:00Z",
-        canSend: true,
-        canKeys: false,
-        canInterrupt: true,
-      },
-      {
-        id: "claude:1",
-        source: "claude-standalone",
-        machine: "wsl",
-        program: "claude",
-        title: "补充子代理单元测试",
-        attention: "idle",
-        cwd: "/home/yangshuo/project/StoraGent",
-        updatedAt: "2026-11-28T03:30:00Z",
-        canSend: true,
-        canKeys: false,
-        canInterrupt: false,
-      },
-      {
-        id: "codex:scratch",
-        source: "codex-standalone",
-        machine: "wsl",
-        program: "codex",
-        title: "独立脚本实验",
-        attention: "idle",
-        updatedAt: "2026-11-28T02:00:00Z",
-        canSend: true,
-        canKeys: false,
-        canInterrupt: false,
-      },
+      { id: "codex:1", source: "codex-standalone", machine: "wsl", program: "codex", title: "视频剪辑流水线优化", attention: "idle", cwd: "/home/yangshuo/project/OpenMontage", updatedAt: "2026-11-28T04:30:00Z", canSend: true, canKeys: false, canInterrupt: false },
+      { id: "codex:2", source: "codex-standalone", machine: "wsl", program: "codex", title: "修复存储索引并发锁", attention: "blocked", cwd: "/home/yangshuo/project/StoraGent", updatedAt: "2026-11-28T01:30:00Z", canSend: true, canKeys: false, canInterrupt: true },
+      { id: "claude:1", source: "claude-standalone", machine: "wsl", program: "claude", title: "补充子代理单元测试", attention: "idle", cwd: "/home/yangshuo/project/StoraGent", updatedAt: "2026-11-28T03:30:00Z", canSend: true, canKeys: false, canInterrupt: false },
+      { id: "codex:scratch", source: "codex-standalone", machine: "wsl", program: "codex", title: "独立脚本实验", attention: "idle", updatedAt: "2026-11-28T02:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
     ];
 
     const cliGroups = groupSessionsByProjectFolder(cliAgents, sampleSpaces);
@@ -967,12 +858,104 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     expect(searchedLeftHtml).toContain("重构分子轨道可视化管线");
     expect(searchedLeftHtml).toContain("绑定为项目机器人");
 
-    // 4. Top-left Atelier pill + 3-way Mode Bar
+    // 4. Top-left Atelier pill + 3-way Mode Bar (without redundant running summary capsule)
     const pillHtml = renderWithStore(createElement(SidebarAtelierTopPill));
     expect(pillHtml).toContain('data-sidebar-atelier-pill="inline"');
     const modeBarHtml = renderWithStore(
       createElement(SidebarWorkspaceModeBar, { density: "comfortable", query: "" }),
     );
-    expect(modeBarHtml).toBeDefined();
+    expect(modeBarHtml).not.toContain("data-running-summary-capsule");
+    const modeBarSource = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "./SidebarWorkspaceModeBar.tsx"), "utf8");
+    expect(modeBarSource).not.toContain("data-running-summary-capsule");
+  });
+
+  it("Wave 9: supports terminal clipboard image extraction, hides CLI/Running sub-tabs with manual desktop opt-in, relaxes polling, and formats rich toolCalls", () => {
+    // 1. Terminal clipboard & drag-drop image helpers
+    expect(encodeBytesToBase64(new Uint8Array([137, 80, 78, 71]))).toBe("iVBORw==");
+    expect(extractClipboardImageItem([{ types: ["text/plain"] }, { types: ["image/png"] }])?.mimeType).toBe("image/png");
+    expect(extractClipboardImageItem([{ type: "text/plain" }, { type: "image/webp" }])?.mimeType).toBe("image/webp");
+    expect(extractClipboardImageItem([{ types: ["text/plain"] }])).toBeNull();
+    expect(formatStagedTerminalPaste({ shellText: "/tmp/openmausbot-clipboard/paste-1.png " })).toBe("/tmp/openmausbot-clipboard/paste-1.png ");
+    expect(formatStagedTerminalPaste({ path: "/tmp/p.png" })).toBe("/tmp/p.png ");
+
+    // 2. Relaxed frontend fallback & /screen polling intervals
+    expect(resolveStoreFallbackPollMs(true)).toBe(30_000);
+    expect(resolveStoreFallbackPollMs(false)).toBe(12_000);
+    expect(resolveDetailScreenPollMs([{ source: "agy-desktop", attention: "working" }])).toBe(5_000);
+    expect(resolveDetailScreenPollMs([{ source: "agy-desktop", attention: "blocked" }])).toBe(5_000);
+    expect(resolveDetailScreenPollMs([{ source: "agy-desktop", attention: "idle" }])).toBe(25_000);
+
+    // 3. SidebarExternalSessions hides CLI & 运行 tabs by default, keeps folders collapsed, and offers 接入 trigger
+    const mixedAgents: ExternalAgentRecord[] = [
+      { id: "agy:main", source: "agy-desktop", machine: "win32", program: "agy", title: "电池电解液分子模拟", attention: "working", cwd: "C:\\Users\\admin\\第一性原理计算", updatedAt: "2026-11-30T10:00:00Z", canSend: true, canKeys: false, canInterrupt: true },
+      { id: "codex:noise", source: "codex-standalone", machine: "wsl", program: "codex", title: "旧 Codex 会话", attention: "idle", cwd: "/home/yangshuo/project/OpenMontage", updatedAt: "2026-11-30T09:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
+    ];
+    const defaultSidebarHtml = renderWithStore(
+      createElement(SidebarExternalSessions, {
+        density: "comfortable",
+        query: "",
+        mode: "sessions",
+        agentsOverride: mixedAgents,
+        spacesOverride: [],
+      }),
+    );
+    expect(defaultSidebarHtml).toContain('data-testid="external-providers-trigger"');
+    expect(defaultSidebarHtml).toContain("接入");
+    expect(defaultSidebarHtml).toContain("第一性原理计算");
+    expect(defaultSidebarHtml).toContain('aria-expanded="false"');
+    expect(defaultSidebarHtml).not.toContain('role="tablist"');
+    expect(defaultSidebarHtml).not.toContain(">CLI<");
+    expect(defaultSidebarHtml).not.toContain(">运行<");
+    expect(defaultSidebarHtml).not.toContain("OpenMontage");
+
+    const optedInCodexHtml = renderWithStore(
+      createElement(SidebarExternalSessions, {
+        density: "comfortable",
+        query: "",
+        mode: "sessions",
+        agentsOverride: mixedAgents,
+        spacesOverride: [],
+        providersOverride: { agyDesktop: true, codexDesktop: true, claudeDesktop: false },
+      }),
+    );
+    expect(optedInCodexHtml).toContain('role="tablist"');
+    expect(optedInCodexHtml).toContain("<span>Codex</span>");
+
+    // 4. Informative toolCall rows instead of blind "Lines 1-375 of 375" / "Command exited with code 0."
+    expect(mergeToolCallAndResultDetail("read_file", "SKILL.md", "Showing lines 1-375 of 375\n# Skill")).toBe("SKILL.md · L1-375");
+    expect(mergeToolCallAndResultDetail("read_file", "SKILL.md (L1-800)", "Showing lines 1-800 of 853\n# Skill")).toBe("SKILL.md · L1-800 / 853");
+    const richSteps: ExternalAgentStep[] = [
+      { index: 0, role: "user", summary: "审查流水线", content: "审查流水线" },
+      {
+        index: 1,
+        role: "assistant",
+        summary: "Tool call: update_focus, read_file, read_file, run_command, run_command",
+        toolName: "update_focus, read_file, read_file, run_command, run_command",
+        toolCalls: [
+          { name: "update_focus", detail: "Inspecting skill and running tests" },
+          { name: "read_file", detail: "SKILL.md" },
+          { name: "read_file", detail: "agy-desktop.ts (L1-800)" },
+          { name: "run_command", detail: "Unit test execution: pnpm test" },
+          { name: "run_command", detail: "Typecheck: pnpm typecheck" },
+        ],
+      },
+      { index: 2, role: "tool", summary: "OK", content: "Created At: 2026-11-30T10:00:00Z\nOK" },
+      { index: 3, role: "tool", summary: "read", content: "Created At: 2026-11-30T10:00:01Z\nShowing lines 1-375 of 375\n---\nname: skill" },
+      { index: 4, role: "tool", summary: "read2", content: "Showing lines 1-800 of 853\nexport function foo() {}" },
+      { index: 5, role: "tool", summary: "cmd1", content: "The tool's output was truncated due to being too long. You can find the full output in file:///tmp/out.txt.\n\nHere is a preview with the middle of the output truncated:\nCommand exited with code 0.\nPASS" },
+      { index: 6, role: "tool", summary: "cmd2", content: "Command exited with code 1.\nerror TS2322" },
+    ];
+    const richBlocks = buildUnifiedTranscriptBlocks(richSteps);
+    const richGroup = richBlocks[1];
+    expect(richGroup?.kind).toBe("activity_group");
+    if (richGroup?.kind === "activity_group") {
+      expect(richGroup.totalCount).toBe(4);
+      expect(richGroup.steps.map((s) => `${s.label} | ${s.detail}`)).toEqual([
+        "读取文件 | SKILL.md · L1-375",
+        "读取文件 | agy-desktop.ts · L1-800 / 853",
+        "终端命令 | Unit test execution: pnpm test · 完成",
+        "终端命令 | Typecheck: pnpm typecheck · 退出码 1",
+      ]);
+    }
   });
 });

@@ -120,6 +120,7 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
   const storeSnapshot = useExternalAgentsStore();
   const agents = agentsOverride ?? storeSnapshot.agents;
   const spaces = spacesOverride ?? storeSnapshot.spaces;
+  const providers = storeSnapshot.providers;
   const selectedAgentId = useSelectedExternalAgentId();
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
@@ -230,10 +231,11 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
     );
   };
 
+  const showCliTab = providers.codexDesktop || providers.claudeDesktop || cliSessions.length > 0;
   const tabs: ReadonlyArray<{ id: ExternalDockTab; label: string; count: number }> = [
     { id: "running", label: "运行中", count: activelyRunning.length },
     { id: "agy", label: "Antigravity", count: agyConversations.length },
-    { id: "cli", label: "Codex · CLI", count: cliSessions.length },
+    ...(showCliTab ? [{ id: "cli" as const, label: "Codex · CLI", count: cliSessions.length }] : []),
   ];
 
   const dockPanel = (

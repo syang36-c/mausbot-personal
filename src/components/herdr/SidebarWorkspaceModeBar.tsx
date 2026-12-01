@@ -1,12 +1,11 @@
 import { useMemo, type CSSProperties } from "react";
-import { Building2, ChevronRight } from "lucide-react";
-import { AgentBrandIcon, AgentStatusRing } from "@/components/herdr/AgentBrandIcon";
+import { Building2 } from "lucide-react";
 import { NewProjectSessionDialog } from "@/components/herdr/NewProjectSessionDialog";
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 import {
   aggregateAgentsStatus, clearWorkspaceSelection, closeAgentAtelier, closeNewProjectSessionDialog,
-  filterWorkspaceSidebarAgents, hasWorkspaceSelection, openAgentAtelier, openExternalDock,
+  filterWorkspaceSidebarAgents, hasWorkspaceSelection, openAgentAtelier,
   resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace,
   setSidebarWorkspaceMode, useAgentAtelierOpen, useExternalAgentsStore,
   useProjectSessionDialogRequest, useSidebarWorkspaceMode,
@@ -17,7 +16,7 @@ import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
 /**
- * Top-left Primary Optical Anchor Pill (`🏛 智能体工坊`) reclaiming the unused left titlebar dead space
+ * Top-left Primary Optical Anchor Pill (`智能体工坊`) reclaiming the unused left titlebar dead space
  * on Desktop/Web while providing 1-click access to the full-bleed AI Town (`/?atelier=1`).
  */
 export function SidebarAtelierTopPill({
@@ -103,8 +102,8 @@ export function SidebarAtelierTopPill({
 }
 
 /**
- * Sticky F-Pattern 3-Mode Switcher (`机器人 | 会话 | 工作区`) + Scalable 1-Row Live Summary Capsule +
- * Project Session Dialog host. Consolidates all navigation onto the Left Rail (Fitts's Law + Hick's Law).
+ * Sticky F-Pattern 3-Mode Switcher (`机器人 | 会话 | 工作区`) + Project Session Dialog host.
+ * Live status dots and counts are embedded directly in the mode tabs without redundant banner chrome.
  */
 export function SidebarWorkspaceModeBar({
   density,
@@ -117,16 +116,21 @@ export function SidebarWorkspaceModeBar({
 }) {
   const mode = useSidebarWorkspaceMode();
   const projectDialogReq = useProjectSessionDialogRequest();
-  const { agents, spaces, available } = useExternalAgentsStore();
+  const { agents, spaces, available, providers } = useExternalAgentsStore();
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
 
   const openWorkspaceAgents = useMemo(() => filterWorkspaceSidebarAgents(agents, spaces, null), [agents, spaces]);
   const activelyRunning = useMemo(() => agents.filter((a) => a.attention === "working" || a.attention === "blocked"), [agents]);
-  const blockedCount = useMemo(() => activelyRunning.filter((a) => a.attention === "blocked").length, [activelyRunning]);
   const externalSessions = useMemo(
-    () => agents.filter((a) => a.source === "agy-desktop" || a.source === "codex-standalone" || a.source === "claude-standalone"),
-    [agents],
+    () =>
+      agents.filter(
+        (a) =>
+          (a.source === "agy-desktop" && providers.agyDesktop) ||
+          (a.source === "codex-standalone" && providers.codexDesktop) ||
+          (a.source === "claude-standalone" && providers.claudeDesktop),
+      ),
+    [agents, providers.agyDesktop, providers.claudeDesktop, providers.codexDesktop],
   );
 
   const sessionsStatus = useMemo(() => aggregateAgentsStatus(externalSessions), [externalSessions]);
@@ -169,44 +173,11 @@ export function SidebarWorkspaceModeBar({
   };
 
   const showModeBar = density !== "icons" && !query.trim() && (available || mode !== "bots");
-  const workingCount = activelyRunning.length - blockedCount;
-  const capsuleLabel =
-    blockedCount > 0 && workingCount > 0
-      ? t("externalAgents.capsule.blockedAndWorking", { blocked: blockedCount, working: workingCount })
-      : blockedCount > 0
-        ? t("externalAgents.capsule.blockedOnly", { blocked: blockedCount })
-        : t("externalAgents.capsule.running", { count: activelyRunning.length });
 
   return (
     <>
       {showModeBar && (
         <div className="sticky top-0 z-20 -mx-1 mb-1 bg-panel/95 px-2.5 py-1 backdrop-blur-md max-md:bg-app/95">
-          {activelyRunning.length > 0 && (
-            <button
-              type="button"
-              data-running-summary-capsule=""
-              onClick={() => { ensureChat(); openExternalDock("running"); onOpened?.(); }}
-              className={cn(
-                "mb-1.5 flex h-8.5 w-full items-center gap-2 rounded-lg border px-2.5 text-start transition-colors",
-                SIMPLE_ROW_FOCUS,
-                blockedCount > 0 ? "border-warning/35 bg-warning/10 hover:bg-warning/15" : "border-hairline/80 bg-raised/65 hover:bg-card",
-              )}
-            >
-              <AgentStatusRing attention={blockedCount > 0 ? "blocked" : "working"} size={13} className="shrink-0" />
-              <span dir="auto" className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink tabular-nums">
-                {capsuleLabel}
-              </span>
-              <span className="flex shrink-0 items-center -space-x-1" aria-hidden="true">
-                {activelyRunning.slice(0, 3).map((agent) => (
-                  <span key={agent.id} className="flex size-4.5 items-center justify-center rounded-full bg-card ring-1 ring-panel">
-                    <AgentBrandIcon program={agent.program} source={agent.source} size={12} />
-                  </span>
-                ))}
-              </span>
-              <ChevronRight size={13} className="shrink-0 text-ink-tertiary rtl:rotate-180" aria-hidden="true" />
-            </button>
-          )}
-
           <div role="tablist" aria-label={t("externalAgents.mode.aria")} className="grid grid-cols-3 gap-0.5 rounded-lg border border-hairline/60 bg-raised/60 p-0.5">
             <button
               type="button" role="tab" aria-selected={mode === "bots"} onClick={handleSelectBots}

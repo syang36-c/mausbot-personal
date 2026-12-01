@@ -6,30 +6,34 @@ import { isSameOrigin, ownerOrAdmin } from "../request-auth.ts";
 import { deliverSseFrame, openSseHeartbeat, type SseFanoutClient } from "../sse-fanout.ts";
 import { PASS, type RouteHandler } from "./table.ts";
 import type { Upgrades } from "./upgrades.ts";
-import type {
-  ExternalAgentAdoptRequest,
-  ExternalAgentAdoptResult,
-  ExternalAgentCloseResult,
-  ExternalAgentDetail,
-  ExternalAgentInterruptResult,
-  ExternalAgentKeysRequest,
-  ExternalAgentKeysResult,
-  ExternalAgentLabelRequest,
-  ExternalAgentMachineInfo,
-  ExternalAgentMachineManageRequest,
-  ExternalAgentMachineManageResult,
-  ExternalAgentPruneResult,
-  ExternalAgentRecord,
-  ExternalAgentResizeRequest,
-  ExternalAgentResizeResult,
-  ExternalAgentSeenRequest,
-  ExternalAgentSendRequest,
-  ExternalAgentSendResult,
-  ExternalAgentsListResponse,
-  ExternalAgentSpawnRequest,
-  ExternalAgentSpawnResult,
-  ExternalAgentTemplateInfo,
-  ExternalAgentUpdatedEvent,
+import {
+  DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
+  type ExternalAgentAdoptRequest,
+  type ExternalAgentAdoptResult,
+  type ExternalAgentCloseResult,
+  type ExternalAgentDetail,
+  type ExternalAgentInterruptResult,
+  type ExternalAgentKeysRequest,
+  type ExternalAgentKeysResult,
+  type ExternalAgentLabelRequest,
+  type ExternalAgentMachineInfo,
+  type ExternalAgentMachineManageRequest,
+  type ExternalAgentMachineManageResult,
+  type ExternalAgentPasteImageRequest,
+  type ExternalAgentPasteImageResult,
+  type ExternalAgentPruneResult,
+  type ExternalAgentRecord,
+  type ExternalAgentResizeRequest,
+  type ExternalAgentResizeResult,
+  type ExternalAgentSeenRequest,
+  type ExternalAgentSendRequest,
+  type ExternalAgentSendResult,
+  type ExternalAgentsListResponse,
+  type ExternalAgentSpawnRequest,
+  type ExternalAgentSpawnResult,
+  type ExternalAgentTemplateInfo,
+  type ExternalAgentUpdatedEvent,
+  type ExternalDesktopProvidersConfig,
 } from "../../shared/external-agents.ts";
 import type {
   HerdrCreateSpaceRequest,
@@ -56,6 +60,9 @@ export interface ExternalAgentsRouteHost {
   markSeen(id: string, req?: number | ExternalAgentSeenRequest): Promise<{ ok: boolean }>;
   adopt(id: string, req: ExternalAgentAdoptRequest): Promise<ExternalAgentAdoptResult>;
   spawn(req: ExternalAgentSpawnRequest): Promise<ExternalAgentSpawnResult>;
+  getProviders?(): Promise<{ providers: ExternalDesktopProvidersConfig }>;
+  updateProviders?(patch: Partial<ExternalDesktopProvidersConfig>): Promise<{ ok: boolean; providers: ExternalDesktopProvidersConfig }>;
+  pasteImage?(id: string, req: ExternalAgentPasteImageRequest): Promise<ExternalAgentPasteImageResult>;
   closeAgent?(id: string): Promise<ExternalAgentCloseResult>;
   pruneFinished?(): Promise<ExternalAgentPruneResult>;
   resizeAgent?(id: string, req: ExternalAgentResizeRequest): Promise<ExternalAgentResizeResult>;
@@ -144,6 +151,18 @@ const worktreeSchema = z.object({
   task: z.string().max(100_000).optional(),
 }).strict();
 
+const providersPatchSchema = z.object({
+  agyDesktop: z.boolean().optional(),
+  codexDesktop: z.boolean().optional(),
+  claudeDesktop: z.boolean().optional(),
+}).strict();
+
+const pasteImageSchema = z.object({
+  mimeType: z.string().min(1).max(120),
+  dataBase64: z.string().min(1).max(22_000_000),
+  fileName: z.string().max(240).optional(),
+}).strict();
+
 function decodeAgentId(raw: string): string | null {
   try {
     const decoded = decodeURIComponent(raw).trim();
@@ -201,6 +220,23 @@ export function createExternalAgentsRoutes(
 
       if (path === "/api/external-agents" && method === "GET") {
         return json(res, 200, await host.list());
+      }
+
+      if (path === "/api/external-agents/providers" && method === "GET") {
+        return json(
+          res,
+          200,
+          host.getProviders ? await host.getProviders() : { providers: { ...DEFAULT_EXTERNAL_DESKTOP_PROVIDERS } },
+        );
+      }
+      if (path === "/api/external-agents/providers" && method === "POST") {
+        if (req.headers.origin && !isSameOrigin(req)) {
+          return json(res, 403, { error: "Forbidden cross-origin request." });
+        }
+        if (!host.updateProviders) return json(res, 501, { error: "Desktop provider configuration is unavailable." });
+        const parsed = providersPatchSchema.safeParse((await readBody(req)) ?? {});
+        if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid providers request." });
+        return json(res, 200, await host.updateProviders(parsed.data));
       }
 
       if (path === "/api/external-agents/events" && method === "GET") {
@@ -344,11 +380,21 @@ export function createExternalAgentsRoutes(
         return json(res, 200, await host.spawn(parsed.data));
       }
 
-      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|send|keys|interrupt|seen|adopt|close|resize|label)$/);
+      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|send|keys|interrupt|seen|adopt|close|resize|label|paste-image)$/);
       if (actionMatch) {
         const agentId = decodeAgentId(actionMatch[1]!);
         const action = actionMatch[2]!;
         if (!agentId) return json(res, 400, { error: "Invalid external agent id." });
+
+        if (action === "paste-image" && method === "POST") {
+          if (req.headers.origin && !isSameOrigin(req)) {
+            return json(res, 403, { error: "Forbidden cross-origin request." });
+          }
+          if (!host.pasteImage) return json(res, 501, { error: "Clipboard image staging is unavailable." });
+          const parsed = pasteImageSchema.safeParse((await readBody(req, 24 * 1024 * 1024)) ?? {});
+          if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid paste-image request." });
+          return json(res, 200, await host.pasteImage(agentId, parsed.data));
+        }
 
         if (action === "screen" && method === "GET") {
           const detail = await host.readDetail(agentId);

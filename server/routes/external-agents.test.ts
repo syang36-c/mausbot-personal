@@ -1,18 +1,32 @@
 import { createServer, type Server } from "node:http";
+import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, readBody } from "../harness/http.ts";
 import type { RequestAuth } from "../request-auth.ts";
+import { removeTempDir } from "../testing/cleanup.ts";
 import { dispatchRoutes } from "./table.ts";
 import { createExternalAgentsRoutes, type ExternalAgentsRouteHost } from "./external-agents.ts";
 import type { ExternalAgentRecord, ExternalAgentUpdatedEvent } from "../../shared/external-agents.ts";
 
 const servers: Server[] = [];
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
 
 afterEach(async () => {
   while (servers.length) {
     const srv = servers.pop()!;
     await new Promise<void>((resolve) => srv.close(() => resolve()));
+  }
+  while (tempDirs.length) {
+    await removeTempDir(tempDirs.pop()!);
   }
 });
 
@@ -231,8 +245,11 @@ describe("createExternalAgentsHost integration", () => {
         receivedExcludePids = opts?.excludePids;
         return [];
       }),
-      listClaudeAgents: vi.fn(),
-      listCodexAgents: vi.fn(),
+      listClaudeAgents: vi.fn(async (opts?: { excludePids?: ReadonlySet<number> }) => {
+        receivedExcludePids = opts?.excludePids;
+        return [];
+      }),
+      listCodexAgents: vi.fn(async () => []),
       getDetail: vi.fn(),
       readClaudeSteps: vi.fn(),
       readCodexSteps: vi.fn(),
@@ -274,6 +291,7 @@ describe("createExternalAgentsHost integration", () => {
       agy,
       sessions,
       pollMs: 0,
+      initialProviders: { agyDesktop: true, claudeDesktop: true, codexDesktop: true },
       adoptedBindings: () => collectAdoptedBindings(fakeStore, "attached-agent", parseTargetBinding),
       adoptIntoStore: (agent, binding, req) =>
         adoptAgentIntoStore(fakeStore, { instanceId: "attached-agent", modelId: "attached" }, agent, binding, req),
@@ -351,5 +369,190 @@ describe("createExternalAgentsHost integration", () => {
       error: "Opening a host file manager is only available on the local desktop.",
     });
     expect(remote.host.revealInExplorer).not.toHaveBeenCalled();
+  });
+
+  it("enforces Desktop provider manual opt-in (AGY on, Codex/Claude off by default except adopted) and stages paste-image files", async () => {
+    const dataDir = makeTempDir("omb-ext-providers-");
+    const clipDir = makeTempDir("omb-ext-clip-");
+    const stalePath = join(clipDir, "paste-1000-deadbeef.png");
+    writeFileSync(stalePath, Buffer.from("old"));
+    const twoDaysAgo = (Date.now() - 48 * 3600 * 1000) / 1000;
+    utimesSync(stalePath, twoDaysAgo, twoDaysAgo);
+
+    const codexGeneral: ExternalAgentRecord = {
+      id: "codex-standalone:wsl:sess-general",
+      source: "codex-standalone",
+      machine: "wsl",
+      program: "codex",
+      title: "Unopted Codex Thread",
+      attention: "idle",
+      sessionId: "sess-general",
+      updatedAt: "2026-11-30T08:00:00Z",
+      canSend: true,
+      canKeys: false,
+      canInterrupt: false,
+    };
+    const codexAdopted: ExternalAgentRecord = {
+      id: "codex-standalone:wsl:sess-adopted",
+      source: "codex-standalone",
+      machine: "wsl",
+      program: "codex",
+      title: "Adopted Codex Thread",
+      attention: "idle",
+      sessionId: "sess-adopted",
+      updatedAt: "2026-11-30T08:05:00Z",
+      canSend: true,
+      canKeys: false,
+      canInterrupt: false,
+    };
+
+    const herdr = {
+      start: vi.fn(async () => {}),
+      stop: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+      isConnected: () => true,
+      endpoint: () => null,
+      getAgents: () => [],
+      listAgents: vi.fn(async () => []),
+      getAgent: () => null,
+      getDetail: vi.fn(async () => null),
+      readScreen: vi.fn(),
+      send: vi.fn(),
+      sendKeys: vi.fn(),
+      interrupt: vi.fn(),
+      markSeen: vi.fn(),
+      spawn: vi.fn(),
+      subscribe: () => () => {},
+    } as unknown as HerdrClient;
+
+    let activePollOverlap = 0;
+    let maxPollOverlap = 0;
+    const agy = {
+      discoverHub: vi.fn(async () => null),
+      listAgents: vi.fn(async () => {
+        activePollOverlap++;
+        maxPollOverlap = Math.max(maxPollOverlap, activePollOverlap);
+        await new Promise((r) => setTimeout(r, 40));
+        activePollOverlap--;
+        return { connected: true, agents: [] };
+      }),
+      getConversation: vi.fn(async () => null),
+      getDetail: vi.fn(async () => null),
+      readSteps: vi.fn(),
+      correlateWslCliSession: vi.fn(async () => null),
+      createConversation: vi.fn(),
+      sendMessage: vi.fn(),
+      interrupt: vi.fn(),
+      invalidateCache: vi.fn(),
+      close: vi.fn(async () => {}),
+    } as unknown as AgyDesktopAdapter;
+
+    const sessions = {
+      listAgents: vi.fn(async () => [codexGeneral, codexAdopted]),
+      listClaudeAgents: vi.fn(async () => []),
+      listCodexAgents: vi.fn(async () => [codexGeneral, codexAdopted]),
+      getDetail: vi.fn(async (id: string) => (id === codexAdopted.id ? { agent: codexAdopted } : null)),
+      readClaudeSteps: vi.fn(),
+      readCodexSteps: vi.fn(),
+      correlateTerminal: vi.fn(async () => null),
+      sendMessage: vi.fn(),
+      interrupt: vi.fn(),
+    } as unknown as ClaudeCodexSessionsAdapter;
+
+    const host = createExternalAgentsHost({
+      herdr,
+      agy,
+      sessions,
+      dataDir,
+      clipboardTempDir: clipDir,
+      pollMs: 15,
+      adoptedBindings: () => [
+        {
+          botId: "chief",
+          threadId: "t-1",
+          binding: { targetKind: "codex-standalone", machine: "wsl", agentId: codexAdopted.id, sessionId: "sess-adopted" },
+        },
+      ],
+    });
+
+    const routes = [createExternalAgentsRoutes(host)];
+    const server = createServer(async (req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const auth: RequestAuth = { kind: "loopback", scopes: ["admin", "client"] } as RequestAuth;
+      const handled = await dispatchRoutes(routes, { req, res, url, path: url.pathname, method: req.method ?? "GET", auth, json, readBody });
+      if (!handled) json(res, 404, { error: "not found" });
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    try {
+      // Default providers: AGY enabled, Codex & Claude disabled
+      const provRes = await fetch(`${base}/api/external-agents/providers`);
+      expect(provRes.status).toBe(200);
+      expect(await provRes.json()).toEqual({
+        providers: { agyDesktop: true, codexDesktop: false, claudeDesktop: false },
+      });
+
+      // Default list skips listCodexAgents/listClaudeAgents, returning ONLY the adopted standalone binding!
+      const listDefault = await (await fetch(`${base}/api/external-agents`)).json() as { agents: ExternalAgentRecord[] };
+      expect(sessions.listCodexAgents).not.toHaveBeenCalled();
+      expect(sessions.listClaudeAgents).not.toHaveBeenCalled();
+      expect(listDefault.agents.map((a) => a.id)).toEqual([codexAdopted.id]);
+
+      // Wait 90ms while pollMs=15 < 40ms RPC latency: post-completion single-flight must NEVER overlap!
+      await new Promise((r) => setTimeout(r, 90));
+      expect(maxPollOverlap).toBe(1);
+
+      // Opt in to Codex Desktop via POST /api/external-agents/providers
+      const optInRes = await fetch(`${base}/api/external-agents/providers`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ codexDesktop: true }),
+      });
+      expect(optInRes.status).toBe(200);
+      expect(await optInRes.json()).toEqual({
+        ok: true,
+        providers: { agyDesktop: true, codexDesktop: true, claudeDesktop: false },
+      });
+      expect(JSON.parse(readFileSync(join(dataDir, "external-providers.json"), "utf8"))).toEqual({
+        agyDesktop: true,
+        codexDesktop: true,
+        claudeDesktop: false,
+      });
+
+      const listOptedIn = await (await fetch(`${base}/api/external-agents`)).json() as { agents: ExternalAgentRecord[] };
+      expect(sessions.listCodexAgents).toHaveBeenCalled();
+      expect(listOptedIn.agents.map((a) => a.id)).toEqual([codexGeneral.id, codexAdopted.id]);
+
+      // Paste image for WSL Herdr terminal + reject cross-origin + reject traversal
+      const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const pasteRes = await fetch(`${base}/api/external-agents/${encodeURIComponent("herdr:wsl/t2")}/paste-image`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mimeType: "image/png", dataBase64: pngBytes.toString("base64"), fileName: "shot.png" }),
+      });
+      expect(pasteRes.status).toBe(200);
+      const pasted = (await pasteRes.json()) as { ok: boolean; path: string; shellText: string };
+      expect(pasted.ok).toBe(true);
+      expect(pasted.path).toMatch(/paste-\d+-[0-9a-f]{8}\.png$/);
+      expect(pasted.shellText.endsWith(" ")).toBe(true);
+
+      const evilRes = await fetch(`${base}/api/external-agents/${encodeURIComponent("herdr:wsl/t2")}/paste-image`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "https://evil.example" },
+        body: JSON.stringify({ mimeType: "image/png", dataBase64: pngBytes.toString("base64") }),
+      });
+      expect(evilRes.status).toBe(403);
+
+      const travRes = await fetch(`${base}/api/external-agents/${encodeURIComponent("herdr:wsl/t2")}/paste-image`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mimeType: "image/png", dataBase64: pngBytes.toString("base64"), fileName: "../bad.png" }),
+      });
+      expect(travRes.status).toBe(400);
+    } finally {
+      await host.close();
+    }
   });
 });
