@@ -1,5 +1,0 @@
-interface:
-  display_name: "Writing for Agents"
-  short_description: "Principles for documents agents read"
-policy:
-  allow_implicit_invocation: false

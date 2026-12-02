@@ -1,7 +1,0 @@
-interface:
-  display_name: "编写实施计划"
-  short_description: "创建经审核、可按 TDD 执行的实施计划"
-  default_prompt: "使用 $writing-plans 创建一份经审核、可按 TDD 执行的实施计划。"
-
-policy:
-  allow_implicit_invocation: false

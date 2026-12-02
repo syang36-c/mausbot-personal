@@ -1,7 +1,0 @@
-interface:
-  display_name: "当前代码审核"
-  short_description: "按当前 Snapshot 审核需求、规则、架构与简化风险"
-  default_prompt: "使用 $code-review 审核当前实现 Snapshot。"
-
-policy:
-  allow_implicit_invocation: false

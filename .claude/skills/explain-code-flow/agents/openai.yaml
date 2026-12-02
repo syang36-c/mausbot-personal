@@ -1,7 +1,0 @@
-interface:
-  display_name: "Explain Code Flow"
-  short_description: "Explain workflows with overall and submodule Mermaid maps"
-  default_prompt: "Use $explain-code-flow to explain a repo workflow in the requested language, Chinese by default, focusing on user actions, system steps, data flow, state changes, one overall Mermaid flowchart, detailed Mermaid diagrams for each submodule/subflow, and a few reference code locations."
-
-policy:
-  allow_implicit_invocation: false
