@@ -4,7 +4,7 @@ import Markdown, { defaultUrlTransform, type Components, type ExtraProps, type O
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { fromMarkdown, type Options as MarkdownParseOptions } from "mdast-util-from-markdown";
-import { Check, Copy, Download, Eye, FolderOpen, LoaderCircle, RotateCcw, WrapText, X } from "lucide-react";
+import { Check, Download, Eye, FolderOpen, LoaderCircle, RotateCcw, WrapText } from "lucide-react"; import { CopyFeedbackIcon } from "./CopyFeedbackIcon";
 import { useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
@@ -35,7 +35,7 @@ import { CodeBlock, CodePlate, codeHash } from "./CodeBlock";
 export { CodeBlock, HIGHLIGHT_CACHE_MAX, HIGHLIGHT_CACHE_MAX_CHARS, HIGHLIGHT_MAX_CHARS, type CodeBlockProps } from "./CodeBlock";
 import { FilePreviewButton } from "./FilePreviewButton";
 import { SaveIconButton, useHtmlPreview } from "./HtmlFilePreview";
-import { useRevealOriginalMenu } from "./RevealOriginalMenu";
+import { useRevealOriginalMenu } from "./RevealOriginalMenu"; import { isPlaceId } from "@/lib/place-chat";
 import { InlineFileCodeChip, openFileReferencePreview, useWorkspaceFileContext, WorkspaceLocalFileLink } from "./herdr/UniversalFilePreview";
 
 const mermaidCache = new Map<string, string>();
@@ -330,11 +330,20 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
             aria-label={copied === "copied" ? t("chat.mermaid.copiedLabel") : copied === "failed" ? t("common.copyFailed") : t("chat.mermaid.copyLabel")}
           >
             {copied === "failed" ? (
-              <><X size={12} className="text-danger" aria-hidden="true" /><span className="text-danger font-medium hidden sm:inline">{t("common.copyFailed")}</span></>
+              <>
+                <CopyFeedbackIcon state="failed" size={12} />
+                <span className="text-danger font-medium hidden sm:inline">{t("common.copyFailed")}</span>
+              </>
             ) : copied === "copied" ? (
-              <><Check size={12} className="text-success" aria-hidden="true" /><span className="text-success font-medium hidden sm:inline">{t("chat.code.copiedShort")}</span></>
+              <>
+                <CopyFeedbackIcon state="copied" size={12} />
+                <span className="text-success font-medium hidden sm:inline">{t("chat.code.copiedShort")}</span>
+              </>
             ) : (
-              <><Copy size={12} aria-hidden="true" /><span className="hidden sm:inline">{t("common.copy")}</span></>
+              <>
+                <CopyFeedbackIcon state="idle" size={12} />
+                <span className="hidden sm:inline">{t("common.copy")}</span>
+              </>
             )}
           </button>
         </div>
@@ -352,7 +361,7 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
   const save = useLocalFileSave(filePath, name, message);
   const revealMenu = useRevealOriginalMenu();
   const fileOutsideWorkspace = useMessageFileOutsideWorkspace(filePath, message);
-  const revealHere = typeof window !== "undefined" && Boolean(window.ogb?.revealInFolder) && !window.ogb?.remoteClient?.active;
+  const revealHere = typeof window !== "undefined" && Boolean(window.ogb?.revealInFolder) && !window.ogb?.remoteClient?.active && !isPlaceId(message?.threadId); // a My Cloud path is never one on this computer
   // A text file outside the chat's folder keeps Show in folder, so where the desktop app checks, the preview waits for it.
   const preview = useHtmlPreview(filePath, shownName, message, shownPath, fileOutsideWorkspace === false || !(revealHere && canRevealHostPath(filePath)));
   const revealOnClick = fileOutsideWorkspace === true && canRevealHostPath(shownPath) && revealHere;
@@ -384,13 +393,13 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
     ? t("common.saving")
     : save.state === "saved"
       ? t("common.saved")
-      : save.state === "failed" && !revealOnClick
+      : save.state === "failed" && (!revealOnClick || save.canOpenOutside)
         ? t("chat.retry")
         : null;
   const pathTitle = preview.opens ? preview.label : revealOnClick ? t("attach.showInFolder") : t("chat.file.saveCopy");
 
   return (
-    <span dir="ltr" className="inline-flex flex-wrap items-center gap-x-1.5 [unicode-bidi:isolate]" {...revealMenu.targetProps(source)}>
+    <span dir="ltr" className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 [unicode-bidi:isolate]" {...revealMenu.targetProps(isPlaceId(message?.threadId) ? undefined : source)}>
       {revealMenu.menu}
       {preview.opens
         ? <SaveIconButton name={shownName} save={save} retryable={save.retryable} />
@@ -400,9 +409,9 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
         onClick={(event) => void pathAction(event)}
         disabled={!preview.opens && (save.state === "saving" || probing)}
         title={pathTitle}
-        className="inline-flex items-center gap-1 break-words text-start text-accent underline decoration-accent/40 hover:decoration-accent disabled:cursor-wait"
+        className="inline-flex max-w-full min-w-0 items-center gap-1 break-all [overflow-wrap:anywhere] text-start text-accent underline decoration-accent/40 hover:decoration-accent disabled:cursor-wait"
       >
-        {children}
+        <span className="min-w-0 flex-1 break-all [overflow-wrap:anywhere]">{children}</span>
         {preview.opens ? (
           <Eye size={12} className="shrink-0" aria-hidden="true" />
         ) : probing ? (
@@ -429,9 +438,13 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
           {save.state === "failed" ? saveFailureText(save) : label}
         </span>
       )}
-      {save.state === "failed" && save.outsideWorkspace && !revealOnClick && (
-        <span className="inline-flex flex-wrap items-center gap-x-1.5 text-[12px]">
-          <OutsideWorkspaceFile filePath={shownPath} />
+      {save.state === "failed" && save.outsideWorkspace && (!revealOnClick || save.canOpenOutside) && (
+        <span className="inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1.5 text-[12px]">
+          <OutsideWorkspaceFile
+            filePath={shownPath}
+            onOpenOutside={save.canOpenOutside ? () => void save.save({ allowOutsideWorkspace: true }) : undefined}
+            openOutsideLabel={t("attach.saveOutsideFile")}
+          />
         </span>
       )}
       {save.folder && <MessageFolderFiles folderPath={filePath} listing={save.folder} message={message} />}
@@ -550,6 +563,12 @@ export function normalizeMathDelimiters(text: string, imageOffsets?: Map<number,
     .replace(/\\\(([\s\S]*?)\\\)/g, (_match, math: string) => `$${math.trim()}$`)
     // remark-math treats flow math as a block only when the fences occupy their own lines.
     .replace(/\$\$[ \t]*([^\n][\s\S]*?)[ \t]*\$\$/g, (_match, math: string) => `$$\n${math}\n$$`);
+  // An unpaired display fence makes remark-math swallow the rest of the message into one math block, so a KaTeX parse error paints the whole remainder red; escape the orphan fence.
+  const fences = [...normalized.matchAll(/\$\$/g)];
+  if (fences.length % 2 === 1) {
+    const last = fences.at(-1)!;
+    normalized = normalized.slice(0, last.index) + "\\$\\$" + normalized.slice(last.index + 2);
+  }
   normalized = escapeLiteralDollars(normalized);
   let shift = 0;
   // oxlint-disable-next-line no-control-regex -- restore opaque code and image sentinels

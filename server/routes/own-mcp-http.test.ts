@@ -11,9 +11,10 @@ import { json, readBody } from "../harness/http.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { createOwnMcpHttpRoutes, ownMcpHttpRoutes } from "./own-mcp-http.ts";
 import type { RouteHandler } from "./table.ts";
-import { AGENTS_ENV_HEADER, OWN_MCP_HTTP_PATH } from "./own-mcp-http-path.ts";
+import { AGENTS_ENV_HEADER, OWN_MCP_HTTP_PATH, TOOL_SHARE_HEADER } from "./own-mcp-http-path.ts";
+import { definitionListBytes, toolListShareProfile, type ListedTool } from "../tool-list-budget.ts";
+import { TOOL_SCHEMA_PROFILE_ENV } from "../tool-schema-profile.ts";
 import { TOOL_LIMIT_ENV, TOOL_LIMIT_HEADER } from "../tool-count-limit.ts";
-import { TOOL_BYTES_HEADER } from "../tool-byte-budget.ts";
 
 /** This server's own internal endpoints, as the stdio proxies reach them: the turn's capability is checked there. */
 const internalCalls: Array<{ path: string; authorization?: string; body?: unknown }> = [];
@@ -21,7 +22,6 @@ let server: Server;
 let base: string;
 /** The route under test; a test may swap in one with shorter timings or smaller limits. */
 let routes: RouteHandler = ownMcpHttpRoutes;
-const manyTools = Array.from({ length: 30 }, (_, index) => ({ name: `agent_browser_tool_${index + 1}`, description: "d".repeat(1_000), inputSchema: { type: "object" } }));
 
 beforeAll(async () => {
   server = createServer(async (req, res) => {
@@ -32,11 +32,9 @@ beforeAll(async () => {
     }
     const body = req.method === "POST" ? await readBody(req) : undefined;
     internalCalls.push({ path: `${url.pathname}${url.search}`, authorization: req.headers.authorization, body });
-    const many = req.headers.authorization === "Bearer many-tools";
-    if (req.headers.authorization !== "Bearer turn-capability" && !many) return json(res, 401, { error: "unauthorized" });
+    if (req.headers.authorization !== "Bearer turn-capability") return json(res, 401, { error: "unauthorized" });
     if (url.pathname === "/api/internal/browser/mcp") {
       const call = body as { method: string; params?: { name?: string } };
-      if (many) return json(res, 200, { result: call.method === "tools/list" ? { tools: manyTools } : { content: [{ type: "text", text: `ran ${call.params?.name}` }] } });
       return json(res, 200, { result: call.method === "tools/list"
         ? { tools: [{ name: "agent_browser_open", inputSchema: { type: "object" } }] }
         : call.params?.name === "slow" || call.params?.name === "slower"
@@ -126,27 +124,16 @@ describe("OpenMausBot's own MCP servers over HTTP", () => {
     expect(await agents({ OMB_BOT_ID: "w2", OMB_THREAD_ID: "t2", [TOOL_LIMIT_ENV]: "3" })).toEqual(whole.slice(0, 3));
   });
 
-  it("lists a prefix of a server's tools under the turn's byte budget and sends the rest through call_tool", async () => {
-    const headers = { authorization: "Bearer many-tools", [TOOL_BYTES_HEADER]: "8000" };
-    const rpc = (id: number, method: string, params?: unknown, extra: Record<string, string> = headers) =>
-      post("browser", { jsonrpc: "2.0", id, method, params }, extra).then(read) as Promise<{ result: { tools: Array<{ name: string }>; content: Array<{ text: string }> } }>;
-    const whole = await rpc(8, "tools/list", undefined, { authorization: "Bearer many-tools" });
-    expect(whole.result.tools).toEqual(manyTools);
-    const listed = (await rpc(9, "tools/list")).result.tools;
-    expect(listed.slice(-3).map((tool) => tool.name)).toEqual(["search_tools", "describe_tool", "call_tool"]);
-    expect(listed[0]?.name).toBe("agent_browser_tool_1");
-    expect(Buffer.byteLength(JSON.stringify(listed))).toBeLessThanOrEqual(8_000);
-
-    const last = manyTools[29]!.name;
-    const before = internalCalls.length;
-    await rpc(10, "tools/call", { name: "call_tool", arguments: { name: last, arguments: { url: "https://example.com" } } });
-    const calls = internalCalls.slice(before).map((call) => call.body as { method: string; params?: unknown }).filter((body) => body.method === "tools/call");
-    expect(calls.map((body) => body.params)).toEqual([{ name: last, arguments: { url: "https://example.com" } }]);
-
-    const mark = internalCalls.length;
-    const found = await rpc(11, "tools/call", { name: "search_tools", arguments: { query: last } });
-    expect(found.result.content[0]?.text).toContain(last);
-    expect(internalCalls.slice(mark).some((call) => (call.body as { method: string }).method === "tools/call")).toBe(false);
+  it("fits each server's list into its share of the session's tool budget, every tool kept", async () => {
+    const agents = async (settings: Record<string, string>) =>
+      ((await (await post("agents", { jsonrpc: "2.0", id: 8, method: "tools/list" }, agentsHeaders(settings))).json()) as { result: { tools: ListedTool[] } }).result.tools;
+    const whole = await agents({ OMB_BOT_ID: "w2", OMB_THREAD_ID: "t2" });
+    const shared = await agents({ OMB_BOT_ID: "w2", OMB_THREAD_ID: "t2", [TOOL_SCHEMA_PROFILE_ENV]: toolListShareProfile(definitionListBytes(whole) - 5_000) });
+    expect(shared.map((tool) => tool.name)).toEqual(whole.map((tool) => tool.name));
+    expect(definitionListBytes(shared)).toBeLessThanOrEqual(definitionListBytes(whole) - 5_000);
+    const browser = await (await post("browser", { jsonrpc: "2.0", id: 9, method: "tools/list" },
+      { authorization: "Bearer turn-capability", [TOOL_SHARE_HEADER]: toolListShareProfile(1) })).json();
+    expect(browser).toEqual({ jsonrpc: "2.0", id: 9, result: { tools: [{ name: "agent_browser_open", inputSchema: { type: "object" } }] } });
   });
 });
 

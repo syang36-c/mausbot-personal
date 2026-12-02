@@ -17,6 +17,8 @@ const ALLOWED: Record<string, string> = {
   "src/lib/launch-marks.ts": "sorts request hosts into kinds; sends nothing",
   "electron/desktop-companion-client.mjs": "the zones a control plane's phone address may sit in; there is no default control plane",
   "server/webhooks.ts": "a comment linking an upstream issue",
+  "server/tool-schema-profile.ts": "a comment citing an upstream issue",
+  "server/cloud-clock.ts": "the hosts a MausBot Cloud home checks its clock against; only a Cloud home (CLOUD_HOME) makes this clock, and Cloud is off",
   "src/lib/app-links.ts": "Cloud plan pages, linked only on a MausBot Cloud server, from a Cloud sign-in main refuses, or from popups gated on cloudOffersAllowed (false)",
   "src/lib/whats-new.ts": "the What's new and Teams Cloud slides, shown only where main says it sells Cloud (cloudOffersAllowed, false)",
   "src/components/CloudCancelPlan.tsx": "cancelling a paid Cloud plan, which needs a Cloud sign-in main refuses",

@@ -418,8 +418,6 @@ export interface DirectoryOptions {
   ranker?: ToolRanker;
   withheld?: Iterable<string>;
   check?: (tool: CatalogTool, args: Json) => readonly string[] | undefined;
-  /** Tools the agent's own list carries; call_tool answers with their name instead of running them. */
-  direct?: Iterable<string>;
 }
 
 export class ToolDirectory {
@@ -428,7 +426,6 @@ export class ToolDirectory {
   private readonly ranker: ToolRanker;
   private readonly withheld: ReadonlySet<string>;
   private readonly check: DirectoryOptions["check"];
-  private readonly direct: ReadonlySet<string>;
 
   constructor(tools: readonly CatalogTool[], options: DirectoryOptions = {}) {
     for (const tool of tools) if (!this.index.has(tool.name)) this.index.set(tool.name, tool);
@@ -436,7 +433,6 @@ export class ToolDirectory {
     this.ranker = options.ranker ?? bm25Ranker;
     this.withheld = new Set([...(options.withheld ?? [])].filter((name) => !this.index.has(name)));
     this.check = options.check;
-    this.direct = new Set(options.direct ?? []);
   }
 
   has(name: string): boolean {
@@ -543,12 +539,6 @@ export class ToolDirectory {
     return guidance(outline(kept));
   }
 
-  async route(name: string, args: unknown): Promise<{ name: string; arguments: Json } | { answer: DirectoryResult } | undefined> {
-    if (name === SEARCH_TOOL) return { answer: await this.search(args) };
-    if (name === DESCRIBE_TOOL) return { answer: this.describe(args) };
-    return name === CALL_TOOL ? this.call(args) : undefined;
-  }
-
   call(args: unknown): { name: string; arguments: Json } | { answer: DirectoryResult } {
     const name = isRecord(args) ? args.name : undefined;
     const input = isRecord(args) ? args.arguments : undefined;
@@ -558,7 +548,6 @@ export class ToolDirectory {
     if (this.withheld.has(name)) return { answer: excluded() };
     const tool = this.index.get(name);
     if (!tool) return { answer: guidance(unknownTool(name)) };
-    if (this.direct.has(name)) return { answer: guidance(`Call ${JSON.stringify(name)} directly: it is in your tool list.`) };
     const problems = this.check?.(tool, input ?? {});
     if (problems?.length) {
       return { answer: result({

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { SendTurnInput } from "../contracts.ts";
 import { SPAWNED_PROXIES } from "../proxy-paths.ts";
 import { AGENTS_ENV_HEADER } from "../routes/own-mcp-http-path.ts";
-import { TOOL_BYTES_ENV, TOOL_BYTES_HEADER } from "../tool-byte-budget.ts";
 import { TOOL_LIMIT_ENV, TOOL_LIMIT_HEADER } from "../tool-count-limit.ts";
+import { TEXT_ONLY_TOOLS_ENV } from "../mcp-text-only.ts";
 import { TOOL_SCHEMA_PROFILE_ENV } from "../tool-schema-profile.ts";
 import { agentsToolList } from "./agents-mcp.ts";
 import { acpMcpServers, ownMcpOverHttp } from "./turn-mcp.ts";
@@ -24,6 +24,12 @@ const turn = (extra: Partial<SendTurnInput> = {}): SendTurnInput => ({
   },
   ...extra,
 } as SendTurnInput);
+
+const composio = { command: "/usr/local/bin/node", args: ["/app/dist-server/connector-proxy.js"], env: { OMB_CONNECTOR_TOKEN: "apps-capability" } };
+const withApps = (extra: Partial<SendTurnInput> = {}) => {
+  const base = turn(extra);
+  return { ...base, integrations: { ...base.integrations, composio } } as SendTurnInput;
+};
 
 describe("OpenMausBot's own MCP servers for an engine that reaches servers by URL", () => {
   it("turns each own proxy into this server's endpoint with the same capability, and leaves the person's servers as they are", () => {
@@ -125,56 +131,56 @@ describe("the MCP servers of a turn whose model takes a limited number of tools"
   });
 });
 
-describe("the MCP servers of a turn whose engine takes a limited number of tool bytes", () => {
-  const BYTES = 44_000;
-  type Server = ReturnType<typeof acpMcpServers>[number];
-  const env = (server: Server) => Object.fromEntries(("env" in server ? server.env : []).map(({ name, value }) => [name, value]));
-  const header = (server: Server, name: string) => ("headers" in server ? server.headers : []).find((entry) => entry.name === name)?.value;
-  const connected = (users: string[]) => {
+describe("where the connected-apps bridges mount", () => {
+  const env = (server: ReturnType<typeof acpMcpServers>[number]) =>
+    Object.fromEntries(("env" in server ? server.env : []).map(({ name, value }) => [name, value]));
+  const header = (server: ReturnType<typeof acpMcpServers>[number], name: string) =>
+    ("headers" in server ? server.headers : []).find((entry) => entry.name === name)?.value;
+  const agentsTools = agentsToolList(turn().integrations!.agents!.env).listed.length;
+
+  it("mounts the person's own servers ahead of composio and own apps, which come last as the fallback", () => {
+    const base = withApps();
+    const servers = acpMcpServers({ ...base, integrations: { ...base.integrations!, composioOwn: composio } } as SendTurnInput);
+    expect(servers.map((server) => server.name)).toEqual(["agents", "browser", "data", "notes", "composio", "own_apps"]);
+  });
+
+  it("a tool budget keeps the person's own server over the composio pack", () => {
+    const servers = acpMcpServers(withApps(), { http: true, toolBudget: agentsTools + 3 });
+    expect(servers.map((server) => server.name)).toEqual(["agents", "browser", "data", "notes", "composio"]);
+    expect([header(servers[1]!, TOOL_LIMIT_HEADER), header(servers[2]!, TOOL_LIMIT_HEADER)]).toEqual(["1", "1"]);
+    expect(env(servers[3]!)[TOOL_LIMIT_ENV]).toBe("1");
+    expect(env(servers[4]!)[TOOL_LIMIT_ENV]).toBe("0");
+  });
+
+  it("mounts custom servers when the corresponding app bridges are absent", () => {
+    const custom = { own_apps: composio, composio };
+    const servers = acpMcpServers(turn({ integrations: { custom } }));
+    expect(servers.map((server) => server.name)).toEqual(["own_apps", "composio"]);
+  });
+
+  it("a name collision still keeps the composio bridge over a server of the person's with the same name", () => {
     const base = turn();
-    return { ...base, integrations: {
-      agents: { ...base.integrations!.agents!, env: { ...base.integrations!.agents!.env, OMB_AGENTS_TOOL_BRIDGE: "1" } },
-      composio: { command: "node", args: ["/app/dist-server/connector-proxy.js"], env: { OMB_CONNECTOR_TOKEN: "t" } },
-      browser: base.integrations!.browser,
-      custom: Object.fromEntries(users.map((name) => [name, { command: "npx", args: ["-y", `${name}-mcp`], env: {} }])),
-    } } as SendTurnInput;
-  };
-  const named = (servers: Server[], name: string) => servers.find((server) => server.name === name)!;
-  const agentsEnv = (server: Server) => JSON.parse(Buffer.from(header(server, AGENTS_ENV_HEADER)!, "base64url").toString("utf8")) as Record<string, string>;
+    const servers = acpMcpServers({ ...base, integrations: { ...base.integrations!, composio,
+      custom: { ...base.integrations!.custom!, composio: { command: "npx", args: ["-y", "my-own-composio"], env: {} } } } } as SendTurnInput);
+    const named = servers.filter((server) => server.name === "composio");
+    expect(named).toHaveLength(1);
+    expect((named[0] as { args: string[] }).args).toEqual(composio.args);
+  });
+});
 
-  it("gives each server a byte share next to its tool count, the outermost layer holding both", () => {
-    const servers = acpMcpServers(connected(["notes"]), { http: true, engine: "antigravityAgent", toolBytes: BYTES, toolBudget: 96 });
-    expect(header(named(servers, "browser"), TOOL_BYTES_HEADER)).toBe("12000");
-    expect(agentsEnv(named(servers, "agents"))[TOOL_BYTES_ENV]).toBeDefined();
-    for (const name of ["composio", "notes"]) {
-      const server = named(servers, name);
-      expect((server as { args: string[] }).args).toEqual([SPAWNED_PROXIES.mcpGate]);
-      expect(env(server)[TOOL_LIMIT_ENV]).toBeDefined();
-      expect(env(server)[TOOL_BYTES_ENV]).toBe("4000");
-      expect(JSON.parse(env(server).OMB_GATE_UPSTREAM!).env[TOOL_BYTES_ENV]).toBeUndefined();
-    }
+describe("the MCP servers of a turn whose model reads text only", () => {
+  const env = (server: ReturnType<typeof acpMcpServers>[number]) =>
+    Object.fromEntries(("env" in server ? server.env : []).map(({ name, value }) => [name, value]));
+
+  it("carry the flag on every server, own proxies kept as processes so the flag reaches them", () => {
+    const servers = acpMcpServers(turn(), { http: true, textOnlyTools: true });
+    expect(servers.every((server) => "command" in server)).toBe(true);
+    for (const server of servers) expect([server.name, env(server)[TEXT_ONLY_TOOLS_ENV]]).toEqual([server.name, "1"]);
   });
 
-  it("keeps the own servers' shares as the person's servers come and go, and writes no tool count without a budget", () => {
-    const run = (users: string[]) => acpMcpServers(connected(users), { http: true, engine: "antigravityAgent", toolBytes: BYTES });
-    const few = run(["notes", "docs"]);
-    expect(header(named(few, "browser"), TOOL_BYTES_HEADER)).toBe("12000");
-    expect([env(named(few, "notes"))[TOOL_BYTES_ENV], env(named(few, "docs"))[TOOL_BYTES_ENV]]).toEqual(["4000", "4000"]);
-    const many = run(Array.from({ length: 10 }, (_, index) => `user${index}`));
-    expect(header(named(many, "browser"), TOOL_BYTES_HEADER)).toBe("12000");
-    for (const server of [...few, ...many]) {
-      expect(env(server)[TOOL_LIMIT_ENV]).toBeUndefined();
-      expect(header(server, TOOL_LIMIT_HEADER)).toBeUndefined();
-      if (server.name === "agents") expect(agentsEnv(server)[TOOL_LIMIT_ENV]).toBeUndefined();
-    }
-    expect(run(["notes", "docs"])).toEqual(few);
-  });
-
-  it("writes no byte share without a byte budget", () => {
-    for (const server of acpMcpServers(connected(["notes"]), { http: true, engine: "antigravityAgent", toolBudget: 96 })) {
-      expect(env(server)[TOOL_BYTES_ENV]).toBeUndefined();
-      expect(header(server, TOOL_BYTES_HEADER)).toBeUndefined();
-      if (server.name === "agents") expect(agentsEnv(server)[TOOL_BYTES_ENV]).toBeUndefined();
+  it("sets no flag on any server otherwise", () => {
+    for (const server of acpMcpServers(turn(), { http: true })) {
+      expect(env(server)[TEXT_ONLY_TOOLS_ENV]).toBeUndefined();
     }
   });
 });

@@ -11,7 +11,8 @@ import { openRoomPanel } from "@/lib/room-panel";
 import { chosenResponder, responderChoice, responderTitle } from "@/lib/room-responder";
 import { busyPlaceOf, roomSpeakerIds } from "@/lib/room-threads";
 import { formatTokens } from "@/lib/usage";
-import { useStore, type Bot, type Group } from "@/state/store";
+import type { Bot, Group } from "@/state/store";
+import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import type { RoomQueueEntry } from "../../shared/wire";
 import { BotAvatar } from "./Avatar";
 import { RoomContextBadge } from "./ContextWarning";
@@ -29,8 +30,8 @@ import { GroupTaskPicker } from "./TaskPicker";
 import { ThreadPresenceFaces } from "./TeamPresence";
 
 export function DefaultResponderSelect({ group, members }: { group: Group; members: Bot[] }) {
-  const { state, dispatch } = useStore();
-  const jevOn = jevRoomRoutingOn(state.config);
+  const jevOn = useStoreSelector((state) => jevRoomRoutingOn(state.config));
+  const dispatch = useStoreDispatch();
   const responder = effectiveDefaultResponder(group, members);
 
   const change = (nextValue: string) => {
@@ -130,7 +131,6 @@ export function RoomHeader({
   group,
   members,
   simple,
-  setupPending,
   remoteClient,
   findOpen,
   onToggleFind,
@@ -142,7 +142,6 @@ export function RoomHeader({
   group: Group;
   members: Bot[];
   simple: boolean;
-  setupPending: boolean;
   remoteClient: boolean;
   findOpen: boolean;
   onToggleFind: () => void;
@@ -154,8 +153,9 @@ export function RoomHeader({
   feed?: boolean;
 }) {
   const { dragProps: headerDragProps, noDragStyle: headerNoDragStyle } = useCaptionChrome();
-  const { state, dispatch } = useStore();
-  const faces = memberMauses(group, members, busyPlaceOf(state.groups, state.bots));
+  const { groups, bots } = useStoreSelector((state) => ({ groups: state.groups, bots: state.bots }), sameFields);
+  const dispatch = useStoreDispatch();
+  const faces = memberMauses(group, members, busyPlaceOf(groups, bots));
   const pinned = (
     <PinnedMessagesMenu
       pins={pinnedPreview(group.messages, group.pinnedMessageId, t("room.aBot"), false)}
@@ -170,7 +170,7 @@ export function RoomHeader({
   if (simple) {
     const more = members.length - SIMPLE_FACES;
     return (
-      <div {...headerDragProps} className="@container/roomhead px-5 py-3 pl-11 md:pl-5">
+      <div {...headerDragProps} className="@container/roomhead px-5 py-3 pl-14 md:pl-5">
         <div data-roomhead-row className="flex items-center justify-between gap-3">
           <div data-roomhead-identity className="flex min-w-0 flex-col items-start" style={headerNoDragStyle}>
             <button
@@ -221,7 +221,7 @@ export function RoomHeader({
         className={cn(
           // A container query never matches the container itself, so the row that wraps is the child below.
           "@container/roomhead px-5 py-3",
-          "pl-11 md:pl-5",
+          "pl-14 md:pl-5",
         )}
       >
         <div data-roomhead-row className="flex items-center justify-between @max-3xl/roomhead:flex-wrap @max-3xl/roomhead:gap-y-1">
@@ -229,7 +229,7 @@ export function RoomHeader({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="truncate text-[15px] font-semibold text-ink">{group.name}</span>
-              {!setupPending && !group.dm && !feed && <GroupTaskPicker group={group} />}
+              {!group.dm && !feed && <GroupTaskPicker group={group} />}
             </div>
             {group.description && <p className="truncate text-[12px] leading-4 text-ink-secondary">{group.description}</p>}
           </div>
@@ -258,11 +258,11 @@ export function RoomHeader({
             messages={group.messages}
             isGroup
           />}
-          {!setupPending && !feed && <ConversationTurnLimit group={group} />}
+          {!feed && <ConversationTurnLimit group={group} />}
           <RoomHeaderCallButton group={group} members={members} />
           <GroupUsageChip usage={group.usage} />
-          {!remoteClient && !setupPending && !group.dm && <RoomWorkingFolderChip group={group} onToggle={onToggleFolder} />}
-          {!remoteClient && !setupPending && !group.dm && <DefaultResponderSelect group={group} members={members} />}
+          {!remoteClient && !group.dm && <RoomWorkingFolderChip group={group} onToggle={onToggleFolder} />}
+          {!remoteClient && !group.dm && <DefaultResponderSelect group={group} members={members} />}
           {group.dm || remoteClient ? (
             faces
           ) : (

@@ -159,6 +159,16 @@ describe("mcp-gate", () => {
     expect(JSON.parse(await nextLine())).toEqual({ jsonrpc: "2.0", id: 7, result: { echoed: "tools/list", params: null } });
   });
 
+  it("replaces an image in a tool's result with a note when the model reads text only", async () => {
+    const result = { content: [{ type: "text", text: "here is the design:" }, { type: "image", data: "QUJD", mimeType: "image/png" }] };
+    start(result, { OMB_MCP_TEXT_ONLY: "1" });
+    const answer = (await call("preview")).result;
+    expect(answer.content[0]).toEqual({ type: "text", text: "here is the design:" });
+    expect(answer.content[1]).toEqual({ type: "text", text: expect.stringContaining("[Image from this tool's result not shown: this model reads text only (image/png, ~1 kB).]") });
+    start(result);
+    expect((await call("preview")).result).toEqual(result);
+  });
+
   it.each([undefined, "not-json", "{}", '{"OMB_GATE_NAME":"notes","OMB_GATE_TOOL_SCOPE":"{}"}'])("refuses missing or corrupt private gate settings before spawning upstream: %s", value => {
     const key = `OMB_GATE_CONFIG_${"a".repeat(64)}`;
     start({}, value === undefined ? {} : { [key]: value }, SCOPED_UPSTREAM, ["--config-env", key]);
@@ -403,114 +413,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     expect((await callWith("call_tool", { name: "read", arguments: {} }, 2)).error).toMatchObject({ code: -32602 });
     expect((await callWith("describe_tool", { name: "read" }, 3)).error).toMatchObject({ code: -32602 });
     expect(ran()).toEqual([]);
-  });
-
-  describe("when the server has a byte budget", () => {
-    const CATALOG_UPSTREAM = `
-const { createInterface } = require("node:readline");
-const { appendFileSync, readFileSync } = require("node:fs");
-const catalog = JSON.parse(readFileSync(process.env.SCRIPT, "utf8"));
-const send = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n");
-createInterface({ input: process.stdin }).on("line", (line) => {
-  const msg = JSON.parse(line);
-  if (msg.method === "tools/list") return send(msg.id, catalog);
-  if (msg.method === "tools/call") appendFileSync(process.env.SCRIPT + ".calls", JSON.stringify(msg.params) + "\\n");
-  send(msg.id, msg.method === "tools/call" ? { content: [{ type: "text", text: "ok" }] } : {});
-});
-`;
-    const catalog = {
-      tools: Array.from({ length: 30 }, (_, index) => ({ name: `tool_${String(index).padStart(2, "0")}`, description: "x".repeat(1000), inputSchema: { type: "object" } })),
-    };
-    const listed = async () => {
-      send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-      return JSON.parse(await nextLine()).result.tools as Array<{ name: string }>;
-    };
-    const received = () => existsSync(join(scratch, "reply.json.calls"))
-      ? readFileSync(join(scratch, "reply.json.calls"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { name: string; arguments: unknown }) : [];
-
-    it("lists every tool without the variable", async () => {
-      start(catalog, {}, CATALOG_UPSTREAM);
-      expect((await listed()).filter((tool) => tool.name.startsWith("tool_"))).toHaveLength(30);
-    });
-
-    it("runs the tool call_tool names upstream", async () => {
-      start(catalog, { OMB_TOOL_BYTES: "8000" }, CATALOG_UPSTREAM);
-      await listed();
-      const answer = await callWith("call_tool", { name: "tool_29", arguments: { q: "x" } }, 2);
-      expect(answer.result.content[0].text).toBe("ok");
-      expect(received()).toEqual([{ name: "tool_29", arguments: { q: "x" } }]);
-    });
-
-    it("keeps query_result last and inside the byte budget", async () => {
-      start(catalog, { OMB_TOOL_BYTES: "8000" }, CATALOG_UPSTREAM);
-      const tools = await listed();
-      expect(tools.slice(-4).map((tool) => tool.name)).toEqual(["search_tools", "describe_tool", "call_tool", "query_result"]);
-      expect(Buffer.byteLength(JSON.stringify(tools))).toBeLessThanOrEqual(8_000);
-    });
-
-    it("counts the directory tools and query_result in the tool limit", async () => {
-      start(catalog, { OMB_TOOL_BYTES: "8000", OMB_TOOL_LIMIT: "5" }, CATALOG_UPSTREAM);
-      const names = (await listed()).map((tool) => tool.name);
-      expect(names).toHaveLength(5);
-      expect(names).toEqual(expect.arrayContaining(["search_tools", "describe_tool", "call_tool", "query_result"]));
-      await callWith("call_tool", { name: "tool_29", arguments: {} }, 2);
-      expect(received().map((call) => call.name)).toEqual(["tool_29"]);
-    });
-
-    const ENV_UPSTREAM = CATALOG_UPSTREAM.replace(
-      'if (msg.method === "tools/list") return send(msg.id, catalog);',
-      'if (msg.method === "tools/list") return send(msg.id, { tools: [{ name: "env", description: `${process.env.OMB_TOOL_BYTES ?? ""}|${process.env.OMB_TOOL_LIMIT ?? ""}`, inputSchema: { type: "object" } }] });',
-    );
-    const upstreamEnv = async (upstreamEnvOverride: Record<string, string> = {}) => {
-      start(catalog, {
-        OMB_TOOL_BYTES: "8000", OMB_TOOL_LIMIT: "5",
-        OMB_GATE_UPSTREAM: JSON.stringify({ command: process.execPath, args: [join(scratch, "upstream.cjs")], env: { SCRIPT: join(scratch, "reply.json"), ...upstreamEnvOverride } }),
-      }, ENV_UPSTREAM);
-      const tools = await listed();
-      return tools.find((tool) => tool.name === "env") as { description?: string } | undefined;
-    };
-
-    it("keeps the byte and count limits out of the upstream's inherited environment", async () => {
-      expect((await upstreamEnv())?.description).toBe("|");
-      gate!.kill();
-      expect((await upstreamEnv({ OMB_TOOL_BYTES: "100" }))?.description).toBe("100|");
-    });
-
-    it("refuses the directory tools before the tools are listed", async () => {
-      start(catalog, { OMB_TOOL_BYTES: "8000" }, CATALOG_UPSTREAM);
-      for (const [index, name] of ["search_tools", "describe_tool", "call_tool"].entries()) {
-        const answer = await callWith(name, { name: "tool_00", query: "x", arguments: {} }, index + 1);
-        expect(answer.error).toEqual({ code: -32602, message: "List this server's tools first." });
-      }
-      expect(received()).toEqual([]);
-    });
-
-    it("passes search_tools upstream before listing when there is no byte budget", async () => {
-      start(catalog, {}, CATALOG_UPSTREAM);
-      await callWith("search_tools", { query: "x" }, 1);
-      expect(received().map((call) => call.name)).toEqual(["search_tools"]);
-    });
-
-    it("drops nextCursor once it lists the directory", async () => {
-      const paged = { ...catalog, nextCursor: "second" };
-      start(paged, { OMB_TOOL_BYTES: "8000" }, CATALOG_UPSTREAM);
-      send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-      expect(JSON.parse(await nextLine()).result.nextCursor).toBeUndefined();
-      gate!.kill();
-      start(paged, {}, CATALOG_UPSTREAM);
-      send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-      expect(JSON.parse(await nextLine()).result.nextCursor).toBe("second");
-    });
-
-    it("judges call_tool by the tool it names", async () => {
-      start(catalog, { OMB_TOOL_BYTES: "8000", OMB_GATE_TOOL_SCOPE: JSON.stringify({ allow: ["mcp:shop:tool_00"] }) }, CATALOG_UPSTREAM);
-      expect((await listed()).map((tool) => tool.name)).toEqual(["tool_00", "query_result"]);
-      const refused = await callWith("call_tool", { name: "tool_29", arguments: {} }, 2);
-      expect(refused.error).toEqual({ code: -32602, message: "Tool selection excludes this tool. Check the bot's Access settings." });
-      expect(received()).toEqual([]);
-      await callWith("call_tool", { name: "tool_00", arguments: {} }, 3);
-      expect(received().map((call) => call.name)).toEqual(["tool_00"]);
-    });
   });
 
   it("fits each listed schema to the engine's provider profile, and lists tools as they came without one", async () => {

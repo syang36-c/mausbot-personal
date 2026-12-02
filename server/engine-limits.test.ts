@@ -49,6 +49,13 @@ describe("usage limits a bot reads", () => {
     expect(read({ instances: [antigravity], report: report(row("antigravity", { driver: "antigravity", plan: null })) })).toEqual(unsupported);
     expect(read({ instances: [antigravity] })).toEqual(unsupported);
     expect(read({ instances: [antigravity], status: () => ({ ...ready, authenticated: false }) })).toEqual([]);
+    expect(read({
+      instances: [antigravity],
+      configs: { antigravity: { driver: "antigravityAgent", config: { usageMeter: false } } },
+    })).toEqual([
+      { account: "Antigravity", engine: "antigravityAgent", status: "unsupported", checkedAt: null, windows: [], why: "This AI does not report usage limits to this app." },
+    ]);
+    expect(read({ instances: [instance("claude")], report: report(row("claude")) })[0]!.windows[0]!.name).toBe("5-hour");
   });
 
 

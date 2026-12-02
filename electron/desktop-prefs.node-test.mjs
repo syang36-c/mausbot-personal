@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 const environments = require("./environments.cjs");
 const localOrigin = require("./local-origin.cjs");
 
-const POPUP = "whats-new-2026-11", BOAT = "boat-credit-2026-11", GROK = "grok-move-2026-11", MODELGO = "modelgo-offer-2026-11";
+const POPUP = "whats-new-2026-11", RETIRED = "boat-credit-2026-11", GROK = "grok-move-2026-11", MODELGO = "modelgo-offer-2026-11";
 const NOON = new Date(2026, 9, 16, 12).getTime();
 const LOCAL = "http://127.0.0.1:18799", CLOUD = "https://omb-u-1.fly.dev", VPS = "https://bots.example.test";
 
@@ -20,13 +20,25 @@ test("a page on an older release keeps working with the longer list: its own ids
   let saved = { seen: [POPUP, GROK, "gone-notice"] };
   const prefs = createDesktopPrefs({ read: () => saved, write: value => { saved = structuredClone(value); } });
   assert.deepEqual(prefs.seen(), [POPUP, GROK]);
-  prefs.markSeen(BOAT);
-  assert.deepEqual(saved.seen, [POPUP, GROK, BOAT], "the new id is kept beside the ones an older page records");
-  assert.ok(prefs.seen().includes(BOAT) && prefs.seen().includes(POPUP), "the lookups an older page makes");
+  prefs.markSeen(MODELGO);
+  assert.deepEqual(saved.seen, [POPUP, GROK, MODELGO], "the new id is kept beside the ones an older page records");
+  assert.ok(prefs.seen().includes(MODELGO) && prefs.seen().includes(POPUP), "the lookups an older page makes");
 });
 
-test("What's new, Boat's credit offer and the Grok Bot move are the notices a page can record; seen survives a restart; a broken record never stops the app", () => {
-  assert.deepEqual([...DESKTOP_NOTICES], [POPUP, BOAT, GROK, MODELGO, "teams-2026-11b"]);
+test("a retired notice stays recordable: a desktop that closed the card still tells a Cloud on an older version it was seen, so the card never comes back there", () => {
+  let saved = { seen: [POPUP, RETIRED] };
+  const prefs = createDesktopPrefs({ read: () => saved, write: value => { saved = structuredClone(value); } });
+  assert.deepEqual(prefs.seen(), [POPUP, RETIRED], "kept across the update that removed the card");
+  prefs.markSeen(GROK);
+  assert.deepEqual(saved.seen, [POPUP, RETIRED, GROK], "and through later writes");
+  let fresh = { seen: [] };
+  const other = createDesktopPrefs({ read: () => fresh, write: value => { fresh = structuredClone(value); } });
+  other.markSeen(RETIRED);
+  assert.deepEqual(fresh.seen, [RETIRED], "an older page that closes it now is remembered too");
+});
+
+test("What's new and the Grok Bot move are the notices a page can record; seen survives a restart; a broken record never stops the app", () => {
+  assert.deepEqual([...DESKTOP_NOTICES], [POPUP, RETIRED, GROK, MODELGO, "teams-2026-11b", "whats-new-2026-11b", "whats-new-2026-11c", "modelgo-offer-2026-12"]);
   let saved = null;
   const writes = [];
   const prefs = createDesktopPrefs({ read: () => saved, write: value => { writes.push(value); saved = structuredClone(value); } });
@@ -35,10 +47,10 @@ test("What's new, Boat's credit offer and the Grok Bot move are the notices a pa
   assert.equal(writes.length, 0, "nothing a page names outside the list is written");
   prefs.markSeen(POPUP); prefs.markSeen(POPUP);
   assert.deepEqual(prefs.seen(), [POPUP]); assert.equal(writes.length, 1);
-  prefs.markSeen(BOAT);
-  assert.deepEqual(prefs.seen(), [POPUP, BOAT]); assert.equal(writes.length, 2);
+  prefs.markSeen(GROK);
+  assert.deepEqual(prefs.seen(), [POPUP, GROK]); assert.equal(writes.length, 2);
   const restarted = createDesktopPrefs({ read: () => saved, write: value => { saved = value; } });
-  assert.deepEqual(restarted.seen(), [POPUP, BOAT]);
+  assert.deepEqual(restarted.seen(), [POPUP, GROK]);
 
   const broken = createDesktopPrefs({ read: () => { throw new Error("unreadable"); }, write: () => { throw new Error("read-only disk"); } });
   assert.deepEqual(broken.seen(), []);
@@ -81,17 +93,17 @@ test("a write that fails leaves the last whole record on disk", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "desktop-prefs-"));
   try {
     const file = path.join(dir, "desktop-prefs.json");
-    createDesktopPrefs(jsonFile(file)).markSeen(BOAT);
-    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).seen, [BOAT]);
+    createDesktopPrefs(jsonFile(file)).markSeen(RETIRED);
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).seen, [RETIRED]);
     // As a full disk or a file-size limit does: the file is opened and emptied, then the write fails.
     const full = { ...fs, writeFileSync: target => { fs.writeFileSync(target, ""); throw Object.assign(new Error("file too large"), { code: "EFBIG" }); } };
     const launch = createDesktopPrefs({ ...jsonFile(file, full) });
     launch.markSeen(POPUP);
-    assert.deepEqual(launch.seen(), [BOAT, POPUP], "kept for this launch");
+    assert.deepEqual(launch.seen(), [RETIRED, POPUP], "kept for this launch");
     assert.throws(() => jsonFile(file, full).write({ seen: [] }), /file too large/);
     assert.deepEqual(readdirSync(dir), ["desktop-prefs.json"], "no temporary file is left behind");
     const next = createDesktopPrefs(jsonFile(file));
-    assert.deepEqual(next.seen(), [BOAT], "the last whole record survives");
+    assert.deepEqual(next.seen(), [RETIRED], "the last whole record survives");
     assert.deepEqual(createDesktopPrefs(jsonFile(path.join(dir, "missing.json"))).seen(), [], "no file yet");
     const notepad = path.join(dir, "config.json");
     fs.writeFileSync(notepad, `\uFEFF${JSON.stringify({ onboarding: { hintsSeen: [ONBOARDING_CLOUD_HINT] } })}`);
@@ -100,7 +112,7 @@ test("a write that fails leaves the last whole record on disk", () => {
 });
 
 const WELCOMED = { onboarding: { completedAt: "2026-10-01T09:00:00.000Z", version: WELCOME_VERSION, hintsSeen: [] } };
-function desktopMain({ offered = true, page = event => event.page, config = () => WELCOMED, record = null } = {}) {
+function desktopMain({ offered = true, page = event => event.page, config = () => WELCOMED, record = null, silenced } = {}) {
   const handlers = new Map(), listeners = new Map(), calls = [], told = [], languages = [];
   let saved = record, now = NOON;
   registerDesktopPrefs({
@@ -112,6 +124,7 @@ function desktopMain({ offered = true, page = event => event.page, config = () =
     onLanguage: language => languages.push(language),
     now: () => now,
     systemName: async () => "Ada Lovelace",
+    ...(silenced ? { silenced } : {}),
   });
   const ask = (channel, page, ...args) => handlers.get(channel)({ page, sender: `${page}-page` }, ...args);
   const answer = channel => page => { const event = { page }; listeners.get(channel)(event); return event.returnValue; };

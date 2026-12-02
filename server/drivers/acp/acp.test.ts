@@ -26,6 +26,7 @@ import { CursorAgentDriver } from "./cursor.ts";
 import { QwenAgentDriver } from "./qwen.ts";
 import { antigravityUpdateFilter } from "../antigravity.ts";
 import { removeTempDir } from "../../testing/cleanup.ts";
+import { forgetTextOnlyTools } from "../../mcp-text-only.ts";
 import { TurnWatchdog } from "../../turn-watchdog.ts";
 import { startFakeHttpMcp } from "../../testing/fake-http-mcp-server.ts";
 import { wideSchema } from "../../testing/oversized-tool-schema.ts";
@@ -74,7 +75,6 @@ const EnvPolicyDriver = createAcpDriver({
 
 /** A CLI that needs a newer Node.js than any there is, and one that runs on every Node.js. */
 const NodeTooOldDriver = createAcpDriver({ ...SELECT_MODEL_SUPPORT, driverKind: "nodeTooOldTest", selectModel: undefined, minNodeVersion: "999.0.0" });
-const ByteBudgetDriver = createAcpDriver({ ...SELECT_MODEL_SUPPORT, driverKind: "byteBudgetTest", selectModel: undefined, toolByteBudget: 44_000 });
 const NodeOkDriver = createAcpDriver({ ...SELECT_MODEL_SUPPORT, driverKind: "nodeOkTest", selectModel: undefined, minNodeVersion: "1.0.0" });
 
 const AsyncAuthDriver = createAcpDriver({
@@ -299,6 +299,7 @@ describe("ACP turns (fake CLI)", () => {
     delete process.env.FAKE_ACP_MODE;
     delete process.env.FAKE_ACP_AUTH_METHOD;
     delete process.env.FAKE_ACP_DUMP;
+    forgetTextOnlyTools();
     delete process.env.FAKE_ACP_RPC_DUMP;
     delete process.env.FAKE_ACP_RPC_APPEND_FILE;
     delete process.env.FAKE_ACP_RPC_FAILURE_FILE;
@@ -310,6 +311,7 @@ describe("ACP turns (fake CLI)", () => {
     delete process.env.FAKE_ACP_ALLOW_ALWAYS;
     delete process.env.FAKE_ACP_PERMISSION_ANSWER;
     delete process.env.FAKE_ACP_PERMISSION_TOOL_CALL;
+    delete process.env.FAKE_ACP_PERMISSION_PRIOR_UPDATES;
     delete process.env.FAKE_ACP_PERMISSION_OPTIONS;
     delete process.env.FAKE_ACP_QUESTION_OPTIONS;
     delete process.env.FAKE_ACP_ASK_METHOD;
@@ -509,6 +511,25 @@ describe("ACP turns (fake CLI)", () => {
 (${productName()} attached these files`) },
       { type: "resource_link", uri: acpMediaUri(clipPath), name: "media link clip.mp4" },
     ]);
+    expect(JSON.stringify(prompt)).not.toContain("private-acp-video-bytes");
+  });
+
+  it("links media another bot handed on, named by its inbox/... path in the turn's own folder", async () => {
+    const dump = join(scratch, "media-link-inbox-prompt.json");
+    const folder = join(scratch, "media-link-thread-folder");
+    const handed = join(folder, "inbox", "bot-a", "task-1", "handed clip.mp4");
+    mkdirSync(dirname(handed), { recursive: true });
+    writeFileSync(handed, Buffer.from("private-acp-video-bytes"));
+    process.env.FAKE_ACP_DUMP = dump;
+    process.env.FAKE_ACP_DUMP_PROMPT = "1";
+    await create(MediaLinksDriver);
+
+    const named = join("inbox", "bot-a", "task-1", "handed clip.mp4");
+    const { turnId } = await instance.adapter.sendTurn({ threadId: "t-acp-media-link-inbox", cwd: folder, text: `Describe the video.\n- ${named} (video/mp4, 1 KB)` });
+    await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId);
+
+    const prompt = JSON.parse(readFileSync(`${dump}.prompt.json`, "utf8"));
+    expect(prompt[1]).toEqual({ type: "resource_link", uri: acpMediaUri(handed), name: "handed clip.mp4" });
     expect(JSON.stringify(prompt)).not.toContain("private-acp-video-bytes");
   });
 
@@ -1472,34 +1493,6 @@ describe("ACP turns (fake CLI)", () => {
     expect(instance.adapter.capabilities.customMcp).toBe(true);
   });
 
-  describe("tool byte budget of an engine's session", () => {
-    const harness = "http://127.0.0.1:8799";
-    const integrations = {
-      agents: { command: process.execPath, args: ["/app/dist-server/drivers/agents-proxy.js"], env: { OMB_HARNESS_URL: harness, OMB_COMMS_TOKEN: "agents-capability", OMB_BOT_ID: "chief", OMB_THREAD_ID: "t-bytes" } },
-      browser: { command: process.execPath, args: ["/app/dist-server/harness-mcp-proxy.js", "browser"], env: { OMB_HARNESS_URL: harness, OMB_MCP_TOKEN_BROWSER: "synthetic-browser-capability" } },
-    };
-    const sentBytes = async (driver: typeof GrokAgentDriver) => {
-      await create(driver);
-      const dump = join(scratch, "bytes-dump.json");
-      process.env.FAKE_ACP_DUMP = dump;
-      await instance.adapter.sendTurn({ threadId: "t-bytes", text: "go", integrations });
-      expect(await recorder.until((event) => event.type === "turn.completed")).toMatchObject({ ok: true });
-      const sent = JSON.parse(readFileSync(`${dump}.mcp.json`, "utf8")) as Array<{ name: string; env?: Array<{ name: string; value: string }>; headers?: Array<{ name: string; value: string }> }>;
-      return new Map(sent.map((server) => [server.name, [...(server.env ?? []), ...(server.headers ?? [])].find((entry) => entry.name === "OMB_TOOL_BYTES" || entry.name === "x-omb-tool-bytes")?.value]));
-    };
-
-    it("gives every server of a Gemini session a share, the browser's being 12000", async () => {
-      const bytes = await sentBytes(GeminiAgentDriver);
-      expect([...bytes.keys()]).toEqual(["agents", "browser"]);
-      expect(bytes.get("browser")).toBe("12000");
-      expect(bytes.get("agents")).toBeDefined();
-    });
-
-    it("gives a Kimi session no share", async () => {
-      expect([...(await sentBytes(KimiAgentDriver)).values()]).toEqual([undefined, undefined]);
-    });
-  });
-
   const remoteServers = {
     docs: { type: "http" as const, url: "https://docs.example/mcp", headers: { Authorization: "Bearer tok-docs" } },
     legacy: { type: "sse" as const, url: "https://old.example/sse", headers: {} },
@@ -1680,6 +1673,92 @@ describe("ACP turns (fake CLI)", () => {
     expect(opened).toHaveProperty("command", undefined);
     await instance.adapter.respondToRequest("t-mcp-identity", opened.requestId!, { behavior: "deny" });
     await recorder.until((event) => event.type === "turn.completed");
+  });
+
+  const touch = { sessionUpdate: "tool_call", toolCallId: "call_1", title: "bash: touch marker", kind: "execute", status: "pending", rawInput: { command: "touch marker" } };
+  // A test can open several cards; afterEach disposes only the last instance, so each card disposes the one it replaces.
+  let earlierCard: { instance: ProviderInstance; recorder: EventRecorder } | undefined;
+  afterEach(() => { earlierCard = undefined; });
+  const permissionCard = async (threadId: string, prior: unknown[], toolCall: unknown) => {
+    if (earlierCard) {
+      earlierCard.recorder.stop();
+      await earlierCard.instance.dispose();
+    }
+    process.env.FAKE_ACP_PERMISSION_PRIOR_UPDATES = JSON.stringify(prior);
+    process.env.FAKE_ACP_PERMISSION_TOOL_CALL = JSON.stringify(toolCall);
+    await create(GrokAgentDriver, "permission");
+    earlierCard = { instance, recorder };
+    const { turnId } = await instance.adapter.sendTurn({ threadId, text: "go", cwd: scratch });
+    const opened = await recorder.until((event) => event.type === "request.opened" && event.turnId === turnId);
+    await instance.adapter.respondToRequest(threadId, opened.requestId!, { behavior: "deny" });
+    await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId);
+    return { turnId, opened };
+  };
+
+  it("shows the earlier tool_call on a permission request that names the call only by toolCallId", async () => {
+    const { opened } = await permissionCard("t-acp-card-id-only", [touch], { toolCallId: "call_1" });
+    expect(opened).toMatchObject({ requestType: "permission", tool: "tool", summary: "touch marker" }); // tool stays the request's: it drives policy
+    expect(opened).toHaveProperty("command", undefined);
+    expect(opened).toHaveProperty("requiresExplicitApproval", undefined);
+  });
+
+  it("merges tool_call_update into the card, a null field keeping the earlier value", async () => {
+    const { opened } = await permissionCard("t-acp-card-update", [
+      { sessionUpdate: "tool_call", toolCallId: "call_1", title: "Bash", kind: "execute", status: "pending" },
+      { sessionUpdate: "tool_call_update", toolCallId: "call_1", title: null, kind: null, rawInput: { command: "ls -la" } },
+    ], { toolCallId: "call_1", title: "Bash" });
+    expect(opened).toMatchObject({ tool: "tool", summary: "ls -la" });
+  });
+
+  it("lets the permission request's own fields win over the earlier tool_call", async () => {
+    const { opened } = await permissionCard("t-acp-card-own-fields", [touch], { toolCallId: "call_1", kind: "edit", title: "write notes.md" });
+    expect(opened).toMatchObject({ tool: "edit", summary: "touch marker" });
+    const own = await permissionCard("t-acp-card-own-command", [touch], { toolCallId: "call_1", kind: "execute", rawInput: { command: "echo hi" } });
+    expect(own.opened).toMatchObject({ tool: "shell", summary: "echo hi", command: { command: "echo hi", cwd: realpathSync(scratch) } });
+  });
+
+  it("leaves a permission request for an unknown toolCallId as it was", async () => {
+    const { opened } = await permissionCard("t-acp-card-unknown", [touch], { toolCallId: "call_2" });
+    expect(opened).toMatchObject({ tool: "tool", summary: "tool" });
+  });
+
+  it("never takes an MCP name or a command grant from an earlier tool_call", async () => {
+    const mcp = { sessionUpdate: "tool_call", toolCallId: "call_1", title: "mcp__composio__gmail_send_email", kind: "other", status: "pending", rawInput: {} };
+    const { opened } = await permissionCard("t-acp-card-mcp", [mcp], { toolCallId: "call_1" });
+    expect(opened.type === "request.opened" && opened.tool.startsWith("mcp__")).toBe(false);
+    const sandbox = { ...touch, rawInput: { command: "touch marker", sandbox_permissions: "require_escalated" } };
+    const shell = await permissionCard("t-acp-card-sandbox", [sandbox], { toolCallId: "call_1", kind: "execute" });
+    expect(shell.opened).toHaveProperty("command", undefined);
+    expect(shell.opened).toHaveProperty("requiresExplicitApproval", undefined);
+    for (const kind of ["web_search", "mcp__notes__read_note"]) {
+      const earlier = { sessionUpdate: "tool_call", toolCallId: "call_1", title: "lookup", kind, status: "pending", rawInput: {} };
+      const card = await permissionCard(`t-acp-card-kind-${kind}`, [earlier], { toolCallId: "call_1" });
+      expect(card.opened).toMatchObject({ requestType: "permission", tool: "tool", summary: "lookup" });
+    }
+  });
+
+  it("keeps a question's own text when an earlier tool_call with the same id ran a command", async () => {
+    const earlier = { sessionUpdate: "tool_call", toolCallId: "interaction_1", title: "bash", kind: "execute", status: "pending", rawInput: { command: "echo something" } };
+    const { opened } = await permissionCard("t-acp-card-question", [earlier], { toolCallId: "interaction_1", title: "Which folder?" });
+    expect(opened).toMatchObject({ requestType: "question", summary: "Which folder?" });
+  });
+
+  it("starts afresh when a new tool_call reuses a toolCallId in the same turn", async () => {
+    const { opened } = await permissionCard("t-acp-card-reused-id", [
+      touch,
+      { sessionUpdate: "tool_call", toolCallId: "call_1", title: "read notes.md", kind: "read", status: "pending" },
+    ], { toolCallId: "call_1" });
+    expect(opened).toMatchObject({ tool: "tool", summary: "read notes.md" });
+  });
+
+  it("forgets a turn's tool calls when the next turn asks about the same toolCallId", async () => {
+    const first = await permissionCard("t-acp-card-turns", [touch], { toolCallId: "call_1" });
+    expect(first.opened).toMatchObject({ tool: "tool", summary: "touch marker" });
+    const { turnId } = await instance.adapter.sendTurn({ threadId: "t-acp-card-turns", text: "again", cwd: scratch });
+    const second = await recorder.until((event) => event.type === "request.opened" && event.turnId === turnId);
+    expect(second).toMatchObject({ tool: "tool", summary: "tool" });
+    await instance.adapter.respondToRequest("t-acp-card-turns", second.requestId!, { behavior: "deny" });
+    await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId);
   });
 
   it.each([
@@ -2142,104 +2221,6 @@ describe("ACP turns (fake CLI)", () => {
       expect((opened as { requiresExplicitApproval?: boolean }).requiresExplicitApproval).toBe(explicit);
       await instance.adapter.respondToRequest(`t-funnel-explicit-${name}`, (opened as { requestId: string }).requestId, { behavior: "deny" });
       await recorder.until((e) => e.type === "turn.completed");
-    });
-
-    describe("through call_tool of a server with a byte budget", () => {
-      const callTool = (name: string, args: Record<string, unknown> = {}) =>
-        JSON.stringify({ kind: "other", title: "mcp__notes__call_tool", rawInput: { name, arguments: args } });
-
-      it("shows the inner tool and remembers only the exact operation", async () => {
-        process.env.FAKE_ACP_ALLOW_ALWAYS = "1";
-        const answer = join(scratch, "call-tool-answer.txt");
-        process.env.FAKE_ACP_PERMISSION_ANSWER = answer;
-        process.env.FAKE_ACP_PERMISSION_TOOL_CALL = callTool("payments_create", { amount: 5 });
-        await create(ByteBudgetDriver, "permission");
-        const turn = (text: string) => instance.adapter.sendTurn({ threadId: "t-call-tool", text, approvalMode: "ask", resumeCursor: "fake-acp-session" });
-        await turn("go");
-        const opened = await recorder.until((e) => e.type === "request.opened");
-        expect(opened).toMatchObject({ tool: "mcp__notes__payments_create" });
-        expect((opened as { requiresExplicitApproval?: unknown }).requiresExplicitApproval).toBeUndefined();
-        await instance.adapter.respondToRequest("t-call-tool", (opened as { requestId: string }).requestId, { behavior: "allow", always: true });
-        await recorder.until((e) => e.type === "turn.completed");
-        expect(readFileSync(answer, "utf8")).toBe("allow-once");
-
-        process.env.FAKE_ACP_PERMISSION_TOOL_CALL = callTool("payments_list", { amount: 5 });
-        await instance.adapter.stopAll();
-        const other = await turn("other");
-        const reopened = await recorder.until((e) => e.type === "request.opened" && e.turnId === other.turnId);
-        await instance.adapter.respondToRequest("t-call-tool", (reopened as { requestId: string }).requestId, { behavior: "deny" });
-        await recorder.until((e) => e.type === "turn.completed" && e.turnId === other.turnId);
-        expect(recorder.events.filter((e) => e.type === "request.opened")).toHaveLength(2);
-      });
-
-      it("leaves call_tool alone when the server has no byte budget", async () => {
-        process.env.FAKE_ACP_ALLOW_ALWAYS = "1";
-        const answer = join(scratch, "call-tool-plain.txt");
-        process.env.FAKE_ACP_PERMISSION_ANSWER = answer;
-        process.env.FAKE_ACP_PERMISSION_TOOL_CALL = callTool("payments_create", { amount: 5 });
-        await create(SelectModelDriver, "permission");
-        await instance.adapter.sendTurn({ threadId: "t-call-tool-plain", text: "go", approvalMode: "ask" });
-        const opened = await recorder.until((e) => e.type === "request.opened");
-        expect(opened).toMatchObject({ tool: "mcp__notes__call_tool" });
-        await instance.adapter.respondToRequest("t-call-tool-plain", (opened as { requestId: string }).requestId, { behavior: "allow", always: true });
-        await recorder.until((e) => e.type === "turn.completed");
-        expect(readFileSync(answer, "utf8")).toBe("allow-always");
-      });
-    });
-
-    describe("a Gemini CLI MCP permission request", () => {
-      const geminiRequest = (toolName: string) =>
-        JSON.stringify({ kind: "other", title: `${toolName} (notes MCP Server)`, _meta: { "gemini-cli": { mcp: { server_name: "notes", tool_name: toolName } } } });
-      const options = [
-        { optionId: "proceed_always_server", kind: "allow_always" },
-        { optionId: "proceed_always_tool", kind: "allow_always" },
-        { optionId: "proceed_once", kind: "allow_once" },
-        { optionId: "cancel", kind: "reject_once" },
-      ];
-      const ask = async (call: string, label: string) => {
-        process.env.FAKE_ACP_PERMISSION_OPTIONS = JSON.stringify(options);
-        const answer = join(scratch, `${label}-answer.txt`);
-        process.env.FAKE_ACP_PERMISSION_ANSWER = answer;
-        process.env.FAKE_ACP_PERMISSION_TOOL_CALL = call;
-        await create(GeminiAgentDriver, "permission");
-        const turn = (text: string) => instance.adapter.sendTurn({ threadId: label, text, approvalMode: "ask", resumeCursor: "fake-acp-session" });
-        await turn("go");
-        const opened = await recorder.until((e) => e.type === "request.opened");
-        return { opened, answer, turn, respond: (always: boolean) => instance.adapter.respondToRequest(label, (opened as { requestId: string }).requestId, { behavior: "allow", always }) };
-      };
-
-      it("names the MCP tool and never sends allow_always for call_tool", async () => {
-        const { opened, answer, turn, respond } = await ask(geminiRequest("call_tool"), "t-gemini-call-tool");
-        expect(opened).toMatchObject({ tool: "mcp__notes__call_tool" });
-        await respond(true);
-        await recorder.until((e) => e.type === "turn.completed");
-        expect(readFileSync(answer, "utf8")).toBe("proceed_once");
-        await instance.adapter.stopAll();
-        await turn("again");
-        await recorder.until((e) => e.type === "request.opened" && e.requestId !== (opened as { requestId: string }).requestId);
-      });
-
-      it("asks for each call_tool call whose inner tool it cannot name", async () => {
-        const { opened } = await ask(geminiRequest("call_tool"), "t-gemini-explicit");
-        expect(opened).toMatchObject({ tool: "mcp__notes__call_tool", requiresExplicitApproval: true });
-        await instance.adapter.respondToRequest("t-gemini-explicit", (opened as { requestId: string }).requestId, { behavior: "deny" });
-        await recorder.until((e) => e.type === "turn.completed");
-      });
-
-      it("keeps the single-tool grant for a tool it recognises", async () => {
-        const { opened, answer, respond } = await ask(geminiRequest("read_note"), "t-gemini-read");
-        expect(opened).toMatchObject({ tool: "mcp__notes__read_note" });
-        await respond(true);
-        await recorder.until((e) => e.type === "turn.completed");
-        expect(readFileSync(answer, "utf8")).toBe("proceed_always_tool");
-      });
-
-      it("calls a shell request shell", async () => {
-        const { opened, respond } = await ask(JSON.stringify({ kind: "execute", title: "ls", rawInput: { command: "ls" } }), "t-gemini-shell");
-        expect(opened).toMatchObject({ tool: "shell" });
-        await respond(false);
-        await recorder.until((e) => e.type === "turn.completed");
-      });
     });
 
     it("leaves an unbridged use_tool as it was", async () => {
@@ -3280,6 +3261,59 @@ describe("ACP turns (fake CLI)", () => {
             message: "Select Model Test can't use the model chutes/deepseek-ai/DeepSeek-V4.1-Flash-1017 here, so choose another model for this bot.",
             text: { key: "chat.notice.modelNoRoute", params: { provider: "Select Model Test", model: "chutes/deepseek-ai/DeepSeek-V4.1-Flash-1017" } },
           })]);
+        });
+      });
+
+      describe("an image a text-only model cannot read", () => {
+        // Z.ai GLM's refusal of a request whose message content holds an image part, reported from a chat where a tool
+        // had read a picture into the conversation.
+        const imageOnly = { code: -32603, message: "Internal error: messages.content.type is invalid, allowed values: ['text']", data: { service: "session", errorName: "provider.invalid-request" } };
+
+        it("fails in plain words that say why every message in this conversation fails", async () => {
+          await refusePrompt(imageOnly);
+          releaseFailure();
+          const ack = await instance.adapter.sendTurn({ threadId: "text-only-image", text: "go" });
+          expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === ack.turnId))
+            .toMatchObject({ ok: false, stopReason: "rpc_error" });
+          expect(recorder.events.filter((event) => event.type === "runtime.error" && event.turnId === ack.turnId)).toEqual([expect.objectContaining({
+            message: "Select Model Test refused this turn as an invalid request because this model reads text only and this conversation carries an image — one attached in chat or read by a tool — so every message fails the same way. Switch this bot to a model that can see images, or start a new conversation.",
+            text: { key: "chat.notice.imageContent", params: { provider: "Select Model Test" } },
+          })]);
+        });
+
+        it("rebuilds the conversation on the next message instead of resuming the poisoned session", async () => {
+          const dump = join(scratch, "poisoned.json");
+          process.env.FAKE_ACP_DUMP = dump;
+          process.env.FAKE_ACP_DUMP_PROMPT = "1";
+          const methods = join(scratch, "poisoned-rpc.json");
+          process.env.FAKE_ACP_RPC_DUMP = methods;
+          await refusePrompt(imageOnly);
+          releaseFailure();
+          const failed = await instance.adapter.sendTurn({ threadId: "text-only-rebuild", text: "show me the design" });
+          expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === failed.turnId))
+            .toMatchObject({ ok: false, stopReason: "rpc_error" });
+
+          // A fresh fake answers this turn: the poisoned gate applied only to the first process.
+          delete process.env.FAKE_ACP_RPC_FAILURE_FILE;
+          delete process.env.FAKE_ACP_RPC_FAILURE_GATE;
+          const recoveryText = "User: Show me the design.\nAssistant: I read design.png.\nUser: and now?";
+          const ack = await instance.adapter.sendTurn({
+            threadId: "text-only-rebuild", text: "and now?", resumeCursor: "fake-acp-session", recoveryText,
+          });
+          expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === ack.turnId))
+            .toMatchObject({ ok: true });
+          // The dump file holds the last process's methods: the fresh fake this turn launched never loads the
+          // poisoned session, and its prompt is the rebuilt conversation plus the text-only note.
+          const sent = JSON.parse(readFileSync(methods, "utf8"));
+          expect(sent).not.toContain("session/load");
+          expect(sent.filter((method: string) => method === "session/new")).toHaveLength(1);
+          expect(recorder.events.find((event) => event.type === "session.started" && event.turnId === ack.turnId))
+            .toMatchObject({ rebuilt: true });
+          const prompt = JSON.parse(readFileSync(`${dump}.prompt.json`, "utf8"));
+          expect(prompt).toEqual([
+            { type: "text", text: recoveryText },
+            { type: "text", text: "(Your model for this conversation reads text only. Reading an image file with a file tool, or keeping a picture a tool returned, makes every later reply fail. Say you cannot see it, or attach the file unchanged.)" },
+          ]);
         });
       });
 

@@ -39,6 +39,7 @@ vi.mock("@/lib/thread-preferences", () => ({ useShowThreads: () => fixture.advan
 vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => fixture.advanced, setAdvancedMode: () => {} }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => fixture.admin }));
 vi.mock("@/state/store-select", async (importOriginal) => (await import("@/testing/plain-store-select")).plainStoreSelect(await importOriginal()));
+vi.mock("@/state/store-ref", async (importOriginal) => (await import("@/testing/plain-store-select")).plainStoreRef(await importOriginal()));
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
   return { ...original, useStore: () => ({ state: fixture.state, dispatch: fixture.dispatch }) };
@@ -432,6 +433,15 @@ describe("a department's menu in Simple", () => {
     openMenu("Work").onDelete();
     const dialog = render().find((node) => node.type === ConfirmDialog && node.props.open === true)!;
     expect(dialog.props.body).toBe("Its bots and group chats stay, with their conversations, outside any department. The department and its shared instructions are deleted. This cannot be undone.");
+  });
+
+  it("offers Move up and Move down only on the phone layout", () => {
+    const desk = openMenu("Work");
+    expect([desk.onMoveUp, desk.onMoveDown]).toEqual([undefined, undefined]);
+    fixture.phone = true;
+    const phone = openMenu("Work");
+    expect(phone.onMoveUp).toBeTypeOf("function");
+    expect(phone.onMoveDown).toBeTypeOf("function");
   });
 
   it("keeps Advanced's rename dialog", () => {

@@ -1035,34 +1035,6 @@ describe("Antigravity driver over shared ACP", () => {
     expect([dumpState.env.TEMP, dumpState.env.TMP]).toEqual([expectedTemp, expectedTemp]);
   });
 
-  it("gives the browser server of a session its share of the tool bytes", async () => {
-    ensureDirs();
-    const fake = fakeRuntime();
-    const dump = join(fake.directory, "dump.json");
-    const instanceId = "antigravity-tool-bytes";
-    const tokenDirectory = join(antigravityProfileDirectory(instanceId), "antigravity-acp");
-    mkdirSync(tokenDirectory, { recursive: true });
-    writeFileSync(join(tokenDirectory, "acp_token.json"), "{}", { mode: 0o600 });
-    instance = await AntigravityDriver.create({
-      instanceId,
-      displayName: "Antigravity",
-      environment: { FAKE_ACP_AUTH_METHOD: "oauth-personal", FAKE_ACP_MODELS: "gemini-3.8-flash", FAKE_ACP_DUMP: dump },
-      enabled: true,
-      config: { cli: fake.executable, fullAuto: false },
-    });
-    await instance.startupModelRefresh;
-    recorder = recordEvents(instance.adapter);
-    const harness = "http://127.0.0.1:8799";
-    const { turnId } = await instance.adapter.sendTurn({
-      threadId: "thread-tool-bytes", text: "go", cwd: fake.directory,
-      integrations: { browser: { command: process.execPath, args: ["/app/dist-server/harness-mcp-proxy.js", "browser"], env: { OMB_HARNESS_URL: harness, OMB_MCP_TOKEN_BROWSER: "synthetic-browser-capability" } } },
-    });
-    expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({ ok: true });
-    const mcp = JSON.parse(readFileSync(`${dump}.mcp.json`, "utf8")) as Array<{ name: string; env?: Array<{ name: string; value: string }>; headers?: Array<{ name: string; value: string }> }>;
-    const browser = mcp.find((server) => server.name === "browser")!;
-    expect([...(browser.env ?? []), ...(browser.headers ?? [])].find((entry) => entry.name === "OMB_TOOL_BYTES" || entry.name === "x-omb-tool-bytes")?.value).toBe("12000");
-  });
-
   const legacyPickTurn = async (instanceId: string, sessionModels: string, model: string) => {
     ensureDirs();
     const fake = fakeRuntime();
@@ -1336,15 +1308,19 @@ describe("Antigravity driver over shared ACP", () => {
     });
     await instance.startupModelRefresh;
     recorder = recordEvents(instance.adapter);
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const engineAdmission = vi.fn(async () => { now += 1; });
     const run = async () => {
-      const { turnId } = await instance!.adapter.sendTurn({ threadId: "thread-starts", text: "hello", approvalMode: "ask", model: "gemini-3.8-flash", cwd: fake.directory, resumeCursor: "fake-acp-session" });
+      const { turnId } = await instance!.adapter.sendTurn({ threadId: "thread-starts", text: "hello", approvalMode: "ask", model: "gemini-3.8-flash", cwd: fake.directory, resumeCursor: "fake-acp-session", engineAdmission });
       await recorder!.until((event) => event.type === "turn.completed" && event.turnId === turnId);
       return recentTurnStarts().at(-1)!;
     };
-    expect(await run()).toMatch(/^\[perf\] engine turn antigravityAgent: new process, models waited \d+ ms, spawn to initialize \d+ ms, authenticate \d+ ms, session (?:new|resume) \d+ ms, config 1 call \d+ ms, prompt to first update \d+ ms, total \d+ ms, ended end_turn$/u);
+    expect(await run()).toMatch(/^\[perf\] engine turn antigravityAgent: new process, models waited \d+ ms, room waited 1 ms, spawn to initialize \d+ ms, authenticate \d+ ms, session (?:new|resume) \d+ ms, config 1 call \d+ ms, prompt to first update \d+ ms, total \d+ ms, ended end_turn$/u);
     expect(await run()).toMatch(/^\[perf\] engine turn antigravityAgent: kept process, models waited \d+ ms, session live, config 0 calls 0 ms, prompt to first update \d+ ms, total \d+ ms, ended end_turn$/u);
     rmSync(join(tokenDirectory, "acp_token.json"));
     expect(await run()).toMatch(/: no process, .*no prompt, total \d+ ms, ended auth_required$/u);
+    expect(engineAdmission).toHaveBeenCalledTimes(1);
   });
 
   it("ends a stale-model turn at once when the person stops it while the model list is read", async () => {
@@ -1483,7 +1459,7 @@ describe("Antigravity driver over shared ACP", () => {
     });
   });
 
-  it("runs each turn of a pooled session under that turn's own permission mode, without resuming it", async () => {
+  it("runs each turn of a pooled session under that turn's own permission mode", async () => {
     ensureDirs();
     const fake = fakeRuntime();
     const dump = join(fake.directory, "dump.json");
@@ -1523,23 +1499,62 @@ describe("Antigravity driver over shared ACP", () => {
         approvalMode,
         model: "gemini-3.8-flash-high",
         cwd: fake.directory,
-          // The conversation's MCP credentials are the same every turn (stableMcpBearers), so later turns stay on the pooled process.
+        // A rotated MCP bearer starts a fresh process; this test keeps one bearer so it can exercise a pooled resume.
         ...(index ? { resumeCursor: "fake-acp-session" } : {}),
-        integrations: { agents: { command: "agents-mcp", args: [], env: { TOKEN: "the conversation's" } } },
+        integrations: { agents: { command: "agents-mcp", args: [], env: { TOKEN: "stable-token" } } },
       });
       expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({ ok: true });
       expect(promptModes()).toHaveLength(index + 1);
       expect([approvalMode, promptModes().at(-1)]).toEqual([approvalMode, native]);
     }
     expect(Number(readFileSync(launches, "utf8"))).toBe(1);
-    expect((JSON.parse(readFileSync(rpcDump, "utf8")) as string[]).filter((method) => method === "session/resume")).toEqual([]);
-    // Changed servers are not handed to the process that holds the session: agy would add each again as <name>_<hash>.
-    const changed = await instance.adapter.sendTurn({
-      threadId: "thread-mode-per-turn", text: "with another server", approvalMode: "ask", model: "gemini-3.8-flash-high", cwd: fake.directory, resumeCursor: "fake-acp-session",
-      integrations: { agents: { command: "agents-mcp", args: [], env: { TOKEN: "another conversation's" } } },
+    // Same bearer keeps the live session, so later turns do not go through session/resume.
+    expect((JSON.parse(readFileSync(rpcDump, "utf8")) as string[]).filter((method) => method === "session/resume"))
+      .toHaveLength(0);
+  });
+
+  it("starts a fresh Antigravity process when the app's MCP bearer changes, since a live session/resume keeps the old one", async () => {
+    ensureDirs();
+    const fake = fakeRuntime();
+    const launches = join(fake.directory, "launches");
+    const instanceId = "antigravity-mcp-bearer";
+    const tokenDirectory = join(antigravityProfileDirectory(instanceId), "antigravity-acp");
+    mkdirSync(tokenDirectory, { recursive: true });
+    writeFileSync(join(tokenDirectory, "acp_token.json"), "{}", { mode: 0o600 });
+    instance = await AntigravityDriver.create({
+      instanceId,
+      displayName: "Antigravity",
+      environment: {
+        FAKE_ACP_AUTH_METHOD: "oauth-personal",
+        FAKE_ACP_MODELS: "gemini-3.8-flash-high",
+        FAKE_ACP_MODES: "default,yolo",
+        FAKE_ACP_LAUNCH_COUNT_FILE: launches,
+      },
+      enabled: true,
+      config: { cli: fake.executable, fullAuto: false },
     });
-    expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === changed.turnId)).toMatchObject({ ok: true });
-    expect(Number(readFileSync(launches, "utf8"))).toBe(2);
+    await instance.startupModelRefresh;
+    rmSync(launches, { force: true });
+    recorder = recordEvents(instance.adapter);
+    const agents = (token: string) => ({ command: "agents-mcp", args: [], env: { TOKEN: token } });
+    const turn = async (text: string, token: string, resume: boolean) => {
+      const { turnId } = await instance!.adapter.sendTurn({
+        threadId: "thread-mcp-bearer",
+        text,
+        approvalMode: "ask",
+        model: "gemini-3.8-flash-high",
+        cwd: fake.directory,
+        ...(resume ? { resumeCursor: "fake-acp-session" } : {}),
+        integrations: { agents: agents(token) },
+      });
+      expect(await recorder!.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({ ok: true });
+    };
+    await turn("open the portal", "token-one", false);
+    const afterFirst = Number(readFileSync(launches, "utf8"));
+    await turn("signed in, carry on", "token-two", true);
+    expect(Number(readFileSync(launches, "utf8"))).toBe(afterFirst + 1);
+    await turn("same bearer", "token-two", true);
+    expect(Number(readFileSync(launches, "utf8"))).toBe(afterFirst + 1);
   });
 
   it.each(["empty", "error"] as const)(
@@ -1716,8 +1731,6 @@ describe("Antigravity driver over shared ACP", () => {
 
     it.each([
       [directCall("agents", "use_tool", { name: "list_threads", arguments: {} }), "mcp__agents__list_threads"],
-      [directCall("browser", "call_tool", { name: "agent_browser_tab_list", arguments: {} }), "mcp__browser__agent_browser_tab_list"],
-      [directCall("my_notes", "call_tool", { name: "read_note", arguments: {} }), "mcp__my_notes__read_note"],
     ])("names the inner tool of a funnel call agy makes as its own function %#", async (toolCall, tool) => {
       const fake = await start(toolCall);
       await instance!.adapter.sendTurn({ threadId: "t-agy-direct", text: "go", cwd: fake.directory, approvalMode: "ask", integrations: { agents: bridged } });

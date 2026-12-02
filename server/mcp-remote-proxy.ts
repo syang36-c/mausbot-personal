@@ -29,9 +29,10 @@ import { APP_ONLY_REFUSAL, AppObserver, REMOTE_MCP_APPS_ENV, UI_EXTENSION, model
 import { lenientToolValidator, schemaProblems } from "./mcp-schema-validator.ts";
 import { fitToolListResult } from "./mcp-tool-schema.ts";
 import { toolSchemaProfileFromEnv } from "./tool-schema-profile.ts";
-import { outboundNames, toolBytesFromEnv, toolsWithinBytes } from "./tool-byte-budget.ts";
+import { toolsListResultForSessionShare } from "./tool-list-share.ts";
 import { capToolListResult, toolLimitFromEnv } from "./tool-count-limit.ts";
 import { readStdioLines } from "./stdio-lines.ts";
+import { textOnlyToolsFromEnv, withoutResultImages } from "./mcp-text-only.ts";
 import { APP_EXTENSION_KEY } from "../shared/app.ts";
 
 type Json = Record<string, unknown>;
@@ -113,8 +114,7 @@ const HANDSHAKE = observer?.mount.extension ? { extensions: { [APP_EXTENSION_KEY
 const appOnly = new Set<string>();
 const SCHEMA_PROFILE = toolSchemaProfileFromEnv(process.env);
 const TOOL_LIMIT = toolLimitFromEnv(process.env);
-const TOOL_BYTES = toolBytesFromEnv(process.env);
-const viaDirectory = directory !== undefined || TOOL_BYTES !== undefined;
+const TEXT_ONLY_TOOLS = textOnlyToolsFromEnv(process.env);
 const logFit = (line: string) => { process.stderr.write(`mcp-remote-proxy: ${line}\n`); };
 
 const REMOTE_ERROR_CHARS = 1_000;
@@ -163,10 +163,7 @@ let loading: Promise<Catalog> | undefined;
 let generation = 0;
 /** Once searched, always searched: the engine was handed call_tool, and a tool it found must stay reachable. */
 let searching = false;
-/** Under a byte budget every list is the budgeted prefix, a tool that sends something always in it and never run through call_tool. */
-const budgeted = TOOL_BYTES !== undefined && !directory;
-/** Security: a send is told by its `mcp__<server>__` spelling, so a budgeted mount without a directory name is judged under a stand-in. */
-const context: DirectoryContext = { server: directory?.server ?? (budgeted ? "remote" : "") };
+const context: DirectoryContext = { server: directory?.server ?? "" };
 
 const closed = new AbortController();
 const viaProxy = plainHttpProxyFetch(process.env);
@@ -174,7 +171,7 @@ const client = new RemoteMcpClient(spec, {
   maxBytes: MAX_REMOTE_MCP_BYTES,
   ...(viaProxy ? { fetch: viaProxy } : {}),
   onNotification: (message) => {
-    if (viaDirectory && message.method === "notifications/tools/list_changed") {
+    if (directory && message.method === "notifications/tools/list_changed") {
       generation += 1;
       catalog = undefined;
       loading = undefined;
@@ -270,13 +267,11 @@ function currentCatalog(signal: AbortSignal): Promise<Catalog> {
   if (!loading) {
     const started = generation;
     const read = readCatalog().then((upstream) => {
-      const visible = upstream.filter((tool) => allowed(tool.name));
-      const tools = new ToolDirectory(visible, {
-        direct: budgeted ? outboundNames(visible, context) : undefined,
+      const tools = new ToolDirectory(upstream.filter((tool) => allowed(tool.name)), {
         withheld: upstream.filter((tool) => !allowed(tool.name)).map((tool) => tool.name),
         check: argumentProblems,
       });
-      searching ||= !budgeted && searchesCatalog(tools.tools);
+      searching ||= searchesCatalog(tools.tools);
       const built = { tools, searched: searching };
       if (generation === started) catalog = built;
       return built;
@@ -317,8 +312,7 @@ async function directed(message: Json, signal: AbortSignal): Promise<unknown> {
   if (message.method === "tools/list") {
     if (isRecord(message.params) && message.params.cursor !== undefined) throw new Refusal(-32602, "Invalid cursor");
     const { tools, searched } = await currentCatalog(signal);
-    if (searched) return { tools: tools.listed(context) };
-    return { tools: budgeted ? toolsWithinBytes(tools.tools, TOOL_BYTES, context, TOOL_LIMIT).listed : tools.tools };
+    return { tools: searched ? tools.listed(context) : tools.tools };
   }
   if (message.method === "tools/call") return callTool(message.params, signal);
   return upstream(message.method as string, message.params, signal);
@@ -348,9 +342,12 @@ async function handle(message: Json): Promise<void> {
   const deadline = message.method !== "tools/call" ? 30_000 : directory ? 120_000 : undefined;
   const signal = deadline === undefined ? controller.signal : AbortSignal.any([controller.signal, AbortSignal.timeout(deadline)]);
   try {
-    const result = viaDirectory ? await directed(message, signal) : await upstream(message.method, message.params, signal);
+    const result = directory ? await directed(message, signal) : await upstream(message.method, message.params, signal);
     if (message.method === "initialize") initialized = true;
-    send({ jsonrpc: "2.0", id: message.id, result: message.method === "tools/list" ? capToolListResult(fitToolListResult(result, SCHEMA_PROFILE, logFit), TOOL_LIMIT, logFit) : result });
+    if (message.method === "tools/call" && TEXT_ONLY_TOOLS && withoutResultImages(result)) {
+      logFit("replaced an image in the tool's result with a note: this model reads text only");
+    }
+    send({ jsonrpc: "2.0", id: message.id, result: message.method === "tools/list" ? toolsListResultForSessionShare(capToolListResult(fitToolListResult(result, SCHEMA_PROFILE, logFit), TOOL_LIMIT, logFit), process.env, logFit) : result });
   } catch (failure) {
     // Transport failures may carry URLs or header values: never relayed.
     let code = -32603;

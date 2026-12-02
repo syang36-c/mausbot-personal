@@ -48,19 +48,8 @@ export function geminiApprovalArgs(fullAuto: boolean, approvalMode: string | und
   return [];
 }
 
-/** Gemini CLI 0.73.0-nightly.20261123 (packages/cli/src/acp/acpSession.ts, acpUtils.ts) sends an MCP permission request with no
- * rawInput: the server and tool are in `_meta["gemini-cli"].mcp`, and its proceed_always_server option covers the whole server, so it is dropped. */
-export function geminiPermissionRequest(params: Record<string, any>): Record<string, any> {
-  const toolCall = params.toolCall ?? {};
-  const { server_name: server, tool_name: tool } = toolCall._meta?.["gemini-cli"]?.mcp ?? {};
-  if (typeof server !== "string" || typeof tool !== "string") return params;
-  const options = Array.isArray(params.options) ? params.options.filter((option) => option?.optionId !== "proceed_always_server") : params.options;
-  return { ...params, options, toolCall: { ...toolCall, kind: "other", title: `mcp__${server}__${tool}` } };
-}
-
 const support: AcpSupport = {
   driverKind: "geminiAgent",
-  toolByteBudget: 56_000,
   displayName: "Gemini",
   models: {
     default: "gemini-2.5-pro",
@@ -95,7 +84,6 @@ const support: AcpSupport = {
   authFailure: "continue",
 
   isAuthenticated: geminiIsAuthenticated,
-  permissionRequest: geminiPermissionRequest,
 
   buildPromptText: (turn) => (turn.system ? `${turn.system}\n\n${turn.text}` : turn.text),
 };

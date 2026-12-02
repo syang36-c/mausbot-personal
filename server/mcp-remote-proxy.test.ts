@@ -19,7 +19,7 @@ import { createPageSchema } from "./testing/oversized-tool-schema.ts";
 import { whopLikeCatalog } from "./testing/whop-like-catalog.ts";
 import { schemaBytes, TOOL_SCHEMA_PROFILE_ENV } from "./tool-schema-profile.ts";
 import { TOOL_LIMIT_ENV } from "./tool-count-limit.ts";
-import { TOOL_BYTES_ENV, toolListBytes } from "./tool-byte-budget.ts";
+import { TEXT_ONLY_TOOLS_ENV } from "./mcp-text-only.ts";
 
 const TOKEN = "disposable-remote-fixture-token";
 type Frame = { id?: string | number; method?: string; params?: Record<string, unknown> };
@@ -442,52 +442,20 @@ describe("remote MCP tool directory", () => {
     expect((await request("tools/list")).result.tools).toEqual(tools.slice(0, 1));
   });
 
-  describe("under a byte budget without a tool directory", () => {
-    const wide = Array.from({ length: 30 }, (_, index) => ({
-      name: `tool_${String(index).padStart(2, "0")}`,
-      description: "d".repeat(1000),
-      inputSchema: { type: "object" },
-    }));
-
-    it("lists a prefix and the directory tools within the budget, and lists everything without one", async () => {
-      fake = await startFakeHttpMcp({ tools: wide });
-      start(mcpStdioServer(spec(fake.url))!, { ...process.env, [TOOL_BYTES_ENV]: "8000" });
-      await initialize();
-      const listed = (await request("tools/list")).result.tools;
-      expect(listed.slice(-3).map((tool: { name: string }) => tool.name)).toEqual([SEARCH_TOOL, DESCRIBE_TOOL, CALL_TOOL]);
-      expect(toolListBytes(listed)).toBeLessThanOrEqual(8000);
-      child!.kill();
-      await once(child!, "close");
-
-      const unlimited = { ...process.env };
-      delete unlimited[TOOL_BYTES_ENV];
-      start(mcpStdioServer(spec(fake.url))!, unlimited);
-      await initialize();
-      expect((await request("tools/list")).result.tools).toEqual(wide);
+  it("replaces an image in a tool's result with a note a text-only model can read", async () => {
+    fake = await startFakeHttpMcp({
+      tools: [{ name: "preview", inputSchema: { type: "object" } }],
+      callResult: () => ({ content: [{ type: "text", text: "here is the design:" }, { type: "image", data: "QUJD", mimeType: "image/png" }] }),
     });
-
-    it("forwards call_tool to the upstream tool it names", async () => {
-      fake = await startFakeHttpMcp({ tools: wide });
-      start(mcpStdioServer(spec(fake.url))!, { ...process.env, [TOOL_BYTES_ENV]: "8000" });
-      await initialize();
-      await request("tools/list");
-      expect((await call(CALL_TOOL, { name: "tool_29", arguments: { q: "x" } })).result.content[0].text).toBe("remote execution recorded");
-      expect(fake.calls).toEqual([{ name: "tool_29", arguments: { q: "x" } }]);
-    });
-
-    it("lists the tools that send even past the search threshold, and refuses to run them through call_tool", async () => {
-      const many = Array.from({ length: 41 }, (_, index) => ({ ...wide[0]!, name: `tool_${String(index).padStart(2, "0")}` }));
-      const sends = ["send_email", "invoke_api_endpoint"].map((name) => ({ ...wide[0]!, name }));
-      fake = await startFakeHttpMcp({ tools: [...many, ...sends] });
-      start(mcpStdioServer(spec(fake.url))!, { ...process.env, [TOOL_BYTES_ENV]: "8000" });
-      await initialize();
-      const names = (await request("tools/list")).result.tools.map((tool: { name: string }) => tool.name);
-      expect(names.slice(0, 2)).toEqual(["send_email", "invoke_api_endpoint"]);
-      expect(names.slice(-3)).toEqual([SEARCH_TOOL, DESCRIBE_TOOL, CALL_TOOL]);
-      expect((await call(CALL_TOOL, { name: "invoke_api_endpoint", arguments: {} })).result.content[0].text).toContain('Call "invoke_api_endpoint" directly');
-      expect((await call(CALL_TOOL, { name: "tool_40", arguments: {} })).result.content[0].text).toBe("remote execution recorded");
-      expect(fake.calls).toEqual([{ name: "tool_40", arguments: {} }]);
-    });
+    start(mcpStdioServer(spec(fake.url))!, { ...process.env, [TEXT_ONLY_TOOLS_ENV]: "1" });
+    await initialize();
+    expect((await call("preview")).result.content).toEqual([
+      { type: "text", text: "here is the design:" },
+      { type: "text", text: expect.stringMatching(/^\[Image from this tool's result not shown: this model reads text only \(image\/png, ~1 kB\)\.\]$/) },
+    ]);
+    start(mcpStdioServer(spec(fake.url))!);
+    await initialize();
+    expect((await call("preview")).result.content[1]).toEqual({ type: "image", data: "QUJD", mimeType: "image/png" });
   });
 
   it("reads every page of a paginated catalog, once", async () => {

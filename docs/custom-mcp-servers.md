@@ -395,12 +395,8 @@ Known limits:
   Codex lets a server's read-only tools run without asking, but here every
   tool runs through the one tool that runs them all, which cannot carry each
   tool's own read-only hint. Each Whop call shows a card, naming the tool.
-- **Command servers are searched only on API models, Antigravity and Gemini
-  CLI.** Antigravity and Gemini CLI give each server a share of a per-turn
-  byte budget: a server lists the tools that fit, any tool that sends
-  something always among them, and reaches the rest through `search_tools`,
-  `describe_tool` and `call_tool`. On other engines a command server with
-  hundreds of tools is still listed whole.
+- **Command servers are searched only on API models.** On other engines a
+  command server with hundreds of tools is still listed whole.
 
 API-model bots take at most 128 tools in one turn, and every server of the
 turn shares them with the built-in tools. When a bot's servers offer more,

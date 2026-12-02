@@ -16,12 +16,11 @@ The list is then 14.5 to 15.4 KB, 65 to 74% smaller. What a turn may call does
 not change: the tools behind `use_tool` are exactly the ones the turn would
 have been listed.
 
-It is off by default, except on Antigravity and for a bot on a local model:
-one picked from a local server, or one on an OpenAI-compatible engine whose URL
-is on this machine or network. A small window cannot spare the full list, and
-agy disables an oversized server's tools, so those bots get the bridge without
-the switch. `OMB_AGENTS_TOOL_BRIDGE=0` turns that off too, and the rules under
-"Which bots and engines get it" still apply.
+It is off by default, except for a bot on a local model: one picked from a local
+server, or one on an OpenAI-compatible engine whose URL is on this machine or
+network. A small window cannot spare the full list, so those bots get the bridge
+without the switch. `OMB_AGENTS_TOOL_BRIDGE=0` turns that off too, and the rules
+under "Which bots and engines get it" still apply.
 
 ## Why it stays off by default
 
@@ -89,8 +88,7 @@ name can be read by OpenMausBot too:
 | API models: OpenAI-compatible, Cerebras, Greenference, ModelGo, Grok API, Groq, Meta, MiniMax, Mistral | Yes | The chat runtime never asks for the agents server (`server/drivers/chat-mcp-tools.ts:371`) and reads no configuration of the person's about a tool. |
 | Codex, including the ChatGPT plan | No | Codex reads a layered configuration of its own: `config.toml` under `CODEX_HOME` or `~/.codex`, a Company engine's own home under OpenMausBot's data, a trusted project's `.codex/config.toml`, `/etc/codex/config.toml` and `/etc/codex/managed_config.toml`; and it has `PreToolUse` and `PermissionRequest` hooks of its own. Any of these can take a rule about a tool by name, and this version does not examine them. |
 | Pi | No | pi is launched with `-e` for OpenMausBot's extension and nothing that keeps the person's own extensions out (`server/drivers/pi.ts`, `PI_ARGS`), in the person's home. Pi loads the extensions it finds there, and an extension's `tool_call` handler can block a call by the name it sees, as OpenMausBot's own does (`server/drivers/pi-mcp-extension.ts`). This version does not examine them. |
-| Antigravity | Yes, by default | agy 1.5.18 disables the tools of a server whose list is too big, so the agents server is bridged without the switch; `OMB_AGENTS_TOOL_BRIDGE=0` turns it off. The ACP driver names a bridged call's inner tool on its card and never answers it with the agent's `allow_always`: "Always allow" lets only that exact call through again in the session. |
-| ACP agents: Grok, Kimi, Droid, Cursor, OpenCode, Qwen, Hermes, Cline, Gemini, custom | No | They keep their own permissions. "Allow for this session" hands the agent its own remembered approval ([approval levels](approval-levels.md)); given once for a harmless `use_tool` call it would cover every hidden tool. A reviewer would also lose the read-only marks the hidden reads carry, and Grok has native tools named `use_tool` and `search_tool`. |
+| ACP agents: Grok, Kimi, Droid, Cursor, Antigravity, OpenCode, Qwen, Hermes, Cline, Gemini, custom | No | They keep their own permissions. "Allow for this session" hands the agent its own remembered approval ([approval levels](approval-levels.md)); given once for a harmless `use_tool` call it would cover every hidden tool. A reviewer would also lose the read-only marks the hidden reads carry, and Grok has native tools named `use_tool` and `search_tool`. |
 | Muse Code, and any engine not named above | No | Not shown to qualify. |
 
 If the decision itself fails (a file it reads throws, a record it is handed

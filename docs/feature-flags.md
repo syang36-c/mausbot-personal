@@ -101,7 +101,7 @@ shell. For these two switches, exactly `1` or `0` overrides the saved value:
 
 | Variable | Overrides |
 | --- | --- |
-| `OMB_AGENTS_TOOL_BRIDGE` | `features.agentsToolBridge`. `0` also disables the automatic opt-in for local models and Antigravity. Eligibility and tool-selection safeguards still apply when it is `1`. |
+| `OMB_AGENTS_TOOL_BRIDGE` | `features.agentsToolBridge`. `0` also disables the automatic local-model opt-in. Eligibility and tool-selection safeguards still apply when it is `1`. |
 | `OMB_ACP_PLAN_LINES` | `features.acpPlanLines`. |
 
 Other strings do not act as these overrides. Restart the server after changing
