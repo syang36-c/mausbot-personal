@@ -1,0 +1,15 @@
+{
+  "id": "knowledge-base",
+  "name": "Knowledge Base",
+  "version": "0.1.0",
+  "description": "Capture sources into the person's git-backed markdown knowledge base and answer from it, following the rules file inside the base.",
+  "defaultEnabled": true,
+  "triggerTerms": [
+    "知识库",
+    "收录",
+    "收藏",
+    "wiki",
+    "knowledge base"
+  ],
+  "requiredCapabilities": []
+}

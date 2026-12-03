@@ -153,6 +153,26 @@ await build({
   logLevel: "info",
 });
 
+// The knowledge base's two commands, run by the rules and the installer with the portable Node.
+// kb-init lays the templates beside itself; kb-pdf-pages reads its pdf.js worker, cMaps and fonts from pdfjs/.
+await build({
+  entryPoints: { "kb-init": join(root, "scripts", "kb-init.ts"), "kb-pdf-pages": join(server, "kb-pdf-pages.ts") },
+  bundle: true,
+  platform: "node",
+  target: "node20",
+  format: "esm",
+  outdir,
+  ...MINIFY_OPTIONS,
+  allowOverwrite: true,
+  logLevel: "info",
+  banner: NODE_REQUIRE,
+});
+cpSync(join(server, "kb-template"), join(outdir, "kb-template"), { recursive: true });
+const pdfjs = join(root, "node_modules", "pdfjs-dist");
+mkdirSync(join(outdir, "pdfjs"), { recursive: true });
+copyFileSync(join(pdfjs, "legacy", "build", "pdf.worker.mjs"), join(outdir, "pdfjs", "pdf.worker.mjs"));
+for (const dir of ["cmaps", "standard_fonts", "wasm"]) cpSync(join(pdfjs, dir), join(outdir, "pdfjs", dir), { recursive: true });
+
 // Runs itself when executed directly, so it must never be inlined into another
 // entry.
 await build({

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Back up to origin after every commit. A failed push never fails the commit: the reason is kept per commit in
+# kb-push-errors/<sha>, and kb-push-failed (sha, then reason) marks the latest failure until a push succeeds.
+gitdir=$(git rev-parse --git-dir) || exit 0
+git remote get-url origin >/dev/null 2>&1 || exit 0
+sha=$(git rev-parse HEAD) || exit 0
+if out=$(git push origin HEAD 2>&1); then
+  rm -f "$gitdir/kb-push-failed"
+else
+  mkdir -p "$gitdir/kb-push-errors"
+  printf '%s\n' "$out" > "$gitdir/kb-push-errors/$sha"
+  printf '%s\n%s\n' "$sha" "$out" > "$gitdir/kb-push-failed"
+fi
+exit 0
