@@ -4,7 +4,8 @@
 import type { ModelCatalog, ProviderErrorCode } from "../../contracts.ts";
 import { titleCaseModelId } from "../../contracts.ts";
 import { execCli } from "../../procs.ts";
-import { createAcpDriver, type AcpSupport } from "./core.ts";
+import { createAcpDriver } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 import { CURSOR_STANDALONE } from "./cursor-release.ts";
 import type { DeviceSignIn, DeviceSignInState } from "../device-auth.ts";
 import { discoverAcpModels } from "./custom-model-catalog.ts";

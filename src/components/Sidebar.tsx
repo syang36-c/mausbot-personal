@@ -1,7 +1,7 @@
 import { OrganizationIdentity } from "./OrganizationIdentity";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch } from "react";
 import { createPortal } from "react-dom";
-import { Archive, Bot as BotIcon, Check, ChevronRight, ClipboardCopy, Crown, FolderInput, FolderPlus, LayoutTemplate, Loader2, MessageSquarePlus, MoreHorizontal, Pencil, Phone, Pin, Plus, Search, SquarePen, TextQuote, Trash2, Users, X } from "lucide-react";
+import { Archive, Bot as BotIcon, ChevronRight, Crown, FolderInput, FolderPlus, LayoutTemplate, Loader2, MessageSquarePlus, MoreHorizontal, Phone, Pin, Plus, Search, SquarePen, Trash2, Users } from "lucide-react";
 import { botPendingQueued, botRoutineRuns, sameBotRowProps, sidebarState } from "./sidebar-state"; import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select"; import { useStoreRef } from "@/state/store-ref"; import { sameDrawnBots } from "@/lib/drawn-bots";
 import { api, formatTime, visibleMessages, currentTaskBot, botOpensTo, openBot, openThread, type Action, type AppState, type Bot, type BotProject, type Group, type InstanceInfo, type Message } from "@/state/store";
 import { approvalModeFor } from "../../shared/approval-mode";
@@ -19,14 +19,12 @@ import { useHeldMenuMotion, useMenuMotion } from "./MenuMotion";
 import { lastNonReceipt } from "@/lib/receipts";
 import { botPreview, groupPreview, lastLine, waitingHandoffPreview } from "./sidebar-preview";
 import { activeLocale, t } from "@/lib/i18n"; import { isBotHeld } from "@/lib/bot-pause";
-import { copyText } from "@/lib/copy-text";
 import type { LocaleKey } from "@/locales";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { BulkSelectFilters, ThreadListFooter, deleteThreadsInBulk, retitleThreadsInBulk, useBulkSelect } from "./BulkSelectBar";
 import { SidebarThreadLabels, ThreadFoldChevron, useFillOnLabel } from "./SidebarThreadLabels";
 import { RoomMark, StackedMauses } from "./StackedMauses";
 import { LocalComputerAutoWarning } from "./LocalComputerAutoWarning";
-import { nextRename } from "@/lib/rename";
 import { useDesktopCapabilities, windowFramed } from "./DesktopCapabilities";
 import { MIN_QUERY } from "@/lib/search-hit";
 import { ImportDialog, ShareTemplateDialog, TeamDialog, TeamLibraryPanel, TeamSettingsDialog } from "./lazy-screens";
@@ -36,6 +34,7 @@ import { RenameTitle } from "./RenameTitle";
 import { BotProjectDialog, FolderActions, FolderIcon, navigateThreadMenu } from "./BotProjects";
 import { NewTaskFolderDialog } from "./NewTaskFolderDialog";
 import { GroupThreadList } from "./SidebarGroupThreadList";
+import { RoomContextMenu } from "./SidebarRoomContextMenu";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { draggedFolder, FOLDER_DRAG_TYPE, moveFolder, placeFolder } from "@/lib/folder-order";
 import { folderUnreadThreadIds, markFolderRead } from "@/lib/folder-read";
@@ -221,223 +220,6 @@ export const GroupListItem = memo(function GroupListItem({ group, viewerEmail, d
     </>
   );
 });
-
-function RoomContextMenu({
-  menu,
-  onClose,
-  onMoveToSection,
-  onDelete,
-}: {
-  menu: { groupId: string; x: number; y: number } | null;
-  onClose: () => void;
-  onMoveToSection: (groupId: string) => void;
-  onDelete: (groupId: string) => void;
-}) {
-  const motion = useHeldMenuMotion(menu);
-  const shown = motion.value;
-  const dispatch = useStoreDispatch(), store = useStoreRef();
-  const remoteClient = window.ogb?.remoteClient?.active === true;
-  const group = useStoreSelector((s) => shown ? s.groups.find((g) => g.id === shown.groupId) : undefined);
-  const [renaming, setRenaming] = useState(false);
-  const [describing, setDescribing] = useState(false);
-  const [draft, setDraft] = useState(group?.name ?? "");
-  const [descriptionDraft, setDescriptionDraft] = useState(group?.description ?? "");
-
-  useEffect(() => {
-    if (!menu) return;
-    const named = store.state().groups.find((g) => g.id === menu.groupId);
-    setDraft(named?.name ?? ""); setDescriptionDraft(named?.description ?? "");
-    setRenaming(false);
-    setDescribing(false);
-  }, [menu]);
-  useEffect(() => {
-    if (!menu) return;
-    const onDown = (e: MouseEvent) => {
-      if (!(e.target instanceof Element) || !e.target.closest("[data-room-menu]")) onClose();
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("blur", onClose);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("blur", onClose);
-    };
-  }, [menu, onClose]);
-
-  if (!motion.shown || !group || !shown) return null;
-  const isBotChat = Boolean(group.dm);
-  const saveRename = () => {
-    const name = nextRename(group.name, draft);
-    if (name) dispatch({ type: "patchGroup", groupId: group.id, patch: { name } });
-    onClose();
-  };
-  const saveDescription = () => {
-    const trimmed = descriptionDraft.trim();
-    if (trimmed !== (group.description ?? "")) {
-      dispatch({ type: "patchGroup", groupId: group.id, patch: { description: trimmed } });
-    }
-    onClose();
-  };
-  const top = Math.min(shown.y, window.innerHeight - 204);
-  const left = Math.min(shown.x, window.innerWidth - 240);
-  return createPortal(
-    <div
-      data-room-menu
-      data-sidebar
-      role="menu"
-      aria-label={t("sidebar.bot.actions", { name: group.name })}
-      onKeyDown={navigateThreadMenu}
-      style={{ top, left }}
-      className={cn("fixed z-40 w-[228px] overflow-hidden", MENU_SHEET, motion.className)} {...motion.exitProps}
-    >
-      {!remoteClient && describing ? (
-        <div className="flex items-center gap-1 px-2 py-1">
-          <input
-            autoFocus
-            value={descriptionDraft}
-            maxLength={120}
-            placeholder={t("sidebar.room.descriptionPlaceholder")}
-            aria-label={t("sidebar.room.descriptionAria", { name: group.name })}
-            onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => setDescriptionDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                saveDescription();
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                onClose();
-              }
-            }}
-            className="min-w-0 flex-1 rounded-lg bg-raised px-2 py-1.5 text-[14px] text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-          />
-          <button
-            type="button"
-            onClick={saveDescription}
-            aria-label={t("sidebar.room.saveDescription")}
-            title={t("common.save")}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-raised hover:text-ink"
-          >
-            <Check size={15} />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t("common.cancel")}
-            title={t("common.cancel")}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-raised hover:text-ink"
-          >
-            <X size={15} />
-          </button>
-        </div>
-      ) : !remoteClient && (renaming ? (
-        <div className="flex items-center gap-1 px-2 py-1">
-          <input
-            autoFocus
-            value={draft}
-            maxLength={100}
-            aria-label={t("sidebar.room.renameAria", { name: group.name })}
-            onFocus={(event) => event.currentTarget.select()}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                saveRename();
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                onClose();
-              }
-            }}
-            className="min-w-0 flex-1 rounded-lg bg-raised px-2 py-1.5 text-[14px] text-ink focus:outline-none focus:ring-1 focus:ring-accent"
-          />
-          <button
-            type="button"
-            onClick={saveRename}
-            aria-label={isBotChat ? t("sidebar.room.saveChatName") : t("sidebar.room.saveChannelName")}
-            title={t("common.save")}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-raised hover:text-ink"
-          >
-            <Check size={15} />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isBotChat ? t("sidebar.room.cancelChatRename") : t("sidebar.room.cancelChannelRename")}
-            title={t("common.cancel")}
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-raised hover:text-ink"
-          >
-            <X size={15} />
-          </button>
-        </div>
-      ) : (
-        <button
-          role="menuitem"
-          onClick={() => {
-            setDraft(group.name);
-            setRenaming(true);
-          }}
-          className={cn(MENU_ITEM, "text-ink hover:bg-menu-hover")}
-        >
-          <Pencil size={16} className="text-ink-secondary" />
-          {isBotChat ? t("sidebar.room.renameChat") : t("sidebar.room.renameChannel")}
-        </button>
-      ))}
-      {!remoteClient && !renaming && !isBotChat && (
-        <button
-          role="menuitem"
-          onClick={() => {
-            setDescriptionDraft(group.description ?? "");
-            setDescribing(true);
-          }}
-          className={cn(MENU_ITEM, "text-ink hover:bg-menu-hover")}
-        >
-          <TextQuote size={16} className="text-ink-secondary" />
-          {t("sidebar.room.setDescription")}
-        </button>
-      )}
-      {!remoteClient && !isBotChat && (
-        <button
-          role="menuitem"
-          onClick={() => {
-            onClose();
-            onMoveToSection(group.id);
-          }}
-          className={cn(MENU_ITEM, "text-ink hover:bg-menu-hover")}
-        >
-          <FolderPlus size={16} className="text-ink-secondary" />
-          {t("sidebar.section.moveToContext")}
-        </button>
-      )}
-      <button
-        role="menuitem"
-        onClick={() => {
-          void copyText(group.threadId);
-          onClose();
-        }}
-        className={cn(MENU_ITEM, "text-ink hover:bg-menu-hover")}
-      >
-        <ClipboardCopy size={16} className="text-ink-secondary" />
-        {t("sidebar.copyConversationId")}
-      </button>
-      {!remoteClient && <button
-        role="menuitem"
-        onClick={() => {
-          onClose();
-          onDelete(group.id);
-        }}
-        className={cn(MENU_ITEM, "text-danger hover:bg-menu-hover")}
-      >
-        <Trash2 size={16} />
-        {isBotChat ? t("sidebar.room.deleteChat") : t("sidebar.room.deleteChannel")}
-      </button>}
-    </div>,
-    document.body,
-  );
-}
 
 /** A confirmation may span live fleet updates; never authorize from its snapshot. */
 export function currentArchivableBot(bots: readonly Bot[], id: string): Bot | undefined {

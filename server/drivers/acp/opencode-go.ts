@@ -11,7 +11,8 @@ import { decodeInjectId, hostApiKey, localHost, mergeLocalInject } from "../loca
 import { applyStandaloneSpawnEnv } from "../../engine-install.ts";
 import { OPENCODE_STANDALONE } from "./opencode-release.ts";
 import { openCodeBackgroundWork } from "./opencode-background.ts";
-import { createAcpDriver, type AccountErrorCode, type AcpConfig, type AcpSupport } from "./core.ts";
+import { createAcpDriver } from "./core.ts";
+import type { AccountErrorCode, AcpConfig, AcpSupport } from "./support.ts";
 import { offeredModels } from "./config-options.ts";
 import type { AcpRequestSteer } from "./steer.ts";
 import { declareTypedOpenCodeModel } from "./opencode-typed-model.ts";

@@ -2,7 +2,7 @@ import { type ServerText } from "../../../shared/server-text.ts";
 import type { ModelCatalog, ModelVariantOption, SendTurnInput } from "../../contracts.ts";
 import { decodeInjectId } from "../local-inject.ts";
 import { acpModelOption, acpVariantOption, offeredModels } from "./config-options.ts";
-import type { AcpSupport } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 import type { AcpSession } from "./turn-state.ts";
 
 export interface AcpModelSelection {

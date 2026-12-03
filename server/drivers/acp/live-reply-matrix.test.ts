@@ -12,7 +12,7 @@ import { replyProblems } from "../../harness/text-items.testkit.ts";
 import { removeTempDir } from "../../testing/cleanup.ts";
 import { recordEvents } from "../../testing/events.ts";
 import { caseTokens, LIVE_REPLY_CASES, liveReplyScripts } from "../../testing/live-reply-cases.ts";
-import type { AcpConfig } from "./core.ts";
+import type { AcpConfig } from "./support.ts";
 import { ClineAgentDriver } from "./cline.ts";
 import { CommandCodeAgentDriver } from "./command-code.ts";
 import { CopilotAgentDriver } from "./copilot.ts";

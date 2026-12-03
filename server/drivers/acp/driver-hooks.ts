@@ -3,7 +3,7 @@
 import type { ChildProcess } from "node:child_process";
 
 import type { SendTurnInput } from "../../contracts.ts";
-import type { AcpConfig } from "./core.ts";
+import type { AcpConfig } from "./support.ts";
 import type { AcpHost } from "./host.ts";
 
 export interface AcpDriverHooks {

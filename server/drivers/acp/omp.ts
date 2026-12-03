@@ -6,7 +6,8 @@ import { join } from "node:path";
 
 import type { ModelCatalog } from "../../contracts.ts";
 import { PROVIDER_CREDENTIAL_ENV, WORKSPACE_CREDENTIAL_ENV } from "../../credential-env.ts";
-import { createAcpDriver, type AcpConfig, type AcpSupport } from "./core.ts";
+import { createAcpDriver } from "./core.ts";
+import type { AcpConfig, AcpSupport } from "./support.ts";
 import { discoverAcpModels, type AcpDiscoveryOptions } from "./custom-model-catalog.ts";
 
 const AGENT_DEFAULT = { id: "agent-default", label: "OMP default (configured)" };

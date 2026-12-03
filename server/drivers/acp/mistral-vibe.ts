@@ -23,7 +23,8 @@ import { join } from "node:path";
 
 import { productName } from "../../brand.ts";
 import type { ModelCatalog } from "../../contracts.ts";
-import { createAcpDriver, type AcpConfig, type AcpSupport } from "./core.ts";
+import { createAcpDriver } from "./core.ts";
+import type { AcpConfig, AcpSupport } from "./support.ts";
 import { discoverAcpModels } from "./custom-model-catalog.ts";
 import { acpModelOption } from "./config-options.ts";
 import { MISTRAL_VIBE_STANDALONE } from "./mistral-vibe-release.ts";

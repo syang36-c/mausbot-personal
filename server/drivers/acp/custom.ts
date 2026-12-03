@@ -8,7 +8,8 @@
 // `steer` (off by default) is for an agent that takes a message into its running turn the way Hermes does: it
 // advertises a `steer` command and answers `/steer <text>` with Hermes's lines. Until the session advertises the
 // command, a message sent mid-turn waits for the next turn as it does without the flag.
-import { createAcpDriver, type AcpSupport } from "./core.ts";
+import { createAcpDriver } from "./core.ts";
+import type { AcpSupport } from "./support.ts";
 import { hermesSteerAnswer } from "./hermes.ts";
 import { resolveCustomAcpModels } from "./custom-model-catalog.ts";
 

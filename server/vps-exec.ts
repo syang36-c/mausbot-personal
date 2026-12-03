@@ -1,4 +1,4 @@
-import { containerExec, type ContainerExecResult } from "./container-computer.ts";
+import { containerExec, type ContainerExecResult } from "./container-exec.ts";
 import { defaultRunner, VpsHostUnreachableError, type VpsCommandRunner } from "./vps-command.ts";
 import { vpsDockerArgs } from "./vps-computer.ts";
 

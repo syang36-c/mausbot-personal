@@ -13,7 +13,8 @@ import { join } from "node:path";
 
 import type { ModelCatalog, ProviderErrorCode } from "../../contracts.ts";
 import { userHome } from "../../env-path.ts";
-import { createAcpDriver, type AccountErrorCode, type AcpConfig, type AcpSupport } from "./core.ts";
+import { createAcpDriver } from "./core.ts";
+import type { AccountErrorCode, AcpConfig, AcpSupport } from "./support.ts";
 import type { AcpPromptSteer } from "./steer.ts";
 import { discoverAcpModels, type AcpDiscoveryOptions } from "./custom-model-catalog.ts";
 

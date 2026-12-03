@@ -1,5 +1,5 @@
 // The ACP driver's config decode, moved out of core.ts (file-size ratchet).
-import type { AcpConfig } from "./core.ts";
+import type { AcpConfig } from "./support.ts";
 
 export function decodeAcpConfig(defaultCli: string) {
   return (raw: unknown): AcpConfig => {

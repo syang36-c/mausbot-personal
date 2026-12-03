@@ -6,7 +6,8 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { workflowSchema } from "../../shared/skill-burger/format.ts";
-import { containerExec, perBotLocalVmTarget } from "../container-computer.ts";
+import { perBotLocalVmTarget } from "../container-computer.ts";
+import { containerExec } from "../container-exec.ts";
 import { createExecutors, shellQuote, type ExecutorContext } from "./executors.ts";
 import { startRun } from "./runner.ts";
 
