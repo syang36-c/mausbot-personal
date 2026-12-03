@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessWrappedTerminalFileLinks } from "./UniversalFilePreview";
+import { extractTerminalFileLinks, guessWrappedTerminalFileLinks } from "./UniversalFilePreview";
 
 // Claude Code's reply as the pane showed it: a row broken mid-path at the pane's edge, carried on at the list indent.
 const head = "  - /tmp/claude-1000/-home-yangshuo-project-StoraGent/9236e761-b3b1-403f-9c9d/scratc";
@@ -23,5 +23,14 @@ describe("guessWrappedTerminalFileLinks", () => {
   it("finds nothing on an empty or path-free row", () => {
     expect(guessWrappedTerminalFileLinks([], 0, 80)).toEqual([]);
     expect(guessWrappedTerminalFileLinks(["just words here"], 0, 80)).toEqual([]);
+  });
+});
+
+describe("extractTerminalFileLinks", () => {
+  it("ends a path at full-width punctuation, as Chinese prose follows it without a space", () => {
+    const line = "已把 D:\\agy 复制到 /home/yangshuo/project/agy，大小约 4.0G。见 /tmp/a/report.md：完成";
+    expect(extractTerminalFileLinks(line).map((m) => m.text)).toEqual(["D:\\agy", "/home/yangshuo/project/agy", "/tmp/a/report.md"]);
+    const at = line.indexOf("/home");
+    expect(extractTerminalFileLinks(line)[1]).toEqual({ text: "/home/yangshuo/project/agy", startIndex: at, endIndex: at + 26 });
   });
 });

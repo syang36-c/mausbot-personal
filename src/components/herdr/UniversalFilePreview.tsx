@@ -104,15 +104,15 @@ export function looksLikeFileReference(raw: string): boolean {
 
 export interface TerminalFileLinkMatch { text: string; startIndex: number; endIndex: number; }
 
-const TRIM_PUNCT_CHARS = "'\"`()[]{}<>,;，。；：！？";
+const TRIM_PUNCT_CHARS = "'\"`()[]{}<>,;";
+/** Chinese prose runs straight on from a path with full-width punctuation and no space, so that punctuation ends a token. */
+const TOKEN_RE = /[^\s，。；：！？、（）《》「」【】]+/g;
 
 /** Scans a terminal buffer line and extracts file/path tokens with exact 0-based character bounds. */
 export function extractTerminalFileLinks(lineText: string): TerminalFileLinkMatch[] {
   if (!lineText || lineText.length > 2_000) return [];
   const matches: TerminalFileLinkMatch[] = [];
-  const tokenRe = /\S+/g;
-  let m: RegExpExecArray | null;
-  while ((m = tokenRe.exec(lineText)) !== null) {
+  for (const m of lineText.matchAll(TOKEN_RE)) {
     let start = m.index;
     let end = m.index + m[0].length;
     while (start < end && TRIM_PUNCT_CHARS.includes(lineText[start]!)) start++;
