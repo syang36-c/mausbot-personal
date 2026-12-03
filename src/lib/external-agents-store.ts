@@ -9,7 +9,7 @@ import {
   type ExternalAgentProject, type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
   type ExternalDesktopProvidersConfig,
 } from "../../shared/external-agents";
-import { collectHerdrLeafPanes, type HerdrSpace, type HerdrWorkspaceSnapshot } from "../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, detachHerdrAgentPane, type HerdrLeafPane, type HerdrSpace, type HerdrTab, type HerdrWorkspaceSnapshot } from "../../shared/herdr-workspace-types";
 
 export const EXTERNAL_SOURCE_PRIORITY: Record<ExternalAgentSource, number> = {
   herdr: 0,
@@ -658,6 +658,42 @@ export function upsertWorkspaceSpace(space: HerdrSpace): void {
       : snapshot.spaces.map((item, i) => (i === idx ? space : item));
   snapshot = { ...snapshot, spaces: nextSpaces, available: true };
   notify();
+}
+
+/** Shows the new tabs at once and saves them; throws when the server refuses, leaving the optimistic layout. */
+export async function saveWorkspaceSpaceTabs(space: HerdrSpace, tabs: HerdrTab[], activeTabId?: string): Promise<void> {
+  upsertWorkspaceSpace({ ...space, tabs, activeTabId: activeTabId ?? space.activeTabId });
+  const res = await api<{ space?: HerdrSpace }>(`/api/external-agents/spaces/${encodeURIComponent(space.id)}`, {
+    method: "PUT",
+    body: JSON.stringify({ tabs, ...(activeTabId ? { activeTabId } : {}) }),
+    background: true,
+  });
+  if (res?.space) upsertWorkspaceSpace(res.space);
+}
+
+/** A herdr terminal can go to another Space on its own machine: each machine keeps its own Spaces. */
+export function canMoveAgentToSpace(agent: ExternalAgentRecord, target: HerdrSpace, spaces: readonly HerdrSpace[]): boolean {
+  return agent.source === "herdr" && Boolean(agent.terminalId)
+    && normalizeWorkspaceMachineBucket(agent.machine) === normalizeWorkspaceMachineBucket(target.machine)
+    && resolveSpaceForAgent(agent, spaces)?.id !== target.id;
+}
+
+/** Moves the agent's pane into a new tab of `target`, adding it there before taking it out of its old Space. */
+export async function moveAgentToSpace(agent: ExternalAgentRecord, target: HerdrSpace): Promise<void> {
+  const spaces = snapshot.spaces;
+  if (!canMoveAgentToSpace(agent, target, spaces)) return;
+  const source = resolveSpaceForAgent(agent, spaces);
+  const detached = source ? detachHerdrAgentPane(source.tabs, agent.id, agent.terminalId) : null;
+  const leaf: HerdrLeafPane = detached?.leaf
+    ?? { kind: "leaf", id: `pane-${Date.now().toString(36)}`, terminalId: agent.terminalId, agentId: agent.id, viewMode: "terminal" };
+  const tab: HerdrTab = { id: `tab-${Date.now().toString(36)}`, title: agent.title || agent.program, named: false, root: leaf };
+  await saveWorkspaceSpaceTabs(target, [...target.tabs, tab], tab.id);
+  if (source && detached) {
+    const activeTabId = detached.tabs.some((t) => t.id === source.activeTabId) ? source.activeTabId : detached.tabs[0]?.id;
+    await saveWorkspaceSpaceTabs(source, detached.tabs, activeTabId);
+  }
+  if (selectedExternalAgentId === agent.id) selectWorkspaceSpace(target.id, agent.id);
+  await refreshWorkspaceSpaces();
 }
 
 export function upsertExternalAgentSnapshot(updated: ExternalAgentRecord): void {

@@ -25,17 +25,21 @@ import {
 import { cn } from "@/lib/cn";
 import {
   aggregateAgentsStatus,
+  canMoveAgentToSpace,
   compactSidebarRowTitle,
   compareExternalAgents,
   filterWorkspaceSidebarAgents,
   formatAgentDisplay,
   formatRelativeAge,
   groupWorkspaceAgentsByStatus,
+  moveAgentToSpace,
   normalizeWorkspaceMachineBucket,
   projectFolderForAgent,
+  refreshWorkspaceSpaces,
   removeExternalAgentOptimistically,
   removeWorkspaceSpace,
   resolveSpaceForAgent,
+  saveWorkspaceSpaceTabs,
   selectExternalAgent,
   selectWorkspaceSpace,
   upsertWorkspaceSpace,
@@ -44,6 +48,7 @@ import {
   useSelectedWorkspaceSpaceId,
   type SidebarWorkspaceMode,
 } from "@/lib/external-agents-store";
+import { draggedHerdrPane, endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
@@ -56,7 +61,7 @@ import type {
 } from "../../shared/external-agents";
 import {
   collectHerdrLeafPanes,
-  removeHerdrPane,
+  detachHerdrAgentPane,
   type HerdrLeafPane,
   type HerdrSpace,
   type HerdrTab,
@@ -107,6 +112,7 @@ export function SidebarExternalAgents({
   const [spaceMenu, setSpaceMenu] = useState<{ space: HerdrSpace; x: number; y: number } | null>(null);
   const [renamingSpaceId, setRenamingSpaceId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState<string>("");
+  const [paneDropSpaceId, setPaneDropSpaceId] = useState<string | null>(null);
   const [, setClockTick] = useState(0);
 
   const q = query.trim().toLowerCase();
@@ -220,31 +226,9 @@ export function SidebarExternalAgents({
     setClosingAgentId(agent.id);
     removeExternalAgentOptimistically(agent.id);
     try {
-      // Strip closed terminal leaf from its Space tabs so it never lingers as a ghost
       const ownerSpace = resolveSpaceForAgent(agent, spaces);
-      if (ownerSpace) {
-        const nextTabs: HerdrTab[] = [];
-        for (const tab of ownerSpace.tabs) {
-          const leaves = collectHerdrLeafPanes(tab.root);
-          const matchingLeaf = leaves.find(
-            (l) => l.agentId === agent.id || (Boolean(agent.terminalId) && l.terminalId === agent.terminalId),
-          );
-          if (!matchingLeaf) {
-            nextTabs.push(tab);
-          } else {
-            const prunedRoot = removeHerdrPane(tab.root, matchingLeaf.id);
-            if (prunedRoot) nextTabs.push({ ...tab, root: prunedRoot });
-          }
-        }
-        if (nextTabs.length !== ownerSpace.tabs.length || ownerSpace.tabs.some((t, i) => nextTabs[i] !== t)) {
-          upsertWorkspaceSpace({ ...ownerSpace, tabs: nextTabs });
-          void api(`/api/external-agents/spaces/${encodeURIComponent(ownerSpace.id)}`, {
-            method: "PUT",
-            body: JSON.stringify({ tabs: nextTabs }),
-            background: true,
-          }).catch(() => {});
-        }
-      }
+      const detached = ownerSpace ? detachHerdrAgentPane(ownerSpace.tabs, agent.id, agent.terminalId) : null;
+      if (ownerSpace && detached) void saveWorkspaceSpaceTabs(ownerSpace, detached.tabs).catch(() => {});
       await api(`/api/external-agents/${encodeURIComponent(agent.id)}/close`, {
         method: "POST",
         body: "{}",
@@ -412,11 +396,34 @@ export function SidebarExternalAgents({
     return (
       <div
         key={space.id}
-        className="group relative flex items-center"
+        className={cn(
+          "group relative flex items-center",
+          paneDropSpaceId === space.id && "rounded-[8px] bg-accent/10 outline outline-2 -outline-offset-2 outline-accent/70",
+        )}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
           setSpaceMenu({ space, x: e.clientX, y: e.clientY });
+        }}
+        onDragOver={(e) => {
+          const agent = draggedHerdrPane(e);
+          if (!agent || !canMoveAgentToSpace(agent, space, spaces)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = "move";
+          setPaneDropSpaceId(space.id);
+        }}
+        onDragLeave={(e) => {
+          if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setPaneDropSpaceId(null);
+        }}
+        onDrop={(e) => {
+          const agent = draggedHerdrPane(e);
+          if (!agent) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setPaneDropSpaceId(null);
+          endHerdrPaneDrag();
+          void moveAgentToSpace(agent, space).catch(() => void refreshWorkspaceSpaces());
         }}
       >
         <button
@@ -491,6 +498,9 @@ export function SidebarExternalAgents({
       <div key={agent.id} className="group relative flex items-center">
         <button
           type="button"
+          draggable={canClose}
+          onDragStart={(e) => startHerdrPaneDrag(e, agent)}
+          onDragEnd={() => { endHerdrPaneDrag(); setPaneDropSpaceId(null); }}
           data-sidebar-external-agent={agent.id}
           aria-current={active ? "page" : undefined}
           onClick={() => openAgent(agent)}

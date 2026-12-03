@@ -1,0 +1,58 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { canMoveAgentToSpace, moveAgentToSpace, upsertWorkspaceSpace } from "@/lib/external-agents-store";
+import { api } from "@/state/api";
+import type { ExternalAgentRecord } from "../../shared/external-agents";
+import { collectHerdrLeafPanes, detachHerdrAgentPane, type HerdrLeafPane, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
+
+vi.mock("@/state/api", () => ({ api: vi.fn(async () => ({})) }));
+
+const leaf = (id: string, agentId: string): HerdrLeafPane => ({ kind: "leaf", id, terminalId: `wsl/${agentId}`, agentId, viewMode: "terminal" });
+const split: HerdrTab = { id: "t1", title: "two", root: { kind: "split", id: "s1", direction: "row", ratio: 0.5, first: leaf("p1", "a1"), second: leaf("p2", "a2") } };
+const single: HerdrTab = { id: "t2", title: "one", root: leaf("p3", "a3") };
+const space = (id: string, machine: string, tabs: HerdrTab[]): HerdrSpace => ({ id, machine, name: id, cwd: "/w", color: "ansi4", tabs, activeTabId: tabs[0]?.id });
+const agent = (id: string): ExternalAgentRecord => ({
+  id, source: "herdr", terminalId: `wsl/${id}`, machine: "wsl", program: "claude", title: id, attention: "idle",
+  canSend: true, canKeys: true, canInterrupt: true, updatedAt: "2026-12-03T09:00:00.000Z",
+});
+const puts = () => vi.mocked(api).mock.calls
+  .filter(([, init]) => init?.method === "PUT")
+  .map(([path, init]) => ({ path, tabs: (JSON.parse(String(init!.body)) as { tabs: HerdrTab[] }).tabs }));
+
+describe("detachHerdrAgentPane", () => {
+  it("takes the agent's pane out of a split, drops a tab it empties, and finds nothing for an agent with no pane", () => {
+    const fromSplit = detachHerdrAgentPane([split, single], "a1");
+    expect(fromSplit?.leaf.id).toBe("p1");
+    expect(fromSplit?.tabs.map((t) => collectHerdrLeafPanes(t.root).map((l) => l.id))).toEqual([["p2"], ["p3"]]);
+    expect(detachHerdrAgentPane([split, single], "other", "wsl/a3")?.tabs.map((t) => t.id)).toEqual(["t1"]);
+    expect(detachHerdrAgentPane([split], "nobody")).toBeNull();
+  });
+});
+
+describe("moveAgentToSpace", () => {
+  beforeEach(() => vi.mocked(api).mockClear());
+
+  it("adds the pane to the target in a tab of its own before taking it out of its old Space", async () => {
+    const from = space("wsl/spA", "wsl", [split]);
+    const to = space("wsl/spB", "wsl", [single]);
+    upsertWorkspaceSpace(from);
+    upsertWorkspaceSpace(to);
+
+    await moveAgentToSpace(agent("a1"), to);
+
+    const [first, second] = puts();
+    expect(first!.path).toBe("/api/external-agents/spaces/wsl%2FspB");
+    expect(first!.tabs.map((t) => collectHerdrLeafPanes(t.root).map((l) => l.id))).toEqual([["p3"], ["p1"]]);
+    expect(second!.path).toBe("/api/external-agents/spaces/wsl%2FspA");
+    expect(second!.tabs.map((t) => collectHerdrLeafPanes(t.root).map((l) => l.id))).toEqual([["p2"]]);
+  });
+
+  it("leaves a pane where it is when the target is on another machine or already holds it", async () => {
+    const from = space("wsl/spA", "wsl", [split]);
+    upsertWorkspaceSpace(from);
+    expect(canMoveAgentToSpace(agent("a1"), space("win32/spC", "win32", []), [from])).toBe(false);
+    expect(canMoveAgentToSpace(agent("a1"), from, [from])).toBe(false);
+    expect(canMoveAgentToSpace({ ...agent("a1"), source: "agy-desktop" }, space("wsl/spB", "wsl", []), [from])).toBe(false);
+    await moveAgentToSpace(agent("a1"), space("win32/spC", "win32", []));
+    expect(puts()).toEqual([]);
+  });
+});

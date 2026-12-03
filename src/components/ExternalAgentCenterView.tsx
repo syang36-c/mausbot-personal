@@ -9,7 +9,7 @@ import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/H
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
-import { clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
+import { clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { listenExternalAgentEvents } from "@/lib/live-events";
@@ -301,27 +301,8 @@ export function ExternalAgentCenterView({
     return () => { cancelled = true; if (timer) clearTimeout(timer); unsub(); };
   }, [detailAgentIds, detailPollMs, fetchAgentDetail]);
   const persistSpaceTabs = useCallback(
-    async (space: HerdrSpace, nextTabs: HerdrTab[], nextActiveTabId?: string) => {
-      const optimistic: HerdrSpace = {
-        ...space,
-        tabs: nextTabs,
-        activeTabId: nextActiveTabId ?? space.activeTabId,
-      };
-      upsertWorkspaceSpace(optimistic);
-      try {
-        const res = (await api(`/api/external-agents/spaces/${encodeURIComponent(space.id)}`, {
-          method: "PUT",
-          body: JSON.stringify({
-            tabs: nextTabs,
-            ...(nextActiveTabId ? { activeTabId: nextActiveTabId } : {}),
-          }),
-          background: true,
-        })) as { space?: HerdrSpace };
-        if (res?.space) upsertWorkspaceSpace(res.space);
-      } catch {
-        // keep optimistic layout
-      }
-    },
+    (space: HerdrSpace, nextTabs: HerdrTab[], nextActiveTabId?: string) =>
+      saveWorkspaceSpaceTabs(space, nextTabs, nextActiveTabId).catch(() => { /* keep optimistic layout */ }),
     [],
   );
   const spawnInWorkspace = useCallback(

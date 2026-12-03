@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
+import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
 import type { ExternalAgentPasteImageResult, ExternalAgentRecord } from "../../../shared/external-agents";
@@ -593,7 +594,12 @@ export function HerdrTerminalPane({
         dragOverImage ? "border-accent ring-2 ring-accent/35" : focused ? "border-focus ring-1 ring-focus/30" : "border-hairline",
       )}
     >
-      <div onContextMenu={handleHeaderContextMenu} className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-hairline/60 bg-app px-3 text-[12px]">
+      <div
+        onContextMenu={handleHeaderContextMenu}
+        draggable={!renaming && agent.source === "herdr" && Boolean(agent.terminalId)}
+        onDragStart={(e) => startHerdrPaneDrag(e, agent)}
+        onDragEnd={endHerdrPaneDrag}
+        className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-hairline/60 bg-app px-3 text-[12px]">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="flex shrink-0 items-center text-ink-secondary">{brandIcon ?? <TerminalIcon size={13} aria-hidden="true" />}</span>
           {renaming ? (

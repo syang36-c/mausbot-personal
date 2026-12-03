@@ -290,6 +290,21 @@ export function removeHerdrPane(root: HerdrPaneNode, targetPaneId: string): Herd
   return { ...root, first: nextFirst, second: nextSecond };
 }
 
+/** `tabs` without the pane holding the agent (by id, or by its terminal), dropping a tab it leaves empty; null when no pane holds it. */
+export function detachHerdrAgentPane(
+  tabs: readonly HerdrTab[],
+  agentId: string,
+  terminalId?: string,
+): { tabs: HerdrTab[]; leaf: HerdrLeafPane } | null {
+  for (const [index, tab] of tabs.entries()) {
+    const leaf = collectHerdrLeafPanes(tab.root).find((l) => l.agentId === agentId || (Boolean(terminalId) && l.terminalId === terminalId));
+    if (!leaf) continue;
+    const root = removeHerdrPane(tab.root, leaf.id);
+    return { tabs: [...tabs.slice(0, index), ...(root ? [{ ...tab, root }] : []), ...tabs.slice(index + 1)], leaf };
+  }
+  return null;
+}
+
 export function updateHerdrSplitRatio(
   root: HerdrPaneNode,
   splitId: string,
