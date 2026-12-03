@@ -7,6 +7,7 @@ import {
   ChevronsUpDown,
   Folder,
   FolderOpen,
+  Network,
   Plug,
   Plus,
 } from "lucide-react";
@@ -41,6 +42,9 @@ import type { ExternalAgentProject, ExternalAgentRecord, ExternalDesktopProvider
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
 type SessionSourceFilter = "agy" | "codex" | "claude";
+
+/** Antigravity lists five conversations per project, then "显示其余 N 项". */
+const AGY_ROWS_PER_PROJECT = 5;
 
 function compactTokenLabel(tokens: number | undefined): string | null {
   if (typeof tokens !== "number" || tokens <= 0) return null;
@@ -85,6 +89,7 @@ export function SidebarExternalSessions({
 
   const [sourceFilter, setSourceFilter] = useState<SessionSourceFilter>("agy");
   const [expandedBySource, setExpandedBySource] = useState<Record<string, Record<string, boolean>>>({});
+  const [showAllIn, setShowAllIn] = useState<ReadonlySet<string>>(() => new Set());
   const [providersMenuOpen, setProvidersMenuOpen] = useState(false);
   const [savingProvider, setSavingProvider] = useState<keyof ExternalDesktopProvidersConfig | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -285,6 +290,9 @@ export function SidebarExternalSessions({
               })}
             </div>
           ) : (
+            mirrorsAgy ? (
+              <div className="min-w-0 flex-1 truncate ps-2 text-[12.5px] font-medium text-ink-tertiary">项目</div>
+            ) : (
             <div className="flex min-w-0 flex-1 items-center gap-1.5 ps-1.5 text-[12.5px]">
               <AgentBrandIcon program={enabledSources[0]?.program ?? "agy"} source="agy-desktop" size={14} className="shrink-0" />
               <span className="truncate font-semibold text-ink">{enabledSources[0]?.label ?? "AGY"}</span>
@@ -294,6 +302,7 @@ export function SidebarExternalSessions({
                 </span>
               )}
             </div>
+            )
           )}
 
           <div className="flex shrink-0 items-center gap-1">
@@ -325,7 +334,7 @@ export function SidebarExternalSessions({
                 onClick={handleToggleAllFolders}
                 title={anyExpanded ? "折叠全部文件夹" : "展开全部文件夹"}
                 aria-label={anyExpanded ? "折叠全部文件夹" : "展开全部文件夹"}
-                className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg border border-hairline/70 bg-raised/55 text-ink-secondary transition-colors hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}
+                className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:text-ink", mirrorsAgy ? "hover:bg-raised" : "border border-hairline/70 bg-raised/55 hover:bg-card", SIMPLE_ROW_FOCUS)}
               >
                 {anyExpanded ? <ChevronsDownUp size={13} aria-hidden="true" /> : <ChevronsUpDown size={13} aria-hidden="true" />}
               </button>
@@ -336,7 +345,7 @@ export function SidebarExternalSessions({
               onClick={() => openNewProjectSessionDialog({ kind: launchKind })}
               title="新建项目会话"
               aria-label="新建项目会话"
-              className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg border border-hairline/70 bg-raised/55 text-ink-secondary transition-colors hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}
+              className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:text-ink", mirrorsAgy ? "hover:bg-raised" : "border border-hairline/70 bg-raised/55 hover:bg-card", SIMPLE_ROW_FOCUS)}
             >
               <Plus size={14} aria-hidden="true" />
             </button>
@@ -411,21 +420,24 @@ export function SidebarExternalSessions({
                     aria-expanded={expanded}
                     onClick={() => handleToggleFolder(group.key, expanded)}
                     className={cn(
-                      "flex h-8.5 min-w-0 flex-1 items-center gap-1.5 rounded-lg ps-2 pe-8 text-start transition-colors hover:bg-raised",
+                      "flex h-8.5 min-w-0 flex-1 items-center rounded-lg ps-2 pe-8 text-start transition-colors",
+                      mirrorsAgy ? "gap-2 text-ink-secondary hover:text-ink" : "gap-1.5 hover:bg-raised",
                       SIMPLE_ROW_FOCUS,
                     )}
                   >
-                    <ChevronRight
-                      size={12}
-                      aria-hidden="true"
-                      className={cn("shrink-0 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", expanded && "rotate-90 rtl:-rotate-90")}
-                    />
-                    {expanded ? (
-                      <FolderOpen size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-                    ) : (
-                      <Folder size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+                    {!mirrorsAgy && (
+                      <ChevronRight
+                        size={12}
+                        aria-hidden="true"
+                        className={cn("shrink-0 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", expanded && "rotate-90 rtl:-rotate-90")}
+                      />
                     )}
-                    <span dir="auto" className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                    {expanded ? (
+                      <FolderOpen size={mirrorsAgy ? 16 : 14} aria-hidden="true" className="shrink-0" />
+                    ) : (
+                      <Folder size={mirrorsAgy ? 16 : 14} aria-hidden="true" className="shrink-0" />
+                    )}
+                    <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px]", mirrorsAgy ? "font-normal" : "font-medium text-ink")}>
                       {group.folderName}
                     </span>
                     {group.status.hasActiveRing && (
@@ -452,11 +464,11 @@ export function SidebarExternalSessions({
                 </div>
 
                 {expanded && (
-                  <div className="ms-2.5 mt-0.5 mb-1 flex flex-col gap-0.5 border-s border-hairline ps-1.5">
+                  <div className={cn("mt-0.5 mb-1 flex flex-col gap-0.5", mirrorsAgy ? "ps-[22px]" : "ms-2.5 border-s border-hairline ps-1.5")}>
                     {group.agents.length === 0 && (
-                      <div className="flex h-8 items-center ps-2 text-[12.5px] text-ink-tertiary">暂无对话</div>
+                      <div className={cn("flex h-8 items-center ps-2 text-[12.5px] text-ink-tertiary", mirrorsAgy && "ps-2.5 opacity-60")}>暂无对话</div>
                     )}
-                    {group.agents.map((agent) => {
+                    {(mirrorsAgy && !showAllIn.has(group.key) ? group.agents.slice(0, AGY_ROWS_PER_PROJECT) : group.agents).map((agent) => {
                       const active = isChatView && selectedAgentId === agent.id;
                       const subParts = [
                         activeSource !== "agy" || isSearchMode ? machineBadgeLabel(agent) : null,
@@ -475,14 +487,15 @@ export function SidebarExternalSessions({
                             onClick={() => handleOpenAgent(agent)}
                             className={cn(
                               "flex w-full items-center gap-2 rounded-lg ps-2 pe-8 text-start transition-colors",
-                              mirrorsAgy ? "min-h-8 py-1" : "min-h-10 py-1.5",
+                              mirrorsAgy ? "min-h-8 rounded-[7px] py-1 ps-2.5" : "min-h-10 py-1.5",
                               SIMPLE_ROW_FOCUS,
-                              active ? rowSelectedSurface : "hover:bg-raised",
+                              active ? (mirrorsAgy ? "bg-card shadow-2xs ring-1 ring-inset ring-edge" : rowSelectedSurface) : "hover:bg-raised",
                             )}
                           >
                             {mirrorsAgy ? (
                               <>
-                                <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-normal text-ink")}>
+                                {agent.hasSwarm && <Network size={14} aria-label="蜂群" className="shrink-0 text-accent-text" />}
+                                <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-normal text-ink-secondary group-hover/row:text-ink")}>
                                   {compactSidebarRowTitle(agent, group.folderName)}
                                 </span>
                                 {showRing ? (
@@ -523,6 +536,15 @@ export function SidebarExternalSessions({
                         </div>
                       );
                     })}
+                    {mirrorsAgy && group.agents.length > AGY_ROWS_PER_PROJECT && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllIn((prev) => { const next = new Set(prev); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next; })}
+                        className={cn("flex h-8 items-center rounded-[7px] ps-2.5 text-start text-[13px] text-ink-tertiary transition-colors hover:bg-raised hover:text-ink-secondary", SIMPLE_ROW_FOCUS)}
+                      >
+                        {showAllIn.has(group.key) ? "显示更少" : `显示其余 ${group.agents.length - AGY_ROWS_PER_PROJECT} 项`}
+                      </button>
+                    )}
                   </div>
                 )}
               </section>
