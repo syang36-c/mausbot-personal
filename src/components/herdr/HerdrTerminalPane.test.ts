@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ctrlEnterSequence, guessInputBoxRows } from "./HerdrTerminalPane";
+import type { IBufferCell, IBufferLine } from "@xterm/xterm";
+import { ctrlEnterSequence, guessInputBoxRows, readTerminalRow } from "./HerdrTerminalPane";
 
 const rule = "─".repeat(60);
 
@@ -27,5 +28,15 @@ describe("ctrlEnterSequence", () => {
     expect(ctrlEnterSequence("claude")).toBe("\x1b[13;5u");
     expect(ctrlEnterSequence("shell")).toBeNull();
     expect(ctrlEnterSequence("antigravity")).toBeNull();
+  });
+});
+
+describe("readTerminalRow", () => {
+  it("gives each character the cell it starts in, skipping the empty cell after a wide one, and trims the right", () => {
+    // How xterm 6 stores "复制 /a  ": 复 and 制 are width 2 with an empty width-0 cell after each.
+    const laid: Array<[string, number]> = [["复", 2], ["", 0], ["制", 2], ["", 0], [" ", 1], ["/", 1], ["a", 1], ["", 1], ["", 1]];
+    const line = { length: laid.length, getCell: (x: number) => ({ getChars: () => laid[x]![0], getWidth: () => laid[x]![1] }) as IBufferCell } as unknown as IBufferLine;
+    expect(readTerminalRow(line)).toEqual({ text: "复制 /a", cells: [0, 2, 4, 5, 6] });
+    expect(readTerminalRow(undefined)).toEqual({ text: "", cells: [] });
   });
 });

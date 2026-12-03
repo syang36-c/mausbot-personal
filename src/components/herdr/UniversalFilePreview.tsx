@@ -134,19 +134,23 @@ export interface TerminalWrappedFileLink {
   end: { x: number; row: number };
 }
 
+/** A terminal row's text and the 0-based cell each UTF-16 unit of it sits in: a CJK character covers two cells. */
+export interface TerminalRowText { text: string; cells: readonly number[] }
+
 /** A row's last token runs to the right edge and looks like part of a path, so a CLI may have wrapped it onto the next row. */
-function runsOntoNextRow(row: string, next: string, cols: number): boolean {
-  const tail = /\S+$/.exec(row)?.[0] ?? "";
+function runsOntoNextRow(row: TerminalRowText, next: TerminalRowText, cols: number): boolean {
+  const tail = /\S+$/.exec(row.text)?.[0] ?? "";
+  const width = (row.cells.at(-1) ?? -1) + 1;
   // A tail already ending in an extension is a whole path that happens to end the row.
-  return row.length >= cols - 2 && /[\\/]/.test(tail) && !/\.[A-Za-z0-9]{1,6}(?::\d+)*$/.test(tail) && /^\s*\S/.test(next);
+  return width >= cols - 2 && /[\\/]/.test(tail) && !/\.[A-Za-z0-9]{1,6}(?::\d+)*$/.test(tail) && /^\s*\S/.test(next.text);
 }
 
 /**
  * Best effort: file links on terminal row `at`, read together with the rows a CLI hard-wrapped them across (Claude
  * Code breaks a long path at the pane's edge and carries on at the next row's indent).
  */
-export function guessWrappedTerminalFileLinks(rows: readonly string[], at: number, cols: number): TerminalWrappedFileLink[] {
-  const row = (i: number) => rows[i] ?? "";
+export function guessWrappedTerminalFileLinks(rows: readonly TerminalRowText[], at: number, cols: number): TerminalWrappedFileLink[] {
+  const row = (i: number): TerminalRowText => rows[i] ?? { text: "", cells: [] };
   let first = at;
   while (first > 0 && at - first < 3 && runsOntoNextRow(row(first - 1), row(first), cols)) first--;
   let last = at;
@@ -155,8 +159,8 @@ export function guessWrappedTerminalFileLinks(rows: readonly string[], at: numbe
   const cells: Array<{ x: number; row: number }> = [];
   for (let r = first; r <= last; r++) {
     const line = row(r);
-    const from = r === first ? 0 : line.length - line.trimStart().length;
-    for (let i = from; i < line.length; i++) { text += line[i]; cells.push({ x: i + 1, row: r }); }
+    const from = r === first ? 0 : line.text.length - line.text.trimStart().length;
+    for (let i = from; i < line.text.length; i++) { text += line.text[i]; cells.push({ x: line.cells[i]! + 1, row: r }); }
   }
   return extractTerminalFileLinks(text)
     .map((m) => ({ text: m.text, start: cells[m.startIndex]!, end: cells[m.endIndex - 1]! }))

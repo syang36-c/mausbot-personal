@@ -3,7 +3,7 @@ import {
   type DragEvent as ReactDragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode,
 } from "react";
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal as XTerm } from "@xterm/xterm";
+import { Terminal as XTerm, type IBufferLine } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import {
   CheckSquare, ClipboardPaste, Columns2, Copy, Eraser, Maximize2, Minimize2,
@@ -15,7 +15,7 @@ import { copyText } from "@/lib/copy-text";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
 import type { ExternalAgentPasteImageResult, ExternalAgentRecord } from "../../../shared/external-agents";
-import { guessWrappedTerminalFileLinks, openFileReferencePreview } from "./UniversalFilePreview";
+import { guessWrappedTerminalFileLinks, openFileReferencePreview, type TerminalRowText } from "./UniversalFilePreview";
 import { buildSkinXtermTheme } from "./xterm-skin-theme";
 
 export interface HerdrTerminalPaneProps {
@@ -35,6 +35,20 @@ export interface HerdrTerminalPaneProps {
 }
 
 type TerminalToastState = "copied" | "image-ok" | "image-err" | "uploading" | null;
+
+/** The row's text with the cell of each character; the cell after a wide character holds nothing and is skipped. */
+export function readTerminalRow(line: IBufferLine | undefined): TerminalRowText {
+  let text = "";
+  const cells: number[] = [];
+  for (let x = 0; line && x < line.length; x++) {
+    const cell = line.getCell(x);
+    if (!cell || cell.getWidth() === 0) continue;
+    const chars = cell.getChars() || " ";
+    for (let i = 0; i < chars.length; i++) { text += chars[i]; cells.push(x); }
+  }
+  const end = text.trimEnd().length;
+  return { text: text.slice(0, end), cells: cells.slice(0, end) };
+}
 
 function buildPtySocketUrl(path: string): string {
   const websocket = new URL(path, window.location.href);
@@ -275,7 +289,7 @@ export function HerdrTerminalPane({
         const buffer = term.buffer.active;
         // Three rows either side, so a path a CLI wrapped across rows is read whole.
         const base = Math.max(0, bufferLineNumber - 1 - 3);
-        const rows = Array.from({ length: 7 }, (_, i) => buffer.getLine(base + i)?.translateToString(true) ?? "");
+        const rows = Array.from({ length: 7 }, (_, i) => readTerminalRow(buffer.getLine(base + i)));
         const found = guessWrappedTerminalFileLinks(rows, bufferLineNumber - 1 - base, term.cols);
         if (found.length === 0) { callback(undefined); return; }
         callback(
