@@ -100,44 +100,69 @@ export interface ExternalAgentsListResponse {
   agyConnected?: boolean;
 }
 
-export type AgySwarmMemberPhase = "running" | "killed" | "other";
+export interface AgySwarmPost {
+  seq: number;
+  time?: string;
+  text: string;
+}
 
 export interface AgySwarmMember {
   name: string;
-  /** `monitor` is the member Antigravity's swarm starts to watch the others; it counts toward no thread. */
+  /** `monitor` is the member Antigravity's swarm starts to watch the others; it shows in no view. */
   role: "coordinator" | "worker" | "monitor";
-  phase: AgySwarmMemberPhase;
-  /** The member posted `[done]` on the board. */
-  done: boolean;
+  killed: boolean;
+  /** Its conversation is running a turn now; otherwise it is parked waiting for a mention. */
+  working: boolean;
   conversationId?: string;
-  task?: string;
   model?: string;
-  addedBy?: string;
+  posts: number;
+  last?: AgySwarmPost;
+  /** The first brief the coordinator posted to it, which names its job when the plan does not. */
+  brief?: string;
 }
 
 export interface AgySwarmThread {
   id: string;
   title: string;
   goal?: string;
-  members: string[];
+  /** Member names, as plan.json lists them. */
+  tasks: string[];
 }
 
-export interface AgySwarmBoardEntry {
+/** One board post. `to` are the names it opens with (`@a @b ...`); `all` is an opening `@all`. */
+export interface AgySwarmMessage {
   seq: number;
   agent: string;
+  to: string[];
+  all?: boolean;
   text: string;
   time?: string;
+  brief?: boolean;
+}
+
+/** Every post without its text: what the graph replays. `done` is a post that opens with `[done]` after its names. */
+export interface AgySwarmEvent {
+  seq: number;
+  agent: string;
+  to: string[];
+  all?: boolean;
+  time?: string;
+  done?: boolean;
+  /** It asks something (`?`, "could you", "please", ...). */
+  ask?: boolean;
 }
 
 /** A swarm as Antigravity keeps it beside its coordinator conversation. */
 export interface AgySwarmSnapshot {
   title: string;
   goal?: { title?: string; line?: string };
+  /** plan.json `tasks`: each member's task title. */
+  tasks: Record<string, string>;
   members: AgySwarmMember[];
   threads: AgySwarmThread[];
-  /** The newest board entries, oldest first. */
-  board: AgySwarmBoardEntry[];
-  boardTotal: number;
+  /** The newest board posts, oldest first. */
+  messages: AgySwarmMessage[];
+  events: AgySwarmEvent[];
 }
 
 export interface ExternalAgentSendRequest {

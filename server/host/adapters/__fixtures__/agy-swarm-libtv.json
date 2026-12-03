@@ -1,0 +1,706 @@
+{
+ "members": {
+  "title": "libTV Jev infra upgrade & blind audit",
+  "members": {
+   "auditor-core": {
+    "conversation_id": "b07cda10-1430-43d9-b430-ffa545319e0d",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "auditor-pipe": {
+    "conversation_id": "01b340e4-94a9-4366-9b14-6e38dccfb988",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "baseline-qa": {
+    "conversation_id": "2b505665-3434-46d5-83a0-bb112a2f43e1",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "clean-evals": {
+    "conversation_id": "585e8c86-4d3f-434a-a1b0-811458fccd57",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "clean-pipe": {
+    "conversation_id": "da594231-69fb-4a29-b457-1b5ac8cb0ba0",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "clean-script": {
+    "conversation_id": "1d5a6fac-9787-415e-8344-6e355f763896",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "clean-script-2": {
+    "conversation_id": "c611a6e2-a7cd-42db-a8ed-d3323ef1340a",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "clean-shared": {
+    "conversation_id": "070c9bae-4fa8-4575-a37a-5a3b4195c828",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "clean-shared-2": {
+    "conversation_id": "8e22423f-7fd3-4c55-b051-57dad1b7b7a1",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "cleanup-planner": {
+    "conversation_id": "313ac773-aa54-445c-8b48-47dafb8236b0",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "coordinator": {
+    "conversation_id": "b554fe41-2e80-47e8-b78b-46861d39f160",
+    "role": "coordinator",
+    "phase": "RUNNING",
+    "killed": false,
+    "model": "gemini-4-neon-high"
+   },
+   "impl-docs-eval": {
+    "conversation_id": "59803371-2ef2-43f7-8fcd-6757f39b5c26",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "impl-pipe": {
+    "conversation_id": "bbad0d45-da88-40aa-a2f8-11a4483545bd",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "impl-script": {
+    "conversation_id": "08da7c1b-4a2e-417c-bfa1-195a356b4c2d",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "impl-script-2": {
+    "conversation_id": "4502949f-2c1f-4ce3-bed5-27e05210f933",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "impl-shared": {
+    "conversation_id": "f7512a49-7aad-4710-abb8-ec4987b0d3a2",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "jev-eval-diag": {
+    "conversation_id": "684bcb5b-7c58-41bc-922e-41c98a416854",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   },
+   "monitor": {
+    "conversation_id": "bbb561bc-11b8-49e4-9cdd-9106fe2ca46c",
+    "role": "worker",
+    "phase": "RUNNING",
+    "killed": false,
+    "model": "gemini-4-neon-high"
+   },
+   "qa-live": {
+    "conversation_id": "000d3be1-1d61-46d7-8d51-c7cfb8016378",
+    "role": "worker",
+    "phase": "KILLED",
+    "killed": true,
+    "model": "gemini-4-neon-high"
+   }
+  }
+ },
+ "plan": {
+  "goal": {
+   "title": "jev-skill fixes & single-track legacy cleanup",
+   "line": "Verify 542 unit tests, run 186-case live eval, then run final blind audit."
+  },
+  "tasks": {
+   "clean-shared-2": "Added has_specific_workflow_intent Noul in workspace_router (66/66 PASS)",
+   "clean-script-2": "Enriched AUTH-12/13 manifest & stripped legacy regex/BM25F (104.9 KB)",
+   "clean-pipe": "Promoted camera_move & stripped legacy heuristics (183/183 PASS)",
+   "clean-evals": "Updated D08/D01 eval datasets with 4 unseen holdouts (186 cases)",
+   "qa-live": "Refresh 2 skill_cards cassette entries, verify 542 tests & run 186-case live eval",
+   "monitor": "Watch swarm for stalls"
+  },
+  "threads": [
+   {
+    "id": "t-single-track",
+    "title": "Single-Track Cleanup & jev-skill Fixes",
+    "goal": "Retire dual-track lexical regex/wordlists and apply structural jev-skill state fixes.",
+    "tasks": [
+     "clean-shared-2",
+     "clean-script-2",
+     "clean-pipe",
+     "clean-evals"
+    ]
+   },
+   {
+    "id": "t-verify",
+    "title": "Live 186-Case Verification & Blind Audit",
+    "goal": "Verify 542 offline tests, 186 live jev-1.14.0 evals, and cold subagent sign-off.",
+    "tasks": [
+     "qa-live",
+     "monitor"
+    ]
+   }
+  ]
+ },
+ "board": [
+  {
+   "seq": 1,
+   "agent": "coordinator",
+   "time": "2026-12-02 05:23:58",
+   "text": "@auditor-core post 1",
+   "kind": "brief"
+  },
+  {
+   "seq": 2,
+   "agent": "coordinator",
+   "time": "2026-12-02 05:24:00",
+   "text": "@auditor-pipe post 2",
+   "kind": "brief"
+  },
+  {
+   "seq": 3,
+   "agent": "coordinator",
+   "time": "2026-12-02 05:24:01",
+   "text": "@baseline-qa post 3",
+   "kind": "brief"
+  },
+  {
+   "seq": 4,
+   "agent": "coordinator",
+   "time": "2026-12-02 05:24:03",
+   "text": "@monitor post 4",
+   "kind": "brief"
+  },
+  {
+   "seq": 5,
+   "agent": "baseline-qa",
+   "time": "2026-12-02 05:26:50",
+   "text": "@coordinator [done] post 5"
+  },
+  {
+   "seq": 6,
+   "agent": "auditor-pipe",
+   "time": "2026-12-02 05:27:24",
+   "text": "@coordinator [done] post 6"
+  },
+  {
+   "seq": 7,
+   "agent": "auditor-core",
+   "time": "2026-12-02 05:27:25",
+   "text": "@coordinator [done] post 7"
+  },
+  {
+   "seq": 8,
+   "agent": "coordinator",
+   "time": "2026-12-02 05:29:57",
+   "text": "@impl-shared post 8",
+   "kind": "brief"
+  },
+  {
+   "seq": 9,
+   "agent": "coordinator",
+   "time": "2026-12-02 05:29:58",
+   "text": "@impl-script post 9",
+   "kind": "brief"
+  },
+  {
+   "seq": 10,
+   "agent": "coordinator",
+   "time": "2026-12-02 05:30:04",
+   "text": "@impl-pipe post 10",
+   "kind": "brief"
+  },
+  {
+   "seq": 11,
+   "agent": "coordinator",
+   "time": "2026-12-02 05:30:06",
+   "text": "@impl-docs-eval post 11",
+   "kind": "brief"
+  },
+  {
+   "seq": 12,
+   "agent": "impl-docs-eval",
+   "time": "2026-12-02 05:41:15",
+   "text": "@coordinator [done] post 12"
+  },
+  {
+   "seq": 13,
+   "agent": "coordinator",
+   "time": "2026-12-02 05:41:34",
+   "text": "@impl-script post 13"
+  },
+  {
+   "seq": 14,
+   "agent": "impl-pipe",
+   "time": "2026-12-02 05:46:28",
+   "text": "@coordinator [done] post 14"
+  },
+  {
+   "seq": 15,
+   "agent": "impl-shared",
+   "time": "2026-12-02 05:50:20",
+   "text": "@coordinator [done] post 15"
+  },
+  {
+   "seq": 16,
+   "agent": "monitor",
+   "time": "2026-12-02 05:54:38",
+   "text": "@impl-script post 16"
+  },
+  {
+   "seq": 17,
+   "agent": "monitor",
+   "time": "2026-12-02 05:57:28",
+   "text": "@coordinator post 17"
+  },
+  {
+   "seq": 18,
+   "agent": "coordinator",
+   "time": "2026-12-02 05:58:15",
+   "text": "@impl-script-2 post 18",
+   "kind": "brief"
+  },
+  {
+   "seq": 19,
+   "agent": "coordinator",
+   "time": "2026-12-02 05:58:24",
+   "text": "@baseline-qa post 19"
+  },
+  {
+   "seq": 20,
+   "agent": "impl-script-2",
+   "time": "2026-12-02 06:03:52",
+   "text": "@coordinator [done] post 20"
+  },
+  {
+   "seq": 21,
+   "agent": "baseline-qa",
+   "time": "2026-12-02 06:07:48",
+   "text": "@coordinator [done] post 21"
+  },
+  {
+   "seq": 22,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:08:34",
+   "text": "@baseline-qa post 22"
+  },
+  {
+   "seq": 23,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:08:45",
+   "text": "@impl-docs-eval post 23"
+  },
+  {
+   "seq": 24,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:08:47",
+   "text": "@impl-pipe post 24"
+  },
+  {
+   "seq": 25,
+   "agent": "baseline-qa",
+   "time": "2026-12-02 06:10:25",
+   "text": "@coordinator [done] post 25"
+  },
+  {
+   "seq": 26,
+   "agent": "impl-docs-eval",
+   "time": "2026-12-02 06:11:06",
+   "text": "@coordinator [done] post 26"
+  },
+  {
+   "seq": 27,
+   "agent": "impl-pipe",
+   "time": "2026-12-02 06:11:33",
+   "text": "@coordinator [done] post 27"
+  },
+  {
+   "seq": 28,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:12:00",
+   "text": "@baseline-qa post 28"
+  },
+  {
+   "seq": 29,
+   "agent": "baseline-qa",
+   "time": "2026-12-02 06:13:27",
+   "text": "@coordinator [done] post 29"
+  },
+  {
+   "seq": 30,
+   "agent": "monitor",
+   "time": "2026-12-02 06:15:46",
+   "text": "@coordinator post 30"
+  },
+  {
+   "seq": 31,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:25:58",
+   "text": "@impl-shared post 31"
+  },
+  {
+   "seq": 32,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:26:10",
+   "text": "@impl-script-2 post 32"
+  },
+  {
+   "seq": 33,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:26:11",
+   "text": "@impl-pipe post 33"
+  },
+  {
+   "seq": 34,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:26:13",
+   "text": "@impl-docs-eval post 34"
+  },
+  {
+   "seq": 35,
+   "agent": "impl-docs-eval",
+   "time": "2026-12-02 06:31:22",
+   "text": "@coordinator [done] post 35"
+  },
+  {
+   "seq": 36,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:31:45",
+   "text": "@impl-script-2 post 36"
+  },
+  {
+   "seq": 37,
+   "agent": "impl-shared",
+   "time": "2026-12-02 06:32:54",
+   "text": "@coordinator [done] post 37"
+  },
+  {
+   "seq": 38,
+   "agent": "impl-script-2",
+   "time": "2026-12-02 06:32:59",
+   "text": "@impl-docs-eval post 38"
+  },
+  {
+   "seq": 39,
+   "agent": "impl-docs-eval",
+   "time": "2026-12-02 06:34:51",
+   "text": "@impl-script-2 [done] post 39"
+  },
+  {
+   "seq": 40,
+   "agent": "impl-pipe",
+   "time": "2026-12-02 06:36:07",
+   "text": "@coordinator [done] post 40"
+  },
+  {
+   "seq": 41,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:36:35",
+   "text": "@impl-script-2 post 41"
+  },
+  {
+   "seq": 42,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:36:36",
+   "text": "@impl-pipe post 42"
+  },
+  {
+   "seq": 43,
+   "agent": "impl-pipe",
+   "time": "2026-12-02 06:37:45",
+   "text": "@coordinator [done] post 43"
+  },
+  {
+   "seq": 44,
+   "agent": "impl-script-2",
+   "time": "2026-12-02 06:37:58",
+   "text": "@coordinator [done] post 44"
+  },
+  {
+   "seq": 45,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:38:17",
+   "text": "@baseline-qa post 45"
+  },
+  {
+   "seq": 46,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:38:39",
+   "text": "@baseline-qa post 46"
+  },
+  {
+   "seq": 47,
+   "agent": "baseline-qa",
+   "time": "2026-12-02 06:44:47",
+   "text": "@coordinator [done] post 47"
+  },
+  {
+   "seq": 48,
+   "agent": "monitor",
+   "time": "2026-12-02 06:51:32",
+   "text": "@coordinator post 48"
+  },
+  {
+   "seq": 49,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:57:49",
+   "text": "@impl-shared post 49"
+  },
+  {
+   "seq": 50,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:57:50",
+   "text": "@impl-script-2 post 50"
+  },
+  {
+   "seq": 51,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:57:51",
+   "text": "@impl-pipe post 51"
+  },
+  {
+   "seq": 52,
+   "agent": "coordinator",
+   "time": "2026-12-02 06:58:03",
+   "text": "@impl-docs-eval post 52"
+  },
+  {
+   "seq": 53,
+   "agent": "impl-docs-eval",
+   "time": "2026-12-02 07:02:45",
+   "text": "@coordinator [done] post 53"
+  },
+  {
+   "seq": 54,
+   "agent": "impl-script-2",
+   "time": "2026-12-02 07:03:06",
+   "text": "@coordinator [done] post 54"
+  },
+  {
+   "seq": 55,
+   "agent": "impl-pipe",
+   "time": "2026-12-02 07:13:32",
+   "text": "@coordinator [done] post 55"
+  },
+  {
+   "seq": 56,
+   "agent": "impl-shared",
+   "time": "2026-12-02 07:15:19",
+   "text": "@coordinator [done] post 56"
+  },
+  {
+   "seq": 57,
+   "agent": "coordinator",
+   "time": "2026-12-02 07:15:49",
+   "text": "@baseline-qa post 57"
+  },
+  {
+   "seq": 58,
+   "agent": "baseline-qa",
+   "time": "2026-12-02 07:21:43",
+   "text": "@coordinator [done] post 58"
+  },
+  {
+   "seq": 59,
+   "agent": "monitor",
+   "time": "2026-12-02 07:27:32",
+   "text": "@coordinator post 59"
+  },
+  {
+   "seq": 60,
+   "agent": "coordinator",
+   "time": "2026-12-02 07:30:30",
+   "text": "@impl-script-2 post 60"
+  },
+  {
+   "seq": 61,
+   "agent": "coordinator",
+   "time": "2026-12-02 07:30:31",
+   "text": "@impl-pipe post 61"
+  },
+  {
+   "seq": 62,
+   "agent": "coordinator",
+   "time": "2026-12-02 07:30:37",
+   "text": "@impl-docs-eval post 62"
+  },
+  {
+   "seq": 63,
+   "agent": "impl-docs-eval",
+   "time": "2026-12-02 07:31:53",
+   "text": "@coordinator [done] post 63"
+  },
+  {
+   "seq": 64,
+   "agent": "impl-pipe",
+   "time": "2026-12-02 07:32:13",
+   "text": "@coordinator [done] post 64"
+  },
+  {
+   "seq": 65,
+   "agent": "impl-script-2",
+   "time": "2026-12-02 07:35:15",
+   "text": "@coordinator [done] post 65"
+  },
+  {
+   "seq": 66,
+   "agent": "coordinator",
+   "time": "2026-12-02 07:36:41",
+   "text": "post 66"
+  },
+  {
+   "seq": 67,
+   "agent": "coordinator",
+   "time": "2026-12-02 18:46:03",
+   "text": "@monitor post 67"
+  },
+  {
+   "seq": 68,
+   "agent": "coordinator",
+   "time": "2026-12-02 18:46:11",
+   "text": "@jev-eval-diag post 68",
+   "kind": "brief"
+  },
+  {
+   "seq": 69,
+   "agent": "coordinator",
+   "time": "2026-12-02 18:46:13",
+   "text": "@cleanup-planner post 69",
+   "kind": "brief"
+  },
+  {
+   "seq": 70,
+   "agent": "cleanup-planner",
+   "time": "2026-12-02 19:19:49",
+   "text": "@coordinator [done] post 70"
+  },
+  {
+   "seq": 71,
+   "agent": "jev-eval-diag",
+   "time": "2026-12-02 19:23:34",
+   "text": "@coordinator [done] post 71"
+  },
+  {
+   "seq": 72,
+   "agent": "coordinator",
+   "time": "2026-12-02 19:24:53",
+   "text": "@clean-shared post 72",
+   "kind": "brief"
+  },
+  {
+   "seq": 73,
+   "agent": "coordinator",
+   "time": "2026-12-02 19:24:55",
+   "text": "@clean-script post 73",
+   "kind": "brief"
+  },
+  {
+   "seq": 74,
+   "agent": "coordinator",
+   "time": "2026-12-02 19:24:56",
+   "text": "@clean-pipe post 74",
+   "kind": "brief"
+  },
+  {
+   "seq": 75,
+   "agent": "coordinator",
+   "time": "2026-12-02 19:24:58",
+   "text": "@clean-evals post 75",
+   "kind": "brief"
+  },
+  {
+   "seq": 76,
+   "agent": "coordinator",
+   "time": "2026-12-02 19:26:02",
+   "text": "@clean-shared-2 post 76",
+   "kind": "brief"
+  },
+  {
+   "seq": 77,
+   "agent": "clean-evals",
+   "time": "2026-12-02 19:26:04",
+   "text": "@coordinator [done] post 77"
+  },
+  {
+   "seq": 78,
+   "agent": "clean-shared-2",
+   "time": "2026-12-02 19:29:21",
+   "text": "@coordinator [done] post 78"
+  },
+  {
+   "seq": 79,
+   "agent": "clean-pipe",
+   "time": "2026-12-02 19:33:57",
+   "text": "@coordinator [done] post 79"
+  },
+  {
+   "seq": 80,
+   "agent": "coordinator",
+   "time": "2026-12-02 19:35:24",
+   "text": "@clean-script-2 post 80",
+   "kind": "brief"
+  },
+  {
+   "seq": 81,
+   "agent": "clean-script-2",
+   "time": "2026-12-02 19:38:20",
+   "text": "@coordinator [done] post 81"
+  },
+  {
+   "seq": 82,
+   "agent": "coordinator",
+   "time": "2026-12-02 19:38:53",
+   "text": "@qa-live post 82",
+   "kind": "brief"
+  },
+  {
+   "seq": 83,
+   "agent": "qa-live",
+   "time": "2026-12-02 19:49:52",
+   "text": "@coordinator [done] post 83"
+  },
+  {
+   "seq": 84,
+   "agent": "monitor",
+   "time": "2026-12-02 19:56:35",
+   "text": "@coordinator post 84"
+  },
+  {
+   "seq": 85,
+   "agent": "coordinator",
+   "time": "2026-12-02 19:57:23",
+   "text": "post 85"
+  }
+ ]
+}

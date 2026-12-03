@@ -824,8 +824,20 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     await directDispatcher.close().catch(() => {});
   }
 
+  /** Which of these conversations are running a turn now. A swarm has a handful of live members, one lookup each. */
+  async function runningAmong(conversationIds: readonly string[]): Promise<ReadonlySet<string>> {
+    const hub = await discoverHub();
+    if (!hub) return new Set();
+    const convs = await Promise.all(conversationIds.map((conversationId) =>
+      connectPost<AgyConversationWire>(hub, "product.v1.ConversationService/GetConversation", { conversationId }).catch(() => null)));
+    return new Set(convs
+      .filter((c) => c?.state?.runState === "RUN_STATE_RUNNING" || c?.state?.runState === "RUN_STATE_CANCELLING")
+      .map((c) => c!.id));
+  }
+
   async function readSwarm(idOrConvId: string): Promise<AgySwarmSnapshot | null> {
-    return readAgySwarm(agyDataDir, stripAgyPrefix(idOrConvId));
+    const id = stripAgyPrefix(idOrConvId);
+    return readAgySwarm(agyDataDir, id, runningAmong);
   }
 
   return { discoverHub, listAgents, readSwarm, getConversation, getDetail, readSteps, correlateWslCliSession, createConversation, sendMessage, interrupt, invalidateCache, close };

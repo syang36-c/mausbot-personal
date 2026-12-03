@@ -1,59 +1,59 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseAgySwarm } from "./agy-swarm.ts";
+import { parseAgySwarm, postMentions } from "./agy-swarm.ts";
 
-const members = {
-  title: "Full Remediation",
-  members: {
-    coordinator: { conversation_id: "c0", role: "coordinator", phase: "RUNNING" },
-    "env-fixer": { conversation_id: "c1", role: "worker", phase: "KILLED", model: "m" },
-    "chem-fixer": { conversation_id: "c2", role: "worker", phase: "RUNNING" },
-    "elec-fixer": { conversation_id: "c3", role: "worker", phase: "RUNNING" },
-    "evo-fixer": { conversation_id: "c4", role: "worker", phase: "RUNNING", added_by: "chem-fixer" },
-    monitor: { conversation_id: "c5", role: "worker", phase: "RUNNING" },
-  },
+/** A real Antigravity 2.37 swarm (libTV), post bodies replaced by their mentions and `[done]` tags. */
+const libtv = JSON.parse(readFileSync(new URL("./__fixtures__/agy-swarm-libtv.json", import.meta.url), "utf8")) as {
+  members: unknown; plan: unknown; board: object[];
 };
-const plan = {
-  goal: { title: "Fix all", line: "Remediate everything" },
-  tasks: { "env-fixer": "Unify deps", "chem-fixer": "Fix pipeline" },
-  threads: [
-    { id: "t1", title: "Environment", tasks: ["env-fixer"] },
-    { id: "t2", title: "Chemistry", tasks: ["chem-fixer", "elec-fixer", "monitor", "ghost"] },
-  ],
-};
-const line = (o: object) => JSON.stringify(o);
+const lines = (rows: object[]) => rows.map((r) => JSON.stringify(r));
 
 describe("parseAgySwarm", () => {
-  it("marks done from a member's own [done] post, ignores briefs, and keeps the monitor out of threads", () => {
-    const swarm = parseAgySwarm({
-      members,
-      plan,
-      boardLines: [
-        line({ seq: 1, agent: "coordinator", text: "@env-fixer go" }),
-        line({ seq: 2, agent: "env-fixer", text: "@coordinator [done] unified" }),
-        line({ seq: 3, agent: "chem-fixer", kind: "brief", text: "@evo-fixer report [done] when finished" }),
-        line({ seq: 4, agent: "elec-fixer", text: "@chem-fixer @coordinator [DONE] wired" }),
-        line({ seq: 5, agent: "evo-fixer", text: "working, will post [done] later" }),
-        "not json",
-        "",
-      ],
-    });
-    expect(swarm.title).toBe("Full Remediation");
-    expect(swarm.goal).toEqual({ title: "Fix all", line: "Remediate everything" });
-    expect(swarm.boardTotal).toBe(5);
-    expect(Object.fromEntries(swarm.members.map((m) => [m.name, m.done]))).toEqual({
-      coordinator: false, "env-fixer": true, "chem-fixer": false, "elec-fixer": true, "evo-fixer": false, monitor: false,
-    });
+  it("reads a real swarm: roster, plan, every post as an event and the newest as messages", () => {
+    const working = new Set(["b554fe41-2e80-47e8-b78b-46861d39f160", "585e8c86-4d3f-434a-a1b0-811458fccd57"]);
+    const swarm = parseAgySwarm({ members: libtv.members, plan: libtv.plan, boardLines: lines(libtv.board), working });
+    expect(swarm.title).toBe("libTV Jev infra upgrade & blind audit");
+    expect(swarm.goal?.title).toBe("jev-skill fixes & single-track legacy cleanup");
+    expect(swarm.events).toHaveLength(85);
+    expect(swarm.messages.at(-1)).toMatchObject({ seq: 85, agent: "coordinator", to: [] });
+    expect(swarm.messages.find((m) => m.seq === 83)).toMatchObject({ agent: "qa-live", to: ["coordinator"] });
+    expect(swarm.members.filter((m) => m.killed)).toHaveLength(17);
     expect(swarm.members.find((m) => m.name === "monitor")?.role).toBe("monitor");
-    expect(swarm.members.find((m) => m.name === "evo-fixer")).toMatchObject({ addedBy: "chem-fixer", phase: "running" });
-    expect(swarm.members.find((m) => m.name === "env-fixer")).toMatchObject({ task: "Unify deps", phase: "killed" });
-    expect(swarm.threads).toEqual([
-      { id: "t1", title: "Environment", members: ["env-fixer"] },
-      { id: "t2", title: "Chemistry", members: ["chem-fixer", "elec-fixer"] },
-    ]);
+    // Killed after the run, so its conversation running does not make it working.
+    expect(swarm.members.find((m) => m.name === "clean-evals")).toMatchObject({ working: false, killed: true });
+    expect(swarm.members.find((m) => m.name === "coordinator")).toMatchObject({ role: "coordinator", working: true, last: { seq: 85 }, posts: 44 });
+    expect(swarm.members.find((m) => m.name === "qa-live")?.brief).toMatch(/^@qa-live/);
+    expect(swarm.threads.map((t) => [t.id, t.tasks.length])).toEqual([["t-single-track", 4], ["t-verify", 2]]);
+    expect(swarm.events.find((e) => e.seq === 83)?.done).toBe(true);
+    expect(swarm.events.find((e) => e.seq === 82)?.done).toBeUndefined();
   });
 
-  it("survives missing plan and malformed members", () => {
-    const swarm = parseAgySwarm({ members: { members: [] }, plan: null, boardLines: [] });
-    expect(swarm).toEqual({ title: "Swarm", members: [], threads: [], board: [], boardTotal: 0 });
+  it("does not count a killed member as working, nor a brief's [done] as done", () => {
+    const swarm = parseAgySwarm({
+      members: { members: { coordinator: { role: "coordinator", conversation_id: "c0" }, w: { role: "worker", conversation_id: "c1", phase: "KILLED" } } },
+      plan: null,
+      boardLines: lines([
+        { seq: 1, agent: "coordinator", kind: "brief", text: "@w [done] when finished" },
+        { seq: 2, agent: "w", text: "@coordinator [done] ok" },
+      ]),
+      working: new Set(["c0", "c1"]),
+    });
+    expect(swarm.members.map((m) => [m.name, m.working, m.killed])).toEqual([["coordinator", true, false], ["w", false, true]]);
+    expect(swarm.events.map((e) => Boolean(e.done))).toEqual([false, true]);
+  });
+
+  it("survives a missing plan and malformed members", () => {
+    expect(parseAgySwarm({ members: { members: [] }, plan: null, boardLines: ["not json", ""] }))
+      .toEqual({ title: "Swarm", tasks: {}, members: [], threads: [], messages: [], events: [] });
+  });
+});
+
+describe("postMentions", () => {
+  const roster = new Map([["coordinator", "coordinator"], ["qa-live", "qa-live"]]);
+  it("takes roster names anywhere at a word start, case aside, and @all apart", () => {
+    expect(postMentions("@QA-live read #77, then tell @coordinator. cc @all", roster)).toEqual({ to: ["qa-live", "coordinator"], all: true });
+  });
+  it("ignores names off the roster and mid-word @", () => {
+    expect(postMentions("mail a@coordinator or @stranger", roster)).toEqual({ to: [], all: false });
   });
 });

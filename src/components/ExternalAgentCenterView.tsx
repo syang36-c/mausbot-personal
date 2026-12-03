@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, Check, FolderTree, GitBranch, Menu, MessageSquarePlus, Network, RefreshCw, X } from "lucide-react";
 import { AgentBrandIcon, AgentStatusRing, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
-import { AgySwarmPanel } from "@/components/herdr/AgySwarmPanel";
+import { AgySwarmView } from "@/components/herdr/AgySwarmView";
 import { HerdrDocumentViewer, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { HerdrSplitStage } from "@/components/herdr/HerdrSplitStage";
@@ -902,7 +902,7 @@ export function ExternalAgentCenterView({
       </header>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className={cn("flex min-h-0 min-w-0 overflow-hidden", activeDoc && !splitDocBeside ? "hidden" : activeDoc && splitDocBeside ? "w-1/2 shrink-0" : "flex-1")}>
+        <div className={cn("flex min-h-0 min-w-0 overflow-hidden", (activeDoc && !splitDocBeside) || (swarmOpen && activeAgent.hasSwarm) ? "hidden" : activeDoc && splitDocBeside ? "w-1/2 shrink-0" : "flex-1")}>
           <UnifiedTranscriptView
             agent={activeAgent} steps={agentDetail?.steps ?? []} screenText={agentDetail?.screenText}
             busyAction={busyActionAgentId === activeAgent.id ? "send" : null} bubbleColor={chiefBot?.color}
@@ -914,7 +914,7 @@ export function ExternalAgentCenterView({
           />
         </div>
 
-        {activeDoc && (
+        {activeDoc && !(swarmOpen && activeAgent.hasSwarm) && (
           <div className={cn("flex min-h-0 min-w-0 flex-col overflow-hidden", splitDocBeside ? "w-1/2 shrink-0 border-s border-edge" : "flex-1")}>
             <HerdrDocumentViewer doc={activeDoc} splitBeside={splitDocBeside} onToggleSplitBeside={() => setSplitDocBeside((v) => !v)} onClose={() => handleCloseDoc(activeDoc.id)} />
           </div>
@@ -931,7 +931,7 @@ export function ExternalAgentCenterView({
         )}
 
         {swarmOpen && activeAgent.hasSwarm && (
-          <AgySwarmPanel agentId={activeAgent.id} live={activeAgent.attention === "working"} onClose={() => setSwarmOpen(false)} />
+          <AgySwarmView agentId={activeAgent.id} onClose={() => setSwarmOpen(false)} />
         )}
       </div>
     </main>
