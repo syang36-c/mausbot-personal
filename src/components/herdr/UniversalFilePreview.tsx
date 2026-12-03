@@ -127,6 +127,42 @@ export function extractTerminalFileLinks(lineText: string): TerminalFileLinkMatc
   return matches;
 }
 
+export interface TerminalWrappedFileLink {
+  text: string;
+  /** 1-based cell columns, `end` inclusive; `row` indexes the rows given. */
+  start: { x: number; row: number };
+  end: { x: number; row: number };
+}
+
+/** A row's last token runs to the right edge and looks like part of a path, so a CLI may have wrapped it onto the next row. */
+function runsOntoNextRow(row: string, next: string, cols: number): boolean {
+  const tail = /\S+$/.exec(row)?.[0] ?? "";
+  // A tail already ending in an extension is a whole path that happens to end the row.
+  return row.length >= cols - 2 && /[\\/]/.test(tail) && !/\.[A-Za-z0-9]{1,6}(?::\d+)*$/.test(tail) && /^\s*\S/.test(next);
+}
+
+/**
+ * Best effort: file links on terminal row `at`, read together with the rows a CLI hard-wrapped them across (Claude
+ * Code breaks a long path at the pane's edge and carries on at the next row's indent).
+ */
+export function guessWrappedTerminalFileLinks(rows: readonly string[], at: number, cols: number): TerminalWrappedFileLink[] {
+  const row = (i: number) => rows[i] ?? "";
+  let first = at;
+  while (first > 0 && at - first < 3 && runsOntoNextRow(row(first - 1), row(first), cols)) first--;
+  let last = at;
+  while (last < rows.length - 1 && last - at < 3 && runsOntoNextRow(row(last), row(last + 1), cols)) last++;
+  let text = "";
+  const cells: Array<{ x: number; row: number }> = [];
+  for (let r = first; r <= last; r++) {
+    const line = row(r);
+    const from = r === first ? 0 : line.length - line.trimStart().length;
+    for (let i = from; i < line.length; i++) { text += line[i]; cells.push({ x: i + 1, row: r }); }
+  }
+  return extractTerminalFileLinks(text)
+    .map((m) => ({ text: m.text, start: cells[m.startIndex]!, end: cells[m.endIndex - 1]! }))
+    .filter((link) => link.start.row <= at && link.end.row >= at);
+}
+
 interface UniversalPreviewState {
   doc: WorkspaceDocItem | null;
   resolvedPath: string | null;

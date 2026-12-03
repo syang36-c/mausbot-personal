@@ -15,7 +15,7 @@ import { copyText } from "@/lib/copy-text";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
 import type { ExternalAgentPasteImageResult, ExternalAgentRecord } from "../../../shared/external-agents";
-import { extractTerminalFileLinks, openFileReferencePreview } from "./UniversalFilePreview";
+import { guessWrappedTerminalFileLinks, openFileReferencePreview } from "./UniversalFilePreview";
 import { buildSkinXtermTheme } from "./xterm-skin-theme";
 
 export interface HerdrTerminalPaneProps {
@@ -264,13 +264,15 @@ export function HerdrTerminalPane({
 
     const linkProviderSub = term.registerLinkProvider({
       provideLinks(bufferLineNumber, callback) {
-        const line = term.buffer.active.getLine(bufferLineNumber - 1);
-        if (!line) { callback(undefined); return; }
-        const found = extractTerminalFileLinks(line.translateToString(true));
+        const buffer = term.buffer.active;
+        // Three rows either side, so a path a CLI wrapped across rows is read whole.
+        const base = Math.max(0, bufferLineNumber - 1 - 3);
+        const rows = Array.from({ length: 7 }, (_, i) => buffer.getLine(base + i)?.translateToString(true) ?? "");
+        const found = guessWrappedTerminalFileLinks(rows, bufferLineNumber - 1 - base, term.cols);
         if (found.length === 0) { callback(undefined); return; }
         callback(
           found.map((m) => ({
-            range: { start: { x: m.startIndex + 1, y: bufferLineNumber }, end: { x: m.endIndex, y: bufferLineNumber } },
+            range: { start: { x: m.start.x, y: base + m.start.row + 1 }, end: { x: m.end.x, y: base + m.end.row + 1 } },
             text: m.text,
             activate(event, text) {
               if (event.ctrlKey || event.metaKey) {
