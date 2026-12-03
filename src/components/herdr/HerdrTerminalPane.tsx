@@ -96,6 +96,26 @@ export function formatStagedTerminalPaste(
 
 const ESC_CHAR = String.fromCharCode(0x1b);
 
+/** A full-width horizontal rule, as a CLI draws above and below its input box (`────`, `╭──╮`, `╰──╯`). */
+function isRuleLine(line: string, cols: number): boolean {
+  const body = line.trim().replace(/^[╭╰┌└]/, "").replace(/[╮╯┐┘]$/, "");
+  return body.length >= Math.max(8, cols * 0.5) && /^[─━═]+$/.test(body);
+}
+
+/**
+ * Best effort: the screen rows of a CLI's input box, read as the rows between the two lowest rules on screen
+ * (Claude Code's prompt). Null when the screen shows no such pair, as for a CLI that draws its input otherwise.
+ */
+export function guessInputBoxRows(lines: readonly string[], cols: number): { top: number; bottom: number } | null {
+  let bottom = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!isRuleLine(lines[i] ?? "", cols)) continue;
+    if (bottom < 0) { bottom = i; continue; }
+    return i + 1 <= bottom - 1 ? { top: i + 1, bottom: bottom - 1 } : null;
+  }
+  return null;
+}
+
 export function stripBracketedPasteWrapper(raw: string): string {
   return String(raw ?? "")
     .replaceAll(`${ESC_CHAR}[200~`, "")
@@ -285,6 +305,11 @@ export function HerdrTerminalPane({
       void pasteImageBlobIntoTerminal(term, agent.id, imageFile, imageFile.name || undefined, flashToast);
     };
     host.addEventListener("paste", onPasteCapture, true);
+    // A CLI with mouse reporting on (Claude Code) pastes on a right-button press: keep those presses from it,
+    // so right-click does what the pane decides (see handleTerminalContextMenu).
+    const holdRightButton = (ev: MouseEvent) => { if (ev.button === 2) ev.stopPropagation(); };
+    host.addEventListener("mousedown", holdRightButton, true);
+    host.addEventListener("mouseup", holdRightButton, true);
 
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type !== "keydown") return true;
@@ -420,6 +445,8 @@ export function HerdrTerminalPane({
     return () => {
       disposed = true;
       host.removeEventListener("paste", onPasteCapture, true);
+      host.removeEventListener("mousedown", holdRightButton, true);
+      host.removeEventListener("mouseup", holdRightButton, true);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (resizeTimer) clearTimeout(resizeTimer);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -448,9 +475,25 @@ export function HerdrTerminalPane({
     openMenuAt(e.clientX, e.clientY);
   };
 
+  // Right-click pastes only on the CLI's input box; anywhere else it opens the menu.
   const handleTerminalContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
+    const term = termRef.current;
+    const screen = term?.element?.querySelector(".xterm-screen");
+    if (term && screen) {
+      const rect = screen.getBoundingClientRect();
+      const row = Math.floor(((e.clientY - rect.top) / rect.height) * term.rows);
+      const buffer = term.buffer.active;
+      const lines = Array.from({ length: term.rows }, (_, i) => buffer.getLine(buffer.viewportY + i)?.translateToString(true) ?? "");
+      const box = guessInputBoxRows(lines, term.cols);
+      if (box && row >= box.top && row <= box.bottom && e.clientX >= rect.left && e.clientX <= rect.right) {
+        onFocus();
+        term.focus();
+        void pasteClipboardIntoTerminal(term, agent.id, flashToast);
+        return;
+      }
+    }
     openMenuAt(e.clientX, e.clientY);
   };
 
