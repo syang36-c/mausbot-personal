@@ -14,7 +14,7 @@ import {
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import type { ExternalAgentRecord } from "../../../shared/external-agents";
+import type { ExternalAgentProject, ExternalAgentRecord } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
 export type ExternalDockTab = "running" | "agy" | "cli";
@@ -82,6 +82,38 @@ export function groupSessionsByProjectFolder(
     const timeDiff = b.latestUpdatedAt.localeCompare(a.latestUpdatedAt);
     return timeDiff !== 0 ? timeDiff : a.folderName.localeCompare(b.folderName);
   });
+}
+
+const AGY_NO_PROJECT_KEY = "agy:no-project";
+
+/** Antigravity's own sidebar: every project, newest conversation first, then the empty projects by name. */
+export function groupAgyConversationsByProject(
+  agents: readonly ExternalAgentRecord[],
+  projects: readonly ExternalAgentProject[],
+): ProjectSessionFolderGroup[] {
+  const byProject = new Map<string, ExternalAgentRecord[]>();
+  for (const agent of agents) {
+    const key = agent.projectId && projects.some((p) => p.id === agent.projectId) ? agent.projectId : AGY_NO_PROJECT_KEY;
+    const list = byProject.get(key);
+    if (list) list.push(agent);
+    else byProject.set(key, [agent]);
+  }
+  const newestFirst = (a: ExternalAgentRecord, b: ExternalAgentRecord) => b.updatedAt.localeCompare(a.updatedAt);
+  const toGroup = (key: string, folderName: string, cwd: string | undefined, list: ExternalAgentRecord[]): ProjectSessionFolderGroup => {
+    const sorted = [...list].sort(newestFirst);
+    return {
+      key, folderName, cwd, machine: "win32", agents: sorted,
+      status: aggregateAgentsStatus(sorted), latestUpdatedAt: sorted[0]?.updatedAt ?? "",
+    };
+  };
+  const groups = projects.map((p) => toGroup(p.id, p.name, p.cwd, byProject.get(p.id) ?? []));
+  const loose = byProject.get(AGY_NO_PROJECT_KEY);
+  if (loose) groups.push(toGroup(AGY_NO_PROJECT_KEY, "一次性会话", undefined, loose));
+  const withConversations = groups.filter((g) => g.agents.length > 0)
+    .sort((a, b) => b.latestUpdatedAt.localeCompare(a.latestUpdatedAt));
+  const empty = groups.filter((g) => g.agents.length === 0)
+    .sort((a, b) => a.folderName.localeCompare(b.folderName, undefined, { sensitivity: "base" }));
+  return [...withConversations, ...empty];
 }
 
 export interface ExternalDockHeaderButtonProps {

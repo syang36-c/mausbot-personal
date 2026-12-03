@@ -234,7 +234,7 @@ describe("createExternalAgentsHost integration", () => {
 
     const agy = {
       discoverHub: vi.fn(async () => null),
-      listAgents: vi.fn(async () => ({ connected: true, agents: [agyConv] })),
+      listAgents: vi.fn(async () => ({ connected: true, agents: [agyConv], projects: [] })),
       getConversation: vi.fn(async () => agyConv),
       getDetail: vi.fn(async () => ({
         agent: agyConv,
@@ -469,7 +469,7 @@ describe("createExternalAgentsHost integration", () => {
         maxPollOverlap = Math.max(maxPollOverlap, activePollOverlap);
         await new Promise((r) => setTimeout(r, 40));
         activePollOverlap--;
-        return { connected: true, agents: [] };
+        return { connected: true, agents: [], projects: [] };
       }),
       getConversation: vi.fn(async () => null),
       getDetail: vi.fn(async () => null),
@@ -653,7 +653,7 @@ describe("createExternalAgentsHost integration", () => {
 
     const agy = {
       discoverHub: vi.fn(async () => null),
-      listAgents: vi.fn(async () => ({ connected: true, agents: [agyRecentDone, agyOldHistorical] })),
+      listAgents: vi.fn(async () => ({ connected: true, agents: [agyRecentDone, agyOldHistorical], projects: [] })),
       getConversation: vi.fn(async (id: string) => (id.includes("conv-recent-done") ? agyRecentDone : agyOldHistorical)),
       getDetail: vi.fn(async (id: string) => (id.includes("conv-recent-done") ? { agent: agyRecentDone, steps: [] } : null)),
       readSteps: vi.fn(),

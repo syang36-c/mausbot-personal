@@ -112,7 +112,6 @@ export function SidebarExternalAgents({
   const q = query.trim().toLowerCase();
   const isSearchMode = Boolean(q);
   const visibleInSidebar = mode === "workspace" || isSearchMode;
-  const activeSelectedAgentId = isChatView ? selectedAgentId : null;
 
   useEffect(() => {
     if (!available || !visibleInSidebar) return;
@@ -141,9 +140,9 @@ export function SidebarExternalAgents({
           const hay = `${a.title} ${a.space ?? ""} ${a.cwd ?? ""} ${a.workspace ?? ""} ${a.program} ${a.statusMessage ?? ""}`.toLowerCase();
           return hay.includes(q);
         })
-      : filterWorkspaceSidebarAgents(agents, spaces, activeSelectedAgentId);
+      : filterWorkspaceSidebarAgents(agents, spaces);
     return [...filtered].sort(compareExternalAgents);
-  }, [agents, spaces, activeSelectedAgentId, isSearchMode, q]);
+  }, [agents, spaces, isSearchMode, q]);
 
   const statusBuckets = useMemo(
     () => groupWorkspaceAgentsByStatus(openWorkspaceAgents),

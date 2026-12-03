@@ -14,8 +14,8 @@ import {
 import { HerdrDocumentViewer, isMarkdownPath, splitPathSegments, type WorkspaceDocItem } from "./HerdrDocumentViewer";
 import { buildRawFileUrl, detectRichPreviewKind, parseDelimitedTable, parseJupyterNotebook } from "./HerdrRichPreview";
 import {
-  buildFsTreeSearchParams, canRevealOnHostClient, formatTailDir, HerdrSideInspector,
-  joinWorkspaceAbsolutePath, normalizeFileEntries, parseUnifiedDiffRows, splitChangeDisplayPath,
+  buildFsTreeSearchParams, buildGitChangeTree, canRevealOnHostClient, groupGitChanges, HerdrSideInspector,
+  joinWorkspaceAbsolutePath, normalizeFileEntries, parseUnifiedDiffRows,
 } from "./HerdrSideInspector";
 import {
   AgentAtelierPage, resolveAtelierEscapeAction, buildAtelierRoster,
@@ -229,12 +229,37 @@ describe("HerdrSideInspector, HerdrRichPreview, HerdrDocumentViewer, and HerdrWo
     ]);
   });
 
-  it("formats tail directories, joins absolute paths per machine, and omits root path in fs/tree query params", () => {
-    expect(splitChangeDisplayPath(".agents/skills/ai-film-prompt-studio/SKILL.md")).toEqual({
-      basename: "SKILL.md",
-      tailDir: "…/ai-film-prompt-studio",
-    });
-    expect(formatTailDir("src/components", 26)).toBe("src/components");
+  it("groups changes like VS Code, joins absolute paths per machine, and omits root path in fs/tree query params", () => {
+    expect(groupGitChanges([
+      { path: "z.ts", group: "workingTree", status: "M" },
+      { path: "a.ts", group: "workingTree", status: "U" },
+      { path: "a.ts", group: "index", status: "A" },
+    ]).map((g) => [g.label, g.changes.map((c) => c.path)])).toEqual([
+      ["暂存的更改", ["a.ts"]],
+      ["更改", ["a.ts", "z.ts"]],
+    ]);
+    type Shape = { name: string; status?: string; children?: Shape[] };
+    const shape = (nodes: ReturnType<typeof buildGitChangeTree>): Shape[] => nodes.map((n) =>
+      n.change ? { name: n.name, status: n.change.status } : { name: n.name, children: shape(n.children) });
+    expect(shape(buildGitChangeTree([
+      { path: "src/components/herdr/B.tsx", group: "workingTree", status: "M" },
+      { path: "src/components/herdr/A.tsx", group: "workingTree", status: "U" },
+      { path: "src/lib/x.ts", group: "workingTree", status: "M" },
+      { path: "src/App.tsx", group: "workingTree", status: "D" },
+      { path: "README.md", group: "workingTree", status: "M" },
+      { path: "server\\host\\h.ts", group: "workingTree", status: "M" },
+    ]))).toEqual([
+      { name: "server/host", children: [{ name: "h.ts", status: "M" }] },
+      { name: "src", children: [
+        { name: "components/herdr", children: [{ name: "A.tsx", status: "U" }, { name: "B.tsx", status: "M" }] },
+        { name: "lib", children: [{ name: "x.ts", status: "M" }] },
+        { name: "App.tsx", status: "D" },
+      ] },
+      { name: "README.md", status: "M" },
+    ]);
+    expect(buildGitChangeTree([])).toEqual([]);
+    expect(normalizeFileEntries({ entries: [{ name: "dist", isDir: true, ignored: true }] }, "")[0]?.ignored).toBe(true);
+
     expect(joinWorkspaceAbsolutePath("C:\\Users\\admin\\repo", "src/app.ts", "win32")).toBe("C:\\Users\\admin\\repo\\src\\app.ts");
     expect(joinWorkspaceAbsolutePath("/home/yangshuo/project/StoraGent", "todo/spec.md", "wsl")).toBe(
       "/home/yangshuo/project/StoraGent/todo/spec.md",
@@ -719,7 +744,7 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     );
   });
 
-  it("Consolidates sessions into Left Sidebar (3-tab switcher, default collapsed folders, search expand, top-left Atelier pill, clean AGY tool steps, and terminal context menu)", () => {
+  it("Consolidates sessions into Left Sidebar (3-tab switcher, AGY-mirrored expanded projects, search expand, top-left Atelier pill, clean AGY tool steps, and terminal context menu)", () => {
     // 1. Terminal right-click opens clamped context menu with captured selection instead of blind paste
     const ctxState = resolveTerminalContextMenuState(1180, 760, "echo hello", { width: 1200, height: 800 });
     expect(ctxState).toEqual({ x: 952, y: 460, selectedText: "echo hello" });
@@ -765,6 +790,7 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
         title: "重构分子轨道可视化管线",
         attention: "working",
         cwd: "C:\\Users\\admin\\分子计算",
+        projectId: "p-mol",
         tokensUsed: 551_200,
         updatedAt: "2026-11-28T06:50:00Z",
         canSend: true,
@@ -781,22 +807,35 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
       }),
     );
     expect(workingTranscriptHtml).toContain('aria-expanded="false"');
+    const swarmSteps: ExternalAgentStep[] = [
+      { index: 0, role: "user", summary: "修复全部", content: "修复全部" },
+      { index: 1, role: "assistant", summary: "Tool call: swarm, read_board", toolName: "swarm, read_board" },
+    ];
+    const swarmTranscript = (onOpenSwarm?: () => void) => renderWithStore(
+      createElement(UnifiedTranscriptView, { agent: testAgents[0]!, steps: swarmSteps, onSendMessage: vi.fn(), ...(onOpenSwarm ? { onOpenSwarm } : {}) }),
+    );
+    expect(swarmTranscript(vi.fn())).toContain("打开蜂群");
+    expect(swarmTranscript()).not.toContain("打开蜂群");
+    expect(workingTranscriptHtml).not.toContain("打开蜂群");
     expect(workingTranscriptHtml).toContain("网页检索 ×2");
     expect(workingTranscriptHtml).not.toContain("Created At:");
 
-    // 3. Left Sidebar External Sessions: default collapsed folders, expands on search query
-    const collapsedLeftHtml = renderWithStore(
+    // 3. Left Sidebar AGY sessions mirror Antigravity: every project expanded, empty projects say so
+    const agyLeftHtml = renderWithStore(
       createElement(SidebarExternalSessions, {
         density: "comfortable",
         query: "",
         mode: "sessions",
         agentsOverride: testAgents,
         spacesOverride: testSpaces,
+        agyProjectsOverride: [{ id: "p-mol", name: "分子计算" }, { id: "p-wiki", name: "wiki搭建" }],
       }),
     );
-    expect(collapsedLeftHtml).toContain("分子计算");
-    expect(collapsedLeftHtml).toContain('aria-expanded="false"');
-    expect(collapsedLeftHtml).not.toContain("绑定为项目机器人");
+    expect(agyLeftHtml).toContain("分子计算");
+    expect(agyLeftHtml).toContain("重构分子轨道可视化管线");
+    expect(agyLeftHtml).toContain("wiki搭建");
+    expect(agyLeftHtml).toContain("暂无对话");
+    expect(agyLeftHtml).toContain('aria-expanded="true"');
 
     const searchedLeftHtml = renderWithStore(
       createElement(SidebarExternalSessions, {
@@ -841,7 +880,7 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
 
     // 3. SidebarExternalSessions hides CLI & 运行 tabs by default, keeps folders collapsed, and offers 接入 trigger
     const mixedAgents: ExternalAgentRecord[] = [
-      { id: "agy:main", source: "agy-desktop", machine: "win32", program: "agy", title: "电池电解液分子模拟", attention: "working", cwd: "C:\\Users\\admin\\第一性原理计算", updatedAt: "2026-11-30T10:00:00Z", canSend: true, canKeys: false, canInterrupt: true },
+      { id: "agy:main", source: "agy-desktop", machine: "win32", program: "agy", title: "电池电解液分子模拟", attention: "working", cwd: "C:\\Users\\admin\\第一性原理计算", projectId: "p-dft", updatedAt: "2026-11-30T10:00:00Z", canSend: true, canKeys: false, canInterrupt: true },
       { id: "codex:noise", source: "codex-standalone", machine: "wsl", program: "codex", title: "旧 Codex 会话", attention: "idle", cwd: "/home/yangshuo/project/OpenMontage", updatedAt: "2026-11-30T09:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
     ];
     const defaultSidebarHtml = renderWithStore(
@@ -851,12 +890,13 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
         mode: "sessions",
         agentsOverride: mixedAgents,
         spacesOverride: [],
+        agyProjectsOverride: [{ id: "p-dft", name: "第一性原理计算" }],
       }),
     );
     expect(defaultSidebarHtml).toContain('data-testid="external-providers-trigger"');
     expect(defaultSidebarHtml).toContain("接入");
     expect(defaultSidebarHtml).toContain("第一性原理计算");
-    expect(defaultSidebarHtml).toContain('aria-expanded="false"');
+    expect(defaultSidebarHtml).toContain('aria-expanded="true"');
     expect(defaultSidebarHtml).not.toContain('role="tablist"');
     expect(defaultSidebarHtml).not.toContain(">CLI<");
     expect(defaultSidebarHtml).not.toContain(">运行<");
@@ -918,23 +958,24 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     }
   });
 
-  it("Wave 10: retains done/unreadDone & blocked AGY sessions in workspace, detects WSL/Windows/relative file references, and renders Ctrl+Click file chips & links", () => {
+  it("Wave 10: keeps only blocked AGY sessions in workspace, detects WSL/Windows/relative file references, and renders Ctrl+Click file chips & links", () => {
     // 1. Workspace retention for unread completion ("done" / unreadDone: true) & blocked AGY sessions
     const candidates: ExternalAgentRecord[] = [
       { id: "agy:done-unread", source: "agy-desktop", machine: "win32", program: "agy", title: "Swarm Workflow For Mec", attention: "done", unreadDone: true, cwd: "C:\\Users\\admin\\自动化实验室", updatedAt: "2026-12-01T01:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
       { id: "agy:blocked", source: "agy-desktop", machine: "win32", program: "agy", title: "等待确认方案", attention: "blocked", cwd: "C:\\Users\\admin\\自动化实验室", updatedAt: "2026-12-01T01:02:00Z", canSend: true, canKeys: false, canInterrupt: true },
       { id: "agy:cold-idle", source: "agy-desktop", machine: "win32", program: "agy", title: "历史已读会话", attention: "idle", unreadDone: false, cwd: "C:\\Users\\admin\\专利处理", updatedAt: "2026-11-25T01:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
     ];
-    const retained = filterWorkspaceSidebarAgents(candidates, [], null);
-    expect(retained.map((a) => a.id)).toEqual(["agy:done-unread", "agy:blocked"]);
+    const retained = filterWorkspaceSidebarAgents(candidates, []);
+    expect(retained.map((a) => a.id)).toEqual(["agy:blocked"]);
 
     const sessionsWithUnreadHtml = renderWithStore(
       createElement(SidebarExternalSessions, {
         density: "comfortable",
         query: "",
         mode: "sessions",
-        agentsOverride: [candidates[0]!],
+        agentsOverride: [{ ...candidates[0]!, projectId: "p-lab" }],
         spacesOverride: [],
+        agyProjectsOverride: [{ id: "p-lab", name: "自动化实验室" }],
       }),
     );
     expect(sessionsWithUnreadHtml).toContain("自动化实验室");

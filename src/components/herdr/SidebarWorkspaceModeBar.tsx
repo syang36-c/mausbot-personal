@@ -120,7 +120,7 @@ export function SidebarWorkspaceModeBar({
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
 
-  const openWorkspaceAgents = useMemo(() => filterWorkspaceSidebarAgents(agents, spaces, null), [agents, spaces]);
+  const openWorkspaceAgents = useMemo(() => filterWorkspaceSidebarAgents(agents, spaces), [agents, spaces]);
   const activelyRunning = useMemo(() => agents.filter((a) => a.attention === "working" || a.attention === "blocked"), [agents]);
   const externalSessions = useMemo(
     () =>

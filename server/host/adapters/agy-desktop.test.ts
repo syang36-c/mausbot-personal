@@ -8,6 +8,7 @@ import {
   cleanHarnessStepText,
   createAgyDesktopAdapter,
   formatAgyConversationTitle,
+  isAgySidebarConversationCandidate,
   parseAgyTranscriptJsonl,
   stripAgyPrefix,
   toAgyAgentRecord,
@@ -300,6 +301,17 @@ describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
   });
 });
 
+describe("isAgySidebarConversationCandidate", () => {
+  it("keeps titled root conversations and drops subagents, tool-started runs and idle untitled roots", () => {
+    expect(isAgySidebarConversationCandidate({ id: "a", metadata: { rootConversationId: "a" }, annotations: { title: "Plan" } })).toBe(true);
+    expect(isAgySidebarConversationCandidate({ id: "b", annotations: { title: "No metadata" } })).toBe(true);
+    expect(isAgySidebarConversationCandidate({ id: "c", metadata: { rootConversationId: "root" }, annotations: { title: "Child" } })).toBe(false);
+    expect(isAgySidebarConversationCandidate({ id: "d", metadata: { parentConversationId: "p", rootConversationId: "d" }, annotations: { title: "Sub" } })).toBe(false);
+    expect(isAgySidebarConversationCandidate({ id: "e", metadata: { rootConversationId: "e" }, state: { runState: "RUN_STATE_IDLE" } })).toBe(false);
+    expect(isAgySidebarConversationCandidate({ id: "f", metadata: { rootConversationId: "f" }, annotations: { title: "  " }, state: { runState: "RUN_STATE_RUNNING" } })).toBe(true);
+  });
+});
+
 describe("createAgyDesktopAdapter", () => {
   it("resolves human project names from config/projects/*.json, skips stale hubs, reads transcripts, and steers/cancels", async () => {
     const geminiRoot = makeTempDir("omb-gemini-win-");
@@ -488,7 +500,7 @@ describe("createAgyDesktopAdapter", () => {
     const livePort = await listenJson((url, headers) => {
       if (headers["x-antigravity-csrf-token"] !== "tok") return { status: 403, json: {} };
       if (url === "/product.v1.ConversationService/ListConversations") {
-        return { json: { conversations: [{ id: "conv-fast", state: { runState: "RUN_STATE_IDLE" } }] } };
+        return { json: { conversations: [{ id: "conv-fast", annotations: { title: "Fast" }, state: { runState: "RUN_STATE_IDLE" } }] } };
       }
       return { status: 404, json: {} };
     });
@@ -670,10 +682,10 @@ describe("createAgyDesktopAdapter", () => {
         return {
           json: {
             conversations: [
-              { id: "conv-cold-swarm", state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-29T00:00:00Z" } },
-              { id: "warm-1", state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T10:00:00Z" } },
-              { id: "warm-2", state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T10:00:00Z" } },
-              { id: "warm-3", state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T10:00:00Z" } },
+              { id: "conv-cold-swarm", annotations: { title: "conv-cold-swarm" }, state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-29T00:00:00Z" } },
+              { id: "warm-1", annotations: { title: "warm-1" }, state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T10:00:00Z" } },
+              { id: "warm-2", annotations: { title: "warm-2" }, state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T10:00:00Z" } },
+              { id: "warm-3", annotations: { title: "warm-3" }, state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-30T10:00:00Z" } },
             ],
           },
         };

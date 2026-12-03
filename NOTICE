@@ -135,3 +135,9 @@ Open Bot Avatar 0.3.0, with the changes its vendored README lists,
 https://github.com/DominikScholz/open-bot-avatar, Copyright (c) 2026 Dominik
 Scholz, used under the MIT License
 (packages/phone-protocol/src/open-bot-avatar/LICENSE).
+
+The file and folder icons of the workspace Files and Changes panels are the
+icons and icon associations of Material Icon Theme 5.40.0,
+https://github.com/material-extensions/vscode-material-icon-theme, Copyright
+(c) 2025 Material Extensions, used under the MIT License
+(third_party/material-icon-theme/LICENSE).

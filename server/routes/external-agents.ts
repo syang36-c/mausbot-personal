@@ -29,6 +29,7 @@ import {
   type ExternalAgentSendRequest,
   type ExternalAgentSendResult,
   type ExternalAgentsListResponse,
+  type AgySwarmSnapshot,
   type ExternalAgentSpawnRequest,
   type ExternalAgentSpawnResult,
   type ExternalAgentTemplateInfo,
@@ -41,6 +42,7 @@ import type {
   HerdrCreateWorktreeResult,
   HerdrDirectoryResponse,
   HerdrFileContentResponse,
+  HerdrGitChangeGroup,
   HerdrGitDiffResponse,
   HerdrGitStatusResponse,
   HerdrSpace,
@@ -56,6 +58,7 @@ import type {
 export interface ExternalAgentsRouteHost {
   list(): Promise<ExternalAgentsListResponse>;
   readDetail(id: string): Promise<ExternalAgentDetail | null>;
+  readSwarm?(id: string): Promise<AgySwarmSnapshot | null>;
   send(id: string, req: ExternalAgentSendRequest): Promise<ExternalAgentSendResult>;
   sendKeys(id: string, req: ExternalAgentKeysRequest): Promise<ExternalAgentKeysResult>;
   interrupt(id: string): Promise<ExternalAgentInterruptResult>;
@@ -84,7 +87,7 @@ export interface ExternalAgentsRouteHost {
   revealInExplorer?(opts: { machine?: string; cwd: string; path?: string }): Promise<HerdrRevealResponse>;
   inspectProjectContext?(opts: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges?(opts: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
-  getGitDiff?(opts: { machine?: string; cwd?: string; path: string }): Promise<HerdrGitDiffResponse>;
+  getGitDiff?(opts: { machine?: string; cwd?: string; path: string; group?: HerdrGitChangeGroup }): Promise<HerdrGitDiffResponse>;
   subscribe(listener: (event: ExternalAgentUpdatedEvent) => void): () => void;
 }
 
@@ -391,7 +394,9 @@ export function createExternalAgentsRoutes(
         const cwd = url.searchParams.get("cwd") || url.searchParams.get("root") || undefined;
         const filePath = url.searchParams.get("path") || url.searchParams.get("file") || "";
         if (!filePath) return json(res, 400, { error: "path query parameter is required." });
-        return json(res, 200, await host.getGitDiff({ machine, cwd, path: filePath }));
+        const groupParam = url.searchParams.get("group");
+        const group = groupParam === "index" || groupParam === "workingTree" || groupParam === "merge" ? groupParam : undefined;
+        return json(res, 200, await host.getGitDiff({ machine, cwd, path: filePath, ...(group ? { group } : {}) }));
       }
       if (path === "/api/external-agents/git/worktree" && method === "POST") {
         if (!host.createWorktreeSpace) return json(res, 501, { error: "Worktree creation unavailable." });
@@ -406,7 +411,7 @@ export function createExternalAgentsRoutes(
         return json(res, 200, await host.spawn(parsed.data));
       }
 
-      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|send|keys|interrupt|seen|adopt|close|resize|label|paste-image)$/);
+      const actionMatch = path.match(/^\/api\/external-agents\/([^/]+)\/(screen|swarm|send|keys|interrupt|seen|adopt|close|resize|label|paste-image)$/);
       if (actionMatch) {
         const agentId = decodeAgentId(actionMatch[1]!);
         const action = actionMatch[2]!;
@@ -422,6 +427,12 @@ export function createExternalAgentsRoutes(
           return json(res, 200, await host.pasteImage(agentId, parsed.data));
         }
 
+        if (action === "swarm" && method === "GET") {
+          if (!host.readSwarm) return json(res, 501, { error: "Swarm view is unavailable." });
+          const swarm = await host.readSwarm(agentId);
+          if (!swarm) return json(res, 404, { error: "This conversation has no swarm." });
+          return json(res, 200, swarm);
+        }
         if (action === "screen" && method === "GET") {
           const detail = await host.readDetail(agentId);
           if (!detail) return json(res, 404, { error: "External agent not found." });

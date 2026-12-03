@@ -210,7 +210,6 @@ describe("Status-grouped Agents, 15s closed-ID tombstones, and 4-pass Space reso
     const filteredBeforeClose = filterWorkspaceSidebarAgents(
       [t2tIdle, t36Working, finishedTerm, runningCodex],
       spaces,
-      "herdr:wsl:t3f", // even if selectedAgentId points to a finished terminal, it must NOT resurface!
     );
     expect(filteredBeforeClose.map((a) => a.id)).toEqual([
       "herdr:wsl:t2t",
@@ -225,7 +224,7 @@ describe("Status-grouped Agents, 15s closed-ID tombstones, and 4-pass Space reso
     // Close t2tIdle -> tombstone blocks race poll resurrection
     removeExternalAgentOptimistically("herdr:wsl:t2t");
     expect(isExternalAgentTombstoned("herdr:wsl:t2t")).toBe(true);
-    const afterClose = filterWorkspaceSidebarAgents([t2tIdle, t36Working, runningCodex], spaces, null);
+    const afterClose = filterWorkspaceSidebarAgents([t2tIdle, t36Working, runningCodex], spaces);
     expect(afterClose.map((a) => a.id)).toEqual(["herdr:wsl:t36", "codex-standalone:live"]);
 
     expect(resolveSpaceForAgent(t36Working, spaces)?.id).toBe("wsl/sp62a26465");

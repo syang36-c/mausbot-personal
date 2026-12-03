@@ -17,11 +17,12 @@ import {
   collectHerdrLeafPanes, pickHerdrSpaceColor,
   type HerdrCreateSpaceRequest, type HerdrCreateWorktreeRequest, type HerdrCreateWorktreeResult,
   type HerdrDirectoryResponse, type HerdrFileContentResponse, type HerdrFileEntry,
-  type HerdrGitChange, type HerdrGitChangeStatus, type HerdrGitDiffResponse, type HerdrGitStatusResponse,
+  type HerdrGitChangeGroup, type HerdrGitChangeStatus, type HerdrGitDiffResponse, type HerdrGitStatusResponse,
   type HerdrPaneNode, type HerdrProjectContextResponse, type HerdrProjectSkillInfo, type HerdrRawFileResponse,
   type HerdrResolveFileRequest, type HerdrResolveFileResponse,
   type HerdrRevealResponse, type HerdrSpace, type HerdrTab, type HerdrUpdateSpaceRequest, type HerdrWorkspaceSnapshot,
 } from "../../shared/herdr-workspace-types.ts";
+import { parseGitPorcelainZ, treeStatusForChanges } from "./git-porcelain.ts";
 import type { HerdrClient } from "./herdr-client.ts";
 import { discoverHerdrEndpoint, ensureHerdrDaemon, type HerdrEndpoint } from "./herdr-daemon.ts";
 import {
@@ -69,7 +70,8 @@ export interface HerdrWorkspaceHost {
   revealInExplorer(options: { machine?: string; cwd: string; path?: string }): Promise<HerdrRevealResponse>;
   inspectProjectContext(options: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges(options: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
-  getGitDiff(options: { machine?: string; cwd: string; path: string }): Promise<HerdrGitDiffResponse>;
+  /** `group` picks VS Code's diff: Staged Changes compare HEAD with the index, Changes the index with the working tree; none compares HEAD with the working tree. */
+  getGitDiff(options: { machine?: string; cwd: string; path: string; group?: HerdrGitChangeGroup }): Promise<HerdrGitDiffResponse>;
 }
 
 const GIT_READ_FLAGS = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
@@ -470,13 +472,13 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       let rawEntries: Array<{ name: string; isDir: boolean; size?: number }> = [];
       if (isWinTarget) {
         const escaped = targetDir.replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&");
-        const ps = `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); @(Get-ChildItem -LiteralPath '${escaped}' -Force -ErrorAction Stop | Where-Object Name -ne '.git' | Select-Object -First 501 | ForEach-Object { @{ name=$_.Name; isDir=[bool]$_.PSIsContainer; size=if($_.PSIsContainer){0}else{[int64]$_.Length} } }) | ConvertTo-Json -Compress`;
+        const ps = `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); @(Get-ChildItem -LiteralPath '${escaped}' -Force -ErrorAction Stop | Where-Object { $_.Name -notin '.git','.svn','.hg','CVS','.DS_Store','Thumbs.db' } | Select-Object -First 501 | ForEach-Object { @{ name=$_.Name; isDir=[bool]$_.PSIsContainer; size=if($_.PSIsContainer){0}else{[int64]$_.Length} } }) | ConvertTo-Json -Compress`;
         const res = await execCmd(machine, "powershell.exe", ["-NoProfile", "-Command", ps], undefined, 15);
         if (res.code !== 0) throw new Error(res.stderr.trim() || "Cannot list directory.");
         const parsed = JSON.parse(res.stdout.trim() || "[]") as unknown;
         rawEntries = (Array.isArray(parsed) ? parsed : [parsed]).filter(Boolean) as typeof rawEntries;
       } else {
-        const sh = 'case "$1" in "~") d="$HOME";; "~/"*) d="$HOME/${1#~/}";; *) d="$1";; esac; n=0; for p in "$d"/* "$d"/.[!.]* "$d"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then printf "d\\0000\\000%s\\000" "$name"; else sz=$(wc -c < "$p" 2>/dev/null || echo 0); printf "f\\000%s\\000%s\\000" "$sz" "$name"; fi; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$d"';
+        const sh = 'case "$1" in "~") d="$HOME";; "~/"*) d="$HOME/${1#~/}";; *) d="$1";; esac; n=0; for p in "$d"/* "$d"/.[!.]* "$d"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; case "$name" in .git|.svn|.hg|CVS|.DS_Store|Thumbs.db) continue;; esac; if [ -d "$p" ]; then printf "d\\0000\\000%s\\000" "$name"; else sz=$(wc -c < "$p" 2>/dev/null || echo 0); printf "f\\000%s\\000%s\\000" "$sz" "$name"; fi; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$d"';
         const res = await execCmd(machine, "sh", ["-c", sh, "files", targetDir], undefined, 15);
         if (res.code !== 0) throw new Error(res.stderr.trim() || "Cannot list directory.");
         const parts = res.stdout.split("\0");
@@ -485,26 +487,36 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         }
       }
 
-      const gitMarks = new Map<string, HerdrGitChangeStatus>();
-      const topRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 5).catch(() => null);
+      const shown = rawEntries.slice(0, 500).filter((e) => includeHidden || !e.name.startsWith("."));
+      let gitMarks = new Map<string, HerdrGitChangeStatus>();
+      const [topRes, ignoreRes] = await Promise.all([
+        execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 5).catch(() => null),
+        // VS Code greys out what .gitignore covers; exit 1 means nothing is ignored, 128 not a repo.
+        shown.length ? execCmd(machine, "git", [...GIT_READ_FLAGS, "-c", "core.quotePath=false", "check-ignore", "--", ...shown.map((e) => e.name)], targetDir, 5).catch(() => null) : null,
+      ]);
+      const ignored = new Set(ignoreRes?.code === 0 ? ignoreRes.stdout.split(/\r?\n/).filter(Boolean) : []);
       if (topRes?.code === 0) {
         const repoRoot = topRes.stdout.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-        const stRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"], repoRoot, 8).catch(() => null);
+        const stRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "status", "--porcelain=v1", "-z", "--untracked-files=all"], repoRoot, 8).catch(() => null);
         if (stRes?.code === 0) {
-          for (const rec of stRes.stdout.split("\0").filter(Boolean)) {
-            const xy = rec.slice(0, 2);
-            gitMarks.set(`${repoRoot}/${rec.slice(3)}`, xy === "??" ? "?" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : xy.includes("A") ? "A" : "M");
-          }
+          gitMarks = new Map([...treeStatusForChanges(parseGitPorcelainZ(stRes.stdout).changes)].map(([p, mark]) => [`${repoRoot}/${p}`, mark]));
         }
       }
 
       const normBase = resolvedCwd.replace(/\\/g, "/").replace(/\/+$/, "");
-      const entries: HerdrFileEntry[] = rawEntries.slice(0, 500).filter((e) => includeHidden || !e.name.startsWith("."))
+      const markKeys = [...gitMarks.keys()];
+      const entries: HerdrFileEntry[] = shown
         .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name))
         .map((e) => {
           const entryRel = rel ? `${rel}/${e.name}` : e.name;
-          const gitStatus = gitMarks.get(`${normBase}/${entryRel}`);
-          return { name: e.name, path: entryRel, isDir: e.isDir, hidden: e.name.startsWith("."), ...(e.size !== undefined ? { size: e.size } : {}), ...(gitStatus ? { gitStatus } : {}) };
+          const key = `${normBase}/${entryRel}`;
+          // A folder takes the mark of a change inside it, as VS Code's explorer colours the folder and puts a dot on it.
+          const inside = e.isDir ? markKeys.find((k) => k.startsWith(`${key}/`)) : undefined;
+          const gitStatus = gitMarks.get(key) ?? (inside ? gitMarks.get(inside) : undefined);
+          return {
+            name: e.name, path: entryRel, isDir: e.isDir, hidden: e.name.startsWith("."), ...(e.size !== undefined ? { size: e.size } : {}),
+            ...(gitStatus ? { gitStatus } : {}), ...(ignored.has(e.name) ? { ignored: true } : {}),
+          };
         });
       return { cwd: resolvedCwd, path: rel, entries, ...(rawEntries.length > 500 ? { truncated: true } : {}) };
     },
@@ -648,42 +660,19 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const topRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 8);
       if (topRes.code !== 0) return { isRepo: false, changes: [] };
       const root = topRes.stdout.trim();
-      const [symRes, commonRes, countsRes, statusRes, headRes] = await Promise.all([
+      const [symRes, commonRes, countsRes, statusRes] = await Promise.all([
         execCmd(machine, "git", [...GIT_READ_FLAGS, "symbolic-ref", "-q", "HEAD"], root, 8),
         execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--path-format=absolute", "--git-common-dir"], root, 8),
         execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"], root, 8),
-        execCmd(machine, "git", [...GIT_READ_FLAGS, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"], root, 15),
-        execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--verify", "HEAD"], root, 6),
+        execCmd(machine, "git", [...GIT_READ_FLAGS, "status", "--porcelain=v1", "-z", "--untracked-files=all"], root, 15),
       ]);
       const detached = symRes.code !== 0, branch = detached ? "detached" : symRes.stdout.trim().replace(/^refs\/heads\//, "");
       const normTop = root.replace(/\\/g, "/").replace(/\/+$/, ""), normCommon = commonRes.stdout.trim().replace(/\\/g, "/").replace(/\/+$/, "");
       const [ahead, behind] = countsRes.code === 0 ? countsRes.stdout.trim().split(/\s+/).map((n) => Number(n) || 0) : [0, 0];
-      const rawRecords = statusRes.code === 0 ? statusRes.stdout.split("\0").filter(Boolean) : [], shown = rawRecords.slice(0, 1000);
-      const stats = new Map<string, { additions: number; deletions: number; binary: boolean }>();
-      if (shown.some((r) => !r.startsWith("??"))) {
-        const diffRuns = headRes.code === 0
-          ? [await execCmd(machine, "git", [...GIT_READ_FLAGS, "diff", "HEAD", "--numstat", "-z", "--no-renames"], root, 12)]
-          : [await execCmd(machine, "git", [...GIT_READ_FLAGS, "diff", "--cached", "--numstat", "-z", "--no-renames"], root, 12), await execCmd(machine, "git", [...GIT_READ_FLAGS, "diff", "--numstat", "-z", "--no-renames"], root, 12)];
-        for (const run of diffRuns) {
-          if (run.code !== 0) continue;
-          for (const rec of run.stdout.split("\0").filter(Boolean)) {
-            const [a, d, ...rest] = rec.split("\t");
-            if (!rest.length) continue;
-            const file = rest.join("\t"), prev = stats.get(file) ?? { additions: 0, deletions: 0, binary: false };
-            stats.set(file, { additions: prev.additions + (Number(a) || 0), deletions: prev.deletions + (Number(d) || 0), binary: prev.binary || a === "-" });
-          }
-        }
-      }
-      const changes: HerdrGitChange[] = shown.map((rec) => {
-        const xy = rec.slice(0, 2), filePath = rec.slice(3), untracked = xy === "??";
-        const conflict = xy.includes("U") || xy === "AA" || xy === "DD";
-        const status: HerdrGitChangeStatus = untracked ? "?" : conflict ? "U" : xy.includes("D") ? "D" : xy.includes("A") ? "A" : "M";
-        const st = stats.get(filePath) ?? { additions: 0, deletions: 0, binary: false };
-        return { path: filePath, status, staged: xy[0] !== " " && xy[0] !== "?", untracked, additions: st.additions, deletions: st.deletions, ...(st.binary ? { binary: true } : {}) };
-      });
+      const { changes, truncated } = statusRes.code === 0 ? parseGitPorcelainZ(statusRes.stdout, 1000) : { changes: [], truncated: false };
       return {
         isRepo: true, root, branch, detached, linkedWorktree: Boolean(normCommon && normCommon !== `${normTop}/.git`),
-        ahead: ahead ?? 0, behind: behind ?? 0, changes, ...(rawRecords.length > 1000 ? { truncated: true } : {}),
+        ahead: ahead ?? 0, behind: behind ?? 0, changes, ...(truncated ? { truncated: true } : {}),
       };
     },
 
@@ -702,8 +691,10 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         const diff = additions > 0 ? [`--- /dev/null`, `+++ b/${filePath}`, `@@ -0,0 +1,${additions} @@`, ...lines.map((l) => `+${l}`)].join("\n") : "";
         return { path: filePath, diff, additions, deletions: 0, binary: false, truncated: preview.truncated };
       }
-      const headCheck = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--verify", "HEAD"], root, 6);
-      const diffArgs = [...GIT_READ_FLAGS, "diff", ...(headCheck.code === 0 ? ["HEAD"] : ["--cached"]), "--no-ext-diff", "--no-textconv", "--no-color", "--", filePath];
+      const base = options.group === "index" ? ["--cached"]
+        : options.group ? []
+        : (await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--verify", "HEAD"], root, 6)).code === 0 ? ["HEAD"] : ["--cached"];
+      const diffArgs = [...GIT_READ_FLAGS, "diff", ...base, "--no-ext-diff", "--no-textconv", "--no-color", "--", filePath];
       const rawDiff = (await execCmd(machine, "git", diffArgs, root, 15)).stdout;
       if (/^Binary files .* differ$/m.test(rawDiff)) return { path: filePath, diff: "Binary file changed", additions: 0, deletions: 0, binary: true, truncated: false };
       const rawBytes = Buffer.byteLength(rawDiff, "utf8"), truncated = rawBytes > MAX_PREVIEW_BYTES;

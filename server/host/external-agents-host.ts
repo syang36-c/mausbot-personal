@@ -13,11 +13,11 @@ import {
   type ExternalAgentSeenRequest, type ExternalAgentSendRequest, type ExternalAgentSendResult,
   type ExternalAgentsListResponse, type ExternalAgentSpawnRequest, type ExternalAgentSpawnResult,
   type ExternalAgentTemplateInfo, type ExternalAgentTargetBinding, type ExternalAgentUpdatedEvent,
-  type ExternalDesktopProvidersConfig,
+  type ExternalDesktopProvidersConfig, type AgySwarmSnapshot,
 } from "../../shared/external-agents.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
-import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter } from "./adapters/agy-desktop.ts";
+import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyListResult } from "./adapters/agy-desktop.ts";
 import {
   CLAUDE_STANDALONE_PREFIX, CODEX_STANDALONE_PREFIX,
   createClaudeCodexSessionsAdapter, type ClaudeCodexSessionsAdapter,
@@ -136,7 +136,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   let agyPollTimer: ReturnType<typeof setTimeout> | null = null;
   let seenFlushTimer: ReturnType<typeof setTimeout> | null = null;
   let pollInFlight: Promise<boolean> | null = null;
-  let inFlightAgyFetch: Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> | null = null;
+  let inFlightAgyFetch: Promise<AgyListResult> | null = null;
   let lastAgyActive = false;
 
   const loadSeenStoreFromDisk = (): Record<string, PersistedSeenEntry> => {
@@ -166,11 +166,11 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     seenFlushTimer.unref?.();
   };
 
-  const fetchAgySingleFlight = (): Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> => {
+  const fetchAgySingleFlight = (): Promise<AgyListResult> => {
     if (inFlightAgyFetch) return inFlightAgyFetch;
     inFlightAgyFetch = agy
       .listAgents()
-      .catch(() => ({ connected: false, agents: [] as ExternalAgentRecord[] }))
+      .catch((): AgyListResult => ({ connected: false, agents: [], projects: [] }))
       .finally(() => {
         inFlightAgyFetch = null;
       });
@@ -475,7 +475,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       if (item.sessionId) excludeSessionIds.add(item.sessionId);
     }
 
-    const fetchAgy = async (): Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> => {
+    const fetchAgy = async (): Promise<AgyListResult> => {
       if (providers.agyDesktop) {
         return fetchAgySingleFlight();
       }
@@ -487,7 +487,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         const conv = await agy.getConversation(target).catch(() => null);
         if (conv && !adoptedAgy.some((a) => a.id === conv.id)) adoptedAgy.push(conv);
       }
-      return { connected: false, agents: adoptedAgy };
+      return { connected: false, agents: adoptedAgy, projects: [] };
     };
 
     const [agyResult, standalone] = await Promise.all([
@@ -512,9 +512,15 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
 
     return {
       agents: merged,
+      agyProjects: agyResult.projects.map(({ id, name, cwd }) => ({ id, name, ...(cwd ? { cwd } : {}) })),
       herdrConnected: herdr.isConnected(),
       agyConnected: agyResult.connected,
     };
+  };
+
+  const readSwarm = async (id: string): Promise<AgySwarmSnapshot | null> => {
+    if (!enabled || !id.startsWith(AGY_AGENT_ID_PREFIX)) return null;
+    return agy.readSwarm(id).catch(() => null);
   };
 
   const readDetail = async (id: string): Promise<ExternalAgentDetail | null> => {
@@ -848,6 +854,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     },
     list,
     readDetail,
+    readSwarm,
     getProviders,
     updateProviders,
     pasteImage,

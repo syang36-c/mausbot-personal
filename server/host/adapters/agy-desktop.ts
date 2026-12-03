@@ -15,6 +15,7 @@ import type {
   ExternalAgentSendResult,
   ExternalAgentSpawnResult,
   ExternalAgentStep,
+  AgySwarmSnapshot,
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath } from "../../harness/wsl-launch.ts";
 import {
@@ -29,6 +30,7 @@ import {
   unwrapAgyArgValue,
   type AgyTranscriptTailSignals,
 } from "./agy-transcript.ts";
+import { readAgySwarm } from "./agy-swarm.ts";
 
 export {
   cleanHarnessStepText,
@@ -79,9 +81,12 @@ export interface AgyDesktopAdapterDeps {
   execFileImpl?: (file: string, args: readonly string[], options: { timeout?: number; env?: NodeJS.ProcessEnv }) => Promise<{ stdout: string; stderr: string }>;
 }
 
+export interface AgyListResult { connected: boolean; agents: ExternalAgentRecord[]; projects: AgyProjectMeta[] }
+
 export interface AgyDesktopAdapter {
   discoverHub(forceRefresh?: boolean): Promise<AgyHubDaemonInfo | null>;
-  listAgents(options?: { pageSize?: number; includeArchived?: boolean }): Promise<{ connected: boolean; agents: ExternalAgentRecord[] }>;
+  listAgents(options?: { pageSize?: number; includeArchived?: boolean }): Promise<AgyListResult>;
+  readSwarm(idOrConvId: string): Promise<AgySwarmSnapshot | null>;
   getConversation(idOrConvId: string): Promise<ExternalAgentRecord | null>;
   getDetail(idOrConvId: string): Promise<ExternalAgentDetail | null>;
   readSteps(idOrConvId: string, source?: "desktop" | "wsl-cli"): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number }>;
@@ -144,6 +149,20 @@ export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platf
   };
 }
 
+/**
+ * Best-effort mirror of Antigravity 2.37's own sidebar: it lists only root conversations (a subagent or a
+ * tool-started run has another rootConversationId), and observed on its sidebar it leaves out root runs that
+ * never got a title. A running untitled run is kept so a just-started conversation shows before its title lands.
+ */
+export function isAgySidebarConversationCandidate(conv: AgyConversationWire): boolean {
+  const parent = conv.metadata?.parentConversationId?.trim();
+  if (parent && parent !== conv.id) return false;
+  const root = conv.metadata?.rootConversationId?.trim();
+  if (root && root !== conv.id) return false;
+  if (conv.annotations?.title?.trim()) return true;
+  return conv.state?.runState === "RUN_STATE_RUNNING" || conv.state?.runState === "RUN_STATE_CANCELLING";
+}
+
 function mapRunStateToAttention(runState: string | undefined): ExternalAgentAttention {
   if (runState === "RUN_STATE_RUNNING" || runState === "RUN_STATE_CANCELLING") return "working";
   if (runState === "RUN_STATE_WAITING_FOR_USER" || runState === "RUN_STATE_BLOCKED") return "blocked";
@@ -160,6 +179,7 @@ export function toAgyAgentRecord(
     activeSubagentSummary?: string;
     tailSignals?: AgyTranscriptTailSignals | null;
     lastUserViewMs?: number;
+    hasSwarm?: boolean;
   },
 ): ExternalAgentRecord {
   const runState = extra?.overrideRunState ?? conv.state?.runState;
@@ -218,6 +238,8 @@ export function toAgyAgentRecord(
     cwd: extra?.projectMeta?.cwd,
     workspace: projectName,
     space: projectName,
+    ...(extra?.projectMeta ? { projectId: extra.projectMeta.id } : {}),
+    ...(extra?.hasSwarm ? { hasSwarm: true } : {}),
     sessionId: conv.id,
     ...(turn !== undefined ? { turn } : {}),
     ...(unreadDone !== undefined ? { unreadDone } : {}),
@@ -261,11 +283,12 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     maxMtimeMs: number;
     result: { runningIds: string[]; latestUpdateTime?: string; activeSummary?: string };
   }>();
-  const listCache = new Map<string, { expiresAt: number; value: { connected: boolean; agents: ExternalAgentRecord[] } }>();
-  const inFlightList = new Map<string, Promise<{ connected: boolean; agents: ExternalAgentRecord[] }>>();
+  const listCache = new Map<string, { expiresAt: number; value: AgyListResult }>();
+  const inFlightList = new Map<string, Promise<AgyListResult>>();
   const convCache = new Map<string, { expiresAt: number; value: ExternalAgentRecord | null }>();
   const inFlightConv = new Map<string, Promise<ExternalAgentRecord | null>>();
 
+  const LIST_PAGE_SIZE = 200;
   const LIST_CACHE_TTL_MS = 3_000;
   const CONV_CACHE_TTL_MS = 2_500;
   const HUB_REPROBE_TTL_MS = 15_000;
@@ -633,6 +656,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     return toAgyAgentRecord(conv, {
       tokensUsed,
       projectMeta,
+      hasSwarm: safeMtimeMs(join(agyDataDir, "brain", conv.id, ".system_generated", "swarm", "members.json")) > 0,
       ...(hasRunningDescendants ? { overrideRunState: "RUN_STATE_RUNNING", activeSubagentSummary: descendants.activeSummary } : {}),
       ...(effectiveUpdateTime ? { overrideUpdateTime: effectiveUpdateTime } : {}),
       tailSignals,
@@ -640,25 +664,38 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     });
   }
 
+  async function listProjects(): Promise<AgyProjectMeta[]> {
+    if (!projectsDir) return [];
+    let names: string[];
+    try { names = await readdir(projectsDir); } catch { return []; }
+    const metas = await Promise.all(
+      names.filter((name) => name.endsWith(".json")).map((name) => resolveProjectMeta(name.slice(0, -5))),
+    );
+    return metas.filter((meta): meta is AgyProjectMeta => meta !== null);
+  }
+
   async function listAgents(
     options: { pageSize?: number; includeArchived?: boolean } = {},
-  ): Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> {
-    const cacheKey = `${options.pageSize ?? 30}:${options.includeArchived ? 1 : 0}`;
+  ): Promise<AgyListResult> {
+    const cacheKey = `${options.pageSize ?? LIST_PAGE_SIZE}:${options.includeArchived ? 1 : 0}`;
     const now = Date.now();
     const hit = listCache.get(cacheKey);
     if (hit && now < hit.expiresAt) return hit.value;
     const pending = inFlightList.get(cacheKey);
     if (pending) return pending;
 
-    const task = (async (): Promise<{ connected: boolean; agents: ExternalAgentRecord[] }> => {
+    const task = (async (): Promise<AgyListResult> => {
       try {
         return await withLiveHub(async (hub) => {
-          const data = await connectPost<{ conversations?: AgyConversationWire[] }>(
-            hub,
-            "product.v1.ConversationService/ListConversations",
-            { pageSize: options.pageSize ?? 30, includeArchived: options.includeArchived ?? false },
-          );
-          const conversations = data.conversations ?? [];
+          const [data, projects] = await Promise.all([
+            connectPost<{ conversations?: AgyConversationWire[] }>(
+              hub,
+              "product.v1.ConversationService/ListConversations",
+              { pageSize: options.pageSize ?? LIST_PAGE_SIZE, includeArchived: options.includeArchived ?? false },
+            ),
+            listProjects(),
+          ]);
+          const conversations = (data.conversations ?? []).filter(isAgySidebarConversationCandidate);
           const checkNow = Date.now();
           const warmCandidates: Array<{ id: string; mtimeMs: number }> = [];
           for (const conv of conversations) {
@@ -678,14 +715,14 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
             const cached = transcriptCache.get(cachedPath);
             agents.push(await hydrateConversationRecord(hub, conv, cached?.tokensUsed, false, false));
           }
-          const value = { connected: true, agents };
+          const value = { connected: true, agents, projects };
           listCache.set(cacheKey, { expiresAt: Date.now() + LIST_CACHE_TTL_MS, value });
           return value;
         });
       } catch {
         cachedHub = null;
         cachedHubVerifiedAt = 0;
-        return { connected: false, agents: [] };
+        return { connected: false, agents: [], projects: [] };
       }
     })();
 
@@ -787,5 +824,9 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     await directDispatcher.close().catch(() => {});
   }
 
-  return { discoverHub, listAgents, getConversation, getDetail, readSteps, correlateWslCliSession, createConversation, sendMessage, interrupt, invalidateCache, close };
+  async function readSwarm(idOrConvId: string): Promise<AgySwarmSnapshot | null> {
+    return readAgySwarm(agyDataDir, stripAgyPrefix(idOrConvId));
+  }
+
+  return { discoverHub, listAgents, readSwarm, getConversation, getDetail, readSteps, correlateWslCliSession, createConversation, sendMessage, interrupt, invalidateCache, close };
 }

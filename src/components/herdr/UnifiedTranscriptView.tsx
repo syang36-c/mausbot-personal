@@ -283,22 +283,29 @@ function formatStepClock(timestamp: string | undefined): string | null {
   return Number.isFinite(ms) ? formatTime(ms) : null;
 }
 
+const SWARM_STEP_LABELS = new Set(["swarm", "swarm_wait", "post_message", "read_board"].map((name) => FRIENDLY_TOOL_NAMES[name]));
+
 function ActivityDisclosure({
   block,
   defaultOpen = false,
   live = false,
+  onOpenSwarm,
 }: {
   block: Extract<UnifiedTranscriptBlock, { kind: "activity_group" }>;
   defaultOpen?: boolean;
   live?: boolean;
+  onOpenSwarm?: () => void;
 }) {
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? defaultOpen;
   const panelId = useId();
   const wsCtx = useWorkspaceFileContext();
 
+  const swarmActivity = Boolean(onOpenSwarm) && block.steps.some((step) => SWARM_STEP_LABELS.has(step.label));
+
   return (
     <div className="my-0.5 flex w-full flex-col items-start">
+      <div className="flex max-w-full items-center gap-1.5">
       <button
         type="button"
         aria-expanded={open}
@@ -322,6 +329,16 @@ function ActivityDisclosure({
           {block.toolsLabel ? ` · ${block.toolsLabel}` : ""}
         </span>
       </button>
+      {swarmActivity && (
+        <button
+          type="button"
+          onClick={onOpenSwarm}
+          className="inline-flex h-7.5 shrink-0 items-center rounded-full border border-hairline/70 px-2.5 text-[12.5px] leading-4 text-ink-secondary transition-colors hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          打开蜂群
+        </button>
+      )}
+      </div>
       <div
         id={panelId}
         hidden={!open}
@@ -438,13 +455,15 @@ export interface UnifiedTranscriptViewProps {
   onSendKeys?: (keys: string[]) => Promise<void> | void;
   onInterrupt?: () => Promise<void> | void;
   onSwitchToTerminal?: () => void;
+  /** Set when the conversation coordinates an Antigravity swarm: its swarm steps offer to open the swarm view. */
+  onOpenSwarm?: () => void;
   hideComposer?: boolean;
   className?: string;
 }
 
 export function UnifiedTranscriptView({
   agent, steps, screenText, error, busyAction = null, bubbleColor = "chrome",
-  onSendMessage, onSendKeys, onInterrupt, onSwitchToTerminal, hideComposer = false, className,
+  onSendMessage, onSendKeys, onInterrupt, onSwitchToTerminal, onOpenSwarm, hideComposer = false, className,
 }: UnifiedTranscriptViewProps) {
   const advanced = useAdvancedMode();
   const colorBubbles = useColorUserBubbles();
@@ -570,7 +589,7 @@ export function UnifiedTranscriptView({
             blocks.map((block, idx) => {
               if (block.kind === "user") return <UserMessageRow key={`u-${block.index}`} block={block} join={joins[idx] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;
               if (block.kind === "assistant") return <AssistantMessageRow key={`a-${block.index}`} block={block} />;
-              return <ActivityDisclosure key={`g-${block.startIndex}`} block={block} defaultOpen={false} live={idx === blocks.length - 1 && agent.attention === "working"} />;
+              return <ActivityDisclosure key={`g-${block.startIndex}`} block={block} defaultOpen={false} live={idx === blocks.length - 1 && agent.attention === "working"} onOpenSwarm={onOpenSwarm} />;
             })
           ) : (
             <div className="my-12 text-center text-[13px] leading-[18px] text-ink-tertiary">{t("externalAgents.noSteps")}</div>

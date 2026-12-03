@@ -248,7 +248,8 @@ describe("createHerdrWorkspaceHost", () => {
             if (argv.includes("symbolic-ref")) return { code: 0, stdout: b64("refs/heads/main\n"), stderr: "" } as T;
             if (argv.includes("rev-list")) return { code: 0, stdout: b64("1\t0\n"), stderr: "" } as T;
             if (argv.includes("--verify")) return { code: 0, stdout: b64("abc123\n"), stderr: "" } as T;
-            if (argv.includes("status")) return { code: 0, stdout: b64(" M README.md\0?? notes.txt\0"), stderr: "" } as T;
+            if (argv.includes("status")) return { code: 0, stdout: b64(" M README.md\0?? notes.txt\0?? src/new.ts\0"), stderr: "" } as T;
+            if (argv.includes("check-ignore")) return { code: 0, stdout: b64(".env\n"), stderr: "" } as T;
             if (argv.includes("--numstat")) return { code: 0, stdout: b64("5\t2\tREADME.md\0"), stderr: "" } as T;
             if (argv.includes("ls-files")) {
               const target = argv.at(-1);
@@ -265,9 +266,11 @@ describe("createHerdrWorkspaceHost", () => {
 
     const dirHiddenExcluded = await host.listDirectory({ machine: "wsl", cwd: "/repo", includeHidden: false });
     expect(dirHiddenExcluded.entries).toEqual([
-      { name: "src", path: "src", isDir: true, hidden: false },
+      { name: "src", path: "src", isDir: true, hidden: false, gitStatus: "U" },
       { name: "README.md", path: "README.md", isDir: false, hidden: false, size: 42, gitStatus: "M" },
     ]);
+    const dirWithHidden = await host.listDirectory({ machine: "wsl", cwd: "/repo", includeHidden: true });
+    expect(dirWithHidden.entries.find((e) => e.name === ".env")).toEqual({ name: ".env", path: ".env", isDir: false, hidden: true, size: 12, ignored: true });
 
     const fileRes = await host.readFileContent({ machine: "wsl", cwd: "/repo", path: "src/index.ts" });
     expect(fileRes.binary).toBe(false);
@@ -282,8 +285,9 @@ describe("createHerdrWorkspaceHost", () => {
       behind: 0,
     });
     expect(status.changes).toEqual([
-      { path: "README.md", status: "M", staged: false, untracked: false, additions: 5, deletions: 2 },
-      { path: "notes.txt", status: "?", staged: false, untracked: true, additions: 0, deletions: 0 },
+      { path: "README.md", group: "workingTree", status: "M" },
+      { path: "notes.txt", group: "workingTree", status: "U" },
+      { path: "src/new.ts", group: "workingTree", status: "U" },
     ]);
 
     const trackedDiff = await host.getGitDiff({ machine: "wsl", cwd: "/repo", path: "README.md" });

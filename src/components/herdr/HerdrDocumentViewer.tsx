@@ -7,7 +7,7 @@ import { useCopyFeedback } from "@/lib/copy-text";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/api";
 import type {
-  HerdrFileContentResponse, HerdrGitChangeStatus, HerdrGitDiffResponse,
+  HerdrFileContentResponse, HerdrGitChangeGroup, HerdrGitChangeStatus, HerdrGitDiffResponse,
 } from "../../../shared/herdr-workspace-types";
 import {
   buildRawFileUrl,
@@ -27,8 +27,7 @@ export interface WorkspaceDocItem {
   cwd: string;
   machine?: string;
   status?: HerdrGitChangeStatus;
-  additions?: number;
-  deletions?: number;
+  group?: HerdrGitChangeGroup;
 }
 
 export type MarkdownDocViewMode = "rendered" | "source";
@@ -134,6 +133,7 @@ export function HerdrDocumentViewer({
         cwd: doc.cwd,
         path: doc.path,
         ...(doc.machine ? { machine: doc.machine } : {}),
+        ...(doc.kind === "diff" && doc.group ? { group: doc.group } : {}),
       });
 
       if (doc.kind === "file") {
@@ -222,8 +222,8 @@ export function HerdrDocumentViewer({
     [doc.kind, isUnhandledBinary, content],
   );
 
-  const additions = payload?.additions ?? doc.additions ?? diffRows.filter((r) => r.kind === "add").length;
-  const deletions = payload?.deletions ?? doc.deletions ?? diffRows.filter((r) => r.kind === "del").length;
+  const additions = payload?.additions ?? diffRows.filter((r) => r.kind === "add").length;
+  const deletions = payload?.deletions ?? diffRows.filter((r) => r.kind === "del").length;
   const lineCount = sourceLines.length;
   const sizeBadge = formatByteSize(payload?.size);
 

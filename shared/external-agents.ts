@@ -57,6 +57,10 @@ export interface ExternalAgentRecord {
   terminalId?: string;
   sessionId?: string;
   space?: string;
+  /** Antigravity project the conversation belongs to. */
+  projectId?: string;
+  /** The Antigravity conversation coordinates a swarm; `/api/external-agents/:id/swarm` reads it. */
+  hasSwarm?: boolean;
   tab?: string;
   cols?: number;
   rows?: number;
@@ -82,10 +86,58 @@ export interface ExternalAgentDetail {
   steps?: ExternalAgentStep[];
 }
 
+/** An Antigravity project, listed even when it has no conversations, as Antigravity's own sidebar does. */
+export interface ExternalAgentProject {
+  id: string;
+  name: string;
+  cwd?: string;
+}
+
 export interface ExternalAgentsListResponse {
   agents: ExternalAgentRecord[];
+  agyProjects?: ExternalAgentProject[];
   herdrConnected?: boolean;
   agyConnected?: boolean;
+}
+
+export type AgySwarmMemberPhase = "running" | "killed" | "other";
+
+export interface AgySwarmMember {
+  name: string;
+  /** `monitor` is the member Antigravity's swarm starts to watch the others; it counts toward no thread. */
+  role: "coordinator" | "worker" | "monitor";
+  phase: AgySwarmMemberPhase;
+  /** The member posted `[done]` on the board. */
+  done: boolean;
+  conversationId?: string;
+  task?: string;
+  model?: string;
+  addedBy?: string;
+}
+
+export interface AgySwarmThread {
+  id: string;
+  title: string;
+  goal?: string;
+  members: string[];
+}
+
+export interface AgySwarmBoardEntry {
+  seq: number;
+  agent: string;
+  text: string;
+  time?: string;
+}
+
+/** A swarm as Antigravity keeps it beside its coordinator conversation. */
+export interface AgySwarmSnapshot {
+  title: string;
+  goal?: { title?: string; line?: string };
+  members: AgySwarmMember[];
+  threads: AgySwarmThread[];
+  /** The newest board entries, oldest first. */
+  board: AgySwarmBoardEntry[];
+  boardTotal: number;
 }
 
 export interface ExternalAgentSendRequest {

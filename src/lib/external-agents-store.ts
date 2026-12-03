@@ -6,7 +6,7 @@ import {
   cleanExternalAgentSpace, cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
   extractExternalAgentFolder, isLiveExternalAgent,
   type ExternalAgentAttention, type ExternalAgentMachineInfo, type ExternalAgentRecord,
-  type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
+  type ExternalAgentProject, type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
   type ExternalDesktopProvidersConfig,
 } from "../../shared/external-agents";
 import { collectHerdrLeafPanes, type HerdrSpace, type HerdrWorkspaceSnapshot } from "../../shared/herdr-workspace-types";
@@ -191,9 +191,6 @@ export function resolveSpaceForAgent(
   return undefined;
 }
 
-/**
- * Filters workspace sidebar agents to ONLY un-deleted workspace terminals + actively running/blocked desktop/CLI sessions.
- */
 const TOMBSTONE_TTL_MS = 15_000;
 const recentlyClosedAgentIds = new Map<string, number>();
 
@@ -209,10 +206,13 @@ export function isExternalAgentTombstoned(agentId: string, nowMs = Date.now()): 
 
 export function clearExternalAgentTombstonesForTests(): void { recentlyClosedAgentIds.clear(); }
 
+/**
+ * The workspace tab's Agents: anything running or waiting, plus the terminals MausBot opened in a Space,
+ * which are the only rows that stay listed once they go quiet.
+ */
 export function filterWorkspaceSidebarAgents(
   agents: readonly ExternalAgentRecord[],
   spaces: readonly HerdrSpace[],
-  selectedAgentId?: string | null,
 ): ExternalAgentRecord[] {
   const nowMs = Date.now();
   const mountedAgentIds = new Set<string>();
@@ -229,23 +229,9 @@ export function filterWorkspaceSidebarAgents(
   return agents.filter((agent) => {
     if (isExternalAgentTombstoned(agent.id, nowMs)) return false;
     if (agent.attention === "finished") return false;
-    if (agent.source === "herdr") {
-      const isMounted =
-        spaces.length === 0 ||
-        mountedAgentIds.has(agent.id) ||
-        (Boolean(agent.terminalId) && mountedTerminalIds.has(agent.terminalId!));
-      return (
-        isMounted ||
-        agent.attention === "working" ||
-        agent.attention === "blocked"
-      );
-    }
-    return (
-      agent.attention === "working" ||
-      agent.attention === "blocked" ||
-      agent.attention === "done" ||
-      Boolean(agent.unreadDone) ||
-      agent.id === selectedAgentId
+    if (agent.attention === "working" || agent.attention === "blocked") return true;
+    return agent.source === "herdr" && (
+      mountedAgentIds.has(agent.id) || (Boolean(agent.terminalId) && mountedTerminalIds.has(agent.terminalId!))
     );
   });
 }
@@ -616,12 +602,12 @@ export function resolveStoreFallbackPollMs(sseConnected: boolean): number {
 }
 
 interface Snapshot {
-  agents: ExternalAgentRecord[]; spaces: HerdrSpace[]; machines: ExternalAgentMachineInfo[];
+  agents: ExternalAgentRecord[]; agyProjects: ExternalAgentProject[]; spaces: HerdrSpace[]; machines: ExternalAgentMachineInfo[];
   providers: ExternalDesktopProvidersConfig;
   herdrConnected: boolean; agyConnected: boolean; available: boolean; loading: boolean;
 }
 let snapshot: Snapshot = {
-  agents: [], spaces: [], machines: [], providers: { ...DEFAULT_EXTERNAL_DESKTOP_PROVIDERS },
+  agents: [], agyProjects: [], spaces: [], machines: [], providers: { ...DEFAULT_EXTERNAL_DESKTOP_PROVIDERS },
   herdrConnected: false, agyConnected: false, available: false, loading: true,
 };
 
@@ -765,7 +751,7 @@ async function fetchSnapshot(): Promise<void> {
         const available = res.agents.length > 0 || Boolean(res.herdrConnected) || Boolean(res.agyConnected) || snapshot.spaces.length > 0;
         const filteredAgents = res.agents.filter((a) => !isExternalAgentTombstoned(a.id));
         syncInitialDockTabFromAgents(filteredAgents);
-        snapshot = { ...snapshot, agents: filteredAgents, herdrConnected: Boolean(res.herdrConnected), agyConnected: Boolean(res.agyConnected), available, loading: false };
+        snapshot = { ...snapshot, agents: filteredAgents, agyProjects: res.agyProjects ?? [], herdrConnected: Boolean(res.herdrConnected), agyConnected: Boolean(res.agyConnected), available, loading: false };
         notify();
         if (available || sidebarWorkspaceMode === "workspace") void refreshWorkspaceSpaces();
       } else if (snapshot.loading) {

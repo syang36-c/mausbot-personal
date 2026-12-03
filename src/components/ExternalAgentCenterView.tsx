@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Check, FolderTree, GitBranch, Menu, MessageSquarePlus, RefreshCw, X } from "lucide-react";
+import { AlertCircle, Check, FolderTree, GitBranch, Menu, MessageSquarePlus, Network, RefreshCw, X } from "lucide-react";
 import { AgentBrandIcon, AgentStatusRing, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
+import { AgySwarmPanel } from "@/components/herdr/AgySwarmPanel";
 import { HerdrDocumentViewer, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { HerdrSplitStage } from "@/components/herdr/HerdrSplitStage";
@@ -75,7 +76,12 @@ export function ExternalAgentCenterView({
     return null;
   }, [spaceId, agentId, spaces, agentsById]);
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null);
-  const [inspectorMode, setInspectorMode] = useState<HerdrInspectorMode | null>(null);
+  const [inspectorMode, setInspectorModeState] = useState<HerdrInspectorMode | null>(null);
+  const [swarmOpen, setSwarmOpen] = useState(false);
+  const setInspectorMode = useCallback((next: HerdrInspectorMode | null | ((m: HerdrInspectorMode | null) => HerdrInspectorMode | null)) => {
+    setInspectorModeState(next);
+    setSwarmOpen(false);
+  }, []);
   const [openDocs, setOpenDocs] = useState<WorkspaceDocItem[]>([]);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
   const [splitDocBeside, setSplitDocBeside] = useState(false);
@@ -190,8 +196,9 @@ export function ExternalAgentCenterView({
   const handleOpenDiffDoc = useCallback(
     (change: HerdrGitChange) => {
       if (!effectiveCwd) return;
-      const id = `diff:${effectiveMachine}:${effectiveCwd}:${change.path}`;
-      const title = change.path.split(/[\\/]/).pop() || change.path;
+      const id = `diff:${change.group}:${effectiveMachine}:${effectiveCwd}:${change.path}`;
+      const name = change.path.split(/[\\/]/).pop() || change.path;
+      const title = change.group === "index" ? `${name} (索引)` : change.group === "workingTree" ? `${name} (工作树)` : name;
       setOpenDocs((prev) => {
         const nextItem: WorkspaceDocItem = {
           id,
@@ -201,8 +208,7 @@ export function ExternalAgentCenterView({
           cwd: effectiveCwd,
           machine: effectiveMachine,
           status: change.status,
-          additions: change.additions,
-          deletions: change.deletions,
+          group: change.group,
         };
         const idx = prev.findIndex((d) => d.id === id);
         return idx === -1 ? [...prev, nextItem] : prev.map((d, i) => (i === idx ? nextItem : d));
@@ -789,7 +795,7 @@ export function ExternalAgentCenterView({
               spaceName={activeSpace?.name}
               machine={effectiveMachine}
               activeFilePath={activeDoc?.kind === "file" ? activeDoc.path : null}
-              activeDiffPath={activeDoc?.kind === "diff" ? activeDoc.path : null}
+              activeDiffKey={activeDoc?.kind === "diff" ? `${activeDoc.group}:${activeDoc.path}` : null}
               onOpenFile={handleOpenFileDoc}
               onOpenDiff={handleOpenDiffDoc}
               onModeChange={setInspectorMode}
@@ -877,6 +883,13 @@ export function ExternalAgentCenterView({
             </>
           )}
 
+          {activeAgent.hasSwarm && (
+            <button type="button" aria-pressed={swarmOpen} onClick={() => { setInspectorModeState(null); setSwarmOpen((v) => !v); }} className={cn("flex h-7.5 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors", swarmOpen ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink")}>
+              <Network size={13} aria-hidden="true" />
+              <span className="hidden sm:inline">蜂群</span>
+            </button>
+          )}
+
           <button type="button" disabled={adopting} onClick={() => void handleAdopt()} className="flex h-7.5 items-center gap-1.5 rounded-lg border border-hairline bg-card px-2.5 text-[12px] font-medium text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50">
             {adoptedFlash ? <Check size={13} aria-hidden="true" /> : <MessageSquarePlus size={13} aria-hidden="true" />}
             <span>{adoptedFlash ? t("externalAgents.openedInChat") : t("externalAgents.openInChat")}</span>
@@ -896,6 +909,7 @@ export function ExternalAgentCenterView({
             onSendMessage={(text, opts) => handleSendMessage(activeAgent.id, text, opts)}
             onSendKeys={(keys) => handleSendKeys(activeAgent.id, keys)}
             onInterrupt={() => handleInterrupt(activeAgent.id)}
+            {...(activeAgent.hasSwarm ? { onOpenSwarm: () => { setInspectorModeState(null); setSwarmOpen(true); } } : {})}
             className="min-h-0 flex-1"
           />
         </div>
@@ -910,10 +924,14 @@ export function ExternalAgentCenterView({
           <HerdrSideInspector
             mode={inspectorMode} cwd={effectiveCwd} spaceName={display.title} machine={effectiveMachine}
             activeFilePath={activeDoc?.kind === "file" ? activeDoc.path : null}
-            activeDiffPath={activeDoc?.kind === "diff" ? activeDoc.path : null}
+            activeDiffKey={activeDoc?.kind === "diff" ? `${activeDoc.group}:${activeDoc.path}` : null}
             onOpenFile={handleOpenFileDoc} onOpenDiff={handleOpenDiffDoc}
             onModeChange={setInspectorMode} onClose={() => setInspectorMode(null)} onCreateWorktree={handleCreateWorktree}
           />
+        )}
+
+        {swarmOpen && activeAgent.hasSwarm && (
+          <AgySwarmPanel agentId={activeAgent.id} live={activeAgent.attention === "working"} onClose={() => setSwarmOpen(false)} />
         )}
       </div>
     </main>

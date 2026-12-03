@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { AgentBrandIcon, AgentStatusRing } from "@/components/herdr/AgentBrandIcon";
 import {
+  groupAgyConversationsByProject,
   groupSessionsByProjectFolder,
   type ProjectSessionFolderGroup,
 } from "@/components/herdr/ExternalSessionsSideDock";
@@ -36,7 +37,7 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import type { ExternalAgentRecord, ExternalDesktopProvidersConfig } from "../../../shared/external-agents";
+import type { ExternalAgentProject, ExternalAgentRecord, ExternalDesktopProvidersConfig } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
 type SessionSourceFilter = "agy" | "codex" | "claude";
@@ -59,6 +60,7 @@ export interface SidebarExternalSessionsProps {
   agentsOverride?: readonly ExternalAgentRecord[];
   spacesOverride?: readonly HerdrSpace[];
   providersOverride?: ExternalDesktopProvidersConfig;
+  agyProjectsOverride?: readonly ExternalAgentProject[];
 }
 
 export function SidebarExternalSessions({
@@ -69,12 +71,14 @@ export function SidebarExternalSessions({
   agentsOverride,
   spacesOverride,
   providersOverride,
+  agyProjectsOverride,
 }: SidebarExternalSessionsProps) {
   const advanced = useAdvancedMode();
   const storeSnapshot = useExternalAgentsStore();
   const agents = agentsOverride ?? storeSnapshot.agents;
   const spaces = spacesOverride ?? storeSnapshot.spaces;
   const providers = providersOverride ?? storeSnapshot.providers;
+  const agyProjects = agyProjectsOverride ?? storeSnapshot.agyProjects;
   const selectedAgentId = useSelectedExternalAgentId();
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
@@ -144,9 +148,12 @@ export function SidebarExternalSessions({
     return agyConversations;
   }, [activeSource, agyConversations, claudeConversations, codexConversations, isSearchMode, normalizedQuery, spaces]);
 
+  const mirrorsAgy = activeSource === "agy" && !isSearchMode;
   const folderGroups = useMemo(
-    () => groupSessionsByProjectFolder(folderSourceAgents, spaces),
-    [folderSourceAgents, spaces],
+    () => mirrorsAgy
+      ? groupAgyConversationsByProject(folderSourceAgents, agyProjects)
+      : groupSessionsByProjectFolder(folderSourceAgents, spaces),
+    [mirrorsAgy, folderSourceAgents, agyProjects, spaces],
   );
 
   if (!visible) return null;
@@ -198,7 +205,7 @@ export function SidebarExternalSessions({
 
   const isFolderExpanded = (group: ProjectSessionFolderGroup): boolean => {
     if (isSearchMode) return true;
-    return Boolean(expandedBySource[activeSource]?.[group.key]);
+    return expandedBySource[activeSource]?.[group.key] ?? mirrorsAgy;
   };
 
   const anyExpanded = folderGroups.some((g) => isFolderExpanded(g));
@@ -424,9 +431,11 @@ export function SidebarExternalSessions({
                     {group.status.hasActiveRing && (
                       <AgentStatusRing attention={group.status.attention} unreadDone={group.status.unreadDone} size={12} className="shrink-0" />
                     )}
-                    <span className="rounded-full bg-raised px-1.5 py-0.5 text-[11px] font-medium leading-3.5 text-ink-tertiary tabular-nums">
-                      {group.agents.length}
-                    </span>
+                    {!mirrorsAgy && (
+                      <span className="rounded-full bg-raised px-1.5 py-0.5 text-[11px] font-medium leading-3.5 text-ink-tertiary tabular-nums">
+                        {group.agents.length}
+                      </span>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -444,6 +453,9 @@ export function SidebarExternalSessions({
 
                 {expanded && (
                   <div className="ms-2.5 mt-0.5 mb-1 flex flex-col gap-0.5 border-s border-hairline ps-1.5">
+                    {group.agents.length === 0 && (
+                      <div className="flex h-8 items-center ps-2 text-[12.5px] text-ink-tertiary">暂无对话</div>
+                    )}
                     {group.agents.map((agent) => {
                       const active = isChatView && selectedAgentId === agent.id;
                       const subParts = [
@@ -462,21 +474,37 @@ export function SidebarExternalSessions({
                             type="button"
                             onClick={() => handleOpenAgent(agent)}
                             className={cn(
-                              "flex min-h-10 w-full items-center gap-2 rounded-lg py-1.5 ps-2 pe-8 text-start transition-colors",
+                              "flex w-full items-center gap-2 rounded-lg ps-2 pe-8 text-start transition-colors",
+                              mirrorsAgy ? "min-h-8 py-1" : "min-h-10 py-1.5",
                               SIMPLE_ROW_FOCUS,
                               active ? rowSelectedSurface : "hover:bg-raised",
                             )}
                           >
-                            <AgentBrandIcon program={agent.program} source={agent.source} size={15} className="shrink-0" />
-                            <div className="min-w-0 flex-1">
-                              <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-medium text-ink")}>
-                                {compactSidebarRowTitle(agent, group.folderName)}
-                              </div>
-                              <div className="truncate text-[11.5px] leading-4 text-ink-secondary tabular-nums">
-                                {subParts.join(" · ")}
-                              </div>
-                            </div>
-                            {showRing && <AgentStatusRing attention={agent.attention} unreadDone={isUnreadDone} size={12} className="shrink-0" />}
+                            {mirrorsAgy ? (
+                              <>
+                                <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-normal text-ink")}>
+                                  {compactSidebarRowTitle(agent, group.folderName)}
+                                </span>
+                                {showRing ? (
+                                  <AgentStatusRing attention={agent.attention} unreadDone={isUnreadDone} size={12} className="shrink-0" />
+                                ) : (
+                                  <span className="shrink-0 text-[11.5px] text-ink-tertiary tabular-nums">{formatRelativeAge(agent.updatedAt)}</span>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <AgentBrandIcon program={agent.program} source={agent.source} size={15} className="shrink-0" />
+                                <div className="min-w-0 flex-1">
+                                  <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-medium text-ink")}>
+                                    {compactSidebarRowTitle(agent, group.folderName)}
+                                  </div>
+                                  <div className="truncate text-[11.5px] leading-4 text-ink-secondary tabular-nums">
+                                    {subParts.join(" · ")}
+                                  </div>
+                                </div>
+                                {showRing && <AgentStatusRing attention={agent.attention} unreadDone={isUnreadDone} size={12} className="shrink-0" />}
+                              </>
+                            )}
                           </button>
                           {bindCwd && (
                             <button

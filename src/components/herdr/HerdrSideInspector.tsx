@@ -1,22 +1,22 @@
-import { useCallback, useEffect, useState, type FormEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  AlertCircle, ChevronRight, ChevronsDownUp, Copy, Eye, EyeOff,
-  FileCode, FileText, Folder, FolderOpen, GitBranch, Plus, RefreshCw, Search, X,
+  AlertCircle, ChevronRight, ChevronsDownUp, Copy, Eye, EyeOff, FolderOpen, GitBranch, Plus, RefreshCw, Search, X,
 } from "lucide-react";
+import { FileIcon } from "@/components/herdr/FileIcon";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
 import type { ExternalAgentMachine } from "../../../shared/external-agents";
-import type { HerdrDirectoryResponse, HerdrFileEntry, HerdrGitChange, HerdrGitStatusResponse } from "../../../shared/herdr-workspace-types";
+import type {
+  HerdrDirectoryResponse, HerdrFileEntry, HerdrGitChange, HerdrGitChangeGroup, HerdrGitChangeStatus, HerdrGitStatusResponse,
+} from "../../../shared/herdr-workspace-types";
 
 export type HerdrInspectorMode = "files" | "changes";
 export type InspectorFileEntry = HerdrFileEntry;
 export type InspectorGitChange = HerdrGitChange;
 export interface DiffLineRow { kind: "hunk" | "add" | "del" | "ctx" | "meta"; oldLine?: number; newLine?: number; text: string; }
-
-const CODE_EXT_RE = /\.(?:ts|tsx|js|jsx|mjs|cjs|py|rs|go|json|toml|yaml|yml|sh|css|html|sql)$/i;
 
 export function parseUnifiedDiffRows(rawDiff: string): DiffLineRow[] {
   if (!rawDiff) return [];
@@ -37,24 +37,6 @@ export function parseUnifiedDiffRows(rawDiff: string): DiffLineRow[] {
 
 export function buildFsTreeSearchParams(cwd: string, dirPath: string, machine?: string): URLSearchParams {
   return new URLSearchParams({ cwd, ...(dirPath ? { path: dirPath } : {}), includeHidden: "true", ...(machine ? { machine } : {}) });
-}
-
-export function formatTailDir(dirPath: string, maxChars = 26): string {
-  const clean = dirPath.replace(/^[\\/]+|[\\/]+$/g, "");
-  if (!clean || clean.length <= maxChars) return clean;
-  const parts = clean.split(/[\\/]+/).filter(Boolean);
-  if (parts.length === 0) return "";
-  const last = parts[parts.length - 1]!;
-  if (parts.length === 1) return `…${last.slice(-(maxChars - 1))}`;
-  const twoTail = `${parts[parts.length - 2]!}/${last}`;
-  return twoTail.length + 2 <= maxChars ? `…/${twoTail}` : `…/${last}`;
-}
-
-export function splitChangeDisplayPath(relPath: string): { basename: string; tailDir: string } {
-  const clean = relPath.replace(/^[\\/]+|[\\/]+$/g, "");
-  const parts = clean.split(/[\\/]+/).filter(Boolean);
-  if (parts.length <= 1) return { basename: parts[0] ?? relPath, tailDir: "" };
-  return { basename: parts[parts.length - 1]!, tailDir: formatTailDir(parts.slice(0, -1).join("/")) };
 }
 
 export function joinWorkspaceAbsolutePath(rootPath: string, relPath: string, machine?: string): string {
@@ -95,28 +77,35 @@ export function normalizeFileEntries(raw: unknown, parentPath: string): HerdrFil
       const hidden = typeof rec.hidden === "boolean" ? rec.hidden : name.startsWith(".");
       const size = typeof rec.size === "number" ? rec.size : undefined;
       const gitStatus = typeof rec.gitStatus === "string" ? (rec.gitStatus as HerdrFileEntry["gitStatus"]) : undefined;
-      return { name, path, isDir, hidden, ...(size !== undefined ? { size } : {}), ...(gitStatus ? { gitStatus } : {}) };
+      return {
+        name, path, isDir, hidden, ...(size !== undefined ? { size } : {}), ...(gitStatus ? { gitStatus } : {}),
+        ...(rec.ignored === true ? { ignored: true } : {}),
+      };
     })
     .filter((e): e is HerdrFileEntry => e !== null)
     .sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name)));
 }
 
+const GIT_GROUPS: ReadonlyArray<{ group: HerdrGitChangeGroup; label: string }> = [
+  { group: "merge", label: "合并更改" },
+  { group: "index", label: "暂存的更改" },
+  { group: "workingTree", label: "更改" },
+];
+const GIT_STATUSES = new Set<string>(["M", "A", "D", "R", "C", "T", "U", "!"]);
+
 function normalizeGitStatus(raw: unknown): HerdrGitStatusResponse {
   if (!raw || typeof raw !== "object") return { isRepo: true, changes: [] };
   const rec = raw as Record<string, unknown>;
-  const rawList = Array.isArray(rec.changes) ? rec.changes : Array.isArray(rec.files) ? rec.files : [];
-  const changes: HerdrGitChange[] = rawList
+  const changes: HerdrGitChange[] = (Array.isArray(rec.changes) ? rec.changes : [])
     .map((item): HerdrGitChange | null => {
       if (!item || typeof item !== "object") return null;
       const row = item as Record<string, unknown>;
       const path = typeof row.path === "string" ? row.path : "";
-      if (!path) return null;
-      const status = (typeof row.status === "string" && row.status.trim() ? row.status.trim()[0]! : "M") as HerdrGitChange["status"];
+      const group = GIT_GROUPS.find((g) => g.group === row.group)?.group;
+      if (!path || !group || typeof row.status !== "string" || !GIT_STATUSES.has(row.status)) return null;
       return {
-        path, status, staged: Boolean(row.staged), untracked: Boolean(row.untracked || status === "?"),
-        additions: typeof row.additions === "number" ? row.additions : 0,
-        deletions: typeof row.deletions === "number" ? row.deletions : 0,
-        ...(typeof row.binary === "boolean" ? { binary: row.binary } : {}),
+        path, group, status: row.status as HerdrGitChangeStatus,
+        ...(typeof row.originalPath === "string" ? { originalPath: row.originalPath } : {}),
       };
     })
     .filter((c): c is HerdrGitChange => c !== null);
@@ -127,17 +116,107 @@ function normalizeGitStatus(raw: unknown): HerdrGitStatusResponse {
   };
 }
 
-export function statusBadgeTone(status: string): { code: string; className: string } {
-  const upper = status.trim().toUpperCase();
-  if (upper.includes("?") || upper.includes("U")) return { code: "?", className: "text-ink-tertiary" };
-  if (upper.startsWith("A")) return { code: "A", className: "text-success" };
-  if (upper.startsWith("D")) return { code: "D", className: "text-danger" };
-  return { code: upper[0] || "M", className: "text-warning" };
+/** VS Code's Source Control view: its groups in order, each sorted by path, empty ones left out. */
+export function groupGitChanges(changes: readonly HerdrGitChange[]): Array<{ group: HerdrGitChangeGroup; label: string; changes: HerdrGitChange[] }> {
+  return GIT_GROUPS
+    .map(({ group, label }) => ({
+      group, label,
+      changes: changes.filter((c) => c.group === group).sort((a, b) => a.path.localeCompare(b.path)),
+    }))
+    .filter((g) => g.changes.length > 0);
+}
+
+export interface GitChangeTreeNode {
+  /** One segment, or several joined by `/` where VS Code compacts a chain of single-folder folders. */
+  name: string;
+  path: string;
+  change?: HerdrGitChange;
+  children: GitChangeTreeNode[];
+}
+
+/** VS Code's Source Control tree view: folders first, then files, each by name; single-child folder chains compacted. */
+export function buildGitChangeTree(changes: readonly HerdrGitChange[]): GitChangeTreeNode[] {
+  const root: GitChangeTreeNode = { name: "", path: "", children: [] };
+  for (const change of changes) {
+    const segments = change.path.replace(/\\/g, "/").split("/");
+    let node = root;
+    segments.forEach((segment, i) => {
+      const path = segments.slice(0, i + 1).join("/");
+      const leaf = i === segments.length - 1;
+      let next = node.children.find((c) => c.name === segment && !c.change === !leaf);
+      if (!next) node.children.push(next = { name: segment, path, children: [] });
+      if (leaf) next.change = change;
+      node = next;
+    });
+  }
+  const finish = (node: GitChangeTreeNode): GitChangeTreeNode => {
+    let current = node;
+    while (!current.change && current.children.length === 1 && !current.children[0]!.change) {
+      const only = current.children[0]!;
+      current = { ...only, name: `${current.name}/${only.name}` };
+    }
+    const children = current.children.map(finish)
+      .sort((a, b) => (!a.change !== !b.change ? (a.change ? 1 : -1) : a.name.localeCompare(b.name)));
+    return { ...current, children };
+  };
+  return root.children.map(finish).sort((a, b) => (!a.change !== !b.change ? (a.change ? 1 : -1) : a.name.localeCompare(b.name)));
+}
+
+function firstChangeIn(node: GitChangeTreeNode): HerdrGitChange | undefined {
+  return node.change ?? node.children.map(firstChangeIn).find(Boolean);
+}
+
+/** VS Code's tree metrics: 22px rows, 8px per level, a 16px twistie before the icon. */
+const TREE_INDENT = 8;
+const treeIndent = (depth: number) => 4 + depth * TREE_INDENT;
+
+function TreeRow({
+  depth, isDir, expanded, name, tone, tintName = true, mark, dim, strike, selected, title, onClick, onContextMenu,
+}: {
+  /** `tintName`: the explorer colours the name too; Source Control colours only the letter. */
+  depth: number; isDir: boolean; expanded?: boolean; name: string; tone?: string | null; tintName?: boolean; mark?: string; dim?: boolean; strike?: boolean;
+  selected?: boolean; title: string; onClick: (e: ReactMouseEvent<HTMLButtonElement>) => void; onContextMenu: (e: ReactMouseEvent<HTMLButtonElement>) => void;
+}) {
+  const iconName = name.slice(name.lastIndexOf("/") + 1);
+  return (
+    <button
+      type="button" aria-current={selected ? "true" : undefined} aria-expanded={isDir ? Boolean(expanded) : undefined}
+      onClick={onClick} onContextMenu={onContextMenu} title={title}
+      style={{ paddingInlineStart: `${treeIndent(depth)}px` }}
+      className={cn("flex h-[22px] w-full items-center pe-3 text-start text-[13px] leading-[22px] hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus", selected ? "bg-raised text-ink" : "text-ink")}
+    >
+      <span className="flex w-4 shrink-0 items-center justify-center" aria-hidden="true">
+        {isDir && <ChevronRight size={14} className={cn("text-ink-secondary rtl:-scale-x-100", expanded && "rotate-90 rtl:-rotate-90")} />}
+      </span>
+      <FileIcon name={iconName} isDir={isDir} expanded={expanded} className="me-1.5" />
+      <span className={cn("min-w-0 flex-1 truncate", (tintName && tone) || (dim && "text-ink-tertiary"), strike && "line-through")}>{name}</span>
+      {mark && <span className={cn("ms-2 w-3 shrink-0 text-center font-mono text-[11px] font-semibold", tone)}>{mark}</span>}
+    </button>
+  );
+}
+
+function TreeChildren({ depth, children }: { depth: number; children: ReactNode }) {
+  return (
+    <div className="relative">
+      <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-ink/[0.1]" style={{ insetInlineStart: `${treeIndent(depth) + 8}px` }} />
+      {children}
+    </div>
+  );
+}
+
+/** Text colour for a git letter, after VS Code's gitDecoration colours. */
+export function statusBadgeTone(status: HerdrGitChangeStatus): string {
+  if (status === "A" || status === "U") return "text-success";
+  if (status === "D" || status === "!") return "text-danger";
+  if (status === "R" || status === "C") return "text-accent-text";
+  return "text-warning";
 }
 
 export interface HerdrSideInspectorProps {
   mode: HerdrInspectorMode; cwd?: string | null; spaceName?: string | null; machine?: ExternalAgentMachine | string | null;
-  activeFilePath?: string | null; activeDiffPath?: string | null;
+  activeFilePath?: string | null;
+  /** `<group>:<path>` of the diff open in the viewer. */
+  activeDiffKey?: string | null;
   onOpenFile?: (entry: HerdrFileEntry) => void; onOpenDiff?: (change: HerdrGitChange) => void;
   onModeChange?: (mode: HerdrInspectorMode) => void; onClose?: () => void;
   onCreateWorktree?: (branchName: string) => Promise<void> | void;
@@ -147,7 +226,7 @@ export interface HerdrSideInspectorProps {
 }
 
 export function HerdrSideInspector({
-  mode, cwd, spaceName, machine, activeFilePath, activeDiffPath, onOpenFile, onOpenDiff,
+  mode, cwd, spaceName, machine, activeFilePath, activeDiffKey, onOpenFile, onOpenDiff,
   onClose, onCreateWorktree, fetchTreeImpl, fetchChangesImpl, className,
 }: HerdrSideInspectorProps) {
   const rootPath = (cwd ?? "").trim();
@@ -158,6 +237,9 @@ export function HerdrSideInspector({
   const [changesFilter, setChangesFilter] = useState("");
   const [showHidden, setShowHidden] = useState(true);
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => new Set());
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<HerdrGitChangeGroup>>(() => new Set());
+  /** `<group>:<folder path>` of folders closed in the Changes tree; VS Code opens them all. */
+  const [collapsedChangeDirs, setCollapsedChangeDirs] = useState<ReadonlySet<string>>(() => new Set());
   const [dirMap, setDirMap] = useState<Record<string, HerdrFileEntry[]>>({});
   const [loadingTree, setLoadingTree] = useState(false);
   const [treeError, setTreeError] = useState<string | null>(null);
@@ -267,38 +349,62 @@ export function HerdrSideInspector({
 
     return entries.map((entry) => {
       const isExpanded = expandedDirs.has(entry.path);
-      const isSelected = !entry.isDir && activeFilePath === entry.path;
-      const mark = entry.gitStatus ? statusBadgeTone(entry.gitStatus) : null;
+      const tone = entry.gitStatus ? statusBadgeTone(entry.gitStatus) : null;
       return (
         <div key={entry.path}>
-          <button
-            type="button" aria-current={isSelected ? "true" : undefined}
+          <TreeRow
+            depth={depth} isDir={entry.isDir} expanded={isExpanded} name={entry.name} tone={tone} dim={entry.ignored}
+            mark={entry.gitStatus ? (entry.isDir ? "•" : entry.gitStatus) : undefined} strike={entry.gitStatus === "D"}
+            selected={!entry.isDir && activeFilePath === entry.path} title={entry.path}
             onClick={(e) => {
               if (e.ctrlKey || e.metaKey) e.preventDefault();
               if (entry.isDir) void toggleDirectory(entry);
               else onOpenFile?.(entry);
             }}
             onContextMenu={(e) => openItemContextMenu(e, entry.path, { entry })}
-            style={{ paddingInlineStart: `${8 + depth * 14}px` }}
-            className={cn("flex h-7 w-full items-center gap-1.5 rounded-md pe-2 text-start text-[13px] leading-[18px] transition-colors duration-[120ms] hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none", isSelected ? "bg-raised font-medium text-ink" : "text-ink")}
-            title={entry.path}
-          >
-            {entry.isDir ? (
-              <ChevronRight size={12} aria-hidden="true" className={cn("shrink-0 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", isExpanded && "rotate-90 rtl:-rotate-90")} />
-            ) : <span className="w-3 shrink-0" aria-hidden="true" />}
-            {entry.isDir ? (
-              isExpanded ? <FolderOpen size={14} aria-hidden="true" className="shrink-0 text-accent" /> : <Folder size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-            ) : CODE_EXT_RE.test(entry.name) ? (
-              <FileCode size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-            ) : <FileText size={14} aria-hidden="true" className="shrink-0 text-ink-tertiary" />}
-            <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-            {mark && <span className={cn("shrink-0 font-mono text-[11px] font-semibold", mark.className)}>{mark.code}</span>}
-          </button>
-          {entry.isDir && isExpanded && renderTreeNodes(entry.path, depth + 1)}
+          />
+          {entry.isDir && isExpanded && <TreeChildren depth={depth}>{renderTreeNodes(entry.path, depth + 1)}</TreeChildren>}
         </div>
       );
     });
   };
+
+  const renderChangeNodes = (group: HerdrGitChangeGroup, nodes: GitChangeTreeNode[], depth: number): ReactNode => nodes.map((node) => {
+    const change = node.change;
+    if (change) {
+      const tone = statusBadgeTone(change.status);
+      return (
+        <TreeRow
+          key={node.path} depth={depth} isDir={false} name={node.name} mark={change.status} tone={tone} tintName={false} strike={change.status === "D"}
+          selected={activeDiffKey === `${change.group}:${change.path}`}
+          title={change.originalPath ? `${change.originalPath} → ${change.path}` : change.path}
+          onClick={(e) => {
+            if (e.ctrlKey || e.metaKey) e.preventDefault();
+            onOpenDiff?.(change);
+          }}
+          onContextMenu={(e) => openItemContextMenu(e, change.path, { change })}
+        />
+      );
+    }
+    const key = `${group}:${node.path}`;
+    const expanded = !collapsedChangeDirs.has(key);
+    const inner = firstChangeIn(node);
+    return (
+      <div key={node.path}>
+        <TreeRow
+          depth={depth} isDir expanded={expanded} name={node.name} title={node.path}
+          mark="•" tone={inner ? statusBadgeTone(inner.status) : null} tintName={false}
+          onClick={() => setCollapsedChangeDirs((prev) => {
+            const next = new Set(prev);
+            if (next.has(key)) next.delete(key); else next.add(key);
+            return next;
+          })}
+          onContextMenu={(e) => openItemContextMenu(e, node.path)}
+        />
+        {expanded && <TreeChildren depth={depth}>{renderChangeNodes(group, node.children, depth + 1)}</TreeChildren>}
+      </div>
+    );
+  });
 
   const modeLabel = mode === "files" ? t("externalAgents.herdr.files") : t("externalAgents.herdr.changes");
 
@@ -359,7 +465,7 @@ export function HerdrSideInspector({
               <span className="min-w-0 flex-1 truncate">{treeError}</span>
             </div>
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">{renderTreeNodes("", 0)}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto pb-2">{renderTreeNodes("", 0)}</div>
         </>
       ) : (
         <>
@@ -407,36 +513,32 @@ export function HerdrSideInspector({
               <span className="min-w-0 flex-1 truncate">{gitError}</span>
             </div>
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          <div className="min-h-0 flex-1 overflow-y-auto py-2">
             {filteredChanges.length === 0 && !loadingGit ? (
               <div className="py-8 text-center text-[13px] leading-[18px] text-ink-tertiary">{t("files.status.synced")}</div>
             ) : (
-              filteredChanges.map((change) => {
-                const badge = statusBadgeTone(change.status);
-                const selected = activeDiffPath === change.path;
-                const { basename, tailDir } = splitChangeDisplayPath(change.path);
+              groupGitChanges(filteredChanges).map(({ group, label, changes }) => {
+                const collapsed = collapsedGroups.has(group);
                 return (
-                  <button
-                    key={`${change.status}:${change.path}`} type="button" aria-current={selected ? "true" : undefined}
-                    onClick={(e) => {
-                      if (e.ctrlKey || e.metaKey) e.preventDefault();
-                      onOpenDiff?.(change);
-                    }}
-                    onContextMenu={(e) => openItemContextMenu(e, change.path, { change })}
-                    className={cn("flex h-7 w-full items-center justify-between gap-2 rounded-md px-2 text-start text-[13px] leading-[18px] transition-colors duration-[120ms] hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none", selected && "bg-raised font-medium text-ink")}
-                    title={change.path}
-                  >
-                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                      {CODE_EXT_RE.test(basename) ? <FileCode size={13} aria-hidden="true" className="shrink-0 text-ink-secondary" /> : <FileText size={13} aria-hidden="true" className="shrink-0 text-ink-tertiary" />}
-                      <span className="max-w-[136px] shrink-0 truncate font-medium text-ink">{basename}</span>
-                      {tailDir && <span dir="ltr" className="min-w-0 flex-1 truncate text-[11.5px] text-ink-tertiary">{tailDir}</span>}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
-                      {change.additions > 0 && <span className="text-success">+{change.additions}</span>}
-                      {change.deletions > 0 && <span className="text-danger">-{change.deletions}</span>}
-                      <span className={cn("font-semibold", badge.className)}>{badge.code}</span>
-                    </span>
-                  </button>
+                  <section key={group} data-git-group={group}>
+                    <button
+                      type="button" aria-expanded={!collapsed}
+                      onClick={() => setCollapsedGroups((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(group)) next.delete(group); else next.add(group);
+                        return next;
+                      })}
+                      style={{ paddingInlineStart: `${treeIndent(0)}px` }}
+                      className="flex h-[22px] w-full items-center gap-1.5 pe-3 text-start text-[12px] font-semibold leading-[22px] text-ink-secondary hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus"
+                    >
+                      <span className="flex w-4 shrink-0 items-center justify-center" aria-hidden="true">
+                        <ChevronRight size={14} className={cn("text-ink-secondary rtl:-scale-x-100", !collapsed && "rotate-90 rtl:-rotate-90")} />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{label}</span>
+                      <span className="shrink-0 rounded-full bg-ink/[0.08] px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums">{changes.length}</span>
+                    </button>
+                    {!collapsed && renderChangeNodes(group, buildGitChangeTree(changes), 1)}
+                  </section>
                 );
               })
             )}

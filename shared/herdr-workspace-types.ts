@@ -102,7 +102,11 @@ export interface HerdrCreateWorktreeResult {
   space: HerdrSpace;
 }
 
-export type HerdrGitChangeStatus = "M" | "A" | "D" | "U" | "?";
+/** VS Code's git letters: Modified, Added, Deleted, Renamed, Copied, Type changed, Untracked, conflict (`!`). */
+export type HerdrGitChangeStatus = "M" | "A" | "D" | "R" | "C" | "T" | "U" | "!";
+
+/** VS Code's Source Control groups: Merge Changes, Staged Changes, Changes. */
+export type HerdrGitChangeGroup = "merge" | "index" | "workingTree";
 
 export interface HerdrFileEntry {
   name: string;
@@ -110,7 +114,10 @@ export interface HerdrFileEntry {
   isDir: boolean;
   hidden: boolean;
   size?: number;
+  /** On a folder: the mark of a change inside it. */
   gitStatus?: HerdrGitChangeStatus;
+  /** Matched by .gitignore; the tree greys it out as VS Code does. */
+  ignored?: boolean;
 }
 
 export interface HerdrDirectoryResponse {
@@ -181,12 +188,10 @@ export interface HerdrProjectContextResponse {
 
 export interface HerdrGitChange {
   path: string;
+  /** The path before a staged rename or copy. */
+  originalPath?: string;
+  group: HerdrGitChangeGroup;
   status: HerdrGitChangeStatus;
-  staged: boolean;
-  untracked: boolean;
-  additions: number;
-  deletions: number;
-  binary?: boolean;
 }
 
 export interface HerdrGitStatusResponse {

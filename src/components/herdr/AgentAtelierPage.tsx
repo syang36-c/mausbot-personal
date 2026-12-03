@@ -92,7 +92,7 @@ export function buildAtelierRoster(
   }
 
   const sortedAgents = [...agents].filter((a) => a.attention !== "finished").sort(compareExternalAgents);
-  const mountedWorkspace = filterWorkspaceSidebarAgents(sortedAgents, spaces, null);
+  const mountedWorkspace = filterWorkspaceSidebarAgents(sortedAgents, spaces);
   const mountedIds = new Set(mountedWorkspace.map((a) => a.id));
 
   for (const agent of sortedAgents) {
