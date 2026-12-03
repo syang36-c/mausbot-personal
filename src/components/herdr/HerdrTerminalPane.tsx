@@ -96,6 +96,14 @@ export function formatStagedTerminalPaste(
 
 const ESC_CHAR = String.fromCharCode(0x1b);
 
+/**
+ * xterm.js sends a plain Enter for Ctrl+Enter, so Claude Code cannot tell "send the queued message now" from Enter.
+ * Its pane gets the CSI u form kitty sends; other programs keep xterm's Enter (a shell would print the sequence).
+ */
+export function ctrlEnterSequence(program: string): string | null {
+  return program === "claude" ? `${ESC_CHAR}[13;5u` : null;
+}
+
 /** A full-width horizontal rule, as a CLI draws above and below its input box (`────`, `╭──╮`, `╰──╯`). */
 function isRuleLine(line: string, cols: number): boolean {
   const body = line.trim().replace(/^[╭╰┌└]/, "").replace(/[╮╯┐┘]$/, "");
@@ -209,8 +217,8 @@ export function HerdrTerminalPane({
 
   const callbacksRef = useRef({ onSplitRight, onSplitDown, onToggleZoom, onClosePane });
   callbacksRef.current = { onSplitRight, onSplitDown, onToggleZoom, onClosePane };
-  const agentContextRef = useRef({ cwd: agent.cwd, machine: agent.machine });
-  agentContextRef.current = { cwd: agent.cwd, machine: agent.machine };
+  const agentContextRef = useRef({ cwd: agent.cwd, machine: agent.machine, program: agent.program });
+  agentContextRef.current = { cwd: agent.cwd, machine: agent.machine, program: agent.program };
 
   const flashToast = useCallback((next: TerminalToastState) => {
     setToastState(next);
@@ -332,6 +340,8 @@ export function HerdrTerminalPane({
       }
 
       if (ev.ctrlKey && !ev.shiftKey && !ev.altKey && !ev.metaKey) {
+        const ctrlEnter = ev.key === "Enter" ? ctrlEnterSequence(agentContextRef.current.program) : null;
+        if (ctrlEnter) { ev.preventDefault(); term.input(ctrlEnter, true); return false; }
         if (k === "c" && term.hasSelection()) {
           void copyText(term.getSelection());
           term.clearSelection();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessInputBoxRows } from "./HerdrTerminalPane";
+import { ctrlEnterSequence, guessInputBoxRows } from "./HerdrTerminalPane";
 
 const rule = "─".repeat(60);
 
@@ -19,5 +19,13 @@ describe("guessInputBoxRows", () => {
     expect(guessInputBoxRows(["────", "> x", "────"], 60)).toBeNull();
     expect(guessInputBoxRows([rule, rule], 60)).toBeNull();
     expect(guessInputBoxRows(["text", rule, "> x"], 60)).toBeNull();
+  });
+});
+
+describe("ctrlEnterSequence", () => {
+  it("gives Claude Code the CSI u Ctrl+Enter, and leaves other programs on xterm's Enter", () => {
+    expect(ctrlEnterSequence("claude")).toBe("\x1b[13;5u");
+    expect(ctrlEnterSequence("shell")).toBeNull();
+    expect(ctrlEnterSequence("antigravity")).toBeNull();
   });
 });
