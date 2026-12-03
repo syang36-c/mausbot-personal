@@ -19,6 +19,7 @@ import type {
   ExternalAgentRecord,
 } from "../../../shared/external-agents";
 import {
+  collectHerdrLeafPanes,
   findHerdrPane,
   type HerdrLeafPane,
   type HerdrPaneNode,
@@ -29,6 +30,8 @@ import {
 export interface HerdrSplitStageProps {
   space: HerdrSpace | null;
   tab: HerdrTab;
+  /** The pane shown alone, if any. */
+  zoomedPaneId?: string | undefined;
   agentsById: ReadonlyMap<string, ExternalAgentRecord>;
   agentsByTerminal: ReadonlyMap<string, ExternalAgentRecord>;
   detailsById: Readonly<Record<string, ExternalAgentDetail | undefined>>;
@@ -89,7 +92,8 @@ function LeafPaneView({
   onFocus: () => void;
   onSplitRight: () => void;
   onSplitDown: () => void;
-  onToggleZoom: () => void;
+  /** Absent when the tab has one pane: there is nothing to zoom past. */
+  onToggleZoom: (() => void) | undefined;
   onRename: (newTitle: string) => void;
   onClose: () => void;
   onToggleViewMode: (mode: "terminal" | "chat") => void;
@@ -190,15 +194,18 @@ function LeafPaneView({
           >
             <Rows2 size={13} aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            onClick={onToggleZoom}
-            title={t("externalAgents.pane.zoom")}
-            aria-label={t("externalAgents.pane.zoom")}
-            className="flex size-6 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
-          >
-            {isZoomed ? <Minimize2 size={13} aria-hidden="true" /> : <Maximize2 size={13} aria-hidden="true" />}
-          </button>
+          {onToggleZoom && (
+            <button
+              type="button"
+              aria-pressed={isZoomed}
+              onClick={onToggleZoom}
+              title={t("externalAgents.pane.zoom")}
+              aria-label={t("externalAgents.pane.zoom")}
+              className="flex size-6 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
+            >
+              {isZoomed ? <Minimize2 size={13} aria-hidden="true" /> : <Maximize2 size={13} aria-hidden="true" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -285,13 +292,13 @@ function SplitNodeRenderer(
         agent={agent}
         detail={detail}
         focused={props.focusedPaneId === node.id}
-        isZoomed={props.tab.zoomedPaneId === node.id}
+        isZoomed={props.zoomedPaneId === node.id}
         busyAction={resolvedId && props.busyActionAgentId === resolvedId ? "send" : null}
         bubbleColor={props.bubbleColor}
         onFocus={() => props.onFocusPane(node.id, resolvedId)}
         onSplitRight={() => props.onSplitPane(node.id, "row")}
         onSplitDown={() => props.onSplitPane(node.id, "col")}
-        onToggleZoom={() => props.onToggleZoom(node.id)}
+        onToggleZoom={collectHerdrLeafPanes(props.tab.root).length > 1 ? () => props.onToggleZoom(node.id) : undefined}
         onRename={(newTitle) => props.onRenamePane(node.id, resolvedId, newTitle)}
         onClose={() => props.onClosePane(node.id, resolvedId)}
         onToggleViewMode={(mode) => props.onToggleViewMode(node.id, mode)}
@@ -338,7 +345,7 @@ function SplitNodeRenderer(
 }
 
 export function HerdrSplitStage(props: HerdrSplitStageProps) {
-  const zoomedNode = props.tab.zoomedPaneId ? findHerdrPane(props.tab.root, props.tab.zoomedPaneId) : null;
+  const zoomedNode = props.zoomedPaneId ? findHerdrPane(props.tab.root, props.zoomedPaneId) : null;
   const effectiveRoot = zoomedNode?.kind === "leaf" ? zoomedNode : props.tab.root;
 
   return (

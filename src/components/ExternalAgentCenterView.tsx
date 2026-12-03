@@ -78,6 +78,14 @@ export function ExternalAgentCenterView({
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null);
   const [inspectorMode, setInspectorModeState] = useState<HerdrInspectorMode | null>(null);
   const [swarmOpen, setSwarmOpen] = useState(false);
+  // Which pane each tab shows alone: a view state of this window, not part of the layout herdr keeps.
+  const [zoomedPaneByTab, setZoomedPaneByTab] = useState<Readonly<Record<string, string>>>({});
+  const setTabZoom = useCallback((tabId: string, paneId: string | undefined) => {
+    setZoomedPaneByTab((prev) => {
+      const { [tabId]: _old, ...rest } = prev;
+      return paneId ? { ...rest, [tabId]: paneId } : rest;
+    });
+  }, []);
   const setInspectorMode = useCallback((next: HerdrInspectorMode | null | ((m: HerdrInspectorMode | null) => HerdrInspectorMode | null)) => {
     setInspectorModeState(next);
     setSwarmOpen(false);
@@ -422,28 +430,23 @@ export function ExternalAgentCenterView({
         tab.id === activeTab.id
           ? {
               ...tab,
-              zoomedPaneId: undefined,
               root: splitHerdrPane(tab.root, paneId, direction, newLeaf, makeLocalId("split")),
             }
           : tab,
       );
+      setTabZoom(activeTab.id, undefined);
       await persistSpaceTabs(activeSpace, nextTabs, activeTab.id);
       setFocusedPaneId(newLeaf.id);
       selectWorkspaceSpace(activeSpace.id, spawned.id);
     },
-    [activeSpace, activeTab, spawnInWorkspace, persistSpaceTabs],
+    [activeSpace, activeTab, spawnInWorkspace, persistSpaceTabs, setTabZoom],
   );
   const handleToggleZoom = useCallback(
-    async (paneId: string) => {
-      if (!activeSpace || !activeTab) return;
-      const nextTabs = activeSpace.tabs.map((tab) =>
-        tab.id === activeTab.id
-          ? { ...tab, zoomedPaneId: tab.zoomedPaneId === paneId ? undefined : paneId }
-          : tab,
-      );
-      await persistSpaceTabs(activeSpace, nextTabs, activeTab.id);
+    (paneId: string) => {
+      if (!syntheticTab) return;
+      setTabZoom(syntheticTab.id, zoomedPaneByTab[syntheticTab.id] === paneId ? undefined : paneId);
     },
-    [activeSpace, activeTab, persistSpaceTabs],
+    [syntheticTab, zoomedPaneByTab, setTabZoom],
   );
   const handleRenamePane = useCallback(
     async (_paneId: string, targetAgentId: string | null, newTitle: string) => {
@@ -479,15 +482,16 @@ export function ExternalAgentCenterView({
       const nextTabs = nextRoot
         ? activeSpace.tabs.map((tab) =>
             tab.id === activeTab.id
-              ? { ...tab, root: nextRoot, zoomedPaneId: tab.zoomedPaneId === paneId ? undefined : tab.zoomedPaneId }
+              ? { ...tab, root: nextRoot }
               : tab,
           )
         : activeSpace.tabs.filter((tab) => tab.id !== activeTab.id);
       const nextActiveTabId = nextRoot ? activeTab.id : nextTabs[0]?.id;
+      if (zoomedPaneByTab[activeTab.id] === paneId) setTabZoom(activeTab.id, undefined);
       await persistSpaceTabs(activeSpace, nextTabs, nextActiveTabId);
       await refresh();
     },
-    [activeSpace, activeTab, persistSpaceTabs, refresh],
+    [activeSpace, activeTab, persistSpaceTabs, refresh, zoomedPaneByTab, setTabZoom],
   );
   const handleToggleViewMode = useCallback(
     async (paneId: string, mode: "terminal" | "chat") => {
@@ -734,7 +738,8 @@ export function ExternalAgentCenterView({
                   else if (aId) selectExternalAgent(aId);
                 }}
                 onSplitPane={(paneId, dir) => void handleSplitPane(paneId, dir)}
-                onToggleZoom={(paneId) => void handleToggleZoom(paneId)}
+                zoomedPaneId={zoomedPaneByTab[syntheticTab.id]}
+                onToggleZoom={handleToggleZoom}
                 onRenamePane={(paneId, aId, title) => void handleRenamePane(paneId, aId, title)}
                 onClosePane={(paneId, aId) => void handleClosePane(paneId, aId)}
                 onToggleViewMode={(paneId, mode) => void handleToggleViewMode(paneId, mode)}

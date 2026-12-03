@@ -44,7 +44,6 @@ export interface HerdrTab {
   title: string;
   named?: boolean;
   root: HerdrPaneNode;
-  zoomedPaneId?: string;
 }
 
 export interface HerdrSpace {
