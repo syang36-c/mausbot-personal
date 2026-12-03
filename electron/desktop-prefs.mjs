@@ -71,6 +71,7 @@ function parse(raw) {
     ...(updatesConsent ? { updatesConsent } : {}),
     ...(typeof record.talkShortcut === "boolean" ? { talkShortcut: record.talkShortcut } : {}),
     ...(isTalkKey(record.talkKey) ? { talkKey: record.talkKey } : {}),
+    ...(typeof record.kbCaptureKey === "string" && record.kbCaptureKey.length <= 40 && record.kbCaptureKey.trim() ? { kbCaptureKey: record.kbCaptureKey } : {}),
     ...(typeof record.railHidden === "boolean" ? { railHidden: record.railHidden } : {}),
     ...(typeof record.windowFrame === "boolean" ? { windowFrame: record.windowFrame } : {}),
     ...(Object.keys(quickAsks).length ? { quickAsks } : {}) };
@@ -135,6 +136,7 @@ export function createDesktopPrefs({ read, write }) {
     talkShortcut: () => current().talkShortcut ?? true,
     setTalkShortcut(enabled) { save({ ...current(), talkShortcut: enabled === true }); },
     talkKey: () => current().talkKey ?? DEFAULT_TALK_KEY,
+    kbCaptureKey: () => current().kbCaptureKey ?? "Control+Alt+K",
     setTalkKey(id) {
       if (!isTalkKey(id)) return false;
       if (current().talkKey !== id) save({ ...current(), talkKey: id });

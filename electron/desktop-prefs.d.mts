@@ -40,6 +40,8 @@ export interface DesktopPrefs {
   talkShortcut(): boolean;
   setTalkShortcut(enabled: boolean): void;
   talkKey(): import("./talk-shortcut.mjs").TalkKeyId;
+  /** The accelerator that saves the clipboard link to the knowledge base. */
+  kbCaptureKey(): string;
   /** False, and nothing saved, for anything but a key id in talk-keys.mjs. */
   setTalkKey(id: unknown): boolean;
   /** The Quick asks chat made on this server (keyed by its data folder), null until one is saved. */

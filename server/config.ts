@@ -354,7 +354,13 @@ const appConfigSchema = z.object({
     tidyHour: z.number().int().min(0).max(23).optional(),
   }).strict().optional(),
   /** Knowledge base folder; absent means ~/kb. */
-  kb: z.object({ root: z.string().trim().min(1).refine((v) => isAbsolute(v), "kb.root must be an absolute path").optional() }).strict().optional(),
+  kb: z.object({
+    root: z.string().trim().min(1).refine((v) => isAbsolute(v), "kb.root must be an absolute path").optional(),
+    /** The bot that files captures into the knowledge base. */
+    stewardBotId: z.string().trim().min(1).optional(),
+    /** Search by meaning is on. */
+    deepSearch: z.boolean().optional(),
+  }).strict().optional(),
   threads: threadsConfigSchema.optional(), /** Burst mode on an open-source install; a Cloud's plan sets it instead. `maxParallel`: burst threads running at once (default 10). */ burst: z.object({ maxParallel: z.number().int().min(1).max(100).optional() }).strict().optional(),
   /** Null selects automatic routing. Follow-up renames are off unless enabled. */
   threadTitles: z.object({

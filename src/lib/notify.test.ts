@@ -9,7 +9,6 @@ vi.mock("./notification-preferences", () => ({
 
 import { setLocale } from "./i18n";
 import {
-  buildNotificationOptions,
   requestNotificationPermission,
   showNotification,
   type NotifyFrame,
@@ -251,15 +250,6 @@ describe("notification sounds", () => {
     showNotification(frame, vi.fn());
     expect(notices).toHaveLength(1);
     expect(notices[0]?.options).toMatchObject({ body: frame.body, silent: true });
-  });
-});
-
-describe("buildNotificationOptions", () => {
-  it("keys coalescing on botId and omits a missing avatar", () => {
-    expect(buildNotificationOptions({ id: "bot-9" })).toEqual({
-      tag: "openmausbot:bot-9",
-      icon: undefined,
-    });
   });
 });
 

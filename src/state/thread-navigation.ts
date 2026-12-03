@@ -1,5 +1,7 @@
 import { notificationTrayPinned } from "@/lib/notification-preferences";
 import type { Action, AppState } from "./store";
+import { captureNoticeText } from "@/lib/kb-capture-notice";
+import type { NotificationOpenTarget } from "@/lib/notify";
 import { openOwnTeamChat, teamChats } from "./team-chats";
 import { teamThreadToOpen } from "./team-side";
 import { openFeedThread, roomFeedShows, type FeedRoom } from "@/lib/room-feed";
@@ -109,6 +111,17 @@ export interface ThreadTarget {
 
 interface ThreadOpeningState extends NotificationRoutingState, Partial<Pick<AppState, "config">> {
   bots: Array<NotificationThreadOwner & { name: string }>;
+}
+
+/** Follows a notification: its conversation, or what the capture notice said when it had none. */
+export function openNotificationTarget(
+  dispatch: (action: Action) => void,
+  target: NotificationOpenTarget,
+  state: ThreadOpeningState,
+  threadsShown: boolean,
+): void {
+  if ("capture" in target) dispatch({ type: "notice", notice: { kind: "note", botName: null, text: captureNoticeText(target) } });
+  else openThread(dispatch, target, state, threadsShown);
 }
 
 /** The one way a click on a bot's message reaches its thread, wherever the thread is and whoever started it: a room's, or

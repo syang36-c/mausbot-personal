@@ -950,6 +950,13 @@ export interface BotAssignedSkillsWire {
   skills: string[];
 }
 
+/** One knowledge base capture as the admin stream carries it (`server/kb-captures.ts::KbCapture`). */
+export interface WireKbCapture {
+  id: string; url?: string; file?: string; title: string; source: "shortcut" | "page" | "extension";
+  state: "queued" | "running" | "done" | "failed"; at: number; botId?: string; threadId?: string;
+  added?: number; updated?: number; page?: string; backupError?: string; error?: string;
+}
+
 export type ServerFrame =
   /** Always the first frame of an event stream. `cursor` is `<stream id>:<last seq>`; `resumed`: the frames after the
    * client's `since` follow, so it keeps what it has; otherwise it loads everything again. */
@@ -964,6 +971,8 @@ export type ServerFrame =
   | { kind: "bot"; bot: WireBot; /** Only on a stream opened with `?frames=thread`: `bot.tasks` holds just the changed threads; keep the rest. */ tasksPartial?: true }
   | { kind: "group"; group: WireGroup }
   | { kind: "notify"; notification: NotificationLogEntry }
+  /** Admin streams only. */
+  | { kind: "kb.capture"; capture: WireKbCapture }
   | { kind: "notifications.read"; threadId: string; ids: string[] }
   | { kind: "group.deleted"; groupId: string }
   | { kind: "routine"; routine: Routine }

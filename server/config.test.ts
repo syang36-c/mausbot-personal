@@ -955,6 +955,18 @@ describe("saving the newer sections", () => {
     }
   });
 
+  it("saves the knowledge base steward and deep search next to its root", () => {
+    const path = join(DATA_DIR, "config.json");
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(path, JSON.stringify({ kb: { root: "/kb" } }));
+    try {
+      saveConfig({ kb: { root: "/kb", stewardBotId: "b1", deepSearch: true } });
+      expect(JSON.parse(readFileSync(path, "utf8")).kb).toEqual({ root: "/kb", stewardBotId: "b1", deepSearch: true });
+    } finally {
+      rmSync(path, { force: true });
+    }
+  });
+
   it("clears a thread event-log knob with null while other keys survive", () => {
     const path = join(DATA_DIR, "config.json");
     mkdirSync(DATA_DIR, { recursive: true });

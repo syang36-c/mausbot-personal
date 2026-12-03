@@ -202,3 +202,14 @@ test("the bridge asks main, and holds a click that comes back before the page ha
   assert.equal(heard.length, 2);
   stop();
 });
+
+test("a click on a capture that failed before it had a conversation carries its error to the page", async () => {
+  const w = world();
+  let sent;
+  w.webContents.send = (_channel, target) => { sent = target; };
+  const note = { title: "Couldn't save “A”", body: "boom", tag: "kb:c1", capture: { id: "c1", title: "A", body: "boom" } };
+  assert.equal(await w.show(note), true);
+  w.banners[0].emit("click");
+  assert.deepEqual(sent, { capture: { id: "c1", title: "A", body: "boom" } });
+  assert.equal(await w.show({ title: "x", body: "", capture: { id: "bad id", title: "", body: "" } }), false);
+});

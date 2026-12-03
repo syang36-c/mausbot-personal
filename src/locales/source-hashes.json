@@ -53058,7 +53058,14 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "native.kb.captured": "1f5c3c54bdfef115328a406ac03c9271755d38a1458125baa27608455296c9e7",
+      "native.kb.noLink": "77b038950f59281e9561ec11755410513bbc31624be3e6e5d86026123c4587a9",
+      "native.kb.failed": "969b490d700ea82ff47dbe9be3e4e84a484d73f4d45e9745ba3a27a1e45a897d",
+      "kb.capture.doneTitle": "edfd2a9fc82a64223b986c48390bb9bcb9793c1f58004c42fbbfe061dbfec671",
+      "kb.capture.doneBody": "f676086c05ac012a18e2e1df2db3c8f4e91790e88bfbae27a30b843cd3c61d28",
+      "kb.capture.backupFailed": "fd9bc3f2a7cd7036c1369d141060b44755cbbccedab6c3ca19571dbf08ca774d",
+      "kb.capture.failedTitle": "7f110439ac33953c1554ec8cb434cc2f84f9dadb0289ddf62ca8a99bc9c64106"
     },
     "zh-tw": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -65497,7 +65504,14 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "native.kb.captured": "1f5c3c54bdfef115328a406ac03c9271755d38a1458125baa27608455296c9e7",
+      "native.kb.noLink": "77b038950f59281e9561ec11755410513bbc31624be3e6e5d86026123c4587a9",
+      "native.kb.failed": "969b490d700ea82ff47dbe9be3e4e84a484d73f4d45e9745ba3a27a1e45a897d",
+      "kb.capture.doneTitle": "edfd2a9fc82a64223b986c48390bb9bcb9793c1f58004c42fbbfe061dbfec671",
+      "kb.capture.doneBody": "f676086c05ac012a18e2e1df2db3c8f4e91790e88bfbae27a30b843cd3c61d28",
+      "kb.capture.backupFailed": "fd9bc3f2a7cd7036c1369d141060b44755cbbccedab6c3ca19571dbf08ca774d",
+      "kb.capture.failedTitle": "7f110439ac33953c1554ec8cb434cc2f84f9dadb0289ddf62ca8a99bc9c64106"
     },
     "uk": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",

@@ -22,15 +22,6 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   }
 }
 
-export interface NotificationBotIdentity {
-  id: string;
-  avatarUrl?: string | null;
-}
-
-export function buildNotificationOptions(bot: NotificationBotIdentity): NotificationOptions {
-  return { tag: `openmausbot:${bot.id}`, icon: bot.avatarUrl ?? undefined };
-}
-
 export function showNotification(
   frame: NotifyFrame,
   onOpen: (target: NotificationTarget) => void,
@@ -43,24 +34,28 @@ export function showNotification(
   if (!spend && document.hasFocus() && visibleThreadId === frame.threadId) return;
   if (Notification.permission !== "granted") return;
 
-  const title = placeName ? `${placeName} · ${frame.title}` : frame.title;
   // Entries saved before the harness spoke plain text still carry Markdown.
   const body = plainPreviewText(frame.body);
-  const options: NotificationOptions = {
-    body,
-    ...buildNotificationOptions({ id: frame.botId, avatarUrl }),
-    ...(spend ? { tag: "openmausbot:spend", icon: undefined } : {}),
-    ...(notificationSoundsEnabled() ? {} : { silent: true }),
-  };
+  const tag = spend ? "openmausbot:spend" : `openmausbot:${frame.botId}`;
+  deliverNotification({ title: frame.title, body, tag, picture: spend ? undefined : avatarUrl ?? undefined, silent: !notificationSoundsEnabled(), target: { botId: frame.botId, threadId: frame.threadId } }, onOpen);
+}
+
+/** What a click on a notification opens: a conversation, or (a capture that had none) what its notice said. */
+export type NotificationOpenTarget = NotificationTarget | { capture: { id: string; title: string; body: string } };
+
+/** Desktop app first, with main holding the click; the page's own notification when main shows nothing, refuses, or is absent. */
+export function deliverNotification<T extends NotificationOpenTarget>(
+  note: { title: string; body: string; tag: string; picture?: string; silent: boolean; target: T },
+  onOpen: (target: T) => void,
+) {
+  const { target, ...shown } = { ...note, title: placeName ? `${placeName} · ${note.title}` : note.title };
   const shownByPage = () => {
-    new Notification(title, options).onclick = () => {
+    new Notification(shown.title, { body: note.body, tag: note.tag, icon: note.picture, ...(note.silent ? { silent: true } : {}) }).onclick = () => {
       window.focus();
-      onOpen({ botId: frame.botId, threadId: frame.threadId });
+      onOpen(target);
     };
   };
   const desktop = window.ogb?.desktopNotifications;
   if (!desktop) return shownByPage();
-  void desktop.show({
-    title, body, tag: options.tag, silent: options.silent === true, picture: options.icon, botId: frame.botId, threadId: frame.threadId,
-  }).then((shown) => { if (!shown) shownByPage(); }, shownByPage);
+  void desktop.show({ ...shown, ...target }).then((ok) => { if (!ok) shownByPage(); }, shownByPage);
 }

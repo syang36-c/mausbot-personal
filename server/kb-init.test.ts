@@ -146,6 +146,8 @@ describe("initKb", () => {
       "先把原件存进 `raw/`",
       "title type source platform category tags created updated evidence status superseded_by",
     ]) expect(rules).toContain(s);
+    const collect = rules.slice(rules.indexOf("## 收藏"), rules.indexOf("## 收录"));
+    for (const s of ["发布日期", "相对时间", "视频笔记只存封面", "不存视频文件"]) expect(collect).toContain(s);
   });
 });
 
