@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -64,6 +64,16 @@ describe("initKb", () => {
     expect(calls).toContainEqual(["config", "user.email", "kb@local"]);
     expect(calls).toContainEqual(["update-index", "--add", "--chmod=+x", ".githooks/post-commit"]);
     expect(calls.filter((c) => c[0] === "commit")).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform === "win32")("writes the hook executable, so a commit does not ignore it", () => {
+    const root = tmp();
+    initKb(root);
+    expect(statSync(join(root, ".githooks/post-commit")).mode & 0o111).not.toBe(0);
+    writeFileSync(join(root, "log.md"), "changed\n");
+    real(root, "add", "log.md");
+    const r = spawnSync("git", ["commit", "-m", "change"], { cwd: root, encoding: "utf8" });
+    expect(r.stderr).not.toContain("hook was ignored");
   });
 
   it("leaves an edited file alone and asks for no commit", () => {

@@ -1,6 +1,6 @@
 // Lays the knowledge base skeleton down. Only missing files are written, so a file the owner edited is never touched.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,6 +61,7 @@ export function initKb(
     mkdirSync(dirname(path), { recursive: true });
     const body = template ? readFileSync(new URL(`./kb-template/${template}`, import.meta.url), "utf8") : "";
     writeFileAtomic(path, body.replaceAll("{{PDF_COMMAND}}", pdf));
+    if (rel === HOOK) chmodSync(path, 0o755);
     created.push(rel);
   }
   created.sort();

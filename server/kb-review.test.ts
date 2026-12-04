@@ -24,6 +24,10 @@ function setup() {
   mkdirSync(root);
   const sh = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
   sh("init", "-q");
+  // A real knowledge base carries this from its template; it is what keeps line endings as written on Windows.
+  writeFileSync(join(root, ".gitattributes"), readFileSync(new URL("./kb-template/gitattributes", import.meta.url)));
+  sh("add", ".gitattributes");
+  sh("-c", "user.name=kb-user", "-c", "user.email=kb@local", "commit", "-q", "-m", "init");
   const git = kbGit(root);
   const store = createKbStore(root, { git });
   const clock = { at: T0 };
@@ -296,6 +300,14 @@ describe("kb review undo", () => {
     expect(t.sh("rev-list", "--count", `${t.head}..HEAD`).trim()).toBe("3");
     expect(await t.review.undoBatch("n1")).toEqual({ ok: true });
     expect(t.sh("rev-list", "--count", `${t.head}..HEAD`).trim()).toBe("3");
+  });
+
+  it("keeps line endings as LF under core.autocrlf=true", async () => {
+    const t = await night();
+    t.sh("config", "core.autocrlf", "true");
+    expect(await t.review.undoBatch("n1")).toEqual({ ok: true });
+    expect(t.read("wiki/l.md")).toBe("# L\n\nAlpha beta\n");
+    expect(t.read("wiki/t.md")).toBe("---\ntags: []\n---\n# T\n");
   });
 
   it.each(["staged", "unstaged"])("refuses while an affected page has %s changes, changing nothing", async (how) => {
