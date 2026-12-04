@@ -72,7 +72,7 @@ export function installDesktopNotifications({ ipcMain, Notification, nativeImage
       : { botId, threadId };
     // A saved page's own notice opens that page; no path (null or empty too) keeps the conversation.
     const wantsPage = kbPath != null && kbPath !== "";
-    if (wantsPage && !(typeof kbPath === "string" && KB_PAGE.test(kbPath) && !kbPath.includes(".."))) return false;
+    if (wantsPage && !(typeof kbPath === "string" && KB_PAGE.test(kbPath) && !kbPath.split("/").includes(".."))) return false;
     if (!text(title) || (!("capture" in target) && (typeof botId !== "string" || typeof threadId !== "string" || !ID.test(botId) || !ID.test(threadId)))) return false;
     const click = wantsPage ? { kbPath } : target;
     const key = `${origin}\n${text(tag) || ("capture" in target ? target.capture.id : threadId)}`;

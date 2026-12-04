@@ -11,8 +11,10 @@ export function clipboardLink(text) {
   try { host = new URL(found[0]).hostname; } catch { return null; }
   const raw = text.slice(0, found.index);
   // In Markdown's `[text](link)` the last ")" closes the link; a bare link keeps all it has.
-  const url = raw.endsWith("](") && found[0].endsWith(")") ? found[0].slice(0, -1) : found[0];
-  const before = raw.replace(/\s+/g, " ").trim();
+  const markdown = raw.endsWith("](") && found[0].endsWith(")");
+  const url = markdown ? found[0].slice(0, -1) : found[0];
+  // A Markdown link is titled by its label: the text inside its last "[".
+  const before = (markdown ? raw.slice(raw.lastIndexOf("[") + 1, -2) : raw).replace(/\s+/g, " ").trim();
   // By characters: half an emoji would break the toast page's encoding.
   return { url, title: Array.from(before || host).slice(0, MAX_TITLE).join("") };
 }
@@ -28,7 +30,10 @@ export function installKbCapture({ globalShortcut, clipboard, prefs, localServer
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: randomUUID(), ...link, source: "shortcut" }),
       });
-      toast(response.status === 202 ? t("native.kb.captured", { title: link.title }) : t("native.kb.failed", { reason: `HTTP ${response.status}` }));
+      if (response.status === 202) return toast(t("native.kb.captured", { title: link.title }));
+      // The server says why in its body; a body that is not JSON leaves the status.
+      const said = await response.json?.().then((body) => body?.error, () => undefined);
+      toast(t("native.kb.failed", { reason: typeof said === "string" && said ? said : `HTTP ${response.status}` }));
     } catch (error) {
       toast(t("native.kb.failed", { reason: error?.message ?? String(error) }));
     }

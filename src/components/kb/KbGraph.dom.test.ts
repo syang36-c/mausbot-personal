@@ -80,3 +80,13 @@ it("shows the loading line until the frames have laid 1000 pages out", async () 
   expect(host.querySelectorAll("circle")).toHaveLength(1000);
   expect(host.textContent).not.toContain("Laying out…");
 }, 30_000);
+
+it("draws a page linked from 200 others no bigger than a hub mark, inside the area", async () => {
+  const spokes = Array.from({ length: 200 }, (_, i) => page(`s${i}`, ["wiki/hub.md"]));
+  await render([page("hub"), ...spokes]);
+  const circle = host.querySelector('[data-kb-node="wiki/hub.md"] circle')!;
+  const [r, cy] = ["r", "cy"].map((name) => Number(circle.getAttribute(name)));
+  expect(r).toBeLessThanOrEqual(16);
+  expect(cy).toBeGreaterThanOrEqual(r);
+  expect(cy).toBeLessThanOrEqual(400 - r);
+});

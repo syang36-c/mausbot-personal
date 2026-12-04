@@ -30,7 +30,7 @@ type Node = { type: string; value?: string; url?: string; depth?: number; childr
 type Target = { wiki: string } | { relative: string };
 type Parsed = { props: Record<string, unknown>; propsError?: true; heading?: string; targets: Target[]; text: string };
 
-export const FRONT_MATTER = /^---[ \t]*\r?\n(?:---[ \t]*(?:\r?\n|$)|([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$))/;
+export const FRONT_MATTER = /^\uFEFF?---[ \t]*\r?\n(?:---[ \t]*(?:\r?\n|$)|([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$))/;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 /** A wiki link reads as its alias, else its page name, with a section after " › ". */
@@ -84,7 +84,10 @@ function parsePage(text: string): Parsed {
   const body = front ? text.slice(front[0].length) : text;
   const tree = fromMarkdown(body, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }) as Node;
   walk(tree);
-  return { props, propsError, heading, targets, text: visibleText({ ...tree, children: tree.children?.filter((node) => node !== titleNode) }) };
+  // As the page view does, only a first block that repeats the page's title is left out of the searched words.
+  const title = typeof props.title === "string" && props.title.trim() ? props.title.trim() : heading;
+  const drop = tree.children?.[0] === titleNode && heading === title ? titleNode : undefined;
+  return { props, propsError, heading, targets, text: visibleText({ ...tree, children: tree.children?.filter((node) => node !== drop) }) };
 }
 
 /** Each page's file name, in any case, to its path; the first of two same-named pages wins. */
@@ -154,7 +157,7 @@ export function createKbIndex(store: KbStore) {
   /** Substring match without regard to case; an empty query lists the pages the filters keep, and nothing without filters. */
   function search(q: string, options: { filters?: Record<string, string>; includeSuperseded?: boolean; rank?: (path: string, mtimeMs: number) => number } = {}): KbHit[] {
     const filters = Object.entries(options.filters ?? {});
-    const needle = q.toLowerCase();
+    const needle = q.trim().toLowerCase();
     if (!needle && !filters.length) return [];
     const hits: (KbHit & { mtimeMs: number })[] = [];
     for (const page of pages({ includeSuperseded: options.includeSuperseded })) {
@@ -179,7 +182,7 @@ export function createKbIndex(store: KbStore) {
       if (needle && !titleHit && !count) continue;
       hits.push({ path: page.path, title: page.title, snippets, score: ((titleHit ? 10 : 0) + Math.min(count, MAX_BODY_SCORE)) * (options.rank?.(page.path, page.mtimeMs) ?? 1), mtimeMs: page.mtimeMs });
     }
-    return hits.sort((a, b) => b.score - a.score || b.mtimeMs - a.mtimeMs).map(({ mtimeMs, ...hit }) => hit);
+    return hits.sort((a, b) => b.score - a.score || b.mtimeMs - a.mtimeMs).map(({ mtimeMs: _mtimeMs, ...hit }) => hit);
   }
 
   return { pages, search };

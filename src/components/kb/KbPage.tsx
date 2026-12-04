@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
 import { ChevronDown, ChevronRight, FileText, Folder, Inbox, Loader2, Menu, MessageCircleQuestion, Search, X } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { ChatNotice } from "@/components/ChatErrorBanner";
 import { t } from "@/lib/i18n";
 import { fetchKbDoc, fetchKbPages, fetchKbStatus, fetchKbTree, kbRawUrl, type KbDoc, type KbEntry, type KbPage as KbPageInfo, type KbStatus } from "@/lib/kb";
 import { docTitle, type KbTarget } from "@/lib/kb-markdown";
@@ -10,7 +11,7 @@ import { useShowThreads } from "@/lib/thread-preferences";
 import { openThread, useStore } from "@/state/store";
 import { KbMarkdown } from "./KbMarkdown";
 import { KbAsk } from "./KbAsk";
-import { KbEditor } from "./KbEditor";
+import { KbEditor, type KbDraft } from "./KbEditor";
 import { KbGraph } from "./KbGraph";
 import { KbIngest } from "./KbIngest";
 import { KbReview } from "./KbReview";
@@ -59,6 +60,8 @@ export function KbPage() {
   const [doc, setDoc] = useState<KbDoc | null>(null);
   const [tab, setTab] = useState<Tab>("doc");
   const [editing, setEditing] = useState<string | null>(null);
+  // Unsaved drafts of pages left while being edited: opening one again goes on with it.
+  const drafts = useRef(new Map<string, KbDraft>());
   const [pages, setPages] = useState<KbPageInfo[]>([]);
   const visible = useMemo(() => visiblePages(pages), [pages]);
   const showThreads = useShowThreads();
@@ -74,7 +77,10 @@ export function KbPage() {
   const panelButtons = { ask: useRef<HTMLButtonElement>(null), ingest: useRef<HTMLButtonElement>(null) };
   const [anchor, setAnchor] = useState<string>();
   const [failed, setFailed] = useState(false);
-  const [pdf, setPdf] = useState<{ path: string; page: number } | null>(null);
+  // `n` counts the openings: a click on the PDF already shown, even at the same page, loads it at that page again.
+  const [pdf, setPdfState] = useState<{ path: string; page: number; n: number } | null>(null);
+  const pdfOpens = useRef(0);
+  const setPdf = (next: { path: string; page: number } | null) => setPdfState(next && { ...next, n: ++pdfOpens.current });
   // A PDF takes the side slot, so no panel shows while one is open.
   const slotPanel = pdf ? null : panel;
   const [image, setImage] = useState<string | null>(null);
@@ -85,9 +91,11 @@ export function KbPage() {
   const slot = useRef<HTMLDivElement>(null);
   const navDrawer = useRef<HTMLElement>(null);
   const [narrow, setNarrow] = useState(false);
-  // Below 760 the drawer and the slot cover the body; the container query in the classes below draws that, this tells the body to stay out of reach.
+  const [wide, setWide] = useState(false);
+  // Below 760 the drawer and the slot cover the body, from 1120 the list is always in its column; the container queries
+  // in the classes below draw that, this tells the code.
   useLayoutEffect(() => {
-    const measure = () => { const { width } = container.current!.getBoundingClientRect(); setNarrow(width > 0 && width < 760); };
+    const measure = () => { const { width } = container.current!.getBoundingClientRect(); setNarrow(width > 0 && width < 760); setWide(width >= 1120); };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(container.current!);
@@ -95,17 +103,34 @@ export function KbPage() {
   }, []);
   // The page shown: the one asked for, else the table of contents unless an original is what is open.
   const shown = open ?? (pdf || image ? null : "index.md");
-  const openPath = (path: string) => { setAnchor(undefined); setOpen(path); setTab("doc"); setImage(null); setNavOpen(false); };
+  // In a narrow window the page opened comes out from under the slot; a panel keeps what it holds, hidden.
+  const uncover = () => { setNavOpen(false); if (narrow) { setPanel(null); setPdf(null); } };
+  const openPath = (path: string) => { setAnchor(undefined); setOpen(path); setTab("doc"); setImage(null); setEditing(null); uncover(); };
   // The one way in for the tree, recent changes, search, notifications and sources. PDFs and images open as originals; their bytes are not read as text.
   const openFile = (path: string) => {
     if (isPdf(path)) { setPdf({ path, page: 1 }); setTab("doc"); setNavOpen(false); }
     else if (IMAGE.test(path)) { setImage(path); setTab("doc"); setNavOpen(false); }
     else openPath(path);
   };
+  // The same function on every render, for the table that is kept mounted and skips renders while its pages are the same.
+  const opener = useRef(openFile);
+  opener.current = openFile;
+  const openStable = useCallback((path: string) => opener.current(path), []);
+  // Each read of the page, of the page list and of a folder takes a number; only the newest one's answer is shown, and a
+  // save outdates every read of the page begun before it.
+  const reads = useRef({ doc: 0, pages: 0, dirs: new Map<string, number>() });
+  const loadPages = useCallback(() => {
+    const mine = ++reads.current.pages;
+    return fetchKbPages().then((next) => { if (reads.current.pages === mine) setPages(next); }).catch(() => {});
+  }, []);
   const latest = useRef({ tree, shown });
   latest.current = { tree, shown };
 
-  const loadDir = useCallback((dir: string) => fetchKbTree(dir).then((entries) => setTree((current) => ({ ...current, [dir]: entries }))).catch(() => {}), []);
+  const loadDir = useCallback((dir: string) => {
+    const mine = (reads.current.dirs.get(dir) ?? 0) + 1;
+    reads.current.dirs.set(dir, mine);
+    return fetchKbTree(dir).then((entries) => { if (reads.current.dirs.get(dir) === mine) setTree((current) => ({ ...current, [dir]: entries })); }).catch(() => {});
+  }, []);
   // A change on disk: the folders shown, the backup state and the open page, which is not a new reading of it.
   const refresh = useCallback(() => {
     setChanges((count) => count + 1);
@@ -113,16 +138,17 @@ export function KbPage() {
       setStatus(next);
       if (!next.ready) return;
       for (const dir of new Set(["", ...Object.keys(latest.current.tree)])) void loadDir(dir);
-      void fetchKbPages().then(setPages).catch(() => {});
+      void loadPages();
       const path = latest.current.shown;
-      if (path) void fetchKbDoc(path).then((next) => { if (latest.current.shown === path) setDoc(next); }).catch(() => {});
+      const mine = ++reads.current.doc;
+      if (path) void fetchKbDoc(path).then((next) => { if (reads.current.doc === mine && latest.current.shown === path) setDoc(next); }).catch(() => {});
     }).catch(() => {});
-  }, [loadDir]);
+  }, [loadDir, loadPages]);
 
   const start = useCallback(() => {
     setFailed(false);
-    void fetchKbStatus().then((next) => { setStatus(next); if (next.ready) { void loadDir(""); void fetchKbPages().then(setPages).catch(() => {}); } }).catch(() => setFailed(true));
-  }, [loadDir]);
+    void fetchKbStatus().then((next) => { setStatus(next); if (next.ready) { void loadDir(""); void loadPages(); } }).catch(() => setFailed(true));
+  }, [loadDir, loadPages]);
   useEffect(() => {
     start();
     return listenLiveFrames({ onFrame: (frame) => { if (frame.kind === "kb.changed") refresh(); }, onMissedFrames: refresh });
@@ -132,30 +158,39 @@ export function KbPage() {
   useEffect(() => { if (state.kbPath) openFile(state.kbPath); }, [state.kbPath, state.kbOpens]);
   useEffect(() => {
     if (!shown || !status?.ready) return;
-    let live = true;
+    const mine = ++reads.current.doc;
     setDoc(null);
     setDocFailed(false);
     // Only a page a person opened counts as a reading.
-    void fetchKbDoc(shown, open !== null).then((next) => { if (live) setDoc(next); }).catch(() => { if (live) setDocFailed(true); });
-    return () => { live = false; };
+    void fetchKbDoc(shown, open !== null).then((next) => { if (reads.current.doc === mine) setDoc(next); }).catch(() => { if (reads.current.doc === mine) setDocFailed(true); });
+    return () => { reads.current.doc += 1; };
   }, [open, shown, status?.ready]);
 
   // Opening the page's search from a tab that has no left column: the column opens and takes the focus.
   useEffect(() => { if (searchFocus > 0) searchBox.current?.focus(); }, [searchFocus]);
+  // The list is out of its column below 760, and from 760 while the slot is open: there it opens as a drawer.
+  const navCovered = narrow || (!wide && Boolean(panel || pdf));
   const togglePanel = (name: "ask" | "ingest") => {
+    // A narrow window shows one cover at a time.
+    if (narrow) setNavOpen(false);
     if (pdf) { setPdf(null); setPanel(name); } else setPanel(panel === name ? null : name);
+  };
+  const toggleNav = () => {
+    if (!navOpen && narrow) { setPanel(null); setPdf(null); }
+    setNavOpen(!navOpen);
   };
   // Files from the page's body or the editor go to the ingest panel, which shows how it went.
   const ingestFiles = (files: File[]) => { setDropped(files); setPdf(null); setPanel("ingest"); };
   useEffect(() => { if (navOpen && !navDrawer.current?.contains(document.activeElement)) navDrawer.current?.focus(); }, [navOpen]);
-  useEffect(() => { if (slotPanel && !slot.current?.contains(document.activeElement)) slot.current?.focus(); }, [slotPanel]);
+  useEffect(() => { if ((slotPanel || pdf) && !slot.current?.contains(document.activeElement)) slot.current?.focus(); }, [slotPanel, pdf]);
   const closeSlot = () => {
     if (pdf) setPdf(null);
     else if (panel) { panelButtons[panel].current?.focus(); setPanel(null); }
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
-    if (navOpen && (event.target as Element).closest("nav")) { setNavOpen(false); navToggle.current?.focus(); }
+    // The drawer is what covers the page when it is open: Escape closes it wherever the focus is.
+    if (navOpen && !wide) { setNavOpen(false); navToggle.current?.focus(); }
     else if (pdf || panel) closeSlot();
   };
   const openTarget = (target: KbTarget) => {
@@ -169,6 +204,8 @@ export function KbPage() {
     if (!shown && !tree[dir]) void loadDir(dir);
   };
   const linked = shown ? backlinks(visible, shown) : [];
+  const editingDoc = Boolean(doc && (editing === doc.path || drafts.current.has(doc.path)));
+  const keepDraft = (path: string) => (draft: KbDraft | null) => { if (draft) drafts.current.set(path, draft); else drafts.current.delete(path); };
   const title = doc?.exists ? docTitle(doc.path, doc.text) : "";
   const openConversation = (botId: string, threadId: string) => openThread(dispatch, { botId, threadId }, state, showThreads);
   const rows = (dir: string, depth: number): React.ReactNode => (tree[dir] ?? []).map((entry) => (
@@ -202,12 +239,14 @@ export function KbPage() {
           </button>
         ))}
         <ToolPageActions>
-          {tab !== "doc" && <HeaderButton data-kb-search label={t("kb.search.placeholder")} icon={<Search size={16} />} onClick={() => { setTab("doc"); setNavOpen(true); setSearchFocus((count) => count + 1); }} />}
-          {tab === "doc" && <HeaderButton ref={navToggle} data-kb-nav-toggle aria-expanded={navOpen} label={t("kb.nav.open")} icon={<Menu size={16} />} onClick={() => setNavOpen(!navOpen)} className={cn("@[1120px]:hidden", !(panel || pdf) && "@[760px]:hidden")} />}
+          {tab !== "doc" && <HeaderButton data-kb-search label={t("kb.search.placeholder")} icon={<Search size={16} />} onClick={() => { setTab("doc"); if (navCovered) { if (narrow) { setPanel(null); setPdf(null); } setNavOpen(true); } setSearchFocus((count) => count + 1); }} />}
+          {tab === "doc" && <HeaderButton ref={navToggle} data-kb-nav-toggle aria-expanded={navOpen} label={t("kb.nav.open")} icon={<Menu size={16} />} onClick={toggleNav} className={cn("@[1120px]:hidden", !(panel || pdf) && "@[760px]:hidden")} />}
           <HeaderButton ref={panelButtons.ingest} data-kb-panel="ingest" aria-pressed={slotPanel === "ingest"} label={t("kb.ingest.title")} icon={ingestBusy ? <Loader2 size={16} data-kb-busy className="animate-spin motion-reduce:animate-none" /> : <Inbox size={16} />} onClick={() => togglePanel("ingest")} />
           <HeaderButton ref={panelButtons.ask} data-kb-panel="ask" aria-pressed={slotPanel === "ask"} label={t("kb.ask.placeholder")} icon={<MessageCircleQuestion size={16} />} onClick={() => togglePanel("ask")} />
         </ToolPageActions>
       </ToolPageHeader>
+      {/* A notification with no conversation behind it (a capture refused before it began) is read here. */}
+      {state.notice && <div className="pt-2"><ChatNotice notice={state.notice} /></div>}
       {status?.pushFailed && (
         <div role="alert" data-kb-backup className="border-b border-hairline/35 px-6 py-2 text-[12px] text-danger">
           <div className="flex items-center gap-3">
@@ -245,8 +284,9 @@ export function KbPage() {
             </nav>
           )}
           <section data-kb-body inert={narrow && ((tab === "doc" && navOpen) || panel !== null || pdf !== null)} className={cn("min-w-0 flex-1", tab === "table" ? "overflow-hidden" : "overflow-y-auto p-6")}>
-            {tab === "doc" && (image || shown) && (
-              <article data-kb-doc className="mx-auto flex max-w-3xl flex-col gap-3 has-[[data-kb-editor-preview]]:max-w-none">
+            {/* Kept while another tab shows, hidden: an editor open on it keeps its draft and any conflict. */}
+            {(image || shown) && (
+              <article data-kb-doc className={cn("mx-auto flex max-w-3xl flex-col gap-3 has-[[data-kb-editor-preview]]:max-w-none", tab !== "doc" && "hidden")}>
                 {image && (
                   <>
                     <h1 data-kb-doc-title className="text-[20px] font-semibold leading-[26px] text-ink">{image.split("/").pop()}</h1>
@@ -263,7 +303,7 @@ export function KbPage() {
                 {!image && doc?.exists && (
                   <>
                     <h1 data-kb-doc-title className="text-[20px] font-semibold leading-[26px] text-ink">{title}</h1>
-                    {editing !== doc.path && <div data-kb-doc-meta className="flex flex-wrap items-center gap-x-2 text-[12px] text-ink-secondary">
+                    {!editingDoc && <div data-kb-doc-meta className="flex flex-wrap items-center gap-x-2 text-[12px] text-ink-secondary">
                       <span>{doc.path.split("/").join(" › ")}</span>
                       {linked.length > 0 && (
                         <>
@@ -280,8 +320,9 @@ export function KbPage() {
                         </>
                       )}
                     </div>}
-                    {editing === doc.path
-                      ? <KbEditor key={doc.path} path={doc.path} doc={doc} pages={pages} onSaved={(saved) => setDoc((now) => (now?.path === saved.path ? saved : now))} onDone={() => setEditing(null)} onDropFiles={ingestFiles} />
+                    {editingDoc
+                      ? <KbEditor key={doc.path} path={doc.path} doc={doc} pages={pages} resume={drafts.current.get(doc.path)} onSaved={(saved) => { if (latest.current.shown === saved.path) reads.current.doc += 1; setDoc((now) => (now?.path === saved.path ? saved : now)); }}
+                          onDone={() => { drafts.current.delete(doc.path); setEditing(null); }} onLeave={keepDraft(doc.path)} onDropFiles={ingestFiles} />
                       : doc.path.toLowerCase().endsWith(".md")
                       ? <KbMarkdown path={doc.path} text={doc.text} pages={pages} onOpen={openTarget} anchor={anchor} title={title} />
                       : <div className="whitespace-pre-wrap text-[14px] text-ink">{doc.text}</div>}
@@ -295,8 +336,8 @@ export function KbPage() {
                 )}
               </article>
             )}
-            <div className={cn("h-full", tab !== "table" && "hidden")}><KbTable pages={visible} onOpen={openFile} /></div>
-            {tab === "review" && <KbReview pages={pages} onOpen={openFile} />}
+            <div className={cn("h-full", tab !== "table" && "hidden")}><KbTable pages={visible} onOpen={openStable} /></div>
+            {tab === "review" && <KbReview pages={pages} onOpen={openFile} version={changes} />}
             {tab === "graph" && <KbGraph pages={visible} onOpen={openFile} />}
           </section>
           <div ref={slot} tabIndex={-1} data-kb-slot className={cn(
@@ -307,7 +348,7 @@ export function KbPage() {
             {pdf && (
               <div className="flex min-h-0 flex-1 flex-col">
                 <button type="button" data-kb-preview-close aria-label={t("kb.preview.close")} onClick={() => setPdf(null)} className="self-end p-1.5 text-ink-secondary hover:text-ink"><X size={14} /></button>
-                <iframe title={pdf.path} src={`${kbRawUrl(pdf.path)}#page=${pdf.page}`} className="min-h-0 flex-1" />
+                <iframe key={pdf.n} title={pdf.path} src={`${kbRawUrl(pdf.path)}#page=${pdf.page}`} className="min-h-0 flex-1" />
               </div>
             )}
             <Panel name="ask" title={t("kb.ask.placeholder")} shown={slotPanel === "ask"} onClose={closeSlot}>

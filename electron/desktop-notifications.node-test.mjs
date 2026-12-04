@@ -210,8 +210,10 @@ test("a note with a knowledge-base page opens that page; a bad path shows nothin
   assert.equal(await w.show({ ...NOTE, botId: "b1", threadId: "t1", kbPath: "wiki/a.md" }), true);
   w.banners[0].emit("click");
   assert.deepEqual(sent, [{ kbPath: "wiki/a.md" }]);
-  for (const kbPath of ["../x", "/etc/passwd", "notes/a.md"]) assert.equal(await w.show({ ...NOTE, botId: "b1", threadId: "t1", kbPath }), false, kbPath);
+  for (const kbPath of ["../x", "wiki/../x.md", "/etc/passwd", "notes/a.md"]) assert.equal(await w.show({ ...NOTE, botId: "b1", threadId: "t1", kbPath }), false, kbPath);
   assert.equal(w.banners.length, 1);
+  // A title's ellipsis is part of a name, not a step up.
+  assert.equal(await w.show({ ...NOTE, botId: "b1", threadId: "t1", kbPath: "wiki/如何看待...的讨论.md" }), true);
   for (const kbPath of [undefined, null, ""]) {
     const before = w.banners.length;
     assert.equal(await w.show({ ...NOTE, botId: "b1", threadId: "t1", kbPath }), true);

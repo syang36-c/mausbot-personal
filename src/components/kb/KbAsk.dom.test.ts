@@ -88,6 +88,13 @@ it("stops on a turn that did not finish and offers the conversation", async () =
   expect(onOpenConversation).toHaveBeenCalledWith("b1", "t1");
 });
 
+it("shows why the steward could not take the question", async () => {
+  askReply = () => reply({ error: "管家已暂停", code: "dispatch" }, 409);
+  await submit();
+  expect(host.textContent).toContain("管家已暂停");
+  expect(button("[data-kb-open-conversation]")).toBeNull();
+});
+
 const MESSAGES = "/api/bots/b1/messages";
 const wrapFetch = (handle: (input: string, init?: RequestInit) => Promise<Response> | undefined) => {
   const base = fetch as unknown as (input: string, init?: RequestInit) => Promise<Response>;

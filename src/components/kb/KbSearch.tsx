@@ -9,7 +9,7 @@ import { Select } from "@/components/Select";
 
 /** The match of a snippet is wrapped in `<mark>`; start and end index the snippet's own text. */
 const Snippet = ({ text, start, end }: KbHit["snippets"][number]) => (
-  <p className="line-clamp-2 text-[12px] text-ink-secondary">{text.slice(0, start)}<mark className="rounded-sm bg-accent/25 px-0.5 text-ink">{text.slice(start, end)}</mark>{text.slice(end)}</p>
+  <p className="line-clamp-2 text-[12px] text-ink-secondary">{end > start ? <>{text.slice(0, start)}<mark className="rounded-sm bg-accent/25 px-0.5 text-ink">{text.slice(start, end)}</mark>{text.slice(end)}</> : text}</p>
 );
 
 /** A search box over `children` (the file tree): a query puts its results in their place. It asks 150 ms after the last keystroke; a deep (by meaning) search only on request, and only when it is on. */
@@ -21,7 +21,7 @@ export function KbSearch({ pages, deepSearch, onOpen, inputRef, children }: { pa
   const [filterValue, setFilterValue] = useState("");
   const [hits, setHits] = useState<KbHit[] | null>(null);
   const [waiting, setWaiting] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"instant" | "deep" | null>(null);
   const own = useRef<HTMLInputElement | null>(null);
   const box = inputRef ?? own;
   const run = useRef(0);
@@ -32,18 +32,20 @@ export function KbSearch({ pages, deepSearch, onOpen, inputRef, children }: { pa
     clearTimeout(pending.current);
     const mine = ++run.current;
     setWaiting(deep);
-    setFailed(false);
-    void searchKb(q, filters, deep ? "deep" : undefined)
+    setFailed(null);
+    void searchKb(q.trim(), filters, deep ? "deep" : undefined)
       .then((next) => { if (run.current === mine) setHits(next); })
-      .catch(() => { if (run.current === mine) { setHits([]); setFailed(deep); } })
+      .catch(() => { if (run.current === mine) { setHits([]); setFailed(deep ? "deep" : "instant"); } })
       .finally(() => { if (run.current === mine) setWaiting(false); });
   };
+  // New words, filters or pages make an answer still on its way stale at once, not when the next request leaves.
   useEffect(() => {
-    if (!q.trim()) { run.current += 1; setHits(null); setWaiting(false); setFailed(false); return; }
+    run.current += 1;
+    if (!q.trim()) { setHits(null); setWaiting(false); setFailed(null); return; }
     pending.current = setTimeout(() => ask(false), 150);
-    return () => clearTimeout(pending.current);
+    return () => { clearTimeout(pending.current); run.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `ask` reads exactly these.
-  }, [q, filterProp, filterValue]);
+  }, [q, filterProp, filterValue, pages]);
 
   const query = q.trim();
   return (
@@ -90,9 +92,9 @@ export function KbSearch({ pages, deepSearch, onOpen, inputRef, children }: { pa
             <li>
               <button type="button" data-kb-deep onClick={() => ask(true)} className="w-full rounded-md px-2 py-1.5 text-start text-[13px] text-accent hover:bg-raised">{t("kb.search.deepFor", { q: query })}</button>
               {waiting && <p className="px-2 text-[13px] text-ink-secondary">{t("kb.search.deepWaiting")}</p>}
-              {failed && <p role="alert" className="px-2 text-[13px] text-danger">{t("kb.search.deepFailed")}</p>}
             </li>
           )}
+          {failed && <li role="alert" className="px-2 text-[13px] text-danger">{t(failed === "deep" ? "kb.search.deepFailed" : "kb.search.failed")}</li>}
           {hits?.map((hit) => (
             <li key={hit.path}>
               <button type="button" data-kb-hit onClick={() => onOpen(hit.path)} className="flex w-full flex-col rounded-md px-2 py-1.5 text-start hover:bg-raised">

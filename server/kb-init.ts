@@ -37,7 +37,8 @@ function pdfCommand(): string {
   const wrapper = join(defaultDataDir(), "kb-pdf-pages.cmd");
   mkdirSync(dirname(wrapper), { recursive: true });
   const asNode = process.versions.electron ? 'set "ELECTRON_RUN_AS_NODE=1"\r\n' : "";
-  writeFileAtomic(wrapper, `@echo off\r\n${asNode}${direct} %*\r\n`);
+  // cmd reads a script in the console's code page; UTF-8 first, so a Chinese install path is read as written.
+  writeFileAtomic(wrapper, `@echo off\r\nchcp 65001 >nul\r\n${asNode}${direct} %*\r\n`);
   // `call` keeps cmd from stripping the outer quotes, so the wrapper and the PDF may both hold spaces.
   return `cmd.exe /c call "${wrapper}"`;
 }
@@ -72,6 +73,9 @@ export function initKb(
   git(["config", "core.hooksPath", ".githooks"], dir);
   git(["config", "user.name", "kb-user"], dir);
   git(["config", "user.email", "kb@local"], dir);
+  // Commits are made unattended, by the app and by the steward's plain git: a signing key that asks for a passphrase
+  // would stop every one of them.
+  git(["config", "commit.gpgsign", "false"], dir);
   // Only the skeleton: files the owner already keeps here are theirs to commit.
   const paths = fresh ? Object.keys(SKELETON) : created;
   if (paths.length === 0) return { created };
@@ -81,14 +85,13 @@ export function initKb(
     if (paths.includes(HOOK)) git(["update-index", "--add", "--chmod=+x", HOOK], dir, env);
   };
   stage();
-  // In a repository with history the commit is built in a private index (HEAD plus these paths), so what the owner
-  // staged stays out of it and stays staged. `commit -- <paths>` would do that too, but drops the mode just set.
-  const index = fresh ? undefined : { GIT_INDEX_FILE: join(dir, ".git", "kb-init-index") };
-  if (index) {
-    git(["read-tree", "HEAD"], dir, index);
-    stage(index);
-  }
-  if (git(["diff", "--cached", "--name-only"], dir, index).trim()) git(["commit", "-m", "init knowledge base"], dir, index);
-  if (index) rmSync(index.GIT_INDEX_FILE, { force: true });
+  // The commit is built in a private index (HEAD, or nothing yet, plus these paths), so what the owner staged stays out
+  // of it and stays staged. `commit -- <paths>` would do that too, but drops the mode just set.
+  const index = { GIT_INDEX_FILE: join(dir, ".git", "kb-init-index") };
+  git(["read-tree", ...(fresh ? ["--empty"] : ["HEAD"])], dir, index);
+  stage(index);
+  // The skeleton is the app's, not the owner's writing: under the steward's name the tidy may keep the index it holds.
+  if (git(["diff", "--cached", "--name-only"], dir, index).trim()) git(["-c", "user.name=kb-ai", "commit", "-m", "init knowledge base"], dir, index);
+  rmSync(index.GIT_INDEX_FILE, { force: true });
   return { created };
 }

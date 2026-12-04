@@ -182,3 +182,44 @@ it("clears the box with its own button and keeps the focus in the box", async ()
   expect(host.querySelector("[data-kb-hit]")).toBeNull();
   expect(document.activeElement).toBe(input());
 });
+
+it("searches for the words without the spaces around them", async () => {
+  await show(false);
+  await type(" 露营 ");
+  await advance(150);
+  expect(requested).toEqual(["/api/kb/search?q=%E9%9C%B2%E8%90%A5"]);
+});
+
+it("says the search failed instead of that nothing matched", async () => {
+  vi.mocked(fetch).mockImplementationOnce(async () => new Response(JSON.stringify({ error: "x" }), { status: 500, headers: { "content-type": "application/json" } }));
+  await show(false);
+  await type("露营");
+  await advance(150);
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Search failed");
+  expect(host.textContent).not.toContain("Nothing found");
+});
+
+it("drops an answer for the words before, and searches again when the pages change", async () => {
+  let release!: (response: Response) => void;
+  vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
+  await show(false);
+  await type("露");
+  await advance(150);
+  await type("露营");
+  await act(async () => release(reply({ hits: [{ path: "wiki/old.md", title: "旧词的结果", snippets: [], score: 1 }] })));
+  expect(host.textContent).not.toContain("旧词的结果");
+  await advance(150);
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(2);
+  await act(async () => root.render(createElement(KbSearch, { pages: [...pages], deepSearch: false, onOpen }, createElement("p", { "data-tree": true }, "tree"))));
+  await advance(150);
+  expect(vi.mocked(fetch).mock.calls).toHaveLength(3);
+});
+
+it("marks nothing in a snippet that has no matched words", async () => {
+  vi.mocked(fetch).mockImplementation(async () => reply({ hits: [{ path: "wiki/a.md", title: "露营清单", snippets: [{ text: "按意思找到的片段", start: 0, end: 0 }], score: 1 }] }));
+  await show(false);
+  await type("露营");
+  await advance(150);
+  expect(host.querySelector("[data-kb-hit] p")!.textContent).toBe("按意思找到的片段");
+  expect(host.querySelector("[data-kb-hit] mark")).toBeNull();
+});

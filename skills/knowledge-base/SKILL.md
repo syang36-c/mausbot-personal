@@ -11,9 +11,9 @@ work from memory of the rules: read them first, every time.
 
 ## Find the root
 
-- **Windows bot (inside OpenMausBot).** Read `kb.root` from this instance's
-  `config.json`. If it is not set, the root is the `kb` folder in the user's home
-  directory.
+- **Bot inside OpenMausBot (Windows, macOS, Linux).** Read `kb.root` from this
+  instance's `config.json`. If it is not set, the root is the `kb` folder in the
+  user's home directory.
 - **WSL (Claude Code, Codex).** The base is reached through the alias
   `~/project/kb`. Take the root with `realpath ~/project/kb`, and give Git for
   Windows its Windows form: `wslpath -w "$(realpath ~/project/kb)"`. A test setup
@@ -27,9 +27,11 @@ query and lint steps and what is never deleted or renamed.
 
 ## Commit only this change
 
-Use Git for Windows on both sides, so the base has one history and its post-commit
-hook runs: `git.exe` in WSL, `git` in Windows. Stage and commit only the paths
-you wrote this turn, never `git add -A` or `.`:
+On Windows use Git for Windows from both sides, so the base has one history and
+its post-commit hook runs: `git.exe` in WSL, `git` in Windows. On macOS and Linux
+use the system `git` and the root as it is. Stage and commit only the paths you
+wrote this turn, never `git add -A` or `.` (shown for WSL; elsewhere `git` and the
+root as you found it):
 
 ```
 git.exe -C <root-windows-path> add -- <path> [<path>...]

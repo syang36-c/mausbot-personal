@@ -7,28 +7,24 @@ import { z } from "zod";
 import { createKbIndex, linksIn } from "../kb-index.ts";
 import { lintKb } from "../kb-lint.ts";
 import type { createKbCaptures } from "../kb-captures.ts";
-import type { KbHeat } from "../kb-heat.ts";
 import { kbGit, recentChanges } from "../kb-git.ts";
 import type { KbNightlyRun, KbReviewState } from "../../shared/kb-review.ts";
-import { KbReviewError, type KbReview } from "../kb-review.ts";
+import { KbReviewError } from "../kb-review.ts";
+import type { KbOpened } from "../kb-open.ts";
 import { createKbDeepSearch, type KbQmdRun } from "../kb-qmd.ts";
-import { KbStoreError, createKbStore } from "../kb-store.ts";
+import { KbStoreError } from "../kb-store.ts";
 import { watchKb } from "../kb-watch.ts";
 import { PASS, type RouteHandler } from "./pass.ts";
 
 export interface KbRouteDeps {
   captures: Pick<ReturnType<typeof createKbCaptures>, "enqueue" | "list">;
-  /** What people open and confirm; it ranks the search. */
-  heat: Pick<KbHeat, "opened" | "confirmed" | "score">;
-  /** The knowledge base folder now configured. */
-  root(): string;
+  /** The knowledge base folder now configured, opened once for the whole app. */
+  kb(): KbOpened;
   deepSearch(): boolean;
   /** How qmd is run in WSL. */
   deep: { run: KbQmdRun; timeoutMs?: number };
   /** A change on disk under the knowledge base, for the admin's pages to fetch again. */
   changed(): void;
-  /** The proposals the nightly tidy left for the owner. */
-  review(): KbReview;
   lastRun(): KbNightlyRun | null;
   /** The steward bot's id from the current config. */
   steward(): string | undefined;
@@ -101,30 +97,31 @@ function isWebLink(value: string | undefined): value is string {
 /** Admin only, as every `/api` path not on the client allow list. The queue is started by the caller once the server is up. */
 export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
   const deepOn = () => deps.deepSearch();
-  let opened: { root: string; store: ReturnType<typeof createKbStore>; index: ReturnType<typeof createKbIndex>; deep?: ReturnType<typeof createKbDeepSearch>; watch?: { close(): void } } | undefined;
+  // The watch and the deep search of the base now open; a new base from `deps.kb()` starts both again.
+  let opened: (KbOpened & { deep?: ReturnType<typeof createKbDeepSearch>; watch?: { close(): void } }) | undefined;
+  let base: KbOpened | undefined;
   const open = () => {
-    const root = deps.root();
-    if (opened?.root !== root) {
+    if (base !== deps.kb()) {
       opened?.watch?.close();
-      const store = createKbStore(root);
-      opened = { root, store, index: createKbIndex(store) };
+      base = deps.kb();
+      opened = { ...base };
     }
+    const kb = opened!;
     // A folder moved away ends its watch; the next request that finds a knowledge base there watches anew.
-    if (opened.watch && !opened.store.ready()) { opened.watch.close(); opened.watch = undefined; }
+    if (kb.watch && !kb.store.ready()) { kb.watch.close(); kb.watch = undefined; }
     // Watched from the first request that finds it, so a knowledge base made while the app runs is watched too.
-    if (!opened.watch && opened.store.ready()) {
-      const kb = opened;
+    if (!kb.watch && kb.store.ready()) {
       const reindex = () => { if (deepOn()) void deepOf(kb).reindex().catch(() => {}); };
       reindex();
-      const watch: { close(): void } = watchKb(root, () => { deps.changed(); reindex(); }, {
+      const watch: { close(): void } = watchKb(kb.root, () => { deps.changed(); reindex(); }, {
         onError: () => { watch.close(); if (kb.watch === watch) kb.watch = undefined; },
       });
       kb.watch = watch;
     }
-    return opened;
+    return kb;
   };
 
-  const deepOf = (kb: NonNullable<typeof opened>) => (kb.deep ??= createKbDeepSearch({ run: deps.deep.run, root: kb.root, timeoutMs: deps.deep.timeoutMs }));
+  const deepOf = (kb: NonNullable<typeof opened>) => (kb.deep ??= createKbDeepSearch({ run: deps.deep.run, root: kb.root, index: kb.index, timeoutMs: deps.deep.timeoutMs }));
 
   return async ({ req, res, url, path, method, json, readBody }) => {
     if (!path.startsWith("/api/kb/")) return PASS;
@@ -159,7 +156,7 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
           case "/doc": {
             const doc = kb.store.readDoc(query.get("path") ?? "");
             // Only a person's navigation asks for `view`; the page's refresh after a change does not.
-            if (doc.exists && query.get("view") === "1") deps.heat.opened(doc.path);
+            if (doc.exists && query.get("view") === "1") kb.heat.opened(doc.path);
             return json(res, 200, doc);
           }
           case "/pages": return json(res, 200, { pages: kb.index.pages({ includeSuperseded: all }) });
@@ -173,16 +170,17 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
                 return json(res, 502, { error: "Search by meaning failed", code: "deep-failed" });
               }
             }
-            return json(res, 200, { hits: kb.index.search(query.get("q") ?? "", { filters, includeSuperseded: all, rank: deps.heat.score }) });
+            return json(res, 200, { hits: kb.index.search(query.get("q") ?? "", { filters, includeSuperseded: all, rank: kb.heat.score }) });
           }
           case "/lint": {
             const pages = kb.index.pages();
             const index = kb.store.readDoc("index.md");
-            return json(res, 200, { items: lintKb(pages, { indexLinks: index.exists ? linksIn("index.md", index.text, pages) : [], score: deps.heat.score, now: Date.now() }) });
+            return json(res, 200, { items: lintKb(pages, { indexLinks: index.exists ? linksIn("index.md", index.text, pages) : [], score: kb.heat.score, now: Date.now() }) });
           }
           case "/review": {
-            const review = deps.review();
-            return json(res, 200, { items: review.list(), lastRun: deps.lastRun(), paused: review.paused() } satisfies KbReviewState);
+            const review = kb.review;
+            const lastRun = deps.lastRun();
+            return json(res, 200, { items: review.list(), lastRun, paused: review.paused(), undoable: Boolean(lastRun && review.undoable(lastRun.batchId)) } satisfies KbReviewState);
           }
           case "/recent": {
             const limit = Math.min(Math.max(Number(query.get("limit")) || 20, 1), 20);
@@ -203,7 +201,7 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
         return json(res, 200, saved);
       }
       if (route.startsWith("/review/")) {
-        const review = deps.review();
+        const review = kb.review;
         const name = route.slice("/review/".length);
         if (method === "PUT" && name === "paused") {
           const parsed = pausedBody.safeParse(await readBody(req));
@@ -211,7 +209,10 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
           review.setPaused(parsed.data.paused);
           return json(res, 200, { paused: parsed.data.paused });
         }
-        if (method === "POST" && name === "accept-mechanical") return json(res, 200, { accepted: (await review.acceptAllMechanical()).accepted });
+        if (method === "POST" && name === "accept-mechanical") {
+          const { accepted, conflicts } = await review.acceptAllMechanical();
+          return json(res, 200, { accepted, conflicts });
+        }
         if (method === "POST" && name === "undo") {
           const parsed = batchBody.safeParse(await readBody(req));
           if (!parsed.success) return json(res, 400, { error: "batchId must be a string", code: "body" });
@@ -228,8 +229,9 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
         const parsed = confirmBody.safeParse(await readBody(req));
         if (!parsed.success) return json(res, 400, { error: "path must be a string", code: "body" });
         // readDoc refuses a path outside the knowledge base.
-        const { path: page } = kb.store.readDoc(parsed.data.path);
-        deps.heat.confirmed(page);
+        const { path: page, exists } = kb.store.readDoc(parsed.data.path);
+        if (!exists) return json(res, 404, { error: "No such page", code: "missing" });
+        kb.heat.confirmed(page);
         return json(res, 200, { path: page });
       }
       if ((route === "/assets" || route === "/inbox") && method === "POST") {
@@ -258,11 +260,16 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
         const { question } = parsed.data;
         const since = Date.now();
         const { threadId } = await deps.createTask(botId, Array.from(question).slice(0, 40).join(""));
-        // The turn runs on; the page follows it by `since` and the thread's job.
+        // The page follows the turn by `since` and the thread's job.
         const pages = keywordPages(kb.index, question);
         // A failed or slow deep search leaves the keyword pages.
         if (deepOn()) for (const hit of await deepOf(kb).search(question).catch(() => [])) if (!pages.includes(hit.path)) pages.push(hit.path);
-        void deps.startTurn(botId, askPrompt(question, pages), { threadId }).catch(() => {});
+        // startTurn settles once the turn is handed over; the turn itself runs on.
+        const refused = await deps.startTurn(botId, askPrompt(question, pages), { threadId }).then(() => null, (error: unknown) => error);
+        if (refused) {
+          const status = (refused as { status?: unknown }).status;
+          return json(res, typeof status === "number" && status >= 400 && status < 600 ? status : 500, { error: refused instanceof Error ? refused.message : String(refused), code: "dispatch" });
+        }
         return json(res, 200, { botId, threadId, since });
       }
     } catch (error) {

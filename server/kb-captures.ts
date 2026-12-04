@@ -12,6 +12,8 @@ export type KbCaptureFailure = "no-steward" | "unfinished" | "error";
 
 export interface KbCapture {
   id: string;
+  /** The knowledge base it was captured into; it runs and is listed only while that base is the one configured. */
+  root: string;
   url?: string;
   file?: string;
   title: string;
@@ -42,6 +44,8 @@ export interface KbCaptureInput {
 
 export interface KbCapturesDeps {
   file: string;
+  /** The knowledge base configured now. */
+  root: () => string;
   run: (capture: KbCapture) => Promise<KbCaptureOutcome>;
   changed?: (capture: KbCapture) => void;
   now?: () => number;
@@ -84,7 +88,8 @@ export function createKbCaptures(deps: KbCapturesDeps) {
 
   function pump(): void {
     if (!started || busy) return;
-    const next = items.find((c) => c.state === "queued");
+    const root = deps.root();
+    const next = items.find((c) => c.state === "queued" && c.root === root);
     if (!next) return;
     busy = true;
     update(next, { state: "running" });
@@ -101,7 +106,7 @@ export function createKbCaptures(deps: KbCapturesDeps) {
       const id = input.id ?? randomUUID();
       const known = items.find((c) => c.id === id);
       if (known) return { ...known };
-      const capture: KbCapture = { id, title: titleOf(input), source: input.source, state: "queued", at: now() };
+      const capture: KbCapture = { id, root: deps.root(), title: titleOf(input), source: input.source, state: "queued", at: now() };
       if (input.url) capture.url = input.url;
       if (input.file) capture.file = input.file;
       items.push(capture);
@@ -111,7 +116,10 @@ export function createKbCaptures(deps: KbCapturesDeps) {
       pump();
       return accepted;
     },
-    list: (): KbCapture[] => items.map((c) => ({ ...c })),
+    list: (): KbCapture[] => {
+      const root = deps.root();
+      return items.filter((c) => c.root === root).map((c) => ({ ...c }));
+    },
     /** The conversation is working on a capture: its turn end is told by the capture notice, not a second "done". */
     collecting: (threadId: string): boolean => items.some((c) => c.state === "running" && c.threadId === threadId),
     start(): void {
@@ -119,6 +127,8 @@ export function createKbCaptures(deps: KbCapturesDeps) {
       for (const c of items) if (c.state === "running") c.state = "queued";
       pump();
     },
+    /** The configured base changed: its own waiting captures go on. */
+    rootChanged: pump,
     /** Keeps the first target: a restart must go back to the same bot and thread. */
     bindTarget(id: string, botId: string, threadId: string): void {
       const c = items.find((x) => x.id === id);

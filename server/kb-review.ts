@@ -2,7 +2,7 @@
 // the owner or dropped, by comparing the page before and after as Markdown and YAML, never by trusting the proposed kind.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join, posix, resolve } from "node:path";
+import { join, posix, resolve, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { fromMarkdown } from "mdast-util-from-markdown";
@@ -42,8 +42,9 @@ export class KbReviewError extends Error {
 }
 
 /** Where a knowledge base keeps its own `name` state: the root is part of the file name, so another base never reads it. */
-export const kbStateFile = (dataDir: string, root: string, name: string) =>
-  join(dataDir, `${name}-${createHash("sha256").update(resolve(root)).digest("hex").slice(0, 12)}.json`);
+export const kbStateFile = (dataDir: string, root: string, name: string, platform: NodeJS.Platform = process.platform) =>
+  // Windows opens one folder under any letter case.
+  join(dataDir, `${name}-${createHash("sha256").update(platform === "win32" ? win32.resolve(root).toLowerCase() : resolve(root)).digest("hex").slice(0, 12)}.json`);
 
 export const REVIEW_TTL_MS = 14 * 24 * 3_600_000;
 const AUTO_PER_NIGHT = 20;
@@ -116,6 +117,14 @@ function targetOf(page: string, span: Span, names: ReadonlyMap<string, string> =
   }
 }
 
+const INLINE = new Set(["text", "link", "linkReference", "emphasis", "strong", "delete", "inlineCode", "break", "image", "imageReference", "html"]);
+/** The blocks of a body (headings with their level, paragraphs, lists...), without the words in them. */
+const blocks = (body: string): string =>
+  JSON.stringify(fromMarkdown(body), function (this: MdNode, key, value) {
+    if (key === "position" || key === "value" || key === "url" || key === "title") return undefined;
+    return key === "children" && Array.isArray(value) ? value.filter((node: MdNode) => !INLINE.has(node.type)) : value;
+  });
+
 /** The tree of a body with positions gone and runs of spaces in running text folded, so only a change of meaning differs. */
 function shape(body: string): string {
   return JSON.stringify(fromMarkdown(body), function (this: MdNode, key, value) {
@@ -178,7 +187,8 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
     const names = namesOf(pages);
     let unlinked = after.body;
     for (const span of [...added].reverse()) unlinked = unlinked.slice(0, span.start) + seen(path, span, pages, names) + unlinked.slice(span.end);
-    const ok = unlinked === before.body && added.every((span) => {
+    // The words must read the same and sit in the same blocks: a link around a heading's mark would make it a paragraph.
+    const ok = unlinked === before.body && blocks(after.body) === blocks(before.body) && added.every((span) => {
       const target = targetOf(path, span, names);
       return target !== null && exists(target);
     });
@@ -199,7 +209,9 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
       changed++;
       const old = targetOf(path, was[i]);
       const fixed = targetOf(path, now_[i]);
-      if (was[i].wiki || now_[i].wiki || was[i].display !== now_[i].display || !old || !fixed || exists(old) || !exists(fixed)) return 0;
+      // Only the file changes: the section or query the link named stays as it was.
+      const rest = (target: string) => target.slice(target.search(/[?#]|$/));
+      if (was[i].wiki || now_[i].wiki || was[i].display !== now_[i].display || rest(was[i].target) !== rest(now_[i].target) || !old || !fixed || exists(old) || !exists(fixed)) return 0;
       const same = listPages(store, "wiki").map((page) => page.path).filter((page) => posix.basename(page).toLowerCase() === posix.basename(old).toLowerCase());
       if (same.length !== 1 || same[0] !== fixed) return 0;
     }
@@ -228,6 +240,7 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
     return lines.length > 0 && lines.every((line) => {
       const target = BULLET.exec(line)?.[2];
       if (!target || listed.has(target) || !exists(target)) return false;
+      listed.add(target);
       const source = split(store.readDoc(target).text).props?.source;
       return typeof source === "string" && source !== "";
     });
@@ -259,7 +272,8 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
     }
   }
 
-  const keyOf = (proposal: KbProposal) => createHash("sha256").update(JSON.stringify([proposal.kind, proposal.path, proposal.beforeHash, proposal.after ?? null])).digest("hex");
+  // A contradiction is told apart by the pages it sets against each other, in any order.
+  const keyOf = (proposal: KbProposal) => createHash("sha256").update(JSON.stringify([proposal.kind, proposal.path, proposal.beforeHash, proposal.after ?? null, proposal.sources ? [...new Set(proposal.sources)].sort() : null])).digest("hex");
 
   function startNight() {
     const today = memoryDate(new Date(now()));
@@ -267,7 +281,7 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
     state.items = state.items.filter(live);
   }
 
-  function submit(batchId: string, proposals: readonly KbProposal[]): Promise<{ auto: number; pending: number; deferred: number; wrote: { path: string; hash: string }[] } | null> {
+  function submit(batchId: string, proposals: readonly KbProposal[]): Promise<{ auto: number; pending: number; deferred: number; wrote: { path: string; hash: string }[]; error?: string } | null> {
     return serial(async () => {
       // Decided here, in the queue, so a pause set while the model was thinking still holds; null leaves the held-over items alone.
       if (state.paused) return null;
@@ -325,12 +339,19 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
         state.items.push({ id: key.slice(0, 12), key, kind, path: proposal.path, reason: proposal.reason, before: current.text, ...(contradiction ? {} : { after: proposal.after }), ...(proposal.sources ? { sources: proposal.sources } : {}), batchId: entry.batchId, createdAt: now() });
       }
       const wrote: { path: string; hash: string }[] = [];
+      let failed: string | undefined;
       for (const group of groups.values()) {
         const subject = `nightly(${group.kind}): ${batchId}`;
         try {
           wrote.push(...(await store.writeBatch(group.changes, { author: KB_NIGHTLY, subject })));
         } catch (error) {
-          if (!(error instanceof KbStoreError) || error.code === "commit-failed") throw error;
+          if (!(error instanceof KbStoreError)) throw error;
+          if (error.code === "commit-failed") {
+            // Written but not committed: the pages were clean before, so their committed text is what they go back to.
+            const paths = group.changes.map((change) => change.path);
+            await store.exclusive(() => git(["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--", ...paths]));
+            failed = error.message;
+          }
           // Nothing of this group was written: its pages take no quota and may be proposed again.
           state.auto -= group.places;
           auto -= group.places;
@@ -344,7 +365,7 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
         save();
       }
       save();
-      return { auto, pending, deferred: state.deferred.length, wrote };
+      return { auto, pending, deferred: state.deferred.length, wrote, ...(failed && { error: failed }) };
     });
   }
 
@@ -373,22 +394,26 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
   }
 
   /** Only what the same check passes again today: the server never takes the proposed kind on trust. */
-  function acceptAllMechanical(): Promise<{ accepted: number; skipped: number }> {
+  function acceptAllMechanical(): Promise<{ accepted: number; skipped: number; conflicts: string[] }> {
     return serial(async () => {
       let accepted = 0;
+      const conflicts: string[] = [];
       const open = state.items.filter(live);
       for (const item of open) {
         if (!["link", "tag", "mechanical"].includes(item.kind) || grade(item.kind, item.path, item.before, item.after!).grade !== item.kind) continue;
         try {
           await accept(item);
         } catch (error) {
-          if (error instanceof KbStoreError && error.code === "conflict") continue;
+          if (error instanceof KbStoreError && error.code === "conflict") {
+            conflicts.push(item.id);
+            continue;
+          }
           throw error;
         }
         accepted++;
         drop(item);
       }
-      return { accepted, skipped: open.length - accepted };
+      return { accepted, skipped: open.length - accepted, conflicts };
     });
   }
 
@@ -397,10 +422,14 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
    * waiting, or a revert that does not apply, stops it with the repository exactly as it was.
    */
   function undoBatch(batchId: string): Promise<{ ok: true } | { ok: false; conflict: string[] }> {
-    return serial(async () => {
+    return serial(() => store.exclusive(async () => {
       const batch = state.batches[batchId];
       if (!batch) return { ok: true };
       const paths = [...new Set(batch.paths)];
+      // A page renamed or deleted since would take the revert to another name, out of what is restored and committed here.
+      const tracked = new Set((await git(["--literal-pathspecs", "ls-files", "-z", "--", ...paths])).split("\0"));
+      const gone = paths.filter((path) => !tracked.has(path));
+      if (gone.length) return { ok: false, conflict: gone };
       const waiting = (await git(["--literal-pathspecs", "status", "--porcelain", "-z", "--untracked-files=all", "--", ...paths])).split("\0").filter(Boolean).map((entry) => entry.slice(3));
       if (waiting.length) return { ok: false, conflict: waiting };
       try {
@@ -422,7 +451,7 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
       delete state.batches[batchId];
       save();
       return { ok: true };
-    });
+    }));
   }
 
   return {
@@ -432,6 +461,7 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
     acceptAllMechanical,
     list: (): KbReviewItem[] => state.items.filter(live).map(({ key: _key, ...item }) => item),
     paused: () => state.paused,
+    undoable: (batchId: string) => Boolean(state.batches[batchId]),
     setPaused(on: boolean) {
       state.paused = on;
       save();

@@ -1,5 +1,5 @@
 import { Check, Columns3 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { MENU_GUTTER, MENU_ROW } from "@/components/menu-recipe";
 import { Select } from "@/components/Select";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n";
 import type { KbPage } from "@/lib/kb";
 import { propText as show, tableGroups } from "@/lib/kb-table";
 
-export const CONTROL = "rounded-md border border-hairline/50 bg-app px-2 py-1 text-[13px] text-ink";
+export const CONTROL = "rounded-md border border-hairline/50 bg-app px-2 py-1 text-[13px] text-ink disabled:opacity-50";
 
 const COLUMNS_KEY = "kb.table.columns";
 const DATES = new Set(["updated", "created"]);
@@ -25,7 +25,8 @@ const savedColumns = (): string[] => {
 const cellWidth = (prop: string) => (DATES.has(prop) ? "whitespace-nowrap tabular-nums" : "max-w-[24ch] truncate");
 
 /** Every page as a row: its title and the properties that matter, filtered, grouped and sorted by a property. */
-export function KbTable({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: (path: string) => void }) {
+// Kept mounted under the document tab: a render of the page around it must not rebuild every row.
+export const KbTable = memo(function KbTable({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: (path: string) => void }) {
   const props = useMemo(() => [...new Set(pages.flatMap((page) => Object.keys(page.props)))].filter((prop) => prop !== "title").sort(), [pages]);
   const hasCategory = useMemo(() => pages.some((page) => show(page.props.category) !== ""), [pages]);
   const [filterProp, setFilterProp] = useState("");
@@ -118,4 +119,4 @@ export function KbTable({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: (
       </div>
     </div>
   );
-}
+});

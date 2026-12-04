@@ -3,7 +3,7 @@ import { parse as parseYaml } from "yaml";
 
 /** The property block at the top of a page. One that never closes is page text; one that closes but is not a YAML map is dropped. */
 export function splitFrontmatter(text: string): { props: Record<string, unknown>; body: string } {
-  const block = /^---[ \t]*\r?\n(?:---[ \t]*(?:\r?\n|$)|([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$))/.exec(text);
+  const block = /^\uFEFF?---[ \t]*\r?\n(?:---[ \t]*(?:\r?\n|$)|([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$))/.exec(text);
   if (!block) return { props: {}, body: text };
   let props: unknown;
   try { props = parseYaml(block[1] ?? ""); } catch { /* not YAML: no properties */ }

@@ -13,6 +13,13 @@ describe("tableGroups", () => {
     page("c", { platform: "web", created: "2026-11-15" }),
   ];
 
+  it("filters, sorts and groups by title as the page shows it, even when no property names it", () => {
+    const shown = [page("B"), page("A")];
+    expect(titles(tableGroups(shown, { filters: { title: "A" } })[0]!.rows)).toEqual(["A"]);
+    expect(titles(tableGroups(shown, { sort: { prop: "title", dir: "asc" } })[0]!.rows)).toEqual(["A", "B"]);
+    expect(tableGroups(shown, { groupBy: "title" }).map((group) => group.key)).toEqual(["B", "A"]);
+  });
+
   it("filters by property and sorts the rows", () => {
     const groups = tableGroups(pages, { filters: { platform: "xiaohongshu" }, sort: { prop: "created", dir: "desc" } });
     expect(groups).toHaveLength(1);

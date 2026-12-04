@@ -36,7 +36,7 @@ afterEach(() => {
 
 const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
 const open = async (path = "wiki/a.md", text = "旧") => {
-  await act(async () => root.render(createElement(KbEditor, { path, doc: { path, text, hash: "h1", exists: true }, pages: [], onSaved, onDone: () => {}, onDropFiles: () => {} })));
+  await act(async () => root.render(createElement(KbEditor, { path, doc: { path, text, hash: "h1", exists: true }, pages: [], onSaved, onDone: () => {}, onLeave: () => {}, onDropFiles: () => {} })));
   await settle();
 };
 const view = () => EditorView.findFromDOM(host.querySelector<HTMLElement>(".cm-editor")!)!;
@@ -229,4 +229,39 @@ it("uses the monospace face for the source in split only", async () => {
   expect(mono()).toBe(false);
   await act(async () => radio("Split").click());
   expect(mono()).toBe(true);
+});
+
+const dropFiles = async (files: File[]) => {
+  const event = new Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", { value: { files, types: ["Files"] } });
+  await act(async () => { view().contentDOM.dispatchEvent(event); });
+};
+const png = (name: string) => new File([new Uint8Array([1])], name, { type: "image/png" });
+
+it("puts each uploaded picture where it was dropped, not where the selection is when the upload answers", async () => {
+  const uploads: (() => void)[] = [];
+  vi.stubGlobal("fetch", vi.fn((input: string, init?: RequestInit) => {
+    requests.push({ url: input, init });
+    const name = new URL(input, "http://x").searchParams.get("name");
+    return new Promise<Response>((resolve) => uploads.push(() => resolve(reply({ path: `raw/assets/${name}` }))));
+  }));
+  await open("wiki/a.md", "甲段\n乙段要保留");
+  await act(async () => view().dispatch({ selection: { anchor: 2 } }));
+  await dropFiles([png("一.png"), png("二.png")]);
+  // The person selects other words while the pictures upload.
+  await act(async () => view().dispatch({ selection: { anchor: 3, head: 8 } }));
+  expect(requests.filter((r) => r.url.startsWith("/api/kb/assets"))).toHaveLength(2);
+  for (const release of uploads) release();
+  await settle();
+  expect(view().state.doc.toString()).toBe("甲段![](../raw/assets/一.png)\n![](../raw/assets/二.png)\n乙段要保留");
+});
+
+it("live preview shows a link written over three lines without breaking, its line ends kept", async () => {
+  localStorage.setItem("kb.editorMode", "live");
+  await open("wiki/a.md", "开头\n\n[来源](\nhttps://x.com/a\n)\n");
+  await act(async () => view().dispatch({ selection: { anchor: 0 } }));
+  await settle();
+  expect(host.querySelector(".cm-live-link")).not.toBeNull();
+  expect(host.querySelectorAll(".cm-line").length).toBe(6);
+  localStorage.removeItem("kb.editorMode");
 });

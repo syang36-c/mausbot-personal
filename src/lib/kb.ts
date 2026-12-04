@@ -47,7 +47,7 @@ export const kbRawUrl =(path: string) => route("/raw", { path });
 export const fetchKbReview = (): Promise<KbReviewState> => api(route("/review"));
 export const decideKbReview = (id: string, decision: "accept" | "reject") =>
   api(route(`/review/${encodeURIComponent(id)}`), { method: "POST", body: JSON.stringify({ decision }) });
-export const acceptKbMechanical = () => api(route("/review/accept-mechanical"), { method: "POST" });
+export const acceptKbMechanical = () => api<{ accepted: number; conflicts: string[] }>(route("/review/accept-mechanical"), { method: "POST" });
 export const undoKbBatch = (batchId: string) => api<{ ok: true } | { ok: false; conflict: string[] }>(route("/review/undo"), { method: "POST", body: JSON.stringify({ batchId }) });
 export const setKbPaused = (paused: boolean) => api(route("/review/paused"), { method: "PUT", body: JSON.stringify({ paused }) });
 export const askKb =(question: string): Promise<{ botId: string; threadId: string; since: number }> =>

@@ -52,6 +52,6 @@
 
 - 仓库默认作者为 `kb-user <kb@local>`；AI 提交用 `git.exe -c user.name=kb-ai -c user.email=kb@local commit -m "<说明>" -- <路径>`，漏写则按使用者的改动算。
 - raw 只增不删不改；wiki 页面不自动删除、不自动改名，除非使用者明确要求。
-- 只用 Windows 的 Git 管理本库：在 WSL 里所有 git 命令都写成 `git.exe`（在 Windows 里就是 `git`），只提交本次改动的文件。
+- 本库在 Windows 上时只用 Windows 的 Git 管理：在 WSL 里所有 git 命令都写成 `git.exe`（在 Windows 里就是 `git`）；本库在 macOS 或 Linux 上时用系统的 `git`，下文的 `git.exe` 都换成 `git`。只提交本次改动的文件。
 - 提交后钩子会推送到 origin；推送失败不影响提交。提交后先看 `git.exe remote`：没有 origin 就报告「未配置备份」。有 origin 再看 `.git/kb-push-errors/<完整提交号>`（完整提交号用 `git.exe rev-parse HEAD` 取，不是提交输出里的短号）：这个文件存在就是备份失败，内容是原因；不存在就是已备份。
 - 每次做完，报告本次新增和更新的页面名、提交号和备份结果。

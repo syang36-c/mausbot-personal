@@ -13,7 +13,7 @@ type Files = Array<[string, string]>;
 const commit = (sha: string, id: string, files: Files) =>
   `\u0001${sha}\u0002capture\n\ncapture: ${id}\n\u0002\0\n${files.flatMap(([status, path]) => [status, path]).join("\0")}\0`;
 
-const capture = (patch: Partial<KbCapture> = {}): KbCapture => ({ id: "c1", url: "https://a.example/1", title: "a.example", source: "shortcut", state: "running", at: 1, ...patch });
+const capture = (patch: Partial<KbCapture> = {}): KbCapture => ({ id: "c1", root: "/kb", url: "https://a.example/1", title: "a.example", source: "shortcut", state: "running", at: 1, ...patch });
 const FILES: Files = [["A", "wiki/中文.md"], ["M", "wiki/旧.md"], ["M", "index.md"], ["A", "raw/a.md"]];
 
 function setup(opts: { steward?: string; log?: string[]; settle?: (o: KbCaptureStartOptions) => void; reject?: Error; createTask?: Error } = {}) {

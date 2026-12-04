@@ -4,29 +4,13 @@ import { t } from "@/lib/i18n";
 import { acceptKbMechanical, decideKbReview, fetchKbReview, setKbPaused, undoKbBatch, type KbPage } from "@/lib/kb";
 import { relativeTime } from "@/lib/memory";
 import { ApiError } from "@/state/api";
-import { diffLines } from "../../../shared/line-diff";
+import { lineDiff } from "../../../shared/line-diff";
 import type { KbReviewItem, KbReviewState } from "../../../shared/kb-review";
 import { CONTROL } from "./KbTable";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const CONTEXT = 2;
-/** Equal first and last lines are peeled off so `diffLines` only sees the middle; a long page with one edit stays under its size limit. */
-function trimmedDiff(before: string, after: string): string[] {
-  if (before === after) return [];
-  const a = before === "" ? [] : before.split("\n");
-  const b = after === "" ? [] : after.split("\n");
-  let head = 0;
-  while (head < a.length && head < b.length && a[head] === b[head]) head += 1;
-  let tail = 0;
-  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
-  return [
-    ...a.slice(0, head).map((line) => ` ${line}`),
-    ...diffLines(a.slice(head, a.length - tail), b.slice(head, b.length - tail)),
-    ...a.slice(a.length - tail).map((line) => ` ${line}`),
-  ];
-}
-
 /** The changed lines of a rewrite with two lines around each, `…` where unchanged lines were left out. `side` is the mark of the lines that belong to the other side. */
 function evidence(diff: readonly string[], side: "-" | "+"): string {
   const near = diff.map(() => false);
@@ -43,17 +27,25 @@ function evidence(diff: readonly string[], side: "-" | "+"): string {
 }
 
 /** What the steward proposed overnight and could not apply by itself: last night's result first, then each proposal with its evidence before its buttons. */
-export function KbReview({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: (path: string) => void }) {
+export function KbReview({ pages, onOpen, version = 0 }: { pages: readonly KbPage[]; onOpen: (path: string) => void; version?: number }) {
   const [state, setState] = useState<KbReviewState | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<ReadonlySet<string>>(new Set());
   const [undoConflict, setUndoConflict] = useState<string[]>([]);
+  // Proposals with a decision on the way, and "batch" while accept-all or the undo is: their buttons wait for it.
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const load = useCallback(() => fetchKbReview().then(setState).catch((error) => setFailed(errorText(error))), []);
-  useEffect(() => { void load(); }, [load]);
-  const run = async (call: () => Promise<unknown>, reload = true) => {
+  useEffect(() => { void load(); }, [load, version]);
+  const run = async (call: () => Promise<unknown>, reload = true, key = "batch") => {
     setFailed(null);
+    setSending((prev) => new Set(prev).add(key));
     try { await call(); if (reload) await load(); } catch (error) { setFailed(errorText(error)); }
+    setSending((prev) => { const next = new Set(prev); next.delete(key); return next; });
   };
+  const acceptMechanical = () => run(async () => {
+    const { conflicts: left } = await acceptKbMechanical();
+    if (left.length) setConflicts((prev) => new Set([...prev, ...left]));
+  });
   const decide = (id: string, decision: "accept" | "reject") => run(async () => {
     try {
       await decideKbReview(id, decision);
@@ -63,7 +55,7 @@ export function KbReview({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: 
       throw error;
     }
     setState((prev) => prev && { ...prev, items: prev.items.filter((entry) => entry.id !== id) });
-  }, false);
+  }, false, id);
   const undo = (batchId: string) => run(async () => {
     const answer = await undoKbBatch(batchId);
     setUndoConflict(answer.ok ? [] : answer.conflict);
@@ -74,15 +66,17 @@ export function KbReview({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: 
   }, false);
   if (!state) return failed ? <p className="text-[13px] text-danger">{failed}</p> : null;
 
-  const { items, lastRun, paused } = state;
+  const { items, lastRun, paused, undoable } = state;
   const titleOf = (path: string) => pages.find((page) => page.path === path)?.title ?? path;
   const when = lastRun ? relativeTime(lastRun.at) : "";
-  const status = items.length === 0
-    ? lastRun?.error ? t("kb.review.lastFailed", { reason: lastRun.error }) : paused ? t("kb.review.pausedEmpty") : lastRun ? t("kb.review.emptyLast", { when }) : t("kb.review.empty")
+  // A failed night is said first: waiting proposals from earlier nights must not hide it.
+  const status = lastRun?.error ? t("kb.review.lastFailed", { reason: lastRun.error })
+    : items.length === 0 ? paused ? t("kb.review.pausedEmpty") : lastRun ? t("kb.review.emptyLast", { when }) : t("kb.review.empty")
     : paused ? t("kb.review.paused") : lastRun ? t("kb.review.status", { when, auto: lastRun.auto, pending: items.length }) : "";
 
   const item = (entry: KbReviewItem) => {
-    const diff = trimmedDiff(entry.before, entry.after ?? "");
+    const diff = lineDiff(entry.before, entry.after ?? "");
+    const held = sending.has(entry.id);
     return (
     <li key={entry.id} data-kb-review-item className="flex flex-col gap-2 rounded-lg border border-hairline/40 p-3">
       <div className="flex text-[13px] font-medium text-ink">
@@ -110,11 +104,11 @@ export function KbReview({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: 
       )}
       <div className="flex gap-2">
         {entry.kind === "contradiction" ? (
-          <button type="button" className={`${CONTROL} hover:bg-raised`} onClick={() => void decide(entry.id, "reject")}>{t("kb.review.gotIt")}</button>
+          <button type="button" disabled={held} className={`${CONTROL} hover:bg-raised`} onClick={() => void decide(entry.id, "reject")}>{t("kb.review.gotIt")}</button>
         ) : (
           <>
-            <button type="button" className={`${CONTROL} hover:bg-raised`} onClick={() => void decide(entry.id, "accept")}>{t("kb.review.accept")}</button>
-            <button type="button" className={`${CONTROL} hover:bg-raised`} onClick={() => void decide(entry.id, "reject")}>{t("kb.review.reject")}</button>
+            <button type="button" disabled={held} className={`${CONTROL} hover:bg-raised`} onClick={() => void decide(entry.id, "accept")}>{t("kb.review.accept")}</button>
+            <button type="button" disabled={held} className={`${CONTROL} hover:bg-raised`} onClick={() => void decide(entry.id, "reject")}>{t("kb.review.reject")}</button>
           </>
         )}
       </div>
@@ -133,8 +127,8 @@ export function KbReview({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: 
         </label>
       </div>
       <div data-kb-review-batch className="flex flex-wrap items-center gap-2">
-        <button type="button" className={`${CONTROL} hover:bg-raised`} onClick={() => void run(acceptKbMechanical)}>{t("kb.review.acceptMechanical")}</button>
-        <button type="button" disabled={!lastRun} className={`${CONTROL} hover:bg-raised`} onClick={() => void undo(lastRun!.batchId)}>{t("kb.review.undo")}</button>
+        <button type="button" disabled={sending.has("batch")} className={`${CONTROL} hover:bg-raised`} onClick={() => void acceptMechanical()}>{t("kb.review.acceptMechanical")}</button>
+        <button type="button" disabled={!lastRun || !undoable || sending.has("batch")} className={`${CONTROL} hover:bg-raised`} onClick={() => void undo(lastRun!.batchId)}>{t("kb.review.undo")}</button>
         {undoConflict.length > 0 && <span data-kb-undo-conflict className="text-[13px] text-danger">{t("kb.review.undoConflict", { paths: undoConflict.join(", ") })}</span>}
         {failed && <span className="text-[13px] text-danger">{failed}</span>}
       </div>

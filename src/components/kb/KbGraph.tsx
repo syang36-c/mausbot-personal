@@ -6,7 +6,8 @@ import { graphData } from "@/lib/kb-pages";
 
 const LABEL_CHARS = 12;
 const LABEL_WIDTH = LABEL_CHARS * 12;
-const radius = (degree: number) => 4 + degree;
+// A hub grows with its links up to a mark that still leaves the area for the rest.
+const radius = (degree: number) => Math.min(4 + degree, 16);
 const label = (title: string) => {
   const chars = Array.from(title);
   return chars.length > LABEL_CHARS ? `${chars.slice(0, LABEL_CHARS - 1).join("")}…` : title;

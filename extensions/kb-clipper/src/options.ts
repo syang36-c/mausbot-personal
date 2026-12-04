@@ -1,4 +1,4 @@
-import { pairRequest } from "./send.ts";
+import { pairedToken, pairRequest } from "./send.ts";
 
 declare const chrome: any;
 
@@ -15,7 +15,8 @@ $("pair").addEventListener("click", async () => {
     const { url, init } = pairRequest(server, $<HTMLInputElement>("code").value.trim());
     const response = await fetch(url, init);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    await chrome.storage.local.set({ server, token: (await response.json()).token });
+    // Checked before it is kept: a code that cannot clip must not replace a pairing that can.
+    await chrome.storage.local.set({ server, token: pairedToken(await response.json()) });
     $<HTMLInputElement>("code").value = "";
     status.textContent = "Paired.";
   } catch (error) {

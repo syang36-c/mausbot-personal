@@ -16,10 +16,11 @@ export async function runKbSearchEval({ root, run, now = () => performance.now()
   const report = await evaluateKbSearch({
     questions,
     keyword: (q) => index.search(q).map((hit) => hit.path),
-    deep: (q) => queryKbQmd({ run, root, q }),
+    deep: async (q) => (await queryKbQmd({ run, root, q })).map((hit) => hit.path),
     now,
   });
-  return { ...kbQmdNames(root), wslRoot: await kbQmdWslRoot(run, root), ...report };
+  // Without WSL the deep search has already failed every question and the report says why it stays off.
+  return { ...kbQmdNames(root), wslRoot: await kbQmdWslRoot(run, root).catch(() => null), ...report };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

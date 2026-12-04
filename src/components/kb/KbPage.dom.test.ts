@@ -12,10 +12,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { json, readBody } from "../../../server/harness/http.ts";
 import { createKbRoutes } from "../../../server/routes/kb.ts";
+import { openKb } from "../../../server/kb-open.ts";
 import { dispatchRoutes } from "../../../server/routes/table.ts";
 
 const dispatch = vi.fn();
-let storeKb: { kbPath: string | null; kbOpens: number } = { kbPath: null, kbOpens: 0 };
+let storeKb: { kbPath: string | null; kbOpens: number; notice?: { kind: "note"; botName: null; text: string } } = { kbPath: null, kbOpens: 0 };
 // Several components listen; each frame goes to every one that is mounted.
 const frameListeners = new Set<{ onFrame: (frame: { kind: string }) => void }>();
 const emitFrame = (frame: { kind: string }) => frameListeners.forEach((listener) => listener.onFrame(frame));
@@ -286,6 +287,12 @@ it("leaves index.md alone when a PDF is what was asked for", async () => {
   expect(host.querySelector("iframe")?.getAttribute("src")).toBe("/api/kb/raw?path=raw%2Fa.pdf#page=1");
 });
 
+it("shows the reason a capture failed when its notification is clicked on this page", async () => {
+  storeKb = { kbPath: null, kbOpens: 0, notice: { kind: "note", botName: null, text: "未能收录：先设置知识库管家" } };
+  await show();
+  expect(host.querySelector('[role="status"]')?.textContent).toBe("未能收录：先设置知识库管家");
+});
+
 const openedBy = async (path: string, opens: number) => { storeKb = { kbPath: path, kbOpens: opens }; await show(); };
 const docRequests = () => requested.filter((url) => url.startsWith("/api/kb/doc"));
 
@@ -382,6 +389,76 @@ it("keeps the page and draft of B when the save of A answers after B was opened"
   expect(host.textContent).not.toContain("A新");
 });
 
+const writeDraft = async (text: string) => {
+  const view = EditorView.findFromDOM(host.querySelector<HTMLElement>(".cm-editor")!)!;
+  await act(async () => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }));
+};
+const draftShown = () => EditorView.findFromDOM(host.querySelector<HTMLElement>(".cm-editor")!)!.state.doc.toString();
+
+it("keeps what was typed while another tab was looked at", async () => {
+  docs = { "wiki/a.md": "文档A" };
+  await openedBy("wiki/a.md", 1);
+  await click(host.querySelector<HTMLElement>("[data-kb-edit]")!);
+  await writeDraft("文档A 改了一半");
+  await click(host.querySelector<HTMLElement>('[data-kb-tab="table"]')!);
+  await click(host.querySelector<HTMLElement>('[data-kb-tab="doc"]')!);
+  expect(draftShown()).toBe("文档A 改了一半");
+});
+
+it("leaves editing when another page opens, and takes an unsaved draft up again on coming back", async () => {
+  docs = { "wiki/a.md": "文档A", "wiki/b.md": "文档B", "wiki/c.md": "文档C" };
+  await openedBy("wiki/a.md", 1);
+  await click(host.querySelector<HTMLElement>("[data-kb-edit]")!);
+  await openedBy("wiki/b.md", 2);
+  await openedBy("wiki/a.md", 3);
+  // Nothing was typed on A: it opens for reading.
+  expect(host.querySelector(".cm-editor")).toBeNull();
+  await click(host.querySelector<HTMLElement>("[data-kb-edit]")!);
+  await writeDraft("A 没存的草稿");
+  await openedBy("wiki/c.md", 4);
+  expect(host.querySelector(".cm-editor")).toBeNull();
+  await openedBy("wiki/a.md", 5);
+  expect(draftShown()).toBe("A 没存的草稿");
+});
+
+it("offers nothing to save on a page written with Windows line ends that was not changed", async () => {
+  docs = { "wiki/a.md": "# 甲\r\n第一行\r\n" };
+  await openedBy("wiki/a.md", 1);
+  await click(host.querySelector<HTMLElement>("[data-kb-edit]")!);
+  expect(host.querySelector<HTMLButtonElement>("[data-kb-editor-save]")!.disabled).toBe(true);
+});
+
+it("shows the saved text when a read started before the save answers after it", async () => {
+  docs = { "wiki/a.md": "旧" };
+  await openedBy("wiki/a.md", 1);
+  let releaseRead!: () => void;
+  const base = vi.mocked(fetch).getMockImplementation()!;
+  let gateNext = false;
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    if (init?.method === "PUT") return reply({ path: "wiki/a.md", text: "新", hash: "h2", exists: true });
+    if (gateNext && input.startsWith("/api/kb/doc")) { gateNext = false; return new Promise<Response>((resolve) => { releaseRead = () => resolve(reply({ path: "wiki/a.md", text: "旧", hash: "h", exists: true })); }); }
+    return base(input, init);
+  }));
+  await click(host.querySelector<HTMLElement>("[data-kb-edit]")!);
+  await writeDraft("新");
+  gateNext = true;
+  await act(async () => emitFrame({ kind: "kb.changed" }));
+  await settle();
+  await click(host.querySelector<HTMLElement>("[data-kb-editor-save]")!);
+  await act(async () => releaseRead());
+  await settle();
+  await click(host.querySelector<HTMLElement>("[data-kb-edit]")!);
+  expect(doc().textContent).toContain("新");
+  expect(doc().textContent).not.toContain("旧");
+});
+
+it("turns a PDF to the page asked for even when it is open on another, or on that one", async () => {
+  await openedBy("raw/a.pdf", 1);
+  const frame = host.querySelector("iframe")!;
+  await openedBy("raw/a.pdf", 2);
+  expect(host.querySelector("iframe")).not.toBe(frame);
+});
+
 // The client reading the answers of the real routes over a real socket, not the shapes this file made up.
 const servers: Server[] = [];
 const folders: string[] = [];
@@ -400,7 +477,8 @@ const serveRealRoutes = async (files: Record<string, string>) => {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(kb, name), text);
   git("add", "-A");
   git("commit", "-q", "-m", "收录");
-  const routes = [createKbRoutes({ captures: { enqueue: () => ({}) as never, list: () => [] }, heat: { opened() {}, confirmed() {}, score: () => 1 }, root: () => kb, deepSearch: () => false, deep: { run: async () => "[]" }, changed: () => {}, steward: () => undefined, createTask: async () => ({ threadId: "t" }), startTurn: async () => ({}), review: () => ({ list: () => [], paused: () => false }) as never, lastRun: () => null })];
+  const opened = openKb(folder, kb);
+  const routes = [createKbRoutes({ captures: { enqueue: () => ({}) as never, list: () => [] }, kb: () => opened, deepSearch: () => false, deep: { run: async () => "[]" }, changed: () => {}, steward: () => undefined, createTask: async () => ({ threadId: "t" }), startTurn: async () => ({}), lastRun: () => null })];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (!await dispatchRoutes(routes, { req, res, url, path: url.pathname, method: req.method ?? "GET", auth: { kind: "loopback", scopes: ["admin"] }, json, readBody })) json(res, 404, {});

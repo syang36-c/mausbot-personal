@@ -4,7 +4,8 @@
 gitdir=$(git rev-parse --git-dir) || exit 0
 git remote get-url origin >/dev/null 2>&1 || exit 0
 sha=$(git rev-parse HEAD) || exit 0
-if out=$(git push origin HEAD 2>&1); then
+# No sign-in window or prompt: nobody may be there to answer, and the commit waits for this push.
+if out=$(GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git push origin HEAD 2>&1); then
   rm -f "$gitdir/kb-push-failed"
 else
   mkdir -p "$gitdir/kb-push-errors"

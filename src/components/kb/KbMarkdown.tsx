@@ -47,6 +47,9 @@ export function KbMarkdown({ path, text, pages, onOpen, anchor, title, preview }
 }) {
   const { props, body } = useMemo(() => splitFrontmatter(text), [text]);
   const [math, setMath] = useState<Awaited<ReturnType<typeof loadChatKatexPlugin>> | null>(null);
+  // How the last confirmation of this page went: "Confirmed", or why it was not.
+  const [confirmed, setConfirmed] = useState<{ path: string; text: string } | null>(null);
+  const confirm = () => void confirmKb(path).then(() => setConfirmed({ path, text: t("kb.confirmed") }), (error) => setConfirmed({ path, text: error instanceof Error ? error.message : String(error) }));
   const needsMath = messageNeedsKatex(body);
   useEffect(() => {
     if (needsMath) void loadChatKatexPlugin().then((plugin) => setMath(() => plugin)).catch(() => {});
@@ -80,7 +83,6 @@ export function KbMarkdown({ path, text, pages, onOpen, anchor, title, preview }
         if (wiki.title && target.kind === "page" && Children.toArray(children).join("") === name) label = target.anchor ? `${wiki.title} › ${target.anchor}` : wiki.title;
       } else target = resolveKbHref(path, href);
       if (target.kind === "external") return <a href={target.url} target="_blank" rel="noreferrer" className={LINK}>{label}</a>;
-      if (target.kind === "raw") return <a href={kbRawUrl(target.path)} target="_blank" rel="noreferrer" className={LINK}>{label}</a>;
       if (target.kind === "invalid") return <a className="text-ink-secondary">{label}</a>;
       return <a href="#" onClick={(event) => { event.preventDefault(); latest.current.onOpen(target); }} className={LINK}>{label}</a>;
     },
@@ -108,7 +110,8 @@ export function KbMarkdown({ path, text, pages, onOpen, anchor, title, preview }
           )}
           <div className="flex items-center gap-3">
             {rest.length > 0 && <button type="button" data-kb-props-toggle aria-expanded={allProps} onClick={() => setAllProps(!allProps)} className="hover:text-ink">{t("kb.doc.allProps")}</button>}
-            {!preview && <button type="button" data-kb-confirm onClick={() => void confirmKb(path).catch(() => {})} className={LINK}>{t("kb.confirm")}</button>}
+            {!preview && <button type="button" data-kb-confirm onClick={confirm} className={LINK}>{t("kb.confirm")}</button>}
+            {!preview && confirmed?.path === path && <span data-kb-confirmed role="status">{confirmed.text}</span>}
           </div>
           <div className={allProps ? undefined : "hidden"}>
             <dl data-kb-props className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 rounded-lg bg-raised px-3 py-2 text-[13px]">

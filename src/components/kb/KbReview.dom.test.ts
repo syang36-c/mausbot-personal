@@ -42,7 +42,8 @@ const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await new 
 const NOW = 1_800_000_000_000;
 const indexed = (path: string, title: string): KbPage => ({ path, title, props: {}, links: [], deadLinks: [], mtimeMs: 1 });
 let pages: KbPage[] = [];
-const showFirst = async (next: KbReviewState) => { state = next; await act(async () => root.render(createElement(KbReview, { pages, onOpen: () => {} }))); await settle(); };
+type Shown = Omit<KbReviewState, "undoable"> & { undoable?: boolean };
+const showFirst = async (next: Shown, version = 0) => { state = { undoable: true, ...next }; await act(async () => root.render(createElement(KbReview, { pages, onOpen: () => {}, version }))); await settle(); };
 const show = showFirst;
 const status = () => host.querySelector("[data-kb-review-status]")!.textContent;
 const press = async (label: string, within: ParentNode = host) => { await act(async () => [...within.querySelectorAll("button")].find((b) => b.textContent === label)!.click()); await settle(); };
@@ -64,7 +65,7 @@ it("shows a rewrite with its reason and both sides; accept and reject each post 
 
 it("lists both sources of a contradiction side by side, clickable, with only a Got it button that rejects", async () => {
   const opened: string[] = [];
-  state = { items: [{ id: "c1", kind: "contradiction", path: "wiki/a.md", reason: "说法相反", before: "", sources: ["raw/a.md", "raw/b.md"], batchId: "nightly-2026-12-02", createdAt: 1 }], lastRun, paused: false };
+  state = { items: [{ id: "c1", kind: "contradiction", path: "wiki/a.md", reason: "说法相反", before: "", sources: ["raw/a.md", "raw/b.md"], batchId: "nightly-2026-12-02", createdAt: 1 }], lastRun, paused: false, undoable: true };
   await act(async () => root.render(createElement(KbReview, { pages, onOpen: (path: string) => opened.push(path) })));
   await settle();
   const sources = [...rows()[0]!.querySelectorAll<HTMLElement>("[data-kb-review-source]")];
@@ -130,7 +131,7 @@ it("keeps a proposal whose page changed since and says so under it, and names th
 });
 
 it("says in one line why there is nothing to review", async () => {
-  const show = async (next: KbReviewState) => { await act(async () => root.unmount()); root = createRoot(host); await showFirst(next); };
+  const show = async (next: Shown) => { await act(async () => root.unmount()); root = createRoot(host); await showFirst(next); };
   await showFirst({ items: [], lastRun: tidy, paused: false });
   expect(status()).toBe("Nothing to review · last tidy 2 hr ago");
   await show({ items: [], lastRun: tidy, paused: true });
@@ -195,4 +196,50 @@ it("lists only the changed line and two lines around it for a page past the diff
 it("marks a removed blank line between equal lines", async () => {
   await show({ items: [rewrite("r1", "空行", "a\n\nb", "a\nb")], lastRun, paused: false });
   expect(host.querySelector("[data-kb-review-before]")!.textContent).toBe(" a\n-\n b");
+});
+
+it("says last night's tidy failed even while older proposals wait", async () => {
+  await show({ items: [link("l1")], lastRun: { ...tidy, error: "commit failed: index.lock" }, paused: false });
+  expect(status()).toBe("Last tidy failed: commit failed: index.lock");
+});
+
+it("offers the undo only while last night's changes can still be undone", async () => {
+  const undo = () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Undo last night's automatic changes")!;
+  await show({ items: [], lastRun: tidy, paused: false, undoable: true });
+  expect(undo().disabled).toBe(false);
+  state = { ...state, undoable: false };
+  await press("Undo last night's automatic changes");
+  expect(undo().disabled).toBe(true);
+});
+
+it("marks each proposal accept-all left because its page changed since", async () => {
+  await show({ items: [link("l1"), link("l2")], lastRun: tidy, paused: false });
+  answers["/api/kb/review/accept-mechanical"] = reply({ accepted: 1, conflicts: ["l2"] });
+  state = { ...state, items: [link("l2")] };
+  await press("Accept all mechanical");
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]!.querySelector("[data-kb-review-conflict]")).not.toBeNull();
+});
+
+it("holds a proposal's buttons while its decision is on the way", async () => {
+  await show({ items: [link("l1"), link("l2")], lastRun: tidy, paused: false });
+  let release!: () => void;
+  answers["/api/kb/review/l1"] = reply({ ok: true });
+  const base = fetch as unknown as (url: string, init?: RequestInit) => Promise<Response>;
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => (url === "/api/kb/review/l1" ? new Promise<Response>((resolve) => { release = () => resolve(reply({ ok: true })); }) : base(url, init))));
+  await press("Accept", rows()[0]);
+  const held = [...rows()[0]!.querySelectorAll("button")];
+  expect(held.every((button) => button.disabled)).toBe(true);
+  expect([...rows()[1]!.querySelectorAll("button")].some((button) => button.disabled)).toBe(false);
+  await act(async () => release());
+  await settle();
+  expect(rows()).toHaveLength(1);
+});
+
+it("reads the queue again when the knowledge base changes", async () => {
+  await show({ items: [], lastRun: tidy, paused: false });
+  state = { ...state, items: [link("l9")] };
+  await act(async () => root.render(createElement(KbReview, { pages, onOpen: () => {}, version: 1 })));
+  await settle();
+  expect(rows()).toHaveLength(1);
 });

@@ -9,7 +9,7 @@ import { CONTROL } from "./KbTable";
 const SAVE_BACK = "把上面的回答整理成一页存进 wiki，并更新目录和日志";
 type Job = { state: string; version: string };
 type Asked = { botId: string; threadId: string };
-type Phase = { kind: "idle" } | { kind: "waiting" } | { kind: "answer"; text: string } | { kind: "unfinished" } | { kind: "noSteward" };
+type Phase = { kind: "idle" } | { kind: "waiting" } | { kind: "answer"; text: string } | { kind: "unfinished" } | { kind: "noSteward" } | { kind: "refused"; reason: string };
 
 /** Asks the steward in a new task and follows its job until the turn ends; the answer is drawn like a page, its sources as links. */
 export function KbAsk({ pages, onOpen, onOpenConversation, noSteward = false, active = false }: { pages: readonly KbPage[]; onOpen: (target: KbTarget) => void; onOpenConversation: (botId: string, threadId: string) => void; noSteward?: boolean; active?: boolean }) {
@@ -58,7 +58,8 @@ export function KbAsk({ pages, onOpen, onOpenConversation, noSteward = false, ac
       await follow({ botId, threadId }, since, mine);
     } catch (error) {
       if (run.current !== mine) return;
-      setPhase((error as { body?: { code?: string } }).body?.code === "no-steward" ? { kind: "noSteward" } : { kind: "unfinished" });
+      // Refused before any conversation took it: the reason is all there is to show.
+      setPhase((error as { body?: { code?: string } }).body?.code === "no-steward" ? { kind: "noSteward" } : { kind: "refused", reason: error instanceof Error ? error.message : String(error) });
     }
   };
 
@@ -68,6 +69,7 @@ export function KbAsk({ pages, onOpen, onOpenConversation, noSteward = false, ac
         {phase.kind === "idle" && <p className="text-[13px] text-ink-secondary">{t(noSteward ? "kb.ask.noSteward" : "kb.ask.empty")}</p>}
         {phase.kind === "waiting" && <p className="text-[13px] text-ink-secondary">{t("kb.ask.waiting")}</p>}
         {phase.kind === "noSteward" && <p className="text-[13px] text-ink-secondary">{t("kb.ask.noSteward")}</p>}
+        {phase.kind === "refused" && <p role="alert" className="text-[13px] text-danger">{phase.reason}</p>}
         {phase.kind === "unfinished" && (
           <p className="text-[13px] text-ink-secondary">
             {t("kb.ask.unfinished")}

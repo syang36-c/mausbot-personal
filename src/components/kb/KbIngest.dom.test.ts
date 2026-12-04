@@ -149,3 +149,23 @@ it("refuses text that is not a link without a request", async () => {
   expect(posts()).toHaveLength(0);
   expect(host.textContent).toContain("That's not a link");
 });
+
+it("sends a link once however often Enter is pressed while it is on its way, and keeps a link typed since", async () => {
+  let release!: () => void;
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    requests.push({ url: String(input), init });
+    if (init?.method === "POST") return new Promise<Response>((resolve) => { release = () => resolve(reply({ capture: {} }, 202)); });
+    return reply({ captures });
+  });
+  await show();
+  await type("https://example.com/a");
+  await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  expect(posts()).toHaveLength(1);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(), "https://example.com/b");
+    box().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => release());
+  await settle();
+  expect(box().value).toBe("https://example.com/b");
+});

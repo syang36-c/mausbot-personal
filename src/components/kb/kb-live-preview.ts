@@ -39,7 +39,18 @@ function scan(state: EditorState, from = 0, to = state.doc.length): { hidden: Ra
       }
     },
   });
-  return { hidden, styled };
+  // A plugin may not hide a line break: markup over several lines is hidden line by line, its breaks kept.
+  return { hidden: hidden.flatMap((range) => byLine(state, range)), styled };
+}
+
+function byLine(state: EditorState, { from, to }: Range): Range[] {
+  const parts: Range[] = [];
+  for (let at = from; at < to;) {
+    const line = state.doc.lineAt(at);
+    if (Math.min(to, line.to) > at) parts.push({ from: at, to: Math.min(to, line.to) });
+    at = line.to + 1;
+  }
+  return parts;
 }
 
 export const hiddenRanges = (state: EditorState): Range[] => scan(state).hidden.sort((a, b) => a.from - b.from);

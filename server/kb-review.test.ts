@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { KB_NIGHTLY, KB_USER, commitKb, kbGit } from "./kb-git.ts";
+import { initKb } from "./kb-init.ts";
 import { createKbReview, type KbProposal } from "./kb-review.ts";
 import { KbStoreError, createKbStore, sha256 } from "./kb-store.ts";
 
@@ -49,6 +50,17 @@ function setup() {
 }
 
 describe("kb review grading", () => {
+  it("queues a link on a page a person wrote first and the steward touched last", async () => {
+    const t = setup();
+    const body = "# T\n\nAlpha beta gamma\n";
+    await t.commitAs(KB_NIGHTLY, "wiki/target.md", "# Target\n");
+    await t.commitAs(KB_USER, "wiki/mixed.md", "# T\n\nAlpha beta\n");
+    await t.commitAs(KB_NIGHTLY, "wiki/mixed.md", body);
+    const result = await t.open().submit("n1", [t.proposal("link", "wiki/mixed.md", "# T\n\nAlpha [beta](target.md) gamma\n")]);
+    expect(result).toMatchObject({ auto: 0, pending: 1 });
+    expect(t.read("wiki/mixed.md")).toBe(body);
+  });
+
   it("applies a verified link on an AI page and queues it on a page a person touched", async () => {
     const t = setup();
     const body = "# T\n\nAlpha beta gamma\n";
@@ -315,6 +327,81 @@ describe("kb review night bookkeeping", () => {
   });
 });
 
+describe("kb review grading, as a reader sees the page", () => {
+  it("adds an index line on its own in a knowledge base just made by init", async () => {
+    const root = join(mkdtempSync(join(tmpdir(), "omb-kbr-init-")), "kb");
+    dirs.push(join(root, ".."));
+    initKb(root);
+    const git = kbGit(root);
+    const store = createKbStore(root, { git });
+    mkdirSync(join(root, "wiki"), { recursive: true });
+    writeFileSync(join(root, "wiki", "g.md"), "---\nsource: s\n---\n# G\n");
+    await commitKb(git, { author: "kb-ai", subject: "收录", paths: ["wiki/g.md"] });
+    const before = readFileSync(join(root, "index.md"), "utf8");
+    const review = createKbReview({ file: join(root, "..", "kb-review.json"), store, git });
+    const after = `${before}- [G](wiki/g.md)\n`;
+    expect(await review.submit("n1", [{ kind: "mechanical", path: "index.md", beforeHash: sha256(before), after, reason: "listed" }])).toMatchObject({ auto: 1 });
+  });
+
+  it("does not take a link that turns a heading into a paragraph as a link addition", async () => {
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/target.md", "# Target\n");
+    await t.commitAs(KB_NIGHTLY, "wiki/h.md", "# First heading\n\nbody\n");
+    expect(await t.open().submit("n1", [t.proposal("link", "wiki/h.md", "[# First heading](target.md)\n\nbody\n")])).toMatchObject({ auto: 0, pending: 1 });
+    expect(t.read("wiki/h.md")).toBe("# First heading\n\nbody\n");
+  });
+
+  it("repairs a dead link's file only, keeping the section it pointed at", async () => {
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/real/Guide.md", "# Guide\n");
+    await t.commitAs(KB_NIGHTLY, "wiki/keep.md", "# K\n\nRead [guide](moved/Guide.md#safety).\n");
+    await t.commitAs(KB_NIGHTLY, "wiki/swap.md", "# S\n\nRead [guide](moved/Guide.md#safety).\n");
+    expect(await t.open().submit("n1", [
+      t.proposal("mechanical", "wiki/keep.md", "# K\n\nRead [guide](real/Guide.md#safety).\n"),
+      t.proposal("mechanical", "wiki/swap.md", "# S\n\nRead [guide](real/Guide.md#unrelated).\n"),
+    ])).toMatchObject({ auto: 1, pending: 1 });
+    expect(t.read("wiki/keep.md")).toContain("real/Guide.md#safety");
+    expect(t.read("wiki/swap.md")).toContain("moved/Guide.md#safety");
+  });
+
+  it("does not add the same index line twice in one proposal", async () => {
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/real/Guide.md", "---\nsource: s\n---\n# Guide\n");
+    await t.commitAs(KB_NIGHTLY, "index.md", "# Index\n");
+    const line = "- [Guide](wiki/real/Guide.md)\n";
+    expect(await t.open().submit("n1", [t.proposal("mechanical", "index.md", `# Index\n${line}${line}`)])).toMatchObject({ auto: 0, pending: 1 });
+  });
+
+  it("keeps two contradictions of one page with different sources apart, and one reported twice as one", async () => {
+    const t = setup();
+    await t.commitAs(KB_USER, "wiki/a.md", "# A\n");
+    const review = t.open();
+    const against = (...sources: string[]) => t.proposal("contradiction", "wiki/a.md", undefined, { sources });
+    expect(await review.submit("n1", [against("wiki/a.md", "wiki/b.md"), against("wiki/a.md", "wiki/c.md"), against("wiki/b.md", "wiki/a.md")])).toMatchObject({ pending: 2 });
+    expect(review.list().map((item) => item.sources)).toEqual([["wiki/a.md", "wiki/b.md"], ["wiki/a.md", "wiki/c.md"]]);
+  });
+
+  it("reports the groups it wrote and puts back a group whose commit fails, with the reason", async () => {
+    const PLAIN = "# P\n\nAlpha beta\n";
+    const LINKED = "# P\n\nAlpha [beta](target.md)\n";
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/target.md", "# Target\n");
+    for (const name of ["l1", "l2"]) await t.commitAs(KB_NIGHTLY, `wiki/${name}.md`, PLAIN);
+    await t.commitAs(KB_NIGHTLY, "wiki/t1.md", "---\ntags: []\n---\n# T\n");
+    const git = kbGit(t.root);
+    const refusing = createKbStore(t.root, { git: (args) => (args.includes("commit") && args.some((arg) => arg.includes("(tag)")) ? Promise.reject(new Error("index.lock exists")) : git(args)) });
+    const result = await t.open(refusing).submit("n1", [
+      t.proposal("link", "wiki/l1.md", LINKED), t.proposal("link", "wiki/l2.md", LINKED),
+      t.proposal("tag", "wiki/t1.md", "---\ntags: [x]\n---\n# T\n"),
+    ]);
+    expect(result).toMatchObject({ auto: 2, error: expect.stringContaining("index.lock exists") });
+    expect(t.read("wiki/t1.md")).toBe("---\ntags: []\n---\n# T\n");
+    expect(t.sh("status", "--porcelain")).toBe("");
+    expect(await t.open().undoBatch("n1")).toEqual({ ok: true });
+    expect(t.read("wiki/l1.md")).toBe(PLAIN);
+  });
+});
+
 describe("kb review pending and pause", () => {
   it("lists a proposal still waiting once, however many nights it is proposed", async () => {
     const t = setup();
@@ -416,7 +503,7 @@ describe("kb review decisions", () => {
       t.proposal("mechanical", "wiki/fake.md", "# K\n\nsomething else\n"),
     ]);
     expect(review.list()).toHaveLength(3);
-    expect(await review.acceptAllMechanical()).toEqual({ accepted: 1, skipped: 2 });
+    expect(await review.acceptAllMechanical()).toEqual({ accepted: 1, skipped: 2, conflicts: [] });
     expect(t.read("wiki/fresh.md")).toContain("[beta](target.md)");
     expect(t.read("wiki/old.md")).toBe("# O\n\nAlpha beta\n");
     expect(t.read("wiki/plain.md")).toContain("old");
@@ -504,6 +591,34 @@ describe("kb review undo", () => {
     const before = t.state();
     expect(await t.review.undoBatch("n1")).toEqual({ ok: false, conflict: ["wiki/t.md"] });
     expect(t.state()).toEqual(before);
+  });
+
+  it("refuses when a page of the night was renamed since, changing nothing", async () => {
+    const t = await night();
+    t.sh("mv", "wiki/l.md", "wiki/l2.md");
+    t.sh("-c", "commit.gpgsign=false", "-c", "user.name=kb-user", "-c", "user.email=kb@local", "commit", "-q", "-m", "rename");
+    const before = { head: t.sh("rev-parse", "HEAD"), index: t.sh("ls-files", "-s"), l2: t.read("wiki/l2.md") };
+    expect(await t.review.undoBatch("n1")).toEqual({ ok: false, conflict: ["wiki/l.md"] });
+    expect({ head: t.sh("rev-parse", "HEAD"), index: t.sh("ls-files", "-s"), l2: t.read("wiki/l2.md") }).toEqual(before);
+  });
+
+  it("holds a page save made while an undo is under way until the undo is done", async () => {
+    const t = await night();
+    const stale = sha256(t.read("wiki/l.md"));
+    let save: Promise<unknown> | undefined;
+    // The save is made just as the undo is about to revert, after its check that the pages are clean.
+    const git = async (args: string[]) => {
+      if (args[0] === "revert" && !save) {
+        save = t.store.saveDoc("wiki/l.md", "# L\n\nmine\n", { expectedHash: stale }).catch((error: unknown) => error);
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      return kbGit(t.root)(args);
+    };
+    const review = createKbReview({ file: join(t.root, "..", "kb-review.json"), store: t.store, git, now: () => t.clock.at });
+    expect(await review.undoBatch("n1")).toEqual({ ok: true });
+    expect(await save).toMatchObject({ code: "conflict" });
+    expect(t.read("wiki/l.md")).toBe("# L\n\nAlpha beta\n");
+    expect(t.sh("status", "--porcelain")).toBe("");
   });
 
   it("restores everything when the second of several reverts conflicts", async () => {

@@ -63,7 +63,8 @@ describe("initKb", () => {
     expect(calls).toContainEqual(["config", "user.name", "kb-user"]);
     expect(calls).toContainEqual(["config", "user.email", "kb@local"]);
     expect(calls).toContainEqual(["update-index", "--add", "--chmod=+x", ".githooks/post-commit"]);
-    expect(calls.filter((c) => c[0] === "commit")).toHaveLength(1);
+    // The skeleton is committed under the steward's name: the owner has written none of it.
+    expect(calls.filter((c) => c.includes("commit"))).toEqual([["-c", "user.name=kb-ai", "commit", "-m", "init knowledge base"]]);
   });
 
   it.skipIf(process.platform === "win32")("writes the hook executable, so a commit reaches the backup", () => {
@@ -88,7 +89,7 @@ describe("initKb", () => {
     const calls: string[][] = [];
     expect(initKb(root, { git: fake(calls, true) }).created).toEqual([]);
     expect(readFileSync(join(root, "index.md"), "utf8")).toBe("我的目录");
-    expect(calls.filter((c) => c[0] === "commit")).toEqual([]);
+    expect(calls.filter((c) => c.includes("commit"))).toEqual([]);
   });
 
   it("recreates only what is missing", () => {
@@ -101,7 +102,7 @@ describe("initKb", () => {
   it("commits only what it laid down, as kb-user, and leaves the owner's staged work staged", () => {
     const root = tmp();
     initKb(root);
-    expect(real(root, "log", "--format=%an <%ae> %s")).toBe("kb-user <kb@local> init knowledge base\n");
+    expect(real(root, "log", "--format=%an <%ae> %s")).toBe("kb-ai <kb@local> init knowledge base\n");
     expect(real(root, "ls-files", "-s", ".githooks/post-commit")).toMatch(/^100755 /);
     writeFileSync(join(root, "wiki", "草稿.md"), "草稿");
     real(root, "add", "--", "wiki/草稿.md");
@@ -116,6 +117,36 @@ describe("initKb", () => {
     expect(initKb(root).created).toEqual(["index.md"]);
     expect(real(root, "show", "--format=", "--name-only", "HEAD")).toBe("index.md\n");
     expect(real(root, "-c", "core.quotePath=false", "diff", "--cached", "--name-only")).toBe("wiki/草稿.md\n");
+  });
+
+  it("keeps what the owner staged in a repository with no commit yet out of the first commit, still staged", () => {
+    const root = tmp();
+    real(root, "init", "-q");
+    writeFileSync(join(root, "私人.md"), "草稿");
+    real(root, "add", "--", "私人.md");
+    initKb(root);
+    expect(real(root, "show", "--format=", "--name-only", "HEAD").trim().split("\n").sort()).toEqual(NINE);
+    expect(real(root, "-c", "core.quotePath=false", "diff", "--cached", "--name-only")).toBe("私人.md\n");
+  });
+
+  it("makes its first commit, and later ones, under a global config that demands a failing signature", () => {
+    const root = tmp();
+    const config = join(tmp(), "gitconfig");
+    writeFileSync(config, "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n");
+    const saved = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = config;
+    try {
+      initKb(root);
+      expect(real(root, "rev-list", "--count", "HEAD")).toBe("1\n");
+      // As the steward commits: plain git in the base, without the app's own flags.
+      writeFileSync(join(root, "wiki", "a.md"), "# A\n");
+      real(root, "add", "wiki/a.md");
+      real(root, "commit", "-q", "-m", "收录");
+      expect(real(root, "rev-list", "--count", "HEAD")).toBe("2\n");
+    } finally {
+      if (saved === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = saved;
+    }
   });
 
   it("finishes the git side of a folder that has the files but no repository or hook setting", () => {
@@ -182,7 +213,7 @@ describe.skipIf(process.platform === "win32")("post-commit hook", () => {
         'case "$1" in',
         '  rev-parse) if [ "$2" = "--git-dir" ]; then echo .git; else echo "$STUB_SHA"; fi;;',
         '  remote) [ "$STUB_ORIGIN" = 1 ];;',
-        '  push) if [ -n "$STUB_PUSH_ERROR" ]; then echo "$STUB_PUSH_ERROR" >&2; exit 1; fi;;',
+        '  push) echo "prompt=$GIT_TERMINAL_PROMPT gcm=$GCM_INTERACTIVE" >> "$STUB_LOG"; if [ -n "$STUB_PUSH_ERROR" ]; then echo "$STUB_PUSH_ERROR" >&2; exit 1; fi;;',
         "esac",
         "",
       ].join("\n"),
@@ -208,6 +239,8 @@ describe.skipIf(process.platform === "win32")("post-commit hook", () => {
     writeFileSync(join(root, ".git", "kb-push-failed"), "old");
     expect(run(root, stub, { STUB_ORIGIN: "1", STUB_SHA: "aaa" })).toBe(0);
     expect(log()).toContain("push origin HEAD");
+    // Unattended: a sign-in that would wait for a person fails the push instead of holding the commit.
+    expect(log()).toContain("prompt=0 gcm=never");
     expect(existsSync(join(root, ".git", "kb-push-failed"))).toBe(false);
   });
 

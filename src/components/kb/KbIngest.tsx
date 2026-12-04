@@ -37,10 +37,18 @@ export function KbIngest({ active, dropped, onBusy, onOpenConversation, children
   useEffect(() => { load(); return listenLiveFrames({ onFrame: (frame) => { if (frame.kind === "kb.capture") load(); }, onMissedFrames: load }); }, [load]);
 
   const queued = () => { setNote("queued"); load(); };
+  // The link on its way: Enter again sends nothing more, and its answer clears only a box still holding it.
+  const sending = useRef<string | null>(null);
   const submit = async () => {
     const url = text.trim();
     if (!isWebLink(url)) return setNote("notLink");
-    try { await postKbCapture({ url, source: "page" }); setText(""); queued(); } catch (error) { setNote({ error: errorText(error) }); }
+    if (sending.current === url) return;
+    sending.current = url;
+    try {
+      await postKbCapture({ url, source: "page" });
+      setText((now) => (now.trim() === url ? "" : now));
+      queued();
+    } catch (error) { setNote({ error: errorText(error) }); } finally { sending.current = null; }
   };
   const drop = async (files: Iterable<File>) => {
     try { for (const file of files) await uploadKbInbox(file); queued(); } catch (error) { setNote({ error: errorText(error) }); }

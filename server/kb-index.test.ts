@@ -24,6 +24,28 @@ function indexOf(files: Record<string, string>) {
 const page = (index: ReturnType<typeof indexOf>, path: string) => index.pages().find((p) => p.path === path)!;
 
 describe("kb index pages", () => {
+  it("lists a page named in decomposed form, as a Mac copies it", () => {
+    const index = indexOf({ "wiki/Cafe\u0301.md": "# 咖啡\n", "wiki/ok.md": "# 好\n" });
+    expect(index.pages().map((p) => p.title)).toEqual(["咖啡", "好"]);
+  });
+
+  it.skipIf(process.platform === "win32")("leaves out a file whose name Windows cannot hold, and still lists the others", () => {
+    const index = indexOf({ "wiki/路线对比?.md": "# 对比\n", "wiki/ok.md": "# 好\n" });
+    expect(index.pages().map((p) => p.path)).toEqual(["wiki/ok.md"]);
+  });
+
+  it("reads the properties of a page saved with a byte order mark", () => {
+    const index = indexOf({ "wiki/old.md": "\uFEFF---\r\nstatus: superseded\r\ntitle: 旧页\r\n---\r\n正文\r\n" });
+    expect(index.pages()).toEqual([]);
+    expect(index.pages({ includeSuperseded: true })[0]).toMatchObject({ title: "旧页", props: { status: "superseded" } });
+  });
+
+  it("finds a first heading that differs from the title property, and not one that repeats it", () => {
+    const index = indexOf({ "wiki/a.md": "---\ntitle: 文章总览\n---\n# 珠峰路线\n正文\n", "wiki/b.md": "# 南坡\n正文\n" });
+    expect(index.search("珠峰路线").map((hit) => hit.snippets.length)).toEqual([1]);
+    expect(index.search("南坡")).toMatchObject([{ path: "wiki/b.md", snippets: [] }]);
+  });
+
   it("reads properties, title, links and dead links", () => {
     const index = indexOf({
       "wiki/露营.md": "---\ntitle: 露营清单\ntags: [户外, 清单]\nplatform: xiaohongshu\n---\n见 [[户外]]、[[户外|别名]]、[[不存在]] 和 [装备](装备.md)\n",

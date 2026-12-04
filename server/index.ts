@@ -565,7 +565,7 @@ import { holdBodyDeadline } from "./body-deadline.ts";
 import { isLinkedId } from "./bot-link/protocol.ts"; import { createNoAiNotice } from "./host/no-ai-notice.ts"; import { PASS, ROUTES, dispatchRoutes } from "./routes/table.ts"; import { createBotLinkHost } from "./host/bot-link-host.ts"; import { createLinkLimits, LINK_ACTION_DENIED, LINK_APP_WRITE_REFUSAL, LINK_COMMANDS_OFF, LINK_ENGINE_REFUSAL, LINK_ROUTE_REFUSAL, linkAppWriteRefused, linkHandOnRefusal, linkRouteRefused } from "./bot-link/far-side.ts"; import { followRoomMentions } from "./host/bot-link-rooms.ts"; import { standInAmong, standInWriteRefusal } from "./host/stand-in-guard.ts"; import { isBotLinkHeldPath, linkSessionRefusal } from "./routes/bot-link.ts"; import { createSecretCards } from "./host/secret-cards.ts"; import { createInternalCredentialRequestRoutes, createSecretCardRoutes } from "./routes/secret-cards.ts"; import { applyIncludedPagesMessage, pagesAccess, pagesNotOffered } from "./pages/access.ts"; import { createPublishedPages } from "./pages/service.ts"; import { createInternalToolRoutes } from "./routes/internal-tools.ts"; import { createHelperSuggestionRoutes } from "./routes/helper-suggestion.ts"; import { createXConnectorRoutes } from "./routes/x-connector.ts"; import { createMoveFreeze, switchAutomationsOff } from "./move-freeze.ts"; import { createMoveFreezeRoutes } from "./routes/move-freeze.ts"; import { createMoveWaits } from "./move-waits.ts"; import { assertBotHere, botMoveRefusal, createBotMoves } from "./bot-moves.ts"; import { arrivalsFile, desktopMainMover, mcpServersHere, staysOnCloud, thisComputerOwner } from "./move-back.ts"; import { createBotMoveRoutes } from "./routes/bot-moves.ts"; import { createTeamMoveIn, moveInRefusal } from "./team-move-in.ts"; import { createConfigReloadRoutes } from "./routes/config-reload.ts";
 import { createHostedSlackRoutes } from "./routes/hosted-slack.ts";
 import { createBotPresetRoutes } from "./routes/bot-presets.ts"; import { createWorkspaceBannerRoutes, workspaceBannerStore, workspaceBannerSummary } from "./routes/workspace-banner.ts";
-import { createKbCaptures } from "./kb-captures.ts"; import { createKbCaptureRun } from "./kb-capture-run.ts"; import { kbGit } from "./kb-git.ts"; import { createKbRoutes } from "./routes/kb.ts"; import { createKbHeat } from "./kb-heat.ts"; import { createKbIndex, linksIn } from "./kb-index.ts"; import { lintKb } from "./kb-lint.ts"; import { createKbNightly } from "./kb-nightly.ts"; import { createKbReview, kbStateFile } from "./kb-review.ts"; import { createKbStore } from "./kb-store.ts"; import { execKbQmd } from "./kb-qmd.ts"; import { createBotMemoryRoutes } from "./routes/bot-memory.ts"; import { createBotLibraryRoutes } from "./routes/bot-library.ts";
+import { createKbCaptures } from "./kb-captures.ts"; import { createKbCaptureRun } from "./kb-capture-run.ts"; import { kbGit } from "./kb-git.ts"; import { createKbRoutes } from "./routes/kb.ts"; import { linksIn } from "./kb-index.ts"; import { lintKb } from "./kb-lint.ts"; import { createKbNightly } from "./kb-nightly.ts"; import { kbStateFile } from "./kb-review.ts"; import { openKb, type KbOpened } from "./kb-open.ts"; import { execKbQmd } from "./kb-qmd.ts"; import { createBotMemoryRoutes } from "./routes/bot-memory.ts"; import { createBotLibraryRoutes } from "./routes/bot-library.ts";
 import { createCalendarCallRoutes } from "./routes/calendar-calls.ts";
 import { createBotCreateRoutes } from "./routes/bots-create.ts"; import { privateUntilShared } from "./new-bot-sharing.ts"; import { createShareNotice } from "./host/share-notice.ts"; import { memberDeleteRefusal } from "./host/member-bots.ts";
 import { createTeamOwnerRoutes } from "./routes/team-owners.ts";
@@ -1984,7 +1984,8 @@ function settleDirectCoordination(generation: string | undefined, settled: Direc
   const result = hostTurnResult(node, generation, outcome);
   if (settler) {
     settler.settle(result);
-    if (settler.nodeId !== generation || !node?.goalRunId) return;
+    // A turn that opened its own root ends it here, as one without a settler does; another node is its own owner's to end.
+    if (settler.nodeId !== generation) return;
   }
   if (node && !node.parentId && (node.status === "source" || node.status === "running")) coordinator.endTurn(generation, result);
 }
@@ -6649,7 +6650,7 @@ bus.subscribe((event: RuntimeEvent) => {
       const facts = { ...turnStops.read(event.threadId, event.turnId)?.flags, stopReason: directRequestOwners.get(event.threadId)?.stopped ? "cancelled" : event.stopReason };
       const held = facts.limit ?? (signedOutStop(facts.stopReason, failureDetail) ? "signed-out" as const : undefined); // a limit or a sign-out: one incident a stretch, the person told by its own notice
       const fileIncident = () => { if (broken && (!held || limitTakeover.firstIncident(broken.id, broken.modelSelection, held, facts.limitResetsAt))) reportIncident({ kind: "failed", bot: broken, threadId: event.threadId, detail: failureDetail, facts, notified: Boolean(held) }); };
-      let directSettled = () => {}; const settledDirect = new Promise<void>((resolve) => { directSettled = resolve; }); const resumeWait = failed && bot && held === "signed-out" && event.unsent && ownRequest(directRequestOwners.get(event.threadId), event.turnId, internal) ? signInWait(store, bot.id, event.threadId, directRequestOwners.get(event.threadId)?.messageId, turnTriggers.get(event.threadId), Date.now()) : null; if (failed && bot) { const settledAll = Promise.all([settledDirect, directTurnDispatchClaims.released(event.threadId)]); const switched = quotaSwitch.turnFailed(bot, event, internal, settledAll); if (resumeWait) void Promise.all([settledAll, switched]).then(() => signInResume.waiting(resumeWait)); }
+      let directSettled = () => {}; const settledDirect = new Promise<void>((resolve) => { directSettled = resolve; }); const capturing = kbCaptures.collecting(event.threadId); /* a capture's own queue reports it and decides on any retry */ const resumeWait = failed && bot && !capturing && held === "signed-out" && event.unsent && ownRequest(directRequestOwners.get(event.threadId), event.turnId, internal) ? signInWait(store, bot.id, event.threadId, directRequestOwners.get(event.threadId)?.messageId, turnTriggers.get(event.threadId), Date.now()) : null; if (failed && bot) { const settledAll = Promise.all([settledDirect, directTurnDispatchClaims.released(event.threadId)]); const switched = capturing ? Promise.resolve(null) : quotaSwitch.turnFailed(bot, event, internal, settledAll); if (resumeWait) void Promise.all([settledAll, switched]).then(() => signInResume.waiting(resumeWait)); }
       else if (bot && event.ok) { quotaSwitch.turnSucceeded(bot, event.threadId); setupRecovery.succeeded(bot.id, event.threadId, { replayed, stopped }); }
       if (bot && event.ok && !stopped && completedTurnId && !routineRun && !coordinator.assignerOf(event.threadId)) askCards.ownQuestion(bot.id, event.threadId, completedTurnId);
       const lastReported = turnUsage.get(event.threadId);
@@ -8466,7 +8467,7 @@ async function beginTurn(
         turnSucceeded: false,
         tool: failedTurnTool(message, { ...(e instanceof PlaceUnavailableError ? { place: e.row } : e instanceof TurnUsageLimitRefusedError ? { limitResetsAt: e.resetsAt } : e instanceof TurnAuthenticationRefusedError ? { setup: true } : {}), text: startFailureText(e) }),
       });
-      const personTurn = opts?.automationSource === undefined && !opts?.commsDepth && !opts?.cardContinuation, told = personTurn && takeoverScope === "signed-out" ? limitTakeover.tell(bot, bot.modelSelection, { scope: "signed-out" }) : null; // a limit or a sign-out is heard once a stretch, not once a turn
+      const personTurn = opts?.automationSource === undefined && !opts?.commsDepth && !opts?.cardContinuation && !opts?.unattended, told = personTurn && takeoverScope === "signed-out" ? limitTakeover.tell(bot, bot.modelSelection, { scope: "signed-out" }) : null; // a limit or a sign-out is heard once a stretch, not once a turn
       if (told) { const row = store.appendMessage(threadId, { role: "bot", kind: "activity", tool: { name: `notice: ${told}`, ok: true, setup: true } }); void signInResume.noticed({ instanceId: bot.modelSelection.instanceId, threadId, messageId: row.id, at: row.at }); }
       if (personTurn && (!takeoverScope || limitTakeover.firstIncident(bot.id, bot.modelSelection, takeoverScope, e instanceof TurnUsageLimitRefusedError ? e.resetsAt : undefined))) {
         if (!told) notify(
@@ -15018,50 +15019,57 @@ botLink.start(); let pausedSent = starterAwake.paused().join(); store.onChange((
 // Created now, started once the endpoint listens and the engines are read: a capture that was running goes back to its steward then.
 // How a capture or a question reaches the steward: a new task of its own, then a turn in it.
 const kbSteward = {
-  steward: () => cfg.kb?.stewardBotId,
+  // A steward deleted since it was chosen is no steward: the person is asked to choose one.
+  steward: () => { const id = cfg.kb?.stewardBotId; return id && store.bot(id) ? id : undefined; },
   createTask: async (botId: string, title: string) => { const task = store.createTask(botId, title, false); if (!task) throw new Error("no such bot"); return { threadId: task.threadId }; },
-  startTurn: (botId: string, text: string, opts: Parameters<typeof startTurn>[2]) => startTurn(botId, text, opts),
+  // Refused before the turn began, its new task would open empty: the reason is written in it.
+  startTurn: (botId: string, text: string, opts: Parameters<typeof startTurn>[2] & { threadId: string }) => startTurn(botId, text, opts).catch((error: unknown) => {
+    store.appendMessage(opts.threadId, { role: "bot", kind: "activity", turnSucceeded: false, tool: failedTurnTool(error instanceof Error ? error.message : String(error)) });
+    throw error;
+  }),
 };
 const kbCaptures = createKbCaptures({
-  file: join(DATA_DIR, "kb-captures.json"), changed: (capture) => broadcast({ kind: "kb.capture", capture }, { adminOnly: true }),
+  file: join(DATA_DIR, "kb-captures.json"), root: () => kbRoot(cfg), changed: (capture) => broadcast({ kind: "kb.capture", capture }, { adminOnly: true }),
   run: (capture) => createKbCaptureRun({
     ...kbSteward,
     bindTarget: (id, botId, threadId) => kbCaptures.bindTarget(id, botId, threadId),
-    git: kbGit(kbRoot(cfg)),
+    git: kbGit(capture.root),
   })(capture),
 });
-const kbHeat = createKbHeat({ file: join(DATA_DIR, "kb-heat.json") });
-// The nightly tidy reads and writes the knowledge base the owner has configured now, so it is reopened when the root moves.
-let kbOpened: { root: string; store: ReturnType<typeof createKbStore>; index: ReturnType<typeof createKbIndex>; review: ReturnType<typeof createKbReview> } | undefined;
+// The pages, the nightly tidy and the review all use the knowledge base the owner has configured now, opened once, so
+// it is reopened when the root moves.
+let kbOpened: KbOpened | undefined;
 const kbOpen = () => {
   const root = kbRoot(cfg);
   if (kbOpened?.root !== root) {
-    const store = createKbStore(root);
-    const index = createKbIndex(store);
-    kbOpened = { root, store, index, review: createKbReview({ file: kbStateFile(DATA_DIR, root, "kb-review"), store, git: kbGit(root), index }) };
+    kbOpened = openKb(DATA_DIR, root);
+    kbCaptures.rootChanged();
   }
   return kbOpened;
 };
 const kbNightly = createKbNightly({
   tidyHour: () => tidyHour(cfg),
   lint: () => {
-    const { store, index } = kbOpen();
+    const { store, index, heat } = kbOpen();
     const pages = index.pages();
     const home = store.readDoc("index.md");
-    return lintKb(pages, { indexLinks: home.exists ? linksIn("index.md", home.text, pages) : [], score: kbHeat.score, now: Date.now() });
+    return lintKb(pages, { indexLinks: home.exists ? linksIn("index.md", home.text, pages) : [], score: heat.score, now: Date.now() });
   },
   changedSince: (cursor) => kbOpen().index.pages({ includeSuperseded: true })
     .map((page) => ({ at: Math.floor(page.mtimeMs), path: page.path }))
     .sort((a, b) => a.at - b.at || (a.path < b.path ? -1 : 1))
     .filter((page) => !cursor || page.at > cursor.at || (page.at === cursor.at && page.path > cursor.path)),
   pagesFor: (paths) => paths.map((path) => kbOpen().store.readDoc(path)).filter((doc) => doc.exists).map(({ path, text, hash }) => ({ path, text, hash })),
+  catalog: () => kbOpen().index.pages().map(({ path, title }) => ({ path, title })),
   engine: () => (cfg.kb?.stewardBotId ? sideJobs.text("memory", teamHost.baseBotId(cfg.kb.stewardBotId)) : null),
   review: { submit: (batchId, proposals) => kbOpen().review.submit(batchId, proposals), paused: () => kbOpen().review.paused() },
   file: () => kbStateFile(DATA_DIR, kbRoot(cfg), "kb-nightly"),
   // Without a knowledge base repository there is nothing to tidy; otherwise wait out the steward's own turn.
   busy: () => !kbOpen().store.ready() || (cfg.kb?.stewardBotId ? botHasActiveTurn(teamHost.baseBotId(cfg.kb.stewardBotId)) : false),
 });
-ROUTES.push(createKbRoutes({ captures: kbCaptures, heat: kbHeat, root: () => kbRoot(cfg), deepSearch: () => cfg.kb?.deepSearch === true, deep: { run: execKbQmd }, review: () => kbOpen().review, lastRun: () => kbNightly.status().lastRun ?? null, changed: () => broadcast({ kind: "kb.changed" }, { adminOnly: true }), ...kbSteward }));
+// Another folder chosen while the app runs: the base is opened there now, and open pages read it again.
+onConfigSaved((before, after) => { if (kbRoot(before) === kbRoot(after)) return; kbOpen(); broadcast({ kind: "kb.changed" }, { adminOnly: true }); });
+ROUTES.push(createKbRoutes({ captures: kbCaptures, kb: kbOpen, deepSearch: () => cfg.kb?.deepSearch === true, deep: { run: execKbQmd }, lastRun: () => kbNightly.status().lastRun ?? null, changed: () => broadcast({ kind: "kb.changed" }, { adminOnly: true }), ...kbSteward }));
 
 server.listen(PORT, listenHost(server), async () => {
   utilityParentPort?.seal(); companyRuntimeReady(); cloudHealth?.speed.ready(); signInTrace?.recover(); void tailnetShare.start(process.env);

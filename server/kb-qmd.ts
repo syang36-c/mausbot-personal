@@ -26,15 +26,23 @@ export const KB_QMD_EMBED_MODEL = "hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embed
 export const runKbQmd = (run: KbQmdRun, args: string[], options?: { timeoutMs?: number }) =>
   run("wsl.exe", ["--exec", "sh", "-c", `PATH="$HOME/.local/bin:$PATH" QMD_EMBED_MODEL=${KB_QMD_EMBED_MODEL} exec "$HOME/.local/bin/qmd" "$@"`, "qmd", ...args], options);
 
-/** The top five library paths for `q` in the root's own collection. */
-export async function queryKbQmd({ run, root, q, timeoutMs = KB_DEEP_MAX_MS }: { run: KbQmdRun; root: string; q: string; timeoutMs?: number }): Promise<string[]> {
+export type KbQmdHit = { path: string; snippet?: string };
+
+/** The top `limit` library paths for `q` in the root's own collection, each with qmd's snippet when it gave one. */
+export async function queryKbQmd({ run, root, q, limit = 5, timeoutMs = KB_DEEP_MAX_MS }: { run: KbQmdRun; root: string; q: string; limit?: number; timeoutMs?: number }): Promise<KbQmdHit[]> {
   const { index, collection } = kbQmdNames(root);
   // Typed lines skip qmd's query expansion, whose model's cold start alone took queries past 15 s; a line must be one
   // line with balanced quotes.
   const line = q.replaceAll('"', " ").replace(/\s+/g, " ").trim();
-  const out = await runKbQmd(run, ["--index", index, "query", `lex: ${line}\nvec: ${line}`, "-c", collection, "-n", "5", "--json"], { timeoutMs });
-  // qmd names a hit `qmd://<collection>/<path>?index=<index>`.
-  return (JSON.parse(out) as { file: string }[]).map((hit) => decodeURIComponent(new URL(hit.file).pathname.slice(1)));
+  const out = await runKbQmd(run, ["--index", index, "query", `lex: ${line}\nvec: ${line}`, "-c", collection, "-n", String(limit), "--json"], { timeoutMs });
+  // qmd names a hit `qmd://<collection>/<path>?index=<index>` with the file's name as it is, not URL-encoded.
+  return (JSON.parse(out) as { file: string; snippet?: string }[]).map((hit) => {
+    const rest = hit.file.slice(hit.file.indexOf("/", "qmd://".length) + 1);
+    const at = rest.lastIndexOf("?index=");
+    // The snippet's first line is qmd's "@@ -line,count @@" header.
+    const snippet = hit.snippet?.replace(/^@@[^\n]*\n?/, "").trim();
+    return { path: at < 0 ? rest : rest.slice(0, at), ...(snippet && { snippet }) };
+  });
 }
 
 /** The real runner: stdout of a child process, which is ended when `timeoutMs` passes. */
@@ -46,8 +54,7 @@ export const execKbQmd: KbQmdRun = (file, args, options) =>
 const KB_QMD_INDEX_MAX_MS = 600000;
 
 /** Search by meaning over the root's wiki, and keeping qmd's index of it current. */
-export function createKbDeepSearch({ run, root, timeoutMs = KB_DEEP_MAX_MS }: { run: KbQmdRun; root: string; timeoutMs?: number }) {
-  const index = createKbIndex(createKbStore(root));
+export function createKbDeepSearch({ run, root, index = createKbIndex(createKbStore(root)), timeoutMs = KB_DEEP_MAX_MS }: { run: KbQmdRun; root: string; index?: ReturnType<typeof createKbIndex>; timeoutMs?: number }) {
   const { index: indexName, collection } = kbQmdNames(root);
   let reindexing: Promise<void> | undefined;
   let again = false;
@@ -81,9 +88,11 @@ export function createKbDeepSearch({ run, root, timeoutMs = KB_DEEP_MAX_MS }: { 
     /** Pages kept by `filters`, in qmd's order; superseded pages only with `includeSuperseded`. */
     async search(q: string, { filters = {}, includeSuperseded }: { filters?: Record<string, string>; includeSuperseded?: boolean } = {}): Promise<KbHit[]> {
       // Reads the index as it stands: qmd answers while an update runs, a changed page counting once it is embedded.
-      const paths = await queryKbQmd({ run, root, q, timeoutMs });
+      // Asked for more than are shown: filters and superseded pages drop some of qmd's first ones.
+      const hits = await queryKbQmd({ run, root, q, limit: 20, timeoutMs });
       const kept = new Map((Object.keys(filters).length ? index.search("", { filters, includeSuperseded }) : index.pages({ includeSuperseded }).map((page) => ({ path: page.path, title: page.title }))).map((page) => [page.path, page.title]));
-      return paths.flatMap((path, rank) => (kept.has(path) ? [{ path, title: kept.get(path)!, snippets: [], score: paths.length - rank }] : []));
+      // A hit by meaning has no matched words to mark.
+      return hits.flatMap(({ path, snippet }, rank) => (kept.has(path) ? [{ path, title: kept.get(path)!, snippets: snippet ? [{ text: snippet, start: 0, end: 0 }] : [], score: hits.length - rank }] : [])).slice(0, 5);
     },
   };
 }

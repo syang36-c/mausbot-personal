@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useReducer, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Compartment } from "@codemirror/state";
 import { EditorView, minimalSetup } from "codemirror";
 import { cn } from "@/lib/cn";
@@ -17,12 +17,28 @@ const MODE_KEY = "kb.editorMode";
 type Mode = "split" | "live";
 const storedMode = (): Mode => (localStorage.getItem(MODE_KEY) === "live" ? "live" : "split");
 
-const image = (files: FileList | undefined) => [...(files ?? [])].find((file) => file.type.startsWith("image/"));
+const images = (files: FileList | undefined) => [...(files ?? [])].filter((file) => file.type.startsWith("image/"));
+let uploads = 0;
 
-/** Source on the left, the page as it reads on the right. Nothing is saved until Save is pressed. */
-export function KbEditor({ path, doc, pages, onSaved, onDone, onDropFiles }: { path: string; doc: KbDoc; pages: readonly KbPage[]; onSaved: (doc: KbDoc) => void; onDone: () => void; onDropFiles: (files: File[]) => void }) {
-  const [state, dispatch] = useReducer(editReducer, { text: doc.text, hash: doc.hash, draft: doc.text, savedDraft: null, conflict: null });
+/** An unsaved draft of a page that was left, with the text and hash it was written over. */
+export type KbDraft = { text: string; hash: string; draft: string };
+// CodeMirror keeps "\n" only: a page from a Windows editor compares by the same line ends, and its hash still guards the save.
+const lf = (text: string) => text.replaceAll("\r\n", "\n");
+
+/** Source on the left, the page as it reads on the right. Nothing is saved until Save is pressed; leaving with a draft hands it to `onLeave`. */
+export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, onDropFiles }: { path: string; doc: KbDoc; pages: readonly KbPage[]; resume?: KbDraft; onSaved: (doc: KbDoc) => void; onDone: () => void; onLeave: (draft: KbDraft | null) => void; onDropFiles: (files: File[]) => void }) {
+  const [state, dispatch] = useReducer(editReducer, null, () => ({ ...(resume ?? { text: lf(doc.text), hash: doc.hash, draft: lf(doc.text) }), savedDraft: null, conflict: null }));
+  // What is unsaved when the editor goes, read at that moment; Done editing lets it go on purpose.
+  const left = useRef({ state, done: false, onLeave });
+  left.current = { ...left.current, state, onLeave };
+  useEffect(() => () => {
+    const { state: last, done, onLeave: leave } = left.current;
+    if (!done) leave(last.draft !== last.text ? { text: last.text, hash: last.hash, draft: last.draft } : null);
+  }, []);
+  const done = () => { left.current.done = true; onDone(); };
   const previewDraft = useDeferredValue(state.draft);
+  // Drawn from the deferred draft only: a keystroke's urgent render reuses the last preview instead of parsing it again.
+  const preview = useMemo(() => <KbMarkdown path={path} text={previewDraft} pages={pages} onOpen={() => {}} title={docTitle(path, previewDraft)} preview />, [path, previewDraft, pages]);
   const [saving, setSaving] = useState(false);
   // After a failed commit the file on disk already holds the text; a retry is checked against that.
   const [uncommitted, setUncommitted] = useState<string | null>(null);
@@ -38,18 +54,18 @@ export function KbEditor({ path, doc, pages, onSaved, onDone, onDropFiles }: { p
 
   useEffect(() => {
     const editor = new EditorView({
-      doc: doc.text,
+      doc: state.draft,
       parent: host.current!,
       extensions: [
         minimalSetup, kbMarkdown, modeSlot.current.of(mode === "live" ? livePreview : []), EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": path, "aria-multiline": "true" }),
         EditorView.updateListener.of((update) => { if (update.docChanged) dispatch({ type: "edit", draft: update.state.doc.toString() }); }),
         EditorView.domEventHandlers({
-          paste: (event) => attach(event, image(event.clipboardData?.files)),
+          paste: (event) => attach(event, images(event.clipboardData?.files)),
           // A file that is not an image is not text for the page: it is taken here and handed to the ingest.
           drop: (event) => {
             const others = [...(event.dataTransfer?.files ?? [])].filter((file) => !file.type.startsWith("image/"));
-            const attached = attach(event, image(event.dataTransfer?.files));
+            const attached = attach(event, images(event.dataTransfer?.files));
             if (others.length === 0) return attached;
             event.preventDefault();
             dropFiles.current(others);
@@ -58,10 +74,21 @@ export function KbEditor({ path, doc, pages, onSaved, onDone, onDropFiles }: { p
         }),
       ],
     });
-    const attach = (event: Event, file: File | undefined) => {
-      if (!file) return false;
+    // Each picture holds its place in the text from the moment it is dropped; its upload fills that place, or takes it
+    // away on failure, wherever the cursor has gone since. A place the person deleted meanwhile stays deleted.
+    const attach = (event: Event, files: File[]) => {
+      if (!files.length) return false;
       event.preventDefault();
-      void uploadKbAsset(file).then(({ path: asset }) => editor.dispatch(editor.state.replaceSelection(assetMarkdown(pathRef.current, asset)))).catch((error) => setFailed(String(error?.message ?? error)));
+      const marks = files.map(() => `![…](kb-uploading-${++uploads})`);
+      editor.dispatch(editor.state.replaceSelection(marks.join("\n")));
+      files.forEach((file, i) => {
+        const fill = (text: string) => {
+          if (view.current !== editor) return;
+          const at = editor.state.doc.toString().indexOf(marks[i]!);
+          if (at >= 0) editor.dispatch({ changes: { from: at, to: at + marks[i]!.length, insert: text } });
+        };
+        void uploadKbAsset(file).then(({ path: asset }) => fill(assetMarkdown(pathRef.current, asset)), (error) => { fill(""); setFailed(String(error?.message ?? error)); });
+      });
       return true;
     };
     view.current = editor;
@@ -84,11 +111,11 @@ export function KbEditor({ path, doc, pages, onSaved, onDone, onDropFiles }: { p
     try {
       const saved = await saveKbDoc(path, state.draft, uncommitted ?? expectedHash);
       setUncommitted(null);
-      dispatch({ type: "saved", text: saved.text, hash: saved.hash });
+      dispatch({ type: "saved", text: lf(saved.text), hash: saved.hash });
       onSaved(saved);
     } catch (error) {
       const body = error instanceof ApiError ? error.body : undefined;
-      if (error instanceof ApiError && error.status === 409 && typeof body?.current === "string" && typeof body.currentHash === "string") { setUncommitted(null); dispatch({ type: "conflict", current: body.current, currentHash: body.currentHash }); }
+      if (error instanceof ApiError && error.status === 409 && typeof body?.current === "string" && typeof body.currentHash === "string") { setUncommitted(null); dispatch({ type: "conflict", current: lf(body.current), currentHash: body.currentHash }); }
       else if (body?.code === "commit-failed" && typeof body.currentHash === "string") setUncommitted(body.currentHash);
       else setFailed(error instanceof Error ? error.message : String(error));
     } finally {
@@ -103,7 +130,7 @@ export function KbEditor({ path, doc, pages, onSaved, onDone, onDropFiles }: { p
         {uncommitted !== null && <span className="text-[13px] text-ink-secondary">{t("kb.edit.uncommitted")}</span>}
         {failed && <span className="text-[13px] text-danger">{failed}</span>}
         <Segmented<Mode> label={t("kb.editor.mode")} value={mode} onChange={setMode} options={[{ value: "split", label: t("kb.editor.split") }, { value: "live", label: t("kb.editor.live") }]} />
-        <button type="button" data-kb-edit onClick={onDone} className="ms-auto text-[12px] text-ink-secondary hover:text-ink">{t("kb.edit.stop")}</button>
+        <button type="button" data-kb-edit onClick={done} className="ms-auto text-[12px] text-ink-secondary hover:text-ink">{t("kb.edit.stop")}</button>
       </div>
       {state.conflict && (
         <ConflictNotice botName="AI" busy={saving} onReload={() => dispatch({ type: "reloadFromConflict" })}
@@ -113,7 +140,7 @@ export function KbEditor({ path, doc, pages, onSaved, onDone, onDropFiles }: { p
       <div className="flex min-h-[280px] flex-col gap-4 @[880px]:flex-row">
         <div ref={host} className={cn("min-w-0 flex-1 overflow-auto rounded-lg border border-hairline/50 bg-inset text-[13px]", mode === "split" && "max-h-[40vh] font-mono @[880px]:max-h-none")} />
         {mode === "split" && <div data-kb-editor-preview className="min-w-0 flex-1 overflow-auto">
-          <KbMarkdown path={path} text={previewDraft} pages={pages} onOpen={() => {}} title={docTitle(path, previewDraft)} preview />
+          {preview}
         </div>}
       </div>
       </div>

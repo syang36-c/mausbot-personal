@@ -10,10 +10,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KbReviewState } from "../../shared/kb-review.ts";
 import { json, readBody } from "../harness/http.ts";
 import { createKbCaptures, type KbCapture } from "../kb-captures.ts";
-import { createKbHeat } from "../kb-heat.ts";
-import { kbGit } from "../kb-git.ts";
+import { openKb } from "../kb-open.ts";
 import { createKbReview } from "../kb-review.ts";
-import { createKbStore, sha256 } from "../kb-store.ts";
+import { sha256 } from "../kb-store.ts";
 import { launchRestartableServer, type RestartableServer } from "../testing/restartable-server.ts";
 import { openSse, type SseRecorder } from "../testing/sse.ts";
 import { createKbRoutes } from "./kb.ts";
@@ -73,20 +72,21 @@ function serve(run: Parameters<typeof createKbCaptures>[0]["run"] = () => new Pr
   const kb = join(folder, "kb");
   if (options.kb !== false) makeKb(kb);
   const changed: KbCapture[] = [];
-  const captures = createKbCaptures({ file: join(folder, "kb-captures.json"), run, changed: (c) => changed.push(c) });
-  const heat = createKbHeat({ file: join(folder, "kb-heat.json") });
+  const captures = createKbCaptures({ file: join(folder, "kb-captures.json"), root: () => kb, run, changed: (c) => changed.push(c) });
+
   const startTurn = vi.fn(async () => ({}));
   const createTask = vi.fn(async (botId: string) => ({ threadId: `t-${botId}` }));
-  const review = createKbReview({ file: join(folder, "kb-review.json"), store: createKbStore(kb), git: kbGit(kb) });
+  const opened = openKb(folder, kb);
+  const { heat, review } = opened;
   const lastRun = { at: 1, batchId: "n20261202", auto: 0, pending: 1, deferred: 0 };
-  const routes = [createKbRoutes({ captures, heat, review: () => review, lastRun: () => lastRun, root: () => kb, deepSearch: () => options.deepSearch ?? false, deep: options.deep ?? { run: async () => "[]" }, changed: () => options.onChanged?.(), steward: () => options.steward, createTask, startTurn })];
+  const routes = [createKbRoutes({ captures, kb: () => opened, lastRun: () => lastRun, deepSearch: () => options.deepSearch ?? false, deep: options.deep ?? { run: async () => "[]" }, changed: () => options.onChanged?.(), steward: () => options.steward, createTask, startTurn })];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const handled = await dispatchRoutes(routes, { req, res, url, path: url.pathname, method: req.method ?? "GET", auth: { kind: "loopback", scopes: ["admin"] }, json, readBody });
     if (!handled) json(res, 404, {});
   });
   servers.push(server);
-  return new Promise<{ base: string; startTurn: typeof startTurn; captures: typeof captures; changed: KbCapture[]; folder: string; kb: string; heat: typeof heat; review: typeof review }>((ready) => server.listen(0, "127.0.0.1", () => ready({ base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, startTurn, captures, changed, folder, kb, heat, review })));
+  return new Promise<{ base: string; startTurn: typeof startTurn; captures: typeof captures; changed: KbCapture[]; folder: string; kb: string; heat: typeof heat; review: typeof review; lastRun: typeof lastRun }>((ready) => server.listen(0, "127.0.0.1", () => ready({ base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, startTurn, captures, changed, folder, kb, heat, review, lastRun })));
 }
 const post = (base: string, body: unknown) => fetch(`${base}/api/kb/captures`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -199,6 +199,7 @@ describe("the knowledge base read routes", () => {
     const post = (route: string, body: unknown) => fetch(`${base}/api/kb${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     expect((await post("/confirm", { path: page })).status).toBe(200);
     expect(heat.score(page, mtime())).toBeCloseTo(base0 + 0.03 + 0.3, 4);
+    expect((await post("/confirm", { path: "wiki/没有这页.md" })).status).toBe(404);
     expect((await post("/confirm", { path: "../x" })).status).toBe(400);
     expect((await post("/confirm", {})).status).toBe(400);
     const hits = (await getJson(base, `/search?q=${encodeURIComponent("天幕")}`)).body.hits;
@@ -257,7 +258,7 @@ describe("the knowledge base read routes", () => {
       if (!args.includes("query")) return "";
       if (hits === "never") return new Promise<string>((_, reject) => setTimeout(() => reject(new Error("killed on timeout")), options?.timeoutMs));
       if (hits instanceof Error) throw hits;
-      return JSON.stringify(hits.map((path) => ({ file: `qmd://c/${path}?index=i` })));
+      return JSON.stringify(hits.map((path) => ({ file: `qmd://c/${path}?index=i`, snippet: `@@ -1,1 @@ (0 before, 0 after)\n片段 ${path}` })));
     };
     const verbs = () => calls.map((args) => args.find((a) => ["query", "update", "embed", "add"].includes(a))).filter(Boolean);
 
@@ -269,6 +270,7 @@ describe("the knowledge base read routes", () => {
       const all = await getJson(base, "/search?q=去野外过夜&mode=deep");
       expect(all.status).toBe(200);
       expect(all.body.hits.map((hit: { path: string; title: string }) => [hit.path, hit.title])).toEqual([["wiki/天幕.md", "天幕"], ["wiki/露营.md", "露营清单"]]);
+      expect(all.body.hits[0].snippets).toEqual([{ text: "片段 wiki/天幕.md", start: 0, end: 0 }]);
       expect((await getJson(base, "/search?q=去野外过夜&mode=deep&title=露营清单")).body.hits.map((hit: { path: string }) => hit.path)).toEqual(["wiki/露营.md"]);
     });
 
@@ -644,7 +646,7 @@ posixOnly("on a real server sends each state of a capture to the admin stream on
   expect(client.frames.some((f) => f.kind === "kb.capture")).toBe(false);
 
   await fixture.stop();
-  writeFileSync(join(dataDir, "kb-captures.json"), JSON.stringify([{ id: "c1", url: "https://example.com/1", title: "One", source: "shortcut", state: "running", at: 1 }]));
+  writeFileSync(join(dataDir, "kb-captures.json"), JSON.stringify([{ id: "c1", root: join(dataDir, "kb"), url: "https://example.com/1", title: "One", source: "shortcut", state: "running", at: 1 }]));
   await fixture.start();
   await expect.poll(async () => ((await (await fetch(`${url}/api/kb/captures`, { headers })).json()) as { captures: Array<{ id: string; state: string }> }).captures[0]?.state, { timeout: 15_000 }).toBe("done");
 });
@@ -673,6 +675,19 @@ posixOnly("on a real server lets the admin read and write the knowledge base, an
   expect(existsSync(join(dataDir, "kb", "raw", "inbox"))).toBe(false);
   expect(existsSync(join(dataDir, "kb", "raw", "assets"))).toBe(false);
   expect(((await (await fetch(`${url}/api/kb/captures`, { headers })).json()) as { captures: unknown[] }).captures).toEqual([]);
+});
+
+it("on a real server treats a steward that was deleted as no steward", async () => {
+  fixture = await launchRestartableServer();
+  const { url, dataDir } = fixture;
+  makeKb(join(dataDir, "kb"));
+  await fixture.stop();
+  const config = JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"));
+  writeFileSync(join(dataDir, "config.json"), JSON.stringify({ ...config, kb: { stewardBotId: "bot-deleted-long-ago" } }));
+  await fixture.start();
+  const asked = await fetch(`${url}/api/kb/ask`, { method: "POST", headers: { "content-type": "application/json", origin: url }, body: JSON.stringify({ question: "露营灯" }) });
+  expect(asked.status).toBe(409);
+  expect(await asked.json()).toMatchObject({ code: "no-steward" });
 });
 
 it("on a real server sends a change under a knowledge base made while it runs to the admin stream only", async () => {
@@ -721,6 +736,25 @@ describe("asking the knowledge base", () => {
     const { base, startTurn } = await serve(undefined, { steward: "b1" });
     await ask(base, { question: "周末露营灯要带几个？" });
     expect((startTurn.mock.calls[0] as unknown as [string, string])[1]).toContain("wiki/露营.md");
+  });
+
+  it("answers with the reason when the steward cannot start the turn", async () => {
+    const { base, startTurn } = await serve(undefined, { steward: "b1" });
+    startTurn.mockRejectedValueOnce(Object.assign(new Error("管家已暂停"), { status: 409 }));
+    const response = await ask(base, { question: "露营灯" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "管家已暂停", code: "dispatch" });
+  });
+
+  it("asks the steward with the pages found by keywords and by meaning, each once", async () => {
+    const run = async (_file: string, args: string[]) => (args.includes("wslpath") ? "/wsl/kb\n" : args.includes("query") ? JSON.stringify(["wiki/天幕.md", "wiki/露营.md"].map((path) => ({ file: `qmd://c/${path}?index=i` }))) : "");
+    const { base, startTurn, kb } = await serve(undefined, { steward: "b1", deepSearch: true, deep: { run } });
+    writeFileSync(join(kb, "wiki", "天幕.md"), "---\ntitle: 天幕\n---\n挡雨\n");
+    writeFileSync(join(kb, "wiki", "灯.md"), "# 灯\n露营灯要带两个\n");
+    await ask(base, { question: "露营灯" });
+    const text = (startTurn.mock.calls[0] as unknown as [string, string])[1];
+    const listed = text.split("\n").filter((line) => line.startsWith("- wiki/"));
+    expect(listed.sort()).toEqual(["- wiki/天幕.md", "- wiki/灯.md", "- wiki/露营.md"]);
   });
 
   it("says there is no steward and starts nothing", async () => {
@@ -784,11 +818,33 @@ describe("the knowledge base review routes", () => {
     expect((await state(base)).items).toEqual([]);
   });
 
+  it("leaves a mechanical change whose page changed since, and names it", async () => {
+    const { base, kb, review } = await serve();
+    const { id } = await propose(kb, review, "tag", "---\ntitle: 露营清单\ntags:\n  - 户外\n---\n周末去露营要带天幕和露营灯。\n");
+    writeFileSync(join(kb, PAGE), "---\ntitle: 露营清单\n---\n早上改过了。\n");
+    const accepted = await send(base, "/accept-mechanical", "POST");
+    expect(await accepted.json()).toEqual({ accepted: 0, conflicts: [id] });
+  });
+
+  it("offers last night's automatic changes for undo until they are undone", async () => {
+    const { base, kb, review, lastRun } = await serve();
+    writeFileSync(join(kb, "wiki", "灯.md"), "# 灯\n\n带上天幕\n");
+    execFileSync("git", ["add", "wiki/灯.md"], { cwd: kb });
+    execFileSync("git", ["-c", "user.name=kb-nightly", "-c", "user.email=kb@local", "commit", "-q", "-m", "tidy", "--", "wiki/灯.md"], { cwd: kb });
+    const before = readFileSync(join(kb, "wiki", "灯.md"), "utf8");
+    lastRun.batchId = "n20261204";
+    expect(await review.submit("n20261204", [{ kind: "link", path: "wiki/灯.md", beforeHash: sha256(before), after: "# 灯\n\n带上[天幕](露营.md)\n", reason: "r" }])).toMatchObject({ auto: 1 });
+    expect((await state(base)).undoable).toBe(true);
+    expect(await (await send(base, "/undo", "POST", { batchId: "n20261204" })).json()).toEqual({ ok: true });
+    expect(readFileSync(join(kb, "wiki", "灯.md"), "utf8")).toBe(before);
+    expect((await state(base)).undoable).toBe(false);
+  });
+
   it("accepts the mechanical changes, pauses, and undoes a batch", async () => {
     const { base, kb, review } = await serve();
     await propose(kb, review, "tag", "---\ntitle: 露营清单\ntags:\n  - 户外\n---\n周末去露营要带天幕和露营灯。\n");
     const accepted = await send(base, "/accept-mechanical", "POST");
-    expect([accepted.status, await accepted.json()]).toEqual([200, { accepted: 1 }]);
+    expect([accepted.status, await accepted.json()]).toEqual([200, { accepted: 1, conflicts: [] }]);
     expect(readFileSync(join(kb, PAGE), "utf8")).toContain("户外");
     const undone = await send(base, "/undo", "POST", { batchId: "n20261203" });
     expect([undone.status, await undone.json()]).toEqual([200, { ok: true }]);

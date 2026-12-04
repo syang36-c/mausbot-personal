@@ -16,9 +16,10 @@ function setup(initial?: unknown) {
   const pending: Array<{ id: string; settle: (o: KbCaptureOutcome) => void }> = [];
   const run = vi.fn((c: KbCapture) => new Promise<KbCaptureOutcome>((settle) => { pending.push({ id: c.id, settle }); }));
   const events: string[] = [];
-  const make = () => createKbCaptures({ file, run, changed: (c) => events.push(`${c.id} ${c.state}`), now: () => 1000 });
+  const base = { root: "/kb" };
+  const make = () => createKbCaptures({ file, root: () => base.root, run, changed: (c) => events.push(`${c.id} ${c.state}`), now: () => 1000 });
   const onDisk = () => JSON.parse(readFileSync(file, "utf8")) as KbCapture[];
-  return { make, run, pending, events, onDisk };
+  return { make, run, pending, events, onDisk, base };
 }
 const ids = (run: { mock: { calls: unknown[][] } }) => run.mock.calls.map((c) => (c[0] as KbCapture).id);
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -40,7 +41,7 @@ describe("capture queue", () => {
   });
 
   it("runs a capture that was running at restart first, and keeps 200 finished ones", async () => {
-    const mk = (id: string, state: string, extra = {}) => ({ id, title: id, source: "page", state, at: 1, ...extra });
+    const mk = (id: string, state: string, extra = {}) => ({ id, root: "/kb", title: id, source: "page", state, at: 1, ...extra });
     const t = setup([mk("c1", "running", { botId: "b9", threadId: "t9" }), mk("c2", "queued")]);
     t.make().start();
     expect(ids(t.run)).toEqual(["c1"]);
@@ -56,7 +57,7 @@ describe("capture queue", () => {
   });
 
   it("keeps a capture that was running at restart in its place in the list", () => {
-    const mk = (id: string, state: string) => ({ id, title: id, source: "page", state, at: 1 });
+    const mk = (id: string, state: string) => ({ id, root: "/kb", title: id, source: "page", state, at: 1 });
     const t = setup([mk("d1", "done"), mk("c1", "running"), mk("c2", "queued")]);
     const q = t.make();
     q.start();
@@ -111,6 +112,28 @@ describe("capture queue", () => {
     await flush();
     expect(q.list().map((c) => `${c.id}: ${c.state}`)).toEqual(["c1: failed", "c2: running"]);
     expect(t.events.filter((e) => e === "c1 failed")).toHaveLength(1);
+  });
+
+  it("runs and lists a capture only while the base it was captured into is the one configured", async () => {
+    const t = setup();
+    const q = t.make();
+    q.start();
+    q.enqueue({ id: "a1", url: "https://a.example/1", source: "shortcut" });
+    q.enqueue({ id: "a2", url: "https://a.example/2", source: "shortcut" });
+    t.base.root = "/other";
+    t.pending[0].settle({ ok: true, botId: "b", threadId: "t", added: 1, updated: 0, page: "wiki/a.md" });
+    await flush();
+    expect(ids(t.run)).toEqual(["a1"]);
+    expect(q.list()).toEqual([]);
+    q.enqueue({ id: "b1", url: "https://b.example/1", source: "shortcut" });
+    expect(ids(t.run)).toEqual(["a1", "b1"]);
+    expect(q.list().map((c) => c.id)).toEqual(["b1"]);
+    t.pending[1].settle({ ok: true, botId: "b", threadId: "t2", added: 1, updated: 0, page: "wiki/b.md" });
+    await flush();
+    t.base.root = "/kb";
+    q.rootChanged();
+    expect(ids(t.run)).toEqual(["a1", "b1", "a2"]);
+    expect(q.list().map((c) => c.id)).toEqual(["a1", "a2"]);
   });
 
   it("keeps the first bound target", () => {

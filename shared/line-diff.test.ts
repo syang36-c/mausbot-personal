@@ -17,6 +17,14 @@ describe("lineDiff", () => {
     expect(diff[12_000]).toBe("+b");
   });
 
+  it("finds two far-apart edits on a long page instead of replacing it whole", () => {
+    const lines = Array.from({ length: 2000 }, (_, i) => `line ${i}`);
+    const after = lines.map((line, i) => (i === 10 ? "changed 10" : i === 1990 ? "changed 1990" : line));
+    const diff = lineDiff(lines.join("\n"), after.join("\n"));
+    expect(diff.filter((line) => line[0] !== " ")).toEqual(["-line 10", "+changed 10", "-line 1990", "+changed 1990"]);
+    expect(diff).toHaveLength(2002);
+  });
+
   it("marks added, removed, and kept lines in order", () => {
     expect(lineDiff("a\nb\nc", "a\nB\nc\nd")).toEqual([" a", "-b", "+B", " c", "+d"]);
   });

@@ -66,9 +66,13 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     return run;
   };
 
+  /** A name the store opens: not `.git`, and one Windows can hold. */
+  // A name copied from a Mac may be in decomposed form; it is the same name, and opened as the disk spells it.
+  const openable = (rel: string) => validWirePath(rel.normalize("NFC")) && !windowsProblem(rel) && !rel.split("/").some((part) => PROTECTED.has(part.toLowerCase()));
+
   /** Checks a relative path and returns its absolute form; no part of it, as far as it exists, may be a link. */
   function resolve(rel: string): string {
-    if (!validWirePath(rel) || windowsProblem(rel) || rel.split("/").some((part) => PROTECTED.has(part.toLowerCase()))) {
+    if (!openable(rel)) {
       throw new KbStoreError("path", `Not a path inside the knowledge base: ${rel}`);
     }
     let at = root;
@@ -100,11 +104,13 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     if (!existsSync(abs)) return [];
     const entries: KbEntry[] = [];
     for (const entry of readdirSync(abs, { withFileTypes: true })) {
-      if (entry.name.startsWith(".") || !(entry.isDirectory() || entry.isFile())) continue;
+      const path = dir === "" ? entry.name : `${dir}/${entry.name}`;
+      // A name the store would refuse to open is not listed, so one odd file cannot stop the whole base from listing.
+      if (entry.name.startsWith(".") || !(entry.isDirectory() || entry.isFile()) || !openable(path)) continue;
       const info = lstatSync(join(abs, entry.name));
       entries.push({
         name: entry.name,
-        path: dir === "" ? entry.name : `${dir}/${entry.name}`,
+        path,
         kind: entry.isDirectory() ? "dir" : "file",
         size: info.size,
         mtimeMs: info.mtimeMs,
@@ -165,11 +171,12 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     });
   }
 
-  /** A file kept as received; the capture that brought it commits it with the rest of its material. */
+  /** A file kept as received, committed before this returns, as a clip is: the original is backed up whatever the steward commits. */
   function addInbox(name: string, bytes: Uint8Array): Promise<{ path: string }> {
     return serial(async () => {
       const path = `raw/inbox/${sha256(bytes).slice(0, 12)}-${uploadName(name).replace(/\s+/g, "-")}`;
       putRaw(path, bytes);
+      await commit(KB_USER, `add: ${path}`, [path]);
       return { path };
     });
   }
@@ -198,6 +205,8 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
 
   /** Replaces the address of each image whose address is in `local`, back to front so the offsets stay valid. */
   function relinkImages(markdown: string, local: Map<string, string>): string {
+    // A clip with no images kept is not parsed at all: a long article would hold the server for a quarter second.
+    if (!local.size) return markdown;
     let out = markdown;
     for (const node of imageNodes(markdown).reverse()) {
       const target = local.get(node.url!);
@@ -295,5 +304,9 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     return { ...saved, text, exists: true };
   }
 
-  return { ready, listTree, readDoc, writeBatch, saveDoc, addAsset, addInbox, addClip, openRaw };
+  return {
+    ready, listTree, readDoc, writeBatch, saveDoc, addAsset, addInbox, addClip, openRaw,
+    /** Runs `work` in the store's write queue, as Git work outside `writeBatch` (an undo) must, so no save runs in between. */
+    exclusive: serial,
+  };
 }

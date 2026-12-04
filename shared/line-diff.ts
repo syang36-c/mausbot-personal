@@ -1,41 +1,17 @@
-/** Detailed line diff for small approval cards; a complete replacement for
- * larger documents. A byte limit alone does not bound a quadratic matrix:
- * 24KB of newlines would otherwise allocate hundreds of millions of cells. */
+import { diffArrays } from "diff";
+
+// Myers' diff costs time by how much changed, not by length: past this many edits, or this long, the change is shown whole.
+const MAX_EDITS = 1000;
+const MAX_MS = 100;
+
+/** Line diff for approval cards and the knowledge base review; a complete replacement when the change is too large to trace. */
 export function lineDiff(before: string, after: string): string[] {
   if (before === after) return [];
-  return diffLines(before === "" ? [] : before.split("\n"), after === "" ? [] : after.split("\n"));
-}
-
-/** `lineDiff` over lines already split, for callers that cut the lines first. */
-export function diffLines(a: readonly string[], b: readonly string[]): string[] {
-  const n = a.length;
-  const m = b.length;
-  if (n * m > 160_000) return [...a.map((line) => `-${line}`), ...b.map((line) => `+${line}`)];
-  const lcs: number[][] = Array.from({ length: n + 1 }, () => Array.from({ length: m + 1 }, () => 0));
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      lcs[i]![j] = a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
-    }
-  }
-  const out: string[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < n && j < m) {
-    if (a[i] === b[j]) {
-      out.push(` ${a[i]}`);
-      i++;
-      j++;
-    } else if (lcs[i + 1]![j]! >= lcs[i]![j + 1]!) {
-      out.push(`-${a[i]}`);
-      i++;
-    } else {
-      out.push(`+${b[j]}`);
-      j++;
-    }
-  }
-  while (i < n) out.push(`-${a[i++]}`);
-  while (j < m) out.push(`+${b[j++]}`);
-  return out;
+  const a = before === "" ? [] : before.split("\n");
+  const b = after === "" ? [] : after.split("\n");
+  const parts = diffArrays(a, b, { maxEditLength: MAX_EDITS, timeout: MAX_MS });
+  if (!parts) return [...a.map((line) => `-${line}`), ...b.map((line) => `+${line}`)];
+  return parts.flatMap((part) => part.value.map((line) => `${part.added ? "+" : part.removed ? "-" : " "}${line}`));
 }
 
 /** Cap on diff lines rendered inside an approval card. Past this the card

@@ -72,6 +72,13 @@ it("opens a PDF source at its page and keeps a web link and a bad link apart", a
   expect(link("坏").hasAttribute("href")).toBe(false);
 });
 
+it("opens an original in the app, where the desktop is signed in, not in an outside browser", async () => {
+  await show("[原图](../raw/assets/1.png)\n");
+  expect(link("原图").hasAttribute("target")).toBe(false);
+  act(() => link("原图").click());
+  expect(onOpen).toHaveBeenCalledWith({ kind: "raw", path: "raw/assets/1.png" });
+});
+
 it("shows a clickable notice over the properties of a superseded page", async () => {
   const newer: KbPage = { ...page("wiki/新.md"), title: "新做法" };
   await show("---\nstatus: superseded\nsuperseded_by: wiki/新.md\n---\n旧结论\n", { pages: [newer] });
@@ -93,6 +100,15 @@ it("confirms that a page is still valid from its property bar", async () => {
   const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
   expect(url).toBe("/api/kb/confirm");
   expect(init).toMatchObject({ method: "POST", body: JSON.stringify({ path: "wiki/a.md" }) });
+  expect(host.querySelector('[data-kb-confirmed][role="status"]')?.textContent).toBe("Confirmed");
+  vi.unstubAllGlobals();
+});
+
+it("says why a confirmation did not go through", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "No such page" }), { status: 404, headers: { "content-type": "application/json" } })));
+  await show("---\ntitle: 甲\n---\n正文\n");
+  await act(async () => host.querySelector<HTMLElement>("[data-kb-confirm]")!.click());
+  expect(host.querySelector('[data-kb-confirmed][role="status"]')?.textContent).toBe("No such page");
   vi.unstubAllGlobals();
 });
 

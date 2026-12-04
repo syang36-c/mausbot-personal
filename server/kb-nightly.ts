@@ -20,6 +20,8 @@ export type KbNightlyDeps = {
   changedSince: (scannedTo: KbCursor | null) => KbCursor[];
   /** The pages as they are on disk now, with the hash each is later applied against. */
   pagesFor: (paths: readonly string[]) => KbSnapshot[];
+  /** Every page by path and title, for the model to find what a link can point at; not given as text. */
+  catalog: () => { path: string; title: string }[];
   engine: () => { generateText?: (prompt: string, options?: SideJobTextOptions) => Promise<string> } | null;
   review: Pick<KbReview, "submit" | "paused">;
   /** The state file of the knowledge base that is open now; read again whenever it names another. */
@@ -35,6 +37,7 @@ const KINDS = new Set<KbProposalKind>(["mechanical", "link", "tag", "merge", "re
 const PROMPT = `You tidy a personal knowledge base. Below are the lint findings and the full text of the pages they or recent edits concern.
 Propose changes only; nothing you write is applied as is. Reply with JSON only, no prose:
 {"proposals":[{"kind":"mechanical|link|tag|merge|rewrite|contradiction","path":"wiki/x.md","after":"the whole new page text","reason":"why","sources":["pages that disagree, for a contradiction"]}]}
+Change only the pages given in full below; the page list is only for finding what a link or a dead link should point at.
 Use "link" to add a link around text that is already there, "tag" to change only the tags, "mechanical" for a dead link with one possible target, a missing title taken from the only first-level heading, or an index line for an ingested page; anything else is "rewrite" or "merge". A contradiction has no "after". Do not give hashes. Reply {"proposals":[]} when nothing needs doing.`;
 
 const reject = (what: string): never => {
@@ -59,7 +62,7 @@ function bind(raw: string, snapshots: ReadonlyMap<string, KbSnapshot>): KbPropos
       return reject("The model's proposals are malformed");
     }
     const edits = kind !== "contradiction" && kind !== "delete" && kind !== "rename";
-    if (edits ? typeof after !== "string" : kind === "contradiction" && !(Array.isArray(sources) && sources.filter((s) => s !== "").length >= 2)) {
+    if (edits ? typeof after !== "string" : kind === "contradiction" && !(Array.isArray(sources) && new Set(sources.map((s) => s.trim()).filter(Boolean)).size >= 2)) {
       return reject("The model's proposals are malformed");
     }
     const snapshot = snapshots.get(path as string);
@@ -97,6 +100,8 @@ export function createKbNightly(deps: KbNightlyDeps) {
       PROMPT,
       "Lint findings:",
       ...(lint.length ? lint.map((item) => `- ${item.kind} ${item.path}${item.detail ? ` ${item.detail}` : ""}`) : ["(none)"]),
+      "Pages in the knowledge base:",
+      ...deps.catalog().map((page) => `- ${page.path} ${page.title}`),
       ...[...snapshots.values()].map((snapshot) => `<page path="${snapshot.path}">\n${snapshot.text}\n</page>`),
     ].join("\n\n");
     let answer: string;
@@ -125,18 +130,28 @@ export function createKbNightly(deps: KbNightlyDeps) {
       const ownHash = new Map(state.wrote.map((entry) => [entry.path, entry.hash]));
       const found = deps.lint();
       const unchanged = new Set(deps.pagesFor([...new Set([...all.map((page) => page.path), ...found.map((item) => item.path)])].filter((path) => ownHash.has(path))).filter((snapshot) => ownHash.get(snapshot.path) === snapshot.hash).map((snapshot) => snapshot.path));
-      const lint = found.filter((item) => !unchanged.has(item.path));
+      // Findings that do not fit tonight's places come first on a later night: the list turns by a night's worth each day.
+      const open = found.filter((item) => !unchanged.has(item.path));
+      const turn = open.length ? (Math.floor(current / 86_400_000) * MAX_PAGES) % open.length : 0;
+      const turned = [...open.slice(turn), ...open.slice(0, turn)];
       // The index is what a missing index line is fixed in, so it is shown whenever one is reported, in one of the ten places.
-      const index = lint.some((item) => item.kind === "index-missing") ? [INDEX] : [];
+      const index = turned.some((item) => item.kind === "index-missing") ? [INDEX] : [];
       const fresh = all.filter((page) => !unchanged.has(page.path));
       const room = MAX_PAGES - index.length;
       const changed = fresh.slice(0, room);
       // Every page up to the last one handed over, or all of them when nothing was left out, is settled for tonight.
       const reached = fresh.length > room ? all.indexOf(changed[changed.length - 1]) + 1 : all.length;
       const settled = new Set(all.slice(0, reached).map((page) => page.path));
-      const paths = [...new Set([...index, ...changed.map((page) => page.path), ...lint.map((item) => item.path)])].slice(0, MAX_PAGES);
+      const paths = [...new Set([...index, ...changed.map((page) => page.path), ...turned.map((item) => item.path)])].slice(0, MAX_PAGES);
+      // The model is shown only the findings it is given the page for, or it would answer about a page it cannot see.
+      const lint = turned.filter((item) => paths.includes(item.path) || (item.kind === "index-missing" && paths.includes(INDEX)));
       // A quiet night still settles what an earlier night held over.
       const proposals = changed.length || lint.length ? await propose(paths, lint) : [];
+      // The base was switched while the model was thinking: its answer was about the other one, and is dropped unrecorded.
+      if (deps.file() !== file) {
+        running = false;
+        return;
+      }
       const result = await deps.review.submit(batchId, proposals);
       // Paused while the model was thinking: this night is not recorded, so it runs again once resumed.
       if (!result) {
@@ -145,7 +160,9 @@ export function createKbNightly(deps: KbNightlyDeps) {
       }
       const { wrote, ...counts } = result;
       scannedTo = reached ? all[reached - 1] : scannedTo;
-      kept = [...state.wrote.filter((entry) => !settled.has(entry.path)), ...wrote];
+      // A page the tidy wrote stays its own while nobody changes it, even once the cursor has passed it.
+      const rewritten = new Set(wrote.map((entry) => entry.path));
+      kept = [...state.wrote.filter((entry) => !rewritten.has(entry.path) && (!settled.has(entry.path) || unchanged.has(entry.path))), ...wrote];
       run = { at: now(), batchId, ...counts };
     } catch (error) {
       run = { at: now(), batchId, auto: 0, pending: 0, deferred: 0, error: error instanceof Error ? error.message : String(error) };

@@ -12,12 +12,14 @@ export type TableOptions = {
 };
 
 const values = (value: unknown): string[] => (Array.isArray(value) ? value : [value]).filter((item) => item !== undefined && item !== null && item !== "").map(String);
+// The title is the one the index worked out (property, first heading or file name), as the row shows it.
+const valuesOf = (page: KbPage, prop: string) => values(prop === "title" ? page.title : page.props[prop]);
 
 export function tableGroups(pages: readonly KbPage[], { filters = {}, sort, groupBy }: TableOptions = {}): { key: string; rows: KbPage[] }[] {
-  let rows = pages.filter((page) => Object.entries(filters).every(([prop, wanted]) => values(page.props[prop]).includes(wanted)));
+  let rows = pages.filter((page) => Object.entries(filters).every(([prop, wanted]) => valuesOf(page, prop).includes(wanted)));
   if (sort) {
     const { prop, dir } = sort;
-    const key = (page: KbPage) => values(page.props[prop])[0];
+    const key = (page: KbPage) => valuesOf(page, prop)[0];
     rows = [...rows].sort((a, b) => {
       const [left, right] = [key(a), key(b)];
       if (left === undefined || right === undefined) return Number(left === undefined) - Number(right === undefined);
@@ -27,7 +29,7 @@ export function tableGroups(pages: readonly KbPage[], { filters = {}, sort, grou
   if (!groupBy) return [{ key: "", rows }];
   const groups = new Map<string, KbPage[]>();
   for (const page of rows) {
-    const keys = values(page.props[groupBy]);
+    const keys = valuesOf(page, groupBy);
     for (const key of keys.length ? keys : [""]) groups.set(key, [...groups.get(key) ?? [], page]);
   }
   return [...groups].map(([key, rows]) => ({ key, rows })).sort((a, b) => Number(a.key === "") - Number(b.key === ""));

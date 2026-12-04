@@ -6,6 +6,7 @@ import { docTitle, remarkWikilinks, resolveKbHref, splitFrontmatter } from "./kb
 describe("splitFrontmatter", () => {
   it("reads the property block and leaves the body", () => {
     expect(splitFrontmatter("---\ntitle: A\ntags: [x, y]\n---\n# H\n")).toEqual({ props: { title: "A", tags: ["x", "y"] }, body: "# H\n" });
+    expect(splitFrontmatter("\uFEFF---\r\nstatus: superseded\r\n---\r\nB\r\n")).toEqual({ props: { status: "superseded" }, body: "B\r\n" });
     expect(splitFrontmatter("# H\n")).toEqual({ props: {}, body: "# H\n" });
   });
 

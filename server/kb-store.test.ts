@@ -204,11 +204,12 @@ describe("kb store uploads", () => {
     for (const bad of ["../x", "wiki/b.md", "raw/none.pdf"]) expect(() => store.openRaw(bad), bad).toThrowError(expect.objectContaining({ code: "path", status: 400 }));
   });
 
-  it("stores an inbox file under its content hash and cleaned name", async () => {
+  it("stores an inbox file under its content hash and cleaned name, and commits it before the steward starts", async () => {
     const { root, store } = fixture();
     const result = await store.addInbox("C:\\tmp\\报告 v2.pdf", bytesB);
     expect(result).toEqual({ path: `raw/inbox/${short(bytesB)}-报告-v2.pdf` });
     expect(readFileSync(join(root, result.path))).toEqual(bytesB);
+    expect(execFileSync("git", ["show", `HEAD:${result.path}`], { cwd: root })).toEqual(bytesB);
     for (const name of ["a.pdf:s", "CON.pdf", "a.pdf.", "dir/"]) await expect(store.addInbox(name, bytesB), name).rejects.toMatchObject({ code: "path", status: 400 });
     await expect(store.addInbox("big.bin", Buffer.alloc(31 * 1024 * 1024))).rejects.toMatchObject({ code: "too-large", status: 413 });
     expect(files(root, "raw/inbox")).toEqual([`${short(bytesB)}-报告-v2.pdf`]);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import vm from "node:vm";
 import { extractArticle } from "../extensions/kb-clipper/src/extract.ts";
-import { buildClip, clipRequest, pairRequest, sendClip, type ClipBody } from "../extensions/kb-clipper/src/send.ts";
+import { buildClip, clipRequest, pairedToken, pairRequest, sendClip, type ClipBody } from "../extensions/kb-clipper/src/send.ts";
 
 function page(body: string, title = "如何选天幕 - 知乎") {
   document.open();
@@ -133,11 +133,55 @@ it("attaches only PNG, JPEG, GIF and WebP, skips an oversize content-length with
   }
 });
 
+it("takes a responsive image from its srcset, and the one the reader's page shows", () => {
+  const doc = page(`<article><h1>如何选天幕</h1>${filler}<img srcset="/illustration.png 1x, /illustration-hd.png 2x" alt="流程图"><picture><source srcset="/shown.webp" type="image/webp"><img src="/fallback.png" alt="图二"></picture></article>`);
+  Object.defineProperty(doc.querySelectorAll("img")[1], "currentSrc", { value: "https://www.zhihu.com/shown.webp" });
+  expect(extractArticle(doc, "https://www.zhihu.com/question/1")!.imageUrls).toEqual(["https://www.zhihu.com/illustration-hd.png", "https://www.zhihu.com/shown.webp"]);
+});
+
+it("keeps a data table as a Markdown table, with an empty cell in its column", () => {
+  const doc = page(`<article><h1>如何选天幕</h1>${filler}<table><thead><tr><th>型号</th><th>价格</th></tr></thead><tbody><tr><td>A</td><td>19</td></tr><tr><td></td><td>28</td></tr></tbody></table></article>`);
+  const markdown = extractArticle(doc, "https://www.zhihu.com/question/1")!.markdown;
+  expect(markdown).toMatch(/\|\s*型号\s*\|\s*价格\s*\|\n\|\s*-+\s*\|\s*-+\s*\|/);
+  expect(markdown).toMatch(/\|\s*A\s*\|\s*19\s*\|/);
+  expect(markdown).toMatch(/\|\s*\|\s*28\s*\|/);
+});
+
+it("stops reading an image without a length once it passes 2 MiB", async () => {
+  let pulled = 0;
+  const stream = new ReadableStream<Uint8Array>({ pull(controller) { pulled += 1; controller.enqueue(new Uint8Array(1024 * 1024)); if (pulled === 6) controller.close(); } });
+  const body = await buildClip({ url: "https://a.example/p", title: "t", markdown: "m", imageUrls: ["https://pic.example.com/big"] }, async () => new Response(stream, { headers: { "content-type": "image/png" } }));
+  expect(body.images).toEqual([]);
+  expect(pulled).toBeLessThan(6);
+});
+
+it("sends a clip again under the id it was first sent with", async () => {
+  const body = await buildClip({ url: "https://a.example/p", title: "t", markdown: "m", imageUrls: [] }, fetch, "0b4ad5b8-5a43-4c4f-8f2d-3a1d8f3e1c11");
+  expect(body.id).toBe("0b4ad5b8-5a43-4c4f-8f2d-3a1d8f3e1c11");
+  const { init } = clipRequest("http://127.0.0.1:8799", "omb_sess_x", body);
+  expect(init.signal).toBeInstanceOf(AbortSignal);
+});
+
+it("keeps a pairing only when its code was an admin one, which may clip", () => {
+  expect(pairedToken({ token: "omb_sess_a", session: { scopes: ["admin", "client"] } })).toBe("omb_sess_a");
+  expect(() => pairedToken({ token: "omb_sess_c", session: { scopes: ["client"] } })).toThrow("admin");
+  expect(() => pairedToken({ session: { scopes: ["admin"] } })).toThrow();
+});
+
 it("never follows a redirect while pairing or uploading", () => {
   const body: ClipBody = { id: "a", url: "https://a.example/p", title: "", markdown: "m", images: [] };
   expect(pairRequest("http://127.0.0.1:8799", "ABC").init.redirect).toBe("error");
   expect(clipRequest("http://127.0.0.1:8799", "omb_sess_x", body).init.redirect).toBe("error");
 });
+
+const memory = () => {
+  const kept: Record<string, unknown> = {};
+  return {
+    get: async (key: string) => (key in kept ? { [key]: kept[key] } : {}),
+    set: async (items: Record<string, unknown>) => { Object.assign(kept, items); },
+    remove: async (key: string) => { delete kept[key]; },
+  };
+};
 
 describe("built extension", () => {
   beforeAll(() => {
@@ -151,8 +195,8 @@ describe("built extension", () => {
     const article = { title: "t", markdown: "m", imageUrls: ["https://pic.example.com/a"], url: "https://real.example/p" };
     const chrome = {
       commands: { onCommand: { addListener: (fn: any) => (listeners.command = fn) } },
-      action: { onClicked: { addListener: (fn: any) => (listeners.click = fn) }, setBadgeBackgroundColor() {}, setBadgeText() {} },
-      storage: { local: { get: async () => ({ server: "http://127.0.0.1:8799", token: "omb_sess_x" }) } },
+      action: { onClicked: { addListener: (fn: any) => (listeners.click = fn) }, setBadgeBackgroundColor() {}, setBadgeText() {}, setTitle() {} },
+      storage: { local: { get: async () => ({ server: "http://127.0.0.1:8799", token: "omb_sess_x" }) }, session: memory() },
       scripting: { executeScript: async (opts: any) => (opts.func ? [{ result: article }] : []) },
     };
     const code = readFileSync(join(process.cwd(), "extensions/kb-clipper/dist/background.js"), "utf8");
@@ -170,6 +214,48 @@ describe("built extension", () => {
     expect(signals.length).toBe(2);
     expect(signals.every(Boolean)).toBe(true);
     expect(sent[0].images).toHaveLength(1);
+  });
+
+  const run = (local: Record<string, string>, send: (init: RequestInit) => Promise<Response>) => {
+    const listeners: Record<string, (...args: any[]) => unknown> = {};
+    const titles: string[] = [];
+    const injected: unknown[] = [];
+    const article = { title: "t", markdown: "m", imageUrls: [], url: "https://real.example/p" };
+    const chrome = {
+      commands: { onCommand: { addListener: (fn: any) => (listeners.command = fn) } },
+      action: { onClicked: { addListener: (fn: any) => (listeners.click = fn) }, setBadgeBackgroundColor() {}, setBadgeText() {}, setTitle: ({ title }: { title: string }) => titles.push(title) },
+      storage: { local: { get: async () => local }, session: memory() },
+      scripting: { executeScript: async (opts: any) => (injected.push(opts), opts.func ? [{ result: article }] : []) },
+    };
+    vm.runInNewContext(readFileSync(join(process.cwd(), "extensions/kb-clipper/dist/background.js"), "utf8"), { chrome, setTimeout: () => 0, crypto, btoa, URL, AbortSignal, fetch: (_url: string, init: RequestInit) => send(init) });
+    return { clip: () => listeners.click({ id: 1, url: "https://real.example/p" }), titles, injected };
+  };
+
+  it("sends a clip whose answer never came under the same id, and a new clip under a new one", async () => {
+    const ids: string[] = [];
+    let answer = false;
+    const t = run({ server: "http://127.0.0.1:8799", token: "omb_sess_x" }, async (init) => {
+      ids.push(JSON.parse(init.body as string).id);
+      if (!answer) throw new Error("The operation timed out");
+      return new Response("{}", { status: 202 });
+    });
+    await t.clip();
+    answer = true;
+    await t.clip();
+    await t.clip();
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids.slice(0, 3)).size).toBe(1);
+    expect(ids[3]).not.toBe(ids[0]);
+  });
+
+  it("asks for pairing before reading the page, and puts the desktop's reason in the icon's title", async () => {
+    const unpaired = run({ server: "http://127.0.0.1:8799" }, async () => new Response("{}", { status: 202 }));
+    await unpaired.clip();
+    expect(unpaired.injected).toEqual([]);
+    expect(unpaired.titles.at(-1)).toContain("options");
+    const refused = run({ server: "http://127.0.0.1:8799", token: "omb_sess_x" }, async () => new Response(JSON.stringify({ error: "There is no knowledge base yet" }), { status: 404 }));
+    await refused.clip();
+    expect(refused.titles.at(-1)).toContain("There is no knowledge base yet");
   });
 
   it("records location.href with the article in the content script", () => {

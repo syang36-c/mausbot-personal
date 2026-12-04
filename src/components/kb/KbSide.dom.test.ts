@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { json, readBody } from "../../../server/harness/http.ts";
 import { createKbRoutes } from "../../../server/routes/kb.ts";
+import { openKb } from "../../../server/kb-open.ts";
 import { dispatchRoutes } from "../../../server/routes/table.ts";
 import { fetchKbRecent } from "@/lib/kb";
 import { relativeTime } from "@/lib/memory";
@@ -83,7 +84,8 @@ it("lists the latest ingests of a history with an edit and its revert, with the 
   git("add", "-A");
   git("commit", "-q", "-m", "改一处");
   git("revert", "--no-edit", "HEAD");
-  const routes = [createKbRoutes({ captures: { enqueue: () => ({}) as never, list: () => [] }, heat: { opened() {}, confirmed() {}, score: () => 1 }, root: () => kb, deepSearch: () => false, deep: { run: async () => "[]" }, changed: () => {}, steward: () => undefined, createTask: async () => ({ threadId: "t" }), startTurn: async () => ({}), review: () => ({ list: () => [], paused: () => false }) as never, lastRun: () => null })];
+  const opened = openKb(folder, kb);
+  const routes = [createKbRoutes({ captures: { enqueue: () => ({}) as never, list: () => [] }, kb: () => opened, deepSearch: () => false, deep: { run: async () => "[]" }, changed: () => {}, steward: () => undefined, createTask: async () => ({ threadId: "t" }), startTurn: async () => ({}), lastRun: () => null })];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (!await dispatchRoutes(routes, { req, res, url, path: url.pathname, method: req.method ?? "GET", auth: { kind: "loopback", scopes: ["admin"] }, json, readBody })) json(res, 404, {});

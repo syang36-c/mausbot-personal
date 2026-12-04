@@ -164,6 +164,67 @@ it("opens a PDF source from the answer on any tab, over the panel, and gives the
   expect(visible(q("nav"))).toBe(true);
 });
 
+// The page measures itself to know when its drawer and slot cover the body.
+const atWidth = (width: number) => vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width, height: 600, top: 0, left: 0, right: width, bottom: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
+const ask = async (answer: string) => {
+  const base = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (new URL(input, "http://x").pathname === "/api/threads/t/messages" ? reply({ messages: [{ id: "a", role: "bot", kind: "text", text: answer }] }) : base(input, init))));
+  await click(panelButton("ask"));
+  await act(async () => {
+    const box = side("ask").querySelector<HTMLTextAreaElement>("textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "问");
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click(q("[data-kb-ask]"));
+  await settle();
+};
+
+it("in a narrow window, a page opened from the answer comes out from under the panel, which keeps its answer", async () => {
+  const measured = atWidth(560);
+  await show();
+  await ask("见 [1]\n\n[1]: wiki/a.md#方法");
+  await click([...side("ask").querySelectorAll("a")].find((node) => node.textContent === "1"));
+  expect(visible(side("ask"))).toBe(false);
+  expect(q("[data-kb-body]").hasAttribute("inert")).toBe(false);
+  await click(panelButton("ask"));
+  expect(side("ask").textContent).toContain("见");
+  measured.mockRestore();
+});
+
+it("in a narrow window, shows one cover at a time and Escape closes the one shown", async () => {
+  const measured = atWidth(560);
+  await show();
+  await click(q("[data-kb-nav-toggle]"));
+  await click(panelButton("ask"));
+  expect(q("nav").className).toContain("hidden");
+  expect(visible(side("ask"))).toBe(true);
+  await click(q("[data-kb-nav-toggle]"));
+  expect(visible(side("ask"))).toBe(false);
+  q("[data-kb-nav-toggle]").focus();
+  await act(async () => { q("[data-kb-nav-toggle]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(q("nav").className).toContain("hidden");
+  measured.mockRestore();
+});
+
+it("in a middle window with no panel, the header search keeps the list in its column instead of a drawer over the page", async () => {
+  const measured = atWidth(900);
+  await show();
+  await tab("table");
+  await click(q("[data-kb-search]"));
+  expect(q("nav").className).not.toContain("absolute");
+  expect(document.activeElement).toBe(q("nav input[type=search]"));
+  measured.mockRestore();
+});
+
+it("moves the focus into a PDF opened with no panel open, where Escape closes it", async () => {
+  kbPath = "raw/x.pdf";
+  await show();
+  expect(host.querySelector("iframe")).not.toBeNull();
+  expect(q("[data-kb-slot]").contains(document.activeElement)).toBe(true);
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(host.querySelector("iframe")).toBeNull();
+});
+
 const dropOn = async (target: Element, file: File) => {
   const event = new Event("drop", { bubbles: true, cancelable: true });
   Object.defineProperty(event, "dataTransfer", { value: { files: [file], types: ["Files"] } });

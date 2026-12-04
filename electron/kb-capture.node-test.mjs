@@ -60,6 +60,14 @@ test("no link on the clipboard sends nothing", async () => {
   assert.deepEqual(toasts, ["No link on the clipboard"]);
 });
 
+test("a copied Markdown link is titled by its label", async () => {
+  const { calls, fire } = press({ text: "[文章标题](https://example.org/article)", request: () => ({ status: 202 }) });
+  fire();
+  await settle();
+  const body = JSON.parse(calls[0].init.body);
+  assert.deepEqual([body.url, body.title], ["https://example.org/article", "文章标题"]);
+});
+
 test("a bare link is titled by its host in the request and the toast", async () => {
   const { toasts, calls, fire } = press({ text: "https://example.com/p?id=1", request: () => ({ status: 202 }) });
   fire();
@@ -77,6 +85,10 @@ test("a refused or non-202 request shows the reason and no success", async () =>
   rejected.fire();
   await settle();
   assert.deepEqual(rejected.toasts, ["Couldn't save: HTTP 500"]);
+  const told = press({ text: "https://example.com/", request: () => ({ status: 404, json: async () => ({ error: "There is no knowledge base yet" }) }) });
+  told.fire();
+  await settle();
+  assert.deepEqual(told.toasts, ["Couldn't save: There is no knowledge base yet"]);
 });
 
 function toastHarness() {

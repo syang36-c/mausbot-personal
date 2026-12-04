@@ -65,13 +65,21 @@ describe("qmd calls", () => {
       calls.push([file, ...args]);
       return JSON.stringify([{ docid: "#0c5f13", score: 0.8, file: `qmd://${collection}/wiki/露营 清单.md?index=${index}`, title: "露营", snippet: "@@" }]);
     };
-    expect(await queryKbQmd({ run, root: "C:\\kb", q: "去野外过夜" })).toEqual(["wiki/露营 清单.md"]);
+    expect(await queryKbQmd({ run, root: "C:\\kb", q: "去野外过夜" })).toEqual([{ path: "wiki/露营 清单.md" }]);
     expect(calls[0]!.slice(0, 3)).toEqual(["wsl.exe", "--exec", "sh"]);
     expect(calls[0]![4]).toContain("QMD_EMBED_MODEL=hf:Qwen/Qwen3-Embedding-0.6B-GGUF/");
     // `wsl.exe --exec` starts no login shell: qmd's `#!/usr/bin/env node` finds node only on this PATH.
     expect(calls[0]![4]).toContain('PATH="$HOME/.local/bin:$PATH"');
     // Keywords and meaning, without qmd's query expansion: a 1.7B model's cold start pushed queries past 15 s.
     expect(calls[0]!.slice(5)).toEqual(["qmd", "--index", index, "query", "lex: 去野外过夜\nvec: 去野外过夜", "-c", collection, "-n", "5", "--json"]);
+  });
+  it("keeps a file name with # or % whole, and the snippet without its line header", async () => {
+    const { index, collection } = kbQmdNames("C:\\kb");
+    const run = async () => JSON.stringify([
+      { file: `qmd://${collection}/wiki/C# 入门.md?index=${index}`, snippet: "@@ -3,2 @@ (2 before, 9 after)\n先装好 SDK\n再写代码" },
+      { file: `qmd://${collection}/wiki/收益率10%.md?index=${index}` },
+    ]);
+    expect(await queryKbQmd({ run, root: "C:\\kb", q: "入门" })).toEqual([{ path: "wiki/C# 入门.md", snippet: "先装好 SDK\n再写代码" }, { path: "wiki/收益率10%.md" }]);
   });
   it("keeps a question on one line with no quotes, as qmd's typed lines must be", async () => {
     const calls: string[][] = [];
@@ -98,6 +106,8 @@ describe("the evaluation script", () => {
     let clock = 0;
     const report = await runKbSearchEval({ root, run, now: () => (clock += 100) });
     expect(report).toMatchObject({ collection, wslRoot: "/mnt/x/kb", total: 2, keywordRate: 0.5, deepRate: 1, verdict: "保持关闭", reasons: ["题数不足 20"] });
+    const noWsl = await runKbSearchEval({ root, run: async () => { throw new Error("wsl.exe not found"); }, now: () => (clock += 100) });
+    expect(noWsl).toMatchObject({ total: 2, keywordRate: 0.5, verdict: "保持关闭", wslRoot: null });
     rmSync(root, { recursive: true, force: true });
   });
 });
@@ -131,6 +141,22 @@ describe("qmd collection and time limits", () => {
     expect(calls.filter((c) => c.verb === "update" || c.verb === "embed").map((c) => c.timeoutMs)).toEqual([600000, 600000, 600000, 600000]);
     expect(calls.find((c) => c.verb === "query")!.timeoutMs).toBe(15000);
     warn.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("finds five kept pages by meaning even when the ones qmd ranks first are filtered out", async () => {
+    const root = mkdtempSync(join(tmpdir(), "kb-deep-"));
+    mkdirSync(join(root, "wiki"));
+    const names = Array.from({ length: 12 }, (_, i) => `p${String(i).padStart(2, "0")}`);
+    // qmd ranks the six superseded pages first; the six after them are what a reader may see.
+    names.forEach((name, i) => writeFileSync(join(root, "wiki", `${name}.md`), `---\ntitle: ${name}\n${i < 6 ? "status: superseded\n" : ""}---\n露营\n`));
+    const run = async (_file: string, args: string[]) => {
+      if (args.includes("wslpath")) return "/mnt/x/kb\n";
+      const n = Number(args[args.indexOf("-n") + 1]);
+      return JSON.stringify(names.slice(0, n).map((name) => ({ file: `qmd://c/wiki/${name}.md?index=i` })));
+    };
+    const hits = await createKbDeepSearch({ run, root }).search("露营");
+    expect(hits.map((hit) => hit.path)).toEqual(["p06", "p07", "p08", "p09", "p10"].map((name) => `wiki/${name}.md`));
     rmSync(root, { recursive: true, force: true });
   });
 
