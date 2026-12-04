@@ -105,7 +105,7 @@ export function KbPage() {
   const shown = open ?? (pdf || image ? null : "index.md");
   // In a narrow window the page opened comes out from under the slot; a panel keeps what it holds, hidden.
   const uncover = () => { setNavOpen(false); if (narrow) { setPanel(null); setPdf(null); } };
-  const openPath = (path: string) => { setAnchor(undefined); setOpen(path); setTab("doc"); setImage(null); setEditing(null); uncover(); };
+  const openPath = (path: string) => { setAnchor(undefined); setOpen(path); setTab("doc"); setImage(null); setEditing(drafts.current.has(path) ? path : null); uncover(); };
   // The one way in for the tree, recent changes, search, notifications and sources. PDFs and images open as originals; their bytes are not read as text.
   const openFile = (path: string) => {
     if (isPdf(path)) { setPdf({ path, page: 1 }); setTab("doc"); setNavOpen(false); }
@@ -204,7 +204,7 @@ export function KbPage() {
     if (!shown && !tree[dir]) void loadDir(dir);
   };
   const linked = shown ? backlinks(visible, shown) : [];
-  const editingDoc = Boolean(doc && (editing === doc.path || drafts.current.has(doc.path)));
+  const editingDoc = Boolean(doc && editing === doc.path);
   const keepDraft = (path: string) => (draft: KbDraft | null) => { if (draft) drafts.current.set(path, draft); else drafts.current.delete(path); };
   const title = doc?.exists ? docTitle(doc.path, doc.text) : "";
   const openConversation = (botId: string, threadId: string) => openThread(dispatch, { botId, threadId }, state, showThreads);

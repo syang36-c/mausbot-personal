@@ -419,6 +419,9 @@ it("leaves editing when another page opens, and takes an unsaved draft up again 
   expect(host.querySelector(".cm-editor")).toBeNull();
   await openedBy("wiki/a.md", 5);
   expect(draftShown()).toBe("A 没存的草稿");
+  // Done editing lets the resumed draft go and shows the page for reading.
+  await click(host.querySelector<HTMLElement>("[data-kb-editor-toolbar] [data-kb-edit]")!);
+  expect(host.querySelector(".cm-editor")).toBeNull();
 });
 
 it("offers nothing to save on a page written with Windows line ends that was not changed", async () => {
