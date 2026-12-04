@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationNodeDatum } from "d3-force";
 import { t } from "@/lib/i18n";
 import type { KbPage } from "@/lib/kb";
@@ -14,27 +14,37 @@ const label = (title: string) => {
 
 type Placed = SimulationNodeDatum & { id: string };
 
-/** Rest positions of the pages in an unscaled space; they depend only on which pages and links there are. */
-function settle(ids: string[], edges: [string, string][]): Placed[] {
+const TICKS = 300;
+const FRAME_MS = 8;
+
+/** Starts the layout and advances it a few ms per frame, so a big graph never blocks the page; `done` gets the rest positions in an unscaled space. */
+function settle(ids: string[], edges: [string, string][], done: (placed: Placed[]) => void): () => void {
   // x and y start unset, so d3 spreads the nodes instead of stacking them on one point.
   const placed: Placed[] = ids.map((id) => ({ id }));
   const links = edges.map(([source, target]) => ({ source, target }));
-  // Run the layout to rest synchronously so the SVG is drawn once.
-  forceSimulation(placed)
+  const simulation = forceSimulation(placed)
     .force("link", forceLink<Placed, (typeof links)[number]>(links).id((node) => node.id).distance(60))
     .force("charge", forceManyBody().strength(-80))
     .force("x", forceX(0).strength(0.06))
     .force("y", forceY(0).strength(0.06))
-    .stop()
-    .tick(300);
-  return placed;
+    .stop();
+  let ticks = 0;
+  let frame = 0;
+  const step = () => {
+    const until = performance.now() + FRAME_MS;
+    do simulation.tick(); while (++ticks < TICKS && performance.now() < until);
+    if (ticks < TICKS) frame = requestAnimationFrame(step);
+    else done(placed);
+  };
+  frame = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(frame);
 }
 
 const place = (v: number, lo: number, hi: number, from: number, to: number) => (hi > lo ? from + ((v - lo) / (hi - lo)) * (to - from) : (from + to) / 2);
 
 /** The pages and the links between them, drawn one to one into the area the graph is given. */
 export function KbGraph({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: (path: string) => void }) {
-  const { nodes, edges } = graphData(pages);
+  const { nodes, edges } = useMemo(() => graphData(pages), [pages]);
   const area = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -47,21 +57,26 @@ export function KbGraph({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: (
     observer.observe(area.current!);
     return () => observer.disconnect();
   }, []);
-  const ids = nodes.map((node) => node.id);
-  const pairs = edges.map((edge): [string, string] => [edge.from, edge.to]);
-  const key = JSON.stringify([ids, pairs]);
-  const unit = useMemo(() => (pairs.length ? settle(ids, pairs) : []), [key]); // eslint-disable-line react-hooks/exhaustive-deps -- key holds every input
+  const key = useMemo(() => JSON.stringify([nodes.map((node) => node.id), edges.map((edge) => [edge.from, edge.to])]), [nodes, edges]);
+  const [laid, setLaid] = useState<{ key: string; unit: Placed[] } | null>(null);
+  useEffect(() => {
+    if (!edges.length) return;
+    return settle(nodes.map((node) => node.id), edges.map((edge): [string, string] => [edge.from, edge.to]), (unit) => setLaid({ key, unit }));
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps -- key holds every input
+  const unit = laid?.key === key ? laid.unit : null;
   const { width, height } = size;
   const maxR = radius(Math.max(0, ...nodes.map((node) => node.degree)));
   const [padL, padR, padY] = [maxR, Math.min(maxR + 4 + LABEL_WIDTH, width / 3), maxR + 8];
-  const xs = unit.map((node) => node.x!);
-  const ys = unit.map((node) => node.y!);
+  const xs = (unit ?? []).map((node) => node.x!);
+  const ys = (unit ?? []).map((node) => node.y!);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const at = new Map(unit.map((node) => [node.id, { x: place(node.x!, x0, x1, padL, width - padR), y: place(node.y!, y0, y1, padY, height - padY) }]));
+  const at = new Map((unit ?? []).map((node) => [node.id, { x: place(node.x!, x0, x1, padL, width - padR), y: place(node.y!, y0, y1, padY, height - padY) }]));
   return (
     <div ref={area} className="h-full w-full">
       {edges.length === 0 ? (
         <p className="p-6 text-[13px] text-ink-tertiary">{t("kb.graph.empty")}</p>
+      ) : !unit ? (
+        <p className="p-6 text-[13px] text-ink-tertiary">{t("kb.graph.loading")}</p>
       ) : width > 0 && height > 0 && (
         <svg data-kb-graph viewBox={`0 0 ${width} ${height}`} className="h-full w-full">
           {edges.map((edge) => {

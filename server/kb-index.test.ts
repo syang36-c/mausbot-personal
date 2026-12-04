@@ -38,6 +38,11 @@ describe("kb index pages", () => {
     });
   });
 
+  it("records a relative link to a missing page as a dead link", () => {
+    const index = indexOf({ "wiki/a.md": "见 [旧](missing/guide.md) 与 [在](b.md)\n", "wiki/b.md": "# B\n" });
+    expect(page(index, "wiki/a.md")).toMatchObject({ links: ["wiki/b.md"], deadLinks: ["missing/guide.md"] });
+  });
+
   it("ignores links in code and matches names without regard to case", () => {
     const index = indexOf({
       "wiki/a.md": "```\n[[户外]]\n```\n\n行内 `[[装备]]`\n",

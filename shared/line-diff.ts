@@ -3,8 +3,11 @@
  * 24KB of newlines would otherwise allocate hundreds of millions of cells. */
 export function lineDiff(before: string, after: string): string[] {
   if (before === after) return [];
-  const a = before === "" ? [] : before.split("\n");
-  const b = after === "" ? [] : after.split("\n");
+  return diffLines(before === "" ? [] : before.split("\n"), after === "" ? [] : after.split("\n"));
+}
+
+/** `lineDiff` over lines already split, for callers that cut the lines first. */
+export function diffLines(a: readonly string[], b: readonly string[]): string[] {
   const n = a.length;
   const m = b.length;
   if (n * m > 160_000) return [...a.map((line) => `-${line}`), ...b.map((line) => `+${line}`)];

@@ -37,11 +37,11 @@ export function KbTable({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: (
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
   usePopoverDismiss(menuOpen, menu, () => setMenuOpen(false));
-  const groups = tableGroups(pages, {
+  const groups = useMemo(() => tableGroups(pages, {
     filters: filterProp && filterValue ? { [filterProp]: filterValue } : {},
     sort: sortProp ? { prop: sortProp, dir } : undefined,
     groupBy: groupBy || undefined,
-  });
+  }), [pages, filterProp, filterValue, sortProp, dir, groupBy]);
   const columns = [...new Set([
     "type", ...(hasCategory ? ["category"] : []), "platform", "evidence", "updated", "tags",
     ...[filterProp && filterValue ? filterProp : "", groupBy, sortProp, ...picked].filter(Boolean).sort(),

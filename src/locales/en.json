@@ -10561,6 +10561,7 @@
   "kb.tab.table": "Table",
   "kb.tab.graph": "Graph",
   "kb.graph.empty": "No links between pages yet",
+  "kb.graph.loading": "Laying out…",
   "kb.superseded": "Replaced by {title}",
   "kb.confirm": "Confirm still valid",
   "kb.backupFailed": "Saved on this computer; backup to GitHub failed",

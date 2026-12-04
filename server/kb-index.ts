@@ -88,7 +88,7 @@ function parsePage(text: string): Parsed {
 }
 
 /** Each page's file name, in any case, to its path; the first of two same-named pages wins. */
-function namesOf(files: readonly { path: string }[]): Map<string, string> {
+export function namesOf(files: readonly { path: string }[]): Map<string, string> {
   const byName = new Map<string, string>();
   for (const { path } of files) {
     const stem = path.slice(path.lastIndexOf("/") + 1, -3).normalize("NFC").toLowerCase();
@@ -108,6 +108,7 @@ function resolveTargets(path: string, targets: readonly Target[], byName: Readon
     } else {
       const resolved = posix.normalize(posix.join(posix.dirname(path), target.relative));
       if (known.has(resolved)) links.add(resolved);
+      else if (resolved.startsWith("wiki/")) deadLinks.add(target.relative);
     }
   }
   return { links: [...links], deadLinks: [...deadLinks] };

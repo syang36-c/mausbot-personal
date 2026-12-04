@@ -9262,6 +9262,7 @@
   "kb.tab.table": "表格",
   "kb.tab.graph": "關係圖",
   "kb.graph.empty": "頁面之間還沒有連結",
+  "kb.graph.loading": "正在排佈…",
   "kb.superseded": "已被《{title}》取代",
   "kb.confirm": "確認仍然有效",
   "kb.editor.split": "分欄",

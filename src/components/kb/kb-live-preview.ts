@@ -10,12 +10,14 @@ const STYLES: Record<string, string> = { StrongEmphasis: "cm-live-strong", Empha
 const MARKS: Record<string, string> = { InlineCode: "CodeMark", Link: "LinkMark", WikiLink: "WikiLinkMark" };
 
 /** The markup to hide and the spans to style, for everything outside the line the cursor is on. */
-function scan(state: EditorState): { hidden: Range[]; styled: Styled[] } {
+function scan(state: EditorState, from = 0, to = state.doc.length): { hidden: Range[]; styled: Styled[] } {
   const line = state.doc.lineAt(state.selection.main.head);
   const away = (from: number, to: number) => to < line.from || from > line.to;
   const hidden: Range[] = [];
   const styled: Styled[] = [];
   syntaxTree(state).iterate({
+    from,
+    to,
     enter: (node) => {
       if (!away(node.from, node.to) && node.name !== "Document") {
         // A block that spans lines still has its other lines shown; only its markers on the cursor line stay.
@@ -42,15 +44,21 @@ function scan(state: EditorState): { hidden: Range[]; styled: Styled[] } {
 
 export const hiddenRanges = (state: EditorState): Range[] => scan(state).hidden.sort((a, b) => a.from - b.from);
 
-function decorate(state: EditorState): DecorationSet {
-  const { hidden, styled } = scan(state);
+/** Styles and hidden markers for the visible part of the document; only the hidden markers are atomic. */
+function build(view: EditorView): { decorations: DecorationSet; atoms: DecorationSet } {
+  const ranges = view.visibleRanges;
+  const { hidden, styled } = ranges.length ? scan(view.state, ranges[0]!.from, ranges[ranges.length - 1]!.to) : { hidden: [], styled: [] };
   const all = [
     ...hidden.map((range) => ({ ...range, deco: Decoration.replace({}) })),
     ...styled.map((range) => ({ ...range, deco: Decoration.mark({ class: range.class }) })),
   ].sort((a, b) => a.from - b.from || a.deco.startSide - b.deco.startSide);
   const builder = new RangeSetBuilder<Decoration>();
-  for (const { from, to, deco } of all) builder.add(from, to, deco);
-  return builder.finish();
+  const atoms = new RangeSetBuilder<Decoration>();
+  for (const { from, to, deco } of all) {
+    builder.add(from, to, deco);
+    if (!deco.spec.class) atoms.add(from, to, deco);
+  }
+  return { decorations: builder.finish(), atoms: atoms.finish() };
 }
 
 const theme = EditorView.baseTheme({
@@ -67,11 +75,16 @@ const theme = EditorView.baseTheme({
 /** Headings, emphasis, inline code and links read as formatted text; the line being edited shows its source. */
 export const livePreview: Extension = [
   ViewPlugin.fromClass(class {
-    decorations: DecorationSet;
-    constructor(view: EditorView) { this.decorations = decorate(view.state); }
+    built: ReturnType<typeof build>;
+    constructor(view: EditorView) { this.built = build(view); }
     update(update: ViewUpdate) {
-      if (update.docChanged || update.selectionSet) this.decorations = decorate(update.state);
+      const { startState, state } = update;
+      const lineOf = (s: EditorState) => s.doc.lineAt(s.selection.main.head).number;
+      if (update.docChanged || update.viewportChanged || syntaxTree(startState) !== syntaxTree(state) || lineOf(startState) !== lineOf(state)) this.built = build(update.view);
     }
-  }, { decorations: (plugin) => plugin.decorations, provide: (plugin) => EditorView.atomicRanges.of((view) => view.plugin(plugin)?.decorations ?? Decoration.none) }),
+  }, {
+    decorations: (plugin) => plugin.built.decorations,
+    provide: (plugin) => EditorView.atomicRanges.of((view) => view.plugin(plugin)?.built.atoms ?? Decoration.none),
+  }),
   theme,
 ];

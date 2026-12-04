@@ -10370,6 +10370,7 @@
   "kb.tab.table": "表格",
   "kb.tab.graph": "关系图",
   "kb.graph.empty": "页面之间还没有链接",
+  "kb.graph.loading": "正在排布…",
   "kb.superseded": "已被《{title}》取代",
   "kb.confirm": "确认仍然有效",
   "kb.editor.split": "分栏",

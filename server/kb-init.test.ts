@@ -66,14 +66,19 @@ describe("initKb", () => {
     expect(calls.filter((c) => c[0] === "commit")).toHaveLength(1);
   });
 
-  it.skipIf(process.platform === "win32")("writes the hook executable, so a commit does not ignore it", () => {
+  it.skipIf(process.platform === "win32")("writes the hook executable, so a commit reaches the backup", () => {
     const root = tmp();
     initKb(root);
     expect(statSync(join(root, ".githooks/post-commit")).mode & 0o111).not.toBe(0);
     writeFileSync(join(root, "log.md"), "changed\n");
     real(root, "add", "log.md");
+    const remote = join(tmp(), "backup.git");
+    real(root, "init", "-q", "--bare", remote);
+    real(root, "remote", "add", "origin", remote);
     const r = spawnSync("git", ["commit", "-m", "change"], { cwd: root, encoding: "utf8" });
-    expect(r.stderr).not.toContain("hook was ignored");
+    expect(r.status).toBe(0);
+    const branch = real(root, "branch", "--show-current").trim();
+    expect(real(remote, "rev-parse", `refs/heads/${branch}`)).toBe(real(root, "rev-parse", "HEAD"));
   });
 
   it("leaves an edited file alone and asks for no commit", () => {
@@ -139,6 +144,8 @@ describe("initKb", () => {
     );
     for (const s of [
       "capture: <id>",
+      "（依据：强｜中｜弱）",
+      "evidence",
       "## [YYYY-MM-DD] ingest | 标题",
       "../raw/",
       "不满 20 篇只打标签",

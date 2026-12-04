@@ -34,7 +34,7 @@ export const fetchKbDoc = (path: string, view = false): Promise<KbDoc> => api(ro
 export const saveKbDoc = (path: string, text: string, expectedHash?: string): Promise<KbDoc> =>
   api(route("/doc"), { method: "PUT", body: JSON.stringify({ path, text, expectedHash }) });
 export const confirmKb = (path: string): Promise<{ path: string }> => api(route("/confirm"), { method: "POST", body: JSON.stringify({ path }) });
-export const fetchKbPages = async (): Promise<KbPage[]> => (await api<{ pages: KbPage[] }>(route("/pages"))).pages;
+export const fetchKbPages = async (): Promise<KbPage[]> => (await api<{ pages: KbPage[] }>(route("/pages", { all: "1" }))).pages;
 export const searchKb = async (q: string, filters: Record<string, string> = {}, mode?: "deep"): Promise<KbHit[]> =>
   (await api<{ hits: KbHit[] }>(route("/search", { q, mode, ...filters }))).hits;
 export const fetchKbRecent = async (limit = 20): Promise<KbChange[]> => (await api<{ changes: KbChange[] }>(route("/recent", { limit: String(limit) }))).changes;

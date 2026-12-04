@@ -2,7 +2,7 @@
 // the owner or dropped, by comparing the page before and after as Markdown and YAML, never by trusting the proposed kind.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { posix } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { fromMarkdown } from "mdast-util-from-markdown";
@@ -11,7 +11,7 @@ import { parse as parseYaml } from "yaml";
 import type { KbProposalKind, KbReviewItem } from "../shared/kb-review.ts";
 import { WIKILINK } from "../src/lib/kb-markdown.ts";
 import { writeFileAtomic } from "./atomic.ts";
-import { FRONT_MATTER, listPages } from "./kb-index.ts";
+import { FRONT_MATTER, createKbIndex, listPages, namesOf, type KbPage } from "./kb-index.ts";
 import { KB_NIGHTLY, KB_USER, commitKb, type KbGitRun } from "./kb-git.ts";
 import { KbStoreError, sha256, type KbChange, type KbStore } from "./kb-store.ts";
 import { memoryDate } from "./workspace.ts";
@@ -41,15 +41,21 @@ export class KbReviewError extends Error {
   }
 }
 
+/** Where a knowledge base keeps its own `name` state: the root is part of the file name, so another base never reads it. */
+export const kbStateFile = (dataDir: string, root: string, name: string) =>
+  join(dataDir, `${name}-${createHash("sha256").update(resolve(root)).digest("hex").slice(0, 12)}.json`);
+
 export const REVIEW_TTL_MS = 14 * 24 * 3_600_000;
 const AUTO_PER_NIGHT = 20;
+/** A single proposal that touches more places than a night allows is never applied unseen. */
+const PLACES_PER_PROPOSAL = 20;
 const SUGGESTIONS_PER_NIGHT = 10;
 /** Pages whose whole history was written by the steward; `kb-ai` is the author the knowledge base rules give a bot. */
 const MACHINE_AUTHORS = new Set(["kb-ai", KB_NIGHTLY]);
 
 type MdNode = { type: string; value?: string; url?: string; depth?: number; children?: MdNode[]; position?: { start: { offset: number }; end: { offset: number } } };
 type Split = { head: string; props?: Record<string, unknown>; bad: boolean; body: string };
-type Span = { start: number; end: number; raw: string; display: string; target: string; wiki: boolean };
+type Span = { start: number; end: number; raw: string; display: string; target: string; wiki: boolean; alias: boolean };
 type Grade = "discard" | "link" | "tag" | "mechanical" | "rewrite";
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
@@ -81,14 +87,14 @@ function spans(body: string): Span[] {
     if (node.type === "link") {
       const kids = node.children ?? [];
       const display = kids.length ? body.slice(kids[0].position!.start.offset, kids[kids.length - 1].position!.end.offset) : "";
-      out.push({ start, end, raw: body.slice(start, end), display, target: node.url ?? "", wiki: false });
+      out.push({ start, end, raw: body.slice(start, end), display, target: node.url ?? "", wiki: false, alias: true });
       return;
     }
     if (node.type === "text") {
       for (const match of body.slice(start, end).matchAll(WIKILINK)) {
         const [raw, target, alias] = match;
         const at = start + match.index!;
-        out.push({ start: at, end: at + raw.length, raw, display: alias ?? target!, target: target!.split("#")[0]!.trim(), wiki: true });
+        out.push({ start: at, end: at + raw.length, raw, display: alias ?? target!, target: target!.split("#")[0]!.trim(), wiki: true, alias: alias !== undefined });
       }
     }
     node.children?.forEach(walk);
@@ -97,9 +103,9 @@ function spans(body: string): Span[] {
   return out;
 }
 
-/** The page a link points at, when it points at a Markdown page inside the base. */
-function targetOf(page: string, span: Span): string | null {
-  if (span.wiki) return span.target ? `wiki/${span.target}.md` : null;
+/** The page a link points at, when it points at a Markdown page inside the base; a wiki link goes by file name, as the index reads it. */
+function targetOf(page: string, span: Span, names: ReadonlyMap<string, string> = new Map()): string | null {
+  if (span.wiki) return names.get(span.target.normalize("NFC").toLowerCase()) ?? null;
   if (!span.target || SCHEME.test(span.target) || span.target.startsWith("#") || span.target.startsWith("/")) return null;
   try {
     const rel = decodeURIComponent(span.target.split(/[?#]/)[0]);
@@ -118,9 +124,9 @@ function shape(body: string): string {
   });
 }
 
-export type KbReviewDeps = { file: string; store: KbStore; git: KbGitRun; now?: () => number };
+export type KbReviewDeps = { file: string; store: KbStore; git: KbGitRun; index?: ReturnType<typeof createKbIndex>; now?: () => number };
 
-export function createKbReview({ file, store, git, now = Date.now }: KbReviewDeps) {
+export function createKbReview({ file, store, git, index = createKbIndex(store), now = Date.now }: KbReviewDeps) {
   let state: State = { paused: false, date: "", auto: 0, suggested: 0, seen: [], deferred: [], items: [], batches: {} };
   try {
     state = { ...state, ...(JSON.parse(readFileSync(file, "utf8")) as Partial<State>) };
@@ -146,8 +152,19 @@ export function createKbReview({ file, store, git, now = Date.now }: KbReviewDep
     }
   };
 
-  function linkAdded(path: string, before: Split, after: Split): boolean {
-    if (before.head !== after.head) return false;
+  /** The words a reader sees for a link: a wiki link without an alias reads as its page's title, then ` › section`. */
+  function seen(path: string, span: Span, pages: readonly KbPage[], names: ReadonlyMap<string, string>): string {
+    if (!span.wiki || span.alias) return span.display;
+    const target = targetOf(path, span, names);
+    const title = target && pages.find((page) => page.path === target)?.title;
+    if (!title) return span.display;
+    const section = span.display.includes("#") ? span.display.slice(span.display.indexOf("#") + 1).trim() : "";
+    return section ? `${title} › ${section}` : title;
+  }
+
+  /** How many links the proposal adds, 0 when it is not a clean link addition. */
+  function linkAdded(path: string, before: Split, after: Split): number {
+    if (before.head !== after.head) return 0;
     const have = new Map<string, number>();
     for (const span of spans(before.body)) have.set(span.raw, (have.get(span.raw) ?? 0) + 1);
     const added: Span[] = [];
@@ -156,34 +173,37 @@ export function createKbReview({ file, store, git, now = Date.now }: KbReviewDep
       if (left) have.set(span.raw, left - 1);
       else added.push(span);
     }
-    if (!added.length) return false;
+    if (!added.length) return 0;
+    const pages = index.pages({ includeSuperseded: true });
+    const names = namesOf(pages);
     let unlinked = after.body;
-    for (const span of [...added].reverse()) unlinked = unlinked.slice(0, span.start) + span.display + unlinked.slice(span.end);
-    return unlinked === before.body && added.every((span) => {
-      const target = targetOf(path, span);
+    for (const span of [...added].reverse()) unlinked = unlinked.slice(0, span.start) + seen(path, span, pages, names) + unlinked.slice(span.end);
+    const ok = unlinked === before.body && added.every((span) => {
+      const target = targetOf(path, span, names);
       return target !== null && exists(target);
     });
+    return ok ? added.length : 0;
   }
 
-  /** Only the address of links whose target is gone changes, to the one page that carries the same file name. */
-  function deadLinkFixed(path: string, before: Split, after: Split): boolean {
-    if (before.head !== after.head) return false;
+  /** How many link addresses the proposal repairs, 0 when it is not a clean repair. */
+  function deadLinkFixed(path: string, before: Split, after: Split): number {
+    if (before.head !== after.head) return 0;
     const was = spans(before.body);
     const now_ = spans(after.body);
-    if (was.length !== now_.length || [...was, ...now_].some((span) => span.wiki)) return false;
+    if (was.length !== now_.length) return 0;
     const mask = (body: string, list: Span[]) => [...list].reverse().reduce((text, span) => text.slice(0, span.start) + "\0" + text.slice(span.end), body);
-    if (mask(before.body, was) !== mask(after.body, now_)) return false;
+    if (mask(before.body, was) !== mask(after.body, now_)) return 0;
     let changed = 0;
     for (let i = 0; i < was.length; i++) {
       if (was[i].raw === now_[i].raw) continue;
       changed++;
       const old = targetOf(path, was[i]);
       const fixed = targetOf(path, now_[i]);
-      if (was[i].display !== now_[i].display || !old || !fixed || exists(old) || !exists(fixed)) return false;
+      if (was[i].wiki || now_[i].wiki || was[i].display !== now_[i].display || !old || !fixed || exists(old) || !exists(fixed)) return 0;
       const same = listPages(store, "wiki").map((page) => page.path).filter((page) => posix.basename(page).toLowerCase() === posix.basename(old).toLowerCase());
-      if (same.length !== 1 || same[0] !== fixed) return false;
+      if (same.length !== 1 || same[0] !== fixed) return 0;
     }
-    return changed > 0;
+    return changed;
   }
 
   /** A missing title is filled from the page's only first-level heading. */
@@ -213,15 +233,19 @@ export function createKbReview({ file, store, git, now = Date.now }: KbReviewDep
     });
   }
 
-  function grade(kind: KbProposalKind, path: string, beforeText: string, afterText: string): Grade {
-    if (beforeText === afterText) return "discard";
+  function grade(kind: KbProposalKind, path: string, beforeText: string, afterText: string): { grade: Grade; places: number } {
+    const is = (value: Grade, places = 1) => ({ grade: value, places });
+    if (beforeText === afterText) return is("discard");
     const before = split(beforeText);
     const after = split(afterText);
-    if (!before.bad && !after.bad && Boolean(before.head) === Boolean(after.head) && isDeepStrictEqual(before.props ?? {}, after.props ?? {}) && shape(before.body) === shape(after.body)) return "discard";
-    if (kind === "link" && linkAdded(path, before, after)) return "link";
-    if (kind === "tag" && tagsOnly(before, after)) return "tag";
-    if (kind === "mechanical" && (deadLinkFixed(path, before, after) || titleAdded(before, after) || indexSynced(path, beforeText, afterText))) return "mechanical";
-    return "rewrite";
+    if (!before.bad && !after.bad && Boolean(before.head) === Boolean(after.head) && isDeepStrictEqual(before.props ?? {}, after.props ?? {}) && shape(before.body) === shape(after.body)) return is("discard");
+    const added = kind === "link" ? linkAdded(path, before, after) : 0;
+    if (added) return is("link", added);
+    if (kind === "tag" && tagsOnly(before, after)) return is("tag");
+    const repaired = kind === "mechanical" ? deadLinkFixed(path, before, after) : 0;
+    if (repaired) return is("mechanical", repaired);
+    if (kind === "mechanical" && (titleAdded(before, after) || indexSynced(path, beforeText, afterText))) return is("mechanical");
+    return is("rewrite");
   }
 
   /** Whether every commit that ever touched the page is the steward's and nothing on it is waiting uncommitted. */
@@ -243,20 +267,22 @@ export function createKbReview({ file, store, git, now = Date.now }: KbReviewDep
     state.items = state.items.filter(live);
   }
 
-  function submit(batchId: string, proposals: readonly KbProposal[]): Promise<{ auto: number; pending: number; deferred: number; wrote: { path: string; hash: string }[] }> {
+  function submit(batchId: string, proposals: readonly KbProposal[]): Promise<{ auto: number; pending: number; deferred: number; wrote: { path: string; hash: string }[] } | null> {
     return serial(async () => {
+      // Decided here, in the queue, so a pause set while the model was thinking still holds; null leaves the held-over items alone.
+      if (state.paused) return null;
       startNight();
       // What was held over from an earlier night goes first.
       const queue = [...state.deferred.splice(0), ...proposals.map((proposal) => ({ batchId, proposal }))];
       const handled = new Set<string>();
       const touched = new Set<string>();
-      const groups = new Map<string, { batchId: string; kind: string; changes: KbChange[] }>();
+      const groups = new Map<string, { kind: string; changes: KbChange[]; keys: string[]; places: number }>();
       let auto = 0;
       let pending = 0;
       for (const entry of queue) {
         const { proposal } = entry;
         const key = keyOf(proposal);
-        if (proposal.kind === "delete" || proposal.kind === "rename" || handled.has(key) || state.seen.includes(key) || touched.has(proposal.path)) continue;
+        if (proposal.kind === "delete" || proposal.kind === "rename" || handled.has(key) || state.seen.includes(key) || state.items.some((item) => item.key === key) || touched.has(proposal.path)) continue;
         handled.add(key);
         let current;
         try {
@@ -267,23 +293,25 @@ export function createKbReview({ file, store, git, now = Date.now }: KbReviewDep
         if (!current.exists || current.hash !== proposal.beforeHash) continue;
         const contradiction = proposal.kind === "contradiction";
         if (!contradiction && typeof proposal.after !== "string") continue;
-        const graded = contradiction ? "rewrite" : grade(proposal.kind, proposal.path, current.text, proposal.after!);
+        const { grade: graded, places } = contradiction ? { grade: "rewrite" as Grade, places: 1 } : grade(proposal.kind, proposal.path, current.text, proposal.after!);
         if (graded === "discard") {
           state.seen.push(key);
           continue;
         }
-        if (!contradiction && graded !== "rewrite" && (await machineOnly(proposal.path))) {
-          if (state.auto >= AUTO_PER_NIGHT) {
+        if (!contradiction && graded !== "rewrite" && places <= PLACES_PER_PROPOSAL && (await machineOnly(proposal.path))) {
+          if (state.auto + places > AUTO_PER_NIGHT) {
             state.deferred.push(entry);
             continue;
           }
-          state.auto++;
-          auto++;
+          state.auto += places;
+          auto += places;
           touched.add(proposal.path);
           state.seen.push(key);
-          const group = groups.get(`${entry.batchId}\0${graded}`) ?? { batchId: entry.batchId, kind: graded, changes: [] };
+          const group = groups.get(graded) ?? { kind: graded, changes: [], keys: [], places: 0 };
+          group.places += places;
           group.changes.push({ path: proposal.path, text: proposal.after!, expectedHash: current.hash });
-          groups.set(`${entry.batchId}\0${graded}`, group);
+          group.keys.push(key);
+          groups.set(graded, group);
           continue;
         }
         if (state.suggested >= SUGGESTIONS_PER_NIGHT) {
@@ -298,10 +326,22 @@ export function createKbReview({ file, store, git, now = Date.now }: KbReviewDep
       }
       const wrote: { path: string; hash: string }[] = [];
       for (const group of groups.values()) {
-        wrote.push(...(await store.writeBatch(group.changes, { author: KB_NIGHTLY, subject: `nightly(${group.kind}): ${group.batchId}` })));
-        const batch = (state.batches[group.batchId] ??= { commits: [], paths: [] });
-        batch.commits.push((await git(["rev-parse", "HEAD"])).trim());
+        const subject = `nightly(${group.kind}): ${batchId}`;
+        try {
+          wrote.push(...(await store.writeBatch(group.changes, { author: KB_NIGHTLY, subject })));
+        } catch (error) {
+          if (!(error instanceof KbStoreError) || error.code === "commit-failed") throw error;
+          // Nothing of this group was written: its pages take no quota and may be proposed again.
+          state.auto -= group.places;
+          auto -= group.places;
+          state.seen = state.seen.filter((key) => !group.keys.includes(key));
+          continue;
+        }
+        const commit = (await git(["log", "-1", "--format=%H", `--author=${KB_NIGHTLY}`, "--fixed-strings", `--grep=${subject}`])).trim();
+        const batch = (state.batches[batchId] ??= { commits: [], paths: [] });
+        batch.commits.push(commit);
         batch.paths.push(...group.changes.map((change) => change.path));
+        save();
       }
       save();
       return { auto, pending, deferred: state.deferred.length, wrote };
@@ -338,7 +378,7 @@ export function createKbReview({ file, store, git, now = Date.now }: KbReviewDep
       let accepted = 0;
       const open = state.items.filter(live);
       for (const item of open) {
-        if (!["link", "tag", "mechanical"].includes(item.kind) || grade(item.kind, item.path, item.before, item.after!) !== item.kind) continue;
+        if (!["link", "tag", "mechanical"].includes(item.kind) || grade(item.kind, item.path, item.before, item.after!).grade !== item.kind) continue;
         try {
           await accept(item);
         } catch (error) {
@@ -373,7 +413,12 @@ export function createKbReview({ file, store, git, now = Date.now }: KbReviewDep
         if (!conflict.length) throw error;
         return { ok: false, conflict };
       }
-      await commitKb(git, { author: KB_USER, subject: `undo: ${batchId}`, paths });
+      try {
+        await commitKb(git, { author: KB_USER, subject: `undo: ${batchId}`, paths });
+      } catch (error) {
+        await git(["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--", ...paths]);
+        throw error;
+      }
       delete state.batches[batchId];
       save();
       return { ok: true };

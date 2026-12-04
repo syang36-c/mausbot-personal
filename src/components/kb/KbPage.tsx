@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
 import { ChevronDown, ChevronRight, FileText, Folder, Inbox, Loader2, Menu, MessageCircleQuestion, Search, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { fetchKbDoc, fetchKbPages, fetchKbStatus, fetchKbTree, kbRawUrl, type KbDoc, type KbEntry, type KbPage as KbPageInfo, type KbStatus } from "@/lib/kb";
 import { docTitle, type KbTarget } from "@/lib/kb-markdown";
-import { backlinks } from "@/lib/kb-pages";
+import { backlinks, visiblePages } from "@/lib/kb-pages";
 import { listenLiveFrames } from "@/lib/live-events";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { openThread, useStore } from "@/state/store";
@@ -60,6 +60,7 @@ export function KbPage() {
   const [tab, setTab] = useState<Tab>("doc");
   const [editing, setEditing] = useState<string | null>(null);
   const [pages, setPages] = useState<KbPageInfo[]>([]);
+  const visible = useMemo(() => visiblePages(pages), [pages]);
   const showThreads = useShowThreads();
   const [changes, setChanges] = useState(0);
   const [panel, setPanel] = useState<"ask" | "ingest" | null>(null);
@@ -80,6 +81,18 @@ export function KbPage() {
   const [docFailed, setDocFailed] = useState(false);
   const [backupDetails, setBackupDetails] = useState(false);
   const backlinksEnd = useRef<HTMLDivElement>(null);
+  const container = useRef<HTMLDivElement>(null);
+  const slot = useRef<HTMLDivElement>(null);
+  const navDrawer = useRef<HTMLElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  // Below 760 the drawer and the slot cover the body; the container query in the classes below draws that, this tells the body to stay out of reach.
+  useLayoutEffect(() => {
+    const measure = () => { const { width } = container.current!.getBoundingClientRect(); setNarrow(width > 0 && width < 760); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container.current!);
+    return () => observer.disconnect();
+  }, []);
   // The page shown: the one asked for, else the table of contents unless an original is what is open.
   const shown = open ?? (pdf || image ? null : "index.md");
   const openPath = (path: string) => { setAnchor(undefined); setOpen(path); setTab("doc"); setImage(null); setNavOpen(false); };
@@ -134,6 +147,8 @@ export function KbPage() {
   };
   // Files from the page's body or the editor go to the ingest panel, which shows how it went.
   const ingestFiles = (files: File[]) => { setDropped(files); setPdf(null); setPanel("ingest"); };
+  useEffect(() => { if (navOpen && !navDrawer.current?.contains(document.activeElement)) navDrawer.current?.focus(); }, [navOpen]);
+  useEffect(() => { if (slotPanel && !slot.current?.contains(document.activeElement)) slot.current?.focus(); }, [slotPanel]);
   const closeSlot = () => {
     if (pdf) setPdf(null);
     else if (panel) { panelButtons[panel].current?.focus(); setPanel(null); }
@@ -153,7 +168,7 @@ export function KbPage() {
     setExpanded((current) => { const next = new Set(current); if (shown) next.delete(dir); else next.add(dir); return next; });
     if (!shown && !tree[dir]) void loadDir(dir);
   };
-  const linked = shown ? backlinks(pages, shown) : [];
+  const linked = shown ? backlinks(visible, shown) : [];
   const title = doc?.exists ? docTitle(doc.path, doc.text) : "";
   const openConversation = (botId: string, threadId: string) => openThread(dispatch, { botId, threadId }, state, showThreads);
   const rows = (dir: string, depth: number): React.ReactNode => (tree[dir] ?? []).map((entry) => (
@@ -176,7 +191,7 @@ export function KbPage() {
 
   return (
     <ToolPage label={t("kb.title")}>
-      <div className="@container/kb flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+      <div ref={container} className="@container/kb flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       <ToolPageHeader backLabel={t("automations.back")} onBack={() => dispatch({ type: "showChat" })}>
         <h1 className={TOOL_PAGE_TITLE}>{t("kb.title")}</h1>
         <span aria-hidden="true" className="h-0 basis-full @[760px]:hidden" />
@@ -222,14 +237,14 @@ export function KbPage() {
           }}
         >
           {tab === "doc" && (
-            <nav aria-label={t("kb.title")} className={cn(
+            <nav ref={navDrawer} tabIndex={-1} aria-label={t("kb.title")} className={cn(
               "min-h-0 w-64 shrink-0 flex-col gap-2 overflow-y-auto border-e border-hairline/35 bg-app p-2 @[760px]:w-60 @[1120px]:static @[1120px]:flex @[1120px]:w-64",
               navOpen ? "absolute inset-y-0 start-0 z-20 flex shadow-lg @[1120px]:shadow-none" : cn("hidden", !(panel || pdf) && "@[760px]:flex"),
             )}>
-              <KbSearch pages={pages} deepSearch={status?.deepSearch === true} onOpen={openFile} inputRef={searchBox}>{rows("", 0)}</KbSearch>
+              <KbSearch pages={visible} deepSearch={status?.deepSearch === true} onOpen={openFile} inputRef={searchBox}>{rows("", 0)}</KbSearch>
             </nav>
           )}
-          <section className={cn("min-w-0 flex-1", tab === "table" ? "overflow-hidden" : "overflow-y-auto p-6")}>
+          <section data-kb-body inert={narrow && ((tab === "doc" && navOpen) || panel !== null || pdf !== null)} className={cn("min-w-0 flex-1", tab === "table" ? "overflow-hidden" : "overflow-y-auto p-6")}>
             {tab === "doc" && (image || shown) && (
               <article data-kb-doc className="mx-auto flex max-w-3xl flex-col gap-3 has-[[data-kb-editor-preview]]:max-w-none">
                 {image && (
@@ -280,11 +295,11 @@ export function KbPage() {
                 )}
               </article>
             )}
-            <div className={cn("h-full", tab !== "table" && "hidden")}><KbTable pages={pages} onOpen={openFile} /></div>
+            <div className={cn("h-full", tab !== "table" && "hidden")}><KbTable pages={visible} onOpen={openFile} /></div>
             {tab === "review" && <KbReview pages={pages} onOpen={openFile} />}
-            {tab === "graph" && <KbGraph pages={pages} onOpen={openFile} />}
+            {tab === "graph" && <KbGraph pages={visible} onOpen={openFile} />}
           </section>
-          <div data-kb-slot className={cn(
+          <div ref={slot} tabIndex={-1} data-kb-slot className={cn(
             "absolute inset-0 z-10 min-h-0 flex-col bg-app @[760px]:static @[760px]:z-auto @[760px]:border-s @[760px]:border-hairline/35",
             panel || pdf ? "flex" : "hidden",
             pdf ? "@[760px]:min-w-0 @[760px]:flex-1" : "@[760px]:w-[min(360px,42%)] @[760px]:shrink-0 @[1120px]:w-[360px]",

@@ -10,6 +10,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { windowsPathDestinations } from "../shared/markdown-windows-paths.ts";
 import { linkPlainPaths } from "../shared/markdown-plain-paths.ts";
 import { PREVIEW_MAX_BYTES } from "../shared/upload-limits.ts";
+import { wslToWindowsPath } from "./harness/wsl-launch.ts";
 import { outsideFileRefused } from "./outside-file-guard.ts";
 import { inSecretFolder, SECRET_FILE_REFUSAL } from "./secret-folder.ts";
 import { userErrorThrown } from "./user-errors.ts";
@@ -433,11 +434,16 @@ async function resolveCanonicalRoots(roots: readonly string[], directoriesOnly: 
 }
 
 function resolveAbsoluteLocalHref(href: string): string {
-  const requested = referencedPath(href, false, false);
+  const requested = hostPathOf(referencedPath(href, false, false));
   if (!isAbsolute(requested) || requested.startsWith("\\\\") || requested.startsWith("//")) {
     throw outsideWorkspace();
   }
   return resolve(requested);
+}
+
+/** A WSL engine writes `/mnt/<drive>/…` links; Windows opens them as `<DRIVE>:\\…`. Only the open uses this, identities stay as written. */
+export function hostPathOf(path: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" && /^\/mnt\/[a-zA-Z](?:\/|$)/.test(path) ? wslToWindowsPath(path) : path;
 }
 
 /** Canonicalised before and after opening, and the handle compared with the post-open path, to reject symlink escapes and directory swaps. */
@@ -446,7 +452,7 @@ export async function openMessageFile(
   roots: readonly string[],
   maxBytes = MESSAGE_FILE_MAX_BYTES,
 ): Promise<OpenedMessageFile> {
-  const requested = referencedPath(href);
+  const requested = hostPathOf(referencedPath(href));
   const canonicalRoots = await resolveCanonicalRoots(roots, true);
 
   if (canonicalRoots.length === 0) throw statusError(404, "the linked file is unavailable");
@@ -601,7 +607,7 @@ async function readMessageFolder(
   href: string,
   roots: readonly string[],
 ): Promise<MessageFolderListing & { path: string }> {
-  const requested = referencedPath(href);
+  const requested = hostPathOf(referencedPath(href));
   const canonicalRoots = (await Promise.all(roots.map(async (root) => {
     try {
       const canonical = await realpath(root);

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { KB_NIGHTLY, KB_USER, commitKb, kbGit } from "./kb-git.ts";
 import { createKbReview, type KbProposal } from "./kb-review.ts";
-import { createKbStore, sha256 } from "./kb-store.ts";
+import { KbStoreError, createKbStore, sha256 } from "./kb-store.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -27,11 +27,11 @@ function setup() {
   // A real knowledge base carries this from its template; it is what keeps line endings as written on Windows.
   writeFileSync(join(root, ".gitattributes"), readFileSync(new URL("./kb-template/gitattributes", import.meta.url)));
   sh("add", ".gitattributes");
-  sh("-c", "user.name=kb-user", "-c", "user.email=kb@local", "commit", "-q", "-m", "init");
+  sh("-c", "commit.gpgsign=false", "-c", "user.name=kb-user", "-c", "user.email=kb@local", "commit", "-q", "-m", "init");
   const git = kbGit(root);
   const store = createKbStore(root, { git });
   const clock = { at: T0 };
-  const open = () => createKbReview({ file: join(base, "kb-review.json"), store, git, now: () => clock.at });
+  const open = (using = store) => createKbReview({ file: join(base, "kb-review.json"), store: using, git, now: () => clock.at });
   const read = (rel: string) => readFileSync(join(root, rel), "utf8");
   const write = (rel: string, text: string) => {
     mkdirSync(join(root, rel, ".."), { recursive: true });
@@ -141,6 +141,74 @@ describe("kb review grading", () => {
     expect(t.read("wiki/extra.md")).toContain("source: s");
   });
 
+  it("repairs a dead address on a page that also holds a wiki link, and refuses to change a wiki link", async () => {
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/new/guide.md", "# Guide\n");
+    await t.commitAs(KB_NIGHTLY, "wiki/a.md", "# A\n\n[[甲]] and [旧](sub/guide.md)\n");
+    await t.commitAs(KB_NIGHTLY, "wiki/b.md", "# B\n\n[[甲]] and [旧](sub/guide.md)\n");
+    const review = t.open();
+    expect(await review.submit("n1", [
+      t.proposal("mechanical", "wiki/a.md", "# A\n\n[[甲]] and [旧](new/guide.md)\n"),
+      t.proposal("mechanical", "wiki/b.md", "# B\n\n[[乙]] and [旧](new/guide.md)\n"),
+    ])).toMatchObject({ auto: 1, pending: 1 });
+    expect(t.read("wiki/a.md")).toBe("# A\n\n[[甲]] and [旧](new/guide.md)\n");
+    expect(t.read("wiki/b.md")).toContain("sub/guide.md");
+  });
+
+  it("adds a wiki link only when the reader still sees the same words", async () => {
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/guide.md", "# 设备使用指南\n");
+    await t.commitAs(KB_NIGHTLY, "wiki/bare.md", "no heading here\n");
+    const plain = "# T\n\nsee guide now\n";
+    await t.commitAs(KB_NIGHTLY, "wiki/p1.md", plain);
+    await t.commitAs(KB_NIGHTLY, "wiki/p2.md", plain);
+    await t.commitAs(KB_NIGHTLY, "wiki/p3.md", "# T\n\nsee bare now\n");
+    const review = t.open();
+    expect(await review.submit("n1", [
+      t.proposal("link", "wiki/p1.md", "# T\n\nsee [[guide]] now\n"),
+      t.proposal("link", "wiki/p2.md", "# T\n\nsee [[guide|guide]] now\n"),
+      t.proposal("link", "wiki/p3.md", "# T\n\nsee [[bare]] now\n"),
+    ])).toMatchObject({ auto: 2, pending: 1 });
+    expect(t.read("wiki/p1.md")).toBe(plain);
+    expect(t.read("wiki/p2.md")).toContain("[[guide|guide]]");
+    expect(t.read("wiki/p3.md")).toContain("[[bare]]");
+  });
+
+  it("finds a wiki link's page by file name in any case and folder, as the index does", async () => {
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/sub/guide.md", "# 设备使用指南\n");
+    const plain = "# T\n\nsee Guide now\n";
+    await t.commitAs(KB_NIGHTLY, "wiki/p1.md", plain);
+    await t.commitAs(KB_NIGHTLY, "wiki/p2.md", plain);
+    const review = t.open();
+    expect(await review.submit("n1", [
+      t.proposal("link", "wiki/p1.md", "# T\n\nsee [[Guide]] now\n"),
+      t.proposal("link", "wiki/p2.md", "# T\n\nsee [[Guide|Guide]] now\n"),
+    ])).toMatchObject({ auto: 1, pending: 1 });
+    expect(t.read("wiki/p1.md")).toBe(plain);
+    expect(t.read("wiki/p2.md")).toContain("[[Guide|Guide]]");
+  });
+
+  it("counts the quota by places: a page with 21 new links goes to review, 5 links past 17 used are deferred whole", async () => {
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/target.md", "# Target\n");
+    const words = Array.from({ length: 21 }, (_, i) => `w${i}`);
+    await t.commitAs(KB_NIGHTLY, "wiki/many.md", `# M\n\n${words.join(" ")}\n`);
+    const review = t.open();
+    const linked = `# M\n\n${words.map((w) => `[[target|${w}]]`).join(" ")}\n`;
+    expect(await review.submit("n1", [t.proposal("link", "wiki/many.md", linked)])).toMatchObject({ auto: 0, pending: 1, deferred: 0 });
+    expect(t.read("wiki/many.md")).toBe(`# M\n\n${words.join(" ")}\n`);
+    expect(review.list().map((item) => item.kind)).toEqual(["link"]);
+
+    for (let i = 0; i < 17; i++) await t.commitAs(KB_NIGHTLY, `wiki/q${i}.md`, `---\ntags: [a]\nsource: s\n---\n# Q${i}\n`);
+    await t.commitAs(KB_NIGHTLY, "wiki/five.md", "# F\n\na b c d e\n");
+    const night = t.open();
+    expect(await night.submit("n2", Array.from({ length: 17 }, (_, i) => t.proposal("tag", `wiki/q${i}.md`, `---\ntags: [a, b]\nsource: s\n---\n# Q${i}\n`)))).toMatchObject({ auto: 17 });
+    const five = "# F\n\n[[target|a]] [[target|b]] [[target|c]] [[target|d]] [[target|e]]\n";
+    expect(await night.submit("n2", [t.proposal("link", "wiki/five.md", five)])).toMatchObject({ auto: 0, pending: 0, deferred: 1 });
+    expect(t.read("wiki/five.md")).toBe("# F\n\na b c d e\n");
+  });
+
   it("lists at most 10 suggestions a night, keeps the rest deferred across restarts and resubmits", async () => {
     const t = setup();
     for (let i = 0; i < 12; i++) await t.commitAs(KB_USER, `wiki/r${i}.md`, `# R${i}\n\nold\n`);
@@ -184,6 +252,95 @@ describe("kb review grading", () => {
     ])).toMatchObject({ auto: 3, pending: 0, deferred: 0 });
     expect(t.commits()).toBe(start + 2);
     expect(t.sh("log", "-2", "--format=%an|%s").trim().split("\n").sort()).toEqual(["kb-nightly|nightly(link): n2", "kb-nightly|nightly(tag): n2"]);
+  });
+});
+
+describe("kb review night bookkeeping", () => {
+  const PLAIN = "# P\n\nAlpha beta\n";
+  const LINKED = "# P\n\nAlpha [beta](target.md)\n";
+
+  it("records a deferred change under the night it was applied", async () => {
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/target.md", "# Target\n");
+    for (let i = 0; i < 21; i++) await t.commitAs(KB_NIGHTLY, `wiki/p${i}.md`, PLAIN);
+    const review = t.open();
+    await review.submit("n1", Array.from({ length: 21 }, (_, i) => t.proposal("link", `wiki/p${i}.md`, LINKED)));
+    t.clock.at += DAY;
+    expect(await t.open().submit("n2", [])).toMatchObject({ auto: 1 });
+    const again = t.open();
+    expect(await again.undoBatch("n2")).toEqual({ ok: true });
+    expect(t.read("wiki/p20.md")).toBe(PLAIN);
+    expect(t.read("wiki/p0.md")).toBe(LINKED);
+    expect(await again.undoBatch("n1")).toEqual({ ok: true });
+    for (let i = 0; i < 21; i++) expect(t.read(`wiki/p${i}.md`)).toBe(PLAIN);
+  });
+
+  it("takes the commit by its title, not from HEAD", async () => {
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/target.md", "# Target\n");
+    await t.commitAs(KB_NIGHTLY, "wiki/p.md", PLAIN);
+    const wrapped = { ...t.store, writeBatch: async (...args: Parameters<typeof t.store.writeBatch>) => {
+      const saved = await t.store.writeBatch(...args);
+      await t.commitAs(KB_USER, "wiki/other.md", "mine\n");
+      return saved;
+    } };
+    const review = t.open(wrapped);
+    await review.submit("n1", [t.proposal("link", "wiki/p.md", LINKED)]);
+    expect(await review.undoBatch("n1")).toEqual({ ok: true });
+    expect(t.read("wiki/other.md")).toBe("mine\n");
+    expect(t.read("wiki/p.md")).toBe(PLAIN);
+  });
+
+  it("keeps the groups already written when a later group fails", async () => {
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/target.md", "# Target\n");
+    for (const name of ["l1", "l2"]) await t.commitAs(KB_NIGHTLY, `wiki/${name}.md`, PLAIN);
+    for (const name of ["t1", "t2"]) await t.commitAs(KB_NIGHTLY, `wiki/${name}.md`, "---\ntags: []\n---\n# T\n");
+    const wrapped = { ...t.store, writeBatch: (changes: Parameters<typeof t.store.writeBatch>[0], meta: Parameters<typeof t.store.writeBatch>[1]) => {
+      if (meta.subject.includes("(tag)")) throw new KbStoreError("conflict", "raced");
+      return t.store.writeBatch(changes, meta);
+    } };
+    const result = await t.open(wrapped).submit("n1", [
+      t.proposal("link", "wiki/l1.md", LINKED), t.proposal("link", "wiki/l2.md", LINKED),
+      t.proposal("tag", "wiki/t1.md", "---\ntags: [x]\n---\n# T\n"), t.proposal("tag", "wiki/t2.md", "---\ntags: [x]\n---\n# T\n"),
+    ]);
+    expect(result!.auto).toBe(2);
+    // The failed group gave back its places and keys: the same proposals apply later that night.
+    const again = await t.open().submit("n1b", [t.proposal("tag", "wiki/t1.md", "---\ntags: [x]\n---\n# T\n"), t.proposal("tag", "wiki/t2.md", "---\ntags: [x]\n---\n# T\n")]);
+    expect(again!.auto).toBe(2);
+    expect(t.read("wiki/t1.md")).toBe("---\ntags: [x]\n---\n# T\n");
+    expect(await t.open().undoBatch("n1")).toEqual({ ok: true });
+    expect(t.read("wiki/l1.md")).toBe(PLAIN);
+    expect(t.read("wiki/l2.md")).toBe(PLAIN);
+  });
+});
+
+describe("kb review pending and pause", () => {
+  it("lists a proposal still waiting once, however many nights it is proposed", async () => {
+    const t = setup();
+    await t.commitAs(KB_USER, "wiki/r.md", "# R\n\nold\n");
+    const review = t.open();
+    expect(await review.submit("n1", [t.proposal("rewrite", "wiki/r.md", "# R\n\nnew\n")])).toMatchObject({ pending: 1 });
+    t.clock.at += DAY;
+    expect(await review.submit("n2", [t.proposal("rewrite", "wiki/r.md", "# R\n\nnew\n")])).toMatchObject({ pending: 0 });
+    expect(review.list()).toHaveLength(1);
+  });
+
+  it("answers null while paused and leaves what was held over for the next submit", async () => {
+    const t = setup();
+    await t.commitAs(KB_NIGHTLY, "wiki/target.md", "# Target\n");
+    for (let i = 0; i < 22; i++) await t.commitAs(KB_NIGHTLY, `wiki/p${i}.md`, "# P\n\nAlpha beta\n");
+    const linked = "# P\n\nAlpha [beta](target.md)\n";
+    const review = t.open();
+    await review.submit("n1", Array.from({ length: 21 }, (_, i) => t.proposal("link", `wiki/p${i}.md`, linked)));
+    t.clock.at += DAY;
+    review.setPaused(true);
+    expect(await review.submit("n2", [t.proposal("link", "wiki/p21.md", linked)])).toBeNull();
+    expect(t.read("wiki/p20.md")).toBe("# P\n\nAlpha beta\n");
+    expect(t.read("wiki/p21.md")).toBe("# P\n\nAlpha beta\n");
+    review.setPaused(false);
+    expect(await review.submit("n3", [])).toMatchObject({ auto: 1 });
+    expect(t.read("wiki/p20.md")).toBe(linked);
   });
 });
 
@@ -300,6 +457,36 @@ describe("kb review undo", () => {
     expect(t.sh("rev-list", "--count", `${t.head}..HEAD`).trim()).toBe("3");
     expect(await t.review.undoBatch("n1")).toEqual({ ok: true });
     expect(t.sh("rev-list", "--count", `${t.head}..HEAD`).trim()).toBe("3");
+  });
+
+  it("commits and undoes under a global config that demands a failing signature", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "omb-kbg-"));
+    dirs.push(dir);
+    const config = join(dir, "gitconfig");
+    writeFileSync(config, "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n");
+    const saved = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = config;
+    try {
+      const t = await night();
+      expect(t.read("wiki/l.md")).toContain("[beta](target.md)");
+      expect(await t.review.undoBatch("n1")).toEqual({ ok: true });
+    } finally {
+      if (saved === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = saved;
+    }
+  });
+
+  it("puts the repository back when the last commit of an undo fails, and a retry succeeds", async () => {
+    const t = await night();
+    const failing = { on: true };
+    const flaky = (args: string[]) => (failing.on && args.includes("commit") ? Promise.reject(new Error("commit refused")) : kbGit(t.root)(args));
+    const review = createKbReview({ file: join(t.root, "..", "kb-review.json"), store: t.store, git: flaky, now: () => t.clock.at });
+    const tree = () => t.sh("write-tree");
+    const before = { ...t.state(), tree: tree(), status: t.sh("status", "--porcelain") };
+    await expect(review.undoBatch("n1")).rejects.toThrow("commit refused");
+    expect({ ...t.state(), tree: tree(), status: t.sh("status", "--porcelain") }).toEqual(before);
+    failing.on = false;
+    expect(await review.undoBatch("n1")).toEqual({ ok: true });
   });
 
   it("keeps line endings as LF under core.autocrlf=true", async () => {

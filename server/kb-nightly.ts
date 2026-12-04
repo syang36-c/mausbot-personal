@@ -19,15 +19,17 @@ export type KbNightlyDeps = {
   /** Every changed page strictly after the cursor, in (at, path) order. */
   changedSince: (scannedTo: KbCursor | null) => KbCursor[];
   /** The pages as they are on disk now, with the hash each is later applied against. */
-  pagesFor: (paths: string[]) => KbSnapshot[];
+  pagesFor: (paths: readonly string[]) => KbSnapshot[];
   engine: () => { generateText?: (prompt: string, options?: SideJobTextOptions) => Promise<string> } | null;
   review: Pick<KbReview, "submit" | "paused">;
-  file: string;
+  /** The state file of the knowledge base that is open now; read again whenever it names another. */
+  file: () => string;
   busy: () => boolean;
   now?: () => number;
 };
 
 const MAX_PAGES = 10;
+const INDEX = "index.md";
 const KINDS = new Set<KbProposalKind>(["mechanical", "link", "tag", "merge", "rewrite", "contradiction", "delete", "rename"]);
 
 const PROMPT = `You tidy a personal knowledge base. Below are the lint findings and the full text of the pages they or recent edits concern.
@@ -56,6 +58,10 @@ function bind(raw: string, snapshots: ReadonlyMap<string, KbSnapshot>): KbPropos
     if (!KINDS.has(kind as KbProposalKind) || typeof path !== "string" || typeof reason !== "string" || !(after === undefined || typeof after === "string") || !(sources === undefined || (Array.isArray(sources) && sources.every((s) => typeof s === "string")))) {
       return reject("The model's proposals are malformed");
     }
+    const edits = kind !== "contradiction" && kind !== "delete" && kind !== "rename";
+    if (edits ? typeof after !== "string" : kind === "contradiction" && !(Array.isArray(sources) && sources.filter((s) => s !== "").length >= 2)) {
+      return reject("The model's proposals are malformed");
+    }
     const snapshot = snapshots.get(path as string);
     if (!snapshot) return reject(`The model proposed a change to a page it was not given a snapshot of: ${String(path)}`);
     return { kind: kind as KbProposalKind, path: snapshot.path, beforeHash: snapshot.hash, reason: reason as string, ...(after === undefined ? {} : { after: after as string }), ...(sources === undefined ? {} : { sources: sources as string[] }) };
@@ -65,16 +71,25 @@ function bind(raw: string, snapshots: ReadonlyMap<string, KbSnapshot>): KbPropos
 export function createKbNightly(deps: KbNightlyDeps) {
   const now = deps.now ?? Date.now;
   let state: { scannedTo: KbCursor | null; wrote: { path: string; hash: string }[]; lastRun?: KbNightlyRun } = { scannedTo: null, wrote: [] };
-  try {
-    state = { ...state, ...(JSON.parse(readFileSync(deps.file, "utf8")) as typeof state) };
-  } catch {
-    // no file yet, or one that cannot be read: the first night starts from the beginning
-  }
+  let loaded = "";
+  const sync = () => {
+    // A night under way keeps the base it started with, even if the base is switched before it ends.
+    if (running) return loaded;
+    const file = deps.file();
+    if (file === loaded) return file;
+    loaded = file;
+    state = { scannedTo: null, wrote: [] };
+    try {
+      state = { ...state, ...(JSON.parse(readFileSync(file, "utf8")) as typeof state) };
+    } catch {
+      // no file yet, or one that cannot be read: the first night starts from the beginning
+    }
+    return file;
+  };
   let timer: ReturnType<typeof setInterval> | null = null;
   let running = false;
 
-  async function propose(changed: readonly KbCursor[], lint: readonly KbLintItem[]): Promise<KbProposal[]> {
-    const paths = [...new Set([...changed.map((page) => page.path), ...lint.map((item) => item.path)])].slice(0, MAX_PAGES);
+  async function propose(paths: readonly string[], lint: readonly KbLintItem[]): Promise<KbProposal[]> {
     const snapshots = new Map(deps.pagesFor(paths).map((snapshot) => [snapshot.path, snapshot]));
     const engine = deps.engine();
     if (!engine?.generateText) return reject("No text engine for the steward");
@@ -95,6 +110,7 @@ export function createKbNightly(deps: KbNightlyDeps) {
 
   async function tick(): Promise<void> {
     const current = now();
+    const file = sync();
     if (running || new Date(current).getHours() < deps.tidyHour()) return;
     if (state.lastRun && memoryDate(new Date(state.lastRun.at)) === memoryDate(new Date(current))) return;
     if (deps.review.paused() || deps.busy()) return;
@@ -107,16 +123,27 @@ export function createKbNightly(deps: KbNightlyDeps) {
       const all = deps.changedSince(state.scannedTo);
       // A page the tidy wrote itself and nobody touched since is not shown to the model again, and does not take a place.
       const ownHash = new Map(state.wrote.map((entry) => [entry.path, entry.hash]));
-      const unchanged = new Set(deps.pagesFor(all.map((page) => page.path).filter((path) => ownHash.has(path))).filter((snapshot) => ownHash.get(snapshot.path) === snapshot.hash).map((snapshot) => snapshot.path));
+      const found = deps.lint();
+      const unchanged = new Set(deps.pagesFor([...new Set([...all.map((page) => page.path), ...found.map((item) => item.path)])].filter((path) => ownHash.has(path))).filter((snapshot) => ownHash.get(snapshot.path) === snapshot.hash).map((snapshot) => snapshot.path));
+      const lint = found.filter((item) => !unchanged.has(item.path));
+      // The index is what a missing index line is fixed in, so it is shown whenever one is reported, in one of the ten places.
+      const index = lint.some((item) => item.kind === "index-missing") ? [INDEX] : [];
       const fresh = all.filter((page) => !unchanged.has(page.path));
-      const changed = fresh.slice(0, MAX_PAGES);
+      const room = MAX_PAGES - index.length;
+      const changed = fresh.slice(0, room);
       // Every page up to the last one handed over, or all of them when nothing was left out, is settled for tonight.
-      const reached = fresh.length > MAX_PAGES ? all.indexOf(changed[changed.length - 1]) + 1 : all.length;
+      const reached = fresh.length > room ? all.indexOf(changed[changed.length - 1]) + 1 : all.length;
       const settled = new Set(all.slice(0, reached).map((page) => page.path));
-      const lint = deps.lint();
+      const paths = [...new Set([...index, ...changed.map((page) => page.path), ...lint.map((item) => item.path)])].slice(0, MAX_PAGES);
       // A quiet night still settles what an earlier night held over.
-      const proposals = changed.length || lint.length ? await propose(changed, lint) : [];
-      const { wrote, ...counts } = await deps.review.submit(batchId, proposals);
+      const proposals = changed.length || lint.length ? await propose(paths, lint) : [];
+      const result = await deps.review.submit(batchId, proposals);
+      // Paused while the model was thinking: this night is not recorded, so it runs again once resumed.
+      if (!result) {
+        running = false;
+        return;
+      }
+      const { wrote, ...counts } = result;
       scannedTo = reached ? all[reached - 1] : scannedTo;
       kept = [...state.wrote.filter((entry) => !settled.has(entry.path)), ...wrote];
       run = { at: now(), batchId, ...counts };
@@ -125,7 +152,7 @@ export function createKbNightly(deps: KbNightlyDeps) {
     }
     state = { scannedTo, wrote: kept, lastRun: run };
     try {
-      writeFileAtomic(deps.file, JSON.stringify(state));
+      writeFileAtomic(file, JSON.stringify(state));
     } finally {
       running = false;
     }
@@ -133,7 +160,10 @@ export function createKbNightly(deps: KbNightlyDeps) {
 
   return {
     tick,
-    status: () => ({ scannedTo: state.scannedTo, ...(state.lastRun ? { lastRun: state.lastRun } : {}) }),
+    status() {
+      sync();
+      return { scannedTo: state.scannedTo, ...(state.lastRun ? { lastRun: state.lastRun } : {}) };
+    },
     start() {
       if (timer) return;
       timer = setInterval(() => void tick().catch(() => undefined), TIDY_CHECK_MS);

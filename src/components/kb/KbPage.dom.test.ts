@@ -83,7 +83,7 @@ beforeEach(() => {
     if (url.pathname === "/api/kb/doc" && docFails) return reply({ error: "boom" }, 500);
     if (url.pathname === "/api/kb/doc") return reply({ path: url.searchParams.get("path"), text: docs[url.searchParams.get("path")!] ?? docText, hash: "h", exists: !missing.includes(url.searchParams.get("path")!) });
     if (url.pathname === "/api/kb/search") return reply({ hits: searchHits });
-    if (url.pathname === "/api/kb/pages") return reply({ pages: indexPages });
+    if (url.pathname === "/api/kb/pages") return reply({ pages: url.searchParams.get("all") === "1" ? indexPages : indexPages.filter((page) => (page as { props: Record<string, unknown> }).props.status !== "superseded") });
     return reply({}, 404);
   }));
   host = document.createElement("div");
@@ -94,7 +94,12 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
+
+const atWidth = (width: number) => vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ width, height: 600, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 600, toJSON: () => ({}) });
+const body = () => host.querySelector("[data-kb-body]")!;
+const pressEscape = async () => { await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); };
 
 const settle = () => act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
 const show = async () => { await act(async () => root.render(createElement(KbPage))); await settle(); };
@@ -427,7 +432,7 @@ it("reads the real routes' answers", async () => {
 it("draws the table tab from the pages and opens a row's page", async () => {
   const pages = [{ path: "wiki/a.md", title: "A", props: { platform: "web" }, links: [], deadLinks: [], mtimeMs: 1 }];
   const base = vi.mocked(fetch).getMockImplementation()!;
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (input === "/api/kb/pages" ? reply({ pages }) : base(input, init))));
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (input.startsWith("/api/kb/pages") ? reply({ pages }) : base(input, init))));
   await show();
   await click(host.querySelector<HTMLElement>('[data-kb-tab="table"]')!);
   expect(host.querySelector('[data-kb-row="wiki/a.md"]')?.textContent).toContain("web");
@@ -441,7 +446,7 @@ it("keeps the table's filter and rows across a trip to the document tab, with no
     { path: "wiki/b.md", title: "B", props: { platform: "小红书" }, links: [], deadLinks: [], mtimeMs: 1 },
   ];
   const base = vi.mocked(fetch).getMockImplementation()!;
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (input === "/api/kb/pages" ? reply({ pages }) : base(input, init))));
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (input.startsWith("/api/kb/pages") ? reply({ pages }) : base(input, init))));
   await show();
   await click(host.querySelector<HTMLElement>('[data-kb-tab="table"]')!);
   const table = host.querySelector<HTMLElement>("[data-kb-table]")!;
@@ -470,7 +475,7 @@ it("makes each graph node a keyboard link named by its page, opened with Enter",
     { path: "wiki/b.md", title: "装备", props: {}, links: [], deadLinks: [], mtimeMs: 1 },
   ];
   const base = vi.mocked(fetch).getMockImplementation()!;
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (input === "/api/kb/pages" ? reply({ pages }) : base(input, init))));
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (input.startsWith("/api/kb/pages") ? reply({ pages }) : base(input, init))));
   const measure = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ width: 800, height: 600, x: 0, y: 0, top: 0, left: 0, right: 800, bottom: 600, toJSON: () => ({}) });
   await show();
   await click(host.querySelector<HTMLElement>('[data-kb-tab="graph"]')!);
@@ -502,4 +507,68 @@ it("keeps the body shown and previews the new text after saving through the real
   await settle();
   expect(host.querySelector("[data-kb-edit]")).toBeTruthy();
   expect(host.querySelector("[data-kb-editor-preview]")!.textContent).toContain("新文本");
+});
+
+it("keeps the body out of reach while the ask panel covers it on a narrow container", async () => {
+  atWidth(560);
+  await show();
+  expect(body().hasAttribute("inert")).toBe(false);
+  await click(host.querySelector<HTMLElement>('[data-kb-panel="ask"]')!);
+  expect(body().hasAttribute("inert")).toBe(true);
+  await click(host.querySelector<HTMLElement>('[data-kb-panel="ask"]')!);
+  expect(body().hasAttribute("inert")).toBe(false);
+});
+
+it("leaves the body reachable beside the ask panel on a wide container", async () => {
+  atWidth(1120);
+  await show();
+  await click(host.querySelector<HTMLElement>('[data-kb-panel="ask"]')!);
+  expect(body().hasAttribute("inert")).toBe(false);
+});
+
+it("moves the focus into the drawer when the contents toggle opens it, and Esc closes it and gives the focus back", async () => {
+  atWidth(560);
+  await show();
+  const toggle = host.querySelector<HTMLElement>("[data-kb-nav-toggle]")!;
+  toggle.focus();
+  await click(toggle);
+  const nav = host.querySelector("nav")!;
+  expect(nav.contains(document.activeElement)).toBe(true);
+  expect(body().hasAttribute("inert")).toBe(true);
+  await pressEscape();
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(toggle);
+  expect(body().hasAttribute("inert")).toBe(false);
+});
+
+it("closes the ask panel with Esc on a wide container after the header search left the contents open", async () => {
+  atWidth(1120);
+  await show();
+  await click(host.querySelector<HTMLElement>('[data-kb-tab="table"]')!);
+  await click(host.querySelector<HTMLElement>("[data-kb-search]")!);
+  const ask = host.querySelector<HTMLElement>('[data-kb-panel="ask"]')!;
+  await click(ask);
+  await pressEscape();
+  expect(ask.getAttribute("aria-pressed")).toBe("false");
+  expect(document.activeElement).toBe(ask);
+});
+
+it("asks for the whole page table, and keeps a superseded page out of the table tab", async () => {
+  indexPages = [link("wiki/a.md"), { ...link("wiki/历史/guide.md"), props: { status: "superseded" } }];
+  await show();
+  expect(requested).toContain("/api/kb/pages?all=1");
+  await click(host.querySelector<HTMLElement>('[data-kb-tab="table"]')!);
+  const text = host.querySelector("[data-kb-table]")!.textContent!;
+  expect(text).toContain("A");
+  expect(text).not.toContain("GUIDE");
+});
+
+it("opens a superseded page in a subfolder from an old wiki link", async () => {
+  indexPages = [link("wiki/a.md"), { ...link("wiki/历史/guide.md"), props: { status: "superseded" } }];
+  docs = { "wiki/a.md": "见 [[guide|旧指南]]" };
+  await show();
+  await click(rowFor("wiki"));
+  await click(rowFor("a.md"));
+  await click([...host.querySelectorAll("a")].find((node) => node.textContent === "旧指南"));
+  expect(requested).toContain(`/api/kb/doc?path=${encodeURIComponent("wiki/历史/guide.md")}&view=1`);
 });

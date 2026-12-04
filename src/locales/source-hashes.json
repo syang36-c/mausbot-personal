@@ -53162,6 +53162,7 @@
       "kb.review.kind.rewrite": "272f25fe45d2ccccd07a01366d2a0206bfd61c7deeeab7a69e2a0cd1d770ac50",
       "kb.review.kind.contradiction": "a5331d5a94b897a9072b9c10cb386fa1bd9fe8ad9b114c550b5cb9bce134a15e",
       "kb.graph.empty": "701998e5dcdaf61aa35416f8313426be5d023445228ee020704f5c5ad4dd8c30",
+      "kb.graph.loading": "1e72eec7c6aabc5be97f9d1e0aae3d51c62d226839a27145bb1f906f03791657",
       "kb.ask.empty": "9cdfb42d7c3ea70a0e507c9b8be22c021fbf6b3bfbc1eb116f5615f3aff11167"
     },
     "zh-tw": {
@@ -65699,6 +65700,7 @@
       "kb.review.kind.rewrite": "272f25fe45d2ccccd07a01366d2a0206bfd61c7deeeab7a69e2a0cd1d770ac50",
       "kb.review.kind.contradiction": "a5331d5a94b897a9072b9c10cb386fa1bd9fe8ad9b114c550b5cb9bce134a15e",
       "kb.graph.empty": "701998e5dcdaf61aa35416f8313426be5d023445228ee020704f5c5ad4dd8c30",
+      "kb.graph.loading": "1e72eec7c6aabc5be97f9d1e0aae3d51c62d226839a27145bb1f906f03791657",
       "kb.ask.empty": "9cdfb42d7c3ea70a0e507c9b8be22c021fbf6b3bfbc1eb116f5615f3aff11167"
     },
     "uk": {

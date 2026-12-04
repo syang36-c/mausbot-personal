@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useReducer, useRef, useState } from "react";
 import { Compartment } from "@codemirror/state";
 import { EditorView, minimalSetup } from "codemirror";
 import { cn } from "@/lib/cn";
@@ -22,6 +22,7 @@ const image = (files: FileList | undefined) => [...(files ?? [])].find((file) =>
 /** Source on the left, the page as it reads on the right. Nothing is saved until Save is pressed. */
 export function KbEditor({ path, doc, pages, onSaved, onDone, onDropFiles }: { path: string; doc: KbDoc; pages: readonly KbPage[]; onSaved: (doc: KbDoc) => void; onDone: () => void; onDropFiles: (files: File[]) => void }) {
   const [state, dispatch] = useReducer(editReducer, { text: doc.text, hash: doc.hash, draft: doc.text, savedDraft: null, conflict: null });
+  const previewDraft = useDeferredValue(state.draft);
   const [saving, setSaving] = useState(false);
   // After a failed commit the file on disk already holds the text; a retry is checked against that.
   const [uncommitted, setUncommitted] = useState<string | null>(null);
@@ -112,7 +113,7 @@ export function KbEditor({ path, doc, pages, onSaved, onDone, onDropFiles }: { p
       <div className="flex min-h-[280px] flex-col gap-4 @[880px]:flex-row">
         <div ref={host} className={cn("min-w-0 flex-1 overflow-auto rounded-lg border border-hairline/50 bg-inset text-[13px]", mode === "split" && "max-h-[40vh] font-mono @[880px]:max-h-none")} />
         {mode === "split" && <div data-kb-editor-preview className="min-w-0 flex-1 overflow-auto">
-          <KbMarkdown path={path} text={state.draft} pages={pages} onOpen={() => {}} title={docTitle(path, state.draft)} preview />
+          <KbMarkdown path={path} text={previewDraft} pages={pages} onOpen={() => {}} title={docTitle(path, previewDraft)} preview />
         </div>}
       </div>
       </div>

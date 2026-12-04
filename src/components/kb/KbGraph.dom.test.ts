@@ -17,7 +17,16 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); });
 
 const page = (name: string, links: string[] = [], title = name) => ({ path: `wiki/${name}.md`, title, props: {}, links, deadLinks: [], mtimeMs: 1 });
-const render = async (pages: unknown[]) => { await act(async () => root.render(createElement(KbGraph, { pages: pages as never, onOpen: () => {} }))); };
+let frames: FrameRequestCallback[] = [];
+beforeEach(() => {
+  frames = [];
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+});
+afterEach(() => vi.unstubAllGlobals());
+const flushFrames = async () => { while (frames.length) { const run = frames; frames = []; await act(async () => run.forEach((callback) => callback(0))); } };
+const mount = async (pages: unknown[]) => { await act(async () => root.render(createElement(KbGraph, { pages: pages as never, onOpen: () => {} }))); };
+const render = async (pages: unknown[]) => { await mount(pages); await flushFrames(); };
 
 it("lays every node out inside the measured drawing area, with long labels cut and named in full", async () => {
   const long = "一个非常非常长的页面标题用来测截断";
@@ -61,3 +70,13 @@ it("says so when no page links to another", async () => {
   expect(host.querySelector("svg[data-kb-graph]")).toBeNull();
   expect(host.textContent).toBe("No links between pages yet");
 });
+
+it("shows the loading line until the frames have laid 1000 pages out", async () => {
+  const pages = Array.from({ length: 1000 }, (_, i) => page(`p${i}`, [`wiki/p${(i + 1) % 1000}.md`, `wiki/p${(i + 7) % 1000}.md`, `wiki/p${(i + 31) % 1000}.md`]));
+  await mount(pages);
+  expect(host.textContent).toBe("Laying out…");
+  expect(host.querySelectorAll("circle")).toHaveLength(0);
+  await flushFrames();
+  expect(host.querySelectorAll("circle")).toHaveLength(1000);
+  expect(host.textContent).not.toContain("Laying out…");
+}, 30_000);

@@ -4,13 +4,29 @@ import { t } from "@/lib/i18n";
 import { acceptKbMechanical, decideKbReview, fetchKbReview, setKbPaused, undoKbBatch, type KbPage } from "@/lib/kb";
 import { relativeTime } from "@/lib/memory";
 import { ApiError } from "@/state/api";
-import { lineDiff } from "../../../shared/line-diff";
+import { diffLines } from "../../../shared/line-diff";
 import type { KbReviewItem, KbReviewState } from "../../../shared/kb-review";
 import { CONTROL } from "./KbTable";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const CONTEXT = 2;
+/** Equal first and last lines are peeled off so `diffLines` only sees the middle; a long page with one edit stays under its size limit. */
+function trimmedDiff(before: string, after: string): string[] {
+  if (before === after) return [];
+  const a = before === "" ? [] : before.split("\n");
+  const b = after === "" ? [] : after.split("\n");
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head += 1;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
+  return [
+    ...a.slice(0, head).map((line) => ` ${line}`),
+    ...diffLines(a.slice(head, a.length - tail), b.slice(head, b.length - tail)),
+    ...a.slice(a.length - tail).map((line) => ` ${line}`),
+  ];
+}
+
 /** The changed lines of a rewrite with two lines around each, `…` where unchanged lines were left out. `side` is the mark of the lines that belong to the other side. */
 function evidence(diff: readonly string[], side: "-" | "+"): string {
   const near = diff.map(() => false);
@@ -43,10 +59,10 @@ export function KbReview({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: 
       await decideKbReview(id, decision);
     } catch (error) {
       // The page changed after the proposal was made: the proposal stays, and says so.
-      if (error instanceof ApiError && error.status === 409 && error.body?.code === "conflict") { setConflicts(new Set(conflicts).add(id)); return; }
+      if (error instanceof ApiError && error.status === 409 && error.body?.code === "conflict") { setConflicts((prev) => new Set(prev).add(id)); return; }
       throw error;
     }
-    setState({ ...state!, items: state!.items.filter((entry) => entry.id !== id) });
+    setState((prev) => prev && { ...prev, items: prev.items.filter((entry) => entry.id !== id) });
   }, false);
   const undo = (batchId: string) => run(async () => {
     const answer = await undoKbBatch(batchId);
@@ -54,7 +70,7 @@ export function KbReview({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: 
   });
   const pause = (paused: boolean) => run(async () => {
     await setKbPaused(paused);
-    setState({ ...state!, paused });
+    setState((prev) => prev && { ...prev, paused });
   }, false);
   if (!state) return failed ? <p className="text-[13px] text-danger">{failed}</p> : null;
 
@@ -66,7 +82,7 @@ export function KbReview({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: 
     : paused ? t("kb.review.paused") : lastRun ? t("kb.review.status", { when, auto: lastRun.auto, pending: items.length }) : "";
 
   const item = (entry: KbReviewItem) => {
-    const diff = lineDiff(entry.before, entry.after ?? "");
+    const diff = trimmedDiff(entry.before, entry.after ?? "");
     return (
     <li key={entry.id} data-kb-review-item className="flex flex-col gap-2 rounded-lg border border-hairline/40 p-3">
       <div className="flex text-[13px] font-medium text-ink">

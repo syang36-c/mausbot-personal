@@ -18,6 +18,7 @@ import {
   listMessageFolder,
   messageFolderEntryName,
   mimeFor,
+  hostPathOf,
   openMessageFile,
   openMessageFolderEntry,
   openOutsideWorkspaceMessageFile,
@@ -287,6 +288,32 @@ describe("message-linked files", () => {
     const absolute = await openMessageFile(pathToFileURL(path).href, [workspace]);
     expect(await absolute.handle.readFile("utf8")).toBe("# unchanged bytes\n");
     await absolute.handle.close();
+  });
+
+  it("maps /mnt/<drive>/ links to drive paths on Windows only", () => {
+    expect(hostPathOf("/mnt/c/Users/a/b.md", "win32")).toBe("C:\\Users\\a\\b.md");
+    expect(hostPathOf("/mnt/c/Users/a/b.md", "linux")).toBe("/mnt/c/Users/a/b.md");
+    expect(hostPathOf("/home/a/b.md", "win32")).toBe("/home/a/b.md");
+  });
+
+  it.runIf(process.platform === "win32")("opens a /mnt/<drive>/ link on Windows", async () => {
+    const path = join(workspace, "a.md");
+    writeFileSync(path, "x");
+    const link = `/mnt/${workspace[0]!.toLowerCase()}/${workspace.slice(3).replace(/\\/g, "/")}/a.md`;
+    const opened = await openMessageFile(link, [workspace]);
+    expect(opened.path).toBe(path);
+    await opened.handle.close();
+  });
+
+  it.runIf(process.platform === "win32")("lists a /mnt/<drive>/ folder link and offers to open one outside the workspace on Windows", async () => {
+    const wsl = (path: string) => `/mnt/${path[0]!.toLowerCase()}/${path.slice(3).replace(/\\/g, "/")}`;
+    writeFileSync(join(workspace, "a.md"), "x");
+    const listing = await listMessageFolder(`${wsl(workspace)}/`, [workspace]);
+    expect(listing.entries.map((entry) => entry.name)).toContain("a.md");
+    const outside = mkdtempSync(join(tmpdir(), "omb-mnt-outside-"));
+    writeFileSync(join(outside, "b.md"), "y");
+    expect(await canOpenOutsideWorkspaceMessageFile(`${wsl(outside)}/b.md`, [])).toBe(true);
+    rmSync(outside, { recursive: true, force: true });
   });
 
   it("normalizes an encoded Windows path before opening it", async () => {

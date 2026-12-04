@@ -172,3 +172,27 @@ it("truncates a long page name beside its kind, names a contradiction's sources 
   expect(sources.map((s) => s.title)).toEqual(["wiki/a.md", "raw/b.md"]);
   expect((host.firstElementChild as HTMLElement).className).toContain("@container");
 });
+
+it("keeps both rows gone when two decisions are in flight and answer out of order", async () => {
+  await show({ items: [rewrite("rA", "a", "旧", "新"), rewrite("rB", "b", "甲", "乙")], lastRun, paused: false });
+  const pending: Record<string, () => void> = {};
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => (init?.method ?? "GET") === "GET"
+    ? Promise.resolve(reply(state))
+    : new Promise<Response>((resolve) => { pending[url] = () => resolve(reply({ ok: true })); })));
+  await act(async () => { for (const row of rows()) [...row.querySelectorAll("button")].find((b) => b.textContent === "Reject")!.click(); });
+  await act(async () => { pending["/api/kb/review/rB"]!(); await settle(); });
+  await act(async () => { pending["/api/kb/review/rA"]!(); await settle(); });
+  expect(rows()).toHaveLength(0);
+});
+
+it("lists only the changed line and two lines around it for a page past the diff limit", async () => {
+  const page = (mid: string) => Array.from({ length: 401 }, (_, i) => (i === 200 ? mid : `line ${i + 1}`)).join("\n");
+  await show({ items: [rewrite("r1", "长页", page("old"), page("new"))], lastRun, paused: false });
+  expect(host.querySelector("[data-kb-review-before]")!.textContent).toBe(" line 199\n line 200\n-old\n line 202\n line 203");
+  expect(host.querySelector("[data-kb-review-after]")!.textContent).toBe(" line 199\n line 200\n+new\n line 202\n line 203");
+});
+
+it("marks a removed blank line between equal lines", async () => {
+  await show({ items: [rewrite("r1", "空行", "a\n\nb", "a\nb")], lastRun, paused: false });
+  expect(host.querySelector("[data-kb-review-before]")!.textContent).toBe(" a\n-\n b");
+});

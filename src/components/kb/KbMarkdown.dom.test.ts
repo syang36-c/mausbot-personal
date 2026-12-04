@@ -140,3 +140,10 @@ it("leaves out the confirm button in a preview and keeps the properties toggle",
   await show("---\ntype: 笔记\n---\n正文");
   expect(host.querySelector("[data-kb-confirm]")).not.toBeNull();
 });
+
+it("opens a superseded page in a subfolder from its wiki link", async () => {
+  const old = { ...page("wiki/历史/guide.md", "旧指南"), props: { status: "superseded" } };
+  await show("见 [[guide]]", { pages: [old] });
+  await act(async () => { host.querySelector<HTMLAnchorElement>("a")!.click(); });
+  expect(onOpen).toHaveBeenCalledWith({ kind: "page", path: "wiki/历史/guide.md" });
+});
