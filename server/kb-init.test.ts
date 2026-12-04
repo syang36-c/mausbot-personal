@@ -161,7 +161,8 @@ describe("initKb", () => {
   });
 });
 
-describe("post-commit hook", () => {
+// The stub git is a POSIX shell script run through `sh`, which Windows lacks outside Git for Windows; there the real hook is checked in the installed app.
+describe.skipIf(process.platform === "win32")("post-commit hook", () => {
   // A stub git on PATH: the hook's only input is what git reports, so the answers are scripted per run.
   function run(root: string, stub: string, env: Record<string, string>): number {
     const bin = join(stub, "bin");
