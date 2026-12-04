@@ -10,17 +10,20 @@ import type { AppState } from "@/state/store";
 import { captureNotice, showCaptureNotification } from "./kb-capture-notice";
 
 const done: WireKbCapture = { id: "c1", state: "done", title: "周末露营清单", source: "shortcut", at: 1, botId: "scout", threadId: "t1", added: 2, updated: 1 };
-const failed: WireKbCapture = { id: "c1", state: "failed", title: "周末露营清单", source: "shortcut", at: 1, error: "没有找到这次收录的提交" };
+const failed: WireKbCapture = { id: "c1", state: "failed", title: "周末露营清单", source: "shortcut", at: 1, reason: "unfinished", error: "没有找到这次收录的提交：**尚未收录。**" };
 
 describe("captureNotice", () => {
   it("names the saved page and how many pages changed", () => {
     expect(captureNotice(done)).toEqual({ title: "Saved “周末露营清单”", body: "2 new, 1 updated" });
   });
-  it("adds why the commit was not backed up after the counts", () => {
-    expect(captureNotice({ ...done, backupError: "offline" })).toEqual({ title: "Saved “周末露营清单”", body: "2 new, 1 updated · Not backed up: offline" });
+  it("says the backup failed after the counts, without the raw error", () => {
+    expect(captureNotice({ ...done, added: 1, updated: 2, backupError: "fatal: '/mnt/c/x'" })).toEqual({ title: "Saved “周末露营清单”", body: "1 new, 2 updated · Saved on this computer; couldn't back up to GitHub" });
   });
-  it("says what went wrong in a failure", () => {
-    expect(captureNotice(failed)).toEqual({ title: "Couldn't save “周末露营清单”", body: "没有找到这次收录的提交" });
+  it("gives a failure a fixed line by its reason, never the steward's words", () => {
+    expect(captureNotice(failed)?.body).toBe("The bot didn't finish adding this");
+    expect(captureNotice({ ...failed, reason: "error" })?.body).toBe("Couldn't add this");
+    expect(captureNotice({ ...failed, reason: undefined })?.body).toBe("Couldn't add this");
+    expect(captureNotice({ ...failed, reason: "no-steward" })?.body).toBe("Set up a knowledge-base bot first");
   });
   it("names the saved page rather than the link's host when there is one", () => {
     expect(captureNotice({ ...done, title: "www.xiaohongshu.com", page: "wiki/周末露营清单.md" })?.title).toBe("Saved “周末露营清单”");
@@ -50,7 +53,7 @@ describe("delivering a capture notice", () => {
   for (const [route, bridge] of Object.entries(routes)) {
     for (const [name, capture, target, sent] of [
       ["with a conversation", done, { botId: "scout", threadId: "t1" }, { botId: "scout", threadId: "t1" }],
-      ["without one", failed, { capture: { id: "c1", title: "Couldn't save “周末露营清单”", body: "没有找到这次收录的提交" } }, { capture: { id: "c1", title: "Couldn't save “周末露营清单”", body: "没有找到这次收录的提交" } }],
+      ["without one", failed, { capture: { id: "c1", title: "Couldn't save “周末露营清单”", body: "The bot didn't finish adding this" } }, { capture: { id: "c1", title: "Couldn't save “周末露营清单”", body: "The bot didn't finish adding this" } }],
       ["with its saved page", { ...done, page: "wiki/周末露营清单.md" }, { botId: "scout", threadId: "t1", kbPath: "wiki/周末露营清单.md" }, { botId: "scout", threadId: "t1", kbPath: "wiki/周末露营清单.md" }],
       ["done without one", { ...done, botId: undefined, threadId: undefined }, { capture: { id: "c1", title: "Saved “周末露营清单”", body: "2 new, 1 updated" } }, { capture: { id: "c1", title: "Saved “周末露营清单”", body: "2 new, 1 updated" } }],
     ] as const) {
@@ -112,9 +115,9 @@ describe("the live stream", () => {
     expect(FakeNotification.shown).toHaveLength(0);
     stream.send({ kind: "kb.capture", capture: failed }, "run:2");
     await settle();
-    expect(FakeNotification.shown.map((n) => [n.title, n.options?.body, n.options?.tag])).toEqual([["Couldn't save “周末露营清单”", "没有找到这次收录的提交", "kb:c1"]]);
+    expect(FakeNotification.shown.map((n) => [n.title, n.options?.body, n.options?.tag])).toEqual([["Couldn't save “周末露营清单”", "The bot didn't finish adding this", "kb:c1"]]);
     FakeNotification.shown[0]!.onclick!();
     await settle();
-    expect(state.notice).toEqual({ kind: "note", botName: null, text: "Couldn't save “周末露营清单”: 没有找到这次收录的提交" });
+    expect(state.notice).toEqual({ kind: "note", botName: null, text: "Couldn't save “周末露营清单”: The bot didn't finish adding this" });
   });
 });

@@ -1,0 +1,174 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import type { KbPage } from "@/lib/kb";
+import type { KbReviewItem, KbReviewState } from "../../../shared/kb-review";
+import { KbReview } from "./KbReview";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const lastRun = { at: 1, batchId: "b-1", auto: 2, pending: 2, deferred: 0 };
+let requests: { url: string; method: string; body?: unknown }[];
+let state: KbReviewState;
+let host: HTMLDivElement;
+let root: Root;
+
+let answers: Record<string, Response>;
+beforeEach(() => {
+  requests = [];
+  pages = [];
+  answers = {};
+  vi.spyOn(Date, "now").mockReturnValue(NOW);
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    if (method === "GET") return reply(state);
+    requests.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return answers[url]?.clone() ?? reply({ ok: true });
+  }));
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
+const NOW = 1_800_000_000_000;
+const indexed = (path: string, title: string): KbPage => ({ path, title, props: {}, links: [], deadLinks: [], mtimeMs: 1 });
+let pages: KbPage[] = [];
+const showFirst = async (next: KbReviewState) => { state = next; await act(async () => root.render(createElement(KbReview, { pages, onOpen: () => {} }))); await settle(); };
+const show = showFirst;
+const status = () => host.querySelector("[data-kb-review-status]")!.textContent;
+const press = async (label: string, within: ParentNode = host) => { await act(async () => [...within.querySelectorAll("button")].find((b) => b.textContent === label)!.click()); await settle(); };
+const rewrite = (id: string, reason: string, before: string, after: string): KbReviewItem => ({ id, kind: "rewrite", path: "wiki/a.md", reason, before, after, batchId: "nightly-2026-12-02", createdAt: 1 });
+const rows = () => [...host.querySelectorAll<HTMLElement>("[data-kb-review-item]")];
+
+it("shows a rewrite with its reason and both sides; accept and reject each post their decision and drop the row", async () => {
+  await show({ items: [rewrite("r1", "两段重复", "旧", "新"), rewrite("r2", "太长", "甲", "乙")], lastRun, paused: false });
+  expect(rows()[0]!.textContent).toContain("两段重复");
+  expect(rows()[0]!.textContent).toContain("旧");
+  expect(rows()[0]!.textContent).toContain("新");
+  await press("Accept", rows()[0]);
+  expect(requests).toEqual([{ url: "/api/kb/review/r1", method: "POST", body: { decision: "accept" } }]);
+  expect(rows()).toHaveLength(1);
+  await press("Reject", rows()[0]);
+  expect(requests[1]).toEqual({ url: "/api/kb/review/r2", method: "POST", body: { decision: "reject" } });
+  expect(host.textContent).toContain("Nothing to review");
+});
+
+it("lists both sources of a contradiction side by side, clickable, with only a Got it button that rejects", async () => {
+  const opened: string[] = [];
+  state = { items: [{ id: "c1", kind: "contradiction", path: "wiki/a.md", reason: "说法相反", before: "", sources: ["raw/a.md", "raw/b.md"], batchId: "nightly-2026-12-02", createdAt: 1 }], lastRun, paused: false };
+  await act(async () => root.render(createElement(KbReview, { pages, onOpen: (path: string) => opened.push(path) })));
+  await settle();
+  const sources = [...rows()[0]!.querySelectorAll<HTMLElement>("[data-kb-review-source]")];
+  expect(sources.map((s) => s.textContent)).toEqual(["raw/a.md", "raw/b.md"]);
+  await act(async () => sources[1]!.click());
+  expect(opened).toEqual(["raw/b.md"]);
+  expect([...rows()[0]!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["raw/a.md", "raw/b.md", "Got it"]);
+  await press("Got it");
+  expect(requests).toEqual([{ url: "/api/kb/review/c1", method: "POST", body: { decision: "reject" } }]);
+});
+
+it("accepts all mechanical, undoes last night's batch, and toggles the pause", async () => {
+  await show({ items: [rewrite("r1", "x", "旧", "新")], lastRun, paused: false });
+  await press("Accept all mechanical");
+  await press("Undo last night's automatic changes");
+  await act(async () => host.querySelector<HTMLButtonElement>('button[role="switch"]')!.click());
+  await settle();
+  expect(requests).toEqual([
+    { url: "/api/kb/review/accept-mechanical", method: "POST", body: undefined },
+    { url: "/api/kb/review/undo", method: "POST", body: { batchId: "b-1" } },
+    { url: "/api/kb/review/paused", method: "PUT", body: { paused: true } },
+  ]);
+});
+
+const HOUR = 3_600_000;
+const tidy = { at: NOW - 2 * HOUR, batchId: "n1", auto: 12, pending: 2, deferred: 0 };
+const link = (id: string): KbReviewItem => ({ id, kind: "link", path: "wiki/a.md", reason: "两段重复", before: "旧", after: "新", batchId: "n1", createdAt: 1 });
+const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+it("opens with last night's result, then the batch row, then each proposal as title, reason, before and after, and only then the buttons", async () => {
+  pages = [indexed("wiki/a.md", "篷布（Tarpaulin）")];
+  await show({ items: [link("l1"), link("l2")], lastRun: tidy, paused: false });
+  expect(status()).toBe("Last tidy 2 hr ago · automatic changes: 12 · to review: 2");
+  const batch = host.querySelector("[data-kb-review-batch]")!;
+  expect(before(host.querySelector("[data-kb-review-status]")!, batch)).toBe(true);
+  expect(before(batch, rows()[0]!)).toBe(true);
+  const text = rows()[0]!.textContent!;
+  expect([text.indexOf("篷布（Tarpaulin） · Add link"), text.indexOf("Reason: 两段重复")].every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1]!))).toBe(true);
+  const [pre, post] = ["[data-kb-review-before]", "[data-kb-review-after]"].map((sel) => rows()[0]!.querySelector(sel)!);
+  expect(text.indexOf("Reason")).toBeLessThan(text.indexOf("Before"));
+  expect(before(pre!, post!)).toBe(true);
+  const accept = [...rows()[0]!.querySelectorAll("button")].find((b) => b.textContent === "Accept")!;
+  expect(before(post!, accept)).toBe(true);
+  const toggle = host.querySelector<HTMLElement>('button[role="switch"]')!;
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  await act(async () => toggle.click());
+  await settle();
+  expect(requests).toEqual([{ url: "/api/kb/review/paused", method: "PUT", body: { paused: true } }]);
+  expect(status()).toBe("Paused");
+});
+
+it("keeps a proposal whose page changed since and says so under it, and names the pages an undo could not restore", async () => {
+  await show({ items: [link("l1")], lastRun: tidy, paused: false });
+  answers["/api/kb/review/l1"] = reply({ code: "conflict" }, 409);
+  await press("Accept", rows()[0]);
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]!.querySelector("[data-kb-review-conflict]")!.textContent).toBe("This page has changed since; the proposal stays here");
+  answers["/api/kb/review/undo"] = reply({ ok: false, conflict: ["wiki/a.md", "wiki/b.md"] });
+  await press("Undo last night's automatic changes");
+  const note = host.querySelector("[data-kb-review-batch] [data-kb-undo-conflict]")!;
+  expect(note.textContent).toContain("wiki/a.md");
+  expect(note.textContent).toContain("wiki/b.md");
+});
+
+it("says in one line why there is nothing to review", async () => {
+  const show = async (next: KbReviewState) => { await act(async () => root.unmount()); root = createRoot(host); await showFirst(next); };
+  await showFirst({ items: [], lastRun: tidy, paused: false });
+  expect(status()).toBe("Nothing to review · last tidy 2 hr ago");
+  await show({ items: [], lastRun: tidy, paused: true });
+  expect(status()).toBe("Tidying is paused");
+  await show({ items: [], lastRun: { ...tidy, error: "model output was not JSON" }, paused: false });
+  expect(status()).toBe("Last tidy failed: model output was not JSON");
+  await show({ items: [], lastRun: null, paused: false });
+  expect(status()).toBe("Nothing to review");
+});
+
+const lines = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => `${prefix}${i + 1}`);
+
+it("shows a rewrite as its changed lines with two lines of context, and a gap between separate changes", async () => {
+  const nine = lines("l", 9);
+  await show({ items: [rewrite("r1", "x", nine.join("\n"), nine.map((l) => (l === "l5" ? "L5" : l)).join("\n"))], lastRun, paused: false });
+  expect(host.querySelector("[data-kb-review-before]")!.textContent).toBe(" l3\n l4\n-l5\n l6\n l7");
+  expect(host.querySelector("[data-kb-review-after]")!.textContent).toBe(" l3\n l4\n+L5\n l6\n l7");
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  const twelve = lines("a", 12);
+  await show({ items: [rewrite("r2", "x", twelve.join("\n"), twelve.map((l) => (l === "a2" ? "A2" : l === "a11" ? "A11" : l)).join("\n"))], lastRun, paused: false });
+  expect(host.querySelector("[data-kb-review-before]")!.textContent).toBe(" a1\n-a2\n a3\n a4\n…\n a9\n a10\n-a11\n a12");
+  expect(host.querySelector("[data-kb-review-after]")!.textContent).toBe(" a1\n+A2\n a3\n a4\n…\n a9\n a10\n+A11\n a12");
+});
+
+it("truncates a long page name beside its kind, names a contradiction's sources by page title, and sizes the sides by its own width", async () => {
+  pages = [indexed("wiki/a.md", "篷布（Tarpaulin）")];
+  await show({ items: [
+    { id: "k1", kind: "link", path: "wiki/a.md", reason: "x", before: "a", after: "b", batchId: "n", createdAt: 1 },
+    { id: "c1", kind: "contradiction", path: "wiki/b.md", reason: "x", before: "", sources: ["wiki/a.md", "raw/b.md"], batchId: "n", createdAt: 1 },
+  ], lastRun, paused: false });
+  const spans = [...rows()[0]!.querySelectorAll<HTMLElement>("div:first-child span")];
+  const name = spans.find((s) => s.textContent === "篷布（Tarpaulin）")!;
+  expect(name.className).toContain("truncate");
+  expect(name.title).toBe("篷布（Tarpaulin）");
+  expect(spans.find((s) => s.textContent?.includes("Add link"))!.className).toContain("shrink-0");
+  const sources = [...host.querySelectorAll<HTMLElement>("[data-kb-review-source]")];
+  expect(sources.map((s) => s.textContent)).toEqual(["篷布（Tarpaulin）", "raw/b.md"]);
+  expect(sources.map((s) => s.title)).toEqual(["wiki/a.md", "raw/b.md"]);
+  expect((host.firstElementChild as HTMLElement).className).toContain("@container");
+});

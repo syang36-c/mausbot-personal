@@ -85,6 +85,13 @@ describe("kb index search", () => {
     expect(first.text.slice(first.start, first.end)).toBe("露营");
   });
 
+  it("searches the visible text, without Markdown marks", () => {
+    const index = indexOf({ "wiki/篷.md": "# 篷布\n\n篷布是**防水**的布。\n" });
+    expect(index.search("防水")[0].snippets[0]).toEqual({ text: "篷布是防水的布。", start: 3, end: 5 });
+    expect(index.search("篷布")[0].snippets[0]).toEqual({ text: "篷布是防水的布。", start: 0, end: 2 });
+    expect(index.search("篷布")[0].title).toBe("篷布");
+  });
+
   it("matches without regard to case and finds nothing for an absent word", () => {
     const index = indexOf({ "wiki/t.md": "Roof tent\n" });
     expect(index.search("ROOF").map((h) => h.path)).toEqual(["wiki/t.md"]);
@@ -97,5 +104,32 @@ describe("kb index search", () => {
     expect(index.search("", { filters: { tags: "户外" } }).map((h) => h.path)).toEqual(["wiki/a.md"]);
     expect(index.search("")).toEqual([]);
   });
+
+  it("shows a table as cells and wiki links as their alias or page name in snippets", () => {
+    const index = indexOf({
+      "wiki/水.md": "# 水\n\n| 指标 | 值 |\n| --- | --- |\n| 硬度 | 50 |\n",
+      "wiki/豆.md": "# 豆\n\n先看[[grinder-choice]]，再看[[water|冲煮用水]]与[[tent#搭法]]。\n",
+    });
+    const table = index.search("硬度")[0].snippets[0].text;
+    expect(table).not.toContain("|");
+    expect(table).toContain("硬度 50");
+    expect(index.search("先看")[0].snippets[0].text).toBe("先看grinder-choice，再看冲煮用水与tent › 搭法。");
+  });
 });
 
+describe("kb index superseded pages", () => {
+  const files = {
+    "wiki/旧.md": "---\ntitle: 旧\nstatus: superseded\nsuperseded_by: wiki/新.md\n---\n天幕\n",
+    "wiki/新.md": "---\ntitle: 新\nstatus: current\n---\n天幕\n",
+    "wiki/无.md": "---\ntitle: 无\n---\n帐篷\n",
+  };
+
+  it("hides them from pages and search unless asked for", () => {
+    const index = indexOf(files);
+    expect(index.pages().map((p) => p.title)).toEqual(["新", "无"]);
+    expect(index.pages({ includeSuperseded: true }).map((p) => p.title).sort()).toEqual(["旧", "新", "无"].sort());
+    expect(index.search("天幕").map((h) => h.title)).toEqual(["新"]);
+    expect(index.search("天幕", { includeSuperseded: true }).map((h) => h.title).sort()).toEqual(["旧", "新"].sort());
+    expect(index.search("", { filters: { title: "旧" } })).toEqual([]);
+  });
+});

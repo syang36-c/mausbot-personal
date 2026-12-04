@@ -954,7 +954,7 @@ export interface BotAssignedSkillsWire {
 export interface WireKbCapture {
   id: string; url?: string; file?: string; title: string; source: "shortcut" | "page" | "extension";
   state: "queued" | "running" | "done" | "failed"; at: number; botId?: string; threadId?: string;
-  added?: number; updated?: number; page?: string; backupError?: string; error?: string;
+  added?: number; updated?: number; page?: string; backupError?: string; error?: string; reason?: "no-steward" | "unfinished" | "error";
 }
 
 export type ServerFrame =

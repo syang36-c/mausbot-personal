@@ -39,7 +39,10 @@ afterEach(() => {
 });
 
 const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
-const show = async () => { await act(async () => root.render(createElement(KbIngest))); await settle(); };
+let opened: Array<[string, string]>;
+const show = async () => { opened = []; await act(async () => root.render(createElement(KbIngest, { active: true, dropped: undefined, onBusy: () => {}, onOpenConversation: (bot, thread) => opened.push([bot, thread]), children: null }))); await settle(); };
+const hidden = (el: Element) => el.closest(".hidden, [hidden]") !== null;
+const toggle = () => host.querySelector<HTMLButtonElement>("[data-kb-failed-toggle]")!;
 const box = () => host.querySelector<HTMLInputElement>("input")!;
 const type = async (text: string) => {
   await act(async () => {
@@ -51,10 +54,11 @@ const type = async (text: string) => {
 };
 const posts = () => requests.filter((r) => r.init?.method === "POST");
 
-it("queues a pasted link, clears the box, and lists only the failed capture with its reason", async () => {
+it("queues a pasted link, clears the box, and folds the failed capture away", async () => {
   captures = [
     { id: "2", title: "b", source: "page", state: "done", at: 2 },
     { id: "1", title: "a", source: "page", state: "failed", error: "引擎没登录", at: 1 },
+    { id: "3", title: "c", source: "page", state: "running", at: 3 },
   ];
   await show();
   await type("https://example.com/a");
@@ -63,8 +67,71 @@ it("queues a pasted link, clears the box, and lists only the failed capture with
   expect(JSON.parse(String(posts()[0]!.init!.body))).toEqual({ url: "https://example.com/a", source: "page" });
   expect(host.textContent).toContain("Queued");
   expect(box().value).toBe("");
-  expect(host.textContent).toContain("引擎没登录");
-  expect(host.querySelectorAll("[data-kb-capture]")).toHaveLength(1);
+  expect(host.textContent).not.toContain("引擎没登录");
+  expect(host.querySelectorAll("[data-kb-capture]")).toHaveLength(2);
+});
+
+it("shows Queued after a submit only while a capture is under way", async () => {
+  captures = [{ id: "1", title: "a", source: "page", state: "failed", at: 1 }];
+  await show();
+  await type("https://example.com/a");
+  expect(host.textContent).not.toContain("Queued");
+  // Running, not queued: a queued row's own label also reads "Queued".
+  captures = [{ id: "1", title: "a", source: "page", state: "running", at: 1 }];
+  await type("https://example.com/b");
+  expect(host.textContent).toContain("Queued");
+});
+
+it("keeps every group on the panel's left edge", async () => {
+  captures = [
+    { id: "1", title: "a", source: "page", state: "running", at: 1 },
+    { id: "2", title: "b", source: "page", state: "failed", at: 2 },
+  ];
+  await show();
+  const cls = (el: Element) => el.getAttribute("class")!.split(" ");
+  expect(cls(host.querySelector("h2")!)).not.toContain("px-2");
+  for (const row of host.querySelectorAll("[data-kb-capture]")) expect(cls(row)).not.toContain("px-2");
+  expect(cls(toggle())).toContain("-mx-2");
+});
+
+it("lists a failure by its reason only, folded until opened, and opens its conversation", async () => {
+  captures = [{ id: "c1", source: "page", at: 1, state: "failed", reason: "unfinished", title: "20261204-eac3c7ca6f6d.md", botId: "b", threadId: "t", error: "没有找到这次收录的提交：**尚未收录。** [原始剪藏](/mnt/c/Users/admin/AppData/Local/a.md)" }];
+  await show();
+  expect(toggle().textContent).toBe("Couldn't add (1)");
+  expect(toggle().getAttribute("aria-expanded")).toBe("false");
+  const row = host.querySelector("[data-kb-capture][data-state=\"failed\"]")!;
+  expect(hidden(row)).toBe(true);
+  await act(async () => toggle().click());
+  expect(toggle().getAttribute("aria-expanded")).toBe("true");
+  expect(hidden(row)).toBe(false);
+  expect(row.textContent).toContain("The bot didn't finish adding this");
+  for (const leak of ["**", "](", "/mnt/", "AppData"]) expect(row.textContent).not.toContain(leak);
+  expect(host.querySelector("a[href*=\"mnt\"]")).toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-kb-capture-open]")!.click());
+  expect(opened).toEqual([["b", "t"]]);
+});
+
+it("gives each other failure its fixed line, and no way to open a conversation that was never made", async () => {
+  captures = [
+    { id: "1", title: "a", source: "page", state: "failed", reason: "error", error: "ENOENT", at: 1 },
+    { id: "2", title: "b", source: "page", state: "failed", reason: "no-steward", error: "x", at: 2 },
+    { id: "3", title: "c", source: "page", state: "failed", error: "x", at: 3 },
+  ];
+  await show();
+  const lines = [...host.querySelectorAll("[data-kb-capture]")].map((row) => row.textContent);
+  expect(lines).toEqual(["aCouldn't add this", "bSet up a knowledge-base bot first", "cCouldn't add this"]);
+  expect(host.querySelector("[data-kb-capture-open]")).toBeNull();
+});
+
+it("lists a capture under way as in progress with its state at the end", async () => {
+  captures = [
+    { id: "1", title: "a", source: "page", state: "running", at: 1 },
+    { id: "2", title: "b", source: "page", state: "queued", at: 2 },
+  ];
+  await show();
+  expect(host.textContent).toContain("In progress");
+  expect([...host.querySelectorAll("[data-kb-capture]")].map((row) => row.textContent)).toEqual(["aAdding…", "bQueued"]);
+  expect(host.querySelector("[data-kb-failed-toggle]")).toBeNull();
 });
 
 it("refreshes the list when a kb.capture frame arrives", async () => {
@@ -81,35 +148,4 @@ it("refuses text that is not a link without a request", async () => {
   await type("随便写的");
   expect(posts()).toHaveLength(0);
   expect(host.textContent).toContain("That's not a link");
-});
-
-it("says why a dropped file was refused and lists nothing new", async () => {
-  const base = fetch as unknown as (input: string, init?: RequestInit) => Promise<Response>;
-  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (input.startsWith("/api/kb/inbox") ? reply({ error: "The file is larger than 30 MiB" }, 413) : base(input, init))));
-  await show();
-  await act(async () => {
-    const drop = new Event("drop", { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, "dataTransfer", { value: { files: [new File([new Uint8Array([1])], "大.pdf")] } });
-    host.firstElementChild!.dispatchEvent(drop);
-  });
-  await settle();
-  expect(host.textContent).toContain("The file is larger than 30 MiB");
-  expect(host.textContent).not.toContain("Queued");
-  expect(host.querySelectorAll("[data-kb-capture]")).toHaveLength(0);
-  expect([...host.querySelectorAll("p")].find((node) => node.textContent === "The file is larger than 30 MiB")!.className).toContain("text-danger");
-});
-
-it("posts a dropped file's bytes to the inbox under its name", async () => {
-  await show();
-  const file = new File([new Uint8Array([1, 2, 3])], "报告.pdf");
-  await act(async () => {
-    const drop = new Event("drop", { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, "dataTransfer", { value: { files: [file] } });
-    host.firstElementChild!.dispatchEvent(drop);
-  });
-  await settle();
-  expect(posts()).toHaveLength(1);
-  expect(posts()[0]!.url).toBe("/api/kb/inbox?name=%E6%8A%A5%E5%91%8A.pdf");
-  expect(new Uint8Array(await (posts()[0]!.init!.body as Blob).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
-  expect(host.textContent).toContain("Queued");
 });

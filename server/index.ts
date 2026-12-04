@@ -565,7 +565,7 @@ import { holdBodyDeadline } from "./body-deadline.ts";
 import { isLinkedId } from "./bot-link/protocol.ts"; import { createNoAiNotice } from "./host/no-ai-notice.ts"; import { PASS, ROUTES, dispatchRoutes } from "./routes/table.ts"; import { createBotLinkHost } from "./host/bot-link-host.ts"; import { createLinkLimits, LINK_ACTION_DENIED, LINK_APP_WRITE_REFUSAL, LINK_COMMANDS_OFF, LINK_ENGINE_REFUSAL, LINK_ROUTE_REFUSAL, linkAppWriteRefused, linkHandOnRefusal, linkRouteRefused } from "./bot-link/far-side.ts"; import { followRoomMentions } from "./host/bot-link-rooms.ts"; import { standInAmong, standInWriteRefusal } from "./host/stand-in-guard.ts"; import { isBotLinkHeldPath, linkSessionRefusal } from "./routes/bot-link.ts"; import { createSecretCards } from "./host/secret-cards.ts"; import { createInternalCredentialRequestRoutes, createSecretCardRoutes } from "./routes/secret-cards.ts"; import { applyIncludedPagesMessage, pagesAccess, pagesNotOffered } from "./pages/access.ts"; import { createPublishedPages } from "./pages/service.ts"; import { createInternalToolRoutes } from "./routes/internal-tools.ts"; import { createHelperSuggestionRoutes } from "./routes/helper-suggestion.ts"; import { createXConnectorRoutes } from "./routes/x-connector.ts"; import { createMoveFreeze, switchAutomationsOff } from "./move-freeze.ts"; import { createMoveFreezeRoutes } from "./routes/move-freeze.ts"; import { createMoveWaits } from "./move-waits.ts"; import { assertBotHere, botMoveRefusal, createBotMoves } from "./bot-moves.ts"; import { arrivalsFile, desktopMainMover, mcpServersHere, staysOnCloud, thisComputerOwner } from "./move-back.ts"; import { createBotMoveRoutes } from "./routes/bot-moves.ts"; import { createTeamMoveIn, moveInRefusal } from "./team-move-in.ts"; import { createConfigReloadRoutes } from "./routes/config-reload.ts";
 import { createHostedSlackRoutes } from "./routes/hosted-slack.ts";
 import { createBotPresetRoutes } from "./routes/bot-presets.ts"; import { createWorkspaceBannerRoutes, workspaceBannerStore, workspaceBannerSummary } from "./routes/workspace-banner.ts";
-import { createKbCaptures } from "./kb-captures.ts"; import { createKbCaptureRun } from "./kb-capture-run.ts"; import { kbGit } from "./kb-git.ts"; import { createKbRoutes } from "./routes/kb.ts"; import { execKbQmd } from "./kb-qmd.ts"; import { createBotMemoryRoutes } from "./routes/bot-memory.ts"; import { createBotLibraryRoutes } from "./routes/bot-library.ts";
+import { createKbCaptures } from "./kb-captures.ts"; import { createKbCaptureRun } from "./kb-capture-run.ts"; import { kbGit } from "./kb-git.ts"; import { createKbRoutes } from "./routes/kb.ts"; import { createKbHeat } from "./kb-heat.ts"; import { createKbIndex, linksIn } from "./kb-index.ts"; import { lintKb } from "./kb-lint.ts"; import { createKbNightly } from "./kb-nightly.ts"; import { createKbReview } from "./kb-review.ts"; import { createKbStore } from "./kb-store.ts"; import { execKbQmd } from "./kb-qmd.ts"; import { createBotMemoryRoutes } from "./routes/bot-memory.ts"; import { createBotLibraryRoutes } from "./routes/bot-library.ts";
 import { createCalendarCallRoutes } from "./routes/calendar-calls.ts";
 import { createBotCreateRoutes } from "./routes/bots-create.ts"; import { privateUntilShared } from "./new-bot-sharing.ts"; import { createShareNotice } from "./host/share-notice.ts"; import { memberDeleteRefusal } from "./host/member-bots.ts";
 import { createTeamOwnerRoutes } from "./routes/team-owners.ts";
@@ -15030,7 +15030,37 @@ const kbCaptures = createKbCaptures({
     git: kbGit(kbRoot(cfg)),
   })(capture),
 });
-ROUTES.push(createKbRoutes({ captures: kbCaptures, root: () => kbRoot(cfg), deepSearch: () => cfg.kb?.deepSearch === true, deep: { run: execKbQmd }, changed: () => broadcast({ kind: "kb.changed" }, { adminOnly: true }), ...kbSteward }));
+const kbHeat = createKbHeat({ file: join(DATA_DIR, "kb-heat.json") });
+// The nightly tidy reads and writes the knowledge base the owner has configured now, so it is reopened when the root moves.
+let kbOpened: { root: string; store: ReturnType<typeof createKbStore>; index: ReturnType<typeof createKbIndex>; review: ReturnType<typeof createKbReview> } | undefined;
+const kbOpen = () => {
+  const root = kbRoot(cfg);
+  if (kbOpened?.root !== root) {
+    const store = createKbStore(root);
+    kbOpened = { root, store, index: createKbIndex(store), review: createKbReview({ file: join(DATA_DIR, "kb-review.json"), store, git: kbGit(root) }) };
+  }
+  return kbOpened;
+};
+const kbNightly = createKbNightly({
+  tidyHour: () => tidyHour(cfg),
+  lint: () => {
+    const { store, index } = kbOpen();
+    const pages = index.pages();
+    const home = store.readDoc("index.md");
+    return lintKb(pages, { indexLinks: home.exists ? linksIn("index.md", home.text, pages) : [], score: kbHeat.score, now: Date.now() });
+  },
+  changedSince: (cursor) => kbOpen().index.pages({ includeSuperseded: true })
+    .map((page) => ({ at: Math.floor(page.mtimeMs), path: page.path }))
+    .sort((a, b) => a.at - b.at || (a.path < b.path ? -1 : 1))
+    .filter((page) => !cursor || page.at > cursor.at || (page.at === cursor.at && page.path > cursor.path)),
+  pagesFor: (paths) => paths.map((path) => kbOpen().store.readDoc(path)).filter((doc) => doc.exists).map(({ path, text, hash }) => ({ path, text, hash })),
+  engine: () => (cfg.kb?.stewardBotId ? sideJobs.text("memory", teamHost.baseBotId(cfg.kb.stewardBotId)) : null),
+  review: { submit: (batchId, proposals) => kbOpen().review.submit(batchId, proposals), paused: () => kbOpen().review.paused() },
+  file: join(DATA_DIR, "kb-nightly.json"),
+  // Without a knowledge base repository there is nothing to tidy; otherwise wait out the steward's own turn.
+  busy: () => !kbOpen().store.ready() || (cfg.kb?.stewardBotId ? botHasActiveTurn(teamHost.baseBotId(cfg.kb.stewardBotId)) : false),
+});
+ROUTES.push(createKbRoutes({ captures: kbCaptures, heat: kbHeat, root: () => kbRoot(cfg), deepSearch: () => cfg.kb?.deepSearch === true, deep: { run: execKbQmd }, review: () => kbOpen().review, lastRun: () => kbNightly.status().lastRun ?? null, changed: () => broadcast({ kind: "kb.changed" }, { adminOnly: true }), ...kbSteward }));
 
 server.listen(PORT, listenHost(server), async () => {
   utilityParentPort?.seal(); companyRuntimeReady(); cloudHealth?.speed.ready(); signInTrace?.recover(); void tailnetShare.start(process.env);
@@ -15047,6 +15077,7 @@ server.listen(PORT, listenHost(server), async () => {
     if (companyShutdown) return;
   }
   kbCaptures.start();
+  kbNightly.start();
   // Only once every registry is initialized and the endpoint listens: earlier dispatch can hit uninitialized bindings.
   moveFreeze.hold(() => { routines!.start(); botWaits.start(); checkBacks.start(); teamBoard.start(); proactive.start(); }, () => { routines!.stop(); botWaits.stop(); checkBacks.stop(); teamBoard.stop(); proactive.stop(); });
   limitClock.start(); burst.recover(); handoffStatus.changed();
@@ -15116,7 +15147,7 @@ const gracefulShutdown = createGracefulShutdown({
       watchdog.stop();
       routines?.close(); void appTriggers.stop(); externalAgentWatches.close(); externalAgentWatchWakeup.close(); void externalAgentsHost.close();
       calendarCalls?.stop(); botWaits.stop(); checkBacks.stop(); teamBoard.stop();
-      memoryUpkeep.stop();
+      memoryUpkeep.stop(); kbNightly.stop();
       cacheKeepWarm.dispose(); warmSummaries.dispose();
       skillReview.stop();
       webhookIngress?.server.close(); webhookIngress?.socketServer?.close();

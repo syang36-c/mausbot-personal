@@ -50,6 +50,10 @@ let statusFailures = 0;
 let docs: Record<string, string> = {};
 let docFails = false;
 let recent: unknown[] = [];
+let indexPages: unknown[] = [];
+let deepSearch = false;
+let searchHits: unknown[] = [];
+let missing: string[] = [];
 let host: HTMLDivElement;
 let root: Root;
 
@@ -62,19 +66,24 @@ beforeEach(() => {
   docs = {};
   docFails = false;
   recent = [];
+  indexPages = [];
+  deepSearch = false;
+  searchHits = [];
+  missing = [];
   storeKb = { kbPath: null, kbOpens: 0 };
   vi.stubGlobal("fetch", vi.fn(async (input: string) => {
     requested.push(input);
     const url = new URL(input, "http://x");
-    if (url.pathname === "/api/kb/status") return statusFailures-- > 0 ? reply({ error: "boom" }, 500) : reply({ ready, pushFailed, deepSearch: false });
+    if (url.pathname === "/api/kb/status") return statusFailures-- > 0 ? reply({ error: "boom" }, 500) : reply({ ready, pushFailed, deepSearch, steward: true });
     if (url.pathname === "/api/kb/tree") {
       const dir = url.searchParams.get("dir");
       return reply({ entries: dir === "wiki" ? [entry("a.md", "file", "wiki")] : dir === "raw" ? [entry("r.pdf", "file", "raw"), entry("assets", "dir", "raw")] : dir === "raw/assets" ? [entry("x.png", "file", "raw/assets")] : [entry("wiki", "dir"), entry("raw", "dir"), entry("index.md", "file")] });
     }
     if (url.pathname === "/api/kb/recent") return reply({ changes: recent });
     if (url.pathname === "/api/kb/doc" && docFails) return reply({ error: "boom" }, 500);
-    if (url.pathname === "/api/kb/doc") return reply({ path: url.searchParams.get("path"), text: docs[url.searchParams.get("path")!] ?? docText, hash: "h", exists: true });
-    if (url.pathname === "/api/kb/pages") return reply({ pages: [] });
+    if (url.pathname === "/api/kb/doc") return reply({ path: url.searchParams.get("path"), text: docs[url.searchParams.get("path")!] ?? docText, hash: "h", exists: !missing.includes(url.searchParams.get("path")!) });
+    if (url.pathname === "/api/kb/search") return reply({ hits: searchHits });
+    if (url.pathname === "/api/kb/pages") return reply({ pages: indexPages });
     return reply({}, 404);
   }));
   host = document.createElement("div");
@@ -113,20 +122,6 @@ it("opens a PDF source beside the page at the page the link names", async () => 
   expect(host.querySelector("iframe")?.getAttribute("src")).toBe("/api/kb/raw?path=raw%2Fr.pdf#page=3");
 });
 
-it("gives a PDF preview the width of the side column and brings the column back on close", async () => {
-  docText = "[第 3 页](../raw/r.pdf#page=3)";
-  await show();
-  await click(rowFor("wiki"));
-  await click(rowFor("a.md"));
-  expect(host.querySelector("aside")).not.toBeNull();
-  await click([...host.querySelectorAll("a")].find((node) => node.textContent === "第 3 页"));
-  expect(host.querySelector("aside")).toBeNull();
-  expect(host.querySelector("iframe")?.parentElement?.className).toContain("flex-1");
-  expect(host.querySelector("section")?.className).toContain("flex-1");
-  await click(host.querySelector<HTMLElement>("[data-kb-preview-close]")!);
-  expect(host.querySelector("aside")).not.toBeNull();
-});
-
 it("says the folder is not set up and asks for no tree", async () => {
   ready = false;
   await show();
@@ -148,6 +143,7 @@ it("fetches the folder, the backup state and the open page again on kb.changed, 
 
 it("opens a PDF or an image original without reading its text, and closes the PDF again", async () => {
   await show();
+  requested = [];
   await click(rowFor("raw"));
   await click(rowFor("r.pdf"));
   expect(host.querySelector("iframe")?.getAttribute("src")).toMatch(/#page=1$/);
@@ -156,18 +152,27 @@ it("opens a PDF or an image original without reading its text, and closes the PD
   await click(rowFor("assets"));
   await click(rowFor("x.png"));
   expect(host.querySelector("img")?.getAttribute("src")).toBe("/api/kb/raw?path=raw%2Fassets%2Fx.png");
-  expect(requested.some((url) => url.startsWith("/api/kb/doc"))).toBe(false);
+  expect(requested.some((url) => url.startsWith("/api/kb/doc") && url.includes("raw%2F"))).toBe(false);
 });
 
 it("shows a failed backup under the tabs, also on the table tab, which gives its room to the table", async () => {
   pushFailed = "push rejected";
   await show();
-  expect(host.textContent).toContain("Backup to GitHub failed");
-  expect(host.textContent).toContain("push rejected");
+  expect(host.textContent).toContain("Saved on this computer; backup to GitHub failed");
   await click(host.querySelector<HTMLElement>('[data-kb-tab="table"]')!);
-  expect(host.textContent).toContain("Backup to GitHub failed");
+  expect(host.textContent).toContain("Saved on this computer; backup to GitHub failed");
   expect(host.querySelector("nav")).toBeNull();
-  expect(host.querySelector("aside")).toBeNull();
+});
+
+it("keeps the backup failure's raw text behind its details toggle", async () => {
+  pushFailed = "fatal: auth";
+  await show();
+  const banner = host.querySelector<HTMLElement>("[data-kb-backup][role=alert]")!;
+  expect(banner.textContent).toContain("Saved on this computer; backup to GitHub failed");
+  const raw = () => [...banner.querySelectorAll<HTMLElement>("*")].find((node) => node.textContent === "fatal: auth" && node.children.length === 0)!;
+  expect(raw().closest(".hidden")).not.toBeNull();
+  await click(banner.querySelector<HTMLElement>("[data-kb-backup-details]")!);
+  expect(raw().closest(".hidden")).toBeNull();
 });
 
 it("shows a failed status with a retry, and opens what the last notification names even after a manual open", async () => {
@@ -190,6 +195,92 @@ it("shows a failed status with a retry, and opens what the last notification nam
   expect(host.textContent).not.toContain("文档B");
 });
 
+const typeSearch = async (text: string) => {
+  const box = host.querySelector<HTMLInputElement>("nav input[type=search]")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, text);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+};
+const hit = { path: "wiki/a.md", title: "篷布", snippets: [{ text: "篷布很大", start: 0, end: 2 }], score: 1 };
+
+it("starts the left column with the search box and keeps a long name on one line", async () => {
+  await show();
+  const nav = host.querySelector("nav")!;
+  expect(nav.querySelector("input, button, select, textarea, a[href]")?.matches("input[type=search]")).toBe(true);
+  const entries = [...nav.querySelectorAll<HTMLElement>("[data-kb-entry]")];
+  expect(entries.length).toBeGreaterThan(0);
+  for (const row of entries) {
+    expect(row.getAttribute("title")).toBe(row.textContent);
+    expect(row.querySelector("span.truncate")?.textContent).toBe(row.textContent);
+    for (const icon of row.querySelectorAll("svg")) expect(icon.getAttribute("class")).toContain("shrink-0");
+  }
+});
+
+it("replaces the tree with the results of a query, and the tree comes back when it is emptied", async () => {
+  searchHits = [hit];
+  deepSearch = true;
+  await show();
+  await typeSearch("篷布");
+  expect(host.querySelectorAll("nav [data-kb-hit]")).toHaveLength(1);
+  expect(host.querySelectorAll("nav [data-kb-entry]")).toHaveLength(0);
+  expect(host.querySelector("nav ul li:first-child [data-kb-deep]")?.textContent).toBe("Search by meaning for “篷布”");
+  await typeSearch("");
+  expect(host.querySelectorAll("[data-kb-hit]")).toHaveLength(0);
+  expect(host.querySelectorAll("[data-kb-entry]").length).toBeGreaterThan(0);
+  searchHits = [];
+  await typeSearch("没有");
+  expect(host.querySelector("nav")?.textContent).toContain("Nothing found");
+});
+
+const doc = () => host.querySelector<HTMLElement>("[data-kb-doc]")!;
+const link = (from: string, ...to: string[]) => ({ path: from, title: from.slice(5, -3).toUpperCase(), props: {}, links: to, deadLinks: [], mtimeMs: 1 });
+
+it("opens with a title first, the page's place and a count of who links to it, and the backlinks last", async () => {
+  indexPages = [link("wiki/a.md"), link("wiki/b.md", "wiki/a.md"), link("wiki/c.md", "wiki/a.md", "wiki/b.md")];
+  docs = { "raw/clips/x.md": "---\ntitle: Tarpaulin\n---\n正文", "raw/clips/20261204-4e.md": "正文", "wiki/a.md": "# 篷布（Tarpaulin）\n正文", "wiki/b.md": "# B\n正文", "wiki/c.md": "# C\n正文" };
+  await openedBy("raw/clips/x.md", 1);
+  expect(doc().firstElementChild?.matches("h1[data-kb-doc-title]")).toBe(true);
+  expect(doc().firstElementChild?.textContent).toBe("Tarpaulin");
+  expect(doc().querySelector("textarea, input[type=search], [data-kb-ingest-input]")).toBeNull();
+  await openedBy("raw/clips/20261204-4e.md", 2);
+  expect(doc().querySelector("[data-kb-doc-title]")?.textContent).toBe("20261204-4e");
+  await openedBy("wiki/a.md", 3);
+  expect([...host.querySelectorAll("h1")].filter((node) => node.textContent === "篷布（Tarpaulin）")).toHaveLength(1);
+  expect(doc().querySelector("[data-kb-doc-meta]")?.textContent).toContain("wiki › a.md");
+  expect(doc().querySelector("[data-kb-linked-from]")?.textContent).toBe("Linked from 2 pages");
+  expect(doc().lastElementChild).toBe(doc().querySelector("[data-kb-backlinks]"));
+  expect(doc().querySelectorAll("[data-kb-backlinks] [data-kb-backlink]")).toHaveLength(2);
+  for (const backlink of doc().querySelectorAll<HTMLElement>("[data-kb-backlink]")) {
+    expect(backlink.classList.contains("truncate")).toBe(true);
+    expect(backlink.getAttribute("title")).toBe(backlink.textContent);
+  }
+  await openedBy("wiki/b.md", 4);
+  expect(doc().querySelector("[data-kb-linked-from]")?.textContent).toBe("Linked from 1 page");
+  await openedBy("wiki/c.md", 5);
+  expect(doc().querySelector("[data-kb-linked-from]")).toBeNull();
+  expect(doc().querySelector("[data-kb-backlinks]")).toBeNull();
+});
+
+it("opens index.md without counting a reading, and says so when it is missing", async () => {
+  await show();
+  expect(requested).toContain("/api/kb/doc?path=index.md");
+  expect(requested.filter((url) => url.includes("path=index.md") && url.includes("view=1"))).toEqual([]);
+  expect(doc().textContent).toContain("露营清单");
+  missing = ["index.md"];
+  await act(async () => emitFrame({ kind: "kb.changed" }));
+  await settle();
+  expect(doc().textContent).toContain("Choose a page from the list");
+});
+
+it("leaves index.md alone when a PDF is what was asked for", async () => {
+  storeKb = { kbPath: "raw/a.pdf", kbOpens: 1 };
+  await show();
+  expect(requested.some((url) => url.includes("path=index.md"))).toBe(false);
+  expect(host.querySelector("iframe")?.getAttribute("src")).toBe("/api/kb/raw?path=raw%2Fa.pdf#page=1");
+});
+
 const openedBy = async (path: string, opens: number) => { storeKb = { kbPath: path, kbOpens: opens }; await show(); };
 const docRequests = () => requested.filter((url) => url.startsWith("/api/kb/doc"));
 
@@ -205,6 +296,7 @@ it("opens a notification's page from the table tab, on the document tab", async 
 it("opens a notification's or a recent change's PDF and image by type, and a page from a source replaces the image", async () => {
   recent = [{ hash: "c1", at: 1, author: "u", subject: "收录", files: [{ status: "A", path: "raw/r.pdf" }] }];
   await show();
+  requested = [];
   await click(host.querySelector<HTMLElement>("[data-kb-change-file]")!);
   expect(host.querySelector("iframe")?.getAttribute("src")).toMatch(/raw%2Fr\.pdf#page=1$/);
   await openedBy("raw/assets/x.png", 1);
@@ -221,13 +313,6 @@ it("opens a PDF from a notification, and an svg as text", async () => {
   await openedBy("raw/x.svg", 2);
   expect(host.querySelector("img")).toBeNull();
   expect(docRequests()).toEqual(["/api/kb/doc?path=raw%2Fx.svg&view=1"]);
-});
-
-it("does not draw an open PDF on the table tab", async () => {
-  await openedBy("raw/r.pdf", 1);
-  expect(host.querySelector("iframe")).toBeTruthy();
-  await click(host.querySelector<HTMLElement>('[data-kb-tab="table"]')!);
-  expect(host.querySelector("iframe")).toBeNull();
 });
 
 it("keeps the open page when showKb comes without a path", async () => {
@@ -253,6 +338,19 @@ it("says so when the open page cannot be read", async () => {
   docFails = true;
   await openedBy("wiki/a.md", 1);
   expect(host.querySelector("section")?.textContent).toContain("Couldn't load the knowledge base");
+});
+
+it("puts the editing toolbar under the title in place of the meta row, and Done editing brings the meta row back", async () => {
+  await openedBy("wiki/a.md", 1);
+  await click(host.querySelector<HTMLElement>("[data-kb-edit]")!);
+  const article = host.querySelector("[data-kb-doc]")!;
+  expect(article.querySelector("[data-kb-doc-meta]")).toBeNull();
+  const bar = article.querySelector("h1[data-kb-doc-title]")!.nextElementSibling!.querySelector("[data-kb-editor-toolbar]")!;
+  expect([...bar.children].map((node) => node.matches("[data-kb-editor-save]") ? "save" : node.matches('[role="radiogroup"]') ? "modes" : node.matches("[data-kb-edit]") ? `done:${node.textContent}` : "other").slice(0, 3)).toEqual(["save", "modes", "done:Done editing"]);
+  expect([...bar.querySelectorAll('[role="radio"]')].map((node) => node.textContent)).toEqual(["Split", "Live preview"]);
+  await click(bar.querySelector<HTMLElement>("[data-kb-edit]")!);
+  expect(article.querySelector("[data-kb-editor-toolbar]")).toBeNull();
+  expect(article.querySelector("[data-kb-doc-meta]")).not.toBeNull();
 });
 
 it("keeps the page and draft of B when the save of A answers after B was opened", async () => {
@@ -297,7 +395,7 @@ const serveRealRoutes = async (files: Record<string, string>) => {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(kb, name), text);
   git("add", "-A");
   git("commit", "-q", "-m", "收录");
-  const routes = [createKbRoutes({ captures: { enqueue: () => ({}) as never, list: () => [] }, root: () => kb, deepSearch: () => false, deep: { run: async () => "[]" }, changed: () => {}, steward: () => undefined, createTask: async () => ({ threadId: "t" }), startTurn: async () => ({}) })];
+  const routes = [createKbRoutes({ captures: { enqueue: () => ({}) as never, list: () => [] }, heat: { opened() {}, confirmed() {}, score: () => 1 }, root: () => kb, deepSearch: () => false, deep: { run: async () => "[]" }, changed: () => {}, steward: () => undefined, createTask: async () => ({ threadId: "t" }), startTurn: async () => ({}), review: () => ({ list: () => [], paused: () => false }) as never, lastRun: () => null })];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (!await dispatchRoutes(routes, { req, res, url, path: url.pathname, method: req.method ?? "GET", auth: { kind: "loopback", scopes: ["admin"] }, json, readBody })) json(res, 404, {});
@@ -318,7 +416,7 @@ const serveRealRoutes = async (files: Record<string, string>) => {
 
 it("reads the real routes' answers", async () => {
   await serveRealRoutes({ "wiki/露营.md": "---\ntitle: 露营清单\n---\n周末去露营。\n", "log.md": "# 日志\n" });
-  expect(await fetchKbStatus()).toEqual({ ready: true, pushFailed: null, deepSearch: false });
+  expect(await fetchKbStatus()).toEqual({ ready: true, pushFailed: null, deepSearch: false, steward: false });
   expect((await fetchKbTree("wiki")).map((item) => item.path)).toEqual(["wiki/露营.md"]);
   expect(await fetchKbDoc("wiki/露营.md", true)).toMatchObject({ path: "wiki/露营.md", exists: true });
   expect((await fetchKbPages())[0]).toMatchObject({ path: "wiki/露营.md", title: "露营清单" });
@@ -335,6 +433,56 @@ it("draws the table tab from the pages and opens a row's page", async () => {
   expect(host.querySelector('[data-kb-row="wiki/a.md"]')?.textContent).toContain("web");
   await click(host.querySelector<HTMLElement>('[data-kb-row="wiki/a.md"]')!);
   expect(host.textContent).toContain("露营清单");
+});
+
+it("keeps the table's filter and rows across a trip to the document tab, with no search or ask box inside it", async () => {
+  const pages = [
+    { path: "wiki/a.md", title: "A", props: { platform: "web" }, links: [], deadLinks: [], mtimeMs: 1 },
+    { path: "wiki/b.md", title: "B", props: { platform: "小红书" }, links: [], deadLinks: [], mtimeMs: 1 },
+  ];
+  const base = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (input === "/api/kb/pages" ? reply({ pages }) : base(input, init))));
+  await show();
+  await click(host.querySelector<HTMLElement>('[data-kb-tab="table"]')!);
+  const table = host.querySelector<HTMLElement>("[data-kb-table]")!;
+  expect(table.querySelector("textarea, input[type=\"search\"]")).toBeNull();
+  expect(host.querySelectorAll('select[aria-label="Filter by"]')).toHaveLength(1);
+  const filter = () => host.querySelector<HTMLSelectElement>('select[aria-label="Filter by"]')!;
+  await act(async () => { filter().value = "platform"; filter().dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => { const input = host.querySelector<HTMLInputElement>('input[aria-label="Value"]')!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "小红书"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const paths = () => [...table.querySelectorAll("[data-kb-row]")].map((row) => row.getAttribute("data-kb-row"));
+  expect(paths()).toEqual(["wiki/b.md"]);
+  await click(host.querySelector<HTMLElement>('[data-kb-tab="doc"]')!);
+  const scroll = table.querySelector("[data-kb-table-scroll]");
+  expect(scroll).not.toBeNull();
+  expect(table.closest(".hidden")).not.toBeNull();
+  await click(host.querySelector<HTMLElement>('[data-kb-tab="table"]')!);
+  expect(table.closest(".hidden")).toBeNull();
+  expect(host.querySelector("[data-kb-table-scroll]")).toBe(scroll);
+  expect(scroll!.closest(".hidden")).toBeNull();
+  expect(paths()).toEqual(["wiki/b.md"]);
+  expect(filter().value).toBe("platform");
+});
+
+it("makes each graph node a keyboard link named by its page, opened with Enter", async () => {
+  const pages = [
+    { path: "wiki/a.md", title: "露营", props: {}, links: ["wiki/b.md"], deadLinks: [], mtimeMs: 1 },
+    { path: "wiki/b.md", title: "装备", props: {}, links: [], deadLinks: [], mtimeMs: 1 },
+  ];
+  const base = vi.mocked(fetch).getMockImplementation()!;
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (input === "/api/kb/pages" ? reply({ pages }) : base(input, init))));
+  const measure = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ width: 800, height: 600, x: 0, y: 0, top: 0, left: 0, right: 800, bottom: 600, toJSON: () => ({}) });
+  await show();
+  await click(host.querySelector<HTMLElement>('[data-kb-tab="graph"]')!);
+  const node = host.querySelector<SVGElement>('[data-kb-node="wiki/b.md"]')!;
+  expect([node.getAttribute("role"), node.getAttribute("tabindex"), node.getAttribute("aria-label")]).toEqual(["link", "0", "装备"]);
+  expect(node.querySelector("text")!.getAttribute("class")).toContain("text-[12px]");
+  expect(host.querySelector("[data-kb-graph]")!.getAttribute("class")).not.toContain("max-w-");
+  await act(async () => { node.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await settle();
+  expect(host.querySelector('[data-kb-tab="doc"]')!.getAttribute("aria-pressed")).toBe("true");
+  expect(requested).toContain("/api/kb/doc?path=wiki%2Fb.md&view=1");
+  measure.mockRestore();
 });
 
 it("keeps the body shown and previews the new text after saving through the real routes", async () => {

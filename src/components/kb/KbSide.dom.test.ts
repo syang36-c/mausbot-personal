@@ -12,13 +12,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { json, readBody } from "../../../server/harness/http.ts";
 import { createKbRoutes } from "../../../server/routes/kb.ts";
 import { dispatchRoutes } from "../../../server/routes/table.ts";
-import { fetchKbRecent, type KbPage } from "@/lib/kb";
-import { backlinks } from "@/lib/kb-pages";
+import { fetchKbRecent } from "@/lib/kb";
+import { relativeTime } from "@/lib/memory";
 import { KbSide } from "./KbSide";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const page = (path: string, title: string, links: string[] = []): KbPage => ({ path, title, props: {}, links, deadLinks: [], mtimeMs: 1 });
-const pages = [page("wiki/a.md", "A"), page("wiki/b.md", "装备", ["wiki/a.md"]), page("wiki/c.md", "安全", ["wiki/a.md"]), page("wiki/d.md", "其他", ["wiki/b.md"])];
 const onOpen = vi.fn();
 let host: HTMLDivElement;
 let root: Root;
@@ -41,20 +39,11 @@ afterEach(async () => {
 });
 
 const settle = () => act(async () => { for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
-const show = async (props: { path?: string | null } = {}) => {
-  await act(async () => root.render(createElement(KbSide, { pages, path: "wiki/a.md", onOpen, version: 0, ...props })));
+type Titled = { path: string; title: string };
+const show = async (pages: Titled[] = [], version = 0) => {
+  await act(async () => root.render(createElement(KbSide, { pages: pages.map((page) => ({ ...page, props: {}, links: [], deadLinks: [], mtimeMs: 0 })), onOpen, version })));
   await settle();
 };
-
-it("lists the pages that link to a page by title, and opens one", async () => {
-  expect(backlinks(pages, "wiki/a.md").map((p) => p.title)).toEqual(["安全", "装备"]);
-  expect(backlinks(pages, "wiki/none.md")).toEqual([]);
-  await show();
-  const rows = [...host.querySelectorAll<HTMLElement>("[data-kb-backlink]")];
-  expect(rows.map((row) => row.textContent)).toEqual(["安全", "装备"]);
-  await act(async () => rows[1]!.click());
-  expect(onOpen).toHaveBeenCalledWith("wiki/b.md");
-});
 
 it("keeps the old ingests while a new version is fetched, then replaces them; no backup notice here", async () => {
   const changes = (hash: string, subject: string) => new Response(JSON.stringify({ changes: [{ hash, subject, author: "kb-ai", at: 1, files: [] }] }), { status: 200, headers: { "content-type": "application/json" } });
@@ -67,10 +56,9 @@ it("keeps the old ingests while a new version is fetched, then replaces them; no
     await gate;
     return changes("2", "新收录");
   }));
-  const render = async (version: number) => { await act(async () => root.render(createElement(KbSide, { pages, path: "wiki/a.md", onOpen, version }))); await settle(); };
-  await render(0);
+  await show([], 0);
   expect(host.textContent).toContain("旧收录");
-  await render(1);
+  await show([], 1);
   expect(calls).toBe(2);
   expect(host.textContent).toContain("旧收录");
   release();
@@ -95,7 +83,7 @@ it("lists the latest ingests of a history with an edit and its revert, with the 
   git("add", "-A");
   git("commit", "-q", "-m", "改一处");
   git("revert", "--no-edit", "HEAD");
-  const routes = [createKbRoutes({ captures: { enqueue: () => ({}) as never, list: () => [] }, root: () => kb, deepSearch: () => false, deep: { run: async () => "[]" }, changed: () => {}, steward: () => undefined, createTask: async () => ({ threadId: "t" }), startTurn: async () => ({}) })];
+  const routes = [createKbRoutes({ captures: { enqueue: () => ({}) as never, list: () => [] }, heat: { opened() {}, confirmed() {}, score: () => 1 }, root: () => kb, deepSearch: () => false, deep: { run: async () => "[]" }, changed: () => {}, steward: () => undefined, createTask: async () => ({ threadId: "t" }), startTurn: async () => ({}), review: () => ({ list: () => [], paused: () => false }) as never, lastRun: () => null })];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (!await dispatchRoutes(routes, { req, res, url, path: url.pathname, method: req.method ?? "GET", auth: { kind: "loopback", scopes: ["admin"] }, json, readBody })) json(res, 404, {});
@@ -111,12 +99,47 @@ it("lists the latest ingests of a history with an edit and its revert, with the 
     }).on("error", reject).end();
   }));
   const [change] = await fetchKbRecent();
-  await show({ path: null });
+  await show();
   const rows = host.querySelectorAll("[data-kb-change]");
   expect(rows).toHaveLength(1);
   expect(rows[0]!.textContent).toContain("kb-ai");
   expect(rows[0]!.textContent).toContain("收录露营");
-  expect(rows[0]!.querySelector("[data-kb-change-at]")?.textContent).toBe(new Date(change!.at).toLocaleString());
+  const time = rows[0]!.querySelector("[data-kb-change-at]")!;
+  expect(time.textContent).toBe(relativeTime(change!.at));
+  expect(time.getAttribute("title")).toBe(new Date(change!.at).toLocaleString());
   await act(async () => [...rows[0]!.querySelectorAll<HTMLElement>("[data-kb-change-file]")].find((node) => node.textContent === "wiki/露营.md")!.click());
   expect(onOpen).toHaveBeenCalledWith("wiki/露营.md");
+});
+
+const stubRecent = (files: string[]) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+  changes: [{ hash: "1", subject: "收录", author: "kb-ai", at: 1, files: files.map((entry) => ({ status: entry.slice(0, 1), path: entry.slice(2) })) }],
+}), { status: 200, headers: { "content-type": "application/json" } })));
+const visibleFiles = () => [...host.querySelectorAll<HTMLElement>("[data-kb-change-file]")].filter((node) => !node.closest("[hidden], .hidden"));
+
+it("lists only the wiki page titles of an ingest and folds the other files behind a count", async () => {
+  stubRecent(["M index.md", "M log.md", "A raw/assets/a.webp", "A wiki/Tarpaulin.md", "A raw/clips/c.md"]);
+  await show([{ path: "wiki/Tarpaulin.md", title: "篷布（Tarpaulin）" }]);
+  const file = host.querySelector("[data-kb-change-file]")!;
+  expect(file.classList.contains("truncate")).toBe(true);
+  expect(file.getAttribute("title")).toBe("篷布（Tarpaulin）");
+  for (const node of [host.querySelector("[data-kb-change]")!, host.querySelector("h2")!]) expect(node.classList.contains("px-2")).toBe(false);
+  expect(visibleFiles().map((node) => node.textContent)).toEqual(["篷布（Tarpaulin）"]);
+  const more = host.querySelector("[data-kb-change-more]")!;
+  expect(more.textContent).toBe("4 more files");
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => (more as HTMLElement).click());
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  expect(visibleFiles()).toHaveLength(5);
+  await act(async () => visibleFiles().find((node) => node.textContent === "raw/assets/a.webp")!.click());
+  expect(onOpen).toHaveBeenCalledWith("raw/assets/a.webp");
+});
+
+it("says '1 more file' for a single folded file and shows no fold when every file is a wiki page", async () => {
+  stubRecent(["M log.md", "A wiki/a.md"]);
+  await show();
+  expect(host.querySelector("[data-kb-change-more]")!.textContent).toBe("1 more file");
+  expect(visibleFiles().map((node) => node.textContent)).toEqual(["wiki/a.md"]);
+  stubRecent(["A wiki/a.md"]);
+  await show([], 1);
+  expect(host.querySelector("[data-kb-change-more]")).toBeNull();
 });

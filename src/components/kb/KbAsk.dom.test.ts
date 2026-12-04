@@ -134,3 +134,28 @@ it("says a steward is needed and does not poll", async () => {
   expect(host.textContent).toContain("Set up a knowledge-base bot first");
   expect(requests.some((r) => r.url.includes("/job"))).toBe(false);
 });
+
+const fill = async (question: string) => act(async () => {
+  const box = host.querySelector("textarea")!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, question);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+it("says what can be asked while idle, and that a bot is needed when there is no steward", async () => {
+  await act(async () => root.render(createElement(KbAsk, { pages: [], onOpen, onOpenConversation })));
+  expect(host.textContent).toContain("Ask about anything in the knowledge base; answers cite their sources.");
+  await act(async () => root.render(createElement(KbAsk, { pages: [], onOpen, onOpenConversation, noSteward: true })));
+  expect(host.textContent).toContain("Set up a knowledge-base bot first");
+  expect(host.textContent).not.toContain("Ask about anything");
+  await fill("问题");
+  expect(button("[data-kb-ask]")!.hasAttribute("disabled")).toBe(true);
+  await act(async () => button("[data-kb-ask]")!.click());
+  expect(requests.some((r) => r.url === "/api/kb/ask")).toBe(false);
+});
+
+it("focuses the question box when it becomes active", async () => {
+  await act(async () => root.render(createElement(KbAsk, { pages: [], onOpen, onOpenConversation, active: false })));
+  expect(document.activeElement).not.toBe(host.querySelector("textarea"));
+  await act(async () => root.render(createElement(KbAsk, { pages: [], onOpen, onOpenConversation, active: true })));
+  expect(document.activeElement).toBe(host.querySelector("textarea"));
+});

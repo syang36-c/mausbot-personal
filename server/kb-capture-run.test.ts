@@ -85,21 +85,26 @@ describe("one capture through the steward", () => {
     expect(t.startTurn.mock.calls[0][2].threadId).toBe("t9");
   });
 
-  const failures: Array<[string, Parameters<typeof setup>[0], string]> = [
-    ["no steward", { steward: undefined }, "还没有设置知识库管家"],
-    ["task creation rejects", { createTask: new Error("no task") }, "no task"],
-    ["dispatch rejects", { reject: new Error("no dispatch") }, "no dispatch"],
-    ["dispatch error callback, then a settle", { settle: (o) => { o.onDispatchError("blocked"); o.onSettled({ ok: true, text: "" }); } }, "blocked"],
-    ["failed turn", { settle: (o) => { o.onSettled({ ok: false, text: "boom" }); } }, "boom"],
-    ["failed turn without text", { settle: (o) => { o.onSettled({ ok: false, text: "" }); } }, "管家没有完成这次收录"],
-    ["stalled turn", { settle: (o) => { o.onSettled({ ok: true, stalled: true, text: "" }); } }, "管家没有完成这次收录"],
-    ["finished without a commit", { settle: (o) => { o.onSettled({ ok: true, text: "" }); } }, "没有找到这次收录的提交"],
-    ["finished without a commit, saying why", { settle: (o) => { o.onSettled({ ok: true, text: "微信显示“环境异常”，请先去验证。" }); } }, "没有找到这次收录的提交：微信显示“环境异常”，请先去验证。"],
+  it("keeps the original text of a task creation error", async () => {
+    const t = setup({ createTask: new Error("ENOENT: open '/mnt/c/example/task.json'") });
+    expect(await t.run(capture())).toMatchObject({ ok: false, reason: "error", error: "ENOENT: open '/mnt/c/example/task.json'" });
+  });
+
+  const failures: Array<[string, Parameters<typeof setup>[0], string, string]> = [
+    ["no steward", { steward: undefined }, "还没有设置知识库管家", "no-steward"],
+    ["task creation rejects", { createTask: new Error("no task") }, "no task", "error"],
+    ["dispatch rejects", { reject: new Error("no dispatch") }, "no dispatch", "error"],
+    ["dispatch error callback, then a settle", { settle: (o) => { o.onDispatchError("blocked"); o.onSettled({ ok: true, text: "" }); } }, "blocked", "error"],
+    ["failed turn", { settle: (o) => { o.onSettled({ ok: false, text: "boom" }); } }, "boom", "unfinished"],
+    ["failed turn without text", { settle: (o) => { o.onSettled({ ok: false, text: "" }); } }, "管家没有完成这次收录", "unfinished"],
+    ["stalled turn", { settle: (o) => { o.onSettled({ ok: true, stalled: true, text: "" }); } }, "管家没有完成这次收录", "unfinished"],
+    ["finished without a commit", { settle: (o) => { o.onSettled({ ok: true, text: "" }); } }, "没有找到这次收录的提交", "unfinished"],
+    ["finished without a commit, saying why", { settle: (o) => { o.onSettled({ ok: true, text: "微信显示“环境异常”，请先去验证。" }); } }, "没有找到这次收录的提交：微信显示“环境异常”，请先去验证。", "unfinished"],
   ];
-  it.each(failures)("fails once with the reason: %s", async (_name, opts, error) => {
+  it.each(failures)("fails once with the reason: %s", async (_name, opts, error, reason) => {
     const t = setup(opts);
     const out = await t.run(capture());
-    expect(out).toMatchObject({ ok: false, error });
+    expect(out).toMatchObject({ ok: false, error, reason });
     expect(t.startTurn.mock.calls.length).toBeLessThanOrEqual(1);
   });
 });

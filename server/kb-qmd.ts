@@ -78,11 +78,11 @@ export function createKbDeepSearch({ run, root, timeoutMs = KB_DEEP_MAX_MS }: { 
       reindexing = loop().finally(() => { reindexing = undefined; });
       return reindexing;
     },
-    /** Pages kept by `filters`, in qmd's order; `includeSuperseded` is not used until pages can be superseded. */
-    async search(q: string, { filters = {} }: { filters?: Record<string, string>; includeSuperseded?: boolean } = {}): Promise<KbHit[]> {
+    /** Pages kept by `filters`, in qmd's order; superseded pages only with `includeSuperseded`. */
+    async search(q: string, { filters = {}, includeSuperseded }: { filters?: Record<string, string>; includeSuperseded?: boolean } = {}): Promise<KbHit[]> {
       // Reads the index as it stands: qmd answers while an update runs, a changed page counting once it is embedded.
       const paths = await queryKbQmd({ run, root, q, timeoutMs });
-      const kept = new Map((Object.keys(filters).length ? index.search("", { filters }) : index.pages().map((page) => ({ path: page.path, title: page.title }))).map((page) => [page.path, page.title]));
+      const kept = new Map((Object.keys(filters).length ? index.search("", { filters, includeSuperseded }) : index.pages({ includeSuperseded }).map((page) => ({ path: page.path, title: page.title }))).map((page) => [page.path, page.title]));
       return paths.flatMap((path, rank) => (kept.has(path) ? [{ path, title: kept.get(path)!, snippets: [], score: paths.length - rank }] : []));
     },
   };

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { syntaxTree } from "@codemirror/language";
 import { EditorView } from "codemirror";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -34,13 +35,14 @@ afterEach(() => {
 });
 
 const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
-const open = async (path = "wiki/a.md") => {
-  await act(async () => root.render(createElement(KbEditor, { path, doc: { path, text: "旧", hash: "h1", exists: true }, pages: [], onSaved })));
+const open = async (path = "wiki/a.md", text = "旧") => {
+  await act(async () => root.render(createElement(KbEditor, { path, doc: { path, text, hash: "h1", exists: true }, pages: [], onSaved, onDone: () => {}, onDropFiles: () => {} })));
   await settle();
 };
 const view = () => EditorView.findFromDOM(host.querySelector<HTMLElement>(".cm-editor")!)!;
 const write = async (text: string) => { await act(async () => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: text } })); };
 const click = async (selector: string) => { await act(async () => host.querySelector<HTMLElement>(selector)!.click()); await settle(); };
+const radio = (label: string) => [...host.querySelectorAll<HTMLElement>('[role="radio"]')].find((node) => node.textContent === label)!;
 const buttonNamed = (label: string) => [...host.querySelectorAll("button")].find((node) => node.textContent === label)!;
 const puts = () => requests.filter((r) => r.init?.method === "PUT").map((r) => JSON.parse(String(r.init!.body)));
 const doc = (text: string, hash: string) => reply({ path: "wiki/a.md", text, hash, exists: true });
@@ -140,4 +142,91 @@ it.each([["pasted", "paste", "clipboardData"], ["dropped", "drop", "dataTransfer
   await settle();
   expect(requests.map((r) => new URL(r.url, "http://x").pathname)).toEqual(["/api/kb/assets"]);
   expect(view().state.doc.toString()).toContain("![](../../raw/assets/x.png)");
+});
+
+it("live preview hides the markup off the cursor line, styles it, and shows it again under the cursor; the choice is remembered", async () => {
+  localStorage.removeItem("kb.editorMode");
+  await open();
+  await write("# 标题\n## 小节\n**粗体** *斜体* `码` [链接](https://x.com)");
+  await act(async () => radio("Live preview").click());
+  expect(host.querySelector("[data-kb-editor-preview]")).toBeNull();
+  expect(localStorage.getItem("kb.editorMode")).toBe("live");
+  const at = (pos: number) => act(async () => view().dispatch({ selection: { anchor: pos } }));
+  await at(0);
+  const text = () => host.querySelector(".cm-content")!.textContent;
+  expect(text()).toContain("# 标题");
+  expect(text()).not.toContain("**");
+  expect(text()).not.toContain("https://x.com");
+  for (const cls of ["cm-live-h2", "cm-live-strong", "cm-live-em", "cm-live-code", "cm-live-link"]) expect(host.querySelector(`.${cls}`), cls).not.toBeNull();
+  await at(view().state.doc.length);
+  expect(text()).toContain("**粗体**");
+  expect(text()).not.toContain("# 标题");
+  expect(host.querySelector(".cm-live-h1")).not.toBeNull();
+  await act(async () => radio("Split").click());
+  expect(host.querySelector("[data-kb-editor-preview]")).not.toBeNull();
+  expect(text()).toContain("**粗体**");
+});
+
+it("switching between split and live keeps the same editor, the cursor and the draft", async () => {
+  localStorage.removeItem("kb.editorMode");
+  await open();
+  await write("甲乙丙");
+  await act(async () => view().dispatch({ selection: { anchor: 2 } }));
+  await act(async () => view().dispatch({ changes: { from: 2, insert: "丁" }, selection: { anchor: 3 } }));
+  const same = view();
+  await act(async () => radio("Live preview").click());
+  expect(view()).toBe(same);
+  expect(same.state.selection.main.head).toBe(3);
+  expect(same.state.doc.toString()).toBe("甲乙丁丙");
+  expect(localStorage.getItem("kb.editorMode")).toBe("live");
+  expect(host.querySelector("[data-kb-editor-preview]")).toBeNull();
+  await act(async () => radio("Split").click());
+  expect(view()).toBe(same);
+  expect(same.state.selection.main.head).toBe(3);
+  expect(host.querySelector("[data-kb-editor-preview]")).not.toBeNull();
+});
+
+const save = () => host.querySelector<HTMLButtonElement>("[data-kb-editor-save]")!;
+const mono = () => view().dom.parentElement!.classList.contains("font-mono");
+
+it("splits the source from a preview that repeats no title and cannot confirm, with a primary Save", async () => {
+  localStorage.setItem("kb.editorMode", "split");
+  await open("wiki/a.md", "---\ntype: 笔记\n---\n# 甲\n正文");
+  const preview = host.querySelector("[data-kb-editor-preview]")!;
+  expect(preview.querySelector("h1")).toBeNull();
+  expect(preview.querySelector("[data-kb-confirm]")).toBeNull();
+  expect(preview.querySelector("[data-kb-props-toggle]")).not.toBeNull();
+  expect(preview.textContent).toContain("正文");
+  expect([...save().classList]).toEqual(expect.arrayContaining(["ui-button", "ui-button-sm", "ui-button-primary"]));
+  expect(save().disabled).toBe(true);
+  expect(mono()).toBe(true);
+  const names: string[] = [];
+  syntaxTree(view().state).iterate({ enter: (node) => { names.push(node.name); } });
+  expect(names).toContain("Frontmatter");
+  expect(names).not.toContain("SetextHeading2");
+});
+
+it("says Saving… and disables Save while the request is out, then Save again", async () => {
+  localStorage.setItem("kb.editorMode", "split");
+  let release!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { release = resolve; });
+  vi.stubGlobal("fetch", vi.fn(() => pending));
+  await open();
+  await write("乙");
+  await act(async () => save().click());
+  expect(save().textContent).toBe("Saving…");
+  expect(save().disabled).toBe(true);
+  release(doc("乙", "h2"));
+  await settle();
+  expect(save().textContent).toBe("Save");
+});
+
+it("uses the monospace face for the source in split only", async () => {
+  localStorage.setItem("kb.editorMode", "split");
+  await open();
+  expect(mono()).toBe(true);
+  await act(async () => radio("Live preview").click());
+  expect(mono()).toBe(false);
+  await act(async () => radio("Split").click());
+  expect(mono()).toBe(true);
 });

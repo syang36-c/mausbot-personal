@@ -1,3 +1,4 @@
+import type { KbReviewState } from "../../shared/kb-review";
 import type { WireKbCapture } from "../../shared/wire";
 import { api } from "@/state/api";
 
@@ -14,7 +15,7 @@ export type KbPage = {
 };
 export type KbHit = { path: string; title: string; snippets: { text: string; start: number; end: number }[]; score: number };
 export type KbChange = { hash: string; at: number; author: string; subject: string; files: { status: string; path: string }[] };
-export type KbStatus = { ready: boolean; pushFailed: string | null; deepSearch: boolean };
+export type KbStatus = { ready: boolean; pushFailed: string | null; deepSearch: boolean; steward: boolean };
 export type KbCaptureSource = "shortcut" | "page" | "extension";
 
 const route = (path: string, query: Record<string, string | undefined> = {}) => {
@@ -32,6 +33,7 @@ export const fetchKbTree = async (dir = ""): Promise<KbEntry[]> => (await api<{ 
 export const fetchKbDoc = (path: string, view = false): Promise<KbDoc> => api(route("/doc", { path, view: view ? "1" : undefined }));
 export const saveKbDoc = (path: string, text: string, expectedHash?: string): Promise<KbDoc> =>
   api(route("/doc"), { method: "PUT", body: JSON.stringify({ path, text, expectedHash }) });
+export const confirmKb = (path: string): Promise<{ path: string }> => api(route("/confirm"), { method: "POST", body: JSON.stringify({ path }) });
 export const fetchKbPages = async (): Promise<KbPage[]> => (await api<{ pages: KbPage[] }>(route("/pages"))).pages;
 export const searchKb = async (q: string, filters: Record<string, string> = {}, mode?: "deep"): Promise<KbHit[]> =>
   (await api<{ hits: KbHit[] }>(route("/search", { q, mode, ...filters }))).hits;
@@ -42,5 +44,11 @@ export const postKbCapture = (capture: { url?: string; title?: string; source?: 
   api(route("/captures"), { method: "POST", body: JSON.stringify(capture) });
 export const fetchKbCaptures = async (): Promise<WireKbCapture[]> => (await api<{ captures: WireKbCapture[] }>(route("/captures"))).captures;
 export const kbRawUrl =(path: string) => route("/raw", { path });
-export const askKb = (question: string): Promise<{ botId: string; threadId: string; since: number }> =>
+export const fetchKbReview = (): Promise<KbReviewState> => api(route("/review"));
+export const decideKbReview = (id: string, decision: "accept" | "reject") =>
+  api(route(`/review/${encodeURIComponent(id)}`), { method: "POST", body: JSON.stringify({ decision }) });
+export const acceptKbMechanical = () => api(route("/review/accept-mechanical"), { method: "POST" });
+export const undoKbBatch = (batchId: string) => api<{ ok: true } | { ok: false; conflict: string[] }>(route("/review/undo"), { method: "POST", body: JSON.stringify({ batchId }) });
+export const setKbPaused = (paused: boolean) => api(route("/review/paused"), { method: "PUT", body: JSON.stringify({ paused }) });
+export const askKb =(question: string): Promise<{ botId: string; threadId: string; since: number }> =>
   api(route("/ask"), { method: "POST", body: JSON.stringify({ question }) });

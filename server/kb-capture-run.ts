@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { HostTurnResult } from "./coordinator.ts";
-import type { KbCapture, KbCaptureOutcome } from "./kb-captures.ts";
+import type { KbCapture, KbCaptureFailure, KbCaptureOutcome } from "./kb-captures.ts";
 
 const NOT_FINISHED = "管家没有完成这次收录";
 
@@ -54,35 +54,35 @@ export function createKbCaptureRun(deps: KbCaptureRunDeps): (capture: KbCapture)
   }
 
   return async (capture) => {
-    const fail = (error: string, botId = capture.botId, threadId = capture.threadId): KbCaptureOutcome => ({ ok: false, error, ...(botId ? { botId } : {}), ...(threadId ? { threadId } : {}) });
+    const fail = (reason: KbCaptureFailure, error: string, botId = capture.botId, threadId = capture.threadId): KbCaptureOutcome => ({ ok: false, reason, error, ...(botId ? { botId } : {}), ...(threadId ? { threadId } : {}) });
     try {
       const earlier = await find(capture.id);
       if (earlier) return await done(capture.botId ?? "", capture.threadId ?? "", earlier);
       let botId = capture.botId, threadId = capture.threadId;
       if (!botId || !threadId) {
         botId = deps.steward();
-        if (!botId) return fail("还没有设置知识库管家");
+        if (!botId) return fail("no-steward", "还没有设置知识库管家");
         threadId = (await deps.createTask(botId, capture.title)).threadId;
         deps.bindTarget(capture.id, botId, threadId);
       }
       const target = { botId, threadId };
       // Whichever of the two callbacks or the rejected dispatch comes first decides; the rest are ignored.
-      const turn = await new Promise<{ ok: true; text: string } | { ok: false; error: string }>((resolve) => {
+      const turn = await new Promise<{ ok: true; text: string } | { ok: false; reason: KbCaptureFailure; error: string }>((resolve) => {
         deps.startTurn(botId, `把这个收录到知识库：${capture.url ?? capture.file}\n收录编号：${capture.id}。提交说明的最后一行写 capture: ${capture.id}`, {
           threadId: target.threadId,
           unattended: true,
-          onSettled: (result) => { resolve(result.ok && !result.stalled ? { ok: true, text: result.text } : { ok: false, error: result.text || NOT_FINISHED }); },
-          onDispatchError: (message) => { resolve({ ok: false, error: message || NOT_FINISHED }); },
-        }).catch((e: unknown) => { resolve({ ok: false, error: e instanceof Error ? e.message : String(e) }); });
+          onSettled: (result) => { resolve(result.ok && !result.stalled ? { ok: true, text: result.text } : { ok: false, reason: "unfinished", error: result.text || NOT_FINISHED }); },
+          onDispatchError: (message) => { resolve({ ok: false, reason: "error", error: message || NOT_FINISHED }); },
+        }).catch((e: unknown) => { resolve({ ok: false, reason: "error", error: e instanceof Error ? e.message : String(e) }); });
       });
-      if (!turn.ok) return fail(turn.error, target.botId, target.threadId);
+      if (!turn.ok) return fail(turn.reason, turn.error, target.botId, target.threadId);
       const found = await find(capture.id);
       if (found) return await done(target.botId, target.threadId, found);
       // The steward stopped short (a sign-in, a check it wants done): its own words say what to do next.
       const said = Array.from(turn.text.trim()).slice(0, 300).join("");
-      return fail(said ? `没有找到这次收录的提交：${said}` : "没有找到这次收录的提交", target.botId, target.threadId);
+      return fail("unfinished", said ? `没有找到这次收录的提交：${said}` : "没有找到这次收录的提交", target.botId, target.threadId);
     } catch (e) {
-      return fail(e instanceof Error ? e.message : String(e));
+      return fail("error", e instanceof Error ? e.message : String(e));
     }
   };
 }

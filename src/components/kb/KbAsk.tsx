@@ -12,12 +12,14 @@ type Asked = { botId: string; threadId: string };
 type Phase = { kind: "idle" } | { kind: "waiting" } | { kind: "answer"; text: string } | { kind: "unfinished" } | { kind: "noSteward" };
 
 /** Asks the steward in a new task and follows its job until the turn ends; the answer is drawn like a page, its sources as links. */
-export function KbAsk({ pages, onOpen, onOpenConversation }: { pages: readonly KbPage[]; onOpen: (target: KbTarget) => void; onOpenConversation: (botId: string, threadId: string) => void }) {
+export function KbAsk({ pages, onOpen, onOpenConversation, noSteward = false, active = false }: { pages: readonly KbPage[]; onOpen: (target: KbTarget) => void; onOpenConversation: (botId: string, threadId: string) => void; noSteward?: boolean; active?: boolean }) {
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState<Asked | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [saveBack, setSaveBack] = useState<{ kind: "idle" | "sending" | "sent" } | { kind: "failed"; message: string }>({ kind: "idle" });
   const run = useRef(0);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (active) box.current?.focus(); }, [active]);
   useEffect(() => () => { run.current += 1; }, []);
 
   const follow = async (target: Asked, since: number, mine: number) => {
@@ -61,27 +63,31 @@ export function KbAsk({ pages, onOpen, onOpenConversation }: { pages: readonly K
   };
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-start gap-2">
-        <textarea value={question} rows={2} aria-label={t("kb.ask.placeholder")} placeholder={t("kb.ask.placeholder")} onChange={(event) => setQuestion(event.target.value)} className={`${CONTROL} min-w-0 flex-1`} />
-        <button type="button" data-kb-ask disabled={!question.trim() || phase.kind === "waiting"} onClick={() => void submit()} className={`${CONTROL} hover:bg-raised`}>{t("kb.ask.send")}</button>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+        {phase.kind === "idle" && <p className="text-[13px] text-ink-secondary">{t(noSteward ? "kb.ask.noSteward" : "kb.ask.empty")}</p>}
+        {phase.kind === "waiting" && <p className="text-[13px] text-ink-secondary">{t("kb.ask.waiting")}</p>}
+        {phase.kind === "noSteward" && <p className="text-[13px] text-ink-secondary">{t("kb.ask.noSteward")}</p>}
+        {phase.kind === "unfinished" && (
+          <p className="text-[13px] text-ink-secondary">
+            {t("kb.ask.unfinished")}
+            {asked && <button type="button" data-kb-open-conversation onClick={() => onOpenConversation(asked.botId, asked.threadId)} className="ms-2 text-accent hover:underline">{t("kb.ask.open")}</button>}
+          </p>
+        )}
+        {phase.kind === "answer" && asked && (
+          <>
+            <KbMarkdown path="index.md" text={phase.text} pages={pages} onOpen={onOpen} />
+            <button type="button" data-kb-save disabled={saveBack.kind === "sending"} onClick={() => void save(asked)} className={`${CONTROL} self-start hover:bg-raised`}>{t("kb.ask.save")}</button>
+            {saveBack.kind === "sent" && <p className="text-[13px] text-ink-secondary">{t("kb.ask.sent")}</p>}
+            {saveBack.kind === "failed" && <p className="text-[13px] text-danger">{saveBack.message}</p>}
+          </>
+        )}
       </div>
-      {phase.kind === "waiting" && <p className="text-[13px] text-ink-secondary">{t("kb.ask.waiting")}</p>}
-      {phase.kind === "noSteward" && <p className="text-[13px] text-ink-secondary">{t("kb.ask.noSteward")}</p>}
-      {phase.kind === "unfinished" && (
-        <p className="text-[13px] text-ink-secondary">
-          {t("kb.ask.unfinished")}
-          {asked && <button type="button" data-kb-open-conversation onClick={() => onOpenConversation(asked.botId, asked.threadId)} className="ms-2 text-accent hover:underline">{t("kb.ask.open")}</button>}
-        </p>
-      )}
-      {phase.kind === "answer" && asked && (
-        <>
-          <KbMarkdown path="index.md" text={phase.text} pages={pages} onOpen={onOpen} />
-          <button type="button" data-kb-save disabled={saveBack.kind === "sending"} onClick={() => void save(asked)} className={`${CONTROL} self-start hover:bg-raised`}>{t("kb.ask.save")}</button>
-          {saveBack.kind === "sent" && <p className="text-[13px] text-ink-secondary">{t("kb.ask.sent")}</p>}
-          {saveBack.kind === "failed" && <p className="text-[13px] text-danger">{saveBack.message}</p>}
-        </>
-      )}
+      <div className="flex items-end gap-2 border-t border-hairline/35 p-3">
+        <textarea ref={box} value={question} rows={2} aria-label={t("kb.ask.placeholder")} placeholder={t("kb.ask.placeholder")} onChange={(event) => setQuestion(event.target.value)}
+          className={`${CONTROL} min-h-[calc(2lh+10px)] max-h-[calc(6lh+10px)] min-w-0 flex-1 resize-none [field-sizing:content]`} />
+        <button type="button" data-kb-ask disabled={noSteward || !question.trim() || phase.kind === "waiting"} onClick={() => void submit()} className={`${CONTROL} hover:bg-raised`}>{t("kb.ask.send")}</button>
+      </div>
     </div>
   );
 }

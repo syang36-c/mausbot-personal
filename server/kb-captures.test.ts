@@ -72,9 +72,21 @@ describe("capture queue", () => {
     expect(q.list()).toHaveLength(1);
     expect(again.at).toBe(first.at);
     q.start();
-    t.pending[0].settle({ ok: false, error: "x" });
+    t.pending[0].settle({ ok: false, error: "x", reason: "unfinished" });
     await flush();
-    expect(q.list()[0]).toMatchObject({ state: "failed", error: "x" });
+    expect(q.list()[0]).toMatchObject({ state: "failed", error: "x", reason: "unfinished" });
+    expect(t.onDisk()[0]).toMatchObject({ state: "failed", reason: "unfinished" });
+    expect(t.make().list()[0]).toMatchObject({ state: "failed", reason: "unfinished" });
+  });
+
+  it("records a run that throws as an error", async () => {
+    const t = setup();
+    t.run.mockRejectedValueOnce(new Error("boom"));
+    const q = t.make();
+    q.start();
+    q.enqueue({ id: "c1", url: "https://a.example/1", source: "page" });
+    await flush();
+    expect(q.list()[0]).toMatchObject({ state: "failed", reason: "error", error: "boom" });
   });
 
   it("tells whether a conversation is running a capture, so its turn end does not notify twice", async () => {
@@ -95,7 +107,7 @@ describe("capture queue", () => {
     q.start();
     expect(q.enqueue({ id: "c1", url: "https://a.example/1", source: "shortcut" }).state).toBe("queued");
     q.enqueue({ id: "c2", url: "https://a.example/2", source: "shortcut" });
-    t.pending[0].settle({ ok: false, error: "x" });
+    t.pending[0].settle({ ok: false, error: "x", reason: "error" });
     await flush();
     expect(q.list().map((c) => `${c.id}: ${c.state}`)).toEqual(["c1: failed", "c2: running"]);
     expect(t.events.filter((e) => e === "c1 failed")).toHaveLength(1);

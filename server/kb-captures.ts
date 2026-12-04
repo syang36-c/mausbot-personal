@@ -8,6 +8,8 @@ import { writeFileAtomic } from "./atomic.ts";
 
 const KEEP_FINISHED = 200;
 
+export type KbCaptureFailure = "no-steward" | "unfinished" | "error";
+
 export interface KbCapture {
   id: string;
   url?: string;
@@ -23,11 +25,12 @@ export interface KbCapture {
   page?: string;
   backupError?: string;
   error?: string;
+  reason?: KbCaptureFailure;
 }
 
 export type KbCaptureOutcome =
   | { ok: true; botId: string; threadId: string; backupError?: string; added: number; updated: number; page: string | null }
-  | { ok: false; botId?: string; threadId?: string; error: string };
+  | { ok: false; botId?: string; threadId?: string; error: string; reason: KbCaptureFailure };
 
 export interface KbCaptureInput {
   id?: string;
@@ -85,9 +88,9 @@ export function createKbCaptures(deps: KbCapturesDeps) {
     if (!next) return;
     busy = true;
     update(next, { state: "running" });
-    void deps.run({ ...next }).catch((e: unknown): KbCaptureOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e) })).then((outcome) => {
+    void deps.run({ ...next }).catch((e: unknown): KbCaptureOutcome => ({ ok: false, reason: "error", error: e instanceof Error ? e.message : String(e) })).then((outcome) => {
       if (outcome.ok) update(next, { state: "done", botId: outcome.botId, threadId: outcome.threadId, added: outcome.added, updated: outcome.updated, page: outcome.page ?? undefined, backupError: outcome.backupError });
-      else update(next, { state: "failed", error: outcome.error, botId: outcome.botId ?? next.botId, threadId: outcome.threadId ?? next.threadId });
+      else update(next, { state: "failed", error: outcome.error, reason: outcome.reason, botId: outcome.botId ?? next.botId, threadId: outcome.threadId ?? next.threadId });
       busy = false;
       pump();
     });

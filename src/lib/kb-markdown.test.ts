@@ -1,7 +1,7 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { describe, expect, it } from "vitest";
 
-import { remarkWikilinks, resolveKbHref, splitFrontmatter } from "./kb-markdown";
+import { docTitle, remarkWikilinks, resolveKbHref, splitFrontmatter } from "./kb-markdown";
 
 describe("splitFrontmatter", () => {
   it("reads the property block and leaves the body", () => {
@@ -44,5 +44,14 @@ describe("remarkWikilinks", () => {
     expect(links).toHaveLength(1);
     expect(links[0]).toMatchObject({ url: "#kb:露营清单", children: [{ value: "清单" }] });
     expect(paragraph.children.find((node) => node.type === "inlineCode")?.value).toBe("[[代码]]");
+  });
+});
+
+describe("docTitle", () => {
+  it("takes the title property, then the first level-1 heading outside code, then the file name", () => {
+    expect(docTitle("wiki/a.md", "---\ntitle: 甲\n---\n# 乙\n")).toBe("甲");
+    expect(docTitle("wiki/a.md", "```\n# 代码\n```\n\n# 篷布 *Tarpaulin*\n正文")).toBe("篷布 Tarpaulin");
+    expect(docTitle("raw/clips/20261204-4e.md", "正文")).toBe("20261204-4e");
+    expect(docTitle("raw/a.b.png", "")).toBe("a.b");
   });
 });

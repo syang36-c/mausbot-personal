@@ -7,8 +7,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { KbReviewState } from "../../shared/kb-review.ts";
 import { json, readBody } from "../harness/http.ts";
 import { createKbCaptures, type KbCapture } from "../kb-captures.ts";
+import { createKbHeat } from "../kb-heat.ts";
+import { kbGit } from "../kb-git.ts";
+import { createKbReview } from "../kb-review.ts";
+import { createKbStore, sha256 } from "../kb-store.ts";
 import { launchRestartableServer, type RestartableServer } from "../testing/restartable-server.ts";
 import { openSse, type SseRecorder } from "../testing/sse.ts";
 import { createKbRoutes } from "./kb.ts";
@@ -69,16 +74,19 @@ function serve(run: Parameters<typeof createKbCaptures>[0]["run"] = () => new Pr
   if (options.kb !== false) makeKb(kb);
   const changed: KbCapture[] = [];
   const captures = createKbCaptures({ file: join(folder, "kb-captures.json"), run, changed: (c) => changed.push(c) });
+  const heat = createKbHeat({ file: join(folder, "kb-heat.json") });
   const startTurn = vi.fn(async () => ({}));
   const createTask = vi.fn(async (botId: string) => ({ threadId: `t-${botId}` }));
-  const routes = [createKbRoutes({ captures, root: () => kb, deepSearch: () => options.deepSearch ?? false, deep: options.deep ?? { run: async () => "[]" }, changed: () => options.onChanged?.(), steward: () => options.steward, createTask, startTurn })];
+  const review = createKbReview({ file: join(folder, "kb-review.json"), store: createKbStore(kb), git: kbGit(kb) });
+  const lastRun = { at: 1, batchId: "n20261202", auto: 0, pending: 1, deferred: 0 };
+  const routes = [createKbRoutes({ captures, heat, review: () => review, lastRun: () => lastRun, root: () => kb, deepSearch: () => options.deepSearch ?? false, deep: options.deep ?? { run: async () => "[]" }, changed: () => options.onChanged?.(), steward: () => options.steward, createTask, startTurn })];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const handled = await dispatchRoutes(routes, { req, res, url, path: url.pathname, method: req.method ?? "GET", auth: { kind: "loopback", scopes: ["admin"] }, json, readBody });
     if (!handled) json(res, 404, {});
   });
   servers.push(server);
-  return new Promise<{ base: string; startTurn: typeof startTurn; captures: typeof captures; changed: KbCapture[]; folder: string; kb: string }>((ready) => server.listen(0, "127.0.0.1", () => ready({ base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, startTurn, captures, changed, folder, kb })));
+  return new Promise<{ base: string; startTurn: typeof startTurn; captures: typeof captures; changed: KbCapture[]; folder: string; kb: string; heat: typeof heat; review: typeof review }>((ready) => server.listen(0, "127.0.0.1", () => ready({ base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, startTurn, captures, changed, folder, kb, heat, review })));
 }
 const post = (base: string, body: unknown) => fetch(`${base}/api/kb/captures`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -134,6 +142,11 @@ describe("the knowledge base capture routes", () => {
 const getJson = async (base: string, path: string) => { const r = await fetch(`${base}/api/kb${path}`); return { status: r.status, body: (await r.json()) as any }; };
 
 describe("the knowledge base read routes", () => {
+  it("says in the status whether a steward is set", async () => {
+    expect((await getJson((await serve()).base, "/status")).body.steward).toBe(false);
+    expect((await getJson((await serve(undefined, { steward: "b1" })).base, "/status")).body.steward).toBe(true);
+  });
+
   it("answers each read with its documented shape, Chinese paths intact", async () => {
     const { base } = await serve();
     expect(await getJson(base, "/status")).toMatchObject({ status: 200, body: { ready: true, pushFailed: null, deepSearch: false } });
@@ -153,6 +166,56 @@ describe("the knowledge base read routes", () => {
     expect(typeof recent.changes[0].at).toBe("number");
     expect((await getJson(base, "/doc?path=..%2Fx")).status).toBe(400);
     expect((await getJson(base, "/tree?dir=..")).status).toBe(400);
+  });
+
+  it("hides superseded pages from tree, pages and both searches unless all=1, and still serves them", async () => {
+    const { base, kb } = await serve(undefined, { deepSearch: true, deep: { run: async (_file, args) => (args.includes("wslpath") ? "/wsl/kb\n" : args.includes("query") ? JSON.stringify(["wiki/旧.md", "wiki/露营.md"].map((path) => ({ file: `qmd://c/${path}?index=i` }))) : "") } });
+    writeFileSync(join(kb, "wiki", "旧.md"), "---\ntitle: 旧\nstatus: superseded\nsuperseded_by: wiki/露营.md\n---\n天幕\n");
+    const paths = (list: { path: string }[]) => list.map((item) => item.path).sort();
+    expect(paths((await getJson(base, "/tree?dir=wiki")).body.entries)).toEqual(["wiki/露营.md"]);
+    expect(paths((await getJson(base, "/tree?dir=wiki&all=1")).body.entries)).toEqual(["wiki/旧.md", "wiki/露营.md"]);
+    expect(paths((await getJson(base, "/pages")).body.pages)).toEqual(["wiki/露营.md"]);
+    expect(paths((await getJson(base, "/pages?all=1")).body.pages)).toEqual(["wiki/旧.md", "wiki/露营.md"]);
+    const q = encodeURIComponent("天幕");
+    expect(paths((await getJson(base, `/search?q=${q}`)).body.hits)).toEqual(["wiki/露营.md"]);
+    expect(paths((await getJson(base, `/search?q=${q}&all=1`)).body.hits)).toEqual(["wiki/旧.md", "wiki/露营.md"]);
+    expect(paths((await getJson(base, "/search?q=x&mode=deep")).body.hits)).toEqual(["wiki/露营.md"]);
+    expect(paths((await getJson(base, "/search?q=x&mode=deep&all=1")).body.hits)).toEqual(["wiki/旧.md", "wiki/露营.md"]);
+    expect((await getJson(base, `/doc?path=${encodeURIComponent("wiki/旧.md")}`)).body.exists).toBe(true);
+  });
+
+  it("counts a person's open, a confirmation, and nothing for a background refresh; the heat ranks the search", async () => {
+    const { base, kb, heat } = await serve();
+    writeFileSync(join(kb, "wiki", "天幕.md"), "---\ntitle: 帐篷\n---\n天幕\n");
+    const page = "wiki/露营.md";
+    const mtime = () => statSync(join(kb, page)).mtimeMs;
+    const at = `/doc?path=${encodeURIComponent(page)}`;
+    const base0 = heat.score(page, mtime());
+    await getJson(base, at);
+    expect(heat.score(page, mtime())).toBeCloseTo(base0, 4);
+    await getJson(base, `${at}&view=1`);
+    expect(heat.score(page, mtime())).toBeCloseTo(base0 + 0.03, 4);
+    await getJson(base, `/doc?path=${encodeURIComponent("wiki/无.md")}&view=1`);
+    const post = (route: string, body: unknown) => fetch(`${base}/api/kb${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect((await post("/confirm", { path: page })).status).toBe(200);
+    expect(heat.score(page, mtime())).toBeCloseTo(base0 + 0.03 + 0.3, 4);
+    expect((await post("/confirm", { path: "../x" })).status).toBe(400);
+    expect((await post("/confirm", {})).status).toBe(400);
+    const hits = (await getJson(base, `/search?q=${encodeURIComponent("天幕")}`)).body.hits;
+    expect(hits.map((hit: { path: string }) => hit.path)).toEqual([page, "wiki/天幕.md"]);
+  });
+
+  it("lints with the pages the index links to, by name or by relative link", async () => {
+    const { base, kb } = await serve();
+    const full = "type: note\nsource: https://example.com\ncreated: 2026-11-01";
+    writeFileSync(join(kb, "wiki", "甲.md"), `---\ntitle: 甲\n${full}\n---\n见 [[露营]] 与 [[缺失]]\n`);
+    writeFileSync(join(kb, "wiki", "乙.md"), `---\ntitle: 乙\n${full}\n---\n正文\n`);
+    writeFileSync(join(kb, "index.md"), "# 目录\n\n- [[甲]]\n- [乙](wiki/乙.md)\n");
+    const items = (await getJson(base, "/lint")).body.items as { kind: string; path: string; detail?: string }[];
+    expect(items).toContainEqual({ kind: "dead-link", path: "wiki/甲.md", detail: "缺失" });
+    expect(items.filter((item) => item.path === "wiki/甲.md" || item.path === "wiki/乙.md").map((item) => item.kind)).toEqual(["dead-link"]);
+    expect(items).toContainEqual({ kind: "index-missing", path: "wiki/露营.md" });
+    expect(items).not.toContainEqual(expect.objectContaining({ kind: "orphan", path: "wiki/露营.md" }));
   });
 
   it("serves originals as text unless they are an image or a PDF, sandboxed except the PDF viewer", async () => {
@@ -676,5 +739,60 @@ describe("asking the knowledge base", () => {
       expect(await response.json()).toMatchObject({ code: "question" });
     }
     expect(startTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe("the knowledge base review routes", () => {
+  const PAGE = "wiki/露营.md";
+  const send = (base: string, route: string, method: string, body?: unknown) =>
+    fetch(`${base}/api/kb/review${route}`, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const code = async (response: Response) => [response.status, ((await response.json()) as { code: string }).code];
+  const state = async (base: string) => (await (await send(base, "", "GET")).json()) as KbReviewState;
+  /** One proposal waiting against the page as it is now. */
+  async function propose(kb: string, review: ReturnType<typeof createKbReview>, kind: "rewrite" | "contradiction" | "tag", after?: string) {
+    const before = readFileSync(join(kb, PAGE), "utf8");
+    await review.submit("n20261203", [{ kind, path: PAGE, beforeHash: sha256(before), reason: "why", ...(after === undefined ? {} : { after }) }]);
+    return { before, id: review.list()[0].id };
+  }
+
+  it("lists a waiting change with the page as it is, and accepts it over that text only", async () => {
+    const { base, kb, review } = await serve();
+    const { before, id } = await propose(kb, review, "rewrite", readFileSync(join(kb, PAGE), "utf8") + "新增一行\n");
+    const listed = await state(base);
+    expect(listed).toMatchObject({ paused: false, lastRun: { batchId: "n20261202" }, items: [{ id, kind: "rewrite", path: PAGE, reason: "why", before, after: before + "新增一行\n" }] });
+    expect(listed.items).toHaveLength(1);
+    expect((await send(base, `/${id}`, "POST", { decision: "accept" })).status).toBe(200);
+    expect(readFileSync(join(kb, PAGE), "utf8")).toBe(before + "新增一行\n");
+
+    const second = await propose(kb, review, "rewrite", "---\ntitle: x\n---\n另一个版本\n");
+    writeFileSync(join(kb, PAGE), "有人改过\n");
+    const clash = await send(base, `/${second.id}`, "POST", { decision: "accept" });
+    expect(await code(clash)).toEqual([409, "conflict"]);
+  });
+
+  it("answers a missing proposal, a bad decision and a contradiction that cannot be accepted", async () => {
+    const { base, kb, review } = await serve();
+    const missing = await send(base, "/nope", "POST", { decision: "accept" });
+    expect(await code(missing)).toEqual([404, "missing"]);
+    const { before, id } = await propose(kb, review, "contradiction");
+    for (const body of [{ decision: "maybe" }, { decision: "accept" }]) {
+      const bad = await send(base, `/${id}`, "POST", body);
+      expect(await code(bad)).toEqual([400, "decision"]);
+    }
+    expect(readFileSync(join(kb, PAGE), "utf8")).toBe(before);
+    expect((await send(base, `/${id}`, "POST", { decision: "reject" })).status).toBe(200);
+    expect((await state(base)).items).toEqual([]);
+  });
+
+  it("accepts the mechanical changes, pauses, and undoes a batch", async () => {
+    const { base, kb, review } = await serve();
+    await propose(kb, review, "tag", "---\ntitle: 露营清单\ntags:\n  - 户外\n---\n周末去露营要带天幕和露营灯。\n");
+    const accepted = await send(base, "/accept-mechanical", "POST");
+    expect([accepted.status, await accepted.json()]).toEqual([200, { accepted: 1 }]);
+    expect(readFileSync(join(kb, PAGE), "utf8")).toContain("户外");
+    const undone = await send(base, "/undo", "POST", { batchId: "n20261203" });
+    expect([undone.status, await undone.json()]).toEqual([200, { ok: true }]);
+    expect((await send(base, "/paused", "PUT", { paused: true })).status).toBe(200);
+    expect((await state(base)).paused).toBe(true);
   });
 });

@@ -1,0 +1,195 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { KB_NIGHTLY, commitKb, kbGit } from "./kb-git.ts";
+import { createKbNightly, type KbNightlyDeps } from "./kb-nightly.ts";
+import { createKbReview } from "./kb-review.ts";
+import { createKbStore } from "./kb-store.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+
+function setup() {
+  const base = mkdtempSync(join(tmpdir(), "omb-kbn-"));
+  dirs.push(base);
+  const root = join(base, "kb");
+  mkdirSync(join(root, "wiki"), { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  const git = kbGit(root);
+  const store = createKbStore(root, { git });
+  const clock = { at: at(3, 3, 10) };
+  const read = (rel: string) => readFileSync(join(root, rel), "utf8");
+  const page = async (rel: string, text: string) => {
+    writeFileSync(join(root, rel), text);
+    await commitKb(git, { author: KB_NIGHTLY, subject: `add: ${rel}`, paths: [rel] });
+  };
+  const review = () => createKbReview({ file: join(base, "kb-review.json"), store, git, now: () => clock.at });
+  const snapshots = (paths: string[]) => paths.map((path) => store.readDoc(path)).filter((doc) => doc.exists).map(({ path, text, hash }) => ({ path, text, hash }));
+  const reply = vi.fn(async (_prompt: string): Promise<string> => JSON.stringify({ proposals: [] }));
+  const open = (over: Partial<KbNightlyDeps> = {}) => createKbNightly({
+    tidyHour: () => 3, lint: () => [], changedSince: () => [], pagesFor: snapshots,
+    engine: () => ({ generateText: (prompt) => reply(prompt) }), review: review(), file: join(base, "kb-nightly.json"),
+    busy: () => false, now: () => clock.at, ...over,
+  });
+  return { root, clock, read, page, review, reply, open, store };
+}
+
+describe("kb nightly tidy", () => {
+  it("binds a proposal to the snapshot it was shown and applies it once a night", async () => {
+    const t = setup();
+    await t.page("wiki/target.md", "# Target\n");
+    await t.page("wiki/a.md", "# A\n\nAlpha beta\n");
+    t.reply.mockResolvedValue(JSON.stringify({ proposals: [{ kind: "link", path: "wiki/a.md", after: "# A\n\nAlpha [beta](target.md)\n", reason: "related" }] }));
+    const nightly = t.open({ changedSince: (cursor) => (cursor ? [] : [{ at: 5, path: "wiki/a.md" }]) });
+    await nightly.tick();
+    expect(t.read("wiki/a.md")).toBe("# A\n\nAlpha [beta](target.md)\n");
+    expect(t.reply.mock.calls[0][0]).toContain("Alpha beta");
+    expect(nightly.status().lastRun).toMatchObject({ batchId: expect.any(String), auto: 1, pending: 0, deferred: 0 });
+    expect(nightly.status().lastRun).not.toHaveProperty("error");
+    t.clock.at = at(3, 3, 20);
+    await nightly.tick();
+    expect(t.reply).toHaveBeenCalledTimes(1);
+  });
+
+  describe("pages it wrote itself", () => {
+    const linkA = { proposals: [{ kind: "link", path: "wiki/a.md", after: "# A\n\nAlpha [beta](target.md)\n", reason: "related" }] };
+    /** `wiki/a.md` changed before the first night and, by its time stamp, again before the second. */
+    const changedSince = (cursor: { at: number; path: string } | null) => [{ at: cursor ? 9 : 5, path: "wiki/a.md" }];
+    async function firstNight() {
+      const t = setup();
+      await t.page("wiki/target.md", "# Target\n");
+      await t.page("wiki/a.md", "# A\n\nAlpha beta\n");
+      t.reply.mockResolvedValueOnce(JSON.stringify(linkA));
+      return t;
+    }
+
+    it("does not hand a page it changed itself to the model again, yet moves the cursor past it", async () => {
+      const t = await firstNight();
+      await t.open({ changedSince }).tick();
+      t.clock.at = at(4, 3, 10);
+      const restarted = t.open({ changedSince });
+      await restarted.tick();
+      expect(t.reply).toHaveBeenCalledTimes(1);
+      expect(restarted.status().scannedTo).toEqual({ at: 9, path: "wiki/a.md" });
+    });
+
+    it("hands it over as usual once someone else changed it", async () => {
+      const t = await firstNight();
+      await t.open({ changedSince }).tick();
+      writeFileSync(join(t.root, "wiki/a.md"), "# A\n\nRewritten by hand\n");
+      t.clock.at = at(4, 3, 10);
+      await t.open({ changedSince }).tick();
+      expect(t.reply).toHaveBeenCalledTimes(2);
+      expect(t.reply.mock.calls[1][0]).toContain("Rewritten by hand");
+    });
+
+    it("does not let a skipped page take one of the ten places", async () => {
+      const t = await firstNight();
+      const others = Array.from({ length: 10 }, (_, i) => `wiki/p${String(i).padStart(2, "0")}.md`);
+      for (const name of others) await t.page(name, `# ${name}\n\nbody of ${name}\n`);
+      const changedSince = (cursor: { at: number; path: string } | null) => (cursor ? ["wiki/a.md", ...others] : ["wiki/a.md"]).map((path) => ({ at: cursor ? 9 : 5, path }));
+      await t.open({ changedSince }).tick();
+      t.clock.at = at(4, 3, 10);
+      const restarted = t.open({ changedSince });
+      await restarted.tick();
+      const prompt = t.reply.mock.calls[1][0];
+      for (const name of others) expect(prompt).toContain(`body of ${name}`);
+      expect(prompt).not.toContain('<page path="wiki/a.md">');
+      expect(restarted.status().scannedTo).toEqual({ at: 9, path: others[9] });
+    });
+  });
+
+  it("does not apply when the page changed after the snapshot", async () => {
+    const t = setup();
+    await t.page("wiki/target.md", "# Target\n");
+    await t.page("wiki/a.md", "# A\n\nAlpha beta\n");
+    t.reply.mockImplementation(async () => {
+      writeFileSync(join(t.root, "wiki/a.md"), "# A\n\nEdited meanwhile\n");
+      return JSON.stringify({ proposals: [{ kind: "link", path: "wiki/a.md", after: "# A\n\nAlpha [beta](target.md)\n", reason: "r" }] });
+    });
+    const nightly = t.open({ changedSince: () => [{ at: 5, path: "wiki/a.md" }] });
+    await nightly.tick();
+    expect(t.read("wiki/a.md")).toBe("# A\n\nEdited meanwhile\n");
+    expect(nightly.status().lastRun).toMatchObject({ auto: 0, pending: 0 });
+  });
+
+  it("waits for the hour, a quiet steward and an unpaused review", async () => {
+    const t = setup();
+    await t.page("wiki/a.md", "# A\n");
+    const changedSince = () => [{ at: 5, path: "wiki/a.md" }];
+    t.clock.at = at(3, 2, 59);
+    let busy = true;
+    const nightly = t.open({ changedSince, busy: () => busy });
+    await nightly.tick();
+    t.clock.at = at(3, 3, 0);
+    await nightly.tick();
+    busy = false;
+    const paused = t.review();
+    paused.setPaused(true);
+    const held = t.open({ changedSince, review: paused });
+    await held.tick();
+    expect(t.reply).not.toHaveBeenCalled();
+    expect(nightly.status().lastRun).toBeUndefined();
+    paused.setPaused(false);
+    await nightly.tick();
+    expect(t.reply).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips the model on a quiet night but still settles what was held over", async () => {
+    const t = setup();
+    const submit = vi.fn(async (_batch: string, _proposals: readonly unknown[]) => ({ auto: 1, pending: 0, deferred: 0, wrote: [] }));
+    const review = { submit, paused: () => false };
+    await t.open({ review }).tick();
+    t.clock.at = at(4, 3, 10);
+    const restarted = t.open({ review });
+    await restarted.tick();
+    expect(t.reply).not.toHaveBeenCalled();
+    expect(submit.mock.calls.map((call) => call[1])).toEqual([[], []]);
+    expect(restarted.status().lastRun).toMatchObject({ auto: 1, pending: 0, deferred: 0 });
+  });
+
+  it("walks eleven pages of one timestamp over two nights, resuming from the saved cursor", async () => {
+    const t = setup();
+    const names = Array.from({ length: 11 }, (_, i) => `wiki/p${String(i).padStart(2, "0")}.md`);
+    const marker = "END-OF-PAGE-ELEVEN";
+    for (const name of names) await t.page(name, `# ${name}\n\n${"x".repeat(3000)}${name === names[10] ? marker : ""}\n`);
+    const changedSince = vi.fn((cursor: { at: number; path: string } | null) => names.filter((path) => !cursor || path > cursor.path).slice(0, 10).map((path) => ({ at: 7, path })));
+    await t.open({ changedSince }).tick();
+    expect(changedSince).toHaveBeenLastCalledWith(null);
+    expect(t.reply.mock.calls[0][0]).not.toContain(marker);
+    t.clock.at = at(4, 3, 10);
+    const restarted = t.open({ changedSince });
+    await restarted.tick();
+    expect(changedSince).toHaveBeenLastCalledWith({ at: 7, path: names[9] });
+    expect(t.reply.mock.calls[1][0]).toContain(marker);
+    expect(restarted.status().scannedTo).toEqual({ at: 7, path: names[10] });
+  });
+
+  it.each<[string, Partial<KbNightlyDeps>, (reply: ReturnType<typeof setup>["reply"]) => void, RegExp]>([
+    ["no engine", { engine: () => null }, () => {}, /engine/i],
+    ["a refused call", {}, (reply) => reply.mockRejectedValue(new Error("quota")), /quota/],
+    ["empty output", {}, (reply) => reply.mockResolvedValue("  "), /empty/i],
+    ["output that is not JSON", {}, (reply) => reply.mockResolvedValue("sorry, no"), /proposals/i],
+    ["a malformed proposal", {}, (reply) => reply.mockResolvedValue(JSON.stringify({ proposals: [{ kind: "link", path: "wiki/a.md" }] })), /proposals/i],
+    ["a path that was not shown", {}, (reply) => reply.mockResolvedValue(JSON.stringify({ proposals: [{ kind: "rewrite", path: "wiki/other.md", after: "x", reason: "r" }] })), /snapshot/i],
+  ])("records %s as an error and changes nothing", async (_name, over, arrange, expected) => {
+    const t = setup();
+    await t.page("wiki/a.md", "# A\n\nAlpha\n");
+    await t.page("wiki/other.md", "# Other\n");
+    arrange(t.reply);
+    const nightly = t.open({ changedSince: () => [{ at: 5, path: "wiki/a.md" }], ...over });
+    await expect(nightly.tick()).resolves.toBeUndefined();
+    expect(nightly.status().lastRun?.error).toMatch(expected);
+    expect(nightly.status().scannedTo).toBeNull();
+    expect(t.read("wiki/a.md")).toBe("# A\n\nAlpha\n");
+    expect(t.read("wiki/other.md")).toBe("# Other\n");
+  });
+});

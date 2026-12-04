@@ -4,9 +4,13 @@ import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { z } from "zod";
 
-import { createKbIndex } from "../kb-index.ts";
+import { createKbIndex, linksIn } from "../kb-index.ts";
+import { lintKb } from "../kb-lint.ts";
 import type { createKbCaptures } from "../kb-captures.ts";
+import type { KbHeat } from "../kb-heat.ts";
 import { kbGit, recentChanges } from "../kb-git.ts";
+import type { KbNightlyRun, KbReviewState } from "../../shared/kb-review.ts";
+import { KbReviewError, type KbReview } from "../kb-review.ts";
 import { createKbDeepSearch, type KbQmdRun } from "../kb-qmd.ts";
 import { KbStoreError, createKbStore } from "../kb-store.ts";
 import { watchKb } from "../kb-watch.ts";
@@ -14,6 +18,8 @@ import { PASS, type RouteHandler } from "./pass.ts";
 
 export interface KbRouteDeps {
   captures: Pick<ReturnType<typeof createKbCaptures>, "enqueue" | "list">;
+  /** What people open and confirm; it ranks the search. */
+  heat: Pick<KbHeat, "opened" | "confirmed" | "score">;
   /** The knowledge base folder now configured. */
   root(): string;
   deepSearch(): boolean;
@@ -21,6 +27,9 @@ export interface KbRouteDeps {
   deep: { run: KbQmdRun; timeoutMs?: number };
   /** A change on disk under the knowledge base, for the admin's pages to fetch again. */
   changed(): void;
+  /** The proposals the nightly tidy left for the owner. */
+  review(): KbReview;
+  lastRun(): KbNightlyRun | null;
   /** The steward bot's id from the current config. */
   steward(): string | undefined;
   createTask(botId: string, title: string): Promise<{ threadId: string }>;
@@ -37,6 +46,10 @@ const askPrompt = (question: string, pages: string[]) => [
   "先读 index.md，再核对候选页和它们的原文出处，然后回答。",
   "每条说法后标 [编号]，文末用 Markdown 引用定义列出出处，路径以库根为基准，如：\n[1]: raw/r.pdf#page=3\n[2]: raw/a.md#方法\n页面要渲染成可点击的编号并对应页码或小节。",
 ].join("\n\n");
+const decisionBody = z.object({ decision: z.string() });
+const batchBody = z.object({ batchId: z.string().min(1) });
+const pausedBody = z.object({ paused: z.boolean() });
+const confirmBody = z.object({ path: z.string() });
 const docBody = z.object({ path: z.string(), text: z.string(), expectedHash: z.string().optional() });
 
 /** The whole body as bytes; past `limit` nothing more is kept, but the rest is still read so the 413 reaches the sender. */
@@ -124,31 +137,52 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
       } catch {
         // no marker: the last backup went through, or none was tried
       }
-      return json(res, 200, { ready: kb.store.ready(), pushFailed, deepSearch: deepOn() });
+      return json(res, 200, { ready: kb.store.ready(), pushFailed, deepSearch: deepOn(), steward: Boolean(deps.steward()) });
     }
     if (!kb.store.ready()) return json(res, 404, { error: "There is no knowledge base yet", code: "no-kb" });
     const fail = (error: unknown) => {
+      if (error instanceof KbReviewError) return json(res, error.status, { error: error.message, code: error.code });
       if (!(error instanceof KbStoreError)) throw error;
       return json(res, error.status, { error: error.message, code: error.code, ...(error.current !== undefined && { current: error.current }), ...(error.currentHash !== undefined && { currentHash: error.currentHash }) });
     };
     const query = url.searchParams;
+    const all = query.get("all") === "1";
     try {
       if (method === "GET") {
         switch (route) {
-          case "/tree": return json(res, 200, { entries: kb.store.listTree(query.get("dir") ?? "") });
-          case "/doc": return json(res, 200, kb.store.readDoc(query.get("path") ?? ""));
-          case "/pages": return json(res, 200, { pages: kb.index.pages() });
+          case "/tree": {
+            const entries = kb.store.listTree(query.get("dir") ?? "");
+            if (all) return json(res, 200, { entries });
+            const replaced = new Set(kb.index.pages({ includeSuperseded: true }).filter((page) => page.props.status === "superseded").map((page) => page.path));
+            return json(res, 200, { entries: entries.filter((entry) => !replaced.has(entry.path)) });
+          }
+          case "/doc": {
+            const doc = kb.store.readDoc(query.get("path") ?? "");
+            // Only a person's navigation asks for `view`; the page's refresh after a change does not.
+            if (doc.exists && query.get("view") === "1") deps.heat.opened(doc.path);
+            return json(res, 200, doc);
+          }
+          case "/pages": return json(res, 200, { pages: kb.index.pages({ includeSuperseded: all }) });
           case "/search": {
             if (query.get("mode") === "deep" && !deepOn()) return json(res, 409, { error: "Search by meaning is off", code: "deep-off" });
-            const filters = Object.fromEntries([...query].filter(([key]) => key !== "q" && key !== "mode"));
+            const filters = Object.fromEntries([...query].filter(([key]) => key !== "q" && key !== "mode" && key !== "all"));
             if (query.get("mode") === "deep") {
               try {
-                return json(res, 200, { hits: await deepOf(kb).search(query.get("q") ?? "", { filters }) });
+                return json(res, 200, { hits: await deepOf(kb).search(query.get("q") ?? "", { filters, includeSuperseded: all }) });
               } catch {
                 return json(res, 502, { error: "Search by meaning failed", code: "deep-failed" });
               }
             }
-            return json(res, 200, { hits: kb.index.search(query.get("q") ?? "", { filters }) });
+            return json(res, 200, { hits: kb.index.search(query.get("q") ?? "", { filters, includeSuperseded: all, rank: deps.heat.score }) });
+          }
+          case "/lint": {
+            const pages = kb.index.pages();
+            const index = kb.store.readDoc("index.md");
+            return json(res, 200, { items: lintKb(pages, { indexLinks: index.exists ? linksIn("index.md", index.text, pages) : [], score: deps.heat.score, now: Date.now() }) });
+          }
+          case "/review": {
+            const review = deps.review();
+            return json(res, 200, { items: review.list(), lastRun: deps.lastRun(), paused: review.paused() } satisfies KbReviewState);
           }
           case "/recent": {
             const limit = Math.min(Math.max(Number(query.get("limit")) || 20, 1), 20);
@@ -167,6 +201,36 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
         if (!parsed.success) return json(res, 400, { error: "path and text must be strings", code: "body" });
         const saved = await kb.store.saveDoc(parsed.data.path, parsed.data.text, { expectedHash: parsed.data.expectedHash });
         return json(res, 200, saved);
+      }
+      if (route.startsWith("/review/")) {
+        const review = deps.review();
+        const name = route.slice("/review/".length);
+        if (method === "PUT" && name === "paused") {
+          const parsed = pausedBody.safeParse(await readBody(req));
+          if (!parsed.success) return json(res, 400, { error: "paused must be a boolean", code: "body" });
+          review.setPaused(parsed.data.paused);
+          return json(res, 200, { paused: parsed.data.paused });
+        }
+        if (method === "POST" && name === "accept-mechanical") return json(res, 200, { accepted: (await review.acceptAllMechanical()).accepted });
+        if (method === "POST" && name === "undo") {
+          const parsed = batchBody.safeParse(await readBody(req));
+          if (!parsed.success) return json(res, 400, { error: "batchId must be a string", code: "body" });
+          return json(res, 200, await review.undoBatch(parsed.data.batchId));
+        }
+        if (method === "POST") {
+          const parsed = decisionBody.safeParse(await readBody(req));
+          if (!parsed.success) return json(res, 400, { error: "decision must be a string", code: "body" });
+          await review.decide(name, parsed.data.decision as "accept" | "reject");
+          return json(res, 200, { ok: true });
+        }
+      }
+      if (route === "/confirm" && method === "POST") {
+        const parsed = confirmBody.safeParse(await readBody(req));
+        if (!parsed.success) return json(res, 400, { error: "path must be a string", code: "body" });
+        // readDoc refuses a path outside the knowledge base.
+        const { path: page } = kb.store.readDoc(parsed.data.path);
+        deps.heat.confirmed(page);
+        return json(res, 200, { path: page });
       }
       if ((route === "/assets" || route === "/inbox") && method === "POST") {
         const name = query.get("name") ?? "";

@@ -1,3 +1,4 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { parse as parseYaml } from "yaml";
 
 /** The property block at the top of a page. One that never closes is page text; one that closes but is not a YAML map is dropped. */
@@ -45,7 +46,7 @@ export function resolveKbHref(from: string, href: string): KbTarget {
   return { kind: "raw", path };
 }
 
-const WIKILINK = /\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g;
+export const WIKILINK = /\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g;
 
 type MarkdownNode = { type: string; value?: string; url?: string; children?: MarkdownNode[] };
 
@@ -70,3 +71,21 @@ export function remarkWikilinks() {
   };
   return visit;
 }
+
+type Heading = MarkdownNode & { depth?: number };
+const nodeText = (node: MarkdownNode): string => node.value ?? node.children?.map(nodeText).join("") ?? "";
+
+/** What a page is called: its `title` property, else its first level-1 heading, else its file name without the extension. */
+export function docTitle(path: string, text: string): string {
+  const { props, body } = splitFrontmatter(text);
+  if (typeof props.title === "string" && props.title.trim()) return props.title.trim();
+  const heading = (fromMarkdown(body) as MarkdownNode).children?.find((node: Heading) => node.type === "heading" && node.depth === 1);
+  const heading1 = heading ? nodeText(heading).trim() : "";
+  return heading1 || (path.split("/").pop() ?? path).replace(/\.[^.]*$/, "");
+}
+
+/** Leaves out a first block that is the level-1 heading `title`, which the page draws as its own title. */
+export const remarkDropTitle = (title: string) => () => (tree: MarkdownNode) => {
+  const [first, ...rest] = tree.children ?? [];
+  if (first?.type === "heading" && (first as Heading).depth === 1 && nodeText(first).trim() === title) tree.children = rest;
+};

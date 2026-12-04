@@ -33,7 +33,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = async (deepSearch: boolean) => { await act(async () => root.render(createElement(KbSearch, { pages, deepSearch, onOpen }))); };
+const show = async (deepSearch: boolean) => { await act(async () => root.render(createElement(KbSearch, { pages, deepSearch, onOpen }, createElement("p", { "data-tree": true }, "tree")))); };
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const input = () => host.querySelector<HTMLInputElement>("input[type=search]")!;
 const type = async (value: string) => {
@@ -58,9 +58,14 @@ it("asks once after 150 ms of quiet, marks the match and opens the page of a row
   expect(onOpen).toHaveBeenCalledWith("wiki/a.md");
 });
 
-it("adds the chosen property filter to the request", async () => {
+it("adds the chosen property filter to the request, from a toggle that shows when it is on", async () => {
   await show(false);
   await type("露营");
+  const toggle = host.querySelector<HTMLElement>("[data-kb-filter-toggle]")!;
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(host.querySelector("select")).toBeNull();
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
   await act(async () => {
     const select = host.querySelector<HTMLSelectElement>("select")!;
     select.value = "platform";
@@ -72,6 +77,34 @@ it("adds the chosen property filter to the request", async () => {
   });
   await advance(150);
   expect(requested.at(-1)).toBe("/api/kb/search?q=%E9%9C%B2%E8%90%A5&platform=web");
+  expect(toggle.className).toContain("text-accent");
+});
+
+it("puts the results in place of its children, brings them back when emptied, and says when nothing matched", async () => {
+  await show(true);
+  expect(host.querySelector("[data-tree]")).toBeTruthy();
+  await type("露营");
+  await advance(150);
+  expect(host.querySelector("[data-tree]")).toBeNull();
+  expect(host.querySelector("ul li:first-child [data-kb-deep]")?.textContent).toBe("Search by meaning for “露营”");
+  await type("");
+  expect(host.querySelector("[data-tree]")).toBeTruthy();
+  expect(host.querySelector("[data-kb-hit]")).toBeNull();
+  vi.mocked(fetch).mockImplementationOnce(async () => reply({ hits: [] }));
+  await type("没有");
+  await advance(150);
+  expect(host.textContent).toContain("Nothing found");
+});
+
+it("empties the box on Escape and shows the children again", async () => {
+  await show(false);
+  await type("露营");
+  await advance(150);
+  expect(host.querySelector("[data-kb-hit]")).toBeTruthy();
+  await act(async () => input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  expect(input().value).toBe("");
+  expect(host.querySelector("[data-kb-hit]")).toBeNull();
+  expect(host.querySelector("[data-tree]")).toBeTruthy();
 });
 
 it("offers no deep search when it is off, and Enter does not ask for one", async () => {
@@ -122,4 +155,30 @@ it("clears the deep-search failure when the box is emptied", async () => {
   expect(host.textContent).toContain("Search by meaning failed");
   await type("");
   expect(host.textContent).not.toContain("Search by meaning failed");
+});
+
+it("shows one snippet per result, with a styled mark", async () => {
+  vi.mocked(fetch).mockImplementation(async () => reply({ hits: [{ path: "wiki/a.md", title: "露营清单", snippets: [{ text: "周末去露营吧", start: 3, end: 5 }, { text: "露营灯", start: 0, end: 2 }], score: 11 }] }));
+  await show(false);
+  await type("露营");
+  await advance(150);
+  const hit = host.querySelector("[data-kb-hit]")!;
+  expect(hit.querySelectorAll("p")).toHaveLength(1);
+  expect(hit.querySelector("p")!.textContent).toBe("周末去露营吧");
+  expect(hit.querySelector("mark")!.textContent).toBe("露营");
+  expect(hit.querySelector("mark")!.className).toBe("rounded-sm bg-accent/25 px-0.5 text-ink");
+});
+
+it("clears the box with its own button and keeps the focus in the box", async () => {
+  await show(false);
+  expect(host.querySelector('button[aria-label="Clear search"]')).toBeNull();
+  expect(input().className).toContain("[&::-webkit-search-cancel-button]:hidden");
+  await type("露营");
+  await advance(150);
+  const clear = host.querySelector<HTMLElement>('button[aria-label="Clear search"]')!;
+  expect(clear).toBeTruthy();
+  await act(async () => clear.click());
+  expect(input().value).toBe("");
+  expect(host.querySelector("[data-kb-hit]")).toBeNull();
+  expect(document.activeElement).toBe(input());
 });
