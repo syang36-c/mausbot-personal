@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
@@ -26,6 +27,7 @@ export interface KbRouteDeps {
   startTurn(botId: string, text: string, opts: { threadId: string }): Promise<unknown>;
 }
 
+const MAX_CLIP_BODY = 40 * 1024 * 1024;
 const MAX_UPLOAD = 30 * 1024 * 1024;
 const RAW_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"]);
 const askBody = z.object({ question: z.string().trim().min(1) });
@@ -69,6 +71,14 @@ const captureBody = z.object({
   url: z.string().optional(),
   title: z.string().optional(),
   source: z.enum(["shortcut", "page", "extension"]).default("shortcut"),
+});
+
+const clipBody = z.object({
+  id: z.string().regex(/^[\w-]{1,64}$/).optional(),
+  url: z.string().refine(isWebLink),
+  title: z.string().default(""),
+  markdown: z.string(),
+  images: z.array(z.object({ url: z.string().refine(isWebLink), type: z.string(), dataBase64: z.string() })).optional(),
 });
 
 function isWebLink(value: string | undefined): value is string {
@@ -165,6 +175,16 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
         if (route === "/assets") return json(res, 200, await kb.store.addAsset(name, bytes));
         const { path: file } = await kb.store.addInbox(name, bytes);
         return json(res, 202, { capture: deps.captures.enqueue({ file, title: name.split(/[\\/]/).pop(), source: "page" }) });
+      }
+      if (route === "/clips" && method === "POST") {
+        const parsed = clipBody.safeParse(await readBody(req, MAX_CLIP_BODY));
+        if (!parsed.success) return json(res, 400, { error: "url (http or https) and markdown are required", code: "body" });
+        const { id = randomUUID(), url: link, title, markdown, images } = parsed.data;
+        // A known id is answered before any file is touched.
+        const known = deps.captures.list().find((c) => c.id === id);
+        if (known) return json(res, 202, { capture: known });
+        const { path: file } = await kb.store.addClip({ id, url: new URL(link).href, title, markdown, images });
+        return json(res, 202, { capture: deps.captures.enqueue({ id, file, title: title || undefined, source: "extension" }) });
       }
       if (route === "/ask" && method === "POST") {
         const parsed = askBody.safeParse(await readBody(req));

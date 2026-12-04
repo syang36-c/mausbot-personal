@@ -31,6 +31,16 @@ const show = async (text: string, extra: { path?: string; pages?: KbPage[]; anch
 };
 const link = (label: string) => [...host.querySelectorAll("a")].find((node) => node.textContent === label)!;
 
+it("keeps a clipped page's escaped brackets as text instead of math, as Obsidian does", async () => {
+  await show("用途很多。\\[4\\] 见下图\n\n[![](../raw/assets/1.png)](https://en.wikipedia.org/wiki/File:A.jpg)\n\n说明 \\[5\\] 结束 $$x^2$$\n");
+  await settle(true);
+  expect(host.textContent).toContain("用途很多。[4] 见下图");
+  expect(host.textContent).toContain("说明 [5] 结束");
+  expect(host.querySelector("img")?.getAttribute("src")).toBe("/api/kb/raw?path=raw%2Fassets%2F1.png");
+  expect(host.querySelector(".katex-error")).toBeNull();
+  expect(host.querySelectorAll(".katex").length).toBe(1);
+});
+
 it("shows the properties as a bar, the image from the server and a wiki link that opens the page", async () => {
   await show("---\ntitle: 露营清单\nplatform: xiaohongshu\n---\n![图](../raw/assets/1.png) 见 [[户外]]\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n$$x^2$$\n");
   expect(host.querySelector("[data-kb-props]")?.textContent).toContain("platform");

@@ -27,7 +27,7 @@ type Node = { type: string; value?: string; url?: string; depth?: number; childr
 type Target = { wiki: string } | { relative: string };
 type Parsed = { props: Record<string, unknown>; propsError?: true; heading?: string; targets: Target[]; body: string };
 
-const FRONT_MATTER = /^---[ \t]*\r?\n(?:---[ \t]*(?:\r?\n|$)|([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$))/;
+export const FRONT_MATTER = /^---[ \t]*\r?\n(?:---[ \t]*(?:\r?\n|$)|([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$))/;
 const WIKILINK = /\[\[([^[\]]+?)\]\]/g;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 

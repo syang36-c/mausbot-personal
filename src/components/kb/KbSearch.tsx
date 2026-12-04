@@ -3,6 +3,7 @@ import { t } from "@/lib/i18n";
 import { searchKb, type KbHit, type KbPage } from "@/lib/kb";
 
 import { CONTROL } from "./KbTable";
+import { Select } from "@/components/Select";
 
 /** The match of a snippet is wrapped in `<mark>`; start and end index the snippet's own text. */
 const Snippet = ({ text, start, end }: KbHit["snippets"][number]) => (
@@ -51,10 +52,10 @@ export function KbSearch({ pages, deepSearch, onOpen }: { pages: readonly KbPage
           onKeyDown={(event) => { if (event.key === "Enter" && deepSearch && q.trim()) ask(true); }}
           className={`${CONTROL} min-w-48 flex-1`}
         />
-        <select aria-label={t("kb.table.filter")} value={filterProp} onChange={(event) => setFilterProp(event.target.value)} className={CONTROL}>
+        <Select size="sm" aria-label={t("kb.table.filter")} value={filterProp} onChange={(event) => setFilterProp(event.target.value)}>
           <option value="">{t("kb.table.filter")}</option>
           {props.map((prop) => <option key={prop} value={prop}>{prop}</option>)}
-        </select>
+        </Select>
         {filterProp && <input data-kb-filter-value aria-label={t("kb.table.filterValue")} placeholder={t("kb.table.filterValue")} value={filterValue} onChange={(event) => setFilterValue(event.target.value)} className={CONTROL} />}
         {deepSearch && <button type="button" data-kb-deep disabled={!q.trim()} onClick={() => ask(true)} className={`${CONTROL} hover:bg-raised`}>{t("kb.search.deep")}</button>}
       </div>

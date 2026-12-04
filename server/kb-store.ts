@@ -2,10 +2,13 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fromMarkdown, type CompileContext, type Extension, type Token } from "mdast-util-from-markdown";
+import { stringify as stringifyYaml } from "yaml";
 
 import { validWirePath, windowsProblem } from "../electron/cloud-sync-rules.mjs";
 import { writeFileAtomic } from "./atomic.ts";
 import { mimeTypeForPath } from "./host/herdr-fs-resolve.ts";
+import { FRONT_MATTER } from "./kb-index.ts";
 import { KB_USER, commitKb, kbGit, type KbGitRun } from "./kb-git.ts";
 
 export type KbErrorCode = "path" | "read-only" | "conflict" | "too-large" | "type" | "commit-failed";
@@ -138,8 +141,11 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
   function putRaw(path: string, bytes: Uint8Array) {
     if (bytes.length > MAX_BYTES) throw new KbStoreError("too-large", `Too large: ${path}`);
     const abs = resolve(path);
-    // The name carries the content's hash: a file already there is this one.
-    if (existsSync(abs)) return;
+    // The name carries the content's hash: a file already there is this one; anything else in its place is not.
+    if (existsSync(abs)) {
+      if (!statSync(abs).isFile()) throw new KbStoreError("conflict", `Not a file: ${path}`);
+      return;
+    }
     mkdirSync(dirname(abs), { recursive: true });
     writeFileAtomic(abs, bytes);
   }
@@ -164,6 +170,90 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     return serial(async () => {
       const path = `raw/inbox/${sha256(bytes).slice(0, 12)}-${uploadName(name).replace(/\s+/g, "-")}`;
       putRaw(path, bytes);
+      return { path };
+    });
+  }
+
+  type MdNode = { type: string; url?: string; children?: MdNode[]; data?: { destination?: [number, number] } };
+  // Same as mdast's own handler, plus where the address sits in the source, so only that span is ever replaced.
+  const recordDestination: Extension = {
+    exit: {
+      resourceDestinationString(this: CompileContext, token: Token) {
+        const url = this.resume();
+        const node = this.stack[this.stack.length - 1] as unknown as MdNode;
+        node.url = url;
+        node.data = { destination: [token.start.offset, token.end.offset] };
+      },
+    },
+  };
+  const imageNodes = (markdown: string): MdNode[] => {
+    const found: MdNode[] = [];
+    const walk = (node: MdNode) => {
+      if (node.type === "image" && node.url && node.data?.destination) found.push(node);
+      node.children?.forEach(walk);
+    };
+    walk(fromMarkdown(markdown, { mdastExtensions: [recordDestination] }) as MdNode);
+    return found;
+  };
+
+  /** Replaces the address of each image whose address is in `local`, back to front so the offsets stay valid. */
+  function relinkImages(markdown: string, local: Map<string, string>): string {
+    let out = markdown;
+    for (const node of imageNodes(markdown).reverse()) {
+      const target = local.get(node.url!);
+      if (target === undefined) continue;
+      const [start, end] = node.data!.destination!;
+      out = out.slice(0, start) + target + out.slice(end);
+    }
+    return out;
+  }
+
+  const MAX_CLIP_IMAGES = 12;
+  const MAX_CLIP_IMAGE_BYTES = 2 * 1024 * 1024;
+
+  /**
+   * A web page kept as an original. Its file is named by `id` (the capture's), so a resend, a restart on another day or a
+   * retry after the write but before the queue finds the first copy and changes nothing.
+   */
+  function addClip(clip: { id: string; url: string; title: string; markdown: string; images?: { url: string; type: string; dataBase64: string }[] }): Promise<{ path: string }> {
+    return serial(async () => {
+      const tail = `-${sha256(clip.id).slice(0, 12)}.md`;
+      const dir = resolve("raw/clips");
+      const existing = existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).find((entry) => entry.isFile() && new RegExp(`^\\d{8}${tail.replace(".", "\\.")}$`).test(entry.name))?.name : undefined;
+      if (existing) {
+        // A first attempt may have written the files and failed to commit; commit is idempotent.
+        const path = `raw/clips/${existing}`;
+        const text = readFileSync(resolve(path), "utf8");
+        const body = text.slice(FRONT_MATTER.exec(text)?.[0].length ?? 0);
+        const assets = new Set<string>();
+        for (const node of imageNodes(body)) {
+          if (!/^\.\.\/assets\/[0-9a-f]{12}\.(png|jpg|gif|webp)$/.test(node.url!)) continue;
+          const asset = node.url!.replace(/^\.\.\//, "raw/");
+          if (!existsSync(resolve(asset)) || !statSync(resolve(asset)).isFile()) throw new KbStoreError("conflict", `Image missing for ${path}: ${asset}`);
+          assets.add(asset);
+        }
+        await commit(KB_USER, `add: ${path}`, [path, ...assets]);
+        return { path };
+      }
+      const images = clip.images ?? [];
+      if (images.length > MAX_CLIP_IMAGES) throw new KbStoreError("too-large", `More than ${MAX_CLIP_IMAGES} images`);
+      const files = images.map((image) => {
+        const [kind, sub = ""] = image.type.split(";")[0].trim().toLowerCase().split("/");
+        const ext = sub === "jpeg" ? "jpg" : sub;
+        if (kind !== "image" || !ASSET_TYPES.has(ext)) throw new KbStoreError("type", `Not an image type: ${image.type}`);
+        const bytes = Buffer.from(image.dataBase64, "base64");
+        if (bytes.length > MAX_CLIP_IMAGE_BYTES) throw new KbStoreError("too-large", `Image larger than 2 MiB: ${image.url}`);
+        return { url: image.url, bytes, path: `raw/assets/${sha256(bytes).slice(0, 12)}.${ext}` };
+      });
+      const markdown = relinkImages(clip.markdown, new Map(files.map((file) => [file.url, `../${file.path.slice("raw/".length)}`])));
+      const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+      const path = `raw/clips/${day}${tail}`;
+      const head = `---\n${stringifyYaml({ title: clip.title.replace(/\s+/g, " ").trim(), source: clip.url, captured: new Date().toISOString() })}---\n\n`;
+      if (Buffer.byteLength(head + markdown) > MAX_BYTES) throw new KbStoreError("too-large", "The page is larger than 30 MiB");
+      // Images first: a page file that exists always has its images.
+      for (const file of files) putRaw(file.path, file.bytes);
+      putRaw(path, Buffer.from(head + markdown));
+      await commit(KB_USER, `add: ${path}`, [path, ...files.map((file) => file.path)]);
       return { path };
     });
   }
@@ -205,5 +295,5 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     return { ...saved, text, exists: true };
   }
 
-  return { ready, listTree, readDoc, writeBatch, saveDoc, addAsset, addInbox, openRaw };
+  return { ready, listTree, readDoc, writeBatch, saveDoc, addAsset, addInbox, addClip, openRaw };
 }

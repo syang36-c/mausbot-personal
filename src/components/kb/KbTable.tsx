@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { t } from "@/lib/i18n";
 import type { KbPage } from "@/lib/kb";
 import { propText as show, tableGroups } from "@/lib/kb-table";
+import { Select } from "@/components/Select";
 
 export const CONTROL = "rounded-md border border-hairline/50 bg-app px-2 py-1 text-[13px] text-ink";
 
@@ -19,10 +20,10 @@ export function KbTable({ pages, onOpen }: { pages: readonly KbPage[]; onOpen: (
     groupBy: groupBy || undefined,
   });
   const select = (label: string, value: string, set: (next: string) => void) => (
-    <select aria-label={label} value={value} onChange={(event) => set(event.target.value)} className={CONTROL}>
+    <Select size="sm" aria-label={label} value={value} onChange={(event) => set(event.target.value)}>
       <option value="">{label}</option>
       {props.map((prop) => <option key={prop} value={prop}>{prop}</option>)}
-    </select>
+    </Select>
   );
   return (
     <div className="flex flex-col gap-3">

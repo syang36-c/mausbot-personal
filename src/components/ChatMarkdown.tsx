@@ -531,7 +531,8 @@ function escapeLiteralDollars(text: string): string {
   return escaped;
 }
 
-export function normalizeMathDelimiters(text: string, imageOffsets?: Map<number, number>): string {
+/** `latexBrackets: false` leaves `\[…\]` and `\(…\)` alone: in Obsidian-style files they are escaped brackets, not math. */
+export function normalizeMathDelimiters(text: string, imageOffsets?: Map<number, number>, { latexBrackets = true } = {}): string {
   if (!imageOffsets && !mayHoldMath(text)) return text;
   const protectedCode: Array<{ value: string; sourceOffset: number }> = [];
   const protect = (value: string, sourceOffset: number): string => {
@@ -558,9 +559,12 @@ export function normalizeMathDelimiters(text: string, imageOffsets?: Map<number,
   for (const { start, end } of spans.sort((a, b) => b.start - a.start)) {
     text = text.slice(0, start) + protect(text.slice(start, end), start) + text.slice(end);
   }
-  let normalized = text
-    .replace(/\\\[([\s\S]*?)\\\]/g, (_match, math: string) => `$$\n${math}\n$$`)
-    .replace(/\\\(([\s\S]*?)\\\)/g, (_match, math: string) => `$${math.trim()}$`)
+  let normalized = latexBrackets
+    ? text
+      .replace(/\\\[([\s\S]*?)\\\]/g, (_match, math: string) => `$$\n${math}\n$$`)
+      .replace(/\\\(([\s\S]*?)\\\)/g, (_match, math: string) => `$${math.trim()}$`)
+    : text;
+  normalized = normalized
     // remark-math treats flow math as a block only when the fences occupy their own lines.
     .replace(/\$\$[ \t]*([^\n][\s\S]*?)[ \t]*\$\$/g, (_match, math: string) => `$$\n${math}\n$$`);
   // An unpaired display fence makes remark-math swallow the rest of the message into one math block, so a KaTeX parse error paints the whole remainder red; escape the orphan fence.

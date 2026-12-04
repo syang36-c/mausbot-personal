@@ -88,7 +88,7 @@ export function KbMarkdown({ path, text, pages, onOpen, anchor }: {
           ))}
         </dl>
       )}
-      <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={math ? [math] : []} urlTransform={(value) => value} components={components}>{normalizeMathDelimiters(body)}</Markdown>
+      <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={math ? [math] : []} urlTransform={(value) => value} components={components}>{normalizeMathDelimiters(body, undefined, { latexBrackets: false })}</Markdown>
     </div>
   );
 }

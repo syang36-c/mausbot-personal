@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -338,6 +338,197 @@ describe("the knowledge base write routes", () => {
     expect(existsSync(join(kb, "raw", "inbox"))).toBe(false);
     expect(existsSync(join(kb, "raw", "assets"))).toBe(false);
     expect(captures.list()).toEqual([]);
+  });
+});
+
+describe("clips from the browser extension", () => {
+  const clipsUrl = (base: string) => `${base}/api/kb/clips`;
+  const sendClip = (base: string, body: unknown) => fetch(clipsUrl(base), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const png = Buffer.concat([PNG, Buffer.alloc(1.5 * 1024 * 1024)]);
+  const clip = (extra: object = {}) => ({
+    url: "https://www.zhihu.com/question/1/answer/2",
+    title: "如何选天幕",
+    markdown: "正文 ![图](https://pic.zhimg.com/a.png)",
+    images: [{ url: "https://pic.zhimg.com/a.png", type: "image/png", dataBase64: png.toString("base64") }],
+    ...extra,
+  });
+
+  it("keeps the page as an original with its images and queues it", async () => {
+    const { base, kb, captures } = await serve();
+    const response = await sendClip(base, clip());
+    expect(response.status).toBe(202);
+    const { capture } = (await response.json()) as { capture: KbCapture };
+    expect(capture).toMatchObject({ source: "extension", state: "queued" });
+    expect(capture.file).toMatch(/^raw\/clips\/\d{8}-[0-9a-f]{12}\.md$/);
+    const text = readFileSync(join(kb, capture.file!), "utf8");
+    const asset = `${createHash("sha256").update(png).digest("hex").slice(0, 12)}.png`;
+    expect(text).toMatch(/^---\n[\s\S]*title: 如何选天幕\n[\s\S]*---/);
+    expect(text).toContain("source: https://www.zhihu.com/question/1/answer/2");
+    expect(text).toContain(`![图](../assets/${asset})`);
+    expect(existsSync(join(kb, "raw", "assets", asset))).toBe(true);
+    expect(captures.list()).toHaveLength(1);
+  });
+
+  it("answers a resend of the same id with the same original and one queue entry", async () => {
+    const { base, kb, captures } = await serve();
+    const first = ((await (await sendClip(base, clip({ id: "k1" }))).json()) as { capture: KbCapture }).capture;
+    const again = ((await (await sendClip(base, clip({ id: "k1", markdown: "changed" }))).json()) as { capture: KbCapture }).capture;
+    expect(again.file).toBe(first.file);
+    expect(readdirSync(join(kb, "raw", "clips"))).toHaveLength(1);
+    expect(captures.list()).toHaveLength(1);
+  });
+
+  it("reuses an original that was written on another day but never queued", async () => {
+    const { base, kb, captures } = await serve();
+    const name = `20200101-${createHash("sha256").update("k2").digest("hex").slice(0, 12)}.md`;
+    mkdirSync(join(kb, "raw", "clips"), { recursive: true });
+    writeFileSync(join(kb, "raw", "clips", name), "first copy");
+    const { capture } = (await (await sendClip(base, clip({ id: "k2" }))).json()) as { capture: KbCapture };
+    expect(capture.file).toBe(`raw/clips/${name}`);
+    expect(readFileSync(join(kb, capture.file!), "utf8")).toBe("first copy");
+    expect(readdirSync(join(kb, "raw", "clips"))).toHaveLength(1);
+    expect(captures.list()).toHaveLength(1);
+  });
+
+  it("answers 400 to a missing markdown or a url that is not http(s) and writes nothing", async () => {
+    const { base, kb, captures } = await serve();
+    for (const body of [{ url: "https://example.com/a", title: "t" }, clip({ url: "ftp://example.com/a" }), clip({ markdown: undefined })]) {
+      const response = await sendClip(base, body);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "body" });
+    }
+    expect(existsSync(join(kb, "raw", "clips"))).toBe(false);
+    expect(captures.list()).toEqual([]);
+  });
+
+  it("answers 413 to more than 12 images or an image past 2 MiB and writes nothing", async () => {
+    const { base, kb } = await serve();
+    const small = clip().images[0];
+    const many = await sendClip(base, clip({ images: Array.from({ length: 13 }, () => small) }));
+    expect(many.status).toBe(413);
+    expect(await many.json()).toMatchObject({ code: "too-large" });
+    const big = await sendClip(base, clip({ images: [{ ...small, dataBase64: Buffer.alloc(2 * 1024 * 1024 + 1).toString("base64") }] }));
+    expect(big.status).toBe(413);
+    expect(existsSync(join(kb, "raw", "clips"))).toBe(false);
+    expect(existsSync(join(kb, "raw", "assets"))).toBe(false);
+  });
+
+  it("replaces each attached image by its node: escaped parentheses too, and never a longer address or code", async () => {
+    const { base, kb } = await serve();
+    const other = Buffer.concat([PNG, Buffer.from("other")]);
+    const name = (bytes: Buffer) => `../assets/${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}.png`;
+    const markdown = "![a](https://e.com/p\\(1\\).png)\n![b](https://e.com/i.png)\n![c](https://e.com/i.png?w=2)\n`https://e.com/i.png`";
+    const images = [
+      { url: "https://e.com/p(1).png", type: "image/png", dataBase64: png.toString("base64") },
+      { url: "https://e.com/i.png", type: "image/png", dataBase64: other.toString("base64") },
+    ];
+    const { capture } = (await (await sendClip(base, clip({ markdown, images }))).json()) as { capture: KbCapture };
+    const text = readFileSync(join(kb, capture.file!), "utf8");
+    expect(text).toContain(`![a](${name(png)})\n![b](${name(other)})\n![c](https://e.com/i.png?w=2)\n\`https://e.com/i.png\``);
+  });
+
+  it("commits an original that is on disk but was never committed when its id is resent", async () => {
+    const { base, kb } = await serve();
+    const asset = `${createHash("sha256").update(png).digest("hex").slice(0, 12)}.png`;
+    const name = `20200101-${createHash("sha256").update("k3").digest("hex").slice(0, 12)}.md`;
+    mkdirSync(join(kb, "raw", "clips"), { recursive: true });
+    mkdirSync(join(kb, "raw", "assets"), { recursive: true });
+    writeFileSync(join(kb, "raw", "clips", name), `---\ntitle: t\n---\n\n![图](../assets/${asset})`);
+    writeFileSync(join(kb, "raw", "assets", asset), png);
+    expect((await sendClip(base, clip({ id: "k3" }))).status).toBe(202);
+    const tracked = execFileSync("git", ["ls-files"], { cwd: kb, encoding: "utf8" }).split("\n");
+    expect(tracked).toContain(`raw/clips/${name}`);
+    expect(tracked).toContain(`raw/assets/${asset}`);
+  });
+
+  it("answers 413 to a 31 MiB page and 400 to an image without a url, writing no image", async () => {
+    const { base, kb } = await serve();
+    const huge = await sendClip(base, clip({ markdown: "a".repeat(31 * 1024 * 1024) }));
+    expect(huge.status).toBe(413);
+    expect(existsSync(join(kb, "raw", "assets"))).toBe(false);
+    const blank = await sendClip(base, clip({ images: [{ ...clip().images[0], url: "" }] }));
+    expect(blank.status).toBe(400);
+    expect(await blank.json()).toMatchObject({ code: "body" });
+    expect(existsSync(join(kb, "raw", "assets"))).toBe(false);
+  });
+
+  it("rewrites a titled or spaced image node whole, counts the head against 30 MiB and refuses a non-link image url", async () => {
+    const { base, kb } = await serve();
+    const other = Buffer.concat([PNG, Buffer.from("other")]);
+    const name = (bytes: Buffer) => `../assets/${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}.png`;
+    const markdown = '![图](https://cdn.example/a.png "Markdown links use ]( here")\n![b]( https://cdn.example/b.png )';
+    const images = [
+      { url: "https://cdn.example/a.png", type: "image/png", dataBase64: png.toString("base64") },
+      { url: "https://cdn.example/b.png", type: "image/png", dataBase64: other.toString("base64") },
+    ];
+    const { capture } = (await (await sendClip(base, clip({ markdown, images }))).json()) as { capture: KbCapture };
+    const text = readFileSync(join(kb, capture.file!), "utf8");
+    expect(text).toContain(`![图](${name(png)} "Markdown links use ]( here")\n![b]( ${name(other)} )`);
+    const edge = await serve();
+    const near = await sendClip(edge.base, clip({ markdown: "a".repeat(30 * 1024 * 1024 - 20) }));
+    expect(near.status).toBe(413);
+    expect(existsSync(join(edge.kb, "raw", "assets"))).toBe(false);
+    const relative = await sendClip(edge.base, clip({ images: [{ ...clip().images[0], url: "photo.png" }] }));
+    expect(relative.status).toBe(400);
+  });
+
+  it("recovers only the original named by its id, and only the images its body holds", async () => {
+    const { base, kb } = await serve();
+    const hash = createHash("sha256").update("k4").digest("hex").slice(0, 12);
+    const asset = `${createHash("sha256").update(png).digest("hex").slice(0, 12)}.png`;
+    mkdirSync(join(kb, "raw", "clips"), { recursive: true });
+    mkdirSync(join(kb, "raw", "assets"), { recursive: true });
+    const text = `---\ntitle: "![徽标](../assets/docs)"\n---\n\n![图](../assets/${asset})`;
+    writeFileSync(join(kb, "raw", "clips", `20200101-copy-${hash}.md`), text);
+    writeFileSync(join(kb, "raw", "clips", `20200101-${hash}.md`), text);
+    writeFileSync(join(kb, "raw", "assets", asset), png);
+    writeFileSync(join(kb, "raw", "assets", "docs"), "x");
+    expect((await sendClip(base, clip({ id: "k4" }))).status).toBe(202);
+    const tree = execFileSync("git", ["ls-tree", "-r", "--name-only", "HEAD"], { cwd: kb, encoding: "utf8" }).split("\n");
+    expect(tree).toContain(`raw/clips/20200101-${hash}.md`);
+    expect(tree).toContain(`raw/assets/${asset}`);
+    expect(tree).not.toContain(`raw/clips/20200101-copy-${hash}.md`);
+    expect(tree).not.toContain("raw/assets/docs");
+  });
+
+  it("keeps alt and title as written, replaces an angle-bracket address, and restores from CRLF by the body only", async () => {
+    const { base, kb, captures } = await serve();
+    const other = Buffer.concat([PNG, Buffer.from("other")]);
+    const name = (bytes: Buffer) => `../assets/${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}.png`;
+    const markdown = '![__init__](https://cdn.example/a.png "`Ctrl`")\n![b](<https://cdn.example/b.png>)';
+    const images = [
+      { url: "https://cdn.example/a.png", type: "image/png", dataBase64: png.toString("base64") },
+      { url: "https://cdn.example/b.png", type: "image/png", dataBase64: other.toString("base64") },
+    ];
+    const { capture } = (await (await sendClip(base, clip({ markdown, images }))).json()) as { capture: KbCapture };
+    const text = readFileSync(join(kb, capture.file!), "utf8");
+    expect(text).toContain(`![__init__](${name(png)} "\`Ctrl\`")\n![b](<${name(other)}>)`);
+
+    const hash = createHash("sha256").update("k5").digest("hex").slice(0, 12);
+    const asset = `${createHash("sha256").update(png).digest("hex").slice(0, 12)}.png`;
+    mkdirSync(join(kb, "raw", "clips"), { recursive: true });
+    writeFileSync(join(kb, "raw", "assets", "123456789abc.png"), png);
+    writeFileSync(join(kb, "raw", "assets", "abcdefabcdef.png"), png);
+    const file = `20200101-${hash}.md`;
+    writeFileSync(join(kb, "raw", "clips", file), `---\r\ntitle: "![示例](../assets/123456789abc.png)"\r\n---\r\n\r\n![图](../assets/${asset})\r\nraw/assets/abcdefabcdef.png`);
+    expect((await sendClip(base, clip({ id: "k5" }))).status).toBe(202);
+    const tree = execFileSync("git", ["ls-tree", "-r", "--name-only", "HEAD"], { cwd: kb, encoding: "utf8" }).split("\n");
+    expect(tree).toContain(`raw/clips/${file}`);
+    expect(tree).not.toContain("raw/assets/123456789abc.png");
+    expect(tree).not.toContain("raw/assets/abcdefabcdef.png");
+
+    const hash6 = createHash("sha256").update("k6").digest("hex").slice(0, 12);
+    writeFileSync(join(kb, "raw", "clips", `20200101-${hash6}.md`), "---\ntitle: t\n---\n\n![图](../assets/fedcba987654.png)");
+    const missing = await sendClip(base, clip({ id: "k6" }));
+    expect(missing.status).toBeGreaterThanOrEqual(400);
+    expect(captures.list().some((c) => c.id === "k6")).toBe(false);
+
+    const day = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    const hash7 = createHash("sha256").update("k7").digest("hex").slice(0, 12);
+    mkdirSync(join(kb, "raw", "clips", `${day}-${hash7}.md`));
+    const blocked = await sendClip(base, clip({ id: "k7" }));
+    expect(blocked.status).toBe(409);
+    expect(captures.list().some((c) => c.id === "k7")).toBe(false);
   });
 });
 

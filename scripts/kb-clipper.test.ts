@@ -1,0 +1,183 @@
+// @vitest-environment happy-dom
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import vm from "node:vm";
+import { extractArticle } from "../extensions/kb-clipper/src/extract.ts";
+import { buildClip, clipRequest, pairRequest, sendClip, type ClipBody } from "../extensions/kb-clipper/src/send.ts";
+
+function page(body: string, title = "如何选天幕 - 知乎") {
+  document.open();
+  document.write(`<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`);
+  document.close();
+  return document;
+}
+const filler = "<p>先看面积。</p><p>再看防水系数，雨天露营时帐篷顶的防水等级决定了会不会漏水，也决定了天幕能不能撑过一整夜。</p><p>最后看重量与收纳尺寸，背负徒步时这一项最容易被忽略。</p>";
+
+it("extracts the article with its title and absolute image urls, without navigation or footer", () => {
+  const doc = page(`<nav>首页导航栏发现</nav><article><h1>如何选天幕</h1>${filler}<img src="/pic/a.png"></article><footer>页脚版权声明</footer>`);
+  const clip = extractArticle(doc, "https://www.zhihu.com/question/1")!;
+  expect(clip.title).toContain("如何选天幕");
+  expect(clip.markdown).toContain("先看面积。");
+  expect(clip.markdown).toContain("https://www.zhihu.com/pic/a.png");
+  expect(clip.markdown).not.toContain("首页导航栏");
+  expect(clip.markdown).not.toContain("页脚版权");
+  expect(clip.imageUrls).toEqual(["https://www.zhihu.com/pic/a.png"]);
+});
+
+it("returns null when the page has no readable article", () => {
+  expect(extractArticle(page("<div></div>"), "https://www.zhihu.com/question/1")).toBeNull();
+});
+
+it("takes a lazy-loaded image from data-actualsrc instead of the data: placeholder", () => {
+  const placeholder = "data:image/svg+xml;utf8,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%3E%3C/svg%3E";
+  const doc = page(`<article><h1>如何选天幕</h1>${filler}<img src="${placeholder}" data-actualsrc="https://picx.zhimg.com/v2-a_b.jpg"></article>`);
+  const clip = extractArticle(doc, "https://zhuanlan.zhihu.com/p/1")!;
+  expect(clip.imageUrls).toEqual(["https://picx.zhimg.com/v2-a_b.jpg"]);
+  expect(clip.markdown).not.toContain("data:image");
+});
+
+const image = (type: string, size: number) => new Response(new Uint8Array(size), { headers: { "content-type": type } });
+
+it("fetches at most the first 12 images and keeps only whole, small ones as bytes", async () => {
+  const urls = Array.from({ length: 13 }, (_, i) => `https://pic.example.com/${i}.png`);
+  const asked: string[] = [];
+  const body = await buildClip({ url: "https://www.zhihu.com/p/1", title: "t", markdown: "m", imageUrls: urls }, async (url) => {
+    asked.push(url);
+    if (url.endsWith("/1.png")) return image("image/png", 2 * 1024 * 1024 + 1);
+    if (url.endsWith("/2.png")) throw new Error("offline");
+    if (url.endsWith("/3.png")) return new Response("no", { status: 404, headers: { "content-type": "image/png" } });
+    return image("image/png", 4);
+  });
+  expect(asked).toEqual(urls.slice(0, 12));
+  expect(body.images.map((i) => i.url)).toEqual(urls.slice(0, 12).filter((_, i) => ![1, 2, 3].includes(i)));
+  expect(body.images[0]).toMatchObject({ type: "image/png", dataBase64: "AAAAAA==" });
+  expect(body).toMatchObject({ url: "https://www.zhihu.com/p/1", title: "t", markdown: "m" });
+  expect(body.id).toMatch(/^[\w-]{1,64}$/);
+});
+
+it("encodes image bytes where the extension runs, without Node's Buffer", async () => {
+  vi.stubGlobal("Buffer", undefined);
+  try {
+    const bytes = new Uint8Array(200_000).map((_, i) => i % 251);
+    const body = await buildClip({ url: "https://a.example/p", title: "t", markdown: "m", imageUrls: ["https://a.example/a.png", "https://a.example/b.png"] },
+      async (url) => url.endsWith("a.png") ? image("image/png", 4) : new Response(bytes, { headers: { "content-type": "image/png" } }));
+    expect(body.images.map((i) => i.dataBase64.length)).toEqual([8, 266_668]);
+    expect(body.images[0].dataBase64).toBe("AAAAAA==");
+    expect(Uint8Array.from(atob(body.images[1].dataBase64), (c) => c.charCodeAt(0))).toEqual(bytes);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("sends the bearer and the same id again when a send is retried", async () => {
+  const body = await buildClip({ url: "https://a.example/p", title: "t", markdown: "m", imageUrls: [] }, async () => image("image/png", 1));
+  const seen: RequestInit[] = [];
+  const response = await sendClip(async (_url, init) => {
+    seen.push(init!);
+    if (seen.length === 1) throw new Error("reset");
+    return new Response("{}", { status: 202 });
+  }, "http://127.0.0.1:8799", "omb_sess_x", body);
+  expect(response.status).toBe(202);
+  expect(seen).toHaveLength(2);
+  for (const init of seen) {
+    expect((init.headers as Record<string, string>).authorization).toBe("Bearer omb_sess_x");
+    expect(JSON.parse(init.body as string).id).toBe(body.id);
+  }
+});
+
+it("refuses a server that is not this computer before any code or token is built, and an empty token", () => {
+  const body: ClipBody = { id: "a", url: "https://a.example/p", title: "", markdown: "m", images: [] };
+  for (const server of ["http://192.168.1.5:8799", "https://example.com", "http://127.0.0.1.evil.com", "http://evil.com@127.0.0.1.evil.com"]) {
+    expect(() => pairRequest(server, "ABC")).toThrow();
+    expect(() => clipRequest(server, "omb_sess_x", body)).toThrow();
+  }
+  expect(() => clipRequest("http://localhost:8799", "", body)).toThrow();
+  expect(pairRequest("http://localhost:8799", "ABC")).toMatchObject({ url: "http://localhost:8799/api/auth/pair" });
+});
+
+it("reads the extension manifest", () => {
+  const manifest = JSON.parse(readFileSync(join(process.cwd(), "extensions/kb-clipper/manifest.json"), "utf8"));
+  expect(manifest.manifest_version).toBe(3);
+  expect(manifest.permissions).toEqual(["activeTab", "scripting", "storage"]);
+  expect(manifest.host_permissions).toEqual(["http://127.0.0.1/*", "http://localhost/*", "https://*/*"]);
+  expect(manifest.commands.clip.suggested_key.default).toBe("Alt+Shift+K");
+});
+
+it("resolves images against the document's real base, not the page address", () => {
+  document.open();
+  document.write(`<!doctype html><html><head><base href="https://media.example/assets/"><title>t</title></head><body><article><h1>如何选天幕</h1>${filler}<img src="x.png"></article></body></html>`);
+  document.close();
+  expect(extractArticle(document, "https://a.example/p/1")!.imageUrls).toEqual(["https://media.example/assets/x.png"]);
+});
+
+it("attaches only PNG, JPEG, GIF and WebP, skips an oversize content-length without reading, and survives a stuck image", async () => {
+  const urls = ["avif", "svg", "big", "stuck", "png"].map((n) => `https://pic.example.com/${n}`);
+  const big = new Response(new Uint8Array(4), { headers: { "content-type": "image/png", "content-length": String(2 * 1024 * 1024 + 1) } });
+  const read = vi.spyOn(big, "arrayBuffer");
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort());
+  try {
+    const body = await buildClip({ url: "https://a.example/p", title: "t", markdown: "m", imageUrls: urls }, async (url, init) => {
+      if (url.endsWith("avif")) return image("image/avif", 4);
+      if (url.endsWith("svg")) return image("image/svg+xml", 4);
+      if (url.endsWith("big")) return big;
+      if (url.endsWith("stuck")) return new Promise<Response>((_, reject) => init!.signal!.aborted ? reject(new Error("timeout")) : init!.signal!.addEventListener("abort", () => reject(new Error("timeout"))));
+      return image("image/png", 4);
+    });
+    expect(body.images.map((i) => i.url)).toEqual([urls[4]]);
+    expect(read).not.toHaveBeenCalled();
+    expect(timeout).toHaveBeenCalledWith(15_000);
+  } finally {
+    timeout.mockRestore();
+  }
+});
+
+it("never follows a redirect while pairing or uploading", () => {
+  const body: ClipBody = { id: "a", url: "https://a.example/p", title: "", markdown: "m", images: [] };
+  expect(pairRequest("http://127.0.0.1:8799", "ABC").init.redirect).toBe("error");
+  expect(clipRequest("http://127.0.0.1:8799", "omb_sess_x", body).init.redirect).toBe("error");
+});
+
+describe("built extension", () => {
+  beforeAll(() => {
+    execFileSync("node", ["scripts/build-kb-clipper.mjs"]);
+  });
+
+  it("clips from both the toolbar icon and the clip command, using the page address the content script recorded", async () => {
+    const listeners: Record<string, (...args: any[]) => unknown> = {};
+    const sent: any[] = [];
+    const signals: unknown[] = [];
+    const article = { title: "t", markdown: "m", imageUrls: ["https://pic.example.com/a"], url: "https://real.example/p" };
+    const chrome = {
+      commands: { onCommand: { addListener: (fn: any) => (listeners.command = fn) } },
+      action: { onClicked: { addListener: (fn: any) => (listeners.click = fn) }, setBadgeBackgroundColor() {}, setBadgeText() {} },
+      storage: { local: { get: async () => ({ server: "http://127.0.0.1:8799", token: "omb_sess_x" }) } },
+      scripting: { executeScript: async (opts: any) => (opts.func ? [{ result: article }] : []) },
+    };
+    const code = readFileSync(join(process.cwd(), "extensions/kb-clipper/dist/background.js"), "utf8");
+    vm.runInNewContext(code, { chrome, setTimeout: () => 0, crypto, btoa, URL, AbortSignal, fetch: async (url: string, init: RequestInit) => {
+      if (url.startsWith("https://pic.example.com/")) return (signals.push(init.signal), new Response(new Uint8Array(4), { headers: { "content-type": "Image/PNG; charset=binary" } }));
+      sent.push(JSON.parse(init.body as string));
+      return new Response("{}", { status: 202 });
+    } });
+    expect(Object.keys(listeners).sort()).toEqual(["click", "command"]);
+    const tab = { id: 1, url: "https://tab.example/other" };
+    await listeners.click(tab);
+    await listeners.command("clip", tab);
+    await listeners.command("other", tab);
+    expect(sent.map((s) => s.url)).toEqual(["https://real.example/p", "https://real.example/p"]);
+    expect(signals.length).toBe(2);
+    expect(signals.every(Boolean)).toBe(true);
+    expect(sent[0].images).toHaveLength(1);
+  });
+
+  it("records location.href with the article in the content script", () => {
+    const code = readFileSync(join(process.cwd(), "extensions/kb-clipper/dist/content.js"), "utf8");
+    (window as any).happyDOM.setURL("https://real.example/p?x=1");
+    page(`<article><h1>如何选天幕</h1>${filler}</article>`);
+    // oxlint-disable-next-line no-eval -- runs the built content script in the page's global scope, as Chrome injects it
+    (0, eval)(code);
+    expect((globalThis as any).__kbArticle.url).toBe("https://real.example/p?x=1");
+  });
+});

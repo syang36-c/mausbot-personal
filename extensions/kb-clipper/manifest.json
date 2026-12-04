@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "OpenMausBot Clipper",
+  "version": "0.1.0",
+  "description": "Send the page you are reading to your OpenMausBot knowledge base.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "dist/background.js"
+  },
+  "options_page": "dist/options.html",
+  "commands": {
+    "clip": {
+      "suggested_key": {
+        "default": "Alt+Shift+K"
+      },
+      "description": "Clip this page to the knowledge base"
+    }
+  },
+  "action": {
+    "default_title": "Clip to knowledge base"
+  }
+}
