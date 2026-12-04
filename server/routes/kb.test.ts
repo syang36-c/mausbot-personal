@@ -54,6 +54,8 @@ function makeKb(root: string) {
   mkdirSync(join(root, "raw"), { recursive: true });
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=steward", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "ignore" });
   git("init", "-q");
+  // The line-ending rules `initKb` lays down, kept out of the history: files stay as written under Git for Windows' `core.autocrlf`.
+  writeFileSync(join(root, ".git", "info", "attributes"), readFileSync(new URL("../kb-template/gitattributes", import.meta.url)));
   writeFileSync(join(root, "wiki", "露营.md"), "---\ntitle: 露营清单\n---\n周末去露营要带天幕。\n");
   writeFileSync(join(root, "log.md"), "# 日志\n\n## [2026-01-01] ingest | 露营\n- wiki/露营.md\n");
   writeFileSync(join(root, "raw", "p.html"), "<script>1</script>");
