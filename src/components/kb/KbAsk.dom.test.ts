@@ -1,0 +1,136 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { KbAsk } from "./KbAsk";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const ANSWER = "见 [1] 和 [2]\n\n[1]: raw/r.pdf#page=3\n[2]: raw/a.md#方法\n";
+const onOpen = vi.fn();
+const onOpenConversation = vi.fn();
+let requests: { url: string; init?: RequestInit }[];
+let job: (n: number) => { state: string; version: string };
+let askReply: () => Response;
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  requests = [];
+  onOpen.mockReset();
+  onOpenConversation.mockReset();
+  job = (n) => (n === 1 ? { state: "running", version: "v1" } : { state: "completed", version: "v2" });
+  askReply = () => reply({ botId: "b1", threadId: "t1", since: 777 });
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    requests.push({ url: input, init });
+    const url = new URL(input, "http://x");
+    if (url.pathname === "/api/kb/ask") return askReply();
+    if (url.pathname === "/api/threads/t1/job") return reply(job(requests.filter((r) => r.url.includes("/job")).length));
+    if (url.pathname === "/api/threads/t1/messages") return reply({ messages: [{ id: "q", role: "user", kind: "text", text: "问" }, { id: "a", role: "bot", kind: "text", text: ANSWER }] });
+    return reply({}, 404);
+  }));
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+const settle = () => act(async () => { for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
+const submit = async (question = "露营灯放哪") => {
+  await act(async () => root.render(createElement(KbAsk, { pages: [], onOpen, onOpenConversation })));
+  await act(async () => {
+    const box = host.querySelector("textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, question);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => host.querySelector<HTMLElement>("[data-kb-ask]")!.click());
+  await settle();
+};
+const link = (label: string) => [...host.querySelectorAll("a")].find((node) => node.textContent === label)!;
+const button = (selector: string) => host.querySelector<HTMLElement>(selector);
+
+it("follows the job by since and version, then shows the answer with clickable sources", async () => {
+  await submit();
+  expect(JSON.parse(String(requests[0]!.init?.body))).toEqual({ question: "露营灯放哪" });
+  const jobs = requests.filter((r) => r.url.includes("/job")).map((r) => new URL(r.url, "http://x").searchParams);
+  expect(jobs).toHaveLength(2);
+  expect(jobs[0]!.get("since")).toBe("777");
+  expect(jobs[0]!.get("version")).toBeNull();
+  expect(jobs[1]!.get("since")).toBe("777");
+  expect(jobs[1]!.get("version")).toBe("v1");
+  expect(host.textContent).toContain("见");
+  act(() => link("1").click());
+  expect(onOpen).toHaveBeenLastCalledWith({ kind: "pdf", path: "raw/r.pdf", page: 3 });
+  act(() => link("2").click());
+  expect(onOpen).toHaveBeenLastCalledWith({ kind: "page", path: "raw/a.md", anchor: "方法" });
+});
+
+it("sends the save-back request to the same conversation", async () => {
+  await submit();
+  await act(async () => button("[data-kb-save]")!.click());
+  const sent = requests.find((r) => r.url === "/api/bots/b1/messages")!;
+  expect(sent.init?.method).toBe("POST");
+  expect(JSON.parse(String(sent.init?.body))).toMatchObject({ threadId: "t1", text: "把上面的回答整理成一页存进 wiki，并更新目录和日志" });
+});
+
+it("stops on a turn that did not finish and offers the conversation", async () => {
+  job = () => ({ state: "failed", version: "v9" });
+  await submit();
+  expect(requests.filter((r) => r.url.includes("/job"))).toHaveLength(1);
+  expect(requests.some((r) => r.url.includes("/messages"))).toBe(false);
+  expect(host.textContent).toContain("The bot didn't finish. Open the conversation");
+  await act(async () => button("[data-kb-open-conversation]")!.click());
+  expect(onOpenConversation).toHaveBeenCalledWith("b1", "t1");
+});
+
+const MESSAGES = "/api/bots/b1/messages";
+const wrapFetch = (handle: (input: string, init?: RequestInit) => Promise<Response> | undefined) => {
+  const base = fetch as unknown as (input: string, init?: RequestInit) => Promise<Response>;
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => (await handle(input, init)) ?? base(input, init)));
+};
+
+it("disables save-back while it is in flight, then says it was sent", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  wrapFetch((input) => (input === MESSAGES ? gate.then(() => reply({ ok: true })) : undefined));
+  await submit();
+  await act(async () => button("[data-kb-save]")!.click());
+  expect((button("[data-kb-save]") as HTMLButtonElement).disabled).toBe(true);
+  release();
+  await settle();
+  expect(host.textContent).toContain("Sent to the steward");
+});
+
+it("does not mark a later answer as sent when an earlier answer's save-back lands after it", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  wrapFetch((input) => (input === MESSAGES ? gate.then(() => reply({ ok: true })) : undefined));
+  await submit();
+  await act(async () => button("[data-kb-save]")!.click());
+  await submit("另一个问题");
+  release();
+  await settle();
+  expect(button("[data-kb-save]")).toBeTruthy();
+  expect(host.textContent).not.toContain("Sent to the steward");
+});
+
+it("shows the server's error when save-back fails", async () => {
+  wrapFetch((input) => (input === MESSAGES ? Promise.resolve(reply({ error: "bot is busy" }, 409)) : undefined));
+  await submit();
+  await act(async () => button("[data-kb-save]")!.click());
+  await settle();
+  expect(host.textContent).toContain("bot is busy");
+  expect(host.textContent).not.toContain("Sent to the steward");
+});
+
+it("says a steward is needed and does not poll", async () => {
+  askReply = () => reply({ error: "no bot", code: "no-steward" }, 409);
+  await submit();
+  expect(host.textContent).toContain("Set up a knowledge-base bot first");
+  expect(requests.some((r) => r.url.includes("/job"))).toBe(false);
+});

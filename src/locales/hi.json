@@ -3767,6 +3767,7 @@
   "sidebar.menu.switchTo": "इस पर बदलें…",
   "sidebar.menu.usageUsed": "{percent}% इस्तेमाल हुआ",
   "sidebar.nav.files": "फ़ाइलें",
+  "sidebar.nav.kb": "ज्ञान आधार",
   "sidebar.update.failed": "अपडेट पूरा नहीं हुआ। फिर से कोशिश करें।",
   "sidebar.update.failedShort": "अपडेट विफल",
   "sidebar.update.installAction": "इंस्टॉल करें",

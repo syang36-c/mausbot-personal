@@ -5,6 +5,7 @@
 
 const ID = /^[\w-]{1,128}$/;
 const TEXT_LIMIT = 1024;
+const KB_PAGE = /^(wiki|raw)\/[^\0]+$/;
 /** A click waits this long for its place to open (a Cloud may have to wake), and no longer: opening that place hours later
  * must not jump to an old banner's thread. */
 const PLACE_WAIT_MS = 2 * 60_000;
@@ -64,12 +65,16 @@ export function installDesktopNotifications({ ipcMain, Notification, nativeImage
   ipcMain.handle("desktop-notifications:show", async (event, note) => {
     const origin = askingOrigin(event);
     if (!origin || !Notification.isSupported() || !note || typeof note !== "object") return false;
-    const { title, body, tag, silent, picture, botId, threadId, capture } = note;
+    const { title, body, tag, silent, picture, botId, threadId, capture, kbPath } = note;
     // A capture that had no conversation carries what its notice said to the page instead.
     const target = capture && typeof capture === "object" && ID.test(String(capture.id))
       ? { capture: { id: capture.id, title: text(capture.title), body: text(capture.body) } }
       : { botId, threadId };
+    // A saved page's own notice opens that page; no path (null or empty too) keeps the conversation.
+    const wantsPage = kbPath != null && kbPath !== "";
+    if (wantsPage && !(typeof kbPath === "string" && KB_PAGE.test(kbPath) && !kbPath.includes(".."))) return false;
     if (!text(title) || (!("capture" in target) && (typeof botId !== "string" || typeof threadId !== "string" || !ID.test(botId) || !ID.test(threadId)))) return false;
+    const click = wantsPage ? { kbPath } : target;
     const key = `${origin}\n${text(tag) || ("capture" in target ? target.capture.id : threadId)}`;
     const image = await pictureOf(origin, picture);
     const shown = new Notification({ title: text(title), body: text(body), silent: silent === true, ...(image ? { icon: image } : {}) });
@@ -77,7 +82,7 @@ export function installDesktopNotifications({ ipcMain, Notification, nativeImage
     live.set(key, shown);
     replaced?.close();
     shown.on("close", () => { if (live.get(key) === shown) live.delete(key); });
-    shown.on("click", () => { if (live.get(key) === shown) live.delete(key); bring(origin, target); });
+    shown.on("click", () => { if (live.get(key) === shown) live.delete(key); bring(origin, click); });
     shown.show();
     return true;
   });

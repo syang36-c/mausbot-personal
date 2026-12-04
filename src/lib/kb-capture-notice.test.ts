@@ -51,6 +51,7 @@ describe("delivering a capture notice", () => {
     for (const [name, capture, target, sent] of [
       ["with a conversation", done, { botId: "scout", threadId: "t1" }, { botId: "scout", threadId: "t1" }],
       ["without one", failed, { capture: { id: "c1", title: "Couldn't save “周末露营清单”", body: "没有找到这次收录的提交" } }, { capture: { id: "c1", title: "Couldn't save “周末露营清单”", body: "没有找到这次收录的提交" } }],
+      ["with its saved page", { ...done, page: "wiki/周末露营清单.md" }, { botId: "scout", threadId: "t1", kbPath: "wiki/周末露营清单.md" }, { botId: "scout", threadId: "t1", kbPath: "wiki/周末露营清单.md" }],
       ["done without one", { ...done, botId: undefined, threadId: undefined }, { capture: { id: "c1", title: "Saved “周末露营清单”", body: "2 new, 1 updated" } }, { capture: { id: "c1", title: "Saved “周末露营清单”", body: "2 new, 1 updated" } }],
     ] as const) {
       it(`keeps the click target ${name} when ${route}`, async () => {

@@ -4227,6 +4227,7 @@
   "sidebar.menu.switchTo": "Wechseln zu…",
   "sidebar.menu.usageUsed": "{percent} % verbraucht",
   "sidebar.nav.files": "Dateien",
+  "sidebar.nav.kb": "Wissensdatenbank",
   "sidebar.update.failed": "Das Update wurde nicht fertig. Versuch es noch einmal.",
   "sidebar.update.failedShort": "Update fehlgeschlagen",
   "sidebar.update.installAction": "Installieren",

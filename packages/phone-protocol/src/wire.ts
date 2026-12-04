@@ -973,6 +973,7 @@ export type ServerFrame =
   | { kind: "notify"; notification: NotificationLogEntry }
   /** Admin streams only. */
   | { kind: "kb.capture"; capture: WireKbCapture }
+  | { kind: "kb.changed" }
   | { kind: "notifications.read"; threadId: string; ids: string[] }
   | { kind: "group.deleted"; groupId: string }
   | { kind: "routine"; routine: Routine }

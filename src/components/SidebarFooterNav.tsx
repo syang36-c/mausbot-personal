@@ -1,5 +1,5 @@
-import { AppWindow, Building2, FolderOpen, FolderTree, Globe, Puzzle, Rocket, UsersRound, Zap } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { AppWindow, BookOpen, Building2, FolderOpen, FolderTree, Globe, Puzzle, Rocket, UsersRound, Zap } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { useAppTriggers } from "@/lib/app-triggers";
 import { automationsFrom, hasUnseenProblemRun } from "@/lib/automations";
@@ -8,6 +8,8 @@ import { useCloudFilesReady } from "@/lib/cloud-files";
 import { openAgentAtelier, useAgentAtelierOpen } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { closeInbox } from "@/state/inbox";
+import { isOwnerOrAdmin, type SessionState } from "@/lib/session";
+import { readSharedSessionState } from "@/lib/shared-session";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { useWebPanels } from "@/lib/web-panel-preferences";
 import { useSidebarToolsLayout, type SidebarDensity } from "@/lib/sidebar-preferences";
@@ -151,6 +153,21 @@ export function SidebarFooterNav({
     icon={(active) => <FolderOpen size={iconSize} className={tone(active)} />}
     onClick={() => dispatch({ type: "showFiles" })}
   />;
+  const [session, setSession] = useState<SessionState | null>(null);
+  useEffect(() => {
+    let active = true;
+    void readSharedSessionState().then((state) => { if (active) setSession(state); });
+    return () => { active = false; };
+  }, []);
+  const kbRow = Boolean(window.ogb) && isOwnerOrAdmin(session) && <NavRow
+    id="kb"
+    label={t("sidebar.nav.kb")}
+    iconsOnly={iconsOnly || toolbar}
+    rail={rail}
+    active={activeView === "kb"}
+    icon={(active) => <BookOpen size={iconSize} className={tone(active)} />}
+    onClick={() => dispatch({ type: "showKb" })}
+  />;
   if (!advanced && !iconsOnly) return null;
   const appsRow = iconsOnly && <NavRow
     id="apps"
@@ -194,6 +211,7 @@ export function SidebarFooterNav({
         />
       )}
       {filesRow}
+      {kbRow}
       <NavRow
         id="published-apps"
         label={t("sidebar.nav.publishedApps")}

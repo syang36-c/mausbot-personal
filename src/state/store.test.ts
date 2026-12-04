@@ -67,6 +67,21 @@ describe("api refusals", () => {
   });
 });
 
+describe("knowledge base view", () => {
+  it("showKb switches to the kb view and keeps the path when none is given", () => {
+    expect(initialState.kbPath).toBeNull();
+    const opened = reducer({ ...initialState, settingsOpen: true }, { type: "showKb", path: "wiki/a.md" });
+    expect(opened.activeView).toBe("kb");
+    expect(opened.kbPath).toBe("wiki/a.md");
+    expect(opened.settingsOpen).toBe(false);
+    const again = reducer(opened, { type: "showKb" });
+    expect(again.activeView).toBe("kb");
+    expect(again.kbPath).toBe("wiki/a.md");
+    expect(initialState.kbOpens).toBe(0);
+    expect([opened.kbOpens, again.kbOpens]).toEqual([1, 1]);
+  });
+});
+
 describe("mounted Data view context", () => {
   it("stores and clears the active view independently from one-shot result navigation", () => {
     const view = { botId: "pepper", threadId: "task", cardId: "c_1", draftSql: "select incomplete" };

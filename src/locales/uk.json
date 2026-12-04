@@ -4187,6 +4187,7 @@
   "sidebar.menu.switchTo": "Перейти до…",
   "sidebar.menu.usageUsed": "Використано {percent}%",
   "sidebar.nav.files": "Файли",
+  "sidebar.nav.kb": "База знань",
   "sidebar.update.failed": "Оновлення не завершилося. Спробуйте ще раз.",
   "sidebar.update.failedShort": "Оновлення не вдалося",
   "sidebar.update.installAction": "Встановити",

@@ -439,6 +439,18 @@ describe("Simple mode's account menu", () => {
     expect(toolMenuItems({ activeView: "chat", automationsNeedYou: false, onAutomations: noop, onTeamMap: noop, archived: { count: 0, open } }).map((item) => item.key)).toEqual(["automations", "team-map"]);
   });
 
+  it("adds Knowledge base right after Files, lit while its page is open, and nothing without onKb", () => {
+    const onKb = vi.fn();
+    const base = { automationsNeedYou: false, onAutomations: noop, onTeamMap: noop, onFiles: noop, onKb };
+    const items = toolMenuItems({ ...base, activeView: "kb" });
+    expect(items.map((item) => item.key)).toEqual(["automations", "team-map", "files", "kb"]);
+    expect(items[3]).toMatchObject({ label: "Knowledge base", active: true });
+    items[3]!.onSelect();
+    expect(onKb).toHaveBeenCalledOnce();
+    expect(toolMenuItems({ ...base, activeView: "chat" })[3]!.active).toBe(false);
+    expect(toolMenuItems({ ...base, onKb: undefined, activeView: "kb" }).map((item) => item.key)).not.toContain("kb");
+  });
+
   it("has Published apps among the tools, after Files and before Archived bots, lit while its page is open", () => {
     const openApps = vi.fn();
     const items = toolMenuItems({ activeView: "published-apps", automationsNeedYou: false, onAutomations: noop, onTeamMap: noop, onFiles: noop, onPublishedApps: openApps, archived: { count: 1, open: noop } });

@@ -120,7 +120,8 @@ export function openNotificationTarget(
   state: ThreadOpeningState,
   threadsShown: boolean,
 ): void {
-  if ("capture" in target) dispatch({ type: "notice", notice: { kind: "note", botName: null, text: captureNoticeText(target) } });
+  if ("kbPath" in target) dispatch({ type: "showKb", path: target.kbPath });
+  else if ("capture" in target) dispatch({ type: "notice", notice: { kind: "note", botName: null, text: captureNoticeText(target) } });
   else openThread(dispatch, target, state, threadsShown);
 }
 

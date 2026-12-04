@@ -1,6 +1,6 @@
 import type { WireKbCapture } from "../../shared/wire";
 import { t } from "./i18n";
-import { deliverNotification, type NotificationOpenTarget } from "./notify";
+import { deliverNotification, type NotificationOpenTarget, type NotificationSendTarget } from "./notify";
 import { notificationSoundsEnabled } from "./notification-preferences";
 
 /** Only an ended capture is worth a notice. */
@@ -17,9 +17,11 @@ export function captureNotice(capture: WireKbCapture): { title: string; body: st
   return null;
 }
 
-/** Its conversation when it has one; without one (a failure before a task was made), the notice itself. */
-function captureTarget(capture: WireKbCapture, notice: { title: string; body: string }): NotificationOpenTarget {
-  return capture.botId && capture.threadId ? { botId: capture.botId, threadId: capture.threadId } : { capture: { id: capture.id, title: notice.title, body: notice.body } };
+/** The page it saved, else its conversation; without one (a failure before a task was made), the notice itself. */
+function captureTarget(capture: WireKbCapture, notice: { title: string; body: string }): NotificationSendTarget {
+  if (!capture.botId || !capture.threadId) return { capture: { id: capture.id, title: notice.title, body: notice.body } };
+  const thread = { botId: capture.botId, threadId: capture.threadId };
+  return capture.state === "done" && capture.page ? { ...thread, kbPath: capture.page } : thread;
 }
 
 export function showCaptureNotification(capture: WireKbCapture, onOpen: (target: NotificationOpenTarget) => void): void {

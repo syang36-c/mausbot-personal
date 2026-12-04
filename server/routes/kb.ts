@@ -1,10 +1,66 @@
+import { readFileSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
+import { join } from "node:path";
 import { z } from "zod";
 
+import { createKbIndex } from "../kb-index.ts";
 import type { createKbCaptures } from "../kb-captures.ts";
+import { kbGit, recentChanges } from "../kb-git.ts";
+import { createKbDeepSearch, type KbQmdRun } from "../kb-qmd.ts";
+import { KbStoreError, createKbStore } from "../kb-store.ts";
+import { watchKb } from "../kb-watch.ts";
 import { PASS, type RouteHandler } from "./pass.ts";
 
 export interface KbRouteDeps {
   captures: Pick<ReturnType<typeof createKbCaptures>, "enqueue" | "list">;
+  /** The knowledge base folder now configured. */
+  root(): string;
+  deepSearch(): boolean;
+  /** How qmd is run in WSL. */
+  deep: { run: KbQmdRun; timeoutMs?: number };
+  /** A change on disk under the knowledge base, for the admin's pages to fetch again. */
+  changed(): void;
+  /** The steward bot's id from the current config. */
+  steward(): string | undefined;
+  createTask(botId: string, title: string): Promise<{ threadId: string }>;
+  startTurn(botId: string, text: string, opts: { threadId: string }): Promise<unknown>;
+}
+
+const MAX_UPLOAD = 30 * 1024 * 1024;
+const RAW_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"]);
+const askBody = z.object({ question: z.string().trim().min(1) });
+const askPrompt = (question: string, pages: string[]) => [
+  `回答这个关于知识库的问题：${question}`,
+  pages.length ? `可能相关的页面（按关键词和语义找到的候选，不一定齐全）：\n${pages.map((page) => `- ${page}`).join("\n")}` : "没有找到可能相关的页面。",
+  "先读 index.md，再核对候选页和它们的原文出处，然后回答。",
+  "每条说法后标 [编号]，文末用 Markdown 引用定义列出出处，路径以库根为基准，如：\n[1]: raw/r.pdf#page=3\n[2]: raw/a.md#方法\n页面要渲染成可点击的编号并对应页码或小节。",
+].join("\n\n");
+const docBody = z.object({ path: z.string(), text: z.string(), expectedHash: z.string().optional() });
+
+/** The whole body as bytes; past `limit` nothing more is kept, but the rest is still read so the 413 reaches the sender. */
+function readBytes(req: IncomingMessage, limit: number): Promise<Buffer | null> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= limit) chunks.push(chunk);
+      else chunks.length = 0;
+    });
+    req.on("end", () => resolve(size > limit ? null : Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+const WORDS = new Intl.Segmenter("zh", { granularity: "word" });
+const MAX_CANDIDATES = 8;
+
+/** Pages a question's words hit, best first: a question is a sentence, and a page rarely holds it whole. */
+function keywordPages(index: ReturnType<typeof createKbIndex>, question: string): string[] {
+  const words = [question, ...Array.from(WORDS.segment(question), (part) => part.segment).filter((word) => Array.from(word.trim()).length >= 2)];
+  const scores = new Map<string, number>();
+  for (const word of new Set(words)) for (const hit of index.search(word)) scores.set(hit.path, (scores.get(hit.path) ?? 0) + hit.score);
+  return [...scores].sort((a, b) => b[1] - a[1]).slice(0, MAX_CANDIDATES).map(([path]) => path);
 }
 
 const captureBody = z.object({
@@ -21,8 +77,114 @@ function isWebLink(value: string | undefined): value is string {
 
 /** Admin only, as every `/api` path not on the client allow list. The queue is started by the caller once the server is up. */
 export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
-  return async ({ req, res, path, method, json, readBody }) => {
-    if (path !== "/api/kb/captures") return PASS;
+  const deepOn = () => deps.deepSearch();
+  let opened: { root: string; store: ReturnType<typeof createKbStore>; index: ReturnType<typeof createKbIndex>; deep?: ReturnType<typeof createKbDeepSearch>; watch?: { close(): void } } | undefined;
+  const open = () => {
+    const root = deps.root();
+    if (opened?.root !== root) {
+      opened?.watch?.close();
+      const store = createKbStore(root);
+      opened = { root, store, index: createKbIndex(store) };
+    }
+    // A folder moved away ends its watch; the next request that finds a knowledge base there watches anew.
+    if (opened.watch && !opened.store.ready()) { opened.watch.close(); opened.watch = undefined; }
+    // Watched from the first request that finds it, so a knowledge base made while the app runs is watched too.
+    if (!opened.watch && opened.store.ready()) {
+      const kb = opened;
+      const reindex = () => { if (deepOn()) void deepOf(kb).reindex().catch(() => {}); };
+      reindex();
+      const watch: { close(): void } = watchKb(root, () => { deps.changed(); reindex(); }, {
+        onError: () => { watch.close(); if (kb.watch === watch) kb.watch = undefined; },
+      });
+      kb.watch = watch;
+    }
+    return opened;
+  };
+
+  const deepOf = (kb: NonNullable<typeof opened>) => (kb.deep ??= createKbDeepSearch({ run: deps.deep.run, root: kb.root, timeoutMs: deps.deep.timeoutMs }));
+
+  return async ({ req, res, url, path, method, json, readBody }) => {
+    if (!path.startsWith("/api/kb/")) return PASS;
+    const route = path.slice("/api/kb".length);
+    const kb = open();
+    if (route === "/status" && method === "GET") {
+      let pushFailed: string | null = null;
+      try {
+        pushFailed = readFileSync(join(kb.root, ".git", "kb-push-failed"), "utf8").split("\n").slice(1).join("\n").trim() || "failed";
+      } catch {
+        // no marker: the last backup went through, or none was tried
+      }
+      return json(res, 200, { ready: kb.store.ready(), pushFailed, deepSearch: deepOn() });
+    }
+    if (!kb.store.ready()) return json(res, 404, { error: "There is no knowledge base yet", code: "no-kb" });
+    const fail = (error: unknown) => {
+      if (!(error instanceof KbStoreError)) throw error;
+      return json(res, error.status, { error: error.message, code: error.code, ...(error.current !== undefined && { current: error.current }), ...(error.currentHash !== undefined && { currentHash: error.currentHash }) });
+    };
+    const query = url.searchParams;
+    try {
+      if (method === "GET") {
+        switch (route) {
+          case "/tree": return json(res, 200, { entries: kb.store.listTree(query.get("dir") ?? "") });
+          case "/doc": return json(res, 200, kb.store.readDoc(query.get("path") ?? ""));
+          case "/pages": return json(res, 200, { pages: kb.index.pages() });
+          case "/search": {
+            if (query.get("mode") === "deep" && !deepOn()) return json(res, 409, { error: "Search by meaning is off", code: "deep-off" });
+            const filters = Object.fromEntries([...query].filter(([key]) => key !== "q" && key !== "mode"));
+            if (query.get("mode") === "deep") {
+              try {
+                return json(res, 200, { hits: await deepOf(kb).search(query.get("q") ?? "", { filters }) });
+              } catch {
+                return json(res, 502, { error: "Search by meaning failed", code: "deep-failed" });
+              }
+            }
+            return json(res, 200, { hits: kb.index.search(query.get("q") ?? "", { filters }) });
+          }
+          case "/recent": {
+            const limit = Math.min(Math.max(Number(query.get("limit")) || 20, 1), 20);
+            const log = kb.store.readDoc("log.md");
+            return json(res, 200, { changes: log.exists ? await recentChanges(kbGit(kb.root), log.text, limit) : [] });
+          }
+          case "/raw": {
+            const { bytes, mimeType } = kb.store.openRaw(query.get("path") ?? "");
+            res.writeHead(200, { "content-type": RAW_TYPES.has(mimeType) ? mimeType : "text/plain; charset=utf-8", "x-content-type-options": "nosniff", ...(mimeType === "application/pdf" ? {} : { "content-security-policy": "sandbox" }), "content-length": bytes.length });
+            return void res.end(bytes);
+          }
+        }
+      }
+      if (route === "/doc" && method === "PUT") {
+        const parsed = docBody.safeParse(await readBody(req, MAX_UPLOAD + 1024 * 1024));
+        if (!parsed.success) return json(res, 400, { error: "path and text must be strings", code: "body" });
+        const saved = await kb.store.saveDoc(parsed.data.path, parsed.data.text, { expectedHash: parsed.data.expectedHash });
+        return json(res, 200, saved);
+      }
+      if ((route === "/assets" || route === "/inbox") && method === "POST") {
+        const name = query.get("name") ?? "";
+        const bytes = await readBytes(req, MAX_UPLOAD);
+        if (!bytes) return json(res, 413, { error: "The file is larger than 30 MiB", code: "too-large" });
+        if (route === "/assets") return json(res, 200, await kb.store.addAsset(name, bytes));
+        const { path: file } = await kb.store.addInbox(name, bytes);
+        return json(res, 202, { capture: deps.captures.enqueue({ file, title: name.split(/[\\/]/).pop(), source: "page" }) });
+      }
+      if (route === "/ask" && method === "POST") {
+        const parsed = askBody.safeParse(await readBody(req));
+        if (!parsed.success) return json(res, 400, { error: "question must be a non-empty string", code: "question" });
+        const botId = deps.steward();
+        if (!botId) return json(res, 409, { error: "There is no knowledge base bot yet", code: "no-steward" });
+        const { question } = parsed.data;
+        const since = Date.now();
+        const { threadId } = await deps.createTask(botId, Array.from(question).slice(0, 40).join(""));
+        // The turn runs on; the page follows it by `since` and the thread's job.
+        const pages = keywordPages(kb.index, question);
+        // A failed or slow deep search leaves the keyword pages.
+        if (deepOn()) for (const hit of await deepOf(kb).search(question).catch(() => [])) if (!pages.includes(hit.path)) pages.push(hit.path);
+        void deps.startTurn(botId, askPrompt(question, pages), { threadId }).catch(() => {});
+        return json(res, 200, { botId, threadId, since });
+      }
+    } catch (error) {
+      return fail(error);
+    }
+    if (route !== "/captures") return PASS;
     if (method === "GET") return json(res, 200, { captures: deps.captures.list().reverse() });
     if (method !== "POST") return PASS;
     const parsed = captureBody.safeParse(await readBody(req));

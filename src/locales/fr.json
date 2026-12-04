@@ -3915,6 +3915,7 @@
   "sidebar.menu.switchTo": "Basculer vers…",
   "sidebar.menu.usageUsed": "{percent} % utilisés",
   "sidebar.nav.files": "Fichiers",
+  "sidebar.nav.kb": "Base de connaissances",
   "sidebar.update.failed": "La mise à jour n'a pas abouti. Réessayez.",
   "sidebar.update.failedShort": "Échec de la mise à jour",
   "sidebar.update.installAction": "Installer",

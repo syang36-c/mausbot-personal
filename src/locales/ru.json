@@ -5693,6 +5693,7 @@
   "sidebar.nav.triggers": "Триггеры",
   "sidebar.nav.apps": "Приложения",
   "sidebar.nav.files": "Файлы",
+  "sidebar.nav.kb": "База знаний",
   "botAccess.tools.title": "Выбор инструментов",
   "botAccess.tools.description": "Дополнительно: сузьте набор инструментов, предлагаемых этому боту. Существующие разрешения остаются в силе.",
   "botAccess.tools.none": "Инструменты не выбраны",

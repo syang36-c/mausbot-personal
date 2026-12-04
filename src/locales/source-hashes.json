@@ -4644,7 +4644,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "es": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -11471,7 +11472,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "fr": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -15710,7 +15712,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "hi": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -19801,7 +19804,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "ja": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -28158,7 +28162,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "pt-br": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -40733,7 +40738,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "zh": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -53065,7 +53071,33 @@
       "kb.capture.doneTitle": "edfd2a9fc82a64223b986c48390bb9bcb9793c1f58004c42fbbfe061dbfec671",
       "kb.capture.doneBody": "f676086c05ac012a18e2e1df2db3c8f4e91790e88bfbae27a30b843cd3c61d28",
       "kb.capture.backupFailed": "fd9bc3f2a7cd7036c1369d141060b44755cbbccedab6c3ca19571dbf08ca774d",
-      "kb.capture.failedTitle": "7f110439ac33953c1554ec8cb434cc2f84f9dadb0289ddf62ca8a99bc9c64106"
+      "kb.capture.failedTitle": "7f110439ac33953c1554ec8cb434cc2f84f9dadb0289ddf62ca8a99bc9c64106",
+      "kb.title": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1",
+      "kb.empty": "4febc9d87c78da6563eb47893bda88e1ff3a1529baac7bb5b50ff2a00d2600bb",
+      "kb.tab.doc": "d6bd8c0aeee80fedb2dbf05c973100c3db04be90c072a88572533f2684131a36",
+      "kb.tab.table": "16d1c9050a0b32e83764a81d801a880773abedfd7f8b0b08a1cd87ca0e404f12",
+      "kb.backupFailed": "c5526d86bb875f246954592ec4c3e41b8923e23d990cafbda6a7c8b820f75d26",
+      "kb.table.filter": "d00f52454412f75aa75c339978114a91584dfc58c73e585e0d5c49b550f5ce80",
+      "kb.table.filterValue": "8e37953d23daca5ff01b8282c33f4e0a2152f1d1885f94c06418617e3ee1d24e",
+      "kb.table.groupBy": "956a51f6b098a41b7c3108015f0790bb24af7693717b07cee39d5df6a5da1826",
+      "kb.table.sortBy": "c9129025bd3ff6522a7eeebc1abf1481f36e4ac9d74524a473ac1c3be1c6fc2f",
+      "kb.table.asc": "77184595bde3befc7f5a20efc97caea43f4858e4c97cd2ee406af2c61db3266c",
+      "kb.table.desc": "79479a6c76d8416ab7839952a2f8222e350862464f4d02db13d8d8f9551dbf8e",
+      "kb.table.title": "7e8cd2056da73a7fefb6cd91f4e5d199d08d9058c517b9a2476b1b520324d674",
+      "kb.table.ungrouped": "4fd0272a5628ce4f09730ecebb720da9009d13fa5582dbce46a96b2b9b9a2a8d",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1",
+      "kb.search.placeholder": "44ab6aebb96516372171d79e169482f4eddae406505e8101db5af4144d7d934a",
+      "kb.search.deep": "3b27b1060582960244486a55fb1416bd0b8f04b80277ab06ff743d2f985af923",
+      "kb.search.deepWaiting": "0d8b923cf2d5b086ffdbc3e8967ba3b8c2ddcc428b8cf28cbbf630ccae9202b9",
+      "kb.ask.placeholder": "bdf7d0886b73a25430c2b3033f8872b164a26693ed75caafe6701055bb3137b2",
+      "kb.ask.send": "b8c209cdead61a095ec097b7a13c4fc9264c04b3e3bd0fca42ec8dbaeebeeafe",
+      "kb.ask.waiting": "343517de2f012b5ca356e33dc56902dd39cfa16d0f6b0a9dd46ffdc249c2fb8d",
+      "kb.ask.unfinished": "81dde8b2c3a36f48403de03a817d92ac21e00968a1299d44ce459576394e552e",
+      "kb.ask.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
+      "kb.ask.noSteward": "ffad8ef8e0212845669677ad33fbbbf579c052359e9031b7bd539dcbc63aac87",
+      "kb.ask.save": "35f2a9d156314f67f152fcf4052080f0856b212df2ea70cdba74e4533950a790",
+      "kb.side.backlinks": "f6d97f431f634c6b6d8432069a30f9bfa613588fd67522147c78354bdc6f8be7",
+      "kb.side.recent": "96ec5d338ae3cc5f788b7d5bbf86e0fb8d258d00cc2d6945329ca8b1df5a3959"
     },
     "zh-tw": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -65511,7 +65543,8 @@
       "kb.capture.doneTitle": "edfd2a9fc82a64223b986c48390bb9bcb9793c1f58004c42fbbfe061dbfec671",
       "kb.capture.doneBody": "f676086c05ac012a18e2e1df2db3c8f4e91790e88bfbae27a30b843cd3c61d28",
       "kb.capture.backupFailed": "fd9bc3f2a7cd7036c1369d141060b44755cbbccedab6c3ca19571dbf08ca774d",
-      "kb.capture.failedTitle": "7f110439ac33953c1554ec8cb434cc2f84f9dadb0289ddf62ca8a99bc9c64106"
+      "kb.capture.failedTitle": "7f110439ac33953c1554ec8cb434cc2f84f9dadb0289ddf62ca8a99bc9c64106",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "uk": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -70018,7 +70051,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "vi": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -76521,7 +76555,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "tr": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -82843,7 +82878,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "pl": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -90362,7 +90398,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "ru": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -97934,7 +97971,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "it": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -110342,7 +110380,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "ko": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -118391,7 +118430,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     },
     "th": {
       "connectedWorkspaces.localTitle": "7d6deafeab011d734c3fdd1bfd6f69544fbb746a004019269bdb48544b01164b",
@@ -130785,7 +130825,8 @@
       "native.dialog.settingsReload.unchanged": "0860b1bf988f62a8d87b4b0ce76b2b36c71c4dbb0a3e6929845156dcd7742cbf",
       "native.dialog.settingsReload.failed": "2e5a43d7f00d767b2fb0d579e935bf6d5c7b2c9114f3577e2627e1e662cdc749",
       "native.dialog.settingsReload.keptLast": "2eef57c6ce8ee64ebeb2e0cd070245efa97576955045674aaf9b20b0a17b3a68",
-      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329"
+      "native.dialog.settingsReload.notRunning": "ccaad1666e1260269190c158dc1ca840910d26989b299cc29620ebf425b39329",
+      "sidebar.nav.kb": "f56819a30de2c139f521cf58e6d1894a3c9c69ef6bb8675821b7ca1eeca0b2f1"
     }
   }
 }

@@ -5645,6 +5645,7 @@
   "sidebar.nav.triggers": "Wyzwalacze",
   "sidebar.nav.apps": "Aplikacje",
   "sidebar.nav.files": "Pliki",
+  "sidebar.nav.kb": "Baza wiedzy",
   "botAccess.tools.title": "Wybór narzędzi",
   "botAccess.tools.description": "Zaawansowane: zawęź narzędzia oferowane temu botowi. Istniejące zatwierdzenia nadal obowiązują.",
   "botAccess.tools.none": "Nie wybrano narzędzi",

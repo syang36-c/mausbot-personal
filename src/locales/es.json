@@ -5149,6 +5149,7 @@
   "sidebar.nav.triggers": "Disparadores",
   "sidebar.nav.apps": "Apps",
   "sidebar.nav.files": "Archivos",
+  "sidebar.nav.kb": "Base de conocimiento",
   "botAccess.tools.title": "Selección de herramientas",
   "botAccess.tools.description": "Avanzado: limita las herramientas que se ofrecen a este bot. Las aprobaciones existentes siguen aplicándose.",
   "botAccess.tools.none": "Ninguna herramienta seleccionada",

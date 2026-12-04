@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Archive,
+  BookOpen,
   ArrowDownToLine,
   ArrowLeftRight,
   Check,
@@ -61,7 +62,8 @@ import { cloudPlanLabel } from "@/lib/cloud-plan";
 import { shortcutLabel } from "./ShortcutHint";
 import { useAnnouncements } from "./announcements/use-announcements";
 import { useOtherServerName } from "@/lib/other-server"; import { useFeature } from "@/lib/use-feature";
-import { isOwnerOrAdmin, profileForSession, readSessionState, type SessionState } from "@/lib/session";
+import { isOwnerOrAdmin, profileForSession, type SessionState } from "@/lib/session";
+import { readSharedSessionState } from "@/lib/shared-session";
 import {
   cloudPhoneDestination,
   phonePairingSettingsAction,
@@ -310,13 +312,15 @@ export function phoneDevicesItem(state: PhonePlaceState, place: string, onSelect
   };
 }
 
-export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, onTeamMap, onFiles, onPublishedApps, onSkillBurgers, onTeamFiles, archived }: {
+export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, onTeamMap, onFiles, onKb, onPublishedApps, onSkillBurgers, onTeamFiles, archived }: {
   activeView: string;
   automationsNeedYou: boolean;
   onAutomations: () => void;
   onTeamMap: () => void;
   /** set once My Cloud's files are ready to open */
   onFiles?: () => void;
+  /** set for a desktop owner or admin: the knowledge base page */
+  onKb?: () => void;
   onPublishedApps?: () => void;
   onSkillBurgers?: () => void;
   /** set only on a Team Cloud: its shared folder */
@@ -327,6 +331,7 @@ export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, o
     { key: "automations", label: t("sidebar.nav.automations"), icon: <Zap size={16} />, active: activeView === "routines", attention: automationsNeedYou, onSelect: onAutomations },
     { key: "team-map", label: t("sidebar.nav.teamMap"), icon: <UsersRound size={16} />, active: activeView === "team-map", onSelect: onTeamMap },
     ...(onFiles ? [{ key: "files", label: t("sidebar.nav.files"), icon: <FolderOpen size={16} />, active: activeView === "files", onSelect: onFiles }] : []),
+    ...(onKb ? [{ key: "kb", label: t("sidebar.nav.kb"), icon: <BookOpen size={16} />, active: activeView === "kb", onSelect: onKb }] : []),
     ...(onPublishedApps ? [{ key: "published-apps", label: t("sidebar.nav.publishedApps"), icon: <Rocket size={16} />, active: activeView === "published-apps", onSelect: onPublishedApps }] : []),
     ...(onSkillBurgers ? [{ key: "skill-burgers", label: t("skillBurger.list.title"), icon: <Hamburger size={16} />, active: activeView === "skill-burgers", onSelect: onSkillBurgers }] : []),
     ...(onTeamFiles ? [{ key: "team-files", label: t("sidebar.nav.teamFiles"), icon: <FolderTree size={16} />, active: activeView === "team-files", onSelect: onTeamFiles }] : []),
@@ -563,7 +568,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
 
   useEffect(() => {
     let active = true;
-    void readSessionState().then((state) => {
+    void readSharedSessionState().then((state) => {
       if (active) setSession(state);
     });
     return () => { active = false; };
@@ -607,6 +612,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
         automationsNeedYou: account?.automationsNeedYou ?? automationsNeedYou,
         onAutomations: () => dispatch({ type: "showRoutines", view: "list" }),
         onTeamMap: () => dispatch({ type: "showTeamMap" }),
+        onKb: desktop && isOwnerOrAdmin(session) ? () => dispatch({ type: "showKb" }) : undefined,
         onFiles: filesReady ? () => dispatch({ type: "showFiles" }) : undefined,
         onPublishedApps: () => dispatch({ type: "showPublishedApps" }),
         onSkillBurgers: skillBurger ? () => dispatch({ type: "showSkillBurgers" }) : undefined,

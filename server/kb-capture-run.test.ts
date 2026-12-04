@@ -54,6 +54,14 @@ describe("one capture through the steward", () => {
     expect(text).toContain("c1");
   });
 
+  it("names the stored file, not a link, for a capture that brought a file", async () => {
+    const t = setup({ settle: (o) => { t.state.log.push(commit("abc", "c1", [["A", "wiki/x.md"]])); o.onSettled({ ok: true, text: "" }); } });
+    await t.run(capture({ url: undefined, file: "raw/inbox/abc-报告.pdf" }));
+    const text = t.startTurn.mock.calls[0][1];
+    expect(text).toContain("raw/inbox/abc-报告.pdf");
+    expect(text).not.toContain("undefined");
+  });
+
   it("adds the backup error of that commit", async () => {
     const t = setup({ settle: (o) => { t.state.log.push(commit("abc", "c1", [["M", "wiki/a.md"]])); o.onSettled({ ok: true, text: "" }); } });
     mkdirSync(join(t.gitDir, "kb-push-errors"));

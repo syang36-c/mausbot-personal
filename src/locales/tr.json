@@ -6015,6 +6015,7 @@
   "sidebar.menu.switchTo": "Şuna geç…",
   "sidebar.menu.usageUsed": "%{percent} kullanıldı",
   "sidebar.nav.files": "Dosyalar",
+  "sidebar.nav.kb": "Bilgi tabanı",
   "sidebar.update.failed": "Güncelleme bitmedi. Tekrar dene.",
   "sidebar.update.failedShort": "Güncelleme başarısız",
   "sidebar.update.installAction": "Yükle",

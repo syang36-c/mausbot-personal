@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setTeamChats } from "./team-chats";
-import { markedThread, openBotRow, openRoomThread } from "./thread-navigation";
+import { markedThread, openBotRow, openNotificationTarget, openRoomThread } from "./thread-navigation";
 
 type Task = { threadId: string; activity?: string; unread?: boolean; busy?: boolean; routineRunId?: string; archivedAt?: number; createdAt?: number; updatedAt?: number };
 const chief = (tasks: Task[], threadId = "main", mainThreadId = "main") => ({ id: "cos", threadId, mainThreadId, tasks: [{ threadId: "main", createdAt: 1 }, ...tasks] });
@@ -82,5 +82,15 @@ describe("a hand-off's chip for work in a room", () => {
   it("opens the room when it names no thread, or one the room no longer has", () => {
     expect(clicked({ groupId: "room" })).toEqual([{ type: "select", id: "room" }]);
     expect(clicked({ groupId: "room", threadId: "deleted" })).toEqual([{ type: "select", id: "room" }]);
+  });
+});
+
+describe("following a notification that names a knowledge base page", () => {
+  it("opens that page, with or without its conversation beside it", () => {
+    for (const target of [{ kbPath: "wiki/a.md" }, { botId: "b1", threadId: "t1", kbPath: "wiki/a.md" }]) {
+      const dispatch = vi.fn();
+      openNotificationTarget(dispatch, target, { bots: [], groups: [] } as never, false);
+      expect(dispatch.mock.calls.map(([action]) => action)).toEqual([{ type: "showKb", path: "wiki/a.md" }]);
+    }
   });
 });

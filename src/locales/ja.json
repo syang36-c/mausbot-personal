@@ -6351,6 +6351,7 @@
   "sidebar.nav.triggers": "トリガー",
   "sidebar.nav.apps": "アプリ",
   "sidebar.nav.files": "ファイル",
+  "sidebar.nav.kb": "ナレッジベース",
   "webPanels.bar.label": "カスタムページ",
   "webPanels.settings.title": "固定したパネル",
   "webPanels.settings.subtitle": "ローカルのダッシュボードなどの Web ページをいくつか、サイドバーからワンクリックで開けるようにします（詳細モード）。",

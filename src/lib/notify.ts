@@ -40,11 +40,14 @@ export function showNotification(
   deliverNotification({ title: frame.title, body, tag, picture: spend ? undefined : avatarUrl ?? undefined, silent: !notificationSoundsEnabled(), target: { botId: frame.botId, threadId: frame.threadId } }, onOpen);
 }
 
-/** What a click on a notification opens: a conversation, or (a capture that had none) what its notice said. */
-export type NotificationOpenTarget = NotificationTarget | { capture: { id: string; title: string; body: string } };
+/** What a notification carries for its click: a conversation (with the page a capture saved), or (a capture that had none)
+ * what its notice said. */
+export type NotificationSendTarget = (NotificationTarget & { kbPath?: string }) | { capture: { id: string; title: string; body: string } };
+/** What a click opens: the same, or the saved page alone, as the desktop's click hands it back. */
+export type NotificationOpenTarget = NotificationSendTarget | { kbPath: string };
 
 /** Desktop app first, with main holding the click; the page's own notification when main shows nothing, refuses, or is absent. */
-export function deliverNotification<T extends NotificationOpenTarget>(
+export function deliverNotification<T extends NotificationSendTarget>(
   note: { title: string; body: string; tag: string; picture?: string; silent: boolean; target: T },
   onOpen: (target: T) => void,
 ) {

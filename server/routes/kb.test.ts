@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,20 @@ import { launchRestartableServer, type RestartableServer } from "../testing/rest
 import { openSse, type SseRecorder } from "../testing/sse.ts";
 import { createKbRoutes } from "./kb.ts";
 import { dispatchRoutes } from "./table.ts";
+
+// Real watchers, but the error callback each was given is kept so a test can make one fail.
+const watched = vi.hoisted(() => ({ onErrors: [] as (() => void)[] }));
+vi.mock("../kb-watch.ts", async (original) => {
+  const real = await original<typeof import("../kb-watch.ts")>();
+  return {
+    ...real,
+    watchKb: (...args: Parameters<typeof real.watchKb>) => {
+      const onError = args[2]?.onError;
+      if (onError) watched.onErrors.push(onError);
+      return real.watchKb(...args);
+    },
+  };
+});
 
 const servers: Server[] = [];
 const folders: string[] = [];
@@ -27,19 +42,43 @@ afterEach(async () => {
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
-function serve(run: Parameters<typeof createKbCaptures>[0]["run"] = () => new Promise(() => {})) {
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** A knowledge base with one ingested Chinese page, a later edit of it, and three originals. */
+function makeKb(root: string) {
+  mkdirSync(join(root, "wiki"), { recursive: true });
+  mkdirSync(join(root, "raw"), { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=steward", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "ignore" });
+  git("init", "-q");
+  writeFileSync(join(root, "wiki", "露营.md"), "---\ntitle: 露营清单\n---\n周末去露营要带天幕。\n");
+  writeFileSync(join(root, "log.md"), "# 日志\n\n## [2026-01-01] ingest | 露营\n- wiki/露营.md\n");
+  writeFileSync(join(root, "raw", "p.html"), "<script>1</script>");
+  writeFileSync(join(root, "raw", "a.png"), PNG);
+  writeFileSync(join(root, "raw", "a.pdf"), "%PDF-1.4");
+  git("add", "-A");
+  git("commit", "-q", "-m", "收录露营");
+  writeFileSync(join(root, "wiki", "露营.md"), "---\ntitle: 露营清单\n---\n周末去露营要带天幕和露营灯。\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "改一处");
+}
+
+function serve(run: Parameters<typeof createKbCaptures>[0]["run"] = () => new Promise(() => {}), options: { kb?: boolean; deepSearch?: boolean; deep?: { run: (file: string, args: string[], options?: { timeoutMs?: number }) => Promise<string>; timeoutMs?: number }; steward?: string; onChanged?: () => void } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "omb-kb-routes-"));
   folders.push(folder);
+  const kb = join(folder, "kb");
+  if (options.kb !== false) makeKb(kb);
   const changed: KbCapture[] = [];
   const captures = createKbCaptures({ file: join(folder, "kb-captures.json"), run, changed: (c) => changed.push(c) });
-  const routes = [createKbRoutes({ captures })];
+  const startTurn = vi.fn(async () => ({}));
+  const createTask = vi.fn(async (botId: string) => ({ threadId: `t-${botId}` }));
+  const routes = [createKbRoutes({ captures, root: () => kb, deepSearch: () => options.deepSearch ?? false, deep: options.deep ?? { run: async () => "[]" }, changed: () => options.onChanged?.(), steward: () => options.steward, createTask, startTurn })];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const handled = await dispatchRoutes(routes, { req, res, url, path: url.pathname, method: req.method ?? "GET", auth: { kind: "loopback", scopes: ["admin"] }, json, readBody });
     if (!handled) json(res, 404, {});
   });
   servers.push(server);
-  return new Promise<{ base: string; captures: typeof captures; changed: KbCapture[]; folder: string }>((ready) => server.listen(0, "127.0.0.1", () => ready({ base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, captures, changed, folder })));
+  return new Promise<{ base: string; startTurn: typeof startTurn; captures: typeof captures; changed: KbCapture[]; folder: string; kb: string }>((ready) => server.listen(0, "127.0.0.1", () => ready({ base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, startTurn, captures, changed, folder, kb })));
 }
 const post = (base: string, body: unknown) => fetch(`${base}/api/kb/captures`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -92,6 +131,216 @@ describe("the knowledge base capture routes", () => {
   });
 });
 
+const getJson = async (base: string, path: string) => { const r = await fetch(`${base}/api/kb${path}`); return { status: r.status, body: (await r.json()) as any }; };
+
+describe("the knowledge base read routes", () => {
+  it("answers each read with its documented shape, Chinese paths intact", async () => {
+    const { base } = await serve();
+    expect(await getJson(base, "/status")).toMatchObject({ status: 200, body: { ready: true, pushFailed: null, deepSearch: false } });
+    const tree = await getJson(base, "/tree?dir=wiki");
+    expect(tree.body.entries.map((e: { path: string }) => e.path)).toEqual(["wiki/露营.md"]);
+    const doc = await getJson(base, `/doc?path=${encodeURIComponent("wiki/露营.md")}`);
+    expect(doc.body).toMatchObject({ path: "wiki/露营.md", exists: true });
+    expect(doc.body.text).toContain("露营灯");
+    expect(doc.body.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect((await getJson(base, "/pages")).body.pages[0]).toMatchObject({ path: "wiki/露营.md", title: "露营清单" });
+    const hits = (await getJson(base, `/search?q=${encodeURIComponent("天幕")}`)).body.hits;
+    expect(hits.map((h: { path: string }) => h.path)).toEqual(["wiki/露营.md"]);
+    const recent = (await getJson(base, "/recent")).body;
+    expect(recent.changes).toHaveLength(1);
+    expect(recent.changes[0]).toMatchObject({ author: "steward", subject: "收录露营", files: [{ status: "A", path: "log.md" }, { status: "A", path: "raw/a.pdf" }, { status: "A", path: "raw/a.png" }, { status: "A", path: "raw/p.html" }, { status: "A", path: "wiki/露营.md" }] });
+    expect(recent.changes[0].hash).toMatch(/^[0-9a-f]{40}$/);
+    expect(typeof recent.changes[0].at).toBe("number");
+    expect((await getJson(base, "/doc?path=..%2Fx")).status).toBe(400);
+    expect((await getJson(base, "/tree?dir=..")).status).toBe(400);
+  });
+
+  it("serves originals as text unless they are an image or a PDF, sandboxed except the PDF viewer", async () => {
+    const { base } = await serve();
+    const raw = (path: string) => fetch(`${base}/api/kb/raw?path=${path}`);
+    const html = await raw("raw/p.html");
+    expect(html.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(html.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(html.headers.get("content-security-policy")).toBe("sandbox");
+    expect(await html.text()).toBe("<script>1</script>");
+    expect((await raw("raw/a.png")).headers.get("content-type")).toBe("image/png");
+    const pdf = await raw("raw/a.pdf");
+    expect(pdf.headers.get("content-type")).toBe("application/pdf");
+    expect(pdf.headers.get("content-security-policy")).toBeNull();
+    expect((await raw("raw/a.png")).headers.get("content-security-policy")).toBe("sandbox");
+  });
+
+  it("refuses deep search while it is off and answers instant search", async () => {
+    const { base } = await serve();
+    expect(await getJson(base, "/search?q=x&mode=deep")).toMatchObject({ status: 409, body: { code: "deep-off" } });
+    expect((await getJson(base, "/search?q=x&mode=instant")).status).toBe(200);
+  });
+
+  it("keeps deep search off, and WSL untouched, while it is off", async () => {
+    const run = vi.fn(async () => "[]");
+    const { base, kb } = await serve(undefined, { deep: { run } });
+    expect(await getJson(base, "/status")).toMatchObject({ body: { deepSearch: false } });
+    writeFileSync(join(kb, "wiki", "露营.md"), "changed");
+    await new Promise((done) => setTimeout(done, 700));
+    expect(await getJson(base, "/search?q=露营&mode=deep")).toMatchObject({ status: 409, body: { code: "deep-off" } });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  describe("with deep search on", () => {
+    const calls: string[][] = [];
+    const fakeQmd = (hits: string[] | Error | "never") => async (_file: string, args: string[], options?: { timeoutMs?: number }) => {
+      calls.push(args);
+      if (args.includes("wslpath")) return "/wsl/kb\n";
+      if (!args.includes("query")) return "";
+      if (hits === "never") return new Promise<string>((_, reject) => setTimeout(() => reject(new Error("killed on timeout")), options?.timeoutMs));
+      if (hits instanceof Error) throw hits;
+      return JSON.stringify(hits.map((path) => ({ file: `qmd://c/${path}?index=i` })));
+    };
+    const verbs = () => calls.map((args) => args.find((a) => ["query", "update", "embed", "add"].includes(a))).filter(Boolean);
+
+    it("answers with the same hits, kept by the properties, in qmd's order", async () => {
+      calls.length = 0;
+      const { base, kb } = await serve(undefined, { deepSearch: true, deep: { run: fakeQmd(["wiki/天幕.md", "wiki/露营.md", "wiki/gone.md"]) } });
+      writeFileSync(join(kb, "wiki", "天幕.md"), "---\ntitle: 天幕\n---\n挡雨\n");
+      expect(await getJson(base, "/status")).toMatchObject({ body: { deepSearch: true } });
+      const all = await getJson(base, "/search?q=去野外过夜&mode=deep");
+      expect(all.status).toBe(200);
+      expect(all.body.hits.map((hit: { path: string; title: string }) => [hit.path, hit.title])).toEqual([["wiki/天幕.md", "天幕"], ["wiki/露营.md", "露营清单"]]);
+      expect((await getJson(base, "/search?q=去野外过夜&mode=deep&title=露营清单")).body.hits.map((hit: { path: string }) => hit.path)).toEqual(["wiki/露营.md"]);
+    });
+
+    it("updates and embeds once for a burst of changes", async () => {
+      calls.length = 0;
+      const { base, kb } = await serve(undefined, { deepSearch: true, deep: { run: fakeQmd([]) } });
+      await getJson(base, "/status");
+      await new Promise((done) => setTimeout(done, 500));
+      const first = verbs().filter((verb) => verb === "update").length;
+      for (let i = 0; i < 3; i++) { writeFileSync(join(kb, "wiki", "露营.md"), `v${i}`); await new Promise((done) => setTimeout(done, 50)); }
+      await new Promise((done) => setTimeout(done, 1200));
+      expect(verbs().filter((verb) => verb === "update").length - first).toBe(1);
+      expect(verbs().filter((verb) => verb === "embed").length).toBe(first + 1);
+    });
+
+    it("gives the steward the union of keyword and meaning pages", async () => {
+      calls.length = 0;
+      const { base, startTurn, kb } = await serve(undefined, { deepSearch: true, steward: "b1", deep: { run: fakeQmd(["wiki/天幕.md", "wiki/露营.md"]) } });
+      writeFileSync(join(kb, "wiki", "天幕.md"), "挡雨");
+      await fetch(`${base}/api/kb/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: "露营灯" }) });
+      const text = (startTurn.mock.calls[0] as unknown as [string, string])[1];
+      expect(text.match(/wiki\/露营\.md/g)).toHaveLength(1);
+      expect(text).toContain("wiki/天幕.md");
+    });
+
+    it("says deep-failed when qmd fails or is too slow, and keyword search goes on", async () => {
+      for (const hits of [new Error("exit 1"), "never" as const]) {
+        const { base } = await serve(undefined, { deepSearch: true, deep: { run: fakeQmd(hits), timeoutMs: 100 } });
+        expect(await getJson(base, "/search?q=露营&mode=deep")).toMatchObject({ status: 502, body: { code: "deep-failed" } });
+        expect((await getJson(base, "/search?q=露营")).status).toBe(200);
+      }
+    });
+  });
+
+  it("watches again a knowledge base that was moved away and made anew at the same path", async () => {
+    const onChanged = vi.fn();
+    const { base, kb, folder } = await serve(undefined, { onChanged });
+    expect(await getJson(base, "/status")).toMatchObject({ body: { ready: true } });
+    renameSync(kb, join(folder, "moved"));
+    expect(await getJson(base, "/status")).toMatchObject({ body: { ready: false } });
+    makeKb(kb);
+    expect(await getJson(base, "/status")).toMatchObject({ body: { ready: true } });
+    await new Promise((done) => setTimeout(done, 300));
+    onChanged.mockClear();
+    writeFileSync(join(kb, "wiki", "a.md"), "新页");
+    await expect.poll(() => onChanged.mock.calls.length, { timeout: 3000 }).toBe(1);
+  });
+
+  it("watches again after the watcher reports an error", async () => {
+    const onChanged = vi.fn();
+    watched.onErrors.length = 0;
+    const { base, kb } = await serve(undefined, { onChanged });
+    await getJson(base, "/status");
+    expect(watched.onErrors).toHaveLength(1);
+    watched.onErrors[0]();
+    await getJson(base, "/status");
+    expect(watched.onErrors).toHaveLength(2);
+    await new Promise((done) => setTimeout(done, 300));
+    onChanged.mockClear();
+    writeFileSync(join(kb, "wiki", "a.md"), "新页");
+    await expect.poll(() => onChanged.mock.calls.length, { timeout: 3000 }).toBe(1);
+  });
+
+  it("reports no knowledge base without touching anything", async () => {
+    const run = vi.fn(() => new Promise<never>(() => {}));
+    const { base, captures, kb } = await serve(run, { kb: false });
+    captures.start();
+    expect(await getJson(base, "/status")).toMatchObject({ status: 200, body: { ready: false } });
+    for (const path of ["/tree", "/pages", "/search?q=a", "/recent", "/captures"]) expect(await getJson(base, path)).toMatchObject({ status: 404, body: { code: "no-kb" } });
+    expect((await post(base, { url: "https://example.com/a" })).status).toBe(404);
+    expect(captures.list()).toEqual([]);
+    expect(run).not.toHaveBeenCalled();
+    expect(existsSync(kb)).toBe(false);
+  });
+});
+
+/** Sends `total` bytes in 1 MiB chunks, as a browser streaming a large file would, and returns the status it was answered with. */
+function sendChunked(base: string, path: string, total: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(`${base}${path}`, { method: "POST", headers: { "content-type": "application/octet-stream" } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+    req.on("error", reject);
+    const chunk = Buffer.alloc(1024 * 1024, 1);
+    for (let sent = 0; sent < total; sent += chunk.length) req.write(chunk.subarray(0, Math.min(chunk.length, total - sent)));
+    req.end();
+  });
+}
+
+describe("the knowledge base write routes", () => {
+  it("saves a page against the hash it was read at and shows the current text on a conflict", async () => {
+    const { base } = await serve();
+    const put = (body: unknown) => fetch(`${base}/api/kb/doc`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const { hash } = (await getJson(base, `/doc?path=${encodeURIComponent("wiki/露营.md")}`)).body;
+    const saved = await put({ path: "wiki/露营.md", text: "新", expectedHash: hash });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ path: "wiki/露营.md", text: "新", hash: createHash("sha256").update("新").digest("hex"), exists: true });
+    const stale = await put({ path: "wiki/露营.md", text: "旧", expectedHash: hash });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: "conflict", current: "新", currentHash: createHash("sha256").update("新").digest("hex") });
+  });
+
+  it("stores an image under its content name and refuses other types", async () => {
+    const { base, kb } = await serve();
+    const png = Buffer.concat([PNG, Buffer.alloc(2 * 1024 * 1024 - PNG.length, 7)]);
+    const stored = await fetch(`${base}/api/kb/assets?name=a.png`, { method: "POST", body: png });
+    expect(stored.status).toBe(200);
+    const { path } = (await stored.json()) as { path: string };
+    expect(path).toMatch(/^raw\/assets\/.+\.png$/);
+    expect(statSync(join(kb, path)).size).toBe(2 * 1024 * 1024);
+    const refused = await fetch(`${base}/api/kb/assets?name=a.svg`, { method: "POST", body: "<svg/>" });
+    expect(refused.status).toBe(415);
+    expect(await refused.json()).toMatchObject({ code: "type" });
+  });
+
+  it("queues an uploaded file as a page capture", async () => {
+    const { base, kb, captures } = await serve();
+    const response = await fetch(`${base}/api/kb/inbox?name=${encodeURIComponent("报告.pdf")}`, { method: "POST", body: Buffer.from("%PDF-1.4 x") });
+    expect(response.status).toBe(202);
+    const { capture } = (await response.json()) as { capture: KbCapture };
+    expect(capture).toMatchObject({ title: "报告.pdf", source: "page", state: "queued" });
+    expect(capture.file).toMatch(/^raw\/inbox\//);
+    expect(existsSync(join(kb, capture.file!))).toBe(true);
+    expect(captures.list()).toHaveLength(1);
+  });
+
+  it("answers 413 to a file past 30 MiB and keeps neither file nor queue entry", async () => {
+    const { base, kb, captures } = await serve();
+    const over = 30 * 1024 * 1024 + 1;
+    expect(await sendChunked(base, "/api/kb/inbox?name=big.pdf", over)).toBe(413);
+    expect(await sendChunked(base, "/api/kb/assets?name=big.png", over)).toBe(413);
+    expect(existsSync(join(kb, "raw", "inbox"))).toBe(false);
+    expect(existsSync(join(kb, "raw", "assets"))).toBe(false);
+    expect(captures.list()).toEqual([]);
+  });
+});
+
 /** A knowledge base whose history already holds the steward's commit for each id. */
 function seedKb(dataDir: string, ids: string[]) {
   const kb = join(dataDir, "kb");
@@ -105,6 +354,9 @@ function seedKb(dataDir: string, ids: string[]) {
   }
 }
 
+// Windows makes the links below only with admin rights or developer mode; the installed app covers it there.
+const posixOnly = it.skipIf(process.platform === "win32");
+
 /** The fixture server's PATH is only the folder of the node that starts it, so a folder holding node and Git is made its own. */
 function nodeBesideGit() {
   const bin = mkdtempSync(join(tmpdir(), "omb-kb-bin-"));
@@ -114,7 +366,7 @@ function nodeBesideGit() {
   process.execPath = join(bin, "node");
 }
 
-it("on a real server sends each state of a capture to the admin stream only, and resumes a running one after a restart", async () => {
+posixOnly("on a real server sends each state of a capture to the admin stream only, and resumes a running one after a restart", async () => {
   nodeBesideGit();
   fixture = await launchRestartableServer();
   const { url, dataDir } = fixture;
@@ -141,4 +393,97 @@ it("on a real server sends each state of a capture to the admin stream only, and
   writeFileSync(join(dataDir, "kb-captures.json"), JSON.stringify([{ id: "c1", url: "https://example.com/1", title: "One", source: "shortcut", state: "running", at: 1 }]));
   await fixture.start();
   await expect.poll(async () => ((await (await fetch(`${url}/api/kb/captures`, { headers })).json()) as { captures: Array<{ id: string; state: string }> }).captures[0]?.state, { timeout: 15_000 }).toBe("done");
+});
+
+posixOnly("on a real server lets the admin read and write the knowledge base, and refuses an unpaired extension and a client without effect", async () => {
+  nodeBesideGit();
+  fixture = await launchRestartableServer();
+  const { url, dataDir } = fixture;
+  const headers = { "content-type": "application/json", origin: url };
+  makeKb(join(dataDir, "kb"));
+  const pairing = await (await fetch(`${url}/api/auth/pairing`, { method: "POST", headers, body: JSON.stringify({ label: "Phone", scopes: ["client"] }) })).json() as { code: string };
+  const { token } = await (await fetch(`${url}/api/auth/pair`, { method: "POST", headers, body: JSON.stringify({ code: pairing.code }) })).json() as { token: string };
+  const phone = { authorization: `Bearer ${token}` };
+  const extension = { origin: "chrome-extension://abcdefghijklmnop" };
+  const attempts = (extra: Record<string, string>) => [
+    fetch(`${url}/api/kb/tree`, { headers: extra }),
+    fetch(`${url}/api/kb/doc`, { method: "PUT", headers: { "content-type": "application/json", ...extra }, body: JSON.stringify({ path: "wiki/x.md", text: "x" }) }),
+    fetch(`${url}/api/kb/inbox?name=a.pdf`, { method: "POST", headers: extra, body: "bytes" }),
+    fetch(`${url}/api/kb/assets?name=a.png`, { method: "POST", headers: extra, body: PNG }),
+  ];
+  for (const extra of [phone, extension]) for (const response of await Promise.all(attempts(extra))) expect([401, 403]).toContain(response.status);
+  expect((await fetch(`${url}/api/kb/captures`, { headers })).status).toBe(200);
+  expect(((await (await fetch(`${url}/api/kb/tree?dir=wiki`, { headers })).json()) as { entries: { path: string }[] }).entries.map((e) => e.path)).toEqual(["wiki/露营.md"]);
+  const saved = await fetch(`${url}/api/kb/doc`, { method: "PUT", headers, body: JSON.stringify({ path: "wiki/x.md", text: "x" }) });
+  expect(saved.status).toBe(200);
+  expect(existsSync(join(dataDir, "kb", "raw", "inbox"))).toBe(false);
+  expect(existsSync(join(dataDir, "kb", "raw", "assets"))).toBe(false);
+  expect(((await (await fetch(`${url}/api/kb/captures`, { headers })).json()) as { captures: unknown[] }).captures).toEqual([]);
+});
+
+it("on a real server sends a change under a knowledge base made while it runs to the admin stream only", async () => {
+  fixture = await launchRestartableServer();
+  const { url, dataDir } = fixture;
+  const headers = { "content-type": "application/json", origin: url };
+  makeKb(join(dataDir, "kb"));
+  const pairing = await (await fetch(`${url}/api/auth/pairing`, { method: "POST", headers, body: JSON.stringify({ label: "Phone", scopes: ["client"] }) })).json() as { code: string };
+  const { token } = await (await fetch(`${url}/api/auth/pair`, { method: "POST", headers, body: JSON.stringify({ code: pairing.code }) })).json() as { token: string };
+  const admin = await openSse(`${url}/api/events`, { origin: url });
+  const client = await openSse(`${url}/api/events`, { origin: url, authorization: `Bearer ${token}` });
+  streams.push(admin, client);
+  await client.until((f) => f.kind === "hello");
+  // The page asks for the status when it opens; that starts the watch.
+  expect(((await (await fetch(`${url}/api/kb/status`, { headers })).json()) as { ready: boolean }).ready).toBe(true);
+  const touch = setInterval(() => writeFileSync(join(dataDir, "kb", "wiki", "露营.md"), String(Math.random())), 500);
+  try {
+    await admin.until((f) => f.kind === "kb.changed", 20_000);
+  } finally {
+    clearInterval(touch);
+  }
+  await new Promise((done) => setTimeout(done, 500));
+  expect(client.frames.some((f) => f.kind === "kb.changed")).toBe(false);
+});
+
+describe("asking the knowledge base", () => {
+  const ask = (base: string, body: unknown) => fetch(`${base}/api/kb/ask`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("hands the question to the steward in a new task, with the keyword pages and how to cite", async () => {
+    const { base, startTurn } = await serve(undefined, { steward: "b1" });
+    const before = Date.now();
+    const response = await ask(base, { question: "露营灯" });
+    const body = (await response.json()) as { botId: string; threadId: string; since: number };
+    expect(response.status).toBe(200);
+    expect(body).toMatchObject({ botId: "b1", threadId: "t-b1" });
+    expect(body.since).toBeGreaterThanOrEqual(before);
+    expect(body.since).toBeLessThanOrEqual(Date.now());
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    const [botId, text, opts] = startTurn.mock.calls[0] as unknown as [string, string, { threadId: string }];
+    expect(botId).toBe("b1");
+    expect(opts.threadId).toBe("t-b1");
+    for (const part of ["露营灯", "wiki/露营.md", "index.md", "核对", "[1]: raw/r.pdf#page=3", "[2]: raw/a.md#方法"]) expect(text).toContain(part);
+  });
+
+  it("finds the keyword pages for a whole question by its words", async () => {
+    const { base, startTurn } = await serve(undefined, { steward: "b1" });
+    await ask(base, { question: "周末露营灯要带几个？" });
+    expect((startTurn.mock.calls[0] as unknown as [string, string])[1]).toContain("wiki/露营.md");
+  });
+
+  it("says there is no steward and starts nothing", async () => {
+    const { base, startTurn } = await serve();
+    const response = await ask(base, { question: "露营灯" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "no-steward" });
+    expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  it("refuses a body without a question", async () => {
+    const { base, startTurn } = await serve(undefined, { steward: "b1" });
+    for (const body of [{}, { question: "  " }]) {
+      const response = await ask(base, body);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "question" });
+    }
+    expect(startTurn).not.toHaveBeenCalled();
+  });
 });

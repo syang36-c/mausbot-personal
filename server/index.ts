@@ -565,7 +565,7 @@ import { holdBodyDeadline } from "./body-deadline.ts";
 import { isLinkedId } from "./bot-link/protocol.ts"; import { createNoAiNotice } from "./host/no-ai-notice.ts"; import { PASS, ROUTES, dispatchRoutes } from "./routes/table.ts"; import { createBotLinkHost } from "./host/bot-link-host.ts"; import { createLinkLimits, LINK_ACTION_DENIED, LINK_APP_WRITE_REFUSAL, LINK_COMMANDS_OFF, LINK_ENGINE_REFUSAL, LINK_ROUTE_REFUSAL, linkAppWriteRefused, linkHandOnRefusal, linkRouteRefused } from "./bot-link/far-side.ts"; import { followRoomMentions } from "./host/bot-link-rooms.ts"; import { standInAmong, standInWriteRefusal } from "./host/stand-in-guard.ts"; import { isBotLinkHeldPath, linkSessionRefusal } from "./routes/bot-link.ts"; import { createSecretCards } from "./host/secret-cards.ts"; import { createInternalCredentialRequestRoutes, createSecretCardRoutes } from "./routes/secret-cards.ts"; import { applyIncludedPagesMessage, pagesAccess, pagesNotOffered } from "./pages/access.ts"; import { createPublishedPages } from "./pages/service.ts"; import { createInternalToolRoutes } from "./routes/internal-tools.ts"; import { createHelperSuggestionRoutes } from "./routes/helper-suggestion.ts"; import { createXConnectorRoutes } from "./routes/x-connector.ts"; import { createMoveFreeze, switchAutomationsOff } from "./move-freeze.ts"; import { createMoveFreezeRoutes } from "./routes/move-freeze.ts"; import { createMoveWaits } from "./move-waits.ts"; import { assertBotHere, botMoveRefusal, createBotMoves } from "./bot-moves.ts"; import { arrivalsFile, desktopMainMover, mcpServersHere, staysOnCloud, thisComputerOwner } from "./move-back.ts"; import { createBotMoveRoutes } from "./routes/bot-moves.ts"; import { createTeamMoveIn, moveInRefusal } from "./team-move-in.ts"; import { createConfigReloadRoutes } from "./routes/config-reload.ts";
 import { createHostedSlackRoutes } from "./routes/hosted-slack.ts";
 import { createBotPresetRoutes } from "./routes/bot-presets.ts"; import { createWorkspaceBannerRoutes, workspaceBannerStore, workspaceBannerSummary } from "./routes/workspace-banner.ts";
-import { createKbCaptures } from "./kb-captures.ts"; import { createKbCaptureRun } from "./kb-capture-run.ts"; import { kbGit } from "./kb-git.ts"; import { createKbRoutes } from "./routes/kb.ts"; import { createBotMemoryRoutes } from "./routes/bot-memory.ts"; import { createBotLibraryRoutes } from "./routes/bot-library.ts";
+import { createKbCaptures } from "./kb-captures.ts"; import { createKbCaptureRun } from "./kb-capture-run.ts"; import { kbGit } from "./kb-git.ts"; import { createKbRoutes } from "./routes/kb.ts"; import { execKbQmd } from "./kb-qmd.ts"; import { createBotMemoryRoutes } from "./routes/bot-memory.ts"; import { createBotLibraryRoutes } from "./routes/bot-library.ts";
 import { createCalendarCallRoutes } from "./routes/calendar-calls.ts";
 import { createBotCreateRoutes } from "./routes/bots-create.ts"; import { privateUntilShared } from "./new-bot-sharing.ts"; import { createShareNotice } from "./host/share-notice.ts"; import { memberDeleteRefusal } from "./host/member-bots.ts";
 import { createTeamOwnerRoutes } from "./routes/team-owners.ts";
@@ -15016,17 +15016,21 @@ if (CLOUD_HOME) registerCloudPower(cloudPower = createCloudPower({ dataDir: DATA
 
 botLink.start(); let pausedSent = starterAwake.paused().join(); store.onChange((change) => { if (change.type === "bot.deleted") botHolds.forget("bot", change.botId); if (change.type !== "bot" && change.type !== "bot.deleted") return; const paused = starterAwake.paused().join(); if (paused !== pausedSent) { pausedSent = paused; broadcast({ kind: "config", ...configStatus() }); } });
 // Created now, started once the endpoint listens and the engines are read: a capture that was running goes back to its steward then.
+// How a capture or a question reaches the steward: a new task of its own, then a turn in it.
+const kbSteward = {
+  steward: () => cfg.kb?.stewardBotId,
+  createTask: async (botId: string, title: string) => { const task = store.createTask(botId, title, false); if (!task) throw new Error("no such bot"); return { threadId: task.threadId }; },
+  startTurn: (botId: string, text: string, opts: Parameters<typeof startTurn>[2]) => startTurn(botId, text, opts),
+};
 const kbCaptures = createKbCaptures({
   file: join(DATA_DIR, "kb-captures.json"), changed: (capture) => broadcast({ kind: "kb.capture", capture }, { adminOnly: true }),
   run: (capture) => createKbCaptureRun({
-    steward: () => cfg.kb?.stewardBotId,
-    createTask: async (botId, title) => { const task = store.createTask(botId, title, false); if (!task) throw new Error("no such bot"); return { threadId: task.threadId }; },
+    ...kbSteward,
     bindTarget: (id, botId, threadId) => kbCaptures.bindTarget(id, botId, threadId),
-    startTurn: (botId, text, opts) => startTurn(botId, text, opts),
     git: kbGit(kbRoot(cfg)),
   })(capture),
 });
-ROUTES.push(createKbRoutes({ captures: kbCaptures }));
+ROUTES.push(createKbRoutes({ captures: kbCaptures, root: () => kbRoot(cfg), deepSearch: () => cfg.kb?.deepSearch === true, deep: { run: execKbQmd }, changed: () => broadcast({ kind: "kb.changed" }, { adminOnly: true }), ...kbSteward }));
 
 server.listen(PORT, listenHost(server), async () => {
   utilityParentPort?.seal(); companyRuntimeReady(); cloudHealth?.speed.ready(); signInTrace?.recover(); void tailnetShare.start(process.env);

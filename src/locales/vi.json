@@ -6015,6 +6015,7 @@
   "sidebar.menu.switchTo": "Chuyển sang…",
   "sidebar.menu.usageUsed": "Đã dùng {percent}%",
   "sidebar.nav.files": "Tệp",
+  "sidebar.nav.kb": "Cơ sở tri thức",
   "sidebar.update.failed": "Bản cập nhật chưa xong. Hãy thử lại.",
   "sidebar.update.failedShort": "Cập nhật thất bại",
   "sidebar.update.installAction": "Cài đặt",
