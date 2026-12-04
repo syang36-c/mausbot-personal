@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -173,13 +173,13 @@ describe("codexBackgroundProviderArgs", () => {
 
 describe("codexBackgroundArgs", () => {
   it("runs exec with no tools, no saved session, no user config and the prompt on stdin", () => {
-    const argv = codexBackgroundArgs({ model: "gpt-6-luna", modelProvider: "openai", providerArgs: [], cwd: "/tmp/empty" });
+    const argv = codexBackgroundArgs({ model: "gpt-6-luna", modelProvider: "openai", providerArgs: [] });
     expect(argv[0]).toBe("exec");
     expect(argv.at(-1)).toBe("-");
     for (const flag of ["--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config"]) expect(argv).toContain(flag);
     const after = (flag: string) => argv[argv.indexOf(flag) + 1];
     expect(after("--sandbox")).toBe("read-only");
-    expect(after("--cd")).toBe("/tmp/empty");
+    expect(argv).not.toContain("--cd");
     expect(after("--model")).toBe("gpt-6-luna");
     const overrides = argv.filter((_, index) => argv[index - 1] === "-c");
     expect(overrides).toEqual(expect.arrayContaining([
@@ -269,10 +269,8 @@ describe("Codex generateMemoryText (fake CLI)", () => {
     expect(call!.argv).toContain("--ignore-user-config");
     expect(call!.argv[call!.argv.indexOf("--sandbox") + 1]).toBe("read-only");
     expect(call!.argv.some((arg) => arg.startsWith("mcp_servers"))).toBe(false);
-    const folder = call!.argv[call!.argv.indexOf("--cd") + 1]!;
-    expect(realpathSync.native(dirname(folder))).toBe(realpathSync.native(dirname(call!.cwd)));
-    expect(basename(folder)).toBe(basename(call!.cwd));
-    expect(basename(folder)).toMatch(/^omb-codex-background-/);
+    expect(call!.argv).not.toContain("--cd");
+    expect(basename(call!.cwd)).toMatch(/^omb-codex-background-/);
     expect(call!.cwd).not.toBe(scratch);
     expect(existsSync(call!.cwd)).toBe(false);
     expect(call!.env.CODEX_HOME).toBe(join(scratch, ".codex"));
