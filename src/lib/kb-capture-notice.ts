@@ -1,4 +1,4 @@
-import type { WireKbCapture } from "../../shared/wire";
+import type { WireKbCapture } from "../../shared/kb-capture";
 import { t } from "./i18n";
 import { deliverNotification, type NotificationOpenTarget, type NotificationSendTarget } from "./notify";
 import { notificationSoundsEnabled } from "./notification-preferences";

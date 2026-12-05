@@ -531,7 +531,6 @@ function escapeLiteralDollars(text: string): string {
   return escaped;
 }
 
-/** `latexBrackets: false` leaves `\[…\]` and `\(…\)` alone: in Obsidian-style files they are escaped brackets, not math. */
 export function normalizeMathDelimiters(text: string, imageOffsets?: Map<number, number>, { latexBrackets = true } = {}): string {
   if (!imageOffsets && !mayHoldMath(text)) return text;
   const protectedCode: Array<{ value: string; sourceOffset: number }> = [];
@@ -559,12 +558,9 @@ export function normalizeMathDelimiters(text: string, imageOffsets?: Map<number,
   for (const { start, end } of spans.sort((a, b) => b.start - a.start)) {
     text = text.slice(0, start) + protect(text.slice(start, end), start) + text.slice(end);
   }
-  let normalized = latexBrackets
-    ? text
-      .replace(/\\\[([\s\S]*?)\\\]/g, (_match, math: string) => `$$\n${math}\n$$`)
-      .replace(/\\\(([\s\S]*?)\\\)/g, (_match, math: string) => `$${math.trim()}$`)
-    : text;
-  normalized = normalized
+  let normalized = (latexBrackets ? text // false leaves \[…\] and \(…\) alone: in Obsidian-style files they are escaped brackets, not math
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_match, math: string) => `$$\n${math}\n$$`)
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_match, math: string) => `$${math.trim()}$`) : text)
     // remark-math treats flow math as a block only when the fences occupy their own lines.
     .replace(/\$\$[ \t]*([^\n][\s\S]*?)[ \t]*\$\$/g, (_match, math: string) => `$$\n${math}\n$$`);
   // An unpaired display fence makes remark-math swallow the rest of the message into one math block, so a KaTeX parse error paints the whole remainder red; escape the orphan fence.
@@ -832,14 +828,9 @@ const NO_THREAD_REFS: ThreadRefsValue = { threads: [] };
 
 // One plugin list for everything every message shares; a message adds mentions only when it has an "@" and thread
 // links only when it may name one, so most messages render the same way whatever the bot list holds.
-/** What any rendering of Markdown here shares: tables, strikethrough and math. */
 export const CHAT_BASE_REMARK_PLUGINS: NonNullable<MarkdownOptions["remarkPlugins"]> = [[remarkGfm, GFM_OPTIONS], remarkMath];
 const BASE_REMARK_PLUGINS: NonNullable<MarkdownOptions["remarkPlugins"]> = [...CHAT_BASE_REMARK_PLUGINS, remarkWindowsPathDestinations, remarkPlainPaths, unwrapLinkedImages, remarkSoftBreaks, remarkGithubRefs];
-/** The math plugin once its code and styles are loaded. */
-export async function loadChatKatexPlugin(): Promise<KatexPlugin> {
-  await ensureChatKatex();
-  return katexPlugin!;
-}
+export const loadChatKatexPlugin = async (): Promise<KatexPlugin> => { await ensureChatKatex(); return katexPlugin!; }; // the math plugin once its code and styles are loaded
 const NO_REHYPE_PLUGINS: NonNullable<MarkdownOptions["rehypePlugins"]> = [];
 let katexPlugins: { plugin: KatexPlugin; list: NonNullable<MarkdownOptions["rehypePlugins"]> } | null = null;
 const rehypePluginsFor = (math: KatexPlugin | null) => {

@@ -60,8 +60,7 @@ import { answerResponse, dismissResponse } from "@/lib/card-answer";
 import { forgetLiveTurns, noteRuntimeTurn, sendStop } from "@/lib/stop-turn";
 import { readLastConversation, rememberConversation } from "@/lib/last-conversation";
 import { readLastBotSection, rememberBotSection } from "@/lib/last-bot-section";
-import { showNotification } from "@/lib/notify";
-import { showCaptureNotification } from "@/lib/kb-capture-notice";
+import { showNotification } from "@/lib/notify"; import { showCaptureNotification } from "@/lib/kb-capture-notice";
 import { randomUuid } from "@/lib/random-uuid";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { speechOwner, spokenReplyStream } from "@/lib/spoken-reply-stream";
@@ -512,11 +511,8 @@ export interface AppState {
   liveCallLookupSeq: number;
   selectedId: string;
   activeView: "chat" | "team-map" | "routines" | "files" | "web-panel" | "published-apps" | "team-files" | "announcements" | "skill-burgers" | "kb";
-  kbPath: string | null;
-  /** Counts every showKb, so opening the same page twice is still a new request to open it. */
-  kbOpens: number;
   /** Folders a finished move left on this computer, for Files to offer sharing. */
-  filesSuggest: string[] | null; webPanelId?: string;
+  filesSuggest: string[] | null; webPanelId?: string; kbPath: string | null; kbOpens: number; // kbOpens counts every showKb: opening the same page twice is still a new request
   routines: Routine[]; routineRunLimits?: RoutineRunLimits;
   routineRuns: RoutineRun[];
   routinesLoadState: "loading" | "ready" | "error"; routineRunsSince: number | null;
@@ -1818,9 +1814,7 @@ export const initialState: AppState = {
   routineRuns: [], routineRunsSince: null,
   routinesLoadState: "loading",
   routinesFocus: { nonce: 0 },
-  filesSuggest: null,
-  kbPath: null,
-  kbOpens: 0,
+  filesSuggest: null, kbPath: null, kbOpens: 0,
   webhooks: [],
   webhookAttempts: [],
   webhookIngress: null,
@@ -3094,9 +3088,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           );
           rawDispatch({ type: "notificationReceived", entry: frame.notification });
           break;
-        case "kb.capture":
-          showCaptureNotification(frame.capture, (target) => openNotificationTarget(dispatch, target, stateRef.current, showThreadsRef.current));
-          break;
         case "notifications.read":
           bumpPeripheralVersion("notifications");
           rawDispatch({ type: "notificationsRead", ids: frame.ids });
@@ -3163,7 +3154,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           break;
         }
         case "window-pref": applyWindowPref(frame); break;
-        case "theme": applyThemeFrame(frame); break; case "apps-catalog": appCatalogAnnounced(); break;
+        case "theme": applyThemeFrame(frame); break; case "apps-catalog": appCatalogAnnounced(); break; case "kb.capture": showCaptureNotification(frame.capture, (target) => openNotificationTarget(dispatch, target, stateRef.current, showThreadsRef.current)); break;
         case "config": forgetSharedSession();
           rawDispatch({
             type: "configStatus",

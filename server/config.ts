@@ -3,8 +3,7 @@ import { readFileSync, mkdirSync, existsSync, renameSync } from "node:fs";
 import { dataHome, defaultDataDir } from "./data-dir.ts";
 import { signInFromEnv } from "./sign-in-env.ts";
 export { signInFromEnv }; import { boatSignInUsed } from "./boat-sign-in-use.ts";
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path"; import { kbConfigSchema } from "./kb-config.ts";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { ImageGenerationConfig } from "../shared/image-generation.ts";
@@ -341,7 +340,7 @@ const appConfigSchema = z.object({
   /** UI language override (BCP-47, lowercase), absent follows the system; what a paired phone calls this computer, "" for the default. */
   language: optionalText, computerName: z.string().trim().max(63).optional(),
   rooms: roomConfigSchema.optional(),
-  mcp: mcpConfigSchema.optional(),
+  mcp: mcpConfigSchema.optional(), kb: kbConfigSchema.optional(),
   context: z.object({
     compactAt: z.number().positive().max(10_000_000).optional(),
     autoCompact: z.boolean().optional(),
@@ -352,14 +351,6 @@ const appConfigSchema = z.object({
     captureQuietMs: z.number().int().min(1_000).max(24 * 60 * 60_000).optional(),
     /** Local hour (0-23) after which the nightly tidy-up runs. */
     tidyHour: z.number().int().min(0).max(23).optional(),
-  }).strict().optional(),
-  /** Knowledge base folder; absent means ~/kb. */
-  kb: z.object({
-    root: z.string().trim().min(1).refine((v) => isAbsolute(v), "kb.root must be an absolute path").optional(),
-    /** The bot that files captures into the knowledge base. */
-    stewardBotId: z.string().trim().min(1).optional(),
-    /** Search by meaning is on. */
-    deepSearch: z.boolean().optional(),
   }).strict().optional(),
   threads: threadsConfigSchema.optional(), /** Burst mode on an open-source install; a Cloud's plan sets it instead. `maxParallel`: burst threads running at once (default 10). */ burst: z.object({ maxParallel: z.number().int().min(1).max(100).optional() }).strict().optional(),
   /** Null selects automatic routing. Follow-up renames are off unless enabled. */
@@ -604,10 +595,6 @@ export function captureQuietMs(cfg: AppConfig): number {
 
 export function tidyHour(cfg: AppConfig): number {
   return cfg.memory?.tidyHour ?? DEFAULT_TIDY_HOUR;
-}
-
-export function kbRoot(cfg: Pick<AppConfig, "kb">): string {
-  return cfg.kb?.root ?? join(homedir(), "kb");
 }
 
 export function showToolCallsEnabled(cfg: AppConfig): boolean {

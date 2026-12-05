@@ -3,7 +3,7 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
 import { tags } from "@lezer/highlight";
 import type { MarkdownConfig } from "@lezer/markdown";
-import { WIKILINK } from "@/lib/kb-markdown";
+import { WIKILINK } from "../../../shared/kb-wikilink";
 
 const WIKILINK_AT = new RegExp(`^${WIKILINK.source}`);
 

@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { WireKbCapture } from "../../shared/wire";
+import type { WireKbCapture } from "../../shared/kb-capture";
 import type { AppState } from "@/state/store";
 import { captureNotice, showCaptureNotification } from "./kb-capture-notice";
 

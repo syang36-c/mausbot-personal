@@ -1,6 +1,8 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { parse as parseYaml } from "yaml";
 
+import { WIKILINK } from "../../shared/kb-wikilink";
+
 /** The property block at the top of a page. One that never closes is page text; one that closes but is not a YAML map is dropped. */
 export function splitFrontmatter(text: string): { props: Record<string, unknown>; body: string } {
   const block = /^\uFEFF?---[ \t]*\r?\n(?:---[ \t]*(?:\r?\n|$)|([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$))/.exec(text);
@@ -45,8 +47,6 @@ export function resolveKbHref(from: string, href: string): KbTarget {
   if (lower.endsWith(".pdf")) return { kind: "pdf", path, page: Number(/^page=(\d+)/.exec(fragment)?.[1]) || 1 };
   return { kind: "raw", path };
 }
-
-export const WIKILINK = /\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g;
 
 type MarkdownNode = { type: string; value?: string; url?: string; children?: MarkdownNode[] };
 

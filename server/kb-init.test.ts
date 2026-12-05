@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { kbRoot } from "./config.ts";
+import { kbRoot } from "./kb-config.ts";
 import { initKb } from "./kb-init.ts";
 
 const dirs: string[] = [];

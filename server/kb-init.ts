@@ -5,7 +5,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { writeFileAtomic } from "./atomic.ts";
-import { kbRoot, loadConfig, type AppConfig } from "./config.ts";
+import { loadConfig, type AppConfig } from "./config.ts";
+import { kbRoot } from "./kb-config.ts";
 import { defaultDataDir } from "./data-dir.ts";
 
 /** Runs git in the base and returns what it printed; `env` is added to the process environment. */
@@ -46,7 +47,7 @@ function pdfCommand(): string {
 const HOOK = ".githooks/post-commit";
 
 const defaultGit: KbGit = (args, cwd, env) =>
-  execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8", env: { ...process.env, ...env } });
+  execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8", windowsHide: true, env: { ...process.env, ...env } });
 
 export function initKb(
   root?: string,

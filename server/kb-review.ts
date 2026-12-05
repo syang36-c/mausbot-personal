@@ -9,7 +9,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { parse as parseYaml } from "yaml";
 
 import type { KbProposalKind, KbReviewItem } from "../shared/kb-review.ts";
-import { WIKILINK } from "../src/lib/kb-markdown.ts";
+import { WIKILINK } from "../shared/kb-wikilink.ts";
 import { writeFileAtomic } from "./atomic.ts";
 import { FRONT_MATTER, createKbIndex, listPages, namesOf, type KbPage } from "./kb-index.ts";
 import { KB_NIGHTLY, KB_USER, commitKb, type KbGitRun } from "./kb-git.ts";

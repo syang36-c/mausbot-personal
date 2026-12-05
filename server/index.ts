@@ -171,7 +171,7 @@ import {
   persistableInstanceConfigs,
   type AppConfig,
   vpsResources, vpsSshAlias,
-  DATA_DIR, EVENTS_DIR, kbRoot,
+  DATA_DIR, EVENTS_DIR,
   onConfigSaved,
   CLAUDE_API_INSTANCE,
   openCodeProviderKeys,
@@ -565,7 +565,7 @@ import { holdBodyDeadline } from "./body-deadline.ts";
 import { isLinkedId } from "./bot-link/protocol.ts"; import { createNoAiNotice } from "./host/no-ai-notice.ts"; import { PASS, ROUTES, dispatchRoutes } from "./routes/table.ts"; import { createBotLinkHost } from "./host/bot-link-host.ts"; import { createLinkLimits, LINK_ACTION_DENIED, LINK_APP_WRITE_REFUSAL, LINK_COMMANDS_OFF, LINK_ENGINE_REFUSAL, LINK_ROUTE_REFUSAL, linkAppWriteRefused, linkHandOnRefusal, linkRouteRefused } from "./bot-link/far-side.ts"; import { followRoomMentions } from "./host/bot-link-rooms.ts"; import { standInAmong, standInWriteRefusal } from "./host/stand-in-guard.ts"; import { isBotLinkHeldPath, linkSessionRefusal } from "./routes/bot-link.ts"; import { createSecretCards } from "./host/secret-cards.ts"; import { createInternalCredentialRequestRoutes, createSecretCardRoutes } from "./routes/secret-cards.ts"; import { applyIncludedPagesMessage, pagesAccess, pagesNotOffered } from "./pages/access.ts"; import { createPublishedPages } from "./pages/service.ts"; import { createInternalToolRoutes } from "./routes/internal-tools.ts"; import { createHelperSuggestionRoutes } from "./routes/helper-suggestion.ts"; import { createXConnectorRoutes } from "./routes/x-connector.ts"; import { createMoveFreeze, switchAutomationsOff } from "./move-freeze.ts"; import { createMoveFreezeRoutes } from "./routes/move-freeze.ts"; import { createMoveWaits } from "./move-waits.ts"; import { assertBotHere, botMoveRefusal, createBotMoves } from "./bot-moves.ts"; import { arrivalsFile, desktopMainMover, mcpServersHere, staysOnCloud, thisComputerOwner } from "./move-back.ts"; import { createBotMoveRoutes } from "./routes/bot-moves.ts"; import { createTeamMoveIn, moveInRefusal } from "./team-move-in.ts"; import { createConfigReloadRoutes } from "./routes/config-reload.ts";
 import { createHostedSlackRoutes } from "./routes/hosted-slack.ts";
 import { createBotPresetRoutes } from "./routes/bot-presets.ts"; import { createWorkspaceBannerRoutes, workspaceBannerStore, workspaceBannerSummary } from "./routes/workspace-banner.ts";
-import { createKbCaptures } from "./kb-captures.ts"; import { createKbCaptureRun } from "./kb-capture-run.ts"; import { kbGit } from "./kb-git.ts"; import { createKbRoutes } from "./routes/kb.ts"; import { linksIn } from "./kb-index.ts"; import { lintKb } from "./kb-lint.ts"; import { createKbNightly } from "./kb-nightly.ts"; import { kbStateFile } from "./kb-review.ts"; import { openKb, type KbOpened } from "./kb-open.ts"; import { execKbQmd } from "./kb-qmd.ts"; import { createBotMemoryRoutes } from "./routes/bot-memory.ts"; import { createBotLibraryRoutes } from "./routes/bot-library.ts";
+import { createKbHost } from "./kb-host.ts"; import { createBotMemoryRoutes } from "./routes/bot-memory.ts"; import { createBotLibraryRoutes } from "./routes/bot-library.ts";
 import { createCalendarCallRoutes } from "./routes/calendar-calls.ts";
 import { createBotCreateRoutes } from "./routes/bots-create.ts"; import { privateUntilShared } from "./new-bot-sharing.ts"; import { createShareNotice } from "./host/share-notice.ts"; import { memberDeleteRefusal } from "./host/member-bots.ts";
 import { createTeamOwnerRoutes } from "./routes/team-owners.ts";
@@ -1984,8 +1984,7 @@ function settleDirectCoordination(generation: string | undefined, settled: Direc
   const result = hostTurnResult(node, generation, outcome);
   if (settler) {
     settler.settle(result);
-    // A turn that opened its own root ends it here, as one without a settler does; another node is its own owner's to end.
-    if (settler.nodeId !== generation) return;
+    if (settler.nodeId !== generation) return; // a turn that opened its own root ends it here; another node is its own owner's to end
   }
   if (node && !node.parentId && (node.status === "source" || node.status === "running")) coordinator.endTurn(generation, result);
 }
@@ -6650,7 +6649,7 @@ bus.subscribe((event: RuntimeEvent) => {
       const facts = { ...turnStops.read(event.threadId, event.turnId)?.flags, stopReason: directRequestOwners.get(event.threadId)?.stopped ? "cancelled" : event.stopReason };
       const held = facts.limit ?? (signedOutStop(facts.stopReason, failureDetail) ? "signed-out" as const : undefined); // a limit or a sign-out: one incident a stretch, the person told by its own notice
       const fileIncident = () => { if (broken && (!held || limitTakeover.firstIncident(broken.id, broken.modelSelection, held, facts.limitResetsAt))) reportIncident({ kind: "failed", bot: broken, threadId: event.threadId, detail: failureDetail, facts, notified: Boolean(held) }); };
-      let directSettled = () => {}; const settledDirect = new Promise<void>((resolve) => { directSettled = resolve; }); const capturing = kbCaptures.collecting(event.threadId); /* a capture's own queue reports it and decides on any retry */ const resumeWait = failed && bot && !capturing && held === "signed-out" && event.unsent && ownRequest(directRequestOwners.get(event.threadId), event.turnId, internal) ? signInWait(store, bot.id, event.threadId, directRequestOwners.get(event.threadId)?.messageId, turnTriggers.get(event.threadId), Date.now()) : null; if (failed && bot) { const settledAll = Promise.all([settledDirect, directTurnDispatchClaims.released(event.threadId)]); const switched = capturing ? Promise.resolve(null) : quotaSwitch.turnFailed(bot, event, internal, settledAll); if (resumeWait) void Promise.all([settledAll, switched]).then(() => signInResume.waiting(resumeWait)); }
+      let directSettled = () => {}; const settledDirect = new Promise<void>((resolve) => { directSettled = resolve; }); const capturing = kb.collecting(event.threadId); /* a capture's own queue reports it and decides on any retry */ const resumeWait = failed && bot && !capturing && held === "signed-out" && event.unsent && ownRequest(directRequestOwners.get(event.threadId), event.turnId, internal) ? signInWait(store, bot.id, event.threadId, directRequestOwners.get(event.threadId)?.messageId, turnTriggers.get(event.threadId), Date.now()) : null; if (failed && bot) { const settledAll = Promise.all([settledDirect, directTurnDispatchClaims.released(event.threadId)]); const switched = capturing ? Promise.resolve(null) : quotaSwitch.turnFailed(bot, event, internal, settledAll); if (resumeWait) void Promise.all([settledAll, switched]).then(() => signInResume.waiting(resumeWait)); }
       else if (bot && event.ok) { quotaSwitch.turnSucceeded(bot, event.threadId); setupRecovery.succeeded(bot.id, event.threadId, { replayed, stopped }); }
       if (bot && event.ok && !stopped && completedTurnId && !routineRun && !coordinator.assignerOf(event.threadId)) askCards.ownQuestion(bot.id, event.threadId, completedTurnId);
       const lastReported = turnUsage.get(event.threadId);
@@ -6738,7 +6737,7 @@ bus.subscribe((event: RuntimeEvent) => {
         const routineReportThread = routineRun ? routineSourceThread(routineRun) : null;
         if (!routineReportThread && (!internal || reviewAnswer) && !checkWork.holds(event.threadId) && (!routineRun || routineRunNeedsReview(routineRun, reply) || personWaits.open(event.threadId))) store.patchTask(bot.id, event.threadId, { unread: true }, { turnEnd: true });
         if (routineRun && routineReportThread !== event.threadId) automationReports.runSettled(routineRun, completedTurnId);
-        else if ((!routineRun || routineRun.status === "completed") && (!internal || reviewAnswer) && !computerSelectionTurns.get(event.threadId)?.selected && !kbCaptures.collecting(event.threadId) && doneNotice.atTurnEnd({ botId: bot.id, threadId: event.threadId, review: reviewAnswer, ok: event.ok, routine: Boolean(routineRun) }) === "notify" && !personWaits.atTurnEnd(event.threadId, reply) && !unaskedBotThread(settledTask, store.activePath(event.threadId))) {
+        else if ((!routineRun || routineRun.status === "completed") && (!internal || reviewAnswer) && !computerSelectionTurns.get(event.threadId)?.selected && !kb.collecting(event.threadId) && doneNotice.atTurnEnd({ botId: bot.id, threadId: event.threadId, review: reviewAnswer, ok: event.ok, routine: Boolean(routineRun) }) === "notify" && !personWaits.atTurnEnd(event.threadId, reply) && !unaskedBotThread(settledTask, store.activePath(event.threadId))) {
           notify(buildNotification("done", bot, event.threadId, routineRun ? reply || routineRun.output || routineRun.routineName : reply, { avatarUrl: bot.avatarUrl, routine: Boolean(routineRun && isScheduledRun(routineRun)) }), routineRun ? { routine: true } : reviewAnswer ? { summary: true } : undefined);
         }
         if (screenPollers.has(event.threadId)) {
@@ -12221,7 +12220,7 @@ ROUTES.push(createStatusRoutes({
   browserEngineInstallError: { set: (error) => { browserEngineInstallError = error; } },
 }));
 
-ROUTES.push(desktopViewer.route, phoneScreen.route);
+const kb = createKbHost({ dataDir: DATA_DIR, config: () => cfg, botExists: (id) => Boolean(store.bot(id)), createTask: (botId, title) => store.createTask(botId, title, false), startTurn: (botId, text, opts) => startTurn(botId, text, opts), refused: (threadId, message) => store.appendMessage(threadId, { role: "bot", kind: "activity", turnSucceeded: false, tool: failedTurnTool(message) }), broadcast: (payload) => broadcast(payload, { adminOnly: true }), engine: (id) => sideJobs.text("memory", teamHost.baseBotId(id)), stewardBusy: (id) => botHasActiveTurn(teamHost.baseBotId(id)) }); ROUTES.push(desktopViewer.route, phoneScreen.route, kb.routes);
 ROUTES.push(createBrowserViewerRoutes({
   upgrades, viewers: browserLive, dataDir: DATA_DIR, person: (auth) => (auth.kind === "session" ? actorKey(auth) : "local-owner"),
   audience: (auth, threadId) => teamHost.viewerBrowserAudience({ threadId, sees: (id) => visibleTo(viewerFor(auth)).thread(id), person: auth.kind === "session" ? actorKey(auth) : null }),
@@ -15016,61 +15015,6 @@ if (CLOUD_HOME) registerCloudPower(cloudPower = createCloudPower({ dataDir: DATA
   maintenance: () => workspaceMaintenance.active || providerFleetReloading || providerAuthSessions.active || browserEngineInstall !== null } }));
 
 botLink.start(); let pausedSent = starterAwake.paused().join(); store.onChange((change) => { if (change.type === "bot.deleted") botHolds.forget("bot", change.botId); if (change.type !== "bot" && change.type !== "bot.deleted") return; const paused = starterAwake.paused().join(); if (paused !== pausedSent) { pausedSent = paused; broadcast({ kind: "config", ...configStatus() }); } });
-// Created now, started once the endpoint listens and the engines are read: a capture that was running goes back to its steward then.
-// How a capture or a question reaches the steward: a new task of its own, then a turn in it.
-const kbSteward = {
-  // A steward deleted since it was chosen is no steward: the person is asked to choose one.
-  steward: () => { const id = cfg.kb?.stewardBotId; return id && store.bot(id) ? id : undefined; },
-  createTask: async (botId: string, title: string) => { const task = store.createTask(botId, title, false); if (!task) throw new Error("no such bot"); return { threadId: task.threadId }; },
-  // Refused before the turn began, its new task would open empty: the reason is written in it.
-  startTurn: (botId: string, text: string, opts: Parameters<typeof startTurn>[2] & { threadId: string }) => startTurn(botId, text, opts).catch((error: unknown) => {
-    store.appendMessage(opts.threadId, { role: "bot", kind: "activity", turnSucceeded: false, tool: failedTurnTool(error instanceof Error ? error.message : String(error)) });
-    throw error;
-  }),
-};
-const kbCaptures = createKbCaptures({
-  file: join(DATA_DIR, "kb-captures.json"), root: () => kbRoot(cfg), changed: (capture) => broadcast({ kind: "kb.capture", capture }, { adminOnly: true }),
-  run: (capture) => createKbCaptureRun({
-    ...kbSteward,
-    bindTarget: (id, botId, threadId) => kbCaptures.bindTarget(id, botId, threadId),
-    git: kbGit(capture.root),
-  })(capture),
-});
-// The pages, the nightly tidy and the review all use the knowledge base the owner has configured now, opened once, so
-// it is reopened when the root moves.
-let kbOpened: KbOpened | undefined;
-const kbOpen = () => {
-  const root = kbRoot(cfg);
-  if (kbOpened?.root !== root) {
-    kbOpened = openKb(DATA_DIR, root);
-    kbCaptures.rootChanged();
-  }
-  return kbOpened;
-};
-const kbNightly = createKbNightly({
-  tidyHour: () => tidyHour(cfg),
-  lint: () => {
-    const { store, index, heat } = kbOpen();
-    const pages = index.pages();
-    const home = store.readDoc("index.md");
-    return lintKb(pages, { indexLinks: home.exists ? linksIn("index.md", home.text, pages) : [], score: heat.score, now: Date.now() });
-  },
-  changedSince: (cursor) => kbOpen().index.pages({ includeSuperseded: true })
-    .map((page) => ({ at: Math.floor(page.mtimeMs), path: page.path }))
-    .sort((a, b) => a.at - b.at || (a.path < b.path ? -1 : 1))
-    .filter((page) => !cursor || page.at > cursor.at || (page.at === cursor.at && page.path > cursor.path)),
-  pagesFor: (paths) => paths.map((path) => kbOpen().store.readDoc(path)).filter((doc) => doc.exists).map(({ path, text, hash }) => ({ path, text, hash })),
-  catalog: () => kbOpen().index.pages().map(({ path, title }) => ({ path, title })),
-  engine: () => (cfg.kb?.stewardBotId ? sideJobs.text("memory", teamHost.baseBotId(cfg.kb.stewardBotId)) : null),
-  review: { submit: (batchId, proposals) => kbOpen().review.submit(batchId, proposals), paused: () => kbOpen().review.paused() },
-  file: () => kbStateFile(DATA_DIR, kbRoot(cfg), "kb-nightly"),
-  // Without a knowledge base repository there is nothing to tidy; otherwise wait out the steward's own turn.
-  busy: () => !kbOpen().store.ready() || (cfg.kb?.stewardBotId ? botHasActiveTurn(teamHost.baseBotId(cfg.kb.stewardBotId)) : false),
-});
-// Another folder chosen while the app runs: the base is opened there now, and open pages read it again.
-onConfigSaved((before, after) => { if (kbRoot(before) === kbRoot(after)) return; kbOpen(); broadcast({ kind: "kb.changed" }, { adminOnly: true }); });
-ROUTES.push(createKbRoutes({ captures: kbCaptures, kb: kbOpen, deepSearch: () => cfg.kb?.deepSearch === true, deep: { run: execKbQmd }, lastRun: () => kbNightly.status().lastRun ?? null, changed: () => broadcast({ kind: "kb.changed" }, { adminOnly: true }), ...kbSteward }));
-
 server.listen(PORT, listenHost(server), async () => {
   utilityParentPort?.seal(); companyRuntimeReady(); cloudHealth?.speed.ready(); signInTrace?.recover(); void tailnetShare.start(process.env);
   console.log(`openmausbot server on http://127.0.0.1:${PORT}`); launchListening(); { const addr = server.address(); const meshPort = typeof addr === "object" && addr ? addr.port : PORT; const meshBridgePath = writeMeshStdioBridge(DATA_DIR, { port: meshPort, token: agentMeshHost.token }); if (!CLOUD_HOME && !process.env.VITEST && !DATA_DIR.startsWith("/tmp/") && process.env.OMB_EXTERNAL_AGENTS !== "0") { void externalAgentsHost.start().catch((err) => console.warn("external-agents start:", err)); if (process.env.OMB_AGENT_MESH_CLI_SYNC !== "0") void syncLocalCliMeshConfigs({ port: meshPort, token: agentMeshHost.token, bridgeWindowsPath: meshBridgePath }).catch((err) => console.warn("agent-mesh cli sync:", err)); } }
@@ -15085,10 +15029,8 @@ server.listen(PORT, listenHost(server), async () => {
     await enginesRead;
     if (companyShutdown) return;
   }
-  kbCaptures.start();
-  kbNightly.start();
   // Only once every registry is initialized and the endpoint listens: earlier dispatch can hit uninitialized bindings.
-  moveFreeze.hold(() => { routines!.start(); botWaits.start(); checkBacks.start(); teamBoard.start(); proactive.start(); }, () => { routines!.stop(); botWaits.stop(); checkBacks.stop(); teamBoard.stop(); proactive.stop(); });
+  kb.start(); moveFreeze.hold(() => { routines!.start(); botWaits.start(); checkBacks.start(); teamBoard.start(); proactive.start(); }, () => { routines!.stop(); botWaits.stop(); checkBacks.stop(); teamBoard.stop(); proactive.stop(); });
   limitClock.start(); burst.recover(); handoffStatus.changed();
   moveFreeze.hold(() => memoryUpkeep.start(), () => memoryUpkeep.stop());
 });
@@ -15156,7 +15098,7 @@ const gracefulShutdown = createGracefulShutdown({
       watchdog.stop();
       routines?.close(); void appTriggers.stop(); externalAgentWatches.close(); externalAgentWatchWakeup.close(); void externalAgentsHost.close();
       calendarCalls?.stop(); botWaits.stop(); checkBacks.stop(); teamBoard.stop();
-      memoryUpkeep.stop(); kbNightly.stop();
+      memoryUpkeep.stop(); kb.stop();
       cacheKeepWarm.dispose(); warmSummaries.dispose();
       skillReview.stop();
       webhookIngress?.server.close(); webhookIngress?.socketServer?.close();

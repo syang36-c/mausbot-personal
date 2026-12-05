@@ -1,7 +1,7 @@
 /** The client-visible wire model for tasks, bots, messages and rooms. A field
  * here is one the server emits in every response and SSE frame that carries
  * the shape. */
-import type { PresenceFrame } from "./team-presence.ts"; import type { BoardItemFrame } from "./board.ts"; import type { HandoffCardFields } from "./sign-in-request.ts";
+import type { PresenceFrame } from "./team-presence.ts"; import type { BoardItemFrame } from "./board.ts"; import type { KbFrame } from "./kb-capture.ts"; import type { HandoffCardFields } from "./sign-in-request.ts";
 import type { DataBroadcast } from "./data-surface.ts";
 import type { ApprovalMode } from "./approval-mode.ts";
 import type { ToolScope } from "./tool-scope.ts"; import type { ToolGroup } from "./tool-groups.ts";
@@ -950,13 +950,6 @@ export interface BotAssignedSkillsWire {
   skills: string[];
 }
 
-/** One knowledge base capture as the admin stream carries it (`server/kb-captures.ts::KbCapture`). */
-export interface WireKbCapture {
-  id: string; url?: string; file?: string; title: string; source: "shortcut" | "page" | "extension";
-  state: "queued" | "running" | "done" | "failed"; at: number; botId?: string; threadId?: string;
-  added?: number; updated?: number; page?: string; backupError?: string; error?: string; reason?: "no-steward" | "unfinished" | "error";
-}
-
 export type ServerFrame =
   /** Always the first frame of an event stream. `cursor` is `<stream id>:<last seq>`; `resumed`: the frames after the
    * client's `since` follow, so it keeps what it has; otherwise it loads everything again. */
@@ -971,9 +964,6 @@ export type ServerFrame =
   | { kind: "bot"; bot: WireBot; /** Only on a stream opened with `?frames=thread`: `bot.tasks` holds just the changed threads; keep the rest. */ tasksPartial?: true }
   | { kind: "group"; group: WireGroup }
   | { kind: "notify"; notification: NotificationLogEntry }
-  /** Admin streams only. */
-  | { kind: "kb.capture"; capture: WireKbCapture }
-  | { kind: "kb.changed" }
   | { kind: "notifications.read"; threadId: string; ids: string[] }
   | { kind: "group.deleted"; groupId: string }
   | { kind: "routine"; routine: Routine }
@@ -1005,6 +995,6 @@ export type ServerFrame =
   /** A job is waiting for the phone whose registry key this is; it polls now. */
   | { kind: "device.job"; phone: string; id: string }
   /** Who is here on a Team Cloud (shared/team-presence.ts). */
-  | PresenceFrame | /** A Team Board item was made, changed or removed (board.ts). */ BoardItemFrame
+  | PresenceFrame | /** A Team Board item was made, changed or removed (board.ts). */ BoardItemFrame | KbFrame
   /** The config status object spread flat into the frame. */
   | ({ kind: "config" } & Record<string, unknown>);

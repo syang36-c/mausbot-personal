@@ -5,7 +5,7 @@ import { t } from "@/lib/i18n";
 import { captureFailure } from "@/lib/kb-capture-notice";
 import { fetchKbCaptures, postKbCapture, uploadKbInbox } from "@/lib/kb";
 import { listenLiveFrames } from "@/lib/live-events";
-import type { WireKbCapture } from "../../../shared/wire";
+import type { WireKbCapture } from "../../../shared/kb-capture";
 import { CONTROL } from "./KbTable";
 
 const isWebLink = (text: string) => {

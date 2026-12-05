@@ -6,7 +6,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { parse as parseYaml } from "yaml";
 
-import { WIKILINK } from "../src/lib/kb-markdown.ts";
+import { WIKILINK } from "../shared/kb-wikilink.ts";
 import type { KbStore } from "./kb-store.ts";
 
 export type KbPage = {

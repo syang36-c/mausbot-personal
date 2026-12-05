@@ -1,5 +1,5 @@
 import type { KbReviewState } from "../../shared/kb-review";
-import type { WireKbCapture } from "../../shared/wire";
+import type { WireKbCapture } from "../../shared/kb-capture";
 import { api } from "@/state/api";
 
 export type KbEntry = { name: string; path: string; kind: "dir" | "file"; size: number; mtimeMs: number };

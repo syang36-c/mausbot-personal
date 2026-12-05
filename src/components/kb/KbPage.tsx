@@ -8,7 +8,9 @@ import { docTitle, type KbTarget } from "@/lib/kb-markdown";
 import { backlinks, visiblePages } from "@/lib/kb-pages";
 import { listenLiveFrames } from "@/lib/live-events";
 import { useShowThreads } from "@/lib/thread-preferences";
-import { openThread, useStore } from "@/state/store";
+import { openThread } from "@/state/store";
+import { useStoreRef } from "@/state/store-ref";
+import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { KbMarkdown } from "./KbMarkdown";
 import { KbAsk } from "./KbAsk";
 import { KbEditor, type KbDraft } from "./KbEditor";
@@ -52,7 +54,7 @@ function Panel({ name, title, shown, onClose, children }: { name: string; title:
 }
 
 export function KbPage() {
-  const { state, dispatch } = useStore();
+  const state = useStoreSelector((s) => ({ kbPath: s.kbPath, kbOpens: s.kbOpens, notice: s.notice }), sameFields), dispatch = useStoreDispatch(), store = useStoreRef();
   const [status, setStatus] = useState<KbStatus | null>(null);
   const [tree, setTree] = useState<Record<string, KbEntry[]>>({});
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -207,7 +209,7 @@ export function KbPage() {
   const editingDoc = Boolean(doc && editing === doc.path);
   const keepDraft = (path: string) => (draft: KbDraft | null) => { if (draft) drafts.current.set(path, draft); else drafts.current.delete(path); };
   const title = doc?.exists ? docTitle(doc.path, doc.text) : "";
-  const openConversation = (botId: string, threadId: string) => openThread(dispatch, { botId, threadId }, state, showThreads);
+  const openConversation = (botId: string, threadId: string) => openThread(dispatch, { botId, threadId }, store.state(), showThreads);
   const rows = (dir: string, depth: number): React.ReactNode => (tree[dir] ?? []).map((entry) => (
     <div key={entry.path}>
       <button
