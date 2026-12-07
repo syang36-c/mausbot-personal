@@ -5,7 +5,7 @@
 // there the shell's refusals are checked here; elsewhere the same plan is proven in server/host/team-box-scope.test.ts,
 // and a real box in server/host/team-box-scope.linux.test.ts.
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { launchCloudSendFixture, type CloudSendFixture, type CloudTeamFixture } from "../scripts/testing/cloud-send-fixture.ts";
@@ -19,11 +19,11 @@ const OWNER = { email: "olive@acme.test", role: "owner" as const };
 const MIRA = { email: "mira@acme.test", role: "member" as const };
 const BEN = { email: "ben@acme.test", role: "member" as const };
 const SHELL = `import { readFileSync as readToolCalls } from "node:fs";
-process.env.FAKE_CLAUDE_DUMP = process.env.FAKE_CLAUDE_FIXTURE_DIR + "/dump.json";
-process.env.FAKE_CLAUDE_SHELL_LOG = process.env.FAKE_CLAUDE_FIXTURE_DIR + "/shell.jsonl";
+process.env.FAKE_CLAUDE_DUMP = process.cwd() + "/dump.json";
+process.env.FAKE_CLAUDE_SHELL_LOG = process.cwd() + "/shell.jsonl";
 process.env.FAKE_CLAUDE_RUN_BASH = "1";
 process.env.FAKE_CLAUDE_EXIT_AFTER_TURN = "1";
-try { process.env.FAKE_CLAUDE_TOOL_CALLS = readToolCalls(process.env.FAKE_CLAUDE_FIXTURE_DIR + "/tool-calls.json", "utf8"); } catch {}`;
+try { process.env.FAKE_CLAUDE_TOOL_CALLS = readToolCalls(process.cwd() + "/tool-calls.json", "utf8"); } catch {}`;
 
 let fx: CloudSendFixture, team: CloudTeamFixture;
 let owner = "", mira = "", ben = "";
@@ -34,23 +34,25 @@ type Dump = { cwd: string; systemPrompt?: string | null };
 const messages = async (token: string, threadId: string) => (await team.as(token, "GET", `/api/threads/${threadId}/messages?limit=200`)).body.messages as Array<{ id: string; role: string; kind?: string; text?: string }>;
 const idle = async (token: string) => ((await team.as(token, "GET", "/api/bots")).body.bots as Array<{ activity?: string; busy?: boolean }>)
   .every((entry) => entry.activity !== "working" && !entry.busy);
-const shellLog = () => existsSync(join(team.home, "shell.jsonl"))
-  ? readFileSync(join(team.home, "shell.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { command: string; output: string }) : [];
+const shellLog = (dir: string) => existsSync(join(dir, "shell.jsonl"))
+  ? readFileSync(join(dir, "shell.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { command: string; output: string }) : [];
 async function turn(token: string, threadId: string, text: string, command?: string): Promise<{ dump: Dump; output: string }> {
-  rmSync(join(team.home, "dump.json"), { force: true });
-  const file = join(team.home, "tool-calls.json");
+  const dir = join(dataDir, "task-workspaces", bot.id, threadId);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  rmSync(join(dir, "dump.json"), { force: true });
+  const file = join(dir, "tool-calls.json");
   if (command) writeFileSync(file, JSON.stringify([{ name: "Bash", input: { command } }])); else rmSync(file, { force: true });
   try {
     const before = (await messages(token, threadId)).length;
     const sent = await team.as(token, "POST", `/api/bots/${bot.id}/messages`, { text, threadId });
     expect(sent.status, JSON.stringify(sent.body)).toBe(202);
-    await expect.poll(async () => await idle(token) && (await messages(token, threadId)).length >= before + 2 && existsSync(join(team.home, "dump.json")),
+    await expect.poll(async () => await idle(token) && (await messages(token, threadId)).length >= before + 2 && existsSync(join(dir, "dump.json")),
       { timeout: 60_000, interval: 100 }).toBe(true);
   } finally {
     rmSync(file, { force: true });
   }
-  const dump = JSON.parse(readFileSync(join(team.home, "dump.json"), "utf8")) as Dump;
-  return { dump, output: command ? shellLog().filter((entry) => entry.command === command).at(-1)?.output ?? "" : "" };
+  const dump = JSON.parse(readFileSync(join(dir, "dump.json"), "utf8")) as Dump;
+  return { dump, output: command ? shellLog(dir).filter((entry) => entry.command === command).at(-1)?.output ?? "" : "" };
 }
 const newThread = async (token: string, title: string) => {
   const created = await team.as(token, "POST", `/api/bots/${bot.id}/tasks`, { title });
@@ -60,7 +62,7 @@ const newThread = async (token: string, title: string) => {
 
 beforeAll(async () => {
   if (!posix) return;
-  fx = await launchCloudSendFixture({ onePasswordToken: TOKEN, team: { id: "team-acme-box", name: "Acme", engine: SHELL }, cloudEngine: SHELL });
+  fx = await launchCloudSendFixture({ onePasswordToken: TOKEN, env: { OMB_BOT_BOX: boxed ? "1" : "0" }, team: { id: "team-acme-box", name: "Acme", engine: SHELL }, cloudEngine: SHELL });
   team = fx.team!;
   dataDir = join(team.home, ".openmausbot");
   owner = (await team.pair(OWNER)).token!;
@@ -109,8 +111,8 @@ it.runIf(boxed)("a shell in Mira's private chat reads the team's notes but canno
   expect(output).toContain("OWN-WRITTEN");
   expect(readFileSync(teamNotes, "utf8")).toBe(before);
   // The turn ended as any other: the refusal is the shell's answer, not a failed turn.
-  const last = (await messages(mira, miraThread)).filter((message) => message.role === "bot" && message.kind !== "activity").at(-1);
-  expect(JSON.stringify(last)).not.toMatch(/error|failed/i);
+  const reply = (await messages(mira, miraThread)).findLast((message) => message.role === "bot" && message.kind === "text");
+  expect(reply).toMatchObject({ turnTerminal: true, turnSucceeded: true, text: "hello from fake claude" });
 }, hostTimeout(120_000));
 
 it.runIf(posix)("the team's chat still writes the team's notes", async () => {

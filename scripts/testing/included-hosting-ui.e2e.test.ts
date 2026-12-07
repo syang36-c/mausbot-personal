@@ -148,6 +148,7 @@ async function until<T>(probe: () => Promise<T> | T, what: string, timeoutMs = 3
       .toEqual(["Included hosting", "Included hosting", "Your Netlify"]);
     expect(await buttons(card(bakeryKey))).toEqual(["Preview Bakery order page", "Preview", "Open", "Copy link", "Ask Pepper to change it", "Delete Bakery order page"]);
     expect(await buttons(ownCard)).toContain("Manage on Netlify");
+    await evaluate(`document.querySelector('${card(bakeryKey)} [data-app-thumb]').scrollIntoView({ block: "center" }); true`);
     await until(() => evaluate(`document.querySelector('${card(bakeryKey)} [data-app-thumb]').getAttribute("data-app-thumb") === "live"`), "the bakery card's live picture");
     await shot("page-desktop");
 

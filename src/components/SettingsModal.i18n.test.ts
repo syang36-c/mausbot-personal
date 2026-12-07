@@ -18,10 +18,7 @@ beforeAll(() => {
 
 // Analytics (mocked below) boots PostHog on import, which wants a real browser.
 vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => true, setAdvancedMode: () => {} }));
-vi.mock("@/lib/analytics", () => ({
-  analyticsEnabled: () => false,
-  setAnalyticsEnabled: () => {},
-}));
+vi.mock("@/lib/analytics", () => ({}));
 
 async function renderSettings(): Promise<string> {
   const { SettingsModal } = await import("./SettingsModal");

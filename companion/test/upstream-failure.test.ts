@@ -106,12 +106,16 @@ describe("an upstream that fails mid-stream", () => {
   }, 20_000);
 
   it("still says 502 when the harness was never there to begin with", async () => {
+    const sidecar = createServer();
+    servers.push(sidecar);
+    const sidecarPort = await listen(sidecar);
     const dead = createServer(() => {});
     servers.push(dead);
     const harnessPort = await listen(dead);
+    expect(harnessPort).not.toBe(sidecarPort);
     await close(dead);
 
-    const sidecar = createServer(
+    sidecar.on("request",
       createProxyHandler({
         harnessPort,
         authenticate: () => ({ cloudDesktopAccess: true, browserControlAccess: false }),
@@ -119,8 +123,7 @@ describe("an upstream that fails mid-stream", () => {
         serverName: () => "Ada's computer",
       }),
     );
-    servers.push(sidecar);
-    const base = `http://127.0.0.1:${await listen(sidecar)}`;
+    const base = `http://127.0.0.1:${sidecarPort}`;
 
     const escaped = await watchingForCrashes(async () => {
       const res = await fetch(`${base}/api/health`, { headers: { authorization: "Bearer omb_x" } });

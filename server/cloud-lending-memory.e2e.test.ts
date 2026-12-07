@@ -15,6 +15,7 @@ import { removeTempDir, waitForExit } from "./testing/cleanup.ts";
 import { markLeftBehind } from "./testing/cloud-left-behind.ts";
 import { readHandoffs } from "./testing/handoff-rows.ts";
 import { hostTimeout } from "./testing/host-timeout.ts";
+import { disabledFleet, fixtureEnginePath } from "./testing/disabled-fleet.ts";
 import { freePortBlock } from "./testing/ports.ts";
 
 const SERVER_DIR = dirname(fileURLToPath(import.meta.url));
@@ -205,7 +206,7 @@ beforeAll(async () => {
   mkdirSync(heldDir());
   const fake = pathToFileURL(join(SERVER_DIR, "testing", "fake-claude-cli.ts")).href;
   // `held`: every turn stays open, so the test can use the bot's tools mid-turn.
-  const held = join(home, "held-claude.mjs");
+  const held = fixtureEnginePath(dataDir, "held-claude.mjs");
   writeFileSync(held, `#!/usr/bin/env node
 if (process.argv[2] === "auth") { console.log(JSON.stringify({ loggedIn: true, email: "person@example.test" })); process.exit(0); }
 process.env.FAKE_CLAUDE_VERSION = "2.1.284";
@@ -216,7 +217,7 @@ await import(${JSON.stringify(fake)});
   // injected instruction as a decision to remember (a decision needs no quoted words).
   writeFileSync(join(home, "capture.json"), JSON.stringify({ facts: [{ text: INJECTED, kind: "decision" }] }));
   const completing = (name: string, replies: string[]) => {
-    const cli = join(home, `${name}-claude.mjs`);
+    const cli = fixtureEnginePath(dataDir, `${name}-claude.mjs`);
     writeFileSync(cli, `#!/usr/bin/env node
 if (process.argv[2] === "auth") { console.log(JSON.stringify({ loggedIn: true, email: "person@example.test" })); process.exit(0); }
 process.env.FAKE_CLAUDE_TEXT_FILE = ${JSON.stringify(join(home, "capture.json"))};
@@ -230,7 +231,7 @@ await import(${JSON.stringify(fake)});
     return cli;
   };
   const done = completing("done", []);
-  const turns = join(home, "turns-claude.mjs");
+  const turns = fixtureEnginePath(dataDir, "turns-claude.mjs");
   writeFileSync(turns, `#!/usr/bin/env node
 import { existsSync } from "node:fs";
 if (process.argv[2] === "auth") { console.log(JSON.stringify({ loggedIn: true, email: "person@example.test" })); process.exit(0); }
@@ -239,7 +240,7 @@ if (process.argv[2] !== "--version" && existsSync(${JSON.stringify(join(home, "h
 await import(${JSON.stringify(fake)});
 `, { mode: 0o755 });
   // Answers with a question, so handed-on work parks on it; from then on as `turns`.
-  const parks = join(home, "parks-claude.mjs");
+  const parks = fixtureEnginePath(dataDir, "parks-claude.mjs");
   writeFileSync(parks, readFileSync(turns, "utf8").replace("process.env.FAKE_CLAUDE_VERSION", `process.env.FAKE_CLAUDE_REPLIES = ${JSON.stringify(JSON.stringify(["NEEDS INPUT: Which file should I edit?"]))};\nprocess.env.FAKE_CLAUDE_VERSION`), { mode: 0o755 });
   // The brief engine answers in the conversation a guest left behind, then
   // in the owner's own, in that order.
@@ -247,7 +248,7 @@ await import(${JSON.stringify(fake)});
   writeFileSync(join(dataDir, "config.json"), JSON.stringify({
     memory: { captureQuietMs: 1_000 },
     instances: {
-      ...Object.fromEntries(["codex", "cursor", "githubCopilot", "openaiCompat", "qwen", "hermes", "pi", "claude"].map((id) => [id, { driver: "not-a-real-driver" }])),
+      ...disabledFleet,
       held: { driver: "claudeAgent", displayName: "Held", config: { cli: held } },
       done: { driver: "claudeAgent", displayName: "Done", config: { cli: done } },
       brief: { driver: "claudeAgent", displayName: "Brief", config: { cli: brief } },

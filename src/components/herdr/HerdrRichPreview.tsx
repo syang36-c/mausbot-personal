@@ -182,14 +182,14 @@ export function HerdrRichPreview({ kind, title, rawUrl, content, byteSize }: Her
           <div className="flex items-center gap-1">
             <button
               type="button" aria-pressed={zoomMode === "fit"} onClick={() => { setZoomMode("fit"); setScale(1); }}
-              className={cn("inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] transition-colors duration-[120ms] motion-reduce:transition-none", zoomMode === "fit" ? "bg-raised font-medium text-ink" : "text-ink-secondary hover:bg-ink/[0.06] hover:text-ink")}
+              className={cn("inline-flex h-6 items-center gap-1 rounded-md px-2 text-[12px] transition-colors duration-[120ms] motion-reduce:transition-none", zoomMode === "fit" ? "bg-raised font-medium text-ink" : "text-ink-secondary hover:bg-ink/[0.06] hover:text-ink")}
             >
               <Maximize size={12} aria-hidden="true" />
               <span>Fit</span>
             </button>
             <button
               type="button" aria-pressed={zoomMode === "scale" && scale === 1} onClick={() => adjustScale(1)}
-              className={cn("inline-flex h-6 items-center rounded-md px-2 font-mono text-[11.5px] tabular-nums transition-colors duration-[120ms] motion-reduce:transition-none", zoomMode === "scale" && scale === 1 ? "bg-raised font-medium text-ink" : "text-ink-secondary hover:bg-ink/[0.06] hover:text-ink")}
+              className={cn("inline-flex h-6 items-center rounded-md px-2 font-mono text-[12px] tabular-nums transition-colors duration-[120ms] motion-reduce:transition-none", zoomMode === "scale" && scale === 1 ? "bg-raised font-medium text-ink" : "text-ink-secondary hover:bg-ink/[0.06] hover:text-ink")}
             >
               100%
             </button>
@@ -260,7 +260,7 @@ export function HerdrRichPreview({ kind, title, rawUrl, content, byteSize }: Her
   if ((kind === "csv" || kind === "tsv") && delimited) {
     return (
       <div data-testid="herdr-rich-table" className="flex h-full min-h-0 flex-1 flex-col overflow-auto bg-app">
-        <table className="w-full border-collapse text-start text-[12.5px] leading-5">
+        <table className="w-full border-collapse text-start text-[13px] leading-5">
           <thead className="sticky top-0 z-10 border-b border-hairline bg-panel text-ink">
             <tr>
               <th className="w-12 border-e border-hairline/60 px-2.5 py-1.5 text-end font-mono text-[11px] font-medium tabular-nums text-ink-tertiary">#</th>

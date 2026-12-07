@@ -360,7 +360,7 @@ export function NewProjectSessionDialog({
                     type="button"
                     onClick={() => setLaunchKind(card.id)}
                     className={cn(
-                      "flex flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-[11.5px] font-medium transition-colors",
+                      "flex flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-[12px] font-medium transition-colors",
                       selected
                         ? "border-ink bg-raised text-ink shadow-2xs"
                         : "border-hairline bg-card text-ink-secondary hover:bg-raised/60 hover:text-ink",
@@ -437,22 +437,22 @@ export function NewProjectSessionDialog({
                 <div className="mt-2 space-y-2">
                   <div className="flex flex-wrap gap-1">
                     {projectCtx.contextFiles.map((f) => (
-                      <span key={f} className="rounded bg-card px-1.5 py-0.5 font-mono text-[10.5px] text-ink-secondary border border-hairline/60">
+                      <span key={f} className="rounded bg-card px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary border border-hairline/60">
                         {f}
                       </span>
                     ))}
                     {projectCtx.hasMcpJson && (
-                      <span className="rounded bg-card px-1.5 py-0.5 font-mono text-[10.5px] text-ink-secondary border border-hairline/60">
+                      <span className="rounded bg-card px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary border border-hairline/60">
                         .mcp.json
                       </span>
                     )}
                     {projectCtx.skills.slice(0, 8).map((sk) => (
-                      <span key={sk.name} className="rounded bg-card px-1.5 py-0.5 text-[10.5px] text-ink border border-hairline/60">
+                      <span key={sk.name} className="rounded bg-card px-1.5 py-0.5 text-[11px] text-ink border border-hairline/60">
                         ⚡ {sk.name}
                       </span>
                     ))}
                     {projectCtx.skills.length > 8 && (
-                      <span className="px-1 py-0.5 text-[10.5px] text-ink-tertiary">
+                      <span className="px-1 py-0.5 text-[11px] text-ink-tertiary">
                         +{projectCtx.skills.length - 8} skills
                       </span>
                     )}
@@ -464,7 +464,7 @@ export function NewProjectSessionDialog({
                   </div>
 
                   {launchKind === "bot" && (projectCtx.contextFiles.length > 0 || projectCtx.skills.length > 0) && (
-                    <div className="flex flex-wrap gap-3 pt-0.5 text-[11.5px] text-ink-secondary">
+                    <div className="flex flex-wrap gap-3 pt-0.5 text-[12px] text-ink-secondary">
                       {projectCtx.contextFiles.length > 0 && (
                         <label className="inline-flex cursor-pointer items-center gap-1.5">
                           <input

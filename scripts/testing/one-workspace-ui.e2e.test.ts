@@ -323,6 +323,8 @@ const PAIR_FORM = "Boolean(document.querySelector('form input') && /pairing code
   }, hostTimeout(60_000));
 
   it("on the team's page the window signs in again before the hour is out without moving the page; the Admin refusing that (removed) drops Acme at once", async () => {
+    world.account.state.teams = [ACME()];
+    await world.sync();
     await world.home.show({ place: { team: "team-acme" } });
     await onTeamPage();
     await page("window.__samePage = true");

@@ -63,6 +63,13 @@ describe("a cloud computer goes to sleep after use and wakes on the next", () =>
   const rowOf = (name: string | undefined) => rows.find(row => row.name === name)!;
   const task = async (botId: string) => (await apiOk("GET", "/api/bots?messages=0")).bots.find((bot: any) => bot.id === botId);
   const idle = (botId: string) => until(() => task(botId), bot => bot?.busy === false);
+  const turnEndedAt = async (bot: { id: string; threadId: string }): Promise<number> => {
+    await idle(bot.id);
+    const { messages } = await apiOk("GET", `/api/threads/${bot.threadId}/messages`);
+    const terminal = messages.findLast((message: { turnTerminal?: boolean }) => message.turnTerminal);
+    expect(terminal).toMatchObject({ turnSucceeded: true });
+    return terminal.turnCompletedAt;
+  };
   const busy = (botId: string) => until(() => task(botId), bot => bot?.busy === true);
   const send = (botId: string, text: string) => apiOk("POST", `/api/bots/${botId}/messages`, { text });
   const newBot = async (name: string, patch: Record<string, unknown>) => {
@@ -189,8 +196,7 @@ describe("a cloud computer goes to sleep after use and wakes on the next", () =>
   it("a bot's computer sleeps one idle window after its turn ends, and the next turn wakes it", async () => {
     worker = await newBot("Worker", { ...model("uses"), computer: "cloud" });
     await send(worker.id, "Take a screenshot of your desktop");
-    await idle(worker.id);
-    const turnEnded = Date.now();
+    const turnEnded = await turnEndedAt(worker);
     expect(rows).toHaveLength(1);
     workerBox = rows[0]!.id;
     expect(stopsOf(workerBox)).toEqual([]);
@@ -219,8 +225,7 @@ describe("a cloud computer goes to sleep after use and wakes on the next", () =>
     await until(() => calls.slice(asked).some(call => call.path === `/boxes/${workerBox}/artifacts`), Boolean);
     await pause(IDLE_MS * 0.8);
     writeFileSync(usesGate, "finish");
-    await idle(worker.id);
-    const turnEnded = Date.now();
+    const turnEnded = await turnEndedAt(worker);
     const stops = await until(() => stopsOf(workerBox), found => found.length === before + 1);
     // Timed from when the turn began, it would sleep under IDLE_MS * 0.2 after the end.
     expect(stops.at(-1)!.at - turnEnded).toBeGreaterThanOrEqual(IDLE_MS - 500);
@@ -285,8 +290,7 @@ describe("a cloud computer goes to sleep after use and wakes on the next", () =>
     expect(stopsOf(teamBox)).toHaveLength(quietFrom);
 
     writeFileSync(gate, "finish");
-    await idle(ben.id);
-    const teamIdle = Date.now();
+    const teamIdle = await turnEndedAt(ben);
     const stops = await until(() => stopsOf(teamBox), found => found.length === quietFrom + 1);
     expect(stops.at(-1)!.at - teamIdle).toBeGreaterThanOrEqual(IDLE_MS - 500);
   }, 90_000);

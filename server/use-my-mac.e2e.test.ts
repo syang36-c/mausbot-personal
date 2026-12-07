@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { disabledFleet } from "./testing/disabled-fleet.ts";
 import { createCloudPowerGate } from "../electron/cloud-power.mjs";
 import { createComputerSharing } from "../electron/computer-sharing.mjs";
 import { gateChromeFlags } from "./browser/egress/gate.ts";
@@ -198,7 +199,7 @@ async function boot() {
     env: {
       PATH: process.env.PATH, ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
       HOME: home, USERPROFILE: home, OMB_DATA_DIR: dataDir, OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1),
-      OMB_CLOUD_ROLE: "home", OMB_CLOUD_MACHINE_ID: "3f9c2a4e-8b1d-4c6e-9a7f-2d5e8c1b0a93", OMB_CLOUD_ADMIN_URL: "https://cloud.example.test",
+      OMB_BOT_BOX: "0", OMB_CLOUD_ROLE: "home", OMB_CLOUD_MACHINE_ID: "3f9c2a4e-8b1d-4c6e-9a7f-2d5e8c1b0a93", OMB_CLOUD_ADMIN_URL: "https://cloud.example.test",
       OMB_CLOUD_BOOTSTRAP_SECRET: secret, OMB_PUBLIC_URL: `https://${HOST}`,
       OMB_AGENT_BROWSER_PATH: join(home, "agent-browser"),
     },
@@ -246,7 +247,7 @@ process.stdout.write(JSON.stringify({ success: true, data: args[0] === "session"
 `, { mode: 0o755 });
   chmodSync(join(home, "agent-browser"), 0o755);
   writeFileSync(join(dataDir, "config.json"), JSON.stringify({ instances: {
-    ...Object.fromEntries(["codex", "cursor", "githubCopilot", "openaiCompat", "qwen", "hermes", "pi", "grok"].map((id) => [id, { driver: "not-a-real-driver" }])),
+    ...disabledFleet,
     claude: { driver: "claudeAgent", displayName: "Claude", config: { cli } },
   } }));
   website = createServer((req, res) => {

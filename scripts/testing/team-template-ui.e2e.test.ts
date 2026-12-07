@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -6,7 +7,7 @@ import { resolveAgentBrowserBinary } from "../../server/browser-engine.ts";
 import { waitForExit } from "../../server/testing/cleanup.ts";
 import { runControlOmb } from "../control-omb.ts";
 import { request } from "../mcp-server.ts";
-import { UI_TOOLS_DIR } from "./control-omb-ui.ts";
+import { agentBrowser, sessionEnv, type UiHandle, UI_TOOLS_DIR } from "./control-omb-ui.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const binary = resolveAgentBrowserBinary({ dataDir: UI_TOOLS_DIR, env: process.env });
@@ -65,6 +66,7 @@ describe("additive template imports in the real renderer", () => {
       };
       return true;
     })()`);
+    const importedSections: string[] = [];
     for (const source of ["library", "folder"]) {
       await click("New or share");
       if (source === "library") {
@@ -75,16 +77,22 @@ describe("additive template imports in the real renderer", () => {
         await click("Add team");
       } else {
         await click("Import…");
+        await expect.poll(snapshot, { timeout: 10_000 }).toContain('button "Choose folder…"');
         // A browser chooses a folder through the input's change handler, not the OS picker; a folder holding the legacy team file.
         await evaluate(`(() => { const input = document.querySelector('[role=dialog] input[type=file]'); const transfer = new DataTransfer(); transfer.items.add(new File([JSON.stringify(window.templateFixture)], 'team.mausteam.json', { type: 'application/json' })); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
         await expect.poll(snapshot, { timeout: 10_000 }).toContain("Outreach writer");
-        await click("Add");
+        const browser = JSON.parse(readFileSync(info.ui, "utf8")) as UiHandle;
+        await agentBrowser(browser.binary, sessionEnv(browser), ["click", "[role=dialog] button[data-import-add]"]);
       }
       const section = source === "library" ? "Sales crew" : "Sales crew 2";
       await expect.poll(snapshot, { timeout: 10_000 }).toContain(`button "${section}"`);
       const current = await api("/api/bots");
       expect(current.bots.filter((bot: { section?: string }) => bot.section === section)).toHaveLength(2);
-      for (const bot of original.bots) expect(withoutReadState(current.bots.find((value: { id: string }) => value.id === bot.id))).toEqual(withoutReadState(bot));
+      importedSections.push(section);
+      for (const bot of original.bots) {
+        const expected = bot.defaultBot ? { ...bot, managedSections: [...bot.managedSections, ...importedSections] } : bot;
+        expect(withoutReadState(current.bots.find((value: { id: string }) => value.id === bot.id))).toEqual(withoutReadState(expected));
+      }
       expect(withoutReadState(await control("messages", "--bot", info!.botId, "--limit", "10"))).toEqual(withoutReadState(transcript));
       expect(await snapshot()).toContain('button "Existing work"');
       expect(await snapshot()).toContain('button "Personal"');

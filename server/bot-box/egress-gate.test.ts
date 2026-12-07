@@ -1,17 +1,22 @@
 import { createServer, request } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
-import { connect, type Socket } from "node:net";
+import { connect, createConnection, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BOX_EGRESS_RULES, boxRefusal, openBoxEgressGate, type BoxEgressGate } from "./egress-gate.ts";
+
+vi.mock("node:net", async (importOriginal) => {
+  const net = await importOriginal<typeof import("node:net")>();
+  return { ...net, connect: vi.fn(net.connect) };
+});
 
 const PUBLIC = { address: "203.0.113.7", family: 4 };
 
 function connectVia(socketPath: string, target: string): Promise<{ status: string; blocked: string | null }> {
   return new Promise((resolve, reject) => {
-    const socket = connect(socketPath, () => socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`));
+    const socket = createConnection(socketPath, () => socket.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`));
     let buffer = "";
     socket.on("data", (chunk) => {
       buffer += chunk.toString("latin1");
@@ -98,10 +103,12 @@ linuxBox("the box's egress gate", () => {
   });
 
   it("a CONNECT to a destination that never answers gets a 502 at the time limit instead of waiting on", async () => {
-    // 192.0.2.1 is a documentation address: packets to it are dropped, or refused at once where there is no route.
-    const opened = await gate({ resolve: async () => [{ address: "192.0.2.1", family: 4 }], decide: async () => null, connectTimeoutMs: 300 });
+    const pending = new Socket();
+    vi.mocked(connect).mockReturnValueOnce(pending);
+    const opened = await gate({ resolve: async () => [PUBLIC], decide: async () => null, connectTimeoutMs: 300 });
     const started = Date.now();
     expect((await connectVia(opened.socketPath, "example.com:443")).status).toBe("502");
+    expect(pending.destroyed).toBe(true);
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 

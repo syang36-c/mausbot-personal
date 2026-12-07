@@ -44,12 +44,14 @@ describe("Slack management in agent settings", () => {
     const link = () => evaluate("document.querySelector('[data-bot-settings-section=slack] a')?.getAttribute('href') ?? null");
     const row = () => evaluate("Boolean(document.querySelector('[data-bot-settings-section=slack]'))");
     const openProfile = async () => {
+      await expect.poll(() => evaluate("document.querySelector('[data-side-panel-leaving]') === null")).toBe(true);
       const state = await ui("snapshot", "--interactive");
       const profile = Object.entries(state.refs as Record<string, { role: string; name: string }>)
         .find(([, entry]) => entry.role === "button" && /Open .+ profile/.test(entry.name));
       expect(profile).toBeDefined();
       await ui("click", "--ref", `@${profile![0]}`);
       await expect.poll(snapshot, { timeout: 10_000 }).toContain("Identity");
+      await expect.poll(() => evaluate("document.querySelector('[role=dialog][aria-labelledby=bot-settings-title]').getAnimations().length")).toBe(0);
     };
     // Availability is read when settings open, so each mode reopens them.
     const reopen = async (mode: string) => {

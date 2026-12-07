@@ -532,11 +532,12 @@ it("keeps a thread \"new\" opened open when a person wrote in it before its resu
     { steps: [{ arguments: { bot_ids: [f.lead.id], message: "JOINED_BRIEF verify the CSV export yourself", thread: "new" } }], reply: "Opened a fresh thread" },
     { reply: "The fresh thread reported back" },
   ] };
-  f.plan[f.lead.id] = { turns: [{ gateFile: gate, reply: "JOINED_RESULT verified" }, { reply: "JOINED_RESULT noted" }] };
+  f.plan[f.lead.id] = { turns: [{ readyFile: gate + ".ready", gateFile: gate, reply: "JOINED_RESULT verified" }, { reply: "JOINED_RESULT noted" }] };
   const leadTask = async (threadId: string) => (await f.api("/api/bots")).bots.find((bot: any) => bot.id === f.lead.id).tasks.find((task: any) => task.threadId === threadId);
   const stream = await openSse(`${f.session.info.url}/api/events`);
   await f.start();
   await expect.poll(() => f.nodes().find((node: any) => node.botId === f.lead.id)?.status, { timeout: 15_000 }).toBe("running");
+  await expect.poll(() => existsSync(gate + ".ready"), { timeout: 15_000 }).toBe(true);
   const child = f.nodes().find((node: any) => node.botId === f.lead.id);
   await f.api(`/api/bots/${f.lead.id}/messages`, { text: "Also check the header row while you are there.", threadId: child.threadId });
   await expect.poll(async () => (await f.messages(child.threadId)).some((message: any) => message.role === "user" && !message.peerAsk && message.text === "Also check the header row while you are there."), { timeout: 15_000 }).toBe(true);
@@ -1323,9 +1324,10 @@ it("keeps a teammate working through a provider settings save that does not touc
 
 it("tells the Chief a teammate's turn stopped because its engine's settings changed", () => fixture(async f => {
   const gate = join(f.session.info.dataDir, "lead-ready");
-  f.plan[f.lead.id] = { gateFile: gate, reply: "Never reached" };
+  f.plan[f.lead.id] = { readyFile: gate + ".ready", gateFile: gate, reply: "Never reached" };
   await f.start();
   await expect.poll(() => f.nodes().find((node: any) => node.botId === f.lead.id)?.status, { timeout: 15_000 }).toBe("running");
+  await expect.poll(() => existsSync(gate + ".ready"), { timeout: 15_000 }).toBe(true);
   await f.api("/api/config", { anthropic: { key: "fixture-anthropic-key" } }, "PATCH");
   expect((await f.wait()).status).toBe("settled");
   const child = f.nodes().find((node: any) => node.botId === f.lead.id);

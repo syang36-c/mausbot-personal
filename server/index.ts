@@ -7136,7 +7136,7 @@ async function acceptDirectSend(
       if (ownModelRead) await ownModelRead;
       const profile = store.bot(botId);
       if (profile && ((!profile.modelSelection.instanceId && !profile.modelSelection.model) ||
-        creditMoves?.due(profile, threadId, registry.instances().flatMap(instance => threadEngine(instance.instanceId) ?? [])))) {
+        creditMoves?.due(profile, threadId, selectableInstances(registry.instances().flatMap(instance => threadEngine(instance.instanceId) ?? []))))) {
         if (enginesRead) await enginesRead;
         registry.forgetSnapshots(); await refreshUnsetModelSelections();
       }

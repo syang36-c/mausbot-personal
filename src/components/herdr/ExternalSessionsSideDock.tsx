@@ -253,7 +253,7 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
       >
         <AgentBrandIcon program={agent.program} source={agent.source} size={16} className="shrink-0" />
         <div className="min-w-0 flex-1">
-          <div dir="auto" className="line-clamp-2 text-[13.5px] font-medium leading-[19px] text-ink">
+          <div dir="auto" className="line-clamp-2 text-[14px] font-medium leading-[19px] text-ink">
             {compactSidebarRowTitle(agent, folderLabel ?? null)}
           </div>
           <div className="mt-0.5 truncate text-[12px] leading-4 text-ink-secondary tabular-nums">{metaParts.join(" · ")}</div>
@@ -296,7 +296,7 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
               if (overlay) onClose();
             }}
             title="打开智能体工坊"
-            className={cn("inline-flex h-7 items-center gap-1 rounded-lg border border-hairline/80 bg-raised/60 px-2 text-[12.5px] font-medium text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}
+            className={cn("inline-flex h-7 items-center gap-1 rounded-lg border border-hairline/80 bg-raised/60 px-2 text-[13px] font-medium text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}
           >
             <Building2 size={13.5} aria-hidden="true" />
             <span>工坊</span>
@@ -304,7 +304,7 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
           <button
             type="button"
             onClick={() => openNewProjectSessionDialog({ kind: activeTab === "agy" ? "agy" : activeTab === "cli" ? "codex" : "bot" })}
-            className={cn("inline-flex h-7 items-center gap-1 rounded-lg bg-raised px-2.5 text-[12.5px] font-medium text-ink transition-colors motion-reduce:transition-none hover:bg-card", SIMPLE_ROW_FOCUS)}
+            className={cn("inline-flex h-7 items-center gap-1 rounded-lg bg-raised px-2.5 text-[13px] font-medium text-ink transition-colors motion-reduce:transition-none hover:bg-card", SIMPLE_ROW_FOCUS)}
           >
             <Plus size={14} aria-hidden="true" />
             <span>新建</span>
@@ -333,14 +333,14 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
                 aria-selected={selected}
                 onClick={() => onTabChange(tab.id)}
                 className={cn(
-                  "flex h-8 flex-1 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12.5px] transition-colors motion-reduce:transition-none",
+                  "flex h-8 flex-1 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 text-[13px] transition-colors motion-reduce:transition-none",
                   SIMPLE_ROW_FOCUS,
                   selected ? "bg-card font-semibold text-ink shadow-2xs" : "font-medium text-ink-secondary hover:text-ink",
                 )}
               >
                 {tab.id === "running" && tab.count > 0 && <AgentStatusRing attention={blockedRunning.length > 0 ? "blocked" : "working"} size={11} />}
                 <span>{tab.label}</span>
-                {tab.count > 0 && <span className={cn("text-[11.5px] tabular-nums", selected ? "text-ink-secondary" : "text-ink-tertiary")}>{tab.count}</span>}
+                {tab.count > 0 && <span className={cn("text-[12px] tabular-nums", selected ? "text-ink-secondary" : "text-ink-tertiary")}>{tab.count}</span>}
               </button>
             );
           })}
@@ -351,7 +351,7 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
         <div data-testid="external-dock-running-list" className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2.5 [scrollbar-width:thin]">
           {activelyRunning.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
-              <p className="text-[13.5px] font-medium text-ink-secondary">当前没有运行中的外部任务</p>
+              <p className="text-[14px] font-medium text-ink-secondary">当前没有运行中的外部任务</p>
               <p className="mt-1 text-[12px] leading-5 text-ink-tertiary">当 Antigravity、Codex 或 Claude 会话正在工作或等待确认时，会实时汇总在此处。</p>
             </div>
           ) : (
@@ -359,7 +359,7 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
               {blockedRunning.length > 0 && (
                 <section aria-label="等待确认" className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between px-2">
-                    <span className="text-[12.5px] font-semibold text-warning">等待确认</span>
+                    <span className="text-[13px] font-semibold text-warning">等待确认</span>
                     <span className="text-[12px] font-medium text-warning tabular-nums">{blockedRunning.length}</span>
                   </div>
                   {blockedRunning.map((agent) => renderRunningRow(agent, true))}
@@ -368,7 +368,7 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
               {workingRunning.length > 0 && (
                 <section aria-label="工作中" className="flex flex-col gap-1">
                   <div className="flex items-center justify-between px-2">
-                    <span className="text-[12.5px] font-semibold text-ink-secondary">工作中</span>
+                    <span className="text-[13px] font-semibold text-ink-secondary">工作中</span>
                     <span className="text-[12px] font-medium text-ink-tertiary tabular-nums">{workingRunning.length}</span>
                   </div>
                   {workingRunning.map((agent) => renderRunningRow(agent, false))}
@@ -411,7 +411,7 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
           <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3 pt-1 [scrollbar-width:thin]">
             {folderGroups.length === 0 ? (
               <div className="flex flex-col items-center justify-center px-4 py-12 text-center">
-                <p className="text-[13.5px] font-medium text-ink-secondary">
+                <p className="text-[14px] font-medium text-ink-secondary">
                   {normalizedQuery ? "没有匹配的会话或项目文件夹" : "暂无发现的外部会话"}
                 </p>
               </div>
@@ -431,7 +431,7 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
                         >
                           <ChevronRight size={13} aria-hidden="true" className={cn("shrink-0 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none rtl:-scale-x-100", expanded && "rotate-90 rtl:-rotate-90")} />
                           {expanded ? <FolderOpen size={15} aria-hidden="true" className="shrink-0 text-ink-secondary" /> : <Folder size={15} aria-hidden="true" className="shrink-0 text-ink-secondary" />}
-                          <span dir="auto" className="min-w-0 flex-1 truncate text-[13.5px] font-semibold text-ink">{group.folderName}</span>
+                          <span dir="auto" className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">{group.folderName}</span>
                           {group.status.hasActiveRing && <AgentStatusRing attention={group.status.attention} unreadDone={group.status.unreadDone} size={13} className="shrink-0" />}
                           <span className="rounded-full bg-raised px-2 py-0.5 text-[12px] font-medium leading-4 text-ink-secondary tabular-nums">{group.agents.length}</span>
                         </button>
@@ -471,7 +471,7 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
                                 >
                                   <AgentBrandIcon program={agent.program} source={agent.source} size={16} className="shrink-0" />
                                   <div className="min-w-0 flex-1">
-                                    <div dir="auto" className="line-clamp-2 text-[13.5px] font-medium leading-[19px] text-ink">
+                                    <div dir="auto" className="line-clamp-2 text-[14px] font-medium leading-[19px] text-ink">
                                       {compactSidebarRowTitle(agent, group.folderName)}
                                     </div>
                                     <div className="mt-0.5 truncate text-[12px] leading-4 text-ink-secondary tabular-nums">{subParts.join(" · ")}</div>

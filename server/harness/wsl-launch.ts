@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, win32 } from "node:path";
-import { Agent, fetch as undiciFetch } from "undici";
 import type { ProviderSnapshot } from "../contracts.ts";
 import { splitCliString } from "../env-path.ts";
 
@@ -137,6 +136,7 @@ export async function probeWslMirroredLoopback(
       return false;
     }
   }
+  const { Agent, fetch: undiciFetch } = await import("undici");
   const dispatcher = new Agent({ connect: { timeout: timeoutMs } });
   try {
     const response = await undiciFetch(targetUrl, {

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { WebSocket } from "ws";
 import { loadEnvironmentId } from "./environment.ts";
+import { INCIDENTS_THREAD_TITLE } from "./incidents.ts";
 import { sessionCookieName } from "./request-auth.ts";
 import { SessionRegistry } from "./sessions.ts";
 import { removeTempDir, waitForExit } from "./testing/cleanup.ts";
@@ -136,10 +137,10 @@ function openSocket(as: string, since?: string): ReturnType<typeof openStream> {
 
 const ids = { pub: "", pubThread: "", hr: "", hrThread: "", board: "", roomPub: "", roomMixed: "", roomMixedThread: "", hrRoutine: "", hrHook: "", hrImage: "", avatar: "", fresh: "" };
 
-async function makeBot(name: string, section?: string) {
+async function makeBot(name: string, section?: string, instanceId = "grok") {
   const created = await api("POST", "/api/bots", { name, ...(section ? { section } : {}) }, BOSS);
   expect(created.status, JSON.stringify(created.body)).toBe(201);
-  const patched = await api("PATCH", `/api/bots/${created.body.bot.id}`, { modelSelection: { instanceId: "grok", model: "fake-model" } }, BOSS);
+  const patched = await api("PATCH", `/api/bots/${created.body.bot.id}`, { modelSelection: { instanceId, model: "fake-model" } }, BOSS);
   expect(patched.status).toBe(200);
   return created.body.bot as { id: string; threadId: string };
 }
@@ -168,6 +169,7 @@ posixOnly("per-bot visibility on a shared workspace", () => {
       signIn: { admins: [BOSS], members: [ADA, BOB] },
       instances: {
         grok: { driver: "grokAgent", config: { cli: FAKE_CLI, fullAuto: false } },
+        grokfail: { driver: "grokAgent", environment: { FAKE_ACP_MODE: "fail-after-text" }, config: { cli: FAKE_CLI, fullAuto: false } },
         // repeats its whole prompt back, so a test can read what a bot was told
         grokecho: { driver: "grokAgent", environment: { FAKE_ACP_MODE: "echo-gated" }, config: { cli: FAKE_CLI, fullAuto: false } },
       },
@@ -703,5 +705,23 @@ posixOnly("per-bot visibility on a shared workspace", () => {
     const reset = await waitFor(async () => (await api("GET", "/api/admin-activity?what=visibility", undefined, BOSS)).body.entries.find((entry: any) =>
       entry.action === "room.audience-reset" && entry.target?.id === ids.roomMixed && entry.after?.audienceFloor === "everyone"), 3_000);
     expect(reset).toMatchObject({ who: BOSS, target: { id: ids.roomMixed }, before: { audienceFloor: { people: [ADA] } }, after: { audienceFloor: "everyone" } });
+  });
+
+  it("delivers a private room's engine failure to its authorized Chief", async () => {
+    const chief = await makeBot("Review lead", "Review");
+    const worker = await makeBot("Reviewer", "Review", "grokfail");
+    expect((await api("PATCH", `/api/bots/${chief.id}`, { visibility: "admins", chiefOfStaff: true }, BOSS)).status).toBe(200);
+    expect((await api("PATCH", `/api/bots/${worker.id}`, { visibility: "admins" }, BOSS)).status).toBe(200);
+    const room = await api("POST", "/api/groups", { memberIds: [worker.id], name: "Payroll review", setup: { bulletin: "", defaultResponder: { kind: "everyone" } } }, BOSS);
+    expect(room.status).toBe(201);
+    expect((await api("POST", `/api/groups/${room.body.group.id}/messages`, { text: "Review the draft." }, BOSS)).status).toBe(202);
+    const report = await waitFor(async () => {
+      const { body } = await api("GET", "/api/bots?messages=0", undefined, BOSS);
+      const notices = body.bots.find((bot: any) => bot.id === chief.id).tasks.find((task: any) => task.title === INCIDENTS_THREAD_TITLE);
+      if (!notices) return null;
+      const rows = await api("GET", `/api/threads/${notices.threadId}/messages`, undefined, BOSS);
+      return rows.body.messages.find((row: any) => row.threadRef?.threadId === room.body.group.threadId);
+    });
+    expect(report).toMatchObject({ threadRef: { botId: worker.id, title: "Payroll review" }, tool: { ok: false, name: expect.stringContaining("fake acp: turn failed after streaming") } });
   });
 });

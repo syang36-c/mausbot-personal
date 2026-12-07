@@ -384,7 +384,7 @@ export function UniversalFilePreviewHost() {
                       closeUniversalFilePreview();
                       openBench(doc);
                     }}
-                    className="me-1 rounded-md bg-card px-2 py-0.5 text-[11.5px] font-medium text-ink ring-1 ring-hairline transition-colors hover:bg-raised"
+                    className="me-1 rounded-md bg-card px-2 py-0.5 text-[12px] font-medium text-ink ring-1 ring-hairline transition-colors hover:bg-raised"
                   >
                     固定到工作区标签
                   </button>
@@ -432,7 +432,7 @@ export function UniversalFilePreviewHost() {
       )}
 
       {(snap.resolving || snap.toast) && (
-        <div role="status" aria-live="polite" className="pointer-events-none fixed bottom-5 end-5 z-[115] inline-flex items-center gap-2 rounded-full border border-edge bg-card px-3.5 py-1.5 text-[12.5px] font-medium text-ink shadow-lg">
+        <div role="status" aria-live="polite" className="pointer-events-none fixed bottom-5 end-5 z-[115] inline-flex items-center gap-2 rounded-full border border-edge bg-card px-3.5 py-1.5 text-[13px] font-medium text-ink shadow-lg">
           {snap.resolving && <Loader2 size={13} className="animate-spin text-accent motion-reduce:animate-none" aria-hidden="true" />}
           <span>{snap.resolving ? "正在定位文件…" : snap.toast}</span>
         </div>

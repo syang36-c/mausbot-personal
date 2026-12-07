@@ -83,6 +83,10 @@ const enabled = process.env.OMB_UI_E2E === "1" || Boolean(resolveAgentBrowserBin
     expect((await saved()).managedSections?.toSorted()).toEqual(["Empty delivery", "Research"]);
     await api("/api/sidebar-sections?section=Empty%20delivery", { name: "Empty launch" });
     await expect.poll(async () => (await saved()).managedSections, { timeout: 10_000 }).toEqual(["Research"]);
+    const teamChoices = async () => (await ui("eval", "--js",
+      "[...document.querySelectorAll('[data-bot-settings-section=permissions] details label')].map(label => label.textContent)")).result;
+    await expect.poll(teamChoices, { timeout: 10_000 }).toContain("Empty launch");
+    await expect.poll(teamChoices, { timeout: 10_000 }).not.toContain("Empty delivery");
     await toggleTeams();
     await expect.poll(snapshot, { timeout: 10_000 }).toContain('checkbox "Empty launch" [checked=false');
     expect(await snapshot()).not.toContain('checkbox "Empty delivery"');

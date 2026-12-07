@@ -42,7 +42,8 @@ function install(options: { stable?: Image; running?: Image; updater?: "real" | 
   const fake = join(root, "fake");
   const bin = join(root, "bin");
   const data = join(fake, "volumes", "deploy_data");
-  for (const dir of [bin, deploy, join(data, ".openmausbot"), join(state, "request"), join(state, "status")]) mkdirSync(dir, { recursive: true });
+  mkdirSync(deploy, { mode: 0o755 });
+  for (const dir of [bin, join(data, ".openmausbot"), join(state, "request"), join(state, "status")]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(data, ".openmausbot", "bots.json"), '[{"name":"Mira"}]');
   writeFileSync(join(deploy, "docker-compose.yml"), "services: {}\n");
   writeFileSync(join(deploy, ".env"), "DOMAIN=maus.example.test\n");
@@ -532,7 +533,7 @@ describe.skipIf(!posix)("deploy/update-runner.sh", { timeout: hostTimeout(60_000
     expect(box.runnerInfo()).toEqual({ layout: "compose", dir: box.deploy, held: false, release: true });
     // One install per server: another folder is refused while this one has the button.
     const other = join(box.root, "other");
-    mkdirSync(other);
+    mkdirSync(other, { mode: 0o755 });
     writeFileSync(join(other, "docker-compose.yml"), "services: {}\n");
     copyFileSync(join(DEPLOY, "update.sh"), join(other, "update.sh"));
     const second = spawnSync("sh", [RUNNER, "--install", "--dir", other, "--user", "1000:1000", "--no-restart", "--trust-folder-owner"], { encoding: "utf8", env, timeout: 30_000 });

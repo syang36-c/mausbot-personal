@@ -6,7 +6,6 @@ import { open as openFile, readdir, readFile, stat as statAsync } from "node:fs/
 import { homedir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
 import { promisify } from "node:util";
-import { Agent, fetch as undiciFetch } from "undici";
 import type {
   ExternalAgentAttention,
   ExternalAgentDetail,
@@ -264,12 +263,16 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   const requestTimeoutMs = deps.requestTimeoutMs ?? 5_000;
   const maxHubCandidates = deps.maxHubCandidates ?? 10;
 
-  // Hard-cap concurrent sockets (max 2) and bypass system HTTP_PROXY (:7897) so polling can never storm language_server.exe.
-  const directDispatcher = new Agent({
-    connect: { timeout: requestTimeoutMs },
-    connections: 2,
-    pipelining: 1,
-    keepAliveTimeout: 10_000,
+  let directTransport: ReturnType<typeof openDirectTransport> | undefined;
+  async function openDirectTransport() {
+    const { Agent, fetch } = await import("undici");
+    // Poll language_server.exe directly with at most two concurrent sockets.
+    const dispatcher = new Agent({ connect: { timeout: requestTimeoutMs }, connections: 2, pipelining: 1, keepAliveTimeout: 10_000 });
+    return { dispatcher, fetch };
+  }
+  const fetchHub = deps.fetchImpl ?? (async (url: string, init: import("undici").RequestInit) => {
+    const { dispatcher, fetch } = await (directTransport ??= openDirectTransport());
+    return fetch(url, { ...init, dispatcher });
   });
   let cachedHub: AgyHubDaemonInfo | null = null;
   let cachedHubVerifiedAt = 0;
@@ -383,7 +386,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     const endpoint = `http://${host}:${hub.httpPort}/${servicePath}`;
     const headers = { "content-type": "application/json", "connect-protocol-version": "1", "x-antigravity-csrf-token": hub.csrfToken };
     const init = { method: "POST", headers, body: JSON.stringify(body), redirect: "error" as const, signal: AbortSignal.timeout(timeoutMs) };
-    const response = deps.fetchImpl ? await deps.fetchImpl(endpoint, init) : await undiciFetch(endpoint, { ...init, dispatcher: directDispatcher });
+    const response = await fetchHub(endpoint, init);
     if (!response.ok) throw new Error(`AGY ${servicePath} returned HTTP ${response.status}`);
     return (await response.json()) as T;
   }
@@ -821,7 +824,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
 
   async function close(): Promise<void> {
     invalidateCache();
-    await directDispatcher.close().catch(() => {});
+    if (directTransport) await (await directTransport).dispatcher.close().catch(() => {});
   }
 
   /** Which of these conversations are running a turn now. A swarm has a handful of live members, one lookup each. */

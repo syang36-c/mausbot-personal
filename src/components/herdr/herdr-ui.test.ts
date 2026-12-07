@@ -326,7 +326,7 @@ describe("HerdrSideInspector, HerdrRichPreview, HerdrDocumentViewer, and HerdrWo
       }),
     );
     expect(headerHtml).not.toContain("Live terminal");
-    expect(headerHtml).toContain('aria-label="Workspace actions"');
+    expect(headerHtml).toContain('aria-label="Space options"');
   });
 
   it("renders HerdrDocumentViewer across images (p1.png), PDF, CSV, Jupyter .ipynb, Markdown, and unified diffs", () => {
@@ -481,7 +481,7 @@ describe("ExternalSessionsSideDock and groupSessionsByProjectFolder", () => {
     for (let i = 1; i <= 12; i++) {
       expect(runningHtml).toContain(i <= 2 ? `待确认任务 #${i}` : `并发工作任务 #${i}`);
     }
-    expect(runningHtml).toContain("text-[13.5px]");
+    expect(runningHtml).toContain("text-[14px]");
     expect(runningHtml).toContain("min-h-12");
     expect(runningHtml).toContain("w-[352px]");
     expect(runningHtml).not.toContain("grid-cols-3");
@@ -489,7 +489,7 @@ describe("ExternalSessionsSideDock and groupSessionsByProjectFolder", () => {
     expect(runningHtml).toContain("<span>Antigravity</span>");
     expect(runningHtml).toContain("<span>Codex · CLI</span>");
     expect(runningHtml).not.toContain("text-[10px]");
-    expect(runningHtml).not.toContain("text-[10.5px]");
+    expect(runningHtml).not.toContain("text-[11px]");
 
     const agyFolderHtml = renderWithStore(
       createElement(ExternalSessionsSideDock, {

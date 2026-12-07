@@ -19,6 +19,7 @@ import {
   closeBrowserSession,
   ensureChrome,
   installAgentBrowserBinary,
+  pinnedBinaryPath,
   resolveAgentBrowserBinary,
 } from "../../server/browser-engine.ts";
 import { fixtureApi, mountPreview, type MountedPreview } from "./preview-fixture.ts";
@@ -164,7 +165,7 @@ export function installedChrome(toolsDir = UI_TOOLS_DIR, platform: NodeJS.Platfo
   return null;
 }
 
-/** OMB_AGENT_BROWSER_PATH, then the tools directory, then PATH; otherwise the
+/** OMB_AGENT_BROWSER_PATH, then the tools directory; otherwise the
  * pinned download, verified by size and SHA-256. Chrome follows the same rule
  * with AGENT_BROWSER_EXECUTABLE_PATH. Both land once under UI_TOOLS_DIR. */
 export async function ensureUiBrowser(
@@ -173,10 +174,15 @@ export async function ensureUiBrowser(
   toolsDir = UI_TOOLS_DIR,
 ): Promise<{ binary: string; chrome: string | null }> {
   mkdirSync(toolsDir, { recursive: true, mode: 0o700 });
-  let binary = resolveAgentBrowserBinary({ dataDir: toolsDir, env: parentEnv });
+  let binary = resolveAgentBrowserBinary({ dataDir: toolsDir, env: parentEnv, managedOnly: true });
   if (!binary) {
     const started = Date.now();
-    binary = await installAgentBrowserBinary({ dataDir: toolsDir, log });
+    try {
+      binary = await installAgentBrowserBinary({ dataDir: toolsDir, log });
+    } catch (error) {
+      throw new ControlOmbError(`Could not install the pinned agent-browser at ${pinnedBinaryPath(toolsDir)}: ${error instanceof Error ? error.message : String(error)}`,
+        "Run `node --experimental-strip-types scripts/control-omb.ts ui launch` with access to the release download, or set OMB_AGENT_BROWSER_PATH to its executable.");
+    }
     log(`agent-browser installed at ${binary} in ${Date.now() - started}ms`);
   }
   const explicit = parentEnv.AGENT_BROWSER_EXECUTABLE_PATH?.trim();

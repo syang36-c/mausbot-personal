@@ -25,6 +25,8 @@ import { cloudPairingSignature } from "./cloud-home.ts";
 import { chromeLaunchEnv, findChrome } from "./testing/chrome-pipe.ts";
 import { removeTempDir, waitForExit } from "./testing/cleanup.ts";
 import { hostTimeout } from "./testing/host-timeout.ts";
+import { disabledFleet, fixtureEnginePath } from "./testing/disabled-fleet.ts";
+import { unboxedFixtureEnv } from "./testing/omb-env.ts";
 import { freePortBlock } from "./testing/ports.ts";
 
 const SERVER_DIR = dirname(fileURLToPath(import.meta.url));
@@ -75,7 +77,7 @@ async function bootCloud(home: string, agentBrowser: string, env: Record<string,
   const dataDir = join(home, ".openmausbot");
   mkdirSync(dataDir, { recursive: true });
   mkdirSync(join(home, "turns"), { recursive: true });
-  const cli = join(home, "fixture-claude.mjs");
+  const cli = fixtureEnginePath(dataDir, "fixture-claude.mjs");
   writeFileSync(cli, `#!/usr/bin/env node
 if (process.argv[2] === "auth") { console.log(JSON.stringify({ loggedIn: true, email: "person@example.test" })); process.exit(0); }
 process.env.FAKE_CLAUDE_VERSION = "2.1.284";
@@ -85,7 +87,7 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
 `, { mode: 0o755 });
   chmodSync(cli, 0o755);
   writeFileSync(join(dataDir, "config.json"), JSON.stringify({ instances: {
-    ...Object.fromEntries(["codex", "cursor", "githubCopilot", "openaiCompat", "qwen", "hermes", "pi", "grok"].map((id) => [id, { driver: "not-a-real-driver" }])),
+    ...disabledFleet,
     claude: { driver: "claudeAgent", displayName: "Claude", config: { cli } },
   } }));
   const port = await freePortBlock([0, 1]);
@@ -94,7 +96,7 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
   const child = spawn(process.execPath, ["--import", offlinePrelude, join(SERVER_DIR, "index.ts")], {
     cwd: join(SERVER_DIR, ".."),
     env: {
-      PATH: process.env.PATH, HOME: home, USERPROFILE: home, OMB_DATA_DIR: dataDir, OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1),
+      ...unboxedFixtureEnv, PATH: process.env.PATH, HOME: home, USERPROFILE: home, OMB_DATA_DIR: dataDir, OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1),
       OMB_CLOUD_ROLE: "home", OMB_CLOUD_MACHINE_ID: "3f9c2a4e-8b1d-4c6e-9a7f-2d5e8c1b0a93", OMB_CLOUD_ADMIN_URL: "https://cloud.example.test",
       OMB_CLOUD_BOOTSTRAP_SECRET: secret, OMB_PUBLIC_URL: `https://${HOST}`, OMB_AGENT_BROWSER_PATH: agentBrowser, ...env,
     },
@@ -306,7 +308,7 @@ describe.skipIf(process.platform === "win32")("My Chrome on My Cloud, with stand
     writeFileSync(join(chromeDir, "DevToolsActivePort"), `${(server.address() as { port: number }).port}\n/devtools/browser/REAL-ID\n`);
     // agent-browser as the server finds it (OMB_AGENT_BROWSER_PATH), speaking MCP on stdin and CDP to AGENT_BROWSER_CDP.
     engineLog = join(home, "agent-browser.log");
-    const engine = join(home, "agent-browser");
+    const engine = fixtureEnginePath(join(home, ".openmausbot"), "agent-browser");
     writeFileSync(engine, `#!${process.execPath}
 "use strict";
 const fs = require("node:fs");

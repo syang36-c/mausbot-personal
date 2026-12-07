@@ -6634,6 +6634,7 @@
   "imageGen.complexity.low": "Bajo",
   "imageGen.complexity.medium": "Medio",
   "imageGen.complexity.high": "Alto",
+  "activity.tool.team.externalAgents": "Agentes externos",
   "activity.tool.team.editImage": "Editar imagen",
   "voice.deepseek.sharedKey": "DeepSeek usa la clave de DeepSeek que ya tiene esta instalación.",
   "voice.deepseek.description": "Lee en voz alta las respuestas y los mensajes de voz con la voz Stella o Tide de DeepSeek. Al elegir DeepSeek, el dictado y el modo Por turnos también te escuchan con la transcripción de voz de DeepSeek, hasta unos dos minutos por grabación. Usa tu clave de API de DeepSeek y DeepSeek lo factura.",

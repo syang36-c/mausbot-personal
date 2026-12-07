@@ -8,13 +8,16 @@ import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { botBox, type WrappedSpawn } from "../bot-box/box.ts";
 import { boxEnvironment } from "../bot-box/env.ts";
 import { visibleInBox } from "../bot-box/plan.ts";
 import { DATA_DIR, ensureDirs } from "../config.ts";
 import type { ProviderInstance } from "../contracts.ts";
+import { npmEnginesPrefix } from "../engine-roots.ts";
+import { registerPathDir, unregisterPathDir } from "../env-path.ts";
+import { fixtureNodeBin } from "../testing/node-bin.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { recordEvents } from "../testing/events.ts";
 import { DEFER_TOOLS_ENV } from "./agents-claude-defer.ts";
@@ -57,6 +60,11 @@ exec "$@"
 const TMPDIR = process.env.TMPDIR;
 
 describe("a Claude turn in the bot box", () => {
+  beforeAll(() => {
+    const bin = fixtureNodeBin(npmEnginesPrefix(DATA_DIR));
+    registerPathDir(bin);
+    return () => unregisterPathDir(bin);
+  });
   const dirs: string[] = [];
   let instance: ProviderInstance | null = null;
   afterEach(async () => {

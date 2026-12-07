@@ -16,6 +16,7 @@ const recipe = (id: string, key: string, lastUsedAt = 1_000): Recipe => ({
 });
 
 describe("RecipeStore", () => {
+  let sandbox: string;
   let dir: string;
   let clock: number;
   let store: RecipeStore;
@@ -23,11 +24,13 @@ describe("RecipeStore", () => {
   const onDisk = () => JSON.parse(readFileSync(file(), "utf8")) as { version: number; recipes: Recipe[] };
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "saved-steps-store-"));
+    sandbox = mkdtempSync(join(tmpdir(), "saved-steps-store-"));
+    dir = join(sandbox, "bots");
+    mkdirSync(dir);
     clock = 5_000;
     store = new RecipeStore({ folder: (botId) => join(dir, botId), now: () => clock });
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
 
   it("saves and finds by key, in a 0600 file", () => {
     store.save("b1", recipe("r1", "open notes"));

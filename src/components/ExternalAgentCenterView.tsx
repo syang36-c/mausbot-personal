@@ -747,7 +747,7 @@ export function ExternalAgentCenterView({
                       type="button"
                       disabled={spawningPane}
                       onClick={() => void handleAddTab(prog)}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-card px-3 text-[12.5px] font-medium text-ink transition-colors hover:bg-raised disabled:opacity-50"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-card px-3 text-[13px] font-medium text-ink transition-colors hover:bg-raised disabled:opacity-50"
                     >
                       <AgentBrandIcon program={prog} source="herdr" size={14} />
                       <span>{prog === "shell" ? "Shell" : prog === "claude" ? "Claude Code" : prog === "codex" ? "Codex" : "Gemini"}</span>
@@ -805,7 +805,7 @@ export function ExternalAgentCenterView({
               </>
             )}
           </div>
-          <div className="hidden shrink-0 font-mono text-[10.5px] sm:block">Ctrl+Shift+D/E split · Ctrl+Shift+Z zoom</div>
+          <div className="hidden shrink-0 font-mono text-[11px] sm:block">Ctrl+Shift+D/E split · Ctrl+Shift+Z zoom</div>
         </footer>
       </main>
       </WorkspaceFileContext.Provider>
@@ -844,7 +844,7 @@ export function ExternalAgentCenterView({
                   <AgentStatusRing attention={activeAgent.attention} unreadDone={Boolean(activeAgent.unreadDone) || activeAgent.attention === "done"} size={14} />
                 )}
               </div>
-              {display.subtitle && <p dir="auto" className="truncate text-[11.5px] leading-4 text-ink-tertiary">{display.subtitle}</p>}
+              {display.subtitle && <p dir="auto" className="truncate text-[12px] leading-4 text-ink-tertiary">{display.subtitle}</p>}
             </div>
           </button>
 

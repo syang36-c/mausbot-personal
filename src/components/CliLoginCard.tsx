@@ -14,7 +14,7 @@ export function cliLoginShown(requests: readonly CliLoginWire[], now: number): C
 }
 
 /** Above Settings and every dialog: a terminal is waiting on this one click. */
-export const CLI_LOGIN_LAYER = "z-[100]";
+export const CLI_LOGIN_LAYER = "z-[120]";
 
 function useWaitingCliLogins(): [CliLoginWire[], (id: string) => void] {
   const [requests, setRequests] = useState<CliLoginWire[]>([]);

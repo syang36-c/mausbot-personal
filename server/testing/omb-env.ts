@@ -2,6 +2,8 @@
 
 const AMBIENT_PREFIXES = ["OMB_", "OPENMAUSBOT_"] as const;
 
+export const unboxedFixtureEnv = { OMB_BOT_BOX: "0" } as const;
+
 export function isAmbientOmbKey(key: string): boolean {
   return AMBIENT_PREFIXES.some((prefix) => key.startsWith(prefix));
 }

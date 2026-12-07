@@ -26,6 +26,10 @@ vi.mock("react", async (original) => {
     useMemo: <T,>(factory: () => T, dependencies: unknown[]) => fixture.capturing ? factory() : actual.useMemo(factory, dependencies),
   };
 });
+vi.mock("@/lib/external-agents-store", async (original) => {
+  const store = await original<typeof import("@/lib/external-agents-store")>();
+  return { ...store, useHasWorkspaceSelection: store.hasWorkspaceSelection };
+});
 vi.mock("./DesktopCapabilities", () => ({ useDesktopCapabilities: () => ({}) }));
 // Thread trees are an Advanced surface: Simple mode lists bots only.
 vi.mock("@/lib/interface-mode", async (original) => ({ ...await original<typeof import("@/lib/interface-mode")>(), useAdvancedMode: () => true }));

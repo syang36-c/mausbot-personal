@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -34,9 +34,11 @@ describe.skipIf(detection.box !== "bwrap")("Antigravity profile staging in real 
     for (const folder of [skills, outside, cwd, source]) mkdirSync(folder, { recursive: true, mode: 0o700 });
     const file = join(source, "SKILL.md");
     writeFileSync(file, "Reviewed instructions");
+    const node = join(root, "node");
+    copyFileSync(process.execPath, node);
     const plan = planBox({ home, dataDir, codeRoots: [], engineRoots: [], bridges: [] }, {
-      command: process.execPath, args: [], cwd, env: { HOME: home, GEMINI_HOME: profile },
-      net: "shared", ro: [skills, process.execPath],
+      command: node, args: [], cwd, env: { HOME: home, GEMINI_HOME: profile },
+      net: "shared", ro: [skills, node],
     });
     const attack = `
       const fs = require("node:fs");
@@ -50,7 +52,7 @@ describe.skipIf(detection.box !== "bwrap")("Antigravity profile staging in real 
     vi.mocked(mkdtempSync).mockClear().mockImplementationOnce((prefix, options) => {
       expect(String(prefix)).toBe(join(realpathSync(skills), ".stage-"));
       const probe = spawnSync(detection.tools!.bwrap, [
-        ...bwrapArgs(plan), "--", process.execPath, "-e", attack, skills, outside,
+        ...bwrapArgs(plan), "--", node, "-e", attack, skills, outside,
       ], { encoding: "utf8", timeout: 10_000 });
       expect(probe.status, probe.stderr).toBe(0);
       expect(["EBUSY", "EROFS", "EACCES", "EPERM"]).toContain(probe.stdout.trim());

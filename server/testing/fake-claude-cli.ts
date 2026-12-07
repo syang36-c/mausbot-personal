@@ -104,7 +104,7 @@
 //   FAKE_CLAUDE_RUN_BASH  1: a scripted Bash call without `output` runs its command (sh -c, in the CLI's folder and
 //     environment); FAKE_CLAUDE_SHELL_LOG  path: each such call appends {command, output}
 // total_cost_usd and modelUsage are running totals (0.01 per result), as the real CLI reports them.
-import { splitLaunchNote } from "./launch-note.ts";
+import { splitChangedNote, splitLaunchNote } from "./launch-note.ts";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -657,7 +657,7 @@ const armSteerGate = () => {
 };
 
 const promptText = (raw: JsonValue): string => {
-  const prompt = splitLaunchNote(raw).prompt;
+  const prompt = splitChangedNote(splitLaunchNote(raw).prompt).prompt;
   const m = prompt && typeof prompt === "object" && !Array.isArray(prompt) ? (prompt as { message?: { content?: unknown } }).message : undefined;
   return typeof m?.content === "string" ? m.content : "";
 };

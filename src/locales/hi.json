@@ -3892,6 +3892,7 @@
   "imageGen.complexity.low": "कम",
   "imageGen.complexity.medium": "मध्यम",
   "imageGen.complexity.high": "उच्च",
+  "activity.tool.team.externalAgents": "बाहरी एजेंट",
   "activity.tool.team.editImage": "छवि संपादित करें",
   "voice.deepseek.sharedKey": "DeepSeek इस इंस्टॉलेशन की मौजूदा DeepSeek कुंजी का उपयोग करता है।",
   "voice.deepseek.description": "जवाब और वॉइस मैसेज DeepSeek की Stella या Tide आवाज़ में पढ़कर सुनाता है। DeepSeek चुनने पर डिक्टेशन और बारी-बारी से बात करने वाले कॉल भी DeepSeek स्पीच-टू-टेक्स्ट से आपको सुनते हैं, हर रिकॉर्डिंग में लगभग दो मिनट तक। आपकी DeepSeek API कुंजी का उपयोग होता है और बिल DeepSeek देता है।",

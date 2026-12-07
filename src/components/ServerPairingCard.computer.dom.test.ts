@@ -71,7 +71,7 @@ it("shows another computer the address with the code, and makes Copy link the ma
 });
 
 it("makes the link from the shared address when the server gave none", () => {
-  expect(computerLink({ url: null, code: "ABCD-EFGH-IJKL" }, "https://macmini.tail1234.ts.net")).toEqual({ link: "https://macmini.tail1234.ts.net/pair#code=ABCD-EFGH-IJKL", address: "https://macmini.tail1234.ts.net" });
+  expect(computerLink({ url: null, code: "ABCD-EFGH-IJKL" }, "https://macmini.tail1234.ts.net")).toEqual({ link: "https://macmini.tail1234.ts.net/pair#code=ABCD-EFGH-IJKL", address: "https://macmini.tail1234.ts.net", pairPageUrl: "https://macmini.tail1234.ts.net/pair" });
   expect(computerLink({ url: null, code: "ABCD-EFGH-IJKL" }, null)).toBeNull();
 });
 

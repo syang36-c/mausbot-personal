@@ -27,13 +27,6 @@ function childProcessFiles(): string[] {
   return found;
 }
 
-/** Blank whole comment lines (keeping offsets) so prose like "spawn (oom-score.ts)" is not read as a call. */
-const withoutCommentLines = (src: string): string =>
-  src.split("\n").map((line) => {
-    const trimmed = line.trimStart();
-    return trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*") ? " ".repeat(line.length) : line;
-  }).join("\n");
-
 /** child_process entry points plus the local names bound to them (`promisify(execFile)`, `run = options.run ?? execFileAsync`, `run = execFile`). */
 function trackedNames(src: string): Set<string> {
   const names = new Set(APIS);
@@ -83,6 +76,7 @@ const ALLOWED: Array<{ file: string; match?: string; why: string }> = [
   { file: "server/fleet-cli.ts", match: 'execFileSync("/usr/bin/getent"', why: "Linux root fleet agent (getuid/getent)" },
   { file: "server/fleet-cli.ts", match: "execFileSync(process.execPath", why: "Linux root fleet agent (getuid/getent)" },
   { file: "server/fleet-cli.ts", match: "spawn(command!", why: "Linux root fleet agent (getuid/getent)" },
+  { file: "server/harness/wsl-launch.ts", match: 'execFileSync("wslinfo"', why: "WSL networking probe; called only on Linux" },
   { file: "server/host/conversation-folder-cleanup.ts", match: 'execFile("rm"', why: "GNU rm probe, Linux-gated" },
   { file: "server/host/conversation-folder-cleanup.ts", match: 'execFile("nice"', why: "GNU coreutils, Linux" },
   { file: "server/host/conversation-folder-cleanup.ts", match: 'execFile("chmod"', why: "GNU coreutils, Linux" },
@@ -129,47 +123,43 @@ const ALLOWED: Array<{ file: string; match?: string; why: string }> = [
   { file: "server/memory-store.ts", match: 'stdio: "ignore", windowsHide: false, detached: true', why: "GUI openers must remain visible on Windows" },
   { file: "electron/elevated-install.mjs", match: "pkexec", why: "Linux package install (pkexec + .deb)" },
   { file: "electron/terminal-launch.mjs", match: "run(executable, args, options", why: "options come from the callers; the win32 caller passes windowsHide: true" },
-
-  // Scanner artifacts.
-  { file: "electron/launch-probes.mjs", match: "STARTERS", why: "instrumentation: matches a child_process name regex, not a spawn call" },
 ];
 
-interface Site { line: number; api: string; text: string }
+interface Site { line: number; api: string; text: string; call: ts.CallExpression }
 
 function callSites(src: string, names: Set<string>): Site[] {
   const sites: Site[] = [];
-  const alt = [...names].sort((a, b) => b.length - a.length).map((name) => name.replace(/\./g, "\\.")).join("|");
-  const collect = (re: RegExp): void => {
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(src))) {
-      const open = m.index + m[0].length - 1;
-      const source = ts.createSourceFile("call.ts", `f${src.slice(open)}`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-      const findCall = (node: ts.Node): ts.CallExpression | undefined => {
-        if (node.pos !== 0) return;
-        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) return node;
-        return ts.forEachChild(node, findCall);
-      };
-      const call = findCall(source);
-      const text = call ? source.text.slice(2, call.arguments.end) : src.slice(open + 1, open + 400);
-      sites.push({ line: src.slice(0, m.index).split("\n").length, api: m[1]!, text });
+  const source = ts.createSourceFile("scan.ts", src, ts.ScriptTarget.Latest, true);
+  function trackedCallee(expr: ts.Expression): string | undefined {
+    if (ts.isParenthesizedExpression(expr)) return trackedCallee(expr.expression);
+    if (ts.isConditionalExpression(expr)) return trackedCallee(expr.whenTrue) ?? trackedCallee(expr.whenFalse);
+    if (ts.isBinaryExpression(expr) && [ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken].includes(expr.operatorToken.kind)) {
+      return trackedCallee(expr.left) ?? trackedCallee(expr.right);
     }
+    const name = expr.getText(source);
+    return names.has(name) ? name : undefined;
+  }
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const api = trackedCallee(node.expression);
+      if (api) {
+        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+        sites.push({ line, api, text: node.getText(source), call: node });
+      }
+    }
+    ts.forEachChild(node, visit);
   };
-  collect(new RegExp(`(?<![\\w.])(${alt})\\s*\\(`, "g"));
-  // `(options.spawnImpl ?? spawn)(...)`: the callee is a parenthesized expression naming a tracked entry point.
-  collect(new RegExp(`\\([^()]*?(?<![\\w.])(${alt})\\b[^()]*?\\)\\s*\\(`, "g"));
+  visit(source);
   return sites;
 }
 
-function hidesConsole(text: string): boolean {
-  const source = ts.createSourceFile("call.ts", `f(${text})`, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-  const statement = source.statements[0];
-  if (!statement || !ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return false;
-  return statement.expression.arguments.slice(1, 3).some((argument) => {
+function hidesConsole(site: Site): boolean {
+  return site.call.arguments.slice(1, 3).some((argument) => {
     if (!ts.isObjectLiteralExpression(argument)) return false;
     let hidden = false;
     for (const property of argument.properties) {
       if (ts.isSpreadAssignment(property)) hidden = ts.isIdentifier(property.expression) && property.expression.text === "OWN_GROUP";
-      else if (ts.isPropertyAssignment(property) && property.name.getText(source).replace(/^["']|["']$/g, "") === "windowsHide") {
+      else if (ts.isPropertyAssignment(property) && property.name.getText().replace(/^["']|["']$/g, "") === "windowsHide") {
         hidden = property.initializer.kind === ts.SyntaxKind.TrueKeyword;
       }
     }
@@ -186,7 +176,7 @@ describe("windows console hiding", () => {
   ])("detects an unhidden child process through imported bindings", (src, api) => {
     const site = callSites(src, trackedNames(src)).find((candidate) => candidate.api === api);
     expect(site).toBeDefined();
-    expect(site && hidesConsole(site.text)).toBe(false);
+    expect(site && hidesConsole(site)).toBe(false);
   });
 
   it.each([
@@ -204,7 +194,7 @@ describe("windows console hiding", () => {
     'spawn("cmd.exe", [], { /* windowsHide: true */ })',
   ])("rejects an unrelated or disabled hiding option", (src) => {
     const site = callSites(src, trackedNames(src))[0];
-    expect(site && hidesConsole(site.text)).toBe(false);
+    expect(site && hidesConsole(site)).toBe(false);
   });
 
   it.each([
@@ -217,7 +207,12 @@ describe("windows console hiding", () => {
     'spawn("cmd.exe", [/\\)/], { windowsHide: true })',
   ])("accepts an enabled hiding option", (src) => {
     const site = callSites(src, trackedNames(src))[0];
-    expect(site && hidesConsole(site.text)).toBe(true);
+    expect(site && hidesConsole(site)).toBe(true);
+  });
+
+  it("distinguishes method declarations from calls to a child process", () => {
+    const src = 'interface Client { spawn(): void } class Real { spawn() { return (options.spawnImpl ?? spawn)("cmd.exe") } }';
+    expect(callSites(src, trackedNames(src)).map((site) => site.api)).toEqual(["spawn"]);
   });
 
   it("normalizes Windows paths for the allowlist", () => {
@@ -228,10 +223,10 @@ describe("windows console hiding", () => {
     const unhidden: string[] = [];
     for (const file of childProcessFiles()) {
       const rel = repoRelative(ROOT, file);
-      const src = withoutCommentLines(readFileSync(file, "utf8"));
+      const src = readFileSync(file, "utf8");
       const lines = src.split("\n");
       for (const site of callSites(src, trackedNames(src))) {
-        if (hidesConsole(site.text)) continue;
+        if (hidesConsole(site)) continue;
         const line = (lines[site.line - 1] ?? "").trim();
         const why = ALLOWED.find((entry) =>
           (entry.file.endsWith("/") ? rel.startsWith(entry.file) : rel === entry.file)

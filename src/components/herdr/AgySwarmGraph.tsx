@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, SkipBack } from "lucide-react";
+import { Select } from "@/components/Select";
 import { SwarmBee } from "@/components/herdr/SwarmBee";
 import type { SwarmModel, SwarmPost } from "@/lib/agy-swarm-model";
 import { formatDuration, hiveCells, hiveStates, replayDelay, type BeeState, type HiveStates } from "@/lib/agy-swarm-replay";
@@ -202,7 +203,6 @@ function MentionMap({ model, posts, hs }: { model: SwarmModel; posts: SwarmPost[
   );
 }
 
-const SELECT = "h-8 rounded-lg border border-hairline bg-card px-2 text-[13px] text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-focus";
 
 export function AgySwarmGraph({ swarm, model }: { swarm: AgySwarmSnapshot; model: SwarmModel }) {
   const posts = model.posts;
@@ -257,13 +257,13 @@ export function AgySwarmGraph({ swarm, model }: { swarm: AgySwarmSnapshot; model
           ))}
         </div>
         <div className="flex items-center gap-2">
-          <select aria-label="回放节奏" value={timing} onChange={(e) => setTiming(e.target.value as "even" | "real")} className={SELECT}>
+          <Select size="sm" aria-label="回放节奏" value={timing} onChange={(e) => setTiming(e.target.value as "even" | "real")}>
             <option value="even">均匀节奏</option>
             <option value="real">真实时间间隔</option>
-          </select>
-          <select aria-label="回放速度" value={speed} onChange={(e) => setSpeed(Number(e.target.value))} className={SELECT}>
+          </Select>
+          <Select size="sm" aria-label="回放速度" value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
             {[0.5, 1, 2, 4].map((s) => <option key={s} value={s}>{s}×</option>)}
-          </select>
+          </Select>
         </div>
       </div>
 
@@ -271,7 +271,7 @@ export function AgySwarmGraph({ swarm, model }: { swarm: AgySwarmSnapshot; model
         {view === "hive"
           ? <HiveMap model={model} threadOrder={threadOrder} hs={hs} live={idx === null} />
           : <MentionMap model={model} posts={shown} hs={hs} />}
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[12.5px] text-ink-secondary">
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-[13px] text-ink-secondary">
           <span className="flex items-center gap-1.5"><i aria-hidden="true" className="size-2.5 rounded-sm border-2 border-success" />已完成任务</span>
           <span className="flex items-center gap-1.5"><i aria-hidden="true" className="size-2 rounded-full bg-accent" />刚发送的消息</span>
           <span className="flex items-center gap-1.5"><i aria-hidden="true" className="w-4 border-t-2 border-dashed border-warning" />等待中</span>
@@ -290,18 +290,18 @@ export function AgySwarmGraph({ swarm, model }: { swarm: AgySwarmSnapshot; model
           onChange={(e) => seek(Number(e.target.value))}
           className="mx-2 h-1 min-w-0 flex-1 cursor-pointer accent-[var(--color-ink)]"
         />
-        <button type="button" onClick={() => { setPlaying(false); setIdx(null); }} aria-pressed={idx === null} title="显示全部并实时跟随" className={cn("h-7 rounded-full px-2.5 text-[12.5px]", idx === null ? "bg-success/15 text-success" : "text-ink-secondary hover:text-ink")}>实时</button>
+        <button type="button" onClick={() => { setPlaying(false); setIdx(null); }} aria-pressed={idx === null} title="显示全部并实时跟随" className={cn("h-7 rounded-full px-2.5 text-[13px]", idx === null ? "bg-success/15 text-success" : "text-ink-secondary hover:text-ink")}>实时</button>
       </div>
-      <div className="mt-1.5 text-[12.5px] tabular-nums text-ink-tertiary">{label}</div>
+      <div className="mt-1.5 text-[13px] tabular-nums text-ink-tertiary">{label}</div>
 
       {current && (
         <div className="mt-3 rounded-xl border border-hairline bg-card px-4 py-3">
-          <div className="flex items-baseline gap-2 text-[13.5px]">
+          <div className="flex items-baseline gap-2 text-[14px]">
             <b className="font-semibold">@{message?.agent ?? current.a}</b>
             {current.to.length > 0 && <span className="flex items-baseline gap-1.5 text-ink-tertiary"><ArrowRight size={12} aria-hidden="true" className="self-center" />{current.to.map((n) => <span key={n}>@{n === "*" ? "all" : n}</span>)}</span>}
             <span className="ms-auto font-mono text-[12px] text-ink-tertiary">#{current.s}</span>
           </div>
-          {message && <p dir="auto" className="mt-1 line-clamp-4 whitespace-pre-wrap text-[13.5px] leading-5 text-ink-secondary">{message.text}</p>}
+          {message && <p dir="auto" className="mt-1 line-clamp-4 whitespace-pre-wrap text-[14px] leading-5 text-ink-secondary">{message.text}</p>}
         </div>
       )}
     </div>

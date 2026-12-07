@@ -95,6 +95,7 @@ const TEAM_ACTION_KEYS: Record<string, string> = {
   create_trigger: "activity.tool.team.createTrigger",
   decide: "activity.tool.team.decide",
   delegate_bot: "activity.tool.team.delegateBot",
+  external_agents: "activity.tool.team.externalAgents",
   extract: "activity.tool.team.extract",
   what_changed: "activity.tool.team.whatChanged",
   fill_login: "activity.tool.team.fillLogin",

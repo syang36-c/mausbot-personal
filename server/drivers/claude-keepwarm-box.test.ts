@@ -6,13 +6,16 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { botBox, type WrappedSpawn } from "../bot-box/box.ts";
 import { detectBox } from "../bot-box/detect.ts";
 import { visibleInBox } from "../bot-box/plan.ts";
 import { DATA_DIR, ensureDirs } from "../config.ts";
 import type { ProviderInstance } from "../contracts.ts";
+import { npmEnginesPrefix } from "../engine-roots.ts";
+import { registerPathDir, unregisterPathDir } from "../env-path.ts";
+import { fixtureNodeBin } from "../testing/node-bin.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { recordEvents } from "../testing/events.ts";
 import { ClaudeDriver } from "./claude.ts";
@@ -45,6 +48,11 @@ describe("a fork's spawn", () => {
 });
 
 describe("keep-warm forks in the bot box", () => {
+  beforeAll(() => {
+    const bin = fixtureNodeBin(npmEnginesPrefix(DATA_DIR));
+    registerPathDir(bin);
+    return () => unregisterPathDir(bin);
+  });
   const dirs: string[] = [];
   let instance: ProviderInstance | null = null;
   afterEach(async () => {

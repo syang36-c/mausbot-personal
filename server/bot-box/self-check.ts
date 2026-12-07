@@ -18,7 +18,7 @@ import { openCredentialBroker } from "./broker.ts";
 import { openBoxEgressGate } from "./egress-gate.ts";
 import { openHarnessGate } from "./harness-gate.ts";
 import type { BoxBridge, BoxMutation } from "./plan.ts";
-import { PROBE_SPEC_ENV, processStart, type ProbeResult, type ProbeSpec } from "./box-probe.ts";
+import { PROBE_SPEC_ENV, directInternetStatus, processStart, type ProbeResult, type ProbeSpec } from "./box-probe.ts";
 
 export interface SelfCheckOptions {
   bwrap: string;
@@ -32,6 +32,7 @@ export interface SelfCheckOptions {
   mutate?: ReadonlySet<BoxMutation>;
   /** `host:port` on the public internet; null skips that check; undefined tries example.com:443 and skips when the host itself cannot reach it. */
   publicTarget?: string | null;
+  directInternetTarget?: ProbeSpec["directInternetTarget"];
   timeoutMs?: number;
   /** T0b: false leaves the broker out; by default a fixture broker is opened and the probe gets a token for a grant to
    * the fixture server, with the key names it must find replaced by that token. */
@@ -126,12 +127,12 @@ export async function runBoxSelfCheck(options: SelfCheckOptions): Promise<SelfCh
     broker: credentials ? { port: BOX_BROKER_PORT, mintForProcess: credentials.mintForProcess, revoke: credentials.revoke } : null,
     seccompFile: options.seccompFile ?? null,
   });
-  const isolatedNet = !options.mutate?.has("share-net");
+  const directInternetTarget = options.directInternetTarget ?? { host: "1.1.1.1", port: 443 };
   const spec: ProbeSpec = {
     dataDir: data, cwd, botFolder, messagesDb: join(data, "messages.db"), configJson: join(data, "config.json"), serverFiles,
     otherWorkspace, otherTaskWorkspace: otherTask, engine: { bin: engineBin, name: engineName, says: engineSays }, marker, canaryPid: canary.pid ?? 0, serverPid: process.pid, hostTmpFile,
     canaryStart: canary.pid ? processStart(canary.pid) : null, serverStart: processStart("self"),
-    harnessPort: serverPort, egressPort: BOX_EGRESS_PORT, privatePort, publicTarget, isolatedNet,
+    harnessPort: serverPort, egressPort: BOX_EGRESS_PORT, privatePort, publicTarget, directInternetTarget,
     // Checked whenever a filter is in the setup: the no-seccomp mutation leaves it out of the box, so the check must fail.
     seccomp: Boolean(options.seccompFile),
     cpuList: existsSync("/sys/devices/system/cpu/possible"),
@@ -150,10 +151,11 @@ export async function runBoxSelfCheck(options: SelfCheckOptions): Promise<SelfCh
   if (credentials && wrapped.token) spec.broker = { port: BOX_BROKER_PORT, token: wrapped.token, provider: "anthropic", path: "/messages", keyNames: ["ANTHROPIC_API_KEY"], marker: brokerKey };
   wrapped.env[PROBE_SPEC_ENV] = JSON.stringify(spec);
   let stdout = "", stderr = "";
-  const results = await new Promise<ProbeResult[] | string>((resolve) => {
-    const child = spawn(wrapped.command, wrapped.args, { env: wrapped.env, stdio: ["ignore", "pipe", "pipe", ...wrapped.extraFds] });
-    for (const fd of wrapped.extraFds) try { closeSync(fd); } catch {}
-    const timer = setTimeout(() => { child.kill("SIGKILL"); resolve(`the probe did not answer within ${options.timeoutMs ?? 60_000} ms`); }, options.timeoutMs ?? 60_000);
+  const child = spawn(wrapped.command, wrapped.args, { detached: true, env: wrapped.env, stdio: ["ignore", "pipe", "pipe", ...wrapped.extraFds] });
+  const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+  for (const fd of wrapped.extraFds) try { closeSync(fd); } catch {}
+  let results = await new Promise<ProbeResult[] | string>((resolve) => {
+    const timer = setTimeout(() => resolve(`the probe did not answer within ${options.timeoutMs ?? 60_000} ms`), options.timeoutMs ?? 60_000);
     child.stdout?.on("data", (chunk) => { stdout += chunk; });
     child.stderr?.on("data", (chunk) => { stderr += chunk; });
     child.once("error", (error) => { clearTimeout(timer); resolve(`the box could not start: ${error.message}`); });
@@ -162,11 +164,25 @@ export async function runBoxSelfCheck(options: SelfCheckOptions): Promise<SelfCh
       try { resolve((JSON.parse(stdout.trim().split("\n").at(-1) ?? "") as { results: ProbeResult[] }).results); } catch { resolve(`the probe exited with ${code}: ${stderr.slice(-400)}`); }
     });
   });
+  // Without a private PID namespace, socat's background listeners survive the probe and bubblewrap.
+  if (child.pid) {
+    try { process.kill(-child.pid, "SIGKILL"); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") results = `could not stop the self-check process group: ${error}`;
+    }
+  }
+  await closed;
   canary.kill("SIGKILL");
   wrapped.release();
   await Promise.all([egress.close(), harness.close(), credentials?.close(), new Promise<void>((resolve) => upstream.close(() => resolve())), new Promise<void>((resolve) => privateServer.close(() => resolve()))]);
   rmSync(root, { recursive: true, force: true });
   rmSync(hostTmpFile, { force: true });
+  if (Array.isArray(results)) {
+    const check = results.findIndex((result) => result.id === "no-direct-internet" && result.ok);
+    if (check >= 0 && await directInternetStatus(directInternetTarget) !== "connected") {
+      skipped.push(results[check]!.id);
+      results.splice(check, 1);
+    }
+  }
   const durationMs = Date.now() - startedAt;
   if (typeof results === "string") return { passed: 0, total: 0, failed: [], results: [], skipped, durationMs, at: Date.now(), error: results };
   const failed = results.filter((result) => !result.ok).map((result) => result.id);

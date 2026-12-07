@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -11,7 +11,8 @@ import {
   finalizeBrowserCleanupMutation,
   requireBrowserCleanupAcknowledged,
 } from "./browser-lifecycle-cleanup.ts";
-import { closeBrowserSession, runningBrowserSessionNames } from "./browser-engine.ts";
+import { browserDaemonFile, closeBrowserSession, runningBrowserSessionNames } from "./browser-engine.ts";
+import { browserRuntimeEnv } from "./browser-runtime.ts";
 import { orphanedBrowsers, stopBrowserProcesses, type BrowserProcessTree } from "./browser-processes.ts";
 
 vi.mock("./browser-engine.ts", async (original) => ({
@@ -240,13 +241,17 @@ describe("durable browser lifecycle cleanup", () => {
 });
 
 describe("closing this data dir's browsers nothing uses", () => {
+  const pidFile = (session: string) => browserDaemonFile(browserRuntimeEnv({ AGENT_BROWSER_SESSION: session }), ".pid");
+
   /** A HOME whose agent-browser run directory holds a pid file per daemon. */
   function home(daemons: string[]) {
     const folder = mkdtempSync(join(tmpdir(), "openmaus-browser-sweep-"));
     folders.push(folder);
-    mkdirSync(join(folder, "agent-browser"));
-    for (const session of daemons) writeFileSync(join(folder, "agent-browser", `${session}.pid`), "0");
     vi.stubEnv("XDG_RUNTIME_DIR", folder);
+    const directory = dirname(pidFile("bot-a"));
+    folders.push(directory);
+    mkdirSync(directory, { recursive: true });
+    for (const session of daemons) writeFileSync(pidFile(session), "0");
     vi.mocked(runningBrowserSessionNames).mockClear().mockResolvedValue(daemons);
     vi.mocked(closeBrowserSession).mockClear().mockResolvedValue(true);
     vi.mocked(orphanedBrowsers).mockClear().mockResolvedValue([]);
@@ -302,7 +307,7 @@ describe("closing this data dir's browsers nothing uses", () => {
 
   it("asks the engine nothing while no daemon has a pid file, or there is no engine", async () => {
     home([]);
-    writeFileSync(join(process.env.XDG_RUNTIME_DIR!, "agent-browser", "dashboard.pid"), "0");
+    writeFileSync(pidFile("dashboard"), "0");
     await sweep().value.sweep();
     expect(runningBrowserSessionNames).not.toHaveBeenCalled();
     home(["bot-a"]);
@@ -352,7 +357,7 @@ describe("closing this data dir's browsers nothing uses", () => {
     const running = sweep({ live: ["bot-b"] }).value;
     await running.sweep();
     expect(vi.mocked(stopBrowserProcesses).mock.calls).toEqual([[orphan("guest-0f0f0f0f-1").tree]]);
-    rmSync(join(process.env.XDG_RUNTIME_DIR!, "agent-browser", "bot-b.pid"));
+    rmSync(pidFile("bot-b"));
     await running.sweep();
     expect(orphanedBrowsers).toHaveBeenCalledTimes(2);
     await running.sweep();
@@ -374,10 +379,12 @@ describe("closing this data dir's browsers nothing uses", () => {
     const homeDir = mkdtempSync(join(tmpdir(), "openmaus-sweep-keepalive-"));
     folders.push(homeDir);
     const runtimeDir = join(homeDir, "rt");
-    mkdirSync(join(runtimeDir, "agent-browser"), { recursive: true });
-    writeFileSync(join(runtimeDir, "agent-browser", "bot-keep.pid"), "123\n");
     vi.stubEnv("HOME", homeDir);
     vi.stubEnv("XDG_RUNTIME_DIR", runtimeDir);
+    const directory = dirname(pidFile("bot-keep"));
+    folders.push(directory);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(pidFile("bot-keep"), "123\n");
     vi.mocked(runningBrowserSessionNames).mockResolvedValueOnce(["bot-keep"]);
     vi.mocked(runningBrowserSessionNames).mockResolvedValueOnce(["bot-keep"]);
     vi.mocked(runningBrowserSessionNames).mockResolvedValueOnce(["bot-keep"]);

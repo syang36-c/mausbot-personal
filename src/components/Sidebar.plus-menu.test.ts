@@ -74,16 +74,16 @@ function plusMenu(admin: boolean | null, team = false) {
 
 describe("the sidebar's + menu", () => {
   it("offers a new bot, a department, templates and Import… to someone who can make one, and while that isn't known yet", () => {
-    for (const admin of [true, null]) expect(plusMenu(admin)).toEqual(["New bot", "New group chat", "Add department", "Templates", "Import…"]);
+    for (const admin of [true, null]) expect(plusMenu(admin)).toEqual(["New bot", "New project / desktop session…", "New group chat", "Add department", "Templates", "Import…"]);
   });
 
   it("offers a team's User a new bot of their own, and departments, templates and Import… only to its admins", () => {
-    expect(plusMenu(false, true)).toEqual(["New bot", "New group chat"]);
-    expect(plusMenu(true, true)).toEqual(["New bot", "New group chat", "Add department", "Templates", "Import…"]);
+    expect(plusMenu(false, true)).toEqual(["New bot", "New project / desktop session…", "New group chat"]);
+    expect(plusMenu(true, true)).toEqual(["New bot", "New project / desktop session…", "New group chat", "Add department", "Templates", "Import…"]);
   });
 
   it("offers neither to someone without the admin scope anywhere else, who keeps New group chat", () => {
-    expect(plusMenu(false)).toEqual(["New group chat"]);
+    expect(plusMenu(false)).toEqual(["New project / desktop session…", "New group chat"]);
   });
 });
 
@@ -129,7 +129,7 @@ describe("the sidebar's + menu with a room open", () => {
 
   it("offers a new thread in that room first, keeps New group chat, and starts it the way the room's own + does", () => {
     const items = withRoom().filter((node) => node.props.role === "menuitem");
-    expect(items.map((node) => words(node.props.children))).toEqual(["New thread in Launch room", "New bot", "New group chat", "Add department", "Templates", "Import…"]);
+    expect(items.map((node) => words(node.props.children))).toEqual(["New thread in Launch room", "New bot", "New project / desktop session…", "New group chat", "Add department", "Templates", "Import…"]);
     fixture.dispatch.mockClear();
     items[0]!.props.onClick!();
     expect(fixture.dispatch.mock.calls).toEqual([[{ type: "newGroupTask", groupId: "room" }]]);

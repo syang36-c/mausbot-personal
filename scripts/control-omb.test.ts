@@ -1,13 +1,29 @@
 // What crosses from the launching shell into a fixture server: only what a
 // test scripted on purpose. A real OpenAI key must never reach a fixture that
 // could send it to OpenAI.
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { verificationServerEnvironment } from "./control-omb.ts";
 
-const childEnv = (parentEnv: NodeJS.ProcessEnv) => verificationServerEnvironment(parentEnv, join(tmpdir(), "omb-fixture-env"), 9100);
+const dataDir = mkdtempSync(join(tmpdir(), "omb-fixture-env-"));
+afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
+const childEnv = (parentEnv: NodeJS.ProcessEnv) => verificationServerEnvironment(parentEnv, dataDir, 9100);
+
+it("reuses a PATH containing only the current node and refuses a different executable", () => {
+  const bin = childEnv({}).PATH!;
+  expect(childEnv({}).PATH).toBe(bin);
+  const name = process.platform === "win32" ? "node.exe" : "node";
+  expect(readdirSync(bin)).toEqual([name]);
+  const otherDir = mkdtempSync(join(dataDir, "other-"));
+  const otherBin = verificationServerEnvironment({}, otherDir, 9100).PATH!;
+  const otherNode = join(otherBin, name);
+  rmSync(otherNode);
+  writeFileSync(otherNode, "different");
+  expect(() => verificationServerEnvironment({}, otherDir, 9100)).toThrow(/EEXIST/);
+});
 
 describe("a fixture driven from a real browser", () => {
   it("trusts this machine's browsers as `pnpm dev` does, unless the caller tests the sign-in", () => {

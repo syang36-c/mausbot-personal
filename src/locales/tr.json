@@ -6129,6 +6129,7 @@
   "imageGen.complexity.low": "Düşük",
   "imageGen.complexity.medium": "Orta",
   "imageGen.complexity.high": "Yüksek",
+  "activity.tool.team.externalAgents": "Harici ajanlar",
   "activity.tool.team.editImage": "Görseli düzenle",
   "voice.deepseek.sharedKey": "DeepSeek, bu kurulumun mevcut DeepSeek anahtarını kullanır.",
   "voice.deepseek.description": "Yanıtları ve sesli mesajları DeepSeek’in Stella veya Tide sesiyle okur. DeepSeek’i seçtiğinde dikte ve Sırayla konuş da seni DeepSeek konuşmadan metne dönüştürme ile duyar; kayıt başına yaklaşık iki dakikaya kadar. DeepSeek API anahtarını kullanır ve ücreti DeepSeek tarafından alınır.",

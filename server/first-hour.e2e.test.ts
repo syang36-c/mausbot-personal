@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { disabledFleet } from "./testing/disabled-fleet.ts";
 import { cloudPairingSignature, cloudRequestSignature } from "./cloud-home.ts";
 import { MORNING_WAKE_EARLY_MS } from "./host/brief.ts";
 import { removeTempDir, waitForExit } from "./testing/cleanup.ts";
@@ -95,7 +96,7 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
     writeFileSync(join(dataDir, "config.json"), JSON.stringify({
       profile: { name: "Sam Lee" },
       instances: {
-        ...Object.fromEntries(["codex", "cursor", "githubCopilot", "openaiCompat", "qwen", "hermes", "pi"].map((id) => [id, { driver: "not-a-real-driver" }])),
+        ...disabledFleet,
         claude: { driver: "claudeAgent", displayName: "Fixture", config: { cli } },
       },
     }));
@@ -106,7 +107,7 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
       cwd: join(SERVER_DIR, ".."),
       env: {
         PATH: process.env.PATH, HOME: home, USERPROFILE: home, TZ: ZONE, OMB_DATA_DIR: dataDir, OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1),
-        OMB_CLOUD_ROLE: "home", OMB_CLOUD_MACHINE_ID: MACHINE, OMB_CLOUD_ADMIN_URL: "https://cloud.example.test",
+        OMB_BOT_BOX: "0", OMB_CLOUD_ROLE: "home", OMB_CLOUD_MACHINE_ID: MACHINE, OMB_CLOUD_ADMIN_URL: "https://cloud.example.test",
         OMB_CLOUD_BOOTSTRAP_SECRET: secret, OMB_PUBLIC_URL: `https://${HOST}`,
         OMB_COMPOSIO_BROKER_URL: broker.url, OMB_CLOUD_CONNECTED_APPS_GRANT: broker.cloudGrant(MACHINE),
       },

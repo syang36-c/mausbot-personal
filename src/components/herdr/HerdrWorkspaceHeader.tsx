@@ -145,11 +145,11 @@ export function HerdrWorkspaceHeader({
                   className="h-6 w-32 rounded-md border border-focus bg-inset px-1.5 text-[12px] text-ink focus:outline-none"
                 />
               </form>
-            ) : <span dir="auto" className="max-w-[140px] truncate text-[12.5px] font-semibold text-ink">{activeSpace.name}</span>}
+            ) : <span dir="auto" className="max-w-[140px] truncate text-[13px] font-semibold text-ink">{activeSpace.name}</span>}
             {activeSpace.detached && <span className="rounded bg-raised px-1.5 py-0.5 text-[10px] text-ink-tertiary">detached</span>}
             {hasSpaceActions && !renamingSpace && (
               <button
-                type="button" aria-label="Workspace actions" title="Workspace actions"
+                type="button" aria-label={t("externalAgents.spaceMenu.more")} title={t("externalAgents.spaceMenu.more")}
                 onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openSpaceMenuAt(r.left, r.bottom + 4); }}
                 className="flex size-5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover/space:opacity-100 group-focus-within/space:opacity-100 focus-visible:opacity-100 touch:opacity-100"
               >
@@ -209,7 +209,7 @@ export function HerdrWorkspaceHeader({
           data-testid="workspace-open-atelier-button"
           onClick={() => openAgentAtelier()}
           title={t("externalAgents.atelier.openAria")}
-          className="flex h-7 items-center gap-1.5 rounded-md border border-hairline/80 bg-raised/55 px-2 text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-card hover:text-ink"
+          className="flex h-7 items-center gap-1.5 rounded-md border border-hairline/80 bg-raised/55 px-2 text-[12px] font-medium text-ink-secondary transition-colors hover:bg-card hover:text-ink"
         >
           <Building2 size={13} aria-hidden="true" />
           <span>{t("externalAgents.atelier.button")}</span>
@@ -218,14 +218,14 @@ export function HerdrWorkspaceHeader({
           <>
             <button
               type="button" aria-pressed={inspectorMode === "files"} onClick={() => onToggleInspector("files")}
-              className={cn("flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors", inspectorMode === "files" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink")}
+              className={cn("flex h-7 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium transition-colors", inspectorMode === "files" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink")}
             >
               <FolderTree size={13} aria-hidden="true" />
               <span>{t("externalAgents.herdr.files")}</span>
             </button>
             <button
               type="button" aria-pressed={inspectorMode === "changes"} onClick={() => onToggleInspector("changes")}
-              className={cn("flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11.5px] font-medium transition-colors", inspectorMode === "changes" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink")}
+              className={cn("flex h-7 items-center gap-1.5 rounded-md border px-2 text-[12px] font-medium transition-colors", inspectorMode === "changes" ? "border-edge bg-card text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink")}
             >
               <GitBranch size={13} aria-hidden="true" />
               <span>{t("externalAgents.herdr.changes")}</span>
@@ -236,7 +236,7 @@ export function HerdrWorkspaceHeader({
         {hasActiveAgent && (
           <button
             type="button" disabled={adopting} onClick={onAdopt} title={t("externalAgents.openInChat")}
-            className="flex h-7 items-center gap-1 rounded-md border border-hairline bg-card px-2 text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50"
+            className="flex h-7 items-center gap-1 rounded-md border border-hairline bg-card px-2 text-[12px] font-medium text-ink-secondary transition-colors hover:bg-raised hover:text-ink disabled:opacity-50"
           >
             {adoptedFlash ? <Check size={12} aria-hidden="true" /> : <MessageSquarePlus size={12} aria-hidden="true" />}
             <span className="hidden lg:inline">{adoptedFlash ? t("externalAgents.openedInChat") : t("externalAgents.openInChat")}</span>
@@ -256,7 +256,7 @@ export function HerdrWorkspaceHeader({
               className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover"
             >
               <Pencil size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-              <span>重命名工作区</span>
+              <span>{t("externalAgents.spaceMenu.rename")}</span>
             </button>
           )}
           {onRevealSpace && (
@@ -270,7 +270,7 @@ export function HerdrWorkspaceHeader({
               {(onRenameSpace || onRevealSpace) && <div role="separator" className="my-1 border-t border-hairline/60" />}
               <button type="button" role="menuitem" onClick={() => { setSpaceMenu(null); void onDeleteSpace(activeSpace); }} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-ink hover:bg-danger/10 hover:text-danger">
                 <Trash2 size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-                <span>删除工作区</span>
+                <span>{t("externalAgents.spaceMenu.delete")}</span>
               </button>
             </>
           )}

@@ -12,6 +12,7 @@ import { afterAll, expect, it } from "vitest";
 import { cloudPairingSignature } from "./cloud-home.ts";
 import { removeTempDir, waitForExit } from "./testing/cleanup.ts";
 import { hostTimeout } from "./testing/host-timeout.ts";
+import { disabledFleet, fixtureEnginePath } from "./testing/disabled-fleet.ts";
 import { freePortBlock } from "./testing/ports.ts";
 
 const SERVER_DIR = dirname(fileURLToPath(import.meta.url));
@@ -133,7 +134,7 @@ const writers = () => JSON.parse(readFileSync(join(dataDir, "lending-routines.js
 
 it("keeps what the owner made alone at the bot's level once a second person has used the Cloud, confines what that person's conversation made, and stays shared", async () => {
   mkdirSync(dataDir, { recursive: true });
-  const cli = join(home, "held-claude.mjs");
+  const cli = fixtureEnginePath(dataDir, "held-claude.mjs");
   writeFileSync(cli, `#!/usr/bin/env node
 if (process.argv[2] === "auth") { console.log(JSON.stringify({ loggedIn: true, email: "person@example.test" })); process.exit(0); }
 process.env.FAKE_CLAUDE_VERSION = "2.1.284";
@@ -142,7 +143,7 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
 `, { mode: 0o755 });
   writeFileSync(join(dataDir, "config.json"), JSON.stringify({
     instances: {
-      ...Object.fromEntries(["codex", "cursor", "githubCopilot", "openaiCompat", "qwen", "hermes", "pi"].map((id) => [id, { driver: "not-a-real-driver" }])),
+      ...disabledFleet,
       claude: { driver: "claudeAgent", displayName: "Claude", config: { cli } },
     },
   }));

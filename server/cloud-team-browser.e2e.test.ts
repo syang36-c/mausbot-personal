@@ -5,12 +5,13 @@
 // The sign-in part needs a real browser (agent-browser and its Chrome, on Linux): it runs where one resolves or
 // OMB_TEAM_BROWSER_E2E=1 asks for it, and says why it is skipped otherwise.
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { launchCloudSendFixture, type CloudSendFixture, type CloudTeamFixture } from "../scripts/testing/cloud-send-fixture.ts";
-import { resolveAgentBrowserBinary } from "./browser-engine.ts";
+import { agentBrowserStreamPorts, browserDaemonFile, closeBrowserSession, resolveAgentBrowserBinary, startBrowserSession } from "./browser-engine.ts";
+import { browserRuntimeEnv } from "./browser-runtime.ts";
 import { audienceBrowserSuffix } from "./browser/audience.ts";
 import { TEAM_SESSION_MAX_MS } from "./cloud-team.ts";
 import { personKey } from "./person-key.ts";
@@ -23,7 +24,16 @@ const MEMBER_C = { email: "cleo@acme.test", role: "member" as const };
 // A conversation's engine stays warm across turns, as in production: it reads its launch files on the first turn, while
 // they are on disk (the dump does), and its scripted calls again on every turn.
 const ENGINE = `process.env.FAKE_CLAUDE_DUMP = process.env.FAKE_CLAUDE_FIXTURE_DIR + "/dump.json";
-process.env.FAKE_CLAUDE_TOOL_CALLS_FILE = process.env.FAKE_CLAUDE_FIXTURE_DIR + "/tool-calls.json";`;
+process.env.FAKE_CLAUDE_TOOL_CALLS_FILE = process.env.FAKE_CLAUDE_FIXTURE_DIR + "/tool-calls.json";
+const previewRequest = process.env.FAKE_CLAUDE_FIXTURE_DIR + "/start-preview";
+const fs = await import("node:fs");
+if (process.argv.includes("--input-format") && fs.existsSync(previewRequest)) {
+  fs.unlinkSync(previewRequest);
+  const { FixtureServer } = await import(${JSON.stringify(new URL("./browser/cdp/testing/fixtures.ts", import.meta.url).href)});
+  const site = await FixtureServer.start();
+  fs.writeFileSync(process.env.FAKE_CLAUDE_FIXTURE_DIR + "/preview.url", site.page("/", "<!doctype html><title>Team preview</title>"));
+  process.stdin.once("end", () => void site.close());
+}`;
 const REAL_BROWSER = process.env.OMB_TEAM_BROWSER_E2E === "1" || (process.platform === "linux" && Boolean(resolveAgentBrowserBinary({ env: process.env })));
 if (!REAL_BROWSER) console.log("skipping the Team Cloud sign-in check: it needs agent-browser and its Chrome on Linux (or OMB_TEAM_BROWSER_E2E=1)");
 
@@ -171,11 +181,6 @@ const scriptToolCalls = (calls: unknown[] | null) => {
   const file = join(team.home, "tool-calls.json");
   if (calls) writeFileSync(file, JSON.stringify(calls)); else rmSync(file, { force: true });
 };
-const COOKIE_SITE = "https://example.com/";
-const readCookies = [
-  { server: "browser", name: "agent_browser_open", input: { url: COOKIE_SITE } },
-  { server: "browser", name: "agent_browser_eval", input: { script: "'cookies:' + document.cookie" } },
-];
 async function browserTurn(token: string, threadId: string, text: string, calls: unknown[], room?: string): Promise<string> {
   scriptToolCalls(calls);
   const read = () => team.as(token, "GET", `/api/threads/${threadId}/messages?limit=200`);
@@ -188,10 +193,17 @@ async function browserTurn(token: string, threadId: string, text: string, calls:
     const idle = ((await team.as(token, "GET", "/api/bots")).body.bots as Array<{ id: string; busy?: boolean; activity?: string }>).every((entry) => !entry.busy && entry.activity !== "working");
     return idle && after.length >= before + 2;
   }, { timeout: 120_000, interval: 250 }).toBe(true);
-  return JSON.stringify(after.slice(before));
+  return JSON.stringify((after.slice(before) as Array<{ tool?: { name: string; output?: string } }>).filter((line) => line.tool).map(({ tool }) => [tool!.name, tool!.output]));
 }
 
 it.skipIf(!REAL_BROWSER)("keeps one member's sign-in out of another member's chat and the group chat, and back in her own", async () => {
+  writeFileSync(join(team.home, "start-preview"), "");
+  await browserTurn(owner, bot.mainThreadId, "Start the team preview.", []);
+  const url = readFileSync(join(team.home, "preview.url"), "utf8");
+  const readCookies = [
+    { server: "browser", name: "agent_browser_open", input: { url } },
+    { server: "browser", name: "agent_browser_eval", input: { script: "'cookies:' + document.cookie" } },
+  ];
   const signIn = [readCookies[0], { server: "browser", name: "agent_browser_eval", input: { script: "document.cookie = 'omb_member=ada; max-age=86400; path=/'; 'cookies:' + document.cookie" } }];
   expect(await browserTurn(ada, adaThread, "Sign in to the test site.", signIn)).toContain("omb_member=ada");
   const cleoSees = await browserTurn(cleo, cleoThread, "What does the test site show you?", readCookies);
@@ -207,3 +219,22 @@ it.skipIf(!REAL_BROWSER)("keeps one member's sign-in out of another member's cha
   expect(kept.suffixes.filter((suffix) => suffix.startsWith("--member-"))).toHaveLength(2);
   scriptToolCalls(null);
 }, hostTimeout(600_000));
+
+it.skipIf(!REAL_BROWSER || process.platform === "win32")("starts and closes a member browser and reads its daemon PID and stream under a long home", async () => {
+  const home = join(team.home, "a-disposable-home-longer-than-the-agent-browser-unix-socket-limit".repeat(2));
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  const binary = resolveAgentBrowserBinary({ env: process.env })!;
+  const session = `bot-${bot.id}${audienceBrowserSuffix("member:fixture")}`;
+  const env = browserRuntimeEnv({ HOME: home, USERPROFILE: home, XDG_RUNTIME_DIR: undefined, AGENT_BROWSER_SESSION: session, AGENT_BROWSER_HEADLESS: "1" });
+  const pid = browserDaemonFile(env, ".pid"), stream = browserDaemonFile(env, ".stream");
+  try {
+    expect(await startBrowserSession(binary, env)).toBe(true);
+    expect(Number(readFileSync(pid, "utf8"))).toBeGreaterThan(0);
+    const port = Number(readFileSync(stream, "utf8").trim());
+    expect(agentBrowserStreamPorts(env)).toContain(port);
+  } finally {
+    expect(await closeBrowserSession(binary, env)).toBe(true);
+  }
+  expect(existsSync(pid)).toBe(false);
+  expect(existsSync(stream)).toBe(false);
+}, hostTimeout(90_000));

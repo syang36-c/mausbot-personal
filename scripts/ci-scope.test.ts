@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import ts from "@typescript/typescript6";
 import {
   ALL_OS, AREA_CHECKS, ciOutputs, FULL_LANE_EVENTS, FULL_SCOPE, laneOf, LINUX_OS, MAIN_SCOPE, moveLinuxIntoStatic, QUEUED_SCOPE, SELECTABLE_JOBS,
   selectCiScope,
@@ -552,7 +553,30 @@ function importClosure(entries: string[]) {
   return [...seen].map((file) => relative(ROOT, file).split("\\").join("/"));
 }
 
+function mentionsTranslations(file: string, text: string): boolean {
+  // A browser extension's _locales folder and the English catalog don't depend on translations.
+  const mentions = [...text.matchAll(/(?<!_)locales/g)].filter((match) => !/^locales\W{1,6}en\.json/.test(text.slice(match.index, match.index + 24)));
+  if (!mentions.length) return false;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+  const offsets = new Set(mentions.map((match) => match.index));
+  function visit(node: ts.Node): void {
+    if (ts.isRegularExpressionLiteral(node)) {
+      for (const offset of offsets) if (node.getStart(source) <= offset && offset < node.end) offsets.delete(offset);
+    } else {
+      ts.forEachChild(node, visit);
+    }
+  }
+  visit(source);
+  return offsets.size > 0;
+}
+
 describe("the repository's import graph", () => {
+  it("distinguishes a locale path filter from an imported translation", () => {
+    const filter = String.raw`const excluded = /^src\/locales\//;`;
+    expect(mentionsTranslations("filter.ts", filter)).toBe(false);
+    expect(mentionsTranslations("reader.ts", filter + '\nimport de from "../src/locales/de.json";')).toBe(true);
+  });
+
   it("lists every renderer file the server, Electron, the companion, evals, the workers or the macOS frame smoke load", () => {
     const frameSmoke = readFileSync(join(ROOT, "scripts/smoke-app-frames.mjs"), "utf8");
     expect(frameSmoke).toContain('resolveDir: join(ROOT, "src/components/app")');
@@ -572,12 +596,7 @@ describe("the repository's import graph", () => {
       .flatMap((directory) => codeFiles(join(ROOT, directory)))
       // The selection names the catalogs without reading them.
       .filter((file) => !/[/\\]ci-scope\.(?:mjs|test\.ts)$/.test(file));
-    const mentionsTranslations = (file: string) => {
-      const text = readFileSync(file, "utf8");
-      // A browser extension's own _locales folder is not one of ours.
-      return [...text.matchAll(/(?<!_)locales/g)].some((match) => !/^locales\W{1,6}en\.json/.test(text.slice(match.index, match.index + 24)));
-    };
-    const readers = new Set(files.filter(mentionsTranslations));
+    const readers = new Set(files.filter((file) => mentionsTranslations(file, readFileSync(file, "utf8"))));
     const affected = files
       .filter((file) => /\.test\.[cm]?[jt]s$/.test(file))
       .filter((file) => importClosure([file]).some((loaded) => /^src\/locales\/(?!en\.json$)/.test(loaded) || readers.has(join(ROOT, loaded))))

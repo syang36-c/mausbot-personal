@@ -67,7 +67,7 @@ export function AgySwarmView({ agentId, onClose }: { agentId: string; onClose: (
           <h2 dir="auto" className="min-w-0 truncate text-[16px] font-semibold leading-6">{model?.title ?? "蜂群"}</h2>
           <div className="flex shrink-0 items-center gap-2">
             {model && !model.finished && (
-              <span className="flex items-center gap-1.5 text-[12.5px] text-ink-secondary">
+              <span className="flex items-center gap-1.5 text-[13px] text-ink-secondary">
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />实时
               </span>
             )}
@@ -90,7 +90,7 @@ export function AgySwarmView({ agentId, onClose }: { agentId: string; onClose: (
       </div>
 
       {error && (
-        <div role="alert" className="mx-auto mt-3 flex w-full max-w-[760px] items-center gap-1.5 rounded-lg bg-danger/10 px-3 py-2 text-[12.5px] text-danger">
+        <div role="alert" className="mx-auto mt-3 flex w-full max-w-[760px] items-center gap-1.5 rounded-lg bg-danger/10 px-3 py-2 text-[13px] text-danger">
           <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate">{error}</span>
         </div>
@@ -221,7 +221,7 @@ export function SwarmOverview({ model }: { model: SwarmModel }) {
                 {doneWs.map((w) => (
                   <li key={w.id} className="flex items-center gap-2.5">
                     <TaskMark state="done" />
-                    <b dir="auto" className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{clipWords(w.title, 14)}</b>
+                    <b dir="auto" className="min-w-0 flex-1 truncate text-[14px] font-medium">{clipWords(w.title, 14)}</b>
                     <OwnerChips owners={w.owners} model={model} />
                   </li>
                 ))}
@@ -257,7 +257,7 @@ export function SwarmOverview({ model }: { model: SwarmModel }) {
                     return (
                       <li key={w.id} className="flex items-center gap-2.5">
                         <TaskMark state={st} />
-                        <span dir="auto" className="min-w-0 flex-1 truncate text-[13.5px]">
+                        <span dir="auto" className="min-w-0 flex-1 truncate text-[14px]">
                           {clipWords(w.title, 14)}
                           {waiting && <span className="ms-2 text-[12px] text-warning">等待 @{waiting}</span>}
                         </span>
@@ -311,7 +311,7 @@ export function SwarmOverview({ model }: { model: SwarmModel }) {
 
 function CrewButton({ label, pressed, onClick, title, children }: { label: string; pressed: boolean; onClick: () => void; title: string; children: React.ReactNode }) {
   return (
-    <button type="button" aria-pressed={pressed} onClick={onClick} title={title} className="flex w-[68px] flex-col items-center gap-1 rounded-xl text-[12.5px] text-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+    <button type="button" aria-pressed={pressed} onClick={onClick} title={title} className="flex w-[68px] flex-col items-center gap-1 rounded-xl text-[13px] text-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
       {children}
       <span className={cn("w-full truncate text-center", pressed && "text-ink")}>{label}</span>
     </button>
@@ -323,7 +323,7 @@ function SearchField({ value, onChange, placeholder, children }: { value: string
     <div className="flex items-center gap-2">
       <label className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-xl bg-ink/[0.045] px-4 text-ink-tertiary">
         <Search size={16} aria-hidden="true" className="shrink-0" />
-        <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="min-w-0 flex-1 bg-transparent text-[14.5px] text-ink placeholder:text-ink-tertiary focus:outline-none" />
+        <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="min-w-0 flex-1 bg-transparent text-[15px] text-ink placeholder:text-ink-tertiary focus:outline-none" />
       </label>
       {children}
     </div>
@@ -347,7 +347,7 @@ function BoardPost({ m, model }: { m: AgySwarmMessage; model: SwarmModel }) {
       <SwarmBeeTile name={key} size={44} beeSize={28} landed />
       <div className="min-w-0">
         <header className="flex items-baseline justify-between gap-3">
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[14.5px]">
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[15px]">
             <b className="font-semibold">@{m.agent}</b>
             {(targets.length > 0 || m.all) && (
               <span className="flex min-w-0 items-baseline gap-1.5 text-ink-tertiary">
@@ -356,9 +356,9 @@ function BoardPost({ m, model }: { m: AgySwarmMessage; model: SwarmModel }) {
               </span>
             )}
           </span>
-          <time title={m.time} className="shrink-0 font-mono text-[12.5px] tabular-nums text-ink-tertiary">#{m.seq} · {formatSwarmClock(ms)}</time>
+          <time title={m.time} className="shrink-0 font-mono text-[13px] tabular-nums text-ink-tertiary">#{m.seq} · {formatSwarmClock(ms)}</time>
         </header>
-        <div ref={body} className={cn("relative mt-1 text-[14.5px] leading-6", !open && "max-h-[168px] overflow-hidden", !open && overflows && "[mask-image:linear-gradient(to_bottom,black_70%,transparent)]")}>
+        <div ref={body} className={cn("relative mt-1 text-[15px] leading-6", !open && "max-h-[168px] overflow-hidden", !open && overflows && "[mask-image:linear-gradient(to_bottom,black_70%,transparent)]")}>
           <ChatMarkdown text={text} />
         </div>
         {(overflows || open) && (
@@ -394,7 +394,7 @@ export function SwarmBoard({ swarm, model }: { swarm: AgySwarmSnapshot; model: S
             {names.map((n) => {
               const on = only.has(n);
               return (
-                <button key={n} type="button" aria-pressed={on} onClick={() => setOnly((s) => { const next = new Set(s); if (on) next.delete(n); else next.add(n); return next; })} className={cn("flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12.5px]", on ? "border-ink/60 text-ink" : "border-hairline text-ink-secondary")}>
+                <button key={n} type="button" aria-pressed={on} onClick={() => setOnly((s) => { const next = new Set(s); if (on) next.delete(n); else next.add(n); return next; })} className={cn("flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[13px]", on ? "border-ink/60 text-ink" : "border-hairline text-ink-secondary")}>
                   @{n}
                 </button>
               );
@@ -403,9 +403,9 @@ export function SwarmBoard({ swarm, model }: { swarm: AgySwarmSnapshot; model: S
         )}
       </div>
       {swarm.events.length > swarm.messages.length && !needle && !only.size && (
-        <p className="py-3 text-center text-[12.5px] text-ink-tertiary">更早的 {swarm.events.length - swarm.messages.length} 条动态未显示</p>
+        <p className="py-3 text-center text-[13px] text-ink-tertiary">更早的 {swarm.events.length - swarm.messages.length} 条动态未显示</p>
       )}
-      {visible.length === 0 ? <p className="py-10 text-center text-[13.5px] text-ink-tertiary">暂无动态</p> : visible.map((m) => <BoardPost key={m.seq} m={m} model={model} />)}
+      {visible.length === 0 ? <p className="py-10 text-center text-[14px] text-ink-tertiary">暂无动态</p> : visible.map((m) => <BoardPost key={m.seq} m={m} model={model} />)}
       <div ref={end} />
     </div>
   );
@@ -428,9 +428,9 @@ function MemberRow({ x, model }: { x: SwarmMemberView; model: SwarmModel }) {
         <header className="flex items-baseline justify-between gap-3">
           <span className="flex min-w-0 items-baseline gap-2">
             <b className="shrink-0 text-[15px] font-semibold">@{coord ? "coordinator" : x.key}</b>
-            {tag && <span dir="auto" className={cn("truncate text-[13.5px]", st === "working" ? "text-accent-text" : st === "waiting_on" ? "text-warning" : "text-ink-secondary")}>{tag}</span>}
+            {tag && <span dir="auto" className={cn("truncate text-[14px]", st === "working" ? "text-accent-text" : st === "waiting_on" ? "text-warning" : "text-ink-secondary")}>{tag}</span>}
           </span>
-          {meta && <span className="shrink-0 font-mono text-[12.5px] text-ink-tertiary">{meta}</span>}
+          {meta && <span className="shrink-0 font-mono text-[13px] text-ink-tertiary">{meta}</span>}
         </header>
         {!coord && !x.killed && st !== "parked" && x.title && <div dir="auto" className="truncate text-[13px] text-ink-secondary">{x.title}</div>}
         {x.now && <p dir="auto" className="mt-1 line-clamp-2 text-[14px] leading-5 text-ink-secondary">{x.now}</p>}
@@ -449,7 +449,7 @@ export function SwarmMembers({ model }: { model: SwarmModel }) {
     const shown = list.filter(match);
     return shown.length ? (
       <section className="border-t border-hairline pt-4">
-        <h3 className="flex items-baseline gap-2 text-[12.5px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">{label}<em className="not-italic tabular-nums text-ink-tertiary">{shown.length}</em></h3>
+        <h3 className="flex items-baseline gap-2 text-[13px] font-semibold uppercase tracking-[0.04em] text-ink-secondary">{label}<em className="not-italic tabular-nums text-ink-tertiary">{shown.length}</em></h3>
         <div className="divide-y divide-hairline/60">{shown.map((x) => <MemberRow key={x.key} x={x} model={model} />)}</div>
       </section>
     ) : null;

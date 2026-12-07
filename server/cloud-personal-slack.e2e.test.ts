@@ -22,9 +22,9 @@ const dir = process.env.FAKE_CLAUDE_FIXTURE_DIR;
 process.env.FAKE_CLAUDE_DUMP = dir + "/dump.json";
 process.env.FAKE_CLAUDE_TOOL_CALLS_FILE = dir + "/tool-calls.json";
 process.env.FAKE_CLAUDE_RELEASE = dir + "/release";
-process.env.FAKE_CLAUDE_MARKER_REPLIES = dir + "/markers.json";`;
+process.env.FAKE_CLAUDE_MARKER_REPLIES = dir + "/markers.json";
+process.env.FAKE_CLAUDE_MARKERS_LATEST = "1";`;
 const HOLD = { name: "Bash", input: { command: "gh run watch 42" }, hold: true };
-/** A turn's prompt can carry earlier lines of its conversation, and the engine answers the first marker it finds: later asks first. */
 const ANSWERS: Record<string, string> = {
   "And the week after?": "The week after is **quiet**.",
   "Then the invoices?": "The invoices follow.",

@@ -5,7 +5,7 @@
 // does (not macOS, not CI's Ubuntu 24.04): there the read-only folder is checked here too, elsewhere in
 // server/host/team-box-scope.test.ts and server/bot-box/plan.test.ts.
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -17,17 +17,18 @@ import { stagedWorkspaceData, stageWorkspaceBackup } from "./workspace-backup.ts
 
 const posix = process.platform !== "win32";
 const boxed = posix && detectBox({ env: { ...process.env, OMB_CLOUD_ROLE: "team" } }).box === "bwrap";
+const rootAfterTurn = boxed ? ["payroll", "templates", "handbook.md"] : ["payroll", "handbook.md"];
 const TOKEN = `ops_fake-team-files-${randomBytes(8).toString("hex")}`;
 const PASSWORD = "correct horse battery staple";
 const OLIVE = { email: "olive@acme.test", role: "owner" as const };
 const MIRA = { email: "mira@acme.test", role: "member" as const };
 const BEN = { email: "ben@acme.test", role: "member" as const };
 const SHELL = `import { readFileSync as readToolCalls } from "node:fs";
-process.env.FAKE_CLAUDE_DUMP = process.env.FAKE_CLAUDE_FIXTURE_DIR + "/dump.json";
-process.env.FAKE_CLAUDE_SHELL_LOG = process.env.FAKE_CLAUDE_FIXTURE_DIR + "/shell.jsonl";
+process.env.FAKE_CLAUDE_DUMP = process.cwd() + "/dump.json";
+process.env.FAKE_CLAUDE_SHELL_LOG = process.cwd() + "/shell.jsonl";
 process.env.FAKE_CLAUDE_RUN_BASH = "1";
 process.env.FAKE_CLAUDE_EXIT_AFTER_TURN = "1";
-try { process.env.FAKE_CLAUDE_TOOL_CALLS = readToolCalls(process.env.FAKE_CLAUDE_FIXTURE_DIR + "/tool-calls.json", "utf8"); } catch {}`;
+try { process.env.FAKE_CLAUDE_TOOL_CALLS = readToolCalls(process.cwd() + "/tool-calls.json", "utf8"); } catch {}`;
 
 let fx: CloudSendFixture, team: CloudTeamFixture;
 let olive = "", mira = "", ben = "";
@@ -37,21 +38,23 @@ let dataDir = "", folder = "";
 const messages = async (token: string, threadId: string) => (await team.as(token, "GET", `/api/threads/${threadId}/messages?limit=200`)).body.messages as Array<{ role: string }>;
 const idle = async (token: string) => ((await team.as(token, "GET", "/api/bots")).body.bots as Array<{ activity?: string; busy?: boolean }>)
   .every((entry) => entry.activity !== "working" && !entry.busy);
-const shellOutput = (command: string) => existsSync(join(team.home, "shell.jsonl"))
-  ? readFileSync(join(team.home, "shell.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { command: string; output: string }).filter((entry) => entry.command === command).at(-1)?.output ?? "" : "";
+const shellOutput = (dir: string, command: string) => existsSync(join(dir, "shell.jsonl"))
+  ? readFileSync(join(dir, "shell.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { command: string; output: string }).filter((entry) => entry.command === command).at(-1)?.output ?? "" : "";
 async function turn(token: string, botId: string, threadId: string, command: string): Promise<{ systemPrompt: string; output: string }> {
-  rmSync(join(team.home, "dump.json"), { force: true });
-  writeFileSync(join(team.home, "tool-calls.json"), JSON.stringify([{ name: "Bash", input: { command } }]));
+  const dir = join(dataDir, "task-workspaces", botId, threadId);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  rmSync(join(dir, "dump.json"), { force: true });
+  writeFileSync(join(dir, "tool-calls.json"), JSON.stringify([{ name: "Bash", input: { command } }]));
   try {
     const before = (await messages(token, threadId)).length;
     const sent = await team.as(token, "POST", `/api/bots/${botId}/messages`, { text: "Do it.", threadId });
     expect(sent.status, JSON.stringify(sent.body)).toBe(202);
-    await expect.poll(async () => await idle(token) && (await messages(token, threadId)).length >= before + 2 && existsSync(join(team.home, "dump.json")),
+    await expect.poll(async () => await idle(token) && (await messages(token, threadId)).length >= before + 2 && existsSync(join(dir, "dump.json")),
       { timeout: 60_000, interval: 100 }).toBe(true);
   } finally {
-    rmSync(join(team.home, "tool-calls.json"), { force: true });
+    rmSync(join(dir, "tool-calls.json"), { force: true });
   }
-  return { systemPrompt: (JSON.parse(readFileSync(join(team.home, "dump.json"), "utf8")) as { systemPrompt?: string }).systemPrompt ?? "", output: shellOutput(command) };
+  return { systemPrompt: (JSON.parse(readFileSync(join(dir, "dump.json"), "utf8")) as { systemPrompt?: string }).systemPrompt ?? "", output: shellOutput(dir, command) };
 }
 const newThread = async (token: string, botId: string) => {
   const created = await team.as(token, "POST", `/api/bots/${botId}/tasks`, { title: "Chat" });
@@ -68,7 +71,7 @@ const upload = (token: string, path: string, name: string, text: string) =>
 
 beforeAll(async () => {
   if (!posix) return;
-  fx = await launchCloudSendFixture({ onePasswordToken: TOKEN, team: { id: "team-acme-files", name: "Acme", engine: SHELL }, cloudEngine: SHELL });
+  fx = await launchCloudSendFixture({ onePasswordToken: TOKEN, env: { OMB_BOT_BOX: boxed ? "1" : "0" }, team: { id: "team-acme-files", name: "Acme", engine: SHELL }, cloudEngine: SHELL });
   team = fx.team!;
   dataDir = join(team.home, ".openmausbot");
   olive = (await team.pair(OLIVE)).token!;
@@ -124,7 +127,7 @@ it.runIf(posix)("Payroll writes a record from Mira's private chat, and the page 
   expect(record).toMatchObject({ kind: "file", canDelete: false, last: { action: "added", bot: "Payroll" } });
   expect(record.last?.person).toMatch(/mira/i);
   // The conversation itself never goes there.
-  expect((await list(olive, "")).entries.map((entry) => entry.name).sort()).toEqual(["handbook.md", "payroll"]);
+  expect((await list(olive, "")).entries.map((entry) => entry.name)).toEqual(rootAfterTurn);
 }, hostTimeout(120_000));
 
 it.runIf(posix)("a bot nobody let edit is told the folder is read-only for it", async () => {
@@ -148,7 +151,7 @@ it.runIf(posix)("a member deletes only what they uploaded; an admin deletes anyt
   expect((await list(olive)).entries.find((entry) => entry.name === "handbook.md")?.canDelete).toBe(true);
   expect((await upload(mira, "", "old.md", "old")).status).toBe(201);
   expect((await team.as(olive, "POST", "/api/team-files/delete", { path: "old.md" })).status).toBe(200);
-  expect((await list(mira)).entries.map((entry) => entry.name)).toEqual(["payroll", "handbook.md"]);
+  expect((await list(mira)).entries.map((entry) => entry.name)).toEqual(rootAfterTurn);
 }, hostTimeout(60_000));
 
 it.runIf(posix)("the Owner's export carries the team's files and who changed them", async () => {
@@ -174,7 +177,7 @@ it.runIf(posix)("Mira leaving takes nothing of team files: what she wrote stays 
   const left = await team.signed("POST", "/api/cloud/team/member-left", { email: MIRA.email });
   expect(left.status, JSON.stringify(left.body)).toBe(200);
   const listed = await list(olive);
-  expect(listed.entries.map((entry) => entry.name)).toEqual(["payroll", "handbook.md"]);
+  expect(listed.entries.map((entry) => entry.name)).toEqual(rootAfterTurn);
   expect((await list(olive, "payroll")).entries.map((entry) => entry.name)).toEqual(["nov.csv"]);
 }, hostTimeout(60_000));
 

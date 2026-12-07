@@ -7860,6 +7860,7 @@
   "imageGen.complexity.low": "낮음",
   "imageGen.complexity.medium": "보통",
   "imageGen.complexity.high": "높음",
+  "activity.tool.team.externalAgents": "외부 에이전트",
   "activity.tool.team.editImage": "이미지 편집",
   "voice.deepseek.sharedKey": "DeepSeek은 이 설치에 이미 있는 DeepSeek 키를 써요.",
   "voice.deepseek.description": "답장과 음성 메시지를 DeepSeek의 Stella 또는 Tide 목소리로 읽어 줘요. DeepSeek을 고르면 받아쓰기와 번갈아 말하기도 DeepSeek 음성 인식으로 들어요. 녹음 한 번에 약 2분까지예요. DeepSeek API 키를 쓰고 요금은 DeepSeek에서 청구돼요.",

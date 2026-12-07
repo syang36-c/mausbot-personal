@@ -1827,6 +1827,90 @@
           "action"
         ]
       }
+    },
+    {
+      "name": "external_agents",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "read",
+              "send",
+              "keys",
+              "interrupt",
+              "spawn",
+              "close",
+              "prune",
+              "label"
+            ]
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "machine": {
+            "type": "string",
+            "enum": [
+              "wsl",
+              "win32"
+            ]
+          },
+          "active_only": {
+            "type": "boolean"
+          },
+          "lines": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          },
+          "submit": {
+            "type": "boolean"
+          },
+          "force": {
+            "type": "boolean"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "program": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex",
+              "agy",
+              "shell"
+            ]
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "space": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "keep": {
+            "type": "boolean"
+          },
+          "watch": {
+            "type": "boolean"
+          },
+          "done_when": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
     }
   ],
   "browser": [

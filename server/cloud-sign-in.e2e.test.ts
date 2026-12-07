@@ -13,6 +13,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { CLOUD_HEALTH_PATH, cloudPairingSignature, cloudRequestSignature } from "./cloud-home.ts";
 import { removeTempDir, waitForExit } from "./testing/cleanup.ts";
 import { hostTimeout } from "./testing/host-timeout.ts";
+import { fixtureEnginePath } from "./testing/disabled-fleet.ts";
 import { freePortBlock } from "./testing/ports.ts";
 
 const SERVER_DIR = fileURLToPath(new URL("./", import.meta.url));
@@ -91,7 +92,7 @@ async function sleepsWithin(ms: number) {
 
 beforeAll(async () => {
   home = mkdtempSync(join(tmpdir(), "omb-cloud-sign-in-"));
-  const cli = join(home, "fixture-claude.mjs");
+  const cli = fixtureEnginePath(home, "fixture-claude.mjs");
   // Claude signed out: `auth login` shows its link and waits for the pasted code; anything else is the synthetic engine.
   writeFileSync(cli, `#!/usr/bin/env node
 const args = process.argv.slice(2).join(" ");
@@ -130,8 +131,7 @@ it("keeps the home awake while a Claude sign-in is open, counts it with no secre
   const pasted = await as("POST", "/api/instances/claude/auth/complete", { flowId, code: PASTED });
   expect(pasted.status).toBeGreaterThanOrEqual(400);
   expect(pasted.body).toMatchObject({ reason: "wrong_code" });
-  await sleep(500);
-  expect((await askToSleep()).body.busy).toEqual(["maintenance"]);
+  await expect.poll(async () => (await askToSleep()).body.busy, { timeout: 10_000, interval: 250 }).toEqual(["maintenance"]);
 
   const health = await admin("GET", `${CLOUD_HEALTH_PATH}?after=0`);
   expect(health.status).toBe(200);

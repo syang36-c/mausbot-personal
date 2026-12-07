@@ -9,6 +9,7 @@ const mock = new URL('./group-local-vm-mock.mjs', import.meta.url).href;
 const profilesMock = new URL('./group-local-vm-profiles-mock.mjs', import.meta.url).href;
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier.endsWith('/container-exec.ts')) return { url: new URL('./group-local-vm-exec-mock.mjs', import.meta.url).href, shortCircuit: true };
     if (specifier.endsWith('/container-computer.ts')) return { url: mock, shortCircuit: true };
     if (specifier.endsWith('/local-vm-profiles.ts')) return { url: profilesMock, shortCircuit: true };
     return nextResolve(specifier, context);
@@ -55,10 +56,6 @@ registerHooks({
         if (!read().frames) return actualFrame(...args);
         writeFileSync(file + '.frame', '1');
         return { png: 'iVBORw0KGgo=', format: 'png' };
-      }
-      export async function containerExec(target, command) {
-        writeFileSync(file + '.exec', JSON.stringify({ target, command }));
-        return read().execResult ?? { exitCode: 0, stdout: 'fixture command completed', stderr: '', timedOut: false };
       }
       export async function containerComputerExists(_runtime, target) {
         const state = read();

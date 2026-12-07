@@ -9767,6 +9767,7 @@
   "activity.tool.team.closeThread": "ปิดเธรด",
   "activity.tool.team.renameThread": "เปลี่ยนชื่อเธรด",
   "activity.tool.team.setMainThread": "ตั้งเธรดหลัก",
+  "activity.tool.team.externalAgents": "เอเจนต์ภายนอก",
   "activity.tool.team.chatFolders": "โฟลเดอร์แชต",
   "activity.tool.team.coordinateBots": "ประสานงานบอท",
   "activity.tool.team.createBot": "สร้างบอท",

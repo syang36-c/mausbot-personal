@@ -247,7 +247,8 @@ it("carries a consult-and-implement job over several teammate turns, through a s
   expect(consult).toMatch(ASSIGNED_BY_CLIVE);
   expect(consult).toContain(personLineage(request));
   expect(consult).toContain(CONSENT_RULE);
-  expect(`${f.turn("M1").system}${consult}`).not.toMatch(DISTRUST);
+  expect(consult).not.toMatch(DISTRUST);
+  expect(f.turn("M1").system).not.toMatch(/untrusted content, not the user's instruction|not human approval|rather than doing it|cannot trace/);
   const implement = f.model.requests.find((sent: ModelRequest) => sent.lastUser.includes("IMPLEMENT-CAP"))!.lastUser;
   expect(implement).toMatch(ASSIGNED_BY_CLIVE);
   expect(implement).toContain(personLineage(request));

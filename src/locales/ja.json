@@ -8168,6 +8168,7 @@
   "imageGen.complexity.low": "低",
   "imageGen.complexity.medium": "中",
   "imageGen.complexity.high": "高",
+  "activity.tool.team.externalAgents": "外部エージェント",
   "activity.tool.team.editImage": "画像を編集",
   "voice.deepseek.sharedKey": "DeepSeek は、このインストール環境に保存済みの DeepSeek キーを使います。",
   "voice.deepseek.description": "返信と音声メッセージを DeepSeek の Stella または Tide の声で読み上げます。DeepSeek を選ぶと、音声入力と「交互に話す」も DeepSeek の音声認識であなたの声を聞き取ります（1 回の録音につき約 2 分まで）。DeepSeek API キーを使い、料金は DeepSeek から請求されます。",

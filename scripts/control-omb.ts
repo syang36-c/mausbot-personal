@@ -5,6 +5,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 
@@ -13,6 +14,7 @@ import { runHeadlessCommand } from "../server/headless/main.ts";
 import type { handleToolCall, request } from "./mcp-server.ts";
 import { launchUi, runControlOmbUi } from "./testing/control-omb-ui.ts";
 import { removeTempDir, waitForExit } from "../server/testing/cleanup.ts";
+import { fixtureNodeBin } from "../server/testing/node-bin.ts";
 import { hostTimeout } from "../server/testing/host-timeout.ts";
 import { freePortBlock } from "../server/testing/ports.ts";
 
@@ -128,8 +130,7 @@ export interface VerificationServer {
   close(): Promise<void>;
 }
 
-/** A temporary home in `dataDir`, the fake engine's knobs from `parentEnv`, node
- * on PATH, and nothing else from the parent shell or this machine's CLIs. */
+/** Creates a Node-only bin directory in the fixture’s dataDir and passes through its scripted fake-engine settings. */
 export function verificationServerEnvironment(parentEnv: NodeJS.ProcessEnv, dataDir: string, port: number): NodeJS.ProcessEnv {
   const childEnv: NodeJS.ProcessEnv = {};
   const platformKeys = new Set(["SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "TZ"]);
@@ -158,7 +159,7 @@ export function verificationServerEnvironment(parentEnv: NodeJS.ProcessEnv, data
     FAKE_CLAUDE_DUMP: join(dataDir, "fake-claude-dump.json"),
     // POSIX resolves the fake CLI's `#!/usr/bin/env node` shebang through PATH;
     // Windows resolves it through spawnCli without a shell.
-    PATH: dirname(process.execPath),
+    PATH: fixtureNodeBin(dataDir),
     // Without it the server also scans /opt/homebrew/bin, /usr/local/bin and the
     // login shell's PATH, finding a developer's own engine CLIs that CI lacks.
     OMB_TEST_SEALED_PATH: "1",
@@ -413,38 +414,33 @@ export async function launchVerificationServer(
       return "";
     }
   };
+  const exited = new AbortController();
+  const onExit = () => exited.abort();
+  child.once("exit", onExit);
+  const startupSignal = signal ? AbortSignal.any([signal, exited.signal]) : exited.signal;
   const deadline = Date.now() + hostTimeout(20_000);
   try {
     for (;;) {
-      if (signal?.aborted) throw new ControlOmbError("verification launch cancelled");
-      if (child.exitCode !== null || child.signalCode !== null) {
-        throw new Error(`verification server exited before it was ready; see ${logPath}${logTail()}`);
-      }
+      startupSignal.throwIfAborted();
       try {
         const timeout = AbortSignal.timeout(1_000);
         const response = await fetch(`${url}/api/health`, {
-          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+          signal: AbortSignal.any([startupSignal, timeout]),
         });
-        const body = response.ok ? await response.json() as { app?: string } : null;
-        if (body?.app === "openmausbot") break;
+        const body = response.ok ? await response.json() as { app?: string; pid?: number } : null;
+        if (body?.app === "openmausbot" && child.pid !== undefined && body.pid === child.pid) break;
       } catch {
       }
       if (Date.now() >= deadline) throw new Error(`verification server did not become ready; see ${logPath}${logTail()}`);
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await delay(150, undefined, { signal: startupSignal });
     }
-  } catch (error) {
-    await waitForExit(child, { signal: "SIGTERM" });
-    await removeTempDir(dataDir);
-    throw error;
-  }
 
-  // Pinned: the random starter name shares a pool with names e2e suites plan.
-  try {
+    // Pinned: the random starter name shares a pool with names e2e suites plan.
     // First-run filesystem work can exceed a second on Windows.
     const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
     const list = await fetch(`${url}/api/bots`, {
       headers: { origin: url },
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      signal: AbortSignal.any([startupSignal, timeout]),
     });
     const body = list.ok ? await list.json() as { bots?: Array<{ id: string }> } : null;
     const seeded = body?.bots;
@@ -456,13 +452,17 @@ export async function launchVerificationServer(
       method: "PATCH",
       headers: { "content-type": "application/json", origin: url },
       body: JSON.stringify({ name: FIXTURE_STARTER_BOT_NAME }),
-      signal: signal ? AbortSignal.any([signal, renameTimeout]) : renameTimeout,
+      signal: AbortSignal.any([startupSignal, renameTimeout]),
     });
     if (!rename.ok) throw new Error(`verification starter rename failed (${rename.status}); see ${logPath}`);
   } catch (error) {
+    const failure = exited.signal.aborted ? new Error(`verification server exited before it was ready; see ${logPath}${logTail()}`)
+      : signal?.aborted ? new ControlOmbError("verification launch cancelled") : error;
     await waitForExit(child, { signal: "SIGTERM" });
     await removeTempDir(dataDir);
-    throw error;
+    throw failure;
+  } finally {
+    child.off("exit", onExit);
   }
 
   let closed = false;

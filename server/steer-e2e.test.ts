@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { summarize } from "./notify.ts";
 import { splitLaunchNote } from "./testing/launch-note.ts";
 import { withoutTurnClock } from "./testing/turn-clock-text.ts";
 import { workerPort } from "./testing/worker-port.ts";
@@ -224,9 +225,10 @@ posixOnly("mid-turn steering e2e", () => {
     expect(queued.body).toMatchObject({ ok: true, queued: true, queueId: expect.any(String) });
     expect(queued.body.steered).toBeUndefined();
 
+    const isQueuedReply = (m: any) => m.role === "bot" && m.kind === "text" && withoutTurnClock(m.text) === "reply to: a new task for later";
     await waitFor(async () => {
       const bot = await getBot(created.id);
-      return !bot.busy && bot.messages.some((m: any) => m.role === "bot" && m.kind === "text" && withoutTurnClock(m.text).startsWith("reply to: a new task for later"));
+      return !bot.busy && bot.messages.some(isQueuedReply);
     }, "the queued message to run after the first turn");
     const bot = await getBot(created.id);
     expect(bot.messages.find((m: any) => m.role === "user" && m.text === "a new task for later").steered).toBeUndefined();
@@ -237,7 +239,7 @@ posixOnly("mid-turn steering e2e", () => {
     await waitFor(async () => ((await api("GET", "/api/notifications")).body.notifications ?? []).some((n: any) => n.botId === created.id && n.kind === "done"), "the done notification");
     const dones = ((await api("GET", "/api/notifications")).body.notifications as any[]).filter((n) => n.botId === created.id && n.kind === "done");
     expect(dones).toHaveLength(1);
-    expect(dones[0].body).toContain("a new task for l");
+    expect(dones[0].body).toBe(summarize(bot.messages.find(isQueuedReply).text));
   }, 40_000);
 
   it("a message sent with followUp: restart during a Claude turn stops that turn and runs as the next one, never steered", async () => {

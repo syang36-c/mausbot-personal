@@ -7642,7 +7642,9 @@ describe("harness HTTP API", () => {
     const held = await delayedJsonBody("POST", `/api/bots/${bot.id}/${operation}`,
       operation === "tasks" ? { title: "Delayed task" } : { messageId: before.messages[0].id });
     try {
-      expect((await api("POST", `/api/bots/${bot.id}/messages`, { text: "keep running" })).status).toBe(202);
+      const text = `keep running in ${before.threadId}`;
+      expect((await api("POST", `/api/bots/${bot.id}/messages`, { text })).status).toBe(202);
+      await expect.poll(() => claudePrompts().some((line) => line.includes(text)), { timeout: 10_000 }).toBe(true);
       await expect.poll(async () => (await api("GET", "/api/bots?messages=0")).body.bots.find(
         (candidate: { id: string }) => candidate.id === bot.id,
       )?.busy).toBe(true);
@@ -7666,7 +7668,7 @@ describe("harness HTTP API", () => {
       expect(current.tasks.find((task: { threadId: string }) => task.threadId === before.threadId)?.busy).toBe(true);
       const running = (await api("GET", `/api/threads/${before.threadId}/messages`)).body;
       expect(running.activeLeafId).not.toBe(before.messages[0].id);
-      expect(running.messages.some((message: { text?: string }) => message.text === "keep running")).toBe(true);
+      expect(running.messages.some((message: { text?: string }) => message.text === text)).toBe(true);
     } finally {
       held.close();
       await api("POST", `/api/bots/${bot.id}/interrupt`, { threadId: before.threadId });
@@ -7691,7 +7693,9 @@ describe("harness HTTP API", () => {
       `/api/groups/${room.id}/tasks${method === "PATCH" ? `/${room.threadId}` : ""}`,
       { title: "Delayed task" });
     try {
-      expect((await api("POST", `/api/groups/${room.id}/messages`, { text: "keep running" })).status).toBe(202);
+      const text = `keep running in ${room.threadId}`;
+      expect((await api("POST", `/api/groups/${room.id}/messages`, { text })).status).toBe(202);
+      await expect.poll(() => claudePrompts().some((line) => line.includes(text)), { timeout: 10_000 }).toBe(true);
       await expect.poll(async () => (await api("GET", "/api/bots?messages=0")).body.groups.find(
         (candidate: { id: string }) => candidate.id === room.id,
       )?.working).toBe(true);

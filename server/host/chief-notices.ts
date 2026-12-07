@@ -1,5 +1,6 @@
 import { failedTurnTool } from "../../shared/failed-turn.ts";
 import { admit } from "../admission.ts";
+import { audienceWithin, roomFeeds } from "../bot-visibility.ts";
 import { engineMemory, memoryStopped } from "../engine-memory.ts";
 import { outOfProcesses } from "../process-shortage.ts";
 import {
@@ -178,7 +179,9 @@ export function createChiefNotices(deps: ChiefNoticeDeps) {
   /** A notice about this thread may go to `chief`: its asks are the Chief's person's, never another person's private chat. */
   function reachesChief(chief: BotRecord, bot: BotRecord, threadId: string): boolean {
     const routing = deps.routing;
-    if (deps.confined?.(threadId)) return false;
+    if (deps.confined?.(threadId) || !audienceWithin(chief.visibility, bot.visibility)) return false;
+    const room = store.groupByThread(threadId);
+    if (room && !roomFeeds([room.audienceFloor, ...room.memberIds.map((id) => store.bot(id)?.visibility)], chief.visibility)) return false;
     return routing ? routing.askedPerson(bot.id, threadId) === routing.personOf(chief) : deps.privateThread?.(threadId) !== true;
   }
 

@@ -312,7 +312,7 @@ function ActivityDisclosure({
         aria-controls={panelId}
         onClick={() => setToggled((prev) => !(prev ?? defaultOpen))}
         className={cn(
-          "group inline-flex h-7.5 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-start text-[12.5px] leading-4 transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none",
+          "group inline-flex h-7.5 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-start text-[13px] leading-4 transition-colors duration-[120ms] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transition-none",
           live
             ? "border-accent/25 bg-accent/[0.06] text-ink-secondary hover:bg-accent/[0.1]"
             : "border-hairline/70 bg-raised/45 text-ink-tertiary hover:bg-raised/80 hover:text-ink-secondary",
@@ -333,7 +333,7 @@ function ActivityDisclosure({
         <button
           type="button"
           onClick={onOpenSwarm}
-          className="inline-flex h-7.5 shrink-0 items-center rounded-full border border-hairline/70 px-2.5 text-[12.5px] leading-4 text-ink-secondary transition-colors hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className="inline-flex h-7.5 shrink-0 items-center rounded-full border border-hairline/70 px-2.5 text-[13px] leading-4 text-ink-secondary transition-colors hover:bg-raised hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
           打开蜂群
         </button>
@@ -363,7 +363,7 @@ function ActivityDisclosure({
               <span className="shrink-0 rounded bg-card px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary ring-1 ring-hairline/60">
                 {item.label}
               </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink-secondary underline-offset-2 group-hover/step:text-accent group-hover/step:underline">
+              <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-secondary underline-offset-2 group-hover/step:text-accent group-hover/step:underline">
                 {item.detail || "已完成"}
               </span>
             </button>
@@ -372,7 +372,7 @@ function ActivityDisclosure({
               <span className="shrink-0 rounded bg-card px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary ring-1 ring-hairline/60">
                 {item.label}
               </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink-tertiary">
+              <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-tertiary">
                 {item.detail || "已完成"}
               </span>
             </div>

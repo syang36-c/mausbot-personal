@@ -9,7 +9,7 @@ import { antigravityTokenPath } from "./drivers/antigravity-acp.ts";
 import { waitForExit } from "./testing/cleanup.ts";
 
 const codex = { instanceId: "codex", model: "gpt-fake-default" };
-const antigravity = { instanceId: "antigravity", model: "gemini-3.8-flash" };
+const antigravity = { instanceId: "fixture-antigravity", model: "gemini-3.8-flash" };
 
 it("a sign-in Google cannot confirm for a moment is not a sign-out", async () => {
   const fixture = await launchVerificationServer();
@@ -53,7 +53,7 @@ it("a sign-in Google cannot confirm for a moment is not a sign-out", async () =>
     writeFileSync(token, "{}", { mode: 0o600 });
     const configPath = join(dataDir, "config.json");
     const config = JSON.parse(readFileSync(configPath, "utf8"));
-    config.instances.antigravity = {
+    config.instances[antigravity.instanceId] = {
       driver: "antigravityAgent",
       config: { cli: join(runtime, "agy.ts") },
       environment: {
@@ -77,7 +77,7 @@ it("a sign-in Google cannot confirm for a moment is not a sign-out", async () =>
     }, { timeout: 20_000 }).toBe(true);
     const instance = async (id: string) => ((await api("GET", "/api/instances?fresh=1")).instances as any[]).find((entry) => entry.instanceId === id);
     await expect.poll(async () => (await instance("codex"))?.models.options.some((option: any) => option.id === codex.model), { timeout: 20_000 }).toBe(true);
-    expect((await instance("antigravity"))?.snapshot.authenticated).toBe(true);
+    expect((await instance(antigravity.instanceId))?.snapshot.authenticated).toBe(true);
     expect(existsSync(codexLog), "the backup's launches are recorded").toBe(true);
 
     const { bots } = await api("GET", "/api/bots") as { bots: Array<{ id: string; chiefOfStaff?: boolean }> };
@@ -97,7 +97,7 @@ it("a sign-in Google cannot confirm for a moment is not a sign-out", async () =>
     evidence.push({ first });
     expect(lines(first).filter((line) => /signed out|needs a Google account/i.test(line)), "nothing says it signed out").toEqual([]);
     expect(lines(first).some((line) => line.includes("network is unreachable")), "the reason is shown").toBe(true);
-    expect((await instance("antigravity"))?.snapshot.authenticated, "still signed in").toBe(true);
+    expect((await instance(antigravity.instanceId))?.snapshot.authenticated, "still signed in").toBe(true);
     const notices = ((await api("GET", "/api/notifications")).notifications as any[]).filter((entry) => entry.kind === "notice");
     expect(notices.map((entry) => entry.body).filter((body) => /signed out/i.test(body))).toEqual([]);
     expect(codexTurns(), "the backup did not take the turn").toEqual([]);

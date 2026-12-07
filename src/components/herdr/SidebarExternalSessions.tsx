@@ -291,13 +291,13 @@ export function SidebarExternalSessions({
             </div>
           ) : (
             mirrorsAgy ? (
-              <div className="min-w-0 flex-1 truncate ps-2 text-[12.5px] font-medium text-ink-tertiary">项目</div>
+              <div className="min-w-0 flex-1 truncate ps-2 text-[13px] font-medium text-ink-tertiary">项目</div>
             ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5 ps-1.5 text-[12.5px]">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 ps-1.5 text-[13px]">
               <AgentBrandIcon program={enabledSources[0]?.program ?? "agy"} source="agy-desktop" size={14} className="shrink-0" />
               <span className="truncate font-semibold text-ink">{enabledSources[0]?.label ?? "AGY"}</span>
               {(enabledSources[0]?.count ?? 0) > 0 && (
-                <span className="text-[11.5px] font-normal text-ink-tertiary tabular-nums">
+                <span className="text-[12px] font-normal text-ink-tertiary tabular-nums">
                   {enabledSources[0]!.count}
                 </span>
               )}
@@ -358,7 +358,7 @@ export function SidebarExternalSessions({
               data-testid="external-providers-popover"
               className="absolute inset-x-1 top-8.5 z-30 flex flex-col gap-1 rounded-xl border border-edge bg-card p-2 text-ink shadow-lg"
             >
-              <div className="px-1.5 pt-0.5 pb-1 text-[11.5px] font-medium text-ink-secondary">
+              <div className="px-1.5 pt-0.5 pb-1 text-[12px] font-medium text-ink-secondary">
                 选择要接入侧边栏的桌面端来源
               </div>
               {providerRows.map((row) => {
@@ -379,7 +379,7 @@ export function SidebarExternalSessions({
                   >
                     <AgentBrandIcon program={row.program} source={row.source} size={15} className="shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[12.5px] font-medium leading-4 text-ink">{row.title}</div>
+                      <div className="truncate text-[13px] font-medium leading-4 text-ink">{row.title}</div>
                       <div className="truncate text-[11px] leading-4 text-ink-tertiary">{row.subtitle}</div>
                     </div>
                     <span
@@ -406,7 +406,7 @@ export function SidebarExternalSessions({
           </div>
         )}
         {folderGroups.length === 0 ? (
-          <div className="px-3 py-6 text-center text-[12.5px] text-ink-tertiary">
+          <div className="px-3 py-6 text-center text-[13px] text-ink-tertiary">
             {enabledSources.length === 0 ? "点击右上角「接入」选择要连接的桌面端" : "暂无发现的外部会话"}
           </div>
         ) : (
@@ -466,7 +466,7 @@ export function SidebarExternalSessions({
                 {expanded && (
                   <div className={cn("mt-0.5 mb-1 flex flex-col gap-0.5", mirrorsAgy ? "ps-[22px]" : "ms-2.5 border-s border-hairline ps-1.5")}>
                     {group.agents.length === 0 && (
-                      <div className={cn("flex h-8 items-center ps-2 text-[12.5px] text-ink-tertiary", mirrorsAgy && "ps-2.5 opacity-60")}>暂无对话</div>
+                      <div className={cn("flex h-8 items-center ps-2 text-[13px] text-ink-tertiary", mirrorsAgy && "ps-2.5 opacity-60")}>暂无对话</div>
                     )}
                     {(mirrorsAgy && !showAllIn.has(group.key) ? group.agents.slice(0, AGY_ROWS_PER_PROJECT) : group.agents).map((agent) => {
                       const active = isChatView && selectedAgentId === agent.id;
@@ -501,7 +501,7 @@ export function SidebarExternalSessions({
                                 {showRing ? (
                                   <AgentStatusRing attention={agent.attention} unreadDone={isUnreadDone} size={12} className="shrink-0" />
                                 ) : (
-                                  <span className="shrink-0 text-[11.5px] text-ink-tertiary tabular-nums">{formatRelativeAge(agent.updatedAt)}</span>
+                                  <span className="shrink-0 text-[12px] text-ink-tertiary tabular-nums">{formatRelativeAge(agent.updatedAt)}</span>
                                 )}
                               </>
                             ) : (
@@ -511,7 +511,7 @@ export function SidebarExternalSessions({
                                   <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-medium text-ink")}>
                                     {compactSidebarRowTitle(agent, group.folderName)}
                                   </div>
-                                  <div className="truncate text-[11.5px] leading-4 text-ink-secondary tabular-nums">
+                                  <div className="truncate text-[12px] leading-4 text-ink-secondary tabular-nums">
                                     {subParts.join(" · ")}
                                   </div>
                                 </div>

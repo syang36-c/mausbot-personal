@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -13,6 +14,7 @@ import {
   runControlOmb,
 } from "../scripts/control-omb.ts";
 import { installedChrome, UI_MUTATING } from "../scripts/testing/control-omb-ui.ts";
+import * as ports from "./testing/ports.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 
 describe("control-omb command mapping", () => {
@@ -279,6 +281,25 @@ describe("control-omb isolated verification loop", () => {
     expect(existsSync(session.info.dataDir)).toBe(false);
     expect(existsSync(session.info.logPath)).toBe(true);
   }, 30_000);
+
+  it("reports the child's bind failure without changing the server already on its port", async () => {
+    const paths: string[] = [];
+    const other = createServer((req, res) => {
+      paths.push(req.url!);
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(req.url === "/api/health" ? { app: "openmausbot", pid: process.pid } : { bots: [] }));
+    });
+    const port = await ports.freePortBlock([0, 1]);
+    await new Promise<void>((resolve, reject) => other.once("error", reject).listen(port, "127.0.0.1", resolve));
+    const assignedPort = vi.spyOn(ports, "freePortBlock").mockResolvedValue(port);
+    try {
+      await expect(launchVerificationServer()).rejects.toThrow(/EADDRINUSE/);
+      expect(new Set(paths)).toEqual(new Set(["/api/health"]));
+    } finally {
+      assignedPort.mockRestore();
+      await new Promise<void>((resolve) => other.close(() => resolve()));
+    }
+  });
 
   it("allows slow starter reads and renames within the fixture launch deadline", async () => {
     const fetch = globalThis.fetch;

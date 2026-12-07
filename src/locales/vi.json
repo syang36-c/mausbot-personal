@@ -6129,6 +6129,7 @@
   "imageGen.complexity.low": "Thấp",
   "imageGen.complexity.medium": "Trung bình",
   "imageGen.complexity.high": "Cao",
+  "activity.tool.team.externalAgents": "Tác nhân bên ngoài",
   "activity.tool.team.editImage": "Chỉnh sửa ảnh",
   "voice.deepseek.sharedKey": "DeepSeek sử dụng khóa DeepSeek hiện có của bản cài đặt này.",
   "voice.deepseek.description": "Đọc to câu trả lời và tin nhắn thoại bằng giọng Stella hoặc Tide của DeepSeek. Khi chọn DeepSeek, tính năng đọc chính tả và chế độ Luân phiên cũng nghe bạn qua chuyển giọng nói thành văn bản của DeepSeek, tối đa khoảng hai phút mỗi lần ghi. Dùng khóa API DeepSeek của bạn và do DeepSeek tính phí.",

@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { launchVerificationServer, runControlOmb } from "../scripts/control-omb.ts";
 import { request } from "../scripts/mcp-server.ts";
 import type { WireMessage } from "../shared/wire.ts";
+import { splitChangedNote } from "./testing/launch-note.ts";
 import { withoutTurnClock } from "./testing/turn-clock-text.ts";
 
 it("names earlier tool calls in a rebuilt session only when switched on", async () => {
@@ -32,7 +33,8 @@ it("names earlier tool calls in a rebuilt session only when switched on", async 
       expect((await control("wait", "--bot", bot.id, "--task", thread, "--timeout", "30")).status).toBe("settled");
     /** The text the provider received for the turn that just settled. */
     const prompt = () => {
-      const text = withoutTurnClock(String(JSON.parse(readFileSync(fixture.fixtureDumpPath, "utf8")).prompt.message.content));
+      const { prompt } = JSON.parse(readFileSync(fixture.fixtureDumpPath, "utf8"));
+      const text = withoutTurnClock(splitChangedNote(prompt).prompt.message.content);
       evidence.push({ prompt: text });
       return text;
     };

@@ -387,7 +387,7 @@ export function SidebarExternalAgents({
             onKeyDown={(e) => {
               if (e.key === "Escape") setRenamingSpaceId(null);
             }}
-            className="ui-field h-6 flex-1 px-1.5 text-[12.5px]"
+            className="ui-field h-6 flex-1 px-1.5 text-[13px]"
           />
         </form>
       );
@@ -433,7 +433,7 @@ export function SidebarExternalAgents({
           title={space.cwd}
           aria-current={active ? "page" : undefined}
           className={cn(
-            "flex min-h-8 w-full items-center gap-2 rounded-lg ps-5 pe-8 py-1 text-start text-[13.5px] leading-[18px] transition-colors",
+            "flex min-h-8 w-full items-center gap-2 rounded-lg ps-5 pe-8 py-1 text-start text-[14px] leading-[18px] transition-colors",
             SIMPLE_ROW_FOCUS,
             active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
           )}
@@ -517,7 +517,7 @@ export function SidebarExternalAgents({
             <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-medium text-ink")}>
               {title}
             </div>
-            <div className="truncate text-[11.5px] leading-4 text-ink-secondary tabular-nums">
+            <div className="truncate text-[12px] leading-4 text-ink-secondary tabular-nums">
               {subtitle}
             </div>
           </div>
@@ -672,12 +672,12 @@ export function SidebarExternalAgents({
           >
             {statusBuckets.working.length > 0 && (
               <div className="flex flex-col gap-0.5">
-                <div className="flex h-6 items-center justify-between px-2.5 text-[11.5px] font-medium text-ink-secondary">
+                <div className="flex h-6 items-center justify-between px-2.5 text-[12px] font-medium text-ink-secondary">
                   <span className="flex items-center gap-1.5">
                     <span className="size-1.5 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
                     <span>{t("externalAgents.statusGroup.working")}</span>
                   </span>
-                  <span className="text-[11.5px] text-ink-tertiary tabular-nums">{statusBuckets.working.length}</span>
+                  <span className="text-[12px] text-ink-tertiary tabular-nums">{statusBuckets.working.length}</span>
                 </div>
                 {statusBuckets.working.map(renderAgentRow)}
               </div>
@@ -694,7 +694,7 @@ export function SidebarExternalAgents({
                     type="button"
                     onClick={() => setPausedCollapsed((v) => !v)}
                     aria-expanded={!isCollapsed}
-                    className="flex h-6 items-center gap-1 rounded-md px-2 text-start text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-raised/70 hover:text-ink"
+                    className="flex h-6 items-center gap-1 rounded-md px-2 text-start text-[12px] font-medium text-ink-secondary transition-colors hover:bg-raised/70 hover:text-ink"
                   >
                     <ChevronRight
                       size={12}
@@ -703,7 +703,7 @@ export function SidebarExternalAgents({
                     />
                     <span className="min-w-0 flex-1 truncate">{t("externalAgents.statusGroup.paused")}</span>
                     {pausedHasAttention && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />}
-                    <span className="text-[11.5px] text-ink-tertiary tabular-nums">{statusBuckets.paused.length}</span>
+                    <span className="text-[12px] text-ink-tertiary tabular-nums">{statusBuckets.paused.length}</span>
                   </button>
                   {!isCollapsed && statusBuckets.paused.map(renderAgentRow)}
                 </div>
@@ -724,7 +724,7 @@ export function SidebarExternalAgents({
               top: Math.min(spaceMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 170),
             }}
             onMouseDown={(e) => e.stopPropagation()}
-            className="fixed z-[80] min-w-[196px] rounded-xl border border-edge bg-card p-1 text-[12.5px] text-ink shadow-lg"
+            className="fixed z-[80] min-w-[196px] rounded-xl border border-edge bg-card p-1 text-[13px] text-ink shadow-lg"
           >
             <button
               type="button"

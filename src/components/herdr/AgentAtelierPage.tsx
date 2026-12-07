@@ -341,7 +341,7 @@ export function AgentAtelierPage({
             type="button"
             data-testid="atelier-roll-call-btn"
             onClick={() => setRollCallActive(true)}
-            className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-raised/80 px-2.5 text-[12.5px] font-medium text-ink transition-colors motion-reduce:transition-none hover:bg-card", SIMPLE_ROW_FOCUS)}
+            className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-raised/80 px-2.5 text-[13px] font-medium text-ink transition-colors motion-reduce:transition-none hover:bg-card", SIMPLE_ROW_FOCUS)}
           >
             <Bell size={13} aria-hidden="true" />
             <span>巡视点名</span>
@@ -349,7 +349,7 @@ export function AgentAtelierPage({
           <button
             type="button"
             onClick={() => openNewProjectSessionDialog({ kind: "bot" })}
-            className={cn("inline-flex h-8 items-center gap-1 rounded-lg bg-accent px-3 text-[12.5px] font-medium text-accent-ink transition-opacity motion-reduce:transition-none hover:opacity-90", SIMPLE_ROW_FOCUS)}
+            className={cn("inline-flex h-8 items-center gap-1 rounded-lg bg-accent px-3 text-[13px] font-medium text-accent-ink transition-opacity motion-reduce:transition-none hover:opacity-90", SIMPLE_ROW_FOCUS)}
           >
             <Plus size={14} aria-hidden="true" />
             <span>招募工位</span>
@@ -360,7 +360,7 @@ export function AgentAtelierPage({
             onClick={onClose}
             aria-label="返回工作台"
             title="返回工作台 (Esc)"
-            className={cn("inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-panel px-2.5 text-[12.5px] font-medium text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-raised hover:text-ink", SIMPLE_ROW_FOCUS)}
+            className={cn("inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-panel px-2.5 text-[13px] font-medium text-ink-secondary transition-colors motion-reduce:transition-none hover:bg-raised hover:text-ink", SIMPLE_ROW_FOCUS)}
           >
             <span>返回工作台</span>
             <X size={14} aria-hidden="true" />
@@ -417,7 +417,7 @@ export function AgentAtelierPage({
                 )}
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span dir="auto" className="truncate text-[13.5px] font-semibold text-ink">{selectedMember.name}</span>
+                    <span dir="auto" className="truncate text-[14px] font-semibold text-ink">{selectedMember.name}</span>
                     <span className="rounded-full bg-raised px-2 py-0.5 text-[11px] font-medium text-ink-secondary">{selectedMember.roleLabel}</span>
                   </div>
                   <p dir="auto" className="mt-0.5 flex items-center gap-1 truncate text-[12px] text-ink-secondary">
@@ -432,7 +432,7 @@ export function AgentAtelierPage({
             </div>
 
             <div className="flex items-center justify-between gap-2 border-t border-hairline/70 pt-2">
-              <span className="text-[11.5px] font-medium text-ink-secondary tabular-nums">
+              <span className="text-[12px] font-medium text-ink-secondary tabular-nums">
                 {formatAtelierTokens(selectedMember.tokensUsed)} · 已喝 {espressoCupsForMember(selectedMember.tokensUsed, giftedEspresso[selectedMember.id] ?? 0)} 杯浓缩
               </span>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -475,7 +475,7 @@ export function AgentAtelierPage({
               <Radio size={13} className="text-success" aria-hidden="true" />
               <span>小镇实况动态</span>
               {world.socialEncounters.length > 0 && (
-                <span className="rounded-full bg-warning/15 px-1.5 py-0.5 text-[10.5px] font-medium text-warning">
+                <span className="rounded-full bg-warning/15 px-1.5 py-0.5 text-[11px] font-medium text-warning">
                   {world.socialEncounters.length} 场对话中
                 </span>
               )}
@@ -491,8 +491,8 @@ export function AgentAtelierPage({
                   onClick={() => setSelectedId(ev.actorId)}
                   className={cn("flex flex-col rounded-xl px-2 py-1 text-start transition-colors hover:bg-raised", SIMPLE_ROW_FOCUS)}
                 >
-                  <span dir="auto" className="line-clamp-1 text-[11.5px] font-medium text-ink">{ev.text}</span>
-                  <span className="text-[10.5px] text-ink-tertiary">{ev.zoneLabel}</span>
+                  <span dir="auto" className="line-clamp-1 text-[12px] font-medium text-ink">{ev.text}</span>
+                  <span className="text-[12px] text-ink-tertiary">{ev.zoneLabel}</span>
                 </button>
               ))}
             </div>

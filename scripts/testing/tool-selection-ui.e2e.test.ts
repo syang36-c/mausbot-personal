@@ -37,10 +37,10 @@ interface SavedBot { id: string; name: string; toolScope?: { allow?: string[]; d
     const initial = await bots();
     const first = initial.find(bot => bot.name === "Pepper")!;
     const second = initial.find(bot => bot.id !== first.id)!;
-    const selectBot = (name: string) => evaluate(`(() => {
+    const selectBot = (name: string) => expect.poll(() => evaluate(`(() => {
       const button = [...document.querySelectorAll('main > div button')].find(button => button.textContent.trim().endsWith(': ' + ${JSON.stringify(name)}));
-      if (!button) throw new Error('Missing fixture bot'); button.click(); return true;
-    })()`);
+      button?.click(); return Boolean(button);
+    })()`), { timeout: 10_000 }).toBe(true);
     const mode = (value: "all" | "custom") => evaluate(`(() => {
       const select = document.querySelector('select[aria-label="Tool selection"]');
       if (!select || select.disabled) throw new Error('Selection is unavailable');
@@ -78,6 +78,7 @@ interface SavedBot { id: string; name: string; toolScope?: { allow?: string[]; d
     await expect.poll(snapshot).toContain("No tools selected");
     await mode("all"); await click("Save tool selection");
     await expect.poll(() => scope()).toBeUndefined();
+    await expect.poll(() => evaluate("[...document.querySelectorAll('[role=status]')].map(status => status.textContent)")).toContain("All current tools");
 
     // A rejected save must leave the server and saved status unrestricted,
     // while keeping the edit available for a successful retry.

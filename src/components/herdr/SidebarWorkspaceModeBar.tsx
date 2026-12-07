@@ -81,7 +81,7 @@ export function SidebarAtelierTopPill({
       aria-label={t("externalAgents.atelier.openAria")}
       title={t("sidebar.nav.agentAtelier")}
       className={cn(
-        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-hairline/75 bg-raised/65 px-2.5 text-[12.5px] font-medium text-ink-secondary transition-colors duration-[120ms] hover:bg-card hover:text-ink active:bg-ink/[0.08] motion-reduce:transition-none",
+        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-hairline/75 bg-raised/65 px-2.5 text-[13px] font-medium text-ink-secondary transition-colors duration-[120ms] hover:bg-card hover:text-ink active:bg-ink/[0.08] motion-reduce:transition-none",
         SIMPLE_ROW_FOCUS,
         atelierOpen && "border-accent/40 bg-card text-ink",
       )}
@@ -181,14 +181,14 @@ export function SidebarWorkspaceModeBar({
           <div role="tablist" aria-label={t("externalAgents.mode.aria")} className="grid grid-cols-3 gap-0.5 rounded-lg border border-hairline/60 bg-raised/60 p-0.5">
             <button
               type="button" role="tab" aria-selected={mode === "bots"} onClick={handleSelectBots}
-              className={cn("flex h-7.5 items-center justify-center rounded-[6px] px-1.5 text-[12.5px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "bots" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
+              className={cn("flex h-7.5 items-center justify-center rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "bots" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
             >
               <span className="truncate">{t("externalAgents.mode.bots")}</span>
             </button>
 
             <button
               type="button" role="tab" aria-selected={mode === "sessions"} onClick={handleSelectSessions}
-              className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[12.5px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "sessions" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
+              className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "sessions" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
             >
               <span className="truncate">{activeLocale().toLowerCase().startsWith("zh") ? "会话" : t("externalAgents.group.default")}</span>
               {sessionsStatus.attention === "blocked" ? (
@@ -204,7 +204,7 @@ export function SidebarWorkspaceModeBar({
 
             <button
               type="button" role="tab" aria-selected={mode === "workspace"} onClick={handleSelectWorkspace}
-              className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[12.5px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "workspace" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
+              className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "workspace" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
             >
               <span className="truncate">{t("externalAgents.mode.workspace")}</span>
               {overallWorkspaceStatus.attention === "blocked" ? (

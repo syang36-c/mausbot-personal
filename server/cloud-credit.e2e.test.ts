@@ -12,6 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { cloudPairingSignature } from "./cloud-home.ts";
 import { CLOUD_CREDIT_INSTANCE } from "./cloud-credit-provider.ts";
 import { removeTempDir, waitForExit } from "./testing/cleanup.ts";
+import { disabledFleet, fixtureEnginePath } from "./testing/disabled-fleet.ts";
+import { unboxedFixtureEnv } from "./testing/omb-env.ts";
 import { freePortBlock } from "./testing/ports.ts";
 import { readRegistry, writeRegistry } from "./testing/registry.ts";
 import { TRIAL_CREDIT_OWN_AI, TRIAL_CREDIT_REFUSED } from "./trial-credit.ts";
@@ -48,7 +50,7 @@ async function boot() {
   child = spawn(process.execPath, [join(SERVER_DIR, "index.ts")], {
     cwd: join(SERVER_DIR, ".."),
     env: {
-      PATH: process.env.PATH,
+      ...unboxedFixtureEnv, PATH: process.env.PATH,
       ...(process.env.PATHEXT ? { PATHEXT: process.env.PATHEXT } : {}),
       ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
       HOME: home, USERPROFILE: home, OMB_DATA_DIR: data, OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1), OMB_STATIC_DIR: join(home, "web"),
@@ -119,7 +121,7 @@ beforeAll(async () => {
   // The person's own Claude Code, as on the image: signed out until the test
   // signs the person in. Each turn is a fresh process, which records its
   // environment; the credit's engine never runs it.
-  const cli = join(home, "fixture-claude.mjs");
+  const cli = fixtureEnginePath(data, "fixture-claude.mjs");
   writeFileSync(cli, `#!/usr/bin/env node
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -152,7 +154,7 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
   writeFileSync(join(data, "config.json"), JSON.stringify({
     instances: {
       // Pin the fleet's other defaults so this never probes an installed CLI.
-      ...Object.fromEntries(["codex", "cursor", "githubCopilot", "openaiCompat", "qwen", "hermes", "pi"].map((id) => [id, { driver: "not-a-real-driver" }])),
+      ...disabledFleet,
       claude: { driver: "claudeAgent", displayName: "Claude", config: { cli } },
     },
   }));
@@ -175,9 +177,9 @@ afterAll(async () => {
   if (home) await removeTempDir(home);
 });
 
-type Instance = { instanceId: string; readOnly?: boolean; trialCredit?: string; snapshot: { state: string; authenticated?: boolean; reason?: string }; models: { default: string; options: Array<{ id: string }> } };
-type Message = { role: string; kind: string; tool?: { name: string; setup?: boolean; ok?: boolean } };
-type Bot = { id: string; name: string; busy?: boolean; modelSelection: { instanceId: string; model: string }; messages: Message[] };
+type Instance = { instanceId: string; cliDefault?: string; readOnly?: boolean; trialCredit?: string; snapshot: { state: string; authenticated?: boolean; reason?: string }; models: { default: string; options: Array<{ id: string }> } };
+type Message = { id: string; text?: string; role: string; kind: string; tool?: { name: string; setup?: boolean; ok?: boolean } };
+type Bot = { id: string; threadId: string; name: string; busy?: boolean; modelSelection: { instanceId: string; model: string }; messages: Message[] };
 const SONNET = { instanceId: CLOUD_CREDIT_INSTANCE, model: "claude-sonnet-5" };
 const instances = async () => (await api("GET", "/api/instances?fresh=1")).body.instances as Instance[];
 const credit = async () => (await instances()).find((instance) => instance.instanceId === CLOUD_CREDIT_INSTANCE);
@@ -188,12 +190,14 @@ const moved = () => JSON.parse(readFileSync(join(data, "providers", "trial-credi
 /** One message to `bot`, answered (or failed) and settled. */
 async function turn(text: string, bot?: Bot): Promise<Bot> {
   const target = bot ?? (await bots())[0]!;
-  const before = (await bots()).find((entry) => entry.id === target.id)!.messages.length;
-  expect((await api("POST", `/api/bots/${target.id}/messages`, { body: { text } })).status).toBe(202);
+  const sent = await api("POST", `/api/bots/${target.id}/messages`, { body: { text, threadId: target.threadId } });
+  expect(sent.status, JSON.stringify(sent.body)).toBe(202);
   let settled: Bot | undefined;
   await expect.poll(async () => {
     settled = (await bots()).find((entry) => entry.id === target.id);
-    return Boolean(settled && !settled.busy && settled.messages.length > before + 1);
+    if (!settled || settled.busy) return false;
+    const user = settled.messages.findIndex((message) => message.id === sent.body.message.id);
+    return user >= 0 && user < settled.messages.length - 1;
   }, { timeout: 20_000, interval: 150 }).toBe(true);
   return settled!;
 }
@@ -201,14 +205,17 @@ const answered = (bot: Bot) => bot.messages.slice(bot.messages.findLastIndex((me
 
 describe("the free trial's Claude credit on a Cloud home", { timeout: 90_000 }, () => {
   let claudeModel = "";
+  let seeded: Bot;
 
   it("is a read-only engine on the relay's models, Sonnet first, and the first bot runs on Sonnet while the person has no AI of their own", async () => {
+    const fleet = await instances();
+    expect(fleet.filter((instance) => instance.cliDefault).map((instance) => instance.instanceId)).toEqual(["claude"]);
     expect(await credit()).toMatchObject({ readOnly: true, trialCredit: "active", snapshot: { state: "available", authenticated: true }, models: { default: "claude-sonnet-5" } });
-    const claude = (await instances()).find((instance) => instance.instanceId === "claude")!;
+    const claude = fleet.find((instance) => instance.instanceId === "claude")!;
     expect(claude.snapshot.authenticated).toBe(false);
     claudeModel = claude.models.options.map((option) => option.id).find((id) => id !== claude.models.default) ?? claude.models.default;
-    const [first] = await bots();
-    expect(first!.modelSelection).toEqual(SONNET);
+    seeded = (await bots())[0]!;
+    expect(seeded.modelSelection).toEqual(SONNET);
     expect(relayed).toContainEqual(expect.objectContaining({ method: "GET", path: `${RELAY_PATH}/v1/models`, bearer: `Bearer ${TOKEN}` }));
   });
 
@@ -228,13 +235,23 @@ describe("the free trial's Claude credit on a Cloud home", { timeout: 90_000 }, 
     expect(log).not.toContain(TOKEN);
   });
 
+  it("uses the trial relay on the first send when only a signed-out Claude and the hidden attached-agent runtime are installed", async () => {
+    const created = await api("POST", "/api/bots", { body: { name: "First send", modelSelection: { instanceId: "claude", model: claudeModel } } });
+    expect(created.status, created.text).toBe(201);
+    const before = completions().length;
+    const settled = await turn("first send on the trial", created.body.bot as Bot);
+    expect(settled.modelSelection).toEqual(SONNET);
+    expect(settled.messages.filter((message) => message.role === "bot" && message.kind === "text").at(-1)?.text).toBe("Hello from the trial credit.");
+    expect(completions().slice(before).at(-1)).toMatchObject({ model: "claude-sonnet-5", bearer: `Bearer ${TOKEN}` });
+  });
+
   it("a bot left on an engine this Cloud can't run, as a desktop copy leaves it, answers on the credit from its first message", async () => {
     const created = await api("POST", "/api/bots", { body: { name: "From the desktop", modelSelection: { instanceId: "claude", model: claudeModel } } });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     expect(created.body.bot.modelSelection.instanceId).toBe("claude");
     // Its first message, with no engine read in between: the send itself moves it.
     const settled = await turn("are you there?", created.body.bot as Bot);
-    expect(answered(settled)).toBe(true);
+    expect(answered(settled), JSON.stringify(settled.messages)).toBe(true);
     expect(settled.modelSelection).toEqual(SONNET);
     expect(settled.messages.some((message) => message.tool?.name.startsWith("error:"))).toBe(false);
     expect(completions().at(-1)!.model).toBe("claude-sonnet-5");
@@ -243,7 +260,6 @@ describe("the free trial's Claude credit on a Cloud home", { timeout: 90_000 }, 
   });
 
   it("bots a restore leaves on engines that can't run here move onto the credit as the Cloud starts, before anything reads the engines", async () => {
-    const seeded = (await bots()).find((bot) => bot.name !== "From the desktop")!;
     await waitForExit(child, { signal: "SIGTERM" });
     // What a desktop copy installs: the desktop's bots.json, verbatim, on the desktop's own engines.
     const records = readRegistry(data).bots as Array<{ id: string; modelSelection: unknown; tasks?: Array<{ threadId: string; modelSelection?: unknown }> }>;

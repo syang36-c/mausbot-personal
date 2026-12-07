@@ -2,15 +2,17 @@
 // os.homedir() reads HOME / USERPROFILE at call time, and this runs before server/config.ts is imported.
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, afterEach } from "vitest";
 
 import { removeTempDir } from "./cleanup.ts";
 import { noHostContainerEnv } from "./container-env.ts";
+import { fixtureNodeBin } from "./node-bin.ts";
 
 const home = mkdtempSync(join(tmpdir(), "omb-test-home-"));
 process.env.HOME = home;
 process.env.USERPROFILE = home;
+process.env.PATH = [fixtureNodeBin(home), process.env.PATH].filter(Boolean).join(delimiter);
 // A test server with the host's PATH can adopt and recreate the installed app's Local VM.
 Object.assign(process.env, noHostContainerEnv(home));
 // A provider that answers 5xx retries with backoff: no test should wait out real seconds.
