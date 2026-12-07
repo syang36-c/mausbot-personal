@@ -53,7 +53,8 @@ async function clip(tab: { id?: number; url?: string }) {
     const response = await sendClip(fetch, server, token, body);
     await chrome.storage.session.remove(key);
     if (!response.ok) return fail(await refusal(response));
-    chrome.action.setTitle({ tabId, title: "" });
+    const wanted = article.imageUrls.length;
+    chrome.action.setTitle({ tabId, title: wanted ? `Saved with ${body.images.length} of ${wanted} images` : "Saved" });
     badge(tabId, "OK", "#15803d", 4000);
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));

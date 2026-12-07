@@ -147,6 +147,73 @@ it("keeps a data table as a Markdown table, with an empty cell in its column", (
   expect(markdown).toMatch(/\|\s*\|\s*28\s*\|/);
 });
 
+const F3 = "`".repeat(3);
+const F4 = "`".repeat(4);
+
+it("saves a code block as a fenced block with its language, keeping # comments as they are", () => {
+  const github = "https://github.com/a/b";
+  const highlighted = extractArticle(page(`<article><h1>装</h1>${filler}<div class="highlight highlight-source-python notranslate"><pre><span class="pl-c"># 安装依赖</span>\npip install x</pre></div>${filler}</article>`), github)!.markdown;
+  expect(highlighted).toContain(F3 + "python\n# 安装依赖\npip install x\n" + F3);
+  expect(highlighted).not.toContain("\\# 安装依赖");
+  const fenced = extractArticle(page(`<article><h1>装</h1>${filler}<pre>a\n${F3}\nb</pre>${filler}</article>`), github)!.markdown;
+  expect(fenced).toContain(F4 + "\na\n" + F3 + "\nb\n" + F4);
+  const lang = extractArticle(page(`<article><h1>装</h1>${filler}<pre><code class="language-ts">let x = 1;</code></pre>${filler}</article>`), github)!.markdown;
+  expect(lang).toContain(F3 + "ts\nlet x = 1;\n" + F3);
+  const sample = extractArticle(page(`<article><h1>装</h1>${filler}<div class="highlight highlight-text-md"><pre># 标题</pre></div>${filler}</article>`), github)!.markdown;
+  expect(sample).toContain(F3 + "md\n# 标题\n" + F3);
+});
+
+it("drops the empty anchor icon beside a heading but keeps text links and image links", () => {
+  const github = "https://github.com/a/b";
+  const heading = `<div class="markdown-heading"><h2 class="heading-element">Install</h2><a id="user-content-install" class="anchor" aria-label="Permalink: Install" href="#install"><svg><path d="M1"></path></svg></a></div>`;
+  const markdown = extractArticle(page(`<article><h1>装</h1>${filler}${heading}<p>见<a href="#install">上文</a>，<a href="/x.png"><img src="/x.png" alt="图"></a></p>${filler}</article>`), github)!.markdown;
+  expect(markdown).toContain("## Install");
+  expect(markdown).not.toContain("[](https://github.com/a/b#install)");
+  expect(markdown).toContain("[上文](https://github.com/a/b#install)");
+  expect(markdown).toContain("[![图](https://github.com/x.png)](https://github.com/x.png)");
+});
+
+describe("WeChat article", () => {
+  const wechat = "https://mp.weixin.qq.com/s/abc";
+  const shell = (content: string) => `<div id="js_article"><h1 id="activity-name"> 公众号标题 </h1><span id="js_name">某公众号</span><span id="js_author_name">张三</span><em id="publish_time">2026年12月1日</em><div id="js_content" style="visibility: hidden; opacity: 0;">${content}</div></div><div id="js_pc_qr_code">微信扫一扫关注该公众号</div>`;
+
+  it("takes the hidden #js_content as the body, with the account line on top", () => {
+    const clip = extractArticle(page(shell(`${filler}<img data-src="https://mmbiz.qpic.cn/a/640?wx_fmt=png">`)), wechat)!;
+    expect(clip.title).toBe("公众号标题");
+    expect(clip.markdown.startsWith("公众号：某公众号 · 作者：张三 · 2026年12月1日\n\n先看面积。")).toBe(true);
+    expect(clip.markdown).not.toContain("扫一扫");
+    expect(clip.imageUrls).toEqual(["https://mmbiz.qpic.cn/a/640?wx_fmt=png"]);
+  });
+
+  it("drops script and style and makes relative links absolute", () => {
+    const markdown = extractArticle(page(shell(`<script>track()</script><style>.a{color:red}</style>${filler}<p><a href="/s?__biz=1">往期</a></p>`)), wechat)!.markdown;
+    expect(markdown).not.toContain("track()");
+    expect(markdown).not.toContain("color:red");
+    expect(markdown).toContain("[往期](https://mp.weixin.qq.com/s?__biz=1)");
+    const script = extractArticle(page(shell(`${filler}<p><a href="javascript:;">小程序链接</a></p>`)), wechat)!.markdown;
+    expect(script).toContain("小程序链接");
+    expect(script).not.toContain("javascript:");
+  });
+
+  it("leaves a text placeholder for video, voice, profile card, music and mini program", () => {
+    const media = `${filler}<iframe class="video_iframe rich_pages" data-src="https://v.qq.com/x"></iframe><mpvoice name="第一集"></mpvoice><mp-common-profile data-nickname="某号"></mp-common-profile><qqmusic></qqmusic><mp-weapp></mp-weapp>`;
+    const markdown = extractArticle(page(shell(media)), wechat)!.markdown;
+    for (const text of ["【视频】", "【语音：第一集】", "【公众号名片：某号】", "【音乐】", "【小程序】"]) expect(markdown).toContain(text);
+  });
+
+  it("adds no placeholder for an iframe on an ordinary page", () => {
+    const markdown = extractArticle(page(`<article><h1>如何选天幕</h1>${filler}<iframe src="https://www.youtube.com/embed/x"></iframe>${filler}</article>`), "https://example.com/p")!.markdown;
+    expect(markdown).not.toContain("【视频】");
+    expect(markdown).toContain("先看面积。");
+  });
+
+  it("falls back to Readability when #js_content has no text", () => {
+    const markdown = extractArticle(page(shell("  ") + `<article><h1>别处</h1>${filler}</article>`), wechat)!.markdown;
+    expect(markdown.startsWith("公众号：")).toBe(false);
+    expect(markdown).toContain("先看面积。");
+  });
+});
+
 it("stops reading an image without a length once it passes 2 MiB", async () => {
   let pulled = 0;
   const stream = new ReadableStream<Uint8Array>({ pull(controller) { pulled += 1; controller.enqueue(new Uint8Array(1024 * 1024)); if (pulled === 6) controller.close(); } });
@@ -216,20 +283,34 @@ describe("built extension", () => {
     expect(sent[0].images).toHaveLength(1);
   });
 
-  const run = (local: Record<string, string>, send: (init: RequestInit) => Promise<Response>) => {
+  const run = (local: Record<string, string>, send: (init: RequestInit, url: string) => Promise<Response>, imageUrls: string[] = []) => {
     const listeners: Record<string, (...args: any[]) => unknown> = {};
     const titles: string[] = [];
     const injected: unknown[] = [];
-    const article = { title: "t", markdown: "m", imageUrls: [], url: "https://real.example/p" };
+    const article = { title: "t", markdown: "m", imageUrls, url: "https://real.example/p" };
     const chrome = {
       commands: { onCommand: { addListener: (fn: any) => (listeners.command = fn) } },
       action: { onClicked: { addListener: (fn: any) => (listeners.click = fn) }, setBadgeBackgroundColor() {}, setBadgeText() {}, setTitle: ({ title }: { title: string }) => titles.push(title) },
       storage: { local: { get: async () => local }, session: memory() },
       scripting: { executeScript: async (opts: any) => (injected.push(opts), opts.func ? [{ result: article }] : []) },
     };
-    vm.runInNewContext(readFileSync(join(process.cwd(), "extensions/kb-clipper/dist/background.js"), "utf8"), { chrome, setTimeout: () => 0, crypto, btoa, URL, AbortSignal, fetch: (_url: string, init: RequestInit) => send(init) });
+    vm.runInNewContext(readFileSync(join(process.cwd(), "extensions/kb-clipper/dist/background.js"), "utf8"), { chrome, setTimeout: () => 0, crypto, btoa, URL, AbortSignal, fetch: (url: string, init: RequestInit) => send(init, url) });
     return { clip: () => listeners.click({ id: 1, url: "https://real.example/p" }), titles, injected };
   };
+
+  it("says in the icon's title how many of the page's images were saved with it", async () => {
+    const saved = async (imageUrls: string[]) => {
+      const t = run({ server: "http://127.0.0.1:8799", token: "omb_sess_x" }, async (_init, url) => {
+        if (url.endsWith("/bad")) throw new Error("down");
+        if (url.startsWith("https://pic.example.com/")) return new Response(new Uint8Array(4), { headers: { "content-type": "image/png" } });
+        return new Response("{}", { status: 202 });
+      }, imageUrls);
+      await t.clip();
+      return t.titles.at(-1);
+    };
+    expect(await saved(["https://pic.example.com/a", "https://pic.example.com/b", "https://pic.example.com/bad"])).toBe("Saved with 2 of 3 images");
+    expect(await saved([])).toBe("Saved");
+  });
 
   it("sends a clip whose answer never came under the same id, and a new clip under a new one", async () => {
     const ids: string[] = [];

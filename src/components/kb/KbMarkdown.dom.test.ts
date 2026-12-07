@@ -53,6 +53,17 @@ it("shows the properties as a bar, the image from the server and a wiki link tha
   expect(onOpen).toHaveBeenCalledWith({ kind: "page", path: "wiki/户外.md" });
 });
 
+it("shows a remote image without sending the page as referrer and keeps a bad image as its alt text", async () => {
+  await show("![图二](https://pic.example.com/b.png)\n");
+  const img = host.querySelector("img");
+  expect(img?.getAttribute("src")).toBe("https://pic.example.com/b.png");
+  expect(img?.getAttribute("referrerpolicy")).toBe("no-referrer");
+  expect(img?.getAttribute("alt")).toBe("图二");
+  await show("![坏](javascript:alert(1))\n");
+  expect(host.querySelector("img")).toBeNull();
+  expect(host.textContent).toContain("坏");
+});
+
 it("finds a wiki link's page by its file name in any case, and scrolls to the heading the anchor names", async () => {
   const scroll = vi.fn();
   Element.prototype.scrollIntoView = scroll;

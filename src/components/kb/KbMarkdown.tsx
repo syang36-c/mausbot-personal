@@ -69,7 +69,9 @@ export function KbMarkdown({ path, text, pages, onOpen, anchor, title, preview }
     h1: heading("h1"), h2: heading("h2"), h3: heading("h3"), h4: heading("h4"), h5: heading("h5"), h6: heading("h6"),
     img({ src, alt }) {
       const target = src ? resolveKbHref(path, src) : null;
-      return target?.kind === "raw" ? <img src={kbRawUrl(target.path)} alt={alt} className="max-w-full rounded-md" /> : <span>{alt}</span>;
+      if (target?.kind === "raw") return <img src={kbRawUrl(target.path)} alt={alt} className="max-w-full rounded-md" />;
+      if (target?.kind === "external") return <img src={target.url} alt={alt} referrerPolicy="no-referrer" loading="lazy" className="max-w-full rounded-md" />;
+      return <span>{alt}</span>;
     },
     a({ href = "", children }: { href?: string; children?: ReactNode }) {
       let target: KbTarget;
