@@ -8,6 +8,8 @@ import { extractArticle } from "../extensions/kb-clipper/src/extract.ts";
 import { buildClip, clipRequest, pairedToken, pairRequest, sendClip, type ClipBody } from "../extensions/kb-clipper/src/send.ts";
 
 function page(body: string, title = "如何选天幕 - 知乎") {
+  // happy-dom keeps a selection across document.write: a test's selection must not reach the next page.
+  document.getSelection()?.removeAllRanges();
   document.open();
   document.write(`<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`);
   document.close();
@@ -209,6 +211,15 @@ describe("selection", () => {
     expect(firstTwoLines(`<pre><code id="code" class="language-ts">${lines}</code></pre>`)).toBe(F3 + "ts\nconst a = 1;\nconst b = 2;\n" + F3);
   });
 
+  it("keeps a picked image the page shows from its srcset", () => {
+    const doc = page(`<article><h1>如何选天幕</h1>${filler}<div id="pick"><p>第二个回答</p><img srcset="/s.png 1x, /l.png 2x" src="data:image/gif;base64,R0lGOD"></div></article>`);
+    const range = doc.createRange();
+    range.selectNodeContents(doc.getElementById("pick")!);
+    doc.getSelection()!.removeAllRanges();
+    doc.getSelection()!.addRange(range);
+    expect(extractArticle(doc, "https://www.zhihu.com/question/1")!.imageUrls).toEqual(["https://www.zhihu.com/l.png"]);
+  });
+
   it("saves the whole article when the selection is collapsed", () => {
     const clip = picked(true);
     expect(clip.markdown).toContain("先看面积。");
@@ -236,6 +247,13 @@ describe("WeChat article", () => {
     const script = extractArticle(page(shell(`${filler}<p><a href="javascript:;">小程序链接</a></p>`)), wechat)!.markdown;
     expect(script).toContain("小程序链接");
     expect(script).not.toContain("javascript:");
+  });
+
+  it("keeps every line of a code snippet, one <code> per line, with its data-lang and no line numbers", () => {
+    const snippet = `<section class="code-snippet__fix code-snippet__js"><ul class="code-snippet__line-index code-snippet__js"><li></li><li></li></ul><pre class="code-snippet__js" data-lang="python"><code><span class="code-snippet_outer">import os</span></code><code><span class="code-snippet_outer">print(1)</span></code></pre></section>`;
+    const markdown = extractArticle(page(shell(`${filler}${snippet}`)), wechat)!.markdown;
+    expect(markdown).toContain(F3 + "python\nimport os\nprint(1)\n" + F3);
+    expect(markdown).not.toContain("*   ");
   });
 
   it("leaves a text placeholder for video, voice, profile card, music and mini program", () => {

@@ -21,7 +21,14 @@ function prepareCopy(root: Document | Element): void {
     const beside = isHeading(a.parentElement) || isHeading(a.previousElementSibling) || isHeading(a.nextElementSibling);
     if (beside && !a.textContent?.trim() && !a.querySelector("img")) a.remove();
   }
+  // WeChat's code snippet: a line-number list beside the block, and one <code> per line inside it.
+  root.querySelectorAll("ul.code-snippet__line-index").forEach((ul) => ul.remove());
   for (const pre of Array.from(root.querySelectorAll("pre"))) {
+    const lines = Array.from(pre.children).filter((el) => el.tagName === "CODE");
+    if (lines.length > 1) {
+      lines[0].textContent = lines.map((line) => line.textContent).join("\n");
+      lines.slice(1).forEach((line) => line.remove());
+    }
     let code = pre.firstElementChild?.tagName === "CODE" ? pre.firstElementChild : null;
     if (!code) {
       code = pre.ownerDocument.createElement("code");
@@ -30,7 +37,8 @@ function prepareCopy(root: Document | Element): void {
     }
     const lang = pre.parentElement?.className.match(/highlight-(?:source|text)-(\S+)/)?.[1]
       ?? pre.className.match(/language-(\S+)/)?.[1]
-      ?? code.className.match(/language-(\S+)/)?.[1];
+      ?? code.className.match(/language-(\S+)/)?.[1]
+      ?? pre.getAttribute("data-lang");
     if (lang) code.setAttribute("data-kb-lang", lang);
   }
 }
@@ -74,6 +82,12 @@ const WECHAT_MEDIA: [string, (el: Element) => string][] = [
 function selectedPart(range: Range): Node {
   const part = range.cloneContents();
   const start = range.commonAncestorContainer;
+  // As on the whole page: each copied image is told which picture its original shows.
+  const originals = start.nodeType === Node.ELEMENT_NODE ? Array.from((start as Element).querySelectorAll("img")).filter((img) => range.intersectsNode(img)) : [];
+  part.querySelectorAll("img").forEach((img, i) => {
+    const shown = originals[i] && shownImage(originals[i]);
+    if (shown) img.setAttribute("data-kb-shown", shown);
+  });
   const at = start.nodeType === Node.ELEMENT_NODE ? (start as Element) : start.parentElement;
   const pre = at?.closest("pre");
   if (!pre) return part;
