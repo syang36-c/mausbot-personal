@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { CacheWarmPingResult } from "../contracts.ts";
+import { launchesThroughWsl, wslWindowsProgram } from "../harness/wsl-launch.ts";
 import { killCliTree, spawnCli, type CliSpawnOptions } from "../procs.ts";
 import { USAGE_LIMIT } from "./retry.ts";
 
@@ -169,7 +170,9 @@ export function runForkedPrompt<T>(opts: {
     const denyPath = join(dir, "deny-tools.mjs");
     writeFileSync(denyPath, KEEP_WARM_DENY_HOOK, { mode: 0o600 });
     const settingsPath = join(dir, "settings.json");
-    writeFileSync(settingsPath, JSON.stringify(keepWarmSettings(contract.settings, `"${process.execPath}" "${denyPath}"`)), { mode: 0o600 });
+    // A Claude inside WSL runs the hook through sh, and this server's program by its WSL path.
+    const deny = launchesThroughWsl(opts.cli) ? `'${wslWindowsProgram(process.execPath)}' '${denyPath}'` : `"${process.execPath}" "${denyPath}"`;
+    writeFileSync(settingsPath, JSON.stringify(keepWarmSettings(contract.settings, deny)), { mode: 0o600 });
     let mcpConfigPath: string | null = null;
     if (contract.mcpServers) {
       mcpConfigPath = join(dir, "mcp.json");

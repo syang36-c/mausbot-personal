@@ -109,6 +109,11 @@ describe("ClaudeDriver.decodeConfig", () => {
     expect(settings.PostToolUseFailure[0]!.hooks).toEqual([{ type: "command", command: process.execPath, args: [helper], timeout: 5 }]);
   });
 
+  it("has a Claude inside WSL run the Windows hook helper through sh, by the program's WSL path", () => {
+    const settings = claudeHookSettings("C:\\app\\omb-hook.js", "linux", "/mnt/c/Program Files/OpenMausBot/OpenMausBot.exe") as { PreCompact: Array<{ hooks: Array<{ command: string }> }> };
+    expect(settings.PreCompact[0]!.hooks[0]!.command).toBe("'/mnt/c/Program Files/OpenMausBot/OpenMausBot.exe' 'C:\\app\\omb-hook.js'");
+  });
+
   it("hooks failed tool calls too, so a timed-out command can be given a hint", () => {
     expect(Object.keys(claudeHookSettings("/tmp/helper.ts"))).toContain("PostToolUseFailure");
   });

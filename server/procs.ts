@@ -30,6 +30,7 @@ import { processBudget } from "./process-room.ts";
 import { shortageCode } from "./process-shortage.ts";
 import { inconclusiveMark } from "./harness/probe-hold.ts";
 import { unboxedGitCredential } from "./github/git-credential.ts";
+import { wslSpawn } from "./harness/wsl-launch.ts";
 
 export function resolveCli(cli: string, args: string[] = [], env?: NodeJS.ProcessEnv): ResolvedSpawn {
   return resolveCliSpawn(cli, args, env);
@@ -411,7 +412,7 @@ export function spawnCli(
   opts: CliSpawnOptions,
   owner: CliOwner = "openmausbot",
 ): ChildProcessByStdio<Writable, Readable, Readable> {
-  const resolved = resolveCli(cli, args);
+  const resolved = wslSpawn(resolveCli(cli, args), cli, opts.env);
   assertSafeCliArgv(resolved);
   const homed = owner === "bot" || opts.engineHome ? engineHomes.forSpawn(opts.env ?? process.env) : null;
   const env = homed?.env ?? opts.env;
@@ -522,7 +523,7 @@ export function execCli(
   opts: ExecFileOptions,
   cb: (err: Error | null, stdout: string, stderr?: string) => void,
 ): void {
-  const resolved = resolveCli(cli, args);
+  const resolved = wslSpawn(resolveCli(cli, args), cli, opts.env);
   try {
     assertSafeCliArgv(resolved);
     opts = outsideBoxOptions(resolved.command, opts);

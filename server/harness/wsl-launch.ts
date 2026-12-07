@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, win32 } from "node:path";
@@ -238,4 +238,113 @@ export function withWslNotice(
   const mirrored = options?.mirrored ?? isWslMirroredNetworking({ homeDir: options?.homeDir, env: options?.env });
   const notice = snapshot.state === "available" && !snapshot.warning && launchesThroughWsl(cli) && !mirrored;
   return notice ? { ...snapshot, warning: WSL_ENGINE_WARNING } : snapshot;
+}
+
+/** A Windows path a program inside WSL cannot open as written: a drive path, or one under \\wsl.localhost. */
+const WINDOWS_PATH = /^(?:[a-zA-Z]:[\\/]|\\\\(?:\?\\|wsl\.localhost\\|wsl\$\\))/i;
+
+/** wsl.exe options that come before the command, each followed by its value. */
+const WSL_VALUE_OPTIONS = new Set(["-d", "--distribution", "-u", "--user", "--cd", "--shell-type", "--distribution-id"]);
+
+/** wsl.exe's arguments as they start the program inside WSL directly. Through WSL's shell (`--`, or a bare command) a
+ * `\` or a quote in an argument is the shell's to read, and C:\Users arrives as C:Users; with `--exec` each argument
+ * arrives as given. An argument that is a Windows path becomes the WSL path the program can open. wsl.exe's own
+ * commands (`--version`, `--list`) are left as they are. */
+export function wslExecArgs(args: readonly string[]): string[] {
+  const options: string[] = [];
+  let i = 0;
+  while (WSL_VALUE_OPTIONS.has(args[i] ?? "") || args[i] === "--system") {
+    options.push(...(args[i] === "--system" ? [args[i]!] : [args[i]!, args[i + 1] ?? ""]));
+    i += args[i] === "--system" ? 1 : 2;
+  }
+  if (args[i] === "--" || args[i] === "-e" || args[i] === "--exec") i++;
+  const [program, ...rest] = args.slice(i);
+  if (program === undefined || (program.startsWith("-") && i === options.length)) return [...args];
+  return [...options, "--exec", program, ...rest.map((arg) => (WINDOWS_PATH.test(arg) ? windowsToWslPath(arg) : arg))];
+}
+
+/** Never handed into WSL: Windows' own settings, and the homes where an engine keeps its sign-in. An engine inside WSL
+ * keeps its own, in WSL. GIT_ carries this server's Git sign-in helper, a Windows program. */
+const KEPT_ON_WINDOWS = new Set(["PATH", "Path", "PATHEXT", "WSLENV", "HOME", "USERPROFILE", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA",
+  "SystemRoot", "ComSpec", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "CODEX_SQLITE_HOME"]);
+
+/** `existing` (a WSLENV value) with `names` added, each both ways, unless already named. */
+function withWslEnvNames(existing: string | undefined, names: Iterable<string>): string {
+  const entries = (existing ?? "").split(":").map((item) => item.trim()).filter(Boolean);
+  const seen = new Set(entries.map((item) => item.split("/")[0]!));
+  for (const name of names) if (!seen.has(name)) { entries.push(name); seen.add(name); }
+  return entries.join(":");
+}
+
+/** WSLENV for a launch through wsl.exe: every variable the app set for it (each one that differs from the app's own
+ * environment) is named, so wsl.exe hands it to the program inside WSL and that program hands it back to the Windows
+ * programs it starts (tool servers, hooks), which WSL does only for names in WSLENV. */
+export function wslLaunchEnv(env: NodeJS.ProcessEnv, base: NodeJS.ProcessEnv = process.env): string {
+  const set = Object.keys(env).filter((name) => env[name] !== undefined && env[name] !== base[name] && !KEPT_ON_WINDOWS.has(name) && !name.startsWith("GIT_"));
+  return withWslEnvNames(env.WSLENV, set);
+}
+
+/** A spawn of `cli` that goes through wsl.exe, made to start its program directly with what the app set for it. */
+export function wslSpawn<T extends { command: string; args: string[]; env?: NodeJS.ProcessEnv }>(
+  resolved: T, cli: string, env: NodeJS.ProcessEnv | undefined, platform: NodeJS.Platform = process.platform,
+): T {
+  if (!launchesThroughWsl(cli, platform)) return resolved;
+  const full = { ...(env ?? process.env), ...resolved.env };
+  return { ...resolved, args: wslExecArgs(resolved.args), env: { ...resolved.env, WSLENV: wslLaunchEnv(full) } };
+}
+
+/** A Windows tool server (an MCP stdio entry) as an engine inside WSL starts it: the program by its WSL path, which WSL
+ * runs as a Windows program; its arguments as they are, for the Windows program to read; and its settings named in
+ * WSLENV so they reach it. Anything else (a command inside WSL, a server by URL) is left as it is. */
+export function wslStdioServer<T>(server: T): T {
+  const mount = server as { command?: unknown; env?: unknown } | null;
+  if (!mount || typeof mount.command !== "string" || !WINDOWS_PATH.test(mount.command)) return server;
+  const env = mount.env && typeof mount.env === "object" ? mount.env as Record<string, string> : {};
+  return { ...server, command: windowsToWslPath(mount.command), env: { ...env, WSLENV: withWslEnvNames(env.WSLENV, Object.keys(env)) } };
+}
+
+/** The Windows program at `path` as a command inside WSL runs it. */
+export function wslWindowsProgram(path: string): string {
+  return WINDOWS_PATH.test(path) ? windowsToWslPath(path) : path;
+}
+
+/** Run in the default WSL distribution's login shell, interactive so nvm and other .bashrc setups load: prints the
+ * distribution, then for each name its program, with the Node.js that runs it when it is a Node.js script. `type -P`
+ * looks past aliases (`alias claude='claude --yolo'`). */
+const FIND_SCRIPT = [
+  `printf 'omb-wsl\\tdistro\\t%s\\n' "$WSL_DISTRO_NAME"`,
+  `for n in "$@"; do p=$(type -P "$n") || continue; case $(head -n 1 "$p" 2>/dev/null) in '#!'*node*) printf 'omb-wsl\\tcli\\t%s\\t%s\\t%s\\n' "$n" "$(type -P node)" "$p";; *) printf 'omb-wsl\\tcli\\t%s\\t%s\\n' "$n" "$p";; esac; done`,
+].join("; ");
+
+const quoted = (token: string) => (/\s/.test(token) ? `"${token}"` : token);
+
+/** The commands that start each named CLI inside WSL, read from FIND_SCRIPT's output. */
+export function parseWslClis(stdout: string): Map<string, string> {
+  const found = new Map<string, string>();
+  const lines = stdout.split(/\r?\n/).filter((line) => line.startsWith("omb-wsl\t")).map((line) => line.split("\t").slice(1));
+  const distro = lines.find(([kind]) => kind === "distro")?.[1]?.trim();
+  if (!distro) return found;
+  for (const [kind, name, ...program] of lines) {
+    if (kind !== "cli" || !name || !program.length || program.some((part) => !part.startsWith("/"))) continue;
+    found.set(name, ["wsl.exe", "-d", distro, "--exec", ...program].map(quoted).join(" "));
+  }
+  return found;
+}
+
+export type WslCliFinder = (name: string) => Promise<string | null>;
+
+/** On Windows, finds a CLI installed inside WSL; elsewhere, or without WSL, finds nothing. One look serves every name
+ * for a while, found or not, so an engine that is in neither place does not start WSL on every status check. */
+export function wslCliFinder(
+  names: readonly string[],
+  run: (args: string[]) => Promise<string> = (args) => new Promise((resolve) => {
+    execFile("wsl.exe", args, { timeout: 20_000, windowsHide: true, encoding: "utf8" }, (_error, stdout) => resolve(stdout ?? ""));
+  }),
+  ttlMs = 10 * 60_000,
+): WslCliFinder {
+  let look: { at: number; found: Promise<Map<string, string>> } | null = null;
+  return async (name) => {
+    if (!look || Date.now() - look.at > ttlMs) look = { at: Date.now(), found: run(["--exec", "bash", "-lic", FIND_SCRIPT, "omb-wsl", ...names]).then(parseWslClis, () => new Map()) };
+    return (await look.found).get(name) ?? null;
+  };
 }

@@ -15,6 +15,12 @@ import {
   withWslNotice,
   WSL_ENGINE_WARNING,
   WSL_NETWORKING_ENV,
+  wslCliFinder,
+  wslExecArgs,
+  wslLaunchEnv,
+  parseWslClis,
+  wslSpawn,
+  wslStdioServer,
   wslToWindowsPath,
 } from "./wsl-launch.ts";
 
@@ -142,5 +148,68 @@ describe("withWslNotice", () => {
     } finally {
       Object.defineProperty(process, "platform", platform);
     }
+  });
+});
+
+describe("starting an engine inside WSL", () => {
+  it("starts the program directly, with Windows paths in its arguments as WSL paths", () => {
+    expect(wslExecArgs(["-d", "Ubuntu", "--", "/bin/claude", "--settings", "C:\\Users\\a\\Temp\\omb-mcp-1\\auth-settings.json",
+      "--add-dir", "\\\\wsl.localhost\\Ubuntu\\home\\u\\skills", "--settings", '{"a":"b c"}'])).toEqual(
+      ["-d", "Ubuntu", "--exec", "/bin/claude", "--settings", "/mnt/c/Users/a/Temp/omb-mcp-1/auth-settings.json",
+        "--add-dir", "/home/u/skills", "--settings", '{"a":"b c"}']);
+    expect(wslExecArgs(["claude", "--version"])).toEqual(["--exec", "claude", "--version"]);
+    expect(wslExecArgs(["-d", "Ubuntu", "-e", "/bin/claude"])).toEqual(["-d", "Ubuntu", "--exec", "/bin/claude"]);
+    expect(wslExecArgs(["--list", "--quiet"])).toEqual(["--list", "--quiet"]);
+  });
+
+  it("hands into WSL every variable the app set, and none of Windows' own or the engine homes", () => {
+    const env = { PATH: "C:\\bin;D:\\bin", SAME: "1", OMB_MCP_TOKEN_DATA: "t", OMB_HOOK_URL: "http://127.0.0.1:1/h", CODEX_HOME: "C:\\x",
+      GIT_CONFIG_PARAMETERS: "'credential.helper=x'", WSLENV: "NO_PROXY/u:OMB_HOOK_URL/u" };
+    expect(wslLaunchEnv(env, { PATH: "C:\\bin", SAME: "1" })).toBe("NO_PROXY/u:OMB_HOOK_URL/u:OMB_MCP_TOKEN_DATA");
+  });
+
+  it("changes only a launch through wsl.exe on Windows", () => {
+    const resolved: { command: string; args: string[]; env?: NodeJS.ProcessEnv } = { command: "C:\\Windows\\System32\\wsl.exe", args: ["-d", "Ubuntu", "--", "/bin/claude", "-p"] };
+    const env = { ...process.env, OMB_COMMS_TOKEN: "t" };
+    expect(wslSpawn(resolved, "wsl.exe -d Ubuntu -- /bin/claude", env, "linux")).toBe(resolved);
+    expect(wslSpawn({ command: "C:\\bin\\claude.exe", args: ["-p"] }, "claude", env, "win32")).toEqual({ command: "C:\\bin\\claude.exe", args: ["-p"] });
+    const spawned = wslSpawn(resolved, "wsl.exe -d Ubuntu -- /bin/claude", env, "win32");
+    expect(spawned.args).toEqual(["-d", "Ubuntu", "--exec", "/bin/claude", "-p"]);
+    expect(spawned.env?.WSLENV?.split(":")).toContain("OMB_COMMS_TOKEN");
+  });
+
+  it("starts a Windows tool server from WSL by its WSL path, with its settings named in WSLENV", () => {
+    const server = { command: "C:\\Program Files\\OpenMausBot\\OpenMausBot.exe", args: ["C:\\app\\perm-proxy.js", "\\\\.\\pipe\\omb-1"],
+      env: { ELECTRON_RUN_AS_NODE: "1", OMB_PERMISSION_TOOL_SCOPE: "[]" }, alwaysLoad: true };
+    expect(wslStdioServer(server)).toEqual({ ...server, command: "/mnt/c/Program Files/OpenMausBot/OpenMausBot.exe",
+      env: { ...server.env, WSLENV: "ELECTRON_RUN_AS_NODE:OMB_PERMISSION_TOOL_SCOPE" } });
+    const byUrl = { type: "http", url: "http://127.0.0.1:8799/mcp/data" };
+    expect(wslStdioServer(byUrl)).toBe(byUrl);
+    const inside = { command: "npx", args: ["some-server"], env: {} };
+    expect(wslStdioServer(inside)).toBe(inside);
+  });
+
+  it("reads the WSL copies of each CLI from the finder's output, past a shell's own lines", () => {
+    const out = ["bash: no job control in this shell", "omb-wsl\tdistro\tUbuntu-24.04",
+      "omb-wsl\tcli\tclaude\t/home/u/.nvm/versions/node/v24/bin/claude",
+      "omb-wsl\tcli\tcodex\t/home/u/.local/bin/node\t/home/u/my tools/codex", "omb-wsl\tcli\tbroken\tC:\\x", ""].join("\r\n");
+    expect(parseWslClis(out)).toEqual(new Map([
+      ["claude", "wsl.exe -d Ubuntu-24.04 --exec /home/u/.nvm/versions/node/v24/bin/claude"],
+      ["codex", 'wsl.exe -d Ubuntu-24.04 --exec /home/u/.local/bin/node "/home/u/my tools/codex"'],
+    ]));
+    expect(parseWslClis("omb-wsl\tcli\tclaude\t/bin/claude\n")).toEqual(new Map());
+  });
+
+  it("looks inside WSL once for every name until the look is old", async () => {
+    const runs: string[][] = [];
+    const find = wslCliFinder(["claude", "codex"], async (args) => {
+      runs.push(args);
+      return "omb-wsl\tdistro\tUbuntu\nomb-wsl\tcli\tclaude\t/bin/claude\n";
+    });
+    expect(await find("claude")).toBe("wsl.exe -d Ubuntu --exec /bin/claude");
+    expect(await find("codex")).toBeNull();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.slice(0, 3)).toEqual(["--exec", "bash", "-lic"]);
+    expect(runs[0]!.slice(-3)).toEqual(["omb-wsl", "claude", "codex"]);
   });
 });

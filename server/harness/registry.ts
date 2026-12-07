@@ -15,7 +15,7 @@ import {
 import { noteProbeUnsettled } from "../cli-program.ts";
 import { withUnaskedStops } from "./unasked-stop.ts";
 import { withTurnScope } from "../crash-guard.ts";
-import { withWslNotice } from "./wsl-launch.ts";
+import { launchesThroughWsl, withWslNotice, wslCliFinder, type WslCliFinder } from "./wsl-launch.ts";
 import { modelManifest, startModelManifestRefresh } from "../model-manifest/manifest.ts";
 import { machinePressure } from "../machine-pressure.ts";
 import { signInMethodOf } from "../sign-in-trace.ts";
@@ -76,6 +76,10 @@ type InstallStandalone = (release: StandaloneRelease, options: { baseDir?: strin
 
 /** Installed; `useCli` when the copy this engine's CLI finds does not start and it should run the app's own copy instead. */
 export type InstallResult = true | { useCli: string };
+
+/** The engines that run from inside WSL when installed only there, each with its CLI's name: the person's own Claude and
+ * Codex sign-ins, which a WSL copy keeps in WSL. */
+const WSL_ENGINES: ReadonlyMap<InstanceId, string> = new Map([["claude", "claude"], ["codex", "codex"]]);
 
 function cliDefaultOf(driver: AnyProviderDriver | undefined): string | undefined {
   if (!driver) return undefined;
@@ -180,8 +184,10 @@ export class ProviderRegistry {
   constructor(
     drivers: readonly AnyProviderDriver[],
     options: { enginesBaseDir?: string; npmAvailable?: () => boolean; statusFile?: string; installStandalone?: InstallStandalone;
-      pressed?: () => boolean; small?: () => boolean; cliPresent?: (cli: string) => boolean; turnsProve?: boolean; log?: (line: string) => void } = {},
+      pressed?: () => boolean; small?: () => boolean; cliPresent?: (cli: string) => boolean; turnsProve?: boolean; log?: (line: string) => void;
+      findWslCli?: WslCliFinder | null } = {},
   ) {
+    this.findWslCli = options.findWslCli !== undefined ? options.findWslCli : process.platform === "win32" ? wslCliFinder([...WSL_ENGINES.values()]) : null;
     this.pressed = options.pressed ?? (() => false);
     this.small = options.small ?? (() => false);
     this.turnsProve = options.turnsProve === true;
@@ -563,6 +569,25 @@ export class ProviderRegistry {
     void this.cliHealer(instanceId, own).catch(() => {}).finally(() => this.healing.delete(instanceId));
   }
 
+  private readonly findWslCli: WslCliFinder | null;
+
+  /** On Windows, Claude or Codex not installed on Windows but installed inside WSL: the engine runs the WSL copy, as Set CLI
+   * would, found by itself. A WSL copy that has moved since (a Node.js version change under nvm) is found again. A CLI the
+   * person set to anything but WSL is theirs. */
+  private healFromWsl(instanceId: InstanceId, snapshot: ProviderSnapshot): void {
+    const name = WSL_ENGINES.get(instanceId);
+    const saved = this.cliByInstance.get(instanceId);
+    if (snapshot.state !== "unavailable" || !name || !this.findWslCli || !this.cliHealer || this.healing.has(instanceId)) return;
+    // The finder is there only on Windows, where a WSL command is read as one.
+    const own = cliDefaultOf(this.driversByKind.get(this.byId.get(instanceId)?.live?.driverKind ?? ""));
+    if (saved !== undefined && saved !== own && !launchesThroughWsl(saved, "win32")) return;
+    this.healing.add(instanceId);
+    void this.findWslCli(name)
+      .then((found) => (found && found !== saved ? this.cliHealer!(instanceId, found) : undefined))
+      .catch(() => {})
+      .finally(() => this.healing.delete(instanceId));
+  }
+
   /** Whether this engine's CLI runs the app's own standalone copy, looked up the way its spawns look it up. */
   private appStandaloneCopy(driver: AnyProviderDriver | undefined, cli: string | undefined): boolean {
     if (cli === undefined || !driver?.install?.standalone) return false;
@@ -637,7 +662,7 @@ export class ProviderRegistry {
       this.lastSnapshots.set(instance.instanceId, snapshot);
       this.unread?.delete(instance.instanceId);
       this.saveStatus();
-      if (!inconclusive) this.healWrongCli(instance.instanceId, snapshot);
+      if (!inconclusive) { this.healWrongCli(instance.instanceId, snapshot); this.healFromWsl(instance.instanceId, snapshot); }
       const kept = this.lastAuth.get(instance.instanceId), knew = kept ? kept.authenticated : before?.authenticated;
       const newest = !kept || kept.read < begun;
       if (newest && !inconclusive && snapshot.state === "available" && typeof snapshot.authenticated === "boolean") this.lastAuth.set(instance.instanceId, { authenticated: snapshot.authenticated, read: begun });

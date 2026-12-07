@@ -51,7 +51,7 @@ import { commandSummary, toolDetailPreview } from "../tool-summary.ts";
 import { codexDeveloperInstructions, codexSandboxNote, syncCodexInstructions } from "./codex-instructions.ts";
 import { volatileContextNote, withContextNote } from "./prompt-split.ts";
 import type { ApprovalMode } from "../../shared/approval-mode.ts";
-import { CodexDeviceAuthController } from "./codex-device-auth.ts"; import { messageItem } from "../harness/text-items.ts";
+import { CodexDeviceAuthController } from "./codex-device-auth.ts"; import { messageItem } from "../harness/text-items.ts"; import { launchesThroughWsl, wslStdioServer } from "../harness/wsl-launch.ts";
 import { codexAccountEmail, codexHome } from "./codex-identity.ts";
 import { keepChatsOutOfCodexHistory, linkSharedCodexHome } from "./codex-shared-home.ts";
 import { mcpAppApprovalForm, mcpAppApprovalText, mcpElicitationDeclined, plainRecord } from "./codex-app-approval.ts";
@@ -473,7 +473,8 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
           return { command: proxy.command, args: proxy.args ?? [], env: shared };
         };
         const mountSelected = (name: string, mountName: string, server: McpServerSpec, approval: McpApprovalMode = "auto", forward: readonly string[] = []) => {
-          const selected = scopedServer(name, mountName, server);
+          // A Codex inside WSL starts these Windows tool servers through WSL (wsl-launch.ts).
+          const scoped = scopedServer(name, mountName, server), selected = scoped && launchesThroughWsl(config.cli) ? wslStdioServer(scoped) : scoped;
           if (selected) {
             selectedMcp.set(mountName, selected); if (ownScreenMounts([mountName]).size) ownScreen.add(mountName);
             selectedApprovals.set(mountName, approval);
@@ -507,7 +508,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
           if (turn.toolScope !== undefined) {
             mountSelected("phone", "openmausbot_phone", turn.integrations.phone);
           } else {
-          const bridge = turn.integrations.phone;
+          const bridge = launchesThroughWsl(config.cli) ? wslStdioServer(turn.integrations.phone) : turn.integrations.phone;
           Object.assign(env, bridge.env);
           for (const name of Object.keys(bridge.env)) mountedNames.add(name);
           const prefix = "mcp_servers.openmausbot_phone";

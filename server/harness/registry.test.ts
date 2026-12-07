@@ -768,6 +768,43 @@ process.exit(0);
     expect(await registry.installRuntime("pasted")).toEqual({ useCli: join(bin, "fakebin") });
   });
 
+  it("runs Claude and Codex from WSL when they are installed only there, and finds a moved WSL copy again", async () => {
+    withFakeNpm(false);
+    const fake = makeFakeDriver();
+    fake.driver.defaultConfig = () => ({ cli: "fakebin" });
+    const healed: Array<[string, string]> = [];
+    const inWsl: Record<string, string> = {
+      claude: "wsl.exe -d Ubuntu --exec /home/u/.nvm/versions/node/v26/bin/claude",
+      codex: "wsl.exe -d Ubuntu --exec /home/u/.local/bin/node /home/u/.nvm/versions/node/v26/bin/codex",
+    };
+    const registry = new ProviderRegistry([fake.driver], { enginesBaseDir: join(scratch, "data"), npmAvailable: () => false, findWslCli: async (name) => inWsl[name] ?? null });
+    registry.onWrongCli(async (instanceId, cli) => { healed.push([instanceId, cli]); });
+    await registry.load({
+      claude: { driver: "fake" },
+      codex: { driver: "fake", config: { cli: "wsl.exe -d Ubuntu --exec /home/u/.nvm/versions/node/v24/bin/node /home/u/.nvm/versions/node/v24/bin/codex" } },
+      other: { driver: "fake" },
+    });
+    for (const id of ["claude", "codex", "other"]) Object.assign(registry.get(id)!, { snapshot: async () => ({ state: "unavailable", reason: "`fakebin` CLI not found" }) });
+    await registry.describe();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(healed.sort()).toEqual([["claude", inWsl.claude], ["codex", inWsl.codex]]);
+  });
+
+  it("leaves an engine alone when it runs, or when its CLI is one the person set outside WSL", async () => {
+    withFakeNpm(false);
+    const fake = makeFakeDriver();
+    fake.driver.defaultConfig = () => ({ cli: "fakebin" });
+    const healed: string[] = [];
+    const registry = new ProviderRegistry([fake.driver], { enginesBaseDir: join(scratch, "data"), npmAvailable: () => false, findWslCli: async () => "wsl.exe -d Ubuntu --exec /usr/bin/fakebin" });
+    registry.onWrongCli(async (instanceId) => { healed.push(instanceId); });
+    await registry.load({ claude: { driver: "fake" }, codex: { driver: "fake", config: { cli: "D:\\tools\\codex.exe" } } });
+    Object.assign(registry.get("claude")!, { snapshot: async () => ({ state: "available", version: "2.1.0" }) });
+    Object.assign(registry.get("codex")!, { snapshot: async () => ({ state: "unavailable", reason: "it does not start" }) });
+    await registry.describe();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(healed).toEqual([]);
+  });
+
   it("gives a saved CLI path that runs another program up for the engine's own installed CLI by itself, once", async () => {
     const own = withFakeNpm(false);
     const fake = makeFakeDriver();
