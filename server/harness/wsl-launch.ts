@@ -246,10 +246,15 @@ const WINDOWS_PATH = /^(?:[a-zA-Z]:[\\/]|\\\\(?:\?\\|wsl\.localhost\\|wsl\$\\))/
 /** wsl.exe options that come before the command, each followed by its value. */
 const WSL_VALUE_OPTIONS = new Set(["-d", "--distribution", "-u", "--user", "--cd", "--shell-type", "--distribution-id"]);
 
-/** wsl.exe's arguments as they start the program inside WSL directly. Through WSL's shell (`--`, or a bare command) a
- * `\` or a quote in an argument is the shell's to read, and C:\Users arrives as C:Users; with `--exec` each argument
- * arrives as given. An argument that is a Windows path becomes the WSL path the program can open. wsl.exe's own
- * commands (`--version`, `--list`) are left as they are. */
+/** Starts `"$@"` with the person's own WSL environment, as their terminal has it: bash's login and interactive startup
+ * files (where nvm, ~/.local/bin and the like are set up) run first, with anything they print sent to stderr so it
+ * never mixes into the program's output, then the program replaces the shell in the folder it was started in. */
+export const WSL_LOGIN_LAUNCH = `exec 3>&1 1>&2; exec bash -lic 'cd -- "$0" || exit 1; exec "$@" 1>&3 3>&-' "$PWD" "$@"`;
+
+/** wsl.exe's arguments as they start the program inside WSL in the person's own environment (WSL_LOGIN_LAUNCH). Through
+ * WSL's shell (`--`, or a bare command) a `\` or a quote in an argument is the shell's to read, and C:\Users arrives as
+ * C:Users; with `--exec` each argument arrives as given. An argument that is a Windows path becomes the WSL path the
+ * program can open. wsl.exe's own commands (`--version`, `--list`) are left as they are. */
 export function wslExecArgs(args: readonly string[]): string[] {
   const options: string[] = [];
   let i = 0;
@@ -260,7 +265,7 @@ export function wslExecArgs(args: readonly string[]): string[] {
   if (args[i] === "--" || args[i] === "-e" || args[i] === "--exec") i++;
   const [program, ...rest] = args.slice(i);
   if (program === undefined || (program.startsWith("-") && i === options.length)) return [...args];
-  return [...options, "--exec", program, ...rest.map((arg) => (WINDOWS_PATH.test(arg) ? windowsToWslPath(arg) : arg))];
+  return [...options, "--exec", "sh", "-c", WSL_LOGIN_LAUNCH, "sh", program, ...rest.map((arg) => (WINDOWS_PATH.test(arg) ? windowsToWslPath(arg) : arg))];
 }
 
 /** Never handed into WSL: Windows' own settings, and the homes where an engine keeps its sign-in. An engine inside WSL
@@ -309,25 +314,17 @@ export function wslWindowsProgram(path: string): string {
 }
 
 /** Run in the default WSL distribution's login shell, interactive so nvm and other .bashrc setups load: prints the
- * distribution, then for each name its program, with the Node.js that runs it when it is a Node.js script. `type -P`
- * looks past aliases (`alias claude='claude --yolo'`). */
-const FIND_SCRIPT = [
-  `printf 'omb-wsl\\tdistro\\t%s\\n' "$WSL_DISTRO_NAME"`,
-  `for n in "$@"; do p=$(type -P "$n") || continue; case $(head -n 1 "$p" 2>/dev/null) in '#!'*node*) printf 'omb-wsl\\tcli\\t%s\\t%s\\t%s\\n' "$n" "$(type -P node)" "$p";; *) printf 'omb-wsl\\tcli\\t%s\\t%s\\n' "$n" "$p";; esac; done`,
-].join("; ");
+ * distribution, then each name found on that PATH. `type -P` looks past aliases (`alias claude='claude --yolo'`). */
+const FIND_SCRIPT = `printf 'omb-wsl\\tdistro\\t%s\\n' "$WSL_DISTRO_NAME"; for n in "$@"; do type -P "$n" >/dev/null && printf 'omb-wsl\\tcli\\t%s\\n' "$n"; done`;
 
-const quoted = (token: string) => (/\s/.test(token) ? `"${token}"` : token);
-
-/** The commands that start each named CLI inside WSL, read from FIND_SCRIPT's output. */
+/** The commands that start each named CLI inside WSL, read from FIND_SCRIPT's output: by name, so the launch finds it on
+ * the person's PATH (WSL_LOGIN_LAUNCH) wherever a Node.js version change under nvm moves it. */
 export function parseWslClis(stdout: string): Map<string, string> {
   const found = new Map<string, string>();
   const lines = stdout.split(/\r?\n/).filter((line) => line.startsWith("omb-wsl\t")).map((line) => line.split("\t").slice(1));
   const distro = lines.find(([kind]) => kind === "distro")?.[1]?.trim();
-  if (!distro) return found;
-  for (const [kind, name, ...program] of lines) {
-    if (kind !== "cli" || !name || !program.length || program.some((part) => !part.startsWith("/"))) continue;
-    found.set(name, ["wsl.exe", "-d", distro, "--exec", ...program].map(quoted).join(" "));
-  }
+  if (!distro || /\s/.test(distro)) return found;
+  for (const [kind, name] of lines) if (kind === "cli" && name && /^[\w.-]+$/.test(name)) found.set(name, `wsl.exe -d ${distro} --exec ${name}`);
   return found;
 }
 
@@ -347,4 +344,10 @@ export function wslCliFinder(
     if (!look || Date.now() - look.at > ttlMs) look = { at: Date.now(), found: run(["--exec", "bash", "-lic", FIND_SCRIPT, "omb-wsl", ...names]).then(parseWslClis, () => new Map()) };
     return (await look.found).get(name) ?? null;
   };
+}
+
+/** A folder as the engine `cli` starts reads it: for an engine inside WSL, the WSL path (a C:\ path it would take as a
+ * relative one, inside its own working folder). Codex starts its tool servers in the folder its thread names. */
+export function engineFolder(cli: string, folder: string, platform: NodeJS.Platform = process.platform): string {
+  return launchesThroughWsl(cli, platform) ? windowsToWslPath(folder) : folder;
 }

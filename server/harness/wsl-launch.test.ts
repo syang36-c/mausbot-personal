@@ -14,7 +14,9 @@ import {
   withWslLoopbackEnv,
   withWslNotice,
   WSL_ENGINE_WARNING,
+  WSL_LOGIN_LAUNCH,
   WSL_NETWORKING_ENV,
+  engineFolder,
   wslCliFinder,
   wslExecArgs,
   wslLaunchEnv,
@@ -152,13 +154,14 @@ describe("withWslNotice", () => {
 });
 
 describe("starting an engine inside WSL", () => {
-  it("starts the program directly, with Windows paths in its arguments as WSL paths", () => {
+  it("starts the program in the person's WSL environment, with Windows paths in its arguments as WSL paths", () => {
+    const login = ["sh", "-c", WSL_LOGIN_LAUNCH, "sh"];
     expect(wslExecArgs(["-d", "Ubuntu", "--", "/bin/claude", "--settings", "C:\\Users\\a\\Temp\\omb-mcp-1\\auth-settings.json",
       "--add-dir", "\\\\wsl.localhost\\Ubuntu\\home\\u\\skills", "--settings", '{"a":"b c"}'])).toEqual(
-      ["-d", "Ubuntu", "--exec", "/bin/claude", "--settings", "/mnt/c/Users/a/Temp/omb-mcp-1/auth-settings.json",
+      ["-d", "Ubuntu", "--exec", ...login, "/bin/claude", "--settings", "/mnt/c/Users/a/Temp/omb-mcp-1/auth-settings.json",
         "--add-dir", "/home/u/skills", "--settings", '{"a":"b c"}']);
-    expect(wslExecArgs(["claude", "--version"])).toEqual(["--exec", "claude", "--version"]);
-    expect(wslExecArgs(["-d", "Ubuntu", "-e", "/bin/claude"])).toEqual(["-d", "Ubuntu", "--exec", "/bin/claude"]);
+    expect(wslExecArgs(["claude", "--version"])).toEqual(["--exec", ...login, "claude", "--version"]);
+    expect(wslExecArgs(["-d", "Ubuntu", "-e", "claude"])).toEqual(["-d", "Ubuntu", "--exec", ...login, "claude"]);
     expect(wslExecArgs(["--list", "--quiet"])).toEqual(["--list", "--quiet"]);
   });
 
@@ -174,7 +177,7 @@ describe("starting an engine inside WSL", () => {
     expect(wslSpawn(resolved, "wsl.exe -d Ubuntu -- /bin/claude", env, "linux")).toBe(resolved);
     expect(wslSpawn({ command: "C:\\bin\\claude.exe", args: ["-p"] }, "claude", env, "win32")).toEqual({ command: "C:\\bin\\claude.exe", args: ["-p"] });
     const spawned = wslSpawn(resolved, "wsl.exe -d Ubuntu -- /bin/claude", env, "win32");
-    expect(spawned.args).toEqual(["-d", "Ubuntu", "--exec", "/bin/claude", "-p"]);
+    expect(spawned.args).toEqual(["-d", "Ubuntu", "--exec", "sh", "-c", WSL_LOGIN_LAUNCH, "sh", "/bin/claude", "-p"]);
     expect(spawned.env?.WSLENV?.split(":")).toContain("OMB_COMMS_TOKEN");
   });
 
@@ -189,24 +192,29 @@ describe("starting an engine inside WSL", () => {
     expect(wslStdioServer(inside)).toBe(inside);
   });
 
-  it("reads the WSL copies of each CLI from the finder's output, past a shell's own lines", () => {
-    const out = ["bash: no job control in this shell", "omb-wsl\tdistro\tUbuntu-24.04",
-      "omb-wsl\tcli\tclaude\t/home/u/.nvm/versions/node/v24/bin/claude",
-      "omb-wsl\tcli\tcodex\t/home/u/.local/bin/node\t/home/u/my tools/codex", "omb-wsl\tcli\tbroken\tC:\\x", ""].join("\r\n");
+  it("names a folder to an engine inside WSL by its WSL path, and to any other engine as it is", () => {
+    expect(engineFolder("wsl.exe -d Ubuntu --exec /bin/codex", "C:\\Users\\a\\task", "win32")).toBe("/mnt/c/Users/a/task");
+    expect(engineFolder("codex", "C:\\Users\\a\\task", "win32")).toBe("C:\\Users\\a\\task");
+    expect(engineFolder("wsl.exe -d Ubuntu --exec /bin/codex", "/home/a/task", "linux")).toBe("/home/a/task");
+  });
+
+  it("reads each CLI found inside WSL from the finder's output, past a shell's own lines, as a command by its name", () => {
+    const out = ["bash: no job control in this shell", "omb-wsl\tdistro\tUbuntu-24.04", "omb-wsl\tcli\tclaude", "omb-wsl\tcli\tcodex",
+      "omb-wsl\tcli\tbad name", ""].join("\r\n");
     expect(parseWslClis(out)).toEqual(new Map([
-      ["claude", "wsl.exe -d Ubuntu-24.04 --exec /home/u/.nvm/versions/node/v24/bin/claude"],
-      ["codex", 'wsl.exe -d Ubuntu-24.04 --exec /home/u/.local/bin/node "/home/u/my tools/codex"'],
+      ["claude", "wsl.exe -d Ubuntu-24.04 --exec claude"],
+      ["codex", "wsl.exe -d Ubuntu-24.04 --exec codex"],
     ]));
-    expect(parseWslClis("omb-wsl\tcli\tclaude\t/bin/claude\n")).toEqual(new Map());
+    expect(parseWslClis("omb-wsl\tcli\tclaude\n")).toEqual(new Map());
   });
 
   it("looks inside WSL once for every name until the look is old", async () => {
     const runs: string[][] = [];
     const find = wslCliFinder(["claude", "codex"], async (args) => {
       runs.push(args);
-      return "omb-wsl\tdistro\tUbuntu\nomb-wsl\tcli\tclaude\t/bin/claude\n";
+      return "omb-wsl\tdistro\tUbuntu\nomb-wsl\tcli\tclaude\n";
     });
-    expect(await find("claude")).toBe("wsl.exe -d Ubuntu --exec /bin/claude");
+    expect(await find("claude")).toBe("wsl.exe -d Ubuntu --exec claude");
     expect(await find("codex")).toBeNull();
     expect(runs).toHaveLength(1);
     expect(runs[0]!.slice(0, 3)).toEqual(["--exec", "bash", "-lic"]);

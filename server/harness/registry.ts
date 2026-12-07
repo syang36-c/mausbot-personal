@@ -572,8 +572,8 @@ export class ProviderRegistry {
   private readonly findWslCli: WslCliFinder | null;
 
   /** On Windows, Claude or Codex not installed on Windows but installed inside WSL: the engine runs the WSL copy, as Set CLI
-   * would, found by itself. A WSL copy that has moved since (a Node.js version change under nvm) is found again. A CLI the
-   * person set to anything but WSL is theirs. */
+   * would, found by itself. A WSL command that stopped working (one naming a path that has since moved) is looked up again.
+   * A CLI the person set to anything but WSL is theirs. */
   private healFromWsl(instanceId: InstanceId, snapshot: ProviderSnapshot): void {
     const name = WSL_ENGINES.get(instanceId);
     const saved = this.cliByInstance.get(instanceId);

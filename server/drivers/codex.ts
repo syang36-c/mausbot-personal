@@ -51,7 +51,7 @@ import { commandSummary, toolDetailPreview } from "../tool-summary.ts";
 import { codexDeveloperInstructions, codexSandboxNote, syncCodexInstructions } from "./codex-instructions.ts";
 import { volatileContextNote, withContextNote } from "./prompt-split.ts";
 import type { ApprovalMode } from "../../shared/approval-mode.ts";
-import { CodexDeviceAuthController } from "./codex-device-auth.ts"; import { messageItem } from "../harness/text-items.ts"; import { launchesThroughWsl, wslStdioServer } from "../harness/wsl-launch.ts";
+import { CodexDeviceAuthController } from "./codex-device-auth.ts"; import { messageItem } from "../harness/text-items.ts"; import { engineFolder, launchesThroughWsl, wslStdioServer } from "../harness/wsl-launch.ts";
 import { codexAccountEmail, codexHome } from "./codex-identity.ts";
 import { keepChatsOutOfCodexHistory, linkSharedCodexHome } from "./codex-shared-home.ts";
 import { mcpAppApprovalForm, mcpAppApprovalText, mcpElicitationDeclined, plainRecord } from "./codex-app-approval.ts";
@@ -1181,7 +1181,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
         let effectiveConfig: unknown;
         try {
           const configured = await request("config/read", {
-            cwd: turn.cwd ?? homedir(),
+            cwd: engineFolder(config.cli, turn.cwd ?? homedir()),
             includeLayers: false,
           });
           effectiveConfig = configured?.config;
@@ -1294,7 +1294,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
           const startThread = () => request("thread/start", {
               ...selectionConfig,
               developerInstructions: instructionsFor(approvalParams),
-              cwd: turn.cwd ?? homedir(),
+              cwd: engineFolder(config.cli, turn.cwd ?? homedir()),
               model: selection.model,
               ...(selection.modelProvider ? { modelProvider: selection.modelProvider } : {}),
               ...approvalParams.thread,
