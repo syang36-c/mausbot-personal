@@ -15,7 +15,7 @@ export type KbPage = {
 };
 export type KbHit = { path: string; title: string; snippets: { text: string; start: number; end: number }[]; score: number };
 export type KbChange = { hash: string; at: number; author: string; subject: string; files: { status: string; path: string }[] };
-export type KbStatus = { ready: boolean; pushFailed: string | null; deepSearch: boolean; steward: boolean };
+export type KbStatus = { ready: boolean; root: string; pushFailed: string | null; deepSearch: boolean; steward: boolean };
 export type KbCaptureSource = "shortcut" | "page" | "extension";
 
 const route = (path: string, query: Record<string, string | undefined> = {}) => {
@@ -28,6 +28,7 @@ const rawBytes = async (path: string, name: string, bytes: Blob): Promise<{ capt
   api(route(path, { name }), { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } });
 
 export const fetchKbStatus = (): Promise<KbStatus> => api(route("/status"));
+export const createKb = (): Promise<{ ready: boolean; root: string }> => api(route("/init"), { method: "POST" });
 export const fetchKbTree = async (dir = ""): Promise<KbEntry[]> => (await api<{ entries: KbEntry[] }>(route("/tree", { dir: dir || undefined }))).entries;
 /** `view`: a person opened it, so it counts as a reading; a refresh after a change does not. */
 export const fetchKbDoc = (path: string, view = false): Promise<KbDoc> => api(route("/doc", { path, view: view ? "1" : undefined }));

@@ -34,11 +34,9 @@ vi.mock("../kb-watch.ts", async (original) => {
 
 const servers: Server[] = [];
 const folders: string[] = [];
-const realExecPath = process.execPath;
 let fixture: RestartableServer | undefined;
 const streams: SseRecorder[] = [];
 afterEach(async () => {
-  process.execPath = realExecPath;
   for (const stream of streams.splice(0)) stream.close();
   await fixture?.close();
   fixture = undefined;
@@ -304,6 +302,42 @@ describe("the knowledge base read routes", () => {
         expect(await getJson(base, "/search?q=露营&mode=deep")).toMatchObject({ status: 502, body: { code: "deep-failed" } });
         expect((await getJson(base, "/search?q=露营")).status).toBe(200);
       }
+    });
+  });
+
+  describe("creating the knowledge base", () => {
+    const init = (base: string) => fetch(`${base}/api/kb/init`, { method: "POST" });
+
+    it("makes it in the configured folder on request and lists it afterwards", async () => {
+      const onChanged = vi.fn();
+      const { base, kb } = await serve(undefined, { kb: false, onChanged });
+      expect(await getJson(base, "/status")).toMatchObject({ status: 200, body: { ready: false, root: kb } });
+      const made = await init(base);
+      expect(made.status).toBe(200);
+      expect(await made.json()).toEqual({ ready: true, root: kb });
+      const tree = await getJson(base, "/tree");
+      expect(tree.status).toBe(200);
+      expect(tree.body.entries.map((e: { name: string }) => e.name)).toEqual(expect.arrayContaining(["wiki", "index.md"]));
+      expect(onChanged).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a knowledge base that is already there as it is", async () => {
+      const { base, kb } = await serve();
+      const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: kb, encoding: "utf8" });
+      const made = await init(base);
+      expect(made.status).toBe(200);
+      expect(await made.json()).toMatchObject({ ready: true });
+      expect(readFileSync(join(kb, "wiki", "露营.md"), "utf8")).toBe("---\ntitle: 露营清单\n---\n周末去露营要带天幕和露营灯。\n");
+      expect(execFileSync("git", ["rev-parse", "HEAD"], { cwd: kb, encoding: "utf8" })).toBe(head);
+    });
+
+    it("answers kb-init and stays not ready when the folder cannot be made", async () => {
+      const { base, kb } = await serve(undefined, { kb: false });
+      writeFileSync(kb, "not a folder");
+      const failed = await init(base);
+      expect(failed.status).toBe(500);
+      expect(await failed.json()).toMatchObject({ code: "kb-init" });
+      expect((await getJson(base, "/status")).body.ready).toBe(false);
     });
   });
 
@@ -615,18 +649,16 @@ function seedKb(dataDir: string, ids: string[]) {
 // Windows makes the links below only with admin rights or developer mode; the installed app covers it there.
 const posixOnly = it.skipIf(process.platform === "win32");
 
-/** The fixture server's PATH is only the folder of the node that starts it, so a folder holding node and Git is made its own. */
-function nodeBesideGit() {
+/** The fixture server's PATH holds only node; the knowledge base commits with Git, so a folder with Git alone goes after it. */
+function gitBin() {
   const bin = mkdtempSync(join(tmpdir(), "omb-kb-bin-"));
-  symlinkSync(realExecPath, join(bin, "node"));
   folders.push(bin);
   symlinkSync(execFileSync("which", ["git"], { encoding: "utf8" }).trim(), join(bin, "git"));
-  process.execPath = join(bin, "node");
+  return bin;
 }
 
 posixOnly("on a real server sends each state of a capture to the admin stream only, and resumes a running one after a restart", async () => {
-  nodeBesideGit();
-  fixture = await launchRestartableServer();
+  fixture = await launchRestartableServer({ binDir: gitBin() });
   const { url, dataDir } = fixture;
   const headers = { "content-type": "application/json", origin: url };
   seedKb(dataDir, ["c2", "c1"]);
@@ -654,8 +686,7 @@ posixOnly("on a real server sends each state of a capture to the admin stream on
 });
 
 posixOnly("on a real server lets the admin read and write the knowledge base, and refuses an unpaired extension and a client without effect", async () => {
-  nodeBesideGit();
-  fixture = await launchRestartableServer();
+  fixture = await launchRestartableServer({ binDir: gitBin() });
   const { url, dataDir } = fixture;
   const headers = { "content-type": "application/json", origin: url };
   makeKb(join(dataDir, "kb"));
@@ -668,6 +699,7 @@ posixOnly("on a real server lets the admin read and write the knowledge base, an
     fetch(`${url}/api/kb/doc`, { method: "PUT", headers: { "content-type": "application/json", ...extra }, body: JSON.stringify({ path: "wiki/x.md", text: "x" }) }),
     fetch(`${url}/api/kb/inbox?name=a.pdf`, { method: "POST", headers: extra, body: "bytes" }),
     fetch(`${url}/api/kb/assets?name=a.png`, { method: "POST", headers: extra, body: PNG }),
+    fetch(`${url}/api/kb/init`, { method: "POST", headers: extra }),
   ];
   for (const extra of [phone, extension]) for (const response of await Promise.all(attempts(extra))) expect([401, 403]).toContain(response.status);
   expect((await fetch(`${url}/api/kb/captures`, { headers })).status).toBe(200);

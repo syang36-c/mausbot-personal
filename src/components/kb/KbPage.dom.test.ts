@@ -55,6 +55,9 @@ let indexPages: unknown[] = [];
 let deepSearch = false;
 let searchHits: unknown[] = [];
 let missing: string[] = [];
+let root_ = "/home/u/kb";
+let initReply: { status: number; body: unknown } | null = null;
+let initCalls = 0;
 let host: HTMLDivElement;
 let root: Root;
 
@@ -71,11 +74,18 @@ beforeEach(() => {
   deepSearch = false;
   searchHits = [];
   missing = [];
+  initReply = null;
+  initCalls = 0;
   storeKb = { kbPath: null, kbOpens: 0 };
-  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     requested.push(input);
     const url = new URL(input, "http://x");
-    if (url.pathname === "/api/kb/status") return statusFailures-- > 0 ? reply({ error: "boom" }, 500) : reply({ ready, pushFailed, deepSearch, steward: true });
+    if (url.pathname === "/api/kb/init" && init?.method === "POST") {
+      initCalls += 1;
+      if (initReply?.status === 200) ready = true;
+      return initReply ? reply(initReply.body, initReply.status) : reply({}, 404);
+    }
+    if (url.pathname === "/api/kb/status") return statusFailures-- > 0 ? reply({ error: "boom" }, 500) : reply({ ready, root: root_, pushFailed, deepSearch, steward: true });
     if (url.pathname === "/api/kb/tree") {
       const dir = url.searchParams.get("dir");
       return reply({ entries: dir === "wiki" ? [entry("a.md", "file", "wiki")] : dir === "raw" ? [entry("r.pdf", "file", "raw"), entry("assets", "dir", "raw")] : dir === "raw/assets" ? [entry("x.png", "file", "raw/assets")] : [entry("wiki", "dir"), entry("raw", "dir"), entry("index.md", "file")] });
@@ -346,6 +356,29 @@ it("shows the tree once the status turns ready on kb.changed", async () => {
   expect(rowFor("wiki")).toBeTruthy();
 });
 
+const createButton = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent === "Create knowledge base");
+
+it("offers to create the knowledge base where it will be made, and shows the tree once it is", async () => {
+  ready = false;
+  initReply = { status: 200, body: { ready: true, root: root_ } };
+  await show();
+  expect(host.textContent).toContain("The knowledge base folder isn't set up yet");
+  expect(host.textContent).toContain("It will be created at /home/u/kb");
+  expect(createButton()).toBeTruthy();
+  await click(createButton());
+  expect(initCalls).toBe(1);
+  expect(rowFor("wiki")).toBeTruthy();
+});
+
+it("says why the knowledge base could not be created and lets the button be pressed again", async () => {
+  ready = false;
+  initReply = { status: 500, body: { error: "ENOTDIR: not a directory", code: "kb-init" } };
+  await show();
+  await click(createButton());
+  expect(host.textContent).toContain("Couldn't create the knowledge base: ENOTDIR: not a directory");
+  expect(createButton()!.disabled).toBe(false);
+});
+
 it("says so when the open page cannot be read", async () => {
   docFails = true;
   await openedBy("wiki/a.md", 1);
@@ -502,7 +535,7 @@ const serveRealRoutes = async (files: Record<string, string>) => {
 
 it("reads the real routes' answers", async () => {
   await serveRealRoutes({ "wiki/露营.md": "---\ntitle: 露营清单\n---\n周末去露营。\n", "log.md": "# 日志\n" });
-  expect(await fetchKbStatus()).toEqual({ ready: true, pushFailed: null, deepSearch: false, steward: false });
+  expect(await fetchKbStatus()).toEqual({ ready: true, root: expect.any(String), pushFailed: null, deepSearch: false, steward: false });
   expect((await fetchKbTree("wiki")).map((item) => item.path)).toEqual(["wiki/露营.md"]);
   expect(await fetchKbDoc("wiki/露营.md", true)).toMatchObject({ path: "wiki/露营.md", exists: true });
   expect((await fetchKbPages())[0]).toMatchObject({ path: "wiki/露营.md", title: "露营清单" });

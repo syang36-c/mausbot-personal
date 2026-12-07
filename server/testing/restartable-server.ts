@@ -3,7 +3,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { closeSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { verificationServerArgs, verificationServerEnvironment } from "../../scripts/control-omb.ts";
@@ -27,7 +27,8 @@ export interface RestartableServer {
   close(): Promise<void>;
 }
 
-export async function launchRestartableServer(options: { scripted?: boolean; dataDirRoot?: string } = {}): Promise<RestartableServer> {
+/** `binDir`: a folder put after the sealed node-only PATH, for a fixture whose server must find another program (Git). */
+export async function launchRestartableServer(options: { scripted?: boolean; dataDirRoot?: string; binDir?: string } = {}): Promise<RestartableServer> {
   const port = await freePortBlock([0, 1]);
   // Native browser daemons use UNIX sockets, and a macOS temp home can exceed their path limit.
   const dataDir = mkdtempSync(join(options.dataDirRoot ?? tmpdir(), "omb-restartable-"));
@@ -47,6 +48,7 @@ export async function launchRestartableServer(options: { scripted?: boolean; dat
 
   const start = async () => {
     const env = verificationServerEnvironment(process.env, dataDir, port);
+    if (options.binDir) env.PATH = [env.PATH, options.binDir].join(delimiter);
     const log = openSync(logPath, "a", 0o600);
     child = spawn(process.execPath, verificationServerArgs(env), { cwd: ROOT, env, stdio: ["ignore", log, log] });
     closeSync(log);

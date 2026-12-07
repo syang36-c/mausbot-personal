@@ -258,6 +258,95 @@ describe("built extension", () => {
     expect(refused.titles.at(-1)).toContain("There is no knowledge base yet");
   });
 
+  // One article with one image; the image fetch hangs until `release()`, so a clip stays in flight.
+  const gated = (clipStatus = 202) => {
+    const listeners: Record<string, (...args: any[]) => unknown> = {};
+    const badges: string[] = [];
+    const titles: string[] = [];
+    const timers: (() => void)[] = [];
+    const filesInjected: unknown[] = [];
+    let posts = 0;
+    let release!: () => void;
+    let gate!: Promise<void>;
+    const hold = () => (gate = new Promise<void>((resolve) => (release = resolve)));
+    hold();
+    const article = { title: "t", markdown: "m", imageUrls: ["https://pic.example.com/a"], url: "https://real.example/p" };
+    const chrome = {
+      commands: { onCommand: { addListener: (fn: any) => (listeners.command = fn) } },
+      action: { onClicked: { addListener: (fn: any) => (listeners.click = fn) }, setBadgeBackgroundColor() {}, setBadgeText: ({ text }: { text: string }) => badges.push(text), setTitle: ({ title }: { title: string }) => titles.push(title) },
+      storage: { local: { get: async () => ({ server: "http://127.0.0.1:8799", token: "omb_sess_x" }) }, session: memory() },
+      scripting: { executeScript: async (opts: any) => (opts.files && filesInjected.push(opts), opts.func ? [{ result: article }] : []) },
+    };
+    vm.runInNewContext(readFileSync(join(process.cwd(), "extensions/kb-clipper/dist/background.js"), "utf8"), {
+      chrome, setTimeout: (fn: () => void) => timers.push(fn), crypto, btoa, URL, AbortSignal,
+      fetch: async (url: string) => {
+        if (url.startsWith("https://pic.example.com/")) {
+          await gate;
+          return new Response(new Uint8Array(4), { headers: { "content-type": "image/png" } });
+        }
+        posts++;
+        return new Response("{}", { status: clipStatus });
+      },
+    });
+    return {
+      click: (id: number) => listeners.click({ id, url: "https://tab.example/" + id }),
+      command: (name: string, id: number) => listeners.command(name, { id, url: "https://tab.example/" + id }),
+      badges, titles, timers, filesInjected, hold, release: () => release(), posts: () => posts,
+    };
+  };
+
+  it("shows Saving… at once and ignores a repeated click on a tab whose clip is still in flight", async () => {
+    const t = gated();
+    const first = t.click(1);
+    expect(t.badges).toEqual(["…"]);
+    expect(t.titles.at(-1)).toBe("Saving…");
+    const repeats = [t.command("clip", 1), t.click(1)];
+    t.release();
+    await Promise.all([first, ...repeats]);
+    expect(t.filesInjected).toHaveLength(1);
+    expect(t.posts()).toBe(1);
+    expect(t.badges.at(-1)).toBe("OK");
+  });
+
+  it("clips two different tabs at the same time", async () => {
+    const t = gated();
+    const both = [t.click(1), t.click(2)];
+    t.release();
+    await Promise.all(both);
+    expect(t.posts()).toBe(2);
+  });
+
+  it("releases the tab's lock once a clip has failed", async () => {
+    const t = gated(500);
+    t.release();
+    await t.click(1);
+    expect(t.posts()).toBe(2);
+    await t.click(1);
+    expect(t.filesInjected).toHaveLength(2);
+  });
+
+  it("lets an old result's clear timer wipe only its own state, never a newer Saving…", async () => {
+    const t = gated();
+    t.release();
+    await t.click(1);
+    expect(t.badges.at(-1)).toBe("OK");
+    const clearOld = t.timers[0];
+    t.hold();
+    const second = t.click(1);
+    clearOld();
+    expect(t.badges.at(-1)).toBe("…");
+    t.release();
+    await second;
+  });
+
+  it("clears the badge when the timer fires and nothing newer has been clipped", async () => {
+    const t = gated();
+    t.release();
+    await t.click(1);
+    t.timers[0]();
+    expect(t.badges.at(-1)).toBe("");
+  });
+
   it("records location.href with the article in the content script", () => {
     const code = readFileSync(join(process.cwd(), "extensions/kb-clipper/dist/content.js"), "utf8");
     (window as any).happyDOM.setURL("https://real.example/p?x=1");

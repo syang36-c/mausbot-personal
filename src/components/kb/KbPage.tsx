@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, FileText, Folder, Inbox, Loader2, Menu, Mess
 import { cn } from "@/lib/cn";
 import { ChatNotice } from "@/components/ChatErrorBanner";
 import { t } from "@/lib/i18n";
-import { fetchKbDoc, fetchKbPages, fetchKbStatus, fetchKbTree, kbRawUrl, type KbDoc, type KbEntry, type KbPage as KbPageInfo, type KbStatus } from "@/lib/kb";
+import { createKb, fetchKbDoc, fetchKbPages, fetchKbStatus, fetchKbTree, kbRawUrl, type KbDoc, type KbEntry, type KbPage as KbPageInfo, type KbStatus } from "@/lib/kb";
 import { docTitle, type KbTarget } from "@/lib/kb-markdown";
 import { backlinks, visiblePages } from "@/lib/kb-pages";
 import { listenLiveFrames } from "@/lib/live-events";
@@ -151,6 +151,13 @@ export function KbPage() {
     setFailed(false);
     void fetchKbStatus().then((next) => { setStatus(next); if (next.ready) { void loadDir(""); void loadPages(); } }).catch(() => setFailed(true));
   }, [loadDir, loadPages]);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const create = () => {
+    setCreating(true);
+    setCreateError(null);
+    createKb().then(start, (error: unknown) => setCreateError(error instanceof Error ? error.message : String(error))).finally(() => setCreating(false));
+  };
   useEffect(() => {
     start();
     return listenLiveFrames({ onFrame: (frame) => { if (frame.kind === "kb.changed") refresh(); }, onMissedFrames: refresh });
@@ -264,7 +271,12 @@ export function KbPage() {
           <button type="button" onClick={start} className={cn(CONTROL, "hover:bg-raised")}>{t("kb.retry")}</button>
         </div>
       ) : status && !status.ready ? (
-        <p className="p-6 text-[14px] text-ink-secondary">{t("kb.empty")}</p>
+        <div className="flex flex-col items-start gap-2 p-6 text-[14px] text-ink-secondary">
+          <p>{t("kb.empty")}</p>
+          <p>{t("kb.emptyAt", { path: status.root })}</p>
+          <button type="button" disabled={creating} onClick={create} className={cn(CONTROL, "hover:bg-raised")}>{t("kb.create")}</button>
+          {createError && <p role="alert">{t("kb.createFailed", { error: createError })}</p>}
+        </div>
       ) : (
         <div
           className={cn("relative flex min-h-0 flex-1", dragging && "bg-accent/5")}

@@ -8,6 +8,7 @@ import { createKbIndex, linksIn } from "../kb-index.ts";
 import { lintKb } from "../kb-lint.ts";
 import type { createKbCaptures } from "../kb-captures.ts";
 import { kbGit, recentChanges } from "../kb-git.ts";
+import { initKb } from "../kb-init.ts";
 import type { KbNightlyRun, KbReviewState } from "../../shared/kb-review.ts";
 import { KbReviewError } from "../kb-review.ts";
 import type { KbOpened } from "../kb-open.ts";
@@ -134,7 +135,18 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
       } catch {
         // no marker: the last backup went through, or none was tried
       }
-      return json(res, 200, { ready: kb.store.ready(), pushFailed, deepSearch: deepOn(), steward: Boolean(deps.steward()) });
+      return json(res, 200, { ready: kb.store.ready(), root: kb.root, pushFailed, deepSearch: deepOn(), steward: Boolean(deps.steward()) });
+    }
+    if (route === "/init" && method === "POST") {
+      if (!kb.store.ready()) {
+        try {
+          initKb(kb.root);
+        } catch (error) {
+          return json(res, 500, { error: error instanceof Error ? error.message : String(error), code: "kb-init" });
+        }
+        deps.changed();
+      }
+      return json(res, 200, { ready: kb.store.ready(), root: kb.root });
     }
     if (!kb.store.ready()) return json(res, 404, { error: "There is no knowledge base yet", code: "no-kb" });
     const fail = (error: unknown) => {

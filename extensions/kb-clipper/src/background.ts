@@ -2,11 +2,19 @@ import { buildClip, sendClip } from "./send.ts";
 
 declare const chrome: any;
 
-const badge = (tabId: number, text: string, color: string) => {
+// The one way a tab's badge is set; a state with `clearAfterMs` wipes itself, "Saving…" stays until the clip ends.
+// Each state bumps the tab's serial, so an older timer finds it changed and leaves the newer state alone.
+const serials = new Map<number, number>();
+const badge = (tabId: number, text: string, color: string, clearAfterMs?: number) => {
+  const serial = (serials.get(tabId) ?? 0) + 1;
+  serials.set(tabId, serial);
   chrome.action.setBadgeBackgroundColor({ tabId, color });
   chrome.action.setBadgeText({ tabId, text });
-  setTimeout(() => chrome.action.setBadgeText({ tabId, text: "" }), 4000);
+  if (clearAfterMs) setTimeout(() => serials.get(tabId) === serial && chrome.action.setBadgeText({ tabId, text: "" }), clearAfterMs);
 };
+
+/** Tabs with a clip in flight: a second click on the same tab would extract and send the page twice. */
+const clipping = new Set<number>();
 
 /** What the desktop said, or its status; a refused token is fixed by pairing again. */
 async function refusal(response: Response): Promise<string> {
@@ -19,10 +27,14 @@ async function refusal(response: Response): Promise<string> {
 async function clip(tab: { id?: number; url?: string }) {
   if (!tab?.id || !tab.url) return;
   const tabId = tab.id;
-  // The badge only flashes; the icon's title keeps why until the next clip.
+  if (clipping.has(tabId)) return;
+  clipping.add(tabId);
+  badge(tabId, "…", "#475569");
+  chrome.action.setTitle({ tabId, title: "Saving…" });
+  // The icon's title keeps why until the next clip.
   const fail = (reason: string) => {
     chrome.action.setTitle({ tabId, title: `Clip failed: ${reason}` });
-    badge(tabId, "!", "#b91c1c");
+    badge(tabId, "!", "#b91c1c", 4000);
   };
   try {
     const { server, token } = await chrome.storage.local.get(["server", "token"]);
@@ -31,7 +43,7 @@ async function clip(tab: { id?: number; url?: string }) {
     const [{ result: article }] = await chrome.scripting.executeScript({ target: { tabId }, func: () => (globalThis as { __kbArticle?: unknown }).__kbArticle });
     if (!article) {
       chrome.action.setTitle({ tabId, title: "No readable article on this page" });
-      return badge(tabId, "?", "#b45309");
+      return badge(tabId, "?", "#b45309", 4000);
     }
     // A send that got no answer may have been saved all the same: its id goes again, so the desktop keeps one copy.
     const key = `pending:${article.url}`;
@@ -42,9 +54,11 @@ async function clip(tab: { id?: number; url?: string }) {
     await chrome.storage.session.remove(key);
     if (!response.ok) return fail(await refusal(response));
     chrome.action.setTitle({ tabId, title: "" });
-    badge(tabId, "OK", "#15803d");
+    badge(tabId, "OK", "#15803d", 4000);
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
+  } finally {
+    clipping.delete(tabId);
   }
 }
 
