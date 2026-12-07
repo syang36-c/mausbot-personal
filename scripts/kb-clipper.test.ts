@@ -173,6 +173,49 @@ it("drops the empty anchor icon beside a heading but keeps text links and image 
   expect(markdown).toContain("[![图](https://github.com/x.png)](https://github.com/x.png)");
 });
 
+describe("selection", () => {
+  const picked = (collapse = false) => {
+    const doc = page(`<article><h1>如何选天幕</h1>${filler}<div id="pick"><p>第二个回答 <a href="/x">链接</a></p><ul><li>甲</li></ul><img src="/pic/b.png"></div></article>`);
+    const range = doc.createRange();
+    range.selectNodeContents(doc.getElementById("pick")!);
+    if (collapse) range.collapse(true);
+    doc.getSelection()!.removeAllRanges();
+    doc.getSelection()!.addRange(range);
+    return extractArticle(doc, "https://www.zhihu.com/question/1")!;
+  };
+
+  it("saves only the selected part, under the page's title", () => {
+    const clip = picked();
+    expect(clip.title).toBe("如何选天幕 - 知乎");
+    expect(clip.markdown).toContain("第二个回答 [链接](https://www.zhihu.com/x)");
+    expect(clip.markdown).toContain("甲");
+    expect(clip.markdown).not.toContain("先看面积。");
+    expect(clip.imageUrls).toEqual(["https://www.zhihu.com/pic/b.png"]);
+  });
+
+  it("keeps a few lines picked inside a code block as a fenced block with its language", () => {
+    const firstTwoLines = (block: string) => {
+      const doc = page(`<article><h1>用法</h1>${filler}${block}${filler}</article>`);
+      const text = doc.getElementById("code")!.firstChild!;
+      const range = doc.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, "const a = 1;\nconst b = 2;".length);
+      doc.getSelection()!.removeAllRanges();
+      doc.getSelection()!.addRange(range);
+      return extractArticle(doc, "https://github.com/a/b")!.markdown;
+    };
+    const lines = "const a = 1;\nconst b = 2;\n  return a;";
+    expect(firstTwoLines(`<div class="highlight highlight-source-js"><pre id="code">${lines}</pre></div>`)).toBe(F3 + "js\nconst a = 1;\nconst b = 2;\n" + F3);
+    expect(firstTwoLines(`<pre><code id="code" class="language-ts">${lines}</code></pre>`)).toBe(F3 + "ts\nconst a = 1;\nconst b = 2;\n" + F3);
+  });
+
+  it("saves the whole article when the selection is collapsed", () => {
+    const clip = picked(true);
+    expect(clip.markdown).toContain("先看面积。");
+    expect(clip.markdown).toContain("第二个回答");
+  });
+});
+
 describe("WeChat article", () => {
   const wechat = "https://mp.weixin.qq.com/s/abc";
   const shell = (content: string) => `<div id="js_article"><h1 id="activity-name"> 公众号标题 </h1><span id="js_name">某公众号</span><span id="js_author_name">张三</span><em id="publish_time">2026年12月1日</em><div id="js_content" style="visibility: hidden; opacity: 0;">${content}</div></div><div id="js_pc_qr_code">微信扫一扫关注该公众号</div>`;
@@ -283,19 +326,20 @@ describe("built extension", () => {
     expect(sent[0].images).toHaveLength(1);
   });
 
-  const run = (local: Record<string, string>, send: (init: RequestInit, url: string) => Promise<Response>, imageUrls: string[] = []) => {
+  const run = (local: Record<string, string>, send: (init: RequestInit, url: string) => Promise<Response>, imageUrls: string[] = [], found = true) => {
     const listeners: Record<string, (...args: any[]) => unknown> = {};
     const titles: string[] = [];
+    const badges: string[] = [];
     const injected: unknown[] = [];
-    const article = { title: "t", markdown: "m", imageUrls, url: "https://real.example/p" };
+    const article = !found ? null : { title: "t", markdown: "m", imageUrls, url: "https://real.example/p" };
     const chrome = {
       commands: { onCommand: { addListener: (fn: any) => (listeners.command = fn) } },
-      action: { onClicked: { addListener: (fn: any) => (listeners.click = fn) }, setBadgeBackgroundColor() {}, setBadgeText() {}, setTitle: ({ title }: { title: string }) => titles.push(title) },
+      action: { onClicked: { addListener: (fn: any) => (listeners.click = fn) }, setBadgeBackgroundColor() {}, setBadgeText: ({ text }: { text: string }) => badges.push(text), setTitle: ({ title }: { title: string }) => titles.push(title) },
       storage: { local: { get: async () => local }, session: memory() },
       scripting: { executeScript: async (opts: any) => (injected.push(opts), opts.func ? [{ result: article }] : []) },
     };
     vm.runInNewContext(readFileSync(join(process.cwd(), "extensions/kb-clipper/dist/background.js"), "utf8"), { chrome, setTimeout: () => 0, crypto, btoa, URL, AbortSignal, fetch: (url: string, init: RequestInit) => send(init, url) });
-    return { clip: () => listeners.click({ id: 1, url: "https://real.example/p" }), titles, injected };
+    return { clip: () => listeners.click({ id: 1, url: "https://real.example/p" }), titles, badges, injected };
   };
 
   it("says in the icon's title how many of the page's images were saved with it", async () => {
@@ -327,6 +371,15 @@ describe("built extension", () => {
     expect(ids).toHaveLength(4);
     expect(new Set(ids.slice(0, 3)).size).toBe(1);
     expect(ids[3]).not.toBe(ids[0]);
+  });
+
+  it("tells the user to select the part to save when no article was found", async () => {
+    let posts = 0;
+    const t = run({ server: "http://127.0.0.1:8799", token: "omb_sess_x" }, async () => (posts++, new Response("{}", { status: 202 })), [], false);
+    await t.clip();
+    expect(t.titles.at(-1)).toBe("No article found here. Select the part to save, then click again");
+    expect(t.badges.at(-1)).toBe("?");
+    expect(posts).toBe(0);
   });
 
   it("asks for pairing before reading the page, and puts the desktop's reason in the icon's title", async () => {

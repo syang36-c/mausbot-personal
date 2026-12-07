@@ -70,10 +70,38 @@ const WECHAT_MEDIA: [string, (el: Element) => string][] = [
   ["mp-common-profile", (el) => el.getAttribute("data-nickname") ? `【公众号名片：${el.getAttribute("data-nickname")}】` : "【公众号名片】"],
 ];
 
+/** A copy of what a range selects; a range inside a code block copies only its text, so the block and the class that names its language go back around it. */
+function selectedPart(range: Range): Node {
+  const part = range.cloneContents();
+  const start = range.commonAncestorContainer;
+  const at = start.nodeType === Node.ELEMENT_NODE ? (start as Element) : start.parentElement;
+  const pre = at?.closest("pre");
+  if (!pre) return part;
+  const code = at!.closest("code");
+  const block = pre.cloneNode(false) as Element;
+  const inner = code && pre.contains(code) ? (code.cloneNode(false) as Element) : block;
+  inner.append(part);
+  if (inner !== block) block.append(inner);
+  // Only the parent's class (GitHub names the language there), not the parent: a list or quote around the block was not picked.
+  const holder = pre.ownerDocument.createElement("div");
+  holder.className = pre.parentElement?.className ?? "";
+  holder.append(block);
+  return holder;
+}
+
 /** The readable article of a page as Markdown, or null when Readability finds none; images become absolute http(s) URLs. */
 export function extractArticle(doc: Document, baseUrl: string): Article | null {
   // A <base> in the page decides where its images live; baseUrl is the fallback when there is none.
   const base = doc.querySelector("base[href]") ? doc.baseURI : baseUrl;
+  // The selection belongs to the original document, so it is read before the clone.
+  const selection = doc.getSelection();
+  if (selection?.rangeCount && selection.toString().trim()) {
+    const box = doc.createElement("div");
+    for (let i = 0; i < selection.rangeCount; i++) box.append(selectedPart(selection.getRangeAt(i)));
+    prepareCopy(box);
+    const { markdown, imageUrls } = toMarkdown(box, base);
+    if (markdown) return { title: doc.title, markdown, imageUrls };
+  }
   // Readability edits the document it reads and resolves links against its base.
   const copy = doc.cloneNode(true) as Document;
   // A deep clone keeps the images in order: each copy is told which picture its original shows.

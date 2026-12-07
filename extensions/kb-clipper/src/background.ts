@@ -42,7 +42,7 @@ async function clip(tab: { id?: number; url?: string }) {
     await chrome.scripting.executeScript({ target: { tabId }, files: ["dist/content.js"] });
     const [{ result: article }] = await chrome.scripting.executeScript({ target: { tabId }, func: () => (globalThis as { __kbArticle?: unknown }).__kbArticle });
     if (!article) {
-      chrome.action.setTitle({ tabId, title: "No readable article on this page" });
+      chrome.action.setTitle({ tabId, title: "No article found here. Select the part to save, then click again" });
       return badge(tabId, "?", "#b45309", 4000);
     }
     // A send that got no answer may have been saved all the same: its id goes again, so the desktop keeps one copy.
