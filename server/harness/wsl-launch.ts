@@ -308,6 +308,20 @@ export function wslStdioServer<T>(server: T): T {
   return { ...server, command: windowsToWslPath(mount.command), env: { ...env, WSLENV: withWslEnvNames(env.WSLENV, Object.keys(env)) } };
 }
 
+/** ACP's tool servers (env as name and value pairs) as an engine `cli` inside WSL starts them, as wslStdioServer does:
+ * a Windows program by its WSL path, its arguments as they are, its settings named in WSLENV. */
+export function wslAcpStdioServers<T>(cli: string, servers: T[], platform: NodeJS.Platform = process.platform): T[] {
+  if (!launchesThroughWsl(cli, platform)) return servers;
+  return servers.map((server) => {
+    const mount = server as { command?: unknown; env?: unknown };
+    if (typeof mount.command !== "string" || !WINDOWS_PATH.test(mount.command)) return server;
+    const env = Array.isArray(mount.env) ? mount.env as Array<{ name: string; value: string }> : [];
+    const kept = env.filter((entry) => entry.name !== "WSLENV");
+    const names = withWslEnvNames(env.find((entry) => entry.name === "WSLENV")?.value, kept.map((entry) => entry.name));
+    return { ...server, command: windowsToWslPath(mount.command), env: [...kept, { name: "WSLENV", value: names }] };
+  });
+}
+
 /** The Windows program at `path` as a command inside WSL runs it. */
 export function wslWindowsProgram(path: string): string {
   return WINDOWS_PATH.test(path) ? windowsToWslPath(path) : path;

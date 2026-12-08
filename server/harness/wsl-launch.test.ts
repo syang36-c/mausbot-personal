@@ -18,6 +18,7 @@ import {
   WSL_NETWORKING_ENV,
   engineFolder,
   engineHostPath,
+  wslAcpStdioServers,
   wslCliFinder,
   wslExecArgs,
   wslLaunchEnv,
@@ -197,6 +198,18 @@ describe("starting an engine inside WSL", () => {
     expect(engineFolder("wsl.exe -d Ubuntu --exec /bin/codex", "C:\\Users\\a\\task", "win32")).toBe("/mnt/c/Users/a/task");
     expect(engineFolder("codex", "C:\\Users\\a\\task", "win32")).toBe("C:\\Users\\a\\task");
     expect(engineFolder("wsl.exe -d Ubuntu --exec /bin/codex", "/home/a/task", "linux")).toBe("/home/a/task");
+  });
+
+  it("starts a Windows tool server an ACP engine inside WSL is given by its WSL path, with its settings named in WSLENV", () => {
+    const server = { name: "computer", command: "C:\\App\\OpenMausBot.exe", args: ["C:\\App\\proxy.js"], env: [{ name: "OMB_TOKEN", value: "t" }, { name: "WSLENV", value: "OLD" }] };
+    const byUrl = { type: "http", name: "agents", url: "http://127.0.0.1:8799/mcp", headers: [] };
+    const inside = { name: "local", command: "npx", args: [], env: [] };
+    expect(wslAcpStdioServers("wsl.exe -d Ubuntu --exec agy", [server, byUrl, inside], "win32")).toEqual([
+      { name: "computer", command: "/mnt/c/App/OpenMausBot.exe", args: ["C:\\App\\proxy.js"], env: [{ name: "OMB_TOKEN", value: "t" }, { name: "WSLENV", value: "OLD:OMB_TOKEN" }] },
+      byUrl,
+      inside,
+    ]);
+    expect(wslAcpStdioServers("agy", [server], "win32")).toEqual([server]);
   });
 
   it("names a path an engine inside WSL sent by the Windows path that opens it, in that engine's own distribution", () => {
