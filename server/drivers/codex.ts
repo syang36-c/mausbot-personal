@@ -473,8 +473,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
           return { command: proxy.command, args: proxy.args ?? [], env: shared };
         };
         const mountSelected = (name: string, mountName: string, server: McpServerSpec, approval: McpApprovalMode = "auto", forward: readonly string[] = []) => {
-          // A Codex inside WSL starts these Windows tool servers through WSL (wsl-launch.ts).
-          const scoped = scopedServer(name, mountName, server), selected = scoped && launchesThroughWsl(config.cli) ? wslStdioServer(scoped) : scoped;
+          const scoped = scopedServer(name, mountName, server), selected = scoped && launchesThroughWsl(config.cli) ? wslStdioServer(scoped) : scoped; // a Codex inside WSL starts Windows tool servers through WSL
           if (selected) {
             selectedMcp.set(mountName, selected); if (ownScreenMounts([mountName]).size) ownScreen.add(mountName);
             selectedApprovals.set(mountName, approval);

@@ -904,8 +904,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       const turnEnvironment = environment();
       const turnModel = config.managed ? turn.model : await resolveClaudeTurnModel(turn.model, turnEnvironment, config.endpointModels);
       const injected = config.managed || config.endpointModels ? { model: turnModel ?? null, injected: false } : applyClaudeInject({ ...turnEnvironment }, turnModel);
-      const launchCli = findCliCandidates(config.cli, turnEnvironment.PATH ?? "")[0]; await ensureCliVersion(turnEnvironment);
-      const inWsl = launchesThroughWsl(config.cli);
+      const launchCli = findCliCandidates(config.cli, turnEnvironment.PATH ?? "")[0], inWsl = launchesThroughWsl(config.cli); await ensureCliVersion(turnEnvironment);
       for (let tries = 0; tries < 2 && cliVersionChecked && cliProbedAt !== launchCli; tries++) await ensureCliVersion(turnEnvironment); // another copy's late check landed while this turn waited
       const ownCli = cliProbedAt === launchCli, turnCliVersion = ownCli ? cliVersion : null; // still another copy's state: none of its flags, its version counts as unknown
       if (shellOff(turn) && !claudeCliSupports(turnCliVersion, "--restricted")) {
@@ -1203,12 +1202,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
           }
         }
 
-        // A Claude inside WSL starts these Windows tool servers through WSL (wsl-launch.ts); the turn's keep-warm copy too.
-        if (inWsl) for (const name of Object.keys(mcpServers)) mcpServers[name] = wslStdioServer(mcpServers[name]);
+        if (inWsl) for (const name of Object.keys(mcpServers)) mcpServers[name] = wslStdioServer(mcpServers[name]); // a Claude inside WSL starts Windows tool servers through WSL; its keep-warm copy too
         // Write once, only after the broker has selected its real endpoint.
-        if (mcpConfigPath) {
-          writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers }), { mode: 0o600 });
-        }
+        if (mcpConfigPath) writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers }), { mode: 0o600 });
         if (authSettingsPath) {
           writeFileSync(authSettingsPath, JSON.stringify(settings), { mode: 0o600 });
         }
