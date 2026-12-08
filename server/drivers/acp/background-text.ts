@@ -2,6 +2,7 @@
 // folder. It fails closed: any agent request, or any tool call it reports, ends the call.
 import type { ModelCatalog, TextGenerationOptions, TextGenerationUsage } from "../../contracts.ts";
 import type { BoxSpawnOptions, killCliTree, spawnCli } from "../../procs.ts";
+import { engineFolder } from "../../harness/wsl-launch.ts";
 import { acpModelOption } from "./config-options.ts";
 import type { AcpSupport } from "./support.ts";
 
@@ -224,7 +225,7 @@ export function runAcpOneShot(input: AcpOneShotInput): Promise<string> {
       } else if (input.authRequired === true) {
         throw new Error(input.loginNote);
       }
-      const session = await request("session/new", { cwd: input.cwd, mcpServers: [] }).catch((error: unknown) => { throw input.signInRefused?.(error) ? new Error(input.loginNote) : error; });
+      const session = await request("session/new", { cwd: engineFolder(input.command, input.cwd), mcpServers: [] }).catch((error: unknown) => { throw input.signInRefused?.(error) ? new Error(input.loginNote) : error; });
       if (typeof session?.sessionId !== "string") throw new Error(`${name} background session/new returned no sessionId`);
       sessionId = session.sessionId;
       model = typeof session?.models?.currentModelId === "string" ? session.models.currentModelId

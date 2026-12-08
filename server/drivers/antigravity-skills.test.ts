@@ -36,6 +36,14 @@ describe("Antigravity skill staging", () => {
     expect(readFileSync(join(target, "..", "references", "guide.md"), "utf8")).toBe("Reviewed reference");
   });
 
+  it("names the staged skill to a CLI inside WSL by the path that CLI opens, and keeps the host path for its reads", () => {
+    const { cwd, file } = fixture("wsl");
+    const turn = { threadId: "thread", text: "Read " + JSON.stringify(file), skillFiles: [file] };
+    const staged = stageAntigravitySkills(turn, cwd, (path) => `/wsl${path}`);
+    expect(staged.text).toBe("Read " + JSON.stringify(`/wsl${staged.skillFiles![0]}`));
+    expect(existsSync(staged.skillFiles![0]!)).toBe(true);
+  });
+
   it("does not stage a path supplied only by prompt text", () => {
     const { cwd, file } = fixture("unselected");
     const turn = { threadId: "thread", text: "Read " + JSON.stringify(file), skillFiles: [] };

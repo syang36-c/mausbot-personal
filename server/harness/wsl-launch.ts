@@ -351,3 +351,12 @@ export function wslCliFinder(
 export function engineFolder(cli: string, folder: string, platform: NodeJS.Platform = process.platform): string {
   return launchesThroughWsl(cli, platform) ? windowsToWslPath(folder) : folder;
 }
+
+/** A path an engine inside WSL sent (a file it reads or edits), as this computer opens it: under its own distribution's
+ * \\wsl.localhost share, or the drive a /mnt path names. Any other engine's path is left as it is. */
+export function engineHostPath(cli: string, path: string, platform: NodeJS.Platform = process.platform): string {
+  if (!launchesThroughWsl(cli, platform)) return path;
+  const args = splitCliString(cli);
+  const at = args.findIndex((arg) => arg === "-d" || arg === "--distribution");
+  return wslToWindowsPath(path, at >= 0 ? args[at + 1] : undefined);
+}

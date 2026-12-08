@@ -33,7 +33,8 @@ const ALREADY_SENT = "The sign-in code was already sent. Wait for Google to fini
 const INACTIVE = "This Google sign-in is no longer active. Start again.";
 const STILL_RUNNING = "The Antigravity sign-in in progress could not be stopped. Try again.";
 
-export function antigravityLoginArgs(profileDirectory: string): string[] {
+export function antigravityLoginArgs(profileDirectory: string, runtime: Pick<AntigravityRuntime, "wsl"> = {}): string[] {
+  if (runtime.wsl) return ["acp", "--login"];
   return ["acp", "--login", "--gemini-dir", profileDirectory, "--app-data-dir", antigravityAppDataDir(profileDirectory)];
 }
 
@@ -137,7 +138,7 @@ export class AntigravityCliLogin {
     const { DISPLAY: _display, WAYLAND_DISPLAY: _wayland, ...env } = profile.environment;
     const child = spawnCli(
       runtime.executablePath,
-      antigravityLoginArgs(profile.directory),
+      antigravityLoginArgs(profile.directory, runtime),
       { cwd: profile.directory, env, stdio: ["pipe", "pipe", "pipe"], box: { ro: [join(profile.directory, "omb-skills")] } },
       "bot",
     );

@@ -385,6 +385,14 @@ describe("starting the native CLI", () => {
     expect(pair.environment.ANTIGRAVITY_HARNESS_PATH).toBe("/r/localharness_external");
   });
 
+  it("starts the person's CLI inside WSL in its own home there, with none of the profile's settings", async () => {
+    const runtime = { executablePath: "wsl.exe -d Ubuntu-24.04 --exec agy", harnessPath: null, source: "override", version: "1.5.25", wsl: true } as const;
+    const profile = await prepareAntigravityProfile({ instanceId: "wsl", baseDir: folder(), runtime, baseEnv: { PATH: "/bin", GOOGLE_API_KEY: "foreign" }, platform: "win32" });
+    expect(antigravityLaunchArgs(runtime, profile.directory)).toEqual(["acp"]);
+    expect(profile.environment).toEqual({ PATH: "/bin" });
+    expect(profile.tempDirectory).toBeUndefined();
+  });
+
   it("runs the default account in the CLI's own home with the terminal's sign-in, and leaves that home's settings alone", async () => {
     const home = join(homedir(), ".gemini"), settings = join(home, "antigravity-cli", "settings.json");
     mkdirSync(dirname(settings), { recursive: true });

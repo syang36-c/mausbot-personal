@@ -26,7 +26,8 @@ function stagedSkillMatches(target: string, paths: string[], hash: string): bool
 }
 
 /** Antigravity c57db0a9 permits GEMINI_HOME. Stage in its server-owned profile, never in a replaceable task directory. */
-export function stageAntigravitySkills(turn: SendTurnInput, profile: string): SendTurnInput {
+/** `enginePath` names a staged file as the CLI opens it (the WSL path, for a CLI inside WSL). */
+export function stageAntigravitySkills(turn: SendTurnInput, profile: string, enginePath: (path: string) => string = (path) => path): SendTurnInput {
   const result: SendTurnInput = { ...turn, skillFiles: [] };
   const stagedFiles: string[] = [];
   for (const file of new Set(turn.skillFiles ?? [])) {
@@ -84,7 +85,7 @@ export function stageAntigravitySkills(turn: SendTurnInput, profile: string): Se
     }
     stagedFiles.push(join(target, "SKILL.md"));
     for (const field of PROMPT_FIELDS) {
-      if (result[field] !== undefined) result[field] = result[field]!.replaceAll(quoted, JSON.stringify(join(target, "SKILL.md")));
+      if (result[field] !== undefined) result[field] = result[field]!.replaceAll(quoted, JSON.stringify(enginePath(join(target, "SKILL.md"))));
     }
   }
   result.skillFiles = stagedFiles;

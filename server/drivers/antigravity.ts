@@ -63,6 +63,7 @@ import { resolveAntigravityReleaseAsset } from "./antigravity-release.ts";
 import { AntigravityProcesses, stopOrphanedAntigravityRuntimesOnce } from "./antigravity-processes.ts";
 import { VERIFICATION_TEMP_KEY, scheduleAntigravityTempSweep } from "./antigravity-temp.ts";
 import { augmentedPath } from "../env-path.ts";
+import { engineFolder, engineHostPath } from "../harness/wsl-launch.ts";
 import { killCliTree } from "../procs.ts";
 import { bundledEngineCatalog } from "../model-manifest/bundled.ts";
 import { currentEngineCatalog } from "../model-manifest/manifest.ts";
@@ -79,6 +80,12 @@ export function normalizeAntigravityTurn(turn: SendTurnInput, offeredModels: rea
   if (turn.variant !== undefined || !turn.model) return turn;
   const split = splitAntigravityThinking(turn.model, offeredModels.map((id) => catalog?.options.find((option) => option.id === id) ?? { id }), true);
   return split ? { ...turn, ...split } : turn;
+}
+
+/** A tool call's file locations as this computer opens them: a CLI inside WSL names them by their WSL paths. */
+function withHostPaths<T extends { locations?: unknown }>(command: string, toolCall: T): T {
+  if (!Array.isArray(toolCall.locations)) return toolCall;
+  return { ...toolCall, locations: toolCall.locations.map((location) => typeof location?.path === "string" ? { ...location, path: engineHostPath(command, location.path) } : location) };
 }
 
 /** Antigravity's session modes: `yolo` for Full, `auto_edit` for auto-accept edits, `default` otherwise (it has no reviewer for Auto). */
@@ -135,7 +142,8 @@ const runtimeProcesses = new AntigravityProcesses();
 /** Every model id an account here has been offered, beside the bundled catalog's. */
 const offeredModels = new Set<string>();
 /** The runtime each instance's turns were last started on, known before it answers initialize. */
-const launched = new Map<string, { version: string | null; nativeCli: boolean }>();
+/** `command`: the wsl.exe command of a CLI inside WSL, which names its files by their WSL paths. */
+const launched = new Map<string, { version: string | null; nativeCli: boolean; command: string }>();
 
 const nativeSignIn = new NativeSignInCache();
 const loginProcesses = new Map<string, LoginProcesses>();
@@ -250,7 +258,7 @@ const support: AcpSupport = {
   resolveCommand: async (env, config, instanceId) => {
     const runtime = await resolveAntigravityRuntime(config.cli, env);
     if (runtime.harnessPath === null) await nativeSignOutDone(instanceId);
-    launched.set(instanceId, { version: runtime.version, nativeCli: runtime.harnessPath === null });
+    launched.set(instanceId, { version: runtime.version, nativeCli: runtime.harnessPath === null, command: runtime.executablePath });
     const profile = await prepareAntigravityProfile({ instanceId, runtime, baseEnv: env });
     if (profile.tempDirectory) scheduleAntigravityTempSweep(instanceId);
     return {
@@ -305,7 +313,7 @@ const support: AcpSupport = {
   // In `default` the native CLI asks before every edit; Auto-accept edits answers those, as `auto_edit` did.
   // Security: only a file edit inside the turn's folder is answered; one that names a command or another place is asked.
   allowsAlone: (instanceId, turn, toolCall) => launched.get(instanceId)?.nativeCli === true
-    && (turn.approvalModeNow?.() ?? turn.approvalMode) === "edits" && acpFileEditWithin(toolCall, turn.cwd),
+    && (turn.approvalModeNow?.() ?? turn.approvalMode) === "edits" && acpFileEditWithin(withHostPaths(launched.get(instanceId)!.command, toolCall), turn.cwd),
   promptOutcome: (instanceId, sessionId) => watchAntigravityPromptOutcome(support.displayName, antigravityProfileDirectory(instanceId), sessionId),
   requireAuthenticationBeforeSpawn: true,
   // Before a native turn only a refusal the CLI gave recently stops it: otherwise the turn's own session/new is the
@@ -328,7 +336,8 @@ const support: AcpSupport = {
       if (runtime.harnessPath === null) {
         // A CLI that could not answer leaves `authenticated` out, which no caller reads as signed out.
         const authenticated = await nativeSignedIn(instanceId, runtime, profile).catch(() => undefined);
-        const account = authenticated ? await antigravityAccount(antigravityCliTokenPath(instanceId)) : undefined;
+        // The CLI inside WSL keeps its sign-in there: the file here is another runtime's account.
+        const account = authenticated && !runtime.wsl ? await antigravityAccount(antigravityCliTokenPath(instanceId)) : undefined;
         return { state: "available", version: runtime.version, nativeCli: true, ...(authenticated === undefined ? {} : { authenticated }), ...(account ? { account } : {}) };
       }
       return {
@@ -449,7 +458,7 @@ export const AntigravityDriver: ProviderDriver<AcpConfig> = {
       ...base,
       adapter: {
         ...base.adapter,
-        sendTurn: async (turn) => base.adapter.sendTurn(stageAntigravitySkills(turn, antigravityProfileDirectory(input.instanceId))),
+        sendTurn: async (turn) => base.adapter.sendTurn(stageAntigravitySkills(turn, antigravityProfileDirectory(input.instanceId), (path) => engineFolder(input.config.cli ?? "", path))),
       },
       get models() {
         return base.models;

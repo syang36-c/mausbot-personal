@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { retryOnWindowsFileLock, transientWindowsFileError } from "./antigravity-runtime.ts";
+import { retryOnWindowsFileLock, transientWindowsFileError, wslAntigravityRuntime } from "./antigravity-runtime.ts";
 
 const withCode = (code: string) => Object.assign(new Error(code), { code });
 
@@ -52,4 +52,26 @@ describe("installing the Antigravity runtime on Windows", () => {
     expect(delays).toEqual([250, 500, 1000, 2000, 2000, 2000, 2000]);
   });
 
+});
+
+describe("the person's own Antigravity CLI inside WSL", () => {
+  it("runs the WSL command as the native CLI at the version it reports, asking once", async () => {
+    const asked: Array<[string, string[]]> = [];
+    const probe = async (cli: string, args: string[]) => { asked.push([cli, args]); return "1.5.25\n"; };
+    const cli = "wsl.exe -d Ubuntu-24.04 --exec agy";
+    expect(await wslAntigravityRuntime(cli, {}, probe)).toEqual({ executablePath: cli, harnessPath: null, source: "override", version: "1.5.25", wsl: true });
+    await wslAntigravityRuntime(cli, {}, probe);
+    expect(asked).toEqual([[cli, ["--version"]]]);
+  });
+
+  it("refuses a WSL command that is not the CLI from 1.5.0 on, and asks again next time", async () => {
+    let answer = "bash: agy: command not found";
+    const probe = async () => answer;
+    const cli = "wsl.exe -d Ubuntu --exec agy-missing";
+    await expect(wslAntigravityRuntime(cli, {}, probe)).rejects.toThrow(/inside WSL/u);
+    answer = "1.4.9";
+    await expect(wslAntigravityRuntime(cli, {}, probe)).rejects.toThrow(/inside WSL/u);
+    answer = "agy 1.5.30";
+    expect((await wslAntigravityRuntime(cli, {}, probe)).version).toBe("1.5.30");
+  });
 });

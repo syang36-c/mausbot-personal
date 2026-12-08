@@ -16,6 +16,7 @@ import {
 import type { AntigravityRuntime } from "./antigravity-runtime.ts";
 import { ANTIGRAVITY_CLI_TOKEN_FILE, antigravityAppDataDir } from "./antigravity-cli-install.ts";
 import { acpVendorMessage } from "./acp/rpc-error.ts";
+import { engineFolder } from "../harness/wsl-launch.ts";
 
 export type NativeSignIn = "in" | "out";
 
@@ -76,7 +77,7 @@ export async function antigravityCliSignIn(
     try {
       session = await client.request(
         "session/new",
-        { cwd: profile.directory, mcpServers: [], ...antigravitySessionSetup(initialized) },
+        { cwd: engineFolder(runtime.executablePath, profile.directory), mcpServers: [], ...antigravitySessionSetup(initialized) },
         timing.requestMs ?? REQUEST_MS,
       );
     } catch (error) {
@@ -97,6 +98,8 @@ async function logoutAndForget(runtime: AntigravityRuntime, profile: Antigravity
     const initialized = await client.initialize(timing.initializeMs ?? INITIALIZE_WINDOW_MS, Date.now() + (timing.capMs ?? INITIALIZE_CAP_MS));
     if (advertised(initialized?.agentCapabilities?.auth?.logout)) await client.request("logout", {}, timing.requestMs ?? REQUEST_MS).catch(() => {});
   });
+  // The CLI inside WSL keeps its sign-in there, which its own `logout` removed: these files are another runtime's.
+  if (runtime.wsl) return;
   for (const file of files === "all" ? [antigravityNativeTokenPath(profile), profile.tokenPath] : [antigravityNativeTokenPath(profile)]) {
     await rm(file, { force: true, recursive: true, maxRetries: 4, retryDelay: 250 });
   }

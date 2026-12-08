@@ -100,6 +100,7 @@ describe("what a person pastes", () => {
 describe("the sign-in's command", () => {
   it("is `acp --login` on the profile's folder and the app data folder the runtime uses", () => {
     expect(antigravityLoginArgs("/profile")).toEqual(["acp", "--login", "--gemini-dir", "/profile", "--app-data-dir", "antigravity-acp"]);
+    expect(antigravityLoginArgs("/profile", { wsl: true })).toEqual(["acp", "--login"]);
   });
 });
 

@@ -31,7 +31,8 @@ import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { execFile } from "node:child_process";
 
 import { DATA_DIR, PROVIDER_CREDENTIAL_ENV, WORKSPACE_CREDENTIAL_ENV, stripControlPlaneEnv } from "../config.ts";
-import { liveCliCommands, outsideBoxOptions } from "../procs.ts";
+import { execCli, liveCliCommands, outsideBoxOptions } from "../procs.ts";
+import { launchesThroughWsl } from "../harness/wsl-launch.ts";
 import { antigravityRuntimesRoot } from "../engine-roots.ts";
 import { extractZipMember, readZipDirectory } from "../zip-archive.ts";
 import { augmentedPath } from "../env-path.ts";
@@ -97,6 +98,8 @@ export interface AntigravityRuntime {
   harnessPath: string | null;
   source: "managed" | "override" | "path";
   version: string | null;
+  /** The person's own CLI inside WSL: `executablePath` is the wsl.exe command, and the CLI keeps its own home there. */
+  wsl?: true;
 }
 
 export class AntigravitySetupError extends Error {
@@ -216,6 +219,32 @@ async function nativeCliVersion(executablePath: string, env: NodeJS.ProcessEnv):
   return version;
 }
 
+const WSL_VERSION_TTL_MS = 10 * 60_000;
+const wslVersions = new Map<string, { at: number; version: string }>();
+
+/** The person's own Antigravity CLI inside WSL, started by the wsl.exe command `cli`: only the native CLI (1.5.0 on)
+ * serves ACP itself. Its version is asked once in a while, as starting WSL's login shell takes a second or more. */
+export async function wslAntigravityRuntime(
+  cli: string,
+  env: NodeJS.ProcessEnv,
+  probe: (cli: string, args: string[]) => Promise<string> = (command, args) => new Promise((done) => {
+    execCli(command, args, { env: versionProbeEnv(env), timeout: 20_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 },
+      (error, stdout, stderr) => done(error ? "" : `${stdout}\n${stderr ?? ""}`));
+  }),
+): Promise<AntigravityRuntime> {
+  const known = wslVersions.get(cli);
+  let version = known && Date.now() - known.at < WSL_VERSION_TTL_MS ? known.version : null;
+  if (!version) {
+    const triple = parseVersionTriple(await probe(cli, ["--version"]));
+    if (!triple || !versionAtLeast(triple, [1, 5, 0])) {
+      throw new AntigravitySetupError("The Antigravity CLI inside WSL did not start: install it there from 1.5.0 on, or set another CLI for this engine.");
+    }
+    version = triple.join(".");
+    wslVersions.set(cli, { at: Date.now(), version });
+  }
+  return { executablePath: cli, harnessPath: null, source: "override", version, wsl: true };
+}
+
 async function externalRuntime(candidate: string, source: "override" | "path", env?: NodeJS.ProcessEnv): Promise<AntigravityRuntime | null> {
   const names = executableNames();
   const executablePath = resolve(candidate);
@@ -259,7 +288,7 @@ const LEGACY_AGY = /(?:^|[\\/])agy(?:\.(?:cmd|bat|exe|ps1))?$/iu;
  * resolving it, this starts no program. */
 export async function antigravityPathRunsNativeCli(cli: string | undefined, env: NodeJS.ProcessEnv, baseDir = DATA_DIR): Promise<boolean> {
   const override = cli?.trim();
-  if (isAntigravityNativeAlias(override)) return true;
+  if (isAntigravityNativeAlias(override) || launchesThroughWsl(override)) return true;
   if (isAntigravityPinnedAlias(override)) return false;
   if (override && override !== "agy" && !LEGACY_AGY.test(override)) {
     for (const candidate of pathCandidates(override, env)) {
@@ -292,6 +321,7 @@ export async function resolveAntigravityRuntime(
   const override = binaryPath?.trim();
   const pinnedOnly = isAntigravityPinnedAlias(override);
   const nativeDefault = !pinnedOnly && (options.nativeByDefault ?? antigravityNativeByDefault());
+  if (launchesThroughWsl(override)) return wslAntigravityRuntime(override!, env);
   const legacyCli = override !== undefined && LEGACY_AGY.test(override);
   const native = isAntigravityNativeAlias(override);
   if (override && override !== "agy" && !native && !pinnedOnly) {

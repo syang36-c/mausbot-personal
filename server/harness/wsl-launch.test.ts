@@ -17,6 +17,7 @@ import {
   WSL_LOGIN_LAUNCH,
   WSL_NETWORKING_ENV,
   engineFolder,
+  engineHostPath,
   wslCliFinder,
   wslExecArgs,
   wslLaunchEnv,
@@ -196,6 +197,14 @@ describe("starting an engine inside WSL", () => {
     expect(engineFolder("wsl.exe -d Ubuntu --exec /bin/codex", "C:\\Users\\a\\task", "win32")).toBe("/mnt/c/Users/a/task");
     expect(engineFolder("codex", "C:\\Users\\a\\task", "win32")).toBe("C:\\Users\\a\\task");
     expect(engineFolder("wsl.exe -d Ubuntu --exec /bin/codex", "/home/a/task", "linux")).toBe("/home/a/task");
+  });
+
+  it("names a path an engine inside WSL sent by the Windows path that opens it, in that engine's own distribution", () => {
+    expect(engineHostPath("wsl.exe -d Ubuntu-24.04 --exec agy", "/mnt/c/Users/a/task/x.txt", "win32")).toBe("C:\\Users\\a\\task\\x.txt");
+    expect(engineHostPath("wsl.exe -d Debian --exec agy", "/home/u/p/a.md", "win32")).toBe("\\\\wsl.localhost\\Debian\\home\\u\\p\\a.md");
+    expect(engineHostPath("wsl.exe --distribution Debian --exec agy", "/home/u", "win32")).toBe("\\\\wsl.localhost\\Debian\\home\\u");
+    expect(engineHostPath("agy", "/mnt/c/Users/a", "win32")).toBe("/mnt/c/Users/a");
+    expect(engineHostPath("wsl.exe -d Debian --exec agy", "/home/u", "linux")).toBe("/home/u");
   });
 
   it("reads each CLI found inside WSL from the finder's output, past a shell's own lines, as a command by its name", () => {
