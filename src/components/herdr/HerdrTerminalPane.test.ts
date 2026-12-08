@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { IBufferCell, IBufferLine } from "@xterm/xterm";
-import { ctrlEnterSequence, guessInputBoxRows, readTerminalRow } from "./HerdrTerminalPane";
+import { TERMINAL_LINKS, ctrlEnterSequence, guessInputBoxRows, readTerminalRow } from "./HerdrTerminalPane";
 
 const rule = "─".repeat(60);
 
@@ -38,5 +38,21 @@ describe("readTerminalRow", () => {
     const line = { length: laid.length, getCell: (x: number) => ({ getChars: () => laid[x]![0], getWidth: () => laid[x]![1] }) as IBufferCell } as unknown as IBufferLine;
     expect(readTerminalRow(line)).toEqual({ text: "复制 /a", cells: [0, 2, 4, 5, 6] });
     expect(readTerminalRow(undefined)).toEqual({ text: "", cells: [] });
+  });
+});
+
+describe("TERMINAL_LINKS", () => {
+  it("opens a link the terminal prints in the system browser, without asking first", async () => {
+    const openExternal = vi.fn(async () => {});
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal("window", { ogb: { openExternal }, confirm });
+    vi.stubGlobal("confirm", confirm);
+    try {
+      TERMINAL_LINKS.activate({} as MouseEvent, "https://github.com/lixiaoxiao9888-create/manju-laoli-skill", { start: { x: 1, y: 1 }, end: { x: 2, y: 1 } });
+      await vi.waitFor(() => expect(openExternal).toHaveBeenCalledWith("https://github.com/lixiaoxiao9888-create/manju-laoli-skill"));
+      expect(confirm).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

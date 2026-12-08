@@ -3,13 +3,14 @@ import {
   type DragEvent as ReactDragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode,
 } from "react";
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal as XTerm, type IBufferLine } from "@xterm/xterm";
+import { Terminal as XTerm, type IBufferLine, type ILinkHandler } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import {
   CheckSquare, ClipboardPaste, Columns2, Copy, Eraser, Maximize2, Minimize2,
   MoreHorizontal, Pencil, Rows2, Square, Terminal as TerminalIcon, Trash2, X,
 } from "lucide-react";
 import { createPortal } from "react-dom";
+import { openExternalLink } from "@/lib/app-links";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
@@ -115,6 +116,10 @@ const ESC_CHAR = String.fromCharCode(0x1b);
  * xterm.js sends a plain Enter for Ctrl+Enter, so Claude Code cannot tell "send the queued message now" from Enter.
  * Its pane gets the CSI u form kitty sends; other programs keep xterm's Enter (a shell would print the sequence).
  */
+/** A link a program prints (OSC 8) opens in the system browser. xterm's own handler asks, then opens a blank window
+ * the app refuses, so the link never opened. Only http(s) links are offered (xterm's `allowNonHttpProtocols` stays off). */
+export const TERMINAL_LINKS: ILinkHandler = { activate: (_event, uri) => { void openExternalLink(uri).catch(() => {}); } };
+
 export function ctrlEnterSequence(program: string): string | null {
   return program === "claude" ? `${ESC_CHAR}[13;5u` : null;
 }
@@ -271,7 +276,7 @@ export function HerdrTerminalPane({
     const term = new XTerm({
       allowProposedApi: false, convertEol: false, cursorBlink: true, cursorStyle: "block",
       fontFamily: '"Geist Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-      fontSize: 13, lineHeight: 1.32, scrollback: 3000, theme: buildSkinXtermTheme(),
+      fontSize: 13, lineHeight: 1.32, scrollback: 3000, theme: buildSkinXtermTheme(), linkHandler: TERMINAL_LINKS,
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
