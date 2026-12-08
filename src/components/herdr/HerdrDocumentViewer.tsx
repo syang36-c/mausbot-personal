@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle, Check, Columns2, Copy, FileCode, FileImage, FileText, FolderOpen, GitCompareArrows, Link2, RefreshCw, X,
 } from "lucide-react";
@@ -43,6 +43,7 @@ interface CachedDocPayload {
 }
 
 const DOC_CACHE_MAX = 40;
+const DOC_REFRESH_MS = 3_000;
 const docPayloadCache = new Map<string, CachedDocPayload>();
 
 function rememberDocPayload(id: string, payload: CachedDocPayload): void {
@@ -108,6 +109,10 @@ export function HerdrDocumentViewer({
   const [loading, setLoading] = useState(seeded === null && !isDirectMedia);
   const [error, setError] = useState<string | null>(null);
 
+  // A read that returns after another file was opened in this viewer must not show over it.
+  const shownDocId = useRef(doc.id);
+  shownDocId.current = doc.id;
+
   const loadDocument = useCallback(async (force = false) => {
     if (force) setRawEpoch((n) => n + 1);
     if (!force && initialContent !== undefined) {
@@ -116,18 +121,19 @@ export function HerdrDocumentViewer({
       setError(null);
       return;
     }
-    if (!force) {
-      const hit = docPayloadCache.get(doc.id);
-      if (hit) {
-        setPayload(hit);
-        setLoading(false);
-        setError(null);
-        return;
-      }
-    }
-
-    if (!isDirectMedia) setLoading(true);
+    // The cache shows the file at once; it is read again anyway, as an agent may have changed it since.
+    const hit = force ? undefined : docPayloadCache.get(doc.id);
+    if (hit) {
+      setPayload(hit);
+      setLoading(false);
+    } else if (!isDirectMedia) setLoading(true);
     setError(null);
+    const id = doc.id;
+    const show = (next: CachedDocPayload) => {
+      rememberDocPayload(id, next);
+      if (shownDocId.current !== id) return;
+      setPayload((prev) => (prev && prev.text === next.text && prev.binary === next.binary && prev.truncated === next.truncated ? prev : next));
+    };
     try {
       const query = new URLSearchParams({
         cwd: doc.cwd,
@@ -149,8 +155,7 @@ export function HerdrDocumentViewer({
               ...(typeof res?.size === "number" ? { size: res.size } : {}),
               ...(typeof res?.mimeType === "string" ? { mimeType: res.mimeType } : {}),
             };
-        rememberDocPayload(doc.id, next);
-        setPayload(next);
+        show(next);
       } else {
         const res = fetchDiffImpl
           ? await fetchDiffImpl({ cwd: doc.cwd, path: doc.path, machine: doc.machine })
@@ -164,13 +169,12 @@ export function HerdrDocumentViewer({
               ...(typeof res?.additions === "number" ? { additions: res.additions } : {}),
               ...(typeof res?.deletions === "number" ? { deletions: res.deletions } : {}),
             };
-        rememberDocPayload(doc.id, next);
-        setPayload(next);
+        show(next);
       }
     } catch (err) {
-      if (!isDirectMedia) setError(err instanceof Error ? err.message : t("files.failed"));
+      if (!isDirectMedia && shownDocId.current === id) setError(err instanceof Error ? err.message : t("files.failed"));
     } finally {
-      setLoading(false);
+      if (shownDocId.current === id) setLoading(false);
     }
   }, [doc.id, doc.kind, doc.cwd, doc.path, doc.machine, initialContent, isDirectMedia, fetchFileImpl, fetchDiffImpl]);
 
@@ -178,6 +182,17 @@ export function HerdrDocumentViewer({
     setViewMode(defaultMarkdownView);
     void loadDocument(false);
   }, [doc.id, defaultMarkdownView, loadDocument]);
+
+  // An agent writes the open file from a terminal in this same window: read it again while it is on screen.
+  useEffect(() => {
+    if (isDirectMedia || initialContent !== undefined) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadDocument(false);
+    }, DOC_REFRESH_MS);
+    const onFocus = () => { void loadDocument(false); };
+    window.addEventListener("focus", onFocus);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", onFocus); };
+  }, [isDirectMedia, initialContent, loadDocument]);
 
   const previewKind = useMemo(
     () => detectRichPreviewKind(doc.path, payload?.mimeType),

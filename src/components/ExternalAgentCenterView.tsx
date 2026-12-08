@@ -151,7 +151,8 @@ export function ExternalAgentCenterView({
     if (agentId && agentsById.has(agentId)) return agentsById.get(agentId)!;
     return null;
   }, [focusedLeaf, agentId, agentsById, agentsByTerminal]);
-  const effectiveCwd = activeSpace?.cwd ?? activeAgent?.cwd ?? null;
+  // The focused pane's folder: panes in one space can work in different repos.
+  const effectiveCwd = activeAgent?.cwd ?? activeSpace?.cwd ?? null;
   const effectiveMachine = activeSpace?.machine ?? activeAgent?.machine ?? "wsl";
   const visibleDocs = useMemo(
     () => (effectiveCwd ? openDocs.filter((d) => d.cwd === effectiveCwd && (d.machine ?? "wsl") === effectiveMachine) : []),

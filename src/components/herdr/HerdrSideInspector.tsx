@@ -238,8 +238,8 @@ export function HerdrSideInspector({
   const [showHidden, setShowHidden] = useState(true);
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => new Set());
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<HerdrGitChangeGroup>>(() => new Set());
-  /** `<group>:<folder path>` of folders closed in the Changes tree; VS Code opens them all. */
-  const [collapsedChangeDirs, setCollapsedChangeDirs] = useState<ReadonlySet<string>>(() => new Set());
+  /** `<group>:<folder path>` of folders opened in the Changes tree; an agent's run can change hundreds of files, so they start closed. */
+  const [expandedChangeDirs, setExpandedChangeDirs] = useState<ReadonlySet<string>>(() => new Set());
   const [dirMap, setDirMap] = useState<Record<string, HerdrFileEntry[]>>({});
   const [loadingTree, setLoadingTree] = useState(false);
   const [treeError, setTreeError] = useState<string | null>(null);
@@ -387,14 +387,14 @@ export function HerdrSideInspector({
       );
     }
     const key = `${group}:${node.path}`;
-    const expanded = !collapsedChangeDirs.has(key);
+    const expanded = expandedChangeDirs.has(key);
     const inner = firstChangeIn(node);
     return (
       <div key={node.path}>
         <TreeRow
           depth={depth} isDir expanded={expanded} name={node.name} title={node.path}
           mark="•" tone={inner ? statusBadgeTone(inner.status) : null} tintName={false}
-          onClick={() => setCollapsedChangeDirs((prev) => {
+          onClick={() => setExpandedChangeDirs((prev) => {
             const next = new Set(prev);
             if (next.has(key)) next.delete(key); else next.add(key);
             return next;
