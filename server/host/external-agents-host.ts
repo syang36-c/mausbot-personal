@@ -62,6 +62,7 @@ export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markS
   listDirectory: HerdrWorkspaceHost["listDirectory"];
   resolveFile: HerdrWorkspaceHost["resolveFile"];
   readFileContent: HerdrWorkspaceHost["readFileContent"];
+  writeFileContent: HerdrWorkspaceHost["writeFileContent"];
   readRawFile: HerdrWorkspaceHost["readRawFile"];
   revealInExplorer: HerdrWorkspaceHost["revealInExplorer"];
   inspectProjectContext: HerdrWorkspaceHost["inspectProjectContext"];
@@ -887,6 +888,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     resolveFile: async (req) => { await ensureStarted(); return workspace.resolveFile(req); },
     readFileContent: async (opts) => { await ensureStarted(); return workspace.readFileContent(opts); },
     readRawFile: async (opts) => { await ensureStarted(); return workspace.readRawFile(opts); },
+    writeFileContent: async (opts) => { await ensureStarted(); return workspace.writeFileContent(opts); },
     revealInExplorer: async (opts) => { await ensureStarted(); return workspace.revealInExplorer(opts); },
     inspectProjectContext: async (opts) => { await ensureStarted(); return workspace.inspectProjectContext(opts); },
     getGitChanges: async (opts) => { await ensureStarted(); return workspace.getGitChanges(opts); },

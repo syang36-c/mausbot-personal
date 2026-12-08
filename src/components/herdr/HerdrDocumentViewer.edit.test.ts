@@ -1,0 +1,77 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { EditorView } from "codemirror";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const apiMock = vi.hoisted(() => vi.fn());
+vi.mock("@/state/api", async (load) => ({ ...(await load<typeof import("@/state/api")>()), api: apiMock }));
+
+import { ApiError } from "@/state/api";
+import { HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement;
+let root: Root;
+let n = 0;
+let doc: WorkspaceDocItem;
+
+beforeEach(() => {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  apiMock.mockReset();
+  doc = { id: `file:/repo/notes-${++n}.txt`, kind: "file", path: `notes-${n}.txt`, title: "notes.txt", cwd: "/repo" };
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+const editor = () => EditorView.findFromDOM(host.querySelector<HTMLElement>(".cm-editor")!)!;
+const type = (text: string) => act(() => { editor().dispatch({ changes: { from: editor().state.doc.length, insert: text } }); });
+const saveButton = () => host.querySelector<HTMLButtonElement>('[data-testid="herdr-doc-save"]');
+
+async function show(onDisk: () => string) {
+  await act(async () => {
+    root.render(createElement(HerdrDocumentViewer, { doc, onClose: () => {}, fetchFileImpl: async () => onDisk() }));
+  });
+}
+
+it("saves an edit over the text it opened, keeping the file's \\r\\n line ends", async () => {
+  await show(() => "A=1\r\nB=2\r\n");
+  expect(saveButton()).toBeNull();
+  type("C=3");
+  apiMock.mockResolvedValue({ ok: true, size: 13 });
+  await act(async () => { saveButton()!.click(); });
+
+  expect(apiMock).toHaveBeenCalledWith("/api/external-agents/fs/file", expect.objectContaining({ method: "PUT" }));
+  expect(JSON.parse(apiMock.mock.calls[0]![1].body)).toEqual({ cwd: "/repo", path: doc.path, content: "A=1\r\nB=2\r\nC=3", base: "A=1\r\nB=2\r\n" });
+  expect(saveButton()).toBeNull();
+});
+
+it("keeps the edit on screen through a re-read, and says so when the file changed under it", async () => {
+  let onDisk = "KEY=";
+  await show(() => onDisk);
+  type("mine");
+  onDisk = "KEY=theirs";
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(editor().state.doc.toString()).toBe("KEY=mine");
+
+  apiMock.mockRejectedValue(new ApiError("changed", 409, {}));
+  await act(async () => { saveButton()!.click(); });
+  expect(host.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+  expect(editor().state.doc.toString()).toBe("KEY=mine");
+  expect(saveButton()).not.toBeNull();
+});
+
+it("brings an unsaved edit back when the file is opened again", async () => {
+  await show(() => "x");
+  type("y");
+  act(() => root.render(null));
+  await show(() => "x");
+  expect(editor().state.doc.toString()).toBe("xy");
+  expect(saveButton()).not.toBeNull();
+});

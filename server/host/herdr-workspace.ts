@@ -32,6 +32,7 @@ import {
   resolveNormalizedTarget,
   resolveWorkspaceFileReference,
   revealHostPathInExplorer,
+  writeDirectHostFileContent,
 } from "./herdr-fs-resolve.ts";
 
 export { mapWorkspacePathToHostFs, mimeTypeForPath };
@@ -67,6 +68,7 @@ export interface HerdrWorkspaceHost {
   resolveFile(request: HerdrResolveFileRequest): Promise<HerdrResolveFileResponse>;
   readFileContent(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
   readRawFile(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrRawFileResponse>;
+  writeFileContent(options: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   revealInExplorer(options: { machine?: string; cwd: string; path?: string }): Promise<HerdrRevealResponse>;
   inspectProjectContext(options: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges(options: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
@@ -595,6 +597,13 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       if (b64Res.code !== 0) throw new Error(b64Res.stderr.trim() || "Failed to read raw file.");
       const buf = Buffer.from(b64Res.stdout.replace(/\s+/g, ""), "base64");
       return { buffer: buf, mimeType, size: buf.byteLength, fileName };
+    },
+
+    async writeFileContent(options): Promise<{ ok: true; size: number }> {
+      const target = await resolveNormalizedTarget({ path: options.path, cwd: options.cwd, machine: options.machine, resolveMachineCwd });
+      // shortcut: only files this computer reaches (local, WSL) are saved; a remote machine needs a herdr file.write RPC.
+      if (!target.hostFsPath) throw Object.assign(new Error("Only files on this computer can be saved here."), { status: 400 });
+      return writeDirectHostFileContent(target.hostFsPath, options.content, options.base);
     },
 
     async revealInExplorer(options): Promise<HerdrRevealResponse> {

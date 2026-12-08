@@ -84,6 +84,7 @@ export interface ExternalAgentsRouteHost {
   resolveFile?(req: HerdrResolveFileRequest): Promise<HerdrResolveFileResponse>;
   readFileContent?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
   readRawFile?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrRawFileResponse>;
+  writeFileContent?(opts: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   revealInExplorer?(opts: { machine?: string; cwd: string; path?: string }): Promise<HerdrRevealResponse>;
   inspectProjectContext?(opts: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges?(opts: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
@@ -173,6 +174,14 @@ const resolveFileSchema = z.object({
   rawRef: z.string().min(1).max(2_048),
   cwd: z.string().max(1_024).optional(),
   machine: z.string().max(120).optional(),
+}).strict();
+
+const writeFileSchema = z.object({
+  path: z.string().min(1).max(2_048),
+  cwd: z.string().max(1_024).optional(),
+  machine: z.string().max(120).optional(),
+  content: z.string().max(400_000),
+  base: z.string().max(400_000),
 }).strict();
 
 function decodeAgentId(raw: string): string | null {
@@ -329,6 +338,15 @@ export function createExternalAgentsRoutes(
         const includeHidden = hiddenFlag === "1" || hiddenFlag === "true";
         if (!cwd) return json(res, 400, { error: "cwd query parameter is required." });
         return json(res, 200, await host.listDirectory({ machine, cwd, path: relPath, includeHidden }));
+      }
+      if (path === "/api/external-agents/fs/file" && method === "PUT") {
+        if (req.headers.origin && !isSameOrigin(req)) {
+          return json(res, 403, { error: "Forbidden cross-origin request." });
+        }
+        if (!host.writeFileContent) return json(res, 501, { error: "File writer unavailable." });
+        const parsed = writeFileSchema.safeParse((await readBody(req, 2_000_000)) ?? {});
+        if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid fs/file request." });
+        return json(res, 200, await host.writeFileContent(parsed.data));
       }
       if (path === "/api/external-agents/fs/file" && method === "GET") {
         if (!host.readFileContent) return json(res, 501, { error: "File reader unavailable." });

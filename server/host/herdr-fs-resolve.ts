@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { mkdir, open as openFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open as openFile, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as hostJoin, posix, win32 } from "node:path";
 import type {
@@ -164,6 +164,8 @@ export function parseFileReferenceInput(rawRef: string): { cleanPath: string; li
   if (s.startsWith("file://")) {
     s = decodeFileUriToPath(s) ?? s;
   }
+  // A pytest node id (`tests/test_a.py::TestB::test_c`) names its file.
+  s = s.replace(/(?:::\w+)+$/, "");
   // Strip trailing `(L10-20)` or `:42(:10)` / `:42-50` without stripping Windows drive `C:\`
   const parenRange = /\s*\(L(\d+)(?:-L?(\d+))?\)\s*$/i.exec(s);
   if (parenRange) {
@@ -310,6 +312,20 @@ export async function resolveNormalizedTarget(options: {
     hostFsPath: absolutePath ? mapWorkspacePathToHostFs(machine, absolutePath) : null,
     outsideCwd: false,
   };
+}
+
+/**
+ * Saves text over a file this computer can reach. `base` is the text the editor opened: a file that no longer
+ * holds it was changed by someone else since, and is left as it is.
+ */
+export async function writeDirectHostFileContent(hostFsPath: string, content: string, base: string): Promise<{ ok: true; size: number }> {
+  const info = await stat(hostFsPath).catch(() => null);
+  if (!info || !info.isFile()) throw Object.assign(new Error("The file is no longer there."), { status: 404 });
+  if ((await readFile(hostFsPath, "utf8")) !== base) {
+    throw Object.assign(new Error("The file was changed since it was opened."), { status: 409 });
+  }
+  await writeFile(hostFsPath, content, "utf8");
+  return { ok: true, size: Buffer.byteLength(content, "utf8") };
 }
 
 export async function readDirectHostFileContent(

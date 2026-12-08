@@ -616,12 +616,10 @@ export function ExternalAgentCenterView({
   }, [activeAgent, adopting, chiefBot?.id, dispatch]);
   const handleCreateWorktree = useCallback(
     async (branchName: string) => {
-      const cwd = activeSpace?.cwd ?? activeAgent?.cwd;
-      const machine = activeSpace?.machine ?? activeAgent?.machine ?? "wsl";
-      if (!cwd || !branchName.trim()) return;
+      if (!effectiveCwd || !branchName.trim()) return;
       const res = (await api("/api/external-agents/git/worktree", {
         method: "POST",
-        body: JSON.stringify({ machine, cwd, branch: branchName.trim(), program: "shell" }),
+        body: JSON.stringify({ machine: effectiveMachine, cwd: effectiveCwd, branch: branchName.trim(), program: "shell" }),
       })) as HerdrCreateWorktreeResult;
       if (res?.space) {
         upsertWorkspaceSpace(res.space);
@@ -629,7 +627,7 @@ export function ExternalAgentCenterView({
         selectWorkspaceSpace(res.space.id, null);
       }
     },
-    [activeSpace, activeAgent, refresh],
+    [effectiveCwd, effectiveMachine, refresh],
   );
   const isWorkspaceMode = Boolean(activeSpace || activeAgent?.source === "herdr");
   if (isWorkspaceMode) {

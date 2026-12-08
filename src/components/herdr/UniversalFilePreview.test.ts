@@ -48,4 +48,52 @@ describe("extractTerminalFileLinks", () => {
     const at = line.indexOf("/home");
     expect(extractTerminalFileLinks(line)[1]).toEqual({ text: "/home/yangshuo/project/agy", startIndex: at, endIndex: at + 26 });
   });
+
+  it("takes the path out of the brackets, quotes, flags and prose around it", () => {
+    const cases: Array<[string, string]> = [
+      ["● Read(/tmp/claude-1000/s/1/scratchpad/portrait_small.jpg)", "/tmp/claude-1000/s/1/scratchpad/portrait_small.jpg"],
+      ["● Update(src/components/herdr/HerdrTerminalPane.tsx)", "src/components/herdr/HerdrTerminalPane.tsx"],
+      ["see [report](/tmp/a/report.md) now", "/tmp/a/report.md"],
+      ["**/tmp/a/report.md**", "/tmp/a/report.md"],
+      ["saved to “/tmp/a/report.md”", "/tmp/a/report.md"],
+      ["--out=/tmp/a/report.md", "/tmp/a/report.md"],
+      ["error at src/foo.ts:42:7: boom", "src/foo.ts:42:7"],
+      ["/tmp/a/report.md…", "/tmp/a/report.md"],
+      ["/tmp/a/report.md—done", "/tmp/a/report.md"],
+      ["→/tmp/a/report.md", "/tmp/a/report.md"],
+      ["保存到/tmp/a/report.md", "/tmp/a/report.md"],
+      ["open ~/notes/todo.md.", "~/notes/todo.md"],
+      ["wrote /srv/data/out.csv", "/srv/data/out.csv"],
+    ];
+    for (const [line, path] of cases) expect(extractTerminalFileLinks(line).map((m) => m.text), line).toEqual([path]);
+    const line = "● Read(/tmp/a.png)";
+    expect(extractTerminalFileLinks(line)[0]).toMatchObject({ startIndex: line.indexOf("/tmp"), endIndex: line.length - 1 });
+  });
+
+  it("leaves a Chinese folder name in a relative path, and words without a path, alone", () => {
+    expect(extractTerminalFileLinks("见 文档/设计.md").map((m) => m.text)).toEqual(["文档/设计.md"]);
+    expect(extractTerminalFileLinks("Read(file) and v0.1.181.").map((m) => m.text)).toEqual([]);
+  });
+
+  it("leaves a relative folder written with a trailing slash to the file system", () => {
+    expect(extractTerminalFileLinks("文件在 todo/2026-12-03/knowledge-base/：plan.md").map((m) => [m.text, m.verify]))
+      .toEqual([["todo/2026-12-03/knowledge-base/", true], ["plan.md", undefined]]);
+  });
+
+  it("links a path with a line range", () => {
+    expect(extractTerminalFileLinks("see src/a/UniversalFilePreview.tsx:90-92 now")).toEqual([
+      { text: "src/a/UniversalFilePreview.tsx:90-92", startIndex: 4, endIndex: 40 },
+    ]);
+    expect(extractTerminalFileLinks("FAILED tests/test_a.py::TestB::test_c - boom").map((m) => m.text))
+      .toEqual(["tests/test_a.py::TestB::test_c"]);
+  });
+
+  it("marks what only the file system can tell from a branch, a slash command or a MIME type", () => {
+    const line = "在 .agents/skills 和 /dev/shm 里, data/cloud.db 与 origin/main /mcp image/bmp";
+    expect(extractTerminalFileLinks(line).map((m) => [m.text, m.verify])).toEqual([
+      [".agents/skills", true], ["/dev/shm", true], ["data/cloud.db", true],
+      ["origin/main", true], ["/mcp", true], ["image/bmp", true],
+    ]);
+    expect(extractTerminalFileLinks("12/03/2026 // http://x.io/a ... a, b").map((m) => m.text)).toEqual([]);
+  });
 });

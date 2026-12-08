@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  AlertCircle, Check, Columns2, Copy, FileCode, FileImage, FileText, FolderOpen, GitCompareArrows, Link2, RefreshCw, X,
+  AlertCircle, Check, Columns2, Copy, FileCode, FileImage, FileText, FolderOpen, GitCompareArrows, Link2, RefreshCw, Save, X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useCopyFeedback } from "@/lib/copy-text";
 import { activeLocale, t } from "@/lib/i18n";
-import { api } from "@/state/api";
+import { api, ApiError } from "@/state/api";
 import type {
   HerdrFileContentResponse, HerdrGitChangeGroup, HerdrGitChangeStatus, HerdrGitDiffResponse,
 } from "../../../shared/herdr-workspace-types";
@@ -18,6 +18,7 @@ import {
   supportsRichSourceToggle,
 } from "./HerdrRichPreview";
 import { canRevealOnHostClient, joinWorkspaceAbsolutePath, parseUnifiedDiffRows } from "./HerdrSideInspector";
+import { HerdrTextEditor } from "./HerdrTextEditor";
 
 export interface WorkspaceDocItem {
   id: string;
@@ -53,6 +54,9 @@ function rememberDocPayload(id: string, payload: CachedDocPayload): void {
   }
   docPayloadCache.set(id, payload);
 }
+
+/** Unsaved edits by doc id, so moving to another file and back keeps them. */
+const docDrafts = new Map<string, string>();
 
 export function isMarkdownPath(filePath: string): boolean {
   return /\.(?:md|mdx|markdown)$/i.test(filePath.trim());
@@ -108,7 +112,15 @@ export function HerdrDocumentViewer({
   const [payload, setPayload] = useState<CachedDocPayload | null>(seeded);
   const [loading, setLoading] = useState(seeded === null && !isDirectMedia);
   const [error, setError] = useState<string | null>(null);
-
+  const [draft, setDraftState] = useState<string | null>(() => docDrafts.get(doc.id) ?? null);
+  const draftRef = useRef(draft);
+  const setDraft = useCallback((id: string, text: string | null) => {
+    if (text === null) docDrafts.delete(id); else docDrafts.set(id, text);
+    draftRef.current = text;
+    setDraftState(text);
+  }, []);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   // A read that returns after another file was opened in this viewer must not show over it.
   const shownDocId = useRef(doc.id);
   shownDocId.current = doc.id;
@@ -123,6 +135,8 @@ export function HerdrDocumentViewer({
     }
     // The cache shows the file at once; it is read again anyway, as an agent may have changed it since.
     const hit = force ? undefined : docPayloadCache.get(doc.id);
+    // Unsaved edits stay on screen; saving checks the file was not changed under them.
+    if (hit && draftRef.current !== null) { setPayload(hit); setLoading(false); return; }
     if (hit) {
       setPayload(hit);
       setLoading(false);
@@ -180,6 +194,10 @@ export function HerdrDocumentViewer({
 
   useEffect(() => {
     setViewMode(defaultMarkdownView);
+    const kept = docDrafts.get(doc.id) ?? null;
+    draftRef.current = kept;
+    setDraftState(kept);
+    setSaveError(null);
     void loadDocument(false);
   }, [doc.id, defaultMarkdownView, loadDocument]);
 
@@ -208,11 +226,58 @@ export function HerdrDocumentViewer({
 
   const content = payload?.text ?? "";
   const isUnhandledBinary = Boolean(payload?.binary) && !mediaPreview;
+  // The editor holds lines joined by \n; a file written with \r\n is saved with \r\n again.
+  const editorText = useMemo(() => content.replace(/\r\n/g, "\n"), [content]);
+  const editable = doc.kind === "file" && Boolean(payload) && !payload?.binary && !payload?.truncated && !mediaPreview
+    && !(canToggleSource && viewMode === "rendered");
+  const dirty = draft !== null;
+  const isZhUi = activeLocale().toLowerCase().startsWith("zh");
+
+  const handleEdit = useCallback((text: string) => {
+    setSaveError(null);
+    setDraft(doc.id, text === editorText ? null : text);
+  }, [doc.id, editorText, setDraft]);
+
+  const saveDraft = useCallback(async () => {
+    const text = draftRef.current;
+    if (text === null || saving || !payload) return;
+    const id = doc.id;
+    const saved = payload.text.includes("\r\n") ? text.replace(/\n/g, "\r\n") : text;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await api("/api/external-agents/fs/file", {
+        method: "PUT",
+        body: JSON.stringify({ cwd: doc.cwd, path: doc.path, ...(doc.machine ? { machine: doc.machine } : {}), content: saved, base: payload.text }),
+      });
+      const next = { ...payload, text: saved, size: new TextEncoder().encode(saved).byteLength };
+      rememberDocPayload(id, next);
+      if (shownDocId.current === id) setPayload(next);
+      // Typing after Save was pressed is a new edit, kept as the draft.
+      if (draftRef.current === text) setDraft(id, null); else docDrafts.delete(id);
+    } catch (err) {
+      if (shownDocId.current !== id) return;
+      setSaveError(err instanceof ApiError && err.status === 409
+        ? (isZhUi ? "文件打开后被改过，没有保存。先复制你的修改，再刷新。" : "The file changed since it was opened, so it was not saved. Copy your edits, then refresh.")
+        : (err instanceof Error ? err.message : t("files.failed")));
+    } finally {
+      setSaving(false);
+    }
+  }, [doc.id, doc.cwd, doc.path, doc.machine, payload, saving, setDraft, isZhUi]);
+
+  const reloadFromDisk = useCallback(() => {
+    if (draftRef.current !== null) {
+      if (!window.confirm(isZhUi ? "放弃未保存的修改，重新读取文件？" : "Discard unsaved edits and read the file again?")) return;
+      setDraft(doc.id, null);
+    }
+    setSaveError(null);
+    void loadDocument(true);
+  }, [doc.id, isZhUi, loadDocument, setDraft]);
   const fullPathForCopy = useMemo(
     () => (doc.cwd ? joinWorkspaceAbsolutePath(doc.cwd, doc.path, doc.machine) : doc.path),
     [doc.cwd, doc.machine, doc.path],
   );
-  const { state: copyState, copy } = useCopyFeedback(content || doc.path);
+  const { state: copyState, copy } = useCopyFeedback(draft ?? content ?? doc.path);
   const { state: copyPathState, copy: copyPath } = useCopyFeedback(fullPathForCopy);
   const canReveal = canRevealOnHostClient();
 
@@ -229,8 +294,8 @@ export function HerdrDocumentViewer({
 
   const segments = useMemo(() => splitPathSegments(doc.path), [doc.path]);
   const sourceLines = useMemo(
-    () => (doc.kind === "file" && !mediaPreview && !isUnhandledBinary ? content.replace(/\r\n/g, "\n").split("\n") : []),
-    [doc.kind, mediaPreview, isUnhandledBinary, content],
+    () => (doc.kind === "file" && !mediaPreview && !isUnhandledBinary ? (draft ?? editorText).split("\n") : []),
+    [doc.kind, mediaPreview, isUnhandledBinary, draft, editorText],
   );
   const diffRows = useMemo(
     () => (doc.kind === "diff" && !isUnhandledBinary ? parseUnifiedDiffRows(content) : []),
@@ -246,7 +311,7 @@ export function HerdrDocumentViewer({
   const renderedLabel = previewKind === "csv" || previewKind === "tsv"
     ? (isZh ? "表格" : "Table")
     : (isZh ? "预览" : "Preview");
-  const sourceLabel = isZh ? "源码" : "Source";
+  const sourceLabel = isZh ? "编辑" : "Edit";
   const splitLabel = isZh ? "在终端旁分屏查看" : "Split beside terminal";
 
   return (
@@ -331,12 +396,29 @@ export function HerdrDocumentViewer({
             </div>
           )}
 
+          {saveError && (
+            <span role="alert" title={saveError} className="me-1 max-w-[320px] truncate text-[12px] leading-4 text-danger">{saveError}</span>
+          )}
+          {dirty && (
+            <button
+              type="button"
+              data-testid="herdr-doc-save"
+              disabled={saving}
+              onClick={() => void saveDraft()}
+              title={isZh ? "保存 (Ctrl+S)" : "Save (Ctrl+S)"}
+              className="ui-button ui-button-sm me-1 h-6 gap-1 px-2 text-[12px]"
+            >
+              <Save size={12} aria-hidden="true" />
+              {saving ? (isZh ? "保存中" : "Saving") : (isZh ? "保存" : "Save")}
+            </button>
+          )}
+
           {headerActions}
 
           {!mediaPreview && (
             <button
               type="button"
-              disabled={!content || isUnhandledBinary}
+              disabled={!(draft ?? content) || isUnhandledBinary}
               onClick={copy}
               aria-label={copyState === "copied" ? t("code.copied") : t("code.copy")}
               title={copyState === "copied" ? t("code.copied") : t("code.copy")}
@@ -380,7 +462,7 @@ export function HerdrDocumentViewer({
 
           <button
             type="button"
-            onClick={() => void loadDocument(true)}
+            onClick={reloadFromDisk}
             aria-label={t("common.checkAgain")}
             title={t("common.checkAgain")}
             className="ui-icon-button size-6 min-h-0 rounded-md p-1"
@@ -486,6 +568,8 @@ export function HerdrDocumentViewer({
             content={content}
             byteSize={payload?.size}
           />
+        ) : editable ? (
+          <HerdrTextEditor value={draft ?? editorText} label={doc.title || doc.path} onChange={handleEdit} onSave={() => void saveDraft()} />
         ) : (
           <div dir="ltr" data-testid="herdr-doc-source" className="min-w-fit py-3 font-mono text-[13px] leading-5">
             {sourceLines.map((line, idx) => (

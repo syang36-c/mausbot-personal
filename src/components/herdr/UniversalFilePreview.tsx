@@ -60,7 +60,7 @@ const NON_FILE_SCHEME_RE = /^(?:https?|mailto|tel|javascript|data|wss?|obsidian|
 const VERSION_OR_IP_RE = /^v?\d+(?:\.\d+)+$/i;
 
 export function stripFileReferenceAnchor(raw: string): string {
-  return raw.trim().replace(/(?:#L\d+(?:-L?\d+)?|:\d+(?::\d+)?)$/i, "").trim();
+  return raw.trim().replace(/(?:#L\d+(?:-L?\d+)?|:\d+(?::\d+|-\d+)?|(?:::\w+)+)$/i, "").trim();
 }
 
 /**
@@ -86,7 +86,7 @@ export function looksLikeFileReference(raw: string): boolean {
   if (/^(?:~\/|\/(?:home|tmp|mnt|root|etc|var|opt|usr|workspace|repo|app)\/)[^\s<>:"|?*]+$/.test(clean)) return true;
 
   if (/\s/.test(clean)) return false;
-  const normalized = clean.replace(/\\/g, "/").replace(/^(?:\.\/|\.\.\/)+/, "");
+  const normalized = clean.replace(/\\/g, "/").replace(/^(?:\.\/|\.\.\/|\/)+/, "");
   if (!normalized || normalized.endsWith("/") || normalized.includes("..")) return false;
   const segments = normalized.split("/");
   const base = segments.at(-1) ?? "";
@@ -102,11 +102,43 @@ export function looksLikeFileReference(raw: string): boolean {
   return segments.every((seg) => /^[\w.\-\u4e00-\u9fff]+$/.test(seg));
 }
 
-export interface TerminalFileLinkMatch { text: string; startIndex: number; endIndex: number; }
+/**
+ * A token shaped like a path that looksLikeFileReference cannot confirm from its text alone (`.agents/skills`,
+ * `/dev/shm`, `data/cloud.db`): it reads the same as `origin/main` or `/mcp`, so only the file system can tell.
+ */
+export function isPathCandidate(raw: string): boolean {
+  const clean = stripFileReferenceAnchor(raw);
+  return clean.length <= 360 && /[\\/]/.test(clean) && !clean.includes("//") && /[A-Za-z\u4e00-\u9fff]/.test(clean)
+    && /^(?:[a-zA-Z]:)?[\w.\-@+~\u4e00-\u9fff\\/]+$/.test(clean);
+}
 
-const TRIM_PUNCT_CHARS = "'\"`()[]{}<>,;";
-/** Chinese prose runs straight on from a path with full-width punctuation and no space, so that punctuation ends a token. */
-const TOKEN_RE = /[^\s，。；：！？、（）《》「」【】]+/g;
+const candidateChecks = new Map<string, { at: number; exists: Promise<boolean> }>();
+const CANDIDATE_CHECK_TTL_MS = 30_000;
+
+/** Whether a path candidate names something that exists; a hover asks once per path and cwd in 30 s. */
+export function pathCandidateExists(raw: string, ctx?: WorkspaceFileContextValue): Promise<boolean> {
+  const key = `${ctx?.machine ?? ""}\0${ctx?.cwd ?? ""}\0${raw}`;
+  const now = Date.now();
+  const hit = candidateChecks.get(key);
+  if (hit && now - hit.at < CANDIDATE_CHECK_TTL_MS) return hit.exists;
+  if (candidateChecks.size > 500) candidateChecks.clear();
+  const exists = resolveWorkspaceFileReference(raw, ctx).then((res) => !!res?.found);
+  candidateChecks.set(key, { at: now, exists });
+  return exists;
+}
+
+/** `verify`: a path candidate, to be linked only once pathCandidateExists confirms it. */
+export interface TerminalFileLinkMatch { text: string; startIndex: number; endIndex: number; verify?: true }
+
+const TRIM_PUNCT_CHARS = ",:";
+/**
+ * Characters no path holds end a token: the ones looksLikeFileReference rejects (so `Read(/tmp/a.png)`,
+ * `[a](/tmp/a.md)`, `--out=/tmp/a.md` and `**a.md**` keep their path), quotes, and the full-width punctuation,
+ * dashes and arrows Chinese prose runs straight on from a path with.
+ */
+const TOKEN_RE = /[^\s*?<>|"'`{};()[\]=&，。；：！？、（）《》「」【】“”‘’…—→│]+/g;
+/** A path glued to the Chinese word before it (`保存到/tmp/a.md`) starts at its root. */
+const CJK_THEN_ROOT_RE = /[\u4e00-\u9fff](?=~\/|\/(?:home|tmp|mnt|root|etc|var|opt|usr|workspace|repo|app)\/|[a-zA-Z]:[\\/])/;
 
 /** Scans a terminal buffer line and extracts file/path tokens with exact 0-based character bounds. */
 export function extractTerminalFileLinks(lineText: string): TerminalFileLinkMatch[] {
@@ -115,20 +147,22 @@ export function extractTerminalFileLinks(lineText: string): TerminalFileLinkMatc
   for (const m of lineText.matchAll(TOKEN_RE)) {
     let start = m.index;
     let end = m.index + m[0].length;
+    const root = CJK_THEN_ROOT_RE.exec(m[0]);
+    if (root) start += root.index + 1;
     while (start < end && TRIM_PUNCT_CHARS.includes(lineText[start]!)) start++;
-    while (end > start && (TRIM_PUNCT_CHARS.includes(lineText[end - 1]!) || (lineText[end - 1] === "." && end - start > 2))) {
-      if (lineText[end - 1] === "." && looksLikeFileReference(lineText.slice(start, end))) break;
-      end--;
-    }
+    // A sentence's full stop is not part of the file name; `..` and `.` stay whole.
+    while (end > start && (TRIM_PUNCT_CHARS.includes(lineText[end - 1]!) || (lineText[end - 1] === "." && end - start > 2))) end--;
     if (end <= start) continue;
     const candidate = lineText.slice(start, end);
     if (looksLikeFileReference(candidate)) matches.push({ text: candidate, startIndex: start, endIndex: end });
+    else if (isPathCandidate(candidate)) matches.push({ text: candidate, startIndex: start, endIndex: end, verify: true });
   }
   return matches;
 }
 
 export interface TerminalWrappedFileLink {
   text: string;
+  verify?: true;
   /** 1-based cell columns, `end` inclusive; `row` indexes the rows given. */
   start: { x: number; row: number };
   end: { x: number; row: number };
@@ -163,7 +197,7 @@ export function guessWrappedTerminalFileLinks(rows: readonly TerminalRowText[], 
     for (let i = from; i < line.text.length; i++) { text += line.text[i]; cells.push({ x: line.cells[i]! + 1, row: r }); }
   }
   return extractTerminalFileLinks(text)
-    .map((m) => ({ text: m.text, start: cells[m.startIndex]!, end: cells[m.endIndex - 1]! }))
+    .map((m) => ({ text: m.text, ...(m.verify ? { verify: m.verify } : {}), start: cells[m.startIndex]!, end: cells[m.endIndex - 1]! }))
     .filter((link) => link.start.row <= at && link.end.row >= at);
 }
 
