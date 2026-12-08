@@ -844,6 +844,7 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
         mode: "bots",
         agentsOverride: testAgents,
         spacesOverride: testSpaces,
+        agyProjectsOverride: [{ id: "p-mol", name: "分子计算" }],
       }),
     );
     expect(searchedLeftHtml).toContain('aria-expanded="true"');
@@ -912,8 +913,9 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
         providersOverride: { agyDesktop: true, codexDesktop: true, claudeDesktop: false },
       }),
     );
-    expect(optedInCodexHtml).toContain('role="tablist"');
-    expect(optedInCodexHtml).toContain("<span>Codex</span>");
+    expect(optedInCodexHtml).not.toContain('role="tablist"');
+    expect(optedInCodexHtml).toContain("OpenMontage");
+    expect(optedInCodexHtml).toContain("旧 Codex 会话");
 
     // 4. Informative toolCall rows instead of blind "Lines 1-375 of 375" / "Command exited with code 0."
     expect(mergeToolCallAndResultDetail("read_file", "SKILL.md", "Showing lines 1-375 of 375\n# Skill")).toBe("SKILL.md · L1-375");
@@ -1025,5 +1027,32 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     expect(singleHeaderHtml).toContain('data-testid="herdr-doc-pin-workbench"');
     expect(singleHeaderHtml.match(/<header\b/g)?.length).toBe(1);
     expect(singleHeaderHtml.match(/aria-label="Close"/g)?.length).toBe(1);
+  });
+});
+
+describe("the sessions tab", () => {
+  it("lists this computer's terminals under their folders with no desktop app connected, and the loose ones under 对话", () => {
+    const agent = (id: string, fields: Partial<ExternalAgentRecord>): ExternalAgentRecord => ({
+      id, source: "herdr", machine: "wsl", program: "claude", title: id, attention: "idle",
+      updatedAt: "2026-12-07T00:00:00Z", canSend: true, canKeys: true, canInterrupt: true, ...fields,
+    });
+    const html = renderWithStore(createElement(SidebarExternalSessions, {
+      density: "comfortable", query: "", mode: "sessions",
+      agentsOverride: [
+        agent("herdr:cc", { title: "Claude Code", cwd: "/home/u/project/OpenMausBot" }),
+        agent("herdr:bare", { title: "临时终端" }),
+        agent("agy:hidden", { source: "agy-desktop", machine: "win32", program: "agy", title: "未接入的对话", projectId: "p" }),
+      ],
+      spacesOverride: [],
+      providersOverride: { agyDesktop: false, codexDesktop: false, claudeDesktop: false },
+      agyProjectsOverride: [{ id: "p", name: "未接入的项目" }],
+    }));
+    expect(html).toContain("项目");
+    expect(html).toContain("OpenMausBot");
+    expect(html).toContain("Claude Code");
+    expect(html).toContain("对话");
+    expect(html).toContain("临时终端");
+    expect(html).not.toContain("未接入");
+    expect(html).not.toContain("点击右上角");
   });
 });
