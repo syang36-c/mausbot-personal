@@ -352,6 +352,47 @@ describe("createClaudeCodexSessionsAdapter", () => {
     expect(codexSent).toEqual({ ok: true, started: true, status: "queued" });
   });
 
+  it("names a terminal's session and its cost from the end of the transcript, and reads every step only when asked", async () => {
+    const root = makeTempDir("omb-cc-correlate-");
+    const wslClaudeDir = join(root, "wsl-claude");
+    const wslCodexDir = join(root, "wsl-codex");
+    const cwd = "/home/yangshuo/project/StoraGent";
+    const sessionId = "5f1c2d3e-0000-4000-8000-000000000001";
+    mkdirSync(join(wslClaudeDir, "sessions"), { recursive: true });
+    writeFileSync(join(wslClaudeDir, "sessions", "4242.json"), JSON.stringify({ pid: 4242, sessionId, cwd }), "utf8");
+    const projDir = join(wslClaudeDir, "projects", claudeProjectSlug(cwd));
+    mkdirSync(projDir, { recursive: true });
+    const turns = Array.from({ length: 400 }, (_, i) => JSON.stringify({ type: i % 2 ? "assistant" : "user", cwd, message: { content: `turn ${i} ${"x".repeat(200)}` } }));
+    writeFileSync(join(projDir, `${sessionId}.jsonl`), [
+      ...turns,
+      JSON.stringify({ type: "cost-state", totalCostUSD: 3.5, modelUsage: { opus: { inputTokens: 7000, outputTokens: 1000 } } }),
+    ].join("\n") + "\n", "utf8");
+
+    const threadId = "01a2aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee";
+    mkdirSync(wslCodexDir, { recursive: true });
+    writeFileSync(join(wslCodexDir, "session_index.jsonl"),
+      JSON.stringify({ id: threadId, thread_name: "Review", updated_at: new Date().toISOString() }) + "\n", "utf8");
+    const dayDir = join(wslCodexDir, "sessions", "2026", "12", "07");
+    mkdirSync(dayDir, { recursive: true });
+    const message = (i: number) => JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: `ask ${i} ${"y".repeat(200)}` }] } });
+    writeFileSync(join(dayDir, `rollout-2026-12-07T10-00-00-${threadId}.jsonl`), [
+      JSON.stringify({ type: "session_meta", payload: { id: threadId, cwd } }),
+      ...Array.from({ length: 400 }, (_, i) => message(i)),
+      JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: 12345 } } } }),
+    ].join("\n") + "\n", "utf8");
+
+    const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir, wslCodexDir });
+    expect(await adapter.correlateTerminal({ machine: "wsl", pid: 4242, cwd, program: "claude" }))
+      .toMatchObject({ program: "claude", sessionId, cwd, costUsd: 3.5, tokensUsed: 8000, steps: [] });
+    expect(await adapter.correlateTerminal({ machine: "wsl", cwd, program: "claude" }))
+      .toMatchObject({ sessionId, costUsd: 3.5, tokensUsed: 8000, steps: [] });
+    expect(await adapter.correlateTerminal({ machine: "wsl", cwd, program: "codex" }))
+      .toMatchObject({ program: "codex", sessionId: threadId, tokensUsed: 12345, steps: [] });
+
+    expect((await adapter.correlateTerminal({ machine: "wsl", pid: 4242, cwd, program: "claude", steps: true }))?.steps).toHaveLength(400);
+    expect((await adapter.correlateTerminal({ machine: "wsl", cwd, program: "codex", steps: true }))?.steps).toHaveLength(400);
+  });
+
   it("extracts cwd from >30KB/70KB Codex session_meta, filters Guardian review subagents, and scans full 31-day month", async () => {
     const tmpCodex = mkdtempSync(join(tmpdir(), "codex-guardian-test-"));
     try {

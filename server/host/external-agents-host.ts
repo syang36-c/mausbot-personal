@@ -549,6 +549,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
           pid: agent.pid,
           cwd: agent.cwd,
           program: agent.program,
+          steps: true,
         })
         .catch(() => null);
       if (match) {

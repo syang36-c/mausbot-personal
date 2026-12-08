@@ -25,7 +25,8 @@ const TAIL_SNIFF_BYTES = 16_384;
 const PID_CACHE_TTL_MS = 4_000;
 const DEFAULT_STALE_SESSION_MS = 90_000;
 
-export interface TerminalCorrelationInput { machine: ExternalAgentMachine; pid?: number; cwd?: string; program?: string; }
+/** `steps`: read the whole transcript for its steps; without it only the session, cost and tokens are read, from the file's end. */
+export interface TerminalCorrelationInput { machine: ExternalAgentMachine; pid?: number; cwd?: string; program?: string; steps?: boolean; }
 export interface TerminalCorrelationMatch {
   program: "claude" | "codex"; sessionId: string; cwd?: string; title?: string;
   costUsd?: number; tokensUsed?: number; steps: ExternalAgentStep[];
@@ -722,6 +723,20 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     } catch { return { steps: [] }; }
   }
 
+  // shortcut: a tool output longer than the tail after the last token_count leaves the count out until the next one.
+  async function readCodexTokensByPath(filePath: string): Promise<{ tokensUsed?: number }> {
+    let fh;
+    try {
+      fh = await openFile(filePath, "r");
+      const { size } = await fh.stat();
+      const len = Math.min(size, TAIL_SNIFF_BYTES);
+      const buf = Buffer.allocUnsafe(len);
+      const { bytesRead } = await fh.read(buf, 0, len, size - len);
+      const { tokensUsed } = parseCodexRolloutJsonl(buf.subarray(0, bytesRead).toString("utf8"));
+      return tokensUsed === undefined ? {} : { tokensUsed };
+    } catch { return {}; } finally { await fh?.close().catch(() => {}); }
+  }
+
   async function readActiveWriterLocks(root: string): Promise<Set<string>> {
     const active = new Set<string>();
     const dir = join(root, "thread-writer-locks");
@@ -873,8 +888,13 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
         try {
           const meta = JSON.parse(await readFile(join(wslClaudeDir, "sessions", `${input.pid}.json`), "utf8")) as RawClaudeAgentEntry;
           if (meta.sessionId) {
-            const t = await readClaudeSteps(meta.sessionId, meta.cwd ?? input.cwd);
-            return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? t.cwd ?? input.cwd, title: meta.name, ...t };
+            if (input.steps) {
+              const t = await readClaudeSteps(meta.sessionId, meta.cwd ?? input.cwd);
+              return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? t.cwd ?? input.cwd, title: meta.name, ...t };
+            }
+            const file = await findClaudeFile(meta.sessionId, meta.cwd ?? input.cwd);
+            const t = file ? await readClaudeSummaryByPath(file) : {};
+            return { program: "claude", sessionId: meta.sessionId, cwd: meta.cwd ?? input.cwd, title: meta.name, ...t, steps: [] };
           }
         } catch { /* fall through */ }
       }
@@ -885,7 +905,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
           const stats = await Promise.all(names.map(async (n) => ({ n, full: join(slugDir, n), mtime: (await statAsync(join(slugDir, n))).mtimeMs })));
           const latest = stats.sort((a, b) => b.mtime - a.mtime)[0];
           if (latest) {
-            const t = await readClaudeByPath(latest.full);
+            const t = input.steps ? await readClaudeByPath(latest.full) : { ...(await readClaudeSummaryByPath(latest.full)), steps: [] };
             return { program: "claude", sessionId: latest.n.replace(/\.jsonl$/, ""), cwd: input.cwd, ...t };
           }
         } catch { /* ignore */ }
@@ -900,7 +920,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
           if (!rolloutPath) continue;
           const header = await readCodexHeaderByPath(rolloutPath);
           if (targetCwd && normalizePath(header.cwd) !== targetCwd) continue;
-          const rollout = await readCodexByPath(rolloutPath);
+          const rollout = input.steps ? await readCodexByPath(rolloutPath) : { ...(await readCodexTokensByPath(rolloutPath)), cwd: header.cwd, steps: [] };
           return { program: "codex", sessionId: item.id, cwd: rollout.cwd ?? input.cwd, title: item.thread_name, tokensUsed: rollout.tokensUsed, steps: rollout.steps };
         }
       }
