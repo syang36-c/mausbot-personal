@@ -8,6 +8,7 @@ import { useHeldMenuMotion } from "./MenuMotion";
 import { t } from "@/lib/i18n";
 import { copyText } from "@/lib/copy-text";
 import { nextRename } from "@/lib/rename";
+import { groupDisplayName } from "@/lib/group-name";
 import { navigateThreadMenu } from "./BotProjects";
 import { MENU_ITEM, MENU_SHEET } from "./menu-recipe";
 
@@ -58,7 +59,7 @@ export function RoomContextMenu({
   if (!motion.shown || !group || !shown) return null;
   const isBotChat = Boolean(group.dm);
   const saveRename = () => {
-    const name = nextRename(group.name, draft);
+    const name = nextRename(groupDisplayName(group), draft);
     if (name) dispatch({ type: "patchGroup", groupId: group.id, patch: { name } });
     onClose();
   };
@@ -76,7 +77,7 @@ export function RoomContextMenu({
       data-room-menu
       data-sidebar
       role="menu"
-      aria-label={t("sidebar.bot.actions", { name: group.name })}
+      aria-label={t("sidebar.bot.actions", { name: groupDisplayName(group) })}
       onKeyDown={navigateThreadMenu}
       style={{ top, left }}
       className={cn("fixed z-40 w-[228px] overflow-hidden", MENU_SHEET, motion.className)} {...motion.exitProps}
@@ -88,7 +89,7 @@ export function RoomContextMenu({
             value={descriptionDraft}
             maxLength={120}
             placeholder={t("sidebar.room.descriptionPlaceholder")}
-            aria-label={t("sidebar.room.descriptionAria", { name: group.name })}
+            aria-label={t("sidebar.room.descriptionAria", { name: groupDisplayName(group) })}
             onFocus={(event) => event.currentTarget.select()}
             onChange={(event) => setDescriptionDraft(event.target.value)}
             onKeyDown={(event) => {
@@ -128,7 +129,7 @@ export function RoomContextMenu({
             autoFocus
             value={draft}
             maxLength={100}
-            aria-label={t("sidebar.room.renameAria", { name: group.name })}
+            aria-label={t("sidebar.room.renameAria", { name: groupDisplayName(group) })}
             onFocus={(event) => event.currentTarget.select()}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
@@ -166,7 +167,7 @@ export function RoomContextMenu({
         <button
           role="menuitem"
           onClick={() => {
-            setDraft(group.name);
+            setDraft(groupDisplayName(group));
             setRenaming(true);
           }}
           className={cn(MENU_ITEM, "text-ink hover:bg-menu-hover")}

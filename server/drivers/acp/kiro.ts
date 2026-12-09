@@ -13,8 +13,7 @@ import { join } from "node:path";
 
 import type { ModelCatalog } from "../../contracts.ts";
 import { userHome } from "../../env-path.ts";
-import { createAcpDriver } from "./core.ts";
-import type { AccountErrorCode, AcpConfig, AcpSupport } from "./support.ts";
+import { createAcpDriver, type AccountErrorCode, type AcpConfig, type AcpSupport } from "./core.ts";
 import { discoverAcpModels, type AcpDiscoveryOptions } from "./custom-model-catalog.ts";
 
 /** Leaves the session on the model the person picked in Kiro itself. */
@@ -56,7 +55,13 @@ export function kiroSignedIn(env: Record<string, string | undefined>, platform: 
   }
 }
 
-const DISCOVERY: AcpDiscoveryOptions = { passthrough: AGENT_DEFAULT, clientCapabilitiesMeta: CLIENT_META, exitGraceMs: 1_000 };
+const DISCOVERY: AcpDiscoveryOptions = {
+  passthrough: AGENT_DEFAULT,
+  clientCapabilitiesMeta: CLIENT_META,
+  exitGraceMs: 1_000,
+  // kiro-cli answers session/new with its cached model alone and sends the full list in an update once it loads.
+  lateCatalogMs: 5_000,
+};
 
 export function resolveKiroModels(env: Record<string, string | undefined>, config: Pick<AcpConfig, "cli">): Promise<ModelCatalog> {
   return discoverAcpModels(env, config.cli, SPAWN_ARGS, DISCOVERY);

@@ -5,12 +5,11 @@
 // browser and needs no listener on this machine, so a boxed runtime, a remote server and a desktop all sign in the
 // same way. Nothing the CLI prints after the link reaches the person: it can carry the code.
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 
 import { killCliTree, spawnCli } from "../procs.ts";
 import type { ProviderAuthenticationStart, ProviderAuthenticationStatus } from "../contracts.ts";
 import { STARTUP_TIMEOUT_MS, type AntigravityProfile } from "./antigravity-acp.ts";
-import { antigravityAppDataDir } from "./antigravity-cli-install.ts";
+import { antigravityAppDataDir, antigravityProfileBox } from "./antigravity-profile-paths.ts";
 import type { AntigravityRuntime } from "./antigravity-runtime.ts";
 
 export const ANTIGRAVITY_LOGIN_REDIRECT = "https://antigravity.google/oauth-callback";
@@ -139,7 +138,7 @@ export class AntigravityCliLogin {
     const child = spawnCli(
       runtime.executablePath,
       antigravityLoginArgs(profile.directory, runtime),
-      { cwd: profile.directory, env, stdio: ["pipe", "pipe", "pipe"], box: { ro: [join(profile.directory, "omb-skills")] } },
+      { cwd: profile.directory, env, stdio: ["pipe", "pipe", "pipe"], box: antigravityProfileBox(profile.directory) },
       "bot",
     );
     child.stdin.on("error", () => {});

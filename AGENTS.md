@@ -28,8 +28,9 @@ rule that guards correctness; fix the code.
 
 ## This fork
 
-This checkout is `syang36-c/mausbot-personal`, a personal fork that no longer
-follows upstream (there is no upstream remote). Its owner deploys and uses it
+This checkout is `syang36-c/mausbot-personal`, a personal fork of
+`milind-soni/OpenMausBot` (the `upstream` remote). Upstream releases are merged
+in now and then, keeping the changes below. Its owner deploys and uses it
 alone: their own server and their own packaged desktop build, not upstream's
 releases, services or MausBot Cloud.
 
@@ -42,8 +43,10 @@ releases, services or MausBot Cloud.
   connected-apps broker (`OMB_COMPOSIO_BROKER_URL`) or companion control plane
   (`OMB_CONTROL_PLANE_URL`): connected apps use the owner's Composio project
   key, and phones reach the server over Tailscale, the LAN or the owner's own
-  proxy. Usage analytics are gone: `track()` records nothing. Updates, the
-  update check, announcements, release notes and the model list read this
+  proxy. Usage analytics and the daily check-in are gone: `track()` records
+  nothing, and Settings → Privacy's usage-data switch is off until the owner
+  turns it on. Updates, the update check, announcements, the upgrade-prompt and
+  thread-rows switches, release notes and the model list read this
   fork; the team library reads `syang36-c/openmausbot-teams`, and the Windows
   browser engine downloads from this fork's `browser-engine-v*` release.
 - MausBot Cloud is off: `cloudOffersAllowed()` is false and the desktop's Cloud

@@ -37,6 +37,8 @@ export interface Automation {
   readsAndDrafts?: boolean;
   /** Its runs' answers become Your brief's rows. */
   feedsBrief?: boolean;
+  /** Its runs may use the computer the person lends this server. */
+  useLentComputer?: true;
   /** Its newest runs in a row whose cloud desktop did not start, while its scheduled runs are spaced out for it. */
   noStartStreak?: number;
 }
@@ -54,6 +56,7 @@ export function automationsFrom(sources: { routines: readonly Routine[]; webhook
       schedule: routine.schedule, nextRunAt: routine.enabled ? routine.nextRunAt : null, runs: runsOf(routine.id),
       ...(routine.checkedAt !== undefined ? { checkedAt: routine.checkedAt } : {}), ...(routine.checkTrouble ? { checkTrouble: routine.checkTrouble, ...(routine.checkTroubleCode ? { checkTroubleCode: routine.checkTroubleCode } : {}) } : {}),
       ...(routine.access === "read-and-draft" ? { readsAndDrafts: true } : {}), ...(routine.deliver === "brief" ? { feedsBrief: true } : {}), ...(routine.noStartStreak ? { noStartStreak: routine.noStartStreak } : {}),
+      ...(routine.useLentComputer ? { useLentComputer: true as const } : {}),
     })),
     ...sources.webhooks.map((webhook): Automation => ({
       kind: "webhook", id: webhook.id, name: webhook.name, botId: webhook.botId, instructions: webhook.prompt, enabled: webhook.enabled,

@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const ROOT = new URL("../../", import.meta.url);
-const UPSTREAM = /openmausbot\.com|milind-?soni|omb-cloud-staging\.fly\.dev/i;
+// i.posthog.com: product events and the daily check-in; mcp.mausbot.com: upstream's connected-apps broker. Not bare
+// posthog.com, which connector catalogs and app icons name as a service a person may connect.
+const UPSTREAM = /openmausbot\.com|milind-?soni|omb-cloud-staging\.fly\.dev|i\.posthog\.com|mcp\.mausbot\.com/i;
 // connector/ is MausBot Cloud's runner for a customer's own server: it is not part of the app this fork builds.
 const RUNTIME = /^(?:src|server|shared|electron|companion|packages\/[^/]+\/src)\//;
 const NOT_RUNTIME = /\.test\.|\.node-test\.|\.e2e\.|\/testing\/|\/fixtures\/|\/e2e\/|^src\/locales\/|^electron\/vendor\/|-preview\.tsx$|\.d\.m?ts$/;
@@ -22,8 +24,6 @@ const ALLOWED: Record<string, string> = {
   "src/lib/app-links.ts": "Cloud plan pages, linked only on a MausBot Cloud server, from a Cloud sign-in main refuses, or from popups gated on cloudOffersAllowed (false)",
   "src/lib/whats-new.ts": "the What's new and Teams Cloud slides, shown only where main says it sells Cloud (cloudOffersAllowed, false)",
   "src/components/CloudCancelPlan.tsx": "cancelling a paid Cloud plan, which needs a Cloud sign-in main refuses",
-  "src/lib/onboarding.ts": "the default organization portal, which main refuses at organization:begin",
-  "src/components/OrganizationSettings.tsx": "the default organization portal, which main refuses at organization:begin",
 };
 
 function runtimeFiles(): string[] {

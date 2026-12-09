@@ -64,12 +64,12 @@ describe("the person's own Antigravity CLI inside WSL", () => {
     expect(asked).toEqual([[cli, ["--version"]]]);
   });
 
-  it("refuses a WSL command that is not the CLI from 1.5.0 on, and asks again next time", async () => {
+  it("refuses a WSL command that is not the CLI from 1.5.1 on, and asks again next time", async () => {
     let answer = "bash: agy: command not found";
     const probe = async () => answer;
     const cli = "wsl.exe -d Ubuntu --exec agy-missing";
     await expect(wslAntigravityRuntime(cli, {}, probe)).rejects.toThrow(/inside WSL/u);
-    answer = "1.4.9";
+    answer = "1.5.0";
     await expect(wslAntigravityRuntime(cli, {}, probe)).rejects.toThrow(/inside WSL/u);
     answer = "agy 1.5.30";
     expect((await wslAntigravityRuntime(cli, {}, probe)).version).toBe("1.5.30");

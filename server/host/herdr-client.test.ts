@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildSpawnArgv,
-  classifyHerdrProgram,
   createHerdrClient,
   deriveHerdrAttention,
   discoverHerdrEndpoint,
@@ -16,6 +15,7 @@ import {
   type HerdrTerminal,
   type HerdrTransport,
 } from "./herdr-client.ts";
+import { classifyHerdrProgram } from "./herdr-program.ts";
 
 class FakeHerdrCore {
   readonly connections: FakePipe[] = [];

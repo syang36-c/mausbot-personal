@@ -8,8 +8,7 @@
 // `steer` (off by default) is for an agent that takes a message into its running turn the way Hermes does: it
 // advertises a `steer` command and answers `/steer <text>` with Hermes's lines. Until the session advertises the
 // command, a message sent mid-turn waits for the next turn as it does without the flag.
-import { createAcpDriver } from "./core.ts";
-import type { AcpSupport } from "./support.ts";
+import { createAcpDriver, type AcpSupport } from "./core.ts";
 import { hermesSteerAnswer } from "./hermes.ts";
 import { resolveCustomAcpModels } from "./custom-model-catalog.ts";
 
@@ -42,7 +41,15 @@ export const CustomAcpDriver: typeof base = {
   decodeConfig(raw) {
     const decoded = base.decodeConfig(raw);
     if (!decoded.cli.trim()) throw new Error(CONFIGURE_HINT);
-    return (raw as { steer?: unknown } | null)?.steer === true ? { ...decoded, steer: true } : decoded;
+    const { steer, versionCommand } = raw as Record<string, unknown>;
+    if (versionCommand !== undefined) {
+      if (typeof versionCommand !== "string" || !versionCommand.trim()) {
+        throw new Error("config.versionCommand must be a nonblank command string.");
+      }
+      decoded.versionCommand = versionCommand;
+    }
+    if (steer === true) decoded.steer = true;
+    return decoded;
   },
   async create(input) {
     if (!input.config.cli.trim()) throw new Error(CONFIGURE_HINT);

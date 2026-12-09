@@ -4,11 +4,11 @@ import { copyText, type CopyFeedback } from "@/lib/copy-text";
 import { companionBridge } from "@/lib/companion-bridge";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
-import { useStore } from "@/state/store";
 import { productName } from "../lib/brand";
 import type { TailnetShareState } from "../lib/companion-types";
 import { deriveTailscalePairingStatus, type TailscalePairingStatus } from "./PhoneDevicesSection";
 import { usePhoneSetupController, type CompanionState, type PhoneSetupController } from "./PhoneSetupFlow";
+import { sameFields, useStoreSelector } from "@/state/store-select";
 import { ServerPairingCard } from "./ServerPairingCard";
 import { SettingRow, SettingsGroup, SettingsRows, Switch } from "./SettingsPrimitives";
 
@@ -142,8 +142,11 @@ const EMPTY_REMOTE_COMPANION_STATE: CompanionState = {
 
 /** The same row wherever it is shown outside its Settings page: its own link to the app, the organization's policy and Tailscale's state. */
 export function OtherComputersSetting({ simple = true }: { simple?: boolean }) {
-  const c = usePhoneSetupController(useStore().state.config?.profile?.email);
-  const policy = useStore().state.config?.managedPolicy;
+  const { email, policy } = useStoreSelector((s) => ({
+    email: s.config?.profile?.email,
+    policy: s.config?.managedPolicy,
+  }), sameFields);
+  const c = usePhoneSetupController(email);
   if (!c.state && Boolean(companionBridge())) return null;
   const state = c.state ?? EMPTY_REMOTE_COMPANION_STATE;
   const blocked = policy?.remoteAccess === false ? t("policy.managedBy", { organization: policy.organizationName }) : null;

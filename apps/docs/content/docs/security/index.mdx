@@ -16,7 +16,7 @@ MausBot is designed around a local owner, explicit capabilities, and narrow proc
 - Paired phones use a default-deny API allowlist and per-device bearer tokens.
 - Cloud and VPS backends are validated before reuse.
 - The app downloads the project's public announcements file from GitHub, at most hourly and with nothing of yours in it, and may show one of its cards (product news, a tip, a sponsor's offer) once per person. The cards are plain text with fixed button actions, never pages or code. `OMB_DISABLE_ANNOUNCEMENTS=1` turns it off on a server.
-- This fork sends no usage analytics.
+- This fork sends no usage analytics and no daily check-in. Settings → Privacy keeps two switches, both off by default: **Off the grid**, on, sends nothing about you or how you use MausBot (`OMB_OFF_THE_GRID=1` holds it on for a server); **Share usage data and fetch website icons**, on, fetches icons the app does not ship and lets @devs bug reports go to the receiver `OMB_BUG_REPORT_URL` names, and off, asks Gemini CLI, Qwen Code and Kimi CLI to turn off their own telemetry (Claude Code's follows Claude Code's own settings). `OMB_TELEMETRY=0` or `DO_NOT_TRACK=1` on a server holds it off for it and every page of it.
 
 ## Your responsibility
 

@@ -210,7 +210,7 @@ describe("the free trial's Claude credit on a Cloud home", { timeout: 90_000 }, 
   it("is a read-only engine on the relay's models, Sonnet first, and the first bot runs on Sonnet while the person has no AI of their own", async () => {
     const fleet = await instances();
     expect(fleet.filter((instance) => instance.cliDefault).map((instance) => instance.instanceId)).toEqual(["claude"]);
-    expect(await credit()).toMatchObject({ readOnly: true, trialCredit: "active", snapshot: { state: "available", authenticated: true }, models: { default: "claude-sonnet-5" } });
+    expect(await credit()).toMatchObject({ icon: { kind: "preset", preset: "anthropic" }, readOnly: true, trialCredit: "active", snapshot: { state: "available", authenticated: true }, models: { default: "claude-sonnet-5" } });
     const claude = fleet.find((instance) => instance.instanceId === "claude")!;
     expect(claude.snapshot.authenticated).toBe(false);
     claudeModel = claude.models.options.map((option) => option.id).find((id) => id !== claude.models.default) ?? claude.models.default;

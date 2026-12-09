@@ -123,27 +123,33 @@ if (!enabled) console.log("skipping usage details UI: set OMB_UI_E2E=1 to instal
     await activate('[role="menu"][aria-label="More"] button[data-menu-key="inspector"]');
     await expect.poll(() => evaluate("Boolean(document.querySelector('[aria-label=Inspector]'))")).toBe(false);
     await evaluate(`(() => { localStorage.setItem("omb-advanced-mode", "0"); window.dispatchEvent(new StorageEvent("storage", { key: "omb-advanced-mode", storageArea: localStorage })); return true; })()`);
-    await agentBrowser(browser.binary, sessionEnv(browser), ["set", "viewport", "1040", "900"]);
-    await expect.poll(() => evaluate("innerWidth")).toBe(1040);
+    await agentBrowser(browser.binary, sessionEnv(browser), ["set", "viewport", "970", "900"]);
+    await expect.poll(() => evaluate("innerWidth")).toBe(970);
     await activate('[data-chathead-pill][aria-expanded="false"]');
     const besidePanel = () => evaluate(`(() => {
+      const panel = document.querySelector('[role=dialog][aria-labelledby=bot-settings-title]');
       const width = selector => document.querySelector(selector)?.getBoundingClientRect().width ?? 0;
-      return { sidebar: width('[data-sidebar]'), panel: width('[role=dialog][aria-labelledby=bot-settings-title]'), chat: width('main'),
-        position: getComputedStyle(document.querySelector('[role=dialog][aria-labelledby=bot-settings-title]')).position,
-        scroll: document.documentElement.scrollWidth, moving: (document.querySelector('[role=dialog][aria-labelledby=bot-settings-title]')?.getAnimations() ?? []).length > 0 };
+      return { sidebar: width('[data-sidebar]'), panel: panel?.getBoundingClientRect().width ?? 0, chat: width('main'),
+        position: panel ? getComputedStyle(panel).position : null,
+        scroll: document.documentElement.scrollWidth, moving: (panel?.getAnimations() ?? []).length > 0 };
     })()`);
     // The panel slides in: measure once it has landed.
-    await expect.poll(async () => { const at = await besidePanel(); return Math.round(at.panel) === 320 && !at.moving; }, { timeout: 10_000 }).toBe(true);
-    const open1040 = await besidePanel();
-    expect(open1040.sidebar).toBe(280);
-    expect(open1040.chat).toBeGreaterThanOrEqual(440);
-    expect(open1040.scroll).toBeLessThanOrEqual(1040);
-    await ui("screenshot", "--out", `${handle.logPath}.bot-panel-1040.png`);
-    await agentBrowser(browser.binary, sessionEnv(browser), ["set", "viewport", "919", "900"]);
-    await expect.poll(besidePanel).toMatchObject({ sidebar: 280, position: "absolute" });
-    await agentBrowser(browser.binary, sessionEnv(browser), ["set", "viewport", "920", "900"]);
-    await expect.poll(besidePanel).toMatchObject({ sidebar: 280, position: "static" });
-    geometry.push({ botPanel1040: open1040 });
+    await expect.poll(async () => { const at = await besidePanel(); return Math.round(at.panel) === 370 && !at.moving; }, { timeout: 10_000 }).toBe(true);
+    const open970 = await besidePanel();
+    expect(open970.position).toBe("static");
+    expect(open970.sidebar).toBe(280);
+    expect(open970.chat).toBeGreaterThanOrEqual(320);
+    expect(open970.scroll).toBeLessThanOrEqual(970);
+    await ui("screenshot", "--out", `${handle.logPath}.bot-panel-970.png`);
+    await agentBrowser(browser.binary, sessionEnv(browser), ["set", "viewport", "969", "900"]);
+    await expect.poll(async () => (await besidePanel()).position).toBe("absolute");
+    const open969 = await besidePanel();
+    expect(open969.sidebar).toBe(280);
+    expect(open969.scroll).toBeLessThanOrEqual(969);
+    await agentBrowser(browser.binary, sessionEnv(browser), ["set", "viewport", "970", "900"]);
+    await expect.poll(async () => (await besidePanel()).position).toBe("static");
+    expect((await besidePanel()).sidebar).toBe(280);
+    geometry.push({ botPanel970: open970, botPanel969: open969 });
     const consoleResult = await ui("console");
     expect((consoleResult.messages ?? []).filter((row: { type?: string }) => row.type === "error")).toEqual([]);
     const evidence = handle.logPath + ".usage-details.json";
