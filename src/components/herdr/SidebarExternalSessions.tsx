@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot as BotIcon, Check, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, FolderPlus, Network, Plug, Plus, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Bot as BotIcon, Check, ChevronsDownUp, ChevronsUpDown, EyeOff, Folder, FolderOpen, FolderPlus, MoreVertical, Network, Pencil, Plug, Plus, Trash2, X } from "lucide-react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { AgentBrandIcon, AgentStatusRing } from "@/components/herdr/AgentBrandIcon";
+import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
 import { groupSessionsIntoProjects } from "@/components/herdr/ExternalSessionsSideDock";
 import { rowSelectedSurface } from "@/components/SidebarRowMarkers";
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
@@ -12,6 +15,7 @@ import {
   isProjectTabAgent,
   openNewProjectSessionDialog,
   projectFolderForAgent,
+  removeExternalAgentOptimistically,
   selectWorkspaceSpace,
   shortenAgentHomePath,
   updateExternalDesktopProviders,
@@ -22,10 +26,48 @@ import {
 import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
 import { addSessionProject, folderLeafName, hideSessionProject, useSavedSessionProjects } from "@/lib/session-projects";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
+import { t } from "@/lib/i18n";
 import { closeInbox } from "@/state/inbox";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import type { ExternalAgentProject, ExternalAgentRecord, ExternalAgentSpawnResult, ExternalDesktopProvidersConfig } from "../../../shared/external-agents";
+
+interface RowMenuItem { label: string; icon: ReactNode; danger?: boolean; onSelect: () => void }
+
+/** A row's "⋮" menu, as Antigravity's sidebar has one: it closes on a pick, a click outside or Escape. */
+function RowMenu({ x, y, items, onClose }: { x: number; y: number; items: (RowMenuItem | "divider")[]; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("mousedown", onClose);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onClose);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+  return createPortal(
+    <div
+      role="menu"
+      style={{ left: Math.min(x, window.innerWidth - 210), top: Math.min(y, window.innerHeight - 40 * items.length) }}
+      onMouseDown={(e) => e.stopPropagation()}
+      className="fixed z-[80] min-w-[196px] rounded-xl border border-edge bg-card p-1 text-[13px] text-ink shadow-lg"
+    >
+      {items.map((item, i) => item === "divider" ? <div key={`d${i}`} className="my-1 border-t border-hairline/60" /> : (
+        <button
+          key={item.label}
+          type="button"
+          role="menuitem"
+          onClick={() => { onClose(); item.onSelect(); }}
+          className={cn("flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start", item.danger ? "text-danger hover:bg-danger/10" : "hover:bg-raised")}
+        >
+          {item.icon}
+          <span>{item.label}</span>
+        </button>
+      ))}
+    </div>,
+    document.body,
+  );
+}
 
 /** Antigravity lists five conversations per project, then "显示其余 N 项". */
 const AGY_ROWS_PER_PROJECT = 5;
@@ -65,6 +107,9 @@ export function SidebarExternalSessions({
   const [providersMenuOpen, setProvidersMenuOpen] = useState(false);
   const [savingProvider, setSavingProvider] = useState<keyof ExternalDesktopProvidersConfig | null>(null);
   const [removed, setRemoved] = useState<{ name: string; undo: () => void } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: (RowMenuItem | "divider")[] } | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; draft: string } | null>(null);
+  const [closingBusy, setClosingBusy] = useState<ExternalAgentRecord | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -182,6 +227,43 @@ export function SidebarExternalSessions({
     }
   };
 
+  const showError = (cause: unknown) => dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) });
+
+  const closeTerminal = async (agent: ExternalAgentRecord) => {
+    setClosingBusy(null);
+    removeExternalAgentOptimistically(agent.id);
+    try {
+      await api(`/api/external-agents/${encodeURIComponent(agent.id)}/close`, { method: "POST", body: "{}" });
+    } catch (cause) {
+      showError(cause);
+    }
+    await refresh();
+  };
+  /** Closing a terminal whose agent is still at work asks first: its work in progress would be lost. */
+  const requestClose = (agent: ExternalAgentRecord) => {
+    if (agent.attention === "working" || agent.attention === "blocked") setClosingBusy(agent);
+    else void closeTerminal(agent);
+  };
+
+  const commitRename = async (agent: ExternalAgentRecord, e?: FormEvent) => {
+    e?.preventDefault();
+    const title = renaming?.draft.trim();
+    setRenaming(null);
+    if (!title || title === agent.title) return;
+    try {
+      await api(`/api/external-agents/${encodeURIComponent(agent.id)}/label`, { method: "POST", body: JSON.stringify({ title }) });
+      await refresh();
+    } catch (cause) {
+      showError(cause);
+    }
+  };
+
+  const openMenuAt = (e: { currentTarget: HTMLElement; stopPropagation: () => void }, items: (RowMenuItem | "divider")[]) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: rect.left, y: rect.bottom + 4, items });
+  };
+
   const handleAddProject = async () => {
     if (!canPickProjectFolder()) {
       openNewProjectSessionDialog();
@@ -217,13 +299,42 @@ export function SidebarExternalSessions({
     const isUnreadDone = Boolean(agent.unreadDone) || agent.attention === "done";
     const showRing = agent.attention === "working" || agent.attention === "blocked" || agent.attention === "error" || isUnreadDone;
     const bindCwd = agent.cwd ?? cwd;
+    // Only this computer's terminals can be renamed or closed from here; a desktop app keeps its own conversations.
+    const ownTerminal = agent.source === "herdr" && Boolean(agent.terminalId);
+    const title = compactSidebarRowTitle(agent, folderName);
+    if (renaming?.id === agent.id) {
+      return (
+        <form key={agent.id} onSubmit={(e) => void commitRename(agent, e)} className="flex min-h-8 items-center gap-2 ps-2.5 pe-1">
+          <AgentBrandIcon program={agent.program} source={agent.source} size={14} className="shrink-0" />
+          <input
+            type="text"
+            dir="auto"
+            autoFocus
+            value={renaming.draft}
+            onChange={(e) => setRenaming({ id: agent.id, draft: e.target.value })}
+            onBlur={() => void commitRename(agent)}
+            onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null); }}
+            className="ui-field h-7 min-w-0 flex-1 px-1.5 text-[13px]"
+          />
+        </form>
+      );
+    }
+    const items: (RowMenuItem | "divider")[] = [
+      ...(ownTerminal ? [{ label: "重命名", icon: <Pencil size={13} className="text-ink-secondary" aria-hidden="true" />, onSelect: () => setRenaming({ id: agent.id, draft: title }) }] : []),
+      ...(bindCwd ? [{
+        label: "绑定为项目机器人", icon: <BotIcon size={13} className="text-ink-secondary" aria-hidden="true" />,
+        onSelect: () => openNewProjectSessionDialog({ kind: "bot", cwd: bindCwd, machine: agent.machine ?? machine, ...(folderName ? { name: folderName } : {}) }),
+      }] : []),
+      ...(ownTerminal ? ["divider" as const, { label: "关闭终端", icon: <Trash2 size={13} aria-hidden="true" />, danger: true, onSelect: () => requestClose(agent) }] : []),
+    ];
+    const hoverButton = "flex size-6 items-center justify-center rounded-md text-ink-tertiary hover:bg-card hover:text-ink";
     return (
       <div key={agent.id} className="group/row relative flex items-center">
         <button
           type="button"
           onClick={() => handleOpenAgent(agent)}
           className={cn(
-            "flex min-h-8 w-full items-center gap-2 rounded-[7px] py-1 ps-2.5 pe-8 text-start transition-colors",
+            "flex min-h-8 w-full items-center gap-2 rounded-[7px] py-1 ps-2.5 pe-2.5 text-start transition-colors",
             SIMPLE_ROW_FOCUS,
             active ? "bg-card shadow-2xs ring-1 ring-inset ring-edge" : "hover:bg-raised",
           )}
@@ -231,27 +342,28 @@ export function SidebarExternalSessions({
           <AgentBrandIcon program={agent.program} source={agent.source} size={14} className="shrink-0" />
           {agent.hasSwarm && <Network size={14} aria-label="蜂群" className="shrink-0 text-accent-text" />}
           <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-normal text-ink-secondary group-hover/row:text-ink")}>
-            {compactSidebarRowTitle(agent, folderName)}
+            {title}
           </span>
-          {showRing ? (
-            <AgentStatusRing attention={agent.attention} unreadDone={isUnreadDone} size={12} className="shrink-0" />
-          ) : (
-            <span className="shrink-0 text-[12px] text-ink-tertiary tabular-nums">{formatRelativeAge(agent.updatedAt)}</span>
-          )}
+          {/* On hover the row's own actions take the place of its status, as in Antigravity. */}
+          <span className={cn("shrink-0", items.length > 0 && "group-hover/row:invisible group-focus-within/row:invisible")}>
+            {showRing ? (
+              <AgentStatusRing attention={agent.attention} unreadDone={isUnreadDone} size={12} />
+            ) : (
+              <span className="text-[12px] text-ink-tertiary tabular-nums">{formatRelativeAge(agent.updatedAt)}</span>
+            )}
+          </span>
         </button>
-        {bindCwd && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              openNewProjectSessionDialog({ kind: "bot", cwd: bindCwd, machine: agent.machine ?? machine, ...(folderName ? { name: folderName } : {}) });
-            }}
-            title="绑定为项目机器人"
-            aria-label="绑定为项目机器人"
-            className="absolute end-1 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 touch:opacity-100"
-          >
-            <BotIcon size={13} aria-hidden="true" />
-          </button>
+        {items.length > 0 && (
+          <div className="absolute end-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 touch:opacity-100">
+            {ownTerminal && (
+              <button type="button" onClick={(e) => { e.stopPropagation(); requestClose(agent); }} title="关闭终端" aria-label={`关闭 ${title}`} className={hoverButton}>
+                <X size={13} aria-hidden="true" />
+              </button>
+            )}
+            <button type="button" onClick={(e) => openMenuAt(e, items)} title="更多" aria-label={`${title} · 更多`} aria-haspopup="menu" className={hoverButton}>
+              <MoreVertical size={13} aria-hidden="true" />
+            </button>
+          </div>
         )}
       </div>
     );
@@ -393,15 +505,24 @@ export function SidebarExternalSessions({
                 </button>
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setRemoved({ name: group.folderName, undo: hideSessionProject(group.key) });
-                  }}
-                  title={`从列表移除 ${group.folderName}`}
-                  aria-label={`从列表移除 ${group.folderName}`}
+                  onClick={(e) => openMenuAt(e, [
+                    ...(group.cwd && canRevealOnHostClient() ? [{
+                      label: t("externalAgents.spaceMenu.reveal"), icon: <FolderOpen size={13} className="text-ink-secondary" aria-hidden="true" />,
+                      onSelect: () => void api("/api/external-agents/fs/reveal", { method: "POST", body: JSON.stringify({ machine: group.machine ?? "wsl", cwd: group.cwd, path: "" }) }).catch(showError),
+                    }] : []),
+                    ...(group.cwd ? [{
+                      label: "新建项目机器人", icon: <BotIcon size={13} className="text-ink-secondary" aria-hidden="true" />,
+                      onSelect: () => openNewProjectSessionDialog({ kind: "bot", cwd: group.cwd, machine: group.machine, name: group.folderName }),
+                    }] : []),
+                    "divider",
+                    { label: "从列表移除", icon: <EyeOff size={13} aria-hidden="true" />, danger: true, onSelect: () => setRemoved({ name: group.folderName, undo: hideSessionProject(group.key) }) },
+                  ])}
+                  title="更多"
+                  aria-label={`${group.folderName} · 更多`}
+                  aria-haspopup="menu"
                   className="absolute end-1 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 touch:opacity-100"
                 >
-                  <X size={13} aria-hidden="true" />
+                  <MoreVertical size={13} aria-hidden="true" />
                 </button>
               </div>
 
@@ -426,6 +547,16 @@ export function SidebarExternalSessions({
           );
         })}
       </div>
+      {menu && <RowMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
+      <ConfirmDialog
+        open={Boolean(closingBusy)}
+        tone="danger"
+        title={t("externalAgents.pane.closeBusyTitle")}
+        body={t("externalAgents.pane.closeBusyBody", { names: closingBusy ? compactSidebarRowTitle(closingBusy, null) : "" })}
+        confirmLabel="关闭终端"
+        onCancel={() => setClosingBusy(null)}
+        onConfirm={() => { if (closingBusy) void closeTerminal(closingBusy); }}
+      />
     </div>
   );
 }

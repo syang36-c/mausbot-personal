@@ -843,7 +843,8 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     );
     expect(searchedLeftHtml).toContain('aria-expanded="true"');
     expect(searchedLeftHtml).toContain("重构分子轨道可视化管线");
-    expect(searchedLeftHtml).toContain("绑定为项目机器人");
+    // A row's actions sit behind its "⋮" menu, as in Antigravity's sidebar.
+    expect(searchedLeftHtml).toContain('aria-label="重构分子轨道可视化管线 · 更多"');
 
     // 4. Top-left Atelier pill + 3-way Mode Bar (without redundant running summary capsule)
     const pillHtml = renderWithStore(createElement(SidebarAtelierTopPill));
@@ -1044,5 +1045,27 @@ describe("the projects tab", () => {
     expect(html).not.toContain("临时终端");
     expect(html).not.toContain("未接入");
     expect(html).not.toContain("点击右上角");
+  });
+});
+
+describe("a project conversation's own actions", () => {
+  it("lets this computer's terminal be closed from its row, and keeps a desktop app's conversation to its menu", () => {
+    const html = renderWithStore(
+      createElement(SidebarExternalSessions, {
+        density: "comfortable",
+        query: "",
+        mode: "sessions",
+        agentsOverride: [
+          { id: "herdr:wsl:t9", source: "herdr", machine: "wsl", program: "agy", title: "agy-ep01-sb", terminalId: "wsl/t9", attention: "idle", cwd: "/home/u/project/agy/libTV", updatedAt: "2026-12-08T10:00:00Z", canSend: true, canKeys: true, canInterrupt: true },
+          { id: "agy-desktop:c1", source: "agy-desktop", machine: "win32", program: "agy", title: "桌面对话", projectId: "p1", attention: "idle", updatedAt: "2026-12-08T09:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
+        ],
+        providersOverride: { agyDesktop: true, codexDesktop: false, claudeDesktop: false },
+        agyProjectsOverride: [{ id: "p1", name: "AI4science", cwd: "C:\\Users\\a\\AI4science" }],
+      }),
+    );
+    expect(html).toContain('aria-label="关闭 agy-ep01-sb"');
+    expect(html).toContain('aria-label="agy-ep01-sb · 更多"');
+    expect(html).not.toContain('aria-label="关闭 桌面对话"');
+    expect(html).toContain('aria-label="桌面对话 · 更多"');
   });
 });
