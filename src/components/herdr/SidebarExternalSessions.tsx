@@ -23,8 +23,9 @@ import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-fold
 import { addSessionProject, folderLeafName, hideSessionProject, useSavedSessionProjects } from "@/lib/session-projects";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { closeInbox } from "@/state/inbox";
+import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import type { ExternalAgentProject, ExternalAgentRecord, ExternalDesktopProvidersConfig } from "../../../shared/external-agents";
+import type { ExternalAgentProject, ExternalAgentRecord, ExternalAgentSpawnResult, ExternalDesktopProvidersConfig } from "../../../shared/external-agents";
 
 /** Antigravity lists five conversations per project, then "显示其余 N 项". */
 const AGY_ROWS_PER_PROJECT = 5;
@@ -49,6 +50,7 @@ export function SidebarExternalSessions({
   agyProjectsOverride,
 }: SidebarExternalSessionsProps) {
   const storeSnapshot = useExternalAgentsStore();
+  const { refresh } = storeSnapshot;
   const agents = agentsOverride ?? storeSnapshot.agents;
   const spaces = storeSnapshot.spaces;
   const providers = providersOverride ?? storeSnapshot.providers;
@@ -163,6 +165,20 @@ export function SidebarExternalSessions({
       dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) });
     } finally {
       setSavingProvider(null);
+    }
+  };
+
+  /** The project's "+": a terminal in its folder, opened at once. */
+  const handleStartTerminal = async (cwd: string | undefined, machine: string | undefined) => {
+    try {
+      const spawned = await api<ExternalAgentSpawnResult>("/api/external-agents/spawn", {
+        method: "POST",
+        body: JSON.stringify({ machine: machine === "win32" ? "win32" : "wsl", program: "shell", ...(cwd ? { cwd } : {}), keep: true }),
+      });
+      await refresh();
+      if (spawned?.agent) handleOpenAgent(spawned.agent);
+    } catch (cause) {
+      dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) });
     }
   };
 
@@ -367,10 +383,10 @@ export function SidebarExternalSessions({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    openNewProjectSessionDialog({ kind: "agy", cwd: group.cwd, machine: group.machine, name: group.folderName });
+                    void handleStartTerminal(group.cwd, group.machine);
                   }}
-                  title={`在 ${group.folderName} 中新建会话`}
-                  aria-label={`在 ${group.folderName} 中新建会话`}
+                  title={`在 ${group.folderName} 中新建终端`}
+                  aria-label={`在 ${group.folderName} 中新建终端`}
                   className="absolute end-7.5 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 touch:opacity-100"
                 >
                   <Plus size={13} aria-hidden="true" />
