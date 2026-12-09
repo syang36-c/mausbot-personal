@@ -953,7 +953,7 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     }
   });
 
-  it("Wave 10: keeps only blocked AGY sessions in workspace, detects WSL/Windows/relative file references, and renders Ctrl+Click file chips & links", () => {
+  it("Wave 10: keeps no AGY session in workspace, detects WSL/Windows/relative file references, and renders Ctrl+Click file chips & links", () => {
     // 1. Workspace retention for unread completion ("done" / unreadDone: true) & blocked AGY sessions
     const candidates: ExternalAgentRecord[] = [
       { id: "agy:done-unread", source: "agy-desktop", machine: "win32", program: "agy", title: "Swarm Workflow For Mec", attention: "done", unreadDone: true, cwd: "C:\\Users\\admin\\自动化实验室", updatedAt: "2026-12-01T01:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
@@ -961,7 +961,7 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
       { id: "agy:cold-idle", source: "agy-desktop", machine: "win32", program: "agy", title: "历史已读会话", attention: "idle", unreadDone: false, cwd: "C:\\Users\\admin\\专利处理", updatedAt: "2026-11-25T01:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
     ];
     const retained = filterWorkspaceSidebarAgents(candidates, []);
-    expect(retained.map((a) => a.id)).toEqual(["agy:blocked"]);
+    expect(retained).toEqual([]);
 
     const sessionsWithUnreadHtml = renderWithStore(
       createElement(SidebarExternalSessions, {

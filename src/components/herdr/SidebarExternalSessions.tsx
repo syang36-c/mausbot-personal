@@ -9,6 +9,7 @@ import {
   compactSidebarRowTitle,
   compareExternalAgents,
   formatRelativeAge,
+  isInWorkspaceSpace,
   openNewProjectSessionDialog,
   projectFolderForAgent,
   selectWorkspaceSpace,
@@ -48,6 +49,7 @@ export function SidebarExternalSessions({
 }: SidebarExternalSessionsProps) {
   const storeSnapshot = useExternalAgentsStore();
   const agents = agentsOverride ?? storeSnapshot.agents;
+  const spaces = storeSnapshot.spaces;
   const providers = providersOverride ?? storeSnapshot.providers;
   const agyProjects = agyProjectsOverride ?? storeSnapshot.agyProjects;
   const savedProjects = useSavedSessionProjects();
@@ -83,11 +85,11 @@ export function SidebarExternalSessions({
   const isSearchMode = Boolean(normalizedQuery);
   const visible = mode === "sessions" || isSearchMode;
 
-  // This computer's terminals always, and each desktop app's conversations once it is connected here.
-  const shown = useMemo(() => agents.filter((agent) => agent.source === "herdr"
+  // This computer's terminals in no space, and each desktop app's conversations once it is connected here.
+  const shown = useMemo(() => agents.filter((agent) => (agent.source === "herdr" && !isInWorkspaceSpace(agent, spaces))
     || (agent.source === "agy-desktop" && providers.agyDesktop)
     || (agent.source === "codex-standalone" && providers.codexDesktop)
-    || (agent.source === "claude-standalone" && providers.claudeDesktop)), [agents, providers]);
+    || (agent.source === "claude-standalone" && providers.claudeDesktop)), [agents, providers, spaces]);
   const matching = useMemo(() => !isSearchMode ? shown : shown.filter((agent) => {
     return `${agent.title} ${projectFolderForAgent(agent) ?? ""} ${agent.cwd ?? ""} ${agent.program}`.toLowerCase().includes(normalizedQuery);
   }), [isSearchMode, normalizedQuery, shown]);

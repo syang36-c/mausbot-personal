@@ -232,13 +232,15 @@ export function filterWorkspaceSidebarAgents(
   }
 
   return agents.filter((agent) => {
-    if (isExternalAgentTombstoned(agent.id, nowMs)) return false;
-    if (agent.attention === "finished") return false;
+    if (isExternalAgentTombstoned(agent.id, nowMs) || agent.attention === "finished" || !isInWorkspaceSpace(agent, spaces)) return false;
     if (agent.attention === "working" || agent.attention === "blocked") return true;
-    return agent.source === "herdr" && (
-      mountedAgentIds.has(agent.id) || (Boolean(agent.terminalId) && mountedTerminalIds.has(agent.terminalId!))
-    );
+    return mountedAgentIds.has(agent.id) || (Boolean(agent.terminalId) && mountedTerminalIds.has(agent.terminalId!));
   });
+}
+
+/** Spaces and projects are apart: a terminal in a space is the space's, and every other conversation is a project's. */
+export function isInWorkspaceSpace(agent: ExternalAgentRecord, spaces: readonly HerdrSpace[]): boolean {
+  return agent.source === "herdr" && Boolean(resolveSpaceForAgent(agent, spaces));
 }
 
 /** The Agents list: an agent working or waiting on the person, and one idle; a plain shell is a terminal, not an agent. */

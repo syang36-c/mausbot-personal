@@ -5,6 +5,7 @@ import {
   clearWorkspaceSelection,
   discoverKnownProjects,
   filterWorkspaceSidebarAgents,
+  isInWorkspaceSpace,
   closeAgentAtelier,
   getAgentAtelierOpen,
   getBotsSubFilter,
@@ -214,11 +215,10 @@ describe("Status-grouped Agents, 15s closed-ID tombstones, and 4-pass Space reso
     expect(filteredBeforeClose.map((a) => a.id)).toEqual([
       "herdr:wsl:t2t",
       "herdr:wsl:t36",
-      "codex-standalone:live",
     ]);
 
     const buckets = groupWorkspaceAgentsByStatus(filteredBeforeClose);
-    expect(buckets.working.map((a) => a.id)).toEqual(["herdr:wsl:t36", "codex-standalone:live"]);
+    expect(buckets.working.map((a) => a.id)).toEqual(["herdr:wsl:t36"]);
     expect(buckets.idle.map((a) => a.id)).toEqual(["herdr:wsl:t2t"]);
     expect(groupWorkspaceAgentsByStatus([{ ...t2tIdle, program: "shell" }, { ...t36Working, program: "shell" }])).toEqual({ working: [], idle: [] });
 
@@ -226,7 +226,7 @@ describe("Status-grouped Agents, 15s closed-ID tombstones, and 4-pass Space reso
     removeExternalAgentOptimistically("herdr:wsl:t2t");
     expect(isExternalAgentTombstoned("herdr:wsl:t2t")).toBe(true);
     const afterClose = filterWorkspaceSidebarAgents([t2tIdle, t36Working, runningCodex], spaces);
-    expect(afterClose.map((a) => a.id)).toEqual(["herdr:wsl:t36", "codex-standalone:live"]);
+    expect(afterClose.map((a) => a.id)).toEqual(["herdr:wsl:t36"]);
 
     expect(resolveSpaceForAgent(t36Working, spaces)?.id).toBe("wsl/sp62a26465");
     expect(aggregateAgentsStatus([t36Working]).hasActiveRing).toBe(true);
@@ -363,5 +363,16 @@ describe("Wave 5 Agent Atelier store state and auto-exit on selection", () => {
     } finally {
       Object.defineProperty(globalThis, "window", { configurable: true, value: prevWin });
     }
+  });
+});
+
+describe("spaces and projects apart", () => {
+  it("counts a terminal as a space's only when it sits in one", () => {
+    const space: HerdrSpace = { id: "wsl/sp1", machine: "wsl", name: "wiki", cwd: "/home/u/wiki", color: "ansi2", tabs: [{ id: "tab", title: "t", root: { kind: "leaf", id: "p", terminalId: "wsl/t1", agentId: "herdr:wsl:t1" } }] };
+    const inSpace = makeAgent({ id: "herdr:wsl:t1", source: "herdr", terminalId: "wsl/t1" });
+    const loose = makeAgent({ id: "herdr:wsl:t2", source: "herdr", terminalId: "wsl/t2", attention: "working" });
+    const desktop = makeAgent({ id: "codex-standalone:x", source: "codex-standalone", attention: "working" });
+    expect([inSpace, loose, desktop].map((a) => isInWorkspaceSpace(a, [space]))).toEqual([true, false, false]);
+    expect(filterWorkspaceSidebarAgents([inSpace, loose, desktop], [space]).map((a) => a.id)).toEqual(["herdr:wsl:t1"]);
   });
 });
