@@ -13038,7 +13038,7 @@
   "keys.row.fromEnv": "來自 .env",
   "keys.row.fromEnvNote": "這個金鑰寫在資料夾的 .env 檔案裡，每次啟動都會優先於設定頁。要更換或移除它，請編輯該檔案，然後重新啟動應用程式。",
   "keys.envIgnored": "資料夾的 .env 檔案裡有本應用程式不讀取的變數名稱，已被忽略：{names}。請改用以 OMB_ 開頭的名稱（例如 OMB_ANTHROPIC_API_KEY，而不是 ANTHROPIC_API_KEY），然後重新啟動應用程式。",
-  "server.reports.noAddress": "這個版本沒有設定錯誤回報的接收位址，因此沒有傳送任何內容。如需自行排查，可以在「設定 → 這個應用程式 → 說明 → 記錄和診斷」中匯出診斷報告。",
+  "server.reports.noAddress": "這個版本沒有設定錯誤回報的接收位址，因此沒有傳送任何內容。如需自行排查，可以在「設定 → 這個應用程式 → 說明」中匯出診斷報告。",
   "devicesPage.atelierLine": "智慧體工坊（全螢幕）：{url}",
   "settings.app.updateFailedLine": "{version} · 檢查更新失敗",
   "apps.category.email": "郵件",

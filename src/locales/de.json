@@ -4800,7 +4800,7 @@
   "server.github.card.description": "Verbinde GitHub, damit {bot} seine Arbeit in deine Repositorys pushen kann.",
   "server.github.card.connectInApps": "Verbinde GitHub über diese Karte in der App auf deinem Computer oder unter Apps.",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "server.reports.noAddress": "In dieser Version ist keine Adresse für Fehlerberichte eingetragen, daher wurde nichts gesendet. Um dem Problem selbst nachzugehen, exportiere einen Diagnosebericht unter Einstellungen → Diese App → Hilfe → Protokolle und Diagnose.",
+  "server.reports.noAddress": "In dieser Version ist keine Adresse für Fehlerberichte eingetragen, daher wurde nichts gesendet. Um dem Problem selbst nachzugehen, exportiere einen Diagnosebericht unter Einstellungen → Diese App → Hilfe.",
   "devicesPage.atelierLine": "Agent Atelier im Vollbild: {url}",
   "settings.app.updateFailedLine": "{version} · Suche nach Updates fehlgeschlagen",
   "githubSignIn.title": "GitHub-Anmeldung",

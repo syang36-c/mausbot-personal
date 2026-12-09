@@ -12876,7 +12876,7 @@
   "keys.row.fromEnv": "来自 .env",
   "keys.row.fromEnvNote": "这个密钥写在数据目录的 .env 文件里，每次启动都会优先于设置页。要替换或移除它，请编辑该文件，然后重启应用。",
   "keys.envIgnored": "数据目录的 .env 文件里有本应用不读取的变量名，已被忽略：{names}。请改用以 OMB_ 开头的名称（例如 OMB_ANTHROPIC_API_KEY，而不是 ANTHROPIC_API_KEY），然后重启应用。",
-  "server.reports.noAddress": "这个版本没有设置错误报告的接收地址，因此没有发送任何内容。如需自行排查，可以在「设置 → 这个应用 → 帮助 → 日志和诊断」中导出诊断报告。",
+  "server.reports.noAddress": "这个版本没有设置错误报告的接收地址，因此没有发送任何内容。如需自行排查，可以在「设置 → 这个应用 → 帮助」中导出诊断报告。",
   "devicesPage.atelierLine": "智能体工坊（全屏）：{url}",
   "settings.app.updateFailedLine": "{version} · 检查更新失败",
   "apps.category.email": "邮件",

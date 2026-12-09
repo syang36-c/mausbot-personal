@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { BUILT_IN_BROWSER_SYSTEM_PROMPT, browserEngineStatus, clearBrowserSessionState, closeBrowserSession, runningBrowserSessionNames } from "../browser-engine.ts";
+import { BUILT_IN_BROWSER_SYSTEM_PROMPT, browserDaemonFile, browserEngineStatus, clearBrowserSessionState, closeBrowserSession, runningBrowserSessionNames } from "../browser-engine.ts";
 import { CHROME_BROWSER_SYSTEM_PROMPT } from "../browser/prompt.ts";
 import { LocalBackend } from "../browser/backends.ts";
 import { FakeBackend } from "../browser/testing/fake-chrome.ts";
@@ -17,6 +17,7 @@ import { DATA_DIR, type AppConfig } from "../config.ts";
 import type { Store } from "../store.ts";
 import { TurnResources, type TurnOwner } from "../turn-resources.ts";
 import { BrowserRuntime } from "../browser-runtime.ts";
+import { browserRuntimeEnv } from "../browser-runtime-env.ts";
 import { LentChromeDoors, type ChromeLender } from "../browser/lent-chrome.ts";
 import { audienceBrowserSuffix } from "../browser/audience.ts";
 import { chromeLauncher } from "../browser/chrome/launcher.ts";
@@ -507,10 +508,11 @@ describe("My Chrome on My Cloud, through the person's lent Chrome", () => {
     });
     function leftover(session: string | null) {
       const folder = mkdtempSync(join(tmpdir(), "omb-host-leftover-"));
-      folders.push(folder);
-      mkdirSync(join(folder, "agent-browser"));
-      if (session) writeFileSync(join(folder, "agent-browser", `${session}.pid`), "0");
       vi.stubEnv("XDG_RUNTIME_DIR", folder);
+      const pids = dirname(browserDaemonFile({ ...browserRuntimeEnv({}), AGENT_BROWSER_SESSION: "" }, ".pid"));
+      folders.push(folder, pids);
+      mkdirSync(pids, { recursive: true });
+      if (session) writeFileSync(join(pids, `${session}.pid`), "0");
     }
 
     it("is closed once, and no call gets the new door until it is", async () => {
@@ -645,10 +647,12 @@ describe("a deleted bot's browser", () => {
   }
   function daemons(sessions: string[]) {
     const folder = mkdtempSync(join(tmpdir(), "omb-host-sweep-"));
-    folders.push(folder);
-    mkdirSync(join(folder, "agent-browser"));
-    for (const session of sessions) writeFileSync(join(folder, "agent-browser", `${session}.pid`), "0");
     vi.stubEnv("XDG_RUNTIME_DIR", folder);
+    // Where agent-browser keeps its pid files under the runtime's env: a short socket folder named for this one.
+    const pids = dirname(browserDaemonFile({ ...browserRuntimeEnv({}), AGENT_BROWSER_SESSION: "" }, ".pid"));
+    folders.push(folder, pids);
+    mkdirSync(pids, { recursive: true });
+    for (const session of sessions) writeFileSync(join(pids, `${session}.pid`), "0");
     vi.mocked(runningBrowserSessionNames).mockResolvedValue(sessions);
   }
   const deleted = { type: "openmausbot:browser-bot-deleted" as const, requestId: "00000000-0000-4000-8000-000000000000", botId: "gone" };
@@ -743,10 +747,12 @@ describe("a running turn's agent-browser browser", () => {
   }
   function daemons(sessions: string[]) {
     const folder = mkdtempSync(join(tmpdir(), "omb-host-room-"));
-    folders.push(folder);
-    mkdirSync(join(folder, "agent-browser"));
-    for (const session of sessions) writeFileSync(join(folder, "agent-browser", `${session}.pid`), "0");
     vi.stubEnv("XDG_RUNTIME_DIR", folder);
+    // Where agent-browser keeps its pid files under the runtime's env: a short socket folder named for this one.
+    const pids = dirname(browserDaemonFile({ ...browserRuntimeEnv({}), AGENT_BROWSER_SESSION: "" }, ".pid"));
+    folders.push(folder, pids);
+    mkdirSync(pids, { recursive: true });
+    for (const session of sessions) writeFileSync(join(pids, `${session}.pid`), "0");
     vi.mocked(runningBrowserSessionNames).mockResolvedValue(sessions);
   }
   /** Every browser's clock an hour on: each one has sat unused past a Cloud home's 3 minutes. */

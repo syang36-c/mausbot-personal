@@ -31,6 +31,13 @@ import { acpMcpServers, type AcpMcpServer } from "./turn-mcp.ts";
 import type { SendTurnInput } from "../contracts.ts";
 
 const CLI_DROP_FLOOR = 58_700;
+/** This fork's Chief-only external_agents takes about one connected-app tool's room from the relay's share. */
+const FORK_CHIEF_TOOLS_ROOM = 1;
+/** The relay's list as shared: its own order, short of at most `room` tools. */
+function expectRelayKept(relayed: string[], room: number): void {
+  expect(relayed).toEqual(LISTS.composio!.map((tool) => tool.name).filter((name) => relayed.includes(name)));
+  expect(LISTS.composio!.length - relayed.length).toBeLessThanOrEqual(room);
+}
 const HARNESS = "http://127.0.0.1:8799";
 const CHIEF = { OMB_CHIEF_OF_STAFF: "1", OMB_COMPUTER_SELECTION: "1" };
 const gemini = toolSchemaProfile("gemini")!;
@@ -104,8 +111,9 @@ describe("the session's tool budget over every server", () => {
     expect(share).toBeGreaterThanOrEqual(ANTIGRAVITY_CLI_TOOL_BUDGET - ownFloor - 2);
     expect(share).toBeGreaterThanOrEqual(UNKNOWN_LIST_RESERVE);
     const lists = shown(planned);
-    expect(Object.fromEntries(Object.entries(lists).map(([server, tools]) => [server, tools.map((tool) => tool.name)])))
-      .toEqual({ ...Object.fromEntries(Object.entries(OWN).map(([server, tools]) => [server, tools.map((tool) => tool.name)])), composio: LISTS.composio!.map((tool) => tool.name) });
+    const { composio: relayed, ...own } = Object.fromEntries(Object.entries(lists).map(([server, tools]) => [server, tools.map((tool) => tool.name)]));
+    expect(own).toEqual(Object.fromEntries(Object.entries(OWN).map(([server, tools]) => [server, tools.map((tool) => tool.name)])));
+    expectRelayKept(relayed!, FORK_CHIEF_TOOLS_ROOM);
     expect(cliDrops(flat(lists), CLI_DROP_FLOOR)).toEqual([]);
   });
 
@@ -114,10 +122,10 @@ describe("the session's tool budget over every server", () => {
     shown(plan(session, recordsDir).planned);
     const { planned } = plan(session, recordsDir);
     const lists = shown(planned);
-    expect(flat(lists)).toHaveLength(Object.values(OWN).flat().length + LISTS.composio!.length);
+    expectRelayKept(lists.composio!.map((tool) => tool.name), FORK_CHIEF_TOOLS_ROOM);
     expect(cliDrops(flat(lists), CLI_DROP_FLOOR)).toEqual([]);
     for (const [server, tools] of Object.entries(lists)) {
-      const before = server in OWN ? OWN[server]! : LISTS[server]!;
+      const before = server in OWN ? OWN[server]! : LISTS[server]!.filter((listed) => tools.some((tool) => tool.name === listed.name));
       tools.forEach((tool, index) => {
         expect(tool.name).toBe(before[index]!.name);
         expect((tool.inputSchema as { required?: unknown }).required).toEqual((before[index]!.inputSchema as { required?: unknown }).required);
@@ -136,10 +144,8 @@ describe("the session's tool budget over every server", () => {
       expect(lists.workspace!.map((tool) => tool.name)).toEqual(["search_tools", "describe_tool", "call_tool"]);
       for (const [server, tools] of Object.entries(OWN)) expect(lists[server]!.map((tool) => tool.name)).toEqual(tools.map((tool) => tool.name));
       // The relay gets what the own servers leave. That is all its tools but at most one: the browser's script tool
-      // took the room the last one had (about 330 bytes even at its shortest).
-      const relayed = lists.composio!.map((tool) => tool.name);
-      expect(relayed).toEqual(LISTS.composio!.map((tool) => tool.name).filter((name) => relayed.includes(name)));
-      expect(LISTS.composio!.length - relayed.length).toBeLessThanOrEqual(1);
+      // took the room the last one had (about 330 bytes even at its shortest); and one more for this fork's Chief tool.
+      expectRelayKept(lists.composio!.map((tool) => tool.name), 1 + FORK_CHIEF_TOOLS_ROOM);
       expect(cliDrops(flat(lists), CLI_DROP_FLOOR)).toEqual([]);
       expect(logged[0]).toBe("[mcp] this session's MCP tools are over the 55000-byte tool budget, so workspace is served through a tool search");
     } finally {

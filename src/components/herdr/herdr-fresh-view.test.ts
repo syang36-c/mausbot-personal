@@ -30,6 +30,8 @@ it("shows what an agent saved to an open file, and to a file opened again", asyn
   const fetchFileImpl = vi.fn(async () => onDisk);
   const show = async () => {
     await act(async () => { root.render(createElement(HerdrDocumentViewer, { doc, onClose: () => {}, fetchFileImpl })); });
+    // The editor loads on first use (React.lazy): its module arriving inside an act lets React commit it.
+    await act(async () => { await import("./HerdrTextEditor"); });
   };
   await show();
   expect(host.textContent).toContain("first draft");

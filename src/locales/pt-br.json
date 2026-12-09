@@ -8869,7 +8869,7 @@
   "keys.row.fromEnv": "Do .env",
   "keys.row.fromEnvNote": "Esta chave está definida no arquivo .env da pasta de dados, que prevalece sobre as Configurações toda vez que o app inicia. Para substituí-la ou removê-la, edite esse arquivo e reinicie o app.",
   "keys.envIgnored": "O arquivo .env da pasta de dados tem nomes que este app não lê, então foram ignorados: {names}. Use os nomes que começam com OMB_ (OMB_ANTHROPIC_API_KEY, não ANTHROPIC_API_KEY) e reinicie o app.",
-  "server.reports.noAddress": "Esta versão não tem endereço para relatórios de erro, então nada foi enviado. Para investigar o problema você mesmo, exporte um relatório de diagnóstico em Configurações → Este app → Ajuda → Registros e diagnóstico.",
+  "server.reports.noAddress": "Esta versão não tem endereço para relatórios de erro, então nada foi enviado. Para investigar o problema você mesmo, exporte um relatório de diagnóstico em Configurações → Este app → Ajuda.",
   "devicesPage.atelierLine": "Ateliê de agentes, tela cheia: {url}",
   "settings.app.updateFailedLine": "{version} · Não foi possível verificar atualizações",
   "apps.category.email": "E-mail",

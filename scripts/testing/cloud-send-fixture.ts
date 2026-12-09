@@ -340,7 +340,7 @@ await import(${JSON.stringify(pathToFileURL(join(SERVER_DIR, "testing", "fake-cl
     writeFileSync(join(root, "team", ".openmausbot", "config.json"), JSON.stringify({ instances: team.noAi
       ? disabledFleet
       : { ...disabledFleet,
-        claude: { driver: "claudeAgent", displayName: "Claude", config: { cli: join(root, "team", "fixture-claude.mjs") }, ...(team.subscriptionClaude ? {} : { environment: { ANTHROPIC_API_KEY: "sk-ant-fixture-team" } }) } } }));
+        claude: { driver: "claudeAgent", displayName: "Claude", config: { cli: fixtureEnginePath(join(root, "team", ".openmausbot"), "fixture-claude.mjs") }, ...(team.subscriptionClaude ? {} : { environment: { ANTHROPIC_API_KEY: "sk-ant-fixture-team" } }) } } }));
     for (const scope of team.native ?? []) {
       mkdirSync(join(root, "team", "native", "node_modules"), { recursive: true });
       symlinkSync(join(SERVER_DIR, "..", "node_modules", scope), join(root, "team", "native", "node_modules", scope), "junction");

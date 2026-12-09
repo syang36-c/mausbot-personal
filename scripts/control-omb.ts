@@ -130,7 +130,7 @@ export interface VerificationServer {
   close(): Promise<void>;
 }
 
-/** Creates a Node-only bin directory in the fixture’s dataDir and passes through its scripted fake-engine settings. */
+/** Puts a Node-only bin directory on PATH and passes through its scripted fake-engine settings. */
 export function verificationServerEnvironment(parentEnv: NodeJS.ProcessEnv, dataDir: string, port: number): NodeJS.ProcessEnv {
   const childEnv: NodeJS.ProcessEnv = {};
   const platformKeys = new Set(["SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "TZ"]);
@@ -159,7 +159,8 @@ export function verificationServerEnvironment(parentEnv: NodeJS.ProcessEnv, data
     FAKE_CLAUDE_DUMP: join(dataDir, "fake-claude-dump.json"),
     // POSIX resolves the fake CLI's `#!/usr/bin/env node` shebang through PATH;
     // Windows resolves it through spawnCli without a shell.
-    PATH: fixtureNodeBin(dataDir),
+    // Node alone, beside the data folder: a backup of that folder would meet a link pointing out of it.
+    PATH: fixtureNodeBin(join(tmpdir(), "omb-test-node")),
     // Without it the server also scans /opt/homebrew/bin, /usr/local/bin and the
     // login shell's PATH, finding a developer's own engine CLIs that CI lacks.
     OMB_TEST_SEALED_PATH: "1",

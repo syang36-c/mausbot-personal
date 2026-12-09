@@ -13518,7 +13518,7 @@
   "keys.row.fromEnv": "From .env",
   "keys.row.fromEnvNote": "This key is set in the .env file in the data folder, which wins over Settings every time the app starts. To replace or remove it, edit that file, then restart the app.",
   "keys.envIgnored": "The .env file in the data folder has names this app doesn't read, so they were ignored: {names}. Use the names that start with OMB_ (OMB_ANTHROPIC_API_KEY, not ANTHROPIC_API_KEY), then restart the app.",
-  "server.reports.noAddress": "No bug report address is set in this version, so nothing was sent. To look into the problem yourself, export a diagnostics report from Settings → This app → Help → Logs and diagnostics.",
+  "server.reports.noAddress": "No bug report address is set in this version, so nothing was sent. To look into the problem yourself, export a diagnostics report from Settings → This app → Help.",
   "devicesPage.atelierLine": "Agent Atelier, full screen: {url}",
   "settings.app.updateFailedLine": "{version} · Couldn't check for updates",
   "apps.category.email": "Email",

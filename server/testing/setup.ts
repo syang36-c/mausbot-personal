@@ -15,7 +15,8 @@ process.env.NODE_COMPILE_CACHE ??= join(tmpdir(), "omb-node-compile-cache");
 const home = mkdtempSync(join(tmpdir(), "omb-test-home-"));
 process.env.HOME = home;
 process.env.USERPROFILE = home;
-process.env.PATH = [fixtureNodeBin(home), process.env.PATH].filter(Boolean).join(delimiter);
+// Beside the home, not in it: a test that backs up the home would meet a link pointing out of it.
+process.env.PATH = [fixtureNodeBin(join(tmpdir(), "omb-test-node")), process.env.PATH].filter(Boolean).join(delimiter);
 // A test server with the host's PATH can adopt and recreate the installed app's Local VM.
 Object.assign(process.env, noHostContainerEnv(home));
 // A provider that answers 5xx retries with backoff: no test should wait out real seconds.

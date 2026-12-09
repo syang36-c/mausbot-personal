@@ -38,6 +38,8 @@ async function show(onDisk: () => string) {
   await act(async () => {
     root.render(createElement(HerdrDocumentViewer, { doc, onClose: () => {}, fetchFileImpl: async () => onDisk() }));
   });
+  // The editor loads on first use (React.lazy): its module arriving inside an act lets React commit it.
+  await act(async () => { await import("./HerdrTextEditor"); });
 }
 
 it("saves an edit over the text it opened, keeping the file's \\r\\n line ends", async () => {

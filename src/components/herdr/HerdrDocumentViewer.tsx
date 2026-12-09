@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   AlertCircle, Check, Columns2, Copy, FileCode, FileImage, FileText, FolderOpen, GitCompareArrows, Link2, RefreshCw, Save, X,
 } from "lucide-react";
@@ -18,7 +18,9 @@ import {
   supportsRichSourceToggle,
 } from "./HerdrRichPreview";
 import { canRevealOnHostClient, joinWorkspaceAbsolutePath, parseUnifiedDiffRows } from "./HerdrSideInspector";
-import { HerdrTextEditor } from "./HerdrTextEditor";
+
+// CodeMirror loads with the first editable document, not with every page that can open one (it needs a document to load).
+const HerdrTextEditor = lazy(() => import("./HerdrTextEditor").then((module) => ({ default: module.HerdrTextEditor })));
 
 export interface WorkspaceDocItem {
   id: string;
@@ -602,7 +604,9 @@ export function HerdrDocumentViewer({
             byteSize={payload?.size}
           />
         ) : editable ? (
-          <HerdrTextEditor value={draft ?? editorText} label={doc.title || doc.path} onChange={handleEdit} onSave={() => void saveDraft()} />
+          <Suspense fallback={null}>
+            <HerdrTextEditor value={draft ?? editorText} label={doc.title || doc.path} onChange={handleEdit} onSave={() => void saveDraft()} />
+          </Suspense>
         ) : (
           <div dir="ltr" data-testid="herdr-doc-source" className="min-w-fit py-3 font-mono text-[13px] leading-5">
             {sourceLines.map((line, idx) => (
