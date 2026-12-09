@@ -261,6 +261,8 @@ describe("switch on: one list", () => {
     window.ogb = { placesTogether: page } as never;
     mode.advanced = true;
     await render();
+    // Advanced keeps search behind its icon in the top row.
+    await act(async () => { q("[data-sidebar-search-toggle]")!.click(); });
     const search = q('input[aria-label]')!;
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
