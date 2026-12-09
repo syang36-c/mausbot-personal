@@ -118,6 +118,11 @@ export function SpawnExternalAgentDialog({
         background: true,
       }).catch(() => null);
       if (Array.isArray(res?.machines)) setLocalMachines(res.machines);
+      // Opened only to add a machine: done, and the sidebar lists it.
+      if (presets.addMachine) {
+        await onCompleted({});
+        return;
+      }
       setSpawnMachine(name);
       setShowAddMachine(false);
       setNewMachineName("");
@@ -163,7 +168,8 @@ export function SpawnExternalAgentDialog({
         return false;
       });
 
-      if (presets.createSpaceOnly || (!existingSpace && program !== "agy" && !templateName)) {
+      // Launched from the spaces tab, a program always lands in a space: the one named or holding the folder, else a new one.
+      if (presets.createSpaceOnly || (!existingSpace && !templateName)) {
         const res = (await api("/api/external-agents/spaces", {
           method: "POST",
           body: JSON.stringify({

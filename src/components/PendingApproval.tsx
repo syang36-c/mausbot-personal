@@ -274,7 +274,12 @@ export function PendingApprovalActions({
   const reviewedSha256 = pending.message.card?.skillRequest
     ? reviewedSkillSha256(pending.message.card.skillRequest)
     : undefined;
-  const decide = (behavior: "allow" | "deny", always = false, rememberCommand = false) =>
+  // The request being answered: its buttons stay off until the card goes, or come back when the answer failed.
+  const [submitting, setSubmitting] = useState<string | null>(null);
+  const busy = submitting === pending.requestId;
+  const decide = (behavior: "allow" | "deny", always = false, rememberCommand = false) => {
+    if (busy) return;
+    setSubmitting(pending.requestId);
     dispatch({
       type: "decideRequest",
       threadId,
@@ -285,7 +290,9 @@ export function PendingApprovalActions({
       alwaysAllow: always && bot && pending.allowKey ? { botId: bot.id, key: pending.allowKey } : undefined,
       always: always && !pending.allowKey && pending.allowSession ? true : undefined,
       rememberCommand: rememberCommand || undefined,
+      onError: () => setSubmitting(null),
     });
+  };
 
   const allow = askPrimary(bot?.color);
   const marked = (action: string) => (tag ? { [`data-${tag}-action`]: action } : {});
@@ -299,11 +306,11 @@ export function PendingApprovalActions({
         {turnOn.getApp && (
           <a key="get" {...marked("get-app")} href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer" className={ASK_SECONDARY_BUTTON}>{turnOn.getApp}</a>
         )}
-        <button key="deny" {...marked("deny")} type="button" onClick={() => decide("deny")} className={turnOn.turnOn ? ASK_SECONDARY_BUTTON : ASK_QUIET_ANSWER}>
+        <button key="deny" {...marked("deny")} type="button" onClick={() => decide("deny")} disabled={busy} className={turnOn.turnOn ? ASK_SECONDARY_BUTTON : ASK_QUIET_ANSWER}>
           {t("computerAsk.action.notNow")}
         </button>
         {turnOn.turnOn && (
-          <button key="allow" {...marked("allow")} type="button" onClick={() => decide("allow")} className={ASK_DARK_PRIMARY}>{turnOn.turnOn}</button>
+          <button key="allow" {...marked("allow")} type="button" onClick={() => decide("allow")} disabled={busy} aria-busy={busy || undefined} className={ASK_DARK_PRIMARY}>{turnOn.turnOn}</button>
         )}
       </>
     );
@@ -318,7 +325,7 @@ export function PendingApprovalActions({
           ? { label: t("approval.action.allowSession"), name: t("approval.action.allowSession"), hint: t("approval.action.alwaysAllowSessionHint"), run: () => decide("allow", true) }
           : null;
   const more = showMore && !durableRequest ? [
-    <button key="cancel" type="button" onClick={onCancelTurn} className={ASK_QUIET_ANSWER}>
+    <button key="cancel" type="button" onClick={onCancelTurn} disabled={busy} className={ASK_QUIET_ANSWER}>
       {t("approval.action.cancelTurn")}
     </button>,
   ] : [];
@@ -328,6 +335,7 @@ export function PendingApprovalActions({
         key="always"
         type="button"
         onClick={always.run}
+        disabled={busy}
         aria-label={always.name}
         title={always.hint}
         className={ASK_QUIET_ANSWER}
@@ -340,6 +348,7 @@ export function PendingApprovalActions({
       {...marked("deny")}
       type="button"
       onClick={() => decide("deny")}
+      disabled={busy}
       autoFocus={titled}
       className={ASK_SECONDARY_BUTTON}
     >
@@ -350,7 +359,8 @@ export function PendingApprovalActions({
       {...marked("allow")}
       type="button"
       onClick={() => decide("allow")}
-      disabled={isSkillRequest && !reviewedSha256}
+      disabled={busy || (isSkillRequest && !reviewedSha256)}
+      aria-busy={busy || undefined}
       className={allow.className}
       style={allow.style}
     >

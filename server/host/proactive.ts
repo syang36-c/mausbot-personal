@@ -23,14 +23,14 @@ import type { BotRecord, Store } from "../store.ts";
 import { deciderEnabled, type Decider } from "../decider/index.ts";
 import type { Extractor } from "../extractor/index.ts";
 import { createBrief, type BriefDeps, type MorningDeps } from "./brief.ts";
-import { WATCH_EVERY_MINUTES, WATCH_INSTRUCTIONS, WATCH_NAME } from "./default-watch.ts";
+import { WATCH_EVERY_MINUTES, watchWords } from "./default-watch.ts";
 import { createHelperSuggestion } from "./helper-suggestion.ts";
 import { createInboxTriage } from "./inbox-triage.ts";
 import { mainChief, proactiveOwner } from "./proactive-owner.ts";
 import { createRoutineChecks } from "./routine-checks.ts";
 import type { ValueKind } from "./value-ledger.ts";
 
-export { WATCH_INSTRUCTIONS, WATCH_NAME } from "./default-watch.ts";
+export { WATCH_NAME } from "./default-watch.ts";
 export const WATCH_FILE = "watch.json";
 /** The engines whose every tool use outside a run's allowlist reaches OpenMausBot's answerer and is refused there. */
 const FENCED_ENGINES = new Set(["claudeAgent"]);
@@ -252,8 +252,9 @@ export function createProactive(deps: ProactiveDeps) {
     }
     if (!composio.configured(cfg) || watchRecord().createdAt) return null;
     const existing = manager.listRoutines().find((routine) => routine.botId === bot.id && isWatch(routine));
+    const words = watchWords(cfg.language);
     const routine = existing ?? manager.create({
-      name: WATCH_NAME, prompt: WATCH_INSTRUCTIONS, botId: bot.id, enabled: true, timeoutMinutes: 15,
+      name: words.name, prompt: words.instructions, botId: bot.id, enabled: true, timeoutMinutes: 15,
       schedule: { type: "interval", everyMinutes: WATCH_EVERY_MINUTES, anchorAt: Date.now() + WATCH_EVERY_MINUTES * 60_000 },
       checks: ["calendar", "mail", "runs"], access: "read-and-draft", deliver: "brief",
     });

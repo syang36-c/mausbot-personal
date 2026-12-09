@@ -8,6 +8,7 @@ import { completionPatch } from "@/lib/onboarding";
 import { updaterMessage, useUpdaterState } from "@/lib/updater";
 import { productName } from "../lib/brand";
 import { BrowserProfilesManager } from "./BrowserProfilesManager";
+import { friendlyError } from "./UpdateBanner";
 import { UsbPhoneTakeoverSettings } from "./UsbPhoneTakeoverSettings";
 import { MoreText, SettingRow, SettingsGroup, SettingsRows, Switch } from "./SettingsPrimitives";
 import { LearnedSkillsSettings } from "./ShareLearnedSkillsSettings";
@@ -49,7 +50,7 @@ export function UpdatesRow({ title = t("settings.updates.title") }: { title?: st
               : s.status === "handed-off"
                 ? t("settings.updates.handedOff")
                 : s.status === "error"
-                  ? t("settings.updates.failed", { message: updaterMessage(s) ?? t("settings.updates.unknownError") })
+                  ? t("settings.updates.failed", { message: friendlyError(updaterMessage(s)) })
                   : t("settings.updates.latest");
   return (
     <SettingRow title={title} subtitle={label}>

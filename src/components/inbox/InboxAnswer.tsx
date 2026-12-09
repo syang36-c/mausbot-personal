@@ -3,9 +3,10 @@ import { Check, ExternalLink } from "lucide-react";
 import type { InboxRow, InboxView } from "../../../shared/inbox";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { plainErrorLine } from "@/lib/plain-error";
 import type { Bot } from "@/state/store";
 import { replyToInboxRow, settleInboxRow } from "@/state/inbox";
-import { ASK_QUIET_ANSWER, AskReply } from "../AskCard";
+import { ASK_QUIET_ANSWER, AskError, AskReply } from "../AskCard";
 import { ELEVATED_CARD } from "../elevated";
 import { pendingApprovals, PendingApprovalActions, PendingApprovalPanel } from "../PendingApproval";
 import { ConnectorCard } from "../ConnectorCard";
@@ -74,12 +75,17 @@ function ReplyAnswer(props: AnswerProps) {
   const { view, row, asker } = props;
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const send = async (text: string) => {
     if (sending) return;
     setSending(true);
+    setFailed(null);
     try {
       await replyToInboxRow(view, row, text);
       setReply("");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setFailed(plainErrorLine(message) ?? message);
     } finally {
       setSending(false);
     }
@@ -88,6 +94,7 @@ function ReplyAnswer(props: AnswerProps) {
     <div className="space-y-2">
       <AskReply label={t("inbox.reply.placeholder")} placeholder={t("inbox.reply.placeholder")} color={asker?.color} value={reply} onChange={setReply}
         onSend={(text) => void send(text)} sending={sending} multiline />
+      {failed && <AskError>{failed}</AskError>}
       <DoneButton {...props} />
     </div>
   );

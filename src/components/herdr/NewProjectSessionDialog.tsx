@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Bot as BotIcon, FolderGit2, FolderOpen, Sparkles, Terminal, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
+import { groupSessionsIntoProjects } from "@/components/herdr/ExternalSessionsSideDock";
 import { Select } from "@/components/Select";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { BotCreationDraft } from "@/lib/bot-creation-draft";
@@ -9,14 +10,17 @@ import { cn } from "@/lib/cn";
 import { createConfiguredBot } from "@/lib/create-configured-bot";
 import {
   clearWorkspaceSelection,
-  discoverKnownProjects,
+  closeNewProjectSessionDialog,
+  isProjectTabAgent,
   selectWorkspaceSpace,
   setBotsSubFilter,
   setSidebarWorkspaceMode,
   useExternalAgentsStore,
+  useProjectSessionDialogRequest,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
+import { addSessionProject, useSavedSessionProjects } from "@/lib/session-projects";
 import {
   announceNewBot,
   freeName,
@@ -41,6 +45,20 @@ export interface NewProjectSessionDialogProps {
   onOpened?: () => void;
 }
 
+/** The dialog wherever it was asked for: it lives beside the app's other modals, so a page that hides the sidebar (the
+ * atelier) can open it too. */
+export function ProjectSessionDialogHost({ onOpened }: { onOpened?: () => void }) {
+  const request = useProjectSessionDialogRequest();
+  if (!request) return null;
+  return (
+    <NewProjectSessionDialog
+      initialKind={request.kind ?? "bot"} initialCwd={request.cwd}
+      initialMachine={request.machine} initialName={request.name}
+      onClose={closeNewProjectSessionDialog} onOpened={onOpened}
+    />
+  );
+}
+
 export function NewProjectSessionDialog({
   initialKind = "bot",
   initialCwd,
@@ -53,11 +71,14 @@ export function NewProjectSessionDialog({
   const dispatch = useStoreDispatch();
   const bots = useStoreSelector((s) => s.bots);
   const showThreads = useShowThreads();
-  const { agents, spaces, refresh } = useExternalAgentsStore();
+  const { agents, spaces, providers, agyProjects, refresh } = useExternalAgentsStore();
+  const savedProjects = useSavedSessionProjects();
 
+  // The projects tab's own folders: a space is not a project.
   const knownProjects = useMemo(
-    () => discoverKnownProjects(spaces, agents),
-    [spaces, agents],
+    () => groupSessionsIntoProjects(agents.filter((a) => isProjectTabAgent(a, spaces, providers)), providers.agyDesktop ? agyProjects : [], savedProjects)
+      .flatMap((g) => g.cwd ? [{ key: g.key, name: g.folderName, cwd: g.cwd, machine: g.machine ?? "wsl" }] : []),
+    [agents, spaces, providers, agyProjects, savedProjects],
   );
 
   const initialMatch = useMemo(() => {
@@ -210,8 +231,10 @@ export function NewProjectSessionDialog({
           keep: true,
         }),
       })) as ExternalAgentSpawnResult;
+      if (selectedProjectKey === "__custom__" && cwd) addSessionProject({ name: activeProject.name, cwd, machine: activeProject.machine });
       await refresh();
       dispatch({ type: "showChat" });
+      setSidebarWorkspaceMode("sessions");
       if (spawned?.agent) selectWorkspaceSpace(null, spawned.agent.id);
       onClose();
       onOpened?.();
@@ -318,7 +341,7 @@ export function NewProjectSessionDialog({
               >
                 {knownProjects.map((proj) => (
                   <option key={proj.key} value={proj.key}>
-                    {proj.name} ({proj.machine} · {proj.cwd})
+                    {proj.name} ({proj.machine === "win32" ? t("externalAgents.herdr.thisComputer") : "WSL"} · {proj.cwd})
                   </option>
                 ))}
                 <option value="__custom__">{t("externalAgents.projectDialog.customLocation")}</option>
@@ -348,7 +371,7 @@ export function NewProjectSessionDialog({
                 dir="auto"
                 value={customCwd}
                 onChange={(e) => setCustomCwd(e.target.value)}
-                placeholder="/home/yangshuo/project/..."
+                placeholder={customMachine === "win32" ? "D:\\projects\\my-app" : "~/projects/my-app"}
                 className="ui-field h-8 font-mono text-[12px]"
               />
             </div>
@@ -385,7 +408,7 @@ export function NewProjectSessionDialog({
                     ))}
                     {projectCtx.skills.length > 8 && (
                       <span className="px-1 py-0.5 text-[11px] text-ink-tertiary">
-                        +{projectCtx.skills.length - 8} skills
+                        {t("externalAgents.projectDialog.moreSkills", { count: projectCtx.skills.length - 8 })}
                       </span>
                     )}
                     {projectCtx.contextFiles.length === 0 && projectCtx.skills.length === 0 && (
@@ -441,7 +464,7 @@ export function NewProjectSessionDialog({
                   setBotNameTouched(true);
                   setBotName(e.target.value);
                 }}
-                placeholder={activeProject.name || "StoraGent"}
+                placeholder={activeProject.name || t("externalAgents.projectDialog.botNamePlaceholder")}
                 className="ui-field h-9 text-[13px]"
               />
             </label>

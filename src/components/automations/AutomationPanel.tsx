@@ -16,6 +16,9 @@ import { useMinuteTick } from "@/lib/minute-tick";
 const RECENT = 5;
 const BUTTON = "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium disabled:opacity-50";
 
+/** An address only this computer can call: another app on the internet can never reach it. */
+const loopbackOnly = (baseUrl = "") => /^https?:\/\/(?:localhost|127(?:\.\d+){3}|\[::1\])(?::\d+)?(?:\/|$)/i.test(baseUrl);
+
 /** One automation, simply: its sentence, its status, the last five runs plus any failure not yet seen, and what can be done to it. */
 export function AutomationPanel({ automation, sentence, onClose, onEdit, onDeleted, actions: listActions }: {
   automation: Automation;
@@ -82,6 +85,7 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
               {actions.copied === webhook.id ? t("automations.address.copied") : t("automations.address.copy")}
             </button>
             {(!receiving || !state.config?.cloudHome) && <p className="mt-2 text-[12px] leading-relaxed text-ink-secondary">{receiving ? t("automations.address.keepOpen") : t("automations.address.unavailable")}</p>}
+            {receiving && loopbackOnly(state.webhookIngress?.baseUrl) && <p data-address-local-only="" className="mt-1.5 text-[12px] leading-relaxed text-warning">{t("automations.address.localOnly")}</p>}
             <details className="mt-2.5 text-[12px] text-ink-secondary">
               <summary className="cursor-pointer select-none font-medium text-ink-secondary hover:text-ink">{t("automations.more")}</summary>
               <div className="mt-2 space-y-2 leading-relaxed">

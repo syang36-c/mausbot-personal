@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   AlertCircle, Check, Columns2, Copy, FileCode, FileImage, FileText, FolderOpen, GitCompareArrows, Link2, RefreshCw, Save, X,
 } from "lucide-react";
@@ -57,6 +57,34 @@ function rememberDocPayload(id: string, payload: CachedDocPayload): void {
 
 /** Unsaved edits by doc id, so moving to another file and back keeps them. */
 const docDrafts = new Map<string, string>();
+const draftListeners = new Set<() => void>();
+let draftIdsVersion = 0;
+
+function writeDocDraft(id: string, text: string | null): void {
+  const had = docDrafts.has(id);
+  if (text === null) docDrafts.delete(id); else docDrafts.set(id, text);
+  if (had === docDrafts.has(id)) return;
+  draftIdsVersion++;
+  for (const listener of draftListeners) listener();
+}
+
+export function hasDocDraft(id: string): boolean {
+  return docDrafts.has(id);
+}
+
+/** Closing a doc drops its draft, so opening it again reads the file. */
+export function discardDocDraft(id: string): void {
+  writeDocDraft(id, null);
+}
+
+/** Re-renders when a doc gains or loses its unsaved draft. */
+export function useDocDraftIds(): number {
+  return useSyncExternalStore(
+    (listener) => { draftListeners.add(listener); return () => { draftListeners.delete(listener); }; },
+    () => draftIdsVersion,
+    () => draftIdsVersion,
+  );
+}
 
 export function isMarkdownPath(filePath: string): boolean {
   return /\.(?:md|mdx|markdown)$/i.test(filePath.trim());
@@ -115,7 +143,7 @@ export function HerdrDocumentViewer({
   const [draft, setDraftState] = useState<string | null>(() => docDrafts.get(doc.id) ?? null);
   const draftRef = useRef(draft);
   const setDraft = useCallback((id: string, text: string | null) => {
-    if (text === null) docDrafts.delete(id); else docDrafts.set(id, text);
+    writeDocDraft(id, text);
     draftRef.current = text;
     setDraftState(text);
   }, []);
@@ -254,7 +282,7 @@ export function HerdrDocumentViewer({
       rememberDocPayload(id, next);
       if (shownDocId.current === id) setPayload(next);
       // Typing after Save was pressed is a new edit, kept as the draft.
-      if (draftRef.current === text) setDraft(id, null); else docDrafts.delete(id);
+      if (draftRef.current === text) setDraft(id, null); else writeDocDraft(id, null);
     } catch (err) {
       if (shownDocId.current !== id) return;
       setSaveError(err instanceof ApiError && err.status === 409
@@ -289,7 +317,7 @@ export function HerdrDocumentViewer({
         cwd: doc.cwd || "",
         path: doc.path,
       }),
-    }).catch(() => {});
+    }).catch((err: unknown) => setSaveError(err instanceof Error ? err.message : t("files.failed")));
   }, [doc.cwd, doc.machine, doc.path]);
 
   const segments = useMemo(() => splitPathSegments(doc.path), [doc.path]);
@@ -495,6 +523,11 @@ export function HerdrDocumentViewer({
         </div>
       </header>
 
+      {doc.kind === "file" && payload?.truncated && !mediaPreview && !isUnhandledBinary && (
+        <div role="status" className="shrink-0 border-b border-hairline bg-warning/10 px-3.5 py-1.5 text-[12px] leading-4 text-ink-secondary">
+          {t("externalAgents.doc.truncated")}
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-app">
         {error ? (
           <div className="mx-auto my-8 flex max-w-md flex-col items-center gap-3 px-6 text-center">
@@ -520,7 +553,7 @@ export function HerdrDocumentViewer({
           </div>
         ) : isUnhandledBinary ? (
           <div className="flex h-full items-center justify-center p-6 text-[13px] leading-[18px] text-ink-tertiary">
-            Binary {doc.kind === "diff" ? "diff" : "file"}
+            {doc.kind === "diff" ? t("externalAgents.doc.binaryDiff") : t("externalAgents.doc.binary")}
           </div>
         ) : doc.kind === "diff" ? (
           diffRows.length === 0 ? (

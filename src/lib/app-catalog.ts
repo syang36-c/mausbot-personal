@@ -56,6 +56,12 @@ const APP_CATEGORY_COPY: Record<string, string> = {
   marketing: "marketing",
   analytics: "analytics",
   social: "social",
+  email: "email",
+  "ai agents": "aiAgents",
+  "scheduling & booking": "scheduling",
+  notes: "notes",
+  documents: "documents",
+  "project management": "projectManagement",
 };
 
 const CONNECTOR_COPY: Record<string, string> = {

@@ -103,30 +103,27 @@ describe("optional desktop Organisation settings", () => {
     expect(bridge.begin).not.toHaveBeenCalled();
   });
 
-  it("uses the default portal from one sign-in action and keeps custom setup in a fold", async () => {
+  it("offers no default portal: sign-in starts from the organization's own address, and says why main refused one", async () => {
     await ready();
     let view = render();
     expect(view.html).toContain("Sign in with your organization");
     expect(view.html).toContain("Use another sign-in address");
-    expect(view.html).not.toContain("<details");
+    expect(view.html).not.toContain("admin.openmausbot.com");
+    expect(view.nodes.find(node => (node.props as { "data-organization-sign-in"?: string })["data-organization-sign-in"] === "")).toBeUndefined();
     expect(view.html).toContain("Your chats are not uploaded.");
-    expect(bridge.begin).not.toHaveBeenCalled();
-    const signIn = () => view.nodes.find(node => node.type === "button" && (node.props as { "data-organization-sign-in"?: string })["data-organization-sign-in"] === "")!.props.onClick!();
-    signIn(); signIn(); await flush();
-    expect(bridge.begin).toHaveBeenCalledExactlyOnceWith({ portalOrigin: "https://admin.openmausbot.com" });
-    expect(fetch).not.toHaveBeenCalled();
-    const progress = render().html;
-    expect(progress).toContain("Finish signing in through your browser");
-    expect(progress).toContain("connect automatically");
-    expect(progress).toMatch(/<details[^>]*><summary[^>]*>Security details<\/summary>[\s\S]*ABCDE-FGHIJ[\s\S]*<\/details>/);
-    expect(progress).not.toContain("admin.example.test/enroll");
-    expect(progress).not.toMatch(/<details[^>]*\bopen/);
-    button("Cancel sign-in").props.onClick!(); await flush();
-    expect(bridge.cancelEnrollment).toHaveBeenCalledOnce(); view = render();
+    vi.mocked(bridge.begin).mockRejectedValueOnce(new Error("Error invoking remote method 'organization:begin': Error: MausBot's own organization sign-in isn't part of this build: enter your organization's address."));
+    view.nodes.find(node => node.type === "input")!.props.onChange!({ target: { value: "https://admin.openmausbot.com" } });
+    render().nodes.find(node => node.type === "form")!.props.onSubmit!({ preventDefault: vi.fn() }); await flush();
+    expect(render().html).toContain("MausBot&#x27;s own organization sign-in isn&#x27;t part of this build");
+    view = render();
     view.nodes.find(node => node.type === "input")!.props.onChange!({ target: { value: " https://admin.example.test " } });
     view = render();
     view.nodes.find(node => node.type === "form")!.props.onSubmit!({ preventDefault: vi.fn() }); await flush();
     expect(bridge.begin).toHaveBeenNthCalledWith(2, { portalOrigin: "https://admin.example.test" });
+    expect(fetch).not.toHaveBeenCalled();
+    const progress = render().html;
+    expect(progress).toContain("Finish signing in through your browser");
+    expect(progress).toMatch(/<details[^>]*><summary[^>]*>Security details<\/summary>[\s\S]*ABCDE-FGHIJ[\s\S]*<\/details>/);
   });
 
   it("shows company model counts, refreshes, and requires a separate disconnect confirmation", async () => {
@@ -225,7 +222,8 @@ describe("optional desktop Organisation settings", () => {
     const cleanup = await ready();
     let resolveBegin!: (state: ManagedDesktopState) => void;
     vi.mocked(bridge.begin).mockImplementation(() => new Promise(resolve => { resolveBegin = resolve; }));
-    render().nodes.find(node => (node.props as { "data-organization-sign-in"?: string })["data-organization-sign-in"] === "")!.props.onClick!();
+    render().nodes.find(node => node.type === "input")!.props.onChange!({ target: { value: "https://admin.example.test" } });
+    render().nodes.find(node => node.type === "form")!.props.onSubmit!({ preventDefault: vi.fn() });
     if (typeof cleanup === "function") cleanup();
     push(connected); resolveBegin(connecting); await flush();
     expect(unsubscribe).toHaveBeenCalledOnce();
@@ -240,10 +238,9 @@ describe("optional desktop Organisation settings", () => {
       setLocale(locale);
       await ready({ ...connected, providers: [] });
       expect(render().html).toContain(t("organization.noModels"));
-      vi.mocked(bridge.refresh).mockRejectedValueOnce(new Error("Private /path token-secret"));
+      vi.mocked(bridge.refresh).mockRejectedValueOnce(new Error(""));
       button(t("organization.refresh")).props.onClick!(); await flush();
       expect(render().html).toContain(t("organization.actionFailed"));
-      expect(render().html).not.toContain("token-secret");
       expect(render().html).not.toContain("organization.noModels");
     } finally {
       delete locales.zz;
@@ -253,15 +250,16 @@ describe("optional desktop Organisation settings", () => {
 
   it("keeps an action error across same-status heartbeats and clears it after a real status change", async () => {
     await ready(connected);
-    vi.mocked(bridge.refresh).mockRejectedValueOnce(new Error("Fixture refresh failure"));
+    vi.mocked(bridge.refresh).mockRejectedValueOnce(new Error("Error invoking remote method 'organization:refresh': Error: Fixture refresh failure"));
     button("Refresh").props.onClick!(); await flush();
-    expect(render().html).toContain("Could not complete this action");
+    expect(render().html).toContain("Fixture refresh failure");
+    expect(render().html).not.toContain("invoking remote method");
 
     expect(() => push({ ...connected, providers: [] })).not.toThrow();
-    expect(render().html).toContain("Could not complete this action");
+    expect(render().html).toContain("Fixture refresh failure");
 
     expect(() => push({ ...connected, status: "reauth-required" })).not.toThrow();
-    expect(render().html).not.toContain("Could not complete this action");
+    expect(render().html).not.toContain("Fixture refresh failure");
     expect(render().html).toContain("Disconnect below, then sign in again");
   });
 

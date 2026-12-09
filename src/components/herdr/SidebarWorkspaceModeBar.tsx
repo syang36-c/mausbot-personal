@@ -1,14 +1,13 @@
 import { useMemo, type CSSProperties } from "react";
 import { Building2 } from "lucide-react";
-import { NewProjectSessionDialog } from "@/components/herdr/NewProjectSessionDialog";
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 import {
-  aggregateAgentsStatus, clearWorkspaceSelection, closeAgentAtelier, closeNewProjectSessionDialog,
-  filterWorkspaceSidebarAgents, hasWorkspaceSelection, openAgentAtelier,
+  aggregateAgentsStatus, clearWorkspaceSelection, closeAgentAtelier,
+  filterWorkspaceSidebarAgents, hasWorkspaceSelection, isProjectTabAgent, openAgentAtelier,
   resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace,
   setSidebarWorkspaceMode, useAgentAtelierOpen, useExternalAgentsStore,
-  useProjectSessionDialogRequest, useSidebarWorkspaceMode,
+  useSidebarWorkspaceMode,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
@@ -41,6 +40,10 @@ export function SidebarAtelierTopPill({
   );
 
   const handleOpen = () => {
+    if (atelierOpen) {
+      closeAgentAtelier();
+      return;
+    }
     if (!isChatView) dispatch({ type: "showChat" });
     closeInbox();
     openAgentAtelier();
@@ -102,36 +105,23 @@ export function SidebarAtelierTopPill({
 }
 
 /**
- * Sticky F-Pattern 3-Mode Switcher (`机器人 | 项目 | 空间`) + Project Session Dialog host.
+ * Sticky F-Pattern 3-Mode Switcher (`机器人 | 项目 | 空间`).
  * Live status dots and counts are embedded directly in the mode tabs without redundant banner chrome.
  */
 export function SidebarWorkspaceModeBar({
   density,
   query,
-  onOpened,
 }: {
   density: SidebarDensity;
   query: string;
-  onOpened?: () => void;
 }) {
   const mode = useSidebarWorkspaceMode();
-  const projectDialogReq = useProjectSessionDialogRequest();
   const { agents, spaces, available, providers } = useExternalAgentsStore();
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
 
   const openWorkspaceAgents = useMemo(() => filterWorkspaceSidebarAgents(agents, spaces), [agents, spaces]);
-  const activelyRunning = useMemo(() => agents.filter((a) => a.attention === "working" || a.attention === "blocked"), [agents]);
-  const externalSessions = useMemo(
-    () =>
-      agents.filter(
-        (a) =>
-          (a.source === "agy-desktop" && providers.agyDesktop) ||
-          (a.source === "codex-standalone" && providers.codexDesktop) ||
-          (a.source === "claude-standalone" && providers.claudeDesktop),
-      ),
-    [agents, providers.agyDesktop, providers.claudeDesktop, providers.codexDesktop],
-  );
+  const externalSessions = useMemo(() => agents.filter((a) => isProjectTabAgent(a, spaces, providers)), [agents, spaces, providers]);
 
   const sessionsStatus = useMemo(() => aggregateAgentsStatus(externalSessions), [externalSessions]);
   const overallWorkspaceStatus = useMemo(() => aggregateAgentsStatus(openWorkspaceAgents), [openWorkspaceAgents]);
@@ -158,11 +148,10 @@ export function SidebarWorkspaceModeBar({
     ensureChat();
     setSidebarWorkspaceMode("workspace");
     if (!hasWorkspaceSelection()) {
-      const firstWorking = activelyRunning.find((a) => a.source === "herdr");
-      if (firstWorking) {
-        const sp = resolveSpaceForAgent(firstWorking, spaces);
-        if (sp) selectWorkspaceSpace(sp.id, firstWorking.id);
-        else selectExternalAgent(firstWorking.id);
+      const firstWorking = openWorkspaceAgents.find((a) => a.attention === "working" || a.attention === "blocked");
+      const sp = firstWorking && resolveSpaceForAgent(firstWorking, spaces);
+      if (firstWorking && sp) {
+        selectWorkspaceSpace(sp.id, firstWorking.id);
       } else if (spaces[0]) {
         const match = openWorkspaceAgents.find((a) => resolveSpaceForAgent(a, spaces)?.id === spaces[0]!.id);
         selectWorkspaceSpace(spaces[0]!.id, match?.id ?? null);
@@ -221,13 +210,6 @@ export function SidebarWorkspaceModeBar({
         </div>
       )}
 
-      {projectDialogReq && (
-        <NewProjectSessionDialog
-          initialKind={projectDialogReq.kind ?? "bot"} initialCwd={projectDialogReq.cwd}
-          initialMachine={projectDialogReq.machine} initialName={projectDialogReq.name}
-          onClose={closeNewProjectSessionDialog} onOpened={onOpened}
-        />
-      )}
     </>
   );
 }

@@ -9,10 +9,11 @@ import {
   compactSidebarRowTitle,
   compareExternalAgents,
   formatRelativeAge,
-  isInWorkspaceSpace,
+  isProjectTabAgent,
   openNewProjectSessionDialog,
   projectFolderForAgent,
   selectWorkspaceSpace,
+  shortenAgentHomePath,
   updateExternalDesktopProviders,
   useExternalAgentsStore,
   useSelectedExternalAgentId,
@@ -61,6 +62,7 @@ export function SidebarExternalSessions({
   const [showAllIn, setShowAllIn] = useState<ReadonlySet<string>>(() => new Set());
   const [providersMenuOpen, setProvidersMenuOpen] = useState(false);
   const [savingProvider, setSavingProvider] = useState<keyof ExternalDesktopProvidersConfig | null>(null);
+  const [removed, setRemoved] = useState<{ name: string; undo: () => void } | null>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -85,11 +87,7 @@ export function SidebarExternalSessions({
   const isSearchMode = Boolean(normalizedQuery);
   const visible = mode === "sessions" || isSearchMode;
 
-  // This computer's terminals in no space, and each desktop app's conversations once it is connected here.
-  const shown = useMemo(() => agents.filter((agent) => (agent.source === "herdr" && !isInWorkspaceSpace(agent, spaces))
-    || (agent.source === "agy-desktop" && providers.agyDesktop)
-    || (agent.source === "codex-standalone" && providers.codexDesktop)
-    || (agent.source === "claude-standalone" && providers.claudeDesktop)), [agents, providers, spaces]);
+  const shown = useMemo(() => agents.filter((agent) => isProjectTabAgent(agent, spaces, providers)), [agents, providers, spaces]);
   const matching = useMemo(() => !isSearchMode ? shown : shown.filter((agent) => {
     return `${agent.title} ${projectFolderForAgent(agent) ?? ""} ${agent.cwd ?? ""} ${agent.program}`.toLowerCase().includes(normalizedQuery);
   }), [isSearchMode, normalizedQuery, shown]);
@@ -141,6 +139,13 @@ export function SidebarExternalSessions({
   }
 
   const isFolderExpanded = (key: string): boolean => isSearchMode || !collapsed.has(key);
+  const seenNames = new Set<string>();
+  const sharedNames = new Set<string>();
+  for (const p of projects) {
+    const name = p.folderName.toLowerCase();
+    if (seenNames.has(name)) sharedNames.add(name);
+    seenNames.add(name);
+  }
   const anyExpanded = projects.some((p) => isFolderExpanded(p.key));
   const handleToggleFolder = (key: string) => setCollapsed((prev) => {
     const next = new Set(prev);
@@ -154,6 +159,8 @@ export function SidebarExternalSessions({
     setSavingProvider(key);
     try {
       await updateExternalDesktopProviders({ [key]: !providers[key] });
+    } catch (cause) {
+      dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) });
     } finally {
       setSavingProvider(null);
     }
@@ -177,7 +184,11 @@ export function SidebarExternalSessions({
     program: string;
     source: ExternalAgentRecord["source"];
   }> = [
-    { key: "agyDesktop", title: "Antigravity (AGY)", subtitle: "桌面端对话与子代理任务", program: "agy", source: "agy-desktop" },
+    {
+      key: "agyDesktop", title: "Antigravity (AGY)",
+      subtitle: providers.agyDesktop && !storeSnapshot.agyConnected ? "未检测到正在运行的 Antigravity 桌面端" : "桌面端对话与子代理任务",
+      program: "agy", source: "agy-desktop",
+    },
     { key: "codexDesktop", title: "Codex Desktop", subtitle: "手动接入本地 Codex 历史会话", program: "codex", source: "codex-standalone" },
     { key: "claudeDesktop", title: "Claude Code", subtitle: "手动接入本地 Claude 独立会话", program: "claude", source: "claude-standalone" },
   ];
@@ -311,7 +322,22 @@ export function SidebarExternalSessions({
 
       <div className="flex flex-col gap-0.5">
         {isSearchMode && (
-          <div className="px-2.5 pt-1 text-[11px] font-medium tracking-wide text-ink-tertiary">外部会话</div>
+          <div className="px-2.5 pt-1 text-[11px] font-medium tracking-wide text-ink-tertiary">项目</div>
+        )}
+        {removed && !isSearchMode && (
+          <div role="status" className="mx-1 mb-1 flex items-center gap-2 rounded-lg bg-raised/70 px-2.5 py-1.5 text-[12px] text-ink-secondary">
+            <span dir="auto" className="min-w-0 flex-1 truncate">已从列表移除「{removed.name}」</span>
+            <button
+              type="button"
+              onClick={() => { removed.undo(); setRemoved(null); }}
+              className={cn("shrink-0 rounded-md px-1.5 py-0.5 font-medium text-accent-text hover:bg-card", SIMPLE_ROW_FOCUS)}
+            >
+              撤销
+            </button>
+            <button type="button" onClick={() => setRemoved(null)} aria-label="关闭" className={cn("shrink-0 rounded-md p-0.5 text-ink-tertiary hover:bg-card hover:text-ink", SIMPLE_ROW_FOCUS)}>
+              <X size={12} aria-hidden="true" />
+            </button>
+          </div>
         )}
         {projects.length === 0 && !isSearchMode && (
           <div className="px-3 py-3 text-[13px] text-ink-tertiary">暂无项目：添加一个文件夹，或在文件夹里开始会话</div>
@@ -328,7 +354,11 @@ export function SidebarExternalSessions({
                   className={cn("flex h-8.5 min-w-0 flex-1 items-center gap-2 rounded-lg ps-2 pe-15 text-start text-ink-secondary transition-colors hover:text-ink", SIMPLE_ROW_FOCUS)}
                 >
                   {expanded ? <FolderOpen size={16} aria-hidden="true" className="shrink-0" /> : <Folder size={16} aria-hidden="true" className="shrink-0" />}
-                  <span dir="auto" className="min-w-0 flex-1 truncate text-[13px] font-normal">{group.folderName}</span>
+                  <span dir="auto" className="min-w-0 truncate text-[13px] font-normal">{group.folderName}</span>
+                  {/* Two folders of the same name: say where each one is. */}
+                  <span dir="auto" className="min-w-0 flex-1 truncate text-[11px] text-ink-tertiary">
+                    {group.cwd && sharedNames.has(group.folderName.toLowerCase()) ? `${group.machine === "win32" ? "Windows" : "WSL"} · ${shortenAgentHomePath(group.cwd) ?? group.cwd}` : ""}
+                  </span>
                   {group.status.hasActiveRing && (
                     <AgentStatusRing attention={group.status.attention} unreadDone={group.status.unreadDone} size={12} className="shrink-0" />
                   )}
@@ -337,7 +367,7 @@ export function SidebarExternalSessions({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    openNewProjectSessionDialog({ cwd: group.cwd, machine: group.machine, name: group.folderName });
+                    openNewProjectSessionDialog({ kind: "agy", cwd: group.cwd, machine: group.machine, name: group.folderName });
                   }}
                   title={`在 ${group.folderName} 中新建会话`}
                   aria-label={`在 ${group.folderName} 中新建会话`}
@@ -349,7 +379,7 @@ export function SidebarExternalSessions({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    hideSessionProject(group.key);
+                    setRemoved({ name: group.folderName, undo: hideSessionProject(group.key) });
                   }}
                   title={`从列表移除 ${group.folderName}`}
                   aria-label={`从列表移除 ${group.folderName}`}

@@ -182,6 +182,8 @@ describe("search", () => {
   it.each(["cancel", "billing", "invoice", "subscription", "refund"])("puts Plan & billing first for “%s”", (query) => expect(first(query)?.page).toBe("plan"));
   it.each(["voice", "microphone", "dictation"])("puts the Talk shortcut first for “%s” on the desktop", (query) => expect(first(query)?.id).toBe("talk"));
   it("puts All bots on You and your bots", () => expect(first("all bots")?.page).toBe("bots"));
+  it.each([["日志", "help"], ["诊断", "help"], ["二维码", "pair"], ["扫码", "pair"], ["备份", "backup-export"], ["开机", "startup"], ["暗黑模式", "light-dark"], ["深色", "light-dark"], ["代理", "browser"]])(
+    "finds “%s” in Chinese", (query, id) => expect(find(query).map((hit) => hit.entry.id)).toContain(id));
   it.each(["kimi", "hidden providers", "unhide"])("puts AI › Providers first for “%s”", (query) => expect(first(query)?.id).toBe("providers"));
   it("finds AI › Providers for “cursor” beside importing from Cursor", () => expect(find("cursor").map((hit) => hit.entry.id)).toEqual(expect.arrayContaining(["providers", "ai-apps"])));
   it("opens an old link to Activity at the top of Data in the desktop app, where only a browser has it", () => {

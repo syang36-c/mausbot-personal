@@ -39,17 +39,14 @@ function isGroupActivelyRunning(group: ProjectSessionFolderGroup): boolean {
   return group.status.attention === "blocked" || group.status.attention === "working";
 }
 
-export function groupSessionsByProjectFolder(
-  agents: readonly ExternalAgentRecord[],
-  spaces: readonly HerdrSpace[],
-): ProjectSessionFolderGroup[] {
+/** The side dock's folders: each conversation by the folder it works in; a space is not a folder. */
+export function groupSessionsByProjectFolder(agents: readonly ExternalAgentRecord[]): ProjectSessionFolderGroup[] {
   const buckets = new Map<string, { key: string; folderName: string; cwd?: string; machine?: string; agents: ExternalAgentRecord[] }>();
   for (const agent of agents) {
-    const matchedSpace = resolveSpaceForAgent(agent, spaces);
-    const folderName = matchedSpace?.name?.trim() || projectFolderForAgent(agent) || (agent.source === "agy-desktop" ? "一次性会话" : "未分组会话");
+    const folderName = projectFolderForAgent(agent) || (agent.source === "agy-desktop" ? "一次性会话" : "未分组会话");
     const key = folderName.trim().toLowerCase();
-    const candidateCwd = matchedSpace?.cwd?.trim() || agent.cwd?.trim() || undefined;
-    const candidateMachine = matchedSpace?.machine || agent.machine || undefined;
+    const candidateCwd = agent.cwd?.trim() || undefined;
+    const candidateMachine = agent.machine || undefined;
     const existing = buckets.get(key);
     if (existing) {
       existing.agents.push(agent);
@@ -87,8 +84,8 @@ export function groupSessionsByProjectFolder(
 
 /** The projects tab, as Antigravity's own sidebar lists projects: each folder a conversation works in is a project, and
  * so is each folder the person added and each Antigravity project with no conversation yet; newest conversation first,
- * then the empty ones by name. A project the person removed is not listed, nor is a conversation in no project. A space
- * is not a folder. */
+ * then the empty ones by name. A project is one folder on one machine, so folders of the same name stay apart. A project
+ * the person removed is not listed, nor is a conversation in no project. A space is not a folder. */
 export function groupSessionsIntoProjects(
   agents: readonly ExternalAgentRecord[],
   agyProjects: readonly ExternalAgentProject[],
@@ -97,7 +94,7 @@ export function groupSessionsIntoProjects(
   const hidden = new Set(saved.hidden);
   const buckets = new Map<string, { folderName: string; cwd?: string; machine?: string; agents: ExternalAgentRecord[] }>();
   const bucket = (folderName: string, cwd: string | undefined, machine: string | undefined) => {
-    const key = sessionProjectKey(folderName);
+    const key = cwd?.trim() ? sessionProjectKey(machine, cwd) : `${machine ?? ""}:name:${folderName.toLowerCase()}`;
     if (hidden.has(key)) return null;
     const found = buckets.get(key) ?? { folderName, agents: [] };
     buckets.set(key, found);
@@ -197,14 +194,14 @@ export function ExternalSessionsSideDock({ activeTab, onTabChange, onClose, over
     const base = activeTab === "agy" ? agyConversations : cliSessions;
     if (!normalizedQuery) return base;
     return base.filter((agent) => {
-      const folder = resolveSpaceForAgent(agent, spaces)?.name || projectFolderForAgent(agent) || "";
+      const folder = projectFolderForAgent(agent) || "";
       return `${agent.title} ${folder} ${agent.cwd ?? ""} ${agent.program}`.toLowerCase().includes(normalizedQuery);
     });
-  }, [activeTab, agyConversations, cliSessions, normalizedQuery, spaces]);
+  }, [activeTab, agyConversations, cliSessions, normalizedQuery]);
 
   const folderGroups = useMemo(
-    () => (activeTab === "running" ? [] : groupSessionsByProjectFolder(folderSourceAgents, spaces)),
-    [activeTab, folderSourceAgents, spaces],
+    () => (activeTab === "running" ? [] : groupSessionsByProjectFolder(folderSourceAgents)),
+    [activeTab, folderSourceAgents],
   );
 
   const isFolderExpanded = (group: ProjectSessionFolderGroup): boolean => {

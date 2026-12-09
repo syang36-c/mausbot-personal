@@ -69,7 +69,7 @@ describe("where reports go", () => {
 
   it("sends nothing and says why when there is nowhere to send", async () => {
     const fetcher = vi.fn<typeof fetch>();
-    expect(await devsReportSender(null, fetcher)({} as never)).toMatchObject({ ok: false, retry: false, why: "refused" });
+    expect(await devsReportSender(null, fetcher)({} as never)).toEqual({ ok: false, retry: false, why: "unset" });
     expect(await devsStatusAsker(null, null, fetcher)({ installId: "x", ids: [] })).toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
   });

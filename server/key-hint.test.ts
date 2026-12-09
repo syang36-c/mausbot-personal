@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { keyHint, keyStatus, nestedKeyStatus, withoutKeyHints } from "./key-hint.ts";
+import { bootKeysFile } from "./keys-file.ts";
 
 describe("a saved key's hint", () => {
   it("is the last four characters of a key long enough to spare them, and nothing for a short one", () => {
@@ -8,6 +9,17 @@ describe("a saved key's hint", () => {
     expect(keyHint("short-key")).toEqual({});
     expect(keyStatus("")).toEqual({ configured: false });
     expect(keyStatus(undefined)).toEqual({ configured: false });
+  });
+
+  it("says a key came from .env when it is the one .env set at boot", () => {
+    bootKeysFile.values.add("sk-from-dot-env-5678");
+    try {
+      expect(keyStatus(" sk-from-dot-env-5678\n")).toEqual({ configured: true, last4: "5678", source: "env" });
+      expect(keyStatus("sk-from-settings-9012")).toEqual({ configured: true, last4: "9012" });
+      expect(keyStatus("")).toEqual({ configured: false });
+    } finally {
+      bootKeysFile.values.clear();
+    }
   });
 
   it("is given for every saved picture key, Gemini included", () => {

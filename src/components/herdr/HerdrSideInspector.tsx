@@ -273,7 +273,7 @@ export function HerdrSideInspector({
     if (!rootPath) return;
     await api("/api/external-agents/fs/reveal", {
       method: "POST", body: JSON.stringify({ machine: machineParam, cwd: rootPath, path: relPath }),
-    }).catch(() => {});
+    }).catch((err: unknown) => (mode === "files" ? setTreeError : setGitError)(err instanceof Error ? err.message : t("files.failed")));
   };
 
   const loadDir = useCallback(async (dirPath: string) => {
@@ -333,7 +333,9 @@ export function HerdrSideInspector({
     const branch = worktreeBranch.trim();
     if (!branch || !onCreateWorktree || creatingWorktree) return;
     setCreatingWorktree(true);
+    setGitError(null);
     try { await onCreateWorktree(branch); setWorktreeBranch(""); setWorktreeOpen(false); }
+    catch (err) { setGitError(err instanceof Error ? err.message : t("files.failed")); }
     finally { setCreatingWorktree(false); }
   };
 
@@ -444,18 +446,18 @@ export function HerdrSideInspector({
               <Search size={14} aria-hidden="true" className="pointer-events-none absolute start-2.5 text-ink-tertiary" />
               <input
                 type="text" dir="auto" value={filterText} onChange={(e) => setFilterText(e.target.value)}
-                placeholder="Filter files" aria-label="Filter files"
+                placeholder={t("externalAgents.inspector.filterFiles")} aria-label={t("externalAgents.inspector.filterFiles")}
                 className="h-8 w-full rounded-lg bg-inset ps-8 pe-2.5 text-[13px] leading-[18px] text-ink placeholder:text-ink-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               />
             </div>
             <button
               type="button" aria-pressed={showHidden} onClick={() => setShowHidden((v) => !v)}
-              aria-label={showHidden ? "Hide hidden files" : "Show hidden files"} title={showHidden ? "Hide hidden files" : "Show hidden files"}
+              aria-label={t(showHidden ? "externalAgents.inspector.hideHidden" : "externalAgents.inspector.showHidden")} title={t(showHidden ? "externalAgents.inspector.hideHidden" : "externalAgents.inspector.showHidden")}
               className={cn("ui-icon-button size-7 min-h-0 shrink-0 rounded-md p-1", !showHidden && "text-ink-tertiary")}
             >
               {showHidden ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
             </button>
-            <button type="button" onClick={() => setExpandedDirs(new Set())} aria-label="Collapse folders" title="Collapse folders" className="ui-icon-button size-7 min-h-0 shrink-0 rounded-md p-1">
+            <button type="button" onClick={() => setExpandedDirs(new Set())} aria-label={t("externalAgents.inspector.collapseFolders")} title={t("externalAgents.inspector.collapseFolders")} className="ui-icon-button size-7 min-h-0 shrink-0 rounded-md p-1">
               <ChevronsDownUp size={14} aria-hidden="true" />
             </button>
           </div>
@@ -467,13 +469,15 @@ export function HerdrSideInspector({
           )}
           <div className="min-h-0 flex-1 overflow-y-auto pb-2">{renderTreeNodes("", 0)}</div>
         </>
+      ) : !gitStatus.isRepo ? (
+        <div className="flex flex-1 items-center justify-center px-4 text-center text-[13px] leading-[18px] text-ink-tertiary">{t("externalAgents.inspector.notRepo")}</div>
       ) : (
         <>
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-3 py-2">
             <div className="flex min-w-0 items-center gap-1.5 text-[12px] leading-4">
               <GitBranch size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
               <span className="truncate font-mono font-medium text-ink">{gitStatus.branch || "HEAD"}</span>
-              {gitStatus.detached && <span className="rounded-md bg-ink/[0.06] px-1.5 py-0.5 text-[11px] leading-none text-ink-tertiary">detached</span>}
+              {gitStatus.detached && <span className="rounded-md bg-ink/[0.06] px-1.5 py-0.5 text-[11px] leading-none text-ink-tertiary">{t("externalAgents.herdr.detached")}</span>}
             </div>
             {onCreateWorktree && (
               <button
@@ -481,7 +485,7 @@ export function HerdrSideInspector({
                 className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-ink/[0.06] px-2.5 text-[12px] leading-4 text-ink-secondary transition-colors duration-[120ms] hover:bg-ink/[0.1] hover:text-ink motion-reduce:transition-none"
               >
                 <Plus size={12} aria-hidden="true" />
-                <span>Worktree</span>
+                <span>{t("externalAgents.inspector.worktree")}</span>
               </button>
             )}
           </div>
@@ -489,7 +493,7 @@ export function HerdrSideInspector({
             <form onSubmit={(e) => void handleSubmitWorktree(e)} className="flex shrink-0 items-center gap-1.5 border-b border-hairline bg-inset px-3 py-2">
               <input
                 type="text" dir="auto" value={worktreeBranch} onChange={(e) => setWorktreeBranch(e.target.value)}
-                placeholder="feat/branch-name" aria-label="Worktree branch name"
+                placeholder="feat/branch-name" aria-label={t("externalAgents.inspector.worktreeBranch")}
                 className="h-7 min-w-0 flex-1 rounded-lg bg-app px-2.5 font-mono text-[12px] leading-4 text-ink placeholder:text-ink-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               />
               <button type="submit" disabled={!worktreeBranch.trim() || creatingWorktree} className="ui-button ui-button-sm ui-button-primary">{t("common.add")}</button>
@@ -501,7 +505,7 @@ export function HerdrSideInspector({
                 <Search size={14} aria-hidden="true" className="pointer-events-none absolute start-2.5 text-ink-tertiary" />
                 <input
                   type="text" dir="auto" value={changesFilter} onChange={(e) => setChangesFilter(e.target.value)}
-                  placeholder="Filter changes" aria-label="Filter changes"
+                  placeholder={t("externalAgents.inspector.filterChanges")} aria-label={t("externalAgents.inspector.filterChanges")}
                   className="h-8 w-full rounded-lg bg-inset ps-8 pe-2.5 text-[13px] leading-[18px] text-ink placeholder:text-ink-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                 />
               </div>

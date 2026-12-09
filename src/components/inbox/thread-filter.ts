@@ -1,13 +1,15 @@
 // The Inbox's bot and status filters for its conversation lists (Active Threads and Finished). Nothing is stored: the
 // choice lasts while the panel is open.
+import { localizedTaskTitle } from "@/lib/task-title";
 import { attentionOwnerName, type AttentionThread } from "../SidebarBotActivity";
 
 export type ThreadStatus = "working" | "waiting" | "finished";
 
 export type ThreadOwner = { key: string; name: string };
 
-/** No owner keeps every bot and room; no status keeps every status. */
-export type ThreadFilter = { owner?: ThreadOwner; status?: ThreadStatus };
+/** No owner keeps every bot and room; no status keeps every status; `text` is the Inbox search, matched against the
+ * conversation's title and its bot's or room's name. */
+export type ThreadFilter = { owner?: ThreadOwner; status?: ThreadStatus; text?: string };
 
 export function threadFilterOn(filter: ThreadFilter): boolean {
   return Boolean(filter.owner || filter.status);
@@ -27,7 +29,15 @@ export function threadStatus(task: AttentionThread["task"]): ThreadStatus {
 
 export function matchesThreadFilter(row: AttentionThread, filter: ThreadFilter): boolean {
   return (!filter.owner || threadOwnerKey(row) === filter.owner.key)
-    && (!filter.status || threadStatus(row.task) === filter.status);
+    && (!filter.status || threadStatus(row.task) === filter.status)
+    && matchesThreadText(row, filter.text ?? "");
+}
+
+function matchesThreadText(row: AttentionThread, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = `${localizedTaskTitle(row.task.title)} ${attentionOwnerName(row)}`.toLowerCase();
+  return words.every((word) => hay.includes(word));
 }
 
 /** The bots and rooms that own any of these conversations, by name, plus the chosen one when none of its conversations

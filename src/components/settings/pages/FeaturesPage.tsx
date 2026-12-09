@@ -55,7 +55,6 @@ export function FeaturesPage() {
         <FeatureRow name="threadTabs" />
         <FeatureRow name="suggestedReplies" />
         {ctx.advanced && <FeatureRow name="skillsLibrary" />}
-        <FeatureRow name="promotions" />
       </SettingsRows>
     </SettingsGroup>
   );

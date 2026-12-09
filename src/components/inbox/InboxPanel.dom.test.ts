@@ -288,6 +288,21 @@ describe("the inbox's bot and status filters", () => {
     expect(titles("data-inbox-finished")).toEqual(["Ada finished"]);
   });
 
+  it("is one quiet line when nothing waits but conversations are listed, and its search finds those conversations", async () => {
+    shown(inboxView([]));
+    openInbox();
+    await mount(createElement(InboxPanel), [ada, ben]);
+    expect(document.querySelector("[data-inbox-empty]")?.getAttribute("data-inbox-empty")).toBe("compact");
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "ada fin");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(titles("data-inbox-finished")).toEqual(["Ada finished"]);
+    expect(document.querySelector("[data-inbox-active] button[title]")).toBeNull();
+    expect(document.body.textContent).not.toContain("Nothing in the inbox matches.");
+  });
+
   it("says when nothing matches, and clears both pickers from there", async () => {
     openInbox();
     await mount(createElement(InboxPanel), [ada, ben]);

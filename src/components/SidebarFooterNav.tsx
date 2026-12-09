@@ -1,4 +1,4 @@
-import { AppWindow, BookOpen, Building2, FolderOpen, FolderTree, Globe, Puzzle, Rocket, UsersRound, Zap } from "lucide-react";
+import { AppWindow, BookOpen, Building2, FolderOpen, FolderTree, Globe, Hamburger, Puzzle, Rocket, UsersRound, Zap } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { useAppTriggers } from "@/lib/app-triggers";
@@ -11,6 +11,7 @@ import { closeInbox } from "@/state/inbox";
 import { isOwnerOrAdmin, type SessionState } from "@/lib/session";
 import { readSharedSessionState } from "@/lib/shared-session";
 import { useAdvancedMode } from "@/lib/interface-mode";
+import { useFeature } from "@/lib/use-feature";
 import { useWebPanels } from "@/lib/web-panel-preferences";
 import { useSidebarToolsLayout, type SidebarDensity } from "@/lib/sidebar-preferences";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -102,6 +103,13 @@ export function useAutomationsNeedYou(): boolean {
   return unseenProblem || appTriggers.triggers.some((trigger) => trigger.enabled && trigger.problem);
 }
 
+/** Agent Atelier opens over the chat view, with the inbox closed: from the tools here and from Simple's menu. */
+export function showAgentAtelier(activeView: string, dispatch: ReturnType<typeof useStoreDispatch>): void {
+  if (activeView !== "chat") dispatch({ type: "showChat" });
+  closeInbox();
+  openAgentAtelier();
+}
+
 export function SidebarBottomButtons() {
   return (
     <div data-sidebar-bottom-buttons="" className="flex shrink-0 items-center gap-0.5">
@@ -127,6 +135,7 @@ export function SidebarFooterNav({
   const advanced = useAdvancedMode();
   const atelierOpen = useAgentAtelierOpen();
   const webPanels = useWebPanels();
+  const skillBurger = useFeature("skillBurger");
   const iconsOnly = density === "icons";
   const toolsLayout = useSidebarToolsLayout();
   const toolbar = advanced && !iconsOnly && toolsLayout === "toolbar";
@@ -147,7 +156,7 @@ export function SidebarFooterNav({
   const filesRow = useCloudFilesReady() && <NavRow
     id="files"
     label={t("sidebar.nav.files")}
-    iconsOnly={iconsOnly}
+    iconsOnly={iconsOnly || toolbar}
     rail={rail}
     active={activeView === "files"}
     icon={(active) => <FolderOpen size={iconSize} className={tone(active)} />}
@@ -192,11 +201,7 @@ export function SidebarFooterNav({
           iconsOnly={iconsOnly || toolbar}
           active={activeView === "chat" && atelierOpen}
           icon={(active) => <Building2 size={iconSize} className={tone(active)} />}
-          onClick={() => {
-            if (activeView !== "chat") dispatch({ type: "showChat" });
-            closeInbox();
-            openAgentAtelier();
-          }}
+          onClick={() => showAgentAtelier(activeView, dispatch)}
         />
       )}
       {(advanced || iconsOnly) && (
@@ -220,6 +225,16 @@ export function SidebarFooterNav({
         icon={(active) => <Rocket size={iconSize} className={tone(active)} />}
         onClick={() => dispatch({ type: "showPublishedApps" })}
       />
+      {skillBurger && (
+        <NavRow
+          id="skill-burgers"
+          label={t("skillBurger.list.title")}
+          iconsOnly={iconsOnly || toolbar}
+          active={activeView === "skill-burgers"}
+          icon={(active) => <Hamburger size={iconSize} className={tone(active)} />}
+          onClick={() => dispatch({ type: "showSkillBurgers" })}
+        />
+      )}
       {hasTeam && (
         <NavRow
           id="team-files"
@@ -258,7 +273,7 @@ export function SidebarFooterNav({
         reorderable={false}
         dragging={false}
       />
-      {!collapsed && <nav aria-label={t("sidebar.tools")} className={toolbar ? "flex flex-row gap-1" : "flex flex-col gap-0.5"}>{rows}</nav>}
+      {!collapsed && <nav aria-label={t("sidebar.tools")} className={toolbar ? "flex flex-row flex-wrap gap-1" : "flex flex-col gap-0.5"}>{rows}</nav>}
     </div>
   );
 }

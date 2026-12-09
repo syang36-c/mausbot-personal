@@ -57,9 +57,9 @@ describe("new-bot templates", () => {
   });
 
   it("never permits memory paths to escape the new bot's memory folder", () => {
-    const accepted = { "MEMORY.md": "Index", "memory/preferences.md": "Keep replies short" };
+    const accepted = { "MEMORY.md": "Index", "memory/preferences.md": "Keep replies short", "memory/工作偏好.md": "简短回复" };
     expect(newBotDefaultsSchema.parse({ memory: accepted }).memory).toEqual(accepted);
-    for (const path of ["../config.json", "memory/../../config.json", "C:\\secret.md", "memory/x/y.md", "SOUL.md"]) {
+    for (const path of ["../config.json", "memory/../../config.json", "C:\\secret.md", "memory/x/y.md", "SOUL.md", "memory/.hidden.md", "memory/a\\b.md"]) {
       expect(newBotDefaultsSchema.safeParse({ memory: { [path]: "text" } }).success, path).toBe(false);
     }
   });

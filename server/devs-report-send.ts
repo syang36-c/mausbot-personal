@@ -17,7 +17,9 @@ export type SendOutcome =
   /** Worth sending again later: offline, a server error, or the endpoint's hourly limit. */
   | { ok: false; retry: true; why: "offline" | "server" | "limited"; retryAfterMs?: number }
   /** The endpoint refused this report; sending it again would be refused again. */
-  | { ok: false; retry: false; why: "refused"; detail: string };
+  | { ok: false; retry: false; why: "refused"; detail: string }
+  /** No report address is set here (OMB_BUG_REPORT_URL): nothing is sent, ever. */
+  | { ok: false; retry: false; why: "unset" };
 
 /** OMB_BUG_REPORT_URL (an https address, or http on this machine's loopback, for fixtures), else a Cloud home's own
  * Admin origin; null when neither names one, or OMB_BUG_REPORT_URL is set but unusable: then no report is sent. */
@@ -34,7 +36,7 @@ export function bugReportEndpoint(env: NodeJS.ProcessEnv, cloudOrigin?: string |
   return cloudOrigin ? `${cloudOrigin.replace(/\/+$/, "")}${BUG_REPORT_PATH}` : null;
 }
 
-const NO_ENDPOINT: SendOutcome = { ok: false, retry: false, why: "refused", detail: "no report address is set (OMB_BUG_REPORT_URL)" };
+const NO_ENDPOINT: SendOutcome = { ok: false, retry: false, why: "unset" };
 
 async function boundedJson(response: Response): Promise<Record<string, unknown>> {
   const reader = response.body?.getReader();

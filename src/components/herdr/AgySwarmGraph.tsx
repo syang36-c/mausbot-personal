@@ -5,6 +5,7 @@ import { SwarmBee } from "@/components/herdr/SwarmBee";
 import type { SwarmModel, SwarmPost } from "@/lib/agy-swarm-model";
 import { formatDuration, hiveCells, hiveStates, replayDelay, type BeeState, type HiveStates } from "@/lib/agy-swarm-replay";
 import { cn } from "@/lib/cn";
+import { t } from "@/lib/i18n";
 import type { AgySwarmSnapshot } from "../../../shared/external-agents";
 
 const K = Math.sqrt(3) / 2;
@@ -244,7 +245,7 @@ export function AgySwarmGraph({ swarm, model }: { swarm: AgySwarmSnapshot; model
   const message = current ? swarm.messages.find((m) => m.seq === current.s) : null;
   const t0 = posts[0]?.t ?? 0;
   const label = idx === null
-    ? <><b className="font-semibold text-ink">{swarm.events.length} 条动态</b>{total > 1 ? ` over ${formatDuration((posts.at(-1)?.t ?? t0) - t0)}` : ""}</>
+    ? <><b className="font-semibold text-ink">{swarm.events.length} 条动态</b>{total > 1 ? ` ${t("externalAgents.swarm.spanning", { duration: formatDuration((posts.at(-1)?.t ?? t0) - t0) })}` : ""}</>
     : <><b className="font-semibold text-ink">{idx}</b> / {total}{current ? ` · #${current.s} (+${formatDuration(current.t - t0)})` : ""}</>;
   const shown = view === "mentions" ? posts.slice(0, upto) : posts;
 

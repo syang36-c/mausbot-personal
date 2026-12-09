@@ -92,7 +92,7 @@ export function TailnetComputers({
           <SettingsRows>
             <SettingRow
               title={httpsPublicUrl}
-              subtitle={`${httpsPublicUrl}/?atelier=1`}
+              subtitle={t("devicesPage.atelierLine", { url: `${httpsPublicUrl}/?atelier=1` })}
             >
               <span data-https-remote-domain={httpsPublicUrl} className="inline-flex items-center gap-2">
                 <Globe size={15} aria-hidden="true" className="text-success" />

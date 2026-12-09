@@ -6,18 +6,19 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm, type IBufferLine, type ILinkHandler } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import {
-  CheckSquare, ClipboardPaste, Columns2, Copy, Eraser, Maximize2, Minimize2,
+  CheckSquare, ClipboardPaste, Columns2, Copy, Eraser, Maximize2, MessageSquareText, Minimize2,
   MoreHorizontal, Pencil, Rows2, Square, Terminal as TerminalIcon, Trash2, X,
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { openExternalLink } from "@/lib/app-links";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
+import { shortenAgentHomePath } from "@/lib/external-agents-store";
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
 import type { ExternalAgentPasteImageResult, ExternalAgentRecord } from "../../../shared/external-agents";
-import { guessWrappedTerminalFileLinks, openFileReferencePreview, pathCandidateExists, type TerminalRowText } from "./UniversalFilePreview";
+import { guessWrappedTerminalFileLinks, openFileReferencePreview, pathCandidateExists, useWorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 import { buildSkinXtermTheme } from "./xterm-skin-theme";
 
 export interface HerdrTerminalPaneProps {
@@ -31,6 +32,7 @@ export interface HerdrTerminalPaneProps {
   onSplitRight?: () => void;
   onSplitDown?: () => void;
   onToggleZoom?: () => void;
+  /** Shows the pane as conversation steps; absent where the program's steps cannot be read. */
   onToggleViewMode?: () => void;
   onRename?: (nextTitle: string) => Promise<void> | void;
   onClosePane?: () => void;
@@ -221,7 +223,7 @@ async function pasteClipboardIntoTerminal(
 
 export function HerdrTerminalPane({
   agent, focused, zoomed = false, canSplit = true, brandIcon, statusIndicator,
-  onFocus, onSplitRight, onSplitDown, onToggleZoom, onRename, onClosePane,
+  onFocus, onSplitRight, onSplitDown, onToggleZoom, onToggleViewMode, onRename, onClosePane,
 }: HerdrTerminalPaneProps) {
   const xtermHostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
@@ -234,11 +236,13 @@ export function HerdrTerminalPane({
   const [toastState, setToastState] = useState<TerminalToastState>(null);
   const [dragOverImage, setDragOverImage] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<TerminalContextMenuState | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
+  const { onOpenInWorkbench } = useWorkspaceFileContext();
 
   const callbacksRef = useRef({ onSplitRight, onSplitDown, onToggleZoom, onClosePane });
   callbacksRef.current = { onSplitRight, onSplitDown, onToggleZoom, onClosePane };
-  const agentContextRef = useRef({ cwd: agent.cwd, machine: agent.machine, program: agent.program });
-  agentContextRef.current = { cwd: agent.cwd, machine: agent.machine, program: agent.program };
+  const agentContextRef = useRef({ cwd: agent.cwd, machine: agent.machine, program: agent.program, onOpenInWorkbench });
+  agentContextRef.current = { cwd: agent.cwd, machine: agent.machine, program: agent.program, onOpenInWorkbench };
 
   const flashToast = useCallback((next: TerminalToastState) => {
     setToastState(next);
@@ -311,6 +315,7 @@ export function HerdrTerminalPane({
                   enabled: true,
                   cwd: agentContextRef.current.cwd,
                   machine: agentContextRef.current.machine,
+                  onOpenInWorkbench: agentContextRef.current.onOpenInWorkbench,
                 });
               }
             },
@@ -413,6 +418,7 @@ export function HerdrTerminalPane({
 
       ws.addEventListener("open", () => {
         if (disposed) { ws.close(); return; }
+        setReconnecting(false);
         try { fitAddon.fit(); ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows })); } catch { /* ignore */ }
         if (pendingInputsRef.current.length > 0) {
           for (const chunk of pendingInputsRef.current.splice(0)) {
@@ -444,6 +450,7 @@ export function HerdrTerminalPane({
             })
             .catch(() => {});
         }
+        setReconnecting(true);
         reconnectTimer = setTimeout(connectStream, 2_500);
       });
     };
@@ -621,13 +628,20 @@ export function HerdrTerminalPane({
           ) : (
             <>
               <span className="truncate font-medium text-ink">{agent.title || agent.program}</span>
-              {agent.cwd && <span className="hidden truncate text-ink-tertiary sm:inline">{agent.cwd}</span>}
+              {agent.cwd && <span className="hidden truncate text-ink-tertiary sm:inline">{shortenAgentHomePath(agent.cwd) ?? agent.cwd}</span>}
             </>
           )}
           {statusIndicator}
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5 text-ink-tertiary">
+          {onToggleViewMode && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); onToggleViewMode(); }}
+              aria-label={t("externalAgents.center.steps")} title={t("externalAgents.center.steps")}
+              className="ui-icon-button size-6 min-h-0 rounded-md p-1">
+              <MessageSquareText size={13} aria-hidden="true" />
+            </button>
+          )}
           {canSplit && onSplitRight && (
             <button type="button" onClick={(e) => { e.stopPropagation(); onSplitRight(); }}
               aria-label={t("externalAgents.pane.splitRight")} title={`${t("externalAgents.pane.splitRight")} (Ctrl+Shift+D)`}
@@ -662,7 +676,7 @@ export function HerdrTerminalPane({
             </button>
           )}
           <button
-            type="button" aria-label="Pane actions" title="Pane actions"
+            type="button" aria-label={t("externalAgents.pane.actions")} title={t("externalAgents.pane.actions")}
             onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); openMenuAt(r.right - 220, r.bottom + 4); }}
             className="ui-icon-button size-6 min-h-0 rounded-md p-1"
           >
@@ -671,6 +685,11 @@ export function HerdrTerminalPane({
         </div>
       </div>
 
+      {(agent.attention === "finished" || reconnecting) && (
+        <div role="status" className="shrink-0 border-b border-hairline/60 bg-warning/10 px-3 py-1 text-[12px] leading-4 text-ink-secondary">
+          {t(agent.attention === "finished" ? "externalAgents.pane.exited" : "externalAgents.pane.reconnecting")}
+        </div>
+      )}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden" onContextMenu={handleTerminalContextMenu}>
         {toastLabel && (
           <span

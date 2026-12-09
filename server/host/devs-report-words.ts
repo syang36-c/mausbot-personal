@@ -13,5 +13,8 @@ export function notYetLine(outcome: Extract<SendOutcome, { retry: true }>, langu
   return serverLine(language, "server.reports.notYet", { why, when });
 }
 export const refusedLine = (detail: string, language: string | undefined) => serverLine(language, "server.reports.refused", { detail: detail.replace(/[.\s]+$/, "") });
+/** A report that will never go: the endpoint refused it, or no report address is set here. */
+export const notSentLine = (outcome: Extract<SendOutcome, { retry: false }>, language: string | undefined) =>
+  outcome.why === "unset" ? serverLine(language, "server.reports.noAddress") : refusedLine(outcome.detail, language);
 export const fullLine = (count: number, language: string | undefined) => serverLine(language, "server.reports.full", { count });
 export const droppedLine = (language: string | undefined) => serverLine(language, "server.reports.dropped");

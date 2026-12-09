@@ -3,6 +3,7 @@ import { Maximize, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { ChatMarkdown } from "@/components/ChatMarkdown";
 import { SIMPLE_BUBBLE_TEXT } from "@/components/chat-bubble";
 import { cn } from "@/lib/cn";
+import { t } from "@/lib/i18n";
 
 export type RichPreviewKind =
   | "image" | "svg" | "pdf" | "video" | "audio"
@@ -185,7 +186,7 @@ export function HerdrRichPreview({ kind, title, rawUrl, content, byteSize }: Her
               className={cn("inline-flex h-6 items-center gap-1 rounded-md px-2 text-[12px] transition-colors duration-[120ms] motion-reduce:transition-none", zoomMode === "fit" ? "bg-raised font-medium text-ink" : "text-ink-secondary hover:bg-ink/[0.06] hover:text-ink")}
             >
               <Maximize size={12} aria-hidden="true" />
-              <span>Fit</span>
+              <span>{t("externalAgents.preview.fit")}</span>
             </button>
             <button
               type="button" aria-pressed={zoomMode === "scale" && scale === 1} onClick={() => adjustScale(1)}
@@ -193,13 +194,13 @@ export function HerdrRichPreview({ kind, title, rawUrl, content, byteSize }: Her
             >
               100%
             </button>
-            <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => adjustScale(scale - 0.25)} className="ui-icon-button size-6 min-h-0 rounded-md p-1">
+            <button type="button" aria-label={t("externalAgents.preview.zoomOut")} title={t("externalAgents.preview.zoomOut")} onClick={() => adjustScale(scale - 0.25)} className="ui-icon-button size-6 min-h-0 rounded-md p-1">
               <ZoomOut size={13} aria-hidden="true" />
             </button>
             <span className="min-w-11 text-center font-mono text-[11px] tabular-nums text-ink-tertiary">
-              {zoomMode === "fit" ? "Fit" : `${Math.round(scale * 100)}%`}
+              {zoomMode === "fit" ? t("externalAgents.preview.fit") : `${Math.round(scale * 100)}%`}
             </span>
-            <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => adjustScale(scale + 0.25)} className="ui-icon-button size-6 min-h-0 rounded-md p-1">
+            <button type="button" aria-label={t("externalAgents.preview.zoomIn")} title={t("externalAgents.preview.zoomIn")} onClick={() => adjustScale(scale + 0.25)} className="ui-icon-button size-6 min-h-0 rounded-md p-1">
               <ZoomIn size={13} aria-hidden="true" />
             </button>
           </div>
@@ -216,10 +217,10 @@ export function HerdrRichPreview({ kind, title, rawUrl, content, byteSize }: Her
         >
           {imgFailed ? (
             <div className="flex flex-col items-center gap-2 text-[13px] text-ink-tertiary">
-              <span>Could not load image preview.</span>
+              <span>{t("externalAgents.preview.imageFailed")}</span>
               <button type="button" onClick={() => setImgFailed(false)} className="ui-button ui-button-sm inline-flex items-center gap-1.5">
                 <RotateCcw size={13} aria-hidden="true" />
-                <span>Retry</span>
+                <span>{t("common.tryAgain")}</span>
               </button>
             </div>
           ) : (
@@ -280,7 +281,7 @@ export function HerdrRichPreview({ kind, title, rawUrl, content, byteSize }: Her
             ))}
           </tbody>
         </table>
-        {delimited.truncated && <div className="border-t border-hairline bg-panel px-3.5 py-1.5 text-[12px] text-ink-tertiary">Showing first 500 rows.</div>}
+        {delimited.truncated && <div className="border-t border-hairline bg-panel px-3.5 py-1.5 text-[12px] text-ink-tertiary">{t("externalAgents.preview.firstRows", { count: delimited.rows.length })}</div>}
       </div>
     );
   }

@@ -302,7 +302,8 @@ export function fileManagerLabel(platform: string | undefined): string {
 }
 
 export function topicFileName(input: string): string | null {
-  const stem = input.trim().replace(/\.md$/i, "").replace(/[^\w .-]+/g, "-").replace(/^[^\w]+/, "").trim();
+  // Same characters the server's topic gate allows (server/workspace.ts isMemoryTopicName): any letter or digit, no path separators.
+  const stem = input.trim().replace(/\.md$/i, "").replace(/[^\p{L}\p{N}_ .-]+/gu, "-").replace(/^[^\p{L}\p{N}_]+/u, "").slice(0, 200).trim();
   if (!stem) return null;
   return `${stem}.md`;
 }

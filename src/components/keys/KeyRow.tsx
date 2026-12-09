@@ -152,6 +152,7 @@ export function KeyRow({
   const pointer = row.id !== entry.id;
   const label = t(entry.labelKey);
   const saved = savedState(entry, state.config);
+  const fromEnv = saved.configured && saved.source === "env";
   const engineRejected = (state.instances ?? []).some((instance) => instance.access === "api" && keyForInstance(instance.instanceId) === entry.id
     && instance.snapshot.state === "available" && instance.snapshot.authenticated === false);
   // A key engine with its own CLI (DeepSeek Harness) can't use a saved key until that CLI runs here.
@@ -327,11 +328,22 @@ export function KeyRow({
     }
   };
 
+  const eye = (
+    <button
+      type="button"
+      onClick={() => setShown((current) => !current)}
+      aria-label={shown ? t("keys.row.hide") : t("keys.row.show")}
+      aria-pressed={shown}
+      className="absolute right-0.5 top-1/2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-tertiary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60"
+    >
+      {shown ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+    </button>
+  );
   const input = (
     <input
       ref={inputRef}
       data-key-input
-      type="password"
+      type={shown ? "text" : "password"}
       value={draft}
       onChange={(event) => { setDraft(event.target.value); setNotice(null); setProblem(null); }}
       onPaste={(event) => {
@@ -345,17 +357,17 @@ export function KeyRow({
       }}
       onKeyDown={onKeyField}
       disabled={busy === "saving"}
-      placeholder={replacing ? t("keys.row.newKey") : t("keys.row.pasteKey")}
+      placeholder={replacing ? t("keys.row.newKey") : settings ? t("keys.row.pasteKey") : target.placeholderKey ? t(target.placeholderKey) : target.placeholder}
       aria-label={label}
       autoComplete="off"
       spellCheck={false}
-      className={KEY_FIELD}
+      className={cn(KEY_FIELD, "pr-9")}
     />
   );
   // In Settings: the field, one line ending in Get a key, then Save on the right (§6.5 provider fold).
   const settingsField = (
     <div className="flex flex-col gap-2">
-      {input}
+      <div className="relative">{input}{eye}</div>
       {target.href && (
         <p className="text-[13px] leading-[18px] text-ink-secondary">
           <a href={target.href} target="_blank" rel="noopener noreferrer" onClick={() => { if (via === "settings") target.settingsEvent?.("get_key"); }} className="text-accent-text hover:underline focus-visible:underline">
@@ -374,38 +386,8 @@ export function KeyRow({
   const field = settings ? settingsField : (
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative min-w-[min(100%,12rem)] flex-1">
-        <input
-          ref={inputRef}
-          data-key-input
-          type={shown ? "text" : "password"}
-          value={draft}
-          onChange={(event) => { setDraft(event.target.value); setNotice(null); setProblem(null); }}
-          onPaste={(event) => {
-            const pasted = cleanKey(event.clipboardData.getData("text"));
-            if (!pasted) return;
-            event.preventDefault();
-            setDraft(pasted);
-            setNotice(null);
-            setProblem(null);
-            if (looksLikeKey(pasted) && !looksLikeOtherKey(row, pasted)) void save(pasted);
-          }}
-          onKeyDown={onKeyField}
-          disabled={busy === "saving"}
-          placeholder={replacing ? t("keys.row.newKey") : target.placeholderKey ? t(target.placeholderKey) : target.placeholder}
-          aria-label={label}
-          autoComplete="off"
-          spellCheck={false}
-          className={cn(KEY_FIELD, "pr-9")}
-        />
-        <button
-          type="button"
-          onClick={() => setShown((current) => !current)}
-          aria-label={shown ? t("keys.row.hide") : t("keys.row.show")}
-          aria-pressed={shown}
-          className="absolute right-0.5 top-1/2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-ink-tertiary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60"
-        >
-          {shown ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
-        </button>
+        {input}
+        {eye}
       </div>
       <span className="flex shrink-0 items-center gap-2">
         <button type="button" data-key-save className="ui-button" disabled={!draft.trim() || busy !== null} onClick={() => void save(draft)}>
@@ -419,10 +401,13 @@ export function KeyRow({
   const masked = (
     <div className="flex flex-wrap items-center gap-2">
       <MaskedKey saved={saved} label={label} />
-      <span className="flex shrink-0 items-center gap-2">
-        <button ref={replaceRef} type="button" data-key-replace className="ui-button" disabled={busy !== null} onClick={startReplace}>{t("keys.row.replace")}</button>
-        {!pointer && <button type="button" data-key-remove data-danger="" className="settings-quiet cursor-pointer" disabled={busy !== null} onClick={() => void remove()}>{t("keys.row.remove")}</button>}
-      </span>
+      {/* A key from .env wins over Settings at every start: replacing or removing it here would come undone. */}
+      {fromEnv ? <span data-key-from-env="" className="shrink-0 rounded-md bg-control/50 px-1.5 py-0.5 text-[12px] leading-4 text-ink-secondary">{t("keys.row.fromEnv")}</span> : (
+        <span className="flex shrink-0 items-center gap-2">
+          <button ref={replaceRef} type="button" data-key-replace className="ui-button" disabled={busy !== null} onClick={startReplace}>{t("keys.row.replace")}</button>
+          {!pointer && <button type="button" data-key-remove data-danger="" className="settings-quiet cursor-pointer" disabled={busy !== null} onClick={() => void remove()}>{t("keys.row.remove")}</button>}
+        </span>
+      )}
     </div>
   );
 
@@ -446,7 +431,7 @@ export function KeyRow({
             <button type="button" data-key-own className="ui-button" onClick={() => { setOwnKey(true); focusAfter.current = "input"; }}>{t("keys.row.useOwn")}</button>
           </div>
         )}
-        {(notice || failure || other || warning || installCommand || note || verdict || (fieldShown && target.href && !settings) || (!fieldShown && saved.configured && target.test)) && (
+        {(notice || failure || other || warning || installCommand || note || verdict || fromEnv || (fieldShown && target.href && !settings) || (!fieldShown && saved.configured && target.test)) && (
           <div className="flex flex-col gap-1.5 text-[12px] leading-4">
             {notice && <p role="alert" className="text-danger">{notice}</p>}
             {failure && (
@@ -482,6 +467,7 @@ export function KeyRow({
               </div>
             )}
             {note && <p className="text-ink-secondary">{note}</p>}
+            {fromEnv && <p data-key-from-env-note="" className="text-ink-secondary">{t("keys.row.fromEnvNote")}</p>}
             {verdict && <p role="status" className="whitespace-pre-line text-ink-secondary">{verdict}</p>}
             {(fieldShown && target.href && !settings) || (!fieldShown && saved.configured && target.test) ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">

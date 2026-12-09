@@ -2,9 +2,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ApprovalCard, appliedDetails } from "./ApprovalCard";
+import { ApprovalCard, appliedChange, appliedDetails } from "./ApprovalCard";
 import { pendingApprovals, PendingApprovalActions, PendingApprovalPanel, spokenApprovalPrompt, type Pending } from "./PendingApproval";
-import { StoreProvider, type Bot, type Message } from "@/state/store";
+import { StoreProvider, type Bot, type InstanceInfo, type Message } from "@/state/store";
 import { skillRequestBehavior } from "../../shared/skill-request";
 
 const routineRequest = {
@@ -715,6 +715,14 @@ describe("ApprovalCard for a change that applied on its own", () => {
       },
     }));
     expect(model).toContain("Scout changed its default model: gpt-fixture");
+    const codex = { instanceId: "codex", models: { options: [{ id: "gpt-fixture", label: "GPT Fixture" }] } } as unknown as InstanceInfo;
+    expect(appliedChange(applied({
+      tool: "update_model",
+      modelRequest: {
+        version: 1, requestId: "m", botId: "bot-1", threadId: "thread-1", targetBotId: "bot-1", targetName: "Scout",
+        createdAt: 1, reason: "asked", selection: { instanceId: "codex", model: "gpt-fixture" }, before: { instanceId: "claude", model: "sonnet" },
+      },
+    }).card!, "Scout", [codex])?.line, "named as the picker names it").toBe("Scout changed its default model: GPT Fixture");
     const skill = render(applied({
       tool: "stage_skill",
       skillRequest: {

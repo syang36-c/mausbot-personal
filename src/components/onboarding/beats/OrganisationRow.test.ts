@@ -116,20 +116,14 @@ describe("organisation sign-in row in the welcome flow", () => {
     const html = render().html;
     expect(html).toContain("Using MausBot at work?");
     expect(html).toContain("Sign in with your organization.");
-    expect(html).toContain("Other Admin address");
+    expect(html).not.toContain("admin.openmausbot.com");
     expect(bridge.begin).not.toHaveBeenCalled();
     expect(bridge.settingsOpened).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("signs in to the default Admin once, then follows the browser step to connected", async () => {
-    await mount();
-    const signIn = button("Sign in")!;
-    signIn.props.onClick!();
-    signIn.props.onClick!();
-    await flush();
-    expect(bridge.begin).toHaveBeenCalledExactlyOnceWith({ portalOrigin: "https://admin.openmausbot.com" });
-
+  it("follows a sign-in begun in Settings through the browser step to connected", async () => {
+    await mount(connecting);
     let html = render().html;
     expect(html).toContain("Finish in your browser");
     expect(html).toContain("ABCDE-FGHIJ");
@@ -155,9 +149,9 @@ describe("organisation sign-in row in the welcome flow", () => {
     expect(render().html).toContain("Using MausBot at work?");
   });
 
-  it("sends another Admin address to Settings instead of asking here", async () => {
+  it("signs in from Settings, where the organization's own address is asked for", async () => {
     await mount();
-    button("Other Admin address")!.props.onClick!();
+    button("Sign in")!.props.onClick!();
     expect(onOpenSettings).toHaveBeenCalledOnce();
     expect(bridge.begin).not.toHaveBeenCalled();
   });
@@ -180,28 +174,33 @@ describe("organisation sign-in row in the welcome flow", () => {
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 
-  it("shows product copy for a failed action, never the IPC error", async () => {
-    await mount();
-    vi.mocked(bridge.begin).mockRejectedValueOnce(new Error("Private /path token-secret"));
-    button("Sign in")!.props.onClick!();
+  it("says why main refused an action, without Electron's wrapper, and product copy when it gave no reason", async () => {
+    await mount(connecting);
+    vi.mocked(bridge.cancelEnrollment).mockRejectedValueOnce(new Error("Error invoking remote method 'organization:cancel': Error: Wait for company sign-out to finish before starting another sign-in."));
+    button("Cancel sign-in")!.props.onClick!();
     await flush();
-    const html = render().html;
+    let html = render().html;
+    expect(html).toContain("Wait for company sign-out to finish before starting another sign-in.");
+    expect(html).not.toContain("invoking remote method");
+    vi.mocked(bridge.cancelEnrollment).mockRejectedValueOnce(new Error(""));
+    button("Cancel sign-in")!.props.onClick!();
+    await flush();
+    html = render().html;
     expect(html).toContain("Could not complete this action");
-    expect(html).not.toContain("token-secret");
   });
 
   it("unsubscribes and ignores late answers once the beat closes", async () => {
-    const cleanup = await mount();
-    let resolveBegin!: (state: ManagedDesktopState) => void;
-    vi.mocked(bridge.begin).mockImplementation(() => new Promise((resolve) => { resolveBegin = resolve; }));
-    button("Sign in")!.props.onClick!();
+    const cleanup = await mount(connecting);
+    let resolveCancel!: (state: ManagedDesktopState) => void;
+    vi.mocked(bridge.cancelEnrollment).mockImplementation(() => new Promise((resolve) => { resolveCancel = resolve; }));
+    button("Cancel sign-in")!.props.onClick!();
     if (typeof cleanup === "function") cleanup();
     push(connected);
-    resolveBegin(connecting);
+    resolveCancel({ status: "signed-out" } as ManagedDesktopState);
     await flush();
     expect(unsubscribe).toHaveBeenCalledOnce();
     expect(render().html).not.toContain("Fixture Company");
-    expect(render().html).not.toContain("ABCDE-FGHIJ");
+    expect(render().html).not.toContain("Using MausBot at work?");
     expect(onConnected).not.toHaveBeenCalled();
   });
 });

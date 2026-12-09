@@ -1,6 +1,7 @@
 import { useContext, useState, type ReactNode } from "react";
 import { Check, Clock3, ShieldCheck, Undo2, X } from "lucide-react";
-import { api, ApiError, StoreContext, type Bot, type Message, type OptionCardData } from "@/state/store";
+import { api, ApiError, StoreContext, type Bot, type InstanceInfo, type Message, type OptionCardData } from "@/state/store";
+import { modelLabel } from "@/lib/model-label";
 import { shareLearnedSkillsMode } from "@/lib/feature-flags";
 import { cn } from "@/lib/cn";
 import { activeLocale, t, tFromServer } from "@/lib/i18n";
@@ -160,7 +161,7 @@ function plainWhen(schedule: RoutineRequestSchedule): string {
   return scheduleLabel(schedule);
 }
 
-export function appliedChange(card: OptionCardData, name: string): { line: string; canUndo: boolean; cancels?: boolean } | undefined {
+export function appliedChange(card: OptionCardData, name: string, instances?: readonly InstanceInfo[]): { line: string; canUndo: boolean; cancels?: boolean } | undefined {
   const setting = card.appSettingRequest;
   if (setting) return { line: t("approval.applied.appSetting", { name, title: `${setting.label}: ${approvalDetailText(card)}` }), canUndo: true };
   const routine = card.routineRequest;
@@ -206,7 +207,7 @@ export function appliedChange(card: OptionCardData, name: string): { line: strin
   }
   const model = card.modelRequest;
   if (model) {
-    const title = model.selection.model;
+    const title = modelLabel(instances?.find((instance) => instance.instanceId === model.selection.instanceId), model.selection.model);
     const line = model.targetBotId === model.botId
       ? t("approval.applied.modelOwn", { name, title })
       : t("approval.applied.modelOther", { name, target: `@${model.targetName}`, title });
@@ -251,7 +252,10 @@ function AppliedChangeLine({
   const [sharing, setSharing] = useState(false);
   // Kept until the card's own patch arrives, so the Share button cannot come back in between.
   const [sharedNow, setSharedNow] = useState<{ requestId: string; shared: SkillShareRecord }>();
-  const config = useContext(StoreContext)?.state.config ?? null;
+  const state = useContext(StoreContext)?.state;
+  const config = state?.config ?? null;
+  // A model change names the model as the picker does, which needs the instances.
+  const line = card.modelRequest ? appliedChange(card, name, state?.instances)?.line ?? summary.line : summary.line;
   const reviewsTeamMemory = useOwnerOrAdmin() !== false;
   const canUndo = summary.canUndo && (!card.teamMemoryRequest || reviewsTeamMemory);
   const undone = card.undone === true;
@@ -294,7 +298,7 @@ function AppliedChangeLine({
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 leading-5">
         {undone ? <Undo2 size={13} className="shrink-0 self-center" /> : <Check size={13} className="shrink-0 self-center text-success/80" />}
         <span className="min-w-0 break-words">
-          {summary.line}
+          {line}
           {shared && !undone && (
             <span> · {sharedNames.length ? t("approval.applied.sharedSkill", { names: sharedNames.join(", ") }) : t("approval.applied.sharedSkillNobody")}</span>
           )}

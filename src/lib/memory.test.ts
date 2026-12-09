@@ -159,5 +159,8 @@ describe("small helpers", () => {
     expect(topicFileName("../evil")).toBe("evil.md");
     expect(topicFileName("   ")).toBeNull();
     expect(topicFileName("..")).toBeNull();
+    expect(topicFileName("工作偏好")).toBe("工作偏好.md");
+    expect(topicFileName("项目:规范?")).toBe("项目-规范-.md");
+    expect(topicFileName("..\\项目")).toBe("项目.md");
   });
 });

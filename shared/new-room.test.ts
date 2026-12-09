@@ -10,6 +10,11 @@ describe("a new room's defaults", () => {
     expect(newRoomName(["Otto", "Juniper", "Pepper", "Miso", "Leg"])).toBe("Otto, Juniper, Pepper +2");
   });
 
+  it("joins every name with Chinese's 、 when asked", () => {
+    expect(newRoomName(["MausBot", "知识库管家"], [], "、")).toBe("MausBot、知识库管家");
+    expect(newRoomName(["甲", "乙", "丙", "丁"], [], "、")).toBe("甲、乙、丙 +1");
+  });
+
   it("numbers a name another room already has", () => {
     expect(newRoomName(["Otto", "Juniper"], ["Otto & Juniper"])).toBe("Otto & Juniper 2");
     expect(newRoomName(["Otto", "Juniper"], ["Otto & Juniper", "Otto & Juniper 2"])).toBe("Otto & Juniper 3");

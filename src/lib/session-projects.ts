@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-/** A folder the person added to the projects tab: its key is its name in lower case, as the tab groups folders. */
+/** A folder the person added to the projects tab. */
 export interface SavedSessionProject {
   name: string;
   cwd: string;
@@ -16,7 +16,12 @@ export interface SavedSessionProjects {
 export const SESSION_PROJECTS_KEY = "openmausbot.sessionProjects.v1";
 const EMPTY: SavedSessionProjects = { added: [], hidden: [] };
 
-export const sessionProjectKey = (name: string): string => name.trim().toLowerCase();
+/** A project is one folder on one machine: two folders of the same name stay two projects. Windows paths ignore case. */
+export function sessionProjectKey(machine: string | undefined, cwd: string): string {
+  const where = machine === "win32" ? "win32" : machine || "wsl";
+  const path = cwd.trim().replace(/[\\/]+$/, "");
+  return `${where}:${where === "win32" ? path.toLowerCase() : path}`;
+}
 
 /** The folder's own name: the last part of its path. */
 export function folderLeafName(cwd: string): string {
@@ -52,15 +57,19 @@ function save(next: SavedSessionProjects): void {
   for (const listener of listeners) listener();
 }
 
+const keyOf = (p: SavedSessionProject) => sessionProjectKey(p.machine, p.cwd);
+
 export function addSessionProject(project: SavedSessionProject): void {
-  const key = sessionProjectKey(project.name);
+  const key = keyOf(project);
   const { added, hidden } = current();
-  save({ added: [...added.filter((p) => sessionProjectKey(p.name) !== key), project], hidden: hidden.filter((k) => k !== key) });
+  save({ added: [...added.filter((p) => keyOf(p) !== key), project], hidden: hidden.filter((k) => k !== key) });
 }
 
-export function hideSessionProject(key: string): void {
-  const { added, hidden } = current();
-  save({ added: added.filter((p) => sessionProjectKey(p.name) !== key), hidden: hidden.includes(key) ? hidden : [...hidden, key] });
+/** Removes the project from the tab; what it returns puts it back as it was. */
+export function hideSessionProject(key: string): () => void {
+  const before = current();
+  save({ added: before.added.filter((p) => keyOf(p) !== key), hidden: before.hidden.includes(key) ? before.hidden : [...before.hidden, key] });
+  return () => save(before);
 }
 
 export function useSavedSessionProjects(): SavedSessionProjects {

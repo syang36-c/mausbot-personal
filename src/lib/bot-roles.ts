@@ -1,4 +1,4 @@
-import { CLASSIC_ROLE_IDS, readyBot } from "./ready-bots";
+import { CLASSIC_ROLE_IDS, readyBot, readyBotCopy } from "./ready-bots";
 
 export interface BotRole {
   id: string;
@@ -24,10 +24,11 @@ export function roleProfilePatch(role: BotRole): {
   description: string;
   soul: string;
 } {
+  const copy = readyBotCopy(readyBot(role.id)!);
   return {
     name: role.name,
-    title: role.title,
-    description: role.description,
+    title: copy.title,
+    description: copy.description,
     soul: role.soul,
   };
 }

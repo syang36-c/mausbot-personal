@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   canonicalJson,
+  isSeedPath,
   downgradeToV1,
   NEWER_PACKAGE_MESSAGE,
   PACKAGE_MAX_BYTES,
@@ -321,4 +322,13 @@ it.each(["legacy-team.v1.json", "full-team.v2.json"])("accepts underscore app re
   const value = fixture(name);
   value.package.agents[0].key = "_agent";
   expect(() => parsePackageDocument(value)).toThrow();
+});
+
+describe("starter note names", () => {
+  it("takes a topic named in any script, as the server stores it, and never a path out of memory/", () => {
+    expect(isSeedPath("memory/工作偏好.md")).toBe(true);
+    expect(isSeedPath("memory/deploys.md")).toBe(true);
+    expect(isSeedPath("memory/../MEMORY.md")).toBe(false);
+    expect(isSeedPath("memory/log/2026-09-01.md")).toBe(false);
+  });
 });

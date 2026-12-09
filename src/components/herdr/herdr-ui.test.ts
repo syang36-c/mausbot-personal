@@ -309,7 +309,6 @@ describe("HerdrSideInspector, HerdrRichPreview, HerdrDocumentViewer, and HerdrWo
         activeDocId: null,
         splitDocBeside: false,
         spawningPane: false,
-        showViewModeToggle: true,
         effectiveCwd: space.cwd,
         inspectorMode: "files",
         hasActiveAgent: false,
@@ -428,7 +427,7 @@ describe("ExternalSessionsSideDock and groupSessionsByProjectFolder", () => {
       { id: "agy:3", source: "agy-desktop", machine: "win32", program: "agy", title: "临时快速问答", attention: "idle", updatedAt: "2026-11-28T03:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
     ];
 
-    const agyGroups = groupSessionsByProjectFolder(agyAgents, sampleSpaces);
+    const agyGroups = groupSessionsByProjectFolder(agyAgents);
     expect(agyGroups.map((g) => g.folderName)).toEqual(["分子计算", "专利处理", "一次性会话"]);
     expect(agyGroups[0]?.status.attention).toBe("working");
     expect(agyGroups[0]?.status.hasActiveRing).toBe(true);
@@ -440,7 +439,7 @@ describe("ExternalSessionsSideDock and groupSessionsByProjectFolder", () => {
       { id: "codex:scratch", source: "codex-standalone", machine: "wsl", program: "codex", title: "独立脚本实验", attention: "idle", updatedAt: "2026-11-28T02:00:00Z", canSend: true, canKeys: false, canInterrupt: false },
     ];
 
-    const cliGroups = groupSessionsByProjectFolder(cliAgents, sampleSpaces);
+    const cliGroups = groupSessionsByProjectFolder(cliAgents);
     expect(cliGroups.map((g) => g.folderName)).toEqual(["StoraGent", "OpenMontage", "未分组会话"]);
     expect(cliGroups[0]?.agents.map((a) => a.id)).toEqual(["codex:2", "claude:1"]);
     expect(cliGroups[0]?.status.attention).toBe("blocked");

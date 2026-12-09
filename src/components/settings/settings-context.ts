@@ -26,7 +26,8 @@ export function useSettingsContext(): SettingsContext {
   const here = pageIsThisComputer();
   const home = here || Boolean(ogb?.home);
   const placesShown = known > 1 || (!ogb?.environments && railShown(places));
-  const plan = desktop ? Boolean(ogb?.cloudAccount || (ogb?.cloudPlan && cloud)) : cloud && !team && admin;
+  // This build has no MausBot Cloud (main's cloudOffersAllowed() is false): no plan to read or buy, so no Plan page.
+  const plan = false;
   const organization = Boolean(ogb?.organization) && !client;
   const environments = Boolean(ogb?.environments);
   const installations = workspacesAvailable(config);

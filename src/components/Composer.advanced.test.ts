@@ -225,6 +225,11 @@ describe("the Advanced composer in a bot chat", () => {
     expect(fixture.call).toMatchObject({ placement: "composer", modeMenu: false });
   });
 
+  it("offers Stop while the bot waits on a teammate, as the simple composer does", () => {
+    render({ bot: { ...bot, waitingForTeammates: true } });
+    expect(container.querySelector('button[aria-label="Stop this turn"]')).not.toBeNull();
+  });
+
   it("keeps the model in the footer while the conversation loads, with the tools put away", () => {
     render({ bot: { ...bot, awaitingThreadSnapshot: true } });
     expect(plus()).toBeNull();

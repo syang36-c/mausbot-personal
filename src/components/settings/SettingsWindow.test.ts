@@ -77,7 +77,7 @@ describe("the Settings window", () => {
     expect(render("appearance")).toContain("MausBot on this device");
   });
 
-  const SIMPLE_NAV = ["overview", "devices", "ai", "vault", "usage", "transfer", "features", "account", "plan", "app", "appearance"];
+  const SIMPLE_NAV = ["overview", "devices", "ai", "vault", "usage", "transfer", "features", "account", "app", "appearance"];
   const SIMPLE_PEOPLE: Array<[string, () => void]> = [
     ["a person with only this computer", () => vi.stubGlobal("window", desktopHere({ cloudAccount: { state: () => new Promise(() => {}), onState: () => () => {} } }))],
     ["This computer's rail, with My Cloud", () => vi.stubGlobal("window", desktopHere({ cloudAccount: { state: () => new Promise(() => {}), onState: () => () => {} }, workspaces: { state: () => new Promise(() => {}), places: () => new Promise(() => {}) } }))],
@@ -336,13 +336,10 @@ describe("Settings → Features", () => {
     expect(render("bots")).not.toContain('data-settings-block="skills"');
   });
 
-  it.each([true, false])("sets promotional messages to the opposite of %s", async (promotions) => {
-    const { api } = await import("@/state/store");
-    fixture.config = { features: { promotions } };
-    expect(render("features")).toContain("Promotional messages");
-    expect(featureSwitches()).toEqual({ promotions });
-    fixture.switches.find((props) => (props as { "data-feature-switch"?: string })["data-feature-switch"] === "promotions")!.onClick!({} as never);
-    expect(api).toHaveBeenCalledWith("/api/config", { method: "PATCH", body: JSON.stringify({ features: { promotions: !promotions } }) });
+  it("offers no Promotional messages switch: this build has no Cloud offers to promote", () => {
+    fixture.config = { features: { promotions: true } };
+    expect(render("features")).not.toContain("Promotional messages");
+    expect(featureSwitches()).not.toHaveProperty("promotions");
   });
 
   it("shows no Board switch on a Team Cloud, even from an older server that still reports one", () => {

@@ -39,15 +39,24 @@ export interface HerdrSplitStageProps {
   busyActionAgentId?: string | null;
   bubbleColor?: MausColor;
   onFocusPane: (paneId: string, agentId?: string | null) => void;
-  onSplitPane: (paneId: string, direction: "row" | "col") => void;
+  /** Absent outside a space: a project's conversation is one terminal. */
+  onSplitPane?: (paneId: string, direction: "row" | "col") => void;
   onToggleZoom: (paneId: string) => void;
   onRenamePane: (paneId: string, agentId: string | null, newTitle: string) => void;
   onClosePane: (paneId: string, agentId: string | null) => void;
-  onToggleViewMode: (paneId: string, mode: "terminal" | "chat") => void;
+  /** Absent outside a space, where a pane's view mode is not kept. */
+  onToggleViewMode?: (paneId: string, mode: "terminal" | "chat") => void;
   onCommitSplitRatio: (splitId: string, ratio: number) => void;
   onSendMessage: (agentId: string, text: string, options?: { force?: boolean; attachments?: File[] }) => Promise<void> | void;
   onSendKeys: (agentId: string, keys: string[]) => Promise<void> | void;
   onInterrupt: (agentId: string) => Promise<void> | void;
+  /** The last send, keys or stop that failed, shown in that agent's conversation view. */
+  actionError?: { agentId: string; message: string } | null;
+}
+
+/** The server reads conversation steps only for these programs' terminals (server/host/external-agents-host.ts readDetail). */
+function hasReadableSteps(agent: ExternalAgentRecord | undefined): boolean {
+  return agent?.program === "claude" || agent?.program === "codex" || (agent?.program === "antigravity" && agent.machine === "wsl");
 }
 
 function resolveLeafAgent(
@@ -69,6 +78,7 @@ function LeafPaneView({
   focused,
   isZoomed,
   busyAction,
+  error,
   bubbleColor,
   onFocus,
   onSplitRight,
@@ -88,15 +98,16 @@ function LeafPaneView({
   focused: boolean;
   isZoomed: boolean;
   busyAction: string | null;
+  error: string | null;
   bubbleColor?: MausColor;
   onFocus: () => void;
-  onSplitRight: () => void;
-  onSplitDown: () => void;
+  onSplitRight: (() => void) | undefined;
+  onSplitDown: (() => void) | undefined;
   /** Absent when the tab has one pane: there is nothing to zoom past. */
   onToggleZoom: (() => void) | undefined;
   onRename: (newTitle: string) => void;
   onClose: () => void;
-  onToggleViewMode: (mode: "terminal" | "chat") => void;
+  onToggleViewMode: ((mode: "terminal" | "chat") => void) | undefined;
   onSendMessage: (text: string, options?: { force?: boolean; attachments?: File[] }) => Promise<void> | void;
   onSendKeys: (keys: string[]) => Promise<void> | void;
   onInterrupt: () => Promise<void> | void;
@@ -134,7 +145,7 @@ function LeafPaneView({
         brandIcon={<AgentBrandIcon program={fallbackAgent.program} source={fallbackAgent.source} size={14} />}
         statusIndicator={<AgentStatusRing attention={fallbackAgent.attention} unreadDone={fallbackAgent.unreadDone} size={12} />}
         onFocus={onFocus}
-        onToggleViewMode={() => onToggleViewMode("chat")}
+        onToggleViewMode={onToggleViewMode && hasReadableSteps(agent) ? () => onToggleViewMode("chat") : undefined}
         onSplitRight={onSplitRight}
         onSplitDown={onSplitDown}
         onToggleZoom={onToggleZoom}
@@ -165,7 +176,7 @@ function LeafPaneView({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          {canStreamPty && (
+          {canStreamPty && onToggleViewMode && (
             <button
               type="button"
               onClick={() => onToggleViewMode("terminal")}
@@ -176,24 +187,28 @@ function LeafPaneView({
               <Terminal size={13} aria-hidden="true" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={onSplitRight}
-            title={t("externalAgents.pane.splitRight")}
-            aria-label={t("externalAgents.pane.splitRight")}
-            className="flex size-6 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
-          >
-            <Columns2 size={13} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={onSplitDown}
-            title={t("externalAgents.pane.splitDown")}
-            aria-label={t("externalAgents.pane.splitDown")}
-            className="flex size-6 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
-          >
-            <Rows2 size={13} aria-hidden="true" />
-          </button>
+          {onSplitRight && (
+            <button
+              type="button"
+              onClick={onSplitRight}
+              title={t("externalAgents.pane.splitRight")}
+              aria-label={t("externalAgents.pane.splitRight")}
+              className="flex size-6 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
+            >
+              <Columns2 size={13} aria-hidden="true" />
+            </button>
+          )}
+          {onSplitDown && (
+            <button
+              type="button"
+              onClick={onSplitDown}
+              title={t("externalAgents.pane.splitDown")}
+              aria-label={t("externalAgents.pane.splitDown")}
+              className="flex size-6 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
+            >
+              <Rows2 size={13} aria-hidden="true" />
+            </button>
+          )}
           {onToggleZoom && (
             <button
               type="button"
@@ -222,12 +237,13 @@ function LeafPaneView({
         agent={fallbackAgent}
         steps={detail?.steps ?? []}
         screenText={detail?.screenText}
+        error={error}
         busyAction={busyAction}
         bubbleColor={bubbleColor}
         onSendMessage={onSendMessage}
         onSendKeys={onSendKeys}
         onInterrupt={onInterrupt}
-        onSwitchToTerminal={canStreamPty ? () => onToggleViewMode("terminal") : undefined}
+        onSwitchToTerminal={canStreamPty && onToggleViewMode ? () => onToggleViewMode("terminal") : undefined}
         className="min-h-0 flex-1"
       />
     </div>
@@ -294,14 +310,15 @@ function SplitNodeRenderer(
         focused={props.focusedPaneId === node.id}
         isZoomed={props.zoomedPaneId === node.id}
         busyAction={resolvedId && props.busyActionAgentId === resolvedId ? "send" : null}
+        error={resolvedId && props.actionError?.agentId === resolvedId ? props.actionError.message : null}
         bubbleColor={props.bubbleColor}
         onFocus={() => props.onFocusPane(node.id, resolvedId)}
-        onSplitRight={() => props.onSplitPane(node.id, "row")}
-        onSplitDown={() => props.onSplitPane(node.id, "col")}
+        onSplitRight={props.onSplitPane ? () => props.onSplitPane?.(node.id, "row") : undefined}
+        onSplitDown={props.onSplitPane ? () => props.onSplitPane?.(node.id, "col") : undefined}
         onToggleZoom={collectHerdrLeafPanes(props.tab.root).length > 1 ? () => props.onToggleZoom(node.id) : undefined}
         onRename={(newTitle) => props.onRenamePane(node.id, resolvedId, newTitle)}
         onClose={() => props.onClosePane(node.id, resolvedId)}
-        onToggleViewMode={(mode) => props.onToggleViewMode(node.id, mode)}
+        onToggleViewMode={props.onToggleViewMode ? (mode) => props.onToggleViewMode?.(node.id, mode) : undefined}
         onSendMessage={(text, opts) => (resolvedId ? props.onSendMessage(resolvedId, text, opts) : undefined)}
         onSendKeys={(keys) => (resolvedId ? props.onSendKeys(resolvedId, keys) : undefined)}
         onInterrupt={() => (resolvedId ? props.onInterrupt(resolvedId) : undefined)}

@@ -44,6 +44,24 @@ describe("an empty key row", () => {
 });
 
 describe("a saved key", () => {
+  it("from .env: says so, offers no Replace or Remove, and says how to change it", () => {
+    fixture.config = { anthropic: { configured: true, last4: "a1b2", source: "env" } };
+    const html = render({ id: "anthropic" });
+    expect(html).toContain("••••••••a1b2");
+    expect(html).toContain("data-key-from-env");
+    expect(html).toContain("From .env");
+    expect(html).toContain("edit that file, then restart the app");
+    expect(html).not.toContain("data-key-replace");
+    expect(html).not.toContain("data-key-remove");
+  });
+
+  it("in Settings, the field has show and hide too", async () => {
+    const { SettingsLook } = await import("../SettingsPrimitives");
+    const html = renderToStaticMarkup(createElement(SettingsLook.Provider, { value: true }, createElement(KeyRow, { id: "anthropic" })));
+    expect(html).toMatch(/<input[^>]*type="password"/);
+    expect(html).toContain('aria-label="Show key"');
+  });
+
   it("shows the key masked to its last four, Connected with a check, and Replace and Remove beside it", () => {
     fixture.config = { anthropic: { configured: true, last4: "a1b2" } };
     const html = render({ id: "anthropic" });

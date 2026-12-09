@@ -7,8 +7,9 @@ import type { VoicePlaybackRate } from "../../shared/voice-playback";
 import type { OnboardingStatus } from "@/lib/onboarding";
 import type { ModelSelection } from "./store";
 
-/** A saved credential: whether it is set and, for admins, its last four characters. The key itself never comes back. */
-export interface SavedKey { configured: boolean; last4?: string }
+/** A saved credential: whether it is set and, for admins, its last four characters. The key itself never comes back.
+ * `source: "env"`: the data directory's .env set it, and wins over Settings at every start; absent, it is Settings' own. */
+export interface SavedKey { configured: boolean; last4?: string; source?: "env" }
 
 export type NestedKeyName = "ttsKey" | "fishAudioKey" | "geminiTtsKey" | "cartesiaTtsKey" | "jevApiKey" | "openrouterDeciderKey" | "workersAiToken" | "customDeciderKey" | "openaiImageApiKey" | "customImageApiKey" | "openaiLiveKey" | "geminiImageApiKey";
 
@@ -199,6 +200,10 @@ export interface ConfigStatus {
   /** This server is an OMB Cloud home: it offers no "this computer" and no
    * Local VM (server/cloud-home.ts). Absent everywhere else. */
   cloudHome?: boolean;
+  /** Names in the data directory's .env that are not a key this app reads (OMB_ANTHROPIC_API_KEY, not ANTHROPIC_API_KEY): ignored at boot. */
+  envIgnored?: string[];
+  /** A bug report address is set here (OMB_BUG_REPORT_URL, or a Cloud's Admin): without one, @devs sends nothing. */
+  devsReports?: boolean;
   /** A Team Cloud: the team this server is the home of, and the Plan page (MausBot Cloud) where its people and plan
    * are managed. Absent everywhere else. */
   team?: { id: string; name: string; cloudPage?: string };

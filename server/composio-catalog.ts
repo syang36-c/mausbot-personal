@@ -232,7 +232,7 @@ async function walkCatalog(readPage: CatalogPageReader): Promise<{ cards: Toolki
   const cards: ToolkitCard[] = items.map((t: any) => ({
     slug: canonicalToolkitSlug(String(t.slug ?? t.key ?? t.name ?? "")),
     label: t.name ?? t.slug ?? "",
-    blurb: (t.meta?.description ?? t.description ?? "").slice(0, 90),
+    blurb: shortBlurb(String(t.meta?.description ?? t.description ?? "")),
     logo: t.meta?.logo ?? t.logo ?? null,
     noAuth: t.no_auth === true,
     domain: null,
@@ -327,4 +327,12 @@ export async function catalogWalksSettled(): Promise<void> {
 export function forgetCatalogs(): void {
   held.clear();
   savedFileRead = false;
+}
+
+/** A card's line: at most 90 characters, cut at a word with "…" rather than inside one. */
+export function shortBlurb(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (flat.length <= 90) return flat;
+  const cut = flat.slice(0, 89), space = cut.lastIndexOf(" ");
+  return `${(space > 45 ? cut.slice(0, space) : cut).replace(/[\s,.;:]+$/, "")}…`;
 }

@@ -57,6 +57,19 @@ describe("the plain sentence", () => {
     expect(doesPhrase("If it is urgent, call me")).toBe("if it is urgent, call you");
   });
 
+  it("in Chinese, spaces a Latin bot name from what it does, cuts at Chinese punctuation, and says what feeds the brief", () => {
+    setLocale("zh");
+    try {
+      const watch = (prompt: string, name = "MausBot") => automationSentence(automation([], { prompt, schedule: { type: "interval", everyMinutes: 15, anchorAt: 0 }, deliver: "brief" }), name);
+      expect(watch("Keep an eye on my day for me.")).toBe("每 15 分钟，MausBot keep an eye on my day for me · 输出到你的简报");
+      expect(watch("留意我的一天。邮件：挑出要回复的")).toBe("每 15 分钟，MausBot 留意我的一天 · 输出到你的简报");
+      expect(watch("留意我的一天：邮件", "小助手")).toBe("每 15 分钟，小助手留意我的一天 · 输出到你的简报");
+      expect(automationSentence(automation([]), "小助手")).not.toContain("简报");
+    } finally {
+      setLocale("en");
+    }
+  });
+
   it("says how often a step cron runs, as the bot writes one for every 2 minutes", () => {
     expect(plainWhen({ type: "cron", expression: "*/2 * * * *", timeZone: "UTC" })).toBe("Every 2 minutes");
     expect(plainWhen({ type: "cron", expression: "*/15 * * * *", timeZone: "Asia/Kolkata" })).toBe("Every 15 minutes");

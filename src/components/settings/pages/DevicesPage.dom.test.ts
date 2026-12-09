@@ -515,7 +515,7 @@ describe("Add a device, in the page", () => {
       await click("[data-add-back]");
       expect($("[data-add-panel]")).toBeNull();
     }
-    for (const kind of ["phone", "computer", "server", "cloud"]) {
+    for (const kind of ["phone", "computer", "server"]) {
       await click("[data-add-device]");
       await click(`[data-add-kind=${kind}]`);
       expect($("[data-add-panel]")?.getAttribute("data-add-step")).toBe(kind);
@@ -772,14 +772,11 @@ describe("Add a device, in the page", () => {
     expect($("[data-add-connected='place:nuc']")?.textContent).toContain("Garage NUC is connected");
   });
 
-  it("gets a Cloud by closing Settings for the plans, the one place this page hands over to something else", async () => {
+  it("offers no Cloud to add: this build has no MausBot Cloud", async () => {
     await render();
     await click("[data-add-device]");
-    await click("[data-add-kind=cloud]");
-    expect(workspaces.add).not.toHaveBeenCalled();
-    await click("[data-get-cloud]");
-    expect(dispatch).toHaveBeenCalledWith({ type: "toggleAppSettings", open: false });
-    expect(workspaces.add).toHaveBeenCalledWith("cloud");
+    expect($("[data-add-kind=phone]")).not.toBeNull();
+    expect($("[data-add-kind=cloud]")).toBeNull();
   });
 
   it("offers a chat-only session no code at all", async () => {

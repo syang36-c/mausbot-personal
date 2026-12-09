@@ -4,9 +4,9 @@ import { activeLocale, t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 import { Card, LearnMore, SETTINGS_INPUT, SettingRow, SettingsField, SettingsFoldRow, SettingsRows } from "./SettingsPrimitives";
 import { CompanyModels } from "./CompanyModels";
+import { ipcErrorText } from "@/lib/cloud-send";
 
 const providerNames: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", openrouter: "OpenRouter" };
-const DEFAULT_PORTAL_ORIGIN = "https://admin.openmausbot.com";
 const STATUS_TEXT: Record<ManagedMessageCode, LocaleKey> = {
   clearFailed: "organization.status.clearFailed",
   disconnected: "organization.status.disconnected",
@@ -41,7 +41,7 @@ export function OrganizationSettings({ simple = false }: { simple?: boolean } = 
   const [error, setError] = useState("");
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [more, setMore] = useState(false);
-  const [custom, setCustom] = useState(false);
+  const [custom, setCustom] = useState(true);
   const pending = useRef(false);
   const generation = useRef(0);
   const revision = useRef(0);
@@ -87,9 +87,9 @@ export function OrganizationSettings({ simple = false }: { simple?: boolean } = 
       if (generation.current === current && revision.current === startedRevision) {
         acceptConnection(next);
       }
-    } catch {
-      // IPC exceptions can contain internal paths; display only product copy.
-      if (generation.current === current && revision.current === startedRevision) setError(t("organization.actionFailed"));
+    } catch (cause) {
+      // Main's refusals are written for the person (an address it won't use, a keychain to unlock): say which.
+      if (generation.current === current && revision.current === startedRevision) setError(ipcErrorText(cause) ?? t("organization.actionFailed"));
     } finally {
       pending.current = false;
       if (generation.current === current) setBusy(false);
@@ -113,11 +113,7 @@ export function OrganizationSettings({ simple = false }: { simple?: boolean } = 
           {connection.message && <span role="status" className="block">{connectionMessage(connection)}</span>}
           {licenseExpired && <span role="alert" className="block text-ink">{t("organization.licenseExpired")}</span>}
           {error && <span role="alert" className="block text-danger">{error}</span>}
-        </>}>
-        <button type="button" disabled={busy} className="ui-button" data-organization-sign-in="" onClick={() => void perform(() => bridge.begin({ portalOrigin: DEFAULT_PORTAL_ORIGIN }))}>
-          {busy ? t("organization.working") : t("organization.useWorkSignIn")}
-        </button>
-      </SettingRow>
+        </>}>{null}</SettingRow>
       <SettingsFoldRow id="organization-address" title={t("organization.customTitle")} open={custom} onToggle={() => setCustom((open) => !open)}>
         <form className="flex flex-col gap-2 px-4 py-3" onSubmit={(event) => {
           event.preventDefault();
@@ -125,7 +121,7 @@ export function OrganizationSettings({ simple = false }: { simple?: boolean } = 
         }}>
           <SettingsField label={t("organization.address")} hint={t("organization.advancedHelp")}>
             <input type="url" required value={address} disabled={busy} onChange={(event) => setAddress(event.target.value)}
-              placeholder={DEFAULT_PORTAL_ORIGIN} autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} maxLength={2048}
+              placeholder="https://admin.example.com" autoCapitalize="none" autoCorrect="off" autoComplete="off" spellCheck={false} maxLength={2048}
               className={SETTINGS_INPUT} />
           </SettingsField>
           <button type="submit" disabled={busy || !address.trim()} className="ui-button self-end">{t("organization.customSignIn")}</button>

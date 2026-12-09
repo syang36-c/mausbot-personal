@@ -17,6 +17,7 @@ import {
   AgentStatusRing,
   SpaceBadge,
 } from "@/components/herdr/AgentBrandIcon";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
 import {
   SpawnExternalAgentDialog,
@@ -32,6 +33,7 @@ import {
   formatAgentDisplay,
   formatRelativeAge,
   groupWorkspaceAgentsByStatus,
+  isInWorkspaceSpace,
   moveAgentToSpace,
   normalizeWorkspaceMachineBucket,
   projectFolderForAgent,
@@ -113,6 +115,7 @@ export function SidebarExternalAgents({
   const [renamingSpaceId, setRenamingSpaceId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState<string>("");
   const [paneDropSpaceId, setPaneDropSpaceId] = useState<string | null>(null);
+  const [deletingSpace, setDeletingSpace] = useState<HerdrSpace | null>(null);
   const [, setClockTick] = useState(0);
 
   const q = query.trim().toLowerCase();
@@ -142,7 +145,8 @@ export function SidebarExternalAgents({
   const openWorkspaceAgents = useMemo(() => {
     const filtered = isSearchMode
       ? agents.filter((a) => {
-          if (a.attention === "finished") return false;
+          // A terminal in no space belongs to the projects tab, which lists its own matches.
+          if (a.attention === "finished" || !isInWorkspaceSpace(a, spaces)) return false;
           const hay = `${a.title} ${a.space ?? ""} ${a.cwd ?? ""} ${a.workspace ?? ""} ${a.program} ${a.statusMessage ?? ""}`.toLowerCase();
           return hay.includes(q);
         })
@@ -178,8 +182,10 @@ export function SidebarExternalAgents({
       entry.spaces.push(s);
       remoteMap.set(bucket, entry);
     }
-    return { winSpaces, wslSpaces, remotes: [...remoteMap.values()] };
-  }, [filteredSpaces, machines]);
+    // This computer's terminals run in the herdr the app is connected to; WSL is a machine of that herdr's own.
+    const wslConnected = machines.some((m) => normalizeWorkspaceMachineBucket(m.name) === "wsl" && m.state === "connected");
+    return { winSpaces, wslSpaces, winConnected: herdrConnected, wslConnected, remotes: [...remoteMap.values()] };
+  }, [filteredSpaces, machines, herdrConnected]);
 
   if (!visibleInSidebar) return null;
   if (!available && !isSearchMode) return null;
@@ -241,6 +247,8 @@ export function SidebarExternalAgents({
     }
   };
 
+  const showError = (cause: unknown) => dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) });
+
   const handleSpawnShellInSpace = async (space: HerdrSpace) => {
     setSpaceMenu(null);
     try {
@@ -282,8 +290,8 @@ export function SidebarExternalAgents({
         selectWorkspaceSpace(space.id, created.agent.id);
         onOpened?.();
       }
-    } catch {
-      // ignore
+    } catch (cause) {
+      showError(cause);
     }
   };
 
@@ -300,8 +308,9 @@ export function SidebarExternalAgents({
       })) as { space?: HerdrSpace };
       if (res?.space) upsertWorkspaceSpace(res.space);
       await refresh();
-    } catch {
-      // ignore
+    } catch (cause) {
+      upsertWorkspaceSpace(space);
+      showError(cause);
     }
   };
 
@@ -312,13 +321,13 @@ export function SidebarExternalAgents({
         method: "POST",
         body: JSON.stringify({ machine: space.machine, cwd: space.cwd || "~", path: "" }),
       });
-    } catch {
-      // ignore
+    } catch (cause) {
+      showError(cause);
     }
   };
 
   const handleDeleteSpace = async (space: HerdrSpace) => {
-    setSpaceMenu(null);
+    setDeletingSpace(null);
     for (const tab of space.tabs) {
       for (const leaf of collectHerdrLeafPanes(tab.root)) {
         if (leaf.agentId) removeExternalAgentOptimistically(leaf.agentId);
@@ -330,10 +339,12 @@ export function SidebarExternalAgents({
       await api(`/api/external-agents/spaces/${encodeURIComponent(space.id)}?closeTerminals=true`, {
         method: "DELETE",
       });
-      await refresh();
-    } catch {
-      // ignore
+    } catch (cause) {
+      showError(cause);
     }
+    // Either way the list is the server's again: a space that did not go comes back.
+    await refresh();
+    await refreshWorkspaceSpaces();
   };
 
   if (iconOnly) {
@@ -443,7 +454,7 @@ export function SidebarExternalAgents({
             {space.name}
           </span>
           {space.detached && (
-            <span className="shrink-0 text-[11px] text-ink-tertiary">detached</span>
+            <span className="shrink-0 text-[11px] text-ink-tertiary">{t("externalAgents.herdr.detached")}</span>
           )}
           {spaceStatus.hasActiveRing && (
             <AgentStatusRing
@@ -483,8 +494,8 @@ export function SidebarExternalAgents({
       agent.source === "agy-desktop"
         ? "agy"
         : normalizeWorkspaceMachineBucket(agent.machine) === "win32"
-          ? "local"
-          : String(agent.machine || "wsl");
+          ? t("externalAgents.herdr.thisComputer")
+          : normalizeWorkspaceMachineBucket(agent.machine) === "wsl" ? "WSL" : String(agent.machine);
     const isUnreadDone = Boolean(agent.unreadDone) || agent.attention === "done";
     const statusHint = agent.attention === "blocked"
       ? t("externalAgents.status.blocked")
@@ -575,7 +586,7 @@ export function SidebarExternalAgents({
                 <Plus size={11} aria-hidden="true" />
               </button>
               <span
-                className={cn("size-1.5 shrink-0 rounded-full", herdrConnected ? "bg-success" : "bg-ink-tertiary/50")}
+                className={cn("size-1.5 shrink-0 rounded-full", machineSections.winConnected ? "bg-success" : "bg-ink-tertiary/50")}
                 aria-hidden="true"
               />
             </div>
@@ -586,18 +597,18 @@ export function SidebarExternalAgents({
           <div className="mt-0.5 flex flex-col gap-0.5">
             <div className="group flex h-6 items-center gap-1.5 px-2.5 text-[12px] text-ink-secondary">
               <WslGridMark className="shrink-0 text-ink-tertiary" />
-              <span className="min-w-0 flex-1 truncate font-medium">wsl</span>
+              <span className="min-w-0 flex-1 truncate font-medium">WSL</span>
               <button
                 type="button"
                 onClick={() => setSpawnPresets({ machine: "wsl", program: "shell", createSpaceOnly: true })}
                 title={t("externalAgents.herdr.newSpace")}
-                aria-label={`wsl · ${t("externalAgents.herdr.newSpace")}`}
+                aria-label={`WSL · ${t("externalAgents.herdr.newSpace")}`}
                 className="flex size-4.5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
               >
                 <Plus size={11} aria-hidden="true" />
               </button>
               <span
-                className={cn("size-1.5 shrink-0 rounded-full", herdrConnected ? "bg-success" : "bg-ink-tertiary/50")}
+                className={cn("size-1.5 shrink-0 rounded-full", machineSections.wslConnected ? "bg-success" : "bg-ink-tertiary/50")}
                 aria-hidden="true"
               />
             </div>
@@ -640,10 +651,17 @@ export function SidebarExternalAgents({
         </section>
       )}
 
+      {isSearchMode && filteredSpaces.length > 0 && (
+        <section aria-label={t("externalAgents.herdr.spaces")} className="flex flex-col gap-0.5">
+          <div className="px-2.5 pt-1 text-[11px] font-medium tracking-wide text-ink-tertiary">{t("externalAgents.herdr.spaces")}</div>
+          {filteredSpaces.map(renderSpaceRow)}
+        </section>
+      )}
+
       {!isSearchMode && <div className="mx-2 border-t border-hairline/50" />}
 
       {/* SECTION 2 (BOTTOM): STATUS-GROUPED AGENTS (工作中 -> 空闲) */}
-      <section aria-label={t("externalAgents.herdr.agents")} className="flex flex-col gap-0.5">
+      {(!isSearchMode || openWorkspaceAgents.length > 0) && <section aria-label={t("externalAgents.herdr.agents")} className="flex flex-col gap-0.5">
         <div className="flex h-6 items-center justify-between px-2.5">
           <span className="text-[11px] font-medium tracking-wide text-ink-tertiary">
             {t("externalAgents.herdr.agents")}
@@ -711,7 +729,19 @@ export function SidebarExternalAgents({
             })()}
           </div>
         )}
-      </section>
+      </section>}
+
+      <ConfirmDialog
+        open={Boolean(deletingSpace)}
+        tone="danger"
+        title={t("externalAgents.spaceMenu.deleteTitle", { name: deletingSpace?.name ?? "" })}
+        body={t("externalAgents.spaceMenu.deleteBody", {
+          count: deletingSpace ? deletingSpace.tabs.reduce((n, tab) => n + collectHerdrLeafPanes(tab.root).length, 0) : 0,
+        })}
+        confirmLabel={t("externalAgents.spaceMenu.delete")}
+        onCancel={() => setDeletingSpace(null)}
+        onConfirm={() => { if (deletingSpace) void handleDeleteSpace(deletingSpace); }}
+      />
 
       {/* Space Right-Click / More Actions Menu */}
       {spaceMenu &&
@@ -764,7 +794,10 @@ export function SidebarExternalAgents({
             <button
               type="button"
               role="menuitem"
-              onClick={() => void handleDeleteSpace(spaceMenu.space)}
+              onClick={() => {
+                setDeletingSpace(spaceMenu.space);
+                setSpaceMenu(null);
+              }}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-danger hover:bg-danger/10"
             >
               <Trash2 size={13} aria-hidden="true" />

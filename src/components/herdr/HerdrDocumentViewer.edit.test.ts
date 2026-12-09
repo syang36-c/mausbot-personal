@@ -8,7 +8,7 @@ const apiMock = vi.hoisted(() => vi.fn());
 vi.mock("@/state/api", async (load) => ({ ...(await load<typeof import("@/state/api")>()), api: apiMock }));
 
 import { ApiError } from "@/state/api";
-import { HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
+import { discardDocDraft, hasDocDraft, HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -74,4 +74,16 @@ it("brings an unsaved edit back when the file is opened again", async () => {
   await show(() => "x");
   expect(editor().state.doc.toString()).toBe("xy");
   expect(saveButton()).not.toBeNull();
+});
+
+it("reads the file again when it is opened after its unsaved edit was discarded", async () => {
+  await show(() => "x");
+  type("y");
+  expect(hasDocDraft(doc.id)).toBe(true);
+  act(() => root.render(null));
+  discardDocDraft(doc.id);
+  expect(hasDocDraft(doc.id)).toBe(false);
+  await show(() => "x2");
+  expect(editor().state.doc.toString()).toBe("x2");
+  expect(saveButton()).toBeNull();
 });

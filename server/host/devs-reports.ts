@@ -37,7 +37,7 @@ import { browserInputLog } from "../browser/input-log.ts";
 import { cloudComputerCounters } from "../cloud-computer-counters.ts";
 import type { PublicSession } from "../sessions.ts";
 import type { BotRecord, Message, Store, StoreChange } from "../store.ts";
-import { droppedLine, fullLine, laterLine, notYetLine, refusedLine, sentLine } from "./devs-report-words.ts";
+import { droppedLine, fullLine, laterLine, notSentLine, notYetLine, sentLine } from "./devs-report-words.ts";
 import { clip } from "./text-clip.ts";
 
 export const DEVS_REPORTS_FILE = "devs-reports.json";
@@ -370,7 +370,7 @@ export function createDevsReports(deps: DevsReportsDeps) {
       track(entry, outcome.id, payload, person, entry.words);
       return { ok: true, line: sentLine(outcome.id, contact, language), marker: outcome.id };
     }
-    if (!outcome.retry) return { ok: false, line: refusedLine(outcome.detail, language), marker: FAILED_MARKER };
+    if (!outcome.retry) return { ok: false, line: notSentLine(outcome, language), marker: FAILED_MARKER };
     if (outbox.length >= MAX_OUTBOX) return { ok: false, line: fullLine(MAX_OUTBOX, language), marker: FAILED_MARKER };
     outbox.push({ messageId: entry.messageId, threadId: entry.threadId, payload, firstAt: now(), attempts: 1,
       nextAt: now() + (outcome.retryAfterMs ?? RETRY_MS[0]), ...(person ? { person } : {}) });
@@ -415,7 +415,7 @@ export function createDevsReports(deps: DevsReportsDeps) {
       notice(queued.threadId, { ok: true, line: laterLine(outcome.id, contact, language), marker: outcome.id });
     } else if (!outcome.retry) {
       outbox = outbox.filter((one) => one !== queued);
-      notice(queued.threadId, { ok: false, line: refusedLine(outcome.detail, language), marker: "" });
+      notice(queued.threadId, { ok: false, line: notSentLine(outcome, language), marker: "" });
     } else if (now() - queued.firstAt > KEPT_MS) {
       outbox = outbox.filter((one) => one !== queued);
       notice(queued.threadId, { ok: false, line: droppedLine(language), marker: "" });

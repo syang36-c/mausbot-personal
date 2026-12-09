@@ -10,7 +10,7 @@ import { stopCause, stopFailure } from "../../server/drivers/engine-errors";
 import { unsupportedCallsFailure, unsupportedCallsNotice } from "../../server/drivers/codex-unsupported-calls";
 import { unaskedStopFailure, unaskedStopMessage } from "../../server/harness/unasked-stop";
 import "../../server/server-line-packs";
-import { droppedLine, fullLine, laterLine, notYetLine, refusedLine, sentLine } from "../../server/host/devs-report-words";
+import { droppedLine, fullLine, laterLine, notSentLine, notYetLine, refusedLine, sentLine } from "../../server/host/devs-report-words";
 import { sentRow } from "../../server/host/handoff-sent";
 import { userError } from "../../server/user-errors";
 import { EngineCheckLine } from "../components/EngineLiveCheck";
@@ -113,6 +113,9 @@ describe("report receipts", () => {
     expect(notYetLine({ ok: false, retry: true, why: "server" }, "pt-br")).toContain("o servidor da equipe do MausBot não pôde receber o relatório agora");
     expect(refusedLine("too large. \n", "en")).toBe("The MausBot team's server refused this bug report, so nothing was sent: too large.");
     expect(refusedLine("too large. \n", "pt-br")).toBe("O servidor da equipe do MausBot recusou este relatório de problema, então nada foi enviado: too large.");
+    expect(notSentLine({ ok: false, retry: false, why: "refused", detail: "too large." }, "en")).toBe("The MausBot team's server refused this bug report, so nothing was sent: too large.");
+    expect(notSentLine({ ok: false, retry: false, why: "unset" }, "zh")).toContain("这个版本没有设置错误报告的接收地址");
+    expect(notSentLine({ ok: false, retry: false, why: "unset" }, "zh")).not.toContain("OMB_BUG_REPORT_URL");
     expect(fullLine(40, "pt-br")).toBe("Não foi enviado: já há 40 relatórios de problemas na fila para a equipe do MausBot. Aguarde o envio e digite @devs novamente.");
     expect(droppedLine("pt-br")).toBe("Um relatório de problema desta conversa ficou uma semana sem chegar à equipe do MausBot e, por isso, foi descartado. Digite @devs novamente para enviar outro.");
   });

@@ -19,6 +19,12 @@ describe("a thinking choice's words", () => {
     expect(variantLabel({ id: "low", label: "Low" }, "openai-compat")).toBe("Baixo");
   });
 
+  it("are the app's own on Antigravity's thinking levels too", () => {
+    setLocale("zh");
+    expect(variantLabel({ id: "low", label: "Low" }, "antigravityAgent")).toBe("低");
+    expect(variantLabel({ id: "xhigh", label: "Extra" }, "antigravityAgent")).toBe("超高");
+  });
+
   it("stay what the model calls them when it names its own, and on other engines", () => {
     setLocale("pt-br");
     expect(variantLabel({ id: "deep-dive", label: "Deep Dive" }, "openai-compat")).toBe("Deep Dive");

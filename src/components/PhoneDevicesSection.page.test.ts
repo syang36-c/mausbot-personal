@@ -61,6 +61,15 @@ describe("How your phone reaches this computer", () => {
     expect(html).not.toContain("More ways in");
   });
 
+  it("leaves out Anywhere where no control plane is set, as Add a phone does, unless it is somehow on", () => {
+    f.state = state({ routes: routes({ wifi: true }) });
+    f.account = { available: false };
+    expect(page(false)).toContain('data-route-row="wifi"');
+    expect(page(false)).not.toContain('data-route-row="relay"');
+    f.state = state({ routes: routes({ wifi: true, relay: true }) });
+    expect(page(false)).toContain('data-route-row="relay"');
+  });
+
   it("in Simple, shows the HTTPS address only when search or a link asks for it", () => {
     expect(page(true, true)).toMatch(/data-settings-block="more-ways"[\s\S]*?HTTPS address[\s\S]*?data-route-row="https"/);
     f.state = state({ routes: routes({ wifi: true }) });

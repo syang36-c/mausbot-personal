@@ -25,7 +25,7 @@ export type TestableProvider = "anthropic" | "openai" | "openrouter" | "openaiCo
 export type DesktopSlot = Parameters<NonNullable<NonNullable<Window["ogb"]>["setCredential"]>>[0];
 export type DesktopSlotOptions = NonNullable<Parameters<NonNullable<NonNullable<Window["ogb"]>["setCredential"]>>[2]>;
 
-export interface SavedState { configured: boolean; last4?: string; included?: boolean }
+export interface SavedState { configured: boolean; last4?: string; included?: boolean; source?: "env" }
 
 export interface KeyTarget {
   patch: (value: string, firstKey: boolean) => Record<string, unknown>;
@@ -72,7 +72,7 @@ export interface KeyEntry {
 }
 
 function flag(saved: SavedKey | undefined): SavedState {
-  return { configured: saved?.configured === true, ...(saved?.configured && saved.last4 ? { last4: saved.last4 } : {}) };
+  return { configured: saved?.configured === true, ...(saved?.configured && saved.last4 ? { last4: saved.last4 } : {}), ...(saved?.configured && saved.source ? { source: saved.source } : {}) };
 }
 
 type TopLevelKey = "openai" | "openrouter" | "xai" | "mistral" | "cerebras" | "groq" | "greenference" | "modelgo" | "meta" | "deepseek" | "treg";

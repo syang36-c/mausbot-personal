@@ -37,6 +37,7 @@ const { AutomationPanel } = await import("./AutomationPanel");
 const { TriggersPage } = await import("../TriggersPage");
 const { AutomationsCalendar } = await import("./AutomationsCalendar");
 const { automationsFrom } = await import("@/lib/automations");
+const { applyAppTriggerSnapshot } = await import("@/lib/app-triggers");
 
 const now = Date.now();
 const botA = { id: "bot-a", name: "Scout", threadId: "thread-a", hidden: false, messages: [{ id: "m1", at: now - 5_000 }] } as unknown as Bot;
@@ -96,6 +97,19 @@ describe("+ New", () => {
     flushSync(() => button(container, "Continue").click());
     expect(onSetUpYourself).toHaveBeenCalledWith("webhook", "bot-a");
   });
+
+  it("offers app events only where the server can watch apps, and says what to use instead", () => {
+    applyAppTriggerSnapshot({ triggers: [], attempts: [], service: { available: false, reason: "self-hosted" } });
+    try {
+      const container = mount(createElement(NewAutomation, { onClose: vi.fn(), onSetUpYourself: vi.fn() }));
+      flushSync(() => button(container, "Set it up yourself").click());
+      const app = [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((radio) => radio.textContent?.startsWith("When something happens in an app"))!;
+      expect(app.disabled).toBe(true);
+      expect(app.textContent).toContain("Use a schedule that checks the app");
+    } finally {
+      applyAppTriggerSnapshot({ triggers: [], attempts: [], service: { available: true } });
+    }
+  });
 });
 
 describe("the automation panel", () => {
@@ -129,6 +143,7 @@ describe("the automation panel", () => {
     for (const label of ["Copy address", "Run now", "Pause", "Edit", "Delete"]) expect(button(container, label)).toBeTruthy();
     expect(container.querySelector("details summary")!.textContent).toBe("More");
     expect(container.querySelector("details")!.textContent).toContain("Show secret / settings");
+    expect(container.querySelector("[data-address-local-only]")!.textContent).toContain("works only on this computer");
     const visible = text.replace(container.querySelector("details")!.textContent ?? "", "");
     expect(visible).not.toMatch(/webhook|endpoint|payload|fired|trigger/i);
   });

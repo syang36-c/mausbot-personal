@@ -267,12 +267,12 @@ describe("Apps beside the profile", () => {
 });
 
 describe("toolbar tools layout", () => {
-  it("toolbar renders the places as icon buttons with labels", () => {
+  it("toolbar renders the places as icon buttons with labels, wrapping onto a second row in a narrow sidebar", () => {
     fixture.advanced = true;
     const { html } = render("comfortable", { toolsLayout: "toolbar" });
-    expect(html).toContain('class="flex flex-row gap-1"');
+    expect(html).toContain('class="flex flex-row flex-wrap gap-1"');
     expect(html).not.toContain("flex-col");
-    for (const label of ["Automations", "Team map"]) {
+    for (const label of ["Automations", "Team map", "Skill Burgers"]) {
       expect(html).toContain(`aria-label="${label}" title="${label}"`);
       expect(html).not.toContain(`>${label}</span>`);
     }
@@ -304,9 +304,9 @@ describe("toolbar tools layout", () => {
     expect(render("comfortable", { toolsLayout: "toolbar" }).html).not.toContain('data-testid="routines-attention"');
   });
 
-  it("toolbar applies to Advanced mode's three places; Simple mode keeps them in the bottom bar instead", () => {
+  it("toolbar applies to Advanced mode's places; Simple mode keeps them in the bottom bar instead", () => {
     fixture.advanced = true;
-    expect(render("comfortable", { toolsLayout: "toolbar" }).html.match(/data-sidebar-nav="/g)).toHaveLength(4);
+    expect(render("comfortable", { toolsLayout: "toolbar" }).html.match(/data-sidebar-nav="/g)).toHaveLength(5);
     fixture.advanced = false;
     expect(render("comfortable", { toolsLayout: "toolbar" }).html).toBe("");
   });

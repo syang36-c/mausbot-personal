@@ -97,6 +97,9 @@ export function AgySwarmView({ agentId, onClose }: { agentId: string; onClose: (
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {!swarm && !error && (
+          <div role="status" className="py-12 text-center text-[13px] text-ink-tertiary">{t("externalAgents.swarm.loading")}</div>
+        )}
         {swarm && model && (
           tab === "overview" ? <SwarmOverview model={model} />
             : tab === "board" ? <SwarmBoard swarm={swarm} model={model} />
@@ -461,7 +464,7 @@ export function SwarmMembers({ model }: { model: SwarmModel }) {
       <div className="mt-3 flex flex-col gap-3">
         {match(model.members.coordinator!) && <MemberRow x={model.members.coordinator!} model={model} />}
         {group("活跃", groups.active)}
-        {group(model.finished ? "Team" : "Standing by", groups.standby)}
+        {group(t(model.finished ? "externalAgents.swarm.team" : "externalAgents.swarm.standingBy"), groups.standby)}
         {retired.length > 0 && (
           <section className="border-t border-hairline pt-3">
             <button type="button" aria-expanded={retiredOpen} onClick={() => setRetiredOpen((v) => !v)} className="flex w-full items-center gap-2 py-1 text-start text-[14px] text-ink-secondary">

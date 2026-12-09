@@ -5,7 +5,7 @@ import {
   LoaderCircle, Menu, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Trash2, X,
 } from "lucide-react";
 import { AgentBrandIcon, AgentStatusRing, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
-import type { WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
+import { hasDocDraft, useDocDraftIds, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import type { HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { cn } from "@/lib/cn";
 import { aggregateAgentsStatus, openAgentAtelier } from "@/lib/external-agents-store";
@@ -21,6 +21,7 @@ export function WorkspaceDocTabPills({
   onSelectDoc: (docId: string) => void;
   onCloseDoc: (docId: string) => void;
 }) {
+  useDocDraftIds();
   return (
     <>
       {docs.map((doc) => {
@@ -36,6 +37,7 @@ export function WorkspaceDocTabPills({
             <button type="button" role="tab" aria-selected={isDocActive} onClick={() => onSelectDoc(doc.id)} title={doc.path} className="flex min-w-0 items-center gap-1.5 outline-none">
               {doc.kind === "diff" ? <GitCompareArrows size={12.5} className="shrink-0 text-warning" aria-hidden="true" /> : <FileText size={12.5} className="shrink-0 text-ink-secondary" aria-hidden="true" />}
               <span dir="auto" className="max-w-[140px] truncate">{doc.title}</span>
+              {hasDocDraft(doc.id) && <span role="img" aria-label={t("externalAgents.doc.unsaved")} title={t("externalAgents.doc.unsaved")} className="size-1.5 shrink-0 rounded-full bg-ink-secondary" />}
             </button>
             <button
               type="button" onClick={() => onCloseDoc(doc.id)} title={t("externalAgents.pane.close")} aria-label={t("externalAgents.pane.close")}
@@ -59,8 +61,6 @@ export interface HerdrWorkspaceHeaderProps {
   activeDocId: string | null;
   splitDocBeside: boolean;
   spawningPane: boolean;
-  showViewModeToggle?: boolean;
-  focusedViewMode?: "terminal" | "chat";
   effectiveCwd: string | null;
   inspectorMode: HerdrInspectorMode | null;
   hasActiveAgent: boolean;
@@ -71,8 +71,8 @@ export interface HerdrWorkspaceHeaderProps {
   onCloseTerminalTab: (tab: HerdrTab) => void;
   onSelectDoc: (docId: string) => void;
   onCloseDoc: (docId: string) => void;
-  onAddTab: () => void;
-  onSetViewMode?: (mode: "terminal" | "chat") => void;
+  /** Absent for a project's conversation: a single terminal outside any space. */
+  onAddTab?: () => void;
   onToggleInspector: (mode: HerdrInspectorMode) => void;
   onAdopt: () => void;
   onRenameSpace?: (space: HerdrSpace, nextName: string) => Promise<void> | void;
@@ -141,12 +141,12 @@ export function HerdrWorkspaceHeader({
                 <input
                   type="text" dir="auto" autoFocus value={spaceNameDraft}
                   onChange={(e) => setSpaceNameDraft(e.target.value)} onBlur={() => setRenamingSpace(false)}
-                  aria-label="Workspace name"
+                  aria-label={t("externalAgents.spaceMenu.rename")}
                   className="h-6 w-32 rounded-md border border-focus bg-inset px-1.5 text-[12px] text-ink focus:outline-none"
                 />
               </form>
             ) : <span dir="auto" className="max-w-[140px] truncate text-[13px] font-semibold text-ink">{activeSpace.name}</span>}
-            {activeSpace.detached && <span className="rounded bg-raised px-1.5 py-0.5 text-[10px] text-ink-tertiary">detached</span>}
+            {activeSpace.detached && <span className="rounded bg-raised px-1.5 py-0.5 text-[10px] text-ink-tertiary">{t("externalAgents.herdr.detached")}</span>}
             {hasSpaceActions && !renamingSpace && (
               <button
                 type="button" aria-label={t("externalAgents.spaceMenu.more")} title={t("externalAgents.spaceMenu.more")}
@@ -195,12 +195,14 @@ export function HerdrWorkspaceHeader({
           <WorkspaceDocTabPills docs={visibleDocs} activeDocId={activeDocId} onSelectDoc={onSelectDoc} onCloseDoc={onCloseDoc} />
         </div>
 
-        <button
-          type="button" disabled={spawningPane} onClick={onAddTab} title={t("externalAgents.herdr.newTab")} aria-label={t("externalAgents.herdr.newTab")}
-          className="ui-icon-button flex size-7 min-h-0 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors duration-[120ms] hover:bg-raised hover:text-ink active:bg-ink/[0.08] disabled:opacity-50 motion-reduce:transition-none"
-        >
-          {spawningPane ? <LoaderCircle size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Plus size={14} aria-hidden="true" />}
-        </button>
+        {onAddTab && (
+          <button
+            type="button" disabled={spawningPane} onClick={onAddTab} title={t("externalAgents.herdr.newTab")} aria-label={t("externalAgents.herdr.newTab")}
+            className="ui-icon-button flex size-7 min-h-0 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors duration-[120ms] hover:bg-raised hover:text-ink active:bg-ink/[0.08] disabled:opacity-50 motion-reduce:transition-none"
+          >
+            {spawningPane ? <LoaderCircle size={14} aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Plus size={14} aria-hidden="true" />}
+          </button>
+        )}
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
@@ -262,7 +264,7 @@ export function HerdrWorkspaceHeader({
           {onRevealSpace && (
             <button type="button" role="menuitem" onClick={() => { setSpaceMenu(null); void onRevealSpace(activeSpace); }} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
               <FolderOpen size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-              <span>在文件资源管理器中打开</span>
+              <span>{t("externalAgents.spaceMenu.reveal")}</span>
             </button>
           )}
           {onDeleteSpace && (

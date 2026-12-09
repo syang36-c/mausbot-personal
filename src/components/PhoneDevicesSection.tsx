@@ -381,7 +381,8 @@ export function ReachSection({ c, state, simple, moreWaysAsked, managedBy, onPai
     <SettingsGroup label={t("phone.reach.title")} block="reach">
       <SettingsRows>
         <RouteRow c={c} state={state} route="wifi" blocked={managedBy} />
-        <RouteRow c={c} state={state} route="relay" blocked={managedBy} onSignIn={() => onPair("sign-in")} />
+        {/* No control plane here (OMB_CONTROL_PLANE_URL unset): the relay can't be turned on, as the add-a-phone steps know. */}
+        {(c.account?.available !== false || state.routes?.relay?.on) && <RouteRow c={c} state={state} route="relay" blocked={managedBy} onSignIn={() => onPair("sign-in")} />}
         <SettingRow title={t("remote.keepAwake")} subtitle={t("phone.reach.awakeLine")} inert={!anyRoute ? t("remote.keepAwakeNeedsRoute") : undefined}>
           <Switch checked={state.keepAwake} aria-label={t("remote.keepAwakeAria")} disabled={c.busy || !anyRoute}
             onClick={() => void c.act((companion) => companion.keepAwake(!state.keepAwake))} />

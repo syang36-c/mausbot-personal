@@ -3,7 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Message } from "@/state/store";
 
-const fixture = vi.hoisted(() => ({ admin: true as boolean | null, dispatch: vi.fn() }));
+const fixture = vi.hoisted(() => ({ admin: true as boolean | null, dispatch: vi.fn(), submitting: null as string | null, setSubmitting: vi.fn() }));
+// The actions are called as a plain function here, outside React: its one piece of state is the request being answered.
+vi.mock("react", async (original) => {
+  const react = await original<typeof import("react")>();
+  return { ...react, useState: (initial: unknown) => [fixture.submitting ?? initial, fixture.setSubmitting] };
+});
 vi.mock("@/state/store", async (original) => ({
   ...await original<typeof import("@/state/store")>(),
   useStore: () => ({ dispatch: fixture.dispatch }),
@@ -33,7 +38,7 @@ function view(extra: Partial<NonNullable<Message["card"]>> = {}) {
   return { html: renderToStaticMarkup(tree), buttons: nodes(tree).filter((node) => node.type === "button") };
 }
 
-beforeEach(() => { fixture.admin = true; fixture.dispatch.mockReset(); });
+beforeEach(() => { fixture.admin = true; fixture.dispatch.mockReset(); fixture.submitting = null; fixture.setSubmitting.mockReset(); });
 
 describe("remembering exact command approvals", () => {
   it("shows the complete command being remembered even when the provider summary was truncated", () => {
@@ -68,6 +73,18 @@ describe("remembering exact command approvals", () => {
       type: "decideRequest", threadId: "thread-1", requestId: "request-1", behavior: "allow", rememberCommand: true,
       alwaysAllow: undefined, always: undefined,
     }));
+  });
+
+  it("turns every answer off while one is on its way, and back on when it failed", () => {
+    view().buttons.find((button) => button.props.children === "Allow once")!.props.onClick!();
+    expect(fixture.setSubmitting).toHaveBeenCalledWith("request-1");
+    fixture.submitting = "request-1";
+    const sending = view().buttons as Array<ReactElement<{ disabled?: boolean }>>;
+    expect(sending.length).toBeGreaterThan(1);
+    expect(sending.every((button) => button.props.disabled === true)).toBe(true);
+    const { onError } = fixture.dispatch.mock.calls[0]![0] as { onError: () => void };
+    onError();
+    expect(fixture.setSubmitting).toHaveBeenLastCalledWith(null);
   });
 
   it("keeps Allow once and Deny from saving a grant", () => {

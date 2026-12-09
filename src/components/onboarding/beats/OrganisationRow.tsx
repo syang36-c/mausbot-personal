@@ -3,7 +3,8 @@ import { Building2, Check } from "lucide-react";
 import type { ManagedDesktopBridge, ManagedDesktopState } from "../../../../electron/managed-desktop.mjs";
 import { productName } from "@/lib/brand";
 import { t } from "@/lib/i18n";
-import { companyModelCount, DEFAULT_ADMIN_ORIGIN } from "@/lib/onboarding";
+import { companyModelCount } from "@/lib/onboarding";
+import { ipcErrorText } from "@/lib/cloud-send";
 import { staggerIndex } from "./shared";
 
 const linkClass = "w-fit text-[12px] text-ink-secondary underline-offset-2 transition-colors hover:text-ink hover:underline";
@@ -19,7 +20,7 @@ export function OrganisationRow({
 }) {
   const [connection, setConnection] = useState<ManagedDesktopState | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const pending = useRef(false);
   const generation = useRef(0);
   const revision = useRef(0);
@@ -32,7 +33,7 @@ export function OrganisationRow({
     const arrived = changed && next.status === "connected" && status.current !== undefined;
     status.current = next.status;
     setConnection(next);
-    if (changed) setFailed(false);
+    if (changed) setFailure(null);
     if (arrived) connected.current?.();
   };
 
@@ -62,15 +63,15 @@ export function OrganisationRow({
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
-    setFailed(false);
+    setFailure(null);
     const current = generation.current;
     const startedRevision = revision.current;
     try {
       const next = await action();
       if (generation.current === current && revision.current === startedRevision) accept(next);
-    } catch {
-      // IPC errors can carry internal detail; show product copy only.
-      if (generation.current === current && revision.current === startedRevision) setFailed(true);
+    } catch (cause) {
+      // Main's refusals are written for the person (an address it won't use, a keychain to unlock): say which.
+      if (generation.current === current && revision.current === startedRevision) setFailure(ipcErrorText(cause) ?? t("organization.actionFailed"));
     } finally {
       pending.current = false;
       if (generation.current === current) setBusy(false);
@@ -90,19 +91,16 @@ export function OrganisationRow({
           <span className="font-medium text-ink">{t("onboarding.org.title", { app: productName() })}</span>{" "}
           {t("onboarding.org.body")}
         </p>
-        <button type="button" onClick={onOpenSettings} className={linkClass}>
-          {t("onboarding.org.otherAddress")}
-        </button>
       </>
     );
+    // No default Admin in this build: signing in starts from the organization's own address, which Settings asks for.
     action = (
       <button
         type="button"
-        disabled={busy}
-        onClick={() => void perform(() => bridge.begin({ portalOrigin: DEFAULT_ADMIN_ORIGIN }))}
+        onClick={onOpenSettings}
         className="shrink-0 rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-white transition-[filter] hover:brightness-110 disabled:opacity-50"
       >
-        {busy ? t("organization.working") : t("onboarding.org.signIn")}
+        {t("onboarding.org.signIn")}
       </button>
     );
   } else if (connection.status === "connecting") {
@@ -161,7 +159,7 @@ export function OrganisationRow({
         {connection.message && (
           <p role="status" className="text-[12px] text-ink-secondary">{connection.message}</p>
         )}
-        {failed && <p role="alert" className="text-[12px] text-danger">{t("organization.actionFailed")}</p>}
+        {failure && <p role="alert" className="text-[12px] text-danger">{failure}</p>}
       </div>
       {action}
     </div>

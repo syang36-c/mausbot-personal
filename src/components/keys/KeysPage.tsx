@@ -1,6 +1,6 @@
 import { SettingsFoldRow, SettingsRows } from "../SettingsPrimitives";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Search } from "lucide-react";
+import { ChevronRight, Search, TriangleAlert } from "lucide-react";
 import { type ConfigStatus } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { scrollParent, scrollWithin } from "@/lib/scroll-within";
@@ -165,6 +165,13 @@ export function KeysPage({ bare = false, exclude = [] }: { bare?: boolean; exclu
     return own.length > 0 ? [{ id: section.id, rows: own }] : [];
   });
 
+  // Names in .env this app doesn't read (ANTHROPIC_API_KEY for OMB_ANTHROPIC_API_KEY): the server only logged them at boot.
+  const ignored = state.config?.envIgnored?.length ? (
+    <p data-keys-env-ignored="" role="status" className="flex gap-1.5 px-1 pb-2 text-[12px] leading-4 text-warning">
+      <TriangleAlert size={13} aria-hidden="true" className="mt-px shrink-0" />
+      <span>{t("keys.envIgnored", { names: state.config.envIgnored.join(", ") })}</span>
+    </p>
+  ) : null;
   const toggle = (id: KeySectionId) => setOpen((current) => {
     const next = new Set(current);
     if (next.has(id)) next.delete(id);
@@ -174,6 +181,7 @@ export function KeysPage({ bare = false, exclude = [] }: { bare?: boolean; exclu
   if (bare) {
     return (
       <div ref={pageRef} data-keys-page="">
+        {ignored}
         {/* The key rows inside lead with their provider's mark, so every row of this card keeps the 32 px slot column
             (empty on the fold rows), and the card has one text edge and one divider inset (§6.5). */}
         <SettingsRows icons>
@@ -199,6 +207,7 @@ export function KeysPage({ bare = false, exclude = [] }: { bare?: boolean; exclu
   return (
     <div ref={pageRef} data-keys-page className="flex flex-col gap-4">
       <p className="text-[13px] leading-[18px] text-ink-secondary">{t("settings.connections.subtitle")}</p>
+      {ignored}
       <div className="flex h-8 items-center gap-2 rounded-lg bg-ink/[0.05] px-[9px] focus-within:ring-2 focus-within:ring-focus/60">
         <Search size={15} aria-hidden="true" className="shrink-0 text-ink-secondary" />
         <input

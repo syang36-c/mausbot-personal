@@ -4059,7 +4059,6 @@
   "imageGen.higgsfield.notConnected": "Non connecté, ou la connexion a expiré",
   "imageGen.higgsfield.help": "{app} crée des images avec le compte Higgsfield auquel vous vous connectez sous Plugins. Chaque image consomme des crédits de ce compte.",
   "imageGen.higgsfield.open": "Ouvrir Plugins",
-  "inbox.settled.title": "Terminé",
   "inbox.settled.read": "Lu",
   "sidebar.threads.hidden": "Fil masqué",
   "sidebar.threads.hide": "Masquer {title}",

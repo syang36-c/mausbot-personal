@@ -632,7 +632,7 @@ export function PluginsPanel() {
             >
               {connectedHosted.length > 0
                 ? t("hostedMcp.otherAppsSetup", { services: new Intl.ListFormat(activeLocale(), { style: "long", type: "conjunction" }).format(connectedHosted.map((app) => app.label)) })
-                : t(setupNotice.key, { name: "COMPOSIO_API_KEY", file: "~/.openmausbot/.env" })}{" "}
+                : t(setupNotice.key, { name: "COMPOSIO_API_KEY", file: window.ogb?.platform === "win32" ? "%USERPROFILE%\\.openmausbot\\.env" : "~/.openmausbot/.env" })}{" "}
               <button
                 className={cn(
                   "font-medium underline underline-offset-2",
@@ -652,7 +652,7 @@ export function PluginsPanel() {
                 className="underline underline-offset-2 hover:text-ink"
                 onClick={() => {
                   close();
-                  dispatch({ type: "toggleAppSettings", open: true });
+                  dispatch(openKeySettings("composio"));
                 }}
               >
                 {t("connectors.updateKey")}

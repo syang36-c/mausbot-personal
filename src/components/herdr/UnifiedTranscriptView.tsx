@@ -534,7 +534,8 @@ export function UnifiedTranscriptView({
     if (agent.canSend) {
       stickToBottomRef.current = true;
       setShowJumpToLatest(false);
-      await onSendMessage(opt.action.text, { force: true });
+      // A failed send is shown through `error` by the caller.
+      await Promise.resolve(onSendMessage(opt.action.text, { force: true })).catch(() => {});
     }
   };
 
@@ -544,16 +545,19 @@ export function UnifiedTranscriptView({
     const combined = [trimmed, ...attachmentNames.map((n) => `[${n}]`)].filter(Boolean).join("\n");
     if (!combined || busyAction || !agent.canSend) return;
 
-    const filesSnapshot = attachedFiles;
+    stickToBottomRef.current = true;
+    setShowJumpToLatest(false);
+    try {
+      await onSendMessage(combined, {
+        force: agent.attention === "blocked" || agent.attention === "working",
+        ...(attachedFiles.length > 0 ? { attachments: attachedFiles } : {}),
+      });
+    } catch {
+      return; // the draft stays to send again; the caller shows the error through `error`
+    }
     setDraft("");
     setAttachedFiles([]);
     if (textareaRef.current) textareaRef.current.style.height = "auto";
-    stickToBottomRef.current = true;
-    setShowJumpToLatest(false);
-    await onSendMessage(combined, {
-      force: agent.attention === "blocked" || agent.attention === "working",
-      ...(filesSnapshot.length > 0 ? { attachments: filesSnapshot } : {}),
-    });
   };
 
   const handleFormSubmit = (e: FormEvent) => { e.preventDefault(); void submitDraft(); };

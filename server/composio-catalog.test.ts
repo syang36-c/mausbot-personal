@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CATALOG_FILE, catalogWalksSettled, forgetCatalogs, onCatalogChange, rememberCatalogIn } from "./composio-catalog.ts";
+import { CATALOG_FILE, catalogWalksSettled, forgetCatalogs, onCatalogChange, rememberCatalogIn, shortBlurb } from "./composio-catalog.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 import { listToolkits, setManagedBrokerAccess } from "./composio.ts";
 import { startFakeCatalogService, waitedOnService, type FakeCatalogService } from "./testing/fake-catalog-service.ts";
@@ -298,5 +298,14 @@ describe("a walk that fails or comes up short", () => {
     } finally {
       await removeTempDir(dataDir);
     }
+  });
+});
+
+describe("a card's blurb", () => {
+  it("keeps a short one, and cuts a long one at a word with an ellipsis", () => {
+    expect(shortBlurb("Read and send  email\n")).toBe("Read and send email");
+    const long = "Composio enables AI Agents and LLMs to authenticate and integrate with various tools via function calling";
+    expect(shortBlurb(long)).toBe("Composio enables AI Agents and LLMs to authenticate and integrate with various tools via…");
+    expect(shortBlurb("x".repeat(120))).toBe(`${"x".repeat(89)}…`);
   });
 });

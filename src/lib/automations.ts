@@ -35,6 +35,8 @@ export interface Automation {
   checkTroubleCode?: string;
   /** Its runs read and draft only. */
   readsAndDrafts?: boolean;
+  /** Its runs' answers become Your brief's rows. */
+  feedsBrief?: boolean;
   /** Its newest runs in a row whose cloud desktop did not start, while its scheduled runs are spaced out for it. */
   noStartStreak?: number;
 }
@@ -51,7 +53,7 @@ export function automationsFrom(sources: { routines: readonly Routine[]; webhook
       kind: "schedule", id: routine.id, name: routine.name, botId: routine.botId, instructions: routine.prompt, enabled: routine.enabled,
       schedule: routine.schedule, nextRunAt: routine.enabled ? routine.nextRunAt : null, runs: runsOf(routine.id),
       ...(routine.checkedAt !== undefined ? { checkedAt: routine.checkedAt } : {}), ...(routine.checkTrouble ? { checkTrouble: routine.checkTrouble, ...(routine.checkTroubleCode ? { checkTroubleCode: routine.checkTroubleCode } : {}) } : {}),
-      ...(routine.access === "read-and-draft" ? { readsAndDrafts: true } : {}), ...(routine.noStartStreak ? { noStartStreak: routine.noStartStreak } : {}),
+      ...(routine.access === "read-and-draft" ? { readsAndDrafts: true } : {}), ...(routine.deliver === "brief" ? { feedsBrief: true } : {}), ...(routine.noStartStreak ? { noStartStreak: routine.noStartStreak } : {}),
     })),
     ...sources.webhooks.map((webhook): Automation => ({
       kind: "webhook", id: webhook.id, name: webhook.name, botId: webhook.botId, instructions: webhook.prompt, enabled: webhook.enabled,
@@ -185,7 +187,7 @@ const keepsCase = (word: string) => /\p{Lu}/u.test(word.slice(1));
 const TECHNICAL_TAIL = /\s+(?:in|from|of|inside)\s+(?:the\s+)?(?:(?:incoming|webhook|trigger|app)\s+)?(?:event(?:'s)?(?:\s+(?:data|payload|body))?|payload|webhook(?:\s+(?:data|body|payload|call))?|trigger(?:\s+(?:data|payload))?)$/i;
 
 export function doesPhrase(instructions: string, english = activeLocale().startsWith("en")): string {
-  let clause = instructions.replace(/^\s*please\s+/i, "").split(/[.:;!?\n]|\s[—–-]\s/)[0]?.trim().replace(TECHNICAL_TAIL, "") ?? "";
+  let clause = instructions.replace(/^\s*please\s+/i, "").split(/[.:;!?\n。：；！？]|\s[—–-]\s/)[0]?.trim().replace(TECHNICAL_TAIL, "") ?? "";
   if (!clause) return t("automations.does.default");
   if (english) {
     clause = clause.replace(/\bme\b/gi, "you").replace(/\bmy\b/gi, "your").replace(/\bmine\b/gi, "yours").replace(/\bI\b/g, "you");
@@ -218,14 +220,22 @@ export function sourcePhrase(name: string): string {
 }
 
 /** "Every weekday at 9 AM, Scout sends you a summary of your inbox"; "When your sales form sends something, Scout drafts…". */
-export function automationSentence(automation: Pick<Automation, "kind" | "name" | "instructions" | "schedule" | "appTrigger">, botName: string): string {
+export function automationSentence(automation: Pick<Automation, "kind" | "name" | "instructions" | "schedule" | "appTrigger" | "feedsBrief">, botName: string): string {
   const does = doesPhrase(automation.instructions);
-  if (automation.kind === "app" && automation.appTrigger) return t("automations.sentence.appEvent", { when: appWhen(automation.appTrigger), bot: botName, does });
-  if (automation.kind === "schedule" && automation.schedule) {
-    return t("automations.sentence.schedule", { when: plainWhen(automation.schedule), bot: botName, does });
-  }
-  return t("automations.sentence.app", { source: sourcePhrase(automation.name), bot: botName, does });
+  const sentence = automation.kind === "app" && automation.appTrigger ? t("automations.sentence.appEvent", { when: appWhen(automation.appTrigger), bot: botName, does })
+    : automation.kind === "schedule" && automation.schedule ? t("automations.sentence.schedule", { when: plainWhen(automation.schedule), bot: botName, does })
+    : t("automations.sentence.app", { source: sourcePhrase(automation.name), bot: botName, does });
+  return spacedSeam(sentence, botName, does) + briefTail(automation);
 }
+
+/** Chinese puts "{bot}{does}" side by side: a Latin letter or digit on either side of that seam gets a space
+ * ("MausBot keeps…", "MausBot 整理…"), as between two Han characters it gets none. */
+function spacedSeam(sentence: string, bot: string, does: string): string {
+  const latin = /[A-Za-z0-9]/;
+  return latin.test(bot.slice(-1)) || latin.test(does.charAt(0)) ? sentence.replace(bot + does, () => `${bot} ${does}`) : sentence;
+}
+
+const briefTail = (automation: Pick<Automation, "feedsBrief">) => (automation.feedsBrief ? ` · ${t("automations.toBrief")}` : "");
 
 // ---- Status: Working / Paused / Needs you ----
 
@@ -409,6 +419,6 @@ export function lastReceived(webhook: Pick<WebhookTrigger, "id" | "verificationS
 /** Under an automation's name: when it runs and which bot runs it, or its whole sentence when it waits on an app. */
 export function automationSubtitle(automation: Automation, botName: string): string {
   return automation.kind === "schedule" && automation.schedule
-    ? `${plainWhen(automation.schedule)} · ${botName}`
+    ? `${plainWhen(automation.schedule)} · ${botName}${briefTail(automation)}`
     : automationSentence(automation, botName);
 }

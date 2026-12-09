@@ -89,17 +89,22 @@ export const InboxPanel = memo(function InboxPanel() {
   const faces = useStoreSelector((state) => botFaces(state.bots), sameJson);
   const pinnedRows = useStoreSelector((state) => pinnedThreadRows(state.bots, state.groups, state.pendingQueued), sameJson);
   const pinnedThreads = useMemo(() => new Set(pinnedRows.map((row) => row.task.threadId)), [pinnedRows]);
+  // The search finds conversations too, by title and by bot or room.
+  const threadFilter = useMemo(() => ({ ...filter, text: query }), [filter, query]);
+  const shownPinned = pinnedRows.filter((row) => matchesThreadFilter(row, { text: query }));
   // The filter picks from every finished conversation before the list keeps its newest ten.
   const threads = useStoreSelector((state) => {
     const entries = inboxAttentionEntries(state, view);
     const active = entries.filter((entry) => !pinnedThreads.has(entry.task.threadId));
     const finished = finishedThreads(state.bots, state.groups, state.pendingQueued, Infinity, readNewsThreads(view), pinnedThreads);
-    const finishedRows = finished.filter((row) => matchesThreadFilter(row, filter)).slice(0, FINISHED_LIMIT);
+    const finishedRows = finished.filter((row) => matchesThreadFilter(row, threadFilter)).slice(0, FINISHED_LIMIT);
     return {
       owners: threadOwners([...active, ...finished], filter.owner), finishedRows,
-      any: finishedRows.length > 0 || active.some((entry) => matchesThreadFilter(entry, filter)),
+      any: finishedRows.length > 0 || active.some((entry) => matchesThreadFilter(entry, threadFilter)),
+      exist: active.length > 0 || finished.length > 0,
     };
   }, sameJson);
+  const anyThreads = pinnedRows.length > 0 || threads.exist;
   const team = useTeamPeople();
   const fixes = inboxFixes(team?.needsYou, view).length;
   const count = forYouCount(view) + fixes;
@@ -135,16 +140,18 @@ export const InboxPanel = memo(function InboxPanel() {
           <>
             <div className="min-h-0 flex-1 overflow-y-auto">
               {/* The conversations each bot and room pinned, at the top of the list. */}
-              {!query.trim() && <PinnedThreads rows={pinnedRows} faces={faces} now={now} current={openThread} onOpen={jump} onUnpin={(row) => dispatch(attentionUnpinAction(row))} />}
-              {listed.length > 0 && <label className="mx-[13px] my-2.5 flex h-8 items-center gap-2 rounded-lg bg-ink/[0.045] px-2.5 ring-[0.5px] ring-ink/[0.12] focus-within:ring-ink/30">
+              <PinnedThreads rows={shownPinned} faces={faces} now={now} current={openThread} onOpen={jump} onUnpin={(row) => dispatch(attentionUnpinAction(row))} />
+              {(listed.length > 0 || anyThreads) && <label className="mx-[13px] my-2.5 flex h-8 items-center gap-2 rounded-lg bg-ink/[0.045] px-2.5 ring-[0.5px] ring-ink/[0.12] focus-within:ring-ink/30">
                 <Search size={14} aria-hidden="true" className="shrink-0 text-ink-tertiary" />
                 <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("inbox.search")} aria-label={t("inbox.search")}
                   className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-tertiary [&::-webkit-search-cancel-button]:hidden" />
               </label>}
               <div data-inbox-list className="px-1.5 pb-1.5">
                 {rows.length === 0
-                  ? query.trim() && listed.length
-                    ? <p className="px-4 py-8 text-center text-[13px] text-ink-secondary">{t("inbox.noMatch")}</p>
+                  ? query.trim()
+                    ? !shownPinned.length && !threads.any && <p className="px-4 py-8 text-center text-[13px] text-ink-secondary">{t("inbox.noMatch")}</p>
+                    // With conversations listed below, an empty inbox is one quiet line, not the whole empty state.
+                    : anyThreads ? <p data-inbox-empty="compact" className="px-3 py-2 text-[13px] text-ink-tertiary">{t("inbox.emptyCompact")}</p>
                     : (
                       <div data-inbox-empty className="mx-auto flex max-w-[16rem] flex-col items-center px-4 py-10 text-center">
                         <Inbox size={22} aria-hidden="true" className="text-ink-tertiary" />
@@ -154,22 +161,22 @@ export const InboxPanel = memo(function InboxPanel() {
                     )
                   : <InboxGroups groups={groups} now={now} current={held} onOpen={open} onAction={act} moreForYou={fixes > 0} />}
               </div>
-              {!query.trim() && threads.owners.length > 0 && <ThreadFilterBar owners={threads.owners} filter={filter} onChange={setFilter} />}
-              {!query.trim() && threadFilterOn(filter) && !threads.any && (
+              {threads.owners.length > 0 && <ThreadFilterBar owners={threads.owners} filter={filter} onChange={setFilter} />}
+              {threadFilterOn(filter) && !threads.any && (
                 <div data-inbox-filter-empty className="flex flex-col items-center gap-1 px-4 py-6 text-center">
                   <p className="text-[13px] text-ink-secondary">{t("inbox.filter.noMatch")}</p>
                   <button type="button" onClick={() => setFilter({})} className="text-[12px] text-accent hover:underline">{t("inbox.filter.clear")}</button>
                 </div>
               )}
-              {!query.trim() && <InboxActive view={view} current={openThread} exclude={pinnedThreads} faces={faces} filter={filter} />}
+              <InboxActive view={view} current={openThread} exclude={pinnedThreads} faces={faces} filter={threadFilter} />
               {/* The finished, already-read conversations. */}
-              {!query.trim() && <FinishedThreads rows={threads.finishedRows} faces={faces} now={now} current={openThread} onOpen={jump} />}
+              <FinishedThreads rows={threads.finishedRows} faces={faces} now={now} current={openThread} onOpen={jump} />
               {done.length > 0 && (
                 <section data-inbox-done className="px-1.5 pb-1.5">
                   <button type="button" data-inbox-done-toggle aria-expanded={showDone} onClick={() => setShowDone(!showDone)}
                     className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-[12px] text-ink-tertiary hover:bg-raised/70 hover:text-ink-secondary">
                     <Check size={13} aria-hidden="true" className="shrink-0" />
-                    <span className="font-medium">{t("common.done")}</span>
+                    <span className="font-medium">{t("inbox.handled")}</span>
                     <span className="tabular-nums">{done.length}</span>
                   </button>
                   {showDone && done.map((row) => <InboxRowItem key={row.id} row={row} now={now} onOpen={open} onAction={act} />)}

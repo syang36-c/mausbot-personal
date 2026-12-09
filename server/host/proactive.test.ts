@@ -7,6 +7,7 @@ import type { ConnectorScopes } from "../../shared/connector-scopes.ts";
 import type { AppConfig } from "../config.ts";
 import { RoutineManager } from "../routines.ts";
 import { Store } from "../store.ts";
+import { watchAsMade } from "./default-watch.ts";
 import { createProactive, WATCH_NAME } from "./proactive.ts";
 
 const dirs: string[] = [];
@@ -17,7 +18,7 @@ afterEach(() => {
 
 type Services = Record<string, { connected: boolean; accounts?: Array<{ id: string; status: string }> }>;
 
-function setup(options: { team?: boolean; driver?: string; configured?: () => boolean; cloud?: boolean; services?: Services; connectedServices?: () => Promise<Services> } = {}) {
+function setup(options: { language?: string; team?: boolean; driver?: string; configured?: () => boolean; cloud?: boolean; services?: Services; connectedServices?: () => Promise<Services> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "omb-proactive-"));
   dirs.push(dir);
   const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }));
@@ -33,7 +34,7 @@ function setup(options: { team?: boolean; driver?: string; configured?: () => bo
   };
   let routines: RoutineManager | null = null;
   const make = () => createProactive({
-    store, cfg: {} as AppConfig, dataDir: dir, team: options.team ?? false, routines: () => routines,
+    store, cfg: { language: options.language } as AppConfig, dataDir: dir, team: options.team ?? false, routines: () => routines,
     composio: { configured: options.configured ?? (() => true), connectedServices: options.connectedServices ?? (async () => options.services ?? { gmail: { connected: true }, googlecalendar: { connected: true } }), relayMcp: relay },
     registry: { get: () => ({ driverKind: options.driver ?? "claudeAgent", adapter: {} as never }) },
     mainThread: (botId) => store.bot(botId)?.threadId, threadBusy: () => false, notify: () => {}, engineName: () => "Claude", needsYou: () => [],
@@ -54,6 +55,14 @@ describe("the Chief's default watch", () => {
     s.routines().remove(watch.id);
     expect(s.make().ensureWatch()).toBeNull();
     expect(s.routines().listRoutines()).toEqual([]);
+  });
+
+  it("is named and worded in the language set in Settings, and still counts as made as it was", () => {
+    const watch = setup({ language: "zh-CN" }).proactive.ensureWatch()!;
+    expect(watch.name).toBe("留意我的一天");
+    expect(watch.prompt.split("\n")[0]).toBe("留意今天的日程和邮件。");
+    expect(watchAsMade(watch)).toBe(true);
+    expect(watchAsMade({ ...watch, prompt: `${watch.prompt}\n- 也看看 Slack。` })).toBe(false);
   });
 
   it("waits for connected apps: none on an install that cannot reach them, and made within a minute once it can", () => {

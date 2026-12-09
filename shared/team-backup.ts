@@ -92,7 +92,7 @@ const schedule = z.discriminatedUnion("type", [
 const memoryText = z.string().max(2_000_000);
 const memory = z.object({
   file: memoryText,
-  topics: z.array(z.object({ name: z.string().regex(/^[\w][\w .-]{0,199}\.md$/), text: memoryText })).max(1_000),
+  topics: z.array(z.object({ name: z.string().regex(/^[\p{L}\p{N}_][\p{L}\p{N}_ .-]{0,199}\.md$/u), text: memoryText })).max(1_000),
   logs: z.array(z.object({ name: z.string().regex(/^\d{4}-\d{2}-\d{2}\.md$/), text: memoryText })).max(10_000),
 });
 

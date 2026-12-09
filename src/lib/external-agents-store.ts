@@ -239,6 +239,21 @@ export function filterWorkspaceSidebarAgents(
 }
 
 /** Spaces and projects are apart: a terminal in a space is the space's, and every other conversation is a project's. */
+/** Whether the projects or spaces tab has something for a sidebar search; `q` is already lower case. */
+export function hasExternalSearchMatch(agents: readonly ExternalAgentRecord[], spaces: readonly HerdrSpace[], q: string): boolean {
+  return agents.some((a) => a.attention !== "finished" && `${a.title} ${a.cwd ?? ""} ${a.workspace ?? ""} ${a.program}`.toLowerCase().includes(q))
+    || spaces.some((s) => `${s.name} ${s.cwd}`.toLowerCase().includes(q));
+}
+
+/** What the projects tab lists: this computer's terminals in no space, and each desktop app's conversations once it is
+ * connected here. */
+export function isProjectTabAgent(agent: ExternalAgentRecord, spaces: readonly HerdrSpace[], providers: ExternalDesktopProvidersConfig): boolean {
+  return (agent.source === "herdr" && !isInWorkspaceSpace(agent, spaces))
+    || (agent.source === "agy-desktop" && providers.agyDesktop)
+    || (agent.source === "codex-standalone" && providers.codexDesktop)
+    || (agent.source === "claude-standalone" && providers.claudeDesktop);
+}
+
 export function isInWorkspaceSpace(agent: ExternalAgentRecord, spaces: readonly HerdrSpace[]): boolean {
   return agent.source === "herdr" && Boolean(resolveSpaceForAgent(agent, spaces));
 }
@@ -258,35 +273,6 @@ export function groupWorkspaceAgentsByStatus(
     }
   }
   return { working, idle };
-}
-
-export interface DiscoveredProjectLocation {
-  key: string;
-  name: string;
-  cwd: string;
-  machine: string;
-}
-
-export function discoverKnownProjects(
-  spaces: readonly HerdrSpace[],
-  agents: readonly ExternalAgentRecord[],
-): DiscoveredProjectLocation[] {
-  const map = new Map<string, DiscoveredProjectLocation>();
-  const add = (machineRaw: string | undefined, cwdRaw: string | undefined, explicitName?: string) => {
-    const cwd = String(cwdRaw ?? "").trim().replace(/[\\/]+$/, "");
-    if (!cwd || cwd === "~" || /^\/home\/[^/]+$/.test(cwd) || /^[A-Za-z]:\\Users\\[^\\]+$/i.test(cwd) || /^\/mnt\/[a-z]\/Users\/[^/]+$/i.test(cwd)) {
-      return;
-    }
-    const machine = normalizeWorkspaceMachineBucket(machineRaw);
-    const key = `${machine}:${cwd}`;
-    if (map.has(key)) return;
-    const leaf = cwd.split(/[\\/]/).pop() || cwd;
-    const name = explicitName?.trim() && explicitName.trim() !== "~" ? explicitName.trim() : leaf;
-    map.set(key, { key, name, cwd, machine });
-  };
-  for (const sp of spaces) add(sp.machine, sp.cwd, sp.name);
-  for (const ag of agents) add(ag.machine, ag.cwd, projectFolderForAgent(ag) ?? undefined);
-  return [...map.values()];
 }
 
 export interface AggregatedWorkspaceStatus {
@@ -768,8 +754,10 @@ async function fetchDesktopProviders(): Promise<void> {
   return providersInflight;
 }
 
+/** Throws, with the previous choice put back, when the server does not save it. */
 export async function updateExternalDesktopProviders(patch: Partial<ExternalDesktopProvidersConfig>): Promise<ExternalDesktopProvidersConfig> {
-  const optimistic = normalizeProviders({ ...snapshot.providers, ...patch });
+  const previous = snapshot.providers;
+  const optimistic = normalizeProviders({ ...previous, ...patch });
   snapshot = { ...snapshot, providers: optimistic };
   notify();
   try {
@@ -782,8 +770,10 @@ export async function updateExternalDesktopProviders(patch: Partial<ExternalDesk
     notify();
     await fetchSnapshot();
     return saved;
-  } catch {
-    return snapshot.providers;
+  } catch (cause) {
+    snapshot = { ...snapshot, providers: previous };
+    notify();
+    throw cause;
   }
 }
 

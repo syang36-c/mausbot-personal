@@ -4,7 +4,7 @@ import { jevRoomRoutingOn } from "@/lib/group-routing";
 import { useStoreRef } from "@/state/store-ref";
 import { useStoreSelector } from "@/state/store-select";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
-import { t } from "@/lib/i18n";
+import { activeLocale, t } from "@/lib/i18n";
 import { newRoomName, newRoomResponder } from "../../shared/new-room";
 import { BotPickerList } from "./BotPickerList";
 
@@ -34,7 +34,7 @@ export function NewRoomPanel({ onClose }: { onClose: () => void }) {
     store.dispatch({
       type: "createGroup",
       memberIds,
-      name: newRoomName(members.map((bot) => bot.name), current.groups.map((group) => group.name)),
+      name: newRoomName(members.map((bot) => bot.name), current.groups.map((group) => group.name), activeLocale().startsWith("zh") ? "、" : undefined),
       section,
       setup: { bulletin: "", defaultResponder: newRoomResponder(memberIds, jevRoomRoutingOn(current.config)) },
     });

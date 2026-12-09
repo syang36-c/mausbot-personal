@@ -3,7 +3,6 @@ import {
   aggregateAgentsStatus,
   clearExternalAgentTombstonesForTests,
   clearWorkspaceSelection,
-  discoverKnownProjects,
   filterWorkspaceSidebarAgents,
   isInWorkspaceSpace,
   closeAgentAtelier,
@@ -93,44 +92,10 @@ describe("F-Pattern workspace mode, Bots sub-filter, and project dialog store", 
     expect(hasWorkspaceSelection()).toBe(false);
   });
 
-  it("opens and closes project session dialog state and discovers unique project folders", () => {
+  it("opens and closes project session dialog state", () => {
     openNewProjectSessionDialog({ kind: "bot", cwd: "/home/yangshuo/project/StoraGent", machine: "wsl" });
     closeNewProjectSessionDialog();
-
-    const spaces: HerdrSpace[] = [
-      {
-        id: "win32:~",
-        machine: "win32",
-        name: "~",
-        cwd: "~",
-        color: "ansi3",
-        tabs: [],
-      },
-      {
-        id: "wsl/sp1",
-        machine: "wsl",
-        name: "StoraGent",
-        cwd: "/home/yangshuo/project/StoraGent",
-        color: pickHerdrSpaceColor("StoraGent"),
-        tabs: [],
-      },
-    ];
-    const agents = [
-      makeAgent({
-        id: "agy-desktop:1",
-        source: "agy-desktop",
-        cwd: "/home/yangshuo/project/OpenMontage",
-      }),
-      makeAgent({
-        id: "codex-standalone:1",
-        source: "codex-standalone",
-        cwd: "/home/yangshuo/project/StoraGent",
-      }),
-    ];
-
-    const discovered = discoverKnownProjects(spaces, agents);
-    expect(discovered.map((p) => p.name)).toEqual(["StoraGent", "OpenMontage"]);
-    expect(resolveHerdrSpaceHexColor(spaces[1]!.color)).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(resolveHerdrSpaceHexColor(pickHerdrSpaceColor("StoraGent"))).toMatch(/^#[0-9a-f]{6}$/i);
   });
 });
 

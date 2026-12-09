@@ -352,7 +352,7 @@ export function Composer({
   }, [slash, dismissedSlashAt, group, bot, threadCommandAvailable, startedThread, canLearn, state.instances, locale, slashSkills, forkOwnerId]);
   const commandPickerOpen = commandCandidates.length > 0;
 
-  const mention = mentionQueryAt(text, caret); const teammates = useTeammates(); const viewer = useViewerEmail();
+  const mention = mentionQueryAt(text, caret); const teammates = useTeammates(); const viewer = useViewerEmail(); const devsReports = useStoreSelector((s) => Boolean(s.config?.devsReports));
   const candidates = useMemo(() => {
     if (!mention || mention.start === dismissedAt || isPlaceId(bot?.id)) return []; // a My Cloud bot's chat names none of this computer's
     const pool: MentionChoice[] = group
@@ -363,8 +363,9 @@ export function Composer({
       : bots
           .filter((member) => member.id !== bot?.id && !member.hidden && !isPlaceId(member.id) && !hiddenFromSidebar(member, viewer))
           .map((member) => ({ id: member.id, name: member.name, bot: member }));
-    return mentionChoicesForQuery([...pool, ...teammateChoices(teammates.people), DEVS_CHOICE], mention.query);
-  }, [mention, dismissedAt, bots, bot?.id, group, members, teammates, viewer]);
+    // @devs only where a report can actually be sent.
+    return mentionChoicesForQuery([...pool, ...teammateChoices(teammates.people), ...(devsReports ? [DEVS_CHOICE] : [])], mention.query);
+  }, [mention, dismissedAt, bots, bot?.id, group, members, teammates, viewer, devsReports]);
   const mentionEveryoneCount = (members ?? []).filter((member) => !member.hidden).length;
   const mentionPickerOpen = candidates.length > 0;
   const commandMotion = useMenuMotion(commandPickerOpen);
@@ -670,7 +671,7 @@ export function Composer({
             if (result.status === "rejected") {
               dispatch({
                 type: "error",
-                message: result.reason instanceof Error ? result.reason.message : "image upload failed",
+                message: result.reason instanceof Error ? result.reason.message : t("composer.error.imageUploadFailed"),
               });
             }
           }
@@ -941,7 +942,7 @@ export function Composer({
               onPin={pinPlace} />
           )}
           <div data-composer-actions style={composerOrderStyle(composerLayout.order)} className={cn("flex items-center", simpleDock ? "gap-2" : "gap-1", stacked && "ms-auto")}>
-          {(simpleDock ? stoppable : busy && mayStop) && !locked && (
+          {stoppable && !locked && (
           <button
             onClick={() => { tapHaptic(); interruptTurn(); }} data-composer-end="stop"
             aria-label={t("chat.stopTurn")}

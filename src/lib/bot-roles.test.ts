@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { BOT_ROLES, botRole, roleProfilePatch } from "./bot-roles";
+import { setLocale } from "./i18n";
 
 describe("bot roles", () => {
   it("are distinct, short, and each has instructions to start from", () => {
@@ -20,6 +21,15 @@ describe("bot roles", () => {
     expect(patch.soul).toContain("brief");
     for (const role of BOT_ROLES) {
       expect(Object.keys(roleProfilePatch(role)).sort()).toEqual(["description", "name", "soul", "title"]);
+    }
+  });
+
+  it("fills the title and description in the reader's language", () => {
+    try {
+      setLocale("zh");
+      expect(roleProfilePatch(botRole("assistant")!)).toMatchObject({ title: "通用助手", description: "回答问题、起草文字，接下你交给它的任何事。" });
+    } finally {
+      setLocale("en");
     }
   });
 });

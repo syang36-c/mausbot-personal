@@ -104,7 +104,7 @@ export const botSkillTemplateSchema = z.object({
 
 export const newBotDefaultsSchema = z.object({
   profile: botDefaultsProfileSchema.default({}),
-  memory: z.record(z.string().regex(/^(?:MEMORY\.md|memory\/[a-zA-Z0-9_-]+\.md)$/),
+  memory: z.record(z.string().regex(/^(?:MEMORY\.md|memory\/[\p{L}\p{N}_][\p{L}\p{N}_ .-]{0,199}\.md)$/u),
     z.string().refine(value => Buffer.byteLength(value, "utf8") <= 262_144, "Memory file exceeds 256 KiB"))
     .refine(value => Object.keys(value).length <= 100, "At most 100 memory files").default({}),
   skills: z.array(botSkillTemplateSchema).max(100).default([]),

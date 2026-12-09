@@ -327,7 +327,7 @@ const appearanceSchema = z.object({
 
 /** Starter notes travel as MEMORY.md plus topic files. Daily logs never do. */
 export function isSeedPath(path: string): boolean {
-  return path === "MEMORY.md" || (path.startsWith("memory/") && /^[\w][\w .-]{0,199}\.md$/.test(path.slice(7)));
+  return path === "MEMORY.md" || (path.startsWith("memory/") && /^[\p{L}\p{N}_][\p{L}\p{N}_ .-]{0,199}\.md$/u.test(path.slice(7)));
 }
 
 const seedSchema = z.object({

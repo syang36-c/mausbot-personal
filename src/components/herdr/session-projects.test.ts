@@ -13,7 +13,7 @@ describe("the projects tab", () => {
       agent("terminal", { cwd: "/home/u/project/OpenMausBot", updatedAt: "2026-12-07T10:00:00Z" }),
       agent("agy-old", { source: "agy-desktop", machine: "win32", program: "agy", projectId: "p-ai", cwd: "C:\\Users\\a\\AI4science", updatedAt: "2026-12-06T10:00:00Z" }),
       agent("agy-new", { source: "agy-desktop", machine: "win32", program: "agy", projectId: "p-ai", cwd: "C:\\Users\\a\\AI4science", updatedAt: "2026-12-07T09:00:00Z" }),
-      agent("codex", { source: "codex-standalone", cwd: "/home/u/project/openmausbot", updatedAt: "2026-12-05T10:00:00Z" }),
+      agent("codex", { source: "codex-standalone", cwd: "/home/u/project/OpenMausBot/", updatedAt: "2026-12-05T10:00:00Z" }),
     ], [{ id: "p-ai", name: "AI4science", cwd: "C:\\Users\\a\\AI4science" }, { id: "p-fate", name: "算命" }, { id: "p-b", name: "Beta" }]);
     expect(projects.map((p) => [p.folderName, p.agents.map((a) => a.id)])).toEqual([
       ["OpenMausBot", ["terminal", "codex"]],
@@ -45,10 +45,24 @@ describe("the projects tab", () => {
     const projects = groupSessionsIntoProjects([
       agent("kept", { cwd: "/home/u/project/OpenMausBot" }),
       agent("removed", { cwd: "/home/u/project/wiki" }),
-    ], [], { added: [{ name: "notes", cwd: "/home/u/notes", machine: "wsl" }, { name: "wiki", cwd: "/home/u/project/wiki", machine: "wsl" }], hidden: ["wiki"] });
+    ], [], { added: [{ name: "notes", cwd: "/home/u/notes", machine: "wsl" }, { name: "wiki", cwd: "/home/u/project/wiki", machine: "wsl" }], hidden: ["wsl:/home/u/project/wiki"] });
     expect(projects.map((p) => [p.folderName, p.cwd, p.agents.map((a) => a.id)])).toEqual([
       ["OpenMausBot", "/home/u/project/OpenMausBot", ["kept"]],
       ["notes", "/home/u/notes", []],
+    ]);
+  });
+
+  it("keeps two folders of the same name apart, and a Windows folder whatever its case", () => {
+    const projects = groupSessionsIntoProjects([
+      agent("work-web", { cwd: "/home/u/work/web", updatedAt: "2026-12-07T03:00:00Z" }),
+      agent("own-web", { cwd: "/home/u/personal/web", updatedAt: "2026-12-07T02:00:00Z" }),
+      agent("win-a", { machine: "win32", cwd: "D:\\Web", updatedAt: "2026-12-07T01:00:00Z" }),
+      agent("win-b", { machine: "win32", cwd: "d:\\web", updatedAt: "2026-12-07T00:00:00Z" }),
+    ], []);
+    expect(projects.map((p) => [p.key, p.agents.map((a) => a.id)])).toEqual([
+      ["wsl:/home/u/work/web", ["work-web"]],
+      ["wsl:/home/u/personal/web", ["own-web"]],
+      ["win32:d:\\web", ["win-a", "win-b"]],
     ]);
   });
 });

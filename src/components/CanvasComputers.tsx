@@ -205,7 +205,8 @@ export function CanvasComputers({ open, createRequest, drop, sections, onClose, 
           <p className="text-ink-secondary">{t("canvasComputers.connectBoatHint")}</p>
           <button className={`${control} mt-2 border border-hairline/50`} onClick={settings}>{t("canvasComputers.connectBoat")}</button>
         </div>}
-        {creating ? <form className="space-y-3 rounded-xl border border-hairline/60 bg-card p-3" onSubmit={(event) => {
+        {/* Without a Boat account nothing can be made: the hint above says how to connect one. */}
+        {inventory?.configured !== false && (creating ? <form className="space-y-3 rounded-xl border border-hairline/60 bg-card p-3" onSubmit={(event) => {
           event.preventDefault();
           const value = submittedName.current ?? name.trim();
           if (!value || !inventory?.configured) return;
@@ -225,7 +226,7 @@ export function CanvasComputers({ open, createRequest, drop, sections, onClose, 
               {busy === "create" && <Loader2 size={13} className="animate-spin" />}{t("canvasComputers.create")}
             </button>
           </div>
-        </form> : <button className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-hairline/60 px-3 py-3 text-[12px] text-ink-secondary hover:bg-control hover:text-ink" disabled={busy !== null} onClick={() => setCreating(true)}><Plus size={14} /> {t("canvasComputers.newCloud")}</button>}
+        </form> : <button className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-hairline/60 px-3 py-3 text-[12px] text-ink-secondary hover:bg-control hover:text-ink" disabled={busy !== null} onClick={() => setCreating(true)}><Plus size={14} /> {t("canvasComputers.newCloud")}</button>)}
         {inventory?.computers.map((computer) => {
           const ready = ["idle", "ready", "running"].includes(computer.state);
           const starting = ["init", "provisioning", "provisioned", "cloning", "starting"].includes(computer.state);

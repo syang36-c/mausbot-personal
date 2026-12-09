@@ -11,19 +11,20 @@ export function newRoomResponder(memberIds: readonly string[], deciderOn: boolea
   return deciderOn && memberIds.length > 1 ? { kind: "auto", fallbackBotId: first } : { kind: "member", botId: first };
 }
 
-function listed(names: readonly string[]): string {
+function listed(names: readonly string[], comma: string): string {
   const shown = names.slice(0, NAMED);
   const rest = names.length - shown.length;
-  if (rest > 0) return `${shown.join(", ")} +${rest}`;
-  return shown.length < 2 ? (shown[0] ?? "") : `${shown.slice(0, -1).join(", ")} & ${shown.at(-1)}`;
+  if (rest > 0) return `${shown.join(comma)} +${rest}`;
+  return shown.length < 2 ? (shown[0] ?? "") : `${shown.slice(0, -1).join(comma)}${comma === ", " ? " & " : comma}${shown.at(-1)}`;
 }
 
-/** A room's name from its bots ("Otto, Juniper & Pepper"), numbered when another room already has it. */
-export function newRoomName(botNames: readonly string[], taken: readonly string[] = []): string {
+/** A room's name from its bots ("Otto, Juniper & Pepper", or "Otto、Juniper、Pepper" with Chinese's "、"), numbered when
+ * another room already has it. */
+export function newRoomName(botNames: readonly string[], taken: readonly string[] = [], comma = ", "): string {
   const names = botNames.map((name) => name.replace(/\s+/g, " ").trim()).filter(Boolean);
-  let base = listed(names);
+  let base = listed(names, comma);
   for (let count = Math.min(names.length, NAMED); base.length > ROOM_NAME_MAX - 4 && count > 1; count -= 1) {
-    base = `${names.slice(0, count - 1).join(", ")} +${names.length - count + 1}`;
+    base = `${names.slice(0, count - 1).join(comma)} +${names.length - count + 1}`;
   }
   base = base.slice(0, ROOM_NAME_MAX - 4).trim();
   const used = new Set(taken);

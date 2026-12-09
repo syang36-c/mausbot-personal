@@ -26,6 +26,15 @@ describe("the inbox's thread filters", () => {
     expect(matchesThreadFilter(room("r"), { owner: { key: "group:r", name: "Room r" } })).toBe(true);
   });
 
+  it("matches the search words against the conversation's title and its owner's name", () => {
+    const task = row("a", { title: "Quarterly report" });
+    expect(matchesThreadFilter(task, { text: "  " })).toBe(true);
+    expect(matchesThreadFilter(task, { text: "quarterly A" })).toBe(true);
+    expect(matchesThreadFilter(task, { text: "report weekly" })).toBe(false);
+    expect(matchesThreadFilter(room("r"), { text: "room r" })).toBe(true);
+    expect(matchesThreadFilter(task, { text: "quarterly", status: "working" })).toBe(false);
+  });
+
   it("lists each owner once by name, and keeps the picked one when it has nothing left", () => {
     expect(threadOwners([row("b"), row("a"), row("b"), room("r")])).toEqual([
       { key: "bot:a", name: "A" }, { key: "bot:b", name: "B" }, { key: "group:r", name: "Room r" },

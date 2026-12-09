@@ -15,6 +15,7 @@ import {
 } from "@/components/herdr/AtelierSceneArt";
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
+import { t } from "@/lib/i18n";
 import {
   clearWorkspaceSelection, compareExternalAgents, filterWorkspaceSidebarAgents, getSidebarWorkspaceMode,
   openNewProjectSessionDialog, projectFolderForAgent, resolveSpaceForAgent, selectWorkspaceSpace,
@@ -70,7 +71,7 @@ export function buildAtelierRoster(
     const busy = Boolean(chiefBot.busy);
     const waitingOnUser = chiefBot.activity === "waiting-on-you";
     deskMembers.push({
-      id: `bot:${chiefBot.id}`, name: chiefBot.name, roleLabel: "小镇主理 · Chief Bot", projectLabel: "全局统筹",
+      id: `bot:${chiefBot.id}`, name: chiefBot.name, roleLabel: t("atelier.chiefRole"), projectLabel: "全局统筹",
       status: waitingOnUser ? "blocked" : busy ? "working" : "idle",
       statusText: waitingOnUser ? "等待你的确认" : busy ? "正在协同调度任务" : "坐镇主理中枢署",
       rig: "bot", botProfile: chiefBot, zone: "desk", nativeBotId: chiefBot.id,
@@ -312,7 +313,7 @@ export function AgentAtelierPage({
             <Building2 size={16} aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h1 className="truncate text-[14px] font-semibold text-ink">Maus工坊 · 智能体小镇</h1>
+            <h1 className="truncate text-[14px] font-semibold text-ink">{t("sidebar.nav.agentAtelier")}</h1>
             <p className="truncate text-[12px] text-ink-secondary tabular-nums">{roster.deskMembers.length} 专注研发 · {roster.loungeMembers.length} 漫步休整</p>
           </div>
         </div>
@@ -463,7 +464,8 @@ export function AgentAtelierPage({
         <aside
           aria-label="小镇实况动态"
           data-testid="atelier-town-feed"
-          className="absolute end-5 bottom-5 z-30 flex w-[312px] max-w-[calc(100%-2.5rem)] flex-col rounded-2xl border border-edge bg-panel/90 shadow-xl backdrop-blur-md"
+          // An open dossier card (440px) and this feed (312px) share the bottom edge: below ~52rem the card takes it.
+          className={cn("absolute end-5 bottom-5 z-30 flex w-[312px] max-w-[calc(100%-2.5rem)] flex-col rounded-2xl border border-edge bg-panel/90 shadow-xl backdrop-blur-md", selectedMember && "max-[52rem]:hidden")}
         >
           <button
             type="button"
