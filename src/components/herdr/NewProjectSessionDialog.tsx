@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Bot as BotIcon, FolderGit2, Sparkles, Terminal, X } from "lucide-react";
+import { Bot as BotIcon, FolderGit2, FolderOpen, Sparkles, Terminal, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
 import { Select } from "@/components/Select";
@@ -18,6 +18,7 @@ import {
   useExternalAgentsStore,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
+import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
 import {
   announceNewBot,
   freeName,
@@ -139,6 +140,14 @@ export function NewProjectSessionDialog({
       cancelled = true;
     };
   }, [activeProject.cwd, activeProject.machine]);
+
+  const handlePickFolder = async () => {
+    const picked = await pickProjectFolder(customMachine);
+    if (!picked) return;
+    setCustomMachine(picked.machine);
+    setCustomCwd(picked.cwd);
+    setSelectedProjectKey("__custom__");
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -385,19 +394,27 @@ export function NewProjectSessionDialog({
             <span className="mb-1 block text-[12px] font-medium text-ink-secondary">
               {t("externalAgents.projectDialog.location")}
             </span>
-            <Select
-              size="sm"
-              className="w-full"
-              value={selectedProjectKey}
-              onChange={(e) => setSelectedProjectKey(e.target.value)}
-            >
-              {knownProjects.map((proj) => (
-                <option key={proj.key} value={proj.key}>
-                  {proj.name} ({proj.machine} · {proj.cwd})
-                </option>
-              ))}
-              <option value="__custom__">{t("externalAgents.projectDialog.customLocation")}</option>
-            </Select>
+            <div className="flex gap-2">
+              <Select
+                size="sm"
+                className="min-w-0 flex-1"
+                value={selectedProjectKey}
+                onChange={(e) => setSelectedProjectKey(e.target.value)}
+              >
+                {knownProjects.map((proj) => (
+                  <option key={proj.key} value={proj.key}>
+                    {proj.name} ({proj.machine} · {proj.cwd})
+                  </option>
+                ))}
+                <option value="__custom__">{t("externalAgents.projectDialog.customLocation")}</option>
+              </Select>
+              {canPickProjectFolder() && (
+                <button type="button" onClick={() => void handlePickFolder()} className="ui-button ui-button-outline h-8 shrink-0 gap-1.5 px-2.5 text-[12px]">
+                  <FolderOpen size={13} aria-hidden="true" />
+                  <span>{t("externalAgents.chooseFolder")}</span>
+                </button>
+              )}
+            </div>
           </label>
 
           {selectedProjectKey === "__custom__" && (

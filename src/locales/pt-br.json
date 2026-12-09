@@ -12753,7 +12753,7 @@
   "externalAgents.doc.fullStage": "Largura total",
   "externalAgents.doc.binary": "Não é possível visualizar um arquivo binário como texto.",
   "externalAgents.statusGroup.working": "Trabalhando",
-  "externalAgents.statusGroup.paused": "Terminais ociosos",
+  "externalAgents.statusGroup.idle": "Ociosos",
   "externalAgents.subFilter.bots": "Bots",
   "externalAgents.subFilter.agy": "Antigravity",
   "externalAgents.subFilter.cli": "Codex · CLI",

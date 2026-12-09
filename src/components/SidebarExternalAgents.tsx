@@ -86,7 +86,7 @@ function WslGridMark({ className }: { className?: string }) {
 /**
  * Herdr Workspace Sidebar (`[工作区]` mode):
  * 1. Top Section: `Spaces` persistent terminal workspaces (`🖥 这台电脑`, `⊞ wsl`, SSH) — rock-solid spatial landmarks (zero layout shift).
- * 2. Bottom Section: Status-grouped `Agents` (`工作中` at top, `暂停中` below).
+ * 2. Bottom Section: Status-grouped `Agents` (`工作中` at top, `空闲` below); plain shells stay in their spaces.
  */
 export function SidebarExternalAgents({
   density,
@@ -107,7 +107,7 @@ export function SidebarExternalAgents({
   const selectedSpaceId = useSelectedWorkspaceSpaceId();
 
   const [spawnPresets, setSpawnPresets] = useState<SpawnDialogPresets | null>(null);
-  const [pausedCollapsed, setPausedCollapsed] = useState(false);
+  const [idleCollapsed, setIdleCollapsed] = useState(false);
   const [closingAgentId, setClosingAgentId] = useState<string | null>(null);
   const [spaceMenu, setSpaceMenu] = useState<{ space: HerdrSpace; x: number; y: number } | null>(null);
   const [renamingSpaceId, setRenamingSpaceId] = useState<string | null>(null);
@@ -642,7 +642,7 @@ export function SidebarExternalAgents({
 
       {!isSearchMode && <div className="mx-2 border-t border-hairline/50" />}
 
-      {/* SECTION 2 (BOTTOM): STATUS-GROUPED AGENTS (工作中 -> 暂停中) */}
+      {/* SECTION 2 (BOTTOM): STATUS-GROUPED AGENTS (工作中 -> 空闲) */}
       <section aria-label={t("externalAgents.herdr.agents")} className="flex flex-col gap-0.5">
         <div className="flex h-6 items-center justify-between px-2.5">
           <span className="text-[11px] font-medium tracking-wide text-ink-tertiary">
@@ -659,13 +659,13 @@ export function SidebarExternalAgents({
           </button>
         </div>
 
-        {statusBuckets.working.length === 0 && statusBuckets.paused.length === 0 && (
+        {statusBuckets.working.length === 0 && statusBuckets.idle.length === 0 && (
           <div className="px-3 py-2 text-[12px] text-ink-tertiary">
             {t("externalAgents.emptyTitle")}
           </div>
         )}
 
-        {(statusBuckets.working.length > 0 || statusBuckets.paused.length > 0) && (
+        {(statusBuckets.working.length > 0 || statusBuckets.idle.length > 0) && (
           <div
             data-workspace-agents-scroll=""
             className="flex max-h-[248px] flex-col gap-0.5 overflow-y-auto pe-0.5 [scrollbar-width:thin]"
@@ -683,16 +683,16 @@ export function SidebarExternalAgents({
               </div>
             )}
 
-            {statusBuckets.paused.length > 0 && (() => {
-              const pausedHasAttention = statusBuckets.paused.some(
+            {statusBuckets.idle.length > 0 && (() => {
+              const idleHasAttention = statusBuckets.idle.some(
                 (a) => Boolean(a.unreadDone) || a.attention === "done" || a.attention === "blocked",
               );
-              const isCollapsed = pausedCollapsed && !pausedHasAttention;
+              const isCollapsed = idleCollapsed && !idleHasAttention;
               return (
                 <div className="mt-0.5 flex flex-col gap-0.5">
                   <button
                     type="button"
-                    onClick={() => setPausedCollapsed((v) => !v)}
+                    onClick={() => setIdleCollapsed((v) => !v)}
                     aria-expanded={!isCollapsed}
                     className="flex h-6 items-center gap-1 rounded-md px-2 text-start text-[12px] font-medium text-ink-secondary transition-colors hover:bg-raised/70 hover:text-ink"
                   >
@@ -701,11 +701,11 @@ export function SidebarExternalAgents({
                       aria-hidden="true"
                       className={cn("shrink-0 text-ink-tertiary transition-transform duration-150", !isCollapsed && "rotate-90")}
                     />
-                    <span className="min-w-0 flex-1 truncate">{t("externalAgents.statusGroup.paused")}</span>
-                    {pausedHasAttention && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />}
-                    <span className="text-[12px] text-ink-tertiary tabular-nums">{statusBuckets.paused.length}</span>
+                    <span className="min-w-0 flex-1 truncate">{t("externalAgents.statusGroup.idle")}</span>
+                    {idleHasAttention && <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />}
+                    <span className="text-[12px] text-ink-tertiary tabular-nums">{statusBuckets.idle.length}</span>
                   </button>
-                  {!isCollapsed && statusBuckets.paused.map(renderAgentRow)}
+                  {!isCollapsed && statusBuckets.idle.map(renderAgentRow)}
                 </div>
               );
             })()}

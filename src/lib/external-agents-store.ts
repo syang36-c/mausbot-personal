@@ -236,20 +236,21 @@ export function filterWorkspaceSidebarAgents(
   });
 }
 
+/** The Agents list: an agent working or waiting on the person, and one idle; a plain shell is a terminal, not an agent. */
 export function groupWorkspaceAgentsByStatus(
   agents: readonly ExternalAgentRecord[],
-): { working: ExternalAgentRecord[]; paused: ExternalAgentRecord[] } {
+): { working: ExternalAgentRecord[]; idle: ExternalAgentRecord[] } {
   const working: ExternalAgentRecord[] = [];
-  const paused: ExternalAgentRecord[] = [];
+  const idle: ExternalAgentRecord[] = [];
   for (const agent of agents) {
-    if (agent.attention === "finished") continue;
+    if (agent.attention === "finished" || agent.program === "shell") continue;
     if (agent.attention === "working" || agent.attention === "blocked") {
       working.push(agent);
     } else {
-      paused.push(agent);
+      idle.push(agent);
     }
   }
-  return { working, paused };
+  return { working, idle };
 }
 
 export interface DiscoveredProjectLocation {

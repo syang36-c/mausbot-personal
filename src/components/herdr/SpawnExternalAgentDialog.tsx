@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Server, X } from "lucide-react";
+import { FolderOpen, Server, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Select } from "@/components/Select";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
@@ -8,6 +8,7 @@ import {
   upsertWorkspaceSpace,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
+import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
 import { api } from "@/state/store";
 import type {
   ExternalAgentMachineInfo,
@@ -126,6 +127,13 @@ export function SpawnExternalAgentDialog({
     } finally {
       setConnectingMachine(false);
     }
+  };
+
+  const handlePickFolder = async () => {
+    const picked = await pickProjectFolder(spawnMachine);
+    if (!picked) return;
+    setSpawnMachine(picked.machine);
+    setSpawnCwd(picked.cwd);
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -353,14 +361,22 @@ export function SpawnExternalAgentDialog({
             <span className="mb-1 block text-[12px] font-medium text-ink-secondary">
               {t("externalAgents.spawn.cwd")}
             </span>
-            <input
-              type="text"
-              dir="auto"
-              value={spawnCwd}
-              onChange={(e) => setSpawnCwd(e.target.value)}
-              placeholder={t("externalAgents.spawn.cwdPlaceholder")}
-              className="ui-field h-9 font-mono text-[12px]"
-            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                dir="auto"
+                value={spawnCwd}
+                onChange={(e) => setSpawnCwd(e.target.value)}
+                placeholder={t("externalAgents.spawn.cwdPlaceholder")}
+                className="ui-field h-9 min-w-0 flex-1 font-mono text-[12px]"
+              />
+              {canPickProjectFolder() && (spawnMachine === "wsl" || spawnMachine === "win32") && (
+                <button type="button" onClick={() => void handlePickFolder()} className="ui-button ui-button-outline h-9 shrink-0 gap-1.5 px-2.5 text-[12px]">
+                  <FolderOpen size={13} aria-hidden="true" />
+                  <span>{t("externalAgents.chooseFolder")}</span>
+                </button>
+              )}
+            </div>
           </label>
 
           <label className="block">

@@ -219,7 +219,8 @@ describe("Status-grouped Agents, 15s closed-ID tombstones, and 4-pass Space reso
 
     const buckets = groupWorkspaceAgentsByStatus(filteredBeforeClose);
     expect(buckets.working.map((a) => a.id)).toEqual(["herdr:wsl:t36", "codex-standalone:live"]);
-    expect(buckets.paused.map((a) => a.id)).toEqual(["herdr:wsl:t2t"]);
+    expect(buckets.idle.map((a) => a.id)).toEqual(["herdr:wsl:t2t"]);
+    expect(groupWorkspaceAgentsByStatus([{ ...t2tIdle, program: "shell" }, { ...t36Working, program: "shell" }])).toEqual({ working: [], idle: [] });
 
     // Close t2tIdle -> tombstone blocks race poll resurrection
     removeExternalAgentOptimistically("herdr:wsl:t2t");

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot as BotIcon, Check, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, Network, Plug, Plus } from "lucide-react";
+import { Bot as BotIcon, Check, ChevronsDownUp, ChevronsUpDown, Folder, FolderOpen, FolderPlus, Network, Plug, Plus, X } from "lucide-react";
 import { AgentBrandIcon, AgentStatusRing } from "@/components/herdr/AgentBrandIcon";
 import { groupSessionsIntoProjects } from "@/components/herdr/ExternalSessionsSideDock";
 import { rowSelectedSurface } from "@/components/SidebarRowMarkers";
@@ -18,6 +18,8 @@ import {
   useSelectedExternalAgentId,
   type SidebarWorkspaceMode,
 } from "@/lib/external-agents-store";
+import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
+import { addSessionProject, folderLeafName, hideSessionProject, useSavedSessionProjects } from "@/lib/session-projects";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -53,6 +55,7 @@ export function SidebarExternalSessions({
   const spaces = spacesOverride ?? storeSnapshot.spaces;
   const providers = providersOverride ?? storeSnapshot.providers;
   const agyProjects = agyProjectsOverride ?? storeSnapshot.agyProjects;
+  const savedProjects = useSavedSessionProjects();
   const selectedAgentId = useSelectedExternalAgentId();
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
@@ -91,13 +94,12 @@ export function SidebarExternalSessions({
     || (agent.source === "codex-standalone" && providers.codexDesktop)
     || (agent.source === "claude-standalone" && providers.claudeDesktop)), [agents, providers]);
   const matching = useMemo(() => !isSearchMode ? shown : shown.filter((agent) => {
-    const folder = resolveSpaceForAgent(agent, spaces)?.name || projectFolderForAgent(agent) || "";
-    return `${agent.title} ${folder} ${agent.cwd ?? ""} ${agent.program}`.toLowerCase().includes(normalizedQuery);
-  }), [isSearchMode, normalizedQuery, shown, spaces]);
+    return `${agent.title} ${projectFolderForAgent(agent) ?? ""} ${agent.cwd ?? ""} ${agent.program}`.toLowerCase().includes(normalizedQuery);
+  }), [isSearchMode, normalizedQuery, shown]);
   const { projects, loose } = useMemo(() => {
-    const grouped = groupSessionsIntoProjects(matching, spaces, providers.agyDesktop ? agyProjects : []);
+    const grouped = groupSessionsIntoProjects(matching, providers.agyDesktop ? agyProjects : [], savedProjects);
     return isSearchMode ? { ...grouped, projects: grouped.projects.filter((p) => p.agents.length > 0) } : grouped;
-  }, [agyProjects, isSearchMode, matching, providers.agyDesktop, spaces]);
+  }, [agyProjects, isSearchMode, matching, providers.agyDesktop, savedProjects]);
 
   if (!visible) return null;
   if (isSearchMode && projects.length === 0 && loose.length === 0) return null;
@@ -163,6 +165,15 @@ export function SidebarExternalSessions({
     } finally {
       setSavingProvider(null);
     }
+  };
+
+  const handleAddProject = async () => {
+    if (!canPickProjectFolder()) {
+      openNewProjectSessionDialog();
+      return;
+    }
+    const picked = await pickProjectFolder("win32");
+    if (picked) addSessionProject({ name: folderLeafName(picked.cwd), cwd: picked.cwd, machine: picked.machine });
   };
 
   const connectedCount = Number(providers.agyDesktop) + Number(providers.codexDesktop) + Number(providers.claudeDesktop);
@@ -260,8 +271,8 @@ export function SidebarExternalSessions({
                 {anyExpanded ? <ChevronsDownUp size={13} aria-hidden="true" /> : <ChevronsUpDown size={13} aria-hidden="true" />}
               </button>
             )}
-            <button type="button" onClick={() => openNewProjectSessionDialog()} title="新建项目会话" aria-label="新建项目会话" className={headerButton}>
-              <Plus size={14} aria-hidden="true" />
+            <button type="button" onClick={() => void handleAddProject()} title="添加项目" aria-label="添加项目" className={headerButton}>
+              <FolderPlus size={14} aria-hidden="true" />
             </button>
           </div>
 
@@ -310,7 +321,7 @@ export function SidebarExternalSessions({
           <div className="px-2.5 pt-1 text-[11px] font-medium tracking-wide text-ink-tertiary">外部会话</div>
         )}
         {projects.length === 0 && !isSearchMode && (
-          <div className="px-3 py-3 text-[13px] text-ink-tertiary">暂无项目：在一个文件夹里开始会话，它就会出现在这里</div>
+          <div className="px-3 py-3 text-[13px] text-ink-tertiary">暂无项目：添加一个文件夹，或在文件夹里开始会话</div>
         )}
         {projects.map((group) => {
           const expanded = isFolderExpanded(group.key);
@@ -321,7 +332,7 @@ export function SidebarExternalSessions({
                   type="button"
                   aria-expanded={expanded}
                   onClick={() => handleToggleFolder(group.key)}
-                  className={cn("flex h-8.5 min-w-0 flex-1 items-center gap-2 rounded-lg ps-2 pe-8 text-start text-ink-secondary transition-colors hover:text-ink", SIMPLE_ROW_FOCUS)}
+                  className={cn("flex h-8.5 min-w-0 flex-1 items-center gap-2 rounded-lg ps-2 pe-15 text-start text-ink-secondary transition-colors hover:text-ink", SIMPLE_ROW_FOCUS)}
                 >
                   {expanded ? <FolderOpen size={16} aria-hidden="true" className="shrink-0" /> : <Folder size={16} aria-hidden="true" className="shrink-0" />}
                   <span dir="auto" className="min-w-0 flex-1 truncate text-[13px] font-normal">{group.folderName}</span>
@@ -337,9 +348,21 @@ export function SidebarExternalSessions({
                   }}
                   title={`在 ${group.folderName} 中新建会话`}
                   aria-label={`在 ${group.folderName} 中新建会话`}
-                  className="absolute end-1 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+                  className="absolute end-7.5 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 touch:opacity-100"
                 >
                   <Plus size={13} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    hideSessionProject(group.key);
+                  }}
+                  title={`从列表移除 ${group.folderName}`}
+                  aria-label={`从列表移除 ${group.folderName}`}
+                  className="absolute end-1 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 transition-opacity hover:bg-card hover:text-ink group-hover/folder:opacity-100 group-focus-within/folder:opacity-100 focus-visible:opacity-100 touch:opacity-100"
+                >
+                  <X size={13} aria-hidden="true" />
                 </button>
               </div>
 

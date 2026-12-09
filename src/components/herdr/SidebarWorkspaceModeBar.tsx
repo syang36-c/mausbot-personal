@@ -10,7 +10,7 @@ import {
   setSidebarWorkspaceMode, useAgentAtelierOpen, useExternalAgentsStore,
   useProjectSessionDialogRequest, useSidebarWorkspaceMode,
 } from "@/lib/external-agents-store";
-import { activeLocale, t } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -102,7 +102,7 @@ export function SidebarAtelierTopPill({
 }
 
 /**
- * Sticky F-Pattern 3-Mode Switcher (`机器人 | 会话 | 工作区`) + Project Session Dialog host.
+ * Sticky F-Pattern 3-Mode Switcher (`机器人 | 项目 | 空间`) + Project Session Dialog host.
  * Live status dots and counts are embedded directly in the mode tabs without redundant banner chrome.
  */
 export function SidebarWorkspaceModeBar({
@@ -190,7 +190,7 @@ export function SidebarWorkspaceModeBar({
               type="button" role="tab" aria-selected={mode === "sessions"} onClick={handleSelectSessions}
               className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "sessions" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
             >
-              <span className="truncate">{activeLocale().toLowerCase().startsWith("zh") ? "会话" : t("externalAgents.group.default")}</span>
+              <span className="truncate">{t("externalAgents.mode.projects")}</span>
               {sessionsStatus.attention === "blocked" ? (
                 <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
               ) : sessionsStatus.attention === "working" ? (

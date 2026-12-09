@@ -12,9 +12,10 @@ import {
   statusLabelForAgent, useExternalAgentsStore, useSelectedExternalAgentId, type AggregatedWorkspaceStatus,
 } from "@/lib/external-agents-store";
 import { useAdvancedMode } from "@/lib/interface-mode";
+import { sessionProjectKey, type SavedSessionProjects } from "@/lib/session-projects";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import type { ExternalAgentProject, ExternalAgentRecord } from "../../../shared/external-agents";
+import { extractExternalAgentFolder, type ExternalAgentProject, type ExternalAgentRecord } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
 export type ExternalDockTab = "running" | "agy" | "cli";
@@ -84,36 +85,35 @@ export function groupSessionsByProjectFolder(
   });
 }
 
-/** The sessions tab, as Antigravity's own sidebar lists projects: each folder a conversation works in is a project (an
- * Antigravity project stays one with no conversation yet), newest conversation first, then the empty ones by name. A
- * conversation in no folder, and an Antigravity one in no project, comes back apart, newest first. */
+/** The projects tab, as Antigravity's own sidebar lists projects: each folder a conversation works in is a project, and
+ * so is each folder the person added and each Antigravity project with no conversation yet; newest conversation first,
+ * then the empty ones by name. A project the person removed is not listed: its conversations, a conversation in no
+ * folder, and an Antigravity one in no project come back apart, newest first. A space is not a folder. */
 export function groupSessionsIntoProjects(
   agents: readonly ExternalAgentRecord[],
-  spaces: readonly HerdrSpace[],
   agyProjects: readonly ExternalAgentProject[],
+  saved: SavedSessionProjects = { added: [], hidden: [] },
 ): { projects: ProjectSessionFolderGroup[]; loose: ExternalAgentRecord[] } {
+  const hidden = new Set(saved.hidden);
   const buckets = new Map<string, { folderName: string; cwd?: string; machine?: string; agents: ExternalAgentRecord[] }>();
   const bucket = (folderName: string, cwd: string | undefined, machine: string | undefined) => {
-    const key = folderName.trim().toLowerCase();
+    const key = sessionProjectKey(folderName);
+    if (hidden.has(key)) return null;
     const found = buckets.get(key) ?? { folderName, agents: [] };
     buckets.set(key, found);
     found.cwd ??= cwd;
     found.machine ??= machine;
     return found;
   };
+  for (const project of saved.added) bucket(project.name, project.cwd, project.machine);
   for (const project of agyProjects) bucket(project.name, project.cwd, "win32");
   const newestFirst = (a: ExternalAgentRecord, b: ExternalAgentRecord) => b.updatedAt.localeCompare(a.updatedAt);
   const loose: ExternalAgentRecord[] = [];
   for (const agent of agents) {
-    if (agent.source === "agy-desktop") {
-      const project = agyProjects.find((p) => p.id === agent.projectId);
-      if (project) bucket(project.name, project.cwd, "win32").agents.push(agent);
-      else loose.push(agent);
-      continue;
-    }
-    const space = resolveSpaceForAgent(agent, spaces);
-    const folderName = space?.name?.trim() || projectFolderForAgent(agent);
-    if (folderName) bucket(folderName, space?.cwd?.trim() || agent.cwd?.trim() || undefined, space?.machine || agent.machine).agents.push(agent);
+    const project = agent.source === "agy-desktop" ? agyProjects.find((p) => p.id === agent.projectId) : undefined;
+    const folderName = agent.source === "agy-desktop" ? project?.name : extractExternalAgentFolder(agent.cwd, agent.workspace);
+    const found = folderName ? bucket(folderName, project ? project.cwd : agent.cwd?.trim() || undefined, project ? "win32" : agent.machine) : null;
+    if (found) found.agents.push(agent);
     else loose.push(agent);
   }
   const groups = [...buckets.entries()].map(([key, b]): ProjectSessionFolderGroup => {
