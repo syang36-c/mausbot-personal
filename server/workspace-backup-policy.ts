@@ -72,6 +72,8 @@ export function excludedWorkspaceAuthPath(path: string): boolean {
   // Saved website logins and their key never leave the computer they were saved on, nor do the key sealing webhook secrets,
   // the Grok Bot connector's key and the key engine bearers are derived from.
   if (/^(?:logins\.json\.enc|member-secrets\.json\.enc|logins-key|webhook-key|grok-connector-key|stable-bearers\.key)(?:$|\.\d+\.[0-9a-f-]+\.tmp$)/.test(path)) return true;
+  // The local agent mesh's bearer (host/agent-mesh.ts): a restore makes a fresh one.
+  if (/^agent-mesh\.token(?:$|\.\d+\.tmp$)/.test(path)) return true;
   // The owner's keys file (keys-file.ts): its keys stay on the computer they were written on.
   if (path === ".env") return true;
   // A mailbox's sealed store and the key beside it: together they would restore its passwords in the clear.
