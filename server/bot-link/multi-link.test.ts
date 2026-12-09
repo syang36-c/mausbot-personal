@@ -287,7 +287,8 @@ describe("one place holds several links", () => {
     await until(() => server.runs.length === 1, "the server starts the computer's work");
     await server.handOff("builder", call(["Analyst"], "Count the orders"));
     await until(() => computer.results.length === 1 && server.results.length === 1, "both results are back");
-    expect(server.runs[0]).toEqual({ botId: "builder", text: "Build the page" });
+    // Builder's own follow-up ("Sort it out", once Analyst answers) may run before or after the computer's request.
+    expect(server.runs).toContainEqual({ botId: "builder", text: "Build the page" });
     expect(cloud.runs).toEqual([{ botId: "analyst", text: "Count the orders" }]);
     expect(computer.runs.map((run) => run.botId)).not.toContain("analyst");
 
