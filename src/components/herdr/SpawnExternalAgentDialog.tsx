@@ -30,7 +30,6 @@ export interface SpawnDialogPresets {
   space?: string;
   program?: string;
   addMachine?: boolean;
-  createSpaceOnly?: boolean;
 }
 
 export function SpawnExternalAgentDialog({
@@ -169,7 +168,7 @@ export function SpawnExternalAgentDialog({
       });
 
       // Launched from the spaces tab, a program always lands in a space: the one named or holding the folder, else a new one.
-      if (presets.createSpaceOnly || (!existingSpace && !templateName)) {
+      if (!existingSpace && !templateName) {
         const res = (await api("/api/external-agents/spaces", {
           method: "POST",
           body: JSON.stringify({
@@ -250,12 +249,12 @@ export function SpawnExternalAgentDialog({
         onSubmit={(e) => void handleSubmit(e)}
         role="dialog"
         aria-modal="true"
-        aria-label={presets.createSpaceOnly ? t("externalAgents.herdr.newSpace") : t("externalAgents.spawn.title")}
+        aria-label={t("externalAgents.spawn.title")}
         className="ui-modal w-full max-w-[400px] p-5 outline-none"
       >
         <div className="mb-3.5 flex items-center justify-between gap-2">
           <h2 className="text-[15px] font-semibold leading-5 text-ink">
-            {presets.createSpaceOnly ? t("externalAgents.herdr.newSpace") : t("externalAgents.spawn.title")}
+            {t("externalAgents.spawn.title")}
           </h2>
           <button
             type="button"
@@ -413,20 +412,18 @@ export function SpawnExternalAgentDialog({
             />
           </label>
 
-          {!presets.createSpaceOnly && (
-            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-hairline/70 bg-raised/40 px-3 py-2">
-              <div className="min-w-0">
-                <div className="text-[12px] font-medium text-ink">{t("externalAgents.keepToggle")}</div>
-                <div className="text-[11px] text-ink-tertiary">{t("externalAgents.keepHint")}</div>
-              </div>
-              <input
-                type="checkbox"
-                checked={spawnKeep}
-                onChange={(e) => setSpawnKeep(e.target.checked)}
-                className="size-4 accent-ink"
-              />
-            </label>
-          )}
+          <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-hairline/70 bg-raised/40 px-3 py-2">
+            <div className="min-w-0">
+              <div className="text-[12px] font-medium text-ink">{t("externalAgents.keepToggle")}</div>
+              <div className="text-[11px] text-ink-tertiary">{t("externalAgents.keepHint")}</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={spawnKeep}
+              onChange={(e) => setSpawnKeep(e.target.checked)}
+              className="size-4 accent-ink"
+            />
+          </label>
         </div>
 
         <div className="mt-4 flex items-center justify-end gap-2">

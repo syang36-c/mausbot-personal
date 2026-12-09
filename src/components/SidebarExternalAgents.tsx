@@ -24,6 +24,7 @@ import {
   type SpawnDialogPresets,
 } from "@/components/herdr/SpawnExternalAgentDialog";
 import { cn } from "@/lib/cn";
+import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
 import {
   aggregateAgentsStatus,
   canMoveAgentToSpace,
@@ -205,6 +206,25 @@ export function SidebarExternalAgents({
     );
     selectWorkspaceSpace(space.id, firstMatch?.id ?? null);
     onOpened?.();
+  };
+
+  /** A machine's + asks only for the folder and opens a shell space there; without a picker here, in its home. */
+  const startSpace = async (machine: string) => {
+    const picked = canPickProjectFolder() ? await pickProjectFolder(machine) : { machine, cwd: "" };
+    if (!picked) return;
+    try {
+      const res = await api<{ space?: HerdrSpace }>("/api/external-agents/spaces", {
+        method: "POST",
+        body: JSON.stringify({ machine: picked.machine, ...(picked.cwd ? { cwd: picked.cwd } : {}), program: "shell" }),
+      });
+      if (res?.space) upsertWorkspaceSpace(res.space);
+      await refresh();
+      ensureChatView();
+      if (res?.space) selectWorkspaceSpace(res.space.id, null);
+      onOpened?.();
+    } catch (cause) {
+      dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) });
+    }
   };
 
   const openAgent = (agent: ExternalAgentRecord) => {
@@ -562,7 +582,7 @@ export function SidebarExternalAgents({
             </span>
             <button
               type="button"
-              onClick={() => setSpawnPresets({ machine: "wsl", program: "shell", createSpaceOnly: true })}
+              onClick={() => void startSpace("wsl")}
               title={t("externalAgents.herdr.newSpace")}
               aria-label={t("externalAgents.herdr.newSpace")}
               className="flex size-5 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
@@ -578,7 +598,7 @@ export function SidebarExternalAgents({
               <span className="min-w-0 flex-1 truncate font-medium">{t("externalAgents.herdr.thisComputer")}</span>
               <button
                 type="button"
-                onClick={() => setSpawnPresets({ machine: "win32", program: "shell", createSpaceOnly: true })}
+                onClick={() => void startSpace("win32")}
                 title={t("externalAgents.herdr.newSpace")}
                 aria-label={`${t("externalAgents.herdr.thisComputer")} · ${t("externalAgents.herdr.newSpace")}`}
                 className="flex size-4.5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
@@ -600,7 +620,7 @@ export function SidebarExternalAgents({
               <span className="min-w-0 flex-1 truncate font-medium">WSL</span>
               <button
                 type="button"
-                onClick={() => setSpawnPresets({ machine: "wsl", program: "shell", createSpaceOnly: true })}
+                onClick={() => void startSpace("wsl")}
                 title={t("externalAgents.herdr.newSpace")}
                 aria-label={`WSL · ${t("externalAgents.herdr.newSpace")}`}
                 className="flex size-4.5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
@@ -623,7 +643,7 @@ export function SidebarExternalAgents({
                 <span className="min-w-0 flex-1 truncate font-medium">{remote.name}</span>
                 <button
                   type="button"
-                  onClick={() => setSpawnPresets({ machine: remote.name, program: "shell", createSpaceOnly: true })}
+                  onClick={() => void startSpace(remote.name)}
                   title={t("externalAgents.herdr.newSpace")}
                   aria-label={`${remote.name} · ${t("externalAgents.herdr.newSpace")}`}
                   className="flex size-4.5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
