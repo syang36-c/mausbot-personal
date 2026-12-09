@@ -62,19 +62,10 @@ export function ExternalAgentCenterView({
     }
     return map;
   }, [agents]);
-  const activeSpace = useMemo<HerdrSpace | null>(() => {
-    if (spaceId) {
-      const found = spaces.find((s) => s.id === spaceId);
-      if (found) return found;
-    }
-    if (agentId) {
-      const target = agentsById.get(agentId);
-      if (target?.source === "herdr") {
-        return resolveSpaceForAgent(target, spaces) ?? null;
-      }
-    }
-    return null;
-  }, [spaceId, agentId, spaces, agentsById]);
+  const activeSpace = useMemo<HerdrSpace | null>(
+    () => (spaceId ? spaces.find((s) => s.id === spaceId) ?? null : null),
+    [spaceId, spaces],
+  );
   const [focusedPaneId, setFocusedPaneId] = useState<string | null>(null);
   const [inspectorMode, setInspectorModeState] = useState<HerdrInspectorMode | null>(null);
   const [swarmOpen, setSwarmOpen] = useState(false);

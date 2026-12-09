@@ -778,9 +778,6 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
       expect(activity.steps[0]?.detail).toContain("10.1126/sciadv.adu4391");
     }
 
-    const testSpaces: HerdrSpace[] = [
-      { id: "wsl/sp-mol", machine: "wsl", name: "分子计算", cwd: "C:\\Users\\admin\\分子计算", color: "ansi2", tabs: [] },
-    ];
     const testAgents: ExternalAgentRecord[] = [
       {
         id: "agy:mvp",
@@ -827,7 +824,6 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
         query: "",
         mode: "sessions",
         agentsOverride: testAgents,
-        spacesOverride: testSpaces,
         agyProjectsOverride: [{ id: "p-mol", name: "分子计算" }, { id: "p-wiki", name: "wiki搭建" }],
       }),
     );
@@ -843,7 +839,6 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
         query: "分子轨道",
         mode: "bots",
         agentsOverride: testAgents,
-        spacesOverride: testSpaces,
         agyProjectsOverride: [{ id: "p-mol", name: "分子计算" }],
       }),
     );
@@ -890,7 +885,6 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
         query: "",
         mode: "sessions",
         agentsOverride: mixedAgents,
-        spacesOverride: [],
         agyProjectsOverride: [{ id: "p-dft", name: "第一性原理计算" }],
       }),
     );
@@ -909,7 +903,6 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
         query: "",
         mode: "sessions",
         agentsOverride: mixedAgents,
-        spacesOverride: [],
         providersOverride: { agyDesktop: true, codexDesktop: true, claudeDesktop: false },
       }),
     );
@@ -976,7 +969,6 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
         query: "",
         mode: "sessions",
         agentsOverride: [{ ...candidates[0]!, projectId: "p-lab" }],
-        spacesOverride: [],
         agyProjectsOverride: [{ id: "p-lab", name: "自动化实验室" }],
       }),
     );
@@ -1043,7 +1035,6 @@ describe("the projects tab", () => {
         agent("herdr:bare", { title: "临时终端" }),
         agent("agy:hidden", { source: "agy-desktop", machine: "win32", program: "agy", title: "未接入的对话", projectId: "p" }),
       ],
-      spacesOverride: [],
       providersOverride: { agyDesktop: false, codexDesktop: false, claudeDesktop: false },
       agyProjectsOverride: [{ id: "p", name: "未接入的项目" }],
     }));

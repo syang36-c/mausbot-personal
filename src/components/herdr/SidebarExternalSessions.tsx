@@ -11,7 +11,6 @@ import {
   formatRelativeAge,
   openNewProjectSessionDialog,
   projectFolderForAgent,
-  resolveSpaceForAgent,
   selectWorkspaceSpace,
   updateExternalDesktopProviders,
   useExternalAgentsStore,
@@ -24,7 +23,6 @@ import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import type { ExternalAgentProject, ExternalAgentRecord, ExternalDesktopProvidersConfig } from "../../../shared/external-agents";
-import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 
 /** Antigravity lists five conversations per project, then "显示其余 N 项". */
 const AGY_ROWS_PER_PROJECT = 5;
@@ -35,7 +33,6 @@ export interface SidebarExternalSessionsProps {
   mode: SidebarWorkspaceMode;
   onOpened?: () => void;
   agentsOverride?: readonly ExternalAgentRecord[];
-  spacesOverride?: readonly HerdrSpace[];
   providersOverride?: ExternalDesktopProvidersConfig;
   agyProjectsOverride?: readonly ExternalAgentProject[];
 }
@@ -46,13 +43,11 @@ export function SidebarExternalSessions({
   mode,
   onOpened,
   agentsOverride,
-  spacesOverride,
   providersOverride,
   agyProjectsOverride,
 }: SidebarExternalSessionsProps) {
   const storeSnapshot = useExternalAgentsStore();
   const agents = agentsOverride ?? storeSnapshot.agents;
-  const spaces = spacesOverride ?? storeSnapshot.spaces;
   const providers = providersOverride ?? storeSnapshot.providers;
   const agyProjects = agyProjectsOverride ?? storeSnapshot.agyProjects;
   const savedProjects = useSavedSessionProjects();
@@ -107,12 +102,7 @@ export function SidebarExternalSessions({
   const handleOpenAgent = (agent: ExternalAgentRecord) => {
     if (!isChatView) dispatch({ type: "showChat" });
     closeInbox();
-    if (agent.source === "herdr") {
-      const sp = resolveSpaceForAgent(agent, spaces);
-      selectWorkspaceSpace(sp?.id ?? null, agent.id);
-    } else {
-      selectWorkspaceSpace(null, agent.id);
-    }
+    selectWorkspaceSpace(null, agent.id);
     onOpened?.();
   };
 

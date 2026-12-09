@@ -13,7 +13,6 @@ import {
   selectWorkspaceSpace,
   setBotsSubFilter,
   setSidebarWorkspaceMode,
-  upsertWorkspaceSpace,
   useExternalAgentsStore,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
@@ -28,16 +27,8 @@ import { useShowThreads } from "@/lib/thread-preferences";
 import { openBot } from "@/state/thread-navigation";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import type {
-  ExternalAgentRecord,
-  ExternalAgentSpawnResult,
-} from "../../../shared/external-agents";
-import type {
-  HerdrLeafPane,
-  HerdrProjectContextResponse,
-  HerdrSpace,
-  HerdrTab,
-} from "../../../shared/herdr-workspace-types";
+import type { ExternalAgentSpawnResult } from "../../../shared/external-agents";
+import type { HerdrProjectContextResponse } from "../../../shared/herdr-workspace-types";
 
 export type ProjectLaunchKind = "bot" | "agy" | "codex" | "claude" | "shell";
 
@@ -208,74 +199,20 @@ export function NewProjectSessionDialog({
         return;
       }
 
-      // Antigravity, Codex, Claude Code or a shell, in a terminal in the folder's space
-      const existingSpace = spaces.find(
-        (s) =>
-          s.machine === activeProject.machine &&
-          Boolean(cwd) &&
-          s.cwd.replace(/[\\/]+$/, "") === cwd.replace(/[\\/]+$/, ""),
-      );
-
-      if (!existingSpace) {
-        const spaceRes = (await api("/api/external-agents/spaces", {
-          method: "POST",
-          body: JSON.stringify({
-            machine: activeProject.machine,
-            ...(activeProject.name ? { name: activeProject.name } : {}),
-            ...(cwd ? { cwd } : {}),
-            program: launchKind,
-            ...(initialTask.trim() ? { task: initialTask.trim() } : {}),
-          }),
-        })) as { space?: HerdrSpace };
-        if (spaceRes?.space) {
-          upsertWorkspaceSpace(spaceRes.space);
-          await refresh();
-          dispatch({ type: "showChat" });
-          selectWorkspaceSpace(spaceRes.space.id, null);
-        }
-        onClose();
-        onOpened?.();
-        return;
-      }
-
+      // Antigravity, Codex, Claude Code or a shell: a terminal in the project's folder, in no space
       const spawned = (await api("/api/external-agents/spawn", {
         method: "POST",
         body: JSON.stringify({
           machine: activeProject.machine === "win32" ? "win32" : "wsl",
           program: launchKind,
-          cwd: existingSpace.cwd || cwd,
-          space: existingSpace.id,
+          ...(cwd ? { cwd } : {}),
           ...(initialTask.trim() ? { task: initialTask.trim() } : {}),
           keep: true,
         }),
       })) as ExternalAgentSpawnResult;
-
-      const agent: ExternalAgentRecord | undefined = spawned?.agent;
-      if (agent) {
-        const newLeaf: HerdrLeafPane = {
-          kind: "leaf",
-          id: `pane-${Date.now().toString(36)}`,
-          terminalId: agent.terminalId,
-          agentId: agent.id,
-          viewMode: "terminal",
-        };
-        const newTab: HerdrTab = {
-          id: `tab-${Date.now().toString(36)}`,
-          title: agent.title || launchKind,
-          root: newLeaf,
-        };
-        const nextTabs = [...existingSpace.tabs, newTab];
-        const optimistic: HerdrSpace = { ...existingSpace, tabs: nextTabs, activeTabId: newTab.id };
-        upsertWorkspaceSpace(optimistic);
-        void api(`/api/external-agents/spaces/${encodeURIComponent(existingSpace.id)}`, {
-          method: "PUT",
-          body: JSON.stringify({ tabs: nextTabs, activeTabId: newTab.id }),
-          background: true,
-        }).catch(() => {});
-        await refresh();
-        dispatch({ type: "showChat" });
-        selectWorkspaceSpace(existingSpace.id, agent.id);
-      }
+      await refresh();
+      dispatch({ type: "showChat" });
+      if (spawned?.agent) selectWorkspaceSpace(null, spawned.agent.id);
       onClose();
       onOpened?.();
     } catch (err) {
