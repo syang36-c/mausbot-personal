@@ -16,6 +16,7 @@ import {
   AgentBrandIcon,
   AgentStatusRing,
   SpaceBadge,
+  resolveSpaceColorVar,
 } from "@/components/herdr/AgentBrandIcon";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
@@ -553,7 +554,7 @@ export function SidebarExternalAgents({
               {title}
             </div>
             <div className="truncate text-[12px] leading-4 text-ink-tertiary tabular-nums">
-              {contextLabel ? <span className="font-medium text-accent-text">{contextLabel}</span> : null}
+              {contextLabel ? <span data-agent-folder="" className={cn("font-semibold", !matchedSpace && "text-accent-text")} style={matchedSpace ? { color: resolveSpaceColorVar(matchedSpace.name, matchedSpace.color) } : undefined}>{contextLabel}</span> : null}
               {contextLabel && (machineText || trailing) ? " · " : null}
               {machineText}
               {machineText && trailing ? " · " : null}

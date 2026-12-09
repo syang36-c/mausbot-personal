@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import { initialState, StoreContext, type AppState } from "@/state/store";
+import { resolveSpaceColorVar } from "@/components/herdr/AgentBrandIcon";
 
 const agent = (id: string, fields: Partial<ExternalAgentRecord>): ExternalAgentRecord => ({
   id, source: "herdr", machine: "wsl", program: "claude", title: id, attention: "working",
@@ -41,8 +42,10 @@ it("titles a working agent by its conversation, names its folder first, and keep
   const row = container.querySelector('[data-sidebar-external-agent="herdr:wsl:t1"]')!;
   expect(row.textContent).toContain("无 Agent 时的暂停状态显示");
   expect(row.textContent).not.toContain("Claude Code");
-  const folder = row.querySelector(".text-accent-text")!;
+  const folder = row.querySelector<HTMLElement>("[data-agent-folder]")!;
   expect(folder.textContent).toBe("wiki");
+  expect(folder.style.color).toBe(resolveSpaceColorVar(space.name, space.color)); // the space's own badge colour
+  expect(folder.className).toContain("font-semibold");
   expect(folder.parentElement!.textContent).toMatch(/^wiki · WSL/);
 
   const toggle = [...container.querySelectorAll("button")].find((b) => b.textContent === "2 sub-agents")!;
