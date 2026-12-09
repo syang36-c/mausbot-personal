@@ -366,7 +366,7 @@ export function KbPage() {
               </div>
             )}
             <Panel name="ask" title={t("kb.ask.placeholder")} shown={slotPanel === "ask"} onClose={closeSlot}>
-              <KbAsk noSteward={status?.steward === false} active={slotPanel === "ask"} pages={pages} onOpen={openTarget} onOpenConversation={openConversation} />
+              <KbAsk noSteward={status?.steward === null} active={slotPanel === "ask"} pages={pages} onOpen={openTarget} onOpenConversation={openConversation} />
             </Panel>
             <Panel name="ingest" title={t("kb.ingest.title")} shown={slotPanel === "ingest"} onClose={closeSlot}>
               <KbIngest active={slotPanel === "ingest"} dropped={dropped} onBusy={setIngestBusy} onOpenConversation={openConversation}><KbSide pages={pages} version={changes} onOpen={openFile} /></KbIngest>

@@ -135,7 +135,7 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
       } catch {
         // no marker: the last backup went through, or none was tried
       }
-      return json(res, 200, { ready: kb.store.ready(), root: kb.root, pushFailed, deepSearch: deepOn(), steward: Boolean(deps.steward()) });
+      return json(res, 200, { ready: kb.store.ready(), root: kb.root, pushFailed, deepSearch: deepOn(), steward: deps.steward() ?? null });
     }
     if (route === "/init" && method === "POST") {
       if (!kb.store.ready()) {

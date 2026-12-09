@@ -85,7 +85,7 @@ beforeEach(() => {
       if (initReply?.status === 200) ready = true;
       return initReply ? reply(initReply.body, initReply.status) : reply({}, 404);
     }
-    if (url.pathname === "/api/kb/status") return statusFailures-- > 0 ? reply({ error: "boom" }, 500) : reply({ ready, root: root_, pushFailed, deepSearch, steward: true });
+    if (url.pathname === "/api/kb/status") return statusFailures-- > 0 ? reply({ error: "boom" }, 500) : reply({ ready, root: root_, pushFailed, deepSearch, steward: "steward-bot" });
     if (url.pathname === "/api/kb/tree") {
       const dir = url.searchParams.get("dir");
       return reply({ entries: dir === "wiki" ? [entry("a.md", "file", "wiki")] : dir === "raw" ? [entry("r.pdf", "file", "raw"), entry("assets", "dir", "raw")] : dir === "raw/assets" ? [entry("x.png", "file", "raw/assets")] : [entry("wiki", "dir"), entry("raw", "dir"), entry("index.md", "file")] });
@@ -535,7 +535,7 @@ const serveRealRoutes = async (files: Record<string, string>) => {
 
 it("reads the real routes' answers", async () => {
   await serveRealRoutes({ "wiki/露营.md": "---\ntitle: 露营清单\n---\n周末去露营。\n", "log.md": "# 日志\n" });
-  expect(await fetchKbStatus()).toEqual({ ready: true, root: expect.any(String), pushFailed: null, deepSearch: false, steward: false });
+  expect(await fetchKbStatus()).toEqual({ ready: true, root: expect.any(String), pushFailed: null, deepSearch: false, steward: null });
   expect((await fetchKbTree("wiki")).map((item) => item.path)).toEqual(["wiki/露营.md"]);
   expect(await fetchKbDoc("wiki/露营.md", true)).toMatchObject({ path: "wiki/露营.md", exists: true });
   expect((await fetchKbPages())[0]).toMatchObject({ path: "wiki/露营.md", title: "露营清单" });

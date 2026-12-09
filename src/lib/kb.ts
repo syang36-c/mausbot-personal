@@ -15,7 +15,7 @@ export type KbPage = {
 };
 export type KbHit = { path: string; title: string; snippets: { text: string; start: number; end: number }[]; score: number };
 export type KbChange = { hash: string; at: number; author: string; subject: string; files: { status: string; path: string }[] };
-export type KbStatus = { ready: boolean; root: string; pushFailed: string | null; deepSearch: boolean; steward: boolean };
+export type KbStatus = { ready: boolean; root: string; pushFailed: string | null; deepSearch: boolean; /** The steward bot's id; null when none is chosen. */ steward: string | null };
 export type KbCaptureSource = "shortcut" | "page" | "extension";
 
 const route = (path: string, query: Record<string, string | undefined> = {}) => {

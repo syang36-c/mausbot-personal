@@ -25,7 +25,7 @@ let captures: unknown[];
 let reviewItems: unknown[];
 let requests: { url: string; init?: RequestInit }[];
 let inboxAnswer: () => Response;
-let steward: boolean;
+let steward: string | null;
 let host: HTMLDivElement;
 let root: Root;
 
@@ -34,7 +34,7 @@ beforeEach(() => {
   reviewItems = [];
   requests = [];
   kbPath = null;
-  steward = true;
+  steward = "steward-bot";
   inboxAnswer = () => reply({ capture: {} }, 202);
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     requests.push({ url: input, init });
@@ -121,7 +121,7 @@ it("puts the cursor in the question box on opening, and closes on Escape pressed
 });
 
 it("says why nothing can be asked when no bot keeps the knowledge base", async () => {
-  steward = false;
+  steward = null;
   await show();
   await click(panelButton("ask"));
   expect(side("ask").textContent).toContain("Set up a knowledge-base bot first");

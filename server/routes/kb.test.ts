@@ -143,8 +143,8 @@ const getJson = async (base: string, path: string) => { const r = await fetch(`$
 
 describe("the knowledge base read routes", () => {
   it("says in the status whether a steward is set", async () => {
-    expect((await getJson((await serve()).base, "/status")).body.steward).toBe(false);
-    expect((await getJson((await serve(undefined, { steward: "b1" })).base, "/status")).body.steward).toBe(true);
+    expect((await getJson((await serve()).base, "/status")).body.steward).toBe(null);
+    expect((await getJson((await serve(undefined, { steward: "b1" })).base, "/status")).body.steward).toBe("b1");
   });
 
   it("answers each read with its documented shape, Chinese paths intact", async () => {
