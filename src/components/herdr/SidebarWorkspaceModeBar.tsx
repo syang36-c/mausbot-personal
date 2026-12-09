@@ -1,6 +1,7 @@
 import { useMemo, type CSSProperties } from "react";
 import { Building2 } from "lucide-react";
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
+import { useUrgentMark } from "@/components/herdr/WorkspaceUrgentChip";
 import { cn } from "@/lib/cn";
 import {
   aggregateAgentsStatus, clearWorkspaceSelection, closeAgentAtelier,
@@ -116,6 +117,7 @@ export function SidebarWorkspaceModeBar({
   query: string;
 }) {
   const mode = useSidebarWorkspaceMode();
+  const urgent = useUrgentMark(mode !== "bots");
   const { agents, spaces, available } = useExternalAgentsStore();
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
@@ -162,9 +164,10 @@ export function SidebarWorkspaceModeBar({
           <div role="tablist" aria-label={t("externalAgents.mode.aria")} className="grid grid-cols-2 gap-0.5 rounded-lg border border-hairline/60 bg-raised/60 p-0.5">
             <button
               type="button" role="tab" aria-selected={mode === "bots"} onClick={handleSelectBots}
-              className={cn("flex h-7.5 items-center justify-center rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "bots" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
+              className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "bots" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
             >
               <span className="truncate">{t("externalAgents.mode.bots")}</span>
+              {urgent && <span data-bots-urgent={urgent} className={cn("size-1.5 shrink-0 rounded-full", urgent === "waiting" ? "bg-warning" : "bg-accent")} aria-hidden="true" />}
             </button>
 
             <button

@@ -748,8 +748,7 @@ export function SidebarExternalAgents({
 
         {(statusBuckets.working.length > 0 || statusBuckets.idle.length > 0) && (
           <div
-            data-workspace-agents-scroll=""
-            className="flex max-h-[248px] flex-col gap-0.5 overflow-y-auto pe-0.5 [scrollbar-width:thin]"
+            className="flex flex-col gap-0.5"
           >
             {statusBuckets.working.length > 0 && (
               <div className="flex flex-col gap-0.5">

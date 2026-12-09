@@ -7,6 +7,7 @@ import {
 import { AgentBrandIcon, AgentStatusRing, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { hasDocDraft, useDocDraftIds, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import type { HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
+import { WorkspaceUrgentChip } from "@/components/herdr/WorkspaceUrgentChip";
 import { cn } from "@/lib/cn";
 import { aggregateAgentsStatus, openAgentAtelier } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
@@ -206,6 +207,7 @@ export function HerdrWorkspaceHeader({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
+        <WorkspaceUrgentChip />
         <button
           type="button"
           data-testid="workspace-open-atelier-button"
