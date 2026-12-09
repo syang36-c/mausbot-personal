@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
-import { groupSessionsIntoProjects } from "./ExternalSessionsSideDock";
+import { groupSessionsIntoProjects } from "@/lib/session-projects";
 
 const agent = (id: string, fields: Partial<ExternalAgentRecord>): ExternalAgentRecord => ({
   id, source: "herdr", machine: "wsl", program: "claude", title: id, attention: "idle",
   updatedAt: "2026-12-07T00:00:00Z", canSend: true, canKeys: true, canInterrupt: true, ...fields,
 });
 
-describe("the projects tab", () => {
+describe("the new conversation dialog's projects", () => {
   it("makes each folder a conversation works in a project, newest first, Antigravity's empty projects after by name", () => {
     const projects = groupSessionsIntoProjects([
       agent("terminal", { cwd: "/home/u/project/OpenMausBot", updatedAt: "2026-12-07T10:00:00Z" }),

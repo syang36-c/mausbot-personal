@@ -44647,7 +44647,6 @@
       "inbox.row.activity": "63821eecb8dda9ba2e980cfcc5d65ba2acf4c9a76faa2e1c704236adbfda5044",
       "inbox.settled.title": "0eaa242faec3ad5cb04466876c320753eee64ada9c2f876c63eebc71d1739425",
       "externalAgents.chooseFolder": "6e8eb2b02596d8b000a0d091d155251a80a93f3d4d72e03f8d3b4cb39a6de359",
-      "externalAgents.mode.projects": "04e2a9728af7584043c5d58ae29e7cd811883e8dab15fc6287675270669a3ada",
       "externalAgents.pane.actions": "07e2be1754dd786e2fe9cd0fe3a3114fe31842dda5dc8fb6eaae25d5e6bd800d",
       "externalAgents.pane.reconnecting": "f2051ea461f4c2e0f4b9620823b21717cb9c5ac457d508dfac4038cd913c3221",
       "externalAgents.pane.exited": "8f3d72b79844eed8d7a63f62168dc93bff6110ebb8380b9cf9cf24517974f5aa",
@@ -50056,7 +50055,8 @@
       "cloudPopup.upgrade.hours": "600a22658fecb94ca417bcb8c0f55a6b5f80a96fca67818f5c576c2a540cff73",
       "cloudPopup.upgrade.storage": "1d038b9ca800d7bc9ab8451a0912e12285d23b8307b09ff764e42f7e3c614f94",
       "settings.privacy.usageData.subtitle": "38e8bd068f1db253ab0fa923a87a44a685ba3ac71a79a8c4e93750899bcbfd57",
-      "settings.privacy.offTheGrid.subtitle": "b021795f6a2cd5b6906a28fb9df43b630a902101673a7c9aac3df6cb0810327c"
+      "settings.privacy.offTheGrid.subtitle": "b021795f6a2cd5b6906a28fb9df43b630a902101673a7c9aac3df6cb0810327c",
+      "externalAgents.subagents": "b44a168c37e80c84c4e632c776ce4e7361218003a4cf296c0beed4e71d64ebda"
     },
     "zh": {
       "chat.draftBlock.title": "ebf12ef47cf575b3ba9a3cc019c5310146fdac88f6d1be6618d6e91158c2f174",
@@ -61902,7 +61902,6 @@
       "externalAgents.spawn.machineConnectBtn": "1a2303ede07493acc7caaa7c737f3c52bcc9cf04372be19ed1b0af6b9f2c791e",
       "externalAgents.sidebar.scratchGroup": "997b83a7fa08ede368b6c0afbec6cdcbd88ca04da37fee0fabef46b680e4a9af",
       "externalAgents.mode.bots": "f17c0acbd8e50c780760bb7c6493264736305603acae6f076b1eecb0e26f5118",
-      "externalAgents.mode.projects": "04e2a9728af7584043c5d58ae29e7cd811883e8dab15fc6287675270669a3ada",
       "externalAgents.mode.workspace": "20eac5aae274985fd88629d19eddccbbec21dacd82a8c7a7dd99661f2135be02",
       "externalAgents.mode.aria": "785a119534927ad6b3cc57d4c775d878957e9e8bf42115fe3bcdf1dfe48ef74a",
       "externalAgents.herdr.spaces": "077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec",
@@ -63584,7 +63583,8 @@
       "cloudPopup.upgrade.hours": "600a22658fecb94ca417bcb8c0f55a6b5f80a96fca67818f5c576c2a540cff73",
       "cloudPopup.upgrade.storage": "1d038b9ca800d7bc9ab8451a0912e12285d23b8307b09ff764e42f7e3c614f94",
       "settings.privacy.usageData.subtitle": "38e8bd068f1db253ab0fa923a87a44a685ba3ac71a79a8c4e93750899bcbfd57",
-      "settings.privacy.offTheGrid.subtitle": "b021795f6a2cd5b6906a28fb9df43b630a902101673a7c9aac3df6cb0810327c"
+      "settings.privacy.offTheGrid.subtitle": "b021795f6a2cd5b6906a28fb9df43b630a902101673a7c9aac3df6cb0810327c",
+      "externalAgents.subagents": "b44a168c37e80c84c4e632c776ce4e7361218003a4cf296c0beed4e71d64ebda"
     },
     "zh-tw": {
       "chat.draftBlock.title": "ebf12ef47cf575b3ba9a3cc019c5310146fdac88f6d1be6618d6e91158c2f174",
@@ -73936,7 +73936,6 @@
       "externalAgents.spawn.machineConnectBtn": "1a2303ede07493acc7caaa7c737f3c52bcc9cf04372be19ed1b0af6b9f2c791e",
       "externalAgents.sidebar.scratchGroup": "997b83a7fa08ede368b6c0afbec6cdcbd88ca04da37fee0fabef46b680e4a9af",
       "externalAgents.mode.bots": "f17c0acbd8e50c780760bb7c6493264736305603acae6f076b1eecb0e26f5118",
-      "externalAgents.mode.projects": "04e2a9728af7584043c5d58ae29e7cd811883e8dab15fc6287675270669a3ada",
       "externalAgents.mode.workspace": "20eac5aae274985fd88629d19eddccbbec21dacd82a8c7a7dd99661f2135be02",
       "externalAgents.mode.aria": "785a119534927ad6b3cc57d4c775d878957e9e8bf42115fe3bcdf1dfe48ef74a",
       "externalAgents.herdr.spaces": "077a293d126313a494b9137894f60bda03d2df22dbb69c8b1c6a345922b501ec",
@@ -77591,7 +77590,8 @@
       "cloudPopup.upgrade.hours": "600a22658fecb94ca417bcb8c0f55a6b5f80a96fca67818f5c576c2a540cff73",
       "cloudPopup.upgrade.storage": "1d038b9ca800d7bc9ab8451a0912e12285d23b8307b09ff764e42f7e3c614f94",
       "settings.privacy.usageData.subtitle": "38e8bd068f1db253ab0fa923a87a44a685ba3ac71a79a8c4e93750899bcbfd57",
-      "settings.privacy.offTheGrid.subtitle": "b021795f6a2cd5b6906a28fb9df43b630a902101673a7c9aac3df6cb0810327c"
+      "settings.privacy.offTheGrid.subtitle": "b021795f6a2cd5b6906a28fb9df43b630a902101673a7c9aac3df6cb0810327c",
+      "externalAgents.subagents": "b44a168c37e80c84c4e632c776ce4e7361218003a4cf296c0beed4e71d64ebda"
     },
     "uk": {
       "grokMove.connector.title": "af5ed108322636c217826664e1240a8e3d05c32a6be19d3ca7206493f6412217",

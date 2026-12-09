@@ -73,7 +73,6 @@ import { rowSelectedSurface } from "./SidebarRowMarkers";
 import { SIMPLE_ROW_FOCUS } from "./SidebarSimpleTop";
 
 export { SidebarAtelierTopPill, SidebarWorkspaceModeBar } from "@/components/herdr/SidebarWorkspaceModeBar";
-export { SidebarExternalSessions } from "@/components/herdr/SidebarExternalSessions";
 
 function WslGridMark({ className }: { className?: string }) {
   return (
@@ -111,6 +110,8 @@ export function SidebarExternalAgents({
 
   const [spawnPresets, setSpawnPresets] = useState<SpawnDialogPresets | null>(null);
   const [idleCollapsed, setIdleCollapsed] = useState(false);
+  // Sub-agents stay folded under their parent until the person opens them.
+  const [openSubagents, setOpenSubagents] = useState<ReadonlySet<string>>(new Set());
   const [closingAgentId, setClosingAgentId] = useState<string | null>(null);
   const [spaceMenu, setSpaceMenu] = useState<{ space: HerdrSpace; x: number; y: number } | null>(null);
   const [renamingSpaceId, setRenamingSpaceId] = useState<string | null>(null);
@@ -506,10 +507,10 @@ export function SidebarExternalAgents({
   const renderAgentRow = (agent: ExternalAgentRecord) => {
     const active = isChatView && selectedAgentId === agent.id;
     const info = formatAgentDisplay(agent, advanced);
-    const title = compactSidebarRowTitle(agent, info.title);
     const age = formatRelativeAge(agent.updatedAt);
     const matchedSpace = resolveSpaceForAgent(agent, spaces);
     const contextLabel = matchedSpace?.name || projectFolderForAgent(agent);
+    const title = compactSidebarRowTitle(agent, contextLabel);
     const machineText =
       agent.source === "agy-desktop"
         ? "agy"
@@ -522,11 +523,14 @@ export function SidebarExternalAgents({
       : isUnreadDone
         ? t("externalAgents.status.done")
         : null;
-    const subtitle = [machineText, contextLabel, statusHint, age].filter(Boolean).join(" · ");
+    const trailing = [statusHint, age].filter(Boolean).join(" · ");
     const canClose = agent.source === "herdr" && Boolean(agent.terminalId);
+    const subagents = agent.subtasks ?? [];
+    const subagentsOpen = openSubagents.has(agent.id);
 
     return (
-      <div key={agent.id} className="group relative flex items-center">
+      <div key={agent.id} className="flex flex-col">
+      <div className="group relative flex items-center">
         <button
           type="button"
           draggable={canClose}
@@ -548,8 +552,12 @@ export function SidebarExternalAgents({
             <div dir="auto" className={cn("truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-medium text-ink")}>
               {title}
             </div>
-            <div className="truncate text-[12px] leading-4 text-ink-secondary tabular-nums">
-              {subtitle}
+            <div className="truncate text-[12px] leading-4 text-ink-tertiary tabular-nums">
+              {contextLabel ? <span className="font-medium text-accent-text">{contextLabel}</span> : null}
+              {contextLabel && (machineText || trailing) ? " · " : null}
+              {machineText}
+              {machineText && trailing ? " · " : null}
+              {trailing}
             </div>
           </div>
           <AgentStatusRing attention={agent.attention} unreadDone={isUnreadDone} size={13} className="shrink-0" />
@@ -566,6 +574,41 @@ export function SidebarExternalAgents({
           >
             <X size={11} aria-hidden="true" />
           </button>
+        )}
+      </div>
+        {subagents.length > 0 && (
+          <div className="ps-9 pe-2.5">
+            <button
+              type="button"
+              aria-expanded={subagentsOpen}
+              onClick={() => setOpenSubagents((prev) => {
+                const next = new Set(prev);
+                if (!next.delete(agent.id)) next.add(agent.id);
+                return next;
+              })}
+              className={cn("flex h-5 items-center gap-1 rounded text-[11px] text-ink-tertiary hover:text-ink-secondary", SIMPLE_ROW_FOCUS)}
+            >
+              <ChevronRight size={10} className={cn("shrink-0 transition-transform", subagentsOpen && "rotate-90")} aria-hidden="true" />
+              {t("externalAgents.subagents", { count: subagents.length })}
+            </button>
+            {subagentsOpen && subagents.map((sub) => {
+              const child = agents.find((a) => a.terminalId === sub.id);
+              const line = (
+                <>
+                  {child ? <AgentBrandIcon program={child.program} source={child.source} size={12} className="shrink-0" /> : <span className="size-3 shrink-0" aria-hidden="true" />}
+                  <span dir="auto" className="min-w-0 flex-1 truncate">{sub.title || sub.id}</span>
+                  <AgentStatusRing attention={child?.attention ?? (sub.state === "working" ? "working" : "idle")} size={10} className="shrink-0" />
+                </>
+              );
+              return child ? (
+                <button key={sub.id} type="button" onClick={() => openAgent(child)} className={cn("flex h-6 w-full items-center gap-1.5 rounded px-1 text-start text-[12px] text-ink-secondary hover:bg-raised hover:text-ink", SIMPLE_ROW_FOCUS)}>
+                  {line}
+                </button>
+              ) : (
+                <div key={sub.id} className="flex h-6 items-center gap-1.5 px-1 text-[12px] text-ink-tertiary">{line}</div>
+              );
+            })}
+          </div>
         )}
       </div>
     );

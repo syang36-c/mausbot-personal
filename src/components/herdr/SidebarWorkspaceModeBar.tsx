@@ -4,7 +4,7 @@ import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
 import {
   aggregateAgentsStatus, clearWorkspaceSelection, closeAgentAtelier,
-  filterWorkspaceSidebarAgents, hasWorkspaceSelection, isProjectTabAgent, openAgentAtelier,
+  filterWorkspaceSidebarAgents, hasWorkspaceSelection, openAgentAtelier,
   resolveSpaceForAgent, selectExternalAgent, selectWorkspaceSpace,
   setSidebarWorkspaceMode, useAgentAtelierOpen, useExternalAgentsStore,
   useSidebarWorkspaceMode,
@@ -116,14 +116,12 @@ export function SidebarWorkspaceModeBar({
   query: string;
 }) {
   const mode = useSidebarWorkspaceMode();
-  const { agents, spaces, available, providers } = useExternalAgentsStore();
+  const { agents, spaces, available } = useExternalAgentsStore();
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
 
   const openWorkspaceAgents = useMemo(() => filterWorkspaceSidebarAgents(agents, spaces), [agents, spaces]);
-  const externalSessions = useMemo(() => agents.filter((a) => isProjectTabAgent(a, spaces, providers)), [agents, spaces, providers]);
 
-  const sessionsStatus = useMemo(() => aggregateAgentsStatus(externalSessions), [externalSessions]);
   const overallWorkspaceStatus = useMemo(() => aggregateAgentsStatus(openWorkspaceAgents), [openWorkspaceAgents]);
   const workspaceCount = spaces.length || openWorkspaceAgents.length;
 
@@ -135,12 +133,6 @@ export function SidebarWorkspaceModeBar({
   const handleSelectBots = () => {
     clearWorkspaceSelection();
     setSidebarWorkspaceMode("bots");
-  };
-
-  const handleSelectSessions = () => {
-    closeAgentAtelier();
-    ensureChat();
-    setSidebarWorkspaceMode("sessions");
   };
 
   const handleSelectWorkspace = () => {
@@ -167,28 +159,12 @@ export function SidebarWorkspaceModeBar({
     <>
       {showModeBar && (
         <div className="sticky top-0 z-20 -mx-1 mb-1 bg-panel/95 px-2.5 py-1 backdrop-blur-md max-md:bg-app/95">
-          <div role="tablist" aria-label={t("externalAgents.mode.aria")} className="grid grid-cols-3 gap-0.5 rounded-lg border border-hairline/60 bg-raised/60 p-0.5">
+          <div role="tablist" aria-label={t("externalAgents.mode.aria")} className="grid grid-cols-2 gap-0.5 rounded-lg border border-hairline/60 bg-raised/60 p-0.5">
             <button
               type="button" role="tab" aria-selected={mode === "bots"} onClick={handleSelectBots}
               className={cn("flex h-7.5 items-center justify-center rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "bots" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
             >
               <span className="truncate">{t("externalAgents.mode.bots")}</span>
-            </button>
-
-            <button
-              type="button" role="tab" aria-selected={mode === "sessions"} onClick={handleSelectSessions}
-              className={cn("flex h-7.5 items-center justify-center gap-1 rounded-[6px] px-1.5 text-[13px] font-medium transition-colors", SIMPLE_ROW_FOCUS, mode === "sessions" ? "bg-card font-semibold text-ink shadow-2xs" : "text-ink-secondary hover:text-ink")}
-            >
-              <span className="truncate">{t("externalAgents.mode.projects")}</span>
-              {sessionsStatus.attention === "blocked" ? (
-                <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" />
-              ) : sessionsStatus.attention === "working" ? (
-                <span className="size-1.5 shrink-0 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-              ) : sessionsStatus.unreadDone || sessionsStatus.attention === "done" ? (
-                <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
-              ) : externalSessions.length > 0 ? (
-                <span className="text-[11px] font-normal text-ink-tertiary tabular-nums">{externalSessions.length}</span>
-              ) : null}
             </button>
 
             <button

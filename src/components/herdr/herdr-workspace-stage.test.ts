@@ -10,15 +10,8 @@ import {
   getBotsSubFilter,
   openAgentAtelier,
   toggleAgentAtelier,
-  getExternalDockOpen,
-  getExternalDockOverlayOpen,
-  getExternalDockTab,
-  openExternalDock,
-  resetExternalDockForTests,
+  resetAgentAtelierForTests,
   selectExternalAgent,
-  setExternalDockOpen,
-  setExternalDockTab,
-  toggleExternalDock,
   getSelectedExternalAgentId,
   getSelectedWorkspaceSpaceId,
   getSidebarWorkspaceMode,
@@ -221,50 +214,11 @@ describe("Herdr binary split pane tree operations", () => {
   });
 });
 
-describe("Wave 4 ExternalSessionsSideDock store, 48rem column alignment, and non-Herdr selection", () => {
+describe("non-Herdr selection", () => {
   beforeEach(() => {
     clearWorkspaceSelection();
     setSidebarWorkspaceMode("bots");
-    resetExternalDockForTests();
-  });
-
-  it("defaults ExternalDockOpen to true, persists to localStorage, and opens requested tab cleanly", () => {
-    const storage = new Map<string, string>();
-    const prevStorage = globalThis.localStorage;
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: {
-        getItem: (k: string) => storage.get(k) ?? null,
-        setItem: (k: string, v: string) => { storage.set(k, v); },
-      },
-    });
-    try {
-      resetExternalDockForTests();
-      expect(getExternalDockOpen()).toBe(true);
-      expect(getExternalDockOverlayOpen()).toBe(false);
-      expect(getExternalDockTab()).toBe("agy");
-
-      toggleExternalDock();
-      expect(getExternalDockOpen()).toBe(false);
-      expect(storage.get("omb.externalDock.open")).toBe("false");
-
-      openExternalDock("running");
-      expect(getExternalDockOpen()).toBe(true);
-      expect(getExternalDockOverlayOpen()).toBe(true);
-      expect(getExternalDockTab()).toBe("running");
-      expect(getSidebarWorkspaceMode()).toBe("sessions");
-      expect(storage.get("omb.externalDock.open")).toBe("true");
-      expect(storage.get("omb.sidebar.workspaceMode")).toBe("sessions");
-
-      setExternalDockTab("cli");
-      expect(getExternalDockTab()).toBe("cli");
-
-      setExternalDockOpen(false);
-      resetExternalDockForTests();
-      expect(getExternalDockOpen()).toBe(false);
-    } finally {
-      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: prevStorage });
-    }
+    resetAgentAtelierForTests();
   });
 
   it("keeps [机器人] mode active when selecting AGY/CLI sessions while clearing any stale Space stage", () => {
@@ -277,7 +231,7 @@ describe("Wave 4 ExternalSessionsSideDock store, 48rem column alignment, and non
     expect(getSelectedExternalAgentId()).toBe("agy-desktop:win32:conv-1");
     expect(getSidebarWorkspaceMode()).toBe("bots");
 
-    // A terminal in no space is a project's: clicking into it leaves the sidebar where it is.
+    // A terminal in no space: clicking into it leaves the sidebar where it is.
     upsertExternalAgentSnapshot(makeAgent({ id: "herdr:wsl:t2t", source: "herdr", terminalId: "wsl/t2t" }));
     selectExternalAgent("herdr:wsl:t2t");
     expect(getSidebarWorkspaceMode()).toBe("bots");
@@ -294,7 +248,7 @@ describe("Wave 4 ExternalSessionsSideDock store, 48rem column alignment, and non
 
 describe("Wave 5 Agent Atelier store state and auto-exit on selection", () => {
   beforeEach(() => {
-    resetExternalDockForTests();
+    resetAgentAtelierForTests();
     clearWorkspaceSelection();
   });
 
