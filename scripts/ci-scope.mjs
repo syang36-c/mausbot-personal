@@ -59,6 +59,7 @@ export const RENDERER_TESTS_ELSEWHERE = [
   "server/host/grok-handoff.test.ts",
   "server/index.test.ts",
   "server/model-providers-docs.test.ts",
+  "server/routes/external-agents.test.ts",
   "server/task-timeline.test.ts",
   "server/thread-page-frames.e2e.test.ts",
 ];
