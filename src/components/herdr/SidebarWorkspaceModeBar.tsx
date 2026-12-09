@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from "react";
+import { useMemo } from "react";
 import { Building2 } from "lucide-react";
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { useUrgentMark } from "@/components/herdr/WorkspaceUrgentChip";
@@ -15,30 +15,16 @@ import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { closeInbox } from "@/state/inbox";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
-/**
- * Top-left Primary Optical Anchor Pill (`智能体工坊`) reclaiming the unused left titlebar dead space
- * on Desktop/Web while providing 1-click access to the full-bleed AI Town (`/?atelier=1`).
- */
-export function SidebarAtelierTopPill({
-  compact = false,
-  style,
-}: {
-  compact?: boolean;
-  style?: CSSProperties;
-}) {
+/** The atelier's one entry, at the right end of the window's top bar beside settings: the atelier shows the bots and
+ * the machines' agents together and closes from its own top right, so it belongs to neither sidebar tab. Its dot is
+ * the agents' live state: amber while one is blocked, green while one works. */
+export function AtelierFrameButton({ className }: { className: string }) {
   const atelierOpen = useAgentAtelierOpen();
   const { agents } = useExternalAgentsStore();
   const dispatch = useStoreDispatch();
   const isChatView = useStoreSelector((s) => s.activeView === "chat");
-
-  const activeCount = useMemo(
-    () => agents.filter((a) => a.attention === "working" || a.attention === "blocked").length,
-    [agents],
-  );
-  const hasBlocked = useMemo(
-    () => agents.some((a) => a.attention === "blocked"),
-    [agents],
-  );
+  const hasBlocked = agents.some((a) => a.attention === "blocked");
+  const working = hasBlocked || agents.some((a) => a.attention === "working");
 
   const handleOpen = () => {
     if (atelierOpen) {
@@ -50,57 +36,18 @@ export function SidebarAtelierTopPill({
     openAgentAtelier();
   };
 
-  if (compact) {
-    return (
-      <button
-        type="button"
-        data-sidebar-atelier-pill="compact"
-        style={style}
-        onClick={handleOpen}
-        aria-label={t("externalAgents.atelier.openAria")}
-        title={t("sidebar.nav.agentAtelier")}
-        className={cn(
-          "relative flex size-[42px] shrink-0 items-center justify-center rounded-xl text-ink-secondary transition-colors hover:bg-raised hover:text-ink",
-          SIMPLE_ROW_FOCUS,
-          atelierOpen && "bg-raised text-ink",
-        )}
-      >
-        <Building2 size={18} aria-hidden="true" />
-        {activeCount > 0 && (
-          <span
-            aria-hidden="true"
-            className={cn("absolute end-1.5 top-1.5 size-2 rounded-full", hasBlocked ? "bg-warning" : "bg-success")}
-          />
-        )}
-      </button>
-    );
-  }
-
   return (
     <button
       type="button"
-      data-sidebar-atelier-pill="inline"
-      style={style}
+      data-frame-atelier
       onClick={handleOpen}
+      aria-pressed={atelierOpen}
       aria-label={t("externalAgents.atelier.openAria")}
       title={t("sidebar.nav.agentAtelier")}
-      className={cn(
-        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-hairline/75 bg-raised/65 px-2.5 text-[13px] font-medium text-ink-secondary transition-colors duration-[120ms] hover:bg-card hover:text-ink active:bg-ink/[0.08] motion-reduce:transition-none",
-        SIMPLE_ROW_FOCUS,
-        atelierOpen && "border-accent/40 bg-card text-ink",
-      )}
+      className={cn(className, "relative", atelierOpen && "bg-ink/[0.07] text-ink")}
     >
-      <Building2 size={13.5} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-      <span className="truncate">{t("sidebar.nav.agentAtelier")}</span>
-      {activeCount > 0 && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            "size-1.5 shrink-0 rounded-full",
-            hasBlocked ? "bg-warning" : "bg-success animate-pulse motion-reduce:animate-none",
-          )}
-        />
-      )}
+      <Building2 size={14} aria-hidden="true" />
+      {working && <span aria-hidden="true" className={cn("absolute end-0.5 top-0.5 size-1.5 rounded-full", hasBlocked ? "bg-warning" : "bg-success")} />}
     </button>
   );
 }

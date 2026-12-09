@@ -104,7 +104,7 @@ import { PinnedBotRoster, PinnedCircleThreadSection } from "./PinnedCircleThread
 import { archiveBotWithNotice, onArchiveNotice, type ArchiveNotice } from "./bot-archive";
 import { ArchivedBotsPanel, botConfirmProps, type BotConfirmKind } from "./ArchivedBotsPanel"; import { MovedBotRows } from "./MoveToTeam"; import { MovedToMyCloudRow } from "./MoveToMyCloud"; import { MovedToPlaceRows } from "./MoveToPlace"; import { RowMoveLine, RowMoveNoteOf } from "./MoveTo";
 import { NewRoomPanel, SearchResults } from "./lazy-views";
-import { SectionPicker } from "./SidebarSectionPicker"; import { SidebarAtelierTopPill, SidebarExternalAgents, SidebarWorkspaceModeBar } from "./SidebarExternalAgents"; import { clearWorkspaceSelection, hasExternalSearchMatch, hasWorkspaceSelection, openNewProjectSessionDialog, useExternalAgentsStore, useHasWorkspaceSelection, useSidebarWorkspaceMode } from "@/lib/external-agents-store";
+import { SectionPicker } from "./SidebarSectionPicker"; import { SidebarExternalAgents, SidebarWorkspaceModeBar } from "./SidebarExternalAgents"; import { clearWorkspaceSelection, hasExternalSearchMatch, hasWorkspaceSelection, openNewProjectSessionDialog, useExternalAgentsStore, useHasWorkspaceSelection, useSidebarWorkspaceMode } from "@/lib/external-agents-store";
 
 export { PinnedBotCircle, PinnedCircleThreadPanel, PinnedCircleThreadSection } from "./PinnedCircleThreads";
 export { ArchivedBotRow, ArchivedBotsPanel, archivedDeleteAllCopy, botConfirmCopy, type BotConfirmKind } from "./ArchivedBotsPanel";
@@ -755,9 +755,10 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
   const closeSearch = () => { setSearchOpen(false); setQuery(""); searchToggleRef.current?.focus(); };
   const pinnedCircles = usePinnedCircles(), sidebarWorkspaceMode = useSidebarWorkspaceMode(), showNativeBots = sidebarWorkspaceMode === "bots" || Boolean(query.trim()); useHasWorkspaceSelection();
   const universalPins = useUniversalPins();
-  /** The spaces view is a cockpit over the machines' agents: the bots' own chrome stays on the bots tab, and the tab
+  /** The advanced desk's top row is the same on both tabs: inbox, search and + as icons, the Bots|Space switch right
+   * under it. The spaces view is a cockpit over the machines' agents: the bots' rows stay on the bots tab, and the tab
    * strip's urgent chip carries what still needs the person there. */
-  const cockpit = sidebarWorkspaceMode === "workspace" && !simple && !phone && density !== "icons";
+  const iconTop = !simple && !phone && density !== "icons", cockpit = iconTop && sidebarWorkspaceMode === "workspace";
   const [pinnedCircleThreadsCollapsed, setPinnedCircleThreadsCollapsed] = useState(true);
 
   useEffect(() => {
@@ -923,6 +924,8 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
           rail ? "left-full top-0 ml-4" : cn("top-full", advanced ? "mt-1" : "mt-1.5", density === "icons" ? "left-0" : "right-0 max-w-[calc(100vw_-_48px)] md:max-w-[calc(min(var(--sidebar-width),var(--sidebar-max))_-_48px)]"),
           plusMotion.className,
         )} {...plusMotion.exitProps}>
+          {/* On the spaces tab, + leads with what that tab makes: a session in a folder. */}
+          {!remoteClient && cockpit && <><button onClick={() => { setPlusOpen(false); openNewProjectSessionDialog({ kind: "agy" }); }} role="menuitem" className={plusItem}><FolderPlus size={16} className="text-ink-secondary" /><span className="flex-1">{t("externalAgents.plusMenu.newProjectSession")}</span></button><div role="separator" className={MENU_ITEM_SEPARATOR} /></>}
           {advanced && <button
             onClick={() => {
               setPlusOpen(false);
@@ -936,7 +939,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
           </button>}
           {!advanced && plusBot && <><button role="menuitem" className={plusItem} onClick={() => { setPlusOpen(false); dispatch({ type: "newTask", botId: plusBot.id }); }}><SquarePen size={16} className="shrink-0 text-ink-secondary" /><span className="min-w-0 truncate" title={plusBot.name}>{t("sidebar.newConversationWith", { name: plusBot.name })}</span></button><div role="separator" className={MENU_ITEM_SEPARATOR} /></>}{plusRoom && <><button role="menuitem" data-plus-room-thread={plusRoom.id} disabled={plusRoomBusy} title={plusRoomBusy ? t("task.newBusy") : undefined} className={cn(plusItem, "disabled:opacity-40")} onClick={() => { setPlusOpen(false); dispatch({ type: "newGroupTask", groupId: plusRoom.id }); }}><SquarePen size={16} className="shrink-0 text-ink-secondary" /><span className="min-w-0 truncate" title={groupDisplayName(plusRoom)}>{t("sidebar.newThreadIn", { name: groupDisplayName(plusRoom) })}</span></button><div role="separator" className={MENU_ITEM_SEPARATOR} /></>}
           {(teamSettingsAllowed !== false || state.config?.team) && <NewBotItems itemClass={plusItem} advanced={advanced} onClose={closePlus} onNewBot={newBot} onChoosing={setPlusPlaces} />}
-          {!remoteClient && <button onClick={() => { setPlusOpen(false); openNewProjectSessionDialog({ kind: "agy" }); }} role="menuitem" className={plusItem}><FolderPlus size={16} className="text-ink-secondary" /><span className="flex-1">{t("externalAgents.plusMenu.newProjectSession")}</span></button>}
+          {!remoteClient && !cockpit && <button onClick={() => { setPlusOpen(false); openNewProjectSessionDialog({ kind: "agy" }); }} role="menuitem" className={plusItem}><FolderPlus size={16} className="text-ink-secondary" /><span className="flex-1">{t("externalAgents.plusMenu.newProjectSession")}</span></button>}
           <button
             onClick={() => {
               setPlusOpen(false);
@@ -988,9 +991,9 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
       aria-label={t("sidebar.aria")}
       data-native-view-overlay
       data-sidebar
-      onKeyDownCapture={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target instanceof Element && !(e.target instanceof HTMLInputElement) && e.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection(); }} onClick={(event) => {
+      onKeyDownCapture={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target instanceof Element && !(e.target instanceof HTMLInputElement) && e.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection(); }} onClick={(event) => {
         // The phone's list covers the whole screen: choosing the bot that is already open has to dismiss it too.
-        if (event.target instanceof Element && !(event.target instanceof HTMLInputElement) && event.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection(); if (phone && open && event.target instanceof Element && !(event.target instanceof HTMLInputElement) && event.target.closest("[data-sidebar-bot-row], [data-sidebar-hero]")) onClose();
+        if (event.target instanceof Element && !(event.target instanceof HTMLInputElement) && event.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection(); if (phone && open && event.target instanceof Element && !(event.target instanceof HTMLInputElement) && event.target.closest("[data-sidebar-bot-row], [data-sidebar-hero]")) onClose();
       }}
       style={{ "--sidebar-width": `${sizing.width}px`, "--sidebar-max": sidePanelOpen ? "280px" : "calc(100vw - 320px)" } as CSSProperties}
       className={cn(
@@ -1027,7 +1030,6 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
         {rail && <SidebarRailTop onSearch={railSearch} plus={plusControl} running={inboxRunning} style={windowNoDragStyle} />}
         {density !== "icons" && (simpleDesk ? <div data-sidebar-top-slot className="min-w-0 flex-1" /> : (
           <div data-sidebar-top-slot className={cn("@container/sidebar-top flex min-w-0 flex-1 items-center", simple && "justify-end")}>
-            {!simple && !phone && !cockpit && <SidebarAtelierTopPill style={windowNoDragStyle} />}
             {!simple && <div data-sidebar-top-spacer className="min-w-0 flex-1 @min-[96px]/sidebar-top:min-w-6" />}
             <div data-sidebar-top-switcher className={simple ? "flex min-w-0 items-center" : "flex min-w-0 max-w-[140px] items-center"}>
               {!placeList?.coversRail && <DesktopWorkspaceSwitcher inline pill={simple} cloudHome={state.config?.cloudHome === true} place={state.config?.team?.name} owner={cloudOwner} howTo={state.cloudHowTo} onMenuClosed={endHowTo} />}
@@ -1039,8 +1041,8 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
           className={cn("relative flex shrink-0 items-center", density === "icons" ? "flex-col gap-1" : corner ? "pointer-events-auto gap-1" : simpleDesk ? "gap-1" : simple ? "gap-1 pl-0.5" : "ml-0.5 gap-0.5")}
           style={windowNoDragStyle}
         >
-          {(simpleDesk || cockpit) && <SidebarInboxButton className={corner ? SIMPLE_CORNER_BUTTON : SIMPLE_TOP_BUTTON} iconSize={corner ? 18 : 16} running={inboxRunning} />}
-          {(simpleDesk || cockpit) && <SidebarSearchToggle ref={searchToggleRef} corner={corner} open={searchShown} onToggle={() => (searchShown ? closeSearch() : setSearchOpen(true))} />}
+          {(simpleDesk || iconTop) && <SidebarInboxButton className={corner ? SIMPLE_CORNER_BUTTON : SIMPLE_TOP_BUTTON} iconSize={corner ? 18 : 16} running={inboxRunning} />}
+          {(simpleDesk || iconTop) && <SidebarSearchToggle ref={searchToggleRef} corner={corner} open={searchShown} onToggle={() => (searchShown ? closeSearch() : setSearchOpen(true))} />}
           {density === "icons" && <SidebarIconsSearch onClick={openCommandPalette} />}
           {advanced && inboxSupport === "no" && <SidebarActiveThreads entries={attention} icons={density === "icons"} phone={phone} dispatch={dispatch} />}
           {plusControl}
@@ -1049,7 +1051,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
 
       {density === "icons" && !rail && !placeList?.coversRail && <DesktopWorkspaceSwitcher compact cloudHome={state.config?.cloudHome === true} place={state.config?.team?.name} owner={cloudOwner} howTo={state.cloudHowTo} onMenuClosed={endHowTo} />}
       <OrganizationIdentity compact={density === "icons"} />
-      {phone ? null : simple || cockpit ? searchShown && <SidebarSearchPill query={query} onQuery={setQuery} onClose={closeSearch} /> : <div className={cn("pt-0.5 pb-2", density === "icons" ? "hidden" : "px-3")}>
+      {phone ? null : simple || iconTop ? searchShown && <SidebarSearchPill query={query} onQuery={setQuery} onClose={closeSearch} /> : <div className={cn("pt-0.5 pb-2", density === "icons" ? "hidden" : "px-3")}>
         <div className={cn("flex h-8 items-center gap-2 rounded-full px-3 focus-within:ring-focus", ELEVATED_CONTROL)}>
           <Search size={15} className="shrink-0 text-ink-secondary" />
           <input
@@ -1062,7 +1064,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
           />
         </div>
       </div>}
-      {!q && <TeamSideSwitch compact={density === "icons"} listOnly={phone} />}{!q && !simpleDesk && !rail && !cockpit && <SidebarInboxRow icons={density === "icons"} large={!advanced} running={inboxRunning} onOpened={phone ? onClose : undefined} />}
+      {!q && <TeamSideSwitch compact={density === "icons"} listOnly={phone} />}{!q && !simpleDesk && !rail && !iconTop && <SidebarInboxRow icons={density === "icons"} large={!advanced} running={inboxRunning} onOpened={phone ? onClose : undefined} />}
       {universalPins && pinnedBots.length > 0 && !simpleDesk && !cockpit && (
         <SidebarPinnedArea resizable={pinnedCircles && density !== "icons" && !phone}>
           {density !== "icons" && !pinnedCircles && (
@@ -1102,6 +1104,8 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
           {matchingBots.length === 0 && visibleGroups.length === 0 && !placed.length && !externalMatch && q && q.length < MIN_QUERY && (
             <div className="px-3 py-6 text-center text-[13px] text-ink-secondary">{t("sidebar.noMatch", { query })}</div>
           )}
+          {/* First in the list on both tabs, so switching tabs never moves the switch. */}
+          <SidebarWorkspaceModeBar density={density} query={query} />
           {!cockpit && <>{!q && <NeedsYouButton compact={rail} />}{!q && onTeamSide && <SidebarPeople compact={rail} onOpened={phone ? onClose : undefined} />}</>}{(!cockpit || q) && (everyoneGroup ? groupRow(everyoneGroup) : standIns && !state.groups.some((group) => !group.dm && group.defaultKind === "team") && <TeamHubDefaultRow bots={state.bots} sections={state.sections} draw={groupRow} onOpened={phone ? onClose : undefined} />)}
           {unsectionedChief && (!cockpit || q) && (!placeList || placeList.chiefAsBefore) && (phone ? (
             <PhoneHero bot={unsectionedChief} selected={botRow(unsectionedChief).selected} onOpen={() => openBotRow(dispatch, unsectionedChief, showThreads, botRow(unsectionedChief).selected)} onMenu={setMenu} />
@@ -1110,7 +1114,6 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
               <BotListItem {...botRow(unsectionedChief)} />
             </div>
           ))}
-          <SidebarWorkspaceModeBar density={density} query={query} />
           {showNativeBots && placeList && <PlaceListTop list={placeList} simple={simple} dispatch={dispatch}>{unsectionedChief && <BotListItem {...botRow(unsectionedChief)} />}</PlaceListTop>}
           {showNativeBots && sectionIds.map((id, index) => {
             const sectionName = userSectionName(id), editable = oneList?.mirror ? null : sectionName;

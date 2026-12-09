@@ -31,7 +31,7 @@ import {
   resolveTerminalContextMenuState,
   stripBracketedPasteWrapper,
 } from "./HerdrTerminalPane";
-import { SidebarAtelierTopPill, SidebarWorkspaceModeBar } from "./SidebarWorkspaceModeBar";
+import { AtelierFrameButton, SidebarWorkspaceModeBar } from "./SidebarWorkspaceModeBar";
 import {
   buildUnifiedTranscriptBlocks,
   mergeToolCallAndResultDetail,
@@ -324,6 +324,7 @@ describe("HerdrSideInspector, HerdrRichPreview, HerdrDocumentViewer, and HerdrWo
     );
     expect(headerHtml).not.toContain("Live terminal");
     expect(headerHtml).toContain('aria-label="Space options"');
+    expect(headerHtml).not.toContain("workspace-open-atelier-button"); // the atelier's entry is the frame bar's
   });
 
   it("renders HerdrDocumentViewer across images (p1.png), PDF, CSV, Jupyter .ipynb, Markdown, and unified diffs", () => {
@@ -703,9 +704,10 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     expect(workingTranscriptHtml).toContain("网页检索 ×2");
     expect(workingTranscriptHtml).not.toContain("Created At:");
 
-    // 3. Top-left Atelier pill + Mode Bar (without redundant running summary capsule)
-    const pillHtml = renderWithStore(createElement(SidebarAtelierTopPill));
-    expect(pillHtml).toContain('data-sidebar-atelier-pill="inline"');
+    // 3. The frame bar's Atelier button + Mode Bar (without redundant running summary capsule)
+    const atelierHtml = renderWithStore(createElement(AtelierFrameButton, { className: "frame" }));
+    expect(atelierHtml).toContain("data-frame-atelier");
+    expect(atelierHtml).toContain('aria-pressed="false"');
     const modeBarHtml = renderWithStore(
       createElement(SidebarWorkspaceModeBar, { density: "comfortable", query: "" }),
     );

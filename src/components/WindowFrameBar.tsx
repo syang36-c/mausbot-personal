@@ -12,6 +12,8 @@ import { FrameBarPinnedPages } from "./FrameBarPinnedPages";
 import { NotificationBell } from "./NotificationsPanel";
 import { UpdateIndicator } from "./UpdateIndicator";
 import { WindowPlaceTitle } from "./WindowPlaceTitle";
+import { AtelierFrameButton } from "./herdr/SidebarWorkspaceModeBar";
+import { useAdvancedMode } from "@/lib/interface-mode";
 
 /** A button in the frame's top bar: small, quiet, the bar's height and no more. */
 export const FRAME_BAR_BUTTON = "flex size-[22px] shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-ink/[0.07] hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus";
@@ -21,12 +23,12 @@ export const FRAME_BAR_BUTTON = "flex size-[22px] shrink-0 items-center justify-
  * end). The rail's button follows the traffic lights, unless `railInSidebar`: Simple's sidebar is on screen with its corner,
  * which holds it; the place on screen is named in its middle; an update while one
  * waits (unless `sidebarUpdate`: Simple's sidebar is on screen and shows it), the Notifications bell (when
- * `notifications`: the tray is on here) and the app's settings, close the right end.
+ * `notifications`: the tray is on here), the atelier (advanced) and the app's settings, close the right end.
  * The whole bar drags the window. It reaches under the window's rail (the page starts --rail-beside in), so its middle
  * is the window's middle. */
 export function WindowFrameBar({ notifications = false, sidebarUpdate = false, railInSidebar = false }: { notifications?: boolean; sidebarUpdate?: boolean; railInSidebar?: boolean }) {
   const { capabilities } = useDesktopCapabilities();
-  const dispatch = useStoreDispatch();
+  const dispatch = useStoreDispatch(), advanced = useAdvancedMode();
   const frameable = windowFrameable(capabilities), framed = windowFramed(capabilities);
   useEffect(() => { if (frameable) sayFrameDrawn(framed); }, [frameable, framed]);
   if (!framed) return null;
@@ -47,6 +49,7 @@ export function WindowFrameBar({ notifications = false, sidebarUpdate = false, r
       <div data-frame-bar-end className={cn("flex items-center justify-end gap-0.5", mac ? "pr-2" : "pr-[140px]")}>
         {!sidebarUpdate && <UpdateIndicator bar={FRAME_BAR_BUTTON} />}
         {notifications && <NotificationBell bar={FRAME_BAR_BUTTON} />}
+        {advanced && <AtelierFrameButton className={FRAME_BAR_BUTTON} />}
         <button
           type="button"
           data-frame-settings

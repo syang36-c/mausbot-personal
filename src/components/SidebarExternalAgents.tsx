@@ -73,7 +73,7 @@ import {
 import { rowSelectedSurface } from "./SidebarRowMarkers";
 import { SIMPLE_ROW_FOCUS } from "./SidebarSimpleTop";
 
-export { SidebarAtelierTopPill, SidebarWorkspaceModeBar } from "@/components/herdr/SidebarWorkspaceModeBar";
+export { SidebarWorkspaceModeBar } from "@/components/herdr/SidebarWorkspaceModeBar";
 
 function WslGridMark({ className }: { className?: string }) {
   return (

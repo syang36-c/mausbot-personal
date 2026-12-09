@@ -73,14 +73,14 @@ describe("the window frame's top bar", () => {
     expect(bar()!.hasAttribute("data-window-drag"), "the drag region every header marks (window-drag-regions.test.ts)").toBe(true);
     expect(host.querySelector("[data-frame-bar-start]")!.className).toContain("pl-20");
     const buttons = [...bar()!.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
-    expect(buttons, "the rail's button, then the app's settings; no update while there is none").toEqual(["Hide your computers", "Settings"]);
+    expect(buttons, "the rail's button, then the app's settings; no update while there is none").toEqual(["Hide your computers", "Open Agent Atelier", "Settings"]);
     expect(bar()!.querySelector("[data-rail-toggle]")!.className).toContain("size-[22px]");
   });
 
   it("leaves the rail's button to Simple's sidebar while its corner is on screen", async () => {
     await mount(createElement(WindowFrameBar, { railInSidebar: true }));
     expect(bar()!.querySelector("[data-rail-toggle]")).toBeNull();
-    expect([...bar()!.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"))).toEqual(["Settings"]);
+    expect([...bar()!.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"))).toEqual(["Open Agent Atelier", "Settings"]);
   });
 
   it("spans the window under its rail, so the place it names sits in the window's middle with equal sides", async () => {
@@ -155,6 +155,24 @@ describe("the window frame's top bar", () => {
     expect(fixture.frameDrawn).toHaveBeenLastCalledWith(true);
   });
 
+  it("holds the atelier's one entry beside Settings in the advanced layout, pressed while the atelier is open", async () => {
+    const { closeAgentAtelier, useAgentAtelierOpen } = await import("@/lib/external-agents-store");
+    let open = false;
+    function Probe() { open = useAgentAtelierOpen(); return null; }
+    await mount(createElement("div", null, createElement(WindowFrameBar), createElement(Probe)));
+    const atelier = () => bar()!.querySelector<HTMLButtonElement>("[data-frame-atelier]")!;
+    expect(atelier().getAttribute("aria-pressed")).toBe("false");
+    await act(async () => atelier().click());
+    expect(open).toBe(true);
+    expect(atelier().getAttribute("aria-pressed")).toBe("true");
+    await act(async () => atelier().click());
+    expect(open).toBe(false);
+    closeAgentAtelier();
+
+    await act(async () => setAdvancedMode(false));
+    expect(bar()!.querySelector("[data-frame-atelier]"), "the simple layout reaches it from Tools").toBeNull();
+  });
+
   it("opens the app's settings", async () => {
     await mount(createElement(WindowFrameBar));
     await act(async () => bar()!.querySelector<HTMLButtonElement>("[data-frame-settings]")!.click());
@@ -170,7 +188,7 @@ describe("the window frame's top bar", () => {
     expect(bell().className.split(" ")).toEqual(expect.arrayContaining(["size-[22px]", "relative"]));
     expect(bell().getAttribute("aria-pressed")).toBe("false");
     const order = [...bar()!.querySelectorAll("button")].map((button) => button.hasAttribute("data-notification-bell") ? "bell" : button.getAttribute("aria-label"));
-    expect(order, "right before Settings, at the right end").toEqual(["Hide your computers", "bell", "Settings"]);
+    expect(order, "right before Settings, at the right end").toEqual(["Hide your computers", "bell", "Open Agent Atelier", "Settings"]);
     await act(async () => bell().click());
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "toggleNotifications" });
     fixture.notificationsOpen = true;
@@ -194,7 +212,7 @@ describe("the window frame's top bar", () => {
     expect(arrow().querySelector("svg")!.getAttribute("class"), "it pulses while it downloads").toContain("animate-pulse");
     expect(host.querySelector("aside")!.innerHTML, "one update button in a framed window").toBe("");
     const order = [...bar()!.querySelectorAll("button")].map((button) => button.hasAttribute("data-update-indicator") ? "update" : button.getAttribute("aria-label"));
-    expect(order, "before Settings, at the right end").toEqual(["Hide your computers", "update", "Settings"]);
+    expect(order, "before Settings, at the right end").toEqual(["Hide your computers", "update", "Open Agent Atelier", "Settings"]);
     fixture.update = { status: "downloaded", version: "0.1.136" };
     await act(async () => root!.render(createElement(WindowFrameBar)));
     expect(arrow().getAttribute("aria-label")).toContain("0.1.136");

@@ -114,7 +114,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
     config, bots, groups, notifications, forkPanel, hydrated, connected, cloudAdd,
     activeView, selectedId, newChat, pluginsOpen, settingsOpen, notificationsOpen,
     computerOpen, inspectorOpen, activityOpen, routinesFocus, instances,
-    shortcutsOpen, webPanelId, appSettingsOpen, notice,
+    shortcutsOpen, webPanelId, appSettingsOpen, notice, revealNonce,
   } = useStoreSelector((s) => ({
     config: s.config,
     bots: s.bots,
@@ -139,6 +139,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
     webPanelId: s.webPanelId,
     appSettingsOpen: s.appSettingsOpen,
     notice: s.notice,
+    revealNonce: s.revealThread?.nonce,
   }), sameFields);
   useTeamChats(config);
   const needsYou = needsYouVersion(bots, groups, notifications);
@@ -220,15 +221,16 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const loading = loadingLine({ connected, hydrated: hydrated === true, developer: import.meta.env.DEV });
   const rawExternalAgentId = useSelectedExternalAgentId(), rawWorkspaceSpaceId = useSelectedWorkspaceSpaceId(), rawAtelierOpen = useAgentAtelierOpen();
   const hydratedNow = hydrated === true;
-  const prevNavRef = useRef({ hydrated: hydratedNow, selectedId, activeView, newChat, inboxShown });
+  // The inbox opens beside the chat and hides a space only while it is open; opening a thread (from it or anywhere) leaves the space.
+  const prevNavRef = useRef({ hydrated: hydratedNow, selectedId, activeView, newChat, revealNonce });
   useEffect(() => {
     const prev = prevNavRef.current;
     const botSwitched = prev.hydrated && hydratedNow && prev.selectedId !== selectedId;
-    if (botSwitched || activeView !== "chat" || (prev.newChat !== newChat && newChat !== null) || (!prev.inboxShown && inboxShown)) {
+    if (botSwitched || activeView !== "chat" || (prev.newChat !== newChat && newChat !== null) || prev.revealNonce !== revealNonce) {
       clearWorkspaceSelection();
     }
-    prevNavRef.current = { hydrated: hydratedNow, selectedId, activeView, newChat, inboxShown };
-  }, [hydratedNow, selectedId, activeView, newChat, inboxShown]);
+    prevNavRef.current = { hydrated: hydratedNow, selectedId, activeView, newChat, revealNonce };
+  }, [hydratedNow, selectedId, activeView, newChat, revealNonce]);
   const selectedExternalAgentId = activeView === "chat" && !inboxShown ? rawExternalAgentId : null;
   const selectedWorkspaceSpaceId = activeView === "chat" && !inboxShown ? rawWorkspaceSpaceId : null;
   const atelierShown = activeView === "chat" && !inboxShown && rawAtelierOpen;
