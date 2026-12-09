@@ -87,13 +87,13 @@ export function groupSessionsByProjectFolder(
 
 /** The projects tab, as Antigravity's own sidebar lists projects: each folder a conversation works in is a project, and
  * so is each folder the person added and each Antigravity project with no conversation yet; newest conversation first,
- * then the empty ones by name. A project the person removed is not listed: its conversations, a conversation in no
- * folder, and an Antigravity one in no project come back apart, newest first. A space is not a folder. */
+ * then the empty ones by name. A project the person removed is not listed, nor is a conversation in no project. A space
+ * is not a folder. */
 export function groupSessionsIntoProjects(
   agents: readonly ExternalAgentRecord[],
   agyProjects: readonly ExternalAgentProject[],
   saved: SavedSessionProjects = { added: [], hidden: [] },
-): { projects: ProjectSessionFolderGroup[]; loose: ExternalAgentRecord[] } {
+): ProjectSessionFolderGroup[] {
   const hidden = new Set(saved.hidden);
   const buckets = new Map<string, { folderName: string; cwd?: string; machine?: string; agents: ExternalAgentRecord[] }>();
   const bucket = (folderName: string, cwd: string | undefined, machine: string | undefined) => {
@@ -108,23 +108,20 @@ export function groupSessionsIntoProjects(
   for (const project of saved.added) bucket(project.name, project.cwd, project.machine);
   for (const project of agyProjects) bucket(project.name, project.cwd, "win32");
   const newestFirst = (a: ExternalAgentRecord, b: ExternalAgentRecord) => b.updatedAt.localeCompare(a.updatedAt);
-  const loose: ExternalAgentRecord[] = [];
   for (const agent of agents) {
     const project = agent.source === "agy-desktop" ? agyProjects.find((p) => p.id === agent.projectId) : undefined;
     const folderName = agent.source === "agy-desktop" ? project?.name : extractExternalAgentFolder(agent.cwd, agent.workspace);
     const found = folderName ? bucket(folderName, project ? project.cwd : agent.cwd?.trim() || undefined, project ? "win32" : agent.machine) : null;
-    if (found) found.agents.push(agent);
-    else loose.push(agent);
+    found?.agents.push(agent);
   }
   const groups = [...buckets.entries()].map(([key, b]): ProjectSessionFolderGroup => {
     const sorted = [...b.agents].sort(newestFirst);
     return { key, folderName: b.folderName, cwd: b.cwd, machine: b.machine, agents: sorted, status: aggregateAgentsStatus(sorted), latestUpdatedAt: sorted[0]?.updatedAt ?? "" };
   });
-  const projects = [
+  return [
     ...groups.filter((g) => g.agents.length > 0).sort((a, b) => b.latestUpdatedAt.localeCompare(a.latestUpdatedAt)),
     ...groups.filter((g) => g.agents.length === 0).sort((a, b) => a.folderName.localeCompare(b.folderName, undefined, { sensitivity: "base" })),
   ];
-  return { projects, loose: loose.sort(newestFirst) };
 }
 
 export interface ExternalDockHeaderButtonProps {

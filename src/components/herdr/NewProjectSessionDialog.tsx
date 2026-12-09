@@ -10,7 +10,6 @@ import { createConfiguredBot } from "@/lib/create-configured-bot";
 import {
   clearWorkspaceSelection,
   discoverKnownProjects,
-  selectExternalAgent,
   selectWorkspaceSpace,
   setBotsSubFilter,
   setSidebarWorkspaceMode,
@@ -142,7 +141,7 @@ export function NewProjectSessionDialog({
   }, [activeProject.cwd, activeProject.machine]);
 
   const handlePickFolder = async () => {
-    const picked = await pickProjectFolder(customMachine);
+    const picked = await pickProjectFolder(customMachine, customCwd);
     if (!picked) return;
     setCustomMachine(picked.machine);
     setCustomCwd(picked.cwd);
@@ -209,28 +208,7 @@ export function NewProjectSessionDialog({
         return;
       }
 
-      if (launchKind === "agy") {
-        const spawned = (await api("/api/external-agents/spawn", {
-          method: "POST",
-          body: JSON.stringify({
-            source: "agy-desktop",
-            machine: activeProject.machine === "win32" ? "win32" : "wsl",
-            program: "agy",
-            ...(cwd ? { cwd } : {}),
-            ...(initialTask.trim() ? { task: initialTask.trim() } : {}),
-          }),
-        })) as ExternalAgentSpawnResult;
-        await refresh();
-        dispatch({ type: "showChat" });
-        if (spawned?.agent?.id) {
-          selectExternalAgent(spawned.agent.id);
-        }
-        onClose();
-        onOpened?.();
-        return;
-      }
-
-      // Codex / Claude / Shell inside a Herdr Workspace Space
+      // Antigravity, Codex, Claude Code or a shell, in a terminal in the folder's space
       const existingSpace = spaces.find(
         (s) =>
           s.machine === activeProject.machine &&

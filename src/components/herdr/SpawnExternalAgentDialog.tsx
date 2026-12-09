@@ -130,7 +130,7 @@ export function SpawnExternalAgentDialog({
   };
 
   const handlePickFolder = async () => {
-    const picked = await pickProjectFolder(spawnMachine);
+    const picked = await pickProjectFolder(spawnMachine, spawnCwd);
     if (!picked) return;
     setSpawnMachine(picked.machine);
     setSpawnCwd(picked.cwd);

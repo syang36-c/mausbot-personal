@@ -1030,8 +1030,8 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
   });
 });
 
-describe("the sessions tab", () => {
-  it("lists this computer's terminals under their folders with no desktop app connected, and the loose ones under 对话", () => {
+describe("the projects tab", () => {
+  it("lists this computer's terminals under their folders with no desktop app connected, and nothing in no folder", () => {
     const agent = (id: string, fields: Partial<ExternalAgentRecord>): ExternalAgentRecord => ({
       id, source: "herdr", machine: "wsl", program: "claude", title: id, attention: "idle",
       updatedAt: "2026-12-07T00:00:00Z", canSend: true, canKeys: true, canInterrupt: true, ...fields,
@@ -1050,8 +1050,8 @@ describe("the sessions tab", () => {
     expect(html).toContain("项目");
     expect(html).toContain("OpenMausBot");
     expect(html).toContain("Claude Code");
-    expect(html).toContain("对话");
-    expect(html).toContain("临时终端");
+    expect(html).not.toContain("对话");
+    expect(html).not.toContain("临时终端");
     expect(html).not.toContain("未接入");
     expect(html).not.toContain("点击右上角");
   });

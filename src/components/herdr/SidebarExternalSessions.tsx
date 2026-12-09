@@ -96,13 +96,13 @@ export function SidebarExternalSessions({
   const matching = useMemo(() => !isSearchMode ? shown : shown.filter((agent) => {
     return `${agent.title} ${projectFolderForAgent(agent) ?? ""} ${agent.cwd ?? ""} ${agent.program}`.toLowerCase().includes(normalizedQuery);
   }), [isSearchMode, normalizedQuery, shown]);
-  const { projects, loose } = useMemo(() => {
+  const projects = useMemo(() => {
     const grouped = groupSessionsIntoProjects(matching, providers.agyDesktop ? agyProjects : [], savedProjects);
-    return isSearchMode ? { ...grouped, projects: grouped.projects.filter((p) => p.agents.length > 0) } : grouped;
+    return isSearchMode ? grouped.filter((p) => p.agents.length > 0) : grouped;
   }, [agyProjects, isSearchMode, matching, providers.agyDesktop, savedProjects]);
 
   if (!visible) return null;
-  if (isSearchMode && projects.length === 0 && loose.length === 0) return null;
+  if (isSearchMode && projects.length === 0) return null;
 
   const handleOpenAgent = (agent: ExternalAgentRecord) => {
     if (!isChatView) dispatch({ type: "showChat" });
@@ -172,7 +172,7 @@ export function SidebarExternalSessions({
       openNewProjectSessionDialog();
       return;
     }
-    const picked = await pickProjectFolder("win32");
+    const picked = await pickProjectFolder("wsl");
     if (picked) addSessionProject({ name: folderLeafName(picked.cwd), cwd: picked.cwd, machine: picked.machine });
   };
 
@@ -387,20 +387,6 @@ export function SidebarExternalSessions({
           );
         })}
       </div>
-
-      {(loose.length > 0 || !isSearchMode) && (
-        <div data-sidebar-loose-sessions="" className="flex flex-col gap-0.5 pt-2">
-          <div className="flex items-center justify-between gap-1 px-1">
-            <div className={sectionLabel}>对话</div>
-            {!isSearchMode && (
-              <button type="button" onClick={() => openNewProjectSessionDialog()} title="新建对话" aria-label="新建对话" className={headerButton}>
-                <Plus size={14} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          {loose.map((agent) => renderRow(agent, null, undefined, undefined))}
-        </div>
-      )}
     </div>
   );
 }
