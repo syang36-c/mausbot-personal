@@ -26,6 +26,8 @@ it("never sends a report for an @devs draft quoted in a check before done brief;
     const cli = (...args: string[]) => runControlOmb(args, { env: { OPENMAUSBOT_URL: session.info.url } }) as Promise<any>;
     const api = (path: string, body?: unknown, method = "POST") => request(path, body === undefined ? {} : { method, body: JSON.stringify(body) }, session.info.url) as Promise<any>;
     try {
+      // Usage data is off by default in this fork, and @devs sends only with it on.
+      await api("/api/config", { privacy: { usageData: true } }, "PATCH");
       const worker = (await cli("new-bot", "--name", "Nib")).bot;
       const checker = (await cli("new-bot", "--name", "Vera")).bot;
       const draft = `The export button stays grey after the upload finishes. ${"It never turns blue again until a reload. ".repeat(12).trim()}\n\nTo tell the team, send this line:\n\n@devs the export button stays grey after an upload`;
