@@ -96,6 +96,48 @@ describe("writeMeshStdioBridge", () => {
     expect(JSON.parse(lines[0]!) as { id: number }).toMatchObject({ id: 1 });
     expect(JSON.parse(lines[1]!) as { id: number }).toMatchObject({ id: 2 });
   });
+
+  it("sends nothing after initialize until its reply is through, and nothing after a notification until it is, yet runs requests side by side", async () => {
+    const dir = makeTempDir("omb-mesh-bridge-order-");
+    const seen: string[] = [];
+    const server = createServer((req, res) => {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (c) => (body += c));
+      req.on("end", () => {
+        const msg = JSON.parse(body) as { id?: number; method: string };
+        seen.push(`in ${msg.method}${msg.id === undefined ? "" : ` ${msg.id}`}`);
+        if (msg.id === undefined) { res.writeHead(202); res.end(); return; }
+        // The handshake's reply and the first tool call are slow, so anything sent at once would arrive before them.
+        const delay = msg.method === "initialize" || msg.id === 3 ? 150 : 0;
+        setTimeout(() => {
+          seen.push(`out ${msg.id}`);
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: {} }));
+        }, delay);
+      });
+    });
+    servers.push(server);
+    const port = await new Promise<number>((resolve) => {
+      server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port));
+    });
+    const bridgePath = writeMeshStdioBridge(dir, { port, token: "mesh-secret-xyz" });
+    const code = await new Promise<number | null>((resolve) => {
+      const child = spawn(process.execPath, [bridgePath], { stdio: ["pipe", "ignore", "ignore"] });
+      child.on("close", resolve);
+      const send = (msg: object) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
+      send({ id: 1, method: "initialize", params: {} });
+      send({ method: "notifications/initialized" });
+      send({ id: 3, method: "tools/call", params: {} });
+      send({ id: 4, method: "tools/call", params: {} });
+      child.stdin.end();
+    });
+
+    expect(code).toBe(0);
+    expect(seen.slice(0, 3)).toEqual(["in initialize 1", "out 1", "in notifications/initialized"]);
+    // The slow call 3 does not hold call 4 back.
+    expect(seen.indexOf("in tools/call 4")).toBeLessThan(seen.indexOf("out 3"));
+  });
 });
 
 describe("syncLocalCliMeshConfigs", () => {
