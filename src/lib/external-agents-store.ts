@@ -4,7 +4,7 @@ import { listenExternalAgentEvents, livePhase } from "@/lib/live-events";
 import { api } from "@/state/api";
 import {
   cleanExternalAgentSpace, cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
-  extractExternalAgentFolder, isLiveExternalAgent,
+  extractExternalAgentFolder, humanizeExternalProgram, isLiveExternalAgent,
   type ExternalAgentAttention, type ExternalAgentMachineInfo, type ExternalAgentRecord,
   type ExternalAgentProject, type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
   type ExternalDesktopProvidersConfig,
@@ -62,11 +62,16 @@ export function projectFolderForAgent(agent: ExternalAgentRecord): string | null
   return null;
 }
 
+/** A row's title under its folder: the agent's own title without the folder in it, or the program's name when the title
+ * says nothing but the folder or herdr's placeholder (`antigravity (wsl/t1bx)`). */
 export function compactSidebarRowTitle(
   agent: ExternalAgentRecord,
   folder: string | null,
 ): string {
   const base = cleanExternalAgentTitle(agent);
+  if (/^\S+ \((?:[\w.-]+\/)?t[0-9a-z]+\)$/.test(base) || (folder && base.toLowerCase() === folder.toLowerCase())) {
+    return humanizeExternalProgram(agent.program);
+  }
   if (!folder) return base;
   const suffix = ` · ${folder}`;
   if (base.length > suffix.length && base.toLowerCase().endsWith(suffix.toLowerCase())) {

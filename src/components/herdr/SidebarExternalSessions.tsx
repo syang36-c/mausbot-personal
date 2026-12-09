@@ -209,6 +209,7 @@ export function SidebarExternalSessions({
             active ? "bg-card shadow-2xs ring-1 ring-inset ring-edge" : "hover:bg-raised",
           )}
         >
+          <AgentBrandIcon program={agent.program} source={agent.source} size={14} className="shrink-0" />
           {agent.hasSwarm && <Network size={14} aria-label="蜂群" className="shrink-0 text-accent-text" />}
           <span dir="auto" className={cn("min-w-0 flex-1 truncate text-[13px] leading-[18px]", active || isUnreadDone ? "font-semibold text-ink" : "font-normal text-ink-secondary group-hover/row:text-ink")}>
             {compactSidebarRowTitle(agent, folderName)}

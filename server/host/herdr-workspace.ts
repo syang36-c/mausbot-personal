@@ -383,7 +383,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const spawnRes = await deps.herdrClient.spawn({
         source: "herdr", machine: machine === "win32" ? "win32" : "wsl", ...(machine !== "win32" && machine !== "wsl" ? { on: machine } : {}),
         program: request.program || "shell", ...(request.task ? { task: request.task } : {}), ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
-        ...(explicitName && explicitName !== "~" ? { name: explicitName } : {}), space: rawSpaceId, tab: rawTabId,
+        space: rawSpaceId, tab: rawTabId,
       });
       const localTerm = localId(spawnRes.terminalId || "", machine);
       const newRawSpace: RawDocSpace = {

@@ -42,6 +42,9 @@ describe("formatAgentDisplay & selection store", () => {
     expect(simple.subtitle).toContain("WSL");
 
     expect(compactSidebarRowTitle(baseAgent, "OpenMontage")).toBe("Claude Code");
+    expect(compactSidebarRowTitle({ ...baseAgent, program: "antigravity", title: "libTV", space: undefined }, "libTV")).toBe("Antigravity");
+    expect(compactSidebarRowTitle({ ...baseAgent, program: "antigravity", title: "antigravity (wsl/t1bx)", space: undefined }, "libTV")).toBe("Antigravity");
+    expect(compactSidebarRowTitle({ ...baseAgent, title: "修复侧边栏图标", space: undefined }, "libTV")).toBe("修复侧边栏图标");
     expect(
       projectFolderForAgent({
         ...baseAgent,
