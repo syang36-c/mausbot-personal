@@ -473,7 +473,7 @@ const fields = execFileSync(
 for (const expected of [
   "Package: openmausbot",
   "Architecture: amd64",
-  "Maintainer: Milind Soni",
+  "Maintainer: syang36-c",
   "Section: utils",
   "Priority: optional",
 ]) {

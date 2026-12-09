@@ -85,7 +85,8 @@ beforeAll(async () => {
     FAKE_CLAUDE_REPLY_FILE: join(script, "reply.txt"),
   });
   url = fixture.info.url;
-  expect((await api("PATCH", "/api/config", { profile: { name: "Ada", email: "Ada@Example.com" } })).status).toBe(200);
+  // Usage data is off by default in this fork, and @devs sends only with it on.
+  expect((await api("PATCH", "/api/config", { profile: { name: "Ada", email: "Ada@Example.com" }, privacy: { usageData: true } })).status).toBe(200);
   const created = await api("POST", "/api/bots", { name: "Scout" });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   scout = { id: created.body.bot.id, threadId: created.body.bot.mainThreadId ?? created.body.bot.threadId };

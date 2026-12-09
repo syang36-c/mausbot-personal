@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, mkdirSync, mkdtempSync, openSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { closeSync, constants, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -301,7 +301,7 @@ describe("message-linked files", () => {
     writeFileSync(path, "x");
     const link = `/mnt/${workspace[0]!.toLowerCase()}/${workspace.slice(3).replace(/\\/g, "/")}/a.md`;
     const opened = await openMessageFile(link, [workspace]);
-    expect(opened.path).toBe(path);
+    expect(opened.path).toBe(realpathSync.native(path)); // Canonical: Windows CI's temp folder is a short (8.3) name.
     await opened.handle.close();
   });
 

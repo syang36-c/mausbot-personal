@@ -9,15 +9,15 @@ const HOST_ENV = ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATH", "Pat
 export function browserRuntimeEnv(overrides: Record<string, string | undefined>): NodeJS.ProcessEnv {
   const env = Object.fromEntries(HOST_ENV.flatMap((key) => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
   const result: NodeJS.ProcessEnv = { ...env, ...overrides };
-  if (process.platform !== "win32" && !result.AGENT_BROWSER_SOCKET_DIR) {
-    result.AGENT_BROWSER_SOCKET_DIR = browserSocketDirectory(result);
+  // Unix sockets only: getuid exists exactly where they do (a test may fake process.platform, never this).
+  if (process.getuid && !result.AGENT_BROWSER_SOCKET_DIR) {
+    result.AGENT_BROWSER_SOCKET_DIR = browserSocketDirectory(result, process.getuid());
   }
   return result;
 }
 
 // agent-browser caps Unix socket addresses at 103 bytes. Its socket directory is independent of saved browser profiles.
-function browserSocketDirectory(env: NodeJS.ProcessEnv): string {
-  const uid = process.getuid!();
+function browserSocketDirectory(env: NodeJS.ProcessEnv, uid: number): string {
   const identity = JSON.stringify([uid, env.HOME || homedir(), env.XDG_RUNTIME_DIR, env.AGENT_BROWSER_NAMESPACE]);
   const id = createHash("sha256").update(identity).digest("hex").slice(0, 16);
   const dir = join("/tmp", `omb-b-${id}`);

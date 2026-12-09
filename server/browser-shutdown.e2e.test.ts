@@ -2,10 +2,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { verificationServerEnvironment } from "../scripts/control-omb.ts";
+import { browserDaemonFile } from "./browser-engine.ts";
+import { browserRuntimeEnv } from "./browser-runtime-env.ts";
 import { removeTempDir, waitForExit } from "./testing/cleanup.ts";
 import { freePortBlock } from "./testing/ports.ts";
 
@@ -27,7 +29,9 @@ function engineHome(config: Record<string, unknown> = {}) {
   homes.push(home);
   mkdirSync(join(home, "tmp"), { recursive: true });
   mkdirSync(join(home, "running"), { recursive: true });
-  mkdirSync(join(home, ".agent-browser"), { recursive: true });
+  // Where the server finds the pid files: its short socket folder, keyed by its HOME (the fixture sets no XDG_RUNTIME_DIR).
+  const pids = dirname(browserDaemonFile({ ...browserRuntimeEnv({ HOME: home, XDG_RUNTIME_DIR: undefined }), AGENT_BROWSER_SESSION: "" }, ".pid"));
+  homes.push(pids);
   const log = join(home, "agent-browser.log");
   const engine = join(home, "agent-browser");
   writeFileSync(engine, [
@@ -35,7 +39,7 @@ function engineHome(config: Record<string, unknown> = {}) {
     `printf '%s %s\\n' "$AGENT_BROWSER_SESSION" "$*" >> '${log}'`,
     `if [ "$1" = session ]; then printf '{"success":true,"data":{"sessions":['; sep=''; for f in '${home}/running'/*; do [ -e "$f" ] || continue; printf '%s"%s"' "$sep" "\${f##*/}"; sep=','; done; printf ']}}\\n'; fi`,
     // The server's PATH holds only node: name rm by its path.
-    `if [ "$1" = close ]; then /bin/rm -f '${home}/running/'"$AGENT_BROWSER_SESSION" '${home}/.agent-browser/'"$AGENT_BROWSER_SESSION.pid"; fi`,
+    `if [ "$1" = close ]; then /bin/rm -f '${home}/running/'"$AGENT_BROWSER_SESSION" '${pids}/'"$AGENT_BROWSER_SESSION.pid"; fi`,
     "exit 0",
   ].join("\n"), { mode: 0o755 });
   writeFileSync(join(home, "config.json"), JSON.stringify({
@@ -47,7 +51,7 @@ function engineHome(config: Record<string, unknown> = {}) {
   let started = 0;
   const run = (session: string) => {
     writeFileSync(join(home, "running", session), "");
-    writeFileSync(join(home, ".agent-browser", `${session}.pid`), String(2_147_483_000 + started++));
+    writeFileSync(join(pids, `${session}.pid`), String(2_147_483_000 + started++));
   };
   const commands = () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
   return { home, log, engine, run, commands };

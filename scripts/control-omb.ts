@@ -160,7 +160,7 @@ export function verificationServerEnvironment(parentEnv: NodeJS.ProcessEnv, data
     // POSIX resolves the fake CLI's `#!/usr/bin/env node` shebang through PATH;
     // Windows resolves it through spawnCli without a shell.
     // Node alone, beside the data folder: a backup of that folder would meet a link pointing out of it.
-    PATH: fixtureNodeBin(join(tmpdir(), "omb-test-node")),
+    PATH: fixtureNodeBin(`${dataDir}-node`),
     // Without it the server also scans /opt/homebrew/bin, /usr/local/bin and the
     // login shell's PATH, finding a developer's own engine CLIs that CI lacks.
     OMB_TEST_SEALED_PATH: "1",
