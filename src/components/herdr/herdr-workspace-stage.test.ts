@@ -33,6 +33,7 @@ import {
   selectWorkspaceSpace,
   setBotsSubFilter,
   setSidebarWorkspaceMode,
+  upsertExternalAgentSnapshot,
   upsertWorkspaceSpace,
 } from "@/lib/external-agents-store";
 import {
@@ -276,7 +277,17 @@ describe("Wave 4 ExternalSessionsSideDock store, 48rem column alignment, and non
     expect(getSelectedExternalAgentId()).toBe("agy-desktop:win32:conv-1");
     expect(getSidebarWorkspaceMode()).toBe("bots");
 
+    // A terminal in no space is a project's: clicking into it leaves the sidebar where it is.
+    upsertExternalAgentSnapshot(makeAgent({ id: "herdr:wsl:t2t", source: "herdr", terminalId: "wsl/t2t" }));
     selectExternalAgent("herdr:wsl:t2t");
+    expect(getSidebarWorkspaceMode()).toBe("bots");
+
+    upsertExternalAgentSnapshot(makeAgent({ id: "herdr:wsl:t2u", source: "herdr", terminalId: "wsl/t2u" }));
+    upsertWorkspaceSpace({
+      id: "wsl/sp-t2u", machine: "wsl", name: "libTV", cwd: "/home/u/libTV", color: "ansi2",
+      tabs: [{ id: "tab-1", title: "t2u", root: { kind: "leaf", id: "pane-1", terminalId: "wsl/t2u", agentId: "herdr:wsl:t2u", viewMode: "terminal" } }],
+    });
+    selectExternalAgent("herdr:wsl:t2u");
     expect(getSidebarWorkspaceMode()).toBe("workspace");
   });
 });

@@ -537,7 +537,9 @@ export function selectExternalAgent(id: string | null): void {
   const wasAtelier = agentAtelierOpen;
   if (wasAtelier) { agentAtelierOpen = false; stripAtelierUrlParam(); }
   const nextSpaceId = id === null ? selectedWorkspaceSpaceId : null;
-  const shouldSwitchWorkspace = id !== null && id.startsWith("herdr:") && sidebarWorkspaceMode !== "workspace";
+  // Only a terminal that sits in a space belongs to the spaces tab; one in a project leaves the sidebar where it is.
+  const agent = id === null ? undefined : snapshot.agents.find((a) => a.id === id);
+  const shouldSwitchWorkspace = Boolean(agent && isInWorkspaceSpace(agent, snapshot.spaces)) && sidebarWorkspaceMode !== "workspace";
   if (selectedExternalAgentId === id && selectedWorkspaceSpaceId === nextSpaceId && !shouldSwitchWorkspace && !wasAtelier) return;
   selectedExternalAgentId = id;
   if (id !== null) selectedWorkspaceSpaceId = null;
