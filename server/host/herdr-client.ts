@@ -179,10 +179,16 @@ export function deriveHerdrAttention(
   return { attention: unreadDone ? "done" : "idle", seenTurn, unreadDone };
 }
 
-/** Builds `terminal.run` argv with `codex --no-daemon` and `agy -i` safeguards. */
+/** Runs `"$@"` the way a terminal the person opens in WSL would: herdr-core inside WSL is started from Windows by a
+ * non-interactive `sh`, so its PATH lacks what bash's login and interactive startup files add (nvm, ~/.local/bin), where
+ * claude, codex and agy are installed. */
+export const WSL_LOGIN_SHELL = ["bash", "-lic", 'exec "$@"', "omb"] as const;
+
+/** Builds `terminal.run` argv with `codex --no-daemon` and `agy -i` safeguards; a program, not a herdr template, starts
+ * through the person's login shell when `loginShell` is set. */
 export function buildSpawnArgv(
   request: ExternalAgentSpawnRequest,
-  options: { availableTemplates?: ReadonlySet<string> } = {},
+  options: { availableTemplates?: ReadonlySet<string>; loginShell?: boolean } = {},
 ): string[] {
   const task = request.task?.trim() || undefined;
   const explicitTemplate = request.template?.trim() || undefined;
@@ -192,7 +198,11 @@ export function buildSpawnArgv(
   const normalized = PROGRAM_ALIASES[rawProgram.toLowerCase()] ?? rawProgram;
   const tpl = WORKER_TEMPLATES[rawProgram.toLowerCase()] ?? WORKER_TEMPLATES[normalized];
   if (task && tpl && options.availableTemplates?.has(tpl)) return [tpl, task];
+  const argv = programArgv(request, rawProgram, normalized, task);
+  return options.loginShell ? [...WSL_LOGIN_SHELL, ...argv] : argv;
+}
 
+function programArgv(request: ExternalAgentSpawnRequest, rawProgram: string, normalized: string, task: string | undefined): string[] {
   const parts = rawProgram.split(/\s+/).filter(Boolean);
   const head = executableStem(parts[0] ?? rawProgram).toLowerCase();
   if (head === "codex" || normalized === "codex") {
@@ -852,7 +862,10 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       } else if (!effectiveCwd && (onMachine || requestedMachine === "wsl")) {
         effectiveCwd = await resolveTargetHome();
       }
-      const argv = buildSpawnArgv(request, { availableTemplates: await templatesForTarget(onMachine) });
+      const argv = buildSpawnArgv(request, {
+        availableTemplates: await templatesForTarget(onMachine),
+        loginShell: requestedMachine === "wsl" && !request.on?.trim(),
+      });
       const trimmedName = request.name?.trim() || "";
       const validCoreName = /^[a-z0-9][a-z0-9._-]{0,31}$/.test(trimmedName) && !/^t[0-9a-z]+$/.test(trimmedName) &&
         !reducer.allTerminals().some((t) => t.state === "live" && t.name === trimmedName);

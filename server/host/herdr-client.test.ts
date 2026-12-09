@@ -408,6 +408,11 @@ describe("classifyHerdrProgram, deriveHerdrAttention, buildSpawnArgv & HerdrEven
     expect(deriveHerdrAttention({ address: "wsl/t2m", state: "live", turn: 3, labels: { "herdr.seen": "2" }, status: { app: "claude-code", state: "idle" } }).attention).toBe("done");
     expect(buildSpawnArgv({ program: "codex", task: "Fix bug" })).toEqual(["codex", "--no-daemon", "Fix bug"]);
     expect(buildSpawnArgv({ program: "agy", task: "Audit routes" })).toEqual(["agy", "-i", "Audit routes"]);
+    const wslClaude = buildSpawnArgv({ program: "claude" }, { loginShell: true });
+    expect(wslClaude).toEqual(["bash", "-lic", 'exec "$@"', "omb", "claude"]);
+    expect(classifyHerdrProgram(null, wslClaude)).toBe("claude");
+    expect(buildSpawnArgv({ program: "shell" }, { loginShell: true })).toEqual([]);
+    expect(buildSpawnArgv({ program: "claude", template: "reviewer" }, { loginShell: true })).toEqual(["reviewer"]);
 
     const reducer = new HerdrEventReducer();
     reducer.reset({ seq: 5, terminals: [{ address: "t1", state: "live", cols: 80, rows: 24, keep: true, labels: {} }] });
