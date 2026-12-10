@@ -335,9 +335,19 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     return slash > 0 ? spaceId.slice(0, slash) : (hostKind() === "win32-bridge" ? "win32" : "wsl");
   };
 
+  // A read that fails once (a slow WSL, a busy herdr) keeps what was last read, instead of answering "no spaces".
+  const lastSpaces = new Map<string, HerdrSpace[]>(), unread = new Set<string>();
+  let lastRemoteNames: string[] = [];
+
   return {
     async listSpaces(): Promise<HerdrWorkspaceSnapshot> {
-      const [agents, remoteMachines] = await Promise.all([deps.herdrClient.listAgents({ includeShells: true }), deps.herdrClient.listMachines().catch(() => [])]);
+      const [agents, remoteNames] = await Promise.all([
+        deps.herdrClient.listAgents({ includeShells: true }),
+        deps.herdrClient.listMachines().then(
+          (machines) => (lastRemoteNames = machines.filter((m) => m.state === "connected" && !m.temporary).map((m) => m.name)),
+          () => lastRemoteNames,
+        ),
+      ]);
       const byTerminal = new Map<string, ExternalAgentRecord>();
       for (const a of agents) {
         if (!a.terminalId) continue;
@@ -345,7 +355,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         if (!a.terminalId.includes("/") && a.machine === "wsl") byTerminal.set(`wsl/${a.terminalId}`, a);
       }
       const primary = hostKind() === "win32-bridge" ? "win32" : "wsl";
-      const machineNames = [primary, ...remoteMachines.filter((m) => m.state === "connected" && !m.temporary).map((m) => m.name)];
+      const machineNames = [primary, ...remoteNames];
       const versions: Record<string, number> = {}, allSpaces: HerdrSpace[] = [];
 
       await Promise.all(machineNames.map(async (machine) => {
@@ -365,7 +375,12 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
             hydrated.push(await hydrateSpace({ id: localId(qualifiedSpace, machine), name: "", folder: agent.cwd ?? "", tabs: [{ id: tabLocal, name: agent.title, root: { id: randomHexId("p"), type: "block", content: { terminal: localId(agent.terminalId, machine) } } }] }, machine, byTerminal));
           }
           allSpaces.push(...hydrated);
-        } catch { /* unreachable machine */ }
+          lastSpaces.set(machine, hydrated); unread.delete(machine);
+        } catch (err) {
+          if (!unread.has(machine)) console.warn(`herdr spaces: ${machine} did not answer (${err instanceof Error ? err.message : String(err)}); keeping its last spaces`);
+          unread.add(machine);
+          allSpaces.push(...(lastSpaces.get(machine) ?? []));
+        }
       }));
 
       const orderMap = new Map(machineNames.map((m, idx) => [m, idx]));
