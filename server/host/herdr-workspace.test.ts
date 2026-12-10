@@ -49,6 +49,37 @@ describe("shared split-tree helpers", () => {
 });
 
 describe("createHerdrWorkspaceHost", () => {
+  it("keeps a machine's last spaces through a failed read, and drops them once the machine is gone", async () => {
+    const wslDoc = { version: 7, value: { spaces: [{ id: "sp1", name: "wiki", folder: "", tabs: [] }] } };
+    let failDoc = false, failMachines = false, wslState = "connected";
+    const host = createHerdrWorkspaceHost({
+      herdrClient: {
+        endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
+        listAgents: async () => [],
+        listMachines: async () => {
+          if (failMachines) throw new Error("machine.list timed out");
+          return [{ name: "wsl", target: "wsl.exe", state: wslState, via: true }];
+        },
+        spawn: vi.fn(), closeAgent: vi.fn(),
+      },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
+        if (method !== "doc.get") throw new Error(`unexpected ${method}`);
+        if (params.on !== "wsl") return { version: 1, value: { spaces: [] } } as T;
+        if (failDoc) throw new Error("doc.get timed out");
+        return structuredClone(wslDoc) as T;
+      },
+    } as never);
+    const names = async () => (await host.listSpaces()).spaces.map((space) => `${space.machine}:${space.name}`);
+
+    expect(await names()).toEqual(["wsl:wiki"]);
+    failDoc = true;
+    expect(await names(), "WSL's document did not answer this time").toEqual(["wsl:wiki"]);
+    failDoc = false; failMachines = true;
+    expect(await names(), "herdr's machine list did not answer this time").toEqual(["wsl:wiki"]);
+    failMachines = false; wslState = "disconnected";
+    expect(await names(), "WSL is no longer connected").toEqual([]);
+  });
+
   it("reconstructs real Win + WSL Spaces/Tabs/Splits from doc.get(herdr-app), preserves unknown fields on update, and detects detached git HEAD", async () => {
     const docs = new Map<string, { version: number; value: unknown }>([
       [
