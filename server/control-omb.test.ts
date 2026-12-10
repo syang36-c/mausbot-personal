@@ -16,6 +16,7 @@ import {
 import { installedChrome, UI_MUTATING } from "../scripts/testing/control-omb-ui.ts";
 import * as ports from "./testing/ports.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
+import { hostTimeout } from "./testing/host-timeout.ts";
 
 describe("control-omb command mapping", () => {
   it("treats unhealthy doctor and non-settled waits as command failures", () => {
@@ -299,7 +300,8 @@ describe("control-omb isolated verification loop", () => {
       assignedPort.mockRestore();
       await new Promise<void>((resolve) => other.close(() => resolve()));
     }
-  });
+    // Past the launch's own deadline (hostTimeout(20_000)), so a slow child ends in its error and this cleanup runs.
+  }, hostTimeout(30_000));
 
   it("allows slow starter reads and renames within the fixture launch deadline", async () => {
     const fetch = globalThis.fetch;
