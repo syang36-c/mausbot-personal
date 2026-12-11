@@ -22,8 +22,6 @@ const ALLOWED: Record<string, string> = {
   "src/lib/app-links.ts": "Cloud plan pages, linked only on a MausBot Cloud server, from a Cloud sign-in main refuses, or from popups gated on cloudOffersAllowed (false)",
   "src/lib/whats-new.ts": "the What's new and Teams Cloud slides, shown only where main says it sells Cloud (cloudOffersAllowed, false)",
   "src/components/CloudCancelPlan.tsx": "cancelling a paid Cloud plan, which needs a Cloud sign-in main refuses",
-  "src/lib/onboarding.ts": "the default organization portal, which main refuses at organization:begin",
-  "src/components/OrganizationSettings.tsx": "the default organization portal, which main refuses at organization:begin",
 };
 
 function runtimeFiles(): string[] {

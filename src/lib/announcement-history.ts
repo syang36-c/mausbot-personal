@@ -108,7 +108,7 @@ export function withDownloadedUpdate(items: readonly HistoryItem[], update: { ve
   return [{ ...releaseItem(update.notes, top), pending: true }, ...items];
 }
 
-// ---- When the person last opened Announcements: this browser, this desktop's record for every page of its window, and
+// When the person last opened Announcements: this browser, this desktop's record for every page of its window, and
 // the place's record (on a Team Cloud, the person's own). The newest of them counts.
 
 const READ_KEY = "omb.announcements.read-at";

@@ -137,7 +137,7 @@ test("nothing is run for a file or checksum that cannot be trusted", async () =>
   }
 });
 
-// ---- the script itself, in a real shell --------------------------------
+// the script itself, in a real shell
 
 // The root script only ever runs on Linux, and the stand-in apt-get uses GNU coreutils (stat -c, find, sha512sum).
 const linuxOnly = { skip: process.platform !== "linux" && "the root script runs only on Linux" };

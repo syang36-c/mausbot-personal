@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Builds the committed HEAD with this machine's Windows toolchain (C:\Users\admin\mausbot-build) and installs it
+# into the running app. WSL has no wine and Windows has no Node on PATH, so that folder is the build environment.
+set -euo pipefail
+unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy
+
+B=/mnt/c/Users/admin/mausbot-build
+S=$B/src
+APP=/mnt/c/Users/admin/AppData/Local/Programs/openmausbot
+LOG=$B/install.log
+UNPACKED=$S/release/win-unpacked/resources
+
+ports() { netstat.exe -ano | tr -d '\r' | awk '$4 == "LISTENING" && $2 ~ /:(8799|88[0-9][0-9])$/ { print $2 }' | sort -u; }
+healthy() { curl --noproxy '*' -sf -m 5 http://127.0.0.1:8799/api/health > /dev/null; }
+
+if [ "${1:-}" = --install ]; then
+  # Detached from the caller: killing the app ends any session running in one of its terminals.
+  setup=$2
+  cd "$B"
+  taskkill.exe /IM OpenMausBot.exe /F /T || true
+  cmd.exe /c "$(wslpath -w "$setup")" /S
+  if ! cmp -s "$UNPACKED/server/index.js" "$APP/resources/server/index.js"; then
+    echo "=== INSTALL FAILED: the installed server/index.js is not this build's"; exit 1
+  fi
+  # A program started from WSL misses the Windows user's environment (OMB_COMPANION_HOSTED_URL opens the phone
+  # gateway on 8812); Explorer starts it as a double-click does. Explorer always exits 1.
+  explorer.exe 'C:\Users\admin\AppData\Local\Programs\openmausbot\OpenMausBot.exe' || true
+  for _ in $(seq 60); do healthy && break; sleep 3; done
+  healthy || { echo "=== INSTALL FAILED: /api/health does not answer"; exit 1; }
+  for _ in $(seq 30); do [ "$(ports)" = "$(cat "$B/ports.before")" ] && break; sleep 2; done
+  if [ -s "$B/ports.before" ] && [ "$(ports)" != "$(cat "$B/ports.before")" ]; then
+    echo "listening before:"; cat "$B/ports.before"; echo "listening now:"; ports
+    echo "=== INSTALL FAILED: the app does not serve the ports it served before"; exit 1
+  fi
+  echo "=== INSTALL OK"; exit 0
+fi
+
+REPO=$(git rev-parse --show-toplevel)
+SHA=$(git -C "$REPO" rev-parse HEAD)
+[ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ] || echo "note: uncommitted changes here are not built; $SHA is"
+
+# Uncommitted source in src is someone's unfinished build.
+dirty=$(git -C "$S" status --porcelain | grep -v '^?? release' || true)
+[ -z "$dirty" ] || { echo "src has uncommitted changes; bring them into a commit here or ask whose they are:"; echo "$dirty"; exit 1; }
+
+# Quitting the app cuts off the owner's phone and every running turn.
+summary=$(node --experimental-strip-types "$REPO/server/openmausbot.ts" status | grep -E '^[0-9]+ bots?: ' || true)
+[[ $summary =~ ^([0-9]+)\ bots?:\ ([0-9]+)\ idle$ && ${BASH_REMATCH[1]} = "${BASH_REMATCH[2]}" ]] || { echo "not every bot is idle ($summary): wait, or ask"; exit 1; }
+
+git -C "$S" fetch -q origin
+git -C "$S" checkout -q --detach "$SHA"
+
+# A test app run from src\release leaves adb.exe and agent-browser.exe running, and Windows will not let the build
+# delete a running exe. Stop only processes started from there.
+powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.ExecutablePath -like 'C:\\Users\\admin\\mausbot-build\\src\\release*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }"
+
+cd "$B"
+touch "$B/build.start"
+for try in 1 2; do
+  echo "building $SHA (about 3 minutes), log: $B/build.log"
+  cmd.exe /c 'C:\Users\admin\mausbot-build\build.cmd' > "$B/build.log" 2>&1 || true
+  tail -n 1 "$B/build.log" | tr -d '\r' | grep -qx '=== BUILD OK' && break
+  # A fetch failure for dl.google.com is the network.
+  if [ "$try" = 1 ] && grep -q 'fetch failed' "$B/build.log"; then continue; fi
+  echo "build failed: $B/build.log"; exit 1
+done
+
+version=$(node -p "require('$S/package.json').version")
+setup=$S/release/OpenMausBot-$version-setup.exe
+for file in "$UNPACKED/server/index.js" "$UNPACKED/ui/index.html" "$UNPACKED/app-update.yml"; do
+  [ -f "$file" ] || { echo "the build has no $file"; exit 1; }
+done
+[ "$setup" -nt "$B/build.start" ] || { echo "$setup is older than this build"; exit 1; }
+# electron-updater rejects every update from an unsigned build whose feed names a publisherName.
+! grep -q publisherName "$UNPACKED/app-update.yml" || { echo "app-update.yml carries publisherName on an unsigned build"; exit 1; }
+for key in owner repo; do
+  want=$(awk -v k="$key:" '$1 == k { print $2; exit }' "$S/electron-builder.yml")
+  grep -qx "$key: $want" <(tr -d '\r' < "$UNPACKED/app-update.yml") || { echo "app-update.yml's $key is not $want"; exit 1; }
+done
+
+ports > "$B/ports.before"
+healthy || echo "note: the app was not running before this install"
+setsid nohup "$REPO/scripts/win-install.sh" --install "$setup" > "$LOG" 2>&1 < /dev/null &
+echo "installing; log: $LOG"
+until grep -qE '^=== INSTALL (OK|FAILED)' "$LOG" 2>/dev/null; do sleep 3; done
+cat "$LOG"
+grep -q '^=== INSTALL OK' "$LOG"

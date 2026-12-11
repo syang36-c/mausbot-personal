@@ -35,7 +35,7 @@ const countsOf = (found: Found): ScrubCounts =>
   ({ paths: found.paths.size, emails: found.emails.size, phones: found.phones.size, names: found.names.size, secrets: found.secrets.size });
 const take = (found: Found, kind: keyof ScrubCounts, value: string, mark: string) => { found[kind].add(value); return mark; };
 
-// ---- Secrets -------------------------------------------------------------------------------------------------------
+// Secrets
 
 /** Only shapes that are unmistakably a credential, so instructions that talk about keys keep their words. */
 const SECRET_SHAPES: RegExp[] = [
@@ -68,7 +68,7 @@ function scrubSecrets(text: string, found: Found): string {
     /\d/.test(token) && /[A-Za-z]/.test(token) ? `${lead}${take(found, "secrets", token, SCRUB_MARKS.secret)}` : match);
 }
 
-// ---- Paths ---------------------------------------------------------------------------------------------------------
+// Paths
 
 const decodeURIComponentSafe = (value: string) => { try { return decodeURIComponent(value); } catch { return value; } };
 
@@ -115,7 +115,7 @@ function scrubPaths(text: string, found: Found): string {
     SHARED_HOMES.has(name.toLowerCase()) ? match : take(found, "paths", match, SCRUB_MARKS.path));
 }
 
-// ---- Emails and phone numbers --------------------------------------------------------------------------------------
+// Emails and phone numbers
 
 /** Also with a full-width ＠ or `%40`, and with letters of any script (an internationalised domain). */
 const EMAIL = /(?<![\p{L}\p{N}._%+-])([\p{L}\p{N}._+-]{1,64}?)(?:@|＠|%40)((?:[\p{L}\p{N}-]{1,63}\.)+(\p{L}{2,24}))(?![\p{L}\p{N}-]|\.[\p{L}\p{N}])/gu;
@@ -151,7 +151,7 @@ function scrubContacts(text: string, found: Found): string {
   return out.replace(PHONE_TRUNK, (match: string) => digitCount(match) < 10 ? match : phone(match));
 }
 
-// ---- The publisher's own names -------------------------------------------------------------------------------------
+// The publisher's own names
 
 /** Names too common to replace everywhere: a Cloud home's user, a role, a word the template's text needs. */
 const COMMON_NAMES = new Set(["root", "admin", "administrator", "user", "users", "guest", "ubuntu", "debian", "fedora", "centos", "node", "runner",
@@ -191,7 +191,7 @@ function scrubNames(text: string, names: readonly string[], found: Found): strin
   return out;
 }
 
-// ---- Text and trees ------------------------------------------------------------------------------------------------
+// Text and trees
 
 /** One text with every rule applied, in a fixed order: secrets, paths, emails and phone numbers, then names. Only the
  * matched spans change; code fences, Markdown and YAML around them stay as they were. */

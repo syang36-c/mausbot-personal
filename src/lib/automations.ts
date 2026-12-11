@@ -94,7 +94,7 @@ export function cardAutomation(card: OptionCardData): { kind: AutomationKind; id
   return null;
 }
 
-// ---- Times: "today 9:02 AM", "yesterday", "Mon 9:00 AM", "next Monday 9:00 AM" ----
+// Times: "today 9:02 AM", "yesterday", "Mon 9:00 AM", "next Monday 9:00 AM"
 
 const DAY_MS = 24 * 60 * 60_000;
 const startOfDay = (at: number) => { const day = new Date(at); day.setHours(0, 0, 0, 0); return day.getTime(); };
@@ -126,7 +126,7 @@ export function nextWhen(at: number, now = Date.now()): string {
 
 export const capital = (text: string) => text.charAt(0).toLocaleUpperCase(locale()) + text.slice(1);
 
-// ---- The sentence ----
+// The sentence
 
 const atClock = (time: string) => {
   const [hours, minutes] = time.split(":").map(Number);
@@ -237,7 +237,7 @@ function spacedSeam(sentence: string, bot: string, does: string): string {
 
 const briefTail = (automation: Pick<Automation, "feedsBrief">) => (automation.feedsBrief ? ` · ${t("automations.toBrief")}` : "");
 
-// ---- Status: Working / Paused / Needs you ----
+// Status: Working / Paused / Needs you
 
 export type AutomationFix = "answer" | "sign-in" | "usage" | "edit" | "run" | "reconnect";
 export interface AutomationStatus {

@@ -94,8 +94,7 @@ That computer lends Chrome only by its own **Your Chrome** switch, off by
 default and dropped when lending is turned off; Chrome then travels over the
 device link, to the DevTools port the computer finds itself, and only the
 person's own conversations and routines use it. My Chrome works only on a
-personal Cloud home when connecting over the device link. Details: [the browser
-engine plan, step 5](plans/browser-engine.md) and [MausBot Cloud](cloud-pro.md#your-chrome).
+personal Cloud home when connecting over the device link. Details: [MausBot Cloud](cloud-pro.md#your-chrome).
 
 On a self-hosted server, add a `cdpUrl` to each My Chrome profile that needs
 its own running browser. Set it in the server’s `config.json` and restart

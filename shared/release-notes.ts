@@ -195,7 +195,7 @@ export function releaseLeads(release: Pick<ReleaseEntry, "sections">, count = 2)
   return leads;
 }
 
-// ---- Markdown notes to an entry: what scripts/release-notes-feed.mjs writes, and the downloaded update's notes when the
+// Markdown notes to an entry: what scripts/release-notes-feed.mjs writes, and the downloaded update's notes when the
 // file does not list that version yet.
 
 const HTML_TAG = /<\/?[a-zA-Z][^<>]*>/g;

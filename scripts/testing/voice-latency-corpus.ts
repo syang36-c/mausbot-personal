@@ -195,7 +195,7 @@ const MIXED_LATE_319 = [
   unpunctuatedRun(319, "the migration is now stable enough that we can stop the dual writes whenever you are ready"),
 ].join(" ");
 
-// ---- Typical replies: natural assistant prose, 40-79 char sentences ----
+// Typical replies: natural assistant prose, 40-79 char sentences
 
 const TYPICAL_SENTENCES = [
   "The nightly build came back clean tonight.",

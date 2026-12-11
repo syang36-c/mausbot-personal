@@ -34,7 +34,7 @@ const HINTS_CAP = 100;
 export const seenKey = (id: string) => `${SEEN_PREFIX}${id}`;
 export const sponsorDayKey = (day: string) => `${SPONSOR_DAY_PREFIX}${day}`;
 
-// ---- The cards this server hands over: asked at launch, then about hourly while the app is in use.
+// The cards this server hands over: asked at launch, then about hourly while the app is in use.
 
 let cards: AnnouncementCard[] = [];
 let releases: ReleaseEntry[] = [];
@@ -104,7 +104,7 @@ export function forgetAnnouncementCards(): void {
   cards = []; releases = []; updatedAt = null; askedAt = null; answered = false; asking = false;
 }
 
-// ---- What this page knows.
+// What this page knows.
 
 const stored = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch {} };
@@ -149,7 +149,7 @@ export function providersRestricted(policy: ManagedPolicySummary | null | undefi
   return Boolean(policy && !policy.team && (policy.companyModelsOnly || policy.allowedEngines !== "all"));
 }
 
-// ---- Who has seen what: this browser's storage, this desktop's record for every page its window shows, and the
+// Who has seen what: this browser's storage, this desktop's record for every page its window shows, and the
 // workspace's own record. A Team Cloud's record is the whole team's, so there only the first two count.
 
 export interface SeenRecord {
@@ -223,7 +223,7 @@ export function rememberSponsorDay(seen: SeenRecord, now: number, options: Remem
   remember(seen, sponsorDayKey(day), options);
 }
 
-// ---- One remote card per launch: the card this window's session showed.
+// One remote card per launch: the card this window's session showed.
 
 let launchMemory: string | null = null;
 export function launchAnnouncement(): string | null {
@@ -234,7 +234,7 @@ export function markLaunchAnnouncement(id: string): void {
   try { sessionStorage.setItem(LAUNCH_KEY, id); } catch { launchMemory = id; }
 }
 
-// ---- The card that is due.
+// The card that is due.
 
 export interface PickContext {
   facts: AnnouncementFacts;
