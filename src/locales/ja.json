@@ -2951,7 +2951,6 @@
   "task.deleteAllConversationsConfirm": "すべての会話（{count} 件）を削除しますか？",
   "folder.settings": "フォルダーの設定",
   "folder.markRead": "フォルダーを既読にする",
-  "folder.showAll": "すべて表示",
   "folder.markingRead": "フォルダーを既読にしています…",
   "folder.markedRead": "フォルダーを既読にしました",
   "folder.namedSettings": "{name} の設定",

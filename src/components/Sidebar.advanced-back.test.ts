@@ -69,6 +69,8 @@ describe("thread folders after Advanced mode comes back", () => {
     expect(folder(), "folded until opened").toBeNull();
     flushSync(() => expand()!.click());
     await settle();
+    flushSync(() => document.querySelector<HTMLElement>("[data-sidebar-other-threads]")!.click());
+    await settle();
     expect(folder()?.textContent).toContain("Taxes");
     expect(document.querySelector('[data-sidebar-thread-row="loose"]')).not.toBeNull();
   });

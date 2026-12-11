@@ -4,10 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState, type AppState, type Bot, type Group } from "@/state/store";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
 
-const fixture = vi.hoisted(() => ({ advanced: false, showThreads: true, admin: true as boolean | null, state: {} as Partial<AppState>, dispatch: vi.fn() }));
+const fixture = vi.hoisted(() => ({ advanced: false, showThreads: true, expanded: false, admin: true as boolean | null, state: {} as Partial<AppState>, dispatch: vi.fn() }));
 vi.mock("@/lib/interface-mode", async (original) => ({
   ...await original<typeof import("@/lib/interface-mode")>(),
   useAdvancedMode: () => fixture.advanced,
+}));
+// A static render cannot click Other threads, so the cases flip the per-bot open state themselves.
+vi.mock("@/lib/sidebar-preferences", async (original) => ({
+  ...await original<typeof import("@/lib/sidebar-preferences")>(),
+  useSidebarShowAllThreads: () => [fixture.expanded, vi.fn()],
 }));
 vi.mock("@/lib/thread-preferences", () => ({ useShowThreads: () => fixture.showThreads, useThreadsChosenOn: () => false }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => fixture.admin }));
@@ -56,6 +61,7 @@ function findElement(tree: ReactNode, attribute: string, value: string): ReactEl
 }
 
 beforeEach(() => {
+  fixture.expanded = false;
   fixture.advanced = false;
   fixture.showThreads = true;
   fixture.admin = true;
@@ -416,6 +422,7 @@ describe("bot-first sidebar", () => {
   });
 
   it("removes child controls and portals from a retained hidden folder list", () => {
+    fixture.expanded = true;
     const markup = renderToStaticMarkup(createElement(BotThreadList, { ...rowProps("comfortable"), selected: true, hidden: true }));
     expect(markup).toContain('hidden=""');
     expect(markup).not.toContain("<button");

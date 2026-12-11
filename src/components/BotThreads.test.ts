@@ -1,6 +1,9 @@
-import { createElement } from "react";
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetSidebarShowAllForTests } from "@/lib/sidebar-preferences";
 import { initialState, StoreProvider, type Bot, type Group } from "@/state/store";
 import { BotThreadList, botRowProps } from "./Sidebar";
 import { GroupThreadList } from "./SidebarGroupThreadList";
@@ -30,7 +33,27 @@ const threadList = (candidate: Bot, query = "") => createElement(BotThreadList, 
   selected: true,
 });
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// The list as it reads once "Other threads" is opened; a static render always starts folded.
+const openedMarkup = async (candidate: Bot) => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => { root.render(threadList(candidate)); });
+  await act(async () => { host.querySelector<HTMLElement>("[data-sidebar-other-threads]")!.click(); });
+  const markup = host.innerHTML;
+  await act(async () => { root.unmount(); });
+  host.remove();
+  return markup;
+};
+
 describe("sidebar bot threads", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    forgetSidebarShowAllForTests();
+  });
+
   it("shows named threads flush with the bot row, with separate presence and no trailing New thread row", () => {
     const markup = renderToStaticMarkup(threadList(bot));
     expect(markup).toContain('aria-label="Maus threads"');
@@ -53,16 +76,16 @@ describe("sidebar bot threads", () => {
 
   it("shows fresh threads with a relative stamp while the tooltip keeps the full date", () => {
     const recent = Date.now() - 5 * 60_000;
-    const fresh = { ...bot, unread: false, busy: false, activity: "idle" as const, tasks: [{ threadId: "fresh", title: "Fresh question", createdAt: recent, busy: false, activity: "idle" as const }] };
+    const fresh = { ...bot, threadId: "fresh", unread: false, busy: false, activity: "idle" as const, tasks: [{ threadId: "fresh", title: "Fresh question", createdAt: recent, busy: false, activity: "idle" as const }] };
     const markup = renderToStaticMarkup(threadList(fresh));
     expect(markup).toContain("5 min ago");
     expect(markup).toContain(`title="Fresh question · ${formatUpdatedAt(recent)}"`);
   });
 
-  it("groups folder threads under one bot while keeping loose threads and empty folders reachable", () => {
+  it("groups folder threads under one bot while keeping loose threads and empty folders reachable", async () => {
     const projectBot = { ...bot, projects: [{ id: "research", name: "Research", emoji: "🧪" }, { id: "empty", name: "Ideas" }],
       tasks: bot.tasks!.map((task) => ({ ...task, ...(task.threadId === "working" ? { projectId: "research" } : {}) })) };
-    const markup = renderToStaticMarkup(threadList(projectBot));
+    const markup = await openedMarkup(projectBot);
     expect(markup).toContain('data-sidebar-project="research"');
     expect(markup).toContain('aria-label="Research threads"');
     expect(markup).toContain('aria-label="Actions for Research folder"');
@@ -104,7 +127,7 @@ describe("sidebar bot threads", () => {
     }
   });
 
-  it("folds idle threads another bot opened into one collapsed group outside the six visible rows, and keeps one at work in view", () => {
+  it("folds idle threads another bot opened into one collapsed group, and keeps ones that need attention in view", async () => {
     const openedBy = { botId: "pepper", name: "Pepper", at: 1 };
     const own = Array.from({ length: 7 }, (_, index) => ({ threadId: `own-${index}`, title: `Own ${index}`, createdAt: 10 + index, busy: false, activity: "idle" as const }));
     const helpers = [
@@ -112,7 +135,7 @@ describe("sidebar bot threads", () => {
       { threadId: "pricing", title: "Check pricing page", createdAt: 31, busy: false, activity: "idle" as const, openedBy },
       { threadId: "review", title: "Review copy", createdAt: 5, busy: false, activity: "idle" as const, openedBy, unread: true },
     ];
-    const markup = renderToStaticMarkup(threadList({ ...bot, threadId: "own-6", tasks: [...own, ...helpers] }));
+    const markup = await openedMarkup({ ...bot, threadId: "own-6", tasks: [...own, ...helpers] });
     const group = markup.slice(markup.indexOf("data-sidebar-helper-threads"));
     expect(group).toContain('aria-expanded="false" aria-label="Expand Opened by bots threads"');
     expect(group).toContain('opacity-50">1</span>');
@@ -120,7 +143,7 @@ describe("sidebar bot threads", () => {
     expect(markup).toContain('data-sidebar-thread-row="email"');
     expect(markup).not.toContain('data-sidebar-thread-row="pricing"');
     expect(markup).toContain('data-sidebar-thread-row="review"');
-    expect(markup).toContain("Show all 9 threads");
+    expect(markup).not.toContain("Show all");
     const searched = renderToStaticMarkup(threadList({ ...bot, threadId: "own-6", tasks: [...own, ...helpers] }, "pricing"));
     expect(searched).toContain('data-sidebar-thread-row="pricing"');
     expect(searched).not.toContain("data-sidebar-helper-threads");

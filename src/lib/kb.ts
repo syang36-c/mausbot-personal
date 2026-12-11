@@ -1,3 +1,4 @@
+import type { KbPracticeStatus } from "../../shared/kb-practice";
 import type { KbReviewState } from "../../shared/kb-review";
 import type { WireKbCapture } from "../../shared/kb-capture";
 import { api } from "@/state/api";
@@ -12,6 +13,7 @@ export type KbPage = {
   links: string[];
   deadLinks: string[];
   mtimeMs: number;
+  practice?: KbPracticeStatus;
 };
 export type KbHit = { path: string; title: string; snippets: { text: string; start: number; end: number }[]; score: number };
 export type KbChange = { hash: string; at: number; author: string; subject: string; files: { status: string; path: string }[] };
@@ -36,6 +38,8 @@ export const saveKbDoc = (path: string, text: string, expectedHash?: string): Pr
   api(route("/doc"), { method: "PUT", body: JSON.stringify({ path, text, expectedHash }) });
 export const confirmKb = (path: string): Promise<{ path: string }> => api(route("/confirm"), { method: "POST", body: JSON.stringify({ path }) });
 export const fetchKbPages = async (): Promise<KbPage[]> => (await api<{ pages: KbPage[] }>(route("/pages", { all: "1" }))).pages;
+export const setKbPractice = (path: string, status: KbPracticeStatus): Promise<{ path: string; status: KbPracticeStatus }> =>
+  api(route("/practice"), { method: "PUT", body: JSON.stringify({ path, status }) });
 export const searchKb = async (q: string, filters: Record<string, string> = {}, mode?: "deep"): Promise<KbHit[]> =>
   (await api<{ hits: KbHit[] }>(route("/search", { q, mode, ...filters }))).hits;
 export const fetchKbRecent = async (limit = 20): Promise<KbChange[]> => (await api<{ changes: KbChange[] }>(route("/recent", { limit: String(limit) }))).changes;

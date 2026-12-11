@@ -63,10 +63,10 @@ describe("select mode controls", () => {
 describe("thread list footer", () => {
   const footer = (active: boolean, extra: Record<string, unknown>) => renderToStaticMarkup(createElement(ThreadListFooter, {
     bulk: { active, start: noop, finish: noop, forRows: () => new Set<string>(), setSelected: noop, toggle: noop } as ReturnType<typeof useBulkSelect>,
-    rows, selected: new Set<string>(), total: 5, canShowAll: false, canSelect: false, onShowAll: noop, freshConversation: true, onDelete: noop, ...extra,
+    rows, selected: new Set<string>(), total: 5, canSelect: false, freshConversation: true, onDelete: noop, ...extra,
   }));
   it("offers Show all and Select threads outside select mode", () => {
-    const markup = footer(false, { canShowAll: true, canSelect: true });
+    const markup = footer(false, { onShowAll: noop, canSelect: true });
     expect(markup).toContain("Show all 5 threads");
     expect(markup).toContain("Select threads");
     expect(footer(false, {})).toBe("");

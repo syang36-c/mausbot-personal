@@ -3,6 +3,7 @@ import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BotEditorStore, initialState, reducer, StoreProvider, type Bot } from "@/state/store";
+import { forgetSidebarShowAllForTests } from "@/lib/sidebar-preferences";
 
 const network = vi.hoisted(() => vi.fn());
 vi.mock("@/state/store", async (original) => ({ ...await original<typeof import("@/state/store")>(), api: network }));
@@ -33,9 +34,17 @@ const bot: Bot = {
 };
 let host: HTMLDivElement;
 let root: Root;
-const render = async (hidden = false) => act(async () => root.render(createElement(BotThreadList, {
-  ...botRowProps(initialState, vi.fn(), bot, { density: "comfortable", query: "", onMenu: vi.fn() }), selected: true, hidden,
-})));
+// The identical-titled threads sit behind Other threads until it is opened; the choice is kept per bot.
+const openOthers = async () => {
+  const fold = host.querySelector<HTMLElement>("[data-sidebar-other-threads]");
+  if (fold?.getAttribute("aria-expanded") === "false") await act(async () => fold.click());
+};
+const render = async (hidden = false) => {
+  await act(async () => root.render(createElement(BotThreadList, {
+    ...botRowProps(initialState, vi.fn(), bot, { density: "comfortable", query: "", onMenu: vi.fn() }), selected: true, hidden,
+  })));
+  await openOthers();
+};
 const row = (id: string) => host.querySelector(`[data-sidebar-thread-row="${id}"]`)!;
 const visible = async (id: string) => act(async () => {
   report([{ target: row(id).parentElement!.parentElement!, isIntersecting: true }]);
@@ -45,6 +54,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("IntersectionObserver", Observer);
   localStorage.clear();
+  forgetSidebarShowAllForTests();
   forgetConversationLines();
   network.mockReset();
   network.mockImplementation(async (path: string) => ({ messages: [{ id: path, role: "bot", kind: "text", text: path.includes("first") ? "First answer" : "Second answer", at: 10 }] }));
@@ -93,6 +103,7 @@ it("refreshes cached sidebar and panel previews after switching the active branc
     ),
   });
   await act(async () => root.render(tree(bot)));
+  await openOthers();
   await visible("first");
   expect(row("first").textContent).toContain("Old branch");
   expect(host.querySelector('[data-conversation="first"]')?.textContent).toContain("Old branch");
@@ -119,6 +130,7 @@ it("limits concurrent requests and drops queued rows when hidden", async () => {
   network.mockImplementation(() => new Promise((done) => { resolve.push(done); }));
   const many = { ...bot, threadId: "open", tasks: [{ threadId: "open", title: "New thread", createdAt: 20 }, ...Array.from({ length: 5 }, (_, i) => ({ threadId: `queued-${i}`, title: "New thread", createdAt: 19 - i }))] };
   await act(async () => root.render(createElement(BotThreadList, { ...botRowProps(initialState, vi.fn(), many, { density: "comfortable", query: "", onMenu: vi.fn() }), selected: true })));
+  await openOthers();
   for (let i = 0; i < 5; i++) await visible(`queued-${i}`);
   expect(network).toHaveBeenCalledTimes(4);
   await render(true);
@@ -135,6 +147,7 @@ it("lets the panel load all conversations immediately and share sidebar requests
     panel ? createElement(BotConversations, { bot: many }) : null,
   );
   await act(async () => root.render(tree(false)));
+  await openOthers();
   for (let i = 0; i < 5; i++) await visible(`shared-${i}`);
   expect(network).toHaveBeenCalledTimes(4);
   showAllConversations(many.id);

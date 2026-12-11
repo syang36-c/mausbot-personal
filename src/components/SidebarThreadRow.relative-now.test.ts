@@ -112,7 +112,8 @@ describe("relative clock tick", () => {
       color: "green", unread: false, busy: false, messages: [], modelSelection: { instanceId: "fake", model: "fake" },
       tasks: [
         { threadId: "current", title: "Current chat", createdAt: now - 10_000, busy: false, activity: "idle" },
-        { threadId: "older", title: "Older thread", createdAt: now - 5 * 60_000, busy: false, activity: "idle" },
+        // Pinned, so the row is listed without opening Other threads (a static render cannot click it).
+        { threadId: "older", title: "Older thread", createdAt: now - 5 * 60_000, busy: false, activity: "idle", pinned: true },
       ],
     };
     fixture.index = 0; fixture.effects = [];

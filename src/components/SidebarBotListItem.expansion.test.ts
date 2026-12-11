@@ -88,7 +88,8 @@ describe("bot row expansion follows the visible thread tree", () => {
   });
 
   it("restores the owner row when an expanded list loses its second thread", () => {
-    const multiple = { ...bot, tasks: [...bot.tasks!, { threadId: "older", title: "Earlier", createdAt: 0 }] };
+    // Pinned, so the second thread is listed without opening Other threads.
+    const multiple = { ...bot, tasks: [...bot.tasks!, { threadId: "older", title: "Earlier", createdAt: 0, pinned: true }] };
     fixture.state.revealThread = { threadId: "older", nonce: 1 };
     render(multiple);
     fixture.effects.forEach(effect => effect());

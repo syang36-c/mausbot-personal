@@ -111,6 +111,9 @@ beforeAll(async () => {
   const toggle = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("task.expandNamed", { name: "Atlas" })}"]`);
   toggle!.click();
   await settle();
+  // The older threads sit behind Other threads until it is opened.
+  document.querySelector<HTMLElement>("[data-sidebar-other-threads]")!.click();
+  await settle();
 });
 afterAll(() => {
   root.unmount();

@@ -442,6 +442,102 @@ describe("the knowledge base write routes", () => {
   });
 });
 
+describe("the knowledge base practice routes", () => {
+  const LEDGER = "# 实践台账\n\n| 页面 | 绑定项目 | 首个动作（≤15 分钟） | 验收问题 | 状态 | 证据 | 更新 |\n|---|---|---|---|---|---|---|\n";
+  const A_ROW = "| [a](wiki/a.md) | 项目 | 跑一次 | 哪一步？ | tried | 见 todo | 2026-12-09 |\n";
+  const gitIn = (kb: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=steward", "-c", "user.email=t@example.com", ...args], { cwd: kb, encoding: "utf8" });
+  /** A knowledge base with wiki/a.md, wiki/b.md and index.md committed, and `ledger` as practice.md when given. */
+  async function serveWith(ledger?: string) {
+    const served = await serve();
+    writeFileSync(join(served.kb, "wiki", "a.md"), "# A\n");
+    writeFileSync(join(served.kb, "wiki", "b.md"), "# B\n");
+    writeFileSync(join(served.kb, "index.md"), "# 目录\n");
+    if (ledger !== undefined) writeFileSync(join(served.kb, "practice.md"), ledger);
+    gitIn(served.kb, "add", "-A");
+    gitIn(served.kb, "commit", "-q", "-m", "seed");
+    return served;
+  }
+  const put = (base: string, body: unknown) => fetch(`${base}/api/kb/practice`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const practiceOf = async (base: string, path: string) => ((await getJson(base, "/pages")).body.pages as { path: string; practice?: string }[]).find((page) => page.path === path)?.practice;
+
+  it("lists each wiki page with its practice status, unread when the ledger lacks it, and none for other pages", async () => {
+    const { base } = await serveWith(LEDGER + A_ROW);
+    expect(await practiceOf(base, "wiki/a.md")).toBe("tried");
+    expect(await practiceOf(base, "wiki/b.md")).toBe("unread");
+    // The index lists wiki pages only, so index.md is not among them and has no status to show.
+    const pages = (await getJson(base, "/pages")).body.pages as { path: string; practice?: string }[];
+    expect(pages.filter((page) => !page.path.startsWith("wiki/") && page.practice !== undefined)).toEqual([]);
+  });
+
+  it("writes the status into the ledger and commits it as the person, or starts the ledger when there is none", async () => {
+    const { base, kb } = await serveWith(LEDGER + A_ROW);
+    const saved = await put(base, { path: "wiki/b.md", status: "adopted" });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ path: "wiki/b.md", status: "adopted" });
+    const text = readFileSync(join(kb, "practice.md"), "utf8");
+    expect(text.startsWith(LEDGER + A_ROW)).toBe(true);
+    expect(text.slice((LEDGER + A_ROW).length)).toMatch(/^\| \[b\]\(wiki\/b\.md\) \|.*\| adopted \|.*\| \d{4}-\d{2}-\d{2} \|\n$/);
+    expect(gitIn(kb, "log", "-1", "--format=%an%n%s").trim()).toBe("kb-user\npractice: wiki/b.md -> adopted");
+    expect(await practiceOf(base, "wiki/b.md")).toBe("adopted");
+
+    const fresh = await serveWith();
+    expect(existsSync(join(fresh.kb, "practice.md"))).toBe(false);
+    expect((await put(fresh.base, { path: "wiki/a.md", status: "read" })).status).toBe(200);
+    expect(readFileSync(join(fresh.kb, "practice.md"), "utf8").startsWith("# 实践台账")).toBe(true);
+  });
+
+  it("refuses a page that is not a wiki page and a status that is not one of the five, changing nothing", async () => {
+    const { base, kb } = await serveWith(LEDGER + A_ROW);
+    const before = readFileSync(join(kb, "practice.md"), "utf8");
+    const commits = gitIn(kb, "rev-list", "--count", "HEAD");
+    for (const [body, code] of [
+      [{ path: "index.md", status: "read" }, "path"],
+      [{ path: "wiki/a.md", status: "done" }, "body"],
+      [{ path: "raw/x.md", status: "read" }, "path"],
+    ] as const) {
+      const refused = await put(base, body);
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({ code });
+    }
+    expect(readFileSync(join(kb, "practice.md"), "utf8")).toBe(before);
+    expect(gitIn(kb, "rev-list", "--count", "HEAD")).toBe(commits);
+  });
+
+  const openDoc = (base: string, path: string, view: boolean) => fetch(`${base}/api/kb/doc?path=${encodeURIComponent(path)}${view ? "&view=1" : ""}`);
+  const settle = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+  it("records an unread wiki page as read once a person opens it, after answering", async () => {
+    const { base, kb } = await serveWith(LEDGER + A_ROW);
+    const opened = await openDoc(base, "wiki/b.md", true);
+    expect(opened.status).toBe(200);
+    expect(await opened.json()).toMatchObject({ path: "wiki/b.md", exists: true, text: "# B\n" });
+    // The write follows the response, so wait for it.
+    await vi.waitFor(() => expect(readFileSync(join(kb, "practice.md"), "utf8")).toMatch(/\| \[b\]\(wiki\/b\.md\) \|.*\| read \|/), { timeout: 3000 });
+    expect(await practiceOf(base, "wiki/b.md")).toBe("read");
+  });
+
+  it("records two pages opened at once, neither write losing the other", async () => {
+    const { base } = await serveWith(LEDGER);
+    const opened = await Promise.all([openDoc(base, "wiki/a.md", true), openDoc(base, "wiki/b.md", true)]);
+    expect(opened.map((response) => response.status)).toEqual([200, 200]);
+    await vi.waitFor(async () => {
+      expect(await practiceOf(base, "wiki/a.md")).toBe("read");
+      expect(await practiceOf(base, "wiki/b.md")).toBe("read");
+    }, { timeout: 3000 });
+  });
+
+  it("leaves the ledger alone for an opened page already tried, and for an open without the view mark", async () => {
+    const { base, kb } = await serveWith(LEDGER + A_ROW);
+    const before = readFileSync(join(kb, "practice.md"), "utf8");
+    expect((await openDoc(base, "wiki/a.md", true)).status).toBe(200);
+    await settle(300);
+    expect(readFileSync(join(kb, "practice.md"), "utf8")).toBe(before);
+    expect((await openDoc(base, "wiki/b.md", false)).status).toBe(200);
+    await settle(300);
+    expect(readFileSync(join(kb, "practice.md"), "utf8")).not.toContain("b.md");
+  });
+});
+
 describe("clips from the browser extension", () => {
   const clipsUrl = (base: string) => `${base}/api/kb/clips`;
   const sendClip = (base: string, body: unknown) => fetch(clipsUrl(base), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

@@ -162,7 +162,9 @@ describe("pinned circle thread list", () => {
   });
 
   it("lists that circle's threads, with a way to start another", () => {
-    const markup = renderToStaticMarkup(createElement(PinnedCircleThreadPanel, row(atlas)));
+    // Pinned, so the second thread is listed without opening Other threads (a static render cannot click it).
+    const both = bot({ tasks: [atlas.tasks![0]!, { ...atlas.tasks![1]!, pinned: true }] });
+    const markup = renderToStaticMarkup(createElement(PinnedCircleThreadPanel, row(both)));
     expect(markup).toContain('data-sidebar-pinned-circle-thread-list="atlas"');
     expect(markup).toContain("Current");
     expect(markup).toContain("Earlier");

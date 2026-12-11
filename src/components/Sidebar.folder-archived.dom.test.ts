@@ -46,17 +46,21 @@ describe("collapsed folder unread badge with archived threads", () => {
       { threadId: "open-main", title: "Main chat", createdAt: 10, unread: false },
       { threadId: "filed-archived", title: "Old receipt", createdAt: 5, projectId: "taxes", unread: true, archivedAt: 20 },
     ]));
+    await act(async () => { host.querySelector<HTMLElement>("[data-sidebar-other-threads]")!.click(); });
     await act(async () => {
       host.querySelector<HTMLButtonElement>('[aria-label="Collapse Taxes threads"]')!.click();
     });
     const folderLabel = host.querySelector('[data-sidebar-folder-label="taxes"]')!;
     expect(folderLabel.querySelector('[aria-label="Unread threads"]')).toBeNull();
     await unmount();
+    localStorage.clear();
+    forgetSidebarShowAllForTests(); // the opened Other threads row is remembered per bot
 
     await mount(makeBot([
       { threadId: "open-main", title: "Main chat", createdAt: 10, unread: false },
       { threadId: "filed-open", title: "New receipt", createdAt: 5, projectId: "taxes", unread: true },
     ]));
+    await act(async () => { host.querySelector<HTMLElement>("[data-sidebar-other-threads]")!.click(); });
     await act(async () => {
       host.querySelector<HTMLButtonElement>('[aria-label="Collapse Taxes threads"]')!.click();
     });

@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot } from "@/state/store";
+import { forgetSidebarShowAllForTests } from "@/lib/sidebar-preferences";
 import type { SidebarThreadRow } from "./SidebarThreadRow";
 
 const rows = vi.hoisted(() => new Map<string, ComponentProps<typeof SidebarThreadRow>>());
@@ -35,14 +36,20 @@ const bot = (fields: Partial<Bot>): Bot => ({
 const dispatch = vi.fn();
 let host: HTMLDivElement;
 let root: Root;
-const render = (candidate: Bot) => flushSync(() => root.render(createElement(BotThreadList, {
-  ...botRowProps(initialState, dispatch, candidate, { density: "comfortable", query: "", onMenu: vi.fn() }),
-  selected: true,
-})));
+// The older thread sits behind the Other threads row until it is opened.
+const render = (candidate: Bot) => {
+  flushSync(() => root.render(createElement(BotThreadList, {
+    ...botRowProps(initialState, dispatch, candidate, { density: "comfortable", query: "", onMenu: vi.fn() }),
+    selected: true,
+  })));
+  flushSync(() => host.querySelector<HTMLElement>("[data-sidebar-other-threads]")!.click());
+};
 const refresh = (threadId: string) => flushSync(() => rows.get(threadId)!.onRefreshPermissions!({ threadId } as never));
 const dialogs = () => document.querySelectorAll('[role="alertdialog"], [role="dialog"]').length;
 
 beforeEach(() => {
+  localStorage.clear();
+  forgetSidebarShowAllForTests();
   rows.clear();
   dispatch.mockReset();
   host = document.createElement("div");

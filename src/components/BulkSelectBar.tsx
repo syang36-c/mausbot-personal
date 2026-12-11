@@ -174,16 +174,14 @@ export function BulkSelectBar({ rows, selected, maxDeletable, freshConversation,
   </div>;
 }
 
-export function ThreadListFooter({ bulk, rows, selected, total, canShowAll, canSelect, onShowAll, onShowFewer, maxDeletable, freshConversation, onDelete, onRetitle }: {
+export function ThreadListFooter({ bulk, rows, selected, total, canSelect, onShowAll, maxDeletable, freshConversation, onDelete, onRetitle }: {
   bulk: ReturnType<typeof useBulkSelect>;
   rows: readonly SelectableRow[];
   selected: Selection;
   total: number;
-  canShowAll: boolean;
   canSelect: boolean;
-  onShowAll: () => void;
-  /** Offered instead of "Show all" while a remembered full list is on and the short list would hide threads. */
-  onShowFewer?: () => void;
+  /** Present only while the short list hides threads. */
+  onShowAll?: () => void;
   maxDeletable?: number;
   freshConversation: boolean;
   onDelete: (threadIds: string[]) => Promise<BulkDeleteResult>;
@@ -192,11 +190,10 @@ export function ThreadListFooter({ bulk, rows, selected, total, canShowAll, canS
   if (bulk.active) {
     return <BulkSelectBar rows={rows} selected={selected} maxDeletable={maxDeletable} freshConversation={freshConversation} onChange={bulk.setSelected} onDelete={onDelete} onRetitle={onRetitle} />;
   }
-  if (!canShowAll && !onShowFewer && !canSelect) return null;
+  if (!onShowAll && !canSelect) return null;
   const link = "inline-flex h-7 items-center text-[13px] font-medium leading-4 text-ink-secondary hover:text-ink";
   return <div className="flex items-center justify-between pl-6 pr-2">
-    {canShowAll ? <button type="button" onClick={onShowAll} className={link}>{t("task.showAll", { count: total })}</button>
-      : onShowFewer ? <button type="button" data-sidebar-show-fewer onClick={onShowFewer} className={link}>{t("task.showFewer")}</button> : <span />}
+    {onShowAll ? <button type="button" onClick={onShowAll} className={link}>{t("task.showAll", { count: total })}</button> : <span />}
     {canSelect && <button type="button" onClick={bulk.start} className={link}>{t("task.bulk.select")}</button>}
   </div>;
 }

@@ -2,7 +2,11 @@ import { createElement, type EffectCallback } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fixture = vi.hoisted(() => ({ values: [] as unknown[], index: 0, effects: [] as EffectCallback[] }));
+const fixture = vi.hoisted(() => ({ values: [] as unknown[], index: 0, effects: [] as EffectCallback[], expanded: false }));
+// A static render cannot click Other threads, so the cases flip the per-bot open state themselves.
+vi.mock("@/lib/sidebar-preferences", async (original) => ({ ...await original<typeof import("@/lib/sidebar-preferences")>(),
+  useSidebarShowAllThreads: () => [fixture.expanded, vi.fn()],
+}));
 vi.mock("react", async (original) => ({ ...await original<typeof import("react")>(),
   useState: (initial: unknown) => {
     const index = fixture.index++;
@@ -31,7 +35,7 @@ function renderProbe(tasks: Row[], active: string) {
 
 describe("snooze expiry wake-up", () => {
   beforeEach(() => {
-    fixture.values = []; fixture.index = 0; fixture.effects = []; scheduled = undefined;
+    fixture.values = []; fixture.index = 0; fixture.effects = []; fixture.expanded = false; scheduled = undefined;
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-14T12:00:00Z"));
     vi.stubGlobal("window", {
@@ -98,7 +102,7 @@ describe("snooze expiry wake-up", () => {
     expect(renderProbe(tasks, "other")).toContain("later");
   });
 
-  it("schedules the wake-up from the production thread list so a snoozed row reappears at its deadline", () => {
+  it("schedules the wake-up from the production thread list so a snoozed row wakes at its deadline", () => {
     const now = Date.now();
     const bot: Bot = {
       id: "maus", threadId: "current", name: "Maus", title: "", description: "", notifications: true,
@@ -112,9 +116,14 @@ describe("snooze expiry wake-up", () => {
       fixture.index = 0; fixture.effects = [];
       return renderToStaticMarkup(createElement(BotThreadList, { ...botRowProps(initialState, vi.fn(), bot, { density: "comfortable", query: "", onMenu: vi.fn() }), selected: true }));
     };
+    // A snoozed thread sits behind Other threads, and the open list marks it Snoozed until the deadline passes.
     const hidden = render();
     expect(hidden).toContain("Current chat");
     expect(hidden).not.toContain("Napping");
+    fixture.expanded = true;
+    const asleep = render();
+    expect(asleep).toContain("Napping");
+    expect(asleep).toContain("Snoozed");
 
     for (const effect of fixture.effects) effect();
     expect(scheduled?.at).toBe(now + 60_001);
@@ -127,7 +136,9 @@ describe("snooze expiry wake-up", () => {
       .filter(([previous, current]) => previous !== current);
     expect(changed).toHaveLength(1);
     expect(changed[0]![1]).toBe((changed[0]![0] as number) + 1);
-    expect(render()).toContain("Napping");
+    const awake = render();
+    expect(awake).toContain("Napping");
+    expect(awake).not.toContain("Snoozed");
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 });

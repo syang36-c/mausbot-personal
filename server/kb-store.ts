@@ -51,7 +51,7 @@ const PROTECTED = new Set([".git", ".githooks"]);
 export type KbChange = { path: string; text: string; expectedHash?: string };
 
 /** Pages the owner may edit: Markdown under wiki/, and the index. */
-const EDITABLE = /^(?:wiki\/.+\.md|index\.md)$/;
+const EDITABLE = /^(?:wiki\/.+\.md|index\.md|practice\.md)$/;
 const MAX_BYTES = 30 * 1024 * 1024;
 
 export type KbStore = ReturnType<typeof createKbStore>;
@@ -275,27 +275,38 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     return { bytes: readFileSync(abs), mimeType: mimeTypeForPath(path) };
   }
 
-  /** All of `changes` is checked first (path, boundary, size, hash), then written and committed once as `author`. */
-  function writeBatch(changes: KbChange[], meta: { author: string; subject: string }): Promise<{ path: string; hash: string }[]> {
-    return serial(async () => {
-      const plan = changes.map((change) => {
-        const abs = resolve(change.path);
-        if (!EDITABLE.test(change.path)) throw new KbStoreError("read-only", `Not editable: ${change.path}`);
-        if (Buffer.byteLength(change.text) > MAX_BYTES) throw new KbStoreError("too-large", `Too large: ${change.path}`);
-        const current = readDoc(change.path);
-        if ((change.expectedHash ?? "") !== current.hash) {
-          throw new KbStoreError("conflict", `Changed since it was read: ${change.path}`, { current: current.text, currentHash: current.hash });
-        }
-        return { abs, path: change.path, text: change.text, hash: sha256(change.text), same: current.hash === sha256(change.text) };
-      });
-      for (const item of plan) {
-        if (item.same) continue;
-        mkdirSync(dirname(item.abs), { recursive: true });
-        writeFileAtomic(item.abs, item.text);
+  /** All of `changes` is checked first (path, boundary, size, hash), then written and committed once as `author`. Runs inside the write queue. */
+  async function checkedWrite(changes: KbChange[], meta: { author: string; subject: string }): Promise<{ path: string; hash: string }[]> {
+    const plan = changes.map((change) => {
+      const abs = resolve(change.path);
+      if (!EDITABLE.test(change.path)) throw new KbStoreError("read-only", `Not editable: ${change.path}`);
+      if (Buffer.byteLength(change.text) > MAX_BYTES) throw new KbStoreError("too-large", `Too large: ${change.path}`);
+      const current = readDoc(change.path);
+      if ((change.expectedHash ?? "") !== current.hash) {
+        throw new KbStoreError("conflict", `Changed since it was read: ${change.path}`, { current: current.text, currentHash: current.hash });
       }
-      const saved = plan.map(({ path, hash }) => ({ path, hash }));
-      await commit(meta.author, meta.subject, saved.map((item) => item.path), saved[0]?.hash);
-      return saved;
+      return { abs, path: change.path, text: change.text, hash: sha256(change.text), same: current.hash === sha256(change.text) };
+    });
+    for (const item of plan) {
+      if (item.same) continue;
+      mkdirSync(dirname(item.abs), { recursive: true });
+      writeFileAtomic(item.abs, item.text);
+    }
+    const saved = plan.map(({ path, hash }) => ({ path, hash }));
+    await commit(meta.author, meta.subject, saved.map((item) => item.path), saved[0]?.hash);
+    return saved;
+  }
+
+  const writeBatch = (changes: KbChange[], meta: { author: string; subject: string }) => serial(() => checkedWrite(changes, meta));
+
+  /** Rewrites one page from its current text, read inside the write queue so no save can land between the read and the write. */
+  function rewriteDoc(path: string, edit: (current: KbDoc) => string, meta: { author: string; subject: string }): Promise<{ path: string; hash: string }> {
+    return serial(async () => {
+      const current = readDoc(path);
+      const text = edit(current);
+      if (text === current.text) return { path, hash: current.hash };
+      const [saved] = await checkedWrite([{ path, text, expectedHash: current.hash }], meta);
+      return saved!;
     });
   }
 
@@ -305,7 +316,7 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
   }
 
   return {
-    ready, listTree, readDoc, writeBatch, saveDoc, addAsset, addInbox, addClip, openRaw,
+    ready, listTree, readDoc, writeBatch, rewriteDoc, saveDoc, addAsset, addInbox, addClip, openRaw,
     /** Runs `work` in the store's write queue, as Git work outside `writeBatch` (an undo) must, so no save runs in between. */
     exclusive: serial,
   };

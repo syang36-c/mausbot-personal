@@ -41,43 +41,35 @@ beforeEach(() => {
 });
 afterEach(() => { document.body.innerHTML = ""; });
 
+const otherThreads = () => host.querySelector<HTMLButtonElement>("[data-sidebar-other-threads]");
+
 describe("folder header count with archived threads", () => {
-  it("shows 0 when a folder holds only hidden archived threads, offers Show all, and shows 2 once Show all is enabled", async () => {
+  it("keeps the folder behind Other threads, and counts its archived threads once the list is open", async () => {
     await mount(makeBot([
       { threadId: "open-main", title: "Main chat", createdAt: 10 },
       { threadId: "arch-1", title: "Q1 filing", createdAt: 5, projectId: "taxes", archivedAt: 20 },
       { threadId: "arch-2", title: "Q2 filing", createdAt: 6, projectId: "taxes", archivedAt: 25 },
     ]));
 
-    expect(folderCount()).toBe("0");
-    expect(host.querySelector('[data-sidebar-project="taxes"] [data-sidebar-thread-row]')).toBeNull();
-    expect(host.querySelector('[data-sidebar-project="taxes"]')?.textContent).not.toContain("No threads yet");
-    const showAll = host.querySelector<HTMLButtonElement>('[data-sidebar-folder-show-all="taxes"]');
-    expect(showAll).not.toBeNull();
-
+    expect(host.querySelector('[data-sidebar-project="taxes"]')).toBeNull();
+    expect(otherThreads()?.textContent).toContain("2");
     await act(async () => {
-      showAll!.click();
+      otherThreads()!.click();
     });
     expect(folderCount()).toBe("2");
     expect(host.querySelectorAll('[data-sidebar-project="taxes"] [data-sidebar-thread-row]')).toHaveLength(2);
     await unmount();
   });
 
-  it("counts only open threads plus an open-in-chat archived thread while Show all is off", async () => {
+  it("lists an archived thread open in chat while the rest of its folder stays folded", async () => {
     await mount(makeBot([
       { threadId: "open-main", title: "Main chat", createdAt: 10 },
       { threadId: "open-filed", title: "Current return", createdAt: 9, projectId: "taxes" },
-      { threadId: "arch-1", title: "Old return", createdAt: 5, projectId: "taxes", archivedAt: 20 },
-    ]));
-    expect(folderCount()).toBe("1");
-    await unmount();
-
-    await mount(makeBot([
-      { threadId: "open-main", title: "Main chat", createdAt: 10 },
       { threadId: "arch-active", title: "Viewing archived return", createdAt: 8, projectId: "taxes", archivedAt: 20 },
     ], "arch-active"));
-    expect(folderCount()).toBe("1");
-    expect(host.querySelectorAll('[data-sidebar-project="taxes"] [data-sidebar-thread-row]')).toHaveLength(1);
+    expect([...host.querySelectorAll("[data-sidebar-thread-row]")].map((row) => row.getAttribute("data-sidebar-thread-row"))).toEqual(["arch-active"]);
+    expect(host.querySelector('[data-sidebar-project="taxes"]')).toBeNull();
+    expect(otherThreads()?.textContent).toContain("2");
     await unmount();
   });
 });

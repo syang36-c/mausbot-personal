@@ -7,14 +7,17 @@ import { z } from "zod";
 import { createKbIndex, linksIn } from "../kb-index.ts";
 import { lintKb } from "../kb-lint.ts";
 import type { createKbCaptures } from "../kb-captures.ts";
-import { kbGit, recentChanges } from "../kb-git.ts";
+import { KB_USER, kbGit, recentChanges } from "../kb-git.ts";
 import { initKb } from "../kb-init.ts";
+import { readPractice, writePractice } from "../kb-practice.ts";
+import { KB_PRACTICE_STATUSES } from "../../shared/kb-practice.ts";
 import type { KbNightlyRun, KbReviewState } from "../../shared/kb-review.ts";
 import { KbReviewError } from "../kb-review.ts";
 import type { KbOpened } from "../kb-open.ts";
 import { createKbDeepSearch, type KbQmdRun } from "../kb-qmd.ts";
 import { KbStoreError } from "../kb-store.ts";
 import { watchKb } from "../kb-watch.ts";
+import { memoryDate } from "../workspace.ts";
 import { PASS, type RouteHandler } from "./pass.ts";
 
 export interface KbRouteDeps {
@@ -47,6 +50,10 @@ const decisionBody = z.object({ decision: z.string() });
 const batchBody = z.object({ batchId: z.string().min(1) });
 const pausedBody = z.object({ paused: z.boolean() });
 const confirmBody = z.object({ path: z.string() });
+const practiceBody = z.object({ path: z.string(), status: z.enum(KB_PRACTICE_STATUSES) });
+// The index lists only wiki pages, so this also refuses index.md and anything under raw/.
+const isWikiPage = (kb: KbOpened, path: string) => kb.index.pages({ includeSuperseded: true }).some((page) => page.path === path);
+const isUnread = (ledger: string, path: string) => (readPractice(ledger).get(path) ?? "unread") === "unread";
 const docBody = z.object({ path: z.string(), text: z.string(), expectedHash: z.string().optional() });
 
 /** The whole body as bytes; past `limit` nothing more is kept, but the rest is still read so the 413 reaches the sender. */
@@ -168,10 +175,22 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
           case "/doc": {
             const doc = kb.store.readDoc(query.get("path") ?? "");
             // Only a person's navigation asks for `view`; the page's refresh after a change does not.
-            if (doc.exists && query.get("view") === "1") kb.heat.opened(doc.path);
-            return json(res, 200, doc);
+            const viewed = doc.exists && query.get("view") === "1";
+            if (viewed) kb.heat.opened(doc.path);
+            const answered = json(res, 200, doc);
+            // After the answer: opening a wiki page nobody has marked yet records it as read. The edit re-reads inside the write queue, so a page just set to another status is kept.
+            if (viewed && isWikiPage(kb, doc.path) && isUnread(kb.store.readDoc("practice.md").text, doc.path)) {
+              kb.store.rewriteDoc("practice.md", (current) => {
+                if (!isUnread(current.text, doc.path)) return current.text;
+                return writePractice(current.exists ? current.text : null, doc.path, "read", memoryDate());
+              }, { author: KB_USER, subject: `practice: ${doc.path} -> read` }).catch((error: unknown) => console.warn("kb practice: could not record a page as read", error));
+            }
+            return answered;
           }
-          case "/pages": return json(res, 200, { pages: kb.index.pages({ includeSuperseded: all }) });
+          case "/pages": {
+            const practice = readPractice(kb.store.readDoc("practice.md").text);
+            return json(res, 200, { pages: kb.index.pages({ includeSuperseded: all }).map((page) => ({ ...page, practice: practice.get(page.path) ?? "unread" })) });
+          }
           case "/search": {
             if (query.get("mode") === "deep" && !deepOn()) return json(res, 409, { error: "Search by meaning is off", code: "deep-off" });
             const filters = Object.fromEntries([...query].filter(([key]) => key !== "q" && key !== "mode" && key !== "all"));
@@ -211,6 +230,14 @@ export function createKbRoutes(deps: KbRouteDeps): RouteHandler {
         if (!parsed.success) return json(res, 400, { error: "path and text must be strings", code: "body" });
         const saved = await kb.store.saveDoc(parsed.data.path, parsed.data.text, { expectedHash: parsed.data.expectedHash });
         return json(res, 200, saved);
+      }
+      if (route === "/practice" && method === "PUT") {
+        const parsed = practiceBody.safeParse(await readBody(req));
+        if (!parsed.success) return json(res, 400, { error: "path must be a string and status one of unread, read, tried, adopted, dropped", code: "body" });
+        const { path: page, status } = parsed.data;
+        if (!isWikiPage(kb, page)) return json(res, 400, { error: "Not a wiki page", code: "path" });
+        await kb.store.rewriteDoc("practice.md", (current) => writePractice(current.exists ? current.text : null, page, status, memoryDate()), { author: KB_USER, subject: `practice: ${page} -> ${status}` });
+        return json(res, 200, { path: page, status });
       }
       if (route.startsWith("/review/")) {
         const review = kb.review;

@@ -135,6 +135,15 @@ describe("kb store saving", () => {
     expect(readFileSync(join(root, "wiki/a.md"), "utf8")).toBe("甲");
   });
 
+  it("commits nothing when a rewrite leaves the text as it is, even with someone's edit still uncommitted on disk", async () => {
+    const { root, store, count } = fixture();
+    put(root, "wiki/a.md", "手改");
+    const before = count();
+    await store.rewriteDoc("wiki/a.md", (current) => current.text, { author: "kb-user", subject: "practice: wiki/a.md -> read" });
+    expect(count()).toBe(before);
+    expect(git(root, "status", "--porcelain", "--", "wiki/a.md")).toBe(" M wiki/a.md\n");
+  });
+
   it("rejects a stale hash and leaves file and history alone", async () => {
     const { root, store, count } = fixture();
     const before = count();

@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, FileText, Folder, Inbox, Loader2, Menu, Mess
 import { cn } from "@/lib/cn";
 import { ChatNotice } from "@/components/ChatErrorBanner";
 import { t } from "@/lib/i18n";
-import { createKb, fetchKbDoc, fetchKbPages, fetchKbStatus, fetchKbTree, kbRawUrl, type KbDoc, type KbEntry, type KbPage as KbPageInfo, type KbStatus } from "@/lib/kb";
+import { createKb, fetchKbDoc, fetchKbPages, fetchKbStatus, fetchKbTree, kbRawUrl, setKbPractice, type KbDoc, type KbEntry, type KbPage as KbPageInfo, type KbStatus } from "@/lib/kb";
 import { docTitle, type KbTarget } from "@/lib/kb-markdown";
 import { backlinks, visiblePages } from "@/lib/kb-pages";
 import { listenLiveFrames } from "@/lib/live-events";
@@ -11,6 +11,8 @@ import { useShowThreads } from "@/lib/thread-preferences";
 import { openThread } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { KB_PRACTICE_STATUSES, type KbPracticeStatus } from "../../../shared/kb-practice";
+import { Select } from "../Select";
 import { KbMarkdown } from "./KbMarkdown";
 import { KbAsk } from "./KbAsk";
 import { KbEditor, type KbDraft } from "./KbEditor";
@@ -27,6 +29,15 @@ type Tab = "doc" | "table" | "graph" | "review";
 /** The store accepts edits to Markdown under wiki/ and the index. */
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 const isPdf = (path: string) => path.toLowerCase().endsWith(".pdf");
+
+const practiceOf = (page: KbPageInfo): KbPracticeStatus => page.practice ?? "unread";
+const PRACTICE_MARK: Record<KbPracticeStatus, string | null> = {
+  unread: "size-1.5 rounded-full bg-accent",
+  read: null,
+  tried: "size-1.5 rounded-full border border-ink-secondary",
+  adopted: "size-1.5 rounded-full bg-success",
+  dropped: "sr-only",
+};
 
 const editable = (path: string) => path.toLowerCase().endsWith(".md") && (path.startsWith("wiki/") || path === "index.md");
 
@@ -87,6 +98,8 @@ export function KbPage() {
   const slotPanel = pdf ? null : panel;
   const [image, setImage] = useState<string | null>(null);
   const [docFailed, setDocFailed] = useState(false);
+  const [practiceFilter, setPracticeFilter] = useState<KbPracticeStatus | "all">("all");
+  const [practiceError, setPracticeError] = useState<{ path: string; message: string } | null>(null);
   const [backupDetails, setBackupDetails] = useState(false);
   const backlinksEnd = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -216,24 +229,37 @@ export function KbPage() {
   const editingDoc = Boolean(doc && editing === doc.path);
   const keepDraft = (path: string) => (draft: KbDraft | null) => { if (draft) drafts.current.set(path, draft); else drafts.current.delete(path); };
   const title = doc?.exists ? docTitle(doc.path, doc.text) : "";
+  const heading = <h1 data-kb-doc-title className="text-[20px] font-semibold leading-[26px] text-ink">{title}</h1>;
+  const practiceShown = Boolean(doc?.exists && !editingDoc && doc.path.startsWith("wiki/") && editable(doc.path));
+  const wikiPages = useMemo(() => visible.filter((page) => page.path.startsWith("wiki/")).sort((a, b) => a.title.localeCompare(b.title)), [visible]);
+  const practiceMatching = practiceFilter === "all" ? [] : wikiPages.filter((page) => practiceOf(page) === practiceFilter);
+  const practiceByPath = useMemo(() => new Map(pages.map((page) => [page.path, practiceOf(page)] as const)), [pages]);
+  const changePractice = (path: string, status: KbPracticeStatus) => {
+    setPracticeError(null);
+    setKbPractice(path, status).then(() => loadPages(), (error: unknown) => setPracticeError({ path, message: error instanceof Error ? error.message : String(error) }));
+  };
   const openConversation = (botId: string, threadId: string) => openThread(dispatch, { botId, threadId }, store.state(), showThreads);
-  const rows = (dir: string, depth: number): React.ReactNode => (tree[dir] ?? []).map((entry) => (
-    <div key={entry.path}>
-      <button
-        type="button"
-        data-kb-entry
-        onClick={() => (entry.kind === "dir" ? toggle(entry.path) : openFile(entry.path))}
-        title={entry.name}
-        style={{ paddingInlineStart: 8 + depth * 12 }}
-        className={cn("flex w-full items-center gap-1.5 rounded-md py-1 pe-2 text-start text-[13px] hover:bg-raised", (shown === entry.path || image === entry.path || pdf?.path === entry.path) ? "bg-raised text-ink" : "text-ink-secondary")}
-      >
-        {entry.kind === "dir" ? (expanded.has(entry.path) ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />) : <FileText size={14} className="shrink-0" />}
-        {entry.kind === "dir" && <Folder size={14} className="shrink-0" />}
-        <span className="min-w-0 truncate">{entry.name}</span>
-      </button>
-      {entry.kind === "dir" && expanded.has(entry.path) && rows(entry.path, depth + 1)}
-    </div>
-  ));
+  const rows = (dir: string, depth: number): React.ReactNode => (tree[dir] ?? []).map((entry) => {
+    const practice = entry.kind === "file" && entry.path.startsWith("wiki/") ? practiceByPath.get(entry.path) : undefined;
+    return (
+      <div key={entry.path}>
+        <button
+          type="button"
+          data-kb-entry
+          onClick={() => (entry.kind === "dir" ? toggle(entry.path) : openFile(entry.path))}
+          title={entry.name}
+          style={{ paddingInlineStart: 8 + depth * 12 }}
+          className={cn("flex w-full items-center gap-1.5 rounded-md py-1 pe-2 text-start text-[13px] hover:bg-raised", (shown === entry.path || image === entry.path || pdf?.path === entry.path) ? "bg-raised text-ink" : "text-ink-secondary")}
+        >
+          {entry.kind === "dir" ? (expanded.has(entry.path) ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />) : <FileText size={14} className="shrink-0" />}
+          {entry.kind === "dir" && <Folder size={14} className="shrink-0" />}
+          <span className={cn("min-w-0 truncate", practice === "dropped" && "text-ink-tertiary")}>{entry.name}</span>
+          {practice && PRACTICE_MARK[practice] !== null && <span role="img" data-kb-practice-mark={practice} aria-label={t(`kb.practice.status.${practice}`)} className={cn("shrink-0", PRACTICE_MARK[practice])} />}
+        </button>
+        {entry.kind === "dir" && expanded.has(entry.path) && rows(entry.path, depth + 1)}
+      </div>
+    );
+  });
 
   return (
     <ToolPage label={t("kb.title")}>
@@ -294,7 +320,15 @@ export function KbPage() {
               "min-h-0 w-64 shrink-0 flex-col gap-2 overflow-y-auto border-e border-hairline/35 bg-app p-2 @[760px]:w-60 @[1120px]:static @[1120px]:flex @[1120px]:w-64",
               navOpen ? "absolute inset-y-0 start-0 z-20 flex shadow-lg @[1120px]:shadow-none" : cn("hidden", !(panel || pdf) && "@[760px]:flex"),
             )}>
-              <KbSearch pages={visible} deepSearch={status?.deepSearch === true} onOpen={openFile} inputRef={searchBox}>{rows("", 0)}</KbSearch>
+              <KbSearch pages={visible} deepSearch={status?.deepSearch === true} onOpen={openFile} inputRef={searchBox}>
+                <Select size="sm" data-kb-practice-filter aria-label={t("kb.practice.filter")} value={practiceFilter} onChange={(event) => setPracticeFilter(event.target.value as KbPracticeStatus | "all")}>
+                  <option value="all">{t("kb.practice.all")}</option>
+                  {KB_PRACTICE_STATUSES.map((status) => <option key={status} value={status}>{`${t(`kb.practice.status.${status}`)} (${wikiPages.filter((page) => practiceOf(page) === status).length})`}</option>)}
+                </Select>
+                {practiceFilter === "all" ? rows("", 0) : practiceMatching.length === 0
+                  ? <p className="px-2 text-[13px] text-ink-secondary">{t("kb.practice.none")}</p>
+                  : practiceMatching.map((page) => <button key={page.path} type="button" data-kb-practice-item onClick={() => openFile(page.path)} title={page.title} className="min-w-0 truncate rounded-md px-2 py-1 text-start text-[13px] text-ink-secondary hover:bg-raised">{page.title}</button>)}
+              </KbSearch>
             </nav>
           )}
           <section data-kb-body inert={narrow && ((tab === "doc" && navOpen) || panel !== null || pdf !== null)} className={cn("min-w-0 flex-1", tab === "table" ? "overflow-hidden" : "overflow-y-auto p-6")}>
@@ -316,7 +350,17 @@ export function KbPage() {
                 )}
                 {!image && doc?.exists && (
                   <>
-                    <h1 data-kb-doc-title className="text-[20px] font-semibold leading-[26px] text-ink">{title}</h1>
+                    {practiceShown ? (
+                      <div className="flex items-start justify-between gap-3">
+                        {heading}
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <Select size="sm" data-kb-practice aria-label={t("kb.practice.label")} value={practiceByPath.get(doc.path) ?? "unread"} onChange={(event) => changePractice(doc.path, event.target.value as KbPracticeStatus)}>
+                            {KB_PRACTICE_STATUSES.map((status) => <option key={status} value={status}>{t(`kb.practice.status.${status}`)}</option>)}
+                          </Select>
+                          {practiceError?.path === doc.path && <p role="alert" className="text-[12px] text-danger">{t("kb.practice.failed", { error: practiceError.message })}</p>}
+                        </div>
+                      </div>
+                    ) : heading}
                     {!editingDoc && <div data-kb-doc-meta className="flex flex-wrap items-center gap-x-2 text-[12px] text-ink-secondary">
                       <span>{doc.path.split("/").join(" › ")}</span>
                       {linked.length > 0 && (
