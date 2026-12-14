@@ -1,5 +1,12 @@
 const TOKEN = /^[0-9a-f]{64}$/;
 
+/** Security: a token goes only to the service that issued it. */
+export function sameManagedComposioBroker(issuedBy, current) {
+  const issued = normalizeManagedComposioBrokerUrl(issuedBy);
+  const now = normalizeManagedComposioBrokerUrl(current);
+  return Boolean(issued) && issued === now;
+}
+
 /** OMB_COMPOSIO_BROKER=off: nothing reaches the managed service, whatever else is set. */
 export function managedComposioBrokerOff(environment = process.env) {
   return /^(off|0|false|no)$/i.test(environment.OMB_COMPOSIO_BROKER?.trim() ?? "");
@@ -42,11 +49,11 @@ export function managedComposioChildEnvironment(brokerUrl, credentials, environm
   const next = { ...environment };
   delete next.OMB_COMPOSIO_BROKER_URL;
   delete next.OMB_COMPOSIO_BROKER_TOKEN;
+  if (managedComposioBrokerOff()) return next;
+  const url = normalizeManagedComposioBrokerUrl(brokerUrl);
+  if (url) next.OMB_COMPOSIO_BROKER_URL = url;
   const access = managedComposioAccess(brokerUrl, credentials);
-  if (access) {
-    next.OMB_COMPOSIO_BROKER_URL = access.url;
-    next.OMB_COMPOSIO_BROKER_TOKEN = access.token;
-  }
+  if (access) next.OMB_COMPOSIO_BROKER_TOKEN = access.token;
   return next;
 }
 

@@ -50,7 +50,9 @@ async function boot() {
   child = spawn(process.execPath, [join(SERVER_DIR, "index.ts")], {
     cwd: join(SERVER_DIR, ".."),
     env: {
-      ...unboxedFixtureEnv, PATH: process.env.PATH,
+      ...unboxedFixtureEnv,
+      ...(process.env.NODE_COMPILE_CACHE ? { NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE } : {}),
+      PATH: process.env.PATH,
       ...(process.env.PATHEXT ? { PATHEXT: process.env.PATHEXT } : {}),
       ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
       HOME: home, USERPROFILE: home, OMB_DATA_DIR: data, OMB_PORT: String(port), OMB_WEBHOOK_PORT: String(port + 1), OMB_STATIC_DIR: join(home, "web"),
@@ -210,7 +212,7 @@ describe("the free trial's Claude credit on a Cloud home", { timeout: 90_000 }, 
   it("is a read-only engine on the relay's models, Sonnet first, and the first bot runs on Sonnet while the person has no AI of their own", async () => {
     const fleet = await instances();
     expect(fleet.filter((instance) => instance.cliDefault).map((instance) => instance.instanceId)).toEqual(["claude"]);
-    expect(await credit()).toMatchObject({ readOnly: true, trialCredit: "active", snapshot: { state: "available", authenticated: true }, models: { default: "claude-sonnet-5" } });
+    expect(await credit()).toMatchObject({ icon: { kind: "preset", preset: "anthropic" }, readOnly: true, trialCredit: "active", snapshot: { state: "available", authenticated: true }, models: { default: "claude-sonnet-5" } });
     const claude = fleet.find((instance) => instance.instanceId === "claude")!;
     expect(claude.snapshot.authenticated).toBe(false);
     claudeModel = claude.models.options.map((option) => option.id).find((id) => id !== claude.models.default) ?? claude.models.default;

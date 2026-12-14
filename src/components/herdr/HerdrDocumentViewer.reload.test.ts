@@ -27,6 +27,7 @@ it("reads a file again when it is reopened or the window comes back, as another 
   const fetchFileImpl = vi.fn(async () => onDisk);
   const show = async () => {
     await act(async () => { root.render(createElement(HerdrDocumentViewer, { doc, onClose: () => {}, fetchFileImpl })); });
+    await vi.waitFor(() => expect(host.querySelector(".cm-editor")).not.toBeNull());
   };
   await show();
   expect(host.textContent).toContain("KEY=");

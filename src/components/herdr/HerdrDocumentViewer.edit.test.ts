@@ -38,6 +38,7 @@ async function show(onDisk: () => string) {
   await act(async () => {
     root.render(createElement(HerdrDocumentViewer, { doc, onClose: () => {}, fetchFileImpl: async () => onDisk() }));
   });
+  await vi.waitFor(() => expect(host.querySelector(".cm-editor")).not.toBeNull());
 }
 
 it("saves an edit over the text it opened, keeping the file's \\r\\n line ends", async () => {

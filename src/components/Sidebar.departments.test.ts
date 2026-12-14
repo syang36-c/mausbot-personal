@@ -1,5 +1,6 @@
 import { Children, isValidElement, type EffectCallback, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeEdges, setEdgePin } from "@/lib/edge-pull";
 import type { Action, AppState, Bot, Group, Task } from "@/state/store";
 
 const fixture = vi.hoisted(() => ({
@@ -143,6 +144,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+// Simple on a desktop pulls the sidebar in from the window's edge; these draw it kept open.
+beforeEach(() => setEdgePin("left", true));
+afterEach(() => closeEdges());
+
 describe("Simple's sidebar before anyone drags", () => {
   it("looks as it did: the same sections and rows, nothing marked, each row ready to drag", () => {
     expect(sections()).toEqual([BOTS_SECTION_ID, CHANNELS_SECTION_ID, userSectionId("Work")]);
@@ -163,7 +168,7 @@ describe("Simple's sidebar before anyone drags", () => {
   it("keeps every row draggable in the icons-only rail, where the whole tile is the drag source", () => {
     // The rail (density "icons") collapses the sidebar to bot tiles. sections.interactive is false there, so the
     // arrange used to answer with no drag handles at all and the rail could not be reordered.
-    fixture.storage.set(SIDEBAR_DENSITY_KEY, "avatars");
+    setEdgePin("left", false);
     const icons = rows();
     expect(icons.length).toBeGreaterThan(0);
     for (const props of icons) {
@@ -182,7 +187,7 @@ describe("Simple's sidebar before anyone drags", () => {
   });
 
   it("reorders inside the rail's own list, and nothing else: no department is created or left unseen", () => {
-    fixture.storage.set(SIDEBAR_DENSITY_KEY, "avatars");
+    setEdgePin("left", false);
     drag("cleo");
     row("atlas").botDrag!.row("atlas").onDrop(at(5) as never);
     expect(actions()).toEqual([{ type: "botsOrdered", botIds: ["cleo", "atlas", "bea"] }]);
@@ -198,7 +203,7 @@ describe("Simple's sidebar before anyone drags", () => {
   });
 
   it("refuses in the rail a drop that would change department, which the person cannot see there", () => {
-    fixture.storage.set(SIDEBAR_DENSITY_KEY, "avatars");
+    setEdgePin("left", false);
     drag("dodo");
     expect(section(userSectionId("Work")).onDragOver).toBeInstanceOf(Function);
     const over = at();
@@ -420,7 +425,7 @@ describe("a department's menu in Simple", () => {
   };
 
   it("renames it in place", async () => {
-    openMenu("Work").onRename();
+    openMenu("Work").onRename!();
     expect(render().some((node) => node.type === TeamDialog)).toBe(false);
     const naming = header("Work").naming!;
     expect([naming.value, naming.label]).toEqual(["Work", "Rename Work department"]);
@@ -430,7 +435,7 @@ describe("a department's menu in Simple", () => {
   });
 
   it("deletes it saying the bots stay, out of any department", () => {
-    openMenu("Work").onDelete();
+    openMenu("Work").onDelete!();
     const dialog = render().find((node) => node.type === ConfirmDialog && node.props.open === true)!;
     expect(dialog.props.body).toBe("Its bots and group chats stay, with their conversations, outside any department. The department and its shared instructions are deleted. This cannot be undone.");
   });
@@ -449,7 +454,7 @@ describe("a department's menu in Simple", () => {
     const button = { getBoundingClientRect: () => ({ right: 280, bottom: 300 }), focus: vi.fn(), isConnected: true } as unknown as HTMLButtonElement;
     const work = render().find((node) => node.type === SidebarSectionHeader && (node.props as unknown as HeaderProps).name === "Work")!.props as unknown as HeaderProps;
     work.onContextMenu!({ preventDefault: () => {}, clientX: 10, clientY: 10, currentTarget: { querySelector: () => button } } as never);
-    (render().find((node) => node.type === TeamMenuItems)!.props as unknown as Parameters<typeof TeamMenuItems>[0]).onRename();
+    (render().find((node) => node.type === TeamMenuItems)!.props as unknown as Parameters<typeof TeamMenuItems>[0]).onRename!();
     expect(render().some((node) => node.type === TeamDialog)).toBe(true);
     expect(header("Work").naming).toBeUndefined();
   });

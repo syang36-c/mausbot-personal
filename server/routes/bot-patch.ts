@@ -1,9 +1,11 @@
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 
 import { approvalModeFor, isApprovalMode, type ApprovalMode } from "../../shared/approval-mode.ts";
 import { normalizeConnectorScopes, widensConnectorScopes } from "../../shared/connector-scopes.ts";
 import { isBotLiveVoice } from "../../shared/live-call.ts";
 import { normalizeOutboundPolicy } from "../../shared/outbound.ts";
+import { sameModelSelection } from "../../shared/thread-model.ts";
 import { normalizePhoneApps } from "../../shared/phone-apps.ts";
 import { parseToolScope, toolScopeWidens } from "../../shared/tool-scope.ts";
 import type { MemoryModelSelection } from "../../shared/memory-model.ts";
@@ -29,13 +31,13 @@ import type { ProviderRegistry } from "../harness/registry.ts";
 import type { hostedModelPolicy } from "../hosted-models.ts";
 import { heldFrom } from "../host/room-reads.ts";
 import { unreadTargetTask } from "../task-record.ts";
-import { MAX_MCP_SERVERS, mcpServerNameError } from "../mcp-registry.ts";
+import { MAX_MCP_SERVERS_TOTAL, mcpServerNameError } from "../mcp-registry.ts";
 import { mainThreadChoicePatch } from "../main-thread.ts";
 import type { MemoryUpkeep } from "../memory-upkeep.ts";
 import { phoneAppsFor } from "../phones/access.ts";
 import { profileSnapshot } from "../profile-revision.ts";
 import { recordProfileChange } from "../profile-versions.ts";
-import { memberBotPatchViolation, ownerOrAdmin, requestSource, type RequestAuth } from "../request-auth.ts";
+import { memberBotPatchViolation, ownerOrAdmin, pairedDeviceBotPatchViolation, requestSource, type RequestAuth } from "../request-auth.ts";
 import { FISH_AGENT_ID } from "../live-fish.ts"; import { defaultBotPatchRefusal, ownsDefaultBot } from "../default-bot.ts";
 import type { RoutineManager } from "../routines.ts";
 import type { SessionRegistry } from "../sessions.ts";
@@ -44,9 +46,11 @@ import { sectionKey, type BotRecord, type GroupRecord, type Store, type TaskReco
 import * as vps from "../vps-computer.ts";
 import { vpsSshAliasForBot } from "../vps-hosts.ts";
 import { refusalBody, userError } from "../user-errors.ts";
+import { localComputerAllowed } from "../local-routing.ts";
 import { pinnedClientThreadGuard } from "./pinned-client-thread.ts";
 import type { ModelSelectionCheck } from "./bots-create.ts";
 import { PASS, type RouteHandler } from "./table.ts";
+import { MAX_CONCURRENT_BOT_THREADS } from "../bot-thread-limits.ts";
 
 export interface BotPatchRouteDeps {
   store: Store;
@@ -101,6 +105,8 @@ export interface BotPatchRouteDeps {
   /** A bot's model changed, from `before` to `after`, seen in `threadId` (host/no-terminal.ts says there what it takes away). */
   modelSwitched?(botId: string, threadId: string, before: ModelSelection, after: ModelSelection, routinesFollow: boolean): void;
   vpsServerSwitched?(bot: BotRecord): void;
+  /** A bot's own thread limit changed: messages queued for a slot may start now. */
+  threadLimitChanged?(): void;
 }
 
 export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
@@ -130,11 +136,12 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
       if ((auth.kind === "session" && !auth.scopes.includes("admin")) || pairedDevice) {
         const session = auth.kind === "session" ? auth.session : undefined;
         const level = pairedDevice ? "chat" : deps.levelOf(auth, m[1]);
-        const field = memberBotPatchViolation(body, level === "none" ? "chat" : level, ownsDefaultBot(store.bot(m[1]), session?.email), session?.membershipAuthority === "team");
+        const field = pairedDevice && ownerOrAdmin(auth) ? pairedDeviceBotPatchViolation(body)
+          : memberBotPatchViolation(body, level === "none" ? "chat" : level, ownsDefaultBot(store.bot(m[1]), session?.email), session?.membershipAuthority === "team");
         if (field) {
           return json(res, 403, {
             error: pairedDevice
-              ? `forbidden: a paired device may change how a bot looks, not "${field}"; change it on the host computer`
+              ? `Set on the computer: a bot's "${field}".`
               : level === "edit" ? `forbidden: "${field}" is an admin's to change`
                 : level === "view" ? `forbidden: you can view this bot, not change "${field}"`
                   : `forbidden: this session may change how a bot looks, not "${field}" (needs the admin scope)`,
@@ -243,6 +250,29 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
         }
       }
       if (normalizedSelection) patch.modelSelection = normalizedSelection;
+      if (body.imageModelSelection !== undefined) {
+        if (body.imageModelSelection === null) patch.imageModelSelection = undefined;
+        else {
+          const checked = checkedModelSelection(body.imageModelSelection);
+          if (!checked.ok) return json(res, checked.status, refusalBody(checked));
+          const imageInstance = registry.get(checked.selection.instanceId);
+          if (!imageInstance) return json(res, 400, { error: `image engine "${checked.selection.instanceId}" is not available` });
+          if (imageInstance.adapter.capabilities.images !== true || imageInstance.adapter.capabilities.nativeImageInput !== true) {
+            return json(res, 400, { error: "This AI cannot receive images." });
+          }
+          const primarySelection = normalizedSelection ?? existingBot?.modelSelection;
+          const primaryInstance = primarySelection ? registry.get(primarySelection.instanceId) : null;
+          const incompatible = primaryInstance && recoveryCapabilityError(
+            { driverKind: primaryInstance.driverKind, capabilities: primaryInstance.adapter.capabilities },
+            { driverKind: imageInstance.driverKind, capabilities: imageInstance.adapter.capabilities },
+          );
+          if (incompatible) return json(res, 400, { error: incompatible });
+          if (existingBot && !supportsApprovalMode(checked.selection, approvalModeFor(existingBot))) {
+            return json(res, 400, { error: "This image AI does not support this bot's approval level." });
+          }
+          patch.imageModelSelection = sameModelSelection(checked.selection, primarySelection) ? undefined : checked.selection;
+        }
+      }
       // null/"" clears; the id is not checked against the transcript.
       if (body.pinnedMessageId !== undefined) {
         if (body.pinnedMessageId === null || body.pinnedMessageId === "") patch.pinnedMessageId = undefined;
@@ -370,8 +400,11 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
         } else {
           const parsed = parseConnectorTools(body.connectorTools);
           if (!parsed.ok) return json(res, 400, { error: parsed.error });
+          // A grant the bot already holds stays, so an app disconnected since then cannot block other edits.
+          const changed = Object.fromEntries(Object.entries(parsed.grants)
+            .filter(([slug, grant]) => !isDeepStrictEqual(existingBot?.connectorTools?.[slug], grant)));
           // An unreachable backend never blocks the patch: the call-time check stays the authority.
-          const semantic = await composio.validateConnectorGrants(cfg, parsed.grants);
+          const semantic = await composio.validateConnectorGrants(cfg, changed);
           if (semantic) return json(res, 400, { error: semantic });
           patch.connectorTools = parsed.grants;
         }
@@ -379,6 +412,13 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
       if (body.parkDirectMessages !== undefined) {
         if (typeof body.parkDirectMessages !== "boolean") return json(res, 400, { error: "parkDirectMessages must be true or false" });
         patch.parkDirectMessages = body.parkDirectMessages;
+      }
+      if (body.maxThreads !== undefined) {
+        const own = body.maxThreads;
+        if (own !== null && !(Number.isInteger(own) && own >= 1 && own <= MAX_CONCURRENT_BOT_THREADS)) {
+          return json(res, 400, { error: `maxThreads must be a whole number from 1 to ${MAX_CONCURRENT_BOT_THREADS}, or null` });
+        }
+        patch.maxThreads = own ?? undefined;
       }
       // Omitted keeps the selection; null restores all enabled servers; [] mounts none.
       let requestedMcpServers = existingBot?.mcpServers;
@@ -389,7 +429,7 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
       }
       if (body.mcpServers !== undefined) {
         if (auth.kind === "session" && !sessions.isLive(auth.session.id)) {
-          return json(res, 401, { error: "unauthorized: this session has expired or was revoked" });
+          return json(res, 401, userError("serverError.auth.sessionRevoked"));
         }
         if (body.mcpServers === null) {
           requestedMcpServers = undefined;
@@ -397,8 +437,8 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
           return json(res, 400, { error: "mcpServers must be a list of server names, or null" });
         } else {
           requestedMcpServers = [...new Set(body.mcpServers as string[])];
-          if (requestedMcpServers.length > MAX_MCP_SERVERS) {
-            return json(res, 400, { error: `Select at most ${MAX_MCP_SERVERS} MCP servers.` });
+          if (requestedMcpServers.length > MAX_MCP_SERVERS_TOTAL) {
+            return json(res, 400, { error: `Select at most ${MAX_MCP_SERVERS_TOTAL} MCP servers.` });
           }
         }
         patch.mcpServers = requestedMcpServers;
@@ -627,6 +667,27 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
           error: "Auto mode on this computer requires confirming the warning first (acknowledgeLocalAuto)",
         });
       }
+      // Engines with localComputerMcp: "full-access" refuse This computer outside Full access.
+      const modelOrApprovalChanged = normalizedSelection !== undefined
+        || body.approvalMode !== undefined
+        || body.autoApprove !== undefined;
+      if (
+        !computerSpecified
+        && existingBot?.computer === "local"
+        && modelOrApprovalChanged
+        && targetSelection
+      ) {
+        const localCap = registry.get(targetSelection.instanceId)?.adapter.capabilities.localComputerMcp;
+        if (!localComputerAllowed(localCap, requestedApprovalMode)) {
+          patch.computer = undefined;
+        }
+      }
+      if (computerSpecified && requestedComputer === "local" && targetSelection) {
+        const localCap = registry.get(targetSelection.instanceId)?.adapter.capabilities.localComputerMcp;
+        if (!localComputerAllowed(localCap, requestedApprovalMode)) {
+          return json(res, 400, userError("serverError.computer.aiUnsupported"));
+        }
+      }
       if (body.managedSections !== undefined) {
         const parsed = z.array(z.string().trim().max(60)).max(100).safeParse(body.managedSections);
         if (!parsed.success) return json(res, 400, { error: "managedSections must be a list of up to 100 department names (60 characters each)" });
@@ -738,7 +799,7 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
       }
       if (Object.hasOwn(body, "toolScope")) {
         if (auth.kind === "session" && !sessions.isLive(auth.session.id)) {
-          return json(res, 401, { error: "unauthorized: this session has expired or was revoked" });
+          return json(res, 401, userError("serverError.auth.sessionRevoked"));
         }
         if (toolScopeWidens(freshBrowserBot?.toolScope, patch.toolScope) && auth.kind === "loopback" && !DESKTOP_MANAGED && !browserOrigin && store.bots.some((candidate) => candidate.busy)) {
           return json(res, 409, { error: "A bot is working right now, so this change has to come from the desktop app or a paired device. Try again once every bot is idle." });
@@ -751,7 +812,7 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
       }
       if (body.mcpServers !== undefined) {
         if (auth.kind === "session" && !sessions.isLive(auth.session.id)) {
-          return json(res, 401, { error: "unauthorized: this session has expired or was revoked" });
+          return json(res, 401, userError("serverError.auth.sessionRevoked"));
         }
         if (Array.isArray(freshBrowserBot?.mcpServers) &&
             (requestedMcpServers === undefined || requestedMcpServers.some((name) => !freshBrowserBot.mcpServers!.includes(name))) &&
@@ -806,6 +867,7 @@ export function createBotPatchRoutes(deps: BotPatchRouteDeps): RouteHandler {
       if (body.applyToAllThreads === true && requestedApprovalMode !== "custom") store.setAllThreadApprovalMode(bot.id, requestedApprovalMode);
       if (body.memoryUpkeep === false || body.memoryEnabled === false) memoryUpkeep.dropBot(bot.id);
       if (body.cacheKeepWarm !== undefined) cacheKeepWarm.refresh();
+      if (body.maxThreads !== undefined) deps.threadLimitChanged?.();
       if (computerSpecified && requestedComputer !== undefined) store.clearAutoSurfacePins(m[1], requestedComputer);
       if (normalizedSelection && movedTask) store.patchTask(bot.id, movedTask.threadId, { modelSelection: undefined,
         ...hostedModels?.resetTask(movedTask.modelSelection, normalizedSelection) });

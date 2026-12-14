@@ -60,7 +60,7 @@ async function openAs(who: Who, size: readonly [string, string]) {
   await browser("open", new URL("/package.json", preview.previewUrl).href);
   await evaluate(`(() => { for (const notice of ${JSON.stringify(NOTICES)}) localStorage.setItem(notice, "1"); return true; })()`);
   await browser("open", preview.previewUrl);
-  const audience = () => evaluate<string | null>("(() => { const label = document.querySelector('[data-team-audience]'); return label ? label.dataset.teamAudience + ':' + label.textContent : null; })()");
+  const audience = () => evaluate<string | null>("(() => { const mark = document.querySelector('[data-chathead-privacy]'); return mark ? (mark.dataset.chatheadPrivacy === 'shared' ? 'team' : 'me') + ':' + mark.getAttribute('title') : null; })()");
   const clickText = (selector: string, text: string) => evaluate<boolean>(`(() => { const hit = [...document.querySelectorAll(${JSON.stringify(selector)})].find((each) => each.textContent.trim().includes(${JSON.stringify(text)})); hit?.click(); return Boolean(hit); })()`);
   const app = {
     who, evaluate, audience, clickText,
@@ -87,7 +87,7 @@ async function openAs(who: Who, size: readonly [string, string]) {
     async conversationAction(item: string) {
       await expect.poll(async () => {
         if (await clickText('[data-panel-card="conversation"] button', item)) return true;
-        await evaluate(`(() => { if (!document.querySelector('[data-panel-card="conversation"]')) document.querySelector('[data-chathead-pill]')?.click(); return true; })()`);
+        await evaluate(`(() => { if (!document.querySelector('[data-panel-card="conversation"]')) (document.querySelector('[data-chathead-avatar][aria-expanded="false"]') ?? document.querySelector('button[data-chathead-pill][aria-expanded="false"]'))?.click(); return true; })()`);
         await evaluate(`(() => { const trigger = document.querySelector('[data-testid="chat-more"]'); (trigger?.closest('button') ?? trigger)?.click(); return true; })()`);
         return clickText('[role="menuitem"]', item);
       }, { timeout: 30_000, interval: 500 }).toBe(true);

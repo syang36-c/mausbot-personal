@@ -122,7 +122,7 @@ export const withoutKeys = <T extends z.ZodType>(schema: T, except: readonly str
   .pipe(schema as unknown as z.ZodType<z.output<T>, Record<string, unknown>>);
 
 const PROVIDER_KEY_SECTION = {
-  openaiApiKey: "openai", anthropicApiKey: "anthropic", openrouterApiKey: "openrouter", mistralApiKey: "mistral", cerebrasApiKey: "cerebras",
+  openaiApiKey: "openai", anthropicApiKey: "anthropic", openrouterApiKey: "openrouter", mistralApiKey: "mistral", minimaxApiKey: "minimax", cerebrasApiKey: "cerebras",
   groqApiKey: "groq", greenferenceApiKey: "greenference", modelgoApiKey: "modelgo", metaApiKey: "meta", deepseekApiKey: "deepseek",
 } as const satisfies Record<(typeof PROVIDER_CREDENTIAL_TARGETS)[number], keyof CredentialConfig>;
 type ProviderKeyId = keyof typeof PROVIDER_KEY_SECTION;
@@ -201,7 +201,7 @@ export function createSettingsRegistry(deps: RegistryDeps): SettingEntry[] {
       },
     }),
     writable({
-      id: "bots.groups", label: "Sidebar groups", help: "Which bots sit in which sidebar group (department). Send an object of group name to bot ids; a bot in no listed group is ungrouped.", where: "sidebar",
+      id: "bots.groups", label: "Sidebar groups", help: "Which of this place's bots sit in which sidebar group (department). Send an object of group name to bot ids; a bot in no listed group is ungrouped. When this computer and a cloud show their bots in one list, the other place's bots stay in the department named after that place until the person drags them; this setting does not move them.", where: "sidebar",
       synonyms: ["group", "groups", "department", "departments", "section", "sections", "team", "folder"],
       value: z.record(z.string().trim().min(1).max(60), z.array(z.string().regex(/^[\w-]+$/)).max(100)), allowed: "an object: group name → array of bot ids",
       current: groups,

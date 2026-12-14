@@ -13,6 +13,9 @@ describe("external_agents Chief MCP tool & internal route", () => {
     const workerNames = availableTools(catalogProfileFromEnv({ OMB_BOT_ID: "worker", OMB_CHIEF_OF_STAFF: "0" })).map((t) => t.name);
     expect(chiefNames).toContain(EXTERNAL_AGENTS_TOOL);
     expect(workerNames).not.toContain(EXTERNAL_AGENTS_TOOL);
+    for (const env of [{ OMB_CLOUD_HOME: "1" }, { OMB_TEAM_PEOPLE: "1" }]) {
+      expect(availableTools(catalogProfileFromEnv({ OMB_BOT_ID: "maus", OMB_CHIEF_OF_STAFF: "1", ...env })).map((t) => t.name), "a Cloud runs no external agents").not.toContain(EXTERNAL_AGENTS_TOOL);
+    }
 
     expect(JSON.stringify(EXTERNAL_AGENTS_TOOL_DEFINITION)).not.toMatch(/"(oneOf|anyOf|allOf|const|format)"/);
     const schema = fullInputSchema(EXTERNAL_AGENTS_TOOL) as Record<string, unknown>;

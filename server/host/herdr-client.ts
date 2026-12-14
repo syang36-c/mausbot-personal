@@ -848,9 +848,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
             remoteHomeCache.set(cacheKey, detected);
             return detected;
           }
-        } catch {
-          // fallback below
-        }
+        } catch { /* machine unreachable */ }
         return hostKind === "wsl-local" ? homedir() : "/home/yangshuo";
       };
       let effectiveCwd = request.cwd?.trim() || "";

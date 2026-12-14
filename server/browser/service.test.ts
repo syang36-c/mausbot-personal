@@ -77,6 +77,14 @@ describe("the bots' browser tools", () => {
     }
   });
 
+  it("scrubs a result for the bot whose call it is", async () => {
+    const scrub = vi.fn((text: string, _botId?: string) => text);
+    const { service, target } = setup({ scrub });
+    await service.agentRpc(target, "tools/call", { name: "agent_browser_open", arguments: { url: "https://example.com/" } }, undefined, "bot-a");
+    expect(scrub).toHaveBeenCalled();
+    expect(scrub.mock.calls.every(([, botId]) => botId === "bot-a")).toBe(true);
+  });
+
   it("opens a page and answers with its tree and refs, then acts on those refs and says what changed", async () => {
     const { call, text } = setup();
     const opened = text(await call("agent_browser_open", { url: "https://example.com/form" }));
@@ -202,6 +210,27 @@ describe("the bots' browser tools", () => {
     expect(await status()).toEqual({ multiple: false });
     await call("agent_browser_navigate", { url: "https://example.com/next" });
     expect(await status()).toBeNull();
+  });
+
+  it("tells the address of the tab in front, and nothing for a browser that is not running", async () => {
+    const { service, call } = setup();
+    expect(service.pageUrl("bot-a")).toBeNull();
+    await call("agent_browser_open", { url: "https://example.com/form" });
+    await call("agent_browser_tabs", { action: "new", url: "https://example.com/two" });
+    expect(service.pageUrl("bot-a")).toBe("https://example.com/two");
+    expect(service.pageUrl("bot-b")).toBeNull();
+    const closing = service.closeAll();
+    expect(service.pageUrl("bot-a")).toBeNull();
+    await closing;
+    expect(service.pageUrl("bot-a")).toBeNull();
+  });
+
+  it("tells no address once the connection to the browser is gone", async () => {
+    const { service, target, call } = setup();
+    await call("agent_browser_open", { url: "https://example.com/form" });
+    const run = await service.running(service.profile(target));
+    run.browser.disconnect();
+    expect(service.pageUrl("bot-a")).toBeNull();
   });
 
   it("keeps eight tabs in one browser at most", async () => {
@@ -737,6 +766,17 @@ describe("browsers on one computer", () => {
     await call("agent_browser_get_url", {}, tempTarget);
     expect(backend.chromes[4]!.cookies).toEqual([]);
   });
+
+  it("saves the cookie jar shortly after a person signs in through the panel, so a Chrome that dies first still keeps the sign-in", async () => {
+    const { backend, call, dataDir } = setup();
+    await call("agent_browser_open", { url: "https://example.com" });
+    const jar = join(profileDir(dataDir, "bot:a"), "omb-cookies.enc");
+    expect(existsSync(jar)).toBe(false);
+    backend.chromes[0]!.cookies.push({ name: "web_session", value: "signed-in", domain: ".example.com", path: "/", secure: true, httpOnly: true, expires: -1 });
+    backend.personTyped();
+    await sleep(5_300);
+    expect(existsSync(jar)).toBe(true);
+  }, 15_000);
 
   it("keeps running browsers open when idle timeout is 0 and never recreates cookies when erase races a live snapshot", async () => {
     const { service, backend, call, dataDir } = setup({ idleMs: () => 0 });

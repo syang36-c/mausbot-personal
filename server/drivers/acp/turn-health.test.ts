@@ -10,8 +10,7 @@ import { recordEvents } from "../../testing/events.ts";
 import { removeTempDir } from "../../testing/cleanup.ts";
 import { antigravityHarnessFailure } from "../antigravity-turn-outcome.ts";
 import { ANTIGRAVITY_SESSION_SETUP_TIMEOUT_MS } from "../antigravity.ts";
-import { createAcpDriver } from "./core.ts";
-import type { AcpSupport } from "./support.ts";
+import { createAcpDriver, type AcpSupport } from "./core.ts";
 import { ANTIGRAVITY_HARNESS_FAILURE_LOG } from "./harness-failure.ts";
 
 const FAKE_CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "testing", "fake-acp-cli.ts");

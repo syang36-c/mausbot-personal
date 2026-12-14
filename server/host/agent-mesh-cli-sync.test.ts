@@ -76,25 +76,30 @@ describe("writeMeshStdioBridge", () => {
       let stderr = "";
       child.stdout.setEncoding("utf8");
       child.stderr.setEncoding("utf8");
-      child.stdout.on("data", (c) => (stdout += c));
+      // As an MCP client does: nothing more until initialize is answered; after it, requests may be in flight together.
+      child.stdout.on("data", (c) => {
+        stdout += c;
+        if (stdout.includes("\n") && child.stdin.writable) {
+          child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+          child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" }) + "\n");
+          child.stdin.end();
+        }
+      });
       child.stderr.on("data", (c) => (stderr += c));
       child.on("close", (code) => resolve({ code, stdout, stderr }));
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) + "\n");
-      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
-      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" }) + "\n");
-      child.stdin.end();
     });
 
     expect(output.code).toBe(0);
     expect(output.stderr).toBe("");
-    expect(seenMethods).toEqual(["initialize", "notifications/initialized", "ping"]);
+    expect(seenMethods[0]).toBe("initialize");
+    expect(seenMethods.slice(1).sort()).toEqual(["notifications/initialized", "ping"]);
     expect(seenHeaders[0]?.authorization).toBe("Bearer mesh-secret-xyz");
     expect(seenHeaders[0]?.["x-mausbot-mesh-token"]).toBe("mesh-secret-xyz");
 
     const lines = output.stdout.trim().split("\n");
     expect(lines).toHaveLength(2);
-    expect(JSON.parse(lines[0]!) as { id: number }).toMatchObject({ id: 1 });
-    expect(JSON.parse(lines[1]!) as { id: number }).toMatchObject({ id: 2 });
+    expect(lines.map((line) => (JSON.parse(line) as { id: number }).id)).toEqual([1, 2]);
   });
 });
 

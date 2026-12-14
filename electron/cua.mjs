@@ -41,9 +41,11 @@ const STANDALONE_SOCKET = path.join(
   "Library/Caches/cua-driver/cua-driver.sock",
 );
 const HOST_BUNDLE_ID = "com.openmausbot.app";
-const CUA_ENV = { CUA_DRIVER_RS_TELEMETRY_ENABLED: "0" };
+// cua-driver 0.63 reads both as booleans ("0" and "false" both turn them off); "false" everywhere, as Linux needs.
+const CUA_ENV = { CUA_DRIVER_RS_TELEMETRY_ENABLED: "false", CUA_DRIVER_RS_UPDATE_CHECK: "false" };
 const execFileAsync = promisify(execFile);
-process.env.CUA_DRIVER_RS_TELEMETRY_ENABLED ??= "0";
+process.env.CUA_DRIVER_RS_TELEMETRY_ENABLED ??= "false";
+process.env.CUA_DRIVER_RS_UPDATE_CHECK ??= "false";
 
 // Where cua-driver installs itself on Windows; the installer's own directory is the fallback.
 const WIN_INSTALLED_DRIVERS = [
@@ -440,13 +442,15 @@ export async function cuaPermissionsStatus() {
   }
 }
 
-export async function stopCua() {
+export async function stopCua({ restarting = false } = {}) {
   helperRestarts.reset();
   clearTimeout(retryTimer);
   retryTimer = null;
   driverWatch?.stop();
   driverWatch = null;
   lifecycleGeneration++;
+  // A later Stop supersedes this one; only a stop that is still current may publish.
+  const generation = lifecycleGeneration;
   startupAbort?.abort();
   startupAbort = null;
   if (linuxRuntime) {
@@ -467,8 +471,8 @@ export async function stopCua() {
     } catch {
     }
   }
-  if (!startupAbort && connectionStore.get()) {
-    persistAndNotify({ mode: "unavailable", reason: "desktop-host-stopped" });
+  if (generation === lifecycleGeneration && !startupAbort && connectionStore.get()) {
+    persistAndNotify({ mode: "unavailable", reason: restarting ? "desktop-host-restarting" : "desktop-host-stopped" });
   }
 }
 
@@ -478,7 +482,7 @@ function restartCua() {
   const platformLabel = process.platform === "darwin" ? "macOS" : "Windows";
   macRetry ??= (async () => {
     try {
-      const stopping = stopCua();
+      const stopping = stopCua({ restarting: true });
       const generation = lifecycleGeneration;
       await stopping;
       if (generation !== lifecycleGeneration) throw new Error("Computer use restart cancelled");

@@ -125,8 +125,9 @@ if (!enabled) console.log("skipping usage details UI: set OMB_UI_E2E=1 to instal
     await evaluate(`(() => { localStorage.setItem("omb-advanced-mode", "0"); window.dispatchEvent(new StorageEvent("storage", { key: "omb-advanced-mode", storageArea: localStorage })); return true; })()`);
     await agentBrowser(browser.binary, sessionEnv(browser), ["set", "viewport", "1040", "900"]);
     await expect.poll(() => evaluate("innerWidth")).toBe(1040);
-    await activate('[data-chathead-pill][aria-expanded="false"]');
+    await activate('[data-chathead-avatar][aria-expanded="false"], button[data-chathead-pill][aria-expanded="false"]');
     const besidePanel = () => evaluate(`(() => {
+      const panel = document.querySelector('[role=dialog][aria-labelledby=bot-settings-title]');
       const width = selector => document.querySelector(selector)?.getBoundingClientRect().width ?? 0;
       return { sidebar: width('[data-sidebar]'), panel: width('[role=dialog][aria-labelledby=bot-settings-title]'), chat: width('main'),
         position: getComputedStyle(document.querySelector('[role=dialog][aria-labelledby=bot-settings-title]')).position,

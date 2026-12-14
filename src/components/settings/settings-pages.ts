@@ -18,6 +18,7 @@ export const SETTINGS_PAGE_IDS = [
   "plan",
   "app",
   "general",
+  "voice",
   "appearance",
 ] as const satisfies readonly SettingsPageId[];
 

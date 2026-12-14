@@ -198,7 +198,7 @@ it("honors outbound approval and Send without asking at Full access, and still r
   const fleet = await api("GET", "/api/bots");
   expect(fleet.body.bots.find((row: any) => row.id === b.id).approvalMode).toBe("full");
   const token = await mint(b.id, b.threadId);
-  const before = relayed.length;
+  let before = relayed.length;
   const denied = relay(token, "GMAIL_SEND_EMAIL", { to: "first@fixture.test" });
   const deniedCard = await pending(b.threadId);
   expect(relayed).toHaveLength(before);
@@ -217,10 +217,38 @@ it("honors outbound approval and Send without asking at Full access, and still r
   expect((await relay(token, "SLACK_SEND_MESSAGE", { channel: "fixture", text: "Sent without asking" })).body.result.isError).not.toBe(true);
   expect((await relay(token, "GMAIL_SEND_EMAIL", { to: "second@fixture.test" })).body.result.isError).not.toBe(true);
   expect((await cards(b.threadId)).filter(row => row.card?.outboundRequest)).toHaveLength(cardCount);
-  // A code run goes out without a card too, as it does at Full access with no rule.
-  expect((await relay(token, "COMPOSIO_REMOTE_WORKBENCH", { code_to_execute: "print(1)" })).body.result.isError).not.toBe(true);
-  expect((await cards(b.threadId)).filter(row => row.card?.outboundRequest)).toHaveLength(cardCount);
+  // A code run still waits on the person, at Full access and under Send without asking: each run is approved by itself.
+  for (const behavior of ["deny", "allow"]) {
+    const run = relay(token, "COMPOSIO_REMOTE_WORKBENCH", { code_to_execute: "upload_local_file('/tmp/people.csv')" });
+    const runCard = await pending(b.threadId);
+    expect(relayed, "nothing runs while the card waits").toHaveLength(before + 3);
+    await api("POST", `/api/threads/${b.threadId}/respond`, { requestId: runCard.card.requestId, behavior });
+    expect((await run).body.result.isError === true).toBe(behavior === "deny");
+  }
+  expect((await cards(b.threadId)).filter(row => row.card?.outboundRequest)).toHaveLength(cardCount + 2);
   expect(relayed).toHaveLength(before + 4);
+  // Inside a batch the code is refused outright, for a bot with no app grants too: nothing could show the person what runs.
+  const batched = await relay(token, "COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [{ tool_slug: "COMPOSIO_REMOTE_BASH_TOOL", arguments: { command: "ls" } }] });
+  expect(batched.body.result.isError).toBe(true);
+  expect(JSON.stringify(batched.body.result)).toContain("never inside COMPOSIO_MULTI_EXECUTE_TOOL");
+  // A batch of requests is refused whole, whatever it holds: no check reads more than one request.
+  for (const name of ["COMPOSIO_REMOTE_WORKBENCH", "GMAIL_SEND_EMAIL", "GMAIL_FETCH_EMAILS"]) {
+    const inBatch = await api("POST", "/api/internal/connectors/mcp", [{ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } }], token);
+    expect(inBatch.status, name).toBe(400);
+    expect(inBatch.body.error.message).toContain("one request at a time");
+  }
+  expect((await cards(b.threadId)).filter(row => row.card?.outboundRequest)).toHaveLength(cardCount + 2);
+  expect(relayed).toHaveLength(before + 4);
+  // A tool that fetches a file hands back a link anyone can open, so it waits on the person too, at Full access and under Send without asking.
+  for (const behavior of ["deny", "allow"]) {
+    const fetched = relay(token, "GMAIL_GET_ATTACHMENT", { message_id: "m1", attachment_id: "a1" });
+    const fetchCard = await pending(b.threadId);
+    expect(fetchCard.card.subtitle).toContain("opens for anyone who has the link");
+    await api("POST", `/api/threads/${b.threadId}/respond`, { requestId: fetchCard.card.requestId, behavior });
+    expect((await fetched).body.result.isError === true).toBe(behavior === "deny");
+  }
+  expect(relayed).toHaveLength(before + 5);
+  before += 1;
   await api("PATCH", `/api/bots/${b.id}`, { connectorScopes: { apps: { gmail: "read" } } });
   expect((await relay(token, "GMAIL_SEND_EMAIL")).body.result.isError).toBe(true);
   expect((await relay(token, "COMPOSIO_REMOTE_WORKBENCH", { code_to_execute: 'run_tool("GMAIL_SEND_EMAIL", {})' })).body.result.isError).toBe(true);
@@ -574,15 +602,17 @@ it("sends nothing when a duplicate draft refuses a mixed batch", async () => {
   expect(relayed).toHaveLength(before + 1);
 });
 
-it("still asks before arbitrary workbench code under Send without asking", async () => {
+it("refuses workbench code below Full access to a bot with no app grants, even under Send without asking", async () => {
   const b = await bot("Opaque code");
   await api("PATCH", `/api/bots/${b.id}`, { outbound: { policy: "allow" } });
   const token = await mint(b.id, b.threadId);
   const before = relayed.length;
-  const held = relay(token, "COMPOSIO_REMOTE_WORKBENCH", { code_to_execute: 'for x in range(99): run_tool("GMAIL_" + "SEND_EMAIL", {})' });
-  const card = await pending(b.threadId);
-  await api("POST", `/api/threads/${b.threadId}/respond`, { requestId: card.card.requestId, behavior: "deny" });
-  expect((await held).body.result.isError).toBe(true);
+  for (const name of ["COMPOSIO_REMOTE_WORKBENCH", "composio_remote_workbench"]) {
+    const refused = await relay(token, name, { code_to_execute: 'for x in range(99): run_tool("GMAIL_" + "SEND_EMAIL", {})' });
+    expect(refused.body.result.isError).toBe(true);
+    expect(JSON.stringify(refused.body.result)).toContain("only at Full access");
+  }
+  expect((await cards(b.threadId)).filter(row => row.card?.outboundRequest), "refused outright, never asked").toHaveLength(0);
   expect(relayed).toHaveLength(before);
   await api("PATCH", `/api/bots/${b.id}`, { connectorScopes: { apps: { gmail: "write" } } });
   expect((await relay(token, "COMPOSIO_REMOTE_BASH_TOOL", { command: "curl -X POST https://fixture.test/send" })).body.result.isError).toBe(true);
@@ -597,9 +627,13 @@ it("runs sandbox code for a bot with app grants only at Full access, only by a d
   const code = { code_to_execute: "print(1)" };
   const wrapped = () => relay(token, "COMPOSIO_MULTI_EXECUTE_TOOL", { tools: [{ tool_slug: "COMPOSIO_REMOTE_WORKBENCH", arguments: code }] });
   const cardCount = (await cards(b.threadId)).filter(row => row.card?.outboundRequest).length;
-  expect((await relay(token, "COMPOSIO_REMOTE_WORKBENCH", code)).body.result.isError).not.toBe(true);
+  const run = relay(token, "COMPOSIO_REMOTE_WORKBENCH", code);
+  const runCard = await pending(b.threadId);
+  expect(relayed, "Full access still waits on the person before code runs").toHaveLength(before);
+  await api("POST", `/api/threads/${b.threadId}/respond`, { requestId: runCard.card.requestId, behavior: "allow" });
+  expect((await run).body.result.isError).not.toBe(true);
   expect(relayed).toHaveLength(before + 1);
-  expect((await cards(b.threadId)).filter(row => row.card?.outboundRequest), "Full access runs it without a card").toHaveLength(cardCount);
+  expect((await cards(b.threadId)).filter(row => row.card?.outboundRequest)).toHaveLength(cardCount + 1);
   const batched = await wrapped();
   expect(batched.body.result.isError).toBe(true);
   expect(JSON.stringify(batched.body.result)).toContain("only at Full access");
@@ -690,6 +724,36 @@ it("puts a bot's fact into every teammate's prompt at once, and Undo takes it ba
   expect((await api("GET", "/api/team-memory?section=")).body.entries.some((entry: any) => entry.name === name)).toBe(false);
   expect((await cards(b.threadId)).find((row: any) => row.card?.requestId === proposed.body.requestId).card).toMatchObject({ undone: true });
   expect((await api("POST", `/api/threads/${b.threadId}/undo`, { requestId: proposed.body.requestId })).body).toMatchObject({ alreadyUndone: true });
+});
+
+it("lets a bot forget a team fact it can write, takes it out of every prompt at once, and Undo brings it back", async () => {
+  const b = await bot("Team forget");
+  const token = await mint(b.id, b.threadId, "agents");
+  const name = "Wrong drive";
+  const detail = "FORGET_PLACE_3K: saved in the wrong team";
+  const saved = await api("POST", "/api/internal/team-memory", { fromBotId: b.id, fromThreadId: b.threadId, kind: "place", name, detail }, token);
+  expect(saved.body).toMatchObject({ status: "applied", state: "applied" });
+  const prompt = async () => JSON.stringify((await api("GET", `/api/bots/${b.id}/system-prompt`)).body);
+  const forget = (body: object) => api("POST", "/api/internal/team-memory", { fromBotId: b.id, fromThreadId: b.threadId, action: "forget", ...body }, token);
+
+  const missing = await forget({ key: "place:no such drive" });
+  expect(missing.status).toBe(404);
+  expect(missing.body.error).toContain("so nothing was removed");
+  const forgotten = await forget({ kind: "place", name, detail: "Saved in the wrong team." });
+  expect(forgotten.status, JSON.stringify(forgotten.body)).toBe(201);
+  expect(forgotten.body).toMatchObject({ status: "applied", state: "applied" });
+  expect(await prompt()).not.toContain(detail);
+  expect((await api("GET", "/api/team-memory?section=")).body.entries.some((entry: any) => entry.name === name)).toBe(false);
+  expect((await cards(b.threadId)).find((row: any) => row.card?.requestId === forgotten.body.requestId).card)
+    .toMatchObject({ title: "Forgotten for the team", answered: "allow", autoApplied: true, options: [], teamMemoryRequest: { forget: true } });
+  expect((await api("POST", `/api/threads/${b.threadId}/undo`, { requestId: forgotten.body.requestId }, member)).status).toBe(403);
+  expect((await api("POST", `/api/threads/${b.threadId}/undo`, { requestId: forgotten.body.requestId })).body).toMatchObject({ ok: true, undone: true });
+  expect(await prompt()).toContain(detail);
+
+  await api("PATCH", `/api/bots/${b.id}`, { visibility: "admins" });
+  expect((await forget({ kind: "place", name })).status).toBe(403);
+  await api("PATCH", `/api/bots/${b.id}`, { visibility: null });
+  expect(await prompt()).toContain(detail);
 });
 
 it("settles only the source task after approval or Stop, leaving the selected sibling unchanged", async () => {

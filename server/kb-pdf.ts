@@ -17,7 +17,7 @@ export class KbPdfError extends Error {
 function assets(): { dir: string; worker: string } {
   const packed = fileURLToPath(new URL("./pdfjs/", import.meta.url));
   if (existsSync(packed)) return { dir: packed, worker: join(packed, "pdf.worker.mjs") };
-  const pkg = dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json"));
+  const pkg = dirname(createRequire(import.meta.url).resolve("pdfjs-dist-server/package.json"));
   return { dir: pkg, worker: join(pkg, "legacy", "build", "pdf.worker.mjs") };
 }
 
@@ -30,7 +30,7 @@ const foldRadicals = (text: string): string =>
     c < "\u2F00" ? RADICAL_SUPPLEMENT[c.charCodeAt(0) - 0x2e80]! : c.normalize("NFKC"));
 
 export async function extractPdfPages(file: string): Promise<string[]> {
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const pdfjs = await import("pdfjs-dist-server/legacy/build/pdf.mjs");
   const { dir, worker } = assets();
   pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(worker).href;
   const task = pdfjs.getDocument({

@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { antigravityAppDataDir } from "../drivers/antigravity-cli-install.ts";
+import { antigravityAppDataDir } from "../drivers/antigravity-profile-paths.ts";
 import { antigravityRuntimesRoot } from "../engine-roots.ts";
 import { spawnCli } from "../procs.ts";
 

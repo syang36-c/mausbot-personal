@@ -9,6 +9,7 @@ import {
   listConnectedAccounts,
   readJsonBody,
   upstreamError,
+  upstreamMessage,
   utcDay,
   type EventInstallation,
 } from "./common";
@@ -89,18 +90,24 @@ type RemoteResult = "done" | "missing" | { error: string };
 const NEEDS_SETUP = "needs_setup";
 type TypeLookup = TriggerType | typeof NEEDS_SETUP | null;
 
+/** A type the catalog dropped, and why, so a person can hear which instead of an empty list. */
+export interface SkippedType {
+  slug: string;
+  reason: "needs_webhook_endpoint_setup" | "invalid_schema" | "no_toolkit";
+}
+
 /** The catalog is the same for every installation. Cache API calls do nothing on a workers.dev host, so each
  *  isolate keeps its own copy. */
-const typeCache = new Map<string, { value: TriggerType[] | TypeLookup; expiresAt: number }>();
+const typeCache = new Map<string, { value: unknown; expiresAt: number }>();
 
-function cachedType<T extends TriggerType[] | TypeLookup>(key: string): T | undefined {
+function cachedType<T>(key: string): T | undefined {
   const entry = typeCache.get(key);
   if (entry && Date.now() < entry.expiresAt) return entry.value as T;
   typeCache.delete(key);
   return undefined;
 }
 
-function rememberType(key: string, value: TriggerType[] | TypeLookup) {
+function rememberType(key: string, value: unknown) {
   typeCache.delete(key);
   typeCache.set(key, { value, expiresAt: Date.now() + TYPE_CACHE_MS });
   for (const oldest of typeCache.keys()) {
@@ -113,13 +120,21 @@ export function forgetTriggerTypes() {
   typeCache.clear();
 }
 
-/** Types that need the project's own webhook endpoint per toolkit can never fire through the shared subscription. */
-function usableType(item: unknown): TriggerType | null {
+/** Why the catalog cannot offer a type, or "usable". A poll trigger is delivered by Composio's own polling, so a
+ *  toolkit-wide "needs a webhook endpoint" flag does not apply to it: Gmail's new-message poll trigger stays usable. */
+function typeProblem(item: unknown): "needs_webhook_endpoint_setup" | "invalid_schema" | "no_toolkit" | null {
   const parsed = triggerTypeSchema.safeParse(item);
-  if (!parsed.success || parsed.data.requires_webhook_endpoint_setup === true) return null;
+  if (!parsed.success) return "invalid_schema";
   const type = parsed.data;
-  const toolkit = type.toolkit?.slug?.toLowerCase();
-  if (!toolkit) return null;
+  if (!type.toolkit?.slug?.toLowerCase()) return "no_toolkit";
+  if (type.requires_webhook_endpoint_setup === true && (type.type ?? "").toLowerCase() !== "poll") return "needs_webhook_endpoint_setup";
+  return null;
+}
+
+function usableType(item: unknown): TriggerType | null {
+  if (typeProblem(item) !== null) return null;
+  const type = triggerTypeSchema.parse(item);
+  const toolkit = type.toolkit!.slug!.toLowerCase();
   return {
     slug: type.slug.toUpperCase(),
     toolkit,
@@ -133,11 +148,12 @@ function usableType(item: unknown): TriggerType | null {
   };
 }
 
-async function typesForToolkit(env: Env, toolkit: string): Promise<TriggerType[]> {
+async function typesForToolkit(env: Env, toolkit: string): Promise<{ types: TriggerType[]; skipped: SkippedType[] }> {
   const key = `toolkit:${toolkit}`;
-  const hit = cachedType<TriggerType[]>(key);
+  const hit = cachedType<{ types: TriggerType[]; skipped: SkippedType[] }>(key);
   if (hit) return hit;
   const types: TriggerType[] = [];
+  const skipped: SkippedType[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
   for (let page = 0; page < MAX_TYPE_PAGES; page += 1) {
@@ -149,14 +165,20 @@ async function typesForToolkit(env: Env, toolkit: string): Promise<TriggerType[]
     for (const item of body.items) {
       const type = usableType(item);
       if (type?.toolkit === toolkit) types.push(type);
+      else {
+        const problem = typeProblem(item);
+        const slug = (item as { slug?: unknown } | null)?.slug;
+        if (problem !== null && typeof slug === "string") skipped.push({ slug: slug.toUpperCase(), reason: problem });
+      }
     }
     const next = body.next_cursor || undefined;
     if (!next || seen.has(next)) break;
     seen.add(next);
     cursor = next;
   }
-  rememberType(key, types);
-  return types;
+  const catalog = { types, skipped };
+  rememberType(key, catalog);
+  return catalog;
 }
 
 export async function triggerType(env: Env, slug: string): Promise<TriggerType | null> {
@@ -178,7 +200,7 @@ async function lookupTriggerType(env: Env, slug: string): Promise<TypeLookup> {
   }
   if (!response.ok) throw new Error(await upstreamError(response, `Event type unavailable (${response.status})`));
   const item = await response.json();
-  const type = usableType(item) ?? (triggerTypeSchema.safeParse(item).data?.requires_webhook_endpoint_setup === true ? NEEDS_SETUP : null);
+  const type = usableType(item) ?? (typeProblem(item) === "needs_webhook_endpoint_setup" ? NEEDS_SETUP : null);
   rememberType(key, type);
   return type;
 }
@@ -200,7 +222,7 @@ export async function listTriggerTypes(url: URL, installation: EventInstallation
   const loaded = toolkits.slice(0, MAX_TYPE_TOOLKITS);
   const entries = await Promise.all(loaded.map(async (toolkit) => {
     try {
-      return [toolkit, { types: await typesForToolkit(env, toolkit) }] as const;
+      return [toolkit, await typesForToolkit(env, toolkit)] as const;
     } catch (error) {
       return [toolkit, { error: error instanceof Error ? error.message : String(error) }] as const;
     }
@@ -239,7 +261,9 @@ export async function deleteRemote(env: Env, triggerId: string): Promise<RemoteR
     await response.body?.cancel();
     return response.ok ? "done" : "missing";
   }
-  return { error: await upstreamError(response, `Composio could not delete the trigger (${response.status})`) };
+  const message = await upstreamMessage(response, `Composio could not delete the trigger (${response.status})`);
+  // Same meaning as a 404, whatever the status.
+  return /\btrigger instance not found\b/i.test(message) ? "missing" : { error: message.slice(0, 240) };
 }
 
 export async function listRemoteInstances(env: Env, userId: string): Promise<RemoteInstance[]> {
@@ -307,8 +331,12 @@ export async function createTrigger(request: Request, installation: EventInstall
   const account = accounts.find((candidate) => candidate.id === connectedAccountId);
   const toolkit = account?.toolkit?.slug?.toLowerCase();
   if (!account || !toolkit) return json({ error: "that connected account does not belong to this installation" }, 403);
-  const type = await triggerType(env, slug);
-  if (!type) return json({ error: `unknown or unsupported event type ${slug}` }, 404);
+  const lookup = await lookupTriggerType(env, slug);
+  if (lookup === NEEDS_SETUP) {
+    return json({ error: `${slug.toUpperCase()} can't be used yet: this event needs webhook setup on our side first. Pick another event this app offers.` }, 422);
+  }
+  if (!lookup) return json({ error: `unknown or unsupported event type ${slug}` }, 404);
+  const type = lookup;
   if (type.toolkit !== toolkit) return json({ error: `${type.slug} is a ${type.toolkit} event, and that account is ${toolkit}` }, 400);
   const upsert = await composioRequest(env, `/trigger_instances/${encodeURIComponent(type.slug)}/upsert`, {
     method: "POST",

@@ -3,7 +3,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "@/lib/i18n";
-import { MESSAGE_ROW, MessageActions, menuViewFloor } from "./MessageActions";
+import { COPY_FEEDBACK_MS } from "@/lib/copy-text";
+import { MESSAGE_ROW, MessageActions, menuViewFloor, type MessageMenuItem } from "./MessageActions";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -25,7 +26,7 @@ const pointer = (type: string, target: Element, pointerType: string) =>
 
 let picked: string[] = [];
 
-async function render(forceOpen = false) {
+async function render(forceOpen = false, extra: MessageMenuItem[] = []) {
   await act(async () => {
     root.render(
       createElement("div", { [MESSAGE_ROW]: "" },
@@ -38,6 +39,7 @@ async function render(forceOpen = false) {
           menu: [
             { key: "pin", icon: null, label: "Pin message", onSelect: () => picked.push("pin") },
             { key: "raw", icon: null, label: "Show raw markdown", onSelect: () => picked.push("raw") },
+            ...extra,
           ],
           children: createElement("button", { type: "button" }, "copy"),
         }),
@@ -119,6 +121,26 @@ describe("message actions row", () => {
     expect(items()).toHaveLength(0);
   });
 
+  it("confirms a copy picked from the menu in place, then goes back to the more button", async () => {
+    vi.useFakeTimers();
+    await render(false, [{ key: "copy", icon: null, label: "Copy message", onSelect: () => Promise.resolve("copied") }]);
+    await act(async () => more().click());
+    await act(async () => items()[2]!.click());
+    expect(shown(), "seen without the pointer over the message").toBe(true);
+    expect(more().querySelector("svg.check-in")).not.toBeNull();
+    expect(tray().querySelector("[role=status]")?.textContent).toBe("Copied");
+    await act(async () => { vi.advanceTimersByTime(COPY_FEEDBACK_MS); });
+    expect(more().querySelector("svg.check-in")).toBeNull();
+    expect(tray().querySelector("[role=status]")).toBeNull();
+  });
+
+  it("confirms nothing when the copy failed", async () => {
+    await render(false, [{ key: "copy", icon: null, label: "Copy message", onSelect: () => Promise.resolve("failed") }]);
+    await act(async () => more().click());
+    await act(async () => items()[2]!.click());
+    expect(tray().querySelector("[role=status]")).toBeNull();
+  });
+
   it("closes the menu on Escape", async () => {
     await render();
     await act(async () => more().click());
@@ -158,6 +180,30 @@ describe("message actions row", () => {
     await render();
     expect(await rightClick(host.querySelector("[data-media]")!)).toBe(false);
     expect(items()).toHaveLength(0);
+  });
+
+  it("opens the menu leftward when the chat column that clips sideways ends before the window", async () => {
+    await render();
+    host.style.overflowX = "hidden";
+    const rect = (left: number, width: number) => new DOMRect(left, 100, width, 30);
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this === host) return rect(0, 600);
+      if (this.getAttribute("role") === "menu") return rect(0, 208);
+      if (this.dataset.testid === "message-actions") return rect(500, 60);
+      return rect(500, 30);
+    });
+    try {
+      await act(async () => more().click());
+      const menu = host.querySelector<HTMLElement>("[role=menu]")!;
+      expect(menu.classList.contains("end-0")).toBe(true);
+      expect(menu.classList.contains("start-0")).toBe(false);
+      await act(async () => items()[0]!.click());
+      await act(async () => { body().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 500, clientY: 20 })); });
+      expect(host.querySelector<HTMLElement>("[role=menu]")!.style.translate).toMatch(/^-100%/);
+    } finally {
+      spy.mockRestore();
+      host.style.overflowX = "";
+    }
   });
 
   it("keeps a row that must stay reachable out", async () => {

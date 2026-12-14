@@ -267,7 +267,7 @@ export function createExternalAgentsRoutes(
           connection: "keep-alive",
         });
         let unsub = () => {};
-        const client: SseFanoutClient = { res, backpressured: false, close: () => stop() };
+        const client: SseFanoutClient = { res, backpressured: false, close: () => stop(), abort: () => stop.abort() };
         const stop = openSseHeartbeat(res, { everyMs: 15_000, live: () => !req.destroyed, onClose: () => unsub() });
         req.on("close", stop);
         res.write(`data: ${JSON.stringify({ kind: "hello", cursor: "0", resumed: true })}\n\n`);

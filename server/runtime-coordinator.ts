@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
 import type { BeginTurnRequest, Coordinator, CoordinatorHost, CoordinatorOptions, HandoffLimit, HandoffOptions, HandoffView, HostTurnResult, LiveHandoffEdge, RoomAddress } from "./coordinator.ts";
-import type { WorkOrigin } from "./peer-provenance.ts";
+import { eventOrigin, OUTSIDE_EVENT, type WorkOrigin } from "./peer-provenance.ts";
 import { composeEnvelope, composeQuestion, composeReport, composeResume, composeRootTurn, continuationLine, envelopeNote } from "./runtime/envelope.ts";
 import { handoffLimits } from "./runtime/handoff-limits.ts";
 import { Runtime } from "./runtime/runtime.ts";
@@ -12,6 +12,7 @@ import { isStatusOnly, mayBeStatusOnly, statusReplyPrompt } from "./runtime/stat
 import { answersSender, childrenSince, clip, isTerminal, ownThread, path } from "./runtime/tree.ts";
 import type { Answerer, Assignee, Assignment, EndResult, Origin, Owner, Reply, Requester, RunInput, RunResult, StatusView, TurnRunner } from "./runtime/types.ts";
 import { STOPPED_BY_USER, TURN_CUT } from "./runtime/types.ts";
+import { resetClock } from "./limit-failover.ts";
 import { sameRequest } from "./same-request.ts";
 
 const NOT_RUNNING = "The originating room task is no longer running";
@@ -65,7 +66,7 @@ const kindOf = (groupId: string | undefined, parent: Assignment | undefined): Ha
   groupId !== undefined && parent?.assignee.destination.groupId === groupId ? "assignment" : "work";
 
 function legacyOrigin(origin: Origin): WorkOrigin | undefined {
-  if (origin.kind !== "person") return { kind: "outside" };
+  if (origin.kind !== "person") return origin.source === "webhook" ? OUTSIDE_EVENT : { kind: "outside" };
   return origin.quote ? { kind: "user", request: origin.quote } : undefined;
 }
 
@@ -74,7 +75,7 @@ const hostFirstTurn = (a: Assignment): boolean => !a.parentId && a.status === "r
 function runtimeOrigin(origin: WorkOrigin | undefined, source: RoomAddress): Origin {
   return origin?.kind === "user"
     ? { kind: "person", source: "chat", ref: source.threadId, quote: origin.request }
-    : { kind: "outside", source: "chat", ref: source.threadId };
+    : { kind: "outside", source: eventOrigin(origin) ? "webhook" : "chat", ref: source.threadId };
 }
 
 
@@ -368,6 +369,11 @@ export class RuntimeCoordinator implements Coordinator {
     return { scopes, rows: [...rows.values()].sort((a, b) => a.createdAt - b.createdAt) };
   }
 
+  requestedFrom(threadId: string, since: number): Assignment[] {
+    this.ready();
+    return this.store.all({ ownerThreadId: threadId, openSince: since });
+  }
+
   private subtree(start: Assignment): Assignment[] {
     const out = [start];
     const seen = new Set([start.id]);
@@ -443,6 +449,11 @@ export class RuntimeCoordinator implements Coordinator {
   releaseParked(id: string, reason: string): void {
     this.ready();
     if (this.store.get(id)?.status === "needs_input") this.stopFor(reason, () => this.runtime.cancel(id, reason, "stopped"));
+  }
+
+  releaseParkedIn(threadId: string, reason: string): void {
+    this.ready();
+    for (const n of this.store.all({ nonTerminal: true, assigneeThreadId: threadId })) if (asksPerson(n)) this.releaseParked(n.id, reason);
   }
 
   parkedFor(botId: string): HandoffView[] {
@@ -549,9 +560,9 @@ export class RuntimeCoordinator implements Coordinator {
       && (stop.rootId !== undefined ? stop.rootId === root.id : request !== "" && stop.request === request && root.createdAt <= stop.at));
   }
 
-  activeDirect(threadId: string): boolean {
+  activeDirect(threadId: string, besidesQuestions?: boolean): boolean {
     this.ready();
-    return this.live().some(n => this.direct(n, threadId));
+    return this.live().some(n => this.direct(n, threadId) && !(besidesQuestions && asksPerson(n)));
   }
 
   assignerOf(threadId: string): HandoffView | undefined {
@@ -709,11 +720,19 @@ export class RuntimeCoordinator implements Coordinator {
     const settled = input.settled ?? [];
     const asked = input.asked ?? [];
     const root = a.parentId === undefined;
+    const limited = resumed ? settled.flatMap(child => child.status === "failed" && child.usageLimit ? [{ child, limit: child.usageLimit }] : []) : [];
+    // Only work a limit stopped waits here: every other turn starts in the same tick, as callers rely on.
+    const limits = limited.length === 0 ? [] : await Promise.all(limited.map(async ({ child, limit }) => ({
+      who: this.host.names(view(child, a), node).assignee,
+      ...(limit.resetsAt ? { resetsAt: resetClock(limit.resetsAt) } : {}),
+      ...(await this.host.usageLimited?.(node, view(child, a), limit) ? { wakes: true } : {}),
+    })));
     const body = resumed
       ? composeResume(a, this.host.names(node, parent && this.project(parent)),
         settled.map(child => composeReport(this.readable(child, a, node), this.host.names(view(child, a), node))),
         asked.map(child => composeQuestion(this.readable(child, a, node), this.host.names(view(child, a), node))),
-        settled.flatMap(child => child.status === "failed" && child.fault ? [{ fault: child.fault, who: this.host.names(view(child, a), node).assignee }] : []))
+        settled.flatMap(child => child.status === "failed" && child.fault ? [{ fault: child.fault, who: this.host.names(view(child, a), node).assignee }] : []),
+        limits)
       : root
         ? composeRootTurn(a, { turn: input.turn === "resume" ? "first" : input.turn, restartNote: "", ...(input.answer !== undefined ? { answer: input.answer } : {}),
           ...(input.continuation ? { continuation: input.continuation } : {}) })
@@ -810,4 +829,9 @@ export class RuntimeCoordinator implements Coordinator {
   private project(a: Assignment): HandoffView {
     return view(a, a.parentId ? this.store.get(a.parentId) : undefined);
   }
+}
+
+/** Parked on a question or a card for the person, not on teammates. */
+function asksPerson(n: Assignment): boolean {
+  return n.status === "needs_input" && (n.question !== undefined || (n.cards?.length ?? 0) > 0);
 }

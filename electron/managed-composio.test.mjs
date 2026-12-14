@@ -7,6 +7,7 @@ import {
   normalizeManagedComposioBrokerUrl,
   ownComposioKey,
   registerManagedComposio,
+  sameManagedComposioBroker,
 } from "./managed-composio.mjs";
 
 const TOKEN = "a".repeat(64);
@@ -27,6 +28,12 @@ describe("managed Composio desktop registration", () => {
     expect(managedComposioBrokerUrl(" http://127.0.0.1:8787/ ")).toBe("http://127.0.0.1:8787");
     expect(managedComposioBrokerUrl("https://broker.example/")).toBe("https://broker.example");
     expect(managedComposioBrokerUrl("http://broker.example")).toBe("");
+  });
+
+  it("takes a token as the same service's only from the same normalized address", () => {
+    expect(sameManagedComposioBroker("https://broker.example/", "https://broker.example")).toBe(true);
+    expect(sameManagedComposioBroker("https://other.example", "https://broker.example")).toBe(false);
+    expect(sameManagedComposioBroker("", "https://broker.example")).toBe(false);
   });
 
   it("accepts HTTPS and loopback development brokers but rejects insecure remote URLs", async () => {
@@ -70,6 +77,10 @@ describe("managed Composio desktop registration", () => {
       OMB_COMPOSIO_BROKER_URL: "http://[::1]:8787",
       OMB_COMPOSIO_BROKER_TOKEN: TOKEN,
     });
+    expect(
+      managedComposioChildEnvironment("https://broker.example", {}, { PATH: "/usr/bin", OMB_COMPOSIO_BROKER_TOKEN: "attacker-controlled" }),
+      "the URL alone, for the Grok Bot link, which needs no installation",
+    ).toEqual({ PATH: "/usr/bin", OMB_COMPOSIO_BROKER_URL: "https://broker.example" });
   });
 
   it("registers a new installation and persists it", async () => {

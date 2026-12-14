@@ -41,6 +41,7 @@ const BUILTIN_LABELS: Record<string, readonly [key: string, label: string]> = {
   Agent: ["activity.tool.ranSubagent", "Ran a subagent"],
   AskUserQuestion: ["activity.tool.askedQuestion", "Asked you a question"],
   TodoWrite: ["activity.tool.updatedTasks", "Updated its task list"],
+  update_plan: ["activity.tool.updatedTasks", "Updated its task list"],
 };
 
 function humanize(raw: string): string {
@@ -102,6 +103,8 @@ const TEAM_ACTION_KEYS: Record<string, string> = {
   find_tool: "activity.tool.team.findTool",
   generate_image: "activity.tool.team.generateImage",
   edit_image: "activity.tool.team.editImage",
+  generate_video: "activity.tool.team.generateVideo",
+  generate_speech: "activity.tool.team.generateSpeech",
   list_bots: "activity.tool.team.listBots",
   list_room_targets: "activity.tool.team.listRoomTargets",
   list_rooms: "activity.tool.team.listRooms",
@@ -125,6 +128,7 @@ const TEAM_ACTION_KEYS: Record<string, string> = {
   propose_profile: "activity.tool.team.proposeProfile",
   propose_team_memory: "activity.tool.team.proposeTeamMemory",
   propose_team_setup: "activity.tool.team.proposeTeamSetup",
+  react: "activity.tool.team.react",
   check_app_hosting: "activity.tool.team.checkAppHosting",
   publish_app: "activity.tool.team.publishApp",
   publish_page: "activity.tool.team.publishPage",
@@ -142,6 +146,7 @@ const TEAM_ACTION_KEYS: Record<string, string> = {
   shared_computer: "activity.tool.team.sharedComputer",
   show_html: "activity.tool.team.showHtml",
   show_widget: "activity.tool.team.showWidget",
+  show_draft: "activity.tool.team.showDraft",
   skill_manage: "activity.tool.team.skillManage",
   skills_list: "activity.tool.team.skillsList",
   run_workflow: "activity.tool.team.runWorkflow",
@@ -298,7 +303,8 @@ function foldDecisions(rows: DecisionRow[]): ActivityRow[] {
 }
 
 function readToolRuns(eventsDir: string, threadId: string): ActivityRow[] {
-  const { lines } = readRecentLines(join(eventsDir, `${threadId}.ndjson`), EVENTS_PER_THREAD, isRuntimeEvent);
+  // Rows come from the tail; the whole-file count scan would read every old event before it.
+  const { lines } = readRecentLines(join(eventsDir, `${threadId}.ndjson`), EVENTS_PER_THREAD, isRuntimeEvent, { total: false });
   const runs = new Map<string, ActivityRow>();
   for (const event of lines) {
     if (event.type === "item.started" && event.itemType === "tool") {
@@ -315,6 +321,30 @@ function readToolRuns(eventsDir: string, threadId: string): ActivityRow[] {
           outcome: "running",
         }, event.input),
       );
+    } else if (event.type === "item.updated" && event.itemType === "tool" && event.itemId) {
+      const key = JSON.stringify([event.turnId ?? "", event.itemId]);
+      const run = runs.get(key);
+      if (run && (event.title !== undefined || event.summary !== undefined || event.input !== undefined || event.step !== undefined)) {
+        const nextSummary = event.step ? (event.step.detail ?? event.step.target) : (event.summary ?? run.summary);
+        const resolvedTool = event.title !== undefined ? bridgedCallName(event.title, event.input, { serverNamed: true }) : run.tool;
+        const genericTool = run.tool === "tool" || run.tool === "unknown" || (resolvedTool !== run.tool && (run.tool.endsWith("__use_tool") || run.tool === "use_tool"));
+        if (genericTool || event.input !== undefined) {
+          runs.set(
+            key,
+            describeRow({
+              at: run.at,
+              threadId: run.threadId,
+              ...(run.turnId ? { turnId: run.turnId } : {}),
+              ...(run.requestId ? { requestId: run.requestId } : {}),
+              tool: genericTool ? resolvedTool : run.tool,
+              ...(nextSummary ? { summary: nextSummary } : {}),
+              outcome: run.outcome,
+            }, event.input),
+          );
+        } else if (nextSummary) {
+          run.summary = nextSummary;
+        }
+      }
     } else if (event.type === "item.completed" && event.itemType === "tool" && event.itemId) {
       const run = runs.get(JSON.stringify([event.turnId ?? "", event.itemId]));
       if (run) run.outcome = event.ok ? "ran" : "failed";

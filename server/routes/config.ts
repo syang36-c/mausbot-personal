@@ -1,4 +1,6 @@
 import { liveSavePatch } from "../live-config.ts";
+import { DISPLAY_NAME_MAX } from "../host/person-names.ts";
+import { ABOUT_ME_MAX, normalizeAboutMe } from "../people-about.ts";
 import { signInEnvRefusal } from "../sign-in-env.ts";
 import { seatInviteRefusal } from "../license-seats.ts";
 import * as boat from "../boat.ts";
@@ -14,6 +16,9 @@ import type { BrowserLive } from "../browser-live.ts";
 import type { BrowserRuntime } from "../browser-runtime.ts";
 import { boatAccountResourceChangeError, vpsAliasLeftBehindNotice, vpsAliasResourceChangeError } from "../cloud-backend.ts";
 import * as composio from "../composio.ts";
+import { PERSONAL_KEY_SHARED_REFUSAL, composioKeyKindRefusal, personalKeyPatch, userForSavedKey } from "../composio-users.ts";
+import { isPersonalKey, keyFormatRefusal } from "../composio-project.ts";
+import { personalKeysHeld } from "../composio-session.ts";
 import {
   browserProfilePartitionTarget,
   browserProfileReplacementConflict,
@@ -84,8 +89,9 @@ export interface ConfigRouteDeps {
   cloudHome: boolean;
   /** A Team Cloud shares one browser egress policy across every member. */
   cloudTeam?: boolean;
-  /** Security: a Team Cloud never takes over another installation's Composio user, since every member's bots would then get that person's apps. */
-  sharedMembership: () => boolean;
+  /** Security: a Team Cloud, or any server more than one person signs in to, never takes over another Composio user, since
+   * every member's bots would then get that person's apps. */
+  composioProjectShared: () => boolean;
   lendingEnabled(): boolean;
   providerConfigs(): InstanceConfigMap;
   vpsIdleMs(): number;
@@ -110,9 +116,12 @@ export interface ConfigRouteDeps {
   configStatus(): ConfigStatus;
   /** What this caller is shown: a client sees configured-or-not only; on a Team Cloud the profile is the caller's own. */
   configForAccess(status: ConfigStatus, auth: RequestAuth): unknown;
-  /** A Team Cloud only: Settings → Profile saves the signed-in person's own profile, never the server's. False: nobody
-   * signed in to save it for. */
-  ownProfile?(auth: RequestAuth, profile: { name?: string; avatarUrl?: string; aboutMe?: string }): boolean;
+  /** Settings → Profile saves the signed-in person's own profile, never the server's: every person on a Team Cloud, and
+   * a member of a self-hosted server. A function: the profile is this caller's own, and calling it saves it, which the
+   * route does only once the rest of the patch has passed. `"server"`: this caller is the server's owner, so the patch
+   * goes on to the one profile. `"bad-name"`: the name given is not one a person may go by. False: nobody signed in to
+   * save it for. */
+  ownProfile?(auth: RequestAuth, profile: { name?: string; avatarUrl?: string; aboutMe?: string }): (() => void) | false | "server" | "bad-name";
   /** On a Team Cloud: the welcome's own hints (TEAM_PERSONAL_HINTS) go to this person's record, never the team's; false
    * for a caller with no team session. */
   ownHints?(auth: RequestAuth, hints: string[]): boolean;
@@ -125,6 +134,16 @@ export interface ConfigRouteDeps {
   postiz?: Pick<Postiz, "configCheck" | "configSaved">;
 }
 
+/** True when `body` is exactly `{ profile: { avatarUrl: string } }`: the owner's own photo, the one setting besides keys a paired phone may change. */
+function isPhoneProfilePhotoPatch(body: unknown): boolean {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return false;
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== "profile") return false;
+  const profile = (body as { profile: unknown }).profile;
+  return typeof profile === "object" && profile !== null && !Array.isArray(profile)
+    && Object.keys(profile).length === 1 && typeof (profile as { avatarUrl?: unknown }).avatarUrl === "string";
+}
+
 /** The label that lists only this installation's VPS computers, or null when its ID can't be read. */
 function vpsEnvironmentFilter(): string | null {
   try { return `label=${vps.VPS_ENVIRONMENT_LABEL}=${vps.vpsEnvironmentId()}`; } catch { return null; }
@@ -133,7 +152,7 @@ function vpsEnvironmentFilter(): string | null {
 export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
   const {
     store, cfg, registry, sessions, browserCleanup, browserLive, browserRuntime, usedBrowserSessions, decider,
-    closeBrowser, browserEngineSwitched, sharedComputers, sharedComputerControl, hostedModels, cloudHome: CLOUD_HOME, sharedMembership, lendingEnabled, providerConfigs,
+    closeBrowser, browserEngineSwitched, sharedComputers, sharedComputerControl, hostedModels, cloudHome: CLOUD_HOME, composioProjectShared, lendingEnabled, providerConfigs,
     vpsIdleMs, vpsIdles, localVmIdleMs, localVmIdles, localVmActiveThreads, localVmLifecycleBusy, localVmImageBusy, localVmModeChangeBusy, localVmModeChanging,
     providerConfigBusy, computerProviderConfigTransitions, managedBoatOwners, providerOperationConflict,
     perBotLocalVmCountForModeChange, checkedModelSelection, policyModelRefusal, browserSessionSpec, configStatus,
@@ -147,10 +166,10 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
     if ((method === "PUT" || method === "PATCH") && path === "/api/config") {
       const body = await readBody(req);
       const pairedDevice = fromPairedDevice(req, auth);
-      if (pairedDevice && !isPhoneKeyPatch(body)) {
-        return json(res, 403, { error: "From a phone, only API keys can be changed. Change other settings on your computer." });
+      if (pairedDevice && !isPhoneKeyPatch(body) && !isPhoneProfilePhotoPatch(body)) {
+        return json(res, 403, { error: "From a phone, only API keys and your profile photo can be changed. Change other settings on your computer." });
       }
-      if (hostedModels && ["instances", "anthropic", "openai", "openrouter", "openaiCompat", "xai", "mistral", "cerebras", "groq", "greenference", "modelgo", "meta", "opencodeGo"].some(key => Object.hasOwn(body, key))) return json(res, 403, { error: HOSTED_PROVIDER_SETTINGS_ERROR });
+      if (hostedModels && ["instances", "anthropic", "openai", "openrouter", "openaiCompat", "xai", "mistral", "minimax", "cerebras", "groq", "greenference", "modelgo", "meta", "opencodeGo"].some(key => Object.hasOwn(body, key))) return json(res, 403, { error: HOSTED_PROVIDER_SETTINGS_ERROR });
       const patch = parseConfigPatchForPerson(body);
       if (deps.cloudTeam && patch.browserEngine?.egress?.proxy !== undefined && !(auth.kind === "session" && auth.session.teamRole === "owner")) {
         return json(res, 403, { error: "Only the Team Cloud owner can configure the browser proxy." });
@@ -167,14 +186,29 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         if (model?.orgBlocked || model?.needsCliUpdate) return json(res, 400, { error: "This model is unavailable for thread titles." });
         patch.threadTitles.model = checked.selection;
       }
+      // Set when the profile in this patch is the caller's own: held until the rest of the patch has passed, so a
+      // refused patch saves no part of the profile it asked for. Telling whose profile it is does write one field of
+      // its own, the address of the caller's verified claim (host/cloud-team-host.ts selfHostedPerson), which the
+      // Settings read writes anyway and which the patch does not name.
+      let saveOwnProfile: (() => void) | null = null;
       if (patch.profile && ownProfile) {
         // The address is the verified claim's; a profile names no other.
         const { email: _email, ...own } = patch.profile;
-        if (!ownProfile(auth, own)) return json(res, 403, { error: "Sign in to this team to have a profile." });
-        delete patch.profile;
-        if (!Object.keys(patch).length) {
-          broadcast({ kind: "config", ...configStatus() });
-          return json(res, 200, configForAccess(configStatus(), auth));
+        const taken = ownProfile(auth, own);
+        if (taken === "bad-name") return json(res, 400, { error: `Your name is at most ${DISPLAY_NAME_MAX} characters, without control characters` });
+        if (!taken) return json(res, 403, { error: "Sign in to this server to have a profile." });
+        if (taken !== "server") {
+          // As the writer will keep it (people-about.ts), so the length refused here is the length that reaches disk.
+          if (own.aboutMe !== undefined && normalizeAboutMe(own.aboutMe).length > ABOUT_ME_MAX) {
+            return json(res, 400, { error: `About you is at most ${ABOUT_ME_MAX} characters` });
+          }
+          saveOwnProfile = taken;
+          delete patch.profile;
+          if (!Object.keys(patch).length) {
+            saveOwnProfile();
+            broadcast({ kind: "config", ...configStatus() });
+            return json(res, 200, configForAccess(configStatus(), auth));
+          }
         }
       }
       if (patch.onboarding?.hintsSeen && ownHints) {
@@ -436,13 +470,29 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
       if (requestedComposioKey !== undefined) {
         if (requestedComposioKey.trim()) {
           try {
-            const prepared = await composio.prepareProjectSession(requestedComposioKey, cfg.composio, undefined, { reuseEarlierUser: !sharedMembership() });
-            patch.composio = { ...patch.composio, ...prepared };
+            const malformed = keyFormatRefusal(requestedComposioKey);
+            if (malformed) return json(res, 400, { error: malformed });
+            const wrongKind = composioKeyKindRefusal(requestedComposioKey);
+            if (wrongKind) return json(res, 400, { error: wrongKind, code: "composio_key_kind" });
+            const shared = composioProjectShared();
+            if (isPersonalKey(requestedComposioKey)) {
+              // Security: a personal key opens one person's own apps; on a server several people share, everyone's bots would get them.
+              if (shared || personalKeysHeld()) return json(res, 403, { error: PERSONAL_KEY_SHARED_REFUSAL, code: "composio_personal_key_shared" });
+              patch.composio = { ...patch.composio, ...await personalKeyPatch(requestedComposioKey, cfg.composio, patch.composio?.personal?.orgId) };
+            } else {
+              // A personal key's user is Composio For You's, never one of a project's.
+              const current = isPersonalKey(cfg.composio?.apiKey ?? "") ? undefined : cfg.composio;
+              // Security: on a server several people share, the project's other users hold other people's apps.
+              const chosen = shared ? { current, discovered: false } : await userForSavedKey(requestedComposioKey, current);
+              const prepared = await composio.prepareProjectSession(requestedComposioKey, chosen.current, undefined, { reuseEarlierUser: !shared && !chosen.discovered });
+              patch.composio = { ...patch.composio, ...prepared, personal: {} };
+            }
           } catch (error) {
-            return json(res, 400, { error: error instanceof Error ? error.message : String(error) });
+            const { status, code } = error as { status?: unknown; code?: unknown };
+            return json(res, typeof status === "number" ? status : 400, { error: error instanceof Error ? error.message : String(error), ...(typeof code === "string" ? { code } : {}) });
           }
         } else {
-          patch.composio = { ...patch.composio, apiKey: "", sessionId: "" };
+          patch.composio = { ...patch.composio, apiKey: "", sessionId: "", personal: {} };
         }
       }
       const postizRefusal = await postiz?.configCheck(patch);
@@ -608,6 +658,9 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
       // Only the desktop's own save has put the key in the encrypted store; a phone's must land in config.json.
       const externalSecretStorage = !pairedDevice && url.searchParams.get("secretStorage") === "external";
       try {
+        // Every check on the rest of the patch has passed, so the profile goes first. A failure after it leaves the
+        // profile saved and the settings beside it unsaved: a member's own two fields, never a setting of this server's.
+        saveOwnProfile?.();
         if (patch.live) patch.live = liveSavePatch(cfg.live, patch.live);
         // Before the provider commit, so a failed write never leaves a foreign voice id to speak.
         if (changingVoiceProvider) store.clearVoiceSelections();
@@ -618,6 +671,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
           if (persisted.anthropic?.key !== undefined) persisted.anthropic.key = "";
           if (persisted.openrouter?.key !== undefined) persisted.openrouter.key = "";
           if (persisted.mistral?.key !== undefined) persisted.mistral.key = "";
+          if (persisted.minimax?.key !== undefined) persisted.minimax.key = "";
           if (persisted.cerebras?.key !== undefined) persisted.cerebras.key = "";
           if (persisted.groq?.key !== undefined) persisted.groq.key = "";
           if (persisted.greenference?.key !== undefined) persisted.greenference.key = "";

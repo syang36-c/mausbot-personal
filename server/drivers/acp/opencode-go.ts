@@ -11,8 +11,7 @@ import { decodeInjectId, hostApiKey, localHost, mergeLocalInject } from "../loca
 import { applyStandaloneSpawnEnv } from "../../engine-install.ts";
 import { OPENCODE_STANDALONE } from "./opencode-release.ts";
 import { openCodeBackgroundWork } from "./opencode-background.ts";
-import { createAcpDriver } from "./core.ts";
-import type { AccountErrorCode, AcpConfig, AcpSupport } from "./support.ts";
+import { createAcpDriver, type AccountErrorCode, type AcpConfig, type AcpSupport } from "./core.ts";
 import { offeredModels } from "./config-options.ts";
 import type { AcpRequestSteer } from "./steer.ts";
 import { declareTypedOpenCodeModel } from "./opencode-typed-model.ts";
@@ -50,6 +49,7 @@ export const OPENCODE_STEER: AcpRequestSteer = {
   kind: "request",
   method: "_session/steering",
   supported: (init) => (init as { _meta?: { steering?: { supported?: unknown } } } | null)?._meta?.steering?.supported === true,
+  steerImagePaths: true,
 };
 
 const NO_MODELS: ModelCatalog = { default: "", options: [] };
@@ -789,6 +789,13 @@ const support = (
     promptUnreachedModel: openCodePromptUnreachedModel,
     limitFacts: (text, model) => openCodeLimitFacts(text, model, priceCatalog),
     describeAccountError: describeOpenCodeAccountError,
+    modelConfigMtimeMs: (env) => {
+      try {
+        return statSync(join(opencodeConfigDir(env), "opencode.json")).mtimeMs;
+      } catch {
+        return undefined;
+      }
+    },
     resolveModels: async (environment, config, instanceId, fresh, allowEnv) => {
       priceCatalog = undefined;
       generation++;

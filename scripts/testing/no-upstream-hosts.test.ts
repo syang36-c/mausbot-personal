@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const ROOT = new URL("../../", import.meta.url);
-const UPSTREAM = /openmausbot\.com|milind-?soni|omb-cloud-staging\.fly\.dev/i;
+const UPSTREAM = /openmausbot\.com|milind-?soni|omb-cloud-staging\.fly\.dev|i\.posthog\.com|mcp\.mausbot\.com/i;
 // connector/ is MausBot Cloud's runner for a customer's own server: it is not part of the app this fork builds.
 const RUNTIME = /^(?:src|server|shared|electron|companion|packages\/[^/]+\/src)\//;
 const NOT_RUNTIME = /\.test\.|\.node-test\.|\.e2e\.|\/testing\/|\/fixtures\/|\/e2e\/|^src\/locales\/|^electron\/vendor\/|-preview\.tsx$|\.d\.m?ts$/;

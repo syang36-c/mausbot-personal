@@ -14,7 +14,8 @@ import {
   type AntigravityProfile,
 } from "./antigravity-acp.ts";
 import type { AntigravityRuntime } from "./antigravity-runtime.ts";
-import { ANTIGRAVITY_CLI_TOKEN_FILE, antigravityAppDataDir } from "./antigravity-cli-install.ts";
+import { ANTIGRAVITY_CLI_TOKEN_FILE } from "./antigravity-cli-install.ts";
+import { antigravityAppDataDir } from "./antigravity-profile-paths.ts";
 import { acpVendorMessage } from "./acp/rpc-error.ts";
 import { engineFolder } from "../harness/wsl-launch.ts";
 

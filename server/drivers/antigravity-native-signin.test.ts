@@ -320,10 +320,11 @@ describe.skipIf(WINDOWS)("signing in to the native Antigravity CLI", () => {
     }, 120_000);
 
     it("fails, rather than pass as done, when an account set to the native CLI cannot start it", async () => {
-      const instance = await create("antigravity-native-missing-cli", nativeFixture(folder()), {}, "antigravity");
-      await expect(instance.signOut!()).rejects.toThrow(/Antigravity CLI is not installed/u);
       searched.path = "/usr/bin:/bin";
       try {
+        const instance = await create("antigravity-native-missing-cli", nativeFixture(folder()), {}, "antigravity");
+        // A machine with an old agy of its own on PATH (Homebrew's 1.2) is told about that one instead.
+        await expect(instance.signOut!()).rejects.toThrow(/Antigravity CLI (?:is not installed|at .+ is \d)/u);
         const agy = await create("antigravity-native-agy-missing-cli", nativeFixture(folder()), {}, "agy");
         await expect(agy.signOut!()).rejects.toThrow();
       } finally {

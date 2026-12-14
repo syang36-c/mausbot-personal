@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cloudConnectedAppsBrokerUrl, CLOUD_CONNECTED_APPS_FILE, startCloudConnectedApps, startCloudHomeConnectedApps, stopCloudHomeConnectedApps, type CloudConnectedAppsOptions } from "./cloud-connected-apps.ts";
 import { brokerAccess, connectionMode, connectorSetup, listToolkits, setManagedBrokerAccess } from "./composio.ts";
-import { PeopleConnections } from "./team-connections.ts";
+import { PEOPLE_CONNECTIONS_DIR, PeopleConnections } from "./team-connections.ts";
 import { removeTempDir } from "./testing/cleanup.ts";
 
 const BROKER = "https://broker.example.test";
@@ -412,5 +412,15 @@ describe("a Cloud kept off the managed service", () => {
 
     vi.unstubAllEnvs();
     expect(people.appsAccess(person)).toEqual({ url: BROKER, token: NEW });
+  });
+
+  it("a Team Cloud on another service still starts its members afresh there", () => {
+    const person = `p_${"a".repeat(22)}`;
+    mkdirSync(join(dataDir, PEOPLE_CONNECTIONS_DIR), { recursive: true });
+    writeFileSync(join(dataDir, PEOPLE_CONNECTIONS_DIR, "apps.json"), JSON.stringify({ v: 1, brokerUrl: "https://other-broker.example.test", people: {
+      [person]: { email: "a@example.test", installationId: "install-a", token: OLD },
+    } }));
+    const people = new PeopleConnections({ dataDir, brokerUrl: () => BROKER, clients: () => undefined, isOwnerLive: () => true });
+    expect(people.appsAccess(person)).toBeNull();
   });
 });

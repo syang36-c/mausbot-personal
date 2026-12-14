@@ -1,3 +1,4 @@
+import { groupDisplayName } from "@/lib/group-name";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { t } from "@/lib/i18n";
@@ -44,14 +45,17 @@ function toRow(group: Group, { task, summary }: FeedThread, bots: readonly Bot[]
     replies: summary.replies,
     lastReplyAt: summary.lastReplyAt,
     repliers: summary.repliers,
+    latest: summary.latest,
     // A piece of work waiting on someone else does not wait on the viewer.
     mark: waiting && !work?.someoneElse ? "waiting" : unread ? "unread" : null,
     working: roomThreadWorking(group, task.threadId),
     workingBotId: roomThreadSpeakerId(group, task.threadId),
     title: task.title,
+    named: task.titleMode === "manual",
     pinned: task.pinned === true,
     archived: isArchived(task),
     closedBy: threadRowCloser(task),
+    owner: task.owner,
     work,
   };
 }
@@ -164,7 +168,7 @@ export function RoomFeedView({ group }: { group: Group }) {
           {!simpleHeader && <RoomBulletin group={group} remoteClient={remoteClient} />}
           {folderOpen && <div className="w-full px-5"><div className="mb-1"><RoomWorkingFolder group={group} /></div></div>}
         </GlassBar>
-        <div ref={scrollRef} data-feed-fade="" className="glass-scroller h-full overflow-x-hidden overflow-y-auto px-4 [overflow-anchor:none]"
+        <div ref={scrollRef} data-feed-fade="" {...composerDock.cut()} className="glass-scroller h-full overflow-x-hidden overflow-y-auto px-4 [overflow-anchor:none]"
           onWheel={moved} onTouchMove={moved} onKeyDown={moved} onPointerDown={moved}
           onScroll={(event) => {
             const el = event.currentTarget, foot = el.scrollHeight - el.scrollTop - el.clientHeight < FOOT_PX;
@@ -184,12 +188,13 @@ export function RoomFeedView({ group }: { group: Group }) {
                 </p>
               )
             ) : rows.length === 0 ? (
-              <div className="mt-auto py-6 text-center text-[13px] leading-[18px]">
-                <p className="text-ink-secondary">{t("room.feed.empty")}</p>
-                {team && <p data-feed-split-hint="" className="mt-1 text-ink-tertiary">{t("room.feed.splitHint")}</p>}
+              <div data-feed-empty="" className="my-auto flex flex-col items-center gap-3 px-4 py-6 text-center">
+                <h2 className="text-balance text-[28px] font-semibold leading-[34px] tracking-[-0.01em] text-ink">{t("room.feed.emptyTitle")}</h2>
+                <p className="text-pretty text-[14px] text-ink-secondary">{t("room.feed.empty")}</p>
+                {team && <p data-feed-split-hint="" className="text-[13px] leading-[18px] text-ink-tertiary">{t("room.feed.splitHint")}</p>}
               </div>
             ) : (
-              <ol aria-label={t("room.feed.aria", { name: group.name })} className="flex flex-col gap-0.5 py-2">
+              <ol aria-label={t("room.feed.aria", { name: groupDisplayName(group) })} className="flex flex-col gap-0.5 py-2">
                 {items.map((item) => item.kind === "fold" ? (
                   <li key={`fold:${item.key}`} className="flex">
                     <button type="button" data-feed-fold={item.key} onClick={() => unfold(item.threadIds)}

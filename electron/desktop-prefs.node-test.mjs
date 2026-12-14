@@ -7,6 +7,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { createDesktopPrefs, createDesktopText, DESKTOP_NOTICES, DESKTOP_PORTS, jsonFile, registerDesktopPrefs } from "./desktop-prefs.mjs";
 import { ONBOARDING_CLOUD_HINT, onboardingHints, WELCOME_VERSION } from "./onboarding-record.mjs";
+import { withPlacePage } from "./place-page-test-fixture.mjs";
 
 const require = createRequire(import.meta.url);
 const environments = require("./environments.cjs");
@@ -38,7 +39,7 @@ test("a retired notice stays recordable: a desktop that closed the card still te
 });
 
 test("What's new and the Grok Bot move are the notices a page can record; seen survives a restart; a broken record never stops the app", () => {
-  assert.deepEqual([...DESKTOP_NOTICES], [POPUP, RETIRED, GROK, MODELGO, "teams-2026-11b", "whats-new-2026-11b", "whats-new-2026-11c", "modelgo-offer-2026-12"]);
+  assert.deepEqual([...DESKTOP_NOTICES], [POPUP, RETIRED, GROK, MODELGO, "teams-2026-11b", "whats-new-2026-11b", "whats-new-2026-11c", "modelgo-offer-2026-12", "cloud-offer-2026-12", "whats-new-2026-12"]);
   let saved = null;
   const writes = [];
   const prefs = createDesktopPrefs({ read: () => saved, write: value => { writes.push(value); saved = structuredClone(value); } });
@@ -56,7 +57,7 @@ test("What's new and the Grok Bot move are the notices a page can record; seen s
   assert.deepEqual(broken.seen(), []);
   broken.markSeen(POPUP);
   assert.deepEqual(broken.seen(), [POPUP], "kept for this launch when the file cannot be written");
-  for (const record of ["nonsense", [POPUP], { seen: "all", shown: [], analytics: "off" }, { seen: [POPUP, "<b>"], shown: { [POPUP]: "today" } }]) {
+  for (const record of ["nonsense", [POPUP], { seen: "all", shown: [], extra: "off" }, { seen: [POPUP, "<b>"], shown: { [POPUP]: "today" } }]) {
     const prefs = createDesktopPrefs({ read: () => record, write: () => {} });
     assert.ok(prefs.seen().every(id => id === POPUP), JSON.stringify(record));
   }
@@ -112,7 +113,7 @@ test("a write that fails leaves the last whole record on disk", () => {
 });
 
 const WELCOMED = { onboarding: { completedAt: "2026-10-01T09:00:00.000Z", version: WELCOME_VERSION, hintsSeen: [] } };
-function desktopMain({ offered = true, page = event => event.page, config = () => WELCOMED, record = null, silenced } = {}) {
+function desktopMain({ offered = true, page = event => event.page, config = () => WELCOMED, record = null } = {}) {
   const handlers = new Map(), listeners = new Map(), calls = [], told = [], languages = [];
   let saved = record, now = NOON;
   registerDesktopPrefs({
@@ -124,7 +125,6 @@ function desktopMain({ offered = true, page = event => event.page, config = () =
     onLanguage: language => languages.push(language),
     now: () => now,
     systemName: async () => "Ada Lovelace",
-    ...(silenced ? { silenced } : {}),
   });
   const ask = (channel, page, ...args) => handlers.get(channel)({ page, sender: `${page}-page` }, ...args);
   const answer = channel => page => { const event = { page }; listeners.get(channel)(event); return event.returnValue; };
@@ -331,7 +331,7 @@ test("production wiring: main answers this computer's page, My Cloud's own page 
     process: { platform: "win32" }, windowFrameMade: false, broadcastDesktopCapabilities: async () => { broadcasts++; },
     // main's own: a failed switch shows its dialog and resolves.
     workspaceMenuAction: async action => { try { await action(); } catch { calls.push("dialog"); } },
-  });
+  }); withPlacePage(context);
   vm.runInContext(main.slice(start, end), context);
   assert.equal(options.prefs, context.nativeText.prefs, "the record main read before the tray and the startup screen");
   assert.match(main, /const nativeText = createDesktopText\(app\), nativeT = nativeText\.t;/);
@@ -355,9 +355,9 @@ test("production wiring: main answers this computer's page, My Cloud's own page 
   options.onShown("de", {}); options.onShown("de", contents); options.onShown("en", contents);
   assert.deepEqual(calls.slice(6), [["shown", "de"], "relabel", "talk relabel", ["shown", "en"]], "only the window's own page leads main's words, and only a change redraws them");
   const navigate = main.slice(main.indexOf("function navigateMainWindow(url, keepingRecovery = false) {"), main.indexOf("\n}\n", main.indexOf("function navigateMainWindow(url, keepingRecovery = false) {")) + 3);
-  const load = vm.runInNewContext(`${navigate}; navigateMainWindow`, { homeWindow: { cancel: () => {} }, mainWindow: { isDestroyed: () => false, loadURL: async url => { if (url.endsWith("fail")) throw new Error("ERR_CONNECTION_REFUSED"); } } });
+  const load = vm.runInNewContext(`${navigate}; navigateMainWindow`, withPlacePage({ homeWindow: { cancel: () => {} }, mainWindow: { isDestroyed: () => false, webContents: { loadURL: async url => { if (url.endsWith("fail")) throw new Error("ERR_CONNECTION_REFUSED"); } } } }));
   assert.equal(await load(`${LOCAL}/ok`), true); assert.equal(await load(`${LOCAL}/fail`), false, "a failed load answers false, never throws");
-  assert.equal(await vm.runInNewContext(`${navigate}; navigateMainWindow`, { homeWindow: { cancel: () => {} }, mainWindow: null })(`${LOCAL}/`), false, "no window");
+  assert.equal(await vm.runInNewContext(`${navigate}; navigateMainWindow`, withPlacePage({ homeWindow: { cancel: () => {} }, mainWindow: null }))(`${LOCAL}/`), false, "no window");
 });
 
 test("the window's rail of places is shown until the person hides it, and the choice survives a restart", () => {
@@ -423,6 +423,17 @@ test("the window draws its own frame until the person turns it off, and the choi
   assert.equal(createDesktopPrefs({ read: () => ({ windowFrame: "no" }), write: () => {} }).windowFrame(), true);
 });
 
+test("updates install automatically until the person turns it off, and the choice survives a restart", () => {
+  let saved = null, writes = 0;
+  const prefs = createDesktopPrefs({ read: () => saved, write: value => { saved = structuredClone(value); writes++; } });
+  assert.equal(prefs.autoUpdates(), true);
+  prefs.setAutoUpdates(true);
+  assert.equal(writes, 0, "turning on what is on writes nothing");
+  prefs.setAutoUpdates(false);
+  assert.equal(createDesktopPrefs({ read: () => saved, write: () => {} }).autoUpdates(), false);
+  assert.equal(createDesktopPrefs({ read: () => ({ autoUpdates: "no" }), write: () => {} }).autoUpdates(), true, "only false turns it off");
+});
+
 test("Settings reads and changes the window's frame on any page of the window; on Windows the change waits for a restart", async () => {
   const prefs = createDesktopPrefs({ read: () => null, write: () => {} });
   const handlers = new Map();
@@ -440,4 +451,12 @@ test("Settings reads and changes the window's frame on any page of the window; o
   assert.deepEqual(await handlers.get("window-frame:set")({}, false), { on: false, restart: false }, "no window yet");
   asking = null;
   assert.throws(() => handlers.get("window-frame:set")({}, true), /only available in this app's window/);
+});
+
+test("main calls only the prefs methods the desktop prefs have", () => {
+  const main = readFileSync(new URL("./main.mjs", import.meta.url), "utf8");
+  const methods = new Set(Object.keys(createDesktopPrefs({ read: () => null, write() {} })));
+  const called = [...main.matchAll(/\b(?:nativeText\.prefs|desktopPrefs)\??\.([A-Za-z]+)\(/g)].map((match) => match[1]);
+  assert.ok(called.includes("language"));
+  assert.deepEqual(called.filter((name) => !methods.has(name)), []);
 });

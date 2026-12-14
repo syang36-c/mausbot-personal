@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState, type Bot } from "@/state/store";
+import { forgetSidebarCollapsedFoldersForTests } from "@/lib/sidebar-preferences";
 
 vi.mock("./DesktopCapabilities", () => ({ useDesktopCapabilities: () => ({}) }));
 vi.mock("@/lib/interface-mode", async (original) => ({ ...await original<typeof import("@/lib/interface-mode")>(), useAdvancedMode: () => true }));
@@ -58,7 +59,7 @@ const click = async (label: string) => {
 };
 const toggleOtherThreads = async () => act(async () => { host.querySelector<HTMLElement>("[data-sidebar-other-threads]")!.click(); });
 
-beforeEach(() => { localStorage.clear(); });
+beforeEach(() => { localStorage.clear(); forgetSidebarCollapsedFoldersForTests(); });
 afterEach(() => { document.body.innerHTML = ""; });
 
 describe("a bot's Other threads", () => {

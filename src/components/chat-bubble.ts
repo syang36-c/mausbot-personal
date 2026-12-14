@@ -1,6 +1,7 @@
 import { cn } from "@/lib/cn";
 import { failedTurnCause } from "@/lib/failed-turn";
 import { isStatusActivity } from "@/lib/activity-runs";
+import { isPlanStep } from "@/lib/task-plan";
 import { automationNote } from "@/lib/automation-note";
 import { peerLine, peerRequest } from "@/lib/peer-message";
 import { localDay } from "@/lib/transcript-derivations";
@@ -12,9 +13,9 @@ import { isPureLeakedSystemHarnessMessage } from "../../shared/system-message-gu
 /** Simple mode's message text: 15/22, the size whose cap height matches the design. */
 export const SIMPLE_BUBBLE_TEXT = "text-[15px] leading-[22px]";
 
-const SIMPLE_BUBBLE_SHAPE = `min-w-9 rounded-[18px] px-3 py-[7px] ${SIMPLE_BUBBLE_TEXT}`;
+const SIMPLE_BUBBLE_SHAPE = `min-w-9 rounded-[18px] px-3.5 py-2.5 ${SIMPLE_BUBBLE_TEXT}`;
 
-/** A bot's bubble finish on a light ground: a top-lit sheen and a 0.5px inset line of ink (styles.css, DESIGN §8). */
+/** A bot's bubble finish: flat, with a 0.5px inset line of ink on the light skins that need one (styles.css). */
 export const BOT_BUBBLE_FINISH = "bubble-finish";
 
 /** Simple mode's bot bubble: the one surface tone, finished. */
@@ -23,8 +24,8 @@ export const SIMPLE_BOT_BUBBLE = `${SIMPLE_BUBBLE_SHAPE} bg-card ${BOT_BUBBLE_FI
 /** Simple mode's own bubble; the bot's colour, when on, comes from its inline style. */
 export const SIMPLE_USER_BUBBLE = `${SIMPLE_BUBBLE_SHAPE} bg-bubble-user font-normal`;
 
-/** At most 560 wide, 80% of the column, and always 82px short of it, so a reply never meets the far edge. */
-export const SIMPLE_BUBBLE_MAX = "max-w-[min(var(--chat-bubble-max),var(--chat-bubble-pct),calc(100%-82px))]";
+/** At most 560 wide, 80% of the column, and 82px short of it (96% and 12px short on a phone), so a reply never meets the far edge. */
+export const SIMPLE_BUBBLE_MAX = "max-w-[min(var(--chat-bubble-max),var(--chat-bubble-pct),calc(100%-var(--chat-bubble-inset,82px)))]";
 
 /** A plain-text bot bubble drawn outside the transcript's own Bubble: a widget's text fallback or a row that failed. */
 export function plainBotBubble(simple: boolean): string {
@@ -33,8 +34,8 @@ export function plainBotBubble(simple: boolean): string {
     : `chat-text w-fit max-w-[min(var(--chat-bubble-max),var(--chat-bubble-pct))] rounded-2xl bg-card ${BOT_BUBBLE_FINISH} px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-ink`;
 }
 
-/** Simple mode's transcript spaces rows 16px apart (ChatView's data-simple-rows); a row in the same group pulls up 12px, to 4px. */
-export const SIMPLE_STACKED = "-mt-3";
+/** Simple mode's transcript spaces rows 20px apart (ChatView's data-simple-rows); a row in the same group pulls up 8px, to 12px. */
+export const SIMPLE_STACKED = "-mt-2";
 
 /** Where a Simple bubble meets its group's neighbours. */
 export interface BubbleJoin {
@@ -61,12 +62,12 @@ export function isBotTextRow(message: Message, botId: string): boolean {
 }
 
 /** A transcript row that draws nothing: a reaction, MausBot's follow-up (drawn under its intro), or a tool step or work
- * summary while tool calls are hidden. */
+ * summary while tool calls are hidden. A plan step stays: it is the plan card. */
 export function quietRow(message: Message, showToolCalls: boolean): boolean {
   if (message.reaction || message.helperFollowup) return true;
   if (message.kind === "digest") return !showToolCalls;
   if (message.kind !== "activity" || showToolCalls) return false;
-  if (message.dataResult || message.comm || message.threadRef || message.relay || message.checkBack || isStatusActivity(message)) return false;
+  if (isPlanStep(message) || message.dataResult || message.comm || message.threadRef || message.relay || message.handoffRefused || message.checkBack || isStatusActivity(message)) return false;
   return !(message.tool && failedTurnCause(message.tool.name) !== null);
 }
 
@@ -100,7 +101,7 @@ export function bubbleJoins(slots: readonly TranscriptSlot[]): BubbleJoin[] {
   return joins;
 }
 
-/** Simple mode: a card sits 12px under its own bot's bubble, and a bubble 12px under its card, instead of the 16px
+/** Simple mode: a card sits 12px under its own bot's bubble, and a bubble 12px under its card, instead of the 20px
  * between senders. Two bubbles join instead, and a stamp or boundary caption between rows keeps the full gap. */
 export function cardTucks(slots: readonly TranscriptSlot[]): boolean[] {
   const tucks = slots.map(() => false);
@@ -129,8 +130,8 @@ export function simpleRowLayout(items: readonly TranscriptItem[], { botId, showT
   const slots = items.map((item, i): TranscriptSlot => {
     const previous = items[i - 1];
     const stamped = needsStamp(previous && rowsOf(previous).at(-1), rowsOf(item)[0]!, true) && i > 0 || i === dividerAt;
-    if (item.kind !== "message") return { group: null, hidden: !showToolCalls, breakBefore: stamped || i === 0, breakAfter: false, stamped };
-    const m = item.message;
+    if (item.kind === "turn" || item.kind === "run") return { group: null, hidden: !showToolCalls, breakBefore: stamped || i === 0, breakAfter: false, stamped };
+    const m = item.kind === "files" ? item.messages[0]! : item.message;
     const group = isCancelledTranscriptRow(m) ? null : bubbleGroup(m, botId);
     const hidden = !group && (quietRow(m, showToolCalls) || (m.role === "bot" && m.kind === "text" && !m.publishedPage && !m.template && !peerRequest(m, botId) && isPureLeakedSystemHarnessMessage(m.text) && !m.attachments?.length));
     const sender = m.role === "bot" && !peerLine(m) && !peerRequest(m, botId) ? botId : null;

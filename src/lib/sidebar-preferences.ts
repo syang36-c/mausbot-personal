@@ -457,3 +457,61 @@ export function saveSimpleSectionOrder(
   saveStringList(SIMPLE_SIDEBAR_SECTION_ORDER_KEY, ids, storage);
 }
 
+/** A list of ids kept in localStorage that every mounted list reads, current across windows. */
+function rememberedIds(key: string) {
+  let ids: ReadonlySet<string> | null = null;
+  const listeners = new Set<() => void>();
+  const current = (): ReadonlySet<string> => {
+    // With no list mounted, no storage listener kept the cache current: another window may have changed it.
+    if (listeners.size === 0) ids = null;
+    ids ??= new Set(loadStringList(key));
+    return ids;
+  };
+  const notify = () => { for (const listener of listeners) listener(); };
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== null && event.key !== key) return;
+    if (event.storageArea && event.storageArea !== globalThis.localStorage) return;
+    ids = null;
+    notify();
+  };
+  return {
+    current,
+    subscribe(listener: () => void): () => void {
+      if (listeners.size === 0) globalThis.addEventListener?.("storage", onStorage);
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) globalThis.removeEventListener?.("storage", onStorage);
+      };
+    },
+    set(id: string, kept: boolean): void {
+      const saved = current();
+      if (saved.has(id) === kept) return;
+      // Newest first, so the stored list's cap drops the oldest ids.
+      ids = new Set(saveStringList(key, kept ? [id, ...saved] : [...saved].filter((other) => other !== id)));
+      notify();
+    },
+    forget(): void { ids = null; },
+  };
+}
+
+/** Chat folders the person collapsed, one entry per bot and folder. */
+export const SIDEBAR_COLLAPSED_FOLDERS_KEY = "openmausbot.sidebarCollapsedFolders.v1";
+
+const collapsedFolders = rememberedIds(SIDEBAR_COLLAPSED_FOLDERS_KEY);
+const folderEntry = (botId: string, folderId: string) => `${botId}\n${folderId}`;
+
+export function setSidebarFolderCollapsed(botId: string, folderId: string, collapsed: boolean): void {
+  collapsedFolders.set(folderEntry(botId, folderId), collapsed);
+}
+
+/** Whether one of a bot's chat folders is collapsed, remembered across collapsing the bot, reconnects and reloads. */
+export function useSidebarCollapsedFolders(botId: string): (folderId: string) => boolean {
+  // A string snapshot compares by value, so a fresh read of the same list doesn't re-render.
+  const saved = useSyncExternalStore(collapsedFolders.subscribe, () => [...collapsedFolders.current()].join("\0"), () => "").split("\0");
+  return (folderId) => saved.includes(folderEntry(botId, folderId));
+}
+
+export function forgetSidebarCollapsedFoldersForTests(): void {
+  collapsedFolders.forget();
+}

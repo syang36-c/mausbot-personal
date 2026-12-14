@@ -3,6 +3,7 @@
 import { BrowserWindow, nativeTheme, shell } from "electron";
 import { createRequire } from "node:module";
 import { desktopViewerErrorPage } from "./error-pages.mjs";
+import { pageOf } from "./place-page.mjs";
 import { desktopViewerPermissionAllowed } from "./desktop-viewer-permissions.mjs";
 import { windowBackground } from "./window-chrome.mjs";
 
@@ -44,7 +45,7 @@ export function createDesktopViewerWindow({ icon, nativeText }) {
         previousOwner.send("desktop-viewer:state", { open: false, contextId: previousContextId });
       }
     }
-    desktopViewerOwner = owner.webContents;
+    desktopViewerOwner = pageOf(owner);
     desktopViewerContextId = nextContextId;
 
     const viewer = new BrowserWindow({

@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { plainErrorLine } from "@/lib/plain-error";
 import type { Bot } from "@/state/store";
-import { replyToInboxRow, settleInboxRow } from "@/state/inbox";
+import { refreshInbox, replyToInboxRow, settleInboxRow } from "@/state/inbox";
 import { ASK_QUIET_ANSWER, AskError, AskReply } from "../AskCard";
 import { ELEVATED_CARD } from "../elevated";
 import { pendingApprovals, PendingApprovalActions, PendingApprovalPanel } from "../PendingApproval";
@@ -15,7 +15,7 @@ import { SecretRequestCard } from "../SecretRequestCard";
 import { SignInRequestCard } from "../SignInRequestCard";
 import { asMessage, singleQuestion, type InboxAnswerKind } from "./inbox-answer";
 import { InboxQuestionAnswer } from "./InboxQuestionAnswer";
-import { answerThread } from "./inbox-view";
+import { answerThread, wordsAsk } from "./inbox-view";
 import { useInboxActions } from "./use-inbox-actions";
 
 interface AnswerProps { view: InboxView; row: InboxRow; threadId: string | null; asker?: Bot }
@@ -34,7 +34,7 @@ function ApprovalAnswer({ row, threadId, asker }: AnswerProps) {
   if (!approval || !threadId) return null;
   return (
     <div className={cn("rounded-[18px]", ELEVATED_CARD)}>
-      <PendingApprovalPanel pending={approval} count={1} index={0} botName={asker?.name ?? row.from.name} asker={asker}
+      <PendingApprovalPanel pending={approval} count={1} index={0} botName={asker?.name ?? row.from.name} asker={asker} threadId={threadId}
         actions={<PendingApprovalActions part="primary" tag="inbox" pending={approval} threadId={threadId} bot={asker} onCancelTurn={() => {}} />} />
     </div>
   );
@@ -50,24 +50,29 @@ function ReviewAnswer({ view, row }: AnswerProps) {
   );
 }
 
+function settleCardRow(row: InboxRow): void {
+  settleInboxRow(row);
+  void refreshInbox();
+}
+
 function PasswordAnswer({ row, threadId, asker }: AnswerProps) {
   const botId = row.from.botId;
-  return botId && threadId ? <SecretRequestCard botId={botId} color={asker?.color} threadId={threadId} message={asMessage(row)} /> : null;
+  return botId && threadId ? <SecretRequestCard botId={botId} color={asker?.color} threadId={threadId} message={asMessage(row)} onSettled={() => settleCardRow(row)} /> : null;
 }
 
 function ConnectAnswer({ row, threadId, asker }: AnswerProps) {
   const botId = row.from.botId;
-  return botId && threadId ? <ConnectorCard botId={botId} color={asker?.color} threadId={threadId} message={asMessage(row)} /> : null;
+  return botId && threadId ? <ConnectorCard botId={botId} color={asker?.color} threadId={threadId} message={asMessage(row)} onSettled={() => settleCardRow(row)} /> : null;
 }
 
 function SignInAnswer({ row, threadId, asker }: AnswerProps) {
   const botId = row.from.botId;
-  return botId && threadId ? <SignInRequestCard botId={botId} botName={asker?.name ?? row.from.name} color={asker?.color} threadId={threadId} message={asMessage(row)} /> : null;
+  return botId && threadId ? <SignInRequestCard botId={botId} botName={asker?.name ?? row.from.name} color={asker?.color} threadId={threadId} message={asMessage(row)} onSettled={() => settleCardRow(row)} /> : null;
 }
 
 function DoneButton({ view, row }: AnswerProps) {
   const { run } = useInboxActions(view);
-  if (row.tab !== "info") return null;
+  if (row.tab !== "info" && !wordsAsk(row)) return null;
   return <button type="button" data-inbox-action="done" onClick={() => run(row, "done")} className={ASK_QUIET_ANSWER}><Check size={15} aria-hidden="true" />{t("common.done")}</button>;
 }
 
@@ -90,11 +95,14 @@ function ReplyAnswer(props: AnswerProps) {
       setSending(false);
     }
   };
+  const prompt = row.replyIn ? t("inbox.reply.inThread", { thread: row.replyIn })
+    : row.replyPrivate ? t("inbox.reply.privately", { name: row.from.name }) : t("inbox.reply.placeholder");
   return (
     <div className="space-y-2">
-      <AskReply label={t("inbox.reply.placeholder")} placeholder={t("inbox.reply.placeholder")} color={asker?.color} value={reply} onChange={setReply}
+      <AskReply label={prompt} placeholder={prompt} color={asker?.color} value={reply} onChange={setReply}
         onSend={(text) => void send(text)} sending={sending} multiline />
       {failed && <AskError>{failed}</AskError>}
+      {row.replyPrivate && <p data-inbox-reply-private className="text-[12px] leading-4 text-ink-secondary">{t("inbox.reply.cantPost", { name: row.from.name })}</p>}
       <DoneButton {...props} />
     </div>
   );
@@ -113,5 +121,5 @@ const ANSWERS: Record<InboxAnswerKind, (props: AnswerProps) => ReactNode> = {
 
 export function InboxAnswer({ kind, view, row, asker }: { kind: InboxAnswerKind; view: InboxView; row: InboxRow; asker?: Bot }) {
   const Answer = ANSWERS[kind];
-  return <div data-inbox-answer-kind={kind}><Answer view={view} row={row} threadId={answerThread(view, row)} asker={asker} /></div>;
+  return <div data-inbox-answer-kind={kind}><Answer key={row.id} view={view} row={row} threadId={answerThread(view, row)} asker={asker} /></div>;
 }

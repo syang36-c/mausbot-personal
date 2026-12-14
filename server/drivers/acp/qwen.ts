@@ -8,8 +8,7 @@ import { qualifiedModelLabel } from "../../contracts.ts";
 import { harnessHome } from "../../env-path.ts";
 import { parseQwenLogLine } from "./quiet-status.ts";
 import { decodeInjectId, hostApiKey, localHost, mergeLocalInject } from "../local-inject.ts";
-import { createAcpDriver } from "./core.ts";
-import type { AcpSupport } from "./support.ts";
+import { createAcpDriver, type AcpSupport } from "./core.ts";
 
 const EMPTY: ModelCatalog = { default: "", options: [] };
 
@@ -18,7 +17,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 type QwenRoute = { id: string; model: string; label: string; provider: string; protocol: string; baseUrl?: string; envKey?: string };
-const PROTOCOLS = new Set(["openai", "anthropic", "gemini", "vertex-ai"]);
+// Qwen's own subscription auth type: routes the CLI resolves against subscription_credentials.json, no envKey.
+const PROTOCOLS = new Set(["openai", "anthropic", "gemini", "vertex-ai", "qwen-subscription"]);
 
 function readQwenRoutes(env: Record<string, string | undefined>): QwenRoute[] {
   let settings: unknown;

@@ -3,13 +3,15 @@
 import type { RequestOutcome, SendTurnInput } from "../../contracts.ts";
 import type { spawnCli } from "../../procs.ts";
 import { noticeFailure } from "../../chat-notices.ts";
+import type { ServerText } from "../../../shared/server-text.ts";
 import { errorReplyFailure, type ErrorReplyFailure } from "../engine-errors.ts";
-import type { AcpConfig } from "./support.ts";
+import type { AcpConfig } from "./core.ts";
 import type { AcpDriverHooks } from "./driver-hooks.ts";
 import type { AcpHost, AcpLink } from "./host.ts"; import type { AppliedConfig } from "./applied-config.ts";
 import type { AcpTurnSteering } from "./steer.ts";
 import { isOwnScreenToolName } from "../../mcp-tool-images.ts";
 import type { ToolCallDetails } from "./tool-call-details.ts";
+import type { AcpToolTracker } from "./tool-items.ts";
 
 export type AcpAskFinish = (
   behavior: string,
@@ -49,6 +51,7 @@ export interface AcpTurn {
   ownScreen: ReadonlySet<string>;
   /** What this turn's tool call notifications said, for a permission request that names only the call. */
   toolDetails: ToolCallDetails;
+  toolItems: AcpToolTracker;
   interruptTimer: ReturnType<typeof setTimeout> | null;
   stopQuietWatch: (() => void) | null;
   flushAssistantText: () => void;
@@ -161,7 +164,8 @@ export function endsOnToolCallMarkup(text: string): boolean {
  * nothing to show is a lost turn: a provider may cut a reasoning-only stream and still answer end_turn, and a turn that
  * was talking, then streamed reasoning after its tools without landing a reply after it, went out midstream. Tool-only
  * turns that never said anything, and turns that plainly end on their tools, stay successes. */
-export function endTurn(current: AcpTurn, ok: boolean, stopReason: string | null, ai: string): AcpTurnEnd {
+export function endTurn(current: AcpTurn, ok: boolean, stopReason: string | null, ai: string,
+  signInLost?: () => { message: string; text: ServerText } | null): AcpTurnEnd {
   const ended = ok && stopReason === null;
   const errorReply = ended && !current.state.stopped && !current.state.repliedText ? errorReplyFailure(ai, current.state.text) : null;
   const toolCallTail = ended && !current.state.stopped && !errorReply && current.runningTools.size === 0 && current.endedToolIds.size === 0
@@ -173,7 +177,12 @@ export function endTurn(current: AcpTurn, ok: boolean, stopReason: string | null
     return { ok: false, stopReason: failed, error };
   }
   if (toolCallTail) return { ok: false, stopReason: "tool_call_fragment", error: noticeFailure("chat.notice.acpToolCallFragment", { provider: ai }) };
-  if (ended && !current.state.producedItem) return { ok: false, stopReason: "empty_turn", error: noticeFailure("chat.notice.acpEmpty", { provider: ai }) };
+  if (ended && !current.state.producedItem) {
+    // An engine whose refresh was refused can end the turn as if nothing happened: its sign-in says so.
+    const lost = signInLost?.() ?? null;
+    if (lost) return { ok: false, stopReason: "auth_required", error: { ...lost, setup: true } };
+    return { ok: false, stopReason: "empty_turn", error: noticeFailure("chat.notice.acpEmpty", { provider: ai }) };
+  }
   if (ended && current.state.repliedText && current.state.thoughtSinceTool) return { ok: false, stopReason: "ended_after_tools", error: noticeFailure("chat.notice.acpEndedAfterTools", { provider: ai }) };
   return { ok, stopReason };
 }

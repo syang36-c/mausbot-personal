@@ -467,7 +467,7 @@ export function UnifiedTranscriptView({
 }: UnifiedTranscriptViewProps) {
   const advanced = useAdvancedMode();
   const colorBubbles = useColorUserBubbles();
-  const ownBubbleStyle = useMemo(() => (colorBubbles ? userBubbleStyle(bubbleColor, { flat: true }) : undefined), [colorBubbles, bubbleColor]);
+  const ownBubbleStyle = useMemo(() => (colorBubbles ? userBubbleStyle(bubbleColor) : undefined), [colorBubbles, bubbleColor]);
 
   const [draft, setDraft] = useState("");
   const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
