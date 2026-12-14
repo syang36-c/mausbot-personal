@@ -506,10 +506,10 @@ export function SidebarExternalAgents({
   const renderAgentRow = (agent: ExternalAgentRecord) => {
     const active = isChatView && selectedAgentId === agent.id;
     const info = formatAgentDisplay(agent, advanced);
-    const title = compactSidebarRowTitle(agent, info.title);
     const age = formatRelativeAge(agent.updatedAt);
     const matchedSpace = resolveSpaceForAgent(agent, spaces);
     const contextLabel = matchedSpace?.name || projectFolderForAgent(agent);
+    const title = compactSidebarRowTitle(agent, contextLabel);
     const machineText =
       agent.source === "agy-desktop"
         ? "agy"
