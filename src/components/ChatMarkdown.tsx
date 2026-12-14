@@ -398,7 +398,7 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
   // Only the desktop app probes; elsewhere the hook stays null and the link must stay usable.
   const probing = revealHere && canRevealHostPath(filePath) && fileOutsideWorkspace === null;
   const pathAction = async (event: { currentTarget: HTMLElement; ctrlKey?: boolean; metaKey?: boolean }) => {
-    if (event.ctrlKey || event.metaKey) {
+    if (event.ctrlKey || event.metaKey || (!name && shownPath.startsWith("~/"))) {
       void openFileReferencePreview(shownPath, wsCtx);
       return;
     }

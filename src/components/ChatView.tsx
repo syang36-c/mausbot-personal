@@ -584,7 +584,7 @@ const MessagesList = memo(function MessagesList({
 }) {
   const { botId, threadId, botName, botColor, bots, hasMore, focus, showToolCalls, locale, dispatch, canReact, simple = false } = useChatRows(), busy = use(ChatBusyContext);
   const messages = useLiveTranscriptLayout(threadId, saved, transcript), forked = useForkedMessages("bot", botId, threadId), subagentsFor = useSubagentsFor(transcript);
-  const kbFiles = useKbStewardFiles(botId);
+  const kbFiles = useKbStewardFiles(botId, threadId);
   // A finished turn keeps the bot's progress lines and folds only its tool steps under "Worked for", in both modes.
   const items = useMemo(() => groupTranscript(messages), [messages, locale]), earlier = useMemo(() => earlierAnswers(messages), [messages]);
   const drawnFrom = useMemo(() => drawFrom ? Math.max(0, itemIndexOf(items, drawFrom)) : 0, [items, drawFrom]);
@@ -716,11 +716,11 @@ const MessagesList = memo(function MessagesList({
       })}
     </PlanRetryContext></PeerMessagesContext>
   );
-  return kbFiles ? <WorkspaceFileContext value={kbFiles}>{rows}</WorkspaceFileContext> : rows;
+  return <WorkspaceFileContext value={kbFiles}>{rows}</WorkspaceFileContext>;
 });
 
 /** The knowledge-base steward names its pages from the base's root, not from its task's folder, so a file named in its chat is looked up there. */
-function useKbStewardFiles(botId: string): WorkspaceFileContextValue | null {
+function useKbStewardFiles(botId: string, threadId: string): WorkspaceFileContextValue {
   const [root, setRoot] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -728,7 +728,7 @@ function useKbStewardFiles(botId: string): WorkspaceFileContextValue | null {
     if (!isPlaceId(botId)) void fetchKbStatus().then((status) => { if (live && status.steward === botId) setRoot(status.root); }, () => {});
     return () => { live = false; };
   }, [botId]);
-  return useMemo(() => root ? { cwd: root } : null, [root]);
+  return useMemo(() => ({ cwd: root, threadId }), [root, threadId]);
 }
 
 export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = false }: { bot: Bot; inForkPanel?: boolean }) {

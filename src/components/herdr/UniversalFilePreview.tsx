@@ -28,6 +28,7 @@ export interface WorkspaceFileContextValue {
   enabled?: boolean;
   cwd?: string | null;
   machine?: string | null;
+  threadId?: string;
   onOpenInWorkbench?: (doc: WorkspaceDocItem) => void;
 }
 
@@ -117,7 +118,7 @@ const CANDIDATE_CHECK_TTL_MS = 30_000;
 
 /** Whether a path candidate names something that exists; a hover asks once per path and cwd in 30 s. */
 export function pathCandidateExists(raw: string, ctx?: WorkspaceFileContextValue): Promise<boolean> {
-  const key = `${ctx?.machine ?? ""}\0${ctx?.cwd ?? ""}\0${raw}`;
+  const key = `${ctx?.threadId ?? ""}\0${ctx?.machine ?? ""}\0${ctx?.cwd ?? ""}\0${raw}`;
   const now = Date.now();
   const hit = candidateChecks.get(key);
   if (hit && now - hit.at < CANDIDATE_CHECK_TTL_MS) return hit.exists;
@@ -230,7 +231,7 @@ export async function resolveWorkspaceFileReference(rawRef: string, ctx?: Worksp
   try {
     return await api<ResolvedWorkspaceFile>("/api/external-agents/fs/resolve", {
       method: "POST",
-      body: JSON.stringify({ rawRef: rawRef.trim(), ...(ctx?.cwd ? { cwd: ctx.cwd } : {}), ...(ctx?.machine ? { machine: ctx.machine } : {}) }),
+      body: JSON.stringify({ rawRef: rawRef.trim(), ...(ctx?.cwd ? { cwd: ctx.cwd } : {}), ...(ctx?.machine ? { machine: ctx.machine } : {}), ...(ctx?.threadId ? { threadId: ctx.threadId } : {}) }),
     });
   } catch {
     return null;
