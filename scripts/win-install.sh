@@ -44,8 +44,13 @@ dirty=$(git -C "$S" status --porcelain | grep -v '^?? release' || true)
 [ -z "$dirty" ] || { echo "src has uncommitted changes; bring them into a commit here or ask whose they are:"; echo "$dirty"; exit 1; }
 
 # Quitting the app cuts off the owner's phone and every running turn.
-summary=$(node --experimental-strip-types "$REPO/server/openmausbot.ts" status | grep -E '^[0-9]+ bots?: ' || true)
-[[ $summary =~ ^([0-9]+)\ bots?:\ ([0-9]+)\ idle$ && ${BASH_REMATCH[1]} = "${BASH_REMATCH[2]}" ]] || { echo "not every bot is idle ($summary): wait, or ask"; exit 1; }
+# A bot waiting on the owner's answer runs nothing, and the answer it waits for outlasts a restart.
+working=$(node --experimental-strip-types "$REPO/server/openmausbot.ts" status --json | node -e '
+  let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => {
+    const busy = JSON.parse(s).bots.filter((bot) => bot.state === "working" || bot.working > 0);
+    console.log(busy.length ? busy.map((bot) => bot.name).join(", ") : "none");
+  });' || true)
+[ "$working" = none ] || { echo "a bot is working (${working:-status unreadable}): wait, or ask"; exit 1; }
 
 git -C "$S" fetch -q origin
 git -C "$S" checkout -q --detach "$SHA"
