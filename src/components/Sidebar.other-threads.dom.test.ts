@@ -95,6 +95,27 @@ describe("a folded bot's thread list", () => {
   });
 });
 
+describe("archived threads of a folded bot", () => {
+  const archived: Bot = {
+    ...bot, threadId: "main", projects: [],
+    tasks: [
+      { threadId: "main", title: "Main chat", createdAt: 1 },
+      { threadId: "other", title: "Other chat", createdAt: 2 },
+      { threadId: "arch-pinned", title: "Archived pinned", createdAt: 3, archivedAt: 10, pinned: true },
+      { threadId: "arch-plain", title: "Archived plain", createdAt: 4, archivedAt: 11 },
+    ],
+  };
+
+  it("counts them, pinned ones too, in Other threads and shows no archived group", async () => {
+    await mount(archived);
+    expect(rows()).toEqual(["main"]);
+    expect(fold()!.textContent).toContain("3");
+    expect(host.querySelector("[data-sidebar-archived-threads]")).toBeNull();
+    await clickFold();
+    expect(rows().sort()).toEqual(["arch-pinned", "arch-plain", "main", "other"]);
+  });
+});
+
 describe("opening Other threads", () => {
   const foldedRows = ["loose-3", "loose-8", "main"];
 
