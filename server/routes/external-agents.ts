@@ -174,6 +174,7 @@ const resolveFileSchema = z.object({
   rawRef: z.string().min(1).max(2_048),
   cwd: z.string().max(1_024).optional(),
   machine: z.string().max(120).optional(),
+  threadId: z.string().min(1).max(200).optional(),
 }).strict();
 
 const writeFileSchema = z.object({
@@ -202,6 +203,7 @@ function statusOf(error: unknown, fallback = 500): number {
 export function createExternalAgentsRoutes(
   host: ExternalAgentsRouteHost,
   upgrades?: Upgrades,
+  options: { threadMachine?: (threadId: string) => Promise<{ machine: string; cwd?: string } | null> } = {},
 ): RouteHandler {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1_048_576 });
   upgrades?.route((path) => PTY_STREAM_RE.test(path));
@@ -327,7 +329,9 @@ export function createExternalAgentsRoutes(
         if (!host.resolveFile) return json(res, 501, { error: "File resolver unavailable." });
         const parsed = resolveFileSchema.safeParse((await readBody(req)) ?? {});
         if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid fs/resolve request." });
-        return json(res, 200, await host.resolveFile(parsed.data));
+        const { threadId, ...request } = parsed.data;
+        const engine = threadId ? await options.threadMachine?.(threadId) : null;
+        return json(res, 200, await host.resolveFile(engine ? { ...request, machine: request.machine ?? engine.machine, ...(request.cwd === undefined && engine.cwd !== undefined ? { cwd: engine.cwd } : {}) } : request));
       }
       if (path === "/api/external-agents/fs/tree" && method === "GET") {
         if (!host.listDirectory) return json(res, 501, { error: "File explorer unavailable." });

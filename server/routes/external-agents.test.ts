@@ -45,7 +45,7 @@ const sampleAgent: ExternalAgentRecord = {
   canInterrupt: true,
 };
 
-async function startFixture(authOverride?: RequestAuth) {
+async function startFixture(authOverride?: RequestAuth, threadMachine?: (threadId: string) => Promise<{ machine: string; cwd?: string } | null>) {
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
   const host: ExternalAgentsRouteHost = {
     list: vi.fn(async () => ({ agents: [sampleAgent], herdrConnected: true, agyConnected: true })),
@@ -59,13 +59,14 @@ async function startFixture(authOverride?: RequestAuth) {
     adopt: vi.fn(async (_id, req) => ({ ok: true, botId: req.botId ?? "bot-1", threadId: "thread-99" })),
     spawn: vi.fn(async (req) => ({ ok: true, terminalId: "wsl/t9", firstMessageSent: Boolean(req.task) })),
     revealInExplorer: vi.fn(async (opts) => ({ ok: true, revealedPath: opts.path ?? opts.cwd })),
+    resolveFile: vi.fn(async () => ({ ok: true, found: false, isDir: false, machine: "wsl", cwd: "", path: "", absolutePath: "", title: "" })),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
   };
 
-  const routes = [createExternalAgentsRoutes(host)];
+  const routes = [createExternalAgentsRoutes(host, undefined, { threadMachine })];
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const auth: RequestAuth = authOverride ?? ({ kind: "loopback", scopes: ["admin", "client"] } as RequestAuth);
@@ -88,6 +89,22 @@ async function startFixture(authOverride?: RequestAuth) {
 }
 
 describe("external-agents routes", () => {
+  it("fills a ~/ reference's machine and cwd from the thread's engine, and keeps what the request gave", async () => {
+    const threadMachine = vi.fn(async (id: string) => (id === "t1" ? { machine: "wsl", cwd: "/home/u/bot" } : null));
+    const { base, host } = await startFixture(undefined, threadMachine);
+    const post = (body: unknown) => fetch(`${base}/api/external-agents/fs/resolve`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    expect((await post({ rawRef: "~/p/a.md", threadId: "t1" })).status).toBe(200);
+    expect(host.resolveFile).toHaveBeenLastCalledWith({ rawRef: "~/p/a.md", machine: "wsl", cwd: "/home/u/bot" });
+    await post({ rawRef: "~/p/a.md", threadId: "t1", cwd: "C:\\kb" });
+    expect(host.resolveFile).toHaveBeenLastCalledWith({ rawRef: "~/p/a.md", machine: "wsl", cwd: "C:\\kb" });
+    await post({ rawRef: "~/p/a.md", threadId: "t1", machine: "win32" });
+    expect(host.resolveFile).toHaveBeenLastCalledWith({ rawRef: "~/p/a.md", machine: "win32", cwd: "/home/u/bot" });
+    await post({ rawRef: "~/p/a.md", threadId: "t2" });
+    expect(host.resolveFile).toHaveBeenLastCalledWith({ rawRef: "~/p/a.md" });
+    expect((await post({ rawRef: "~/p/a.md", threadId: "x".repeat(201) })).status).toBe(400);
+  });
+
   it("serves list, URL-encoded screen detail, send, keys, interrupt, seen, adopt, and spawn", async () => {
     const { base, host } = await startFixture();
 

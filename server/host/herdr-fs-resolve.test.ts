@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseFileReferenceInput, writeDirectHostFileContent } from "./herdr-fs-resolve.ts";
+import { parseFileReferenceInput, resolveWorkspaceFileReference, writeDirectHostFileContent } from "./herdr-fs-resolve.ts";
 
 describe("parseFileReferenceInput", () => {
   it("reads the file out of a line range and a pytest node id", () => {
@@ -25,5 +25,15 @@ describe("writeDirectHostFileContent", () => {
     await expect(writeDirectHostFileContent(file, "KEY=mine\n", "KEY=\n")).rejects.toMatchObject({ status: 409 });
     expect(readFileSync(file, "utf8")).toBe("KEY=abc\n");
     await expect(writeDirectHostFileContent(join(dir, "gone.md"), "x", "")).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("resolveWorkspaceFileReference", () => {
+  it("expands ~/ on the given machine, not on the one a /mnt/c cwd names", async () => {
+    const resolved = await resolveWorkspaceFileReference(
+      { rawRef: "~/p/a.md", machine: "wsl", cwd: "/mnt/c/Users/x" },
+      { resolveMachineCwd: async (machine, raw) => (machine === "wsl" && raw === "~/p/a.md" ? "/home/u/p/a.md" : raw ?? "") },
+    );
+    expect(resolved).toMatchObject({ machine: "wsl", absolutePath: "/home/u/p/a.md", cwd: "/home/u/p" });
   });
 });

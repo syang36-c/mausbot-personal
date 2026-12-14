@@ -252,7 +252,8 @@ export async function resolveNormalizedTarget(options: {
   const machine = explicitPath?.machine
     ?? explicitCwd?.machine
     ?? ((options.machine || (process.platform === "win32" ? "win32" : "wsl")).trim());
-  const isWinTarget = machine === "win32" || machine === "local";
+  const isWin = (target: string) => target === "win32" || target === "local";
+  const isWinTarget = isWin(machine);
 
   const resolvedCwd = rawCwd
     ? (explicitCwd && explicitCwd.machine === machine ? explicitCwd.absolutePath : await options.resolveMachineCwd(machine, rawCwd))
@@ -284,13 +285,14 @@ export async function resolveNormalizedTarget(options: {
   }
 
   if (parsedRef === "~" || parsedRef.startsWith("~/") || parsedRef.startsWith("~\\")) {
-    const expanded = await options.resolveMachineCwd(machine, parsedRef);
+    const homeMachine = options.machine?.trim() || machine;
+    const expanded = await options.resolveMachineCwd(homeMachine, parsedRef);
     return {
-      machine,
-      resolvedCwd: resolvedCwd || (isWinTarget ? win32.dirname(expanded) : posix.dirname(expanded)),
+      machine: homeMachine,
+      resolvedCwd: (homeMachine === machine && resolvedCwd) || (isWin(homeMachine) ? win32.dirname(expanded) : posix.dirname(expanded)),
       relPath: expanded,
       absolutePath: expanded,
-      hostFsPath: mapWorkspacePathToHostFs(machine, expanded),
+      hostFsPath: mapWorkspacePathToHostFs(homeMachine, expanded),
       outsideCwd: true,
     };
   }
