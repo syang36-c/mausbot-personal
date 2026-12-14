@@ -523,14 +523,14 @@ export function execCli(
   args: string[],
   opts: ExecFileOptions,
   cb: (err: Error | null, stdout: string, stderr?: string) => void,
-): void {
+): ChildProcess | undefined {
   const resolved = wslSpawn(resolveCli(cli, args), cli, opts.env);
   try {
     assertSafeCliArgv(resolved);
     opts = outsideBoxOptions(resolved.command, opts);
   } catch (error) {
     queueMicrotask(() => cb(error instanceof Error ? error : new Error(String(error)), "", ""));
-    return;
+    return undefined;
   }
   let escalate: NodeJS.Timeout | undefined;
   let deadline: NodeJS.Timeout | undefined;
@@ -559,6 +559,7 @@ export function execCli(
     }, opts.timeout);
     deadline.unref?.();
   }
+  return child;
 }
 
 function cutOffError(cli: string, timeout: number | undefined): Error {

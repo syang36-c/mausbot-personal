@@ -1,15 +1,15 @@
 // Antigravity's quota, read with Google's own CLI: `agy usage --json` prints the signed-in account's 5-hour and weekly
 // windows. It runs the same executable and profile the account's turns use, so the reading is that account's.
-import { execFile } from "node:child_process";
 import { lstat, mkdir, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { parseVersionTriple, versionAtLeast } from "./drivers/acp/version-probe.ts";
 import { prepareAntigravityProfile } from "./drivers/antigravity-acp.ts";
-import { ANTIGRAVITY_APP_DATA_DIR } from "./drivers/antigravity-profile-paths.ts";
+import { ANTIGRAVITY_APP_DATA_DIR, antigravityCliHome } from "./drivers/antigravity-profile-paths.ts";
 import { resolveAntigravityRuntime } from "./drivers/antigravity-runtime.ts";
 import { antigravityCliProcessGate } from "./drivers/antigravity.ts";
 import { augmentedPath } from "./env-path.ts";
+import { execCli } from "./procs.ts";
 
 const USAGE_TIMEOUT_MS = 20_000;
 const USAGE_MAX_BUFFER = 1_000_000;
@@ -55,20 +55,21 @@ export async function readAntigravityUsage(instanceId: string, cli: string | und
   const args = antigravityUsageArgs(runtime.version);
   if (!args) return null;
   const profile = await prepareAntigravityProfile({ instanceId, runtime, baseEnv: env });
-  const home = await antigravityUsageHome(profile.directory);
+  // The default account and the CLI inside WSL keep their own home: pointing HOME elsewhere would read another sign-in.
+  const shared = runtime.wsl === true || profile.directory === antigravityCliHome();
+  const home = shared ? null : await antigravityUsageHome(profile.directory);
   const track = await antigravityCliProcessGate(instanceId);
   const stdout = await new Promise<string>((resolve, reject) => {
-    const child = execFile(runtime.executablePath, args, {
-      env: { ...profile.environment, HOME: home, USERPROFILE: home },
+    const child = execCli(runtime.executablePath, args, {
+      env: home ? { ...profile.environment, HOME: home, USERPROFILE: home } : profile.environment,
       cwd: profile.directory,
       timeout: USAGE_TIMEOUT_MS,
       maxBuffer: USAGE_MAX_BUFFER,
-      windowsHide: true,
     }, (error, out, err) => {
       if (error) reject(/sign in/iu.test(String(err)) ? new AntigravityUsageSignedOut(String(err).trim()) : error);
       else resolve(String(out));
     });
-    track(child);
+    if (child) track(child);
   });
   return JSON.parse(stdout) as unknown;
 }

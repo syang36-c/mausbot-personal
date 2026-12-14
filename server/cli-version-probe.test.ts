@@ -58,7 +58,7 @@ it("retries an empty success once within the original thirty-second budget", asy
 });
 
 it("does not retry forever or label an empty success as a missing installation", async () => {
-  const run = vi.fn<typeof execCli>((_cli, _args, _options, callback) => callback(null, " \n"));
+  const run = vi.fn<typeof execCli>((_cli, _args, _options, callback) => void callback(null, " \n"));
   expect(await cliVersionProbe("codex", run)({})).toEqual({ reason: "`codex` returned no version. Check again.", reasonCode: { code: "cli-version-empty", params: { cli: "codex" } } });
   expect(run).toHaveBeenCalledTimes(2);
 });
@@ -66,9 +66,9 @@ it("does not retry forever or label an empty success as a missing installation",
 it("rechecks after settlement and preserves the last version through temporary failures", async () => {
   const failed = Object.assign(new Error("fixture process failure"), { code: 1 });
   const run = vi.fn<typeof execCli>()
-    .mockImplementationOnce((_cli, _args, _options, callback) => callback(null, "2.1.311"))
-    .mockImplementationOnce((_cli, _args, _options, callback) => callback(failed, ""))
-    .mockImplementation((_cli, _args, _options, callback) => callback(null, ""));
+    .mockImplementationOnce((_cli, _args, _options, callback) => void callback(null, "2.1.311"))
+    .mockImplementationOnce((_cli, _args, _options, callback) => void callback(failed, ""))
+    .mockImplementation((_cli, _args, _options, callback) => void callback(null, ""));
   const probe = cliVersionProbe("claude", run);
   expect(await probe({})).toEqual({ version: "2.1.311" });
   expect(await probe({})).toEqual({ version: "2.1.311" });
@@ -102,9 +102,9 @@ it("does not report one copy's version for another copy that PATH now finds firs
     });
     const failed = Object.assign(new Error("fixture process failure"), { code: 1 });
     const run = vi.fn<typeof execCli>()
-      .mockImplementationOnce((_cli, _args, _options, callback) => callback(null, "2.1.321"))
-      .mockImplementationOnce((_cli, _args, _options, callback) => callback(failed, ""))
-      .mockImplementation((_cli, _args, _options, callback) => callback(null, "2.1.197"));
+      .mockImplementationOnce((_cli, _args, _options, callback) => void callback(null, "2.1.321"))
+      .mockImplementationOnce((_cli, _args, _options, callback) => void callback(failed, ""))
+      .mockImplementation((_cli, _args, _options, callback) => void callback(null, "2.1.197"));
     const probe = cliVersionProbe("claude", run);
     expect(await probe({ PATH: newer })).toEqual({ version: "2.1.321" });
     expect(await probe({ PATH: [older, newer].join(delimiter) })).toEqual({ reason: expect.stringContaining("could not report its version"), reasonCode: { code: "cli-version-no-report", params: { cli: "claude" } } });
@@ -126,7 +126,7 @@ it("checks the version of the copy the caller's PATH finds, by its path on Windo
   try {
     for (const file of ["claude", "claude.cmd"]) writeFileSync(join(root, file), "");
     const checked = findCliCandidates("claude", root)[0];
-    const run = vi.fn<typeof execCli>((_cli, _args, _options, callback) => callback(null, "2.1.321"));
+    const run = vi.fn<typeof execCli>((_cli, _args, _options, callback) => void callback(null, "2.1.321"));
     expect(await cliVersionProbe("claude", run, "win32")({ PATH: root })).toEqual({ version: "2.1.321" });
     expect(run.mock.calls[0]?.[0]).toBe(checked); // execCli on Windows resolves a bare name with the app's PATH
     expect(await cliVersionProbe("claude", run, "linux")({ PATH: root })).toEqual({ version: "2.1.321" });

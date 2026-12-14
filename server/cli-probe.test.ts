@@ -22,11 +22,11 @@ vi.mock("./procs.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./procs.ts")>();
   const execCli: typeof actual.execCli = (cli, args, opts, cb) => {
     const version = PROBED_VERSIONS[cli];
-    if (version !== undefined) return cb(null, version);
+    if (version !== undefined) return void cb(null, version);
     const failure = PROBED_FAILURES[cli];
-    if (failure) return cb(failure, "");
+    if (failure) return void cb(failure, "");
     if (cli !== FULL_PROCESS_TABLE_CLI) return actual.execCli(cli, args, opts, cb);
-    cb(Object.assign(new Error(`spawn ${cli} EAGAIN`), { code: "EAGAIN" }), "");
+    return void cb(Object.assign(new Error(`spawn ${cli} EAGAIN`), { code: "EAGAIN" }), "");
   };
   return { ...actual, execCli };
 });

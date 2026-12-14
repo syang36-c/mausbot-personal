@@ -1,9 +1,16 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, readlink, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { antigravityUsageArgs, antigravityUsageHome, AntigravityUsageSignedOut } from "./antigravity-usage.ts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { antigravityProfileDirectory } from "./drivers/antigravity-acp.ts";
+import { antigravityUsageArgs, antigravityUsageHome, AntigravityUsageSignedOut, readAntigravityUsage } from "./antigravity-usage.ts";
+import { execCli } from "./procs.ts";
+import { resolveAntigravityRuntime } from "./drivers/antigravity-runtime.ts";
 import { fetchPlanUsage, parseAntigravityUsage, planAccountsFromInstances, type PlanAccount } from "./plan-usage.ts";
+
+vi.mock("./drivers/antigravity-runtime.ts", async (original) => ({ ...await original<object>(), resolveAntigravityRuntime: vi.fn() }));
+vi.mock("./procs.ts", async (original) => ({ ...await original<object>(), execCli: vi.fn() }));
 
 // Trimmed from `agy usage --json` (1.5.30).
 const REPORT = {
@@ -84,5 +91,38 @@ describe("Antigravity usage", () => {
     expect(failed.providers[0]).toMatchObject({ ok: false, error: "Could not reach Antigravity" });
     const classic = await fetchPlanUsage([account], deps(async () => null));
     expect(classic.providers).toEqual([]);
+  });
+});
+
+describe("reading the quota through execCli", () => {
+  const read = async (instanceId: string, runtime: object) => {
+    vi.mocked(resolveAntigravityRuntime).mockResolvedValue(runtime as never);
+    vi.mocked(execCli).mockImplementation(((_cli: string, _args: string[], _opts: unknown, cb: (e: null, out: string, err: string) => void) => {
+      queueMicrotask(() => cb(null, '{"windows":[]}', ""));
+      return undefined;
+    }) as never);
+    const usage = await readAntigravityUsage(instanceId, undefined, { HOME: "/the/home" });
+    const [cli, args, opts] = vi.mocked(execCli).mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }];
+    return { usage, cli, args, env: opts.env, profile: antigravityProfileDirectory(instanceId) };
+  };
+  beforeEach(() => { vi.mocked(execCli).mockReset(); });
+
+  it("leaves HOME alone and makes no usage-home for the default account", async () => {
+    const { usage, cli, args, env, profile } = await read("antigravity", { executablePath: "/x/agy", harnessPath: null, version: "1.5.30" });
+    expect(usage).toEqual({ windows: [] });
+    expect([cli, args, env.HOME]).toEqual(["/x/agy", ["usage", "--json"], "/the/home"]);
+    expect(existsSync(join(profile, "usage-home"))).toBe(false);
+  });
+
+  it("runs the CLI inside WSL as it is, with its own home", async () => {
+    const { cli, env, profile } = await read("antigravity-2", { executablePath: "wsl.exe -d Ubuntu --exec agy", harnessPath: null, wsl: true, version: "1.5.30" });
+    expect([cli, env.HOME]).toEqual(["wsl.exe -d Ubuntu --exec agy", "/the/home"]);
+    expect(existsSync(join(profile, "usage-home"))).toBe(false);
+  });
+
+  it("gives another native account a usage-home", async () => {
+    const { env, profile } = await read("antigravity-2", { executablePath: "/x/agy", harnessPath: null, version: "1.5.30" });
+    expect(env.HOME).toBe(join(profile, "usage-home"));
+    expect(existsSync(join(profile, "usage-home"))).toBe(true);
   });
 });
