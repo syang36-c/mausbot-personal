@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -707,5 +708,52 @@ describe("plan usage fetcher", () => {
     expect((await load({})).providers.map((row) => row.id)).toEqual(["claude"]);
     expect((await load({ usageMeter: false })).providers).toEqual([]);
     expect((await load({})).providers.map((row) => row.id)).toEqual(["claude"]);
+  });
+});
+
+describe("a Claude or Codex account that runs through WSL", () => {
+  const CLI = "wsl.exe -d Ubuntu-24.04 --exec claude";
+  const wslHomeWith = (files: Record<string, unknown>) => {
+    const home = mkdtempSync(join(tmpdir(), "omb-wsl-home-"));
+    for (const [path, body] of Object.entries(files)) {
+      mkdirSync(join(home, path, ".."), { recursive: true });
+      writeFileSync(join(home, path), JSON.stringify(body));
+    }
+    return home;
+  };
+  const emptyDir = () => mkdtempSync(join(tmpdir(), "omb-host-home-"));
+
+  it("carries the CLI of any engine onto its plan account", () => {
+    const [claude] = planAccountsFromInstances({ claude: { driver: "claudeAgent", config: { cli: CLI } } });
+    expect(claude?.cli).toBe(CLI);
+  });
+
+  it("reads the Claude token from the WSL home", async () => {
+    const home = wslHomeWith({ ".claude/.credentials.json": { claudeAiOauth: { accessToken: SECRET, expiresAt: NOW + 3_600_000 } } });
+    const fetchImpl = vi.fn<PlanFetch>(async () => jsonResponse({ five_hour: { utilization: 25, resets_at: "2026-09-26T12:00:00.000Z" } }));
+    const report = await loadPlanUsage({
+      accounts: planAccountsFromInstances({ claude: { driver: "claudeAgent", config: { cli: CLI } } }),
+      now: NOW, fetch: fetchImpl, env: { CLAUDE_CONFIG_DIR: emptyDir() }, wslHome: async () => home,
+    });
+    expect(report.providers[0]).toMatchObject({ driver: "claude", ok: true });
+    expect(fetchImpl.mock.calls[0]![1]!.headers).toMatchObject({ Authorization: `Bearer ${SECRET}` });
+  });
+
+  it("reads the Codex token from the WSL home", async () => {
+    const home = wslHomeWith({ ".codex/auth.json": { tokens: { access_token: SECRET } } });
+    const report = await loadPlanUsage({
+      accounts: planAccountsFromInstances({ codex: { driver: "codex", config: { cli: CLI } } }),
+      now: NOW, fetch: async () => jsonResponse({ plan_type: "plus", rate_limit: { primary_window: { used_percent: 10, limit_window_seconds: 18_000, reset_at: 1_800_003_600 } } }),
+      env: { CODEX_HOME: emptyDir() }, wslHome: async () => home,
+    });
+    expect(report.providers[0]).toMatchObject({ driver: "codex", ok: true });
+  });
+
+  it("reads the process environment when the engine does not run through WSL", async () => {
+    const report = await loadPlanUsage({
+      accounts: planAccountsFromInstances({ claude: { driver: "claudeAgent", config: { cli: CLI } } }),
+      now: NOW, fetch: vi.fn<PlanFetch>(), env: { CLAUDE_CONFIG_DIR: emptyDir() }, wslHome: async () => null,
+    });
+    expect(report.providers[0]).toMatchObject({ ok: false, error: "Sign in again in Claude" });
   });
 });

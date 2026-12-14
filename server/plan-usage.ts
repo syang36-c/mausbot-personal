@@ -10,6 +10,7 @@ import { codexHome } from "./drivers/codex-identity.ts"; import { chatgptAccount
 import { codexHasCredits } from "./codex-credits.ts";
 import { claudeExtraLabel, claudeModelWindow, claudeScopedWeekly } from "./claude-usage-models.ts";
 import { sealedFixture } from "./env-path.ts";
+import { engineHostPath, launchesThroughWsl, wslDistro } from "./harness/wsl-launch.ts";
 import { AntigravityUsageSignedOut, readAntigravityUsage } from "./antigravity-usage.ts";
 
 export type PlanDriver = "claude" | "codex" | "opencode" | "antigravity";
@@ -71,7 +72,7 @@ export interface PlanAccount {
   driver: PlanDriver;
   environment: Record<string, string | undefined>;
   configDir?: string;
-  /** Antigravity only: the account's saved CLI path, resolved as its turns resolve it. */
+  /** The account's saved CLI path, resolved as its turns resolve it. */
   cli?: string;
   /** No usage reading: a ChatGPT plan signed in through OpenMausBot has no CLI login on disk, a Claude instance that runs on its own API key has no plan to read, and a Claude instance whose config sets `usageMeter: false` keeps its login unread (a refused turn still fails over). */
   noUsage?: true;
@@ -155,7 +156,7 @@ export function planAccountsFromInstances(instances: InstanceConfigMap, env: Nod
       driver,
       environment: { ...entry.environment, ...(ownCodexHome ? { CODEX_HOME: chatgptAccountHome(id) } : {}) },
       ...(configDir ? { configDir } : {}),
-      ...(driver === "antigravity" && typeof config?.cli === "string" ? { cli: config.cli } : {}),
+      ...(typeof config?.cli === "string" ? { cli: config.cli } : {}),
       // Reading ~/.codex/auth.json for a browser-signed ChatGPT plan would report (and hold it on) another account's limit.
       ...((config?.authMode === "chatgpt-plan" && !ownCodexHome) || (driver === "claude" && (config?.usageMeter === false || config?.requireApiKey === true)) ? { noUsage: true as const } : {}),
     });
@@ -298,6 +299,32 @@ export function clearPlanUsageCache(): void {
   cachedReport = null;
 }
 
+const wslHomes = new Map<string, string>();
+
+/** The $HOME of the distribution a WSL launch string starts, or null for an engine that does not run through WSL. */
+async function defaultWslHome(cli: string): Promise<string | null> {
+  if (!launchesThroughWsl(cli)) return null;
+  const known = wslHomes.get(cli);
+  if (known) return known;
+  const named = wslDistro(cli);
+  const distro = named ? ["-d", named] : [];
+  const home = await new Promise<string | null>((resolve) => {
+    execFile("wsl.exe", [...distro, "--exec", "sh", "-c", 'printf %s "$HOME"'], { timeout: 10_000, windowsHide: true }, (error, stdout) => resolve(error ? null : stdout.trim() || null));
+  });
+  if (home) wslHomes.set(cli, home);
+  return home;
+}
+
+async function withWslHomes(accounts: PlanAccount[], wslHome: (cli: string) => Promise<string | null>): Promise<PlanAccount[]> {
+  return Promise.all(accounts.map(async (account) => {
+    if (!account.cli || (account.driver !== "claude" && account.driver !== "codex")) return account;
+    const home = await wslHome(account.cli);
+    if (!home) return account;
+    const [key, dir] = account.driver === "claude" ? ["CLAUDE_CONFIG_DIR", ".claude"] as const : ["CODEX_HOME", ".codex"] as const;
+    return { ...account, environment: { ...account.environment, [key]: engineHostPath(account.cli, `${home}/${dir}`) } };
+  }));
+}
+
 export async function loadPlanUsage(input: {
   accounts: PlanAccount[];
   refresh?: boolean;
@@ -307,6 +334,7 @@ export async function loadPlanUsage(input: {
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
   antigravity?: PlanUsageDeps["antigravity"];
+  wslHome?: (cli: string) => Promise<string | null>;
 }): Promise<PlanUsageReport> {
   const now = input.now ?? Date.now();
   const key = planUsageCacheKey(input.accounts);
@@ -314,7 +342,7 @@ export async function loadPlanUsage(input: {
     if (cachedReport.key === key) return cachedReport.report;
     if (input.accounts.every((account) => cachedReport!.accounts.has(planUsageCacheKey([account])))) return { ...cachedReport.report, providers: cachedReport.report.providers.filter((row) => input.accounts.some((account) => account.id === row.id)) };
   }
-  const report = await fetchPlanUsage(input.accounts, {
+  const report = await fetchPlanUsage(await withWslHomes(input.accounts, input.wslHome ?? defaultWslHome), {
     fetch: input.fetch ?? ((url, init) => globalThis.fetch(url, init)),
     credentials: input.credentials ?? defaultCredentialReader(input.env),
     now: () => now,
