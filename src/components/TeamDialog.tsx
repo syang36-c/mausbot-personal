@@ -31,7 +31,7 @@ export function TeamDialog({ section, rename = false, onClose, onRenamed }: {
     return () => { if (opener?.isConnected) opener.focus(); };
   }, []);
   const moving = section !== undefined && !rename;
-  const title = rename ? t("team.rename") : managing ? t(initialMembers.current.size ? "team.manageBots" : "team.addBots") : moving ? t("team.moveTo", { name: section || t("team.noDepartment") }) : t("team.create");
+  const title = rename ? t("team.rename") : managing ? t(initialMembers.current.size ? "team.manageBots" : "team.addBots") : moving ? t("team.moveTo", { name: section || t("teamSettings.general") }) : t("team.create");
   // A Lead, who is no admin, moves only the bots they can edit, by the route that checks it (/api/sidebar-sections/bots).
   const lead = useOwnerOrAdmin() === false;
   const candidates = state.bots.filter((bot) => !bot.hidden && !bot.defaultBot?.person && (managing || !moving || (bot.section?.trim() ?? "") !== section) && (!lead || !managing || bot.yourAccess === "edit"));
