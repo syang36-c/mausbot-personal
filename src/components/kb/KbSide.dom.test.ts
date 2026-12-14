@@ -102,8 +102,9 @@ it("lists the latest ingests of a history with an edit and its revert, with the 
   }));
   const [change] = await fetchKbRecent();
   await show();
+  // The answer runs git twice in the route: slower runners need more than settle's ticks.
+  await vi.waitFor(async () => { await settle(); expect(host.querySelectorAll("[data-kb-change]")).toHaveLength(1); });
   const rows = host.querySelectorAll("[data-kb-change]");
-  expect(rows).toHaveLength(1);
   expect(rows[0]!.textContent).toContain("kb-ai");
   expect(rows[0]!.textContent).toContain("收录露营");
   const time = rows[0]!.querySelector("[data-kb-change-at]")!;

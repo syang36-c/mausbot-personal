@@ -148,7 +148,8 @@ describe("Claude and Codex JSONL parsers", () => {
 });
 
 describe("createClaudeCodexSessionsAdapter", () => {
-  it("clamps dead stale sessions (>90s without live PID) to finished, resolves prefix/job transcripts, and correlates live panes", async () => {
+  // The adapter plays a WSL host (platform "linux"): it finds the Windows codex.exe under /mnt/<drive>/, which a Windows file system lacks.
+  it.skipIf(process.platform === "win32")("clamps dead stale sessions (>90s without live PID) to finished, resolves prefix/job transcripts, and correlates live panes", async () => {
     const root = makeTempDir("omb-cc-codex-");
     const wslClaudeDir = join(root, "wsl-claude");
     const wslCodexDir = join(root, "wsl-codex");
