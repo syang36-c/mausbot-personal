@@ -393,11 +393,12 @@ const askPermission = async ({ tool, ...ask }: { tool_name?: string; tool?: stri
 /** The test's ask socket (FAKE_CLAUDE_DUMP's askSocket): a long-lived process only, opened as it starts. */
 const askSocket: string | null = (() => {
   if (!process.env.FAKE_CLAUDE_DUMP || argv.includes("--fork-session") || argv.includes("--no-session-persistence")) return null;
-  // A bwrap bot box (Linux) gives the spawn a private /tmp and PID namespace; the dump's folder is the one the test sees.
-  // Elsewhere /tmp keeps the path under the socket length limit (104 bytes on macOS).
+  // A bwrap bot box (Linux) gives the spawn a private /tmp and PID namespace; the dump's folder is the one the test sees,
+  // and its tmp/ is left out of a workspace backup. Elsewhere /tmp keeps the path under the socket length limit (104 bytes on macOS).
   const path = process.platform === "win32" ? `\\\\.\\pipe\\fake-claude-ask-${process.pid}`
-    : process.platform === "linux" ? join(dirname(process.env.FAKE_CLAUDE_DUMP), `ask-${randomUUID().slice(0, 8)}.sock`)
+    : process.platform === "linux" ? join(dirname(process.env.FAKE_CLAUDE_DUMP), "tmp", `ask-${randomUUID().slice(0, 8)}.sock`)
     : `/tmp/fake-claude-ask-${process.pid}.sock`;
+  if (process.platform === "linux") mkdirSync(dirname(path), { recursive: true });
   try { rmSync(path, { force: true }); } catch {}
   const server = createAskServer((socket) => {
     let buffer = "";
