@@ -9,7 +9,7 @@ const HOST_ENV = ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATH", "Pat
 export function browserRuntimeEnv(overrides: Record<string, string | undefined>): NodeJS.ProcessEnv {
   const env = Object.fromEntries(HOST_ENV.flatMap((key) => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
   const result: NodeJS.ProcessEnv = { ...env, ...overrides };
-  // Unix sockets only: getuid exists exactly where they do (a test may fake process.platform, never this).
+  // Unix sockets only: getuid exists exactly where they do.
   if (process.getuid && !result.AGENT_BROWSER_SOCKET_DIR) {
     result.AGENT_BROWSER_SOCKET_DIR = browserSocketDirectory(result, process.getuid());
   }
