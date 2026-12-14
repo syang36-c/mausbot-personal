@@ -4,6 +4,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { AgentBrandIcon, AgentStatusRing, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
 import { AgySwarmView } from "@/components/herdr/AgySwarmView";
 import { discardDocDraft, HerdrDocumentViewer, hasDocDraft, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
+import { useStageDocs } from "@/components/herdr/stage-docs";
 import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
 import { HerdrSplitStage } from "@/components/herdr/HerdrSplitStage";
 import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
@@ -112,8 +113,7 @@ export function ExternalAgentCenterView({
     setInspectorModeState(next);
     setSwarmOpen(false);
   }, []);
-  const [openDocs, setOpenDocs] = useState<WorkspaceDocItem[]>([]);
-  const [activeDocId, setActiveDocId] = useState<string | null>(null);
+  const { openDocs, setOpenDocs, activeDocId, setActiveDocId } = useStageDocs(spaceId ? `space:${spaceId}` : `ext:${agentId ?? ""}`);
   const [splitDocBeside, setSplitDocBeside] = useState(false);
   const [detailsById, setDetailsById] = useState<Record<string, ExternalAgentDetail | undefined>>({});
   const [busyActionAgentId, setBusyActionAgentId] = useState<string | null>(null);
