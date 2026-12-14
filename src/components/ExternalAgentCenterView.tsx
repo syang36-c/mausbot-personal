@@ -19,6 +19,28 @@ import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSpawnResult } from "../../shared/external-agents";
 import { collectHerdrLeafPanes, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
+/** The tab a space shows: the one holding the chosen agent, none for a chosen terminal kept out of every tab (minimized,
+ * so it shows on its own), else the space's active tab. */
+export function activeHerdrTab(
+  space: HerdrSpace | null,
+  agentId: string | null | undefined,
+  agentsById: ReadonlyMap<string, ExternalAgentRecord>,
+  agentsByTerminal: ReadonlyMap<string, ExternalAgentRecord>,
+): HerdrTab | null {
+  if (!space || space.tabs.length === 0) return null;
+  if (agentId) {
+    const tabWithAgent = space.tabs.find((tab) =>
+      collectHerdrLeafPanes(tab.root).some((leaf) => {
+        const a = leaf.agentId ? agentsById.get(leaf.agentId) : leaf.terminalId ? agentsByTerminal.get(leaf.terminalId) : undefined;
+        return leaf.agentId === agentId || a?.id === agentId;
+      }),
+    );
+    if (tabWithAgent) return tabWithAgent;
+    if (agentsById.get(agentId)?.source === "herdr") return null;
+  }
+  return space.tabs.find((tab) => tab.id === space.activeTabId) ?? space.tabs[0] ?? null;
+}
+
 export function resolveDetailScreenPollMs(targets: ReadonlyArray<Pick<ExternalAgentRecord, "source" | "attention">>): number {
   if (targets.length === 0) return 25_000;
   if (targets.some((a) => a.attention === "working" || a.attention === "blocked")) return 5_000;
@@ -107,23 +129,10 @@ export function ExternalAgentCenterView({
     const timer = setTimeout(() => setAdoptedFlash(false), 2_000);
     return () => clearTimeout(timer);
   }, [adoptedFlash]);
-  const activeTab = useMemo<HerdrTab | null>(() => {
-    if (!activeSpace || activeSpace.tabs.length === 0) return null;
-    if (agentId) {
-      const tabWithAgent = activeSpace.tabs.find((tab) =>
-        collectHerdrLeafPanes(tab.root).some((leaf) => {
-          const a = leaf.agentId ? agentsById.get(leaf.agentId) : leaf.terminalId ? agentsByTerminal.get(leaf.terminalId) : undefined;
-          return leaf.agentId === agentId || a?.id === agentId;
-        }),
-      );
-      if (tabWithAgent) return tabWithAgent;
-    }
-    if (activeSpace.activeTabId) {
-      const matched = activeSpace.tabs.find((tab) => tab.id === activeSpace.activeTabId);
-      if (matched) return matched;
-    }
-    return activeSpace.tabs[0] ?? null;
-  }, [activeSpace, agentId, agentsById, agentsByTerminal]);
+  const activeTab = useMemo(
+    () => activeHerdrTab(activeSpace, agentId, agentsById, agentsByTerminal),
+    [activeSpace, agentId, agentsById, agentsByTerminal],
+  );
   useEffect(() => {
     if (!activeTab) {
       setFocusedPaneId(null);
@@ -485,6 +494,21 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, activeTab, agentsById, closeAgents, confirmCloseIfBusy, persistSpaceTabs, refresh, zoomedPaneByTab, setTabZoom],
   );
+  const handleMinimizePane = useCallback(
+    (paneId: string) => {
+      const space = activeSpace;
+      const tab = activeTab;
+      if (!space || !tab) return;
+      const nextRoot = removeHerdrPane(tab.root, paneId);
+      const nextTabs = nextRoot
+        ? space.tabs.map((item) => (item.id === tab.id ? { ...item, root: nextRoot } : item))
+        : space.tabs.filter((item) => item.id !== tab.id);
+      if (zoomedPaneByTab[tab.id] === paneId) setTabZoom(tab.id, undefined);
+      selectWorkspaceSpace(space.id, null);
+      void persistSpaceTabs(space, nextTabs, nextRoot ? tab.id : nextTabs[0]?.id);
+    },
+    [activeSpace, activeTab, persistSpaceTabs, zoomedPaneByTab, setTabZoom],
+  );
   const handleToggleViewMode = useCallback(
     async (paneId: string, mode: "terminal" | "chat") => {
       if (!activeSpace || !activeTab) return;
@@ -742,6 +766,7 @@ export function ExternalAgentCenterView({
                 onToggleZoom={handleToggleZoom}
                 onRenamePane={(paneId, aId, title) => void handleRenamePane(paneId, aId, title)}
                 onClosePane={handleClosePane}
+                onMinimizePane={activeTab ? handleMinimizePane : undefined}
                 onToggleViewMode={activeSpace ? (paneId, mode) => void handleToggleViewMode(paneId, mode) : undefined}
                 onCommitSplitRatio={(splitId, ratio) => void handleCommitSplitRatio(splitId, ratio)}
                 onSendMessage={(aId, text, opts) => handleSendMessage(aId, text, opts)}

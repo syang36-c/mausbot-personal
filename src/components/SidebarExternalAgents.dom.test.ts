@@ -57,4 +57,45 @@ describe("a space's agent row", () => {
     const row = host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)!;
     expect(row.querySelector(".truncate")?.textContent).toBe("HKU 连接器 faraday 代码版本");
   });
+
+  it("drops only the space's own name from a title, when the space is named apart from its folder", async () => {
+    const named = { ...space, name: "研究台", tabs: [
+      { id: "tab1", title: "t", root: { kind: "leaf" as const, id: "p1", terminalId: "wsl/t1", agentId: "herdr:wsl:t1" } },
+      { id: "tab2", title: "t", root: { kind: "leaf" as const, id: "p2", terminalId: "wsl/t2", agentId: "herdr:wsl:t2" } },
+    ] };
+    const agents = [
+      { ...agent, title: "研究台 · 修复侧栏" },
+      { ...agent, id: "herdr:wsl:t2", terminalId: "wsl/t2", title: "StoraGent" },
+    ];
+    fixture.api.mockImplementation(async (path: string) => {
+      if (path === "/api/external-agents") return { agents, herdrConnected: true };
+      if (path === "/api/external-agents/spaces") return { spaces: [named], versions: {} };
+      if (path === "/api/external-agents/machines") return { machines: [] };
+      return null;
+    });
+    await act(async () => {
+      root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" }));
+    });
+    const title = (id: string) => host.querySelector(`[data-sidebar-external-agent="${id}"] .truncate`)?.textContent;
+    await vi.waitFor(() => expect(title("herdr:wsl:t2")).toBeDefined());
+    expect(title("herdr:wsl:t1")).toBe("修复侧栏");
+    expect(title("herdr:wsl:t2")).toBe("StoraGent");
+  });
+
+  it("lists an agent waiting for the person under 等待确认, not 工作中", async () => {
+    fixture.api.mockImplementation(async (path: string) => {
+      if (path === "/api/external-agents") return { agents: [{ ...agent, attention: "blocked" }], herdrConnected: true };
+      if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
+      if (path === "/api/external-agents/machines") return { machines: [] };
+      return null;
+    });
+    await act(async () => {
+      root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" }));
+    });
+    await vi.waitFor(() => expect(host.querySelector('[data-agent-status-group="blocked"]')).not.toBeNull());
+    const group = host.querySelector('[data-agent-status-group="blocked"]')!;
+    expect(group.textContent).toContain("等待确认");
+    expect(group.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull();
+    expect(host.querySelector('[data-agent-status-group="working"]')).toBeNull();
+  });
 });

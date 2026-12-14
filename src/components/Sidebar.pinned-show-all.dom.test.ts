@@ -4,7 +4,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState, type Bot } from "@/state/store";
-import { forgetSidebarShowAllForTests, SIDEBAR_SHOW_ALL_KEY } from "@/lib/sidebar-preferences";
 
 vi.mock("./DesktopCapabilities", () => ({ useDesktopCapabilities: () => ({}) }));
 vi.mock("@/lib/interface-mode", async (original) => ({ ...await original<typeof import("@/lib/interface-mode")>(), useAdvancedMode: () => true }));
@@ -58,43 +57,29 @@ const click = async (label: string) => {
   await act(async () => { target!.click(); });
 };
 const toggleOtherThreads = async () => act(async () => { host.querySelector<HTMLElement>("[data-sidebar-other-threads]")!.click(); });
-const saved = () => JSON.parse(localStorage.getItem(SIDEBAR_SHOW_ALL_KEY) ?? "[]");
 
-beforeEach(() => {
-  localStorage.clear();
-  forgetSidebarShowAllForTests();
-});
+beforeEach(() => { localStorage.clear(); });
 afterEach(() => { document.body.innerHTML = ""; });
 
 describe("a bot's Other threads", () => {
-  it("stays open after the list unmounts (bot collapsed or app reloaded) until it is closed", async () => {
+  it("starts folded every time the list mounts, even after an older version remembered it open", async () => {
+    localStorage.setItem("openmausbot.sidebarShowAllThreads.v1", JSON.stringify(["maus"]));
     await mount();
     expect(host.textContent).not.toContain("Loose chat 0");
+    expect(host.querySelector("[data-sidebar-other-threads]")?.getAttribute("aria-expanded")).toBe("false");
     await toggleOtherThreads();
     expect(host.textContent).toContain("Loose chat 0");
     await unmount();
-
-    forgetSidebarShowAllForTests(); // read it back from storage, as a reload would
-    expect(saved()).toEqual(["maus"]);
     await mount();
-    expect(host.textContent).toContain("Loose chat 0");
-    expect(host.querySelector("[data-sidebar-other-threads]")?.getAttribute("aria-expanded")).toBe("true");
-
-    await toggleOtherThreads();
     expect(host.textContent).not.toContain("Loose chat 0");
     expect(host.querySelector("[data-sidebar-other-threads]")?.getAttribute("aria-expanded")).toBe("false");
-    expect(saved()).toEqual([]);
     await unmount();
   });
 
-  it("reads a change another window saved while no list was showing", async () => {
+  it("folds again once a thread from it is picked", async () => {
     await mount();
     await toggleOtherThreads();
-    await unmount();
-
-    localStorage.setItem(SIDEBAR_SHOW_ALL_KEY, "[]"); // another window folded it meanwhile
-    await mount();
-    expect(host.textContent).not.toContain("Loose chat 0");
+    await act(async () => { host.querySelector<HTMLElement>('[data-sidebar-thread-row="loose-0"]')!.click(); });
     expect(host.querySelector("[data-sidebar-other-threads]")?.getAttribute("aria-expanded")).toBe("false");
     await unmount();
   });
@@ -164,8 +149,6 @@ describe("a bot's main thread", () => {
     expect(rows().filter((id) => id === "loose-0")).toHaveLength(1);
     expect(rows()).toHaveLength(11);
     await unmount();
-    forgetSidebarShowAllForTests();
-    localStorage.clear();
     bot.mainThreadId = "filed-plain";
     await mount();
     expect(rows().slice(0, 2)).toEqual(["filed-plain", "filed-pinned"]);

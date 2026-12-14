@@ -186,7 +186,13 @@ describe("Status-grouped Agents, 15s closed-ID tombstones, and 4-pass Space reso
     const buckets = groupWorkspaceAgentsByStatus(filteredBeforeClose);
     expect(buckets.working.map((a) => a.id)).toEqual(["herdr:wsl:t36"]);
     expect(buckets.idle.map((a) => a.id)).toEqual(["herdr:wsl:t2t"]);
-    expect(groupWorkspaceAgentsByStatus([{ ...t2tIdle, program: "shell" }, { ...t36Working, program: "shell" }])).toEqual({ working: [], idle: [] });
+    expect(groupWorkspaceAgentsByStatus([{ ...t2tIdle, program: "shell" }, { ...t36Working, program: "shell" }])).toEqual({ blocked: [], error: [], working: [], idle: [] });
+    const byStatus = groupWorkspaceAgentsByStatus([
+      { ...t36Working, id: "w" }, { ...t36Working, id: "b", attention: "blocked" }, { ...t2tIdle, id: "e", attention: "error" },
+      { ...t2tIdle, id: "d", attention: "done" }, { ...t2tIdle, id: "i" },
+    ]);
+    expect(Object.fromEntries(Object.entries(byStatus).map(([group, list]) => [group, list.map((a) => a.id)])))
+      .toEqual({ blocked: ["b"], error: ["e"], working: ["w"], idle: ["d", "i"] });
 
     // Close t2tIdle -> tombstone blocks race poll resurrection
     removeExternalAgentOptimistically("herdr:wsl:t2t");

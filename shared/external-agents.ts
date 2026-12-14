@@ -345,7 +345,7 @@ export interface ExternalAgentUpdatedEvent {
 }
 
 const RAW_HASH_LABEL_RE =
-  /^(?:(?:wsl|win32)[/:])?(?:sp[0-9a-f]{10,}|t[0-9a-z]{1,6}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+  /^(?:(?:wsl|win32)[/:])?(?:sp[0-9a-f]{10,}|t[0-9][0-9a-z]{0,5}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 
 const GENERIC_FOLDER_NAMES = new Set([
   "", "~", "home", "users", "user", "admin", "yangshuo", "root", "mnt", "c", "d",

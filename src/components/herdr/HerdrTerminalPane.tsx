@@ -6,7 +6,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm, type IBufferLine, type ILinkHandler } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import {
-  CheckSquare, ClipboardPaste, Columns2, Copy, Eraser, Maximize2, MessageSquareText, Minimize2,
+  CheckSquare, ClipboardPaste, Columns2, Copy, Eraser, Maximize2, MessageSquareText, Minimize2, Minus,
   MoreHorizontal, Pencil, Rows2, Square, Terminal as TerminalIcon, Trash2, X,
 } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -36,6 +36,8 @@ export interface HerdrTerminalPaneProps {
   onToggleViewMode?: () => void;
   onRename?: (nextTitle: string) => Promise<void> | void;
   onClosePane?: () => void;
+  /** Takes the pane off the stage and leaves its terminal running. */
+  onMinimize?: () => void;
 }
 
 type TerminalToastState = "copied" | "image-ok" | "image-err" | "uploading" | null;
@@ -223,7 +225,7 @@ async function pasteClipboardIntoTerminal(
 
 export function HerdrTerminalPane({
   agent, focused, zoomed = false, canSplit = true, brandIcon, statusIndicator,
-  onFocus, onSplitRight, onSplitDown, onToggleZoom, onToggleViewMode, onRename, onClosePane,
+  onFocus, onSplitRight, onSplitDown, onToggleZoom, onToggleViewMode, onRename, onClosePane, onMinimize,
 }: HerdrTerminalPaneProps) {
   const xtermHostRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerm | null>(null);
@@ -661,6 +663,13 @@ export function HerdrTerminalPane({
               aria-label={t("externalAgents.pane.zoom")} title={`${t("externalAgents.pane.zoom")} (Ctrl+Shift+Z)`}
               className={cn("ui-icon-button size-6 min-h-0 rounded-md p-1", zoomed && "text-ink")}>
               {zoomed ? <Minimize2 size={13} aria-hidden="true" /> : <Maximize2 size={13} aria-hidden="true" />}
+            </button>
+          )}
+          {onMinimize && (
+            <button type="button" onClick={(e) => { e.stopPropagation(); onMinimize(); }}
+              aria-label={t("window.minimize")} title={t("window.minimize")}
+              className="ui-icon-button size-6 min-h-0 rounded-md p-1">
+              <Minus size={13} aria-hidden="true" />
             </button>
           )}
           <button type="button" onClick={(e) => { e.stopPropagation(); setRenameDraft(agent.title || agent.program); setRenaming(true); }}

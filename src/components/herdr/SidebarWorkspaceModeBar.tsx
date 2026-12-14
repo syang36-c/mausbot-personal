@@ -83,21 +83,18 @@ export function SidebarAtelierTopPill({
       onClick={handleOpen}
       aria-label={t("externalAgents.atelier.openAria")}
       title={t("sidebar.nav.agentAtelier")}
+      aria-pressed={atelierOpen}
       className={cn(
-        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-hairline/75 bg-raised/65 px-2.5 text-[13px] font-medium text-ink-secondary transition-colors duration-[120ms] hover:bg-card hover:text-ink active:bg-ink/[0.08] motion-reduce:transition-none",
+        "relative flex size-8 shrink-0 items-center justify-center rounded-full text-ink-secondary transition-colors hover:bg-ink/[0.06] hover:text-ink",
         SIMPLE_ROW_FOCUS,
-        atelierOpen && "border-accent/40 bg-card text-ink",
+        atelierOpen && "bg-ink/[0.08] text-ink",
       )}
     >
-      <Building2 size={13.5} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-      <span className="truncate">{t("sidebar.nav.agentAtelier")}</span>
+      <Building2 size={16} aria-hidden="true" />
       {activeCount > 0 && (
         <span
           aria-hidden="true"
-          className={cn(
-            "size-1.5 shrink-0 rounded-full",
-            hasBlocked ? "bg-warning" : "bg-success animate-pulse motion-reduce:animate-none",
-          )}
+          className={cn("absolute end-1 top-1 size-2 rounded-full border border-panel", hasBlocked ? "bg-warning" : "bg-success")}
         />
       )}
     </button>

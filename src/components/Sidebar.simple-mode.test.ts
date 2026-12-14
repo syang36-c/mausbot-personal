@@ -9,11 +9,6 @@ vi.mock("@/lib/interface-mode", async (original) => ({
   ...await original<typeof import("@/lib/interface-mode")>(),
   useAdvancedMode: () => fixture.advanced,
 }));
-// A static render cannot click Other threads, so the cases flip the per-bot open state themselves.
-vi.mock("@/lib/sidebar-preferences", async (original) => ({
-  ...await original<typeof import("@/lib/sidebar-preferences")>(),
-  useSidebarShowAllThreads: () => [fixture.expanded, vi.fn()],
-}));
 vi.mock("@/lib/thread-preferences", () => ({ useShowThreads: () => fixture.showThreads, useThreadsChosenOn: () => false }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => fixture.admin }));
 vi.mock("./DesktopCapabilities", () => ({ useDesktopCapabilities: () => ({}) }));
@@ -423,11 +418,11 @@ describe("bot-first sidebar", () => {
 
   it("removes child controls and portals from a retained hidden folder list", () => {
     fixture.expanded = true;
-    const markup = renderToStaticMarkup(createElement(BotThreadList, { ...rowProps("comfortable"), selected: true, hidden: true }));
+    const markup = renderToStaticMarkup(createElement(BotThreadList, { ...rowProps("comfortable"), selected: true, hidden: true, others: [fixture.expanded, vi.fn()] }));
     expect(markup).toContain('hidden=""');
     expect(markup).not.toContain("<button");
     expect(markup).not.toContain("data-sidebar-thread-row");
-    const shown = renderToStaticMarkup(createElement(BotThreadList, { ...rowProps("comfortable"), selected: true }));
+    const shown = renderToStaticMarkup(createElement(BotThreadList, { ...rowProps("comfortable"), selected: true, others: [fixture.expanded, vi.fn()] }));
     expect(shown).toContain('data-sidebar-folder-row="private-folder"');
     expect(shown).toContain('data-sidebar-thread-row="idle-history"');
   });

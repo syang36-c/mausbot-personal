@@ -320,7 +320,7 @@ export function SidebarExternalSessions({
       );
     }
     const items: (RowMenuItem | "divider")[] = [
-      ...(ownTerminal ? [{ label: "重命名", icon: <Pencil size={13} className="text-ink-secondary" aria-hidden="true" />, onSelect: () => setRenaming({ id: agent.id, draft: title }) }] : []),
+      ...(ownTerminal ? [{ label: "重命名", icon: <Pencil size={13} className="text-ink-secondary" aria-hidden="true" />, onSelect: () => setRenaming({ id: agent.id, draft: agent.title }) }] : []),
       ...(bindCwd ? [{
         label: "绑定为项目机器人", icon: <BotIcon size={13} className="text-ink-secondary" aria-hidden="true" />,
         onSelect: () => openNewProjectSessionDialog({ kind: "bot", cwd: bindCwd, machine: agent.machine ?? machine, ...(folderName ? { name: folderName } : {}) }),

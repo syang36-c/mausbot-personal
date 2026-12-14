@@ -45,6 +45,11 @@ describe("formatAgentDisplay & selection store", () => {
     expect(compactSidebarRowTitle({ ...baseAgent, program: "antigravity", title: "libTV", space: undefined }, "libTV")).toBe("Antigravity");
     expect(compactSidebarRowTitle({ ...baseAgent, program: "antigravity", title: "antigravity (wsl/t1bx)", space: undefined }, "libTV")).toBe("Antigravity");
     expect(compactSidebarRowTitle({ ...baseAgent, title: "修复侧边栏图标", space: undefined }, "libTV")).toBe("修复侧边栏图标");
+    expect(compactSidebarRowTitle({ ...baseAgent, program: "claude", title: "Review (tests)", space: undefined }, "libTV")).toBe("Review (tests)");
+    expect(compactSidebarRowTitle({ ...baseAgent, program: "claude", title: "登录 (test)", space: undefined }, null)).toBe("登录 (test)");
+    expect(compactSidebarRowTitle({ ...baseAgent, program: "claude", title: "Tests", cwd: "/home/u/wiki", space: undefined }, "wiki")).toBe("Tests");
+    expect(compactSidebarRowTitle({ ...baseAgent, program: "claude", title: "wiki · Tests", cwd: "/home/u/wiki", space: undefined }, "wiki")).toBe("Tests");
+    expect(compactSidebarRowTitle({ ...baseAgent, program: "claude", title: "claude (wsl/t1bx)", terminalId: "wsl/t1bx", space: undefined }, "libTV")).toBe("Claude Code");
     expect(
       projectFolderForAgent({
         ...baseAgent,

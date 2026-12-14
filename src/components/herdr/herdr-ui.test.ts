@@ -46,7 +46,7 @@ import {
 } from "./UniversalFilePreview";
 import { ChatMarkdown } from "../ChatMarkdown";
 import { filterWorkspaceSidebarAgents, resolveStoreFallbackPollMs } from "@/lib/external-agents-store";
-import { resolveDetailScreenPollMs } from "../ExternalAgentCenterView";
+import { activeHerdrTab, resolveDetailScreenPollMs } from "../ExternalAgentCenterView";
 
 function renderWithStore(node: ReactElement): string {
   return renderToStaticMarkup(
@@ -1067,5 +1067,27 @@ describe("a project conversation's own actions", () => {
     expect(html).toContain('aria-label="agy-ep01-sb · 更多"');
     expect(html).not.toContain('aria-label="关闭 桌面对话"');
     expect(html).toContain('aria-label="桌面对话 · 更多"');
+  });
+});
+
+describe("the tab a space shows", () => {
+  const terminal = (id: string): ExternalAgentRecord => ({
+    id, source: "herdr", machine: "wsl", program: "claude", title: id, terminalId: id.replace("herdr:", ""),
+    attention: "idle", updatedAt: "2026-12-13T00:00:00Z", canSend: true, canKeys: true, canInterrupt: true,
+  });
+  const space: HerdrSpace = {
+    id: "wsl/sp1", machine: "wsl", name: "StoraGent", cwd: "/home/u/StoraGent", color: "ansi4", activeTabId: "tab-b",
+    tabs: [
+      { id: "tab-a", title: "a", root: { kind: "leaf", id: "pa", terminalId: "wsl/ta", agentId: "herdr:wsl/ta" } },
+      { id: "tab-b", title: "b", root: { kind: "leaf", id: "pb", terminalId: "wsl/tb", agentId: "herdr:wsl/tb" } },
+    ],
+  };
+  const agents = new Map(["herdr:wsl/ta", "herdr:wsl/tb", "herdr:wsl/tmin"].map((id) => [id, terminal(id)]));
+  const byTerminal = new Map([...agents.values()].map((a) => [a.terminalId!, a]));
+
+  it("is the tab holding the chosen agent, the space's own tab with none chosen, and none for a minimized terminal", () => {
+    expect(activeHerdrTab(space, "herdr:wsl/ta", agents, byTerminal)?.id).toBe("tab-a");
+    expect(activeHerdrTab(space, null, agents, byTerminal)?.id).toBe("tab-b");
+    expect(activeHerdrTab(space, "herdr:wsl/tmin", agents, byTerminal)).toBeNull();
   });
 });

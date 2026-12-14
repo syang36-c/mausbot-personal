@@ -3,12 +3,12 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState, type Bot } from "@/state/store";
-import { forgetSidebarShowAllForTests } from "@/lib/sidebar-preferences";
 
 vi.mock("./DesktopCapabilities", () => ({ useDesktopCapabilities: () => ({}) }));
 vi.mock("@/lib/interface-mode", async (original) => ({ ...await original<typeof import("@/lib/interface-mode")>(), useAdvancedMode: () => true }));
+vi.mock("@/lib/thread-preferences", async (original) => ({ ...await original<typeof import("@/lib/thread-preferences")>(), useShowThreads: () => true }));
 
-const { BotThreadList, botRowProps } = await import("./Sidebar");
+const { BotListItem, BotThreadList, botRowProps } = await import("./Sidebar");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,10 +45,7 @@ const unmount = async () => {
 const clickFold = async () => act(async () => { fold()!.click(); });
 const fold = () => host.querySelector<HTMLElement>("[data-sidebar-other-threads]");
 
-beforeEach(() => {
-  localStorage.clear();
-  forgetSidebarShowAllForTests();
-});
+beforeEach(() => { localStorage.clear(); });
 afterEach(async () => {
   await act(async () => { root.unmount(); });
   host.remove();
@@ -117,15 +114,11 @@ describe("opening Other threads", () => {
     expect(host.textContent).not.toContain("Select threads");
   });
 
-  it("stays open when the same bot is rendered again, and another bot starts folded", async () => {
+  it("starts folded again when the list mounts again", async () => {
     await mount();
     await clickFold();
     await unmount();
-    forgetSidebarShowAllForTests(); // read it back from storage, as a reload would
     await mount();
-    expect(fold()?.getAttribute("aria-expanded")).toBe("true");
-    await unmount();
-    await mount({ ...bot, id: "other" });
     expect(fold()?.getAttribute("aria-expanded")).toBe("false");
     expect(rows().sort()).toEqual(foldedRows);
   });
@@ -143,5 +136,26 @@ describe("opening Other threads", () => {
     expect(rows()).toHaveLength(11);
     expect(host.querySelectorAll('[data-sidebar-thread-row] [role="checkbox"], [data-sidebar-thread-row][role="checkbox"]')).toHaveLength(11);
     expect(fold()).toBeNull();
+  });
+});
+
+describe("Other threads on an open bot row", () => {
+  it("sits on the bot's own row, not as a row of the list, and opens the list from there", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => {
+      root.render(createElement(BotListItem, { ...botRowProps(initialState, vi.fn(), bot, { density: "comfortable", query: "", onMenu: vi.fn() }), selected: true }));
+    });
+    await act(async () => { host.querySelector<HTMLElement>('[aria-label="Expand Maus threads"]')!.click(); });
+    expect(rows().sort()).toEqual(["loose-3", "loose-8", "main"]);
+    const toggle = fold()!;
+    expect(toggle.closest('[role="group"]')).toBeNull();
+    expect(toggle.textContent).toBe("8");
+    expect(toggle.getAttribute("aria-label")).toBe("Other threads");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await clickFold();
+    expect(fold()!.getAttribute("aria-expanded")).toBe("true");
+    expect(rows()).toHaveLength(11);
   });
 });

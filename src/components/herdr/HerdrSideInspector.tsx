@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   AlertCircle, ChevronRight, ChevronsDownUp, Copy, Eye, EyeOff, FolderOpen, GitBranch, Plus, RefreshCw, Search, X,
@@ -171,19 +171,19 @@ const TREE_INDENT = 8;
 const treeIndent = (depth: number) => 4 + depth * TREE_INDENT;
 
 function TreeRow({
-  depth, isDir, expanded, name, tone, tintName = true, mark, dim, strike, selected, title, onClick, onContextMenu,
+  depth, isDir, expanded, name, tone, tintName = true, mark, dim, strike, selected, picked, title, onClick, onContextMenu,
 }: {
   /** `tintName`: the explorer colours the name too; Source Control colours only the letter. */
   depth: number; isDir: boolean; expanded?: boolean; name: string; tone?: string | null; tintName?: boolean; mark?: string; dim?: boolean; strike?: boolean;
-  selected?: boolean; title: string; onClick: (e: ReactMouseEvent<HTMLButtonElement>) => void; onContextMenu: (e: ReactMouseEvent<HTMLButtonElement>) => void;
+  selected?: boolean; picked?: boolean; title: string; onClick: (e: ReactMouseEvent<HTMLButtonElement>) => void; onContextMenu: (e: ReactMouseEvent<HTMLButtonElement>) => void;
 }) {
   const iconName = name.slice(name.lastIndexOf("/") + 1);
   return (
     <button
-      type="button" aria-current={selected ? "true" : undefined} aria-expanded={isDir ? Boolean(expanded) : undefined}
+      type="button" aria-current={selected ? "true" : undefined} aria-selected={picked === undefined ? undefined : picked} aria-expanded={isDir ? Boolean(expanded) : undefined}
       onClick={onClick} onContextMenu={onContextMenu} title={title}
       style={{ paddingInlineStart: `${treeIndent(depth)}px` }}
-      className={cn("flex h-[22px] w-full items-center pe-3 text-start text-[13px] leading-[22px] hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus", selected ? "bg-raised text-ink" : "text-ink")}
+      className={cn("flex h-[22px] w-full items-center pe-3 text-start text-[13px] leading-[22px] hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus", selected || picked ? "bg-raised text-ink" : "text-ink")}
     >
       <span className="flex w-4 shrink-0 items-center justify-center" aria-hidden="true">
         {isDir && <ChevronRight size={14} className={cn("text-ink-secondary rtl:-scale-x-100", expanded && "rotate-90 rtl:-rotate-90")} />}
@@ -249,7 +249,10 @@ export function HerdrSideInspector({
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   const [worktreeBranch, setWorktreeBranch] = useState("");
   const [creatingWorktree, setCreatingWorktree] = useState(false);
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; relPath: string; entry?: HerdrFileEntry; change?: HerdrGitChange } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; relPath: string; entry?: HerdrFileEntry; change?: HerdrGitChange; paths?: string[] } | null>(null);
+  /** Files picked in the tree with Shift or Ctrl, in tree order; the right-click menu copies all of their paths. */
+  const [picked, setPicked] = useState<string[]>([]);
+  const pickAnchor = useRef<string | null>(null);
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -260,7 +263,7 @@ export function HerdrSideInspector({
     return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", onKey); };
   }, [ctxMenu]);
 
-  const openItemContextMenu = (e: ReactMouseEvent<HTMLElement>, relPath: string, extra?: { entry?: HerdrFileEntry; change?: HerdrGitChange }) => {
+  const openItemContextMenu = (e: ReactMouseEvent<HTMLElement>, relPath: string, extra?: { entry?: HerdrFileEntry; change?: HerdrGitChange; paths?: string[] }) => {
     e.preventDefault();
     e.stopPropagation();
     const maxW = typeof window !== "undefined" ? window.innerWidth - 224 : 1000;
@@ -343,11 +346,30 @@ export function HerdrSideInspector({
   const changesNeedle = changesFilter.trim().toLowerCase();
   const filteredChanges = changesNeedle ? gitStatus.changes.filter((c) => c.path.toLowerCase().includes(changesNeedle)) : gitStatus.changes;
 
+  const shownEntries = (dirPath: string) => (dirMap[dirPath] ?? []).filter((entry) => {
+    if (!showHidden && (entry.hidden || entry.name.startsWith("."))) return false;
+    return !needle || entry.name.toLowerCase().includes(needle) || entry.isDir;
+  });
+  const shownFiles = (dirPath: string): string[] => shownEntries(dirPath).flatMap((entry) =>
+    entry.isDir ? (expandedDirs.has(entry.path) ? shownFiles(entry.path) : []) : [entry.path]);
+  const pickFile = (e: ReactMouseEvent, path: string): boolean => {
+    if (e.shiftKey && pickAnchor.current) {
+      const files = shownFiles("");
+      const from = files.indexOf(pickAnchor.current), to = files.indexOf(path);
+      if (from >= 0 && to >= 0) { setPicked(files.slice(Math.min(from, to), Math.max(from, to) + 1)); return true; }
+    }
+    if (e.ctrlKey || e.metaKey) {
+      pickAnchor.current = path;
+      setPicked((prev) => prev.includes(path) ? prev.filter((p) => p !== path) : shownFiles("").filter((p) => p === path || prev.includes(p)));
+      return true;
+    }
+    pickAnchor.current = path;
+    setPicked([path]);
+    return false;
+  };
+
   const renderTreeNodes = (dirPath: string, depth: number) => {
-    const entries = (dirMap[dirPath] ?? []).filter((entry) => {
-      if (!showHidden && (entry.hidden || entry.name.startsWith("."))) return false;
-      return !needle || entry.name.toLowerCase().includes(needle) || entry.isDir;
-    });
+    const entries = shownEntries(dirPath);
 
     return entries.map((entry) => {
       const isExpanded = expandedDirs.has(entry.path);
@@ -357,13 +379,17 @@ export function HerdrSideInspector({
           <TreeRow
             depth={depth} isDir={entry.isDir} expanded={isExpanded} name={entry.name} tone={tone} dim={entry.ignored}
             mark={entry.gitStatus ? (entry.isDir ? "•" : entry.gitStatus) : undefined} strike={entry.gitStatus === "D"}
-            selected={!entry.isDir && activeFilePath === entry.path} title={entry.path}
+            selected={!entry.isDir && activeFilePath === entry.path} picked={entry.isDir ? undefined : picked.includes(entry.path)} title={entry.path}
             onClick={(e) => {
               if (e.ctrlKey || e.metaKey) e.preventDefault();
               if (entry.isDir) void toggleDirectory(entry);
-              else onOpenFile?.(entry);
+              else if (!pickFile(e, entry.path)) onOpenFile?.(entry);
             }}
-            onContextMenu={(e) => openItemContextMenu(e, entry.path, { entry })}
+            onContextMenu={(e) => {
+              const several = !entry.isDir && picked.length > 1 && picked.includes(entry.path);
+              if (!several && !entry.isDir) { pickAnchor.current = entry.path; setPicked([entry.path]); }
+              openItemContextMenu(e, entry.path, several ? { entry, paths: picked } : { entry });
+            }}
           />
           {entry.isDir && isExpanded && <TreeChildren depth={depth}>{renderTreeNodes(entry.path, depth + 1)}</TreeChildren>}
         </div>
@@ -555,7 +581,7 @@ export function HerdrSideInspector({
           role="menu" style={{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }} onMouseDown={(e) => e.stopPropagation()}
           className="fixed z-[95] min-w-[216px] rounded-xl border border-hairline bg-menu p-1.5 text-[13px] leading-[18px] text-ink shadow-lg"
         >
-          {((ctxMenu.entry && !ctxMenu.entry.isDir && onOpenFile) || (ctxMenu.change && onOpenDiff)) && (
+          {!ctxMenu.paths && ((ctxMenu.entry && !ctxMenu.entry.isDir && onOpenFile) || (ctxMenu.change && onOpenDiff)) && (
             <>
               <button
                 type="button" role="menuitem"
@@ -573,19 +599,19 @@ export function HerdrSideInspector({
               <div role="separator" className="my-1 border-t border-hairline/60" />
             </>
           )}
-          <button type="button" role="menuitem" onClick={() => { void copyText(ctxMenu.relPath); setCtxMenu(null); }} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
+          <button type="button" role="menuitem" onClick={() => { void copyText((ctxMenu.paths ?? [ctxMenu.relPath]).join("\n")); setCtxMenu(null); }} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
             <Copy size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-            <span>复制相对路径</span>
+            <span>{ctxMenu.paths ? `复制 ${ctxMenu.paths.length} 个相对路径` : "复制相对路径"}</span>
           </button>
           <button
             type="button" role="menuitem"
-            onClick={() => { void copyText(joinWorkspaceAbsolutePath(rootPath, ctxMenu.relPath, machineParam)); setCtxMenu(null); }}
+            onClick={() => { void copyText((ctxMenu.paths ?? [ctxMenu.relPath]).map((path) => joinWorkspaceAbsolutePath(rootPath, path, machineParam)).join("\n")); setCtxMenu(null); }}
             className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover"
           >
             <Copy size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-            <span>复制绝对路径</span>
+            <span>{ctxMenu.paths ? `复制 ${ctxMenu.paths.length} 个绝对路径` : "复制绝对路径"}</span>
           </button>
-          {canRevealOnHostClient() && (
+          {!ctxMenu.paths && canRevealOnHostClient() && (
             <>
               <div role="separator" className="my-1 border-t border-hairline/60" />
               <button type="button" role="menuitem" onClick={() => void handleRevealInExplorer(ctxMenu.relPath)} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">

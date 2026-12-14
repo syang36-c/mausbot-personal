@@ -44,6 +44,8 @@ export interface HerdrSplitStageProps {
   onToggleZoom: (paneId: string) => void;
   onRenamePane: (paneId: string, agentId: string | null, newTitle: string) => void;
   onClosePane: (paneId: string, agentId: string | null) => void;
+  /** Absent outside a space: there is no layout to take a pane out of. */
+  onMinimizePane?: (paneId: string) => void;
   /** Absent outside a space, where a pane's view mode is not kept. */
   onToggleViewMode?: (paneId: string, mode: "terminal" | "chat") => void;
   onCommitSplitRatio: (splitId: string, ratio: number) => void;
@@ -86,6 +88,7 @@ function LeafPaneView({
   onToggleZoom,
   onRename,
   onClose,
+  onMinimize,
   onToggleViewMode,
   onSendMessage,
   onSendKeys,
@@ -107,6 +110,7 @@ function LeafPaneView({
   onToggleZoom: (() => void) | undefined;
   onRename: (newTitle: string) => void;
   onClose: () => void;
+  onMinimize: (() => void) | undefined;
   onToggleViewMode: ((mode: "terminal" | "chat") => void) | undefined;
   onSendMessage: (text: string, options?: { force?: boolean; attachments?: File[] }) => Promise<void> | void;
   onSendKeys: (keys: string[]) => Promise<void> | void;
@@ -151,6 +155,7 @@ function LeafPaneView({
         onToggleZoom={onToggleZoom}
         onRename={onRename}
         onClosePane={onClose}
+        onMinimize={onMinimize}
       />
     );
   }
@@ -318,6 +323,7 @@ function SplitNodeRenderer(
         onToggleZoom={collectHerdrLeafPanes(props.tab.root).length > 1 ? () => props.onToggleZoom(node.id) : undefined}
         onRename={(newTitle) => props.onRenamePane(node.id, resolvedId, newTitle)}
         onClose={() => props.onClosePane(node.id, resolvedId)}
+        onMinimize={props.onMinimizePane && (node.terminalId || agent?.terminalId) ? () => props.onMinimizePane?.(node.id) : undefined}
         onToggleViewMode={props.onToggleViewMode ? (mode) => props.onToggleViewMode?.(node.id, mode) : undefined}
         onSendMessage={(text, opts) => (resolvedId ? props.onSendMessage(resolvedId, text, opts) : undefined)}
         onSendKeys={(keys) => (resolvedId ? props.onSendKeys(resolvedId, keys) : undefined)}

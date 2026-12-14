@@ -69,7 +69,10 @@ export function compactSidebarRowTitle(
   folder: string | null,
 ): string {
   const base = cleanExternalAgentTitle(agent);
-  if (/^\S+ \((?:[\w.-]+\/)?t[0-9a-z]+\)$/.test(base) || (folder && base.toLowerCase() === folder.toLowerCase())) {
+  const placeholder = /^(\S+) \((?:[\w.-]+\/)?(t\d[0-9a-z]*)\)$/.exec(base);
+  const isPlaceholder = placeholder !== null
+    && (placeholder[1]!.toLowerCase() === agent.program?.toLowerCase() || agent.terminalId?.split("/").at(-1) === placeholder[2]);
+  if (isPlaceholder || (folder && base.toLowerCase() === folder.toLowerCase())) {
     return humanizeExternalProgram(agent.program);
   }
   if (!folder) return base;
@@ -258,21 +261,16 @@ export function isInWorkspaceSpace(agent: ExternalAgentRecord, spaces: readonly 
   return agent.source === "herdr" && Boolean(resolveSpaceForAgent(agent, spaces));
 }
 
-/** The Agents list: an agent working or waiting on the person, and one idle; a plain shell is a terminal, not an agent. */
-export function groupWorkspaceAgentsByStatus(
-  agents: readonly ExternalAgentRecord[],
-): { working: ExternalAgentRecord[]; idle: ExternalAgentRecord[] } {
-  const working: ExternalAgentRecord[] = [];
-  const idle: ExternalAgentRecord[] = [];
+/** The Agents list by what each agent needs: the person's answer, a look at its failure, time, or nothing; a plain shell is
+ * a terminal, not an agent. */
+export function groupWorkspaceAgentsByStatus(agents: readonly ExternalAgentRecord[]) {
+  const groups = { blocked: [] as ExternalAgentRecord[], error: [] as ExternalAgentRecord[], working: [] as ExternalAgentRecord[], idle: [] as ExternalAgentRecord[] };
   for (const agent of agents) {
     if (agent.attention === "finished" || agent.program === "shell") continue;
-    if (agent.attention === "working" || agent.attention === "blocked") {
-      working.push(agent);
-    } else {
-      idle.push(agent);
-    }
+    const attention = agent.attention;
+    groups[attention === "blocked" || attention === "error" || attention === "working" ? attention : "idle"].push(agent);
   }
-  return { working, idle };
+  return groups;
 }
 
 export interface AggregatedWorkspaceStatus {

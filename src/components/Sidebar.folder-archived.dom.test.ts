@@ -3,7 +3,6 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState, reducer, type Bot } from "@/state/store";
-import { forgetSidebarShowAllForTests } from "@/lib/sidebar-preferences";
 
 vi.mock("./DesktopCapabilities", () => ({ useDesktopCapabilities: () => ({}) }));
 vi.mock("@/lib/interface-mode", async (original) => ({ ...await original<typeof import("@/lib/interface-mode")>(), useAdvancedMode: () => true }));
@@ -36,7 +35,6 @@ const unmount = async () => {
 
 beforeEach(() => {
   localStorage.clear();
-  forgetSidebarShowAllForTests();
 });
 afterEach(() => { document.body.innerHTML = ""; });
 
@@ -54,7 +52,6 @@ describe("collapsed folder unread badge with archived threads", () => {
     expect(folderLabel.querySelector('[aria-label="Unread threads"]')).toBeNull();
     await unmount();
     localStorage.clear();
-    forgetSidebarShowAllForTests(); // the opened Other threads row is remembered per bot
 
     await mount(makeBot([
       { threadId: "open-main", title: "Main chat", createdAt: 10, unread: false },

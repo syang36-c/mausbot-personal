@@ -3,7 +3,6 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetSidebarShowAllForTests } from "@/lib/sidebar-preferences";
 import { initialState, StoreProvider, type Bot, type Group } from "@/state/store";
 import { BotThreadList, botRowProps } from "./Sidebar";
 import { GroupThreadList } from "./SidebarGroupThreadList";
@@ -51,7 +50,6 @@ const openedMarkup = async (candidate: Bot) => {
 describe("sidebar bot threads", () => {
   beforeEach(() => {
     localStorage.clear();
-    forgetSidebarShowAllForTests();
   });
 
   it("shows named threads flush with the bot row, with separate presence and no trailing New thread row", () => {

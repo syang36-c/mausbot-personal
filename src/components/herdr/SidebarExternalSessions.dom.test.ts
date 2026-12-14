@@ -1,0 +1,80 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ExternalAgentRecord } from "../../../shared/external-agents";
+import { setLocale } from "@/lib/i18n";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const fixture = vi.hoisted(() => ({ api: vi.fn() }));
+vi.mock("@/state/api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/state/api")>(), api: fixture.api,
+}));
+vi.mock("@/state/store-select", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/state/store-select")>(),
+  useStoreDispatch: () => vi.fn(),
+  useStoreSelector: (select: (state: unknown) => unknown) => select({ activeView: "chat" }),
+}));
+import { SidebarExternalSessions } from "./SidebarExternalSessions";
+
+const terminal = (title: string): ExternalAgentRecord => ({
+  id: "herdr:wsl:t1", source: "herdr", machine: "wsl", program: "claude", title, terminalId: "wsl/t1",
+  cwd: "/home/u/project/StoraGent", attention: "idle", updatedAt: "2026-12-11T10:00:00Z", canSend: true, canKeys: true, canInterrupt: true,
+});
+
+let root: Root;
+let host: HTMLDivElement;
+beforeEach(() => {
+  setLocale("zh");
+  fixture.api.mockReset();
+  fixture.api.mockImplementation(async (path: string) => {
+    if (path === "/api/external-agents") return { agents: [], herdrConnected: true };
+    if (path === "/api/external-agents/spaces") return { spaces: [], versions: {} };
+    if (path === "/api/external-agents/machines") return { machines: [] };
+    return null;
+  });
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.innerHTML = "";
+});
+
+const labelCalls = () => fixture.api.mock.calls.filter(([path]) => String(path).endsWith("/label"));
+async function openRename(shown: string) {
+  await act(async () => { host.querySelector<HTMLElement>(`[aria-label="${shown} · 更多"]`)!.click(); });
+  const rename = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent === "重命名")!;
+  await act(async () => { rename.click(); });
+  return host.querySelector<HTMLInputElement>("input")!;
+}
+
+describe("renaming a project's terminal", () => {
+  it.each([
+    ["排查同步 · StoraGent", "排查同步"],
+    ["StoraGent", "Claude Code"],
+  ])("starts from the full title %s and saves nothing when left unchanged", async (title, shown) => {
+    await act(async () => {
+      root.render(createElement(SidebarExternalSessions, { density: "comfortable", query: "", mode: "sessions", agentsOverride: [terminal(title)] }));
+    });
+    const input = await openRename(shown);
+    expect(input.value).toBe(title);
+    await act(async () => { input.blur(); });
+    expect(labelCalls()).toEqual([]);
+  });
+
+  it("saves the name the person typed", async () => {
+    await act(async () => {
+      root.render(createElement(SidebarExternalSessions, { density: "comfortable", query: "", mode: "sessions", agentsOverride: [terminal("排查同步 · StoraGent")] }));
+    });
+    const input = await openRename("排查同步");
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setValue.call(input, "新名字");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { input.form!.requestSubmit(); });
+    expect(labelCalls().map(([, init]) => JSON.parse((init as { body: string }).body))).toEqual([{ title: "新名字" }]);
+  });
+});

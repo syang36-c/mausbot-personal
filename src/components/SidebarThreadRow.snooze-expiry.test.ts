@@ -3,10 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({ values: [] as unknown[], index: 0, effects: [] as EffectCallback[], expanded: false }));
-// A static render cannot click Other threads, so the cases flip the per-bot open state themselves.
-vi.mock("@/lib/sidebar-preferences", async (original) => ({ ...await original<typeof import("@/lib/sidebar-preferences")>(),
-  useSidebarShowAllThreads: () => [fixture.expanded, vi.fn()],
-}));
 vi.mock("react", async (original) => ({ ...await original<typeof import("react")>(),
   useState: (initial: unknown) => {
     const index = fixture.index++;
@@ -114,7 +110,7 @@ describe("snooze expiry wake-up", () => {
     };
     const render = () => {
       fixture.index = 0; fixture.effects = [];
-      return renderToStaticMarkup(createElement(BotThreadList, { ...botRowProps(initialState, vi.fn(), bot, { density: "comfortable", query: "", onMenu: vi.fn() }), selected: true }));
+      return renderToStaticMarkup(createElement(BotThreadList, { ...botRowProps(initialState, vi.fn(), bot, { density: "comfortable", query: "", onMenu: vi.fn() }), selected: true, others: [fixture.expanded, vi.fn()] }));
     };
     // A snoozed thread sits behind Other threads, and the open list marks it Snoozed until the deadline passes.
     const hidden = render();

@@ -4,7 +4,6 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot } from "@/state/store";
-import { forgetSidebarShowAllForTests } from "@/lib/sidebar-preferences";
 import type { SidebarThreadRow } from "./SidebarThreadRow";
 
 const rows = vi.hoisted(() => new Map<string, ComponentProps<typeof SidebarThreadRow>>());
@@ -49,7 +48,6 @@ const dialogs = () => document.querySelectorAll('[role="alertdialog"], [role="di
 
 beforeEach(() => {
   localStorage.clear();
-  forgetSidebarShowAllForTests();
   rows.clear();
   dispatch.mockReset();
   host = document.createElement("div");

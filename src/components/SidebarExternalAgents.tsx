@@ -159,6 +159,7 @@ export function SidebarExternalAgents({
     () => groupWorkspaceAgentsByStatus(openWorkspaceAgents),
     [openWorkspaceAgents],
   );
+  const listedAgentCount = Object.values(statusBuckets).reduce((n, group) => n + group.length, 0);
 
   const filteredSpaces = useMemo(() => {
     if (!q) return spaces;
@@ -697,37 +698,39 @@ export function SidebarExternalAgents({
           </button>
         </div>
 
-        {statusBuckets.working.length === 0 && statusBuckets.idle.length === 0 && (
+        {listedAgentCount === 0 && (
           <div className="px-3 py-2 text-[12px] text-ink-tertiary">
             {t("externalAgents.emptyTitle")}
           </div>
         )}
 
-        {(statusBuckets.working.length > 0 || statusBuckets.idle.length > 0) && (
+        {listedAgentCount > 0 && (
           <div
             data-workspace-agents-scroll=""
             className="flex max-h-[248px] flex-col gap-0.5 overflow-y-auto pe-0.5 [scrollbar-width:thin]"
           >
-            {statusBuckets.working.length > 0 && (
-              <div className="flex flex-col gap-0.5">
+            {([
+              ["blocked", t("externalAgents.status.blocked"), "bg-warning"],
+              ["error", t("externalAgents.status.error"), "bg-danger"],
+              ["working", t("externalAgents.statusGroup.working"), "bg-success"],
+            ] as const).map(([group, label, dot]) => statusBuckets[group].length > 0 && (
+              <div key={group} data-agent-status-group={group} className="flex flex-col gap-0.5">
                 <div className="flex h-6 items-center justify-between px-2.5 text-[12px] font-medium text-ink-secondary">
                   <span className="flex items-center gap-1.5">
-                    <span className="size-1.5 rounded-full bg-success animate-pulse motion-reduce:animate-none" aria-hidden="true" />
-                    <span>{t("externalAgents.statusGroup.working")}</span>
+                    <span className={cn("size-1.5 rounded-full", dot)} aria-hidden="true" />
+                    <span>{label}</span>
                   </span>
-                  <span className="text-[12px] text-ink-tertiary tabular-nums">{statusBuckets.working.length}</span>
+                  <span className="text-[12px] text-ink-tertiary tabular-nums">{statusBuckets[group].length}</span>
                 </div>
-                {statusBuckets.working.map(renderAgentRow)}
+                {statusBuckets[group].map(renderAgentRow)}
               </div>
-            )}
+            ))}
 
             {statusBuckets.idle.length > 0 && (() => {
-              const idleHasAttention = statusBuckets.idle.some(
-                (a) => Boolean(a.unreadDone) || a.attention === "done" || a.attention === "blocked",
-              );
+              const idleHasAttention = statusBuckets.idle.some((a) => Boolean(a.unreadDone) || a.attention === "done");
               const isCollapsed = idleCollapsed && !idleHasAttention;
               return (
-                <div className="mt-0.5 flex flex-col gap-0.5">
+                <div data-agent-status-group="idle" className="mt-0.5 flex flex-col gap-0.5">
                   <button
                     type="button"
                     onClick={() => setIdleCollapsed((v) => !v)}
