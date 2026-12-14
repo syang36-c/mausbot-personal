@@ -331,7 +331,8 @@ export function createExternalAgentsRoutes(
         if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid fs/resolve request." });
         const { threadId, ...request } = parsed.data;
         const engine = threadId ? await options.threadMachine?.(threadId) : null;
-        return json(res, 200, await host.resolveFile(engine ? { ...request, machine: request.machine ?? engine.machine, ...(request.cwd === undefined && engine.cwd !== undefined ? { cwd: engine.cwd } : {}) } : request));
+        const onEngine = engine && (request.machine ?? engine.machine) === engine.machine;
+        return json(res, 200, await host.resolveFile(onEngine ? { ...request, machine: engine.machine, ...(request.cwd === undefined && engine.cwd !== undefined ? { cwd: engine.cwd } : {}) } : request));
       }
       if (path === "/api/external-agents/fs/tree" && method === "GET") {
         if (!host.listDirectory) return json(res, 501, { error: "File explorer unavailable." });

@@ -584,7 +584,7 @@ const MessagesList = memo(function MessagesList({
 }) {
   const { botId, threadId, botName, botColor, bots, hasMore, focus, showToolCalls, locale, dispatch, canReact, simple = false } = useChatRows(), busy = use(ChatBusyContext);
   const messages = useLiveTranscriptLayout(threadId, saved, transcript), forked = useForkedMessages("bot", botId, threadId), subagentsFor = useSubagentsFor(transcript);
-  const kbFiles = useKbStewardFiles(botId, threadId);
+  const chatFiles = useChatFileContext(botId, threadId);
   // A finished turn keeps the bot's progress lines and folds only its tool steps under "Worked for", in both modes.
   const items = useMemo(() => groupTranscript(messages), [messages, locale]), earlier = useMemo(() => earlierAnswers(messages), [messages]);
   const drawnFrom = useMemo(() => drawFrom ? Math.max(0, itemIndexOf(items, drawFrom)) : 0, [items, drawFrom]);
@@ -716,11 +716,11 @@ const MessagesList = memo(function MessagesList({
       })}
     </PlanRetryContext></PeerMessagesContext>
   );
-  return <WorkspaceFileContext value={kbFiles}>{rows}</WorkspaceFileContext>;
+  return <WorkspaceFileContext value={chatFiles}>{rows}</WorkspaceFileContext>;
 });
 
-/** The knowledge-base steward names its pages from the base's root, not from its task's folder, so a file named in its chat is looked up there. */
-function useKbStewardFiles(botId: string, threadId: string): WorkspaceFileContextValue {
+/** Files a chat names are looked up for its thread; the knowledge-base steward names its pages from the base's root. */
+function useChatFileContext(botId: string, threadId: string): WorkspaceFileContextValue {
   const [root, setRoot] = useState<string | null>(null);
   useEffect(() => {
     let live = true;

@@ -99,7 +99,7 @@ describe("external-agents routes", () => {
     await post({ rawRef: "~/p/a.md", threadId: "t1", cwd: "C:\\kb" });
     expect(host.resolveFile).toHaveBeenLastCalledWith({ rawRef: "~/p/a.md", machine: "wsl", cwd: "C:\\kb" });
     await post({ rawRef: "~/p/a.md", threadId: "t1", machine: "win32" });
-    expect(host.resolveFile).toHaveBeenLastCalledWith({ rawRef: "~/p/a.md", machine: "win32", cwd: "/home/u/bot" });
+    expect(host.resolveFile).toHaveBeenLastCalledWith({ rawRef: "~/p/a.md", machine: "win32" });
     await post({ rawRef: "~/p/a.md", threadId: "t2" });
     expect(host.resolveFile).toHaveBeenLastCalledWith({ rawRef: "~/p/a.md" });
     expect((await post({ rawRef: "~/p/a.md", threadId: "x".repeat(201) })).status).toBe(400);
