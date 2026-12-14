@@ -160,14 +160,13 @@ const PAIR_FORM = "Boolean(document.querySelector('form input') && /pairing code
     const sessions = (await fx.onCloud("GET", "/api/auth/sessions")).body.sessions as Array<{ id: string; label: string }>;
     const cookie = (await world.cloudCookies()).length;
     expect(cookie).toBeGreaterThan(0);
-    for (const session of sessions.filter((entry) => !entry.label.startsWith("OpenMausBot app (Cloud)"))) await fx.onCloud("DELETE", `/api/auth/sessions/${session.id}`);
-    expect(await page("fetch('/api/auth/session').then((response) => response.status)")).toBe(401);
     let formSeen = false;
     const watching = (async () => {
       const stop = Date.now() + 20_000;
       while (Date.now() < stop && !formSeen) { formSeen = await page<boolean>(PAIR_FORM).catch(() => false); await new Promise((resolve) => setTimeout(resolve, 40)); }
     })();
-    world.window.webContents.reload();
+    for (const session of sessions.filter((entry) => !entry.label.startsWith("OpenMausBot app (Cloud)"))) await fx.onCloud("DELETE", `/api/auth/sessions/${session.id}`);
+    expect(await page("fetch('/api/auth/session').then((response) => response.status)")).toBe(401);
     await until(() => page<string>("fetch('/api/auth/session').then((response) => response.json()).then((session) => session.kind)"), (kind) => kind === "session", 30_000, "a new session");
     await onCloudPage();
     formSeen = formSeen || await page<boolean>(PAIR_FORM);
@@ -289,11 +288,10 @@ const PAIR_FORM = "Boolean(document.querySelector('form input') && /pairing code
   it("a lapsed cookie on the team's page signs in again through the team route, and the team's Cloud being unreachable shows the screen named Acme while My Cloud keeps working", async () => {
     await onTeamPage();
     const sessions = (await fx.onCloud("GET", "/api/auth/sessions")).body.sessions as Array<{ id: string; label: string }>;
+    const pairings = world.admin.teamPairings.length;
     // The window's sessions (the page labels them itself); the fixture's own owner sessions stay.
     for (const session of sessions.filter((entry) => !entry.label.startsWith("OpenMausBot app (Cloud)"))) await fx.onCloud("DELETE", `/api/auth/sessions/${session.id}`);
     expect(await page("fetch('/api/auth/session').then((response) => response.status)")).toBe(401);
-    const pairings = world.admin.teamPairings.length;
-    world.window.webContents.reload();
     await until(() => page<string>("fetch('/api/auth/session').then((response) => response.json()).then((session) => session.kind)"), (kind) => kind === "session", 30_000, "a new team session");
     await onTeamPage();
     expect(world.admin.teamPairings.slice(pairings)).toEqual(["team-acme"]);

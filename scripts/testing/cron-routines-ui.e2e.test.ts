@@ -46,10 +46,13 @@ afterAll(() => waitForExit(child, { signal: "SIGINT", graceMs: 30_000 }));
     return field.getBoundingClientRect().height > 0;
   })()`);
 
+  // agent-browser 0.45 refuses a click whose point lies under a pseudo-element, and a row's title stretches its ::after over the row.
+  const openRow = async (name: string) => expect(await evaluate(`(() => { const button = [...document.querySelectorAll('li[data-automation] button')].find(button => button.textContent === ${JSON.stringify(name)}); button?.click(); return Boolean(button); })()`), name).toBe(true);
+
   const startupBox = `document.querySelector('input[aria-label="Also run when MausBot starts"]')`;
 
   const title = 'input[placeholder="What should happen?"]';
-  const newButton = "[...document.querySelectorAll('main header button')].find(button => button.textContent === 'New')";
+  const newButton = "[...document.querySelectorAll('main button')].find(button => button.textContent === 'New')";
   await click("Automations");
   await expect.poll(() => evaluate(`Boolean(${newButton})`)).toBe(true);
   await evaluate(`${newButton}.click()`);
@@ -92,7 +95,7 @@ afterAll(() => waitForExit(child, { signal: "SIGINT", graceMs: 30_000 }));
   await expect.poll(routines).toHaveLength(1);
   const monthly = (await routines())[0];
   expect(monthly).toMatchObject({ name: "Monthly close", overlap: "queue", runOnStartup: true, prompt: "Summarize this fixture only.", schedule: { type: "cron", expression: "0 9 L * *", timeZone: "UTC" } });
-  await click("Monthly close");
+  await openRow("Monthly close");
   await click("Edit");
   expect(await evaluate("document.querySelector('select[aria-label=Repeat]').value")).toBe("monthly");
   expect(await evaluate('document.querySelector(\'select[aria-label="If the previous run is still working"]\').value')).toBe("queue");
@@ -113,7 +116,7 @@ afterAll(() => waitForExit(child, { signal: "SIGINT", graceMs: 30_000 }));
   expect(response.status).toBe(201);
   const custom = (await response.json()).routine;
   await expect.poll(() => evaluate(`document.querySelector('li[data-automation="${custom.id}"]')?.dataset.automationStatus`)).toBe("paused");
-  await click("Business-hours report");
+  await openRow("Business-hours report");
   await click("Edit");
   expect(await evaluate("document.querySelector('select[aria-label=Repeat]').value")).toBe("cron");
   expect(await evaluate('document.querySelector(\'input[list="routine-time-zones"]\').value')).toBe("America/New_York");

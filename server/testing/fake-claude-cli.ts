@@ -112,6 +112,7 @@
 // total_cost_usd and modelUsage are running totals (0.01 per result), as the real CLI reports them.
 import { splitChangedNote, splitLaunchNote } from "./launch-note.ts";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createServer as createAskServer } from "node:net";
 import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -392,7 +393,11 @@ const askPermission = async ({ tool, ...ask }: { tool_name?: string; tool?: stri
 /** The test's ask socket (FAKE_CLAUDE_DUMP's askSocket): a long-lived process only, opened as it starts. */
 const askSocket: string | null = (() => {
   if (!process.env.FAKE_CLAUDE_DUMP || argv.includes("--fork-session") || argv.includes("--no-session-persistence")) return null;
-  const path = process.platform === "win32" ? `\\\\.\\pipe\\fake-claude-ask-${process.pid}` : `/tmp/fake-claude-ask-${process.pid}.sock`; // short: a socket path has a length limit
+  // A bwrap bot box (Linux) gives the spawn a private /tmp and PID namespace; the dump's folder is the one the test sees.
+  // Elsewhere /tmp keeps the path under the socket length limit (104 bytes on macOS).
+  const path = process.platform === "win32" ? `\\\\.\\pipe\\fake-claude-ask-${process.pid}`
+    : process.platform === "linux" ? join(dirname(process.env.FAKE_CLAUDE_DUMP), `ask-${randomUUID().slice(0, 8)}.sock`)
+    : `/tmp/fake-claude-ask-${process.pid}.sock`;
   try { rmSync(path, { force: true }); } catch {}
   const server = createAskServer((socket) => {
     let buffer = "";

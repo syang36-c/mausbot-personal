@@ -3,8 +3,8 @@
 // its own, and, once My Cloud is home, this computer really lent to My Cloud all along. Every path a person can take is walked
 // through the real pages: ＋ and its naming step (Back, Close, Escape, an empty or taken name), switching in every order (a
 // turn under way, two quick clicks), a workspace's menu (Rename, Colour, Remove asked first, the open one, the last one), an
-// app restart, the rail past eight, the cloud badge in both looks, and a person with no Cloud, whose rail appears with a second
-// place. Each picture is the window as the person sees it: the rail's own page over or beside the page the window shows.
+// app restart, the rail past eight, the cloud badge in both looks, and a person with no Cloud, whose rail holds This computer's
+// one circle, then a second place. Each picture is the window as the person sees it: the rail's own page over or beside the page the window shows.
 // Pictures go to OMB_ONE_WORKSPACE_SHOTS, else the fixture's folder.
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -417,7 +417,7 @@ function harness(get: () => { world: HomeWorld; shots: string }) {
   }, hostTimeout(180_000));
 });
 
-(enabled ? describe : describe.skip)("a person with no Cloud: a new workspace from the Server menu, and the rail once there are two places", () => {
+(enabled ? describe : describe.skip)("a person with no Cloud: This computer alone on the rail, and a new workspace from the Server menu beside it", () => {
   let fx: CloudSendFixture;
   let world: HomeWorld;
   let shots = "";
@@ -439,13 +439,12 @@ function harness(get: () => { world: HomeWorld; shots: string }) {
   }, hostTimeout(300_000));
   afterAll(async () => { await world?.close(); await fx?.close(); }, hostTimeout(60_000));
 
-  it("one place, no rail; the Server menu's New workspace asks a name on this computer's page, Escape leaves, Create makes it and the rail appears", async () => {
+  it("one place, its one circle on the rail; the Server menu's New workspace asks a name on this computer's page, Escape leaves, Create makes it and Work joins the rail", async () => {
     await world.home.show();
     await until(async () => onLocal() && (await bots()).includes("Atlas"), Boolean, 60_000, "This computer's page");
-    expect(world.railList()).toEqual([]);
+    expect(world.railList().map((place) => place.id), "This computer alone: its one circle, for ＋ and the rail's foot").toEqual(["local"]);
     await world.rail!.loadURL(`${world.localOrigin}/rail`);
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
-    expect(await tiles()).toEqual([]);
+    await until(() => tiles(), (seen) => seen.map((tile) => [tile.id, tile.current]).join() === "local,true", 30_000, "This computer's one circle on the rail");
     world.window.webContents.send("workspaces:new-local");
     await until(() => page("Boolean(document.querySelector('[data-place-add=\"local\"]'))"), Boolean, 15_000, "the naming step on this computer's page");
     await picture("L1-server-menu-name-step");
@@ -459,10 +458,10 @@ function harness(get: () => { world: HomeWorld; shots: string }) {
     expect(world.running()).toBe(profileDir(fx.desktopDataDir, "work"));
     expect(await bots()).not.toContain("Atlas");
     await until(() => page<string | null>("document.querySelector('[data-home-line]')?.textContent ?? null"), (text) => Boolean(text?.startsWith("Work starts fresh")), 30_000, "Work's line");
-    await picture("L2-rail-appears");
+    await picture("L2-work-joins-the-rail");
   }, hostTimeout(240_000));
 
-  it("This computer and Work both ways, each as it was; removing the open one goes back to This computer and the rail goes with it", async () => {
+  it("This computer and Work both ways, each as it was; removing the open one goes back to This computer, alone on the rail again", async () => {
     await click('[data-rail-place="local"]');
     await until(async () => (await bots()).includes("Atlas") && world.running() === fx.desktopDataDir, Boolean, 90_000, "This computer again");
     expect((await tiles()).find((tile) => tile.current)?.id).toBe("local");
@@ -472,8 +471,8 @@ function harness(get: () => { world: HomeWorld; shots: string }) {
     await click("[data-rail-remove-ask]");
     await click("[data-rail-remove-confirm]");
     await until(async () => onLocal() && world.running() === fx.desktopDataDir && (await bots()).includes("Atlas"), Boolean, 90_000, "This computer after the removal");
-    await until(() => tiles(), (seen) => seen.length === 0, 30_000, "one place again: no rail");
-    expect(world.railList()).toEqual([]);
+    await until(() => tiles(), (seen) => seen.map((tile) => [tile.id, tile.current]).join() === "local,true", 30_000, "one place again: This computer's one circle");
+    expect(world.railList().map((place) => place.id)).toEqual(["local"]);
     await picture("L3-back-to-one-place");
   }, hostTimeout(240_000));
 });

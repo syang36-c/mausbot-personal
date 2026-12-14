@@ -27,11 +27,13 @@ import { createCleanWorkspace } from "../../electron/clean-workspace.mjs";
 import { createLocalProfiles, createProfileRegistry } from "../../electron/local-profiles.mjs";
 import { parsePairingGrant, withCloudHome } from "../../electron/cloud-home.mjs";
 import { installCloudRail, railPlaces } from "../../electron/cloud-rail.mjs";
+import { readLook } from "../../electron/chrome-rail.mjs";
 import { createComputerSharing } from "../../electron/computer-sharing.mjs";
 import { createLendingTarget } from "../../electron/lending-target.mjs";
 import { createCloudPowerGate } from "../../electron/cloud-power.mjs";
 import environments from "../../electron/environments.cjs";
 import { createHomePlaces } from "../../electron/home-places.mjs";
+import { pageOf } from "../../electron/place-page.mjs";
 import { openStartPlace } from "../../electron/start-place.mjs";
 import { createHomeWindow, installHomeWindowIpc, HOME_SCREEN_PATH } from "../../electron/home-window.mjs";
 import { createStartupScreen } from "../../electron/startup-screen.mjs";
@@ -137,8 +139,8 @@ export class TabWindow extends EventEmitter {
     });
   }
 
-  static async open(cdp: Cdp, init?: string): Promise<TabWindow> {
-    const { targetId } = await cdp.request("Target.createTarget", { url: "about:blank" });
+  static async open(cdp: Cdp, init?: string, { newWindow = false } = {}): Promise<TabWindow> {
+    const { targetId } = await cdp.request("Target.createTarget", { url: "about:blank", newWindow });
     const { sessionId } = await cdp.request("Target.attachToTarget", { targetId, flatten: true });
     for (const domain of ["Page.enable", "Runtime.enable", "Network.enable"]) await cdp.request(domain, {}, sessionId);
     if (init) await cdp.request("Page.addScriptToEvaluateOnNewDocument", { source: init }, sessionId);
@@ -333,7 +335,7 @@ export async function launchHomeWorld(fx: CloudSendFixture, { chrome, versionEve
   const cleanup: Array<() => Promise<unknown> | unknown> = [];
   let windowRef: TabWindow | null = null, homeRef: ReturnType<typeof createHomeWindow> | null = null, responded: ((details: any) => void) | null = null;
   let railRef: TabWindow | null = null, railHandlers: ReturnType<typeof installCloudRail> | null = null;
-  let railCovers = false;
+  let railCovers = false, railLook: ReturnType<typeof readLook> = null;
   const size = { width: 1280, height: 800 };
 
   // My Cloud's edge: the renderer from source, and its API on the real Cloud-mode server with the edge's own headers.
@@ -441,6 +443,10 @@ export async function launchHomeWorld(fx: CloudSendFixture, { chrome, versionEve
     "rail:expand": async (_event, covering) => {
       railCovers = covering === true;
       if (railRef) await cdp.request("Emulation.setDeviceMetricsOverride", { width: railCovers ? size.width : 36, height: size.height, deviceScaleFactor: 2, mobile: false }, railRef.sessionId);
+    },
+    "rail:look": (event, value) => {
+      const next = event.sender === windowRef!.webContents ? readLook(value) : null;
+      if (next) { railLook = next; railRef?.webContents.send("rail:look", next); }
     },
     "rail:draws-frame": () => null,
     // This harness keeps the rail at the window's edge (36px above): it lays no tabs in the page's top bar.
@@ -624,7 +630,7 @@ export async function launchHomeWorld(fx: CloudSendFixture, { chrome, versionEve
     homeWindow: home, rendererOrigin: () => localOrigin, activeRemote: () => null, environmentsState: { environments: [], activeId: "local" },
     showHome: () => homeRef!.show(), workspaceMenuAction: (action: () => unknown) => action(), switchEnvironment: () => {}, LOCAL_ID: "local",
     mainWindow: win, desktopTray: null, startupScreen: null, BrowserWindow: { getAllWindows: () => [win] }, activateExistingWindow: () => true,
-    chatLinkFrom, packageUrlFromDeepLink, pendingChatLink: null, pendingPackageInstallUrl: null, URL,
+    chatLinkFrom, packageUrlFromDeepLink, pageOf, pendingChatLink: null, pendingPackageInstallUrl: null, URL,
   });
   vm.runInContext(`${MAIN.slice(start, end)}; this.queueChatLink = queueChatLink; this.deliverChatLink = deliverChatLink;`, linkContext);
   win.webContents.on("did-stop-loading", () => linkContext.deliverChatLink(win));
@@ -651,7 +657,10 @@ export async function launchHomeWorld(fx: CloudSendFixture, { chrome, versionEve
   };
   let lending: ReturnType<typeof createComputerSharing> | null = null;
   if (profiles) {
-    railRef = await TabWindow.open(cdp, preloadStandIn(ipcBase, localOrigin, "rail"));
+    // The rail's view and the window's page are both on screen, so each is a Chrome window of its own: Chrome runs no
+    // rendering steps for a background tab, and so fires none of its media-query changes (Chrome for Testing, headless=new).
+    railRef = await TabWindow.open(cdp, preloadStandIn(ipcBase, localOrigin, "rail"), { newWindow: true });
+    railRef.webContents.on("did-finish-load", () => { if (railLook) railRef!.webContents.send("rail:look", railLook); });
     await cdp.request("Emulation.setDeviceMetricsOverride", { width: 36, height: 800, deviceScaleFactor: 2, mobile: false }, railRef.sessionId);
     await cdp.request("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } }, railRef.sessionId);
     railHandlers = installCloudRail({

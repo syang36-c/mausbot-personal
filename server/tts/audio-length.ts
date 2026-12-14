@@ -13,7 +13,7 @@ const SAMPLE_RATES: Readonly<Record<number, readonly number[]>> = { 0: [11025, 1
 
 /** Seconds of MPEG Layer III audio, frame by frame after any ID3v2 tag, leaving out a Xing or Info header frame as
  * decoders do; undefined when the bytes do not start with such audio.
- * shortcut: the encoder's delay and padding (tens of milliseconds) are counted, which ffprobe trims by the LAME tag;
+ * shortcut: the encoder's delay and padding (tens of milliseconds) are counted, which ffprobe may trim by the LAME tag;
  * read that tag if a caller ever needs the length without ffprobe to better than a frame or two. */
 export function mp3Seconds(bytes: Uint8Array): number | undefined {
   let at = bytes.length >= 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33
