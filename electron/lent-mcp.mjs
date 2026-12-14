@@ -245,7 +245,7 @@ function httpClient(server, { fetch: fetchImpl }) {
   };
   return {
     request: (method, params, signal, ms) => send({ jsonrpc: "2.0", id: ++sequence, method, params }, signal, ms),
-    notify(method) { void send({ jsonrpc: "2.0", method }, new AbortController().signal, 10_000).catch(() => {}); },
+    notify(method) { return send({ jsonrpc: "2.0", method }, new AbortController().signal, 10_000).catch(() => {}); },
     started(version) { protocol = typeof version === "string" ? version : PROTOCOL; },
     close() { session = null; return Promise.resolve(); },
   };
@@ -271,7 +271,7 @@ export function createLentMcp({ environment = async () => ({ ...inheritedEnviron
     running.set(server.name, live);
     live.started = client.request("initialize", { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "openmausbot-lent", version: "1" } }, signal, START_MS).then(result => {
       client.started?.(result?.protocolVersion);
-      client.notify("notifications/initialized");
+      return client.notify("notifications/initialized");
     });
     live.started.catch(() => {});
     return live;
