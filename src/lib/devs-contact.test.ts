@@ -3,7 +3,7 @@ import { asksDevsEmail, mayAskDevsEmail, type DevsContactFacts } from "./devs-co
 import type { SessionState } from "./session";
 
 const owner = (email?: string): SessionState => ({ kind: "session", id: "s", label: "Mac", scopes: ["admin"], expiresAt: 0, ...(email ? { email } : {}) });
-const facts = (over: Partial<DevsContactFacts>): DevsContactFacts => ({ session: { kind: "loopback" }, profileEmail: "", team: false, ...over });
+const facts = (over: Partial<DevsContactFacts>): DevsContactFacts => ({ session: { kind: "loopback" }, profileEmail: "", team: false, reports: true, ...over });
 
 describe("asksDevsEmail", () => {
   it("asks the desktop owner who has no profile email, or an unusable one", () => {
@@ -27,8 +27,13 @@ describe("asksDevsEmail", () => {
   });
 
   it("lets the store alone rule out asking, before any session is read", () => {
-    expect(mayAskDevsEmail({ profileEmail: "", team: false })).toBe(true);
-    expect(mayAskDevsEmail({ profileEmail: "ada@example.com", team: false })).toBe(false);
-    expect(mayAskDevsEmail({ profileEmail: "", team: true })).toBe(false);
+    expect(mayAskDevsEmail({ profileEmail: "", team: false, reports: true })).toBe(true);
+    expect(mayAskDevsEmail({ profileEmail: "ada@example.com", team: false, reports: true })).toBe(false);
+    expect(mayAskDevsEmail({ profileEmail: "", team: true, reports: true })).toBe(false);
+  });
+
+  it("never asks where no bug report can be sent", () => {
+    expect(mayAskDevsEmail({ profileEmail: "", team: false, reports: false })).toBe(false);
+    expect(asksDevsEmail(facts({ reports: false }))).toBe(false);
   });
 });

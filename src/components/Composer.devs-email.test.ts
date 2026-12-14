@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type Bot } from "@/state/store";
 import { restoreComposerDraft } from "@/lib/drafts";
 
-const fixture = vi.hoisted(() => ({ dispatch: vi.fn(), api: vi.fn(), profileEmail: "", session: vi.fn(async () => ({ kind: "loopback" })) }));
+const fixture = vi.hoisted(() => ({ dispatch: vi.fn(), api: vi.fn(), profileEmail: "", devsReports: true, session: vi.fn(async () => ({ kind: "loopback" })) }));
 const ENGINE = "claude-3f0c2b1e-9d1a-4c55-8a51-0a3a6f1e2b7c";
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
   return { ...original, api: fixture.api, useStore: () => ({
-    state: { ...original.initialState, bots: [scout], config: { profile: { name: "", email: fixture.profileEmail } },
+    state: { ...original.initialState, bots: [scout], config: { profile: { name: "", email: fixture.profileEmail }, devsReports: fixture.devsReports },
       instances: [{ instanceId: ENGINE, driverKind: "claudeAgent", displayName: "Claude", capabilities: { agentsMcp: true } }] },
     dispatch: fixture.dispatch,
   }) };
@@ -40,6 +40,7 @@ beforeEach(async () => {
   vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
   restoreComposerDraft(DRAFT, { text: "", attachments: [] });
   fixture.profileEmail = "";
+  fixture.devsReports = true;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -115,6 +116,17 @@ describe("a @devs report with no email to answer it at", () => {
     send("the reply froze");
     expect(dialog()).toBeNull();
     expect(sent()).toHaveLength(1);
+  });
+});
+
+describe("a @devs message where no bug report can be sent", () => {
+  it("sends at once without asking for an email", () => {
+    fixture.devsReports = false;
+    flushSync(() => root.render(createElement(Composer, { bot: { ...scout } })));
+    send("@devs the reply froze");
+    expect(dialog()).toBeNull();
+    expect(sent()).toHaveLength(1);
+    expect(fixture.session).not.toHaveBeenCalled();
   });
 });
 

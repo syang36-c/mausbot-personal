@@ -227,6 +227,8 @@ export interface ConfigStatus {
   cloudHome?: boolean;
   /** Names in the data directory's .env that are not a key this app reads (OMB_ANTHROPIC_API_KEY, not ANTHROPIC_API_KEY): ignored at boot. */
   envIgnored?: string[];
+  /** A bug report address is set here (OMB_BUG_REPORT_URL, or a Cloud's Admin): without one, @devs sends nothing. */
+  devsReports?: boolean;
   /** A server of one person's own that can lend a routine their computer, when they tick it on the routine. Absent
    * everywhere else. */
   routineLending?: boolean;

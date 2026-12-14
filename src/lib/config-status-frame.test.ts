@@ -28,3 +28,8 @@ it("carries a member's own-profile mark, so a live frame does not send their sav
     .toMatchObject({ ownProfile: true, profile: { name: "Jo", email: "jo@example.invalid", aboutMe: "Jo keeps bees." } });
   expect(configStatusFromFrame(baseFrame), "the owner's own server, and every older server").not.toHaveProperty("ownProfile");
 });
+
+it("carries whether a bug report can be sent, false included", () => {
+  expect(configStatusFromFrame({ ...baseFrame, devsReports: false })).toMatchObject({ devsReports: false });
+  expect(configStatusFromFrame({ ...baseFrame, devsReports: true })).toMatchObject({ devsReports: true });
+});
