@@ -746,7 +746,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
   };
   const openTeamMenu = (name: string, x: number, y: number, returnTo: HTMLElement) => {
     teamMenuReturn.current = returnTo;
-    setTeamMenu({ name, x: Math.max(8, Math.min(x, window.innerWidth - 266)), y: Math.max(8, Math.min(y, window.innerHeight - 190)) });
+    setTeamMenu({ name, x: Math.max(8, Math.min(x, window.innerWidth - 266)), y });
   };
   const [deletingTeam, setDeletingTeam] = useState<string | null>(null);
   const [teamDeletePending, setTeamDeletePending] = useState(false);
@@ -1277,7 +1277,8 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
       {newTeam && <TeamDialog onClose={() => setNewTeam(false)} />}
       {renameTeam && <TeamDialog section={renameTeam} rename onRenamed={(from, to) => { oneList?.renamed(from, to); sections.renamed(from, to); }} onClose={() => setRenameTeam(null)} />}
       {teamMotion.shown && teamMotion.value && createPortal(<div className={cn("fixed inset-0 z-40", teamMotion.closing && "pointer-events-none")} onMouseDown={closeTeamMenu}>
-        <div role="menu" aria-label={teamMotion.value.name} style={{ left: teamMotion.value.x, top: teamMotion.value.y }}
+        <div role="menu" aria-label={teamMotion.value.name} style={{ left: teamMotion.value.x }}
+          ref={(element) => { if (element) element.style.top = `${Math.max(8, Math.min(teamMotion.value!.y, window.innerHeight - element.offsetHeight - 8))}px`; }}
           className={cn("absolute w-[256px] text-ink", MENU_SHEET, teamMotion.className)} {...teamMotion.exitProps}
           onMouseDown={event => event.stopPropagation()} onKeyDown={event => {
             if (event.key === "Escape" || event.key === "Tab") { event.preventDefault(); event.stopPropagation(); closeTeamMenu(); return; }
