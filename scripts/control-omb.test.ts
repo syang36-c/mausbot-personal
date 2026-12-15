@@ -39,6 +39,10 @@ describe("a fixture driven from a real browser", () => {
   it("checks every narrowed save of bots.json against the whole serialization", () => {
     expect(childEnv({}).OMB_BOTS_SAVE_CHECK).toBe("1");
   });
+
+  it("points herdr at a socket inside its own data folder, never the person's running core", () => {
+    expect(childEnv({ HC_SOCKET: "/run/user/1000/herdr-core/default.sock" }).HC_SOCKET).toBe(join(dataDir, "herdr-core.sock"));
+  });
 });
 
 describe("the fixture's fake engine knobs", () => {

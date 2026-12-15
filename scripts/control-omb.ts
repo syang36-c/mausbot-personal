@@ -151,6 +151,9 @@ export function verificationServerEnvironment(parentEnv: NodeJS.ProcessEnv, data
     TMP: fixtureTemp,
     TMPDIR: fixtureTemp,
     HERMES_HOME: join(dataDir, ".hermes"),
+    // Security invariant: without an explicit socket, herdr discovery finds the person's own core (on WSL through
+    // /mnt/c/Users/*/AppData/Local/Programs/herdr-core/hc.exe), and the fixture's pages would attach to live terminals.
+    HC_SOCKET: join(dataDir, "herdr-core.sock"),
     OMB_DATA_DIR: dataDir,
     OMB_PORT: String(port),
     OMB_WEBHOOK_PORT: String(port + 1),
