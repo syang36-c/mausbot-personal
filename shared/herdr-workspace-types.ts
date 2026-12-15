@@ -305,6 +305,27 @@ export function detachHerdrAgentPane(
   return null;
 }
 
+/** The agents no tab's pane holds, by id or by terminal: minimized ones, or ones started outside the layout. */
+export function herdrAgentsOutsideTabs<T extends { id: string; terminalId?: string }>(tabs: readonly HerdrTab[], agents: readonly T[]): T[] {
+  const leaves = tabs.flatMap((tab) => collectHerdrLeafPanes(tab.root));
+  return agents.filter((a) => !leaves.some((l) => l.agentId === a.id || (Boolean(a.terminalId) && l.terminalId === a.terminalId)));
+}
+
+/** `tabs` with `leaf` put to the right of `nearPaneId` (else of the last pane) in the active tab, or in a new tab when there is none. */
+export function restoreHerdrAgentPane(
+  tabs: readonly HerdrTab[],
+  activeTabId: string | undefined,
+  nearPaneId: string | null,
+  leaf: HerdrLeafPane,
+  ids: { splitId: string; tabId: string },
+): { tabs: HerdrTab[]; activeTabId: string } {
+  const tab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  if (!tab) return { tabs: [{ id: ids.tabId, title: "", root: leaf }], activeTabId: ids.tabId };
+  const near = (nearPaneId && findHerdrPane(tab.root, nearPaneId)?.kind === "leaf" ? nearPaneId : null) ?? collectHerdrLeafPanes(tab.root).at(-1)!.id;
+  const root = splitHerdrPane(tab.root, near, "row", leaf, ids.splitId);
+  return { tabs: tabs.map((t) => (t === tab ? { ...t, root } : t)), activeTabId: tab.id };
+}
+
 export function updateHerdrSplitRatio(
   root: HerdrPaneNode,
   splitId: string,

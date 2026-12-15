@@ -43,13 +43,16 @@ import {
 import {
   collectHerdrLeafPanes,
   findHerdrPane,
+  herdrAgentsOutsideTabs,
   pickHerdrSpaceColor,
   removeHerdrPane,
   resolveHerdrSpaceHexColor,
+  restoreHerdrAgentPane,
   splitHerdrPane,
   updateHerdrSplitRatio,
   type HerdrLeafPane,
   type HerdrSpace,
+  type HerdrTab,
 } from "../../../shared/herdr-workspace-types";
 
 function makeAgent(overrides: Partial<ExternalAgentRecord> & Pick<ExternalAgentRecord, "id" | "source">): ExternalAgentRecord {
@@ -224,6 +227,44 @@ describe("Herdr binary split pane tree operations", () => {
 
     const afterRemoveP2 = removeHerdrPane(resized, "p2");
     expect(collectHerdrLeafPanes(afterRemoveP2!).map((p) => p.id)).toEqual(["p1", "p3"]);
+  });
+});
+
+describe("minimized panes dock", () => {
+  const p1: HerdrLeafPane = { kind: "leaf", id: "p1", terminalId: "wsl/t1", agentId: "herdr:wsl:t1", viewMode: "terminal" };
+  const p2: HerdrLeafPane = { kind: "leaf", id: "p2", terminalId: "wsl/t2", viewMode: "terminal" };
+  const back: HerdrLeafPane = { kind: "leaf", id: "p9", terminalId: "wsl/t9", agentId: "herdr:wsl:t9", viewMode: "terminal" };
+  const tabs: HerdrTab[] = [
+    { id: "tab-a", title: "a", root: p1 },
+    { id: "tab-b", title: "b", root: { kind: "split", id: "s1", direction: "row", ratio: 0.5, first: p1, second: p2 } },
+  ];
+
+  it("lists the agents no tab holds, matched by agent id or by terminal", () => {
+    const agents = [
+      makeAgent({ id: "herdr:wsl:t1", source: "herdr", terminalId: "wsl/t1" }),
+      makeAgent({ id: "herdr:wsl:t2", source: "herdr", terminalId: "wsl/t2" }),
+      makeAgent({ id: "herdr:wsl:t9", source: "herdr", terminalId: "wsl/t9" }),
+    ];
+    expect(herdrAgentsOutsideTabs(tabs, agents).map((a) => a.id)).toEqual(["herdr:wsl:t9"]);
+    expect(herdrAgentsOutsideTabs([], agents).map((a) => a.id)).toEqual(["herdr:wsl:t1", "herdr:wsl:t2", "herdr:wsl:t9"]);
+  });
+
+  it("puts a minimized agent back to the right of the pane named in the space's active tab", () => {
+    const next = restoreHerdrAgentPane(tabs, "tab-b", "p2", back, { splitId: "s9", tabId: "tab-new" });
+    expect(next.activeTabId).toBe("tab-b");
+    expect(next.tabs[0]).toBe(tabs[0]);
+    expect(next.tabs[1]!.root).toEqual({ kind: "split", id: "s1", direction: "row", ratio: 0.5, first: p1, second: { kind: "split", id: "s9", direction: "row", ratio: 0.5, first: p2, second: back } });
+  });
+
+  it("puts it beside the tab's last pane when the named pane is elsewhere, and in a tab of its own when the space has none", () => {
+    const beside = restoreHerdrAgentPane(tabs, "tab-b", "elsewhere", back, { splitId: "s9", tabId: "tab-new" });
+    expect(collectHerdrLeafPanes(beside.tabs[1]!.root).map((p) => p.id)).toEqual(["p1", "p2", "p9"]);
+    const firstTab = restoreHerdrAgentPane(tabs, "gone", null, back, { splitId: "s9", tabId: "tab-new" });
+    expect(firstTab.activeTabId).toBe("tab-a");
+    expect(firstTab.tabs[0]!.root).toEqual({ kind: "split", id: "s9", direction: "row", ratio: 0.5, first: p1, second: back });
+    expect(restoreHerdrAgentPane([], undefined, null, back, { splitId: "s9", tabId: "tab-new" })).toEqual({
+      tabs: [{ id: "tab-new", title: "", root: back }], activeTabId: "tab-new",
+    });
   });
 });
 

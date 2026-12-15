@@ -14464,6 +14464,8 @@
   "externalAgents.pane.closeBusyTitle": "Close a working agent?",
   "externalAgents.pane.closeBusyBody": "“{names}” is still working or waiting for your answer. Closing ends it and its work in progress is lost.",
   "externalAgents.herdr.detached": "detached",
+  "externalAgents.herdr.minimized": "Minimized",
+  "externalAgents.herdr.restorePane": "Put back in the split: {name}",
   "externalAgents.herdr.shortcutsHint": "Ctrl+Shift+D/E split · Ctrl+Shift+Z zoom",
   "externalAgents.spaceMenu.deleteTitle": "Delete space “{name}”?",
   "externalAgents.spaceMenu.deleteBody": "Its terminals ({count}) are closed, and any agent running in them stops.",

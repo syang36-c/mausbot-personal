@@ -6,6 +6,7 @@ import { AgySwarmView } from "@/components/herdr/AgySwarmView";
 import { discardDocDraft, HerdrDocumentViewer, hasDocDraft, type WorkspaceDocItem } from "@/components/herdr/HerdrDocumentViewer";
 import { useStageDocs } from "@/components/herdr/stage-docs";
 import { canRevealOnHostClient, HerdrSideInspector, type HerdrInspectorMode } from "@/components/herdr/HerdrSideInspector";
+import { HerdrMinimizedDock } from "@/components/herdr/HerdrMinimizedDock";
 import { HerdrSplitStage } from "@/components/herdr/HerdrSplitStage";
 import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/HerdrWorkspaceHeader";
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
@@ -18,7 +19,7 @@ import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSpawnResult } from "../../shared/external-agents";
-import { collectHerdrLeafPanes, removeHerdrPane, splitHerdrPane, updateHerdrSplitRatio, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, herdrAgentsOutsideTabs, removeHerdrPane, restoreHerdrAgentPane, splitHerdrPane, updateHerdrSplitRatio, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 /** The tab a space shows: the one holding the chosen agent, none for a chosen terminal kept out of every tab (minimized,
  * so it shows on its own), else the space's active tab. */
@@ -509,6 +510,20 @@ export function ExternalAgentCenterView({
     },
     [activeSpace, activeTab, persistSpaceTabs, zoomedPaneByTab, setTabZoom],
   );
+  const handleRestorePane = useCallback(
+    (agent: ExternalAgentRecord) => {
+      const space = activeSpace;
+      if (!space) return;
+      const leaf: HerdrLeafPane = { kind: "leaf", id: makeLocalId("pane"), terminalId: agent.terminalId, agentId: agent.id, viewMode: "terminal" };
+      const next = restoreHerdrAgentPane(space.tabs, activeTab?.id ?? space.activeTabId, focusedPaneId, leaf, { splitId: makeLocalId("split"), tabId: makeLocalId("tab") });
+      setTabZoom(next.activeTabId, undefined);
+      setActiveDocId(null);
+      void persistSpaceTabs(space, next.tabs, next.activeTabId);
+      setFocusedPaneId(leaf.id);
+      selectWorkspaceSpace(space.id, agent.id);
+    },
+    [activeSpace, activeTab, focusedPaneId, persistSpaceTabs, setTabZoom, setActiveDocId],
+  );
   const handleToggleViewMode = useCallback(
     async (paneId: string, mode: "terminal" | "chat") => {
       if (!activeSpace || !activeTab) return;
@@ -680,6 +695,7 @@ export function ExternalAgentCenterView({
         isLiveExternalAgent(a) &&
         (activeSpace ? resolveSpaceForAgent(a, spaces)?.id === activeSpace.id : a.id === activeAgent?.id),
     );
+    const minimizedAgents = activeSpace ? herdrAgentsOutsideTabs(activeSpace.tabs, spaceLiveAgents.filter((a) => a.source === "herdr")) : [];
     const shortenedCwd = effectiveCwd ? (shortenAgentHomePath(effectiveCwd) ?? effectiveCwd) : null;
     const emptySpaceSubtitle =
       effectiveCwd && effectiveCwd !== "~"
@@ -836,6 +852,7 @@ export function ExternalAgentCenterView({
           )}
         </div>
 
+        <HerdrMinimizedDock agents={minimizedAgents} onRestore={handleRestorePane} />
         <footer className="flex h-6 shrink-0 items-center justify-between gap-3 border-t border-edge bg-panel px-3 text-[11px] text-ink-tertiary select-none">
           <div className="flex min-w-0 items-center gap-2">
             <span className="font-medium text-ink-secondary">

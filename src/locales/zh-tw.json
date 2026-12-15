@@ -13994,6 +13994,8 @@
   "externalAgents.pane.closeBusyTitle": "關閉正在工作的智慧體？",
   "externalAgents.pane.closeBusyBody": "「{names}」仍在工作或等待你的回答。關閉會結束它，進行中的工作會遺失。",
   "externalAgents.herdr.detached": "分離 HEAD",
+  "externalAgents.herdr.minimized": "已最小化",
+  "externalAgents.herdr.restorePane": "放回分割：{name}",
   "externalAgents.herdr.shortcutsHint": "Ctrl+Shift+D/E 分割 · Ctrl+Shift+Z 最大化",
   "externalAgents.spaceMenu.deleteTitle": "刪除空間「{name}」？",
   "externalAgents.spaceMenu.deleteBody": "其中的終端（{count} 個）會被關閉，在其中執行的智慧體也會停止。",
