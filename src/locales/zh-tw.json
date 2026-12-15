@@ -232,6 +232,7 @@
   "code.plainText": "以純文字顯示：此檔案過長，無法套用語法色彩。",
   "word.loadFailed": "無法開啟此文件。請檢查網路連線後再試一次。",
   "word.cannotOpen": "無法讀取此 Word 檔案。請先儲存，再以 Word 開啟。",
+  "slides.cannotOpen": "無法讀取此 PowerPoint 檔案。請先儲存，再以 PowerPoint 開啟。",
   "sheet.tabs": "工作表",
   "sheet.readingRest": "已顯示 {count} 列，其餘正在載入…",
   "sheet.truncated": "已顯示 {count} 列、{columns} 欄。",

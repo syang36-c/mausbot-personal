@@ -220,6 +220,7 @@
   "html.frameTitle": "{name} 的预览",
   "html.openInBrowser": "在浏览器中打开 {name}",
   "html.openFailed": "无法在浏览器中打开这个页面。",
+  "slides.cannotOpen": "无法读取这个 PowerPoint 文件。请先保存，再用 PowerPoint 打开。",
   "pdf.loadFailed": "无法打开此 PDF。请检查网络连接后重试。",
   "pdf.refused": "无法打开此 PDF：{reason}",
   "markdown.preview": "预览：{name}",

@@ -1,13 +1,15 @@
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { Maximize, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import { ChatMarkdown } from "@/components/ChatMarkdown";
 import { SIMPLE_BUBBLE_TEXT } from "@/components/chat-bubble";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { ViewerBoundary } from "../file-viewers/ViewerBoundary";
+import HerdrOfficePreview, { OfficeFailed, OfficeLoading, type OfficePreviewKind } from "./HerdrOfficePreview";
 
 export type RichPreviewKind =
   | "image" | "svg" | "pdf" | "video" | "audio"
-  | "csv" | "tsv" | "ipynb" | "html" | "json" | "markdown" | "text";
+  | "csv" | "tsv" | "ipynb" | "html" | "json" | "markdown" | "text" | OfficePreviewKind;
 
 export function buildRawFileUrl(cwd: string, filePath: string, machine?: string): string {
   const params = new URLSearchParams({ cwd, path: filePath, ...(machine ? { machine } : {}) });
@@ -23,6 +25,9 @@ export function detectRichPreviewKind(filePath: string, mimeType?: string): Rich
   if (lower.endsWith(".svg") || mime === "image/svg+xml") return "svg";
   if (/\.(?:png|jpe?g|gif|webp|bmp|ico|avif)$/.test(lower) || (mime.startsWith("image/") && mime !== "image/svg+xml")) return "image";
   if (lower.endsWith(".pdf") || mime === "application/pdf") return "pdf";
+  if (lower.endsWith(".docx")) return "word";
+  if (/\.(?:xlsx|xlsm|xls|ods)$/.test(lower)) return "sheet";
+  if (lower.endsWith(".pptx")) return "slides";
   if (/\.(?:mp4|webm|mov)$/.test(lower) || mime.startsWith("video/")) return "video";
   if (/\.(?:mp3|wav|ogg|m4a|flac)$/.test(lower) || mime.startsWith("audio/")) return "audio";
   if (lower.endsWith(".csv") || mime === "text/csv") return "csv";
@@ -35,7 +40,7 @@ export function detectRichPreviewKind(filePath: string, mimeType?: string): Rich
 }
 
 export function isBinaryMediaPreviewKind(kind: RichPreviewKind): boolean {
-  return kind === "image" || kind === "pdf" || kind === "video" || kind === "audio";
+  return kind === "image" || kind === "pdf" || kind === "video" || kind === "audio" || kind === "word" || kind === "sheet" || kind === "slides";
 }
 
 export function supportsRichSourceToggle(kind: RichPreviewKind): boolean {
@@ -233,6 +238,18 @@ export function HerdrRichPreview({ kind, title, rawUrl, content, byteSize }: Her
             />
           )}
         </div>
+      </div>
+    );
+  }
+
+  if (kind === "word" || kind === "sheet" || kind === "slides") {
+    return (
+      <div data-testid="herdr-rich-office" className="flex min-h-0 flex-1 flex-col p-3">
+        <ViewerBoundary fallback={<OfficeFailed reason="load" />}>
+          <Suspense fallback={<OfficeLoading />}>
+            <HerdrOfficePreview kind={kind} title={title} rawUrl={rawUrl} />
+          </Suspense>
+        </ViewerBoundary>
       </div>
     );
   }

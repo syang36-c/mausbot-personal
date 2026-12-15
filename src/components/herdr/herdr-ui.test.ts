@@ -349,6 +349,13 @@ describe("HerdrSideInspector, HerdrRichPreview, HerdrDocumentViewer, and HerdrWo
     expect(pngHtml).not.toContain("Binary file");
     expect(pngHtml).toContain("100%");
 
+    for (const [path, kind] of [["report.docx", "word"], ["data.xlsx", "sheet"], ["old.xls", "sheet"], ["deck.pptx", "slides"]] as const) {
+      expect(detectRichPreviewKind(path)).toBe(kind);
+      const officeHtml = renderWithStore(createElement(HerdrDocumentViewer, { doc: { id: `office:${path}`, kind: "file", path, title: path, cwd: "/repo" }, onClose: vi.fn() }));
+      expect(officeHtml).toContain('data-testid="herdr-rich-office"');
+      expect(officeHtml).not.toContain("Binary file");
+    }
+
     const csvParsed = parseDelimitedTable('model,"score, mean"\ngemini,"98,5"', ",");
     expect(csvParsed.headers).toEqual(["model", "score, mean"]);
     expect(csvParsed.rows[0]).toEqual(["gemini", "98,5"]);

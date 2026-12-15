@@ -265,6 +265,7 @@
   "code.plainText": "Shown as plain text: this file is too long to colour.",
   "word.loadFailed": "Could not open this document. Check your connection and try again.",
   "word.cannotOpen": "This Word file could not be read. Save it to open it in Word.",
+  "slides.cannotOpen": "This presentation could not be read. Save it to open it in PowerPoint.",
   "sheet.tabs": "Sheets",
   "sheet.readingRest": "Rows shown: {count}. The rest is loading…",
   "sheet.truncated": "Rows shown: {count}. Columns shown: {columns}.",
