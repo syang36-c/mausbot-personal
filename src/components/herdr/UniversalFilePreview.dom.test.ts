@@ -3,20 +3,22 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const sent = vi.hoisted(() => ({ calls: [] as Array<{ path: string; body: Record<string, unknown> }> }));
+const sent = vi.hoisted(() => ({ calls: [] as Array<{ path: string; body: Record<string, unknown> }>, existing: new Set<string>() }));
 vi.mock("@/state/api", () => ({
   api: async (path: string, init: { body: string }) => {
-    sent.calls.push({ path, body: JSON.parse(init.body) });
-    return { ok: true, found: false };
+    const body = JSON.parse(init.body) as Record<string, unknown>;
+    sent.calls.push({ path, body });
+    return { ok: true, found: sent.existing.has(String(body.rawRef)) };
   },
 }));
 import { ChatMarkdown } from "../ChatMarkdown";
-import { pathCandidateExists, WorkspaceFileContext } from "./UniversalFilePreview";
+import { findTerminalFileLinks, pathCandidateExists, WorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 
 let container: HTMLDivElement, root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   sent.calls = [];
+  sent.existing.clear();
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
@@ -34,4 +36,23 @@ it("asks again for the same ~/ path under another session", async () => {
   await pathCandidateExists("~/x", { threadId: "t1" });
   await pathCandidateExists("~/x", { threadId: "t2" });
   expect(sent.calls.map((c) => c.body.threadId)).toEqual(["t1", "t2"]);
+});
+
+/** A row as xterm lays it out: a CJK character takes two cells. */
+const row = (text: string): TerminalRowText => {
+  const cells: number[] = [];
+  let x = 0;
+  for (const ch of text) { cells.push(x); x += /[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 2 : 1; }
+  return { text, cells };
+};
+
+it("links in a terminal only the paths the resolver finds", async () => {
+  const ctx = { cwd: "/home/u/StoraGent" };
+  // Claude Code 2.1.347 cut this Read( header at the pane's edge; the file is hku-cluster-3-table-v2-01.png.
+  const cut = [row("● Read(/home/u/StoraGent/todo/2026-12-14/hku-cluster-3-table-"), row("  ⎿  Read image (129KB)")];
+  expect(await findTerminalFileLinks(cut, 0, cut[0]!.text.length + 2, ctx)).toEqual([]);
+
+  sent.existing.add("todo/2026-12-14/hku-cluster-3-table-v2.pptx");
+  const reply = row("  - 新稿：todo/2026-12-14/hku-cluster-3-table-v2.pptx 渲染图：hku-cluster-3-table-v2-01/02/03.png");
+  expect((await findTerminalFileLinks([reply], 0, 200, ctx)).map((l) => l.text)).toEqual(["todo/2026-12-14/hku-cluster-3-table-v2.pptx"]);
 });

@@ -128,8 +128,8 @@ export function pathCandidateExists(raw: string, ctx?: WorkspaceFileContextValue
   return exists;
 }
 
-/** `verify`: a path candidate, to be linked only once pathCandidateExists confirms it. */
-export interface TerminalFileLinkMatch { text: string; startIndex: number; endIndex: number; verify?: true }
+/** A token shaped like a file reference; only the resolver can tell whether it names one. */
+export interface TerminalFileLinkMatch { text: string; startIndex: number; endIndex: number }
 
 const TRIM_PUNCT_CHARS = ",:";
 /**
@@ -155,15 +155,13 @@ export function extractTerminalFileLinks(lineText: string): TerminalFileLinkMatc
     while (end > start && (TRIM_PUNCT_CHARS.includes(lineText[end - 1]!) || (lineText[end - 1] === "." && end - start > 2))) end--;
     if (end <= start) continue;
     const candidate = lineText.slice(start, end);
-    if (looksLikeFileReference(candidate)) matches.push({ text: candidate, startIndex: start, endIndex: end });
-    else if (isPathCandidate(candidate)) matches.push({ text: candidate, startIndex: start, endIndex: end, verify: true });
+    if (looksLikeFileReference(candidate) || isPathCandidate(candidate)) matches.push({ text: candidate, startIndex: start, endIndex: end });
   }
   return matches;
 }
 
 export interface TerminalWrappedFileLink {
   text: string;
-  verify?: true;
   /** 1-based cell columns, `end` inclusive; `row` indexes the rows given. */
   start: { x: number; row: number };
   end: { x: number; row: number };
@@ -198,8 +196,18 @@ export function guessWrappedTerminalFileLinks(rows: readonly TerminalRowText[], 
     for (let i = from; i < line.text.length; i++) { text += line.text[i]; cells.push({ x: line.cells[i]! + 1, row: r }); }
   }
   return extractTerminalFileLinks(text)
-    .map((m) => ({ text: m.text, ...(m.verify ? { verify: m.verify } : {}), start: cells[m.startIndex]!, end: cells[m.endIndex - 1]! }))
+    .map((m) => ({ text: m.text, start: cells[m.startIndex]!, end: cells[m.endIndex - 1]! }))
     .filter((link) => link.start.row <= at && link.end.row >= at);
+}
+
+/**
+ * The file links on terminal row `at` that open: each one the resolver finds. Text alone can't tell, since a CLI cuts a
+ * long path at the pane's edge and a reply writes shorthand such as `a-01/02/03.png`.
+ */
+export async function findTerminalFileLinks(rows: readonly TerminalRowText[], at: number, cols: number, ctx: WorkspaceFileContextValue): Promise<TerminalWrappedFileLink[]> {
+  const found = guessWrappedTerminalFileLinks(rows, at, cols);
+  const ok = await Promise.all(found.map((m) => pathCandidateExists(m.text, ctx)));
+  return found.filter((_, i) => ok[i]);
 }
 
 interface UniversalPreviewState {

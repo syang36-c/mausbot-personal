@@ -76,8 +76,8 @@ describe("extractTerminalFileLinks", () => {
   });
 
   it("leaves a relative folder written with a trailing slash to the file system", () => {
-    expect(extractTerminalFileLinks("文件在 todo/2026-12-03/knowledge-base/：plan.md").map((m) => [m.text, m.verify]))
-      .toEqual([["todo/2026-12-03/knowledge-base/", true], ["plan.md", undefined]]);
+    expect(extractTerminalFileLinks("文件在 todo/2026-12-03/knowledge-base/：plan.md").map((m) => m.text))
+      .toEqual(["todo/2026-12-03/knowledge-base/", "plan.md"]);
   });
 
   it("links a path with a line range", () => {
@@ -88,12 +88,9 @@ describe("extractTerminalFileLinks", () => {
       .toEqual(["tests/test_a.py::TestB::test_c"]);
   });
 
-  it("marks what only the file system can tell from a branch, a slash command or a MIME type", () => {
+  it("takes what only the file system can tell from a branch, a slash command or a MIME type", () => {
     const line = "在 .agents/skills 和 /dev/shm 里, data/cloud.db 与 origin/main /mcp image/bmp";
-    expect(extractTerminalFileLinks(line).map((m) => [m.text, m.verify])).toEqual([
-      [".agents/skills", true], ["/dev/shm", true], ["data/cloud.db", true],
-      ["origin/main", true], ["/mcp", true], ["image/bmp", true],
-    ]);
+    expect(extractTerminalFileLinks(line).map((m) => m.text)).toEqual([".agents/skills", "/dev/shm", "data/cloud.db", "origin/main", "/mcp", "image/bmp"]);
     expect(extractTerminalFileLinks("12/03/2026 // http://x.io/a ... a, b").map((m) => m.text)).toEqual([]);
   });
 });

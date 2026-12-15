@@ -18,7 +18,7 @@ import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
 import type { ExternalAgentPasteImageResult, ExternalAgentRecord } from "../../../shared/external-agents";
-import { guessWrappedTerminalFileLinks, openFileReferencePreview, pathCandidateExists, useWorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
+import { findTerminalFileLinks, openFileReferencePreview, useWorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 import { buildSkinXtermTheme } from "./xterm-skin-theme";
 
 export interface HerdrTerminalPaneProps {
@@ -302,11 +302,8 @@ export function HerdrTerminalPane({
         // Three rows either side, so a path a CLI wrapped across rows is read whole.
         const base = Math.max(0, bufferLineNumber - 1 - 3);
         const rows = Array.from({ length: 7 }, (_, i) => readTerminalRow(buffer.getLine(base + i)));
-        const found = guessWrappedTerminalFileLinks(rows, bufferLineNumber - 1 - base, term.cols);
-        if (found.length === 0) { callback(undefined); return; }
         const ctx = { cwd: agentContextRef.current.cwd, machine: agentContextRef.current.machine };
-        void Promise.all(found.map((m) => (m.verify ? pathCandidateExists(m.text, ctx) : true))).then((ok) => {
-          const links = found.filter((_, i) => ok[i]);
+        void findTerminalFileLinks(rows, bufferLineNumber - 1 - base, term.cols, ctx).then((links) => {
           callback(links.length === 0 ? undefined : links.map((m) => ({
             range: { start: { x: m.start.x, y: base + m.start.row + 1 }, end: { x: m.end.x, y: base + m.end.row + 1 } },
             text: m.text,
