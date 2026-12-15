@@ -96,14 +96,14 @@ describe("a space's agent row", () => {
     expect(group.querySelector('[role="img"][aria-label="运行中"]')).not.toBeNull();
   });
 
-  it("collapsing a space hides its sessions, shows their status on the space row, and is remembered", async () => {
+  it("clicking a space row with sessions folds it, shows their status on the row, and is remembered", async () => {
     await act(async () => {
       root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" }));
     });
     await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
     const spaceRow = () => host.querySelector(`[data-sidebar-space-id="${space.id}"]`)!;
     expect(spaceRow().querySelector('[role="img"]')).toBeNull();
-    const toggle = host.querySelector<HTMLButtonElement>(`[data-sidebar-space-group="${space.id}"] [aria-expanded]`)!;
+    const toggle = host.querySelector<HTMLButtonElement>(`[data-sidebar-space-id="${space.id}"]`)!;
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     await act(async () => toggle.click());
     expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).toBeNull();

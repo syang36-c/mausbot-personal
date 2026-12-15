@@ -435,7 +435,8 @@ export function SidebarExternalAgents({
   const renderSpaceRow = (space: HerdrSpace) => {
     const active = isChatView && selectedSpaceId === space.id;
     const sessions = (isSearchMode ? searchSessionsBySpace.get(space.id) : sessionsBySpace.get(space.id)) ?? [];
-    const expanded = isSearchMode || !collapsedSpaceIds.has(space.id);
+    const foldable = sessions.length > 0 && !isSearchMode;
+    const expanded = !foldable || !collapsedSpaceIds.has(space.id);
     const spaceStatus = aggregateAgentsStatus(sessions);
     const defaultShown = isSearchMode
       ? sessions
@@ -505,15 +506,23 @@ export function SidebarExternalAgents({
           <button
             type="button"
             data-sidebar-space-id={space.id}
-            onClick={() => openSpace(space)}
+            onClick={() => (foldable ? toggleSpaceCollapsed(space.id) : openSpace(space))}
             title={space.cwd}
+            aria-expanded={foldable ? expanded : undefined}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex min-h-8 w-full items-center gap-2 rounded-lg ps-5 pe-14 py-1 text-start text-[14px] leading-[18px] transition-colors",
+              "relative flex min-h-8 w-full items-center gap-2 rounded-lg ps-5 pe-14 py-1 text-start text-[14px] leading-[18px] transition-colors",
               SIMPLE_ROW_FOCUS,
               active ? rowSelectedSurface : "text-ink/90 hover:bg-raised",
             )}
           >
+            {foldable && (
+              <ChevronRight
+                size={12}
+                aria-hidden="true"
+                className={cn("absolute start-1.5 text-ink-tertiary transition-transform duration-150 motion-reduce:transition-none", expanded && "rotate-90")}
+              />
+            )}
             <SpaceBadge name={space.name} color={space.color} size="sm" />
             <span dir="auto" className={cn("min-w-0 flex-1 truncate", active && "font-medium text-ink")}>
               {space.name}
@@ -531,22 +540,6 @@ export function SidebarExternalAgents({
               />
             )}
           </button>
-
-          {sessions.length > 0 && !isSearchMode && (
-            <button
-              type="button"
-              onClick={() => toggleSpaceCollapsed(space.id)}
-              aria-expanded={expanded}
-              aria-label={space.name}
-              className="absolute start-0.5 flex size-4.5 items-center justify-center rounded text-ink-tertiary hover:bg-card hover:text-ink"
-            >
-              <ChevronRight
-                size={12}
-                aria-hidden="true"
-                className={cn("transition-transform duration-150 motion-reduce:transition-none", expanded && "rotate-90")}
-              />
-            </button>
-          )}
 
           <div className="absolute end-1.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100">
             <button
