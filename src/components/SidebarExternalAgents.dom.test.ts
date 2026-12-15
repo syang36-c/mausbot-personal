@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import { setLocale } from "@/lib/i18n";
+import { upsertExternalAgentSnapshot } from "@/lib/external-agents-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -33,6 +34,7 @@ let root: Root;
 let host: HTMLDivElement;
 beforeEach(() => {
   setLocale("zh");
+  localStorage.clear();
   fixture.api.mockImplementation(async (path: string) => {
     if (path === "/api/external-agents") return { agents: [agent], herdrConnected: true };
     if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
@@ -82,9 +84,64 @@ describe("a space's agent row", () => {
     expect(title("herdr:wsl:t2")).toBe("StoraGent");
   });
 
-  it("lists an agent waiting for the person under 等待确认, not 工作中", async () => {
+  it("nests a session under its space, with no Agents section and no machine · project subtitle", async () => {
+    await act(async () => {
+      root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" }));
+    });
+    await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
+    const group = host.querySelector(`[data-sidebar-space-group="${space.id}"]`)!;
+    expect(group.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull();
+    expect(host.textContent).not.toContain("智能体");
+    expect(host.textContent).not.toContain("WSL · StoraGent");
+    expect(group.querySelector('[role="img"][aria-label="运行中"]')).not.toBeNull();
+  });
+
+  it("collapsing a space hides its sessions, shows their status on the space row, and is remembered", async () => {
+    await act(async () => {
+      root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" }));
+    });
+    await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
+    const spaceRow = () => host.querySelector(`[data-sidebar-space-id="${space.id}"]`)!;
+    expect(spaceRow().querySelector('[role="img"]')).toBeNull();
+    const toggle = host.querySelector<HTMLButtonElement>(`[data-sidebar-space-group="${space.id}"] [aria-expanded]`)!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => toggle.click());
+    expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).toBeNull();
+    expect(spaceRow().querySelector('[role="img"][aria-label="运行中"]')).not.toBeNull();
+    expect(JSON.parse(localStorage.getItem("omb.sidebar.collapsedSpaces") ?? "[]")).toEqual([space.id]);
+  });
+
+  it("shows quiet sessions up to five and the rest behind 显示其余 N 项", async () => {
+    const quiet = Array.from({ length: 7 }, (_, i) => ({
+      ...agent, id: `herdr:wsl:q${i}`, terminalId: `wsl/q${i}`, title: `quiet ${i}`, attention: "idle" as const,
+      updatedAt: `2026-12-11T09:0${i}:00Z`,
+    }));
+    const crowded: HerdrSpace = {
+      ...space,
+      tabs: [agent, ...quiet].map((a, i) => ({ id: `tab${i}`, title: "t", root: { kind: "leaf" as const, id: `p${i}`, terminalId: a.terminalId, agentId: a.id } })),
+    };
     fixture.api.mockImplementation(async (path: string) => {
-      if (path === "/api/external-agents") return { agents: [{ ...agent, attention: "blocked" }], herdrConnected: true };
+      if (path === "/api/external-agents") return { agents: [agent, ...quiet], herdrConnected: true };
+      if (path === "/api/external-agents/spaces") return { spaces: [crowded], versions: {} };
+      if (path === "/api/external-agents/machines") return { machines: [] };
+      return null;
+    });
+    await act(async () => {
+      root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" }));
+    });
+    const rows = () => host.querySelectorAll("[data-sidebar-external-agent]").length;
+    await vi.waitFor(() => expect(rows()).toBe(5));
+    const more = [...host.querySelectorAll("button")].find((b) => b.textContent === "显示其余 3 项")!;
+    expect(more).toBeDefined();
+    await act(async () => more.click());
+    expect(rows()).toBe(8);
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "显示更少")).toBe(true);
+  });
+
+  it("lists a quiet session minimized out of every tab under its space", async () => {
+    const minimized = { ...agent, id: "herdr:wsl:t9", terminalId: "wsl/t9", title: "最小化的会话", attention: "idle" as const };
+    fixture.api.mockImplementation(async (path: string) => {
+      if (path === "/api/external-agents") return { agents: [agent, minimized], herdrConnected: true };
       if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
       if (path === "/api/external-agents/machines") return { machines: [] };
       return null;
@@ -92,10 +149,29 @@ describe("a space's agent row", () => {
     await act(async () => {
       root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" }));
     });
-    await vi.waitFor(() => expect(host.querySelector('[data-agent-status-group="blocked"]')).not.toBeNull());
-    const group = host.querySelector('[data-agent-status-group="blocked"]')!;
-    expect(group.textContent).toContain("等待确认");
-    expect(group.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull();
-    expect(host.querySelector('[data-agent-status-group="working"]')).toBeNull();
+    await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-space-group="${space.id}"] [data-sidebar-external-agent="${minimized.id}"]`)).not.toBeNull());
+  });
+
+  it("asks before closing a session that started working after its menu opened", async () => {
+    const quiet = { ...agent, attention: "idle" as const };
+    fixture.api.mockImplementation(async (path: string) => {
+      if (path === "/api/external-agents") return { agents: [quiet], herdrConnected: true };
+      if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
+      if (path === "/api/external-agents/machines") return { machines: [] };
+      return null;
+    });
+    await act(async () => {
+      root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" }));
+    });
+    await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
+    const trigger = host.querySelector<HTMLButtonElement>(`[data-sidebar-external-agent="${agent.id}"] ~ [aria-haspopup="menu"]`)!;
+    await act(async () => trigger.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => upsertExternalAgentSnapshot({ ...agent, attention: "working", updatedAt: "2026-12-11T10:05:00Z" }));
+    const close = document.body.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]')!;
+    expect(document.activeElement).toBe(close);
+    await act(async () => close.click());
+    expect(document.body.textContent).toContain("关闭正在工作的智能体？");
+    expect(fixture.api.mock.calls.some(([path]) => String(path).endsWith("/close"))).toBe(false);
   });
 });

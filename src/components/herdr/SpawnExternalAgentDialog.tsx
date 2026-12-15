@@ -32,6 +32,20 @@ export interface SpawnDialogPresets {
   addMachine?: boolean;
 }
 
+const sameFolder = (a: string, b: string) => a.replace(/[\\/]+$/, "") === b.replace(/[\\/]+$/, "");
+
+export function findSpawnTargetSpace(spaces: readonly HerdrSpace[], machine: string, name: string, cwd: string): HerdrSpace | undefined {
+  const bucket = normalizeWorkspaceMachineBucket(machine);
+  const onMachine = spaces.filter((s) => normalizeWorkspaceMachineBucket(s.machine) === bucket);
+  const named = (s: HerdrSpace) => s.name === name || s.rawName === name;
+  if (name) {
+    return onMachine.find((s) => named(s) && Boolean(cwd && s.cwd) && sameFolder(s.cwd, cwd))
+      ?? onMachine.find((s) => s.id === name || named(s));
+  }
+  if (cwd) return onMachine.find((s) => Boolean(s.cwd) && sameFolder(s.cwd, cwd));
+  return onMachine.find((s) => s.name === "~" || s.cwd === "~");
+}
+
 export function SpawnExternalAgentDialog({
   presets,
   machines,
@@ -151,21 +165,8 @@ export function SpawnExternalAgentDialog({
       const program = isTemplate ? "shell" : spawnChoice;
       const trimmedSpace = spawnSpace.trim();
       const trimmedCwd = spawnCwd.trim();
-      const targetBucket = normalizeWorkspaceMachineBucket(spawnMachine);
 
-      const existingSpace = spaces.find((s) => {
-        if (normalizeWorkspaceMachineBucket(s.machine) !== targetBucket) return false;
-        if (trimmedSpace && (s.id === trimmedSpace || s.name === trimmedSpace || s.rawName === trimmedSpace)) {
-          return true;
-        }
-        if (!trimmedSpace && trimmedCwd && s.cwd && s.cwd.replace(/[\\/]+$/, "") === trimmedCwd.replace(/[\\/]+$/, "")) {
-          return true;
-        }
-        if (!trimmedSpace && !trimmedCwd && (s.name === "~" || s.cwd === "~")) {
-          return true;
-        }
-        return false;
-      });
+      const existingSpace = findSpawnTargetSpace(spaces, spawnMachine, trimmedSpace, trimmedCwd);
 
       // Launched from the spaces tab, a program always lands in a space: the one named or holding the folder, else a new one.
       if (!existingSpace && !templateName) {

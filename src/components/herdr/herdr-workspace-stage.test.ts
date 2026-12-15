@@ -1,5 +1,7 @@
 import { describe, expect, it, beforeEach } from "vitest";
+import { findSpawnTargetSpace } from "./SpawnExternalAgentDialog";
 import {
+  agentRevealed,
   aggregateAgentsStatus,
   clearExternalAgentTombstonesForTests,
   clearWorkspaceSelection,
@@ -20,16 +22,18 @@ import {
   setExternalDockTab,
   toggleExternalDock,
   getSelectedExternalAgentId,
+  getAgentToReveal,
   getSelectedWorkspaceSpaceId,
   getSidebarWorkspaceMode,
-  groupWorkspaceAgentsByStatus,
   hasWorkspaceSelection,
   isExternalAgentTombstoned,
   openNewProjectSessionDialog,
   closeNewProjectSessionDialog,
   removeExternalAgentOptimistically,
+  visibleSpaceSessions,
   removeWorkspaceSpace,
   resolveSpaceForAgent,
+  revealWorkspaceAgent,
   selectWorkspaceSpace,
   setBotsSubFilter,
   setSidebarWorkspaceMode,
@@ -103,7 +107,7 @@ describe("F-Pattern workspace mode, Bots sub-filter, and project dialog store", 
   });
 });
 
-describe("Status-grouped Agents, 15s closed-ID tombstones, and 4-pass Space resolution", () => {
+describe("15s closed-ID tombstones and 4-pass Space resolution", () => {
   beforeEach(() => {
     clearWorkspaceSelection();
     clearExternalAgentTombstonesForTests();
@@ -150,7 +154,7 @@ describe("Status-grouped Agents, 15s closed-ID tombstones, and 4-pass Space reso
 
   const spaces = [storagentSubSpace, mainStoraGentSpace];
 
-  it("never resurfaces tombstoned closed terminals or finished sessions, and groups working vs paused cleanly", () => {
+  it("never resurfaces tombstoned closed terminals or finished sessions", () => {
     const t2tIdle = makeAgent({
       id: "herdr:wsl:t2t",
       source: "herdr",
@@ -186,17 +190,6 @@ describe("Status-grouped Agents, 15s closed-ID tombstones, and 4-pass Space reso
       "herdr:wsl:t36",
     ]);
 
-    const buckets = groupWorkspaceAgentsByStatus(filteredBeforeClose);
-    expect(buckets.working.map((a) => a.id)).toEqual(["herdr:wsl:t36"]);
-    expect(buckets.idle.map((a) => a.id)).toEqual(["herdr:wsl:t2t"]);
-    expect(groupWorkspaceAgentsByStatus([{ ...t2tIdle, program: "shell" }, { ...t36Working, program: "shell" }])).toEqual({ blocked: [], error: [], working: [], idle: [] });
-    const byStatus = groupWorkspaceAgentsByStatus([
-      { ...t36Working, id: "w" }, { ...t36Working, id: "b", attention: "blocked" }, { ...t2tIdle, id: "e", attention: "error" },
-      { ...t2tIdle, id: "d", attention: "done" }, { ...t2tIdle, id: "i" },
-    ]);
-    expect(Object.fromEntries(Object.entries(byStatus).map(([group, list]) => [group, list.map((a) => a.id)])))
-      .toEqual({ blocked: ["b"], error: ["e"], working: ["w"], idle: ["d", "i"] });
-
     // Close t2tIdle -> tombstone blocks race poll resurrection
     removeExternalAgentOptimistically("herdr:wsl:t2t");
     expect(isExternalAgentTombstoned("herdr:wsl:t2t")).toBe(true);
@@ -209,6 +202,60 @@ describe("Status-grouped Agents, 15s closed-ID tombstones, and 4-pass Space reso
 
     upsertWorkspaceSpace(mainStoraGentSpace);
     removeWorkspaceSpace(mainStoraGentSpace.id);
+  });
+});
+
+describe("visibleSpaceSessions", () => {
+  const row = (id: string, attention: ExternalAgentRecord["attention"], unreadDone = false) => ({ id, attention, unreadDone });
+
+  it("shows every session that needs a look, then fills up to the limit with quiet ones in order", () => {
+    const sessions = [row("w1", "working"), row("w2", "working"), row("b", "blocked"), ...Array.from({ length: 9 }, (_, i) => row(`i${i}`, "idle"))];
+    expect(visibleSpaceSessions(sessions, null, 5).map((a) => a.id)).toEqual(["w1", "w2", "b", "i0", "i1"]);
+  });
+
+  it("keeps all pinned sessions past the limit and hides only quiet ones", () => {
+    const sessions = [...Array.from({ length: 6 }, (_, i) => row(`w${i}`, "working")), row("i0", "idle"), row("i1", "idle")];
+    expect(visibleSpaceSessions(sessions, null, 5).map((a) => a.id)).toEqual(["w0", "w1", "w2", "w3", "w4", "w5"]);
+  });
+
+  it("pins the selected session, an error and an unread finish even when they sort among quiet ones", () => {
+    const sessions = [row("e", "error"), ...Array.from({ length: 6 }, (_, i) => row(`i${i}`, "idle")), row("u", "idle", true), row("sel", "idle")];
+    expect(visibleSpaceSessions(sessions, "sel", 5).map((a) => a.id)).toEqual(["e", "i0", "i1", "u", "sel"]);
+  });
+
+  it("returns a short list whole", () => {
+    expect(visibleSpaceSessions([row("i0", "idle"), row("i1", "idle")], null, 5).map((a) => a.id)).toEqual(["i0", "i1"]);
+  });
+});
+
+describe("revealWorkspaceAgent", () => {
+  it("selects the agent and leaves one request for the stage to bring it into view", () => {
+    revealWorkspaceAgent("wsl/sp1", "herdr:wsl:t1");
+    expect(getSelectedWorkspaceSpaceId()).toBe("wsl/sp1");
+    expect(getSelectedExternalAgentId()).toBe("herdr:wsl:t1");
+    expect(getAgentToReveal()).toBe("herdr:wsl:t1");
+    agentRevealed();
+    expect(getAgentToReveal()).toBeNull();
+    expect(getSelectedExternalAgentId()).toBe("herdr:wsl:t1");
+    clearWorkspaceSelection();
+  });
+});
+
+describe("findSpawnTargetSpace", () => {
+  const space = (id: string, name: string, cwd: string, machine = "wsl"): HerdrSpace => ({ id, machine, name, cwd, color: "ansi4", tabs: [] });
+  const spaces = [space("a", "api", "/a/api"), space("b", "api", "/b/api/"), space("h", "~", "~"), space("w", "api", "C:\\api", "win32")];
+
+  it("joins the space with both the name and the folder when two spaces on a machine share a name", () => {
+    expect(findSpawnTargetSpace(spaces, "wsl", "api", "/b/api")?.id).toBe("b");
+  });
+
+  it("falls back to the id or name alone, then to the folder alone, then to home, all on the chosen machine", () => {
+    expect(findSpawnTargetSpace(spaces, "wsl", "api", "/c/api")?.id).toBe("a");
+    expect(findSpawnTargetSpace(spaces, "wsl", "b", "")?.id).toBe("b");
+    expect(findSpawnTargetSpace(spaces, "wsl", "", "/b/api")?.id).toBe("b");
+    expect(findSpawnTargetSpace(spaces, "wsl", "", "")?.id).toBe("h");
+    expect(findSpawnTargetSpace(spaces, "win32", "api", "/b/api")?.id).toBe("w");
+    expect(findSpawnTargetSpace(spaces, "wsl", "missing", "")).toBeUndefined();
   });
 });
 

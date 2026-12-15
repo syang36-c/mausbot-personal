@@ -538,7 +538,7 @@ export function SidebarExternalSessions({
                       onClick={() => setShowAllIn((prev) => { const next = new Set(prev); if (next.has(group.key)) next.delete(group.key); else next.add(group.key); return next; })}
                       className={cn("flex h-8 items-center rounded-[7px] ps-2.5 text-start text-[13px] text-ink-tertiary transition-colors hover:bg-raised hover:text-ink-secondary", SIMPLE_ROW_FOCUS)}
                     >
-                      {showAllIn.has(group.key) ? "显示更少" : `显示其余 ${group.agents.length - AGY_ROWS_PER_PROJECT} 项`}
+                      {showAllIn.has(group.key) ? t("externalAgents.sidebar.showLess") : t("externalAgents.sidebar.showMore", { count: group.agents.length - AGY_ROWS_PER_PROJECT })}
                     </button>
                   )}
                 </div>

@@ -744,10 +744,6 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     const here = dirname(fileURLToPath(import.meta.url));
     const sidebarSource = readFileSync(join(here, "../SidebarExternalAgents.tsx"), "utf8");
     expect(sidebarSource).toContain("canRevealOnHostClient()");
-    // Spaces section is placed ABOVE Agents section for spatial muscle-memory stability (Screenshot 5)
-    expect(sidebarSource.indexOf("externalAgents.herdr.spaces")).toBeLessThan(
-      sidebarSource.indexOf("externalAgents.herdr.agents"),
-    );
   });
 
   it("Consolidates sessions into Left Sidebar (3-tab switcher, AGY-mirrored expanded projects, search expand, top-left Atelier pill, clean AGY tool steps, and terminal context menu)", () => {

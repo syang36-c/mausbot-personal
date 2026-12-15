@@ -261,16 +261,23 @@ export function isInWorkspaceSpace(agent: ExternalAgentRecord, spaces: readonly 
   return agent.source === "herdr" && Boolean(resolveSpaceForAgent(agent, spaces));
 }
 
-/** The Agents list by what each agent needs: the person's answer, a look at its failure, time, or nothing; a plain shell is
- * a terminal, not an agent. */
-export function groupWorkspaceAgentsByStatus(agents: readonly ExternalAgentRecord[]) {
-  const groups = { blocked: [] as ExternalAgentRecord[], error: [] as ExternalAgentRecord[], working: [] as ExternalAgentRecord[], idle: [] as ExternalAgentRecord[] };
-  for (const agent of agents) {
-    if (agent.attention === "finished" || agent.program === "shell") continue;
-    const attention = agent.attention;
-    groups[attention === "blocked" || attention === "error" || attention === "working" ? attention : "idle"].push(agent);
-  }
-  return groups;
+function needsLook(agent: Pick<ExternalAgentRecord, "attention" | "unreadDone">): boolean {
+  return agent.attention === "blocked" || agent.attention === "error" || agent.attention === "working"
+    || agent.attention === "done" || Boolean(agent.unreadDone);
+}
+
+export function visibleSpaceSessions<T extends Pick<ExternalAgentRecord, "id" | "attention" | "unreadDone">>(
+  sessions: readonly T[],
+  selectedId: string | null,
+  limit: number,
+): T[] {
+  const pinned = (agent: T) => agent.id === selectedId || needsLook(agent);
+  let room = limit - sessions.filter(pinned).length;
+  return sessions.filter((agent) => {
+    if (pinned(agent)) return true;
+    room -= 1;
+    return room >= 0;
+  });
 }
 
 export interface AggregatedWorkspaceStatus {
@@ -574,6 +581,26 @@ export function clearWorkspaceSelection(): void {
   if (selectedExternalAgentId === null && selectedWorkspaceSpaceId === null && !wasAtelier) return;
   selectedExternalAgentId = null;
   selectedWorkspaceSpaceId = null;
+  emitSelectionChange();
+}
+
+let agentToReveal: string | null = null;
+
+export function revealWorkspaceAgent(spaceId: string | null, agentId: string): void {
+  agentToReveal = agentId;
+  selectWorkspaceSpace(spaceId, agentId);
+  emitSelectionChange();
+}
+
+export function getAgentToReveal(): string | null { return agentToReveal; }
+
+export function useAgentToReveal(): string | null {
+  return useSyncExternalStore(subscribeSelection, getAgentToReveal, () => null);
+}
+
+export function agentRevealed(): void {
+  if (agentToReveal === null) return;
+  agentToReveal = null;
   emitSelectionChange();
 }
 

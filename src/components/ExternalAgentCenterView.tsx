@@ -12,7 +12,7 @@ import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/H
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
-import { clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useExternalAgentsStore } from "@/lib/external-agents-store";
+import { agentRevealed, clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToReveal, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { listenExternalAgentEvents } from "@/lib/live-events";
@@ -154,6 +154,17 @@ export function ExternalAgentCenterView({
       setFocusedPaneId(leaves[0]?.id ?? null);
     }
   }, [activeTab, agentId, agentsById, agentsByTerminal, focusedPaneId]);
+  const agentToReveal = useAgentToReveal();
+  useEffect(() => {
+    if (!agentToReveal || agentToReveal !== agentId) return;
+    agentRevealed();
+    if (!splitDocBeside) setActiveDocId(null);
+    const zoomedPaneId = activeTab ? zoomedPaneByTab[activeTab.id] : undefined;
+    if (!activeTab || !zoomedPaneId) return;
+    const zoomedLeaf = collectHerdrLeafPanes(activeTab.root).find((leaf) => leaf.id === zoomedPaneId);
+    const terminalId = agentsById.get(agentId)?.terminalId;
+    if (zoomedLeaf?.agentId !== agentId && !(terminalId && zoomedLeaf?.terminalId === terminalId)) setTabZoom(activeTab.id, undefined);
+  }, [agentToReveal, agentId, activeTab, zoomedPaneByTab, agentsById, splitDocBeside, setActiveDocId, setTabZoom]);
   const focusedLeaf = useMemo<HerdrLeafPane | null>(() => {
     if (!activeTab) return null;
     const leaves = collectHerdrLeafPanes(activeTab.root);
