@@ -288,11 +288,14 @@ export function HerdrSideInspector({
     setDirMap((prev) => ({ ...prev, [dirPath]: normalizeFileEntries(raw, dirPath) }));
   }, [rootPath, machineParam, fetchTreeImpl]);
 
-  const refreshRootTree = useCallback(async () => {
+  const refreshRootTree = useCallback(async (openDirs: Iterable<string> = []) => {
     if (!rootPath) return;
     setLoadingTree(true);
     setTreeError(null);
-    try { await loadDir(""); }
+    try {
+      await loadDir("");
+      await Promise.allSettled([...openDirs].map(loadDir));
+    }
     catch (err) { setTreeError(err instanceof Error ? err.message : t("files.failed")); }
     finally { setLoadingTree(false); }
   }, [rootPath, loadDir]);
@@ -325,10 +328,8 @@ export function HerdrSideInspector({
     if (next.has(entry.path)) { next.delete(entry.path); setExpandedDirs(next); return; }
     next.add(entry.path);
     setExpandedDirs(next);
-    if (!dirMap[entry.path]) {
-      try { await loadDir(entry.path); }
-      catch (err) { setTreeError(err instanceof Error ? err.message : t("files.failed")); }
-    }
+    try { await loadDir(entry.path); }
+    catch (err) { setTreeError(err instanceof Error ? err.message : t("files.failed")); }
   };
 
   const handleSubmitWorktree = async (e: FormEvent) => {
@@ -452,7 +453,7 @@ export function HerdrSideInspector({
           {headerSubLabel && <span dir="auto" className="min-w-0 truncate text-[12px] leading-4 text-ink-tertiary">{headerSubLabel}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          <button type="button" onClick={() => (mode === "files" ? void refreshRootTree() : void refreshGitChanges())} aria-label={t("common.checkAgain")} title={t("common.checkAgain")} className="ui-icon-button size-7 min-h-0 rounded-md p-1">
+          <button type="button" onClick={() => (mode === "files" ? void refreshRootTree(expandedDirs) : void refreshGitChanges())} aria-label={t("common.checkAgain")} title={t("common.checkAgain")} className="ui-icon-button size-7 min-h-0 rounded-md p-1">
             <RefreshCw size={14} aria-hidden="true" className={cn((loadingTree || loadingGit) && "animate-spin motion-reduce:animate-none")} />
           </button>
           {onClose && (
