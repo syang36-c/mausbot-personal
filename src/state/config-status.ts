@@ -25,7 +25,6 @@ export interface OpenAiCompatCustomHeadersSummary {
 
 /** GET /api/config — configured flags only; secrets are never echoed. */
 export interface ConfigStatus {
-  /** The privacy switches in force on this server; absent from older servers, where both are on. */
   /** The workspace's banner picture (GET /api/workspace/banner), by a version that changes with it; null without one. */
   workspaceBanner?: import("@/lib/place-banner").BannerSummary | null;
   xai?: SavedKey;
@@ -229,6 +228,8 @@ export interface ConfigStatus {
   envIgnored?: string[];
   /** A bug report address is set here (OMB_BUG_REPORT_URL, or a Cloud's Admin): without one, @devs sends nothing. */
   devsReports?: boolean;
+  /** A shared hosted workspace. Absent on a single-owner install. */
+  hostedWorkspace?: boolean;
   /** A server of one person's own that can lend a routine their computer, when they tick it on the routine. Absent
    * everywhere else. */
   routineLending?: boolean;

@@ -89,6 +89,8 @@ export function excludedWorkspaceAuthPath(path: string): boolean {
   if (/^agent-mesh\.token(?:$|\.\d+\.tmp$)/.test(path)) return true;
   // The owner's keys file (keys-file.ts): its keys stay on the computer they were written on.
   if (path === ".env") return true;
+  // The iCloud Calendar sign-in's sealed store and the key beside it, for the same reason: its app-specific password.
+  if (/^(?:icloud-calendar\.json\.enc|icloud-calendar-key)(?:$|\.\d+\.[0-9a-f-]+\.tmp$)/.test(path.toLowerCase())) return true;
   // A Cloud home's connected-apps installation: its connected accounts belong to it, so a copy would share them.
   if (/^connected-apps-installation\.json(?:$|\.\d+\.[0-9a-f-]+\.tmp$)/.test(path)) return true;
   // A Team Cloud's kept rules: a restored Cloud asks the Admin for the ones in force now.
@@ -200,4 +202,11 @@ export function topLevelLinksOut(root: string): FollowedTopLevelLink[] {
     if (pathUnder(root, target) === undefined && pathUnder(target, root) === undefined) links.push({ name, target });
   }
   return links;
+}
+
+/** A restore request set aside unread at start (workspace-restore-attempts.ts), named for backup `id`: the staged backup
+ * stays for it. */
+export const SET_ASIDE_REQUEST_PREFIX = "pending-restore.set-aside-";
+export function setAsideRequestFor(name: string, id: string): boolean {
+  return name.startsWith(`${SET_ASIDE_REQUEST_PREFIX}${id}-`);
 }

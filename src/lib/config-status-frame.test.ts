@@ -33,3 +33,10 @@ it("carries whether a bug report can be sent, false included", () => {
   expect(configStatusFromFrame({ ...baseFrame, devsReports: false })).toMatchObject({ devsReports: false });
   expect(configStatusFromFrame({ ...baseFrame, devsReports: true })).toMatchObject({ devsReports: true });
 });
+
+it("keeps Cloud Home and hosted-workspace flags from a config broadcast", () => {
+  expect(configStatusFromFrame({ ...baseFrame, cloudHome: true, hostedWorkspace: true }))
+    .toMatchObject({ cloudHome: true, hostedWorkspace: true });
+  expect(configStatusFromFrame(baseFrame)).not.toHaveProperty("hostedWorkspace");
+  expect(configStatusFromFrame(baseFrame)).not.toHaveProperty("cloudHome");
+});
