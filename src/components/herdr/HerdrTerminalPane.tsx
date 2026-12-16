@@ -709,7 +709,7 @@ export function HerdrTerminalPane({
             {toastLabel}
           </span>
         )}
-        <div ref={xtermHostRef} className="min-h-0 flex-1 overflow-hidden px-2 py-1.5" />
+        <div ref={xtermHostRef} className="min-h-0 flex-1 overflow-hidden px-2 py-1.5 tracking-normal [text-spacing-trim:space-all]" />
       </div>
 
       {ctxMenu && typeof document !== "undefined" && createPortal(
