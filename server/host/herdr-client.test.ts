@@ -1,5 +1,11 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
+import { removeTempDir } from "../testing/cleanup.ts";
+import { createClaudeCodexSessionsAdapter } from "./adapters/claude-codex-sessions.ts";
+import { createExternalAgentsHost } from "./external-agents-host.ts";
 
 import {
   buildSpawnArgv,
@@ -422,6 +428,32 @@ describe("classifyHerdrProgram, deriveHerdrAttention, buildSpawnArgv & HerdrEven
 });
 
 describe("createHerdrClient", () => {
+  it.each(["claude-code", "codex"])("marks a completed %s turn seen and broadcasts idle without reading the attached terminal", async (app) => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "wsl/t2", state: "live", turn: 3, status: { app, state: "done" } }];
+    const herdr = createHerdrClient({
+      endpoint: { kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" },
+      openTransport: fake.connect,
+    });
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-seen-"));
+    const sessions = createClaudeCodexSessionsAdapter({ wslHomeDir: dataDir, winHomeDir: dataDir });
+    const host = createExternalAgentsHost({ herdr, sessions, dataDir, pollMs: 0 });
+    const id = "herdr:wsl:t2";
+    try {
+      await host.start();
+      expect(herdr.getAgent(id)?.unreadDone).toBe(true);
+      const updates: unknown[] = [];
+      host.subscribe(({ agent }) => updates.push(agent));
+      await host.markSeen(id, { seenTurn: 3 });
+      expect(fake.terminals[0]?.labels?.["herdr.seen"]).toBe("3");
+      await expect.poll(() => updates).toContainEqual(expect.objectContaining({ id, attention: "idle", unreadDone: false }));
+      expect(fake.calls.map((call) => call.method)).not.toContain("terminal.read");
+    } finally {
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
   it("supports fleet watching, cols/rows/keep projection, close, prune, resize, label, templates, and machines", async () => {
     const fake = new FakeHerdrCore();
     fake.templates = ["claude-worker", "reviewer"];

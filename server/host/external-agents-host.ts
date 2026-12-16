@@ -677,8 +677,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     previouslyWorkingIds.delete(id);
     if (!id.startsWith(AGY_AGENT_ID_PREFIX) && !id.startsWith(CLAUDE_STANDALONE_PREFIX) && !id.startsWith(CODEX_STANDALONE_PREFIX)) {
       await herdr.markSeen(id, requestedTurn).catch(() => {});
+    } else {
+      await notifyAgentChanged(id);
     }
-    await notifyAgentChanged(id);
     return { ok: true };
   };
 
