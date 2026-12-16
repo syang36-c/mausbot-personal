@@ -75,7 +75,7 @@ describe("herdr-pty-bridge", () => {
             params: { terminal: string; cols: number; rows: number; history: number };
           };
           if (req.method === "terminal.attach") {
-            expect(req.params).toMatchObject({ terminal: "wsl/t36", cols: 110, rows: 32, history: 1500 });
+            expect(req.params).toMatchObject({ terminal: "wsl/t36", cols: 110, rows: 32, history: 1500, display: { bg: "#ffffff", fg: "#18181b" } });
             const attachReply = Buffer.from(
               JSON.stringify({
                 jsonrpc: "2.0",
@@ -94,6 +94,7 @@ describe("herdr-pty-bridge", () => {
       terminalOrAgentId: "herdr:wsl:t36",
       cols: 110,
       rows: 32,
+      display: { bg: "#ffffff", fg: "#18181b" },
       endpoint: { kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" },
       openRawStream: () => ({
         readable: serverOut,

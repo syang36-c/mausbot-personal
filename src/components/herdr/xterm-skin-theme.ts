@@ -29,6 +29,19 @@ function resolveCssColor(varName: string, fallback: string): string {
   return computed;
 }
 
+function cssToHex(cssColor: string | undefined): string | undefined {
+  if (!cssColor) return undefined;
+  if (/^#[0-9a-f]{6}$/i.test(cssColor)) return cssColor.toLowerCase();
+  const m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(cssColor);
+  return m ? `#${m.slice(1, 4).map((n) => Number(n).toString(16).padStart(2, "0")).join("")}` : undefined;
+}
+
+/** The pane's colors for Herdr, which answers a program's color queries (OSC 10/11) with them. */
+export function terminalDisplayColors(theme: ITheme): { bg?: string; fg?: string; cursor?: string } {
+  const colors = { bg: cssToHex(theme.background), fg: cssToHex(theme.foreground), cursor: cssToHex(theme.cursor) };
+  return Object.fromEntries(Object.entries(colors).filter(([, v]) => v));
+}
+
 export function buildSkinXtermTheme(): ITheme {
   const bg = resolveCssColor("--color-app", "#ffffff");
   const fg = resolveCssColor("--color-ink", "#18181b");

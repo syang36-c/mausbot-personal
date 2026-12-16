@@ -19,7 +19,7 @@ import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
 import type { ExternalAgentPasteImageResult, ExternalAgentRecord } from "../../../shared/external-agents";
 import { findTerminalFileLinks, openFileReferencePreview, useWorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
-import { buildSkinXtermTheme } from "./xterm-skin-theme";
+import { buildSkinXtermTheme, terminalDisplayColors } from "./xterm-skin-theme";
 
 export interface HerdrTerminalPaneProps {
   agent: ExternalAgentRecord;
@@ -411,7 +411,8 @@ export function HerdrTerminalPane({
       if (disposed) return;
       const cols = Math.max(40, term.cols || 100);
       const rows = Math.max(12, term.rows || 30);
-      const ws = new WebSocket(buildPtySocketUrl(`/api/external-agents/${encodeURIComponent(agent.id)}/pty-stream?cols=${cols}&rows=${rows}`));
+      const query = new URLSearchParams({ cols: String(cols), rows: String(rows), ...terminalDisplayColors(term.options.theme ?? {}) });
+      const ws = new WebSocket(buildPtySocketUrl(`/api/external-agents/${encodeURIComponent(agent.id)}/pty-stream?${query}`));
       ws.binaryType = "arraybuffer";
       wsRef.current = ws;
 

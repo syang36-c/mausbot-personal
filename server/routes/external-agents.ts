@@ -227,6 +227,10 @@ export function createExternalAgentsRoutes(
         if (!agentId) return json(res, 400, { error: "Invalid external agent id." });
         const cols = Math.max(40, Math.min(300, Number(url.searchParams.get("cols")) || 120));
         const rows = Math.max(10, Math.min(150, Number(url.searchParams.get("rows")) || 36));
+        const display = Object.fromEntries((["bg", "fg", "cursor"] as const).flatMap((key) => {
+          const color = url.searchParams.get(key);
+          return color && /^#[0-9a-f]{6}$/i.test(color) ? [[key, color]] : [];
+        }));
         pending.release();
         wss.handleUpgrade(req, pending.socket, pending.head, (ws) => {
           void attachHerdrPtyWebSocket(ws, {
@@ -234,6 +238,7 @@ export function createExternalAgentsRoutes(
             cols,
             rows,
             history: 1500,
+            display,
           }).catch(() => {
             try { ws.close(); } catch { /* ignore */ }
           });

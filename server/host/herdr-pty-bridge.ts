@@ -28,6 +28,8 @@ export interface AttachHerdrPtyWebSocketOptions {
   cols?: number;
   rows?: number;
   history?: number;
+  /** The viewer's colors as `#rrggbb`; Herdr answers the program's color queries with them from this attach on. */
+  display?: { bg?: string; fg?: string; cursor?: string };
   endpoint?: HerdrEndpoint | null;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
@@ -331,7 +333,7 @@ export async function attachHerdrPtyWebSocket(
             jsonrpc: "2.0",
             id: 2,
             method: "terminal.attach",
-            params: { terminal, cols: initialCols, rows: initialRows, history, observe: false },
+            params: { terminal, cols: initialCols, rows: initialRows, history, observe: false, display: options.display ?? {} },
           }),
           "utf8",
         );
