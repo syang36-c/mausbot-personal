@@ -170,34 +170,55 @@ export interface TerminalWrappedFileLink {
 /** A terminal row's text and the 0-based cell each UTF-16 unit of it sits in: a CJK character covers two cells. */
 export interface TerminalRowText { text: string; cells: readonly number[] }
 
-/** A row's last token runs to the right edge and looks like part of a path, so a CLI may have wrapped it onto the next row. */
-function runsOntoNextRow(row: TerminalRowText, next: TerminalRowText, cols: number): boolean {
+/** A row's last token runs to column `edge` and looks like part of a path, so a CLI may have wrapped it onto the next row. */
+function runsOntoNextRow(row: TerminalRowText, next: TerminalRowText, edge: number): boolean {
   const tail = /\S+$/.exec(row.text)?.[0] ?? "";
   const width = (row.cells.at(-1) ?? -1) + 1;
   // A tail already ending in an extension is a whole path that happens to end the row.
-  return width >= cols - 2 && /[\\/]/.test(tail) && !/\.[A-Za-z0-9]{1,6}(?::\d+)*$/.test(tail) && /^\s*\S/.test(next.text);
+  return width >= edge - 2 && /[\\/]/.test(tail) && !/\.[A-Za-z0-9]{1,6}(?::\d+)*$/.test(tail) && /^\s*\S/.test(next.text);
+}
+
+/** The cell borders of a table Claude Code draws. */
+const TABLE_BORDER = "│";
+const hasBorderAt = (row: TerminalRowText, x: number): boolean => row.cells.some((c, i) => c === x && row.text[i] === TABLE_BORDER);
+
+/** The part of a row in cell columns [from, to), trailing blanks dropped. */
+function rowColumns(row: TerminalRowText, from: number, to: number): TerminalRowText {
+  let text = "";
+  const cells: number[] = [];
+  row.cells.forEach((x, i) => { if (x >= from && x < to) { text += row.text[i]; cells.push(x); } });
+  const end = text.trimEnd().length;
+  return { text: text.slice(0, end), cells: cells.slice(0, end) };
 }
 
 /**
- * Best effort: file links on terminal row `at`, read together with the rows a CLI hard-wrapped them across (Claude
- * Code breaks a long path at the pane's edge and carries on at the next row's indent).
+ * Best effort: file links on terminal row `at`, read together with the rows a CLI hard-wrapped them across. Claude
+ * Code breaks a long path at the pane's edge and carries on at the next row's indent; inside a table it breaks it at
+ * the cell's right border and carries on in the same cell of the next row.
  */
 export function guessWrappedTerminalFileLinks(rows: readonly TerminalRowText[], at: number, cols: number): TerminalWrappedFileLink[] {
   const row = (i: number): TerminalRowText => rows[i] ?? { text: "", cells: [] };
-  let first = at;
-  while (first > 0 && at - first < 3 && runsOntoNextRow(row(first - 1), row(first), cols)) first--;
-  let last = at;
-  while (last < rows.length - 1 && last - at < 3 && runsOntoNextRow(row(last), row(last + 1), cols)) last++;
-  let text = "";
-  const cells: Array<{ x: number; row: number }> = [];
-  for (let r = first; r <= last; r++) {
-    const line = row(r);
-    const from = r === first ? 0 : line.text.length - line.text.trimStart().length;
-    for (let i = from; i < line.text.length; i++) { text += line.text[i]; cells.push({ x: line.cells[i]! + 1, row: r }); }
-  }
-  return extractTerminalFileLinks(text)
-    .map((m) => ({ text: m.text, start: cells[m.startIndex]!, end: cells[m.endIndex - 1]! }))
-    .filter((link) => link.start.row <= at && link.end.row >= at);
+  const borders = row(at).cells.filter((_, i) => row(at).text[i] === TABLE_BORDER);
+  const edges = [-1, ...borders, cols];
+  return edges.slice(1).flatMap((to, n) => {
+    const from = edges[n]! + 1;
+    const inCell = (i: number) => (from === 0 || hasBorderAt(row(i), from - 1)) && (to === cols || hasBorderAt(row(i), to));
+    const part = (i: number) => rowColumns(row(i), from, to);
+    let first = at;
+    while (first > 0 && at - first < 3 && inCell(first - 1) && runsOntoNextRow(part(first - 1), part(first), to)) first--;
+    let last = at;
+    while (last < rows.length - 1 && last - at < 3 && inCell(last + 1) && runsOntoNextRow(part(last), part(last + 1), to)) last++;
+    let text = "";
+    const cells: Array<{ x: number; row: number }> = [];
+    for (let r = first; r <= last; r++) {
+      const line = part(r);
+      const skip = r === first ? 0 : line.text.length - line.text.trimStart().length;
+      for (let i = skip; i < line.text.length; i++) { text += line.text[i]; cells.push({ x: line.cells[i]! + 1, row: r }); }
+    }
+    return extractTerminalFileLinks(text)
+      .map((m) => ({ text: m.text, start: cells[m.startIndex]!, end: cells[m.endIndex - 1]! }))
+      .filter((link) => link.start.row <= at && link.end.row >= at);
+  });
 }
 
 /**

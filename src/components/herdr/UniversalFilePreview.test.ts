@@ -35,6 +35,27 @@ describe("guessWrappedTerminalFileLinks", () => {
     expect(home).toEqual({ text: "/home/yangshuo/project/agy", start: { x: line.indexOf("/home") + 6, row: 0 }, end: { x: line.indexOf("/home") + 31, row: 0 } });
   });
 
+  it("joins a path a table wrapped inside its cell, from either of its rows", () => {
+    // Claude Code draws a markdown table with │ borders and wraps a long cell at the cell's own right edge.
+    const table = [
+      "│ A          │ projects/laojie_shiyizhan/episodes/ep01/scenes/S │ 92   │",
+      "│ 小墨版（16 │ 01/previs/film.mp4                               │ 秒   │",
+      "│ 刀）       │                                                  │      │",
+    ].map(r);
+    const whole = "projects/laojie_shiyizhan/episodes/ep01/scenes/S01/previs/film.mp4";
+    for (const at of [0, 1]) {
+      expect(guessWrappedTerminalFileLinks(table, at, 100)).toEqual([{ text: whole, start: { x: 16, row: 0 }, end: { x: 33, row: 1 } }]);
+    }
+  });
+
+  it("leaves a path that ends short of its table cell's edge in its row", () => {
+    const table = [
+      "│ A │ see src/a/b       │",
+      "│ B │ next.md           │",
+    ].map(r);
+    expect(guessWrappedTerminalFileLinks(table, 0, 100).map((l) => l.text)).toEqual(["src/a/b"]);
+  });
+
   it("finds nothing on an empty or path-free row", () => {
     expect(guessWrappedTerminalFileLinks([], 0, 80)).toEqual([]);
     expect(guessWrappedTerminalFileLinks([r("just words here")], 0, 80)).toEqual([]);
