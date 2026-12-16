@@ -32,7 +32,7 @@ export function HerdrTextEditor({ value, label, onChange, onSave }: {
       doc: value,
       parent: host.current!,
       extensions: [
-        lineNumbers(), minimalSetup,
+        lineNumbers(), minimalSetup, EditorView.lineWrapping,
         keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { handlers.current.onSave(); return true; } }]),
         themed.current.of([]),
         EditorView.contentAttributes.of({ "aria-label": label, spellcheck: "false" }),

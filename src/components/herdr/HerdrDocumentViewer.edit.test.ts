@@ -88,3 +88,8 @@ it("reads the file again when it is opened after its unsaved edit was discarded"
   expect(editor().state.doc.toString()).toBe("x2");
   expect(saveButton()).toBeNull();
 });
+
+it("wraps a long line in the editor instead of scrolling it sideways", async () => {
+  await show(() => "长".repeat(500));
+  expect(editor().lineWrapping).toBe(true);
+});
