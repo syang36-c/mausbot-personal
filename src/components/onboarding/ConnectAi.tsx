@@ -26,7 +26,9 @@ function setupFor(instance: InstanceInfo) {
     : { intent: "cloud" as const };
 }
 
-function OtherWay({ instance, open, onToggle }: { instance: InstanceInfo; open: boolean; onToggle: () => void }) {
+function OtherWay({ instance, open, onToggle, onChoose }: {
+  instance: InstanceInfo; open: boolean; onToggle: () => void; onChoose?: (instanceId: string) => void;
+}) {
   return (
     <div>
       <button
@@ -41,7 +43,9 @@ function OtherWay({ instance, open, onToggle }: { instance: InstanceInfo; open: 
         <span className="min-w-0 flex-1 truncate text-[14px] text-ink">{engineDisplayName(instance)}</span>
         <ChevronDown size={14} className={cn("shrink-0 text-ink-secondary transition-transform duration-200", open && "rotate-180")} />
       </button>
-      {open && <EngineSetup instance={instance} {...setupFor(instance)} className="mx-4 mb-3.5 border-0 bg-inset" />}
+      {open && <div onClickCapture={() => onChoose?.(instance.instanceId)}>
+        <EngineSetup instance={instance} {...setupFor(instance)} className="mx-4 mb-3.5 border-0 bg-inset" />
+      </div>}
     </div>
   );
 }
@@ -163,7 +167,7 @@ export function ConnectAi({ hosted = false, tested, service, onChoose }: { hoste
             {modelgo && <EngineSetup instance={modelgo} {...setupFor(modelgo)} className="mx-4 mb-3.5 border-0 bg-inset" />}
           </ModelgoOption>}
           {otherRows.map((instance) => (
-            <OtherWay key={instance.instanceId} instance={instance} open={open === instance.instanceId}
+            <OtherWay key={instance.instanceId} instance={instance} open={open === instance.instanceId} onChoose={onChoose}
               onToggle={() => {
                 if (open !== instance.instanceId) step("chosen", { driverKind: instance.driverKind });
                 setOpen(open === instance.instanceId ? null : instance.instanceId);
