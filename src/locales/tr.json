@@ -2010,7 +2010,6 @@
   "composer.queued.deleteAria": "Sıraya alınmış {count} mesajdan {index}. olanı sil",
   "composer.queued.deleteTitle": "Sıraya alınmış bu mesajı sil",
   "composer.queued.editAria": "Sıraya alınmış {count} mesajdan {index}. olanı düzenle",
-  "composer.queued.editTitle": "Düzenle — bu mesajı oluşturucuya geri taşı",
   "composer.send.steer": "Çalışan tura gönder",
   "composer.send.queue": "Mesajı sıraya al",
   "composer.send.message": "Mesaj gönder",

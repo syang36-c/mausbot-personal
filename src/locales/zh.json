@@ -3390,7 +3390,6 @@
   "composer.queued.deleteAria": "删除队列中第 {index} / {count} 条消息",
   "composer.queued.deleteTitle": "删除这条排队的消息",
   "composer.queued.editAria": "编辑排队中的第 {index} 条消息，共 {count} 条",
-  "composer.queued.editTitle": "编辑：把这条消息移回输入框",
   "composer.send.steer": "送入当前轮次",
   "composer.send.queue": "把消息排队",
   "composer.send.message": "发送消息",

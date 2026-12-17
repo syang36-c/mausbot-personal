@@ -2481,7 +2481,6 @@
   "composer.queued.deleteAria": "Usuń wiadomość w kolejce {index} z {count}",
   "composer.queued.deleteTitle": "Usuń tę wiadomość z kolejki",
   "composer.queued.editAria": "Edytuj wiadomość w kolejce {index} z {count}",
-  "composer.queued.editTitle": "Edytuj — przenieś tę wiadomość z powrotem do pola wiadomości",
   "composer.send.steer": "Wyślij do trwającej tury",
   "composer.send.queue": "Dodaj wiadomość do kolejki",
   "composer.send.message": "Wyślij wiadomość",

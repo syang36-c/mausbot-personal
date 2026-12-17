@@ -3547,7 +3547,6 @@
   "composer.queued.deleteAria": "Hapus pesan dalam antrean ke-{index} dari {count}",
   "composer.queued.deleteTitle": "Hapus pesan dalam antrean ini",
   "composer.queued.editAria": "Edit pesan dalam antrean ke-{index} dari {count}",
-  "composer.queued.editTitle": "Edit: pindahkan pesan ini kembali ke kotak pesan",
   "composer.send.steer": "Kirim ke giliran yang sedang berjalan",
   "composer.send.queue": "Masukkan pesan ke antrean",
   "composer.send.message": "Kirim pesan",

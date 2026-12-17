@@ -2987,7 +2987,6 @@
   "composer.queued.deleteAria": "刪除佇列中的第 {index} 則訊息，共 {count} 則",
   "composer.queued.deleteTitle": "刪除這則佇列中的訊息",
   "composer.queued.editAria": "編輯佇列中的第 {index} 則訊息，共 {count} 則",
-  "composer.queued.editTitle": "編輯——將這則訊息移回輸入區",
   "composer.send.steer": "送入執行中的回合",
   "composer.send.queue": "將訊息排入佇列",
   "composer.send.message": "傳送訊息",

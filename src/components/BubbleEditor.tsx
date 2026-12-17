@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { splitTranscriptCitations } from "@/lib/citations";
+import { composeMessage, splitTranscriptAttachments } from "@/lib/composer-attachments";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { useAdvancedMode } from "@/lib/interface-mode";
@@ -7,7 +9,6 @@ import { sendsMessage, useSendKey } from "@/lib/send-key";
 import type { userBubbleStyle } from "@/lib/user-bubble-tone";
 import { SIMPLE_BUBBLE_MAX, SIMPLE_USER_BUBBLE } from "./chat-bubble";
 
-/** Edits one of your sent messages in place, in the bubble's own shape; the send key resubmits and Escape cancels. */
 export function BubbleEditor({
   initial,
   onCancel,
@@ -20,7 +21,16 @@ export function BubbleEditor({
   bubbleStyle?: ReturnType<typeof userBubbleStyle>;
 }) {
   const simple = !useAdvancedMode();
-  const [draft, setDraft] = useState(initial);
+  const { display, attachments } = useMemo(() => {
+    const cited = splitTranscriptCitations(initial);
+    const { display, images, files } = splitTranscriptAttachments(cited.display);
+    return { display, attachments: [
+      ...cited.citations,
+      ...images.map((image) => ({ ...image, kind: "image" as const })),
+      ...files.map((file) => ({ ...file, kind: "file" as const })),
+    ] };
+  }, [initial]);
+  const [draft, setDraft] = useState(display);
   const sendKey = useSendKey();
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -30,7 +40,8 @@ export function BubbleEditor({
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
   const submit = () => {
-    if (draft.trim()) onSubmit(draft.trim());
+    const text = composeMessage(draft, attachments);
+    if (text) onSubmit(text);
   };
   return (
     <div
@@ -42,6 +53,9 @@ export function BubbleEditor({
       )}
       style={bubbleStyle}
     >
+      {attachments.map((item, index) => <div key={index} className="truncate text-sm">
+        {item.kind === "citation" ? item.quote : item.name}
+      </div>)}
       <textarea
         ref={ref}
         dir="auto"
@@ -66,7 +80,7 @@ export function BubbleEditor({
         </button>
         <button
           onClick={submit}
-          disabled={!draft.trim()}
+          disabled={!draft.trim() && !attachments.length}
           className="rounded-full bg-accent px-3 py-1 text-[13px] font-medium text-white disabled:opacity-40"
         >
           {t("chat.send")}

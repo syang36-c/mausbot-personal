@@ -3372,7 +3372,6 @@
   "composer.queued.deleteAria": "Elimina il messaggio in coda {index} di {count}",
   "composer.queued.deleteTitle": "Elimina questo messaggio in coda",
   "composer.queued.editAria": "Modifica il messaggio in coda {index} di {count}",
-  "composer.queued.editTitle": "Modifica: riporta questo messaggio nel campo di scrittura",
   "composer.send.steer": "Invia nel turno in corso",
   "composer.send.queue": "Metti il messaggio in coda",
   "composer.send.message": "Invia il messaggio",

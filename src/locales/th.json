@@ -3373,7 +3373,6 @@
   "composer.queued.deleteAria": "ลบข้อความที่เข้าคิว {index} จาก {count}",
   "composer.queued.deleteTitle": "ลบข้อความที่เข้าคิวนี้",
   "composer.queued.editAria": "แก้ไขข้อความที่เข้าคิว {index} จาก {count}",
-  "composer.queued.editTitle": "แก้ไข: ย้ายข้อความนี้กลับไปยังช่องเขียนข้อความ",
   "composer.send.steer": "ส่งข้อความในรอบที่กำลังทำ",
   "composer.send.queue": "เข้าคิวข้อความ",
   "composer.send.message": "ส่งข้อความ",

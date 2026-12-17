@@ -2002,7 +2002,6 @@
   "composer.queued.deleteAria": "Xóa tin nhắn trong hàng đợi {index} trên {count}",
   "composer.queued.deleteTitle": "Xóa tin nhắn này trong hàng đợi",
   "composer.queued.editAria": "Chỉnh sửa tin nhắn trong hàng đợi {index} trên {count}",
-  "composer.queued.editTitle": "Chỉnh sửa — chuyển tin nhắn này trở lại khung soạn thảo",
   "composer.send.steer": "Gửi vào lượt đang chạy",
   "composer.send.queue": "Đưa vào hàng đợi",
   "composer.send.message": "Gửi tin nhắn",

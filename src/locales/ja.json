@@ -3446,7 +3446,6 @@
   "composer.queued.deleteAria": "順番待ち {count} 件中 {index} 件目を削除",
   "composer.queued.deleteTitle": "順番待ちのこのメッセージを削除",
   "composer.queued.editAria": "待機中のメッセージ {count} 件中 {index} 件目を編集",
-  "composer.queued.editTitle": "編集 — このメッセージを入力欄に戻す",
   "composer.send.steer": "実行中のターンに送る",
   "composer.send.queue": "メッセージを順番待ちにする",
   "composer.send.message": "メッセージを送信",

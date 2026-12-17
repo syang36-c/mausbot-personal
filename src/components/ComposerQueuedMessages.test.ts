@@ -123,7 +123,14 @@ describe("QueuedComposerMessages", () => {
     expect(markup).not.toContain("omb-citation-v1");
   });
 
-  it("offers Edit on every queued row only when the composer can take the words back", () => {
+  it("keeps the image visible beside pasted text in the queue", () => {
+    const text = '<pasted-text index="1">\nlong paste\n</pasted-text>\n\n<attached-image path="/tmp/mockup.png" />';
+    const markup = renderToStaticMarkup(createElement(QueuedComposerMessages, { items: [{ queueId: "q", text }], onCancel: () => undefined }));
+    expect(markup).toContain("long paste [image]");
+    expect(markup).not.toContain("pasted-text");
+  });
+
+  it("offers Edit on every queued row without promising to move it to the composer", () => {
     const items = [
       { queueId: "q1", text: "first" },
       { queueId: "q2", text: "second" },
@@ -134,6 +141,7 @@ describe("QueuedComposerMessages", () => {
       onEdit: () => undefined,
     }));
     expect(withEdit).toContain('aria-label="Edit queued message 1 of 2"');
+    expect(withEdit).toContain('title="Edit queued message 1 of 2"');
     expect(withEdit).toContain('aria-label="Edit queued message 2 of 2"');
     const withoutEdit = renderToStaticMarkup(createElement(QueuedComposerMessages, {
       items,

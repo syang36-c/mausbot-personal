@@ -2310,7 +2310,6 @@
   "composer.queued.deleteAria": "Eliminar el mensaje {index} de {count} en cola",
   "composer.queued.deleteTitle": "Eliminar este mensaje en cola",
   "composer.queued.editAria": "Editar el mensaje en cola {index} de {count}",
-  "composer.queued.editTitle": "Editar: devolver este mensaje al cuadro de mensaje",
   "composer.send.steer": "Enviar al turno en curso",
   "composer.send.queue": "Poner el mensaje en cola",
   "composer.send.message": "Enviar el mensaje",

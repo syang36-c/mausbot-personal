@@ -121,6 +121,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function openSentEditor(text: string) {
+  render(createElement(ChatView, { bot: { ...bot, messages: [{ id: "ask", role: "user", kind: "text", at: 1, text }] } }));
+  flushSync(() => host.querySelector<HTMLButtonElement>('[data-mid="ask"] button[aria-haspopup="menu"]')!.click());
+  const edit = [...host.querySelectorAll<HTMLButtonElement>('[data-mid="ask"] [role=menuitem]')].find((item) => item.textContent?.startsWith("Edit"))!;
+  flushSync(() => edit.click());
+  return textarea("textarea:not([aria-label])");
+}
+
+it("edits the visible pasted text without its transport wrapper", () => {
+  const editor = openSentEditor('Read\n\n<pasted-text index="1">\nlong paste\n</pasted-text>');
+  expect(editor.value).toBe("Read\n\nlong paste");
+});
+
+it("reopens the original message with the revised text after a failed edit", () => {
+  const editor = openSentEditor("original");
+  type(editor, "revised");
+  press(editor);
+  const [action] = sends();
+  expect(action.messageId).toBe("ask");
+  flushSync(() => action.onError());
+  expect(textarea("textarea:not([aria-label])").value).toBe("revised");
+  press(textarea("textarea:not([aria-label])"), { key: "Escape" });
+  expect(textarea("textarea:not([aria-label])")).toBeNull();
+});
+
 describe.each(SEND_KEYS)("in %s mode", (mode) => {
   beforeEach(() => setSendKey(mode));
 
@@ -145,10 +170,7 @@ describe.each(SEND_KEYS)("in %s mode", (mode) => {
   });
 
   it("editing a sent message submits on the same key", () => {
-    render(createElement(ChatView, { bot: { ...bot, messages: [{ id: "ask", role: "user", kind: "text", at: 1, text: "Try the new model" }] } }));
-    flushSync(() => host.querySelector<HTMLButtonElement>('[data-mid="ask"] button[aria-haspopup="menu"]')!.click());
-    const edit = [...host.querySelectorAll<HTMLButtonElement>('[data-mid="ask"] [role=menuitem]')].find((item) => (item.textContent ?? "").startsWith("Edit"))!;
-    flushSync(() => edit.click());
+    openSentEditor("Try the new model");
     const editor = () => host.querySelector<HTMLTextAreaElement>("textarea:not([aria-label])")!;
     expect(editor().value).toBe("Try the new model");
     expectSendKey(mode, editor, () => sends().length);

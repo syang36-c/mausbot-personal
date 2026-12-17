@@ -156,7 +156,7 @@ const Bubble = memo(function Bubble({
   timeBelow?: boolean;
   /** Simple mode: how long the turn this answer ends took, for its tooltip. */
   workedFor?: number;
-  editing: boolean;
+  editing?: string;
   pinned: boolean;
   versions?: readonly Message[];
   onStartEdit: (messageId: string) => void;
@@ -236,10 +236,10 @@ const Bubble = memo(function Bubble({
     if ((focusedSearch && (collapsible || peer)) || (focusedHere && earlierRound !== undefined)) setExpanded(true);
   }, [focusedSearch, focusedHere, collapsible, Boolean(peer), earlierRound, focus?.nonce]);
 
-  if (user && editing && !webhookView && !hasAttachments) {
+  if (user && editing !== undefined && !webhookView && !hasAttachments) {
     return (
       <div className="flex w-full justify-end">
-        <BubbleEditor initial={text} bubbleStyle={bubbleStyle} onCancel={onCancelEdit} onSubmit={(edited) => onSubmitEdit(message.id, edited)} />
+        <BubbleEditor initial={editing} bubbleStyle={bubbleStyle} onCancel={onCancelEdit} onSubmit={(edited) => onSubmitEdit(message.id, edited)} />
       </div>
     );
   }
@@ -426,7 +426,7 @@ const MessagesList = memo(function MessagesList({
   place,
   pinnedMessageId,
   today,
-  editingId,
+  edit,
   lastBotTextId,
   emergingId,
   canRetryLast, redo,
@@ -448,7 +448,7 @@ const MessagesList = memo(function MessagesList({
   place: EffectivePlace;
   pinnedMessageId?: string;
   today: number;
-  editingId: string | null;
+  edit: { id: string; text?: string } | null;
   lastBotTextId: string | undefined;
   emergingId?: string | null;
   canRetryLast: boolean; redo: RedoStep | undefined;
@@ -573,7 +573,7 @@ const MessagesList = memo(function MessagesList({
                   joinBelow={layout?.joins[i]?.below}
                   timeBelow={rowLayout.timeBelow[i]}
                   workedFor={durations?.get(m.id)}
-                  editing={editingId === m.id}
+                  editing={edit?.id === m.id ? edit.text ?? m.text : undefined}
                   pinned={m.id === pinnedMessageId}
                   versions={lookups.editVersions(m)}
                   onStartEdit={onStartEdit}
@@ -701,14 +701,15 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
   );
   const currentTask = bot.tasks?.find((task) => task.threadId === bot.threadId), place = effectivePlace(bot, currentTask), team = state.config?.team, privateChat = Boolean(team) && (currentTask?.private === true || isNewChatThread(bot.threadId) || (ownChatStarted(bot.threadId) && !currentTask?.shared)), ownHelper = Boolean(team) && !privateChat && Boolean(bot.defaultBot?.person), sharedChat = Boolean(team) && !privateChat && !ownHelper;
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  useEffect(() => setEditingId(null), [bot.id, bot.threadId]);
-  const startEdit = useCallback((id: string) => setEditingId(id), []);
-  const cancelEdit = useCallback(() => setEditingId(null), []);
+  const [edit, setEdit] = useState<{ id: string; text?: string } | null>(null);
+  useEffect(() => setEdit(null), [bot.id, bot.threadId]);
+  const startEdit = useCallback((id: string) => setEdit({ id }), []);
+  const cancelEdit = useCallback(() => setEdit(null), []);
   const submitEdit = useCallback(
     (messageId: string, text: string) => {
-      setEditingId(null); // closes the editor first — a double Enter can't fork twice
-      dispatch({ type: "editMessage", botId: bot.id, threadId: bot.threadId, messageId, text });
+      setEdit(null);
+      dispatch({ type: "editMessage", botId: bot.id, threadId: bot.threadId, messageId, text,
+        onError: () => setEdit((current) => current ?? { id: messageId, text }) });
     },
     [bot.id, bot.threadId, dispatch],
   );
@@ -916,7 +917,7 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
               place={place}
               pinnedMessageId={bot.pinnedMessageId}
               today={localDay(Date.now())}
-              editingId={editingId}
+              edit={edit}
               lastBotTextId={lastBotTextId}
               emergingId={popping}
               canRetryLast={!bot.busy && Boolean(lastUserMessage) && sharedRun.mayAct(lastUserMessage?.sender)}
@@ -993,7 +994,7 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
         onConsumeReply={consumeReply}
         onRestoreReply={restoreReply}
         onEditLast={lastTypedMessage && !lastTypedMessageHasAttachments && !bot.busy && !lastTypedMessage.id.startsWith("optimistic-")
-          ? () => setEditingId(lastTypedMessage.id)
+          ? () => startEdit(lastTypedMessage.id)
           : undefined}
       />
       )}

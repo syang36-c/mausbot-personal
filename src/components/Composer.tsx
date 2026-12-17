@@ -27,7 +27,6 @@ import {
   changeDraftAttachmentPending,
   forgetFailedComposerSend,
   markDraftEdited,
-  prependComposerDraft,
   recoverFailedComposerSend,
   rememberFailedComposerSend,
   restoredSendId,
@@ -48,7 +47,7 @@ import { PointedChips } from "./app/PointedChips"; import { SetupRequestChip, se
 import { requeueFileComments, takePointedChips, useFileComments } from "@/lib/pointed-chips";
 import { picturesForSend, takeAllPointed, usePickPictureIntake } from "@/lib/browser-picks";
 import { openPageFor } from "@/lib/open-page";
-import { splitTranscriptCitations, type CitationAttachment } from "@/lib/citations";
+import { type CitationAttachment } from "@/lib/citations";
 import { ComposerAdvancedTools } from "./ComposerAdvancedTools";
 import { approvalModeFor } from "../../shared/approval-mode";
 import { useOnCall } from "@/lib/call";
@@ -86,7 +85,7 @@ import { PhonePlus } from "./PhonePlus";
 import { useThreadApproval } from "./thread-approval";
 import { useTallPill } from "./composer-wrap";
 import { ComposerReplyStrip } from "./ReplyQuote";
-import { escapeCancelsReply } from "@/lib/replies";
+import { escapeCancelsReply, replySnippet } from "@/lib/replies";
 import { useThreadRefs } from "./ThreadRefs";
 import {
   QueuedComposerMessages,
@@ -255,8 +254,6 @@ export function Composer({
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const [dismissedSlashAt, setDismissedSlashAt] = useState<number | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const draftIdRef = useRef(draftId);
-  draftIdRef.current = draftId;
   const caretRef = useRef(0);
   caretRef.current = caret;
   const escapeBlurs = useRef(0);
@@ -447,22 +444,14 @@ export function Composer({
     else if (bot) dispatch({ type: "steerQueued", botId: bot.id, threadId, queueId: queueHeadId, onError: settle, onSettled: settle });
   };
   useEffect(() => setSteering(false), [threadId, queueHeadId]);
-  // Only a confirmed removal hands the words back, so a message that already drained into a turn is never resent.
-  const editQueued = (queueId: string) => {
-    const queued = queuedMessages.find((item) => item.queueId === queueId);
-    if (!queued) return;
-    const targetDraftId = draftId;
+  const editQueued = (queueId: string, text: string) => {
     const onCancelled = () => {
-      const cited = splitTranscriptCitations(queued.text);
-      if (cited.display) prependComposerDraft(targetDraftId, cited.display);
-      appendDraftAttachments(targetDraftId, cited.citations);
-      if (targetDraftId !== draftIdRef.current) return;
-      requestAnimationFrame(() => {
-        const input = inputRef.current;
-        if (!input) return;
-        input.focus();
-        input.setSelectionRange(cited.display.length, cited.display.length);
-      });
+      const sendId = randomUuid();
+      const send = { text, threadId, sendId, followUp: "queue" as const, onError: () => rememberFailedComposerSend(draftId, {
+        sendId, text: replySnippet(text), requestText: text, threadId, followUp: "queue",
+      }) };
+      if (group) (onSendGroup ?? dispatch)({ type: "sendGroup", groupId: group.id, ...send });
+      else if (bot) dispatch({ type: "send", botId: bot.id, ...send, ...appsField(text, appChoices, bots) });
     };
     if (group) dispatch({ type: "cancelGroupQueued", groupId: group.id, threadId, queueId, onCancelled });
     else if (bot) dispatch({ type: "cancelQueued", botId: bot.id, threadId, queueId, onCancelled });

@@ -2513,7 +2513,6 @@
   "composer.queued.deleteAria": "Удалить сообщение в очереди {index} из {count}",
   "composer.queued.deleteTitle": "Удалить это сообщение из очереди",
   "composer.queued.editAria": "Изменить сообщение в очереди {index} из {count}",
-  "composer.queued.editTitle": "Изменить — вернуть это сообщение в композер",
   "composer.send.steer": "Отправить в текущий ход",
   "composer.send.queue": "Поставить в очередь",
   "composer.send.message": "Отправить сообщение",

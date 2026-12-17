@@ -3441,7 +3441,6 @@
   "composer.queued.deleteAria": "Excluir a mensagem {index} de {count} da fila",
   "composer.queued.deleteTitle": "Excluir esta mensagem da fila",
   "composer.queued.editAria": "Editar a mensagem {index} de {count} da fila",
-  "composer.queued.editTitle": "Editar: trazer esta mensagem de volta para a caixa de mensagem",
   "composer.send.steer": "Enviar para a sessão em andamento",
   "composer.send.queue": "Pôr a mensagem na fila",
   "composer.send.message": "Enviar mensagem",
