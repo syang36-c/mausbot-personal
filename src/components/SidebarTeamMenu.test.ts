@@ -13,6 +13,7 @@ vi.mock("@/state/store", async (original) => ({
 
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => fixture.admin }));
 
+const { SectionPicker } = await import("./SidebarSectionPicker");
 const { TeamMenuItems } = await import("./SidebarTeamMenu");
 
 let root: Root;
@@ -77,6 +78,25 @@ describe("a department's menu", () => {
     department: "Ops", onRead, onAddBots: noop, onRename: noop, onShare: noop, onDelete: noop, onSetForAll: noop, ...extra,
   })));
   const rows = () => [...host.children].map((node) => node.getAttribute("role") === "separator" ? "—" : node.textContent);
+
+  it("names the existing department chat as the destination", () => {
+    const onGroupChat = vi.fn();
+    full({ onGroupChat });
+    const button = host.querySelector<HTMLButtonElement>("[data-team-group-chat]")!;
+    expect(button.textContent).toBe("Open department chat");
+    button.click();
+    expect(onGroupChat).toHaveBeenCalledOnce();
+  });
+
+  it("treats leaving a department like a regular move in the picker", () => {
+    const onAssign = vi.fn();
+    flushSync(() => root.render(createElement(SectionPicker, { current: "Ops", anchor: { x: 0, y: 0 }, onAssign, onClose: noop })));
+    const button = host.querySelector<HTMLButtonElement>("[data-section-picker] > button")!;
+    expect(button.textContent).toBe("Remove from department");
+    expect(button.classList.contains("text-danger")).toBe(false);
+    button.click();
+    expect(onAssign).toHaveBeenCalledWith("");
+  });
 
   it("lists its actions in order, with Delete set apart at the end", () => {
     fixture.admin = true;

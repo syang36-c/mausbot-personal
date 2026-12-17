@@ -12,13 +12,15 @@ const fixture = vi.hoisted(() => {
     get value() { return value!; },
     set(state: AppState) { value = { state, dispatch: () => {} }; for (const listener of listeners) listener(); },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    pause: vi.fn(),
     computers: [] as MapComputer[],
     computersAnswer: true,
     teamMap: { collaborations: [], queued: [], running: [] } as object,
   };
 });
 
-async function fakeApi(path: string) {
+async function fakeApi(path: string, init?: RequestInit) {
+  if (path === "/api/paused") return fixture.pause(JSON.parse(String(init?.body)));
   await new Promise((resolve) => setTimeout(resolve, 5));
   if (path.startsWith("/.well-known/openmausbot/environment")) return { environmentId: "fixture" };
   if (path.startsWith("/api/team-map")) return structuredClone(fixture.teamMap);
@@ -161,4 +163,16 @@ it("draws a line between bots that hand work to each other, labelled with what t
   expect(lines.every((line) => /^M [\d.]+ [\d.]+ C /.test(line.getAttribute("d") ?? ""))).toBe(true);
   expect([...world.querySelectorAll("[data-handoff-label]")].map((label) => label.textContent)).toEqual(["Sales → Ops · Working"]);
   expect(world.querySelectorAll("[data-handoff-arrow]")).toHaveLength(1);
+});
+
+it.each([false, true])("controls all bots from the Team map header when paused is %s", async (paused) => {
+  fixture.pause.mockReset();
+  fixture.set({ ...initialState, bots: team(false), config: { ...initialState.config!,
+    pausedByPerson: { bots: [], departments: [], ...(paused ? { all: true as const } : {}) } } });
+  root.render(createElement(TeamMapPage));
+  await vi.waitFor(() => expect(container.querySelector("header")).not.toBeNull());
+  const button = [...container.querySelectorAll<HTMLButtonElement>("header button")].find(node => node.textContent?.trim() === (paused ? "Resume every bot" : "Pause every bot"));
+  expect(button).toBeDefined();
+  button!.click();
+  expect(fixture.pause).toHaveBeenCalledExactlyOnceWith({ kind: "all", paused: !paused });
 });

@@ -100,7 +100,7 @@ function leaveRailRoom() {
   railRoom.textContent = `html { box-sizing: border-box !important; padding-left: ${room} !important; --rail-beside: ${room}; box-shadow: inset ${room} 0 0 0 ${ground} !important; }`;
   if (!railRoom.isConnected) (document.head ?? document.documentElement).append(railRoom);
 }
-const RAIL_ACTIONS = new Set(["team-map", "plan", "announcements", "shortcuts", "about"]);
+const RAIL_ACTIONS = new Set(["plan", "announcements", "shortcuts", "about"]);
 const railState = (state) => ({ available: state?.available === true, hidden: state?.hidden === true });
 ipcRenderer.on("rail:beside", (_event, width, framed) => {
   railBeside = Math.max(0, Math.min(200, Number(width) || 0));

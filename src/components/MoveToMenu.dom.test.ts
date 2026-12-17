@@ -107,7 +107,7 @@ describe("with the switch off, the bot menu and the moved rows are as they were"
     expect(top).not.toContain("Move to");
     expect(q("[data-bot-menu-place]")).toBeNull();
     await click(q("[data-bot-menu-more]"));
-    expect(labels("[data-bot-menu-flyout=more]")).toEqual(["Edit profile", "Pause bot", "Pause every bot", "Make Chief of Staff", "Duplicate", "Move to My Cloud", "Copy conversation ID"]);
+    expect(labels("[data-bot-menu-flyout=more]")).toEqual(["Edit profile", "Pause bot", "Make Chief of Staff", "Duplicate", "Move to My Cloud", "Copy conversation ID"]);
   });
 
   it("Advanced: Move to My Cloud is a flat item, and there is no Move to", async () => {
@@ -116,7 +116,7 @@ describe("with the switch off, the bot menu and the moved rows are as they were"
     await openMenu();
     const items = labels("[data-bot-menu]");
     expect(items, "exactly as on main, in order").toEqual(["New threadCtrl Shift N", "New thread in a working folder…", "New folder", "Delete all threads…", "Pin", "Make Chief of Staff", "Move to department", "Mark as Unread",
-      "Mark all conversations as read", "Edit Profile", "Duplicate", "Pause bot", "Pause every bot", "Publish", "Copy conversation ID", "Move to My Cloud", "Archive", "Delete"]);
+      "Mark all conversations as read", "Edit Profile", "Duplicate", "Pause bot", "Publish", "Copy conversation ID", "Move to My Cloud", "Archive", "Delete"]);
     expect(items).toContain("Move to My Cloud");
     expect(items).not.toContain("Move to");
     expect(q("[data-bot-menu-place]")).toBeNull();

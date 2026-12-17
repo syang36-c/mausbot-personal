@@ -830,6 +830,7 @@
   "sidebar.teamImportedOne": "1 बॉट जोड़ा गया · मौजूदा बॉट और चैट सुरक्षित हैं",
   "sidebar.teamImportedMany": "{count} बॉट जोड़े गए · मौजूदा बॉट और चैट सुरक्षित हैं",
   "sidebar.connectionsToFinish": "ऐप्स → MCP servers में पूरे करने वाले कनेक्शन: {count}",
+  "team.openDepartmentChat": "विभाग की ग्रुप चैट खोलें",
   "sidebar.nav.teamMap": "टीम मैप",
   "sidebar.nav.automations": "स्वचालन",
   "sidebar.nav.connectedApps": "जुड़े हुए ऐप",

@@ -1,11 +1,11 @@
-import { AppWindow, BookOpen, Blocks, Building2, FolderOpen, FolderTree, Globe, Hamburger, Rocket, Sparkles, UsersRound, Zap } from "lucide-react";
+import { AppWindow, BookOpen, Blocks, FolderOpen, FolderTree, Globe, Hamburger, Rocket, Sparkles, UsersRound, Zap } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { useAppTriggers } from "@/lib/app-triggers";
 import { automationsFrom, hasUnseenProblemRun } from "@/lib/automations";
 import { cn } from "@/lib/cn";
 import { useCloudFilesReady } from "@/lib/cloud-files";
-import { openAgentAtelier, useAgentAtelierOpen } from "@/lib/external-agents-store";
+import { openAgentAtelier } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { closeInbox } from "@/state/inbox";
 import { isOwnerOrAdmin, type SessionState } from "@/lib/session";
@@ -103,7 +103,6 @@ export function useAutomationsNeedYou(): boolean {
   return unseenProblem || appTriggers.triggers.some((trigger) => trigger.enabled && trigger.problem);
 }
 
-/** Agent Atelier opens over the chat view, with the inbox closed: from the tools here and from Simple's menu. */
 export function showAgentAtelier(activeView: string, dispatch: ReturnType<typeof useStoreDispatch>): void {
   if (activeView !== "chat") dispatch({ type: "showChat" });
   closeInbox();
@@ -133,7 +132,6 @@ export function SidebarFooterNav({
   const { activeView, pluginsOpen, hasTeam, webPanelId } = useStoreSelector((state) => ({ activeView: state.activeView, pluginsOpen: state.pluginsOpen, hasTeam: Boolean(state.config?.team), webPanelId: state.webPanelId }), sameFields);
   const dispatch = useStoreDispatch();
   const advanced = useAdvancedMode();
-  const atelierOpen = useAgentAtelierOpen();
   const webPanels = useWebPanels();
   const skillBurger = useFeature("skillBurger");
   const iconsOnly = density === "icons";
@@ -202,16 +200,6 @@ export function SidebarFooterNav({
         onClick={() => dispatch({ type: "showSkills" })}
       />
       {appsRow}
-      {(advanced || iconsOnly) && (
-        <NavRow
-          id="agent-atelier"
-          label={t("sidebar.nav.agentAtelier")}
-          iconsOnly={iconsOnly || toolbar}
-          active={activeView === "chat" && atelierOpen}
-          icon={(active) => <Building2 size={iconSize} className={tone(active)} />}
-          onClick={() => showAgentAtelier(activeView, dispatch)}
-        />
-      )}
       {(advanced || iconsOnly) && (
         <NavRow
           id="team-map"

@@ -1,7 +1,7 @@
 import { isPlaceId } from "@/lib/place-chat";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, BookOpen, Box, Loader2, Monitor, Network, Plus, Save, Users, UsersRound, X } from "lucide-react";
+import { ArrowRight, BookOpen, Box, Loader2, Monitor, Network, Pause, Play, Plus, Save, Users, UsersRound, X } from "lucide-react";
 
 import { api, formatTime, openBot, openThread, type Bot } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
@@ -33,6 +33,7 @@ import { CanvasComputers } from "./CanvasComputers";
 import { useMapComputers, useShowComputers } from "@/lib/map-computers";
 import { useMapBrowsing } from "@/lib/map-browsing";
 import { MapComposer } from "./MapComposer";
+import { isEveryBotPaused, setEveryBotPaused } from "@/lib/bot-pause";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { openBotSettings } from "./bot-panel/panel-link";
 import type { TeamComputer } from "../../shared/team-computer";
@@ -290,6 +291,7 @@ export function TeamMapPage() {
   const { dragProps } = useCaptionChrome();
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const admin = useOwnerOrAdmin(), canManageSection = useDepartmentManageCheck();
+  const allPaused = isEveryBotPaused(state.config);
   const [snapshot, setSnapshot] = useState<TeamMapSnapshot>(EMPTY_TEAM_MAP_SNAPSHOT);
   const [error, setError] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
@@ -388,7 +390,13 @@ export function TeamMapPage() {
           </div>
           <p className="mt-1 text-[12px] text-ink-secondary">{t("canvas.description")}</p>
         </div>
-        {!remoteClient && <div className="flex items-center gap-2">
+        {!remoteClient && <div className="flex flex-wrap items-center gap-2">
+          {admin === true && <button type="button"
+            onClick={() => void setEveryBotPaused(!allPaused).catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)))}
+            className="flex items-center gap-1.5 rounded-lg border border-hairline/60 bg-panel px-3 py-2 text-[12px] font-medium text-ink-secondary hover:bg-control hover:text-ink">
+            {allPaused ? <Play size={14} /> : <Pause size={14} />}
+            {t(allPaused ? "pause.resumeAll" : "pause.pauseAll")}
+          </button>}
           <button data-coordination-open onClick={() => setCoordinationOpen(true)} className={cn("flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[12px] font-medium transition-colors", coordinationSet ? "border-accent/40 bg-accent/10 text-accent" : "border-hairline/60 bg-panel text-ink-secondary hover:bg-control hover:text-ink")}>
             <Network size={14} />
             {coordinationSet ? t("team.coordination.buttonChoice", { choice: t(REACH_LABEL[reachPicked]) }) : t("team.coordination.button")}

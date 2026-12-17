@@ -71,7 +71,6 @@ export function SidebarDepartmentDialogs({ peopleDepartment, onClosePeople, inte
 export const departmentRoomShown = (group: Group, selectedId: string | null | undefined): boolean =>
   group.messages.length > 0 || group.unread || Boolean(group.working) || Boolean(group.busyBotId) || (group.tasks?.length ?? 1) > 1 || group.id === selectedId;
 
-/** The folder menu's "New group chat": opens the department's own group, making it first where nobody has yet. */
 export async function openDepartmentRoom(dispatch: ReturnType<typeof useStoreDispatch>, section: string, groups: readonly Group[]): Promise<void> {
   const existing = groups.find((group) => !group.dm && group.defaultKind === "department" && group.section === section);
   try {

@@ -108,9 +108,11 @@ export function SidebarAtelierTopPill({
 export function SidebarWorkspaceModeBar({
   density,
   query,
+  listOnly,
 }: {
   density: SidebarDensity;
   query: string;
+  listOnly?: boolean;
 }) {
   const mode = useSidebarWorkspaceMode();
   const { agents, spaces, available, providers } = useExternalAgentsStore();
@@ -130,20 +132,22 @@ export function SidebarWorkspaceModeBar({
   };
 
   const handleSelectBots = () => {
-    clearWorkspaceSelection();
+    if (!listOnly) clearWorkspaceSelection();
     setSidebarWorkspaceMode("bots");
   };
 
   const handleSelectSessions = () => {
+    setSidebarWorkspaceMode("sessions");
+    if (listOnly) return;
     closeAgentAtelier();
     ensureChat();
-    setSidebarWorkspaceMode("sessions");
   };
 
   const handleSelectWorkspace = () => {
+    setSidebarWorkspaceMode("workspace");
+    if (listOnly) return;
     closeAgentAtelier();
     ensureChat();
-    setSidebarWorkspaceMode("workspace");
     if (!hasWorkspaceSelection()) {
       const firstWorking = openWorkspaceAgents.find((a) => a.attention === "working" || a.attention === "blocked");
       const sp = firstWorking && resolveSpaceForAgent(firstWorking, spaces);
