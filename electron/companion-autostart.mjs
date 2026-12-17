@@ -35,7 +35,7 @@ export async function startCompanionWithRetries({
  */
 export function autoStartCompanion({ restored, log = () => {}, ...retry }) {
   return Promise.resolve(restored)
-    .then(() => startCompanionWithRetries({ log, ...retry }))
+    .then(() => retry.wanted() ? startCompanionWithRetries({ log, ...retry }) : null)
     .catch((error) => {
       log(`companion auto-start skipped: ${error?.message ?? error}`);
       return null;

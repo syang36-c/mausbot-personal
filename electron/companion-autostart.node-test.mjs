@@ -1,3 +1,5 @@
+import vm from "node:vm";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -117,4 +119,32 @@ test("a refusal or a policy that could not be restored is logged as a skipped au
     assert.match(lines.at(-1), /^companion auto-start skipped: (remote access is turned off by your organisation|policy unreadable)$/);
     assert.equal(starts, restored ? 0 : 1);
   }
+});
+
+test("recovery rechecks whether the phone is wanted after policy restore", async () => {
+  const restored = Promise.withResolvers();
+  let wanted = true, starts = 0;
+  const pending = autoStartCompanion({ restored: restored.promise, wanted: () => wanted, start: () => { starts++; return up; } });
+  wanted = false;
+  restored.resolve();
+  await pending;
+  assert.equal(starts, 0);
+});
+
+test("a recovered server and an unexpected phone exit both restart the paired phone link", async () => {
+  const source = readFileSync(new URL("./main.mjs", import.meta.url), "utf8");
+  const starts = [];
+  const context = vm.createContext({
+    setCompanionLifecycleListener: listener => { context.exit = listener; },
+    slog() {}, syncCompanionKeepAwake() {}, companionLaunchGeneration: 0, managedCompanionConnector: null,
+    ownerCompanionGateway: { close: async () => {} }, recoverCompanion: () => starts.push("start"),
+  });
+  const start = source.indexOf("setCompanionLifecycleListener((");
+  vm.runInContext(source.slice(start, source.indexOf("\n});", start) + 4), context);
+  context.exit({ expected: true });
+  assert.equal(starts.length, 0);
+  context.exit({ expected: false });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(starts.length, 1);
+  assert.match(source.slice(source.indexOf("  onReady(proc)"), source.indexOf("  onUnavailable()")), /recoverCompanion/);
 });

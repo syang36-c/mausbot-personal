@@ -263,6 +263,7 @@ app.on("second-instance", (_event, commandLine) => {
 
 let serverProc = null;
 let serverReady = !app.isPackaged;
+let recoverCompanion;
 let secureCredentials = {};
 let secureCredentialState = null;
 let desktopDataDirLease = null;
@@ -308,6 +309,7 @@ const serverSupervisor = createServerSupervisor({
     orgLibrary?.runtimeReady();
     if (managedDesktop) void managedDesktop.refresh().catch(() => {});
     routineWake.start();
+    void recoverCompanion?.();
     for (const win of appWindows()) {
       if (!serverUnavailableWindows.has(win) || activeRemote(environmentsState)) continue;
       void pageOf(win).loadURL(`http://127.0.0.1:${SERVER_PORT}`).then(() => {
@@ -450,7 +452,7 @@ const DESKTOP_CRASH_LOG_MAX_BYTES = 512 * 1024;
 let logStream = null;
 let desktopShutdownStarted = false;
 import { createOwnerCompanionGateway, ownerCompanionAddress } from "./owner-companion-address.mjs";
-import { companionAdvertisedHostedUrl, companionEnabledAtRest, companionOriginTarget, companionPairing, companionPairingRenew, companionDeviceRoutes, companionStartsAtLaunch, companionCloudDesktopAccess, companionRouteOn, dismissCompanionNotice, rememberCompanionRoute, setCompanionMigrationFacts,
+import { companionAdvertisedHostedUrl, companionOriginTarget, companionPairing, companionPairingRenew, companionDeviceRoutes, companionStartsAtLaunch, companionCloudDesktopAccess, companionRouteOn, dismissCompanionNotice, rememberCompanionRoute, setCompanionMigrationFacts,
   companionBrowserControlAccess, companionRevoke, companionRunning, companionSettings, companionState, rememberCompanionKeepAwake, setCompanionHostedUrl, setCompanionLifecycleListener, setCompanionProviderKeySaver, startCompanion, stopCompanion } from "./companion.mjs";
 import { createDesktopCompanionE2E, deviceCounts } from "./companion-e2e-desktop.mjs"; import { startCheckedManagedConnection } from "./managed-companion-start.mjs";
 import { autoStartCompanion } from "./companion-autostart.mjs";
@@ -687,8 +689,7 @@ setCompanionLifecycleListener(({ expected, pid }) => {
   companionDesiredThisLaunch = false;
   companionLaunchGeneration += 1;
   syncCompanionKeepAwake(false, false);
-  void managedCompanionConnector?.stop().catch(() => {});
-  void ownerCompanionGateway.close().catch(() => {});
+  void Promise.allSettled([managedCompanionConnector?.stop(), ownerCompanionGateway.close()]).then(() => recoverCompanion?.());
 });
 
 /** Stops advertising the hosted route but keeps the retry credentials until remote cleanup is scheduled. */
@@ -2759,11 +2760,14 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
     cloudAccountStarted = ensureCloudAccount().start().catch(() => {}).then(() => accountRing()?.start()).finally(() => { cloudAccountRestoring = false; });
   }
   void cloudAccountStarted.then(() => { cloudSignInRestored = true; void oneHome.kick(); void homeWindow.refresh(); }); void ownHome?.kick();
-  if (companionStartsAtLaunch({ remoteClient: Boolean(desktopRemoteAccess), serverReady })) {
-    // Retries stop once the person turns the phone off, starts it by hand or quits.
-    const wanted = () => !desktopShutdownStarted && companionEnabledAtRest() && !companionRunning();
-    void autoStartCompanion({ restored: managedDesktop?.whenRestored(), start: () => startDesktopCompanion({ waitForHosted: false, remember: false }), wanted, log: slog });
-  }
+  let recovering;
+  recoverCompanion = () => recovering ??= autoStartCompanion({
+    restored: managedDesktop?.whenRestored(),
+    wanted: () => !desktopShutdownStarted && !companionRunning() && remotePolicyAllows({ managed: app.isPackaged, client: managedDesktop })
+      && companionStartsAtLaunch({ remoteClient: Boolean(desktopRemoteAccess), serverReady }),
+    start: () => startDesktopCompanion({ waitForHosted: false, remember: false }), log: slog,
+  }).finally(() => { recovering = null; });
+  void recoverCompanion();
   phoneLinkRoutes.start();
   setLocalOrigin(rendererOrigin());
   session.defaultSession.webRequest.onCompleted({ urls: ["https://*/api/*"] }, details => homeWindow.responded(details));
