@@ -260,7 +260,7 @@ function AccountRow({ group, instance, several, signingIn, onSignIn, onSignInDon
           <>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px] font-medium text-ink" title={engineDisplayName(instance)}>{engineDisplayName(instance)}</div>
-              <div className="truncate text-[12px] text-ink-secondary" title={detail}>{detail}</div>
+              <div className="wrap-anywhere text-[12px] text-ink-secondary md:truncate" title={detail}>{detail}</div>
             </div>
             {state !== "signedIn" && state !== "unavailable" && !blocked && !signingIn && (
               <button ref={signInButton} type="button" onClick={onSignIn} className={cn("shrink-0 rounded-lg px-3 py-1.5 text-[12px] font-semibold",
