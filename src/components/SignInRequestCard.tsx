@@ -17,8 +17,8 @@ const WHERE = {
   browser: "signIn.where.browser",
   vm: "signIn.where.vm",
   cloud: "signIn.where.cloud",
-  local: "signIn.where.local",
-  host: "signIn.where.host",
+  local: "signIn.local.explain",
+  host: "signIn.local.explainHost",
 } as const;
 
 type CardProps = {
@@ -41,7 +41,6 @@ export function SiteSignInCard({ botId, botName, color, threadId, message, stays
   const dispatch = useStoreDispatch();
   const card = message.signIn!;
   const [pending, setPending] = useState<"done" | "cancel" | null>(null);
-  const [explained, setExplained] = useState(false);
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const error = localError ?? card.error;
@@ -109,8 +108,7 @@ export function SiteSignInCard({ botId, botName, color, threadId, message, stays
 
   const where = WHERE[card.place === "local" && !here ? "host" : card.place];
   const open = () => {
-    if (card.place === "local") setExplained(true);
-    else dispatch({ type: "openSignIn", botId, messageId: message.id, url: card.url, site: card.site, place: card.place });
+    dispatch({ type: "openSignIn", botId, messageId: message.id, url: card.url, site: card.site, place: card.place });
   };
   const canSave = canSaveCardLogin(card.place);
   return (
@@ -124,10 +122,10 @@ export function SiteSignInCard({ botId, botName, color, threadId, message, stays
           {pending === "cancel" ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />}
           {t("signIn.cancel")}
         </button>
-        <button type="button" onClick={open} disabled={pending !== null} className={cn(ASK_CHIP, ASK_CHIP_IDLE)}>
+        {card.place !== "local" && <button type="button" onClick={open} disabled={pending !== null} className={cn(ASK_CHIP, ASK_CHIP_IDLE)}>
           <LogIn size={14} />
           {t("signIn.open")}
-        </button>
+        </button>}
         {canSave && (
           <button type="button" onClick={() => setSaving(true)} disabled={pending !== null} className={cn(ASK_CHIP, ASK_CHIP_IDLE)}>
             <KeyRound size={14} />
@@ -151,9 +149,6 @@ export function SiteSignInCard({ botId, botName, color, threadId, message, stays
         <CardLoginSave botId={botId} botName={botName} threadId={threadId} messageId={message.id} url={card.url} site={card.site}
           onClose={() => setSaving(false)} onSaved={onSettled} />
       ) : <p className="mt-2 text-[13px] leading-snug text-ink-secondary">{t(where, { name: botName })}</p>}
-      {explained && (
-        <p role="note" className="mt-1.5 text-[13px] leading-snug text-ink">{t(here ? "signIn.local.explain" : "signIn.local.explainHost", { name: botName })}</p>
-      )}
       {!saving && (
         <p className="mt-2 flex items-center gap-1 text-[12px] text-ink-tertiary">
           <LockKeyhole size={11} aria-hidden="true" /> {t("signIn.private")}
