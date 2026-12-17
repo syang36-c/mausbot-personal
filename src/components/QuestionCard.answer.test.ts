@@ -88,6 +88,19 @@ describe("QuestionCard answered in one step", () => {
     expect(dispatch.mock.calls[0]![0].message).not.toContain("A: Free");
   });
 
+  it("waits for IME confirmation in a number field before submitting the group", () => {
+    mount(card([plan, { question: "attendees", options: [], input: { type: "integer", minimum: 1, maximum: 12 } }]));
+    act(() => choice("Free").click());
+    const field = host.querySelector<HTMLInputElement>('input[type="number"]')!;
+    type(field, "1");
+    press(field, { key: "Enter", isComposing: true });
+    expect(dispatch).not.toHaveBeenCalled();
+    type(field, "12");
+    press(field, { key: "Enter" });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0]![0].message).toContain("A: 12");
+  });
+
   it("keeps an out-of-range form answer editable until corrected", () => {
     const questions = [{ question: "attendees", options: [], input: { type: "integer" as const, minimum: 1, maximum: 12 } }];
     mount(card(questions, { subtitle: "Calendar: Reserve a room", questionRequest: { version: 1, declinable: true, questions } }));
