@@ -336,14 +336,7 @@ export function SidebarExternalAgents({
           title: created.agent.title || "Shell",
           root: newLeaf,
         };
-        const nextTabs = [...space.tabs, newTab];
-        const optimistic: HerdrSpace = { ...space, tabs: nextTabs, activeTabId: newTab.id };
-        upsertWorkspaceSpace(optimistic);
-        void api(`/api/external-agents/spaces/${encodeURIComponent(space.id)}`, {
-          method: "PUT",
-          body: JSON.stringify({ tabs: nextTabs, activeTabId: newTab.id }),
-          background: true,
-        }).catch(() => {});
+        await saveWorkspaceSpaceTabs(space, [...space.tabs, newTab], newTab.id);
         await refresh();
         ensureChatView();
         selectWorkspaceSpace(space.id, created.agent.id);

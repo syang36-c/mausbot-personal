@@ -47,6 +47,7 @@ export interface HerdrTab {
 }
 
 export interface HerdrSpace {
+  version?: number;
   id: string;
   machine: string;
   name: string;
@@ -78,6 +79,7 @@ export interface HerdrCreateSpaceRequest {
 }
 
 export interface HerdrUpdateSpaceRequest {
+  version?: number;
   name?: string;
   cwd?: string;
   color?: HerdrSpaceColor;

@@ -58,3 +58,17 @@ it("removes only explicitly removed panes and collapses their splits", async () 
   await workspace.removeTerminal("t2");
   expect((await spaces())[0]?.tabs).toEqual([]);
 });
+
+it("rejects stale tab snapshots and never recreates a deleted space", async () => {
+  const { workspace, spaces, terminals } = layout({ a: ["t1"] });
+  const [base] = await spaces();
+  const tab = (id: string) => ({ id, title: id, root: { kind: "leaf" as const, id, terminalId: id } });
+  const results = await Promise.allSettled(["t2", "t3"].map(id => workspace.updateSpace("a", {
+    version: base!.version, tabs: [...base!.tabs, tab(id)],
+  })));
+  expect.soft(results.filter(r => r.status === "rejected")).toMatchObject([{ reason: { status: 409 } }]);
+  expect(await terminals()).toHaveLength(2);
+  await workspace.deleteSpace("a", { closeTerminals: false });
+  await expect(workspace.updateSpace("a", { tabs: base!.tabs, version: base!.version })).rejects.toMatchObject({ status: 404 });
+  expect(await spaces()).toEqual([]);
+});

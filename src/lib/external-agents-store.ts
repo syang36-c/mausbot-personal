@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { saveHerdrLayout } from "./herdr-layout";
 import { t } from "@/lib/i18n";
 import { listenExternalAgentEvents, livePhase } from "@/lib/live-events";
 import { api } from "@/state/api";
@@ -646,12 +647,8 @@ export async function refreshWorkspaceSpaces(): Promise<void> {
     api<{ machines?: ExternalAgentMachineInfo[] }>("/api/external-agents/machines", { background: true }).catch(() => null),
   ])
     .then(([spacesRes, machinesRes]) => {
-      let changed = false;
-      let nextSpaces = snapshot.spaces;
-      let nextMachines = snapshot.machines;
-      if (spacesRes && Array.isArray(spacesRes.spaces)) { nextSpaces = spacesRes.spaces; changed = true; }
-      if (machinesRes && Array.isArray(machinesRes.machines)) { nextMachines = machinesRes.machines; changed = true; }
-      if (changed) {
+      if (spacesRes?.spaces || machinesRes?.machines) {
+        const nextSpaces = spacesRes?.spaces ?? snapshot.spaces, nextMachines = machinesRes?.machines ?? snapshot.machines;
         snapshot = { ...snapshot, spaces: nextSpaces, machines: nextMachines, available: snapshot.available || nextSpaces.length > 0 };
         notify();
       }
@@ -678,15 +675,17 @@ export function upsertWorkspaceSpace(space: HerdrSpace): void {
   notify();
 }
 
-/** Shows the new tabs at once and saves them; throws when the server refuses, leaving the optimistic layout. */
-export async function saveWorkspaceSpaceTabs(space: HerdrSpace, tabs: HerdrTab[], activeTabId?: string): Promise<void> {
-  upsertWorkspaceSpace({ ...space, tabs, activeTabId: activeTabId ?? space.activeTabId });
-  const res = await api<{ space?: HerdrSpace }>(`/api/external-agents/spaces/${encodeURIComponent(space.id)}`, {
-    method: "PUT",
-    body: JSON.stringify({ tabs, ...(activeTabId ? { activeTabId } : {}) }),
-    background: true,
-  });
-  if (res?.space) upsertWorkspaceSpace(res.space);
+export async function saveWorkspaceSpaceTabs(space: HerdrSpace, tabs: HerdrTab[], activeTabId?: string) {
+  const optimistic = { ...space, tabs, activeTabId: activeTabId ?? space.activeTabId };
+  upsertWorkspaceSpace(optimistic);
+  try {
+    const saved = await saveHerdrLayout(space, tabs, activeTabId);
+    if (saved && snapshot.spaces.includes(optimistic)) upsertWorkspaceSpace(saved);
+    return saved;
+  } catch (error) {
+    await refreshWorkspaceSpaces();
+    throw error;
+  }
 }
 
 /** A herdr terminal can go to another Space on its own machine: each machine keeps its own Spaces. */
@@ -840,6 +839,7 @@ function attachSharedSubscription() {
   void fetchDesktopProviders();
   void fetchSnapshot();
   unsubEvents = listenExternalAgentEvents((event) => {
+    if (event.docsChanged) scheduleWorkspaceSpacesRefresh();
     if (Array.isArray(event.agents)) {
       snapshot = { ...snapshot, agents: event.agents.filter((a) => !isExternalAgentTombstoned(a.id)), available: true, loading: false };
       notify();

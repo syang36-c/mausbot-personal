@@ -397,6 +397,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     await started;
     if (closed) return;
     unsubHerdr = herdr.subscribe((change) => {
+      if (change.docsChanged) emit({ type: "external_agent.updated", docsChanged: true, at: new Date().toISOString() });
       if (change.removedId) {
         correlationCache.delete(change.removedId);
         void workspace.removeTerminal(herdr.resolveTerminalAddress(change.removedId)).catch(error => console.warn("herdr layout", error));

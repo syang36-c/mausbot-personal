@@ -441,6 +441,21 @@ function bridge(fake: FakeHerdrCore, openTransport = fake.connect) {
 }
 
 describe("createHerdrClient", () => {
+  it("broadcasts layout changes without a terminal update", async () => {
+    const fake = new FakeHerdrCore();
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-doc-"));
+    const onBroadcast = vi.fn();
+    const host = createExternalAgentsHost({ herdr: bridge(fake), dataDir, onBroadcast, pollMs: 0 });
+    try {
+      await host.start();
+      fake.pushNotification({ method: "event", params: { seq: 11, type: "doc" } });
+      expect(onBroadcast).toHaveBeenCalledWith(expect.objectContaining({ docsChanged: true }));
+    } finally {
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
   it("uses the discovered WSL name for the PTY and for space documents", async () => {
     const fake = new FakeHerdrCore();
     fake.machines[0]!.name = "ubuntu";

@@ -337,6 +337,7 @@ export interface ExternalAgentPasteImageResult {
 }
 
 export interface ExternalAgentUpdatedEvent {
+  docsChanged?: boolean;
   type: "external_agent.updated";
   agents?: ExternalAgentRecord[];
   agent?: ExternalAgentRecord;

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { canMoveAgentToSpace, moveAgentToSpace, upsertWorkspaceSpace } from "@/lib/external-agents-store";
+import { canMoveAgentToSpace, moveAgentToSpace, saveWorkspaceSpaceTabs, upsertWorkspaceSpace } from "@/lib/external-agents-store";
 import { api } from "@/state/api";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import { collectHerdrLeafPanes, detachHerdrAgentPane, type HerdrLeafPane, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
@@ -58,4 +58,18 @@ describe("moveAgentToSpace", () => {
     await moveAgentToSpace(agent("a1"), space("win32/spC", "win32", []));
     expect(puts()).toEqual([]);
   });
+});
+
+it("replays the local split and removal on top of concurrent tabs", async () => {
+  vi.mocked(api).mockClear();
+  const base = { ...space("wsl/a", "wsl", [single, split]), version: 5 };
+  const other = { id: "remote", title: "phone", root: leaf("p4", "a4") };
+  const current = { ...base, tabs: [...base.tabs, other], version: 6 };
+  const local: HerdrTab = { ...single, root: { kind: "split", id: "s2", direction: "col", ratio: 0.5, first: single.root, second: leaf("p5", "a5") } };
+  vi.mocked(api).mockRejectedValueOnce(Object.assign(new Error("stale"), { status: 409 }))
+    .mockResolvedValueOnce({ spaces: [current], versions: { wsl: 6 } });
+  await saveWorkspaceSpaceTabs(base, [local]);
+  expect(puts()[1]?.tabs.map(t => collectHerdrLeafPanes(t.root).map(l => l.id))).toEqual([["p3", "p5"], ["p4"]]);
+  const versions = vi.mocked(api).mock.calls.filter(([, init]) => init?.method === "PUT").map(([, init]) => JSON.parse(String(init!.body)).version);
+  expect(versions).toEqual([5, 6]);
 });

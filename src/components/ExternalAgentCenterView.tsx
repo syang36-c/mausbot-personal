@@ -346,8 +346,8 @@ export function ExternalAgentCenterView({
   }, [detailAgentIds, detailPollMs, fetchAgentDetail]);
   const persistSpaceTabs = useCallback(
     (space: HerdrSpace, nextTabs: HerdrTab[], nextActiveTabId?: string) =>
-      saveWorkspaceSpaceTabs(space, nextTabs, nextActiveTabId).catch(() => { /* keep optimistic layout */ }),
-    [],
+      saveWorkspaceSpaceTabs(space, nextTabs, nextActiveTabId).catch(reportError),
+    [reportError],
   );
   const spawnInWorkspace = useCallback(
     async (program = "shell"): Promise<ExternalAgentRecord | null> => {
@@ -728,7 +728,6 @@ export function ExternalAgentCenterView({
           onSelectTerminalTab={(tab, leadAgent) => {
             setActiveDocId(null);
             if (activeSpace) {
-              void persistSpaceTabs(activeSpace, activeSpace.tabs, tab.id);
               if (leadAgent) selectWorkspaceSpace(activeSpace.id, leadAgent.id);
             }
           }}

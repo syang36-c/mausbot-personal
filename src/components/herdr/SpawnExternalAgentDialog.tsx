@@ -5,7 +5,7 @@ import { Select } from "@/components/Select";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import {
   normalizeWorkspaceMachineBucket,
-  upsertWorkspaceSpace,
+  upsertWorkspaceSpace, saveWorkspaceSpaceTabs,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
@@ -213,20 +213,8 @@ export function SpawnExternalAgentDialog({
           title: created.agent.title || program,
           root: newLeaf,
         };
-        const updatedTabs = [...existingSpace.tabs, newTab];
-        const optimistic: HerdrSpace = { ...existingSpace, tabs: updatedTabs, activeTabId: newTab.id };
-        upsertWorkspaceSpace(optimistic);
-        try {
-          const putRes = (await api(`/api/external-agents/spaces/${encodeURIComponent(existingSpace.id)}`, {
-            method: "PUT",
-            body: JSON.stringify({ tabs: updatedTabs, activeTabId: newTab.id }),
-            background: true,
-          })) as { space?: HerdrSpace };
-          if (putRes?.space) upsertWorkspaceSpace(putRes.space);
-        } catch {
-          // keep optimistic tab
-        }
-        await onCompleted({ agent: created.agent, space: optimistic });
+        const space = await saveWorkspaceSpaceTabs(existingSpace, [...existingSpace.tabs, newTab], newTab.id);
+        await onCompleted({ agent: created.agent, space });
         return;
       }
 

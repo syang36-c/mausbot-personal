@@ -252,11 +252,11 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     return { doc: { spaces: Array.isArray(doc.spaces) ? doc.spaces : [] }, version: typeof res.version === "number" ? res.version : 0 };
   }
 
-  async function mutateMachineDoc(machine: string, mutator: (doc: RawHerdrDocument) => RawHerdrDocument | null): Promise<{ doc: RawHerdrDocument; version: number }> {
+  async function mutateMachineDoc(machine: string, mutator: (doc: RawHerdrDocument, version: number) => RawHerdrDocument | null): Promise<{ doc: RawHerdrDocument; version: number }> {
     const on = machineToOn(machine);
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const current = await readMachineDoc(machine);
-      const next = mutator(structuredClone(current.doc));
+      const next = mutator(structuredClone(current.doc), current.version);
       if (!next) return current;
       try {
         const written = await rpcCall<{ version: number }>("doc.set", { name: "herdr-app", ...(on ? { on } : {}), version: current.version, value: next }, 8_000);
@@ -365,6 +365,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
             const tabLocal = localId(agent.tab || `${qualifiedSpace}-tb0`, machine);
             hydrated.push(await hydrateSpace({ id: localId(qualifiedSpace, machine), name: "", folder: agent.cwd ?? "", tabs: [{ id: tabLocal, name: agent.title, root: { id: randomHexId("p"), type: "block", content: { terminal: localId(agent.terminalId, machine) } } }] }, machine, byTerminal));
           }
+          for (const space of hydrated) space.version = version;
           allSpaces.push(...hydrated);
           lastSpaces.set(machine, hydrated); unread.delete(machine);
         } catch (err) {
@@ -396,10 +397,13 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         id: rawSpaceId, name: explicitName, folder: isHomeSpace ? "~" : (resolvedCwd || spawnRes.agent?.cwd || ""), ...(request.color ? { color: request.color } : {}),
         tabs: [{ id: rawTabId, name: "", root: { id: rawTabId, type: "row", children: [{ id: rawPaneId, type: "block", content: localTerm ? { terminal: localTerm } : {} }] } }],
       };
+      let version: number;
       try {
-        await mutateMachineDoc(machine, (doc) => ({ spaces: [...(doc.spaces ?? []), newRawSpace] }));
+        ({ version } = await mutateMachineDoc(machine, (doc) => ({ spaces: [...(doc.spaces ?? []), newRawSpace] })));
       } catch (error) {
-        const { doc } = await readMachineDoc(machine);
+        const current = await readMachineDoc(machine);
+        version = current.version;
+        const { doc } = current;
         if (!doc.spaces?.some(s => s.id === rawSpaceId)) {
           if (spawnRes.terminalId) await deps.herdrClient.closeAgent(spawnRes.terminalId);
           throw error;
@@ -407,14 +411,16 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       }
       const byTerm = new Map<string, ExternalAgentRecord>();
       if (spawnRes.agent?.terminalId) byTerm.set(spawnRes.agent.terminalId, spawnRes.agent);
-      return hydrateSpace(newRawSpace, machine, byTerm);
+      return { ...await hydrateSpace(newRawSpace, machine, byTerm), version };
     },
     async updateSpace(spaceId: string, patch: HerdrUpdateSpaceRequest): Promise<HerdrSpace> {
       const machine = parseSpaceMachine(spaceId), targetLocalId = localId(spaceId, machine);
       let updatedRaw: RawDocSpace | undefined;
-      await mutateMachineDoc(machine, (doc) => {
+      const { version } = await mutateMachineDoc(machine, (doc, currentVersion) => {
         const spaces = [...(doc.spaces ?? [])], idx = spaces.findIndex((s) => s.id === targetLocalId);
-        const existing: RawDocSpace = idx >= 0 ? spaces[idx]! : { id: targetLocalId, name: "", folder: "", tabs: [] };
+        if (idx < 0) throw Object.assign(new Error("Space no longer exists"), { status: 404 });
+        if (patch.tabs && patch.version !== currentVersion) throw Object.assign(new Error("Space layout changed"), { status: 409 });
+        const existing = spaces[idx]!;
         const nextTabs = patch.tabs
           ? patch.tabs.map((tab) => {
               const tLocal = localId(tab.id, machine) || randomHexId("tb");
@@ -422,13 +428,13 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
             })
           : existing.tabs;
         updatedRaw = { ...existing, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), ...(patch.cwd !== undefined ? { folder: patch.cwd.trim() } : {}), ...(patch.color !== undefined ? { color: patch.color } : {}), tabs: nextTabs };
-        if (idx >= 0) spaces[idx] = updatedRaw; else spaces.push(updatedRaw);
+        spaces[idx] = updatedRaw;
         return { spaces };
       });
       const agents = await deps.herdrClient.listAgents({ includeShells: true });
       const hydrated = await hydrateSpace(updatedRaw!, machine, new Map(agents.filter((a) => a.terminalId).map((a) => [a.terminalId!, a])));
       if (patch.activeTabId) hydrated.activeTabId = patch.activeTabId;
-      return hydrated;
+      return { ...hydrated, version };
     },
     async removeTerminal(address) {
       const machine = parseSpaceMachine(address);
