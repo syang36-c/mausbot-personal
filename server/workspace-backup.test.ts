@@ -245,6 +245,27 @@ describe("encrypted full workspace backups", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
+  it("restores the rest without Git, leaving the knowledge base out and saying so", async () => {
+    const source = directory(), target = directory(), home = directory(), noGit = directory();
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    try {
+      initKb(join(home, "kb"));
+      writeFileSync(join(source, "note.txt"), "restored");
+      const backup = await createWorkspaceBackup(source, { password: PASSWORD });
+      vi.stubEnv("HOME", directory());
+      vi.stubEnv("USERPROFILE", directory());
+      vi.stubEnv("PATH", noGit);
+      const { id } = await stageWorkspaceBackup(target, backup.path, { password: PASSWORD });
+      commitPendingWorkspaceRestore(target, id);
+      const result = applyPendingWorkspaceRestore(target);
+      expect(readFileSync(join(target, "note.txt"), "utf8")).toBe("restored");
+      expect(existsSync(join(target, "kb-library"))).toBe(false);
+      expect(readJson(join(target, "config.json"))).not.toHaveProperty("kb");
+      expect(result.summary!.warnings.join(" ")).toContain("Git");
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("names an omitted external knowledge base in the export summary", async () => {
     const source = directory(), external = directory();
     initKb(join(source, "kb-library"));
