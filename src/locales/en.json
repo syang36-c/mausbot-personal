@@ -14703,5 +14703,13 @@
   "apps.category.documents": "Documents",
   "apps.category.projectManagement": "Project management",
   "skillsFinder.deleteFromWorkspace": "Delete from shared library",
-  "sidebar.bot.restoreRegular": "Restore as a regular bot"
+  "sidebar.bot.restoreRegular": "Restore as a regular bot",
+  "fileLink.hint": "Click to preview · Ctrl+Click to open in its app · Right-click for more",
+  "fileLink.pin": "Pin as a tab",
+  "fileLink.locating": "Locating file…",
+  "fileLink.notFound": "Could not find {path}",
+  "fileLink.revealed": "Showed {name} in its folder",
+  "fileLink.opened": "Opened {name} in its default app",
+  "fileLink.executable": "Selected {name} in its folder. Executables won’t run automatically.",
+  "fileLink.openFailed": "Could not open {name}"
 }

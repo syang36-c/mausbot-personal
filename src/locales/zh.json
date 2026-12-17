@@ -13784,5 +13784,15 @@
   "sidebar.bot.restoreRegular": "恢复为普通机器人",
   "botSettings.sections.vault": "此机器人的保险库",
   "botSettings.vault.empty": "此机器人还没有可用的凭据",
-  "botSettings.vault.openAll": "查看全部保险库条目"
+  "botSettings.vault.openAll": "查看全部保险库条目",
+  "attach.copyPath": "复制完整路径",
+  "attach.pathCopied": "已复制路径",
+  "fileLink.hint": "单击预览 · Ctrl+单击用默认程序打开 · 右键更多",
+  "fileLink.pin": "固定到工作区标签",
+  "fileLink.locating": "正在定位文件…",
+  "fileLink.notFound": "找不到文件 {path}",
+  "fileLink.revealed": "已在文件夹中显示 {name}",
+  "fileLink.opened": "已用默认应用打开 {name}",
+  "fileLink.executable": "已在文件夹中选中 {name}。可执行文件不会自动运行。",
+  "fileLink.openFailed": "无法打开 {name}"
 }
