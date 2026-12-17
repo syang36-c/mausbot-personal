@@ -55,6 +55,7 @@ export function WorkspaceDocTabPills({
 export interface HerdrWorkspaceHeaderProps {
   activeSpace: HerdrSpace | null;
   syntheticTabId: string | null;
+  zoomedPaneByTab?: Readonly<Record<string, string>>;
   agentsById: ReadonlyMap<string, ExternalAgentRecord>;
   agentsByTerminal: ReadonlyMap<string, ExternalAgentRecord>;
   visibleDocs: readonly WorkspaceDocItem[];
@@ -81,7 +82,7 @@ export interface HerdrWorkspaceHeaderProps {
 }
 
 export function HerdrWorkspaceHeader({
-  activeSpace, syntheticTabId, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
+  activeSpace, syntheticTabId, zoomedPaneByTab, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
   spawningPane, effectiveCwd, inspectorMode, hasActiveAgent, adopting, adoptedFlash, onOpenDrawer,
   onSelectTerminalTab, onCloseTerminalTab, onSelectDoc, onCloseDoc, onAddTab, onToggleInspector,
   onAdopt, onRenameSpace, onDeleteSpace, onRevealSpace,
@@ -166,7 +167,8 @@ export function HerdrWorkspaceHeader({
             const tabAgents = leaves
               .map((leaf) => (leaf.agentId ? agentsById.get(leaf.agentId) : undefined) ?? (leaf.terminalId ? agentsByTerminal.get(leaf.terminalId) : undefined))
               .filter((a): a is ExternalAgentRecord => Boolean(a));
-            const leadAgent = tabAgents[0];
+            const zoomed = leaves.find(leaf => leaf.id === zoomedPaneByTab?.[tab.id]);
+            const leadAgent = agentsById.get(zoomed?.agentId ?? "") ?? agentsByTerminal.get(zoomed?.terminalId ?? "") ?? tabAgents[0];
             const tabStatus = aggregateAgentsStatus(tabAgents);
             const tabTitle = leadAgent?.title || tab.title || "Terminal";
             return (
