@@ -13,7 +13,7 @@ import { useMenuMotion } from "./MenuMotion";
 import { callKey, currentCall, deferCallCleanup, endCall, newSince, startCall, useOnCall } from "@/lib/call";
 import { useCallLevel } from "@/lib/call-level";
 import { CALL_MODES, callModeHint, effectiveCallMode, setCallMode, useCallMode, type CallMode } from "@/lib/call-mode";
-import { chineseConsent, NO, YES } from "../../shared/call-consent";
+import { spokenConsent } from "../../shared/call-consent";
 import { dismissStartPrompt, hangUpLiveCall, isLiveCallRunning, startLiveCall, useLiveMedia } from "@/lib/live-call-media";
 import { t } from "@/lib/i18n";
 import { speaker } from "@/lib/tts";
@@ -655,8 +655,7 @@ function Call({ bot }: { bot: Bot }) {
           hush();
           return;
         }
-        // English is read exactly as before; chineseConsent only adds the Chinese answers.
-        const decision = YES.test(said) ? "allow" : NO.test(said) ? "deny" : chineseConsent(said);
+        const decision = spokenConsent(said);
         if (decision) {
           const allow = decision === "allow";
           if (allow && open.skill) {
