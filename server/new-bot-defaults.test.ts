@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { newBotApproval, newBotDefaultsSchema, resolveBotCreationDefaults } from "./new-bot-defaults.ts";
+import { newBotApproval, newBotDefaultsSchema, newBotTemplate, resolveBotCreationDefaults } from "./new-bot-defaults.ts";
 import { parseConfigPatch } from "./config.ts";
 
 describe("new-bot templates", () => {
+  it("omits an unassigned hosted model without losing the rest of the template", () => {
+    const defaultModelSelection = { instanceId: "", model: "" };
+    expect(newBotTemplate({ defaultModelSelection })).toBeUndefined();
+    const newBotDefaults = newBotDefaultsSchema.parse({ profile: { name: "Ada" } });
+    expect(newBotTemplate({ defaultModelSelection, newBotDefaults })).toEqual(newBotDefaults);
+  });
+
   it("preserves restricted and empty tool defaults while allowing an explicit owner reset", () => {
     const defaults = newBotDefaultsSchema.parse({ profile: { toolScope: { allow: ["native:read", "native:read"] } } });
     expect(defaults.profile).toEqual({ toolScope: { allow: ["native:read"] } });
