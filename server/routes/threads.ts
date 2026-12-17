@@ -7,7 +7,7 @@ import { NO_SUCH_BOT } from "../../shared/bot-read.ts";
 import { closeUnfinishedCodeFence } from "../../shared/markdown-code-fence.ts";
 import { KEPT_ORIGINALS_DIR, keptOriginal } from "../attachment-originals.ts";
 import {
-  ATTACHMENTS_DIR, attachmentStorageUsage, clearAttachments, deleteAttachment, extensionForMime, FILE_MAX_BYTES, IMAGE_MAX_BYTES,
+  ATTACHMENTS_DIR, attachmentExists, attachmentStorageUsage, clearAttachments, deleteAttachment, extensionForMime, FILE_MAX_BYTES, IMAGE_MAX_BYTES,
   openAttachment, parseAudioRange, saveFile, saveImageUpload, validateAttachmentUploadId, type SavedAttachment,
 } from "../attachments.ts";
 import { saveXmindUpload, XMIND_MIME } from "../xmind.ts";
@@ -82,7 +82,7 @@ export interface ThreadRouteDeps {
   /** The live events stream's cursor now: a stream opened with it as `since` carries every frame after this moment. */
   streamCursor?(): string;
   /** Who uploaded each file: only its uploader discards it, and only while nothing uses it. */
-  uploads: { note(auth: RequestAuth, name: string): void; owns(auth: RequestAuth, name: string): boolean };
+  uploads: { forget(name: string): void; note(auth: RequestAuth, name: string): void; owns(auth: RequestAuth, name: string): boolean };
   attachmentInUse(name: string): boolean;
   /** The stored files a Settings clear must leave (pictures, banner, routine and calendar-call files), null until those load; absent on a Team Cloud, which has no clear. */
   keptAttachments?(): ReadonlySet<string> | null;
@@ -525,6 +525,8 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       if (!UPLOADED_NAME.test(name) || !deps.uploads.owns(auth, name)) return json(res, 404, { error: "no such attachment" });
       if (deps.attachmentInUse(name)) return json(res, 409, { ...userError("serverError.attachment.alreadyInMessage") });
       deleteAttachment(join(ATTACHMENTS_DIR, name));
+      if (attachmentExists(name)) return json(res, 500, { error: "Could not remove the attachment." });
+      deps.uploads.forget(name);
       return json(res, 200, { ok: true });
     }
     if (m && method === "GET") {

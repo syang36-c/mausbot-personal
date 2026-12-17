@@ -26,6 +26,24 @@ const session = (id: string): RequestAuth => ({
 });
 
 describe("who may discard an uploaded file", () => {
+  it("remembers unsent uploads across restarts until sent or discarded", () => {
+    const data = mkdtempSync(join(tmpdir(), "omb-drafts-"));
+    made.push(data);
+    const restart = () => uploadsFor(createUploadOwners(data), false);
+    const one = restart();
+    one.note(phone("a"), "a.jpg");
+    one.note(desktop, "b.txt");
+    const two = restart();
+    expect(two.owns(phone("a"), "a.jpg")).toBe(true);
+    expect(two.owns(desktop, "a.jpg")).toBe(false);
+    expect(two.owns(desktop, "b.txt")).toBe(true);
+    two.forget("a.jpg");
+    two.sent('<attached-file path="/data/attachments/b.txt" name="b.txt"/>');
+    const three = restart();
+    expect(three.owns(phone("a"), "a.jpg")).toBe(false);
+    expect(three.owns(desktop, "b.txt")).toBe(false);
+  });
+
   it("is the paired phone that uploaded it, and no other phone or the desktop", () => {
     const owners = uploads();
     owners.note(phone("phone-a"), "a.jpg");
