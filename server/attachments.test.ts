@@ -774,6 +774,14 @@ describe("clearing attachments from Settings", () => {
     utimesSync(path, at, at);
   };
 
+  it("counts the uploaded file once against the quota and frees that same amount", async () => {
+    const file = await saveFile((async function* () { yield Buffer.from("a,b\n"); })(), "data.csv", "text/csv", { keepOriginal: true });
+    age(file.path, ATTACHMENT_CLEAR_MIN_AGE_MS + 1000);
+    expect(attachmentStorageUsage().usedBytes).toBe(4);
+    expect(clearAttachments(new Set()).freedBytes).toBe(4);
+    expect(attachmentStorageUsage().usedBytes).toBe(0);
+  });
+
   it("frees a full store so the next upload works, keeping pictures, routine files and fresh uploads", () => {
     const old = saveImage(Buffer.from("old"), "image/png");
     const picture = saveImage(Buffer.from("avatar"), "image/png");
