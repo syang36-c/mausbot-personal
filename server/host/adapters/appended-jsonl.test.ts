@@ -1,10 +1,13 @@
 import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { removeTempDir } from "../../testing/cleanup.ts";
 import { appendedJsonl } from "./appended-jsonl.ts";
+
+vi.mock("node:fs/promises", { spy: true });
 
 const dir = mkdtempSync(join(tmpdir(), "omb-appended-jsonl-"));
 afterAll(() => removeTempDir(dir));
@@ -18,6 +21,35 @@ const parse = (text: string, previous?: { value: Lines; lines: number }): Lines 
 };
 
 describe("appendedJsonl", () => {
+  it("reads the last reply even when the first read returns just one line", async () => {
+    const file = join(dir, "short.jsonl");
+    writeFileSync(file, "one\ntwo\n");
+    const handle = await open(file, "r");
+    vi.mocked(open).mockResolvedValueOnce(handle);
+    const read = handle.read.bind(handle);
+    vi.spyOn(handle, "read").mockImplementationOnce((buffer) => {
+      if (!Buffer.isBuffer(buffer)) throw new Error("expected a buffer");
+      return read(buffer, 0, 4, 0);
+    });
+    const reader = appendedJsonl(parse);
+    expect((await reader.read(file)).lines).toEqual(["one", "two"]);
+    expect((await reader.read(file)).lines).toEqual(["one", "two"]);
+  });
+
+  it("rechecks the file after an early EOF without caching a partial read", async () => {
+    const file = join(dir, "eof.jsonl");
+    writeFileSync(file, "one\ntwo\n");
+    const handle = await open(file, "r");
+    vi.mocked(open).mockResolvedValueOnce(handle);
+    vi.spyOn(handle, "read").mockImplementationOnce(async () => {
+      writeFileSync(file, "new\n");
+      return { bytesRead: 0, buffer: Buffer.alloc(0) };
+    });
+    const reader = appendedJsonl(parse);
+    expect((await reader.read(file)).lines).toEqual(["new"]);
+    expect(reader.peek(file)?.size).toBe(4);
+  });
+
   it("parses only what was appended since the last read, continuing from where the last parse stopped", async () => {
     const file = join(dir, "grow.jsonl");
     writeFileSync(file, "a\nb\n");
