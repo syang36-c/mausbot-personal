@@ -51,7 +51,12 @@ export function KbIngest({ active, dropped, onBusy, onOpenConversation, children
     } catch (error) { setNote({ error: errorText(error) }); } finally { sending.current = null; }
   };
   const drop = async (files: Iterable<File>) => {
-    try { for (const file of files) await uploadKbInbox(file); queued(); } catch (error) { setNote({ error: errorText(error) }); }
+    const failed: string[] = [];
+    for (const file of files) {
+      try { await uploadKbInbox(file); } catch { failed.push(file.name); }
+    }
+    load();
+    setNote(failed.length ? { error: failed.join(", ") } : "queued");
   };
 
   useEffect(() => { if (dropped) void drop(dropped); }, [dropped]);
