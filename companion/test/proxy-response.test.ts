@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createProxyHandler, proxyHeadersTimeoutMs } from "../src/proxy.ts";
 import type { CompanionEndpoint } from "../src/endpoints.ts";
+import type { E2EDescriptor } from "../src/e2e/descriptor.ts";
 import { scrub } from "../src/wire.ts";
 
 const TOKEN = "omb_test_token";
@@ -18,7 +19,11 @@ const deeplyNested = (() => {
 
 let harness: Server;
 let sidecar: Server;
+let lan: Server;
+let proxy: ReturnType<typeof createProxyHandler>;
 let sidecarPort = 0;
+let lanPort = 0;
+let descriptor: E2EDescriptor | null = null;
 let cloudDesktopAccess = true;
 let companionMarker = "";
 let companionDevice = "";
@@ -57,19 +62,22 @@ beforeAll(async () => {
   });
   const harnessPort = await listen(harness);
 
-  sidecar = createServer(
-    createProxyHandler({
-      harnessPort,
-      authenticate: (t) => (t === TOKEN ? { id: "phone-1", cloudDesktopAccess, browserControlAccess: false } : null),
-      redeem: () => ({ error: "not used here", code: "pairing_code_wrong" }),
-      serverName: () => "Test computer",
-      endpoints: () => endpointCandidates,
-    }),
-  );
+  proxy = createProxyHandler({
+    harnessPort,
+    authenticate: (t) => (t === TOKEN ? { id: "phone-1", cloudDesktopAccess, browserControlAccess: false } : null),
+    redeem: (code) => (code === "good" ? { token: "omb_new", device: { id: "phone-2" } } : { error: "not used here", code: "pairing_code_wrong" }),
+    serverName: () => "Test computer",
+    endpoints: () => endpointCandidates,
+    e2eDescriptor: () => descriptor,
+  });
+  sidecar = createServer(proxy);
+  lan = createServer((req, res) => proxy(req, res, "lan"));
   sidecarPort = await listen(sidecar);
+  lanPort = await listen(lan);
 });
 
 afterAll(async () => {
+  await close(lan);
   await close(sidecar);
   await close(harness);
 });
@@ -343,5 +351,56 @@ describe("preparing a harness response for a device", () => {
     });
     expect(companionRange).toBe("");
     expect(response.status).toBe(200);
+  });
+});
+
+describe("the encryption key over the HTTPS route", () => {
+  const NO_RELAY: E2EDescriptor = { v: 1, k: "transport-key" };
+  const WITH_RELAY: E2EDescriptor = { v: 1, k: "transport-key", h: "host-id", r: ["relay1.openmausbot.com"] };
+
+  it("is withheld while this computer has no relay, so the phone keeps using the HTTPS address", async () => {
+    descriptor = NO_RELAY;
+    try {
+      expect(JSON.parse((await device("/api/companion/endpoints")).text).e2e).toBeUndefined();
+      const paired = await device("/api/pair", "POST", JSON.stringify({ code: "good", deviceName: "Phone" }));
+      expect(paired.status).toBe(201);
+      expect(JSON.parse(paired.text).e2e).toBeUndefined();
+      descriptor = WITH_RELAY;
+      expect(JSON.parse((await device("/api/companion/endpoints")).text).e2e).toEqual(WITH_RELAY);
+    } finally {
+      descriptor = null;
+    }
+  });
+
+  it("is withheld from the endpoint event on an HTTPS event stream while there is no relay", async () => {
+    let upstream: ServerResponse | undefined;
+    respond = (res) => {
+      upstream = res;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(": open\n\n");
+    };
+    descriptor = NO_RELAY;
+    const abort = new AbortController();
+    try {
+      const stream = await fetch(`http://127.0.0.1:${sidecarPort}/api/events`, { headers: { authorization: `Bearer ${TOKEN}` }, signal: abort.signal });
+      const reader = stream.body!.getReader();
+      await reader.read();
+      expect(proxy.sendEndpoints("phone-1")).toBe(1);
+      const event = new TextDecoder().decode((await reader.read()).value);
+      const body = JSON.parse(event.replace(/^data: /, ""));
+      expect(body.kind).toBe("companion.endpoints");
+      expect(body.e2e).toBeUndefined();
+    } finally {
+      abort.abort();
+      upstream?.end();
+      descriptor = null;
+      respond = (res) => res.end();
+    }
+  });
+
+  it("tells a phone refused on the plain Wi-Fi port to pair again", async () => {
+    const reply = await fetch(`http://127.0.0.1:${lanPort}/api/bots`, { headers: { authorization: `Bearer ${TOKEN}` } });
+    expect(reply.status).toBe(426);
+    expect(((await reply.json()) as { error: string }).error).toMatch(/pair this phone again/i);
   });
 });

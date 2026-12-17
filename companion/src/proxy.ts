@@ -66,7 +66,7 @@ export interface ProxyOptions {
 
 export type ProxyListener = "lan" | "origin";
 
-const UPDATE_APP = { error: "update_app" } as const;
+const PAIR_AGAIN = { error: "Pair this phone again from Remote access on the computer." } as const;
 const PAIRING_SESSION_PATHS = new Set(["POST /api/pair", "GET /api/health"]);
 
 const RELEASE_VERSION = /^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9A-Za-z.-]{1,64})?(\+[0-9A-Za-z.-]{1,64})?$/;
@@ -406,11 +406,17 @@ export function createProxyHandler(options: ProxyOptions) {
     });
   };
   const capabilityStreams = new Map<string, Set<() => void>>();
-  /** Each device's open `/api/events` streams, for the events the sidecar itself sends. */
-  const eventStreams = new Map<string, Set<(event: string) => void>>();
+  /** Each device's open `/api/events` streams, each writing the endpoint event in the form its route may carry. */
+  const eventStreams = new Map<string, Set<() => void>>();
   const version = options.version !== undefined && RELEASE_VERSION.test(options.version) ? options.version : undefined;
-  const endpointsFor = (deviceId: string | null) => {
+  // A phone pins `k` from a plain answer and then never uses the hosted route again (e2e/README.md §3, §11.3), so a
+  // plain answer carries it only while the relay gives that phone a way in from away.
+  const offeredDescriptor = (deviceId: string | null, encrypted: boolean) => {
     const descriptor = options.e2eDescriptor?.(deviceId) ?? null;
+    return descriptor && (encrypted || descriptor.r) ? descriptor : null;
+  };
+  const endpointsFor = (deviceId: string | null, encrypted: boolean) => {
+    const descriptor = offeredDescriptor(deviceId, encrypted);
     return { ...endpointSnapshot(options), ...(version ? { version } : {}), ...(descriptor ? { e2e: descriptor } : {}) };
   };
   const handle = function handle(req: IncomingMessage, res: ServerResponse, listener: ProxyListener = "origin"): void {
@@ -425,7 +431,7 @@ export function createProxyHandler(options: ProxyOptions) {
       return sendJson(res, 403, { error: "forbidden: cross-origin request" });
     }
 
-    if (listener === "lan" && (method !== "GET" || path !== "/api/health")) return sendJson(res, 426, UPDATE_APP);
+    if (listener === "lan" && (method !== "GET" || path !== "/api/health")) return sendJson(res, 426, PAIR_AGAIN);
     const token = bearerToken(req.headers.authorization);
     const device = options.authenticate(token);
     const e2e = e2eContextOf(req.socket);
@@ -496,7 +502,7 @@ export function createProxyHandler(options: ProxyOptions) {
           if (e2e && typeof pairedId === "string") options.e2ePaired?.(e2e, pairedId);
           const hosts = options.hosts?.() ?? [];
           const endpoints = options.endpoints?.() ?? [];
-          const descriptor = options.e2eDescriptor?.(typeof pairedId === "string" ? pairedId : null) ?? null;
+          const descriptor = offeredDescriptor(typeof pairedId === "string" ? pairedId : null, Boolean(e2e));
           const response: typeof result & {
             serverName: string;
             hosts?: string[];
@@ -522,7 +528,7 @@ export function createProxyHandler(options: ProxyOptions) {
     // Sidecar-owned state: answered here after the bearer and default-deny
     // checks, never sent to the harness.
     if (method === "GET" && path === "/api/companion/endpoints") {
-      return sendJson(res, 200, endpointsFor(device?.id ?? null));
+      return sendJson(res, 200, endpointsFor(device?.id ?? null, Boolean(e2e)));
     }
 
     const { saveProviderKey } = options;
@@ -635,11 +641,12 @@ export function createProxyHandler(options: ProxyOptions) {
           }
           // The scrubber hands on whole events only, so an event written here never splits one of the harness's.
           const pushTo = tracksDeviceConnection && currentDevice?.id ? currentDevice.id : undefined;
-          const push = (event: string) => {
-            if (!res.destroyed && !res.writableEnded) res.write(event);
+          const push = () => {
+            if (!pushTo || res.destroyed || res.writableEnded) return;
+            res.write(`data: ${JSON.stringify({ kind: "companion.endpoints", ...endpointsFor(pushTo, Boolean(e2e)) })}\n\n`);
           };
           if (pushTo) {
-            const open = eventStreams.get(pushTo) ?? new Set<(event: string) => void>();
+            const open = eventStreams.get(pushTo) ?? new Set<() => void>();
             open.add(push);
             eventStreams.set(pushTo, open);
           }
@@ -862,8 +869,7 @@ export function createProxyHandler(options: ProxyOptions) {
   handle.sendEndpoints = (deviceId: string): number => {
     const open = eventStreams.get(deviceId);
     if (!open) return 0;
-    const event = `data: ${JSON.stringify({ kind: "companion.endpoints", ...endpointsFor(deviceId) })}\n\n`;
-    for (const push of open) push(event);
+    for (const push of open) push();
     return open.size;
   };
   handle.disconnectRemote = (deviceId: string): void => {
