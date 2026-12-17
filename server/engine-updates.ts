@@ -15,7 +15,7 @@ import { engineGate, type EngineGate } from "./engine-gate.ts";
 import { acpHandshake } from "./engine-handshake.ts";
 import { enginesBinDir, enginesPrefix, npmCopyVersion, npmLatestVersion, npmModulesIn, npmPackageOf, npmRunning } from "./engine-install.ts";
 import { EngineInUse, npmCommandNames, removeNpmCopy, sweepNpmLeftovers, updateNpmEngineStaged, type StagedNpmUpdate } from "./engine-npm-update.ts";
-import { installStandaloneEngine, standaloneAssetFor, standaloneCurrentVersion, standaloneEngineDir, standaloneNeedsRepair, type StandaloneInstallOptions } from "./engine-standalone.ts";
+import { installStandaloneEngine, standaloneAssetFor, standaloneCurrentVersion, standaloneEngineDir, standaloneRepairStatus, type StandaloneInstallOptions } from "./engine-standalone.ts";
 import { ENGINE_VERSIONS, LATEST, type EngineVersionPin } from "./engine-versions.ts";
 import { imageCopyTooOld, orderImageEngines, runningImageVersion } from "./image-engines.ts";
 import { liveCliCommands } from "./procs.ts";
@@ -276,7 +276,11 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
       .filter((pkg): pkg is string => Boolean(pkg))
       .map((pkg) => ({ pkg, version: steps.npmVersion(pkg, baseDir) }))
       .filter((copy): copy is { pkg: string; version: string } => copy.version !== null);
-    if (current === null && npmCopies.length === 0 && !standaloneNeedsRepair(release, baseDir)) return { kind: "absent" };
+    if (current === null) {
+      const status = standaloneRepairStatus(release, baseDir);
+      if (status === "newer") return { kind: "current" };
+      if (status === "absent" && !npmCopies.length) return { kind: "absent" };
+    }
     const from = current ?? npmCopies[0]?.version ?? "none";
     let outcome: Outcome = { kind: "current" };
     if (current === null || isNewerVersion(release.version, current)) {

@@ -306,6 +306,26 @@ describe.skipIf(process.platform === "win32")("updating the app's engine copies"
     expect(npmCopyVersion("fake-engine", base)).toBe("2.2.5");
   });
 
+  it.each([null, "1.19.4"])("leaves a newer unverified standalone and its npm fallback %s untouched", async (npm) => {
+    const release: StandaloneRelease = {
+      name: "Fake Engine", engine: "fake-engine", version: "2.2.5", hosts: ["downloads.example.test"],
+      assets: { [standalonePlatformKey()]: { url: "https://downloads.example.test/fake", archive: "raw", executable: "fakebin", approxBytes: 1, sha256: sha256("old"), executableSha256: sha256("old") } },
+    };
+    const dir = standaloneEngineDir(release.engine, base);
+    const record = { version: "3.0.0", engine: release.engine, executable: "fakebin", sha256: sha256("new"), executableSha256: sha256("new") };
+    mkdirSync(join(dir, record.version), { recursive: true });
+    mkdirSync(join(dir, "bin"));
+    writeFileSync(join(dir, "bin", "fakebin"), "new");
+    writeFileSync(join(dir, record.version, ".standalone-install.json"), JSON.stringify(record));
+    writeFileSync(join(dir, "current.json"), JSON.stringify(record));
+    const removeNpm = vi.fn(async () => {});
+    const installStandalone = vi.fn(async () => { throw new Error("unexpected downgrade"); });
+    await updater([plan({}, { standalone: release })], { steps: { npmVersion: () => npm, installStandalone, removeNpm } }).check();
+    expect(standaloneCurrentVersion(release, base)).toBeNull();
+    expect(installStandalone).not.toHaveBeenCalled();
+    expect(removeNpm).not.toHaveBeenCalled();
+  });
+
   it("repairs a broken standalone before removing the working npm copy", async () => {
     const release = { version: "2.2.5", engine: "fake-engine", assets: {} } as StandaloneRelease;
     const dir = standaloneEngineDir(release.engine, base);
