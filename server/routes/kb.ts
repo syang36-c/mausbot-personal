@@ -10,6 +10,7 @@ import type { createKbCaptures } from "../kb-captures.ts";
 import { KB_USER, kbGit, recentChanges } from "../kb-git.ts";
 import { initKb } from "../kb-init.ts";
 import { readPractice, writePractice } from "../kb-practice.ts";
+import { KB_MAX_BYTES as MAX_UPLOAD } from "../../shared/kb-files.ts";
 import { KB_PRACTICE_STATUSES } from "../../shared/kb-practice.ts";
 import type { KbNightlyRun, KbReviewState } from "../../shared/kb-review.ts";
 import { KbReviewError } from "../kb-review.ts";
@@ -37,7 +38,6 @@ export interface KbRouteDeps {
 }
 
 const MAX_CLIP_BODY = 40 * 1024 * 1024;
-const MAX_UPLOAD = 30 * 1024 * 1024;
 const RAW_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"]);
 const askBody = z.object({ question: z.string().trim().min(1) });
 const askPrompt = (question: string, pages: string[]) => [

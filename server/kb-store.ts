@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fromMarkdown, type CompileContext, type Extension, type Token } from "mdast-util-from-markdown";
 import { stringify as stringifyYaml } from "yaml";
 
+import { KB_MAX_BYTES as MAX_BYTES, isKbText } from "../shared/kb-files.ts";
 import { validWirePath, windowsProblem } from "../electron/cloud-sync-rules.mjs";
 import { encodeText, fileText, type FileText } from "./editable-text.ts";
 import { writeFileAtomic } from "./atomic.ts";
@@ -54,7 +55,7 @@ export type KbChange = { path: string; text: string; expectedHash?: string };
 
 /** Pages the owner may edit: Markdown under wiki/, and the index. */
 const EDITABLE = /^(?:wiki\/.+\.md|index\.md|practice\.md)$/;
-const MAX_BYTES = 30 * 1024 * 1024;
+
 
 export type KbStore = ReturnType<typeof createKbStore>;
 
@@ -132,6 +133,8 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     if (!existsSync(abs)) return { path, text: "", hash: "", exists: false };
     const info = statSync(abs);
     if (!info.isFile()) throw new KbStoreError("path", `Not a file: ${path}`);
+    if (info.size > MAX_BYTES) throw new KbStoreError("too-large", `Too large: ${path}`);
+    if (!isKbText(path)) throw new KbStoreError("type", `Not text: ${path}`);
     const bytes = readFileSync(abs);
     return { path, ...fileText(bytes), hash: sha256(bytes), exists: true };
   }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,6 +27,17 @@ const put = (root: string, rel: string, text = "x") => {
 };
 
 describe("kb store reading", () => {
+  it("skips oversized pages in the index and refuses binary originals as text", () => {
+    const root = tmp(), store = createKbStore(root);
+    put(root, "raw/a.xlsx", "PK");
+    put(root, "wiki/big.md");
+    put(root, "wiki/ok.md");
+    truncateSync(join(root, "wiki/big.md"), 30 * 1024 * 1024 + 1);
+    expect(() => store.readDoc("raw/a.xlsx")).toThrowError(expect.objectContaining({ status: 415 }));
+    expect(() => store.readDoc("wiki/big.md")).toThrowError(expect.objectContaining({ status: 413 }));
+    expect(createKbIndex(store).pages().map((p) => p.path)).toEqual(["wiki/ok.md"]);
+  });
+
   it("restores trusted backup hooks on a clone without enabling repository hooks", () => {
     const source = tmp(), clone = tmp();
     initKb(source);
