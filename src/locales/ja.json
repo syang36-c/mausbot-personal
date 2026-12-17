@@ -13492,5 +13492,7 @@
   "team.moveFrom": "{name}から移動",
   "alwaysOn.preventingSleep": "スリープを防止中",
   "model.effort.follow": "モデルに従う",
-  "engineSetup.cliUpdate.showCommand": "コマンドを表示"
+  "engineSetup.cliUpdate.showCommand": "コマンドを表示",
+  "voice.callPause": "話し終えてからの待ち時間",
+  "devices.reach.relayConnecting": "{app} 経由でどこからでも接続できるのは、接続が完了してからです。"
 }

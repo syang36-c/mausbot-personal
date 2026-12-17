@@ -8217,5 +8217,10 @@
   "alwaysOn.awake.battery": "Na baterii funkcja zawsze dostępnego domu nie blokuje uśpienia.",
   "alwaysOn.preventingSleep": "Obecnie blokują uśpienie",
   "model.effort.follow": "Zgodnie z modelem",
-  "engineSetup.cliUpdate.showCommand": "Pokaż polecenie"
+  "engineSetup.cliUpdate.showCommand": "Pokaż polecenie",
+  "voice.callPause": "Czas oczekiwania po zakończeniu mówienia",
+  "settings.usageIndicator.title": "Wykorzystanie",
+  "keys.section.voice": "Głos i połączenia",
+  "settings.simple.deviceNotifications": "Tylko gdy aplikacja jest otwarta. Pytania, zatwierdzenia i ostrzeżenia są pokazywane zawsze.",
+  "devices.reach.relayConnecting": "Dostęp z dowolnego miejsca przez {app} zadziała po połączeniu."
 }

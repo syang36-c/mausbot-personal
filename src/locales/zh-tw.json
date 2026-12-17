@@ -14579,5 +14579,6 @@
   "alwaysOn.preventingSleep": "目前正在阻止休眠",
   "voice.providerReset": "切換服務會重設所有機器人的朗讀音色。輪流通話和逐字朗讀回覆的 Gemini 即時通話也使用這個音色。",
   "model.effort.follow": "跟隨模型",
-  "voice.liveCall.readAloud": "Gemini 即時通話會用上方的朗讀音色逐字讀出回覆。"
+  "voice.liveCall.readAloud": "Gemini 即時通話會用上方的朗讀音色逐字讀出回覆。",
+  "devices.reach.relayConnecting": "連上 {app} 後即可隨處連線。"
 }

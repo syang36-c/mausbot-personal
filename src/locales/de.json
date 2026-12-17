@@ -5457,5 +5457,17 @@
   "backup.restoredNotice.kbNoGit": "Dein Arbeitsbereich wurde wiederhergestellt, nur die Wissensdatenbank aus der Sicherung nicht: Sie braucht Git, und Git ist auf diesem Computer nicht installiert. Installiere Git und stelle die Sicherung dann erneut wieder her, um sie zurückzuholen.",
   "research.keyScope": "Alle Bots auf diesem Server mit aktivierter Recherche können diesen Schlüssel verwenden. Die Kosten für Aufrufe werden von deinem treg-Guthaben abgezogen.",
   "research.saveForServer": "Für diesen Server speichern",
-  "backup.restoredNotice.title": "Arbeitsbereich wiederhergestellt"
+  "backup.restoredNotice.title": "Arbeitsbereich wiederhergestellt",
+  "settings.recovery.enable": "Ein Ersatzmodell verwenden",
+  "settings.threadCleanup.title": "Bereinigung der Ereignisprotokolle",
+  "voice.callPause": "Wartezeit nach dem Sprechen",
+  "settings.chatWidth.title": "Chatbreite",
+  "settings.font.title": "Schrift der Oberfläche",
+  "settings.usageIndicator.title": "Nutzung",
+  "botSettings.sections.memory": "Gedächtnis",
+  "keys.section.voice": "Sprache und Anrufe",
+  "settings.simple.deviceNotifications": "Nur solange die App geöffnet ist. Fragen, Freigaben und Warnungen erscheinen immer.",
+  "settings.deviceNotifications.subtitle": "Zeigt hier eine Benachrichtigung, wenn ein Bot fertig ist, solange diese App geöffnet ist. Freigaben, Fragen und Warnungen erscheinen immer.",
+  "update.card.title": "Update verfügbar",
+  "devices.reach.relayConnecting": "Überall über {app} funktioniert, sobald die Verbindung steht."
 }

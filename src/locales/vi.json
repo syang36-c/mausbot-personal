@@ -7215,5 +7215,11 @@
   "model.effort.follow": "Theo mô hình",
   "engineSetup.cliUpdate.showCommand": "Hiện lệnh",
   "research.keyScope": "Mọi bot đã bật tính năng nghiên cứu trên máy chủ này đều có thể dùng khóa này. Phí gọi được trừ vào số dư treg của bạn.",
-  "research.saveForServer": "Lưu cho máy chủ này"
+  "research.saveForServer": "Lưu cho máy chủ này",
+  "voice.callPause": "Chờ sau khi ngừng nói",
+  "settings.usageIndicator.title": "Mức sử dụng",
+  "botSettings.sections.memory": "Bộ nhớ",
+  "keys.section.voice": "Giọng nói và cuộc gọi",
+  "settings.simple.deviceNotifications": "Chỉ khi ứng dụng đang mở. Câu hỏi, yêu cầu phê duyệt và cảnh báo luôn hiển thị.",
+  "devices.reach.relayConnecting": "Kết nối ở bất kỳ đâu qua {app} sẽ hoạt động khi đã kết nối."
 }

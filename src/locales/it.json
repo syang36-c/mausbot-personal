@@ -13673,5 +13673,7 @@
   "team.moveFrom": "Sposta da {name}",
   "alwaysOn.preventingSleep": "Impediscono la sospensione ora",
   "model.effort.follow": "Segui il modello",
-  "engineSetup.cliUpdate.showCommand": "Mostra il comando"
+  "engineSetup.cliUpdate.showCommand": "Mostra il comando",
+  "voice.callPause": "Attesa dopo la fine del parlato",
+  "devices.reach.relayConnecting": "Ovunque tramite {app} funziona appena è connesso."
 }

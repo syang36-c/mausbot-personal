@@ -908,7 +908,11 @@ describe("the model picker in Simple mode", () => {
     const work: InstanceInfo = { ...plan, instanceId: "chatgpt-work", displayName: "Work plan" };
     fixture.instances = [claude(), plan, work];
     const on = (instanceId: string) => bot(undefined, instanceId, "gpt-5.6");
-    const models = (instanceId: string) => region(menu(render(on(instanceId)).html), `data-simple-provider="${instanceId}"`);
+    const models = (instanceId: string) => {
+      const html = region(menu(render(on(instanceId)).html), `data-simple-provider="${instanceId}"`);
+      const next = html.indexOf("data-simple-provider=", 1);
+      return next < 0 ? html : html.slice(0, next);
+    };
     go(open(on("chatgpt-work")), on("chatgpt-work"), "model");
     expect(models("chatgpt-work")).not.toMatch(/data-simple-refresh="true"[^>]* disabled=""/);
     pane(render(on("chatgpt-work")))!.props.onCheckAgain(plan);

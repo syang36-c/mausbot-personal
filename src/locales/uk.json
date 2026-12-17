@@ -5263,5 +5263,17 @@
   "model.effort.follow": "Як у моделі",
   "engineSetup.cliUpdate.showCommand": "Показати команду",
   "research.keyScope": "Усі боти на цьому сервері з увімкненим пошуком можуть використовувати цей ключ. Вартість запитів списується з вашого балансу treg.",
-  "research.saveForServer": "Зберегти для цього сервера"
+  "research.saveForServer": "Зберегти для цього сервера",
+  "settings.recovery.enable": "Використовувати запасну модель",
+  "settings.threadCleanup.title": "Очищення журналу подій",
+  "voice.callPause": "Очікування після завершення мовлення",
+  "settings.chatWidth.title": "Ширина чату",
+  "settings.font.title": "Шрифт інтерфейсу",
+  "settings.usageIndicator.title": "Використання",
+  "botSettings.sections.memory": "Пам'ять",
+  "keys.section.voice": "Голос і дзвінки",
+  "settings.simple.deviceNotifications": "Лише поки застосунок відкритий. Запитання, схвалення й попередження показуються завжди.",
+  "settings.deviceNotifications.subtitle": "Показувати тут сповіщення, коли бот завершує роботу, поки цей застосунок відкритий. Схвалення, запитання й попередження показуються завжди.",
+  "update.card.title": "Доступне оновлення",
+  "devices.reach.relayConnecting": "Доступ звідусіль через {app} запрацює, щойно він підключиться."
 }

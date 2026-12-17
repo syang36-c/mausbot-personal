@@ -13799,5 +13799,7 @@
   "automations.sendRoom": "Kirim sekarang ke “{room}”",
   "team.moveFrom": "Pindahkan dari {name}",
   "alwaysOn.preventingSleep": "Sedang mencegah mode tidur",
-  "model.effort.follow": "Ikuti model"
+  "model.effort.follow": "Ikuti model",
+  "voice.callPause": "Jeda setelah berhenti bicara",
+  "devices.reach.relayConnecting": "Dari mana saja melalui {app} berfungsi setelah terhubung."
 }

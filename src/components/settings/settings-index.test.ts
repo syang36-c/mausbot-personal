@@ -235,7 +235,7 @@ describe("search", () => {
   it.each(["cancel", "billing", "invoice", "subscription", "refund"])("puts Plan & billing first for “%s”", (query) => expect(first(query)?.page).toBe("plan"));
   it.each(["voice", "microphone", "dictation"])("puts the Talk shortcut first for “%s” on the desktop", (query) => expect(first(query)?.id).toBe("talk"));
   it("finds chat text size by the row title in English and Chinese", () => {
-    const row = { page: "appearance", anchor: "chat", labelKey: "settings.chatTextSize.title" };
+    const row = { page: "appearance", anchor: "chat-size", labelKey: "settings.chatTextSize.title" };
     for (const term of ["Chat text size", "font size", "larger text"]) expect(first(term)).toMatchObject(row);
     setLocale("zh-CN");
     for (const term of ["字号", "聊天字号"]) expect(first(term)).toMatchObject(row);

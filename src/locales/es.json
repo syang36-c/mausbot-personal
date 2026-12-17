@@ -7547,5 +7547,11 @@
   "alwaysOn.awake.battery": "Con batería, el hogar siempre activo no impide la suspensión.",
   "alwaysOn.preventingSleep": "Impiden la suspensión ahora",
   "model.effort.follow": "Según el modelo",
-  "engineSetup.cliUpdate.showCommand": "Mostrar el comando"
+  "engineSetup.cliUpdate.showCommand": "Mostrar el comando",
+  "voice.callPause": "Espera tras dejar de hablar",
+  "settings.usageIndicator.title": "Uso",
+  "botSettings.sections.memory": "Memoria",
+  "keys.section.voice": "Voz y llamadas",
+  "settings.simple.deviceNotifications": "Solo mientras la app está abierta. Las preguntas, aprobaciones y advertencias siempre se muestran.",
+  "devices.reach.relayConnecting": "Desde cualquier lugar a través de {app} funciona en cuanto se conecte."
 }

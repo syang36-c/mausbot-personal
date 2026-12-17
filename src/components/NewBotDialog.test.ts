@@ -150,12 +150,21 @@ describe("bot draft dialog", () => {
     { instanceId: "claude", model: "chosen-model" },
     { instanceId: "claude", model: "" },
     { instanceId: "", model: "chosen-model" },
-  ])("preserves an intentional saved model choice (%j)", async selection => {
+  ])("preserves an intentional saved model choice while editing New bot defaults (%j)", async selection => {
     fixture.api.mockResolvedValue({ defaults: { profile: { modelSelection: selection }, memory: {}, skills: [], routines: [] }, modelSelection: { instanceId: "openrouter", model: "fixture-model" }, suggestedName: "Fixture" });
-    render();
+    render(true);
     fixture.effects[0]();
     await vi.waitFor(() => expect(fixture.setDraft).toHaveBeenCalledOnce());
     expect(fixture.setDraft.mock.calls[0]![0].bot.modelSelection).toEqual(selection);
+  });
+
+  it("starts a new bot on the server's checked model, not the saved one it replaced", async () => {
+    const checked = { instanceId: "openrouter", model: "fixture-model" };
+    fixture.api.mockResolvedValue({ defaults: { profile: { modelSelection: { instanceId: "removed", model: "stale" } }, memory: {}, skills: [], routines: [] }, modelSelection: checked, suggestedName: "Fixture" });
+    render();
+    fixture.effects[0]();
+    await vi.waitFor(() => expect(fixture.setDraft).toHaveBeenCalledOnce());
+    expect(fixture.setDraft.mock.calls[0]![0].bot.modelSelection).toEqual(checked);
   });
 
   it("starts the Checker from Templates on another provider's AI the server found, and every other bot on the default", async () => {
