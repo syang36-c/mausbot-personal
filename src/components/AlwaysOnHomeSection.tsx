@@ -140,6 +140,7 @@ function AlwaysOnDetails({ home, c, onAddPhone, onAddComputer, blocked }: { home
           </li>
         ))}
       </ul>
+      {!blocked && c.state?.devices.length === 0 && <p className="text-[13px] leading-[18px] text-ink-secondary">{t("phone.pair.rowLine", { app: productName() })}</p>}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[13px] leading-[18px] text-ink">{t("alwaysOn.next")}</span>
         <button type="button" className="ui-button ui-button-primary" data-always-on-add-phone="" disabled={c.busy || Boolean(blocked)} title={blocked ?? undefined} onClick={onAddPhone}>{t("alwaysOn.addPhone")}</button>

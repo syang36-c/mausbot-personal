@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Check, ChevronRight, CircleAlert, Waypoints, X } from "lucide-react";
+import { productName } from "@/lib/brand";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { Device, DeviceAction, DeviceGroup, PrivateNetwork } from "@/lib/devices";
@@ -224,7 +225,7 @@ export function GroupSection({ group, devices, addLabel, onAdd, opened, onAction
           ? devices.map((device) => <DeviceRow key={device.id} device={device} opened={opened} onAction={onAction} now={now} />)
           : <SettingsEmptyRow>
             <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <span data-devices-empty={group}>{t(EMPTY[group])}</span>
+              <span data-devices-empty={group}>{group === "phones" && addLabel ? t("phone.pair.rowLine", { app: productName() }) : t(EMPTY[group])}</span>
               {addLabel && <button type="button" data-add-empty={group} data-add-group={group} data-phone-pairing-action={group === "phones" ? "" : undefined} onClick={onAdd} className="settings-quiet -me-1.5 shrink-0 cursor-pointer">{addLabel}</button>}
             </span>
           </SettingsEmptyRow>}

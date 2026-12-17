@@ -249,7 +249,7 @@ export function AddDevicePanel(props: AddDeviceProps) {
 
   const savedAddresses = devices.flatMap((device) => (device.address ? [device.address] : []));
   const modeOptions: ModeOption[] = [
-    { kind: "phone", title: t("devicesPage.add.phone"), subtitle: t("devicesPage.add.phoneLine", { app: productName() }), icon: <Smartphone size={16} /> },
+    { kind: "phone", title: t("devicesPage.add.phone"), subtitle: t(devices.some(GROUP_OF.phone) ? "devicesPage.add.phoneLine" : "phone.pair.rowLine", { app: productName() }), icon: <Smartphone size={16} /> },
     { kind: "computer", title: t("devicesPage.add.computer"), subtitle: t("devicesPage.add.computerLine"), icon: <Laptop size={16} /> },
     { kind: "server", title: t("devicesPage.add.server"), subtitle: t("devicesPage.add.serverLine"), icon: <Server size={16} /> },
   ];

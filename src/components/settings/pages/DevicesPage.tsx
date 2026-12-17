@@ -28,7 +28,7 @@ import { networkLine, shortName, sshAliasOfAnchor } from "../../devices/device-w
 import { AlwaysOnHomeSection } from "../../AlwaysOnHomeSection";
 import { ConfirmDialog } from "../../ConfirmDialog";
 import { PhoneControls } from "../../PairedPhones";
-import { OpenCodeRow, PairPhoneSteps, ReachSection, RouteNotices, setCompanionTailscale, shouldResumePausedAddress, type PairAsk } from "../../PhoneDevicesSection";
+import { firstPairStep, OpenCodeRow, PairPhoneSteps, ReachSection, RouteNotices, setCompanionTailscale, shouldResumePausedAddress, type PairAsk } from "../../PhoneDevicesSection";
 import { companionAccountBridge, companionBridge, usePhoneSetupController } from "../../PhoneSetupFlow";
 import { canPairDevices, pairingBlockedReason } from "../../ServerPairingCard";
 import { normalizeHttpsPublicOrigin } from "../../TailnetComputers";
@@ -70,7 +70,7 @@ type DevicesTab = "devices" | "this-computer";
 type DevicesView = "list" | "map";
 const THIS_COMPUTER_ANCHORS = new Set(["here", "network", "computers", "reach", "more-ways", "always-on", "access", "computer-name"]);
 
-type Adding = { start: AddKind | null; from: string; keys: boolean; ask?: PairAsk };
+type Adding = { start: AddKind | null; from: string; keys: boolean; ask: PairAsk | "install" };
 
 export function DevicesPage() {
   const { ctx, place, go, setSub, setHeaderAction, anchor } = useSettingsShell();
@@ -171,23 +171,28 @@ export function DevicesPage() {
     });
   };
   const focusNode = (id: string) => window.requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-device-node="${CSS.escape(id)}"]`)?.focus());
-  const startAdding = useCallback((start: AddKind | null, from: string, ask: PairAsk = null) => { setNotice(null); setFailure(null); setAdding({ start, from, keys: lastInputWasKeys(), ask }); }, []);
+  const startAdding = useCallback((start: AddKind | null, from: string, ask: Adding["ask"] = null) => { setNotice(null); setFailure(null); setAdding({ start, from, keys: lastInputWasKeys(), ask }); }, []);
 
   // A link or the menu asked for pairing: Add a phone opens once (`pair=open`), else the section and its Add come into view.
   const pairAsked = useRef(false);
   const revealed = useRef(0);
-  const pairReady = !ctx.here || Boolean(c.state);
+  const pairReady = ctx.here ? Boolean(c.state) : loaded;
+  const installFirst = ctx.here
+    ? c.state?.devices.length === 0 && firstPairStep(c.state, false) === "pairing"
+    : !devices.some((device) => device.kind === "phone");
   useEffect(() => {
     if (!focus) { revealed.current = 0; return; }
     if (revealed.current === focus || !pairReady) return;
     revealed.current = focus;
-    if (takePairOnOpen()) { pairAsked.current = true; startAdding("phone", PHONES_ADD); }
-    else {
+    if (takePairOnOpen()) {
+      pairAsked.current = true;
+      startAdding("phone", PHONES_ADD, installFirst ? "install" : null);
+    } else {
       setTab("devices");
       setView("list");
       window.requestAnimationFrame(() => revealPhonePairing(document.querySelector<HTMLElement>("[data-settings-block=phones]")));
     }
-  }, [focus, pairReady, startAdding]);
+  }, [focus, pairReady, startAdding, installFirst]);
   useEffect(() => {
     const openServer = () => { if (takeServerSetup()) startAdding("server", "[data-add-device]"); };
     openServer();
@@ -364,6 +369,8 @@ export function DevicesPage() {
     progress: updateAll.progress,
   };
 
+  const teamMember = access.session?.kind === "session" && Boolean(access.session.team);
+  const canAddPhone = ctx.here ? !policy : !teamMember && access.pairingCodes !== false && pairingBlockedReason(access.session) !== "chat-only";
   if (adding) {
     const leave = (id?: string) => {
       const from = adding.from;
@@ -376,9 +383,16 @@ export function DevicesPage() {
         focusNode(id);
       } else window.requestAnimationFrame(() => document.querySelector<HTMLElement>(from)?.focus());
     };
-    const phoneSteps = !ctx.here ? null
-      : c.state ? <PairPhoneSteps c={c} state={c.state} ask={adding.ask} codeView={<PhoneCodeInline c={c} started={adding.ask === "https"} />} />
-      : <p aria-busy="true" className="text-ink-secondary"><Loader2 size={14} aria-hidden="true" className="motion-safe:animate-spin" /></p>;
+    let phoneSteps: ReactNode = null;
+    if (adding.ask === "install") {
+      if (canAddPhone && !policy) phoneSteps = <>
+        <p className="text-[13px] leading-[18px] text-ink">{t("phone.pair.rowLine", { app: productName() })}</p>
+        <button type="button" className="ui-button ui-button-primary w-fit" data-create-phone-code="" onClick={() => setAdding({ ...adding, ask: null })}>{t("remote.serverPairing.create")}</button>
+      </>;
+    } else if (ctx.here) {
+      phoneSteps = c.state ? <PairPhoneSteps c={c} state={c.state} ask={adding.ask} codeView={<PhoneCodeInline c={c} started={adding.ask === "https"} />} />
+        : <p aria-busy="true" className="text-ink-secondary"><Loader2 size={14} aria-hidden="true" className="motion-safe:animate-spin" /></p>;
+    }
     return <AddDevicePanel here={ctx.here} cloud={ctx.cloud} devices={devices} loaded={loaded} network={network} networkAction={networkAction}
       tailnetAddress={companion?.tailnetShare?.origin ?? httpsPublicUrl} httpsPublicUrl={httpsPublicUrl} start={adding.start} viaKeys={adding.keys} onBack={leave} onConnected={refresh}
       phoneSteps={phoneSteps} advanced={ctx.advanced} setSub={setSub}
@@ -417,8 +431,6 @@ export function DevicesPage() {
       : network.state === "ready" && !network.shared ? null : networkLine(network))
     : null;
   const phoneBlocked = policy ? t("policy.remoteBlocked", { organization: policy }) : null;
-  const teamMember = access.session?.kind === "session" && Boolean(access.session.team);
-  const canAddPhone = ctx.here ? !policy : !teamMember && access.pairingCodes !== false && pairingBlockedReason(access.session) !== "chat-only";
   const state = ctx.here ? c.state : null;
   const phoneNotes: ReactNode = ctx.here ? <>
     {state && showTunnelRetiredNotice(c.account, state) && <p role="status" data-devices-notice="tunnel-retired" className="px-4 text-[12px] leading-4 text-warning">{t("remote.devices.retiredShort")}</p>}

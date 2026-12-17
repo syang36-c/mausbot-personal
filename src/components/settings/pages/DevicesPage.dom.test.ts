@@ -670,6 +670,20 @@ describe("Add a device, in the page", () => {
     expect(requests).not.toContain("POST /api/auth/pairing");
   });
 
+  it("shows where to install the phone app before the first Wi-Fi code starts its clock", async () => {
+    companion = { ...companion, devices: [], connectedDeviceIds: [], lan: "192.168.1.5" };
+    enablePhoneCode();
+    await render();
+    const install = "Install MausBot on your phone from the App Store or Google Play, then pair it here.";
+    expect($("[data-add-group=phones]")?.closest("[data-settings-empty]")?.textContent).toContain(install);
+    await click("[data-add-device]");
+    expect($("[data-add-kind=phone]")?.textContent).toContain(install);
+    expect(bridge.pairing).not.toHaveBeenCalled();
+    await click("[data-add-kind=phone]");
+    expect(bridge.pairing).toHaveBeenCalledOnce();
+    expect($("[data-pair-qr]")).not.toBeNull();
+  });
+
   it("goes straight to the phone's code when a way in is already on, asking the phone link for it once", async () => {
     companion = { ...companion, lan: "192.168.1.5", hosts: ["192.168.1.5"] };
     bridge.pairing.mockImplementation(async (open: boolean) => {
@@ -1130,9 +1144,11 @@ describe("Always-on home, on Devices", () => {
 
   it("adds a phone or another computer to this home with the page's own steps", async () => {
     alwaysOn = { ...home, on: true };
+    companion = { ...companion, devices: [], connectedDeviceIds: [] };
     install();
     await render();
     await openThisComputer();
+    expect($("[data-always-on-details]")?.textContent).toContain("App Store or Google Play");
     await click("[data-always-on-add-phone]");
     expect($("[data-add-panel]")?.getAttribute("data-add-step")).toBe("phone");
     await click("[data-add-back]");
@@ -1144,6 +1160,18 @@ describe("Always-on home, on Devices", () => {
 });
 
 describe("pairing asked for from elsewhere", () => {
+  it("waits for installation before starting a first Wi-Fi code opened from chat", async () => {
+    companion = { ...companion, devices: [], connectedDeviceIds: [], lan: "192.168.1.5" };
+    enablePhoneCode();
+    takePhonePairingRequest("http://127.0.0.1/?desktop-settings=phone&pair=open", true);
+    await render({}, {}, 1);
+    expect($("[data-add-card]")?.textContent).toContain("App Store or Google Play");
+    expect(bridge.pairing).not.toHaveBeenCalled();
+    await click("[data-create-phone-code]");
+    expect(bridge.pairing).toHaveBeenCalledOnce();
+    expect($("[data-pair-qr]")).not.toBeNull();
+  });
+
   it("opens Add a phone in the page once, and keeps it when the window then names the phones section", async () => {
     takePhonePairingRequest("http://127.0.0.1/?desktop-settings=phone&pair=open", true);
     await render({}, {}, 1);
@@ -1168,6 +1196,9 @@ describe("pairing asked for from elsewhere", () => {
     takePhonePairingRequest("http://127.0.0.1/?desktop-settings=phone&pair=open", true);
     await render({ here: false, cloud: true }, {}, 1);
     expect($("[data-add-panel]")?.getAttribute("data-add-step")).toBe("phone");
+    expect($("[data-add-card]")?.textContent).toContain("App Store or Google Play");
+    expect(requests).not.toContain("POST /api/auth/pairing");
+    await click("[data-create-phone-code]");
     expect(requests).toContain("POST /api/auth/pairing");
     expect($("[data-pairing-code]")?.textContent).toBe("7KQ2-M9XD-H4TP");
     expect(layers()).toBe(0);
@@ -1210,6 +1241,7 @@ describe("what a Cloud's or server's page says about pairing", () => {
     });
     await render({ here: false, advanced: true });
     expect($<HTMLInputElement>("[data-computer-name] input")?.value).toBe("garage");
+    expect($("[data-add-group=phones]")?.closest("[data-settings-empty]")?.textContent).toContain("App Store or Google Play");
     await click("[data-add-group=phones]");
     expect($("[data-pair-no-phone-secrets]")).not.toBeNull();
     expect($("[data-pair-same-wifi]")).not.toBeNull();
