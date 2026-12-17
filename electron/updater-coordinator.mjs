@@ -65,14 +65,16 @@ export function createUpdaterCoordinator(
 
   const routeError = (manual, error) => {
     if (recoveryRequired) return;
-    const shown = manual || updateErrorNeedsPerson(error);
-    actionOwnsState = shown;
+    const checking = checkOperation && !downloadOperation && !installOperation;
+    const needsPerson = updateErrorNeedsPerson(error);
+    const shown = manual || needsPerson;
+    actionOwnsState = needsPerson || (manual && !checking);
     if (error instanceof Error) routedErrors.add(error);
     // A failed replacement cannot fall back to the staged update: electron-updater empties its pending cache before
     // downloading a newer file (DownloadedUpdateHelper), so the old one is gone. It is handled like any other failure;
     // a quiet one goes idle and the next hourly check downloads the newest release again.
     if (downloadOperation?.replacing) downloadedFiles = null;
-    staged = null;
+    if (!checking) staged = null;
     if (downloadOperation) {
       downloadOperation.failed = true;
       clearTimeout(downloadOperation.timer);
@@ -186,6 +188,10 @@ export function createUpdaterCoordinator(
       return checkOperation.promise;
     }
 
+    if (!manual && staged && !actionOwnsState) {
+      actionOwnsState = true;
+      setState(staged.patch);
+    }
     if (manual) actionOwnsState = false;
     const operation = { manual, recheck: !manual && actionOwnsState, supersededByDownload: Boolean(downloadOperation), failed: false, promise: null };
     checkOperation = operation;

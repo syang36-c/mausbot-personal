@@ -55,6 +55,20 @@ test("manual check rejection is handled as a user-visible error", async () => {
   assert.deepEqual(getState(), { status: "error", message: "feed failed" });
 });
 
+test("a manual network error stays visible until the next hourly check, without losing a staged download", async () => {
+  for (const staged of [false, true]) {
+    const h = harness();
+    if (staged) await downloadInto(h);
+    h.updater.checkForUpdates = async () => { throw new Error("ENOTFOUND"); };
+    await h.coordinator.check(true);
+    assert.equal(h.getState().messageCode, "network");
+    if (staged) assert.equal(h.coordinator.installable()?.version, "2.0.0");
+    h.updater.checkForUpdates = async () => h.updater.emit("update-not-available");
+    await h.coordinator.check();
+    assert.equal(h.getState().status, staged ? "downloaded" : "idle");
+  }
+});
+
 test("synchronous check and download throws are handled", async () => {
   const h = harness();
   h.updater.checkForUpdates = () => {
