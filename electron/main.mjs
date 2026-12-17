@@ -316,6 +316,7 @@ const serverSupervisor = createServerSupervisor({
       if (win === mainWindow && mainWindowOrigin !== rendererOrigin()) {
         const replacement = createWindow({ hidden: !win.isVisible() && !startupScreen });
         if (win.isMinimized()) { replacement.showInactive(); replacement.minimize(); }
+        browserPanes.windowClosed(win);
         win.destroy();
         continue;
       }
