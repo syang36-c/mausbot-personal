@@ -30,7 +30,7 @@ import { withOwnPiAgentDir } from "./pi-agent-dir.ts";
 import { piModelId } from "./pi-model-id.ts";
 import { applyPiLocalCatalog, fetchPiModels, PI_DRIVER_KIND, PI_EFFORT_LEVELS, PI_NEGOTIATE_FRAME, piEnvironment, updatePiModelCatalog } from "./pi-models.ts";
 import { planPiLaunch, piScopeReadyPath, type PiLaunch } from "./pi-launch.ts";
-import { PiProcess, PiRpcRefusalError, type PiEvent, type PiTurnLink } from "./pi-process.ts";
+import { PiProcess, piRefusalMessage, PiRpcRefusalError, type PiEvent, type PiTurnLink } from "./pi-process.ts";
 import { piTurnMessage } from "./pi-prompt.ts";
 import { readPiPromptImages } from "./pi-rpc.ts";
 import { piMessageUsage, PiRunUsage, type TurnUsage } from "./pi-usage.ts";
@@ -222,9 +222,9 @@ export const PiDriver: ProviderDriver<PiConfig> = {
       // spawn can throw synchronously; it leaves no credential file behind.
       let proc = kept ?? launch.spawn();
       let assistantText = "";
-      let compactionObserved = false;
+      let pendingReceipt: ReturnType<typeof piTurnMessage>["pending"] = null;
       // Steers correlate by a unique id, so concurrent steers never share or overwrite a waiter.
-      let steerSeq = 0, promptAccepted = false, promptAnswered = false, stopRequested = false, cleanEnd = false, relaunched = false;
+      let steerSeq = 0, promptAnswered = false, stopRequested = false, cleanEnd = false, relaunched = false;
       const send = (obj: Record<string, unknown>) => proc.send(obj);
 
       const flushAssistantText = () => {
@@ -298,7 +298,7 @@ export const PiDriver: ProviderDriver<PiConfig> = {
       // pi queues a steer into the running agent without aborting the step, answers success only after session.steer()
       // accepted it and echoes each frame's id. Before this turn's prompt is accepted a steer would start its own run.
       const steerActiveTurn = async (text: string): Promise<SteerOutcome> => {
-        if (!promptAccepted || settled || !proc.alive) return "refused";
+        if (!promptAnswered || settled || !proc.alive) return "refused";
         let ack: Promise<unknown>;
         try {
           const id = `steer:${++steerSeq}`;
@@ -423,7 +423,7 @@ export const PiDriver: ProviderDriver<PiConfig> = {
             if (agentEndTimer) clearTimeout(agentEndTimer);
             agentEndTimer = null;
             if (proc.sessionFile) { // pi compaction (manual or automatic) can absorb the turn that carried the standing prompt
-              compactionObserved = true;
+              pendingReceipt = null;
               deletePromptSplitReceipt("pi", JSON.stringify([threadId, proc.sessionFile]));
             }
             if (evt.type.endsWith("compaction_end") && typeof (evt as { result?: { summary?: unknown } }).result?.summary === "string" && /\S/.test((evt as { result: { summary: string } }).result.summary) && !(evt as { aborted?: boolean }).aborted && !(evt as { errorMessage?: string }).errorMessage) { flushAssistantText(); emit({ ...base(threadId, turnId), type: "context.compacted" }); }
@@ -466,6 +466,10 @@ export const PiDriver: ProviderDriver<PiConfig> = {
           }
           case "turn_start":
           case "agent_start": {
+            if (promptAnswered && pendingReceipt) {
+              try { writePromptSplitReceipt("pi", pendingReceipt.key, pendingReceipt.receipt); } catch {}
+              pendingReceipt = null;
+            }
             if (agentEndTimer) clearTimeout(agentEndTimer);
             agentEndTimer = null;
             return;
@@ -484,7 +488,8 @@ export const PiDriver: ProviderDriver<PiConfig> = {
             // agentInvoked false: omp failed the prompt before the agent ran, so no turn_end or agent_end follows.
             if (evt.agentInvoked !== false || !promptAnswered) return;
             endStopReason = evt.status;
-            endErrorMessage = evt.error?.message;
+            pendingReceipt = null;
+            endErrorMessage = piRefusalMessage(evt.error);
             finishRun();
             return;
           case "agent_settled": {
@@ -546,24 +551,16 @@ export const PiDriver: ProviderDriver<PiConfig> = {
           }
         }
 
-        const { message, pending: pendingReceipt } = piTurnMessage(turn, next.sessionFile, next.roster);
+        const { message, pending } = piTurnMessage(turn, next.sessionFile, next.roster);
+        pendingReceipt = pending;
         next.roster = turn.systemRoster ?? "";
         try {
           // pi answers the prompt only after preflight accepts it, and rejects it while a compaction runs.
-          const accepted = next.request("prompt", { type: "prompt", message, ...(images.length ? { images } : {}) }, 120_000).then(() => { promptAccepted = true; });
-          void accepted.then(
-            () => {
-              if (!pendingReceipt || compactionObserved) return;
-              try {
-                writePromptSplitReceipt("pi", pendingReceipt.key, pendingReceipt.receipt);
-              } catch {}
-            },
-            (err: Error) => {
-              if (settled || next !== proc || (relaunched && next === kept)) return;
-              emit({ ...base(threadId, turnId), type: "runtime.error", message: String(err?.message ?? err).slice(0, 2_000) });
-              settle(false);
-            },
-          );
+          void next.request("prompt", { type: "prompt", message, ...(images.length ? { images } : {}) }, 120_000).catch((err: Error) => {
+            if (settled || next !== proc || (relaunched && next === kept)) return;
+            emit({ ...base(threadId, turnId), type: "runtime.error", message: String(err?.message ?? err).slice(0, 2_000) });
+            settle(false);
+          });
         } catch (err) {
           emit({ ...base(threadId, turnId), type: "runtime.error", message: String((err as Error)?.message ?? err).slice(0, 2_000) });
           settle(false);

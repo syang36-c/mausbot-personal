@@ -10,7 +10,7 @@ export const PI_PROMPT_RE_ANCHOR_TURNS = 24;
 
 export interface PiTurnMessage {
   message: string;
-  /** The receipt to record once pi accepts the prompt. */
+  /** The receipt to record once the agent starts running the prompt. */
   pending: { key: string; receipt: PromptSplitReceipt } | null;
 }
 

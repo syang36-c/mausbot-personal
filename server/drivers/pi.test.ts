@@ -739,10 +739,13 @@ describe("PiDriver turns (fake CLI)", () => {
     expect(launches.map((row) => row.systemPrompt)).toEqual(["Standing rules."]);
   }, 120_000);
 
-  it("fails the turn and writes no receipt when pi rejects the prompt", async () => {
+  it.each([
+    ["prompt-reject", "Pi is compacting the conversation. Wait for it to finish and try again."],
+    ["omp-start-fail", "System prompt changed repeatedly during before_agent_start; original input was not delivered."],
+  ])("writes no receipt for a prompt that never reached the agent in %s", async (mode, message) => {
     const dir = mkdtempSync(join(tmpdir(), "omb-pi-prompt-reject-"));
     const dump = join(dir, "dump.jsonl");
-    await create("prompt-reject", { FAKE_PI_DUMP: dump });
+    await create(mode, { FAKE_PI_DUMP: dump });
     const threadId = "t-pi-prompt-reject-" + randomUUID();
     const { turnId } = await instance.adapter.sendTurn({
       threadId,
@@ -754,7 +757,7 @@ describe("PiDriver turns (fake CLI)", () => {
     const done = await recorder.until((e) => e.type === "turn.completed" && e.turnId === turnId);
     expect(done).toMatchObject({ ok: false, stopReason: "failed" });
     expect(recorder.events.find((e) => e.type === "runtime.error")).toMatchObject({
-      message: "pi prompt failed",
+      message,
     });
     const rejectedSession = recorder.events.find((event) => event.type === "session.started" && event.turnId === turnId);
     if (rejectedSession?.type !== "session.started") throw new Error("missing rejected session");
@@ -823,6 +826,19 @@ describe("PiDriver turns (fake CLI)", () => {
     const rows = readFileSync(dump, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as object);
     expect(rows.some((row) => "setModel" in row || "prompt" in row)).toBe(false);
     removeTempDir(dir);
+  });
+
+  it.each([
+    ["prompt-reject", "Model context window is full", "Pi's context is full. Shorten the message or start a new conversation."],
+    ["prompt-reject", "backend refused sk-ant-abcdefghijklmnopqrstuvwxyz123456", "backend refused"],
+    ["omp-start-fail", "backend refused sk-ant-abcdefghijklmnopqrstuvwxyz123456", "backend refused"],
+  ])("explains the redacted pi prompt refusal in %s for %s", async (mode, reason, shown) => {
+    await create(mode, { FAKE_PI_PROMPT_ERROR: reason });
+    const { turnId } = await instance.adapter.sendTurn({ threadId: "pi-refusal", text: "hi" });
+    await recorder.until((e) => e.type === "turn.completed" && e.turnId === turnId);
+    const error = recorder.events.find((e) => e.type === "runtime.error");
+    expect(error?.message).toContain(shown);
+    expect(error?.message).not.toContain("sk-ant-");
   });
 
   it("fails promptly when the pi process exits before replying", async () => {
