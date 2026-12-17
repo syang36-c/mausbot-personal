@@ -797,7 +797,6 @@
   "sidebar.bot.duplicate": "प्रतिलिपि बनाएँ",
   "sidebar.bot.archive": "संग्रहित करें",
   "sidebar.bot.archiveAria": "{name} को संग्रहित करें",
-  "sidebar.bot.archiveBlockedChief": "पहले कोई दूसरा चीफ़ ऑफ़ स्टाफ़ चुनें",
   "sidebar.bot.archiveBlockedLast": "कम से कम एक बॉट सक्रिय रखें",
   "sidebar.bot.deleteCheckingTitle": "इस बॉट और इसके किसी भी अपने डेस्कटॉप को हटाया जा रहा है",
   "sidebar.bot.deleteChecking": "बॉट और उसका डेस्कटॉप हटाया जा रहा है…",

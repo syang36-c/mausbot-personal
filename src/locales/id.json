@@ -2690,7 +2690,6 @@
   "sidebar.bot.duplicate": "Duplikasikan",
   "sidebar.bot.archive": "Arsipkan",
   "sidebar.bot.archiveAria": "Arsipkan {name}",
-  "sidebar.bot.archiveBlockedChief": "Pilih Kepala Staf lain terlebih dahulu",
   "sidebar.bot.archiveBlockedLast": "Sisakan setidaknya satu bot aktif",
   "sidebar.bot.deleteCheckingTitle": "Menghapus bot ini dan desktop miliknya",
   "sidebar.bot.deleteChecking": "Menghapus bot dan desktopnya…",
@@ -2703,7 +2702,7 @@
   "sidebar.confirm.deleteTitle": "Hapus {name}?",
   "sidebar.confirm.deleteBody": "{name}, semua percakapan, file, memori, otomatisasi, dan desktop miliknya akan dihapus secara permanen, termasuk file dan sesi masuk browser di desktop tersebut. Desktop departemen bersama tetap tersedia. Tindakan ini tidak dapat dibatalkan.",
   "sidebar.confirm.deleteChiefBody": "{name} adalah Kepala Staf Anda, dan obrolannya menyimpan seluruh pengaturan tim Anda. Arsipkan untuk menyimpan semua percakapan: Anda dapat memulihkannya kapan saja. Menghapusnya akan menghilangkan semua percakapan secara permanen, beserta file, memori, dan otomatisasinya. Kedua tindakan ini akan melepas jabatannya sebagai Kepala Staf Anda.",
-  "sidebar.confirm.archiveInstead": "Arsipkan saja",
+  "sidebar.confirm.archiveInstead": "Lepas jabatan dan arsipkan",
   "sidebar.archived.title": "Bot yang diarsipkan",
   "sidebar.archived.subtitle": "Percakapan tetap tersimpan hingga Anda memilih untuk menghapus bot.",
   "sidebar.archived.restoreAll": "Pulihkan semua",
@@ -13906,5 +13905,6 @@
   "devicesPage.atelierLine": "Agent Atelier, layar penuh: {url}",
   "settings.app.updateFailedLine": "{version} · Tidak bisa memeriksa pembaruan",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "sidebar.nav.kb": "Basis pengetahuan"
+  "sidebar.nav.kb": "Basis pengetahuan",
+  "sidebar.bot.restoreRegular": "Pulihkan sebagai bot biasa"
 }

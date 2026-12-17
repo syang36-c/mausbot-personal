@@ -2308,7 +2308,6 @@
   "sidebar.bot.duplicate": "建立複本",
   "sidebar.bot.archive": "封存",
   "sidebar.bot.archiveAria": "封存 {name}",
-  "sidebar.bot.archiveBlockedChief": "請先選擇其他幕僚長",
   "sidebar.bot.archiveBlockedLast": "請至少保留一個使用中的機器人",
   "sidebar.bot.deleteCheckingTitle": "正在刪除此機器人及其擁有的所有桌面",
   "sidebar.bot.deleteChecking": "正在刪除機器人及其桌面…",
@@ -2320,7 +2319,7 @@
   "sidebar.confirm.deleteTitle": "要刪除 {name} 嗎？",
   "sidebar.confirm.deleteBody": "這會永久刪除 {name}、其對話、檔案、記憶、自動化，以及該機器人擁有的所有桌面，包括這些桌面上的檔案與瀏覽器登入資訊。部門共用的桌面會保留。此操作無法復原。",
   "sidebar.confirm.deleteChiefBody": "{name} 是你的幕僚長，它的聊天保存了你團隊的完整設定。改為封存即可保留所有對話：你隨時可以還原。刪除會永久清除它們，連同它的檔案、記憶和自動化。無論哪種方式，它都將不再是你的幕僚長。",
-  "sidebar.confirm.archiveInstead": "改為封存",
+  "sidebar.confirm.archiveInstead": "卸任並封存",
   "sidebar.archived.title": "已封存的機器人",
   "sidebar.archived.subtitle": "在你選擇刪除機器人之前，對話都會保留。",
   "sidebar.archived.restoreAll": "全部還原",
@@ -14678,5 +14677,6 @@
   "placeLook.colorLine": "{place} 圖示的顏色。",
   "alwaysOn.add.step2": "接著在該處的「常開的家」中選擇「新增你的另一台電腦」，並依步驟操作。兩台電腦皆需安裝 Tailscale 並登入相同帳號。",
   "inbox.settled.title": "已完成",
-  "skillsFinder.deleteFromWorkspace": "從工作區刪除"
+  "skillsFinder.deleteFromWorkspace": "從工作區刪除",
+  "sidebar.bot.restoreRegular": "恢復為一般機器人"
 }

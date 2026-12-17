@@ -1417,7 +1417,6 @@
   "sidebar.bot.duplicate": "Çoğalt",
   "sidebar.bot.archive": "Arşivle",
   "sidebar.bot.archiveAria": "{name} botunu arşivle",
-  "sidebar.bot.archiveBlockedChief": "Önce başka bir Kurmay Başkanı seçin",
   "sidebar.bot.archiveBlockedLast": "En az bir aktif bot bulundurun",
   "sidebar.bot.deleteCheckingTitle": "Bu bot ve sahip olduğu tüm masaüstleri siliniyor",
   "sidebar.bot.deleteChecking": "Bot ve masaüstü siliniyor…",

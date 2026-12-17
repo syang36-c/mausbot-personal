@@ -16,6 +16,7 @@ import { currentTaskBot, type Bot } from "@/state/store";
 import type { ApprovalMode } from "../../../shared/approval-mode";
 import { BOT_PROFILE_LIMITS } from "../../../shared/bot-profile";
 import { REPLY_STYLES, type ReplyStyle } from "../../../shared/reply-style";
+import { archiveBotLabel } from "../bot-archive";
 import { botConfirmProps } from "../ArchivedBotsPanel";
 import { ApprovalChip, simpleApprovalLabel } from "../ComposerPlusMenu";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -325,7 +326,7 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
         {placed && <NavRow data-panel-row="open-there" icon={ExternalLink} title={placedWords(bot.id, "openThere")} drill={false}
           onClick={() => { dispatch({ type: "toggleSettings", open: false }); openPlacedBotThere(bot.id); }} />}
         {manages && (
-          <NavRow data-panel-row="archive" icon={Archive} title={t("sidebar.bot.archive")} disabled={actions.archiveBlocked} tooltip={actions.archiveHint} drill={false} onClick={actions.requestArchive} />
+          <NavRow data-panel-row="archive" icon={Archive} title={archiveBotLabel(bot)} disabled={actions.archiveBlocked} tooltip={actions.archiveHint} drill={false} onClick={actions.requestArchive} />
         )}
         {manages && <NavRow data-panel-row="delete" icon={Trash2} title={t("common.delete")} danger drill={false} disabled={actions.deleting} onClick={actions.requestDelete} />}
       </SettingsGroup>
@@ -345,7 +346,7 @@ function ManageConfirm({ bot, kind, actions }: { bot: Bot; kind: NonNullable<Bot
   const bots = useStoreSelector((s) => s.bots);
   return (
     <ConfirmDialog
-      {...botConfirmProps({ kind, bot }, bots, { archive: actions.confirmed, remove: actions.confirmed, archiveInstead: actions.archiveInstead })}
+      {...botConfirmProps({ kind, bot }, bots, { archive: actions.requestArchive, remove: actions.confirmed })}
       onCancel={actions.cancelConfirm}
     />
   );

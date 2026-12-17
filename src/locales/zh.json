@@ -2576,7 +2576,6 @@
   "sidebar.bot.duplicate": "复制",
   "sidebar.bot.archive": "归档",
   "sidebar.bot.archiveAria": "归档 {name}",
-  "sidebar.bot.archiveBlockedChief": "请先选择另一个总协调机器人",
   "sidebar.bot.archiveBlockedLast": "至少保留一个活跃的机器人",
   "sidebar.bot.deleteCheckingTitle": "正在删除此机器人及其拥有的所有桌面",
   "sidebar.bot.deleteChecking": "正在删除机器人及其桌面…",
@@ -2589,7 +2588,7 @@
   "sidebar.confirm.deleteTitle": "删除 {name}？",
   "sidebar.confirm.deleteBody": "这会永久删除 {name}、它的对话、文件、记忆、自动化，以及该机器人拥有的所有桌面，包括这些桌面上的文件和浏览器登录信息。部门共享的桌面会保留。此操作无法撤销。",
   "sidebar.confirm.deleteChiefBody": "{name} 是你的参谋长，它的聊天里保存着你整个团队的设置。想保留所有对话，请改为归档：你随时可以恢复。删除会连同它的文件、记忆和自动化一起永久清除。无论哪种方式，它都不再是你的参谋长。",
-  "sidebar.confirm.archiveInstead": "改为归档",
+  "sidebar.confirm.archiveInstead": "卸任并归档",
   "sidebar.archived.title": "已归档的机器人",
   "sidebar.archived.subtitle": "在你选择删除机器人之前，对话都会保留。",
   "sidebar.archived.restoreAll": "全部恢复",
@@ -13782,5 +13781,6 @@
   "skillsFinder.notice.clipboardCopy": "已将 {count} 项复制到剪贴板。",
   "skillsFinder.notice.clipboardCut": "已剪切 {count} 项。粘贴到文件夹即可移动。",
   "skillsFinder.notice.botMoved": "已将 {bot} 移至 {department}。",
-  "skillsFinder.notice.botUnassigned": "已从 {department} 移除 {bot}。"
+  "skillsFinder.notice.botUnassigned": "已从 {department} 移除 {bot}。",
+  "sidebar.bot.restoreRegular": "恢复为普通机器人"
 }

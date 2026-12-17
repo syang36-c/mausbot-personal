@@ -1930,7 +1930,6 @@
   "sidebar.bot.duplicate": "Дублировать",
   "sidebar.bot.archive": "Архивировать",
   "sidebar.bot.archiveAria": "Архивировать {name}",
-  "sidebar.bot.archiveBlockedChief": "Сначала назначьте другого шефа",
   "sidebar.bot.archiveBlockedLast": "Должен остаться хотя бы один активный бот",
   "sidebar.bot.deleteCheckingTitle": "Удаление бота и всех принадлежащих ему рабочих столов",
   "sidebar.bot.deleteChecking": "Удаление бота и его рабочего стола…",

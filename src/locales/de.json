@@ -1041,7 +1041,6 @@
   "sidebar.bot.duplicate": "Duplizieren",
   "sidebar.bot.archive": "Archivieren",
   "sidebar.bot.archiveAria": "{name} archivieren",
-  "sidebar.bot.archiveBlockedChief": "Wähle zuerst einen anderen Stabschef",
   "sidebar.bot.archiveBlockedLast": "Behalte mindestens einen aktiven Bot",
   "sidebar.bot.deleteCheckingTitle": "Dieser Bot und alle ihm gehörenden Desktops werden gelöscht",
   "sidebar.bot.deleteChecking": "Bot und sein Desktop werden gelöscht…",

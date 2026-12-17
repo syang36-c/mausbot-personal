@@ -5,9 +5,9 @@ import { useCopyFeedback } from "@/lib/copy-text";
 import { botUnreadThreadIds, markBotRead } from "@/lib/folder-read";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { api, type Bot } from "@/state/store";
-import { announceArchiveNotice, archiveBotWithNotice } from "../bot-archive";
+import { announceArchiveNotice, archiveBotWithNotice, currentArchivableBot } from "../bot-archive";
 import { moveBotsToSection } from "../bot-sections";
-import { currentArchivableBot, type BotConfirmKind } from "../Sidebar";
+import type { BotConfirmKind } from "../ArchivedBotsPanel";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { useStoreRef } from "@/state/store-ref";
 
@@ -21,11 +21,7 @@ export function useBotActions(bot: Bot) {
   const copy = useCopyFeedback(bot.threadId);
 
   const visibleBotCount = useStoreSelector((s) => s.bots.filter((candidate) => !candidate.hidden).length);
-  const archiveHint = bot.chiefOfStaff
-    ? t("sidebar.bot.archiveBlockedChief")
-    : visibleBotCount <= 1
-      ? t("sidebar.bot.archiveBlockedLast")
-      : undefined;
+  const archiveHint = visibleBotCount <= 1 ? t("sidebar.bot.archiveBlockedLast") : undefined;
 
   const togglePin = () => dispatch({ type: "updateBot", botId: bot.id, patch: { pinned: !bot.pinned } });
   const duplicate = () => dispatch({ type: "duplicateBot", botId: bot.id });
@@ -47,10 +43,12 @@ export function useBotActions(bot: Bot) {
   };
 
   // The sidebar's own archive path: its corner notice says "Archived" with Undo, or why it failed.
-  const archive = async (id: string) => {
+  const requestArchive = async () => {
     const { bots, selectedId } = store.state();
-    const current = currentArchivableBot(bots, id);
+    const current = currentArchivableBot(bots, bot.id);
     if (!current) return;
+    setConfirm(null);
+    dispatch({ type: "toggleSettings", open: false });
     await archiveBotWithNotice(current, {
       bots,
       selectedId,
@@ -63,26 +61,11 @@ export function useBotActions(bot: Bot) {
     });
   };
 
-  const requestArchive = () => {
-    // Archiving is undone from the sidebar's notice, so it asks nothing first.
-    if (!currentArchivableBot(store.state().bots, bot.id)) return;
-    dispatch({ type: "toggleSettings", open: false });
-    void archive(bot.id);
-  };
-
   const confirmed = () => {
-    const kind = confirm;
-    setConfirm(null);
-    if (!kind) return;
-    dispatch({ type: "toggleSettings", open: false });
-    if (kind === "archive") void archive(bot.id);
-    else dispatch({ type: "deleteBot", botId: bot.id });
-  };
-
-  const archiveInstead = (other: Pick<Bot, "id">) => {
+    if (confirm !== "delete") return;
     setConfirm(null);
     dispatch({ type: "toggleSettings", open: false });
-    void archive(other.id);
+    dispatch({ type: "deleteBot", botId: bot.id });
   };
 
   const moveToTeam = (section: string) => {
@@ -105,7 +88,6 @@ export function useBotActions(bot: Bot) {
     confirm,
     cancelConfirm: () => setConfirm(null),
     confirmed,
-    archiveInstead,
     deleting: state.deletingBots[bot.id] === true,
     moveToTeam,
   };

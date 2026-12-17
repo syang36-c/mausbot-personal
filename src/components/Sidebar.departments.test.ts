@@ -512,7 +512,7 @@ describe("deleting a Chief of Staff", () => {
     const dialog = openDialog()!;
     expect(dialog.props.body).toContain("Archive it instead to keep every conversation");
     const alternative = dialog.props.alternative as { label: string; onClick: () => void };
-    expect(alternative.label).toBe("Archive instead");
+    expect(alternative.label).toBe("Step down and archive");
     alternative.onClick();
     await vi.waitFor(() => expect(fixture.requests).toContainEqual({ path: "/api/bots/atlas", method: "PATCH", body: { hidden: true, chiefOfStaff: false } }));
     expect(openDialog()).toBeUndefined();

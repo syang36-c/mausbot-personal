@@ -2560,7 +2560,6 @@
   "sidebar.bot.duplicate": "Duplica",
   "sidebar.bot.archive": "Archivia",
   "sidebar.bot.archiveAria": "Archivia {name}",
-  "sidebar.bot.archiveBlockedChief": "Scegli prima un altro assistente principale",
   "sidebar.bot.archiveBlockedLast": "Tieni almeno un bot attivo",
   "sidebar.bot.deleteCheckingTitle": "Eliminazione di questo bot e di ogni desktop di sua proprietà",
   "sidebar.bot.deleteChecking": "Eliminazione del bot e del suo desktop…",
@@ -2573,7 +2572,7 @@
   "sidebar.confirm.deleteTitle": "Eliminare {name}?",
   "sidebar.confirm.deleteBody": "Rimuove in modo permanente {name}, le sue conversazioni, i file, la memoria, le automazioni e ogni desktop di sua proprietà, insieme ai file e agli accessi del browser di quel desktop. I desktop condivisi del reparto restano. Non si può annullare.",
   "sidebar.confirm.deleteChiefBody": "{name} è il tuo assistente principale e le sue chat contengono l'intera configurazione del team. Archivialo per tenere tutte le conversazioni: puoi ripristinarlo quando vuoi. Eliminarlo cancella tutto per sempre, con file, memoria e automazioni. In entrambi i casi smette di essere il tuo assistente principale.",
-  "sidebar.confirm.archiveInstead": "Archivia invece",
+  "sidebar.confirm.archiveInstead": "Rimuovi dal ruolo e archivia",
   "sidebar.archived.title": "Bot archiviati",
   "sidebar.archived.subtitle": "Le conversazioni restano finché non scegli di eliminare un bot.",
   "sidebar.archived.restoreAll": "Ripristina tutti",
@@ -13778,5 +13777,6 @@
   "alwaysOn.add.step2": "Lì, in Computer principale sempre attivo, scegli Aggiungi il tuo altro computer e segui i passaggi. Entrambi i computer devono avere Tailscale attivo con lo stesso account.",
   "devicesPage.atelierLine": "Agent Atelier, schermo intero: {url}",
   "settings.app.updateFailedLine": "{version} · Impossibile cercare aggiornamenti",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "sidebar.bot.restoreRegular": "Ripristina come bot normale"
 }

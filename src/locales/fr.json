@@ -799,7 +799,6 @@
   "sidebar.bot.duplicate": "Dupliquer",
   "sidebar.bot.archive": "Archiver",
   "sidebar.bot.archiveAria": "Archiver {name}",
-  "sidebar.bot.archiveBlockedChief": "Choisissez d'abord un autre chef de cabinet",
   "sidebar.bot.archiveBlockedLast": "Gardez au moins un bot actif",
   "sidebar.bot.deleteCheckingTitle": "Suppression de ce bot et de tout bureau qui lui appartient",
   "sidebar.bot.deleteChecking": "Suppression du bot et de son bureau…",

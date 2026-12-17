@@ -911,7 +911,6 @@
   "sidebar.bot.duplicate": "Дублювати",
   "sidebar.bot.archive": "Архівувати",
   "sidebar.bot.archiveAria": "Архівувати {name}",
-  "sidebar.bot.archiveBlockedChief": "Спершу оберіть іншого керівника штабу",
   "sidebar.bot.archiveBlockedLast": "Залиште щонайменше одного активного бота",
   "sidebar.bot.deleteCheckingTitle": "Видаляємо цього бота й усі робочі столи, що йому належать",
   "sidebar.bot.deleteChecking": "Видаляємо бота та його робочий стіл…",

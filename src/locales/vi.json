@@ -1416,7 +1416,6 @@
   "sidebar.bot.duplicate": "Tạo bản sao",
   "sidebar.bot.archive": "Lưu trữ",
   "sidebar.bot.archiveAria": "Lưu trữ {name}",
-  "sidebar.bot.archiveBlockedChief": "Hãy chọn một Chief of Staff khác trước",
   "sidebar.bot.archiveBlockedLast": "Giữ lại ít nhất một bot đang hoạt động",
   "sidebar.bot.deleteCheckingTitle": "Đang xóa bot này và mọi desktop thuộc về bot",
   "sidebar.bot.deleteChecking": "Đang xóa bot và desktop của bot…",

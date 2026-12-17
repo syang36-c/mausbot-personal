@@ -1884,7 +1884,6 @@
   "sidebar.bot.duplicate": "Duplikuj",
   "sidebar.bot.archive": "Archiwizuj",
   "sidebar.bot.archiveAria": "Archiwizuj: {name}",
-  "sidebar.bot.archiveBlockedChief": "Najpierw wybierz innego szefa sztabu",
   "sidebar.bot.archiveBlockedLast": "Zostaw co najmniej jednego aktywnego bota",
   "sidebar.bot.deleteCheckingTitle": "Usuwanie tego bota i jego pulpitu",
   "sidebar.bot.deleteChecking": "Usuwanie bota i jego pulpitu…",

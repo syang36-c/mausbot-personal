@@ -2566,7 +2566,6 @@
   "sidebar.bot.duplicate": "Duplicar",
   "sidebar.bot.archive": "Arquivar",
   "sidebar.bot.archiveAria": "Arquivar {name}",
-  "sidebar.bot.archiveBlockedChief": "Escolha outro chefe de gabinete primeiro",
   "sidebar.bot.archiveBlockedLast": "Mantenha pelo menos um bot ativo",
   "sidebar.bot.deleteCheckingTitle": "Excluindo este bot e qualquer desktop que pertença a ele",
   "sidebar.bot.deleteChecking": "Excluindo o bot e seu desktop…",
@@ -2579,7 +2578,7 @@
   "sidebar.confirm.deleteTitle": "Excluir {name}?",
   "sidebar.confirm.deleteBody": "Isso remove permanentemente {name}, suas conversas, arquivos, memória, automações e qualquer desktop que pertença a esse bot. Os arquivos e logins do navegador desses desktops também são removidos. Os desktops compartilhados da equipe ficam. Não dá para desfazer.",
   "sidebar.confirm.deleteChiefBody": "Seu chefe de gabinete é {name}, e as conversas dele guardam toda a configuração da equipe. Arquive o bot para manter todas as conversas: você pode restaurá-lo a qualquer momento. Excluir apaga essas conversas para sempre, junto com os arquivos, a memória e as automações do bot. Nas duas opções, ele deixa de ser seu chefe de gabinete.",
-  "sidebar.confirm.archiveInstead": "Arquivar",
+  "sidebar.confirm.archiveInstead": "Remover do cargo e arquivar",
   "sidebar.archived.title": "Bots arquivados",
   "sidebar.archived.subtitle": "As conversas ficam salvas até você decidir excluir um bot.",
   "sidebar.archived.restoreAll": "Restaurar todos",
@@ -14569,5 +14568,6 @@
   "inbox.settled.title": "Concluído",
   "room.feed.empty": "Escreva abaixo para começar uma.",
   "skillBurger.pill.add": "Salvar como habilidade",
-  "skillsFinder.deleteFromWorkspace": "Excluir da biblioteca compartilhada"
+  "skillsFinder.deleteFromWorkspace": "Excluir da biblioteca compartilhada",
+  "sidebar.bot.restoreRegular": "Restaurar como bot comum"
 }
