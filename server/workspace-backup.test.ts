@@ -135,6 +135,41 @@ describe("encrypted full workspace backups", () => {
     expect(readJson(join(target, "bots.json"))[0].tasks.at(-1)).toEqual(tasks.at(-1));
   });
 
+  it("releases extracted data after each completed restore and retains both safety copies", async () => {
+    const source = directory(), target = directory();
+    writeFileSync(join(source, "note.txt"), "incoming");
+    writeFileSync(join(target, "note.txt"), "original");
+    const saved = await createWorkspaceBackupSnapshot(source, { password: PASSWORD });
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const { id } = await stageWorkspaceBackup(target, saved.path, { password: PASSWORD });
+      ids.push(id);
+      commitPendingWorkspaceRestore(target, id);
+      expect(applyPendingWorkspaceRestore(target).restored).toBe(true);
+      expect(readLastWorkspaceRestore(target)?.id).toBe(id);
+    }
+    for (const [i, id] of ids.entries()) {
+      const root = join(target, ".backups");
+      expect(readFileSync(join(root, `safety-${id}`, "data", "note.txt"), "utf8")).toBe(i ? "incoming" : "original");
+      expect(existsSync(join(root, id, "staged", "data"))).toBe(false);
+      expect(existsSync(join(root, id, "apply"))).toBe(false);
+    }
+  });
+
+  it("defers copying ordinary files until restart and checks them before installing", async () => {
+    const source = directory(), target = directory();
+    writeFileSync(join(source, "note.txt"), "new");
+    writeFileSync(join(target, "note.txt"), "old");
+    const saved = await createWorkspaceBackupSnapshot(source, { password: PASSWORD });
+    const { id } = await stageWorkspaceBackup(target, saved.path, { password: PASSWORD });
+    commitPendingWorkspaceRestore(target, id);
+    const job = join(target, ".backups", id);
+    expect(existsSync(join(job, "apply", "data", "note.txt"))).toBe(false);
+    writeFileSync(join(job, "staged", "data", "note.txt"), "bad");
+    expect(() => applyPendingWorkspaceRestore(target)).toThrow(/checksum/);
+    expect(readFileSync(join(target, "note.txt"), "utf8")).toBe("old");
+  });
+
   it("leaves waits out of backups and Cloud sends", () => expect(omittedFromWorkspaceBackup("waits.json")).toBe(true));
   it("leaves the Grok Bot connector's key out of backups and Cloud sends", () => expect(omittedFromWorkspaceBackup("grok-connector-key")).toBe(true));
 
@@ -1061,6 +1096,7 @@ describe("encrypted full workspace backups", () => {
     commitPendingWorkspaceRestore(target, staged.id);
     const root = join(target, ".backups");
     const safety = join(root, `safety-${staged.id}`);
+    cpSync(join(root, staged.id, "staged", "data"), join(root, staged.id, "apply", "data"), { recursive: true });
     const receipt = { restored: true, id: "00000000-0000-4000-8000-000000000000", clientState: {} };
     json(join(root, "last-restore.json"), receipt);
     const journal = { id: staged.id, phase: "applying", existing: ["note.txt"], incoming: ["note.txt"] };
@@ -1098,6 +1134,7 @@ describe("encrypted full workspace backups", () => {
     mkdirSync(saved, { recursive: true });
     renameSync(join(target, "note.txt"), join(saved, "note.txt"));
     const prepared = join(root, staged.id, "apply", "data", "note.txt");
+    mkdirSync(join(root, staged.id, "apply", "data"), { recursive: true });
     writeFileSync(prepared, "prepared recovery copy");
     for (let attempt = 0; attempt < 2; attempt++) {
       expect(() => applyPendingWorkspaceRestore(target)).toThrow(/safety copy already exists/i);

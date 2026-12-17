@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
 import { Worker } from "node:worker_threads";
-import { readBackupBytes } from "./workspace-backup-io.ts";
+import { hashFile, readBackupBytes } from "./workspace-backup-io.ts";
 import { writeFileAtomic } from "./atomic.ts";
 import { userErrorFields, userErrorThrown } from "./user-errors.ts";
 import { WORKSPACE_BACKUP_CLIENT_KEYS } from "../shared/workspace-backup-client.ts";
@@ -245,19 +245,6 @@ function copyRegular(source: string, destination: string): { size: number; mode:
     closeSync(input);
     if (output !== undefined) closeSync(output);
   }
-}
-function hashFile(path: string): string {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    if (!fstatSync(fd).isFile()) throw new Error("The workspace archive contains an unsafe file.");
-    const hash = createHash("sha256");
-    const chunk = Buffer.allocUnsafe(1024 * 1024);
-    for (;;) {
-      const count = readSync(fd, chunk, 0, chunk.length, null);
-      if (!count) return hash.digest("hex");
-      hash.update(chunk.subarray(0, count));
-    }
-  } finally { closeSync(fd); }
 }
 function countRoster(dataDir: string, part: RegistryPart): number {
   const registry = readRegistryFolder(dataDir, { read: rosterText }); if (!existsSync(registry.file(part))) return 0;
@@ -662,8 +649,8 @@ export function commitPendingWorkspaceRestore(dataDir: string, id: string) {
   if (existsSync(join(root, `safety-${id}`))) throw new Error("This restore was already attempted. Preview the backup again to create a fresh restore attempt.");
   const metadata = readStagedWorkspaceBackup(dataDir, id);
   const manifest = validateStaged(join(jobPath(dataDir, id), "staged"));
-  // Adapt before persisting a restart request: a broken legacy file must not trap later boots.
-  prepareRestore(dataDir, id, manifest);
+  try { prepareRestore(dataDir, id, manifest, true); }
+  finally { rmSync(join(jobPath(dataDir, id), "apply"), { recursive: true, force: true }); }
   writeJson(join(root, "pending-restore.json"), { id });
   return { id, restartRequired: true as const, summary: metadata.summary };
 }
@@ -712,13 +699,18 @@ function rollback(dataDir: string, journal: RestoreJournal): void {
   }
 }
 
-function prepareRestore(dataDir: string, id: string, manifest: Manifest): string {
+const RESTORE_DEFINITIONS = new Set(["bots.json", "groups.json", "config.json", "routines.json", "calendar-calls.json", "webhooks.json", "app-triggers.json"]);
+
+function prepareRestore(dataDir: string, id: string, manifest: Manifest, preflight = false): string {
   assertLocalAuthOutsideSnapshot(dataDir);
   const job = jobPath(dataDir, id);
   const prepared = join(job, "apply", "data");
   if (existsSync(join(job, "apply"))) rmSync(join(job, "apply"), { recursive: true, force: true });
   folder(prepared);
-  const installed = manifest.entries.filter((entry) => !ephemeralWorkspaceTokenPath(entry.path) && !legacyMailboxCredentialPath(entry.path) && !threadRowsFile(entry.path) && !linkStateFile(entry.path));
+  const legacyWal = manifest.entries.some(({ path }) => path === "bursts.db-wal");
+  const installed = manifest.entries.filter(({ path }) => preflight
+    ? RESTORE_DEFINITIONS.has(path) || /^messages-[^/]+\.json$/.test(path) || (legacyWal && (path === "bursts.db" || LEGACY_SIDECARS.has(path)))
+    : !ephemeralWorkspaceTokenPath(path) && !legacyMailboxCredentialPath(path) && !threadRowsFile(path) && !linkStateFile(path));
   for (const entry of installed.filter((entry) => entry.type === "directory")) folder(join(prepared, entry.path));
   for (const entry of installed) {
     const destination = join(prepared, entry.path);
@@ -769,7 +761,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
     if (!entryExists(homePath)) continue;
     if (!lstatSync(homePath).isDirectory()) throw new Error("Stop managed desktops and repair the VM home directory before restoring.");
     const source = join(dataDir, home, ".browser-profiles");
-    if (!entryExists(source)) continue;
+    if (preflight || !entryExists(source)) continue;
     folder(join(prepared, home));
     cpSync(source, join(prepared, home, ".browser-profiles"), { recursive: true, dereference: false, verbatimSymlinks: true, errorOnExist: true, force: false });
   }
@@ -820,9 +812,10 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
       else if (record(value) && Array.isArray(value.messages)) for (const message of value.messages) paths.message(message);
     });
   }
-  const dbPath = join(prepared, "messages.db");
+  const databases = preflight ? join(job, "staged", "data") : prepared;
+  const dbPath = join(databases, "messages.db");
   if (existsSync(dbPath)) {
-    const db = new DatabaseSync(dbPath);
+    const db = new DatabaseSync(dbPath, { readOnly: preflight });
     try {
       db.exec("BEGIN");
       if (manifest.sourceDataDir !== resolve(dataDir)) {
@@ -830,6 +823,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
         const update = db.prepare(`UPDATE messages SET json = ?, text = ?${searchText ? ", search_text = ?" : ""} WHERE thread_id = ? AND id = ?`);
         for (const row of db.prepare("SELECT thread_id, id, json FROM messages").iterate()) {
           const message: unknown = JSON.parse(String(row.json));
+          if (preflight) continue;
           paths.message(message);
           const json = JSON.stringify(message);
           const text = record(message) && typeof message.text === "string" ? message.text : null;
@@ -841,6 +835,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
         const pause = db.prepare("UPDATE chat_followups SET status = 'interrupted', payload = ? WHERE id = ?");
         for (const row of db.prepare("SELECT id, payload FROM chat_followups WHERE status IN ('pending', 'dispatching', 'interrupted')").iterate()) {
           const payload: unknown = JSON.parse(String(row.payload));
+          if (preflight) continue;
           paths.message(payload);
           if (record(payload)) delete payload.prompt;
           pause.run(JSON.stringify(payload), row.id);
@@ -849,9 +844,9 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
       db.exec("COMMIT");
     } finally { db.close(); }
   }
-  const runtimePath = join(prepared, "runtime.db");
+  const runtimePath = join(databases, "runtime.db");
   if (existsSync(runtimePath)) {
-    const db = new DatabaseSync(runtimePath);
+    const db = new DatabaseSync(runtimePath, { readOnly: preflight });
     try {
       db.exec("BEGIN");
       const now = Date.now();
@@ -859,7 +854,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
       const event = db.prepare("INSERT INTO assignment_events (assignment_id, at, kind, detail) VALUES (?, ?, 'settled', ?)");
       for (const row of db.prepare("SELECT id, json FROM assignments WHERE status NOT IN ('completed', 'failed', 'cancelled')").iterate()) {
         const assignment: unknown = JSON.parse(String(row.json));
-        if (!record(assignment)) continue;
+        if (preflight || !record(assignment)) continue;
         assignment.status = "failed";
         assignment.outcome = "interrupted";
         assignment.outcomeDetail = "Not resumed after workspace restore.";
@@ -873,9 +868,10 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
         event.run(row.id, now, "failed: interrupted — Not resumed after workspace restore.");
       }
       db.exec("COMMIT");
-      db.exec("PRAGMA journal_mode = DELETE");
+      if (!preflight) db.exec("PRAGMA journal_mode = DELETE");
     } finally { db.close(); }
   }
+  if (preflight) return prepared;
   const leftBehind = paths.leftBehind();
   if (leftBehind) writeJson(join(job, "left-behind.json"), leftBehind);
   else rmSync(join(job, "left-behind.json"), { force: true });
@@ -906,7 +902,14 @@ function finishRestore(dataDir: string, id: string, consumePending = true): Last
   const result: LastWorkspaceRestore = { restored: true, id, safetyCopyPath: join(root, `safety-${id}`), summary, clientState, pathsRewritten: true,
     ...(existsSync(leftBehind) ? { leftBehind: privateJson(leftBehind) as WorkspaceLeftBehind } : {}) };
   writeJson(join(root, "last-restore.json"), result);
-  if (consumePending) rmSync(join(root, "pending-restore.json"), { force: true });
+  if (consumePending) {
+    rmSync(join(root, "pending-restore.json"), { force: true });
+    const job = jobPath(dataDir, id);
+    try {
+      if (lstatSync(join(job, "staged")).isDirectory()) rmSync(join(job, "staged", "data"), { recursive: true, force: true });
+      rmSync(join(job, "apply"), { recursive: true, force: true });
+    } catch (error) { console.warn("Could not remove temporary restore files", error); }
+  }
   return result;
 }
 
