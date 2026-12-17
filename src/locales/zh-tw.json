@@ -12276,7 +12276,6 @@
   "usage.caps.invalid": "美元請輸入 0 以上的數字，Token 請輸入整數；欄位留空則表示不設上限。",
   "activity.action.routine.handover": "移交了例行任務",
   "activity.action.member.left": "離開了團隊",
-  "botPanel.avatar.bodyEverywhere": "將此外觀套用至其他機器人（{count}）",
   "botPanel.advanced.title": "進階模式中有更多設定",
   "botPanel.advanced.hint": "「代表你傳送內容」與應用程式存取權限皆在該處設定。",
   "botPanel.skills.project": "在此專案中",

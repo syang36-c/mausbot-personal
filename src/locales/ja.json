@@ -4938,7 +4938,6 @@
   "botPanel.avatar.halloween": "ハロウィン",
   "botPanel.avatar.diwali": "ディワリ",
   "botPanel.avatar.more": "ほかの見た目",
-  "botPanel.avatar.bodyEverywhere": "このボディをほかのボットにも適用（{count}）",
   "botPanel.avatar.costume": "{skin}スキンがオンの間は {name} の衣装を着ています",
   "botPanel.avatar.drop": "画像をここにドロップするか、選択してください",
   "botPanel.avatar.types": "PNG、JPEG、GIF、WebP · 最大10 MB",
