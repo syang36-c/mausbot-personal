@@ -82,6 +82,21 @@ describe("a Codex app-server's launch contract", () => {
 });
 
 describe("kept Codex app-servers", () => {
+  it("drains final frames briefly and reports exit once even if a descendant holds a pipe", () => {
+    vi.useFakeTimers();
+    const { connection } = session();
+    const close = vi.fn(), message = vi.fn();
+    connection.attach({ close, message, error: vi.fn() });
+    connection.child.emit("exit", 1, null);
+    expect(close).not.toHaveBeenCalled();
+    connection.child.stdout.emit("data", '{"method":"turn/completed"}\n');
+    expect(message).toHaveBeenCalledWith({ method: "turn/completed" });
+    vi.advanceTimersByTime(400);
+    expect(close).toHaveBeenCalledWith(1, null);
+    connection.child.emit("close", 1, null);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it("hand a process back only to its own conversation, contract and native thread", async () => {
     const warm = codexWarmSessions<null>("instance-a");
     const kept = session();

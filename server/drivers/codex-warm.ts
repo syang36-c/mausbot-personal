@@ -66,8 +66,17 @@ export class CodexConnection {
       this.stderrSinceOutput = (this.stderrSinceOutput + chunk).slice(-2048);
     });
     child.on("error", (error) => this.link?.error(error));
-    child.on("close", (code, signal) => this.link?.close(code, signal));
-    child.once("exit", () => { if (!this.link) this.exitedIdle?.(); });
+    let drain: ReturnType<typeof setTimeout> | undefined;
+    const close = (code: number | null, signal: NodeJS.Signals | null) => {
+      clearTimeout(drain);
+      child.off("close", close);
+      this.link?.close(code, signal);
+    };
+    child.once("close", close);
+    child.once("exit", (code, signal) => {
+      if (!this.link) this.exitedIdle?.();
+      else drain = setTimeout(close, 250, code, signal);
+    });
   }
 
   get alive(): boolean {
