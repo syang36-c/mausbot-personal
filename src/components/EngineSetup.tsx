@@ -163,7 +163,7 @@ export function CommandRow({
 function ServerEngineInstall({ instance, mode, command, quiet = false }: { instance: InstanceInfo; mode: "install" | "update"; command: string | null; quiet?: boolean }) {
   const cloudHome = useStoreSelector((state) => state.config?.cloudHome === true);
   const dispatch = useStoreDispatch();
-  const { refreshModels } = useStoreActions();
+  const { refreshModels, refreshInstances } = useStoreActions();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -177,6 +177,12 @@ function ServerEngineInstall({ instance, mode, command, quiet = false }: { insta
     setDone(false);
     setError(null);
     try {
+      if (mode === "update" && instance.driverKind === "claudeAgent") {
+        await api(`/api/instances/${encodeURIComponent(instance.instanceId)}/claude-update`, { method: "POST", body: "{}" });
+        setDone(true);
+        await Promise.allSettled([refreshInstances(), refreshModels(instance.instanceId)]);
+        return;
+      }
       const { instances, usingAppCopy } = await api(`/api/instances/${encodeURIComponent(instance.instanceId)}/install`, { method: "POST" });
       noteAppCopySwitch(instance.instanceId, usingAppCopy === true);
       const installed = (instances as InstanceInfo[] | undefined)?.find((candidate) => candidate.instanceId === instance.instanceId);
