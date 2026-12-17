@@ -41,7 +41,7 @@ async function withFixture(run: (helpers: {
   // hang: the engine keeps its turn open until it is interrupted
 }) => Promise<void>, engine: Record<string, string> = { FAKE_CLAUDE_MODE: "hang" }, toolSearch = "false") {
   // Claude Code's tool search defers the agents tools instead of bridging them, so a bridged Claude turn has it off.
-  const fixture = await launchVerificationServer({ ...process.env, ENABLE_TOOL_SEARCH: toolSearch, ...engine });
+  const fixture = await launchVerificationServer({ ...process.env, OMB_AGENTS_TOOL_BRIDGE: "1", ENABLE_TOOL_SEARCH: toolSearch, ...engine });
   try {
     await run({
       api: async (method, path, body) => {
@@ -106,10 +106,10 @@ const refusalOf = (answer: Answer): string => {
 };
 
 it("defers the agents tools instead of bridging them while Claude Code's tool search is on, whatever the switch says", async () => {
-  await withFixture(async ({ api, control, launched }) => {
-    const { bot } = await control(["new-bot", "--name", "Deferred fixture"]);
-    for (const [switched, text] of [[false, "Stay active."], [true, "Stay active again."]] as const) {
-      if (switched) expect((await api("PATCH", "/api/config", { features: { agentsToolBridge: true } })).status).toBe(200);
+  for (const switched of ["0", "1"]) {
+    await withFixture(async ({ control, launched }) => {
+      const { bot } = await control(["new-bot", "--name", "Deferred fixture"]);
+      const text = "Stay active.";
       await control(["send", "--bot", bot.id, "--text", text]);
       const turn = await launched();
       const agents = turn.mcpConfig.mcpServers.agents!;
@@ -123,14 +123,14 @@ it("defers the agents tools instead of bridging them while Claude Code's tool se
       });
       await control(["interrupt", "--bot", bot.id]);
       await control(["wait", "--bot", bot.id, "--timeout", "30"]);
-    }
-  }, { FAKE_CLAUDE_MODE: "hang" }, "");
+    }, { FAKE_CLAUDE_MODE: "hang", OMB_AGENTS_TOOL_BRIDGE: switched }, "");
+  }
 }, hostTimeout(60_000));
 
 it("keeps a turn on the whole catalog until the switch is on, then mounts the bridge and says so, in a chat and in a room", async () => {
-  await withFixture(async ({ api, control, launched }) => {
+  let whole: BridgeTool[] = [];
+  await withFixture(async ({ control, launched }) => {
     const { bot } = await control(["new-bot", "--name", "Bridge fixture"]);
-    const { bot: teammate } = await control(["new-bot", "--name", "Bridge teammate"]);
 
     // Off by default: the whole catalog, no bridge tools, nothing in the prompt.
     await control(["send", "--bot", bot.id, "--text", "Stay active."]);
@@ -140,7 +140,7 @@ it("keeps a turn on the whole catalog until the switch is on, then mounts the br
     // With tool search off nothing is marked deferred (agents-claude-defer.ts).
     expect(unbridged.env[DEFER_TOOLS_ENV]).toBeUndefined();
     expect(before.systemPrompt).not.toContain("find_tool");
-    let whole: BridgeTool[] = [];
+    expect(before.systemPrompt).toContain("set it up with trigger action=create in this turn");
     await withServer(unbridged, async (ask) => {
       const listed = (await ask("tools/list")).result!.tools! as Array<BridgeTool & { _meta?: Record<string, unknown> }>;
       expect(listed.some((tool) => tool._meta?.[ALWAYS_LOAD_META] === false)).toBe(false);
@@ -154,11 +154,12 @@ it("keeps a turn on the whole catalog until the switch is on, then mounts the br
     await control(["interrupt", "--bot", bot.id]);
     await control(["wait", "--bot", bot.id, "--timeout", "30"]);
 
-    // Switched on in the saved settings: the next turn is launched bridged.
-    expect((await api("PATCH", "/api/config", { features: { agentsToolBridge: true } })).status).toBe(200);
+  }, { FAKE_CLAUDE_MODE: "hang", OMB_AGENTS_TOOL_BRIDGE: "0" });
+  await withFixture(async ({ control, launched }) => {
+    const { bot } = await control(["new-bot", "--name", "Bridge fixture"]);
+    const { bot: teammate } = await control(["new-bot", "--name", "Bridge teammate"]);
     await control(["send", "--bot", bot.id, "--text", "Stay active again."]);
     const after = await launched();
-    expect(after.pid).not.toBe(before.pid);
     const bridged = after.mcpConfig.mcpServers.agents!;
     expect(bridged.env.OMB_AGENTS_TOOL_BRIDGE).toBe("1");
     // it rides the first message's note, which is trimmed: the rule's leading space goes
@@ -166,7 +167,7 @@ it("keeps a turn on the whole catalog until the switch is on, then mounts the br
     expect(after.systemPrompt).toContain(rule);
     expect(after.systemPromptFile).not.toContain(rule);
     // the rest of the prompt still names its tools as it did; the one rule covers them
-    for (const prompt of [before.systemPrompt, after.systemPrompt]) expect(prompt).toContain("set it up with trigger action=create in this turn");
+    expect(after.systemPrompt).toContain("set it up with trigger action=create in this turn");
     // said once
     expect(after.systemPrompt.split(rule)).toHaveLength(2);
     // a fixture bot is not a Chief of Staff, so create_bot is not one of its tools
@@ -246,7 +247,6 @@ it("keeps a turn on the whole catalog until the switch is on, then mounts the br
 
 it("leaves every gate and limit where it was: a tool selection, a Chief-only tool and the per-turn thread limit hold for a bridged call as for a direct one", async () => {
   await withFixture(async ({ api, control, launched }) => {
-    expect((await api("PATCH", "/api/config", { features: { agentsToolBridge: true } })).status).toBe(200);
 
     // A bot with a tool selection keeps the whole catalog behind its gate,
     // which refuses the excluded tool by its own name; there is no bridge to
@@ -311,7 +311,7 @@ it("leaves every gate and limit where it was: a tool selection, a Chief-only too
   });
 }, hostTimeout(120_000));
 
-it("knows a bridged call by the tool it ran, in the activity row, the work summary and the restart policy's evidence, and leaves an unbridged turn's rows alone", async () => {
+it.each(["0", "1"])("knows a bridged call by the tool it ran, in the activity row, the work summary and the restart policy's evidence, and leaves an unbridged turn's rows alone (%s)", async (switched) => {
   // What an engine reports for a turn that used the bridge: every call but
   // the last two is named use_tool. The post is one the proxy would have
   // refused; it is scripted as done to show what the restart policy would see.
@@ -334,22 +334,21 @@ it("knows a bridged call by the tool it ran, in the activity row, the work summa
       return { rows: messages.filter((message) => message.kind === "activity" && message.tool?.itemId && message.turnId === latest.turnId), digest: latest.digest! };
     };
 
-    // The switch is off: this turn's agents server lists its whole catalog,
-    // so a tool called use_tool is not the bridge's, whatever it names. Every
-    // row keeps the name it came with.
-    const unbridged = await turn("Use your tools.");
-    expect(unbridged.rows.map((row) => row.tool!.name)).toEqual(calls.map((call) => call.name));
-    expect(Object.fromEntries(unbridged.digest.tools.map((tool) => [tool.name, tool.count]))).toEqual({
-      "mcp__agents__use_tool": 4,
-      "mcp__agents__find_tool": 1,
-      "mcp__agents__list_bots": 1,
-    });
-    expect(turnEvidence(unbridged.rows as never)).not.toHaveProperty("outward");
+    if (switched === "0") {
+      const unbridged = await turn("Use your tools.");
+      expect(unbridged.rows.map((row) => row.tool!.name)).toEqual(calls.map((call) => call.name));
+      expect(Object.fromEntries(unbridged.digest.tools.map((tool) => [tool.name, tool.count]))).toEqual({
+        "mcp__agents__use_tool": 4,
+        "mcp__agents__find_tool": 1,
+        "mcp__agents__list_bots": 1,
+      });
+      expect(turnEvidence(unbridged.rows as never)).not.toHaveProperty("outward");
+      return;
+    }
 
     // Switched on, the same calls on a bridged turn: one that named a tool of
     // the catalog reads as that tool; one that named none, or no tool there
     // is, keeps the name it came with.
-    expect((await api("PATCH", "/api/config", { features: { agentsToolBridge: true } })).status).toBe(200);
     const bridged = await turn("Use your tools again.");
     expect(bridged.rows.map((row) => row.tool!.name)).toEqual([
       "mcp__agents__list_triggers",
@@ -371,15 +370,11 @@ it("knows a bridged call by the tool it ran, in the activity row, the work summa
     // and the restart policy sees that something was posted, which it could not under the name use_tool
     expect(turnEvidence(bridged.rows as never)).toMatchObject({ toolCalls: 6, okToolCalls: 4, outward: ["mcp__agents__post_to_room"] });
 
-    // The bot's Activity log is read back from the event log, which keeps the
-    // call as the engine reported it. It names each of those calls by the
-    // tool it ran too, on both turns: the title says whose tool it was, and
-    // that is all there is to go on after the fact.
     const { rows } = (await api("GET", `/api/bots/${bot.id}/activity`)).body as { rows: Array<{ tool: string; app: string | null; label: string; outcome: string }> };
     const logged = (tool: string) => rows.filter((row) => row.tool === tool).map(({ app, label, outcome }) => ({ app, label, outcome }));
-    expect(logged("mcp__agents__list_triggers")).toEqual([{ app: "Team", label: "List triggers", outcome: "ran" }, { app: "Team", label: "List triggers", outcome: "ran" }]);
-    expect(logged("mcp__agents__post_to_room")).toHaveLength(2);
+    expect(logged("mcp__agents__list_triggers")).toEqual([{ app: "Team", label: "List triggers", outcome: "ran" }]);
+    expect(logged("mcp__agents__post_to_room")).toHaveLength(1);
     // what named no tool of the catalog is still a use_tool call, there as here
-    expect(logged("mcp__agents__use_tool")).toEqual(Array.from({ length: 4 }, () => ({ app: "Team", label: "Use tool", outcome: "failed" })));
-  }, { FAKE_CLAUDE_TOOL_CALLS: JSON.stringify(calls) });
+    expect(logged("mcp__agents__use_tool")).toEqual(Array.from({ length: 2 }, () => ({ app: "Team", label: "Use tool", outcome: "failed" })));
+  }, { OMB_AGENTS_TOOL_BRIDGE: switched, FAKE_CLAUDE_TOOL_CALLS: JSON.stringify(calls) });
 }, hostTimeout(90_000));

@@ -111,14 +111,14 @@ const notification = (overrides: Record<string, unknown> = {}) => ({
 const everyone = () => true;
 
 describe("phone push switch", () => {
-  it("is on unless config or OMB_PHONE_PUSH turns it off, and the variable wins both ways", () => {
+  it("honors either phone push opt-out", () => {
     expect(phonePushEnabled({}, {})).toBe(true);
     expect(phonePushEnabled({ features: {} }, {})).toBe(true);
     expect(phonePushEnabled({ features: { phonePush: true } }, {})).toBe(true);
     expect(phonePushEnabled({ features: { phonePush: false } }, {})).toBe(false);
     expect(phonePushEnabled({}, { OMB_PHONE_PUSH: "0" })).toBe(false);
     expect(phonePushEnabled({ features: { phonePush: true } }, { OMB_PHONE_PUSH: "0" })).toBe(false);
-    expect(phonePushEnabled({ features: { phonePush: false } }, { OMB_PHONE_PUSH: "1" })).toBe(true);
+    expect(phonePushEnabled({ features: { phonePush: false } }, { OMB_PHONE_PUSH: "1" })).toBe(false);
     // Only an exact 0 or 1 is the variable's word; anything else leaves config.json's.
     expect(phonePushEnabled({ features: { phonePush: false } }, { OMB_PHONE_PUSH: "yes" })).toBe(false);
     expect(phonePushEnabled({}, { OMB_PHONE_PUSH: "off" })).toBe(true);

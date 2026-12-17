@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createSettingsRegistry, type RegistryDeps } from "../app-settings/registry.ts";
-import { CONFIG_PATCH_FIELDS, DATA_DIR, loadConfig } from "../config.ts";
+import { CONFIG_PATCH_FIELDS, DATA_DIR, loadConfig, saveConfig } from "../config.ts";
 import { describeDecider } from "../decider/index.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { patchMayChangeEngineStatus } from "./config-engine-effect.ts";
@@ -43,7 +43,7 @@ describe("which config patches can change an engine's status", () => {
   });
 
   it("is every engine-facing feature flag", () => {
-    for (const flag of ["browser", "claudeUserMcp", "claudeUserSkills", "acpPlanLines", "agentsToolBridge", "skillsLibrary", "sharedComputers"]) {
+    for (const flag of ["browser", "claudeUserMcp", "claudeUserSkills", "acpPlanLines", "skillsLibrary", "sharedComputers"]) {
       expect(patchMayChangeEngineStatus({ features: { [flag]: true } }), flag).toBe(true);
     }
   });
@@ -124,6 +124,22 @@ describe("saving config and the engines' status", () => {
     };
     return { save, localDeadlines, vpsDeadlines, switchedBots, forgotten: () => forgotten, broadcasts: () => broadcasts, cfg: deps.cfg };
   }
+
+  it("leaves usage caps to their dedicated endpoint", async () => {
+    const { save } = routes();
+    saveConfig({ usageCaps: { server: { monthlyTokens: 2000 }, stops: "everything" } });
+    expect(await save({ usageCaps: { server: { dailyTokens: 5000 } } })).toEqual([400]);
+    expect(loadConfig().usageCaps).toEqual({ server: { monthlyTokens: 2000 }, stops: "everything" });
+  });
+
+  it.each(["agentsToolBridge", "llmThreadTitles", "phonePush"])("does not accept the inactive %s switch", async (name) => {
+    expect(await routes().save({ features: { [name]: true } })).toEqual([400]);
+  });
+
+  it("persists the validated swarm parallelism", async () => {
+    expect(await routes().save({ burst: { maxParallel: 2 } })).toEqual([200]);
+    expect(loadConfig().burst?.maxParallel).toBe(2);
+  });
 
   it("re-arms only timers belonging to the changed idle setting", async () => {
     const { save, localDeadlines, vpsDeadlines } = routes();
