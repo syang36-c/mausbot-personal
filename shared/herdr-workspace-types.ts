@@ -139,7 +139,7 @@ export interface HerdrFileContentResponse {
 }
 
 export interface HerdrRawFileResponse {
-  buffer: Uint8Array;
+  stream(start: number, end: number): AsyncIterable<Uint8Array>;
   mimeType: string;
   size: number;
   fileName: string;

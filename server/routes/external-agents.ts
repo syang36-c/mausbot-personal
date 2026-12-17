@@ -1,4 +1,6 @@
 /** HTTP, SSE, and WebSocket routes for external agents, live PTY streaming, Herdr Spaces/Tabs/Splits, Files, and Git Changes. */
+import { pipeline } from "node:stream/promises";
+import { parseAudioRange } from "../attachments.ts";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { attachHerdrPtyWebSocket } from "../host/herdr-pty-bridge.ts";
@@ -83,7 +85,7 @@ export interface ExternalAgentsRouteHost {
   listDirectory?(opts: { machine?: string; cwd: string; path?: string; includeHidden?: boolean }): Promise<HerdrDirectoryResponse>;
   resolveFile?(req: HerdrResolveFileRequest): Promise<HerdrResolveFileResponse>;
   readFileContent?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
-  readRawFile?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrRawFileResponse>;
+  readRawFile?(opts: { machine?: string; cwd?: string; path: string }): Promise<HerdrRawFileResponse>;
   writeFileContent?(opts: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   revealInExplorer?(opts: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext?(opts: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
@@ -373,12 +375,21 @@ export function createExternalAgentsRoutes(
         const filePath = url.searchParams.get("path") || url.searchParams.get("file") || "";
         if (!filePath) return json(res, 400, { error: "path query parameter is required." });
         const raw = await host.readRawFile({ machine, cwd, path: filePath });
-        res.writeHead(200, {
+        const range = parseAudioRange(req.headers.range, raw.size);
+        if (range.kind === "unsatisfiable") {
+          res.writeHead(416, { "content-range": `bytes */${raw.size}` });
+          return void res.end();
+        }
+        const [start, end] = range.kind === "range" ? [range.start, range.end] : [0, raw.size - 1];
+        res.writeHead(range.kind === "range" ? 206 : 200, {
           "content-type": raw.mimeType,
-          "content-length": String(raw.buffer.byteLength),
+          "content-length": String(end - start + 1),
+          "accept-ranges": "bytes",
+          ...(range.kind === "range" ? { "content-range": `bytes ${start}-${end}/${raw.size}` } : {}),
           "cache-control": "no-store",
         });
-        res.end(Buffer.from(raw.buffer));
+        if (!raw.size) return void res.end();
+        try { await pipeline(raw.stream(start, end), res); } catch { res.destroy(); }
         return;
       }
       if (path === "/api/external-agents/fs/reveal" && method === "POST") {
