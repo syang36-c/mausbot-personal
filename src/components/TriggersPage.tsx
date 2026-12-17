@@ -8,7 +8,7 @@ import { isRoutineProblemRun } from "@/lib/routines";
 import { saveWebhookCredential, webhookCredentialStore } from "@/lib/webhook-credentials";
 import { botInDepartment, filterableDepartments, GENERAL_DEPARTMENT } from "@/lib/department-filter";
 import { type Bot } from "@/state/store";
-import { useBotsApartFromTurns } from "@/state/apart-from-turns";
+import { useBotsApartFromTurns, useGroupsApartFromTurns } from "@/state/apart-from-turns";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { useAppTriggers } from "@/lib/app-triggers";
 import { useMinuteTick } from "@/lib/minute-tick";
@@ -36,9 +36,9 @@ const NO_BOTS: Bot[] = [];
 /** Automations: every schedule and every "when another app sends something", each as one plain sentence. */
 export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpenRoom: (id: string) => void }) {
   const state = useStoreSelector((s) => ({
-    groups: s.groups, selectedId: s.selectedId, routinesFocus: s.routinesFocus, routines: s.routines, webhooks: s.webhooks, routineRuns: s.routineRuns, sections: s.sections,
+    selectedId: s.selectedId, routinesFocus: s.routinesFocus, routines: s.routines, webhooks: s.webhooks, routineRuns: s.routineRuns, sections: s.sections,
     routinesUnreadable: s.config?.routinesUnreadable, routinesLoadState: s.routinesLoadState, hydrated: s.hydrated,
-  }), sameFields), bots = useBotsApartFromTurns(), dispatch = useStoreDispatch();
+  }), sameFields), bots = useBotsApartFromTurns(), rooms = useGroupsApartFromTurns(), dispatch = useStoreDispatch();
   const actions = useAllAutomationActions();
   useMinuteTick();
   const appTriggers = useAppTriggers();
@@ -66,8 +66,8 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
   }, [focus]);
   useEffect(() => { backButtonRef.current?.focus({ preventScroll: true }); }, []);
 
-  const all = useMemo(() => automationsFrom({ routines: state.routines, webhooks: routinesOnly ? [] : state.webhooks, appTriggers: appTriggers.triggers, runs: state.routineRuns, bots, groups: state.groups }),
-    [state.routines, state.groups, state.webhooks, appTriggers.triggers, state.routineRuns, bots, routinesOnly]);
+  const all = useMemo(() => automationsFrom({ routines: state.routines, webhooks: routinesOnly ? [] : state.webhooks, appTriggers: appTriggers.triggers, runs: state.routineRuns, bots, groups: rooms }),
+    [state.routines, rooms, state.webhooks, appTriggers.triggers, state.routineRuns, bots, routinesOnly]);
   const departments = filterableDepartments(bots, [...new Set([...(state.sections ?? []), ...bots.flatMap((bot) => bot.section ? [bot.section] : [])])]);
   const showDepartments = departments.names.length + (departments.hasGeneral ? 1 : 0) > 1;
   const activeDepartment = department === "all" || (department === GENERAL_DEPARTMENT ? departments.hasGeneral : departments.names.includes(department)) ? department : "all";
