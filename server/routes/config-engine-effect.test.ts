@@ -1,4 +1,5 @@
 import { avatarImageStatus } from "../avatar-image.ts";
+import { imageSlots } from "../image-generation.ts";
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -324,6 +325,41 @@ describe("saving config and the engines' status", () => {
     await entry.write(before);
     expect(loadConfig().imageGen).toEqual(original);
     expect(fixture.cfg.imageGen).toEqual(original);
+  });
+
+  it("restores a custom primary without losing the remembered fallback on undo", async () => {
+    const fixture = routes();
+    const primary = { provider: "custom", model: "first" };
+    const fallback = { provider: "custom", model: "second" };
+    await fixture.save({ imageGen: { primary } });
+    await fixture.save({ imageGen: { fallback } });
+    await fixture.save({ imageGen: { fallback: { provider: "custom" } } });
+    const undo = await card("ai.images", fixture)({ primary: { provider: "custom", model: "third" } });
+    expect(await undo()).toMatchObject({ state: "undone" });
+    expect(imageSlots(loadConfig())).toEqual({ primary, fallback });
+    expect(fixture.cfg.imageGen?.customModel).toBe("second");
+  });
+
+  it("preserves a later remembered image model when undoing a provider switch", async () => {
+    const fixture = routes();
+    const primary = { provider: "custom", model: "first" };
+    await fixture.save({ imageGen: { primary } });
+    const undo = await card("ai.images", fixture)({ primary: { provider: "openai" } });
+    const fallback = { provider: "custom", model: "later" };
+    await fixture.save({ imageGen: { fallback } });
+    expect(await undo()).toMatchObject({ state: "undone" });
+    expect(loadConfig().imageGen).toEqual({ primary, fallback, customModel: "later" });
+  });
+
+  it("restores an unset remembered model alongside a custom image slot", async () => {
+    const fixture = routes();
+    const primary = { provider: "custom", model: "first" };
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(DATA_DIR + "/config.json", JSON.stringify({ imageGen: { primary } }));
+    Object.assign(fixture.cfg, loadConfig());
+    const undo = await card("ai.images", fixture)({ primary: { provider: "custom", model: "third" } });
+    expect(await undo()).toMatchObject({ state: "undone" });
+    expect(loadConfig().imageGen).toEqual({ primary });
   });
 
   it("undoes only the image limit after removing a desktop key", async () => {

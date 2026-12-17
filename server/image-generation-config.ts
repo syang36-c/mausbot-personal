@@ -38,7 +38,7 @@ export const imageGenPatchSchema = imageGenConfigSchema.extend({
 })
   .transform(({ provider, customModel, ...patch }) => {
     const typed = [patch.primary, patch.fallback].find((slot) => slot?.provider === "custom" && slot.model)?.model;
-    const remembered = typed ?? (provider && provider !== "custom" ? undefined : customModel);
+    const remembered = customModel !== undefined && (!provider || provider === "custom") ? customModel : typed;
     const next = { ...remembered === undefined ? patch : { ...patch, customModel: remembered }, ...(provider === null ? { provider: null } : {}) };
     return !provider || patch.primary ? next : { ...next, primary: { provider } };
   });
