@@ -98,7 +98,7 @@ export interface ChannelRouteDeps {
   /** Whether this person may read the conversation; a room's threads all show where nobody's reading is narrowed. */
   threadShown?(auth: RequestAuth, threadId: string): boolean;
   pageSize(raw: string | null): number | null | undefined;
-  messagePage(threadId: string, limit: number | undefined): MessagePage;
+  messagePage(threadId: string, limit: number | undefined, through?: string): MessagePage;
   resolveReplyTarget(threadId: string, value: unknown): Message | undefined;
   runningTurnInstance(bot: BotRecord | null | undefined, threadId: string): ProviderInstance | null;
   engineSteersImages(instance: ProviderInstance | null | undefined): boolean;
@@ -277,10 +277,10 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
       const personal = deps.personMarkRoom?.(auth, switched, false, switched.threadId);
       const read = personal ? switched : store.markGroupThreadUnread(switched.id, switched.threadId, false, readCursor(switched.threadId).lastReadMessageId)!;
       const switchedSettings = personal ?? own(publicGroupState(read));
-      // "0": settings only (no `messages` key); a positive page: that tail; omitted: the whole transcript.
+      // "0": settings only (no `messages` key); a positive page: that tail, reaching back through `through` when given; omitted: the whole transcript.
       const responseGroup = requestedMessages === "0"
         ? switchedSettings
-        : { ...switchedSettings, ...messagePage(switched.threadId, switchLimit) };
+        : { ...switchedSettings, ...messagePage(switched.threadId, switchLimit, url.searchParams.get("through") ?? undefined) };
       return json(res, 200, { group: responseGroup });
     }
     if (m && method === "PATCH") {

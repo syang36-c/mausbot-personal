@@ -62,7 +62,7 @@ export interface ThreadRouteDeps {
   defaultPage: number;
   pageSize(raw: string | null): number | null | undefined;
   messagePage(threadId: string, limit: number | undefined): MessagePage;
-  messagePageBefore(threadId: string, before: string, limit: number): MessagePage | null;
+  messagePageBefore(threadId: string, before: string, limit: number, through?: string): MessagePage | null;
   messageWindow(threadId: string, messageId: string, limit: number): { messages: Array<Message | Record<string, unknown>>; hasMore: boolean; activeLeafId: string | null } | null;
   publicBotQueuedMessages(): ReturnType<typeof queuedSteerSnapshot>;
   publicGroupState(record: GroupRecord): WireGroup;
@@ -199,7 +199,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       }
       // An unknown cursor must not answer with the newest page: the client would paginate in a circle.
       if (before) {
-        const page = messagePageBefore(threadId, before, limit ?? DEFAULT_PAGE);
+        const page = messagePageBefore(threadId, before, limit ?? DEFAULT_PAGE, url.searchParams.get("through") ?? undefined);
         return page ? json(res, 200, page) : json(res, 404, { error: "no such message" });
       }
       return json(res, 200, messagePage(threadId, limit ?? DEFAULT_PAGE));

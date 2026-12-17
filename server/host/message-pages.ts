@@ -33,19 +33,35 @@ export function pageMessage(message: Message): Message | Record<string, unknown>
   return { ...slim, tool: { ...tool, output: toolResultPrefix(output, TOOL_OUTPUT_PREVIEW), clipped: true } };
 }
 
-/** A conversation's messages one page at a time (newest first when `before` is absent), and the page around one message. */
+/** A conversation's messages one page at a time (newest first when `before` is absent), and the page around one message.
+ * With `through`, a page reaches back until that message is in it, so a jump to an old message takes one answer. */
 export function messagePages(store: Pick<Store, "messagesFor" | "messagesTail" | "messagesBefore" | "activeLeaf">) {
-  function messagePage(threadId: string, limit: number | undefined) {
-    if (limit === undefined) {
-      return { messages: store.messagesFor(threadId), activeLeafId: store.activeLeaf(threadId) };
+  function reachBack<T extends { messages: Message[]; hasMore: boolean }>(threadId: string, page: T, through: string | undefined): T {
+    if (!through) return page;
+    const messages = [...page.messages];
+    let hasMore = page.hasMore;
+    while (hasMore && messages[0] && !messages.some((message) => message.id === through)) {
+      const older = store.messagesBefore(threadId, messages[0].id, MESSAGE_PAGE_MAX);
+      if (!older?.messages.length) break;
+      messages.unshift(...older.messages);
+      hasMore = older.hasMore;
     }
-    const tail = store.messagesTail(threadId, limit);
+    return { ...page, messages, hasMore };
+  }
+
+  function messagePage(threadId: string, limit: number | undefined, through?: string) {
+    if (limit === undefined) {
+      return { messages: store.messagesFor(threadId).map(pageMessage), activeLeafId: store.activeLeaf(threadId) };
+    }
+    const tail = reachBack(threadId, store.messagesTail(threadId, limit), through);
     return { ...tail, messages: tail.messages.map(pageMessage) };
   }
 
-  function messagePageBefore(threadId: string, before: string, limit: number) {
-    const page = store.messagesBefore(threadId, before, limit);
-    return page ? { ...page, messages: page.messages.map(pageMessage) } : null;
+  function messagePageBefore(threadId: string, before: string, limit: number, through?: string) {
+    const found = store.messagesBefore(threadId, before, limit);
+    if (!found) return null;
+    const page = reachBack(threadId, found, through);
+    return { ...page, messages: page.messages.map(pageMessage) };
   }
 
   function messageWindow(threadId: string, messageId: string, limit: number) {
