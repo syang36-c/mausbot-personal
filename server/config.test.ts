@@ -329,12 +329,12 @@ describe("configuration boundaries", () => {
     expect(parseConfigPatch(input)).toEqual(expected);
   });
 
-  it("accepts a new-bot effort default and clears it with null", () => {
-    expect(parseStoredConfig({ newBots: { effort: "medium" } })).toEqual({ newBots: { effort: "medium" } });
-    expect(parseConfigPatch({ newBots: { effort: "medium" } })).toEqual({ newBots: { effort: "medium" } });
-    expect(parseConfigPatch({ newBots: { effort: null } })).toEqual({ newBots: { effort: null } });
-    expect(() => parseConfigPatch({ newBots: { effort: "turbo" } })).toThrow("newBots");
-    expect(() => parseConfigPatch({ newBots: { approvalMode: "full" } })).toThrow("newBots");
+  it("takes new bot effort only from the template model", () => {
+    const modelSelection = { instanceId: "codex", model: "chosen", effort: "high" };
+    const newBotDefaults = { profile: { modelSelection }, memory: {}, skills: [], routines: [] };
+    const input = { newBotDefaults, newBots: { effort: "low" } };
+    expect(parseStoredConfig(input)).toEqual({ newBotDefaults });
+    expect(parseConfigPatch(input)).toEqual({ newBotDefaults });
   });
 
   it("round-trips an opaque model variant without converting omission to none", () => {

@@ -92,15 +92,3 @@ export function selectDefaultModelSelection(
   const pick = personal ?? best(ready, context) ?? best(available, context);
   return { instanceId: pick?.instanceId ?? "", model: pick ? defaultModel(pick) : "" };
 }
-
-/** An explicit effort or variant wins; an engine without the level sends none rather than failing turn 1. */
-export function withNewBotEffort(
-  selection: ModelSelection,
-  effort: EffortLevel | undefined,
-  offered: readonly EffortLevel[] | undefined,
-): ModelSelection {
-  if (!effort || selection.effort !== undefined || selection.variant !== undefined || !offered?.includes(effort)) {
-    return selection;
-  }
-  return { ...selection, effort };
-}

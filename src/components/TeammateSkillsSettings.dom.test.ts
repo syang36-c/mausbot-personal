@@ -30,14 +30,14 @@ const none = () => null;
 vi.mock("./ProfileSettings", () => ({ ProfileFields: none }));
 vi.mock("./DisplayNameSetting", () => ({ DisplayNameSetting: none }));
 vi.mock("./AwayEmailsSetting", () => ({ AwayEmailsSetting: none }));
-vi.mock("./NewBotDialog", () => ({ DefaultBotSettings: none }));
+vi.mock("./NewBotDialog", () => ({ DefaultBotSettings: () => "Template" }));
 vi.mock("./RemoteTeammatesSettings", () => ({ RemoteTeammatesSettings: none }));
 vi.mock("./RoomTurnTimeoutSettings", () => ({ RoomTurnTimeoutSettings: none }));
 vi.mock("./McpCallTimeoutSettings", () => ({ McpCallTimeoutSettings: none }));
 vi.mock("./ThreadConcurrencySettings", () => ({ ThreadConcurrencySettings: none }));
 vi.mock("./CacheKeepWarmSettings", () => ({ CacheKeepWarmSettings: none }));
 vi.mock("./SkillsSection", () => ({ SkillsSection: none }));
-vi.mock("./AppSettingsRows", async (original) => ({ ...(await original<object>()), NewBotEffortRow: none, ExperimentalFeaturesRow: none }));
+vi.mock("./AppSettingsRows", async (original) => ({ ...(await original<object>()), ExperimentalFeaturesRow: none }));
 const { BotsPage } = await import("./settings/pages/BotsPage");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -59,6 +59,13 @@ beforeEach(() => {
   document.body.append(host);
 });
 afterEach(async () => { await act(async () => root?.unmount()); root = null; host.remove(); });
+
+it("uses only the template for new bot reasoning", async () => {
+  await mount();
+  const group = host.querySelector('[data-settings-block="new-bots"]');
+  expect(group?.textContent).toContain("Template");
+  expect(group?.textContent).not.toContain("Effort for new bots");
+});
 
 it("shows in Advanced mode under Limits, with Yes, Ask me first and No, Yes by default", async () => {
   await mount();

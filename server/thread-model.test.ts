@@ -14,7 +14,7 @@ const sonnet: ModelSelection = { instanceId: "claude", model: "claude-sonnet-5" 
 const opus: ModelSelection = { instanceId: "claude", model: "claude-opus-5" };
 const codex: ModelSelection = { instanceId: "codex", model: "gpt-5-codex" };
 const drivers: Record<string, string> = { claude: "claudeAgent", spare: "claudeAgent", codex: "codex" };
-const open = () => new Store(() => sonnet, undefined, (instanceId) => drivers[instanceId]);
+const open = () => new Store(() => sonnet, (instanceId) => drivers[instanceId]);
 const ownModel = (store: Store, botId: string, threadId: string) => store.taskByThread(botId, threadId)?.modelSelection;
 const runsOn = (store: Store, botId: string, threadId: string) => store.projectBotForTask(botId, threadId)!.modelSelection;
 

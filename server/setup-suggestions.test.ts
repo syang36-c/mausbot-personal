@@ -132,7 +132,7 @@ describe("the card's answers", () => {
 
   function setup(options: { reply?: () => Promise<string>; enabled?: boolean; canSetUp?: boolean; withinBudget?: boolean; writer?: boolean;
     basis?: SuggestionBasis; apps?: SuggestionApps } = {}) {
-    const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }), undefined, undefined, "en");
+    const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }), undefined, "en");
     const bot = store.createBot({ name: "Bookkeeper" });
     const calls: Array<{ prompt: string; options?: { signal?: AbortSignal; timeoutMs?: number } }> = [];
     const writer: SideJobText = { via: "engine", generateText: (prompt, callOptions) => {
@@ -270,7 +270,7 @@ describe("renaming a new bot before its card is answered", () => {
   };
 
   function setup(options: { name?: string; replies?: Record<string, Reply>; withinBudget?: () => boolean; canSetUp?: () => boolean } = {}) {
-    const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }), undefined, undefined, "en");
+    const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }), undefined, "en");
     const bot = store.createBot({ name: options.name ?? "Pepper" });
     const replies: Record<string, Reply> = { Recruiter: replying(RECRUITER), Gardener: replying(GARDENER), "Party Planner": replying(PLANNER), ...options.replies };
     const calls: Array<{ name: string; signal?: AbortSignal }> = [];
