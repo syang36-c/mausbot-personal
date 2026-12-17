@@ -607,7 +607,7 @@ export const GROK_SUPPORT: AcpSupport = {
     }
   },
 
-  toolMedia: (update, { env }) => grokToolImages(update, [join(grokHome(env), "sessions")]),
+  toolMedia: (update, { env, command }) => grokToolImages(update, [join(grokHome(env), "sessions")], command),
 
   // A leaked API key silently flips the grok.com subscription to pay-as-you-go.
   transformEnv: (env) => {

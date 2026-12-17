@@ -4,12 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFil
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { IMAGE_MAX_BYTES } from "../../attachments.ts";
 import { ensureDirs } from "../../config.ts";
 import type { ProviderInstance } from "../../contracts.ts";
 import { decodeGeneratedImage } from "../../generated-image.ts";
+import * as wsl from "../../harness/wsl-launch.ts";
 import { removeTempDir } from "../../testing/cleanup.ts";
 import { recordEvents } from "../../testing/events.ts";
 import { GrokAgentDriver } from "./grok.ts";
@@ -151,6 +152,28 @@ describe("Grok's media tools through the driver", () => {
       expect(JSON.stringify(events)).toContain("1.mp4");
       expect(events.at(-1)).toMatchObject({ type: "turn.completed", ok: true });
     } finally {
+      await instance.dispose?.();
+    }
+  });
+
+  it("maps WSL media paths with the launched command before checking the host session folder", async () => {
+    const linux = "/mnt/c/Private Models/abc/sessions/work/sid/images/1.jpg";
+    const { instance, ask, where } = await start(() => [
+      mediaUpdate("ImageGen", linux), mediaUpdate("ImageEdit", "/mnt/c/elsewhere/images/2.jpg"),
+    ]);
+    const made = where.saved(join(where.session, "images"), "1.jpg");
+    const other = join(where.cwd, "images");
+    mkdirSync(other);
+    const outside = where.saved(other, "2.jpg");
+    const hostPath = vi.spyOn(wsl, "engineHostPath").mockImplementation((_command, path) => path === linux ? made : outside);
+    try {
+      const events = await ask("t-grok-wsl");
+      const images = events.filter((event) => event.type === "item.completed" && event.itemType === "assistant_image");
+      expect(images).toMatchObject([{ data: JPEG.toString("base64") }]);
+      expect(hostPath).toHaveBeenCalledWith(FAKE_CLI, linux);
+      expect(hostPath).toHaveBeenCalledWith(FAKE_CLI, "/mnt/c/elsewhere/images/2.jpg");
+    } finally {
+      hostPath.mockRestore();
       await instance.dispose?.();
     }
   });
