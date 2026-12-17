@@ -45,7 +45,8 @@ export function ensureHermesInjectProvider(
   const reused = matched !== null ? hermesCustomModelId(matched, inject.model, hermesProviderNames(env)) : null;
   if (reused && !host.apiKeyEnv) return reused;
 
-  const path = join(env.HERMES_HOME || harnessHome("hermes", env), "config.yaml");
+  const sourceHome = env.HERMES_HOME || harnessHome("hermes", env);
+  const path = join(sourceHome, "config.yaml");
   const config = existsSync(path) ? yamlMap(parseYaml(readFileSync(path, "utf8"))) : {};
   const providers = yamlMap(config.providers);
   const same = Object.keys(providers).find((id) => id !== "custom" && yamlMap(providers[id]).base_url === host.baseUrl);
@@ -53,7 +54,7 @@ export function ensureHermesInjectProvider(
   while (!same && Object.hasOwn(providers, name)) name = `openmausbot-${name}`;
   const entry = yamlMap(providers[name]);
   providers[name] = { ...entry, base_url: host.baseUrl, api_key: host.apiKeyEnv ? hostApiKey(host, env) : entry.api_key ?? hostApiKey(host, env) };
-  localConfigs.set(env, { home: "HERMES_HOME", file: "config.yaml", text: stringify({ ...config, providers }) });
+  localConfigs.set(env, { home: "HERMES_HOME", sourceHome, file: "config.yaml", text: stringify({ ...config, providers }) });
   return `custom:${name}:${inject.model}`;
 }
 

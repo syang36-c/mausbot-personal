@@ -28,7 +28,7 @@ import {
   isValidSshAlias,
   localVmMode,
   mergeOpenCodeProviderKeys,
-  loadConfig, saveConfig,
+  loadConfig, RESTORE_INSTANCE_URL, saveConfig,
   syncCredentialEnv,
   vpsSshAlias,
   type AppConfig,
@@ -45,6 +45,7 @@ import type { ComputerIdleTimer } from "../computer-idle.ts";
 import { isPhoneKeyPatch, PROVIDER_KEY_KINDS } from "../provider-key-check.ts";
 import type { SessionRegistry } from "../sessions.ts";
 import { applySavedConfig } from "../config-reload.ts";
+import { storedImageKeys } from "../image-generation-config.ts";
 import { parseSkillMd } from "../skills.ts";
 import type { BotRecord, Store } from "../store.ts";
 import * as tts from "../tts/index.ts";
@@ -168,6 +169,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
       }
       if (hostedModels && ["instances", "anthropic", "openai", "openrouter", "openaiCompat", "xai", "mistral", "minimax", "cerebras", "groq", "greenference", "modelgo", "meta", "opencodeGo"].some(key => Object.hasOwn(body, key))) return json(res, 403, { error: HOSTED_PROVIDER_SETTINGS_ERROR });
       const patch = parseConfigPatchForPerson(body);
+      const restoreInstanceUrl: string | undefined = body[RESTORE_INSTANCE_URL];
       if (patch.live) {
         const live = liveKeyPatchSchema.safeParse(patch.live);
         if (!live.success) return json(res, 400, { error: "Those Live settings are not valid." });
@@ -670,6 +672,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         saveOwnProfile?.();
         // Before the provider commit, so a failed write never leaves a foreign voice id to speak.
         if (changingVoiceProvider) store.clearVoiceSelections();
+        const imageKeys = [...storedImageKeys({ ...cfg }), ...storedImageKeys(patch)];
         if (externalSecretStorage) {
           // Supplied credentials are already in the OS-encrypted store: tombstone them so no older plaintext survives the merge.
           const persisted = structuredClone(patch);
@@ -703,14 +706,14 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
           if (persisted.live?.key !== undefined) persisted.live.key = "";
           if (persisted.treg?.key !== undefined) persisted.treg.key = "";
           if (persisted.postiz?.key !== undefined) persisted.postiz.key = "";
-          saveConfig(persisted);
+          saveConfig(persisted, { imageKeys });
         } else {
-          saveConfig(patch);
+          saveConfig(patch, { imageKeys, restoreInstanceUrl });
         }
         configWriteCommitted = true;
         savedVpsNotice = vpsNotice;
         syncCredentialEnv(patch);
-        applySavedConfig(cfg, patch);
+        applySavedConfig(cfg, patch, restoreInstanceUrl);
       } catch (error) {
         if (configWriteCommitted) {
           for (const request of browserCleanupRequests) {

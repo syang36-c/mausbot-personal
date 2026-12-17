@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyPendingWorkspaceRestore, commitPendingWorkspaceRestore, createWorkspaceBackup, createWorkspaceBackupSnapshot,
   readLastWorkspaceRestore, readPendingWorkspaceRestoreMetadata, readStagedWorkspaceBackup,
-  omittedFromWorkspaceBackup, removeWorkspaceBackupJob, stageWorkspaceBackup,
+  omittedFromWorkspaceBackup, removeWorkspaceBackupJob, stageWorkspaceBackup, stagedWorkspaceData,
 } from "./workspace-backup.ts";
 
 // Each password key is derived once per password and salt (server/testing/memo-scrypt.ts): the same keys, without paying
@@ -124,6 +124,16 @@ function caseSensitiveTempFolder(): boolean {
 afterEach(() => { for (const root of scratch.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 describe("encrypted full workspace backups", () => {
+  it.each(["config.toml", "sessions/ws/s1/agents/main/wire.jsonl"])("keeps local engine %s out of exported backups", async (file) => {
+    const source = directory(), target = directory();
+    const home = join(source, "local-model-homes", "abc");
+    mkdirSync(join(home, "sessions/ws/s1/agents/main"), { recursive: true });
+    writeFileSync(join(home, file), file === "config.toml" ? 'key = "private-token"' : '{"message":"private"}');
+    const saved = await createWorkspaceBackupSnapshot(source, { password: PASSWORD });
+    const staged = await stageWorkspaceBackup(target, saved.path, { password: PASSWORD });
+    expect(existsSync(join(stagedWorkspaceData(target, staged.id).data, "local-model-homes"))).toBe(false);
+  });
+
   it.each([false, true])("round-trips a roster larger than 16 MiB with inline records=%s", async (inline) => {
     const source = directory(), target = directory();
     const tasks = Array.from({ length: 2049 }, (_, i) => ({ threadId: `t${i}`, title: "x".repeat(8192) }));

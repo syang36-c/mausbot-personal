@@ -28,6 +28,7 @@ import { migrateLegacyFeatureFlags } from "./legacy-feature-flags.ts";
 import { settledFileCache, settledFileStamp } from "./settled-file.ts";
 import { isRemoteMcpServer, mcpServerServes, parseStoredMcpServer } from "./mcp-registry.ts"; import { postizKeyHeaders } from "./postiz/connection.ts";
 import { parseJson, schemaIssue, type JsonObject, type JsonValue } from "./schema.ts";
+import { UNDO_STALE } from "./direct-apply.ts";
 import { forgetRecoveredConfigWarning, parseStoredConfigWith, readStoredConfig } from "./stored-config.ts";
 import { deciderConfigSchema, deciderPatchSchema, type DeciderConfig } from "./decider/config.ts";
 import { applyOpenAiCompatHeaderDefaults, openAiCompatConfigHeadersSchema, type OpenAICompatCustomHeadersConfig } from "./drivers/openai-compat-headers.ts";
@@ -823,26 +824,36 @@ export function onConfigSaved(listener: (before: JsonObject, after: JsonObject) 
 /** Secrets are never echoed back; callers report configured-or-not only. */
 export const MERGED_SECTIONS = ["xai", "anthropic", "mistral", "minimax", "cerebras", "treg", "postiz", "groq", "greenference", "modelgo", "meta", "deepseek", "openai", "openrouter", "openaiCompat", "composio", "box", "opencodeGo", "tts", "decider", "imageGen", "videoGen", "live", "profile", "rooms", "mcp", "threads", "burst", "threadTitles", "context", "memory", "kb", "localVm", "vpsIdle", "features", "budgets", "billing", "decisions", "loopGuard", "onboarding", "browserEngine", "safetyFloor"] as const;
 type SaveSectionOverrides = Pick<ConfigPatch, "newBotDefaults" | "defaultModelSelection" | "threads" | "imageGen" | "videoGen" | "browserEngine">;
-export function clearSharedInstanceUrl(disk: Record<string, unknown>, checkedPatch: Pick<AppConfig, "openaiCompat" | "instances">): void {
-  if (checkedPatch.openaiCompat?.url !== undefined && checkedPatch.instances?.openaiCompat === undefined) {
-    const instances = jsonObjectSchema.safeParse(disk.instances);
-    const entry = jsonObjectSchema.safeParse(instances.success ? instances.data.openaiCompat : undefined);
-    const config = jsonObjectSchema.safeParse(entry.success ? entry.data.config : undefined);
-    const environment = jsonObjectSchema.safeParse(entry.success ? entry.data.environment : undefined);
-    if (entry.success && entry.data.driver === "openai-compat" && config.success
-      && !config.data.key
-      && (!config.data.apiKeyEnv || config.data.apiKeyEnv === "OPENAI_COMPAT_API_KEY")
-      && !(environment.success && Object.hasOwn(environment.data, "OPENAI_COMPAT_API_KEY"))) {
-      const nextConfig = { ...config.data };
-      delete nextConfig.url;
-      (disk.instances as JsonObject).openaiCompat = { ...entry.data, config: nextConfig };
-    }
+// Security: only in-process Undo can restore an instance address. JSON requests cannot carry this symbol.
+export const RESTORE_INSTANCE_URL = Symbol("restoreInstanceUrl");
+
+export function sharedCompatInstance(instances: unknown) {
+  const entries = jsonObjectSchema.safeParse(instances);
+  const entry = jsonObjectSchema.safeParse(entries.success ? entries.data.openaiCompat : undefined);
+  if (!entry.success || entry.data.driver !== "openai-compat") return;
+  const config = jsonObjectSchema.safeParse(entry.data.config);
+  const environment = jsonObjectSchema.safeParse(entry.data.environment);
+  if (config.success && !config.data.key && (!config.data.apiKeyEnv || config.data.apiKeyEnv === "OPENAI_COMPAT_API_KEY")
+    && !(environment.success && Object.hasOwn(environment.data, "OPENAI_COMPAT_API_KEY"))) {
+    return { ...entry.data, config: config.data };
   }
+}
+
+export function updateSharedInstanceUrl(disk: Record<string, unknown>, patch: Pick<AppConfig, "openaiCompat" | "instances">, restore?: string): void {
+  if ((patch.openaiCompat?.url === undefined && restore === undefined) || patch.instances?.openaiCompat !== undefined) return;
+  const entry = sharedCompatInstance(disk.instances);
+  if (restore !== undefined && (!entry || entry.config.url !== undefined)) {
+    throw Object.assign(new Error(UNDO_STALE), { status: 409 });
+  }
+  if (!entry) return;
+  if (restore === undefined) delete entry.config.url;
+  else entry.config.url = restore;
+  (disk.instances as JsonObject).openaiCompat = entry;
 }
 
 export function saveConfig(
   patch: Partial<Omit<AppConfig, keyof SaveSectionOverrides>> & SaveSectionOverrides,
-  options: { replaceInstances?: boolean } = {},
+  options: { replaceInstances?: boolean; imageKeys?: string[]; restoreInstanceUrl?: string } = {},
 ): void {
   const p = join(DATA_DIR, "config.json");
   const read = readConfigFile(p);
@@ -850,7 +861,7 @@ export function saveConfig(
   const disk: JsonObject = read.state === "ok" ? read.value : {};
   const checkedPatch = appConfigSchema.partial().extend({ ...botDefaultsPatch, threads: threadsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional() }).parse(patch);
   const before = configSaveListeners.size ? structuredClone(disk) : disk;
-  const keepImageModels = keepKeysOutOfImageModels(disk, checkedPatch.imageGen);
+  const keepImageModels = keepKeysOutOfImageModels(disk, checkedPatch.imageGen, options.imageKeys);
   const storedProfiles = storedBrowserProfilesSchema.safeParse(disk.browserProfiles);
   if (storedProfiles.success) disk.browserProfiles = storedProfiles.data;
   for (const key of MERGED_SECTIONS) {
@@ -926,7 +937,7 @@ export function saveConfig(
     }
     disk.instances = diskInstances;
   }
-  clearSharedInstanceUrl(disk, checkedPatch);
+  updateSharedInstanceUrl(disk, checkedPatch, options.restoreInstanceUrl);
   mkdirSync(DATA_DIR, { recursive: true });
   writeChangedConfig(p, read.state === "ok" ? read.text : undefined, JSON.stringify(disk, null, 2));
   storedConfig.forget();

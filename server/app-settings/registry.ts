@@ -6,7 +6,7 @@ import { defaultBotThreads, MAX_CONCURRENT_BOT_THREADS } from "../bot-thread-lim
 import { isClaudeBedrock } from "../claude-bedrock.ts";
 import { isClaudeEndpoint } from "../claude-endpoints.ts";
 import { isCodexEndpoint } from "../codex-endpoints.ts";
-import { MAX_MCP_CALL_TIMEOUT_MINUTES, MAX_ROOM_TURN_TIMEOUT_MINUTES, mcpCallTimeoutMinutes, MIN_MCP_CALL_TIMEOUT_MINUTES, MIN_ROOM_TURN_TIMEOUT_MINUTES, persistableInstanceConfigs, roomTurnTimeoutMinutes, type AppConfig } from "../config.ts";
+import { MAX_MCP_CALL_TIMEOUT_MINUTES, MAX_ROOM_TURN_TIMEOUT_MINUTES, mcpCallTimeoutMinutes, MIN_MCP_CALL_TIMEOUT_MINUTES, MIN_ROOM_TURN_TIMEOUT_MINUTES, persistableInstanceConfigs, RESTORE_INSTANCE_URL, roomTurnTimeoutMinutes, sharedCompatInstance, type AppConfig } from "../config.ts";
 import type { InstanceConfig } from "../contracts.ts";
 import { BUILT_IN_DRIVERS } from "../drivers/builtIn.ts";
 import type { ProviderRegistry } from "../harness/registry.ts";
@@ -251,13 +251,21 @@ export function createSettingsRegistry(deps: RegistryDeps): SettingEntry[] {
     }),
   ];
 
-  const provider = (id: string, label: string, synonyms: string[], current: () => string | undefined, patch: (text: string) => Record<string, unknown>, keySaved?: () => boolean): SettingEntry => writable({
+  const compatAddress = () => {
+    const current = cfg();
+    const instance = sharedCompatInstance(current.instances);
+    const url = current.openaiCompat?.url ?? null;
+    return instance ? { url, instanceUrl: typeof instance.config.url === "string" ? instance.config.url : undefined } : url;
+  };
+  const provider = (id: string, label: string, synonyms: string[], current: () => string | undefined, patch: (text: string | null) => Record<string, unknown>, keySaved?: () => boolean, snapshot?: typeof compatAddress): SettingEntry => writable({
     id, label, help: `${label}: the address MausBot sends requests to. Empty uses the provider's own.`, where: "keys", synonyms: [...synonyms, "url", "base url", "endpoint", "address", "proxy"],
-    value: url, allowed: "an http(s) address, or empty to clear", current: () => current() ?? null,
-    write: async (text: string) => {
+    value: url, allowed: "an http(s) address, or empty to clear", current: snapshot ?? (() => current() ?? null),
+    read: () => display(current()), undoTag: snapshot && (() => JSON.stringify(snapshot())),
+    write: async (value: ReturnType<typeof compatAddress>) => {
+      const { url: text, instanceUrl } = typeof value === "object" && value ? value : { url: value, instanceUrl: undefined };
       // Security: this address decides where the saved key is sent, so once one is saved only the person moves it.
-      if (text && text !== (current() ?? "") && keySaved?.() === true) return personOnly(`${label} (it decides where the saved key is sent)`, "keys");
-      return config(patch)(text);
+      if ((instanceUrl || (text && text !== (current() ?? ""))) && keySaved?.() === true) return personOnly(`${label} (it decides where the saved key is sent)`, "keys");
+      return deps.saveConfig(instanceUrl === undefined ? patch(text) : { ...patch(text), [RESTORE_INSTANCE_URL]: instanceUrl });
     },
   });
   const providers: SettingEntry[] = [
@@ -265,7 +273,7 @@ export function createSettingsRegistry(deps: RegistryDeps): SettingEntry[] {
     provider("providers.xai.url", "xAI address", ["xai", "grok"], () => cfg().xai?.url, (text) => ({ xai: { url: text } }), () => Boolean(cfg().xai?.key)),
     provider("providers.groq.url", "Groq address", ["groq"], () => cfg().groq?.url, (text) => ({ groq: { url: text } }), () => Boolean(cfg().groq?.key)),
     provider("providers.meta.url", "Meta address", ["meta", "llama"], () => cfg().meta?.url, (text) => ({ meta: { url: text } }), () => Boolean(cfg().meta?.key)),
-    provider("providers.openaiCompat.url", "OpenAI-compatible address", ["openai compatible", "custom provider", "ollama", "lm studio", "openrouter"], () => cfg().openaiCompat?.url, (text) => ({ openaiCompat: { url: text } }), () => Boolean(cfg().openaiCompat?.key)),
+    provider("providers.openaiCompat.url", "OpenAI-compatible address", ["openai compatible", "custom provider", "ollama", "lm studio", "openrouter"], () => cfg().openaiCompat?.url, (text) => ({ openaiCompat: { url: text } }), () => Boolean(cfg().openaiCompat?.key), compatAddress),
     writable({
       id: "providers.openaiCompat.model", label: "OpenAI-compatible model", help: "The model name sent to the OpenAI-compatible provider.", where: "keys",
       synonyms: ["openai compatible", "custom provider", "model name"], value: z.string().trim().max(200), allowed: "a model name, or empty to clear",

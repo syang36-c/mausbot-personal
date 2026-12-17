@@ -10,6 +10,7 @@ import { basename, dirname, extname, isAbsolute, relative, sep } from "node:path
 import { fileURLToPath } from "node:url";
 
 import { IMAGE_MAX_BYTES } from "../../attachments.ts";
+import { engineHostPath, launchesThroughWsl } from "../../harness/wsl-launch.ts";
 
 const IMAGE_OUTPUTS: ReadonlySet<string> = new Set(["ImageGen", "ImageEdit"]);
 const IMAGE_TYPES: ReadonlySet<string> = new Set([".jpg", ".jpeg", ".png", ".webp"]);
@@ -60,10 +61,10 @@ export function readEngineImage(path: string, roots: readonly string[]): string 
   }
 }
 
-function fileUri(uri: unknown): string | null {
+function fileUri(uri: unknown, command: string): string | null {
   if (typeof uri !== "string" || !uri.startsWith("file:")) return null;
   try {
-    return fileURLToPath(uri);
+    return fileURLToPath(uri, launchesThroughWsl(command) ? { windows: false } : undefined);
   } catch {
     return null;
   }
@@ -71,7 +72,7 @@ function fileUri(uri: unknown): string | null {
 
 /** Images carried by content blocks: an image block, an embedded resource's bytes, or a link to a local file. A link to
  * anything else (an http URL) is never fetched; the tool's text already names it for the bot. */
-function contentImages(content: unknown, roots: readonly string[]): string[] {
+function contentImages(content: unknown, roots: readonly string[], command: string): string[] {
   if (!Array.isArray(content)) return [];
   const images: string[] = [];
   for (const item of content) {
@@ -80,8 +81,8 @@ function contentImages(content: unknown, roots: readonly string[]): string[] {
     if (typed?.type === "image" && typeof typed.data === "string" && typed.data) images.push(typed.data);
     else if (typed?.type === "resource" && typeof typed.resource?.blob === "string" && typeof typed.resource.mimeType === "string" && IMAGE_MIME.test(typed.resource.mimeType)) images.push(typed.resource.blob);
     else if (typed?.type === "resource_link") {
-      const path = fileUri(typed.uri);
-      const read = path ? readEngineImage(path, roots) : null;
+      const path = fileUri(typed.uri, command);
+      const read = path ? readEngineImage(engineHostPath(command, path), roots) : null;
       if (read) images.push(read);
     }
   }
@@ -90,11 +91,11 @@ function contentImages(content: unknown, roots: readonly string[]): string[] {
 
 /** The images a finished Grok media tool call made, as base64, read only from an `images` folder under `roots` (Grok's
  * sessions folder); nothing for any other tool or for a video. */
-export function grokToolImages(update: Update, roots: readonly string[]): string[] {
+export function grokToolImages(update: Update, roots: readonly string[], command = ""): string[] {
   const raw = update.rawOutput as { type?: unknown; path?: unknown } | null | undefined;
   if (!raw || typeof raw.type !== "string" || !IMAGE_OUTPUTS.has(raw.type)) return [];
-  const carried = contentImages(update.content, roots);
+  const carried = contentImages(update.content, roots, command);
   if (carried.length) return carried;
-  const saved = typeof raw.path === "string" ? readEngineImage(raw.path, roots) : null;
+  const saved = typeof raw.path === "string" ? readEngineImage(engineHostPath(command, raw.path), roots) : null;
   return saved ? [saved] : [];
 }

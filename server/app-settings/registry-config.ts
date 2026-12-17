@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { MAX_DECIDER_TIMEOUT_MS, MIN_DECIDER_TIMEOUT_MS } from "../../shared/decider-timeouts.ts";
-import { IMAGE_COMPLEXITIES, IMAGE_PROVIDERS } from "../../shared/image-generation.ts";
+import { IMAGE_COMPLEXITIES, IMAGE_PROVIDERS, looksLikeApiKey } from "../../shared/image-generation.ts";
+import { imageModelsWithoutKeys, storedImageKeys } from "../image-generation-config.ts";
 import { DEFAULT_WINDOW_MINUTES } from "../cache-keepwarm.ts";
 import { botsTowardLimit } from "../../shared/bot-limit.ts";
 import { parseSocks5Proxy } from "../browser/egress/policy.ts";
@@ -37,9 +38,16 @@ const quoted = (text: string) => `"${text.length > 160 ? `${text.slice(0, 160)}â
 const nonEmpty = <T extends z.ZodType<object>>(schema: T) => schema.refine((value) => Object.keys(value).length > 0, "name at least one field");
 type BrowserProfileChange = { id?: string; name: string; browser?: "chrome" };
 const imageSlot = z.object({ provider: z.enum(IMAGE_PROVIDERS), model: z.string().trim().max(200).optional() }).strict();
+const restoresImageSlots = (value: unknown): value is { restore: Record<string, unknown> } =>
+  typeof value === "object" && value !== null && "restore" in value;
 
 export function configEntries(deps: Pick<RegistryDeps, "lendingScope" | "cfg" | "saveConfig" | "bots" | "call" | "read" | "paused">, writable: (spec: WritableSpec) => SettingEntry): SettingEntry[] {
   const cfg = deps.cfg;
+  const imageSettings = () => {
+    const current = cfg();
+    const keys = storedImageKeys({ ...current });
+    return imageModelsWithoutKeys({ ...current.imageGen }, (model) => typeof model === "string" && (keys.includes(model.trim()) || looksLikeApiKey(model)));
+  };
   /** A setting saved with PUT /api/config; `says` is the applied card's line, else it shows before â†’ after. */
   const section = <V,>(spec: { id: string; label: string; help: string; where: Where; synonyms: string[]; value: z.ZodType<V>; allowed: string;
     available?(): boolean; current(value?: V): unknown; undoTag?(before: unknown): string; patch(value: V): Record<string, unknown>; says?(value: V): string; read?(): string }) => writable({
@@ -79,7 +87,11 @@ export function configEntries(deps: Pick<RegistryDeps, "lendingScope" | "cfg" | 
         const current = cfg().decider;
         return previousFields({ ...current }, change && deciderChoices(change, current));
       },
-      undoTag: (before) => JSON.stringify(previousFields({ ...cfg().decider }, before)),
+      undoTag: (before) => {
+        const current = cfg().decider;
+        const restoresEnabled = (before as { enabled?: boolean }).enabled === true;
+        return JSON.stringify([previousFields({ ...current }, before), restoresEnabled && current?.provider === "off"]);
+      },
       patch: (decider) => ({ decider }),
       says: (decider) => `Decision and extraction: ${fields(decider)}. Decisions send conversation text to the chosen provider, off this computer`,
     }),
@@ -88,8 +100,13 @@ export function configEntries(deps: Pick<RegistryDeps, "lendingScope" | "cfg" | 
       synonyms: ["images", "image generation", "picture", "generate"],
       value: nonEmpty(withoutKeys(z.object({ primary: imageSlot.optional(), fallback: imageSlot.nullable().optional(), maxPerTurn: z.number().int().min(1).max(10).optional(), complexity: z.enum(IMAGE_COMPLEXITIES).optional(), customUrl: z.string().trim().max(2048).optional() }).strict())),
       allowed: `{"primary"?:{"provider","model"?},"fallback"?:{...}|null,"maxPerTurn"?:1-10,"complexity"?:"low"|"medium"|"high" (GPT-Image-2.6 models only),"customUrl"?} with provider one of ${IMAGE_PROVIDERS.join(", ")}`,
-      current: (change) => previousFields({ ...cfg().imageGen }, change && F.imageGen.unwrap().parse(change)), patch: (imageGen) => ({ imageGen }),
-      undoTag: (before) => JSON.stringify(previousFields({ ...cfg().imageGen }, before)),
+      current: (change) => {
+        const patch = change && F.imageGen.unwrap().parse(change);
+        const before = previousFields(imageSettings(), patch);
+        return patch && !("customModel" in patch) && ("primary" in patch || "fallback" in patch) ? { restore: before } : before;
+      },
+      patch: (change) => ({ imageGen: restoresImageSlots(change) ? { ...change.restore, customModel: imageSettings().customModel ?? null } : change }),
+      undoTag: (before) => JSON.stringify(previousFields(imageSettings(), restoresImageSlots(before) ? before.restore : before)),
       says: (imageGen) => `Image generation: ${fields(imageGen)}. Image prompts go to the chosen provider, off this computer`,
     }),
     section({

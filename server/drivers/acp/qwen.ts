@@ -20,16 +20,18 @@ type QwenRoute = { id: string; model: string; label: string; provider: string; p
 // Qwen's own subscription auth type: routes the CLI resolves against subscription_credentials.json, no envKey.
 const PROTOCOLS = new Set(["openai", "anthropic", "gemini", "vertex-ai", "qwen-subscription"]);
 
-function qwenSettings(env: NodeJS.ProcessEnv): unknown {
-  const path = join(env.QWEN_HOME || harnessHome("qwen", env), "settings.json");
-  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, "")) : {};
+function qwenSettings(env: NodeJS.ProcessEnv) {
+  const sourceHome = env.QWEN_HOME || harnessHome("qwen", env);
+  const path = join(sourceHome, "settings.json");
+  const settings: unknown = existsSync(path) ? JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, "")) : {};
+  return { sourceHome, settings };
 }
 
 function readQwenRoutes(env: Record<string, string | undefined>): QwenRoute[] {
   let settings: unknown;
   try {
     const staged = localConfigs.get(env);
-    settings = staged ? JSON.parse(staged.text) : qwenSettings(env);
+    settings = staged ? JSON.parse(staged.text) : qwenSettings(env).settings;
   } catch {
     return [];
   }
@@ -110,7 +112,7 @@ export function ensureQwenInjectModel(
   const host = localHost(inject.host);
   if (!host) return modelId;
 
-  const settings = qwenSettings(env);
+  const { sourceHome, settings } = qwenSettings(env);
   if (!isRecord(settings)) throw new Error("Invalid Qwen settings");
   const keyName = envKeyFor(inject.host);
   env[keyName] = hostApiKey(host, env);
@@ -137,7 +139,7 @@ export function ensureQwenInjectModel(
     providers.openai = openai;
     settings.modelProviders = providers;
   }
-  localConfigs.set(env, { home: "QWEN_HOME", file: "settings.json", text: JSON.stringify(settings) });
+  localConfigs.set(env, { home: "QWEN_HOME", sourceHome, file: "settings.json", text: JSON.stringify(settings) });
   return inject.model;
 }
 

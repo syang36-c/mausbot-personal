@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import { revokeChangedMcpGrants } from "./bot-box/broker-mcp.ts";
-import { clearSharedInstanceUrl, loadConfig, MERGED_SECTIONS, parseStoredConfig, type AppConfig, type saveConfig } from "./config.ts";
+import { updateSharedInstanceUrl, loadConfig, MERGED_SECTIONS, parseStoredConfig, type AppConfig, type saveConfig } from "./config.ts";
 import { keepKeysOutOfImageModels } from "./image-generation-config.ts";
 import { removeMissingBrowserProfile } from "./new-bot-defaults.ts";
 import { parseJson } from "./schema.ts";
@@ -100,7 +100,7 @@ export function jsonErrorMessage(text: string): string {
   return `${NAME} line ${line}, column ${column}: ${reason}`;
 }
 
-export function applySavedConfig(cfg: AppConfig, patch: Parameters<typeof saveConfig>[0]): void {
+export function applySavedConfig(cfg: AppConfig, patch: Parameters<typeof saveConfig>[0], restoreInstanceUrl?: string): void {
   const live = cfg as Record<string, unknown>;
   const keepImageModels = keepKeysOutOfImageModels(live, undefined);
   const saved = loadConfig() as Record<string, unknown>;
@@ -119,7 +119,7 @@ export function applySavedConfig(cfg: AppConfig, patch: Parameters<typeof saveCo
     else delete live[key];
   }
   keepImageModels();
-  clearSharedInstanceUrl(live, patch);
+  updateSharedInstanceUrl(live, patch, restoreInstanceUrl);
   if ("browserProfiles" in patch && cfg.newBotDefaults && cfg.browserProfiles) removeMissingBrowserProfile(cfg.newBotDefaults, cfg.browserProfiles);
 }
 

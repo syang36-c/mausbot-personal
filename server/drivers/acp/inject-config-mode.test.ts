@@ -23,9 +23,10 @@ afterEach(() => {
 
 describe("private local model configuration", () => {
   it("resumes local sessions only for the same account and conversation after the CLI exits", async () => {
-    const env = { ...process.env, KIMI_CODE_HOME: temp("kimi-account-") };
-    localConfigs.set(env, { home: "KIMI_CODE_HOME", file: "config.toml", text: "test-key" });
-    const launch = async (instanceId: string, threadId: string) => {
+    const first = temp("kimi-account-");
+    const launch = async (instanceId: string, threadId: string, profile = first) => {
+      const env = { ...process.env, KIMI_CODE_HOME: "", HOME: "", USERPROFILE: profile };
+      ensureKimiInjectAlias("omlx::qwen3-4b-instruct", env);
       const script = `const fs = require("node:fs"), home = process.env.KIMI_CODE_HOME;
         fs.mkdirSync(home + "/sessions", { recursive: true });
         const file = home + "/sessions/first";
@@ -44,6 +45,7 @@ describe("private local model configuration", () => {
     expect(await launch("a", "one")).toBe("resumed");
     expect(await launch("b", "one")).toBe("new");
     expect(await launch("a", "two")).toBe("new");
+    expect(await launch("a", "one", temp("kimi-other-"))).toBe("new");
   });
 
   it.each([["KIMI_CODE_HOME", "config.toml"], ["HERMES_HOME", "config.yaml"], ["GROK_HOME", "config.toml"], ["FACTORY_HOME_OVERRIDE", ".factory/settings.json"]] as const)(
@@ -52,7 +54,7 @@ describe("private local model configuration", () => {
       const dataDir = join(root, "data");
       const env = { ...process.env, HOME: root };
       engineHomes.start({ dataDir, serverHome: root, audienceOf: () => "team", threads: () => [], env });
-      localConfigs.set(env, { home: key, file, text: "test-token" });
+      localConfigs.set(env, { home: key, sourceHome: root, file, text: "test-token" });
       const script = `const home = process.env.${key}; console.log(home);
         console.log(require('node:fs').readFileSync(require('node:path').join(home, '${file}'), 'utf8'))`;
       const { child } = engineHomes.within("thread", () => spawnAcp(process.execPath, ["-e", script], { env, box: false }, "bot", { instanceId: "test", threadId: "thread" }));

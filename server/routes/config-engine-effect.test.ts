@@ -1,4 +1,5 @@
 import { avatarImageStatus } from "../avatar-image.ts";
+import { imageSlots } from "../image-generation.ts";
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +8,7 @@ import { Store } from "../store.ts";
 import { createSettingsRegistry, type RegistryDeps } from "../app-settings/registry.ts";
 import { CONFIG_PATCH_FIELDS, ownerLendingEnabled, parseConfigPatch, DATA_DIR, instanceConfigs, loadConfig, saveConfig } from "../config.ts";
 import { describeDecider } from "../decider/index.ts";
+import { OpenAICompatDriver } from "../drivers/openai-compat.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { patchMayChangeEngineStatus } from "./config-engine-effect.ts";
 import { createConfigRoutes, type ConfigRouteDeps } from "./config.ts";
@@ -121,10 +123,10 @@ describe("saving config and the engines' status", () => {
       drainQueuedSends: () => {},
     } as unknown as ConfigRouteDeps;
     const route = createConfigRoutes(deps);
-    const save = async (body: Record<string, unknown>) => {
+    const save = async (body: Record<string, unknown>, query = "") => {
       const replies: number[] = [];
       await route({
-        req: {}, res: {}, url: new URL("http://host/api/config"), path: "/api/config", method: "PUT", auth,
+        req: {}, res: {}, url: new URL("http://host/api/config" + query), path: "/api/config", method: "PUT", auth,
         json: (_res: unknown, status: number, payload: unknown) => { sent.push(payload); replies.push(status); },
         readBody: async () => body,
       } as unknown as Parameters<typeof route>[0]);
@@ -138,12 +140,28 @@ describe("saving config and the engines' status", () => {
       cfg: () => cfg,
       lendingScope: () => cfg.features?.sharedComputers ? "everyone" : ownerLendingEnabled(cfg) ? "owner only" : "off",
       saveConfig: async (patch) => {
-        expect(await save(JSON.parse(JSON.stringify(patch)))).toEqual([200]);
+        expect(await save(patch)).toEqual([200]);
         return null;
       },
     } as RegistryDeps).find((candidate) => candidate.id === id);
     if (entry?.tier !== "safe") throw new Error(id);
     return entry;
+  }
+
+  function card(id: string, fixture: ReturnType<typeof routes>) {
+    const store = new Store(() => ({ instanceId: "test", model: "model" }));
+    const bot = store.createBot({ name: "Test" });
+    const turn = { botId: bot.id, threadId: bot.threadId, generation: "one" };
+    const host = createAppSettings({
+      store, dataDir: DATA_DIR, entries: [setting(id, fixture)],
+      turnOwner: () => "owner", guestDriven: () => false, language: () => "en", connectorThread: () => null,
+      requestCredential: async () => { throw new Error("unexpected credential request"); },
+    });
+    return async (value: unknown) => {
+      expect((await host.handle({ action: "set", id, value }, turn)).status).toBe(200);
+      const requestId = store.messagesFor(turn.threadId).at(-1)!.card!.requestId!;
+      return () => host.undo({ threadId: turn.threadId, requestId });
+    };
   }
 
   it("refuses enabling unavailable Windows command checks and replay", () => {
@@ -221,6 +239,33 @@ describe("saving config and the engines' status", () => {
     expect(active.environment?.OPENAI_COMPAT_API_KEY).toBe(independent ? undefined : "shared");
   });
 
+  it("restores the local default instance address on workspace URL undo", async () => {
+    const fixture = routes();
+    const url = "http://127.0.0.1:11434/v1";
+    saveConfig({ instances: { openaiCompat: { driver: "openai-compat", config: { url, model: "local" } } } });
+    Object.assign(fixture.cfg, loadConfig());
+    const undo = await card("providers.openaiCompat.url", fixture)("http://127.0.0.1:1234/v1");
+    expect(fixture.cfg.instances?.openaiCompat.config).not.toHaveProperty("url");
+    expect(await undo()).toMatchObject({ state: "undone" });
+    for (const cfg of [fixture.cfg, loadConfig()]) {
+      expect(cfg.openaiCompat?.url).toBeUndefined();
+      expect(OpenAICompatDriver.decodeConfig(instanceConfigs(cfg).openaiCompat.config)).toMatchObject({ url, model: "local" });
+    }
+  });
+
+  it("refuses workspace URL undo after a separate default instance address edit", async () => {
+    const fixture = routes();
+    const entry = { driver: "openai-compat", config: { url: "http://127.0.0.1:11434/v1" } };
+    saveConfig({ instances: { openaiCompat: entry } });
+    Object.assign(fixture.cfg, loadConfig());
+    const undo = await card("providers.openaiCompat.url", fixture)("http://127.0.0.1:1234/v1");
+    const url = "http://127.0.0.1:8080/v1";
+    saveConfig({ instances: { openaiCompat: { ...entry, config: { url } } } });
+    Object.assign(fixture.cfg, loadConfig());
+    expect(await undo()).toMatchObject({ state: "invalid", status: 409, stale: true });
+    expect(loadConfig().instances?.openaiCompat.config).toEqual({ url });
+  });
+
   it("writes only the model and never a desktop credential", async () => {
     const fixture = routes();
     fixture.cfg.openaiCompat = { key: "synthetic-desktop-key" };
@@ -230,6 +275,29 @@ describe("saving config and the engines' status", () => {
     expect(JSON.parse(readFileSync(DATA_DIR + "/config.json", "utf8")).openaiCompat).toEqual({ model: "local" });
     await entry.write(before);
     expect(loadConfig().openaiCompat?.model).toBeUndefined();
+  });
+
+  it.each(["gateway-old", "gateway-new"])("rejects the desktop credential %s as an image model", async (model) => {
+    vi.stubEnv("OMB_CUSTOM_IMAGE_KEY", "gateway-old");
+    const { cfg, save } = routes();
+    Object.assign(cfg, loadConfig());
+    const imageGen = { primary: { provider: "custom", model }, ...(model === "gateway-new" ? { customApiKey: model } : {}) };
+    await expect(save({ imageGen }, "?secretStorage=external")).rejects.toMatchObject({ status: 400 });
+    expect(loadConfig().imageGen).not.toHaveProperty("primary");
+  });
+
+  it("scrubs all stored image models when rotating a desktop credential", async () => {
+    vi.stubEnv("OMB_CUSTOM_IMAGE_KEY", "gateway-old");
+    const { cfg, save, sent } = routes();
+    const slot = { provider: "custom", model: "gateway-old" };
+    mkdirSync(DATA_DIR, { recursive: true });
+    const path = DATA_DIR + "/config.json";
+    writeFileSync(path, JSON.stringify({ imageGen: { primary: slot, fallback: slot, customModel: slot.model } }));
+    Object.assign(cfg, loadConfig());
+    expect(await save({ imageGen: { customApiKey: "gateway-new" } }, "?secretStorage=external")).toEqual([200]);
+    expect(readFileSync(path, "utf8")).not.toContain("gateway-");
+    expect(loadConfig().imageGen?.customApiKey).toBe("gateway-new");
+    expect(JSON.stringify([sent, avatarImageStatus(loadConfig())])).not.toContain("gateway-old");
   });
 
   it.each(["imageGen", "openai"])("removes retired %s keys from image models before replying and broadcasting", async (provider) => {
@@ -246,6 +314,33 @@ describe("saving config and the engines' status", () => {
     expect(JSON.stringify(fixture.cfg.imageGen)).not.toContain(slot.model);
   });
 
+  it("treats hidden image models as unset in settings, snapshots and conflict checks", () => {
+    const fixture = routes();
+    const slot = { provider: "custom" as const, model: "gateway-old" };
+    fixture.cfg.imageGen = { primary: slot, fallback: slot, customModel: slot.model, customApiKey: slot.model };
+    const entry = setting("ai.images", fixture);
+    const change = { primary: { provider: "custom", model: "first" }, fallback: null };
+    const before = entry.current(change);
+    expect(entry.read()).not.toContain(slot.model);
+    expect(before).toEqual({ primary: { provider: "custom" }, fallback: { provider: "custom" }, customModel: null });
+    expect(entry.undoTag!(before)).not.toContain(slot.model);
+    expect(fixture.cfg.imageGen.primary?.model).toBe(slot.model);
+  });
+
+  it("never restores a hidden remembered image key on undo after rotation", async () => {
+    vi.stubEnv("OMB_CUSTOM_IMAGE_KEY", undefined);
+    const fixture = routes();
+    mkdirSync(DATA_DIR, { recursive: true });
+    const path = DATA_DIR + "/config.json";
+    writeFileSync(path, JSON.stringify({ imageGen: { primary: { provider: "custom" }, customModel: "gateway-old", customApiKey: "gateway-old" } }));
+    Object.assign(fixture.cfg, loadConfig());
+    const undo = await card("ai.images", fixture)({ primary: { provider: "custom", model: "normal" } });
+    await fixture.save({ imageGen: { customApiKey: "gateway-new" } });
+    expect(await undo()).toMatchObject({ state: "undone" });
+    expect(readFileSync(path, "utf8")).not.toContain("gateway-old");
+    expect(JSON.stringify(fixture.sent)).not.toContain("gateway-old");
+  });
+
   it.each([["primary", "old"], ["fallback", undefined]] as const)("undoes the custom model remembered from the %s slot", async (slot, customModel) => {
     const fixture = routes();
     const original = { primary: { provider: "custom" }, ...(customModel ? { customModel } : {}) };
@@ -258,6 +353,41 @@ describe("saving config and the engines' status", () => {
     await entry.write(before);
     expect(loadConfig().imageGen).toEqual(original);
     expect(fixture.cfg.imageGen).toEqual(original);
+  });
+
+  it("restores a custom primary without losing the remembered fallback on undo", async () => {
+    const fixture = routes();
+    const primary = { provider: "custom", model: "first" };
+    const fallback = { provider: "custom", model: "second" };
+    await fixture.save({ imageGen: { primary } });
+    await fixture.save({ imageGen: { fallback } });
+    await fixture.save({ imageGen: { fallback: { provider: "custom" } } });
+    const undo = await card("ai.images", fixture)({ primary: { provider: "custom", model: "third" } });
+    expect(await undo()).toMatchObject({ state: "undone" });
+    expect(imageSlots(loadConfig())).toEqual({ primary, fallback });
+    expect(fixture.cfg.imageGen?.customModel).toBe("second");
+  });
+
+  it("preserves a later remembered image model when undoing a provider switch", async () => {
+    const fixture = routes();
+    const primary = { provider: "custom", model: "first" };
+    await fixture.save({ imageGen: { primary } });
+    const undo = await card("ai.images", fixture)({ primary: { provider: "openai" } });
+    const fallback = { provider: "custom", model: "later" };
+    await fixture.save({ imageGen: { fallback } });
+    expect(await undo()).toMatchObject({ state: "undone" });
+    expect(loadConfig().imageGen).toEqual({ primary, fallback, customModel: "later" });
+  });
+
+  it("restores an unset remembered model alongside a custom image slot", async () => {
+    const fixture = routes();
+    const primary = { provider: "custom", model: "first" };
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(DATA_DIR + "/config.json", JSON.stringify({ imageGen: { primary } }));
+    Object.assign(fixture.cfg, loadConfig());
+    const undo = await card("ai.images", fixture)({ primary: { provider: "custom", model: "third" } });
+    expect(await undo()).toMatchObject({ state: "undone" });
+    expect(loadConfig().imageGen).toEqual({ primary });
   });
 
   it("undoes only the image limit after removing a desktop key", async () => {
@@ -303,6 +433,17 @@ describe("saving config and the engines' status", () => {
     },
   );
 
+  it("refuses to undo a routing pause after another card explicitly switched the provider off", async () => {
+    const fixture = routes();
+    fixture.cfg.decider = { key: "synthetic-desktop-key", enabled: true, provider: "jev" };
+    const set = card("ai.routing", fixture);
+    const undo = await set({ enabled: false });
+    await set({ provider: "off" });
+    expect(await undo()).toMatchObject({ state: "invalid", status: 409, stale: true });
+    expect(describeDecider(fixture.cfg).enabled).toBe(false);
+    expect(loadConfig().decider).toMatchObject({ enabled: false, provider: "off" });
+  });
+
   it("restores an off provider after undoing decision activation", async () => {
     const fixture = routes();
     await fixture.save({ decider: { provider: "off" } });
@@ -318,20 +459,11 @@ describe("saving config and the engines' status", () => {
   it.each(["roomRouting", "turnEffort", "openrouterApi"])("checks only the routing card's affected fields after changing %s", async (field) => {
     const fixture = routes();
     fixture.cfg.decider = { customKey: "synthetic-desktop-key", jobs: { roomRouting: true } };
-    const store = new Store(() => ({ instanceId: "test", model: "model" }));
-    const bot = store.createBot({ name: "Test" });
-    const turn = { botId: bot.id, threadId: bot.threadId, generation: "one" };
-    const host = createAppSettings({
-      store, dataDir: DATA_DIR, entries: [setting("ai.routing", fixture)],
-      turnOwner: () => "owner", guestDriven: () => false, language: () => "en", connectorThread: () => null,
-      requestCredential: async () => { throw new Error("unexpected credential request"); },
-    });
     const value = { openrouterModel: "vendor/model", jobs: { turnEffort: true } };
-    expect((await host.handle({ action: "set", id: "ai.routing", value }, turn)).status).toBe(200);
-    const requestId = store.messagesFor(turn.threadId).at(-1)!.card!.requestId!;
+    const undo = await card("ai.routing", fixture)(value);
     const change = field === "openrouterApi" ? { openrouterApi: "decisions" } : { jobs: { [field]: false } };
     expect(await fixture.save({ decider: change })).toEqual([200]);
-    const result = await host.undo({ threadId: turn.threadId, requestId });
+    const result = await undo();
     if (field === "roomRouting") {
       expect(result).toEqual({ claimed: true, state: "undone" });
       expect(loadConfig().decider).toEqual({ jobs: { roomRouting: false } });
