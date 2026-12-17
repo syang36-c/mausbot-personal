@@ -108,6 +108,28 @@ it("waits until the terminal is visible before marking completion seen", async (
   expect(seen()).toHaveLength(1);
 });
 
+it("returns to a standalone terminal without closing the open file", async () => {
+  await render("other", null);
+  await openDoc();
+  const terminal = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(b => b.textContent === "other");
+  expect(terminal).toBeDefined();
+  act(() => terminal!.click());
+  expect(viewer()).toBeNull();
+  expect(button("README.md")).toBeTruthy();
+});
+
+it("offers only explicit group and file close actions in the tabs", async () => {
+  await render();
+  await openDoc();
+  const list = host.querySelector('[role="tablist"]')!;
+  expect(list.querySelector('[title="Close pane"]')).toBeNull();
+  expect(list.querySelector('[title="Close file"]')).not.toBeNull();
+  const actions = list.querySelectorAll<HTMLButtonElement>('[aria-haspopup="menu"]');
+  expect(actions).toHaveLength(1);
+  act(() => actions[0]!.click());
+  expect(document.querySelector('[role="menuitem"]')?.textContent).toContain("End all 2 terminals");
+});
+
 it("gives the phone preview full width when choosing a file", async () => {
   vi.spyOn(window, "matchMedia").mockImplementation(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList);
   await render();

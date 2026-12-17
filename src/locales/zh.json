@@ -12818,6 +12818,8 @@
   "externalAgents.pane.zoom": "最大化",
   "externalAgents.pane.sendRightClicks": "把右键发送给面板",
   "externalAgents.pane.close": "关闭面板",
+  "externalAgents.doc.close": "关闭文件",
+  "externalAgents.pane.endAll": "结束全部 {count} 个终端",
   "externalAgents.doc.preview": "预览",
   "externalAgents.doc.source": "源码",
   "externalAgents.doc.splitBeside": "分屏并排查看",

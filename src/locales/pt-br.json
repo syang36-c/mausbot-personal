@@ -14414,6 +14414,8 @@
   "externalAgents.pane.zoom": "Zoom",
   "externalAgents.pane.sendRightClicks": "Enviar cliques com o botão direito ao painel",
   "externalAgents.pane.close": "Fechar painel",
+  "externalAgents.doc.close": "Fechar arquivo",
+  "externalAgents.pane.endAll": "Encerrar todos os {count} terminais",
   "externalAgents.doc.preview": "Prévia",
   "externalAgents.doc.source": "Fonte",
   "externalAgents.doc.splitBeside": "Dividir ao lado do terminal",

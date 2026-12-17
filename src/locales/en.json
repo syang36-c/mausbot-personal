@@ -13883,6 +13883,8 @@
   "externalAgents.pane.zoom": "Zoom",
   "externalAgents.pane.sendRightClicks": "Send right-clicks to pane",
   "externalAgents.pane.close": "Close pane",
+  "externalAgents.doc.close": "Close file",
+  "externalAgents.pane.endAll": "End all {count} terminals",
   "externalAgents.doc.preview": "Preview",
   "externalAgents.doc.source": "Source",
   "externalAgents.doc.splitBeside": "Split beside terminal",

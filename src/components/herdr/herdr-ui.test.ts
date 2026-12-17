@@ -303,7 +303,7 @@ describe("HerdrSideInspector, HerdrRichPreview, HerdrDocumentViewer, and HerdrWo
     const headerHtml = renderWithStore(
       createElement(HerdrWorkspaceHeader, {
         activeSpace: space,
-        syntheticTabId: null,
+        syntheticTab: null,
         agentsById: new Map(),
         agentsByTerminal: new Map(),
         visibleDocs: [],

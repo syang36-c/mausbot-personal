@@ -11396,6 +11396,8 @@
   "externalAgents.pane.zoom": "最大化",
   "externalAgents.pane.sendRightClicks": "把右鍵傳送給面板",
   "externalAgents.pane.close": "關閉面板",
+  "externalAgents.doc.close": "關閉檔案",
+  "externalAgents.pane.endAll": "結束全部 {count} 個終端機",
   "externalAgents.doc.preview": "預覽",
   "externalAgents.doc.source": "原始碼",
   "externalAgents.doc.splitBeside": "分屏並排檢視",

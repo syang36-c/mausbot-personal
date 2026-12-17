@@ -695,7 +695,7 @@ export function ExternalAgentCenterView({
       <main data-herdr-workspace="" className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-app text-ink">
         <HerdrWorkspaceHeader
           activeSpace={activeSpace}
-          syntheticTabId={syntheticTab?.id ?? null}
+          syntheticTab={syntheticTab}
           zoomedPaneByTab={zoomedPaneByTab}
           agentsById={agentsById}
           agentsByTerminal={agentsByTerminal}
