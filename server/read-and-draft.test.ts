@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { ProviderAdapter } from "./contracts.ts";
 import { createReadAndDraft, draftReply, READ_AND_DRAFT_REFUSAL, readAppOf, recordsAnswer, refusedConnectorCall, wrongAccountCall } from "./read-and-draft.ts";
 import type { RoutineRun } from "./routines.ts";
 
@@ -12,15 +13,17 @@ const run = (access?: "read-and-draft"): RoutineRun => ({
 function fence(access: "read-and-draft" | null = "read-and-draft") {
   const decided: unknown[] = [];
   const drafted: string[] = [];
-  const respond = vi.fn(async () => "rejected" as const);
+  const respond = vi.fn<ProviderAdapter["respondToRequest"]>().mockResolvedValue("rejected");
+  const interruptTurn = vi.fn(async () => {});
+  const release = vi.fn();
   const gate = createReadAndDraft({
     runFor: (threadId) => (threadId === "run-thread" ? run(access ?? undefined) : null),
-    adapter: () => ({ respondToRequest: respond, interruptTurn: vi.fn(async () => {}) }) as never,
-    stale: () => false, decide: (row) => decided.push(row), release: () => {},
+    adapter: () => ({ respondToRequest: respond, interruptTurn }),
+    stale: () => false, decide: (row) => decided.push(row), release,
     mayDraft: (_key, threadId, to) => threadId === "t-ada" && to === "ada@x.test" && !drafted.includes(threadId),
     drafted: (_key, threadId) => drafted.push(threadId),
   });
-  return { gate, decided, drafted, respond };
+  return { gate, decided, drafted, respond, interruptTurn, release };
 }
 const bot = { id: "chief", name: "Chief", modelSelection: { instanceId: "claude" } };
 
@@ -63,6 +66,28 @@ describe("what a read-and-draft run may do through the connected-apps relay", ()
 });
 
 describe("the fence around a read-and-draft run", () => {
+  const question = {
+    type: "request.opened", eventId: "e1", createdAt: "", provider: "claudeAgent", threadId: "run-thread",
+    turnId: "turn", requestId: "q1", requestType: "question", tool: "mcp__booking", summary: "How many guests?",
+  } as const;
+
+  it("declines unattended forms and answers ordinary questions with the refusal text", () => {
+    const { gate, respond } = fence();
+    expect(gate.answers({ ...question, declinable: true }, bot, vi.fn())).toBe(true);
+    expect(respond).toHaveBeenCalledWith("run-thread", "q1", { behavior: "deny", message: READ_AND_DRAFT_REFUSAL });
+    expect(gate.answers({ ...question, requestId: "q2" }, bot, vi.fn())).toBe(true);
+    expect(respond).toHaveBeenCalledWith("run-thread", "q2", { behavior: "answer", message: READ_AND_DRAFT_REFUSAL });
+  });
+
+  it("interrupts the turn before releasing an invalid automatic refusal", async () => {
+    const { gate, respond, interruptTurn, release } = fence();
+    respond.mockResolvedValueOnce("invalid");
+    gate.answers(question, bot, vi.fn());
+    await vi.waitFor(() => expect(release).toHaveBeenCalledWith("run-thread"));
+    expect(interruptTurn).toHaveBeenCalledWith("run-thread", "turn");
+    expect(interruptTurn).toHaveBeenCalledBefore(release);
+  });
+
   it("holds only in a read-and-draft run's own conversation", () => {
     expect(fence().gate.confines("run-thread")).toBe(true);
     expect(fence().gate.confines("main-chat")).toBe(false);
