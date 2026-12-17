@@ -293,6 +293,21 @@ describe("a record change: one commit with the pending hash and the undo, the re
     expect(reload(dir).bots[0]!.name).toBe("Renamed, then the fault");
   });
 
+  it("retries the live roster after a batched row commit fails", () => {
+    const dir = makeDir();
+    seedFlipped(dir);
+    const { reg, thread, save } = session(dir);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      flippedFaults.failCommit = 13;
+      thread("b1", "t2").title = "current";
+      reg.batch(() => reg.upsertThread(BOT("b1"), "t2", "pass", save));
+      expect(titleOf(dir, "t2")).toBe("Second");
+      flushLaterSaves();
+      expect(titleOf(dir, "t2")).toBe("current");
+    } finally { log.mockRestore(); }
+  });
+
   it("a pass that changes a bot and a room is one commit with one undo for both files", () => {
     const dir = makeDir();
     seedFlipped(dir, { groups: roomSeed() });

@@ -20,7 +20,7 @@ import type { ModelSelection } from "./contracts.ts";
 import * as mdb from "./message-db.ts";
 import { hasTeamAuthority } from "./peer-roster.ts";
 import { JsonRegistry } from "./registry-store.ts";
-import { flushLaterSaves } from "./save-batch.ts";
+import { batchSaves, flushLaterSaves, waitingSaves } from "./save-batch.ts";
 import { Store, toWireTask, type BotRecord, type Message } from "./store.ts";
 import type { TeamSetupRequest } from "../shared/team-setup.ts";
 import { SECTION_CONTEXTS_FILE, readSectionContext, writeSectionContext } from "./section-context.ts";
@@ -467,6 +467,35 @@ describe("Store", () => {
     expect(reloaded.taskByThread(bot.id, legacyMismatch.threadId)?.surfaceSource).toBeUndefined();
     expect(reloaded.taskByThread(bot.id, autoMatch.threadId)).toMatchObject({ surface: "vm" });
     expect(reloaded.taskByThread(bot.id, autoMismatch.threadId)!.surface).toBeUndefined();
+  });
+
+  it("retries a failed batched session even if the next event repeats it", () => {
+    const store = new Store(selection);
+    const bot = store.createBot({}, { seedMessages: false });
+    const save = vi.spyOn(store as unknown as { saveBots(): void }, "saveBots")
+      .mockImplementationOnce(() => { throw new Error("disk full"); });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const send = () => batchSaves(() => store.setResumeCursor(bot.id, "claude", "latest"));
+      send();
+      send();
+      flushLaterSaves();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(new Store(selection).bot(bot.id)?.resumeCursors.claude).toBe("latest");
+    } finally { log.mockRestore(); }
+  });
+
+  it("cancels a failed session retry after a newer roster save", () => {
+    const store = new Store(selection);
+    const bot = store.createBot({}, { seedMessages: false });
+    vi.spyOn(store as unknown as { saveBots(): void }, "saveBots").mockImplementationOnce(() => { throw new Error("disk full"); });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      batchSaves(() => store.setResumeCursor(bot.id, "claude", "latest"));
+      expect(waitingSaves()).toBe(1);
+      store.createBot({}, { seedMessages: false });
+      expect(waitingSaves()).toBe(0);
+    } finally { log.mockRestore(); flushLaterSaves(); }
   });
 
   it("leaves bots.json alone when a save changes nothing, and writes the next real change", () => {

@@ -21,7 +21,7 @@ import { readGenerationFile, writeGenerationFile } from "./registry-generation.t
 import { ROW_KIND, type OwnerKind, type RowFile } from "./registry-rows.ts";
 import { RegistryLoadError } from "./registry-stop.ts";
 import { BOTS_FILE, BOTS_SAVE_CHECK_ENV, GROUPS_FILE, type RegistryDurability, type RegistryOwner, type RegistryStore } from "./registry-store.ts";
-import { batchSaves, saveLater, saveSoon } from "./save-batch.ts";
+import { batchSaves, saveLater, saveSoon, supersedeLaterSave } from "./save-batch.ts";
 import type { BotRecord, GroupRecord } from "./store.ts";
 
 export { flippedFaults, type FlippedHealthCounts } from "./registry-flipped-io.ts";
@@ -64,11 +64,10 @@ export class FlippedRegistry implements RegistryStore {
   private readonly rewrite = new Set<RowFile>();
   private readonly gone = new Set<string>();
   private narrowing = false;
-  private staging = false;
+  private staging?: () => void;
   private batchDepth = 0;
-  private readonly passKeys: Record<RowFile, object> = { bots: {}, groups: {} };
   private readonly loaded = new Set<RowFile>();
-  private readonly staged = new Map<RowFile, Entry>();
+  private readonly staged = new Map<RowFile, Entry & { retry: () => void }>();
   private wholePass: (() => void) | null = null;
   private wholePassTimer: ReturnType<typeof setTimeout> | null = null;
   private comparing = false;
@@ -176,7 +175,7 @@ export class FlippedRegistry implements RegistryStore {
 
   private write(entry: Entry): void {
     this.narrowing = false; // one narrowed write per request; any other save made during it (by a listener) is whole
-    if (this.staging) this.staged.set(entry.file, entry);
+    if (this.staging) this.staged.set(entry.file, { ...entry, retry: this.staging });
     else this.commit([entry]);
   }
 
@@ -202,15 +201,15 @@ export class FlippedRegistry implements RegistryStore {
       write = () => { this.narrowing = true; try { whole(); } finally { this.narrowing = false; } };
     }
     if (durability === "later") saveLater(this.paths.bots, write);
-    else if (durability === "pass") saveSoon(this.passKeys[owner.kind === "bot" ? "bots" : "groups"], () => this.stage(write));
+    else if (durability === "pass") saveSoon(this.paths[owner.kind === "bot" ? "bots" : "groups"], () => this.stage(write));
     else write();
   }
 
   /** Inside `batch`, the pass's writes of both files are held and committed together, in one transaction. */
   private stage(write: () => void): void {
     if (this.batchDepth === 0) { write(); return; }
-    this.staging = true;
-    try { write(); } finally { this.staging = false; }
+    this.staging = write;
+    try { write(); } finally { this.staging = undefined; }
   }
 
   changedInPlace(owner: RegistryOwner, threadId?: string): void {
@@ -241,9 +240,11 @@ export class FlippedRegistry implements RegistryStore {
         try {
           this.commit(entries);
         } catch (error) {
-          // As a batched save of the JSON layout: the changes stay in memory and the next save of the file writes them.
           console.error("a batched save failed; the next save of the file retries it", error);
-          for (const entry of entries) this.live[entry.file] = undefined;
+          for (const entry of entries) {
+            this.live[entry.file] = undefined;
+            saveLater(this.paths[entry.file], entry.retry);
+          }
         }
       }
     }
@@ -513,6 +514,7 @@ export class FlippedRegistry implements RegistryStore {
     if (plan.absent.some((id) => !this.gone.has(`${kind}:${id}`))) this.counts.orphanOwners = countOrphanOwners(this.open(), new Set(this.held.keys()));
     if (!this.rewrite.size && this.loaded.size === 2) this.accepted = false;
     if (!entry) return;
+    supersedeLaterSave(this.paths[file]);
     if (!entry.current) { this.live[file] = undefined; return; }
     this.live[file] = entry.owners.slice();
     for (const key of Array.from(this.named.keys())) if (key.startsWith(`${kind}:`) && (!narrow || plan.next.has(key.slice(kind.length + 1)))) this.named.delete(key);
@@ -584,6 +586,7 @@ export class FlippedRegistry implements RegistryStore {
     this.wholePassTimer = null;
     this.wholePass = null;
     this.close();
+    for (const path of Object.values(this.paths)) supersedeLaterSave(path);
     this.retired = true;
   }
 
