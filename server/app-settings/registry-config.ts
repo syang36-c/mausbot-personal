@@ -85,7 +85,11 @@ export function configEntries(deps: Pick<RegistryDeps, "lendingScope" | "cfg" | 
         const current = cfg().decider;
         return previousFields({ ...current }, change && deciderChoices(change, current));
       },
-      undoTag: (before) => JSON.stringify(previousFields({ ...cfg().decider }, before)),
+      undoTag: (before) => {
+        const current = cfg().decider;
+        const restoresEnabled = (before as { enabled?: boolean }).enabled === true;
+        return JSON.stringify([previousFields({ ...current }, before), restoresEnabled && current?.provider === "off"]);
+      },
       patch: (decider) => ({ decider }),
       says: (decider) => `Decision and extraction: ${fields(decider)}. Decisions send conversation text to the chosen provider, off this computer`,
     }),

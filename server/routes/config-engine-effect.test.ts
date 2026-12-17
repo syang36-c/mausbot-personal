@@ -369,6 +369,17 @@ describe("saving config and the engines' status", () => {
     },
   );
 
+  it("refuses to undo a routing pause after another card explicitly switched the provider off", async () => {
+    const fixture = routes();
+    fixture.cfg.decider = { key: "synthetic-desktop-key", enabled: true, provider: "jev" };
+    const set = card("ai.routing", fixture);
+    const undo = await set({ enabled: false });
+    await set({ provider: "off" });
+    expect(await undo()).toMatchObject({ state: "invalid", status: 409, stale: true });
+    expect(describeDecider(fixture.cfg).enabled).toBe(false);
+    expect(loadConfig().decider).toMatchObject({ enabled: false, provider: "off" });
+  });
+
   it("restores an off provider after undoing decision activation", async () => {
     const fixture = routes();
     await fixture.save({ decider: { provider: "off" } });
