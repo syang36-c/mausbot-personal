@@ -1147,7 +1147,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                   const classification = support.classifyError?.(error);
                   if (state.stopped || signIn.is(error) || classification === "invalid_credentials" || classification === "inactive_subscription"
                       || acpLoadRefused(error, cursor)) throw error;
-                  brokenSessions.add(cursor);
+                  if (liveSessionId !== cursor) brokenSessions.add(cursor);
                 }
               }
               if (loaded) break;
