@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import { setLocale } from "@/lib/i18n";
-import { upsertExternalAgentSnapshot } from "@/lib/external-agents-store";
+import { clearWorkspaceSelection, getSelectedWorkspaceSpaceId, getSidebarWorkspaceMode, setSidebarWorkspaceMode, upsertExternalAgentSnapshot } from "@/lib/external-agents-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -18,7 +18,7 @@ vi.mock("@/state/store-select", async (importOriginal) => ({
   useStoreDispatch: () => vi.fn(),
   useStoreSelector: (select: (state: unknown) => unknown) => select({ activeView: "chat" }),
 }));
-import { SidebarExternalAgents } from "./SidebarExternalAgents";
+import { SidebarExternalAgents, SidebarWorkspaceModeBar } from "./SidebarExternalAgents";
 
 const agent: ExternalAgentRecord = {
   id: "herdr:wsl:t1", source: "herdr", machine: "wsl", program: "claude", title: "HKU 连接器 faraday 代码版本",
@@ -174,4 +174,27 @@ describe("a space's agent row", () => {
     expect(document.body.textContent).toContain("关闭正在工作的智能体？");
     expect(fixture.api.mock.calls.some(([path]) => String(path).endsWith("/close"))).toBe(false);
   });
+});
+
+it("keeps both spaces available on the phone until a space is picked", async () => {
+  const second = { ...space, id: "wsl/sp2", name: "Second", tabs: [] };
+  fixture.api.mockImplementation(async (path: string) => {
+    if (path === "/api/external-agents") return { agents: [agent], herdrConnected: true };
+    if (path === "/api/external-agents/spaces") return { spaces: [space, second], versions: {} };
+    return null;
+  });
+  clearWorkspaceSelection();
+  setSidebarWorkspaceMode("bots");
+  try {
+    const options = { density: "comfortable", query: "", listOnly: true } as const;
+    await act(async () => root.render(createElement(SidebarWorkspaceModeBar, options)));
+    await act(async () => host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[2]!.click());
+    expect(getSidebarWorkspaceMode()).toBe("workspace");
+    expect(getSelectedWorkspaceSpaceId()).toBeNull();
+    await act(async () => root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" })));
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-sidebar-space-id="wsl/sp2"]')!.click());
+    expect(getSelectedWorkspaceSpaceId()).toBe(second.id);
+  } finally {
+    act(() => { clearWorkspaceSelection(); setSidebarWorkspaceMode("bots"); });
+  }
 });
