@@ -145,7 +145,7 @@ function approvalWords(pending: Pending, botName?: string): { line: string; summ
   if (card?.mcpRequest || card?.lendingLift) return { line: card.title, inline: detail, detail };
   if (isDurable(pending)) return { line: label(pending), detail };
   const action = COMMAND_TOOLS.has(pending.tool) ? t("approval.tool.runCommand") : toolLabel(pending.tool);
-  return { line: botName ? t("approval.card.namedWantsTo", { name: botName, action }) : label(pending), inline: detail, detail };
+  return { line: botName ? t("approval.card.namedWantsTo", { name: botName, action }) : label(pending), inline: card?.reviewCommand ?? detail, detail };
 }
 
 /** An inbox's copy names the conversation it was asked in, as the way back there. */

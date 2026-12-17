@@ -658,6 +658,8 @@ export interface OptionCardData extends WaitCardField, ComputerAskField, AccessR
   allowSession?: boolean;
   /** Scoped rules the provider proposes for this session. */
   sessionRules?: string;
+  /** Redacted command for review, independent of permission to remember it. */
+  reviewCommand?: string;
   /** Exact native command offered for an owner/admin to remember. */
   commandAllowlist?: CommandAllowlistCandidate;
   /** Local actions never share remembered grants with cloud/tool approvals. */

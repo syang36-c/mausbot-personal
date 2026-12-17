@@ -24,6 +24,7 @@ export function runtimeRequestCardFields(event: RequestOpened, context: RequestC
     questionRequest: questions
       ? { version: 1, questions, ...(event.origin === "output" ? { origin: "output" as const } : {}), ...(event.declinable ? { declinable: true as const } : {}) }
       : undefined,
+    reviewCommand: permission && event.tool === "shell" && !context.commandAllowlist ? event.commandLine : undefined,
     commandAllowlist: context.commandAllowlist,
     allowKey: context.allowKey,
     allowSession: allowSession || undefined,

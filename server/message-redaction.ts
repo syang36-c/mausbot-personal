@@ -62,6 +62,7 @@ export function redactBotAuthored<T extends Omit<WireMessage, "id" | "at"> & { a
     if (typeof card.summary === "string") card.summary = clean(card.summary);
     if (typeof card.held === "string") card.held = clean(card.held);
     if (typeof card.answeredText === "string") card.answeredText = clean(card.answeredText);
+    if (card.reviewCommand) card.reviewCommand = clean(card.reviewCommand);
     if (card.commandAllowlist && (
       clean(card.commandAllowlist.command) !== card.commandAllowlist.command ||
       clean(card.commandAllowlist.cwd) !== card.commandAllowlist.cwd
