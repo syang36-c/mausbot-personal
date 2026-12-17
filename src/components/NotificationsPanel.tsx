@@ -124,8 +124,10 @@ export async function postNotificationRead(path: string, dispatch: (action: Acti
   }
 }
 
+/** Mounted while the tray is on, open or not, so a Clear's Undo outlives closing the panel. */
 export function NotificationsPanel() {
   const state = useStoreSelector((s) => ({
+    open: s.notificationsOpen,
     notifications: s.notifications,
     notificationsPinned: s.notificationsPinned,
     bots: s.bots,
@@ -199,6 +201,8 @@ export function NotificationsPanel() {
     });
   };
 
+  const undo = <UndoToast toast={toast} onDone={() => setToast(null)} />;
+  if (!state.open) return undo;
   return (
     <aside
       aria-label={t("notifications.title")}
@@ -209,18 +213,20 @@ export function NotificationsPanel() {
           {t("notifications.title")}
           {unreadCount > 0 && <span className="ml-1.5 text-[12px] font-normal text-accent">· {t("notifications.unread", { count: unreadCount })}</span>}
         </span>
-        <button type="button" onClick={markAllRead} className="shrink-0 whitespace-nowrap text-[12px] text-accent hover:underline">
-          {t("notifications.markAllRead")}
-        </button>
-        <button
-          type="button"
-          onClick={clearAll}
-          aria-label={t("notifications.clearAll")}
-          title={t("notifications.clearAll")}
-          className="flex size-[26px] shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink"
-        >
-          <Trash2 size={14} />
-        </button>
+        {activeFilter === ALL_BOTS && <>
+          <button type="button" onClick={markAllRead} className="shrink-0 whitespace-nowrap text-[12px] text-accent hover:underline">
+            {t("notifications.markAllRead")}
+          </button>
+          <button
+            type="button"
+            onClick={clearAll}
+            aria-label={t("notifications.clearAll")}
+            title={t("notifications.clearAll")}
+            className="flex size-[26px] shrink-0 items-center justify-center rounded-md text-ink-secondary hover:bg-raised hover:text-ink"
+          >
+            <Trash2 size={14} />
+          </button>
+        </>}
         <button
           type="button"
           onClick={togglePinned}
@@ -267,7 +273,7 @@ export function NotificationsPanel() {
       <div className="border-t border-hairline/40 px-3.5 py-2 text-center text-[12px] text-ink-tertiary">
         {t("notifications.retention")}
       </div>
-      <UndoToast toast={toast} onDone={() => setToast(null)} />
+      {undo}
     </aside>
   );
 }

@@ -21,7 +21,7 @@ describe("a row in the bell", () => {
       if (child.props.onOpen) rows.push(child as ReactElement<{ onOpen: () => void }>);
       walk(child.props.children);
     });
-    const state = { ...initialState, bots: [scout], notifications: [entry(threadId)] };
+    const state = { ...initialState, notificationsOpen: true, bots: [scout], notifications: [entry(threadId)] };
     function Capture() { walk(NotificationsPanel()); return null; }
     renderToStaticMarkup(createElement(StoreContext.Provider, { value: { state, dispatch } as never }, createElement(Capture)));
     rows[0]!.props.onOpen();
@@ -42,7 +42,7 @@ describe("a row in the bell", () => {
 describe("a row stored before notifications spoke plain text", () => {
   const scout: Bot = { id: "scout", threadId: "main", name: "Scout", title: "", description: "", notifications: true, color: "green", unread: false, modelSelection: { instanceId: "fake", model: "m" }, messages: [], tasks: [] };
   it("shows its Markdown as the readable line", () => {
-    const state = { ...initialState, bots: [scout], notifications: [{ id: "n1", at: 1, read: true, kind: "done" as const, botId: "scout", botName: "Scout", threadId: "main", title: "Scout finished", body: "**Facture reçue** — [voir](https://example.com)" }] };
+    const state = { ...initialState, notificationsOpen: true, bots: [scout], notifications: [{ id: "n1", at: 1, read: true, kind: "done" as const, botId: "scout", botName: "Scout", threadId: "main", title: "Scout finished", body: "**Facture reçue** — [voir](https://example.com)" }] };
     const html = renderToStaticMarkup(createElement(StoreContext.Provider, { value: { state, dispatch: vi.fn() } as never }, createElement(NotificationsPanel)));
     expect(html).toContain("Facture reçue — voir");
     expect(html).not.toContain("**");
