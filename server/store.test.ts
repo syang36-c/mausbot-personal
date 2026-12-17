@@ -561,7 +561,7 @@ describe("Store", () => {
   });
 
   it("commits a confirmed model switch once, moving followers safely and rolling back failed writes", () => {
-    const store = new Store(selection, undefined, (instanceId) => ({ claude: "claudeAgent", codex: "codex" })[instanceId]);
+    const store = new Store(selection, (instanceId) => ({ claude: "claudeAgent", codex: "codex" })[instanceId]);
     const bot = store.createBot();
     store.patchBot(bot.id, { approvalMode: "full", alwaysAllow: ["old-tool"] });
     const first = store.activeTask(bot.id)!;
@@ -635,7 +635,7 @@ describe("Store", () => {
   });
 
   it("createBot seeds a greeting without promising engine-specific tools", () => {
-    const store = new Store(selection, undefined, undefined, "en");
+    const store = new Store(selection, undefined, "en");
     const bot = store.createBot();
 
     const messages = store.messagesFor(bot.threadId);
@@ -649,7 +649,7 @@ describe("Store", () => {
   });
 
   it("offers Set me up on a blank bot's greeting, never on one given a role or instructions", () => {
-    const store = new Store(selection, undefined, undefined, "en");
+    const store = new Store(selection, undefined, "en");
     const greeting = (bot: BotRecord) => store.messagesFor(bot.threadId)[0];
     expect(greeting(store.createBot())).toMatchObject({ role: "bot", kind: "text", setupOffer: true });
     expect(greeting(store.createBot({ soul: "Only water the garden." }))?.setupOffer).toBeUndefined();
@@ -659,7 +659,7 @@ describe("Store", () => {
 
   it("puts the setup card's answers, in the app's language, on a blank bot's greeting only", () => {
     let language = "en";
-    const store = new Store(selection, undefined, undefined, () => language);
+    const store = new Store(selection, undefined, () => language);
     const greeting = (bot: BotRecord) => store.messagesFor(bot.threadId)[0];
     expect(greeting(store.createBot())?.setupChoices).toEqual([
       "Research and digging into topics", "Keeping an eye on things for me", "Email, calendar and messages",
@@ -672,7 +672,7 @@ describe("Store", () => {
 
   it("reads the current language when creating a bot", () => {
     let language = "en";
-    const store = new Store(selection, undefined, undefined, () => language);
+    const store = new Store(selection, undefined, () => language);
     language = "pt-BR";
 
     const bot = store.createBot();
@@ -681,7 +681,7 @@ describe("Store", () => {
 
   it("greets the person by the first name they have given by the time the bot is created", () => {
     let person: string | undefined;
-    const store = new Store(selection, undefined, undefined, "en", () => person);
+    const store = new Store(selection, undefined, "en", () => person);
     const greeting = (name: string) => store.messagesFor(store.createBot({ name }).threadId)[0]?.text;
 
     expect(greeting("Ivy")).toBe("Hi, I'm Ivy. What would you like me to do?");
@@ -1397,8 +1397,8 @@ describe("Store", () => {
     expect(reloaded.bot(bot.id)?.modelSelection.effort).toBe("high");
   });
 
-  it("completes every new bot's selection with the workspace defaults, whichever path creates it", () => {
-    const store = new Store(selection, (chosen) => ({ ...chosen, effort: "medium" }));
+  it("leaves reasoning at the model default on every creation path", () => {
+    const store = new Store(selection);
     const defaulted = store.createBot();
     const explicit = store.createBot({ modelSelection: { instanceId: "codex", model: "chosen" } });
     const chief = store.createBot({ name: "Chief", section: "Ops" });
@@ -1407,9 +1407,9 @@ describe("Store", () => {
       reason: "Requested", createdAt: 1, requesterRevision: "fixture", newTeams: [], operations: [
         { action: "create", botId: "set-up", threadId: "set-up-thread", fields: { name: "Analyst", section: "Ops", modelSelection: selection() } },
       ] });
-    expect(explicit.modelSelection).toEqual({ instanceId: "codex", model: "chosen", effort: "medium" });
+    expect(explicit.modelSelection).toEqual({ instanceId: "codex", model: "chosen" });
     for (const bot of [defaulted, explicit, new Store(selection).bot("set-up")!]) {
-      expect(bot.modelSelection.effort).toBe("medium");
+      expect(bot.modelSelection.effort).toBeUndefined();
       expect(bot.tasks?.[0].modelSelection).toBeUndefined();
     }
   });

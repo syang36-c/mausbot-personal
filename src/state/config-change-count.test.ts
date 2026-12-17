@@ -31,7 +31,7 @@ const settingsOf = (savedSteps: boolean) => ({
 });
 /** What GET and PATCH /api/config answer and a config frame carries: the settings and what it says about the place. */
 const answered = (savedSteps: boolean) => ({
-  ...settingsOf(savedSteps), computerName: "Studio", newBots: {}, signIn: { admins: [], members: [] },
+  ...settingsOf(savedSteps), computerName: "Studio", signIn: { admins: [], members: [] },
   membership: { authority: "local", pairingCodes: true }, decisions: { retentionDays: 30 }, safetyFloor: { enabled: true },
 });
 const INSTANCES = [{ instanceId: "codex", driverKind: "codex", displayName: "Codex", enabled: true, snapshot: { state: "available", authenticated: true, models: [{ id: "m", name: "M" }] } }];

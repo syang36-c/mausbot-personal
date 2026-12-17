@@ -26,7 +26,7 @@ const settings = {
 };
 /** What the server says about the place itself; GET /api/config, a PATCH answer and a config frame all carry it. */
 const place = {
-  computerName: "Studio", newBots: { effort: "high" }, signIn: { admins: ["ada@example.com"], members: [] },
+  computerName: "Studio", signIn: { admins: ["ada@example.com"], members: [] },
   membership: { authority: "local", pairingCodes: true }, cloudStarter: true, waitingForRoom: true,
   planTurns: { running: 1, waiting: 2, refusedAt: 5, refused: "tasks" }, decisions: { retentionDays: 30 }, safetyFloor: { enabled: true },
   routinesUnreadable: true, botLimit: 3,
@@ -94,8 +94,8 @@ describe("a config frame", () => {
   });
 
   it("takes a new value the frame carries", async () => {
-    await configFrame({ ...settings, ...place, computerName: "Desk", waitingForRoom: false, newBots: {} });
-    expect(held()).toEqual({ ...place, computerName: "Desk", waitingForRoom: false, newBots: {} });
+    await configFrame({ ...settings, ...place, computerName: "Desk", waitingForRoom: false });
+    expect(held()).toEqual({ ...place, computerName: "Desk", waitingForRoom: false });
   });
 
   it("keeps what the last answer said when a frame carries none of them, as an older server's do", async () => {

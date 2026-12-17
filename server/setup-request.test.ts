@@ -15,7 +15,7 @@ const selection = (): ModelSelection => ({ instanceId: "claude", model: "claude-
 const LINE = "Great. Tell me what you'd like help with, in your own words, and I'll set myself up for it. For example: \"sort my inbox every morning\" or \"research our competitors every week\".";
 
 function setup() {
-  const store = new Store(selection, undefined, undefined, "en");
+  const store = new Store(selection, undefined, "en");
   const bot = store.createBot({ name: "Ava" });
   const threadId = bot.threadId;
   const say = (text: string, thread = threadId, extra: Partial<Message> = {}) =>
@@ -98,7 +98,7 @@ describe("pressing Set me up", () => {
   it("is kept across a restart, and a second press adds nothing", () => {
     const s = setup();
     askForSetup(s.store, s.bot.id, s.threadId, "en");
-    const reloaded = new Store(selection, undefined, undefined, "en");
+    const reloaded = new Store(selection, undefined, "en");
     expect(reloaded.taskByThread(s.bot.id, s.threadId)?.setupRequest).toEqual(expect.objectContaining({ at: expect.any(Number) }));
     expect(reloaded.messagesFor(s.threadId)[0]?.setupOffer).toBe(true);
     expect(askForSetup(reloaded, s.bot.id, s.threadId, "en")).toEqual({ ok: true, already: true });

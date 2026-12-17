@@ -251,7 +251,6 @@ export class Store {
   groups: GroupRecord[] = []; /** Told before a delete of these conversations is tried; "thread.deleted" follows only for those that went. Must not throw. */ threadsGoing: (threadIds: readonly string[]) => void = () => {};
   private threads = new ThreadCache(() => this.busyThreadIds());
   private defaultSelection: () => ModelSelection;
-  private completeNewBotSelection: (selection: ModelSelection) => ModelSelection;
   private driverKindOf: (instanceId: string) => string | undefined;
   private initialLanguage: string | (() => string);
   private personName: () => string | undefined;
@@ -267,7 +266,6 @@ export class Store {
 
   constructor(
     defaultSelection: () => ModelSelection,
-    completeNewBotSelection: (selection: ModelSelection) => ModelSelection = (selection) => selection,
     /** Unknown counts as another driver, so Full and Custom fall back to Ask. */
     driverKindOf: (instanceId: string) => string | undefined = () => undefined,
     initialLanguage: string | (() => string) = Intl.DateTimeFormat().resolvedOptions().locale,
@@ -276,7 +274,6 @@ export class Store {
     personName: () => string | undefined = () => undefined,
   ) {
     this.defaultSelection = defaultSelection;
-    this.completeNewBotSelection = completeNewBotSelection;
     this.driverKindOf = driverKindOf;
     this.initialLanguage = initialLanguage;
     this.personName = personName;
@@ -1218,10 +1215,6 @@ export class Store {
   private readonly threadBots = createThreadBotIndex<BotRecord>();
   botByThread(threadId: string): BotRecord | null { return this.threadBots.find(this.bots, threadId); }
 
-  private newBotSelection(requested?: ModelSelection): ModelSelection {
-    return this.completeNewBotSelection(requested ?? this.defaultSelection());
-  }
-
   createBot(
     profile: Partial<
       Pick<
@@ -1254,7 +1247,7 @@ export class Store {
       ...this.newBotSharing(profile.visibility, newBotOwner(profile)),
       ...(toolScope.scope ? { toolScope: toolScope.scope } : {}),
       unread: false,
-      modelSelection: this.newBotSelection(profile.modelSelection),
+      modelSelection: profile.modelSelection ?? this.defaultSelection(),
       resumeCursors: {},
       createdAt: Date.now(),
     };
@@ -1302,7 +1295,7 @@ export class Store {
       if (operation.action === "create") {
         if (at >= 0 || !operation.threadId || !operation.fields.name || !operation.fields.modelSelection) throw new Error("Invalid new bot in team setup");
         const createdAt = Date.now();
-        const modelSelection = this.newBotSelection(operation.fields.modelSelection);
+        const modelSelection = operation.fields.modelSelection ?? this.defaultSelection();
         next = { id: operation.botId, threadId: operation.threadId, name: operation.fields.name,
           title: "", description: "", soul: "", notifications: true, color: rotationColor(nextBots.length), unread: false,
           resumeCursors: {}, createdAt, ...operation.fields, modelSelection,
