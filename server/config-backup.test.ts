@@ -11,6 +11,8 @@ import {
   restoreConfigBackup,
   writeConfigBackup,
 } from "./config-backup.ts";
+import { SEALED_CREDENTIALS } from "./config-restore-policy.ts";
+import { WORKSPACE_CREDENTIALS } from "../electron/workspace-credentials.mjs";
 
 const dirs: string[] = [];
 const tempDir = () => { const dir = mkdtempSync(join(tmpdir(), "omb-config-backup-")); dirs.push(dir); return dir; };
@@ -116,17 +118,37 @@ describe("the dated copies", () => {
 });
 
 describe("putting a copy back", () => {
-  it("keeps external credentials paired with the current endpoint and instance routes", () => {
+  it("puts the connections back, keeping each key sealed on this computer paired with its current address", () => {
     const dir = tempDir();
-    const connections = (host: string) => ({
+    const sealed = (host: string) => ({
       openaiCompat: { url: `https://${host}.example`, key: "" },
+      xai: { url: `https://${host}.example` },
+    });
+    const own = (host: string) => ({
+      groq: { url: `https://${host}.example`, key: `gsk-${host}` },
       instances: { compat: { driver: "openai-compat", config: { url: `https://${host}.example` } } },
       defaultModelSelection: { instanceId: "compat", model: host },
     });
-    const name = writeConfigBackup(configPath(dir), JSON.stringify({ language: "en", ...connections("old") }))!;
-    writeFileSync(configPath(dir), JSON.stringify({ language: "zh", ...connections("current") }));
+    const name = writeConfigBackup(configPath(dir), JSON.stringify({ language: "en", ...sealed("old"), ...own("old") }))!;
+    writeFileSync(configPath(dir), JSON.stringify({ language: "zh", ...sealed("current"), ...own("current") }));
     expect(restoreConfigBackup(dir, name).ok).toBe(true);
-    expect(JSON.parse(readFileSync(configPath(dir), "utf8"))).toEqual({ language: "en", ...connections("current") });
+    expect(JSON.parse(readFileSync(configPath(dir), "utf8"))).toEqual({ language: "en", ...sealed("current"), ...own("old") });
+  });
+
+  it("knows every field the desktop app seals", () => {
+    const fields = (list: readonly (readonly [string, string])[]) => list.map(([section, field]) => `${section}.${field}`).sort();
+    expect(fields(SEALED_CREDENTIALS)).toEqual(fields(WORKSPACE_CREDENTIALS.map(({ section, field }) => [section, field] as const)));
+  });
+
+  it("puts every setting back over a settings file that is missing or could not be understood", () => {
+    const backup = JSON.stringify({ language: "en", instances: { compat: { driver: "openai-compat", config: { url: "https://old.example" } } }, openaiCompat: { url: "https://old.example", key: "" } });
+    for (const current of [null, "{ not json"]) {
+      const dir = tempDir();
+      writeFileSync(join(dir, "config.json.bak.20261116-003000"), backup);
+      if (current !== null) writeFileSync(configPath(dir), current);
+      expect(restoreConfigBackup(dir, "config.json.bak.20261116-003000").ok).toBe(true);
+      expect(readFileSync(configPath(dir), "utf8")).toBe(backup);
+    }
   });
 
   it("makes it the settings file again", () => {

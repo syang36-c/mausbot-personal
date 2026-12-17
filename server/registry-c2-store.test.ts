@@ -3,15 +3,15 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DATA_DIR } from "./config.ts";
 import { folderDataFormat } from "./data-format.ts";
 import { closeMessageDb } from "./message-db.ts";
 import { activeFlippedRegistry, activeThreadRows, closeThreadRows, threadRowsHealth } from "./registry-dual.ts";
 import { readRegistryFolder } from "./registry-folder.ts";
+import { readRegistryHistory } from "./registry-history.ts";
 import { folderState } from "./registry-state.ts";
-import { RegistryLoadError } from "./registry-stop.ts";
 import { persistedBots, persistedGroups } from "./registry-store.ts";
 import { flushLaterSaves } from "./save-batch.ts";
 import { Store } from "./store.ts";
@@ -74,15 +74,27 @@ describe("a real Store on a hand-flipped folder", () => {
         activeThreadRows()!.startNow();
         expect(threadRowsHealth()?.history.lastLoadCompare).toBe("clean");
       }
+      restart();
+      expect(folderState(DATA_DIR).flipped, "clean comparisons within one day do not switch").toBe(false);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 7 * 24 * 60 * 60 * 1000);
       closeThreadRows();
       const original = botsFile();
       const copy = join(DATA_DIR, "bots.before-rows.json");
       if (scenario === "interrupted") {
         mkdirSync(copy);
-        expect(() => restart()).toThrow(RegistryLoadError);
+        const warn = vi.spyOn(console, "warn");
+        try {
+          const store = restart();
+          expect(store.taskByThread(bot.id, other.threadId)?.title).toBe("Other");
+          expect(warn.mock.calls.filter(([line]) => String(line).startsWith("[registry-promote]"))).toHaveLength(1);
+        } finally {
+          warn.mockRestore();
+        }
         expect(folderState(DATA_DIR).flipped).toBe(false);
         expect(botsFile()).toBe(original);
-        rmSync(copy, { recursive: true });
+        expect(readRegistryHistory(DATA_DIR)).toMatchObject({ flipBlocked: true, flipBlockedReason: "promote", promoteFailure: { reason: "unexpected" } });
+        return;
       }
       if (scenario === "tampered") {
         const db = new DatabaseSync(join(DATA_DIR, "registry.db"));
@@ -108,6 +120,7 @@ describe("a real Store on a hand-flipped folder", () => {
       expect(again.taskByThread(bot.id, other.threadId)?.resumeCursors.claude).toBe("changed");
       expect(again.group(group.id)?.threadId).toBe(group.threadId);
     } finally {
+      vi.useRealTimers();
       if (was === undefined) delete process.env.OMB_THREAD_ROWS;
       else process.env.OMB_THREAD_ROWS = was;
       closeThreadRows();

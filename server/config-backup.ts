@@ -7,7 +7,7 @@ import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from "nod
 import { dirname, join } from "node:path";
 
 import { writeFileAtomic } from "./atomic.ts";
-import { restoreSettings } from "./config-restore-policy.ts";
+import { restoreOnThisComputer } from "./config-restore-policy.ts";
 import { parseJson, type JsonObject } from "./schema.ts";
 import { keepUnreadableAside } from "./unreadable-aside.ts";
 
@@ -199,7 +199,7 @@ export function restoreConfigBackup(dir: string, name: string, options: { dryRun
     if (!aside) return { ok: false, error: `The file ${target} could not be kept as a copy, so it was left as it is and nothing was put back` };
     kept = aside;
   }
-  const restored = restoreSettings(parsed, current.state === "ok" ? current.value : {});
-  writeFileAtomic(target, JSON.stringify(restored, null, 2), { mode: 0o600 });
+  const restored = current.state === "ok" ? JSON.stringify(restoreOnThisComputer(parsed, current.value), null, 2) : text;
+  writeFileAtomic(target, restored, { mode: 0o600 });
   return { ok: true, name, kept, restored: true };
 }

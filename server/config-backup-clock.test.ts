@@ -34,7 +34,7 @@ describe("config rollback copies after a clock correction", () => {
     const restored = restoreConfigBackup(dir, names.at(-1)!);
     expect(restored.ok).toBe(true);
     if (!restored.ok || !restored.kept) throw new Error("expected the replaced settings to be kept");
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ ...JSON.parse(current), profile: { name: String(CONFIG_BACKUP_KEEP - 1) } });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ profile: { name: String(CONFIG_BACKUP_KEEP - 1) } });
     expect(existsSync(restored.kept)).toBe(true);
     expect(readFileSync(restored.kept, "utf8")).toBe(current);
     expect(listConfigBackups(dir)).toHaveLength(CONFIG_BACKUP_KEEP);

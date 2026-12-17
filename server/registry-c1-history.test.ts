@@ -78,6 +78,16 @@ describe("registry-history.json persistence and flipBlocked rules", () => {
     expect(threadRowsFile(REGISTRY_HISTORY_FILE)).toBe(true);
   });
 
+  it("dates the unbroken run of clean comparisons from its first one", () => {
+    const dir = makeTemp();
+    const start = (result: "clean" | "behind", now: number) => recordRegistryStart(dir, { version: "0.1.209", result, counts: emptyLoadCompareCounts(), now });
+    start("clean", 1_000);
+    expect(start("clean", 2_000).cleanSince).toBe(1_000);
+    expect(start("behind", 3_000).cleanSince).toBeNull();
+    start("clean", 4_000);
+    expect(readRegistryHistory(dir).cleanSince).toBe(4_000);
+  });
+
   it("sets flipBlocked on wrong/verifier mismatch and only clears after >= 3 consecutive clean starts AND >= 7 days", () => {
     const dir = makeTemp();
     const t0 = Date.UTC(2026, 4, 1, 0, 0, 0);

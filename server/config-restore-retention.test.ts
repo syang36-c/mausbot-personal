@@ -32,7 +32,7 @@ describe("config restore at the backup retention limit", () => {
   it("keeps both the selected source and the rollback copy at capacity", () => {
     const { dir, path, wanted, current, names, io, restore } = fixture();
     expect(restore()).toBe(0);
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ language: "zh", computerName: "current" });
+    expect(readFileSync(path, "utf8")).toBe(wanted);
     expect(existsSync(join(dir, names[0]!))).toBe(true);
     expect(readFileSync(join(dir, names[0]!), "utf8")).toBe(wanted);
     const result = JSON.parse(io.log.mock.calls[0]![0]) as { kept: string };
@@ -57,7 +57,7 @@ describe("config restore at the backup retention limit", () => {
 
     injected.mockRestore();
     expect(restore()).toBe(0);
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ language: "zh", computerName: "current" });
+    expect(readFileSync(path, "utf8")).toBe(wanted);
     expect(readFileSync(join(dir, names[0]!), "utf8")).toBe(wanted);
     expect(listConfigBackups(dir)).toHaveLength(CONFIG_BACKUP_KEEP);
   });
