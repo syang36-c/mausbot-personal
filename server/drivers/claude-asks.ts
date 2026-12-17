@@ -17,6 +17,7 @@ export interface Ask {
   tool: string;
   input: Record<string, unknown>;
   at: number;
+  sessionRules?: string;
 }
 export type AskBehavior = "allow" | "deny" | "answer";
 export type AskResolutionSource = "user" | "timeout" | "system";
@@ -47,9 +48,9 @@ export function claudeAsks(opts: {
   const pending = new Map<string, { ask: Ask; finish: (answer: AskAnswer) => void }>();
   let closed = false;
   /** `id`: Claude's own id for the tool call, which the card then carries; a fresh one where it is missing, odd or taken. */
-  const ask = (kind: Ask["kind"], tool: string, input: Record<string, unknown>, signal?: AbortSignal, id?: string): Promise<AskAnswer> => {
+  const ask = (kind: Ask["kind"], tool: string, input: Record<string, unknown>, signal?: AbortSignal, id?: string, sessionRules?: string): Promise<AskAnswer> => {
     if (closed || signal?.aborted || (opts.isActive && !opts.isActive())) return Promise.resolve({ ...systemEndedReply(kind), source: "system" });
-    const entry: Ask = { id: id && ASK_ID.test(id) && !pending.has(id) ? id : randomUUID(), kind, tool, input, at: Date.now() };
+    const entry: Ask = { id: id && ASK_ID.test(id) && !pending.has(id) ? id : randomUUID(), kind, tool, input, at: Date.now(), sessionRules };
     return new Promise((resolve) => {
       const finish = (answer: AskAnswer) => {
         if (!pending.delete(entry.id)) return;
@@ -113,25 +114,20 @@ async function answerNativeQuestions(asks: ClaudeAsks, input: Record<string, unk
   return { behavior: "allow", updatedInput: { ...input, answers } };
 }
 
-/** Tools that run any command they are given: "Allow for this session" never widens them past the CLI's own rules. */
-const SHELL_TOOLS = new Set(["Bash", "PowerShell"]);
-
 /** The SDK's permission callback: every tool call the CLI does not allow on its own becomes an approval card. */
 export function claudeCanUseTool(asks: ClaudeAsks): CanUseTool {
   return async (toolName, input, options) => {
     if (toolName === ASK_USER_QUESTION_TOOL) return answerNativeQuestions(asks, input, options.signal, options.toolUseID);
-    const answer = await asks.ask("permission", toolName, input, options.signal, options.toolUseID);
+    const rules = (options.suggestions ?? []).flatMap((update) =>
+      update.type === "addRules" && update.behavior === "allow"
+        ? update.rules.filter((rule) => rule.toolName === toolName && rule.ruleContent?.trim())
+        : []);
+    const scope = rules.map((rule) => `${toolName}(${rule.ruleContent})`).join(", ");
+    const answer = await asks.ask("permission", toolName, input, options.signal, options.toolUseID, scope || undefined);
     if (answer.behavior === "allow") {
-      // "Allow for this session" hands back the CLI's own suggestions and, for a tool that is not a shell, allows the
-      // whole tool for the session. A shell keeps only the CLI's suggestions (one command prefix, or none): one yes to
-      // `npm test` is not a yes to every command, and a later command still opens a card with its own checks.
-      // Claude, not OpenMausBot, remembers the allow.
-      const rules: PermissionUpdate[] = [
-        // The CLI may suggest saving a rule to a settings file; the button says "for this session", so it stays there.
-        ...(options.suggestions ?? []).map((update) => ({ ...update, destination: "session" as const })),
-        ...(SHELL_TOOLS.has(toolName) ? [] : [{ type: "addRules", rules: [{ toolName }], behavior: "allow", destination: "session" } satisfies PermissionUpdate]),
-      ];
-      const updatedPermissions: PermissionUpdate[] | undefined = answer.always && rules.length ? rules : undefined;
+      const updatedPermissions: PermissionUpdate[] | undefined = answer.always && rules.length
+        ? [{ type: "addRules", rules, behavior: "allow", destination: "session" }]
+        : undefined;
       return { behavior: "allow", updatedInput: input, ...(updatedPermissions ? { updatedPermissions } : {}) };
     }
     return { behavior: "deny", message: (answer.message || "Denied from OpenMausBot") + (answer.source === "user" ? REFUSED_NEXT_STEP : "") };

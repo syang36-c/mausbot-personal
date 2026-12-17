@@ -345,6 +345,7 @@ export function PendingApprovalActions({
     );
   }
   const appGrant = Boolean(pending.message.card?.outboundRequest && pending.allowKey?.startsWith("app-tool:"));
+  const sessionLabel = [t("approval.action.allowSession"), pending.message.card?.sessionRules].filter(Boolean).join(" · ");
   const alwaysLabel = t(appGrant ? "approval.action.alwaysAllowForBot" : "approval.action.alwaysAllow");
   const always = durableRequest || (appGrant && !ownerOrAdmin) ? null
     : bot && pending.allowKey
@@ -353,7 +354,7 @@ export function PendingApprovalActions({
         ? { label: t("approval.action.alwaysAllow"), name: t("approval.action.alwaysAllowCommand"), hint: t("approval.action.alwaysAllowCommandHint", { cwd: pending.commandAllowlist.cwd }), run: () => decide("allow", false, true) }
         : !pending.allowKey && pending.allowSession
           // Nothing is saved for this one: it lasts while the AI's session does, and the button says so.
-          ? { label: t("approval.action.allowSession"), name: t("approval.action.allowSession"), hint: t("approval.action.alwaysAllowSessionHint"), run: () => decide("allow", true) }
+          ? { label: sessionLabel, name: sessionLabel, hint: t("approval.action.alwaysAllowSessionHint"), run: () => decide("allow", true) }
           : null;
   const more = showMore && !durableRequest ? [
     <button key="cancel" type="button" onClick={onCancelTurn} disabled={sending} className={ASK_QUIET_ANSWER}>
@@ -369,7 +370,7 @@ export function PendingApprovalActions({
         disabled={sending}
         aria-label={always.name}
         title={always.hint}
-        className={ASK_QUIET_ANSWER}
+        className={cn(ASK_QUIET_ANSWER, "h-auto min-h-8 whitespace-normal break-all")}
       >
         {always.label}
       </button>

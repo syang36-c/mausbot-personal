@@ -38,6 +38,11 @@ function view(extra: Partial<NonNullable<Message["card"]>> = {}) {
 beforeEach(() => { fixture.admin = true; fixture.dispatch.mockReset(); });
 
 describe("remembering exact command approvals", () => {
+  it("shows the exact rules on the session button", () => {
+    const result = view({ commandAllowlist: undefined, tool: "Write", sessionRules: "Write(src/**)" });
+    expect(result.html).toContain("Allow for this session · Write(src/**)");
+  });
+
   it("shows the complete command being remembered even when the provider summary was truncated", () => {
     const fullCommand = `git diff ${"path/to/another-file ".repeat(30)}-- final-file.txt`;
     const summary = fullCommand.slice(0, 200) + "…";

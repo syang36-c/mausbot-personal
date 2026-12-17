@@ -967,6 +967,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
               ? nativeMode === "auto" ? "active" : "inactive"
               : undefined;
           const questions = askQuestions(ask);
+          const sessionRules = controlsHost && ask.tool.startsWith("mcp__computer") ? undefined : ask.sessionRules;
           emit({
             ...base(threadId, eventTurnId),
             type: "request.opened",
@@ -974,11 +975,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
             requestType: ask.kind,
             tool: ask.tool,
             summary: askSummary(ask),
-            // The Bash command, for exact-command grants and for the safety floor.
             ...shellRequest(ask.kind === "permission" && ask.tool === "Bash" ? ask.input.command : undefined, commandCwd), ...(ask.kind === "permission" && readToolPaths(ask.tool, ask.input) ? { reads: readToolPaths(ask.tool, ask.input) } : {}),
             requiresExplicitApproval: ask.kind === "permission" && ask.tool === "Bash" && ask.input.dangerouslyDisableSandbox === true || undefined,
             nativeReview,
-            allowSession: ask.kind === "permission" && !(controlsHost && typeof ask.tool === "string" && ask.tool.startsWith("mcp__computer")) ? true : undefined,
+            allowSession: sessionRules ? true : undefined, sessionRules,
             approvalScope:
               typeof ask.tool === "string" && controlsHost && ask.tool.startsWith("mcp__computer")
                 ? "local-computer"
