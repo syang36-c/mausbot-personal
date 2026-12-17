@@ -2,9 +2,9 @@
 import type { IncomingMessage } from "node:http";
 import { z } from "zod";
 import type { LiveFishRelayCommand, LiveFishRelayEvent, LiveProvider, LiveSettings } from "../../shared/wire.ts";
-import { GEMINI_LIVE_VOICE_OPTIONS, liveHistoryLimitError, parseGeminiLiveModel } from "../../shared/live-call.ts";
-import { azureLiveDeployment, azureOpenAiRoot, customLiveApiBase, customLiveModel, LiveSessionError, MAX_SDP_BYTES } from "../live-call.ts";
-import { LIVE_STANDBY_IDLE_SECONDS_MAX, LIVE_STANDBY_IDLE_SECONDS_MIN } from "../live-config.ts";
+import { liveHistoryLimitError } from "../../shared/live-call.ts";
+import { LiveSessionError, MAX_SDP_BYTES } from "../live-call.ts";
+import { liveSettingsPatchSchema } from "../live-settings.ts";
 import { LiveCallBusyError, type LiveCallController } from "../live-call-controller.ts";
 import { LIVE_CODEX_REFUSAL } from "../live-access.ts";
 import { RELAY_POLL_MS } from "../live-fish.ts";
@@ -51,29 +51,6 @@ const relayBody = z.object({
   wait: z.boolean().optional(),
 }).strict();
 // Strict, so `key` is refused rather than ignored: the key is saved only through the credential store or PUT /api/config.
-const settingsBody = z.object({
-  provider: z.enum(["openai", "azure", "fish", "gemini", "elevenlabs", "custom", "codex"]).optional(),
-  // "" clears the field. Anything else must be an https Azure OpenAI host, since the key is sent there.
-  azureEndpoint: z.string().trim().max(300).refine((url) => url === "" || azureOpenAiRoot(url) !== null).optional(),
-  azureDeployment: z.string().trim().max(64).refine((name) => name === "" || azureLiveDeployment(name) === name).optional(),
-  // The same for a custom endpoint: https, or http only on this computer's loopback.
-  customEndpoint: z.string().trim().max(300).refine((url) => url === "" || customLiveApiBase(url) !== null).optional(),
-  customModel: z.string().trim().max(64).refine((name) => name === "" || customLiveModel(name) === name).optional(),
-  voice: z.string().trim().max(40).regex(/^[a-z]*$/).optional(),
-  // "" goes back to the default voice.
-  geminiVoice: z.string().trim().refine((name) => name === "" || GEMINI_LIVE_VOICE_OPTIONS.some((option) => option.id === name)).optional(),
-  // "" goes back to the default model.
-  geminiModel: z.string().trim().max(80).transform((name) => name.replace(/^models\//, "")).refine((name) => name === "" || parseGeminiLiveModel(name) !== undefined).optional(),
-  readTypedReplies: z.boolean().optional(),
-  freeTalk: z.boolean().optional(),
-  idleMinutes: z.number().int().min(1).max(60).optional(),
-  standby: z.boolean().optional(),
-  standbyIdleSeconds: z.number().int().min(LIVE_STANDBY_IDLE_SECONDS_MIN).max(LIVE_STANDBY_IDLE_SECONDS_MAX).optional(),
-  historyMessages: z.number().int().min(0).max(200).optional(),
-  historyMessageChars: z.number().int().min(100).max(12_000).optional(),
-  historyTotalChars: z.number().int().min(500).max(60_000).optional(),
-}).strict();
-
 const DEVICE_ID = /^[\w-]{1,128}$/;
 
 /** The companion sends its own id for the phone that authenticated, never one the phone chose. */
@@ -141,7 +118,7 @@ export function createLiveRoutes(deps: LiveRouteDeps): RouteHandler {
     }
 
     if (method === "PATCH" && path === "/api/live/settings") {
-      const parsed = settingsBody.safeParse(await bodyOf(req, readBody));
+      const parsed = liveSettingsPatchSchema.safeParse(await bodyOf(req, readBody));
       if (!parsed.success) {
         const field = parsed.error.issues[0]?.path[0];
         if (field === "azureEndpoint") return json(res, 400, { error: "The Azure endpoint must be the https address of an Azure OpenAI resource, like https://my-resource.openai.azure.com." });

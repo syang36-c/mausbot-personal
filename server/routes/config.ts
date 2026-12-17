@@ -1,3 +1,4 @@
+import { liveKeyPatchSchema } from "../live-settings.ts";
 import { liveSavePatch } from "../live-config.ts";
 import { DISPLAY_NAME_MAX } from "../host/person-names.ts";
 import { ABOUT_ME_MAX, normalizeAboutMe } from "../people-about.ts";
@@ -73,6 +74,7 @@ export type ConfigStatus = Record<string, unknown>;
 export interface ConfigRouteDeps {
   store: Pick<Store, "bots" | "patchBot" | "clearVoiceSelections">;
   cfg: AppConfig;
+  liveCodexRefusal(auth: RequestAuth): string | null;
   registry: Pick<ProviderRegistry, "get" | "forgetSnapshots">;
   sessions: Pick<SessionRegistry, "revalidateEmailSessions">;
   browserCleanup: Pick<BrowserCleanupCoordinator, "hasPendingProfile" | "prepare" | "abort" | "commit" | "ensure">;
@@ -171,6 +173,15 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
       }
       if (hostedModels && ["instances", "anthropic", "openai", "openrouter", "openaiCompat", "xai", "mistral", "minimax", "cerebras", "groq", "greenference", "modelgo", "meta", "opencodeGo"].some(key => Object.hasOwn(body, key))) return json(res, 403, { error: HOSTED_PROVIDER_SETTINGS_ERROR });
       const patch = parseConfigPatchForPerson(body);
+      if (patch.live) {
+        const live = liveKeyPatchSchema.safeParse(patch.live);
+        if (!live.success) return json(res, 400, { error: "Those Live settings are not valid." });
+        if (live.data.provider === "codex") {
+          const refusal = deps.liveCodexRefusal(auth);
+          if (refusal) return json(res, 403, { error: refusal });
+        }
+        patch.live = liveSavePatch(cfg.live, live.data);
+      }
       if (patch.features && !Object.keys(patch.features).length) delete patch.features;
       if (deps.cloudTeam && patch.browserEngine?.egress?.proxy !== undefined && !(auth.kind === "session" && auth.session.teamRole === "owner")) {
         return json(res, 403, { error: "Only the Team Cloud owner can configure the browser proxy." });
@@ -662,7 +673,6 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         // Every check on the rest of the patch has passed, so the profile goes first. A failure after it leaves the
         // profile saved and the settings beside it unsaved: a member's own two fields, never a setting of this server's.
         saveOwnProfile?.();
-        if (patch.live) patch.live = liveSavePatch(cfg.live, patch.live);
         // Before the provider commit, so a failed write never leaves a foreign voice id to speak.
         if (changingVoiceProvider) store.clearVoiceSelections();
         if (externalSecretStorage) {

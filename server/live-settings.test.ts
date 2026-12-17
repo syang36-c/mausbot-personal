@@ -25,10 +25,15 @@ describe("live settings", () => {
     expect(JSON.stringify(settings)).not.toContain("sk-test");
   });
 
+  it("preserves the next provider after Codex across a clean restart", () => {
+    const current = liveConfigSchema.parse({ provider: "codex" });
+    const stored = { ...current, ...liveSavePatch(current, { provider: "gemini" }) };
+    expect(liveCallEndpoint({ live: liveConfigWithEnv(stored, {}) })?.provider).toBe("gemini");
+  });
+
   it("uses Codex without forwarding the saved key and keeps the prior service readable", () => {
     const legacy = { provider: "azure" as const, azureEndpoint: "https://example.openai.azure.com", key: "synthetic-azure-key", keyFor: "azure:example.openai.azure.com" };
-    const stored = { ...legacy, useCodex: true };
-    expect(liveConfigSchema.omit({ useCodex: true }).parse(stored)).toEqual(legacy);
+    const stored = liveConfigSchema.parse({ ...legacy, provider: "codex" });
     expect(liveCallKey({ live: stored })).toBeNull();
     expect(liveSettingsFor({ live: stored })).toMatchObject({ provider: "codex", configured: true });
     expect(liveSettingsFor({ live: stored })).not.toHaveProperty("keySource");

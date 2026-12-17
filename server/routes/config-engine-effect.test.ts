@@ -70,6 +70,7 @@ describe("saving config and the engines' status", () => {
     const deps = {
       store: { bots: [{ id: "uses-default" }, { id: "pinned", vpsAlias: "alpha-vps" }], patchBot: () => null, clearVoiceSelections: () => {} },
       cfg: {},
+      liveCodexRefusal: () => "Codex is unavailable",
       registry: { get: () => undefined, forgetSnapshots: () => { forgotten += 1; } },
       sessions: { revalidateEmailSessions: () => {} },
       browserCleanup: { hasPendingProfile: () => false, prepare: () => { throw new Error("no profile is removed here"); }, abort: () => {}, commit: () => { throw new Error("no profile is removed here"); }, ensure: async () => true },
@@ -124,6 +125,10 @@ describe("saving config and the engines' status", () => {
     };
     return { save, localDeadlines, vpsDeadlines, switchedBots, forgotten: () => forgotten, broadcasts: () => broadcasts, cfg: deps.cfg };
   }
+
+  it("checks Codex availability before changing the live provider", async () => {
+    expect(await routes().save({ live: { provider: "codex" } })).toEqual([403]);
+  });
 
   it("leaves usage caps to their dedicated endpoint", async () => {
     const { save } = routes();

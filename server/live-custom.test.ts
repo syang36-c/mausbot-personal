@@ -17,7 +17,7 @@ import {
   liveErrorMessage,
   liveSessionsUrl,
 } from "./live-call.ts";
-import { LIVE_KEY_NEEDS_CUSTOM_ENDPOINT, liveConfigWithEnv, liveKeyTarget, liveSavePatch, liveSettingEnv, usableLiveKey } from "./live-config.ts";
+import { LIVE_KEY_NEEDS_CUSTOM_ENDPOINT, liveConfigWithEnv, liveKeyTarget, liveSavePatch, usableLiveKey } from "./live-config.ts";
 import { liveCallEndpoint, liveCallKey, liveCallSettings, liveSettingsFor, liveSettingsForClient } from "./live-settings.ts";
 
 const OFFER = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n";
@@ -160,7 +160,7 @@ describe("a custom endpoint from the environment", () => {
     const env = { OMB_LIVE_PROVIDER: "custom", OMB_CUSTOM_LIVE_ENDPOINT: ` ${GATEWAY} `, OMB_CUSTOM_LIVE_MODEL: "m", OMB_OPENAI_LIVE_KEY: "gw" };
     expect(liveConfigWithEnv(undefined, env)).toEqual({ provider: "custom", customEndpoint: GATEWAY, customModel: "m", key: "gw", keyFor });
     expect(liveConfigWithEnv({ keyFor: "nowhere" }, env).keyFor).toBe("nowhere");
-    expect(liveSettingEnv(custom)).toEqual(expect.arrayContaining([[GATEWAY, "OMB_CUSTOM_LIVE_ENDPOINT"], ["gpt-live-1", "OMB_CUSTOM_LIVE_MODEL"]]));
+
   });
 });
 
