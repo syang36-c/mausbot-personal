@@ -99,3 +99,7 @@ export function cleanSuggestions(raw: string | null | undefined, count: number):
   }
   return [...kept.values()];
 }
+
+export function suggestedRepliesEnabled(config: { features?: { suggestedReplies?: boolean } } | null | undefined): boolean {
+  return config?.features?.suggestedReplies === true;
+}

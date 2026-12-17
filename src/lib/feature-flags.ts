@@ -111,11 +111,7 @@ export function promotionsEnabled(config: FeatureFlagConfig | null | undefined):
   return config?.features?.promotions !== false;
 }
 
-/** A faded next-line suggestion in an empty composer after a bot replies. The server reports it on unless switched off; a
- * server that doesn't report it has no suggestions to give. */
-export function suggestedRepliesEnabled(config: FeatureFlagConfig | null | undefined): boolean {
-  return config?.features?.suggestedReplies === true;
-}
+export { suggestedRepliesEnabled } from "../../shared/suggested-reply";
 
 export function threadTabsEnabled(config: FeatureFlagConfig | null | undefined): boolean {
   return config?.features?.threadTabs === true;
