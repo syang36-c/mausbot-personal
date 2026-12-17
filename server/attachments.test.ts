@@ -314,7 +314,7 @@ describe("aggregate attachment storage", () => {
     expect(readdirSync(ATTACHMENTS_DIR).every((name) => !name.endsWith(".partial"))).toBe(true);
   });
 
-  it("cleans only stale upload partials, never committed or active-looking files", () => {
+  it("cleans only stale upload partials, never committed or active-looking files", async () => {
     saveImage(Buffer.from("kept"), "image/png", UPLOAD_A);
     const stale = `${ATTACHMENTS_DIR}/.openmaus-upload-${UPLOAD_A}-${UPLOAD_B}.partial`;
     const fresh = `${ATTACHMENTS_DIR}/.openmaus-upload-${UPLOAD_B}-${UPLOAD_A}.partial`;
@@ -326,14 +326,24 @@ describe("aggregate attachment storage", () => {
     const old = new Date(now - ATTACHMENT_PARTIAL_MAX_AGE_MS - 1_000);
     utimesSync(stale, old, old);
 
-    expect(cleanupStaleAttachmentPartials(now)).toBe(1);
+    expect(await cleanupStaleAttachmentPartials(now)).toBe(1);
     expect(existsSync(stale)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
     expect(existsSync(unrelated)).toBe(true);
     expect(existsSync(`${ATTACHMENTS_DIR}/${UPLOAD_A}.png`)).toBe(true);
   });
 
-  it("counts fresh crash leftovers against quota, then reclaims them once a cleanup sweep runs", () => {
+  it("sweeps the uploads without holding up the server, and counts what it found", async () => {
+    mkdirSync(ATTACHMENTS_DIR, { recursive: true });
+    for (let i = 0; i < 300; i++) writeFileSync(`${ATTACHMENTS_DIR}/upload-${i}.png`, "x");
+    let ranMeanwhile = false;
+    setImmediate(() => { ranMeanwhile = true; });
+    expect(await cleanupStaleAttachmentPartials()).toBe(0);
+    expect(ranMeanwhile).toBe(true);
+    expect(attachmentStorageUsage().usedBytes).toBe(300);
+  });
+
+  it("counts fresh crash leftovers against quota, then reclaims them once a cleanup sweep runs", async () => {
     const existing = saveImage(Buffer.from("x"), "image/png");
     truncateSync(existing.path, ATTACHMENTS_MAX_BYTES - 2);
     __resetAttachmentAccountingForTests();
@@ -343,7 +353,7 @@ describe("aggregate attachment storage", () => {
     expect(() => saveImage(Buffer.from("y"), "image/png")).toThrow(/storage is full/);
     const old = new Date(Date.now() - ATTACHMENT_PARTIAL_MAX_AGE_MS - 1_000);
     utimesSync(orphan, old, old);
-    expect(cleanupStaleAttachmentPartials()).toBe(1);
+    expect(await cleanupStaleAttachmentPartials()).toBe(1);
     expect(() => saveImage(Buffer.from("y"), "image/png")).not.toThrow();
     expect(existsSync(orphan)).toBe(false);
   });

@@ -10,7 +10,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { link, open, readFile, stat, unlink } from "node:fs/promises";
+import { link, open, readdir, readFile, stat, unlink } from "node:fs/promises";
 import type { ReadStream } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { FILE_MAX_BYTES, PREVIEW_MAX_BYTES } from "../shared/upload-limits.ts";
@@ -182,11 +182,49 @@ function addCommittedBytes(delta: number, version = attachmentAccountingVersion)
   committedAttachmentBytes += delta;
 }
 
-export function cleanupStaleAttachmentPartials(now = Date.now()): number {
-  const { bytes, removed } = scanAttachmentUsageAndCleanup(now);
-  committedAttachmentBytes = bytes;
-  attachmentAccountingVersion += 1;
+const SWEEP_BATCH = 64;
+
+/** Removes crashed uploads' partials and counts the store, a batch of files at a time. A save, delete or rescan during
+ * the sweep changes the accounting version, and then the sweep's count is dropped for the next reservation to rescan. */
+export async function cleanupStaleAttachmentPartials(now = Date.now()): Promise<number> {
+  ensureAttachmentsDir();
+  invalidateAttachmentAccounting();
+  const version = attachmentAccountingVersion;
+  let bytes = 0;
+  let removed = 0;
+  const names = (await readdir(ATTACHMENTS_DIR, { withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => entry.name);
+  for (let i = 0; i < names.length; i += SWEEP_BATCH) {
+    await Promise.all(names.slice(i, i + SWEEP_BATCH).map(async (name) => {
+      const path = join(ATTACHMENTS_DIR, name);
+      if (PARTIAL_NAME.test(name) && activePartials.has(path)) return;
+      try {
+        const info = await stat(path);
+        if (PARTIAL_NAME.test(name) && now - info.mtimeMs >= ATTACHMENT_PARTIAL_MAX_AGE_MS) {
+          await unlink(path);
+          removed += 1;
+        } else {
+          bytes += info.size;
+        }
+      } catch {
+      }
+    }));
+  }
+  if (version === attachmentAccountingVersion) {
+    committedAttachmentBytes = bytes;
+    attachmentAccountingVersion += 1;
+  }
   return removed;
+}
+
+function unlinkCounted(path: string): void {
+  if (committedAttachmentBytes === null) {
+    unlinkSync(path);
+    attachmentAccountingVersion += 1;
+    return;
+  }
+  const size = statSync(path).size;
+  unlinkSync(path);
+  committedAttachmentBytes = Math.max(0, committedAttachmentBytes - size);
 }
 
 /** A removed upload also goes from every conversation's box uploads folder, where box-attachments.ts linked it, so no box
@@ -212,11 +250,7 @@ function dropBoxUploadCopies(names: readonly string[], dataDir = DATA_DIR): void
 /** True when the upload is gone (removed now or already); an upload still on disk (a busy file on Windows) stays. */
 function unlinkAttachment(path: string): boolean {
   try {
-    const size = committedAttachmentBytes !== null ? statSync(path).size : 0;
-    unlinkSync(path);
-    if (committedAttachmentBytes !== null) {
-      committedAttachmentBytes = Math.max(0, committedAttachmentBytes - size);
-    }
+    unlinkCounted(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
   }
@@ -307,11 +341,7 @@ function cleanupAttachmentPartialsForUpload(uploadId: string): void {
     const path = join(ATTACHMENTS_DIR, entry.name);
     if (activePartials.has(path)) continue;
     try {
-      const size = committedAttachmentBytes !== null ? statSync(path).size : 0;
-      unlinkSync(path);
-      if (committedAttachmentBytes !== null) {
-        committedAttachmentBytes = Math.max(0, committedAttachmentBytes - size);
-      }
+      unlinkCounted(path);
     } catch {
     }
   }

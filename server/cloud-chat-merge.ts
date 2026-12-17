@@ -265,7 +265,7 @@ function applyFrom(store: ChatStore, dataDir: string, plan: ChatMergePlan, sourc
     if (carry) for (const name of attachmentNames(message, sourceDataDir)) copied = carry(name) || copied;
     if (sourceDataDir !== destination) paths.message(message);
   }
-  if (copied) cleanupStaleAttachmentPartials();
+  if (copied) void cleanupStaleAttachmentPartials();
   applyChatMerge(store, plan);
 }
 
