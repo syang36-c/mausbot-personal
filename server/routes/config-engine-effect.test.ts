@@ -286,6 +286,21 @@ describe("saving config and the engines' status", () => {
     expect(fixture.cfg.decider).toEqual(original);
   });
 
+  it.each([["tts", "baseUrl"], ["decider", "baseUrl"], ["decider", "openrouterBaseUrl"], ["decider", "workersAiBaseUrl"]] as const)(
+    "removes the first %s.%s override on Undo", async (section, field) => {
+      const fixture = routes();
+      const entry = setting(section === "tts" ? "voice.baseUrl" : "ai.routing", fixture);
+      const url = "https://example.test/v1";
+      const change = section === "tts" ? url : { [field]: url };
+      const before = entry.current(change);
+      await entry.write(change);
+      expect(fixture.cfg[section]).toHaveProperty(field, url);
+      await entry.write(before);
+      expect(fixture.cfg[section]).not.toHaveProperty(field);
+      expect(loadConfig()[section]).not.toHaveProperty(field);
+    },
+  );
+
   it("restores an off provider after undoing decision activation", async () => {
     const fixture = routes();
     await fixture.save({ decider: { provider: "off" } });

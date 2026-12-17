@@ -78,6 +78,7 @@ export const deciderPatchSchema = deciderConfigSchema.extend({
   openrouterModel: reset(choice.openrouterModel), openrouterApi: reset(choice.openrouterApi),
   customModel: reset(choice.customModel), customApi: reset(choice.customApi),
   workersAiAccountId: reset(choice.workersAiAccountId),
+  baseUrl: reset(choice.baseUrl), openrouterBaseUrl: reset(choice.openrouterBaseUrl), workersAiBaseUrl: reset(choice.workersAiBaseUrl),
   jobs: z.object({ roomRouting: reset(z.boolean().optional()), inboxTriage: reset(z.boolean().optional()), turnEffort: reset(z.boolean().optional()) }).optional(),
   timeouts: z.object({ roomRoutingMs: reset(optionalTimeout), turnEffortMs: reset(optionalTimeout) }).optional(),
 });

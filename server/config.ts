@@ -368,6 +368,7 @@ const resetText = optionalText.nullable().transform((value) => value ?? undefine
 const { xai, groq, meta, anthropic, openaiCompat } = appConfigSchema.shape;
 const appConfigPatchSchema = appConfigSchema.omit({ instances: true, mcpServers: true, cliStartup: true, customDomain: true, usageCaps: true })
   .extend({
+    tts: ttsConfigSchema.extend({ baseUrl: ttsConfigSchema.shape.baseUrl.nullable().transform((value) => value ?? undefined).optional() }).optional(),
     ...botDefaultsPatch, xai: xai.unwrap().extend({ url: resetText }).optional(), groq: groq.unwrap().extend({ url: resetText }).optional(), meta: meta.unwrap().extend({ url: resetText }).optional(),
     anthropic: anthropic.unwrap().extend({ url: resetText }).optional(), openaiCompat: openaiCompat.unwrap().extend({ url: resetText, model: resetText }).optional(),
     features: featureConfigSchema.omit({ phonePush: true }).extend({
