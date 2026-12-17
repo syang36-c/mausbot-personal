@@ -20,6 +20,16 @@ import { display, withoutKeys, type RegistryDeps, type SettingEntry, type Where,
 const visible = (value: unknown): unknown => (value && typeof value === "object" && !Array.isArray(value)
   ? Object.fromEntries(Object.entries(value).filter(([field]) => !/key|token|secret|password/i.test(field)).map(([field, inner]) => [field, field === "connectorTools" ? inner : visible(inner)]))
   : value);
+function previousFields(current: Record<string, unknown>, change?: object): unknown {
+  if (!change) return visible(current);
+  return Object.fromEntries(Object.entries(change).map(([field, value]) => {
+    const before = current[field];
+    return [field, field === "jobs" || field === "timeouts"
+      ? previousFields((before ?? {}) as Record<string, unknown>, value)
+      : before ?? null];
+  }));
+}
+
 const fields = (value: object) => Object.entries(value).map(([field, inner]) => `${field} ${display(inner) || "cleared"}`).join(", ");
 const quoted = (text: string) => `"${text.length > 160 ? `${text.slice(0, 160)}…` : text}"`;
 const nonEmpty = <T extends z.ZodType<object>>(schema: T) => schema.refine((value) => Object.keys(value).length > 0, "name at least one field");
@@ -63,12 +73,7 @@ export function configEntries(deps: Pick<RegistryDeps, "cfg" | "saveConfig" | "b
       // Security: a custom endpoint's address is where its key goes, so only the person sets it.
       value: nonEmpty(withoutKeys(deciderConfigSchema.omit({ key: true, openrouterKey: true, workersAiToken: true, customKey: true, customBaseUrl: true }).strict())),
       allowed: `{"enabled"?,"provider"?:"jev"|"openrouter"|"custom"|"off","openrouterModel"?,"openrouterApi"?:"chat"|"decisions","customModel"?,"customApi"?:"systemone"|"decisions"|"chat","jobs"?:{"roomRouting"?,"inboxTriage"?},"timeouts"?:{"roomRoutingMs"?,"turnEffortMs"?},"workersAiAccountId"?, addresses?}. Each timeout is a whole number from ${MIN_DECIDER_TIMEOUT_MS} to ${MAX_DECIDER_TIMEOUT_MS} milliseconds.`,
-      current: (change) => {
-        const decider = cfg().decider ?? {};
-        if (!change?.timeouts) return decider;
-        const restore = { timeouts: decider.timeouts ?? {}, replaceTimeouts: true };
-        return Object.keys(change).length === 1 ? restore : { ...decider, ...restore };
-      },
+      current: (change) => previousFields({ ...cfg().decider }, change),
       patch: (decider) => ({ decider }),
       says: (decider) => `Decision and extraction: ${fields(decider)}. Decisions send conversation text to the chosen provider, off this computer`,
     }),
@@ -77,7 +82,7 @@ export function configEntries(deps: Pick<RegistryDeps, "cfg" | "saveConfig" | "b
       synonyms: ["images", "image generation", "picture", "generate"],
       value: nonEmpty(withoutKeys(z.object({ primary: imageSlot.optional(), fallback: imageSlot.nullable().optional(), maxPerTurn: z.number().int().min(1).max(10).optional(), complexity: z.enum(IMAGE_COMPLEXITIES).optional(), customUrl: z.string().trim().max(2048).optional() }).strict())),
       allowed: `{"primary"?:{"provider","model"?},"fallback"?:{...}|null,"maxPerTurn"?:1-10,"complexity"?:"low"|"medium"|"high" (GPT-Image-2.6 models only),"customUrl"?} with provider one of ${IMAGE_PROVIDERS.join(", ")}`,
-      current: () => cfg().imageGen ?? {}, patch: (imageGen) => ({ imageGen }),
+      current: (change) => previousFields({ ...cfg().imageGen }, change), patch: (imageGen) => ({ imageGen }),
       says: (imageGen) => `Image generation: ${fields(imageGen)}. Image prompts go to the chosen provider, off this computer`,
     }),
     section({

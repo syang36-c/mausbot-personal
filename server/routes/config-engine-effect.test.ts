@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createSettingsRegistry, type RegistryDeps } from "../app-settings/registry.ts";
@@ -126,6 +126,56 @@ describe("saving config and the engines' status", () => {
     return { save, localDeadlines, vpsDeadlines, switchedBots, forgotten: () => forgotten, broadcasts: () => broadcasts, cfg: deps.cfg };
   }
 
+  function setting(id: string, { cfg, save }: Pick<ReturnType<typeof routes>, "cfg" | "save">) {
+    const entry = createSettingsRegistry({
+      cfg: () => cfg,
+      saveConfig: async (patch) => {
+        expect(await save(JSON.parse(JSON.stringify(patch)))).toEqual([200]);
+        return null;
+      },
+    } as RegistryDeps).find((candidate) => candidate.id === id);
+    if (entry?.tier !== "safe") throw new Error(id);
+    return entry;
+  }
+
+  it("writes only the model and never a desktop credential", async () => {
+    const fixture = routes();
+    fixture.cfg.openaiCompat = { key: "synthetic-desktop-key" };
+    const entry = setting("providers.openaiCompat.model", fixture);
+    const before = entry.current("local");
+    await entry.write("local");
+    expect(JSON.parse(readFileSync(DATA_DIR + "/config.json", "utf8")).openaiCompat).toEqual({ model: "local" });
+    await entry.write(before);
+    expect(loadConfig().openaiCompat?.model).toBeUndefined();
+  });
+
+  it("undoes only the image limit after removing a desktop key", async () => {
+    const fixture = routes();
+    fixture.cfg.imageGen = { key: "synthetic-desktop-key", complexity: "high" };
+    const entry = setting("ai.images", fixture);
+    const change = { maxPerTurn: 8 };
+    const before = entry.current(change);
+    await entry.write(change);
+    delete fixture.cfg.imageGen?.key;
+    await entry.write(before);
+    expect(before).toEqual({ maxPerTurn: null });
+    expect(loadConfig().imageGen).not.toHaveProperty("key");
+    expect(fixture.cfg.imageGen).toEqual({ complexity: "high" });
+  });
+
+  it("undoes routing fields without restoring credentials or unrelated decisions", async () => {
+    const fixture = routes();
+    fixture.cfg.decider = { customKey: "synthetic-desktop-key", jobs: { roomRouting: true } };
+    const entry = setting("ai.routing", fixture);
+    const change = { customModel: "m", jobs: { turnEffort: true } };
+    const before = entry.current(change);
+    expect(before).toEqual({ customModel: null, jobs: { turnEffort: null } });
+    await entry.write(change);
+    await fixture.save({ decider: { jobs: { roomRouting: false } } });
+    await entry.write(before);
+    expect(loadConfig().decider).toEqual({ jobs: { roomRouting: false } });
+  });
+
   it("keeps unrelated file edits pending when saving a language or a neighboring flag", async () => {
     const { cfg, save } = routes();
     cfg.features = { browser: true };
@@ -185,14 +235,7 @@ describe("saving config and the engines' status", () => {
     const { cfg, save } = routes();
     const roomTimeout = { roomRoutingMs: 2_500 };
     expect(await save({ decider: { timeouts: roomTimeout } })).toEqual([200]);
-    const entry = createSettingsRegistry({
-      cfg: () => cfg,
-      saveConfig: async (patch) => {
-        expect(await save(JSON.parse(JSON.stringify(patch)))).toEqual([200]);
-        return null;
-      },
-    } as RegistryDeps).find((setting) => setting.id === "ai.routing");
-    if (entry?.tier !== "safe") throw new Error("ai.routing is not writable");
+    const entry = setting("ai.routing", { cfg, save });
 
     const change = entry.value.parse({ timeouts: { turnEffortMs: 1_000 } });
     const before = entry.current(change);

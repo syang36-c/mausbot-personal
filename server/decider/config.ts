@@ -71,7 +71,16 @@ export const deciderConfigSchema = z.object({
   timeouts: z.object({ roomRoutingMs: optionalTimeout, turnEffortMs: optionalTimeout }).optional(),
 });
 
-export const deciderPatchSchema = deciderConfigSchema.extend({ replaceTimeouts: z.boolean().optional() });
+const reset = <T extends z.ZodType>(field: T) => field.nullable().transform((value) => value ?? undefined);
+const choice = deciderConfigSchema.shape;
+export const deciderPatchSchema = deciderConfigSchema.extend({
+  enabled: reset(choice.enabled), provider: reset(choice.provider),
+  openrouterModel: reset(choice.openrouterModel), openrouterApi: reset(choice.openrouterApi),
+  customModel: reset(choice.customModel), customApi: reset(choice.customApi),
+  workersAiAccountId: reset(choice.workersAiAccountId),
+  jobs: z.object({ roomRouting: reset(z.boolean().optional()), inboxTriage: reset(z.boolean().optional()), turnEffort: reset(z.boolean().optional()) }).optional(),
+  timeouts: z.object({ roomRoutingMs: reset(optionalTimeout), turnEffortMs: reset(optionalTimeout) }).optional(),
+});
 
 /** The decision model; see `deciderConfigSchema`. */
 export interface DeciderConfig {

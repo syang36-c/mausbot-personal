@@ -152,7 +152,7 @@ export function deciderSavePatch(
   current: DeciderConfig | undefined,
   fallback: DeciderKeyFallback = {},
 ): { ok: true; patch: Partial<DeciderConfig> } | ({ ok: false } & UserError) {
-  const { replaceTimeouts, ...next } = patch;
+  const next = { ...patch };
   for (const field of [...KEY_FIELDS, "workersAiAccountId"] as const) if (typeof patch[field] === "string") next[field] = patch[field].trim();
   const saving = KEY_FIELDS.some((field) => Boolean(next[field]));
   const clearing = KEY_FIELDS.some((field) => next[field] === "");
@@ -162,7 +162,7 @@ export function deciderSavePatch(
     after("key") || after("openrouterKey") || (after("workersAiToken") && after("workersAiAccountId")) || (after("customKey") && after("customBaseUrl")),
   );
   const fallbackHere = fallback.included === true || fallback.shared === true;
-  if (patch.timeouts && !replaceTimeouts) next.timeouts = { ...current?.timeouts, ...patch.timeouts };
+  if (patch.timeouts) next.timeouts = { ...current?.timeouts, ...patch.timeouts };
   if (patch.openrouterModel !== undefined && patch.openrouterApi === undefined) next.openrouterApi = "chat";
   if (next.workersAiToken && !after("workersAiAccountId")) return { ok: false, ...userError("serverError.decider.accountRequired") };
   if (next.customKey && !customEndpoint(after("customBaseUrl"), CUSTOM_DEFAULT_API)) return { ok: false, ...userError("serverError.decider.baseUrlRequired") };

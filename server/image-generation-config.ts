@@ -30,6 +30,9 @@ export const imageGenConfigSchema = z.object({
 /** A patch from an older client names one `provider`; it becomes the base, so only `primary` decides it. */
 /** `primary: null` (with `provider: null`) clears the person's base: Settings show Automatic again. */
 export const imageGenPatchSchema = imageGenConfigSchema.extend({
+  maxPerTurn: imageGenConfigSchema.shape.maxPerTurn.nullable(),
+  complexity: imageGenConfigSchema.shape.complexity.nullable(),
+  customUrl: imageGenConfigSchema.shape.customUrl.nullable(),
   primary: savedImageSlotSchema.nullable().optional(), fallback: savedImageSlotSchema.nullable().optional(), customModel: savedModelIdSchema.optional(),
   provider: imageGenConfigSchema.shape.provider.unwrap().nullable().optional(),
 })

@@ -382,8 +382,13 @@ const storedAppConfigSchema = appConfigSchema.extend(helperStoredShape).extend({
       .optional(),
   }).optional(),
 });
+const resetText = optionalText.nullable().transform((value) => value ?? undefined);
+const { xai, groq, meta, anthropic, openaiCompat } = appConfigSchema.shape;
 const appConfigPatchSchema = appConfigSchema.omit({ instances: true, mcpServers: true, cliStartup: true, customDomain: true, usageCaps: true })
-  .extend({ features: featureConfigSchema.omit({ phonePush: true }).optional(), threads: threadsPatchSchema.optional(), newBots: newBotsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional(), decider: deciderPatchSchema.optional(), ...configSwitchesPatchShape }); export const CONFIG_PATCH_FIELDS = appConfigPatchSchema.shape;
+  .extend({
+    xai: xai.unwrap().extend({ url: resetText }).optional(), groq: groq.unwrap().extend({ url: resetText }).optional(), meta: meta.unwrap().extend({ url: resetText }).optional(),
+    anthropic: anthropic.unwrap().extend({ url: resetText }).optional(), openaiCompat: openaiCompat.unwrap().extend({ url: resetText, model: resetText }).optional(),
+    features: featureConfigSchema.omit({ phonePush: true }).optional(), threads: threadsPatchSchema.optional(), newBots: newBotsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional(), decider: deciderPatchSchema.optional(), ...configSwitchesPatchShape }); export const CONFIG_PATCH_FIELDS = appConfigPatchSchema.shape;
 const jsonObjectSchema = z.record(z.string(), z.json());
 
 export interface AppConfig extends HelperConfig, Pick<z.output<typeof appConfigSchema>, "rooms" | "mcp" | "threadTitles" | "memory" | "kb" | "features" | "onboarding" | "teammateSkills" | "maxTurnToolCalls"> {
@@ -763,14 +768,12 @@ export function syncCredentialEnv(patch: Partial<Omit<AppConfig, "threads" | "ne
     if (value) process.env[name] = value;
     else delete process.env[name];
   }
-  const settings: Array<[value: string | undefined, name: string]> = [
-    [patch.openaiCompat?.url, "OPENAI_COMPAT_URL"],
-    [patch.anthropic?.url, "OMB_ANTHROPIC_API_URL"],
-    [patch.openaiCompat?.model, "OPENAI_COMPAT_MODEL"],
-    [patch.openaiCompat?.provider, "OPENAI_COMPAT_PROVIDER"],
-  ];
-  for (const [value, name] of settings) {
-    if (value === undefined) continue;
+  for (const [section, field, name] of [
+    [patch.openaiCompat, "url", "OPENAI_COMPAT_URL"], [patch.anthropic, "url", "OMB_ANTHROPIC_API_URL"],
+    [patch.openaiCompat, "model", "OPENAI_COMPAT_MODEL"], [patch.openaiCompat, "provider", "OPENAI_COMPAT_PROVIDER"],
+  ] as const) {
+    if (!section || !Object.hasOwn(section, field)) continue;
+    const value = (section as Record<string, string>)[field];
     if (value) process.env[name] = value;
     else delete process.env[name];
   }

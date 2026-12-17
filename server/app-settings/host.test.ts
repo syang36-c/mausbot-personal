@@ -620,7 +620,7 @@ describe("a provider address whose key is saved", () => {
     const cleared = await fx.set("providers.anthropic.url", "");
 
     expect(cleared.status).toBe(200);
-    expect(fx.saved).toEqual([{ anthropic: { key: "sk-ant-saved", url: "" } }]);
+    expect(fx.saved).toEqual([{ anthropic: { url: "" } }]);
   });
 });
 
