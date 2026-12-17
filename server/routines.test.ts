@@ -2247,6 +2247,9 @@ describe("RoutineManager", () => {
     expect(h.manager.listRuns()[0]).toMatchObject({ status: "queued" });
 
     const nextMondayAtNine = new Date(2026, 7, 24, 9, 0, 0).getTime();
+    expect(h.manager.listRuns()[0]?.retryAt).toBe(nextMondayAtNine);
+    expect(h.manager.wakeHold()).toEqual({ hold: false });
+    expect(h.manager.hasActiveRuns()).toBe(false);
     h.setNow(nextMondayAtNine);
     await h.manager.tick();
     expect(h.started).toEqual([{

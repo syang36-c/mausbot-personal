@@ -89,7 +89,7 @@ function missedFields(count: number, firstAt: number, lastAt: number, why: DownW
 export function planOccurrence(routine: Pick<Routine, "schedule" | "nextRunAt">, now: number, cloud: boolean, heldUp = false): OccurrencePlan {
   const first = routine.nextRunAt!, why: DownWhy = heldUp ? "routines.server.part.heldUp" : cloud ? "routines.server.part.cloudDown" : "routines.server.part.computerOff";
   const late = now - first > CATCH_UP_LATE_MS;
-  const { latest, count } = late ? passedOccurrences(routine.schedule, first, now) : { latest: first, count: 1 };
+  const { latest, count } = late || (routine.schedule.type === "cron" && now - first >= 60_000) ? passedOccurrences(routine.schedule, first, now) : { latest: first, count: 1 };
   if (now - latest > CATCH_UP_MS && routine.schedule.type !== "limit_reset") {
     return { scheduledFor: first, first, through: latest, count, late: false, fields: missedFields(count, first, latest, why, now, true) };
   }

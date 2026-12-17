@@ -1073,9 +1073,10 @@ export class RoutineManager {
           const mayDispatch = intervalAllowsOccurrence(definition.schedule, now) &&
             (!requiresCurrentDayOccurrence || (latest !== null && isSameLocalDay(latest, now)));
           if (!mayDispatch) {
-            if (waitsToWakeAgain(run)) this.failRun(run, wakeGiveUp(run, definition)); else if (nextOccurrence(definition.schedule, now) === null) {
-              this.failRun(run, "The routine ended before this scheduled run could start", "missed");
-            }
+            const next = nextOccurrence(definition.schedule, now);
+            if (waitsToWakeAgain(run)) this.failRun(run, wakeGiveUp(run, definition));
+            else if (next === null) this.failRun(run, "The routine ended before this scheduled run could start", "missed");
+            else { run.retryAt = next; this.save(); this.emitRun(run); }
             continue;
           }
         }
