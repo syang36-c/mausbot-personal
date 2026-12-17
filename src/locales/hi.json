@@ -4855,5 +4855,6 @@
   "task.archiveAria": "{title} को संग्रहित करें",
   "settings.chatTextSize.title": "चैट के टेक्स्ट का आकार",
   "settings.chatTextSize.aria": "चैट के टेक्स्ट का आकार",
-  "task.archived": "संग्रहित"
+  "task.archived": "संग्रहित",
+  "engineSetup.cliUpdate.showCommand": "कमांड दिखाएँ"
 }

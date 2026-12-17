@@ -7224,5 +7224,6 @@
   "team.moveFrom": "Chuyển từ {name}",
   "team.manageIntroNoDepartment": "Lưu để áp dụng thay đổi thành viên.",
   "sidebar.newThreadIn": "Chủ đề mới trong {name}",
-  "model.effort.follow": "Theo mô hình"
+  "model.effort.follow": "Theo mô hình",
+  "engineSetup.cliUpdate.showCommand": "Hiện lệnh"
 }

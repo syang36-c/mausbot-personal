@@ -23,6 +23,8 @@ export interface CliUpdateRow {
   version?: string;
   /** `failed`: one line of what went wrong, in English. */
   reason?: string;
+  /** `failed`: the package manager's own command for this copy, shown beside Update to run instead. */
+  fallback?: string;
 }
 
 export interface CliUpdatesAnswer {

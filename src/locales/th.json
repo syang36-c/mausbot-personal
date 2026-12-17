@@ -13049,5 +13049,6 @@
   "team.moveFrom": "ย้ายจาก {name}",
   "team.manageIntroNoDepartment": "บันทึกเพื่อใช้การเปลี่ยนแปลงสมาชิก",
   "alwaysOn.preventingSleep": "กำลังป้องกันการพักเครื่อง",
-  "model.effort.follow": "ตามโมเดล"
+  "model.effort.follow": "ตามโมเดล",
+  "engineSetup.cliUpdate.showCommand": "แสดงคำสั่ง"
 }

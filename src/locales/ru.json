@@ -8278,5 +8278,6 @@
   "botPanel.tab.activity": "Обзор",
   "alwaysOn.awake.battery": "При работе от батареи домашний сервер не блокирует сон.",
   "alwaysOn.preventingSleep": "Сейчас препятствуют засыпанию",
-  "model.effort.follow": "Как у модели"
+  "model.effort.follow": "Как у модели",
+  "engineSetup.cliUpdate.showCommand": "Показать команду"
 }

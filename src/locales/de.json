@@ -1599,6 +1599,7 @@
   "engineSetup.cliUpdate.manual": "Führe dies aus, um {name} zu aktualisieren:",
   "engineSetup.cliUpdate.waitingShort": "Wartet…",
   "engineSetup.cliUpdate.waitingFor": "Wartet, bis {bot} fertig ist…",
+  "engineSetup.cliUpdate.showCommand": "Befehl anzeigen",
   "settings.experimental.title": "Frühe Funktionen",
   "settings.experimental.error": "Die Einstellung für die experimentelle Funktion konnte nicht gespeichert werden.",
   "settings.experimental.browser": "Eingebauter Browser",

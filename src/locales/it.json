@@ -13682,5 +13682,6 @@
   "automations.sendRoom": "Invia ora a «{room}»",
   "team.moveFrom": "Sposta da {name}",
   "alwaysOn.preventingSleep": "Impediscono la sospensione ora",
-  "model.effort.follow": "Segui il modello"
+  "model.effort.follow": "Segui il modello",
+  "engineSetup.cliUpdate.showCommand": "Mostra il comando"
 }

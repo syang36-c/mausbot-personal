@@ -5272,5 +5272,6 @@
   "team.manageIntroNoDepartment": "Збережіть зміни складу відділу.",
   "sidebar.newThreadIn": "Нова тема в «{name}»",
   "room.responder.autoOff": "Зараз відповідає {name}",
-  "model.effort.follow": "Як у моделі"
+  "model.effort.follow": "Як у моделі",
+  "engineSetup.cliUpdate.showCommand": "Показати команду"
 }

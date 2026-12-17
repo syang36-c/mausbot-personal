@@ -128,6 +128,21 @@ it("keeps Update on a failed update, with its short reason and no command, so pr
   expect(calls).toContainEqual({ path: "/api/updates/clis/claudeAgent-abc", method: "POST" });
 });
 
+it("keeps Update on a failed update and puts the package manager's command behind Show command", async () => {
+  await mount();
+  await act(async () => { host.querySelector<HTMLButtonElement>("[data-cli-update] button")!.click(); });
+  answer = [{ ...row, state: "failed", reason: "npm ERR! permission denied", fallback: "npm install -g @anthropic-ai/claude-code@latest" }];
+  await tick(CLI_UPDATE_POLL_MS);
+  expect(line()?.dataset.state).toBe("failed");
+  const shown = line()?.querySelector("details");
+  expect(shown?.open).toBe(false);
+  expect(shown?.querySelector("summary")?.textContent).toBe("Show command");
+  expect(shown?.querySelector("code")?.textContent).toBe("npm install -g @anthropic-ai/claude-code@latest");
+  calls.length = 0;
+  await act(async () => { line()!.querySelector<HTMLButtonElement>(":scope > div > button")!.click(); });
+  expect(calls).toContainEqual({ path: "/api/updates/clis/claudeAgent-abc", method: "POST" });
+});
+
 it("only shows the command for a copy it can't update itself", async () => {
   answer = [{ ...row, driverKind: "geminiAgent", name: "Gemini CLI", manual: true, command: "bun add -g @google/gemini-cli@latest" }];
   await mount();

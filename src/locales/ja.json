@@ -13501,5 +13501,6 @@
   "automations.sendRoom": "「{room}」に今すぐ送信",
   "team.moveFrom": "{name}から移動",
   "alwaysOn.preventingSleep": "スリープを防止中",
-  "model.effort.follow": "モデルに従う"
+  "model.effort.follow": "モデルに従う",
+  "engineSetup.cliUpdate.showCommand": "コマンドを表示"
 }

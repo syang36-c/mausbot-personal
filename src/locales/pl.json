@@ -8226,5 +8226,6 @@
   "botPanel.tab.activity": "Przegląd",
   "alwaysOn.awake.battery": "Na baterii funkcja zawsze dostępnego domu nie blokuje uśpienia.",
   "alwaysOn.preventingSleep": "Obecnie blokują uśpienie",
-  "model.effort.follow": "Zgodnie z modelem"
+  "model.effort.follow": "Zgodnie z modelem",
+  "engineSetup.cliUpdate.showCommand": "Pokaż polecenie"
 }

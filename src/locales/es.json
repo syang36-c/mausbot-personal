@@ -7556,5 +7556,6 @@
   "activity.panel.aria": "Historial de herramientas y aprobaciones de {name}",
   "alwaysOn.awake.battery": "Con batería, el hogar siempre activo no impide la suspensión.",
   "alwaysOn.preventingSleep": "Impiden la suspensión ahora",
-  "model.effort.follow": "Según el modelo"
+  "model.effort.follow": "Según el modelo",
+  "engineSetup.cliUpdate.showCommand": "Mostrar el comando"
 }

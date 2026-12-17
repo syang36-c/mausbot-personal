@@ -13740,5 +13740,6 @@
   "botPanel.folder.title": "新对话的工作文件夹",
   "model.effort.follow": "跟随模型",
   "decider.jobs.turnEffortWait": "选择「跟随模型」时，助手会为每条消息选择思考强度。它使用你自己的密钥，可能延迟回复。Claude 切换强度时会重启会话。",
-  "engineSetup.cliUpdate.didntUpdate": "未能更新 {name}。"
+  "engineSetup.cliUpdate.didntUpdate": "未能更新 {name}。",
+  "engineSetup.cliUpdate.showCommand": "显示命令"
 }
