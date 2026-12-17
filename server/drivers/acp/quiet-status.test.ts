@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { removeTempDir } from "../../testing/cleanup.ts";
 import {
-  classifyQuiet, describeQuiet, lastSeenPhrase, LogTail, parseOpenCodeLogLine, parseQwenLogLine, quietKey, sampleLinuxProc, sampleProcessTree, startedSince, treePids,
+  classifyQuiet, describeQuiet, lastSeenPhrase, LogTail, parseOpenCodeLogLine, parseQwenLogLine, quietKey, sampleLinuxProc, sampleProcessTree, samplesFromWindowsTable, startedSince, treePids,
   quietVerdict, waitingOutLimit, type ProcReader,
 } from "./quiet-status.ts";
 import { qwenDebugLogPath } from "./qwen.ts";
@@ -229,6 +229,33 @@ describe("process probe", () => {
       socket.destroy();
       server.close();
     }
+  });
+});
+
+describe("a Windows process table", () => {
+  const table = [
+    "P 4 0 100 -",
+    "P 100 4 5000 1000000",
+    "P 200 100 30 1000000",
+    "P 300 100 70 1090000",
+    "P 301 300 5 1095000",
+    "C 300",
+    "C 301",
+    "C 200",
+    "",
+  ].join("\r\n");
+
+  it("answers each tree from the one table: the whole tree, or what a call started since its own start", () => {
+    expect(samplesFromWindowsTable(table, [{ pid: 100 }, { pid: 100, since: 1_090_000 }, { pid: 100, since: 2_000_000 }, { pid: 999 }])).toEqual([
+      { cpuMs: 5105, connections: 3 },
+      { cpuMs: 75, connections: 2 },
+      { cpuMs: null, connections: null },
+      { cpuMs: null, connections: null },
+    ]);
+  });
+
+  it("reads an unreadable table as unknown, never as idle", () => {
+    expect(samplesFromWindowsTable(null, [{ pid: 100 }])).toEqual([{ cpuMs: null, connections: null }]);
   });
 });
 
