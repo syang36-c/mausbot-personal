@@ -70,7 +70,7 @@ let companion: CompanionState = {
   ...(params.get("code") === "1" ? { pairing: { code: "482913", token: "omb_pair_PreviewPreviewPreviewPreviewPreviewPreviewP", expiresAt: now + 10 * MIN } } : {}),
   ...(params.get("notice") === "1" ? { notices: ["wifi" as const] } : {}),
 };
-const alwaysOnHome = { available: true, on: homeParam === "on", platform: "darwin", openAtLogin: homeParam === "on", awake: homeParam === "on" ? "holding" as const : "off" as const, updates: "by-itself" as const };
+const alwaysOnHome = { on: homeParam === "on", platform: "darwin", awake: homeParam === "on" ? "holding" as const : "off" as const, updates: "by-itself" as const };
 const problem = ["not-installed", "no-cli", "signed-out", "needs-approval", "not-running", "needs-permission"].includes(tailscale) ? tailscale as CompanionState["tailscaleProblem"] : undefined;
 const reply = async (next?: Partial<CompanionState>) => { companion = { ...companion, ...next }; return companion; };
 const companionBridge = {
@@ -191,7 +191,7 @@ const ogb = {
     exportDiagnostics: async () => "/Users/ada/Desktop/MausBot diagnostics.txt",
     openLogsFolder: async () => ({ folder: "/Users/ada/Library/Logs/OpenMausBot", opened: true }),
     companionAccount: { state: async () => ({ available: true, status: "ready", email: "ada@example.com", ...(retired ? { tunnelRetired: true } : {}) }) },
-    ...(homeParam ? { alwaysOnHome: { state: async () => alwaysOnHome, set: async (on: boolean) => Object.assign(alwaysOnHome, { on, openAtLogin: on, awake: on ? "holding" : "off" }) } } : {}),
+    ...(homeParam ? { alwaysOnHome: { state: async () => alwaysOnHome, set: async (on: boolean) => Object.assign(alwaysOnHome, { on, awake: on ? "holding" : "off" }) } } : {}),
     environments: { state: async () => ({ localOrigin: "http://127.0.0.1:8799", remote: false, packaged: true, activeId: "local", environments: [...environments] }), status: async () => statuses,
       onStatus: (cb: () => void) => { statusListeners.add(cb); return () => { statusListeners.delete(cb); }; },
       switch: async () => {}, forget: async () => {}, retry: async () => {}, addFromLink: async () => {}, create: async () => ({ ok: true, state: null }), pickDir: async () => ({ ok: false }) },

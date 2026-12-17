@@ -1,5 +1,3 @@
-import path from "node:path";
-import { pathToFileURL } from "node:url";
 import nativeText from "./native-text.cjs";
 
 export function escapeHtml(value) {
@@ -13,35 +11,14 @@ const escapeText = (value) =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
 
-function around(template, name) {
-  const at = template.indexOf(`{${name}}`);
-  return at < 0 ? [template, ""] : [template.slice(0, at), template.slice(at + name.length + 2)];
-}
-
-/** The page the main window shows when the background server never came up, in `text`'s language. */
-/** `keepTrying`: this computer is an always-on home, so the app tries again by itself; the page says so in one line. */
-/** `restore`: the start was installing a restored backup and did not finish; said in place of the usual reason. */
-export function buildErrorPage({ allPortsOccupied, logDir, keepTrying = false, restore = null }, text = nativeText.englishText) {
-  const serverLogPath = path.join(logDir, "server.log");
-  const serverLogHref = pathToFileURL(serverLogPath).href;
-  const reason = restore ?? text.t(allPortsOccupied ? "native.dialog.serverFailed.portsTaken" : "native.dialog.serverFailed.slow");
-  const [before, after] = around(text.t("native.dialog.serverFailed.keepsHappening"), "log");
+export function buildErrorPage({ retry = true, restore = null }, text = nativeText.englishText) {
+  const reason = restore ?? (retry ? text.t("native.dialog.serverFailed.keepTrying") : "");
   return (
     "data:text/html;charset=utf-8," +
     encodeURIComponent(
-      `<body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#121212;color:#fcfcfc;font:15px -apple-system,system-ui"><div style="text-align:center;max-width:360px"><div style="font-size:40px">🐭</div><h2 style="font-weight:600;margin:12px 0 6px">${escapeText(text.t("native.dialog.serverFailed.title"))}</h2><p style="color:#fcfcfc99;line-height:1.5">${escapeHtml(reason)} ${escapeText(before)}<a target="_blank" rel="noopener" href="${serverLogHref}" style="color:#fcfcfc">${escapeHtml(serverLogPath)}</a>${escapeText(after)}</p>${keepTrying ? `<p style="color:#fcfcfc99;line-height:1.5">${escapeText(text.t("native.dialog.serverFailed.keepTrying"))}</p>` : ""}</div></body>`,
+      `<body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#121212;color:#fcfcfc;font:15px -apple-system,system-ui"><div style="text-align:center;max-width:360px"><div style="font-size:40px">🐭</div><h2 style="font-weight:600;margin:12px 0 6px">${escapeText(text.t("native.dialog.serverFailed.title"))}</h2><p style="color:#fcfcfc99;line-height:1.5">${escapeHtml(reason)}</p></div></body>`,
     )
   );
-}
-
-/**
- * The box shown when the packaged server did not start at launch, after the fallback to the default data folder: it
- * started and then stopped answering (`retried`), or it never started. Returns true when the app should quit.
- */
-export function showBootFailure(dialog, t, { retried, folder }) {
-  if (retried) dialog.showErrorBox(t("native.boot.unhealthy.title"), t("native.boot.unhealthy.body", { folder }));
-  else dialog.showErrorBox(t("native.boot.failed.title"), t("native.boot.failed.body", { folder }));
-  return !retried;
 }
 
 /** The page the live-desktop viewer shows when it cannot open, in `text`'s language. */

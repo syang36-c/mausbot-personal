@@ -1,11 +1,12 @@
 // The channels behind Update all on Settings → Devices (`guard`: this computer's own page only). The page names saved
 // servers by id only: each origin comes from this app's own saved list, and each target from that server's own answer.
 import { appUpdater } from "./updater.mjs";
+import localOrigin from "./local-origin.cjs";
 import { appPlan, createUpdateAll, enginesPlan, serverPlan, surveyEngines, surveyServer } from "./update-all-run.mjs";
 
 /** `servers()`: the saved servers Settings checks (`{ id, origin }`); `fetch`: the session that holds their sign-ins;
  * `send(channel, value)`: to this app's own window. */
-export function installUpdateAll({ ipcMain, guard, servers, fetch: fetchImpl, send, app = appUpdater() }) {
+export function installUpdateAll({ ipcMain, guard, servers, fetch: fetchImpl, send, remoteClient, app = appUpdater() }) {
   /** This app's own server, at 127.0.0.1: the only spelling this app's session adds its owner header to. */
   const ownOrigin = (event) => {
     try {
@@ -62,4 +63,11 @@ export function installUpdateAll({ ipcMain, guard, servers, fetch: fetchImpl, se
     if (plan.why === "up-to-date") return run.retry(id, { origin: entry.origin, current: true });
     return run.retry(id, { failure: { why: plan.why, ...(plan.command ? { command: plan.command } : {}) } });
   }));
+
+  return () => {
+    const state = app.state();
+    if (state?.status !== "downloaded") return;
+    if (state.installMode === "handoff" || remoteClient()) return app.install();
+    run.start({ servers: [], withApp: true, here: localOrigin.getLocalOrigin() });
+  };
 }

@@ -730,7 +730,7 @@ describe("Add a device, in the page", () => {
   });
 
   it("shows the HTTPS custom domain in HereSection and unblocks Add a computer on Desktop even when Tailscale is off", async () => {
-    alwaysOn = { available: true, on: false, platform: "darwin", openAtLogin: false, awake: "off", updates: "by-itself" };
+    alwaysOn = { on: false, platform: "darwin", awake: "off", updates: "by-itself" };
     install("signed-out");
     publicUrl = "https://bot.zhigroup.net";
     await render();
@@ -868,7 +868,7 @@ describe("the private network's next step", () => {
 
 describe("phones and how they reach this computer, on Devices", () => {
   it("splits Your devices and This computer into two calm tabs with a clear order in each", async () => {
-    alwaysOn = { available: true, on: false, platform: "darwin", openAtLogin: false, awake: "off", updates: "by-itself" };
+    alwaysOn = { on: false, platform: "darwin", awake: "off", updates: "by-itself" };
     install();
     await render();
     const deviceBlocks = [...document.querySelectorAll("section[data-settings-block]")].map((section) => section.getAttribute("data-settings-block"));
@@ -1075,7 +1075,7 @@ describe("Your other computers, on the private network row", () => {
 });
 
 describe("Always-on home, on Devices", () => {
-  const home = { available: true, platform: "darwin", openAtLogin: true, awake: "holding", updates: "by-itself" };
+  const home = { platform: "darwin", awake: "holding", updates: "by-itself" };
   it("adds an always-on computer with Add your own server's steps in the page", async () => {
     alwaysOn = { ...home, on: false };
     install();
@@ -1200,7 +1200,7 @@ describe("Settings sends every old phone address to its block on Devices", () =>
   ] as const)("search for %s lands on Devices at %s first", async (query, anchor) => {
     const [first] = searchSettings(query, ctx, (entry) => entry.id, (page) => page.id);
     expect(first?.entry).toMatchObject({ page: "devices", anchor });
-    alwaysOn = { available: true, on: false, platform: "darwin", openAtLogin: false, awake: "off", updates: "by-itself" };
+    alwaysOn = { on: false, platform: "darwin", awake: "off", updates: "by-itself" };
     install();
     await render({}, { anchor });
     expect($(`[data-settings-block=${anchor}]`)).not.toBeNull();

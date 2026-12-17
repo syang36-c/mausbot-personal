@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildErrorPage, showBootFailure } from "./error-pages.mjs";
+import { buildErrorPage } from "./error-pages.mjs";
 import { createRegistryRecovery } from "./registry-recovery.mjs";
 import { startCua, stopCua, registerCuaIpc, requestComputerUse, setCuaStateListener, grantLocalComputer } from "./cua.mjs";
 import { createAndroidDeviceController } from "./android-device.mjs";
@@ -36,7 +36,7 @@ import { chatLinkFrom, chatLinkFromCommandLine } from "./chat-link.mjs"; import 
 import { createOrganizationEntry, isOrganizationDeepLink, takeOrganizationDeepLink, organizationRestartIntent, withOrganizationRestartIntent, withoutOrganizationRestartIntent } from "./organization-entry.mjs";
 import { windowBackground, windowChromeOptions } from "./window-chrome.mjs";
 import { createAllWindowsClosedQuit } from "./window-all-closed.mjs";
-import { createStartupScreen } from "./startup-screen.mjs";
+import { createStartupScreen, watchWorkspaceRenderer } from "./startup-screen.mjs";
 import { createSystemTray } from "./system-tray.mjs";
 import { createLendingIndicator } from "./lending-indicator.mjs";
 import { createLendingDialogs } from "./lending-dialogs.mjs";
@@ -108,7 +108,7 @@ import { createDesktopIncludedX } from "./included-x.mjs"; import { createDeskto
 import { cloudPageSenderAllowed, cloudPlanDisk, cloudUnreachableText, createCloudPowerGate, cloudHomeSignedIn, isCloudHomeEntry, myCloudOrigin, rememberedCloudHome, savedCloudHomeOrigin, signInCloudSession, withCloudHome } from "./cloud-home.mjs";
 import { installCloudFiles } from "./cloud-sync-main.mjs";
 import { createCloudEntry } from "./cloud-entry.mjs"; import { installTeamJoin } from "./team-join-main.mjs";
-import { createLendingTarget } from "./lending-target.mjs"; import { createOpenAtLogin, HIDDEN_ARG, installOpenAtLogin } from "./open-at-login.mjs";
+import { createLendingTarget } from "./lending-target.mjs"; import { removeWindowsLoginItems } from "./open-at-login.mjs";
 import { cleanWorkspaceDir, createCleanWorkspace, profileDir, profilesDir } from "./clean-workspace.mjs"; import { createLocalProfiles, createProfileRegistry } from "./local-profiles.mjs"; import { createPlaceSwitch } from "./place-switch.mjs"; import { installOneHome } from "./one-home-main.mjs"; import { handSaved, installOwnHome } from "./own-home-main.mjs"; import { createNewBotThere, installNewBotThere } from "./new-bot-there.mjs"; import { reopenSavedServer, reopenSavedServerAtLaunch, serverOpens } from "./saved-server.mjs"; import { installTwoPlacesMain } from "./two-places-main.mjs";
 import { askForMicrophone, openPrivacySettings } from "./privacy-settings.mjs";
 import { createHomeWindow, installHomeWindowIpc, HOME_SCREEN_PATH } from "./home-window.mjs"; import { createLocalSignInRepair } from "./local-sign-in-repair.mjs";
@@ -157,6 +157,7 @@ let pendingChatLink = pendingOrganizationEntry ? null : chatLinkFromCommandLine(
 let organizationEntryReady = false;
 let mainWindow = null; installPlacePage({ window: () => mainWindow, BrowserWindow, webContents: electronWebContents, createView: pageViewWanted(app.commandLine) ? (options) => new WebContentsView(options) : null, quitting: () => desktopShutdownStarted, quit: () => app.quit(), placed: (win, page) => launchRecord.watchPage(win, page) }); const browserPanes = createBrowserPanes({ createView: (options) => new WebContentsView(options), createPopup: (options) => new BrowserWindow(options), createParking: () => new BrowserWindow({ show: false, width: 1280, height: 800, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } }), keepsRunning: () => process.platform === "darwin" || hiddenStart || alwaysOnHome.on(), quitting: () => desktopShutdownStarted, fromPartition: (name) => session.fromPartition(name), owner: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null), chromeVersion: process.versions.chrome, log: (line) => slog(line) });
 const serverUnavailableWindows = new WeakSet();
+let mainWindowOrigin = null;
 let unreadCount = 0;
 let unreadOverlayIcon;
 
@@ -251,7 +252,7 @@ app.on("second-instance", (_event, commandLine) => {
     queueOrganizationEntry("openmausbot://organization");
     return;
   }
-  if (cloudEntry.fromArgs(commandLine)) return; if (teamLinks.fromArgs(commandLine)) return; if (appLaunches.fromArgs(commandLine)) return; if (commandLine.includes(HIDDEN_ARG)) return; // a second login entry stays out of sight
+  if (cloudEntry.fromArgs(commandLine)) return; if (teamLinks.fromArgs(commandLine)) return; if (appLaunches.fromArgs(commandLine)) return;
   const packageUrl = packageUrlFromCommandLine(commandLine);
   if (packageUrl) pendingPackageInstallUrl = packageUrl;
   const chatLink = chatLinkFromCommandLine(commandLine);
@@ -263,6 +264,7 @@ app.on("second-instance", (_event, commandLine) => {
 
 let serverProc = null;
 let serverReady = !app.isPackaged;
+let recoverCompanion;
 let secureCredentials = {};
 let secureCredentialState = null;
 let desktopDataDirLease = null;
@@ -296,11 +298,11 @@ const desktopLaunchId = randomUUID();
 const companionMutationToken = randomBytes(32).toString("base64url"); launchRecord.setLaunchId(desktopLaunchId);
 const serverSupervisor = createServerSupervisor({
   restart: () => startServerOn(SERVER_PORT),
-  stop: stopUtilityServer, keepTrying: () => alwaysOnHome.on(),
+  stop: stopUtilityServer, keepTrying: () => !registryRecovery.stopFor(runningDataDir)?.needsPerson,
   onReady(proc) {
     serverProc = proc;
     serverReady = true;
-    serverStartConflictOnly = false;
+    setLocalOrigin(rendererOrigin());
     slog(`server ready pid=${proc.pid} port=${SERVER_PORT}`); launchRecord.serverReady();
     void readCloudOfferBrand();
     syncManagedComposioCredentials(); includedX.serverStarted(); includedPages.serverStarted(); phoneLinkFact.serverStarted(); linkCommandsFact.serverStarted(); phonePushAccess.serverStarted(); try { placesTogether.scopeChanged(); void botLink?.serverChanged(); } catch {} railChanged(); void systemProxy.refresh();
@@ -308,8 +310,15 @@ const serverSupervisor = createServerSupervisor({
     orgLibrary?.runtimeReady();
     if (managedDesktop) void managedDesktop.refresh().catch(() => {});
     routineWake.start();
+    void recoverCompanion?.();
     for (const win of appWindows()) {
       if (!serverUnavailableWindows.has(win) || activeRemote(environmentsState)) continue;
+      if (win === mainWindow && mainWindowOrigin !== rendererOrigin()) {
+        const replacement = createWindow({ hidden: !win.isVisible() && !startupScreen });
+        if (win.isMinimized()) { replacement.showInactive(); replacement.minimize(); }
+        win.destroy();
+        continue;
+      }
       void pageOf(win).loadURL(`http://127.0.0.1:${SERVER_PORT}`).then(() => {
         serverUnavailableWindows.delete(win);
       }).catch((error) => {
@@ -319,16 +328,15 @@ const serverSupervisor = createServerSupervisor({
   },
   onUnavailable() {
     serverReady = false;
+    setLocalOrigin(null);
     serverProc = null;
     companyBackupSchedule?.reconcile();
     routineWake.stop();
   },
   onExhausted() {
-    slog("server recovery paused after repeated failures; quit and reopen to retry");
-    dialog.showErrorBox(
-      nativeT("native.dialog.serverStopped.title"),
-      nativeT("native.dialog.serverStopped.body", { log: path.join(LOG_DIR, "server.log") }),
-    );
+    for (const win of appWindows()) {
+      if (!activeRemote(environmentsState) && registryRecovery.show(win, runningDataDir)) serverUnavailableWindows.add(win);
+    }
   },
   log: slog,
 });
@@ -342,15 +350,16 @@ async function stopUtilityServer(proc, timeoutMs = UTILITY_SERVER_STOP_TIMEOUT_M
   if (!proc) return true;
   const exited = utilityServerExits.get(proc);
   if (!exited) return false;
-  try {
-    proc.kill();
-  } catch {
-  }
+  try { proc.postMessage("openmausbot:shutdown"); } catch {}
   let timer;
   return Promise.race([
     exited.then(() => true),
     new Promise((resolve) => {
-      timer = setTimeout(() => resolve(false), timeoutMs);
+      timer = setTimeout(() => {
+        try { proc.kill(); } catch {}
+        timer = setTimeout(() => resolve(false), 1_000);
+        timer.unref?.();
+      }, timeoutMs);
       timer.unref?.();
     }),
   ]).finally(() => clearTimeout(timer));
@@ -449,7 +458,7 @@ const DESKTOP_CRASH_LOG_MAX_BYTES = 512 * 1024;
 let logStream = null;
 let desktopShutdownStarted = false;
 import { createOwnerCompanionGateway, ownerCompanionAddress } from "./owner-companion-address.mjs";
-import { companionAdvertisedHostedUrl, companionEnabledAtRest, companionOriginTarget, companionPairing, companionPairingRenew, companionDeviceRoutes, companionStartsAtLaunch, companionCloudDesktopAccess, companionRouteOn, dismissCompanionNotice, rememberCompanionRoute, setCompanionMigrationFacts,
+import { companionAdvertisedHostedUrl, companionOriginTarget, companionPairing, companionPairingRenew, companionDeviceRoutes, companionStartsAtLaunch, companionCloudDesktopAccess, companionRouteOn, dismissCompanionNotice, rememberCompanionRoute, setCompanionMigrationFacts,
   companionBrowserControlAccess, companionRevoke, companionRunning, companionSettings, companionState, rememberCompanionKeepAwake, setCompanionHostedUrl, setCompanionLifecycleListener, setCompanionProviderKeySaver, startCompanion, stopCompanion } from "./companion.mjs";
 import { createDesktopCompanionE2E, deviceCounts } from "./companion-e2e-desktop.mjs"; import { startCheckedManagedConnection } from "./managed-companion-start.mjs";
 import { autoStartCompanion } from "./companion-autostart.mjs";
@@ -685,8 +694,7 @@ setCompanionLifecycleListener(({ expected, pid }) => {
   companionDesiredThisLaunch = false;
   companionLaunchGeneration += 1;
   syncCompanionKeepAwake(false, false);
-  void managedCompanionConnector?.stop().catch(() => {});
-  void ownerCompanionGateway.close().catch(() => {});
+  void Promise.allSettled([managedCompanionConnector?.stop(), ownerCompanionGateway.close()]).then(() => recoverCompanion?.());
 });
 
 /** Stops advertising the hosted route but keeps the retry credentials until remote cleanup is scheduled. */
@@ -777,8 +785,6 @@ async function gatherDiagnostics() {
     logTail: log?.tail ?? "",
   });
 }
-
-let serverStartConflictOnly = false;
 
 function syncPhoneSecretKey(proc) {
   const message = phoneSecretPrivateKeyMessage(phoneSecretIdentity);
@@ -1180,7 +1186,6 @@ async function startServerOn(port, dataDir = runningDataDir ?? startupEnvironmen
 }
 
 async function startServerPackaged() {
-  let everyPortForeignOwned = true;
   await bootHeadStart.take("proxy");
   for (let attempt = 0; attempt < 2; attempt++) {
     for (const port of DESKTOP_PORTS) {
@@ -1191,11 +1196,9 @@ async function startServerPackaged() {
         if (serverSupervisor.ready(started.proc)) return true;
       }
       if (started.abort) return false;
-      if (started.reason !== "foreign-owner") everyPortForeignOwned = false;
     }
     await new Promise((r) => setTimeout(r, 2500));
   }
-  serverStartConflictOnly = everyPortForeignOwned;
   return false;
 }
 
@@ -1216,7 +1219,7 @@ function syncManagedComposioCredentials() {
   }
 }
 
-const bootErrorPage = () => buildErrorPage({ allPortsOccupied: serverStartConflictOnly, logDir: LOG_DIR, keepTrying: alwaysOnHome.on(), restore: restoreStarts.failureText(runningDataDir ?? desktopDataDir()) }, nativeText);
+const bootErrorPage = () => buildErrorPage({ restore: restoreStarts.failureText(runningDataDir ?? desktopDataDir()) }, nativeText);
 const registryRecovery = createRegistryRecovery({
   text: nativeText, logDir: LOG_DIR, log: slog, fallbackPage: bootErrorPage,
   serverDown: () => !serverReady && !serverProc, restart: startServerPackaged, quit: () => app.quit(),
@@ -1322,7 +1325,7 @@ const cloudAwakeNow = async () => { const account = cloudAccount; if (!account) 
     cloud: lendingTarget.cloud, myCloud: lendingTarget.environment, ownClouds: lendingTarget.places, screen: screenControl.now, askForScreen, power: cloudPower, cloudPower: origin => cloudAccount?.powerOf?.(origin) ?? null, reconnect: reconnectCloud,
     prompt: createAskPrompt({ t: nativeT, dialog, window: () => mainWindow, idleSeconds: () => powerMonitor.getSystemIdleState(1) === "unknown" ? null : powerMonitor.getSystemIdleTime() }), startScreen: screenControl.start, confirmTerminal: () => lendingDialogs.lendTerminal(true, () => sharingController().lendTerminal(true)), log: slog,
     linkHeaders: async env => ({ cookie: (await session.defaultSession.cookies.get({ url: env.origin })).map(cookie => `${cookie.name}=${cookie.value}`).join("; ") }),
-    onChange: summary => { lendingIndicator().update(summary); loginItem.follow(summary.lending.length > 0); linkCommandsFact.observe(summary); try { placesTogether.commandsChanged(summary.terminal === true); } catch {} },
+    onChange: summary => { lendingIndicator().update(summary); linkCommandsFact.observe(summary); try { placesTogether.commandsChanged(summary.terminal === true); } catch {} },
     cuaConnection: () => cuaReady, screenLocked: () => powerMonitor.getSystemIdleState(1) === "locked", idleSeconds: () => powerMonitor.getSystemIdleState(1) === "unknown" ? null : powerMonitor.getSystemIdleTime(),
     hostControl: createHostScreenLease({ url: () => `http://127.0.0.1:${SERVER_PORT}/api/desktop/shared-computer-control`, headers: () => desktopServerHeaders({}, { packaged: app.isPackaged, token: desktopMutationToken }) }),
   });
@@ -1343,8 +1346,7 @@ function reconnectCloud(origin) {
   const other = otherOwnClouds(cloudAccount?.state().clouds).find(cloud => cloud.origin === origin);
   return signInCloudSession({ origin, mine: other ? origin : myCloud(), pair: () => ensureCloudAccount().pairHome(other?.id ?? null), fetch: (...args) => session.defaultSession.fetch(...args) });
 }
-const loginItem = createOpenAtLogin({ app, file: path.join(app.getPath("userData"), "open-at-login.json"), home: os.homedir() });
-installOpenAtLogin({ ipcMain, guard: localOrHome, loginItem, changed: refreshApplicationMenu }); const alwaysOnHome = installAlwaysOnHome({ ipcMain, guard: localOnly, loginItem, changed: refreshApplicationMenu, file: path.join(app.getPath("userData"), "always-on-home.json"), blocker: keepAwakeBlocker, isOnBattery: () => powerMonitor.isOnBatteryPower(), updates: unattendedUpdates, lending: () => computerSharing?.lendingSomewhere() === true, log: slog });
+const alwaysOnHome = installAlwaysOnHome({ ipcMain, guard: localOnly, file: path.join(app.getPath("userData"), "always-on-home.json"), blocker: keepAwakeBlocker, isOnBattery: () => powerMonitor.isOnBatteryPower(), updates: unattendedUpdates, log: slog });
 let hiddenStart = false;
 
 async function openCloudSettings() {
@@ -1367,7 +1369,7 @@ const lendingActivity = createActivityWindow({ BrowserWindow, icon: APP_ICON, ba
 let lendingTray = null;
 function lendingIndicator() {
   lendingTray ??= createLendingIndicator({
-    Tray: linuxTray?.Borrowed ?? Tray, Menu, nativeImage, Notification, iconPath: APP_ICON, t: nativeT, onPause: () => sharingController().pause(), onActivity: () => lendingActivity.show(),
+    Tray: (desktopTray ?? linuxTray)?.Borrowed ?? Tray, onOpen: (desktopTray ?? linuxTray)?.show, Menu, nativeImage, Notification, iconPath: APP_ICON, t: nativeT, onPause: () => sharingController().pause(), onActivity: () => lendingActivity.show(),
     onResume: () => void sharingController().resume()?.catch(error => slog(`lending resume: ${error?.message ?? error}`)), onStartScreen: () => void screenControl.start(),
     onTerminal: on => void lendingDialogs.lendTerminal(on, () => sharingController().lendTerminal(on)).catch(error => slog(`lending terminal: ${error?.message ?? error}`)), onQuit: process.platform === "win32" || linuxTray ? () => app.quit() : null,
   });
@@ -1398,7 +1400,6 @@ function refreshApplicationMenu() {
       onOrganizationSignIn: () => queueOrganizationEntry("openmausbot://organization"),
       onForget: (id) => void workspaceMenuAction(() => forgetEnvironment(id)), settingsFile: { enabled: settingsFile.available(), onOpen: () => void settingsFile.open(), onReload: () => void settingsFile.reload() },
       onOpenSettings: () => { placePage()?.send("app:open-settings"); }, pointAt: pointAtMenu(),
-      openAtLogin: loginItem.available() ? { checked: loginItem.chosen(), onToggle: on => { loginItem.choose(on); refreshApplicationMenu(); } } : null,
       ...cloudMenuOptions(),
       home: homeWindow.cloudOrigin() ? { origin: homeWindow.cloudOrigin(), onBack: () => void showHome({ place: "cloud" }) } : null, localPlace: !(ownHome?.origin()), t: nativeT,
     }),
@@ -1444,7 +1445,10 @@ async function switchLocalEnvironmentTo(targetDir, targetId, quiet = false, back
   // A second switch would be un-paused by the first's finally mid-handoff.
   if (localSwitchInFlight) { const joined = restoreStarts.join(targetDir), asked = placeSwitch.turn(); if (!joined) return { ok: false, error: "busy" }; if (!(await joined)) return { ok: false, error: "the restore it waited for did not finish" }; if (!background && placeSwitch.turn() === asked) { persistEnvironments(withActive(environmentsState, targetId)); void navigateMainWindow(rendererOrigin()); } return { ok: true }; }
   const previousDir = runningDataDir ?? startupEnvironmentDir(environmentsState, desktopDataDir()), asked = placeSwitch.turn(), windowFollows = () => !background && (placeSwitch.turn() === asked || placePageIsLocal());
-  let startedProc = null;
+  const stopChild = async () => {
+    const proc = serverSupervisor.current();
+    if (proc && !(await stopUtilityServer(proc))) throw new Error("the server child did not stop");
+  };
   let switchSucceeded = false;
   const failedSwitch = () => {
     if (!quiet) dialog.showErrorBox(nativeT("native.dialog.switchEnv.title"), restoreStarts.failureText(targetDir) ?? nativeT("native.dialog.switchEnv.body"));
@@ -1458,11 +1462,7 @@ async function switchLocalEnvironmentTo(targetDir, targetId, quiet = false, back
       targetId,
       port: SERVER_PORT,
       deps: {
-        stopChild: async () => {
-          // A child that will not die still writes to its folder: abort with the lease still held.
-          const proc = serverProc;
-          if (proc && !(await stopUtilityServer(proc))) throw new Error("the server child did not stop");
-        },
+        stopChild,
         releaseLease: async () => {
           desktopDataDirLease?.release();
           desktopDataDirLease = null;
@@ -1477,13 +1477,12 @@ async function switchLocalEnvironmentTo(targetDir, targetId, quiet = false, back
         startChild: async (port) => {
           const started = await startServerOn(port, targetDir);
           if (!started.proc) return null;
-          startedProc = started.proc;
           serverSupervisor.ready(started.proc);
           return started.proc;
         },
         probeReady: async () => "ready",
         rollback: async () => {
-          if (startedProc) await stopUtilityServer(startedProc);
+          await stopChild();
           try {
             desktopDataDirLease?.release();
           } catch (error) {
@@ -1517,7 +1516,7 @@ async function switchLocalEnvironmentTo(targetDir, targetId, quiet = false, back
     return failedSwitch();
   } finally {
     serverSupervisor.resume();
-    if (!switchSucceeded && (!serverProc || !serverSupervisor.isCurrent(serverProc))) {
+    if (!switchSucceeded && !serverSupervisor.current()) {
       slog(`environment switch to ${targetDir} left no server child; restarting the active environment`);
       await reviveAfterFailedSwitch({
         previousDir, hasLease: () => Boolean(desktopDataDirLease), log: slog,
@@ -1809,19 +1808,20 @@ function showContextMenu(win, params) {
 const mediaDownloads = createMediaDownloads({ dialog, shell, t: (...args) => nativeT(...args), log: slog,
   openDir: () => path.join(app.getPath("temp"), "openmausbot-open-media"), downloadsDir: () => app.getPath("downloads") });
 
-function createWindow({ deferNavigation = false } = {}) {
+function createWindow({ deferNavigation = false, hidden = false } = {}) {
   const waitsForSkinSync = process.platform === "win32";
   const primary = screen.getPrimaryDisplay();
   const displays = [primary, ...screen.getAllDisplays().filter((display) => display.id !== primary.id)];
   const restored = resolveWindowState(windowStateFile.read(), displays.map((display) => display.workArea));
+  mainWindowOrigin = rendererOrigin();
   const pagePreferences = { contextIsolation: true, preload: path.join(__dirname, "preload.cjs"),
-    additionalArguments: [...desktopCompanionRendererArguments(rendererOrigin(), desktopRemoteAccess),
+    additionalArguments: [...desktopCompanionRendererArguments(mainWindowOrigin, desktopRemoteAccess),
       ...(app.isPackaged && !desktopRemoteAccess ? ["--omb-company-desktop=1"] : []), `--omb-app-version=${app.getVersion()}`, ...(linuxSoftwareRendering ? [SOFTWARE_RENDERING_ARG] : [])] };
   const win = new BrowserWindow({
     ...restored.bounds,
     minWidth: MIN_BOUNDS.width,
     minHeight: MIN_BOUNDS.height,
-    show: !waitsForSkinSync && !startupScreen,
+    show: !hidden && !waitsForSkinSync && !startupScreen,
     icon: APP_ICON,
     backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
     autoHideMenuBar: process.platform !== "darwin",
@@ -1846,7 +1846,9 @@ function createWindow({ deferNavigation = false } = {}) {
     win.setTitle(mainWindowTitle());
   });
   attachUpdaterWindow(win);
+  watchWorkspaceRenderer(page, { isQuitting: () => desktopShutdownStarted, origin: activeOrigin, t: nativeT });
   if (startupScreen) startupScreen.attach(win, { maximized: restored.maximized });
+  else if (hidden) win.setSkipTaskbar(true);
   else if (waitsForSkinSync) {
     const skinSyncFallback = setTimeout(() => {
       if (!win.isDestroyed() && !win.isVisible()) win.show();
@@ -1858,7 +1860,10 @@ function createWindow({ deferNavigation = false } = {}) {
   }
   windowStateFile.install(win);
   applyUnreadBadge(win);
-  if (restored.maximized && !startupScreen) win.maximize();
+  if (restored.maximized && !startupScreen) {
+    if (hidden) win.once("show", () => win.maximize());
+    else win.maximize();
+  }
   win.once("closed", () => {
     if (mainWindow === win) { mainWindow = null; browserPanes.windowClosed(win); }
   });
@@ -1936,7 +1941,7 @@ function createWindow({ deferNavigation = false } = {}) {
   if (!serverReady && (desktopRemoteAccess || (app.isPackaged && !remote))) serverUnavailableWindows.add(win);
   restorePage.watch(win, page); if (deferNavigation) { restorePage.coverIfWaiting(win, page); return win; } if (!serverReady && !remote && !desktopRemoteAccess && restorePage.coverIfWaiting(win, page)) return win; // a window made while a restore installs shows that, never a blank page
   if (desktopRemoteAccess) {
-    page.loadURL(serverReady ? `http://127.0.0.1:${SERVER_PORT}` : buildErrorPage({ allPortsOccupied: serverStartConflictOnly, logDir: LOG_DIR, restore: restoreStarts.failureText(runningDataDir ?? desktopDataDir()) }, nativeText));
+    page.loadURL(serverReady ? `http://127.0.0.1:${SERVER_PORT}` : buildErrorPage({ retry: false }, nativeText));
   } else if (remote) {
     void (remote.ssh ? sshServers.openAtLaunch(win, remote) : page.loadURL(remote.origin)).catch(() => {});
   } else if (app.isPackaged) {
@@ -2439,7 +2444,7 @@ ipcMain.handle("environments:add-from-link", localWorkspaceOnly("environments:ad
 ipcMain.handle("environments:forget", localWorkspaceOnly("environments:forget", (_event, id, purge) => forgetEnvironment(typeof id === "string" ? id : "", purge === true)));
 const savedServerStatus = createServerStatus({ entries: () => environmentsState.environments.filter((e) => e.kind === "remote" && !e.home && !e.team && !e.cloud), check: (origin) => checkServer(origin, (...args) => session.defaultSession.fetch(...args)),
   appVersion: app.getVersion(), onChange: () => { railChanged(); if (placePageIsLocal()) placePage().send("environments:status-changed"); } });
-installServerStatus({ ipcMain, guard: localWorkspaceOnly, status: savedServerStatus, app, powerMonitor, online: () => net.isOnline() }); installUpdateAll({ ipcMain, guard: localWorkspaceOnly, servers: savedServerStatus.saved, fetch: (...args) => session.defaultSession.fetch(...args), send: (channel, view) => { if (placePageIsLocal()) placePage().send(channel, view); } }); const sshServers = setUpServerInstall({ ipcMain, guard: localWorkspaceOnly, send: (channel, view) => { if (placePageIsLocal()) placePage().send(channel, view); }, userData: app.getPath("userData"), state: () => environmentsState, persist: persistEnvironments, withSsh: environmentsModule.withSsh, forget: (id) => forgetEnvironment(id, false, true), sessionFetch: (...args) => session.defaultSession.fetch(...args), version: app.getVersion(), ports: () => [SERVER_PORT, SERVER_PORT + 1], ownEnvironmentId, tunnelsChanged: (view) => { try { placesTogether.reconcile(); } catch {} botLink?.tunnels(view); }, recheck: (id) => savedServerStatus.recheck(id), switchTo: (id) => workspaceMenuAction(() => switchEnvironment(id)), dialog, parent: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null), showingLocal: () => placeShown() === "computer", t: nativeT, log: slog }); const appInstaller = createDesktopAppInstaller({ app, shell, nativeImage, env: process.env, platform: process.platform, log: slog }); installAppInstall({ ipcMain, guard: localWorkspaceOnly, installer: appInstaller }); installLocalAppWindows({ ipcMain, guard: localOrHome, BrowserWindow, senderOrigin: (event) => { try { return new URL(event.senderFrame.url).origin; } catch { return null; } }, webPreferences: () => ({ contextIsolation: true, preload: path.join(__dirname, "preload.cjs"), additionalArguments: [...desktopCompanionRendererArguments(rendererOrigin(), desktopRemoteAccess), ...(app.isPackaged && !desktopRemoteAccess ? ["--omb-company-desktop=1"] : []), `--omb-app-version=${app.getVersion()}`, ...(linuxSoftwareRendering ? [SOFTWARE_RENDERING_ARG] : [])] }), openChat: queueChatLink, openExternal: (url) => shell.openExternal(externalLinkUrl(url)), sizes: createAppWindowSizes({ file: () => path.join(app.getPath("userData"), "app-windows.json"), log: slog }), workAreas: () => screen.getAllDisplays().map((display) => display.workArea), icon: APP_ICON, background: () => windowBackground(nativeTheme.shouldUseDarkColors), log: slog, launches: appLaunches, ready: () => app.isReady() && serverReady, launchOrigin: () => rendererOrigin(), windowDetails: (id) => appInstaller.windowDetails(id) }); for (const signal of ["resume", "unlock-screen"]) powerMonitor.on(signal, () => cloudAccount?.freshen()); // a woken computer reads its MausBot Cloud sign-in at once
+installServerStatus({ ipcMain, guard: localWorkspaceOnly, status: savedServerStatus, app, powerMonitor, online: () => net.isOnline() }); const installAppUpdate = installUpdateAll({ ipcMain, remoteClient: () => Boolean(desktopRemoteAccess), guard: localWorkspaceOnly, servers: savedServerStatus.saved, fetch: (...args) => session.defaultSession.fetch(...args), send: (channel, view) => { if (placePageIsLocal()) placePage().send(channel, view); } }); const sshServers = setUpServerInstall({ ipcMain, guard: localWorkspaceOnly, send: (channel, view) => { if (placePageIsLocal()) placePage().send(channel, view); }, userData: app.getPath("userData"), state: () => environmentsState, persist: persistEnvironments, withSsh: environmentsModule.withSsh, forget: (id) => forgetEnvironment(id, false, true), sessionFetch: (...args) => session.defaultSession.fetch(...args), version: app.getVersion(), ports: () => [SERVER_PORT, SERVER_PORT + 1], ownEnvironmentId, tunnelsChanged: (view) => { try { placesTogether.reconcile(); } catch {} botLink?.tunnels(view); }, recheck: (id) => savedServerStatus.recheck(id), switchTo: (id) => workspaceMenuAction(() => switchEnvironment(id)), dialog, parent: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null), showingLocal: () => placeShown() === "computer", t: nativeT, log: slog }); const appInstaller = createDesktopAppInstaller({ app, shell, nativeImage, env: process.env, platform: process.platform, log: slog }); installAppInstall({ ipcMain, guard: localWorkspaceOnly, installer: appInstaller }); installLocalAppWindows({ ipcMain, guard: localOrHome, BrowserWindow, senderOrigin: (event) => { try { return new URL(event.senderFrame.url).origin; } catch { return null; } }, webPreferences: () => ({ contextIsolation: true, preload: path.join(__dirname, "preload.cjs"), additionalArguments: [...desktopCompanionRendererArguments(rendererOrigin(), desktopRemoteAccess), ...(app.isPackaged && !desktopRemoteAccess ? ["--omb-company-desktop=1"] : []), `--omb-app-version=${app.getVersion()}`, ...(linuxSoftwareRendering ? [SOFTWARE_RENDERING_ARG] : [])] }), openChat: queueChatLink, openExternal: (url) => shell.openExternal(externalLinkUrl(url)), sizes: createAppWindowSizes({ file: () => path.join(app.getPath("userData"), "app-windows.json"), log: slog }), workAreas: () => screen.getAllDisplays().map((display) => display.workArea), icon: APP_ICON, background: () => windowBackground(nativeTheme.shouldUseDarkColors), log: slog, launches: appLaunches, ready: () => app.isReady() && serverReady, launchOrigin: () => rendererOrigin(), windowDetails: (id) => appInstaller.windowDetails(id) }); for (const signal of ["resume", "unlock-screen"]) powerMonitor.on(signal, () => cloudAccount?.freshen()); // a woken computer reads its MausBot Cloud sign-in at once
 
 // A cloud page may open the native chooser, never choose a destination or edit the saved list.
 // Once My Cloud is home the switcher lists only whole places, and shows only when there is more than My Cloud.
@@ -2572,7 +2577,10 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
       slog(`system tray unavailable: ${error?.message ?? error}`);
     }
   }
-  hiddenStart = loginItem.startedHidden() || reopenedOutOfSight(); launchRecord.setHidden(hiddenStart);
+  if (app.isPackaged && process.platform === "win32") {
+    try { removeWindowsLoginItems(app); } catch (error) { slog(`could not clear login items: ${error.message}`); }
+  }
+  hiddenStart = reopenedOutOfSight(); launchRecord.setHidden(hiddenStart);
   startupScreen = hiddenStart ? null : createStartupScreen({
     BrowserWindow, iconPath: APP_ICON, isQuitting: () => desktopShutdownStarted, t: nativeT, lang: nativeText.intlTag(),
     onQuit: () => app.quit(),
@@ -2702,7 +2710,7 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
   }
   registerCuaIpc();
   androidDevice.registerIpc(ipcMain);
-  registerUpdaterIpc({ pageAllowed: updaterPageAllowed, serverPage: event => activePageOrigin(event), confirmRestart: async (version, server) => Boolean(mainWindow && !mainWindow.isDestroyed()) && (await dialog.showMessageBox(mainWindow, { type: "question", message: nativeT("native.update.forServer", { version, server }), detail: nativeT("native.update.forServerDetail"), buttons: [nativeT("native.update.restartNow"), nativeT("native.update.notNow")], defaultId: 0, cancelId: 1, noLink: true })).response === 0 });
+  registerUpdaterIpc({ pageAllowed: updaterPageAllowed, serverPage: event => activePageOrigin(event), confirmRestart: async (version, server) => Boolean(mainWindow && !mainWindow.isDestroyed()) && (await dialog.showMessageBox(mainWindow, { type: "question", message: nativeT("native.update.forServer", { version, server }), detail: nativeT("native.update.forServerDetail"), buttons: [nativeT("native.update.restartNow"), nativeT("native.update.notNow")], defaultId: 0, cancelId: 1, noLink: true })).response === 0, install: installAppUpdate });
   desktopPrefs = nativeText.prefs;
   updatesConsent = registerDesktopPrefs({ ipcMain, cloudAccount: () => cloudAccount, prefs: desktopPrefs, localConfig: jsonFile(path.join(desktopDataDir(), "config.json")).read, cloudOffered: () => cloudAccountRestored().then(cloudOffersReady),
     frame: { made: () => windowFrameMade, restarts: process.platform === "win32", changed: () => void broadcastDesktopCapabilities() },
@@ -2738,7 +2746,7 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
     }
   } else if (app.isPackaged) {
     const booted = await startServerPackaged();
-    if (!booted && !desktopShutdownStarted && !registryRecovery.stopFor(bootDataDir) && bootDataDir !== desktopDataDir()) {
+    if (!booted && !desktopShutdownStarted && !serverSupervisor.current() && !registryRecovery.stopFor(bootDataDir) && bootDataDir !== desktopDataDir()) {
       slog(`boot environment ${bootDataDir} did not start; falling back to the default data dir`);
       persistEnvironments({ ...environmentsState, activeId: LOCAL_ID });
       try {
@@ -2760,9 +2768,9 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
         app.quit();
         return;
       }
-      if (showBootFailure(dialog, nativeT, { retried: await startServerPackaged(), folder: bootDataDir })) app.quit();
+      if (await startServerPackaged()) dialog.showErrorBox(nativeT("native.boot.unhealthy.title"), nativeT("native.boot.unhealthy.body", { folder: bootDataDir }));
     }
-    if (!serverReady && !desktopShutdownStarted) serverSupervisor.startLater(startServerPackaged); // an always-on home keeps trying
+    if (!serverReady && !desktopShutdownStarted) serverSupervisor.startLater(startServerPackaged);
   }
   if (desktopShutdownStarted) return;
   if (app.isPackaged && !desktopRemoteAccess) { void ensureManagedDesktop().start().then(() => companyBackupSchedule.start()).catch(() => {}); void managedDesktop.whenRestored().then(() => tailnetShare.recheck()); }
@@ -2772,13 +2780,16 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
     cloudAccountStarted = ensureCloudAccount().start().catch(() => {}).then(() => accountRing()?.start()).finally(() => { cloudAccountRestoring = false; });
   }
   void cloudAccountStarted.then(() => { cloudSignInRestored = true; void oneHome.kick(); void homeWindow.refresh(); }); void ownHome?.kick();
-  if (companionStartsAtLaunch({ remoteClient: Boolean(desktopRemoteAccess), serverReady })) {
-    // Retries stop once the person turns the phone off, starts it by hand or quits.
-    const wanted = () => !desktopShutdownStarted && companionEnabledAtRest() && !companionRunning();
-    void autoStartCompanion({ restored: managedDesktop?.whenRestored(), start: () => startDesktopCompanion({ waitForHosted: false, remember: false }), wanted, log: slog });
-  }
+  let recovering;
+  recoverCompanion = () => recovering ??= autoStartCompanion({
+    restored: managedDesktop?.whenRestored(),
+    wanted: () => !desktopShutdownStarted && !companionRunning() && remotePolicyAllows({ managed: app.isPackaged, client: managedDesktop })
+      && companionStartsAtLaunch({ remoteClient: Boolean(desktopRemoteAccess), serverReady }),
+    start: () => startDesktopCompanion({ waitForHosted: false, remember: false }), log: slog,
+  }).finally(() => { recovering = null; });
+  void recoverCompanion();
   phoneLinkRoutes.start();
-  setLocalOrigin(rendererOrigin());
+  if (serverReady && (!app.isPackaged || desktopRemoteAccess)) setLocalOrigin(rendererOrigin());
   session.defaultSession.webRequest.onCompleted({ urls: ["https://*/api/*"] }, details => homeWindow.responded(details));
   appPermissions = appPermissionHandlers({
     rendererOrigin, systemMicrophone: () => nativeActions.appleMediaPermissions ? systemPreferences.getMediaAccessStatus?.("microphone") ?? "unknown" : "unsupported", askSystemMicrophone: () => askForMicrophone({ available: nativeActions.appleMediaPermissions, systemPreferences }),
@@ -2887,7 +2898,7 @@ app.on("before-quit", (e) => {
 });
 
 function releaseDesktopDataDirLease() {
-  if (!desktopDataDirLease) return;
+  if (!desktopDataDirLease || serverSupervisor.current()) return;
   try {
     desktopDataDirLease.release();
     desktopDataDirLease = null;

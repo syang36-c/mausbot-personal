@@ -55,6 +55,20 @@ test("manual check rejection is handled as a user-visible error", async () => {
   assert.deepEqual(getState(), { status: "error", message: "feed failed" });
 });
 
+test("a manual network error stays visible until the next hourly check, without losing a staged download", async () => {
+  for (const staged of [false, true]) {
+    const h = harness();
+    if (staged) await downloadInto(h);
+    h.updater.checkForUpdates = async () => { throw new Error("ENOTFOUND"); };
+    await h.coordinator.check(true);
+    assert.equal(h.getState().messageCode, "network");
+    if (staged) assert.equal(h.coordinator.installable()?.version, "2.0.0");
+    h.updater.checkForUpdates = async () => h.updater.emit("update-not-available");
+    await h.coordinator.check();
+    assert.equal(h.getState().status, staged ? "downloaded" : "idle");
+  }
+});
+
 test("synchronous check and download throws are handled", async () => {
   const h = harness();
   h.updater.checkForUpdates = () => {
@@ -79,7 +93,7 @@ test("a download that throws at once is as quiet as one that fails later, unless
     throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
   };
   await found(quiet);
-  assert.equal(quiet.getState().status, "idle");
+  assert.equal(quiet.getState().status, "available");
   assert.equal(errorStates(quiet.states).length, 0);
 
   const shown = harness();
@@ -398,7 +412,8 @@ test("a download the hourly check started fails quietly, and the next check trie
   await h.coordinator.check();
   assert.equal(h.getState().status, "downloading");
   await breakTransfer();
-  assert.equal(h.getState().status, "idle");
+  assert.equal(h.getState().status, "available");
+  assert.equal(h.getState().version, "2.0.0");
   assert.equal(errorStates(h.states).length, 0, "nobody asked, so nothing failed in front of them");
 
   await h.coordinator.check();
@@ -409,8 +424,14 @@ test("a download the hourly check started fails quietly, and the next check trie
   transfer.reject(new Error("ETIMEDOUT"));
   await settle();
   assert.equal(downloads, 3);
-  assert.equal(h.getState().status, "idle");
-  assert.equal(errorStates(h.states).length, 0);
+  assert.equal(h.getState().status, "error");
+  assert.equal(h.getState().messageCode, "network");
+  assert.equal(errorStates(h.states).length, 1);
+  await downloadInto(h);
+  assert.equal(h.getState().status, "downloaded");
+  h.updater.checkForUpdates = async () => { throw new Error("offline"); };
+  await h.coordinator.check();
+  assert.equal(h.getState().status, "downloaded");
 });
 
 test("a failure only the person can fix is shown, and the hourly check stops downloading it again", async () => {

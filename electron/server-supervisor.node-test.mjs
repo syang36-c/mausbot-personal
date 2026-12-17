@@ -24,6 +24,63 @@ test("main retires an unavailable window only after recovery navigation succeeds
   assert.doesNotMatch(source, /serverUnavailableWindows\.delete\(win\);\s*void pageOf\(win\)\.loadURL/);
 });
 
+test("a fallback port becomes the only local origin and rebuilds the waiting window with its visibility", () => {
+  const local = require("./local-origin.cjs");
+  const old = "http://127.0.0.1:45501", next = "http://127.0.0.1:45502";
+  for (const visible of [true, false]) {
+    local.setLocalOrigin(old);
+    const events = [];
+    const win = { isVisible: () => visible, isMinimized: () => false, destroy: () => events.push("destroy") };
+    const context = {
+      serverReady: false, SERVER_PORT: 45502, rendererOrigin: () => next, setLocalOrigin: local.setLocalOrigin,
+      mainWindow: win, mainWindowOrigin: old, startupScreen: null,
+      appWindows: () => [win], serverUnavailableWindows: new WeakSet([win]), activeRemote: () => null, environmentsState: {},
+      createWindow: ({ hidden }) => { events.push([local.getLocalOrigin(), hidden]); return {}; },
+      pageOf: () => ({ loadURL: async () => events.push("reuse") }),
+    };
+    const ready = MAIN_SOURCE.slice(MAIN_SOURCE.indexOf("  onReady(proc)"), MAIN_SOURCE.indexOf("  onUnavailable()"));
+    vm.runInNewContext(ready.slice(ready.indexOf("serverReady = true;"), ready.indexOf("slog("))
+      + ready.slice(ready.indexOf("for (const win"), ready.lastIndexOf("  },")), context);
+    assert.deepEqual(events, [[next, !visible], "destroy"]);
+    assert.equal(local.isLocalSender({ senderFrame: { url: old } }), false);
+    assert.equal(local.isLocalSender({ senderFrame: { url: next } }), true);
+  }
+  local.setLocalOrigin(null);
+});
+
+test("desktop shutdown lets the server flush and waits for exit even after a forced stop", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const utilityServerExits = new WeakMap();
+  const stop = vm.runInNewContext(`(${MAIN_SOURCE.slice(MAIN_SOURCE.indexOf("async function stopUtilityServer("), MAIN_SOURCE.indexOf("let phoneSecretIdentity"))})`,
+    { utilityServerExits, setTimeout, clearTimeout });
+  const calls = [];
+  const proc = { postMessage: (message) => calls.push(message), kill: () => calls.push("kill") };
+  const normal = Promise.withResolvers();
+  utilityServerExits.set(proc, normal.promise);
+  const done = stop(proc, 9500);
+  assert.deepEqual(calls, ["openmausbot:shutdown"]);
+  normal.resolve();
+  assert.equal(await done, true);
+  const stuck = Promise.withResolvers();
+  utilityServerExits.set(proc, stuck.promise);
+  let released = false;
+  const forced = stop(proc, 9500).then((ok) => { released = ok; });
+  t.mock.timers.tick(9499);
+  assert.deepEqual(calls, ["openmausbot:shutdown", "openmausbot:shutdown"]);
+  t.mock.timers.tick(1);
+  await settle();
+  assert.equal(calls.at(-1), "kill");
+  assert.equal(released, false);
+  stuck.resolve();
+  await forced;
+  assert.equal(released, true);
+  utilityServerExits.set(proc, new Promise(() => {}));
+  const never = stop(proc, 9500);
+  t.mock.timers.tick(9500);
+  t.mock.timers.tick(1000);
+  assert.equal(await never, false);
+});
+
 function fixture(t, options = {}) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const events = [];
@@ -168,11 +225,31 @@ test("a first start's retry ends once a server got ready some other way", async 
   assert.equal(f.supervisor.startLater(async () => true), false, "nothing to start");
 });
 
-test("main wires the always-on home: lending's own test, the first start's retry and the error page's line", () => {
-  assert.match(MAIN_SOURCE, /installAlwaysOnHome\(\{[^}]*lending: \(\) => computerSharing\?\.lendingSomewhere\(\) === true/);
-  assert.match(MAIN_SOURCE, /keepTrying: \(\) => alwaysOnHome\.on\(\)/);
+test("a background retry that discovers a recovery choice hands it to the window", async t => {
+  let needsPerson = false;
+  const f = fixture(t, { keepTrying: () => !needsPerson, longRetryMs: 500 });
+  f.supervisor.startLater(async () => { needsPerson = true; return false; });
+  await f.tick(500);
+  await settle();
+  assert.deepEqual(f.events, [["exhausted"]]);
+});
+
+test("desktop retries an ordinary first start but waits for a recovery choice", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let needsPerson = false, starts = 0;
+  const start = MAIN_SOURCE.indexOf("const serverSupervisor =");
+  const supervisor = vm.runInNewContext(MAIN_SOURCE.slice(start, MAIN_SOURCE.indexOf("\n});", start) + 4) + "\nserverSupervisor", {
+    createServerSupervisor, stopUtilityServer() {}, slog() {}, alwaysOnHome: { on: () => false },
+    registryRecovery: { stopFor: () => ({ needsPerson }) }, runningDataDir: "/fixture",
+  });
+  const restart = async () => { starts++; return true; };
+  assert.equal(supervisor.startLater(restart), true);
+  t.mock.timers.tick(300_000);
+  await settle();
+  assert.equal(starts, 1);
+  needsPerson = true;
+  assert.equal(supervisor.startLater(restart), false);
   assert.match(MAIN_SOURCE, /if \(!serverReady && !desktopShutdownStarted\) serverSupervisor\.startLater\(startServerPackaged\);/);
-  assert.match(MAIN_SOURCE, /buildErrorPage\(\{ allPortsOccupied: serverStartConflictOnly, logDir: LOG_DIR, keepTrying: alwaysOnHome\.on\(\),/);
 });
 
 test("only a stable ready uptime resets the recovery budget", async (t) => {
@@ -469,6 +546,7 @@ function switchFixture(t, { startResults = [], releaseLeaseThrows = false, stopU
     SERVER_PORT: 8799,
     serverSupervisor: {
       calls: [],
+      current: () => context.serverProc,
       pause() { this.calls.push("pause"); },
       resume() { this.calls.push("resume"); },
       ready(proc) { context.serverProc = proc; return true; },
@@ -582,6 +660,15 @@ test("a successful switch moves a live main window to the new server", async (t)
   const result = await context.switchLocalEnvironmentTo(targetDir, "l1");
   assert.deepEqual(plain(result), { ok: true });
   assert.deepEqual(navigated, ["http://127.0.0.1:8799"]);
+});
+
+test("rollback keeps the target lease until its server exits", async (t) => {
+  const { context, forks } = switchFixture(t, { stopUtilityServer: async () => false });
+  context.persistEnvironments = () => { throw new Error("disk full"); };
+  const { dataDir } = context.environmentsState.environments[0];
+  assert.equal((await context.switchLocalEnvironmentTo(dataDir, "l1")).ok, false);
+  assert.equal(forks.length, 1);
+  assert.equal(context.runningDataDir, dataDir);
 });
 
 test("a child that will not stop aborts the switch before its lease is handed away", async (t) => {

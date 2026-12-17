@@ -172,9 +172,6 @@
   "onPackageInstall",
   "onSpeechEnd",
   "onSpeechTranscript",
-  "openAtLogin",
-  "openAtLogin.set",
-  "openAtLogin.state",
   "openExternal",
   "openFolder",
   "openHtmlInBrowser",
@@ -288,7 +285,6 @@
   "onChatLink",
   "onOpenAppSettings",
   "onPackageInstall",
-  "openAtLogin",
   "openLogsFolder"
  ]
 }

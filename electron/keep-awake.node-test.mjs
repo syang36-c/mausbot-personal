@@ -7,7 +7,11 @@ import test from "node:test";
 import { createCompanionKeepAwake, createKeepAwakeBlocker, reachableForKeepAwake } from "./keep-awake.mjs";
 
 test("Keep this computer awake applies while the phone link runs or the person's other computers may open this one", () => {
-  assert.equal(reachableForKeepAwake({ enabled: true }, { on: false }), true);
+  const phone = { enabled: true, routes: { relay: { on: true } } };
+  assert.equal(reachableForKeepAwake(phone, { on: false }), true);
+  phone.routes.relay.on = false;
+  assert.equal(reachableForKeepAwake(phone, { on: false }), false);
+  assert.equal(reachableForKeepAwake(phone, { on: true }), true);
   assert.equal(reachableForKeepAwake({ enabled: false }, { on: true }), true, "the share alone: nothing paired, the phone link asleep");
   assert.equal(reachableForKeepAwake({ enabled: true, error: "port in use" }, { on: true }), true);
   assert.equal(reachableForKeepAwake({ enabled: true, error: "port in use" }, { on: false }), false);

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
 import nativeText from "./native-text.cjs";
-import { createStartupScreen, startupScreenHtml } from "./startup-screen.mjs";
+import { createStartupScreen, startupScreenHtml, watchWorkspaceRenderer } from "./startup-screen.mjs";
 import { createLendingIndicator } from "./lending-indicator.mjs";
 import { createSystemTray } from "./system-tray.mjs";
 
@@ -173,10 +175,42 @@ test("tray restores minimized windows, supports explicit quit, and disposes once
   win.destroy(); assert.equal(tray.show(), false);
 });
 
-test("renderer crash reveals the workspace recovery surface", async () => {
+test("a renderer crash waits for the replacement document before showing the workspace", async () => {
   const { splash, win } = fixture(); await splash.ready; splash.attach(win);
+  let reject;
+  win.webContents.executeJavaScript = () => new Promise((_, fail) => { reject = fail; });
+  win.webContents.emit("did-finish-load");
   win.webContents.emit("render-process-gone");
+  reject(new Error("renderer gone"));
+  await flush();
+  assert.equal(win.visible, false);
+  assert.equal(splash.window.destroyed, false);
+  win.webContents.executeJavaScript = async () => {};
+  win.webContents.emit("did-finish-load");
+  await flush();
   assert.equal(win.visible, true); assert.equal(splash.window.destroyed, true);
+});
+
+test("the workspace reloads once, then offers its own URL for retry without showing a hidden window", () => {
+  const win = new Window(), page = win.webContents, loads = [];
+  let time = 1, quitting = false;
+  page.getURL = () => "https://home.example/thread?a=1&b=2";
+  page.reload = () => loads.push("reload");
+  page.loadURL = async url => loads.push(decodeURIComponent(url));
+  page.isDestroyed = () => false;
+  watchWorkspaceRenderer(page, { isQuitting: () => quitting, origin: () => "https://home.example", t: nativeText.englishText.t, now: () => time });
+  const crash = () => page.emit("render-process-gone", {}, { reason: "crashed" });
+  crash();
+  assert.deepEqual(loads, ["reload"]);
+  crash();
+  assert.match(loads[1], /href="https:\/\/home.example\/thread\?a=1&amp;b=2">Reload</);
+  assert.equal(win.visible, false);
+  time += 31_000;
+  crash();
+  assert.equal(loads[2], "reload");
+  quitting = true;
+  crash();
+  assert.equal(loads.length, 3);
 });
 
 test("a renderer that never mounts has a bounded fallback", async t => {
@@ -230,10 +264,11 @@ test("the startup screen says how the workspace came up, once", async t => {
   const crashed = fixture({ onReveal: via => ways.push(via) });
   await crashed.splash.ready; crashed.splash.attach(crashed.win);
   crashed.win.webContents.emit("render-process-gone");
+  crashed.win.webContents.emit("did-finish-load"); await flush();
   const slow = fixture({ onReveal: via => ways.push(via) });
   await slow.splash.ready; slow.splash.attach(slow.win);
   t.mock.timers.tick(10_000);
-  assert.deepEqual(ways, ["painted", "crashed", "timeout"]);
+  assert.deepEqual(ways, ["painted", "painted", "timeout"]);
   const hidden = fixture({ onReveal: via => ways.push(via) });
   await hidden.splash.ready;
   hidden.splash.window.emit("close", { preventDefault() {} });
@@ -243,7 +278,7 @@ test("the startup screen says how the workspace came up, once", async t => {
   assert.equal(ways.at(-1), "hidden");
 });
 
-test("on Linux the lending indicator borrows the one tray icon and hands Open and Quit back", () => {
+for (const platform of ["win32", "linux"]) test(`on ${platform} sharing keeps one tray with Open and Quit`, () => {
   const made = [], opened = [];
   class Tray extends EventEmitter {
     constructor() { super(); made.push(this); }
@@ -258,12 +293,18 @@ test("on Linux the lending indicator borrows the one tray icon and hands Open an
   const tray = createSystemTray({ ...fakes, Tray, getWindow: () => win, onQuit: () => {} });
   const labels = () => made[0].menu.filter(item => item.label).map(item => item.label);
   const openQuit = labels();
-  const lending = createLendingIndicator({ ...fakes, Tray: tray.Borrowed,
-    onPause: () => {}, onResume: () => {}, onActivity: () => {}, device: "PC" });
+  const source = readFileSync(new URL("./main.mjs", import.meta.url), "utf8");
+  const start = source.indexOf("let lendingTray = null;");
+  const lending = vm.runInNewContext(source.slice(start, source.indexOf("\n}", start) + 2) + "\nlendingIndicator()", {
+    ...fakes, Tray, APP_ICON: iconPath, Notification: null, nativeT: nativeText.englishText.t,
+    desktopTray: platform === "win32" ? tray : null, linuxTray: platform === "linux" ? tray : null,
+    process: { platform }, createLendingIndicator,
+  });
   win.on("show", () => opened.push("show"));
 
   lending.update({ clouds: ["My Cloud"], using: [], paused: false });
   assert.equal(made.length, 1, "no second tray icon");
+  for (const label of openQuit) assert.equal(labels().filter(item => item === label).length, 1, label);
   assert.match(made[0].tooltip, /^OpenMausBot: My Cloud/);
   assert.ok(labels().includes("Pause"));
   tray.relabel();

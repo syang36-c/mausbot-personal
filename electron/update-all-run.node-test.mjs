@@ -450,6 +450,31 @@ test("this app installs only under its own server's hold, and lets it go when th
   assert.equal(hold.released, 1);
 });
 
+test("a throwing installer releases this app's hold before reporting failure", async () => {
+  const hold = holdAt(() => 0);
+  const w = world({ "127.0.0.1:29270": { ...CALM_HERE, hold: hold.handle } });
+  const app = fakeApp();
+  app.install = () => { throw new Error("restart failed"); };
+  const { run, finished } = runner(w, app);
+  run.start({ servers: [], withApp: true, here: "http://127.0.0.1:29270" });
+  assert.equal((await finished()).rows.app.failure.why, "install");
+  assert.equal(hold.released, 1);
+});
+
+test("a download lost while waiting for a chat releases the hold without restarting", async () => {
+  const app = fakeApp();
+  const hold = holdAt(() => 0);
+  const w = world({ "127.0.0.1:29270": { ...CALM_HERE, hold: (method, body) => {
+    if (method === "POST") app.set({ status: "error" });
+    return hold.handle(method, body);
+  } } });
+  const { run, finished } = runner(w, app);
+  run.start({ servers: [], withApp: true, here: HERE });
+  assert.equal((await finished()).rows.app.failure.why, "download");
+  assert.deepEqual(app.events, []);
+  assert.equal(hold.released, 1);
+});
+
 test("this app never restarts when it cannot learn its own chats: no own origin, no answer, or chats past the wait", async () => {
   for (const [here, answer] of [[null, null], ["http://127.0.0.1:29270", () => ({ nope: true })], ["http://127.0.0.1:29270", () => ({ running: false, activeTurns: 1, engines: [] })]]) {
     const w = world(answer ? { "127.0.0.1:29270": { engines: { answer } } } : {});

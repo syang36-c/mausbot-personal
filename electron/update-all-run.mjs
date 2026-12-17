@@ -316,11 +316,6 @@ export function createUpdateAll({ fetch: fetchImpl, app = null, onChange = () =>
     else fail(id, { why: version ? "mismatch" : "unreachable", ...(version ? { version } : {}) });
   }
 
-  /** Lets a machine's restart hold go once its update failed, so its chats start again before the hold runs out. */
-  const releaseIfFailed = (id, origin) => {
-    if (rows[id]?.phase === "failed" && origin) void serverClient(origin, fetchImpl, timeoutMs).hold({ release: true });
-  };
-
   function serverTask(server) {
     const gate = deferred();
     const engines = engineTasks.get(server.id);
@@ -358,12 +353,16 @@ export function createUpdateAll({ fetch: fetchImpl, app = null, onChange = () =>
     const ready = await appStateWhere((state) => state.status !== "downloading" && state.status !== "preparing" && state.status !== "checking");
     if (ready.status !== "downloaded") return fail("app", { why: "download" });
     if ((await chatsDone("app", local)) !== true) return fail("app", { why: "chats" });
-    set("app", { phase: "restarting", latest: ready.version ?? undefined, turns: undefined });
-    app.install();
-    const after = await appStateWhere((state) => state.status === "error" || state.status === "handed-off" || state.status === "downloaded");
-    if (after.status === "handed-off") return set("app", { phase: "handed-off" });
-    fail("app", { why: "install" });
-    releaseIfFailed("app", local);
+    try {
+      if (app.state()?.status !== "downloaded") return fail("app", { why: "download" });
+      set("app", { phase: "restarting", latest: ready.version ?? undefined, turns: undefined });
+      app.install();
+      const after = await appStateWhere((state) => state.status === "error" || state.status === "handed-off" || state.status === "downloaded");
+      if (after.status === "handed-off") return set("app", { phase: "handed-off" });
+      fail("app", { why: "install" });
+    } finally {
+      await serverClient(local, fetchImpl, timeoutMs).hold({ release: true });
+    }
   }
 
   async function appTask() {

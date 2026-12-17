@@ -52,7 +52,7 @@ describe("window preferences", () => {
   it("leaves out a preference whose desktop bridge this window lacks, so the server refuses it here", async () => {
     const values = await windowPrefValues();
     expect(values).not.toHaveProperty("remote.relay");
-    expect(values).not.toHaveProperty("general.openAtLogin");
+    expect(values).not.toHaveProperty("general.talkShortcut");
   });
 
   it("reads and switches a remote route through the companion bridge on this computer's page", async () => {
