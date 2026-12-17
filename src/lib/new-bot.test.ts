@@ -10,7 +10,7 @@ import type { Action, Bot } from "@/state/store";
 import { setTeamChats } from "@/state/team-chats";
 import { setTeamPeople, type TeamPeople } from "@/state/team-people";
 import { botLimitReason, closeBotLimit, createdPausedBot } from "./bot-limit";
-import { makeNewBot, setNewBotNameAsker, type BotDefaultsAnswer, type NewBotAnswer } from "./new-bot";
+import { makeNewBot, setNewBotNameAsker, startingTemplate, type BotDefaultsAnswer, type NewBotAnswer } from "./new-bot";
 import { teamSide } from "@/state/team-side";
 
 const ME = { email: "ada@acme.test", name: "Ada", role: "member", you: true as const };
@@ -79,6 +79,14 @@ describe("New bot", () => {
     const sent = await newBot(request, { section: "Sales" });
     expect(calls).toEqual([{ method: "POST", path: "/api/bots", body: {} }]);
     expect(sent[0]).toMatchObject({ type: "botAdded", bot: { id: "created" } });
+  });
+
+  it("keeps a removed model editable but starts new bots with the checked choice", () => {
+    const removed = { instanceId: "removed", model: "stale" };
+    const answer = { defaults: { profile: { modelSelection: removed }, memory: {}, routines: [], skills: [] },
+      modelSelection: { instanceId: "", model: "" }, suggestedName: "Ada" };
+    expect(startingTemplate(answer, true).profile.modelSelection).toEqual(answer.modelSelection);
+    expect(startingTemplate(answer, false).profile.modelSelection).toEqual(removed);
   });
 
   it("makes a bot at once from the New bot defaults and opens its chat", async () => {
