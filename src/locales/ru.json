@@ -1626,7 +1626,6 @@
   "settings.language.system": "Системный",
   "settings.language.aria": "Язык приложения",
   "settings.language.error": "Не удалось сохранить язык.",
-  "settings.newBotEffort.default": "По умолчанию для поставщика",
   "settings.toolCalls.title": "Вызовы инструментов",
   "settings.toolCalls.subtitle": "Показывать в стенограмме каждый инструмент, который запускает бот. По умолчанию выключено — маскот уже показывает, что идёт работа.",
   "settings.toolCalls.show": "Показывать вызовы инструментов",
@@ -2768,7 +2767,6 @@
   "model.effort.medium": "Средний",
   "model.effort.high": "Высокий",
   "model.effort.xhigh": "X-High",
-  "model.effort.noLevel": "Не отправлять уровень и позволить провайдеру решить",
   "model.effort.ask": "Запросить уровень рассуждений {level}",
   "model.variant.label": "Вариант рассуждений",
   "model.variant.openCodeDefault": "OpenCode по умолчанию",
@@ -3382,7 +3380,6 @@
   "decider.jobs.roomRouting": "Кто отвечает в комнатах",
   "decider.jobs.roomRoutingDetail": "В комнатах с режимом Auto выбирает бота, подходящего под каждое сообщение, в котором никого не @упомянули. Если модель принятия решений не уверена или недоступна, отвечает ведущий бот комнаты.",
   "decider.jobs.turnEffort": "Глубина рассуждений для каждого сообщения",
-  "decider.jobs.turnEffortDetail": "Для ботов с усилием Auto выбирает, насколько глубоко ИИ думает над каждым вашим сообщением, из уровней, которые предлагает его модель. Использует ваш собственный ключ, может добавить до полутора секунд перед началом ответа, а в Claude новый уровень перезапускает сессию.",
   "decider.jobs.browserClicks": "Клики в браузере",
   "decider.jobs.toolSelection": "Выбор инструментов",
   "decider.jobs.placement": "Где выполняется работа",
@@ -8314,5 +8311,6 @@
   "sidebar.newThreadIn": "Новая тема в «{name}»",
   "botPanel.tab.activity": "Обзор",
   "alwaysOn.awake.battery": "При работе от батареи домашний сервер не блокирует сон.",
-  "alwaysOn.preventingSleep": "Сейчас препятствуют засыпанию"
+  "alwaysOn.preventingSleep": "Сейчас препятствуют засыпанию",
+  "model.effort.follow": "Как у модели"
 }

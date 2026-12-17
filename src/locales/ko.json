@@ -1690,7 +1690,6 @@
   "settings.language.system": "시스템",
   "settings.language.aria": "앱 언어",
   "settings.language.error": "언어를 저장하지 못했어요.",
-  "settings.newBotEffort.default": "제공자 기본값",
   "settings.toolCalls.title": "도구 호출",
   "settings.toolCalls.subtitle": "봇이 실행하는 각 도구를 대화 기록에 보여 줘요. 기본값은 꺼짐이에요. 마스코트가 이미 작업 중임을 보여 주니까요.",
   "settings.toolCalls.show": "도구 호출 표시",
@@ -2734,7 +2733,6 @@
   "model.simple.back": "뒤로",
   "model.simple.clearSearch": "검색어 지우기",
   "model.simple.thinkingLevel": "사고 수준 {level}. 높을수록 느리지만 더 신중해요.",
-  "model.simple.thinkingDefault": "모델이 얼마나 깊이 생각할지 정해요.",
   "model.simple.thinkingSummary": "사고 수준 {level}",
   "model.setupRequired": "설정 필요",
   "model.signInRequired": "로그인 필요",
@@ -2933,7 +2931,6 @@
   "model.effort.medium": "중간",
   "model.effort.high": "높음",
   "model.effort.xhigh": "매우 높음",
-  "model.effort.noLevel": "사고 수준을 보내지 않고 제공자가 정하게 하기",
   "model.effort.ask": "추론 수준 {level} 요청",
   "model.variant.label": "추론 변형",
   "model.variant.openCodeDefault": "OpenCode 기본값",
@@ -3595,7 +3592,6 @@
   "decider.jobs.roomRouting": "대화방에서 누가 답할지",
   "decider.jobs.roomRoutingDetail": "자동으로 설정된 대화방에서 아무도 @멘션하지 않은 메시지마다 맞는 봇을 골라요. 의사결정 모델이 확신하지 못하거나 연결되지 않으면 대화방 리더가 답해요.",
   "decider.jobs.turnEffort": "메시지별 추론 강도",
-  "decider.jobs.turnEffortDetail": "추론 강도가 자동인 봇에서 메시지마다 AI가 얼마나 깊이 생각할지 모델이 제공하는 단계 중에서 골라요. 내 키를 사용하고, 답변 시작 전에 최대 1.5초가 더 걸릴 수 있으며, Claude에서는 단계가 바뀌면 세션이 다시 시작돼요.",
   "decider.jobs.browserClicks": "브라우저 클릭",
   "decider.jobs.toolSelection": "도구 선택",
   "decider.jobs.placement": "작업 실행 위치",
@@ -8780,5 +8776,6 @@
   "team.manageIntroNoDepartment": "저장하면 구성원 변경 사항이 적용됩니다.",
   "sidebar.newThreadIn": "{name}에서 새 주제 시작",
   "alwaysOn.awake.battery": "배터리 사용 중에는 상시 가동 홈이 절전 모드를 막지 않습니다.",
-  "alwaysOn.preventingSleep": "현재 절전 모드 방지 중"
+  "alwaysOn.preventingSleep": "현재 절전 모드 방지 중",
+  "model.effort.follow": "모델 설정 따르기"
 }

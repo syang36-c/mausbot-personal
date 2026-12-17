@@ -474,9 +474,9 @@ describe("the model picker in Simple mode", () => {
     const bottom = region(menu(opened.html), "data-simple-effort-band");
     expect(bottom).toMatch(/aria-pressed="true"[^>]*>X-High<\/button>/);
     expect(bottom).toContain('role="group" aria-labelledby=');
-    expect(bottom).toMatch(/data-simple-effort="true"[^>]*class="[^"]*rounded-full bg-ink\/\[0.05\] p-\[3px\]/);
+    expect(bottom).toMatch(/data-simple-effort="true"[^>]*class="[^"]*rounded-2xl bg-ink\/\[0.05\] p-\[3px\]/);
     expect(bottom).toContain('title="High thinking. Higher is slower but more careful."');
-    expect(bottom).toMatch(/data-effort-auto="true" aria-pressed="false"[^>]*title="The model decides how hard to think."[^>]*>Auto<\/button>/);
+    expect(bottom).toMatch(/data-effort-auto="true" aria-pressed="false"[^>]*title="Follow model"[^>]*>Follow model<\/button>/);
     thinking(opened).onReset();
     expect(fixture.dispatch).toHaveBeenLastCalledWith({
       type: "setModel", botId: "scout", threadId: "thread-scout",
@@ -485,8 +485,18 @@ describe("the model picker in Simple mode", () => {
     fixture.values = [];
     const atDefault = region(menu(open(bot()).html), "data-simple-effort-band");
     expect(atDefault.match(/aria-pressed="true"/g)).toHaveLength(1);
-    expect(atDefault).toMatch(/data-effort-auto="true" aria-pressed="true"[^>]*>Auto<\/button>/);
-    expect(atDefault).toContain('data-simple-effort-auto="true" class="px-2 pb-1 text-[12px] leading-4 text-ink-tertiary">Recommended. Effort is picked per message.</p>');
+    expect(atDefault).toMatch(/data-effort-auto="true" aria-pressed="true"[^>]*>Follow model<\/button>/);
+    expect(atDefault).not.toContain("Recommended");
+    expect(atDefault).not.toContain("Reasoning effort per message");
+  });
+
+  it("mentions effort per message only for an enabled helper with its own credentials", () => {
+    for (const [configured, enabled, included, expected] of [[true, true, false, true], [false, true, false, false], [true, false, false, false], [true, true, true, false]]) {
+      fixture.values = [];
+      fixture.config = { decider: { configured, enabled, included, jobs: { turnEffort: true } } };
+      const html = region(menu(open(bot()).html), "data-simple-effort-band");
+      expect(html.includes("Reasoning effort per message")).toBe(expected);
+    }
   });
 
   it("offers ultra and its tooltip hint only on models whose effortLevels include ultra", () => {
@@ -1176,7 +1186,7 @@ describe("every capability of the picker stays reachable", () => {
       "a signed-out account signs in": body("claude-work") === "signIn",
       "a managed provider says who manages it": body("openai") === "policy" && ais.includes("Managed by Acme"),
       "a provider with nothing listed says so, and opens its setup": body("chatgpt") === "empty" && region(ais, 'data-simple-ai="chatgpt"').includes("No models to show here yet."),
-      "thinking levels in the provider's own names, and back to Default": main.includes(">X-High</button>") && main.includes(">Auto</button>"),
+      "thinking levels in the provider's own names, and back to Default": main.includes(">X-High</button>") && main.includes(">Follow model</button>"),
       "AI accounts in Settings": ais.includes("data-simple-manage"),
     };
     expect(missingFrom(before)).toEqual([]);

@@ -86,7 +86,7 @@ describe("EffortRow", () => {
     const markup = renderToStaticMarkup(createElement(EffortRow, { bot: bot(), compact: true }));
     expect(markup).toContain('aria-label="Reasoning effort"');
     expect([...markup.matchAll(/<button[^>]*>/g)].map(([tag]) => tag.includes('aria-haspopup="listbox"')), "only the dropdown's own trigger").toEqual([true]);
-    expect([...markup.matchAll(/<option[^>]*>([^<]+)</g)].map((match) => match[1])).toEqual(["Default", "None", "Low", "High"]);
+    expect([...markup.matchAll(/<option[^>]*>([^<]+)</g)].map((match) => match[1])).toEqual(["Follow model", "None", "Low", "High"]);
   });
   it("pins thread effort changes without changing profile defaults", () => {
     fixture.instances = [engine(["high"])];
@@ -105,7 +105,7 @@ describe("EffortRow", () => {
   it("offers only the levels the selected engine accepts, plus Default", () => {
     const markup = renderEffort([engine(["low", "medium", "high"])]);
 
-    expect(levelButtons(markup).map((button) => button.label)).toEqual(["Default", "Low", "Medium", "High"]);
+    expect(levelButtons(markup).map((button) => button.label)).toEqual(["Follow model", "Low", "Medium", "High"]);
     expect(markup).not.toContain(">X-High<");
     expect(markup).not.toContain(">Max<");
   });
@@ -113,14 +113,14 @@ describe("EffortRow", () => {
   it("keeps Default and None apart — Default sends no level, None sends one", () => {
     const markup = renderEffort([engine(["none", "low"])]);
 
-    expect(levelButtons(markup).map((button) => button.label)).toEqual(["Default", "None", "Low"]);
+    expect(levelButtons(markup).map((button) => button.label)).toEqual(["Follow model", "None", "Low"]);
   });
 
   it("marks the active level, and Default when the bot carries no level", () => {
     const pressed = (markup: string) => levelButtons(markup).find((button) => button.pressed)?.label;
 
     expect(pressed(renderEffort([engine(["low", "high"])], "high"))).toBe("High");
-    expect(pressed(renderEffort([engine(["low", "high"])]))).toBe("Default");
+    expect(pressed(renderEffort([engine(["low", "high"])]))).toBe("Follow model");
   });
 
   it("renames xhigh, the one level that does not capitalize cleanly", () => {
@@ -143,12 +143,12 @@ describe("EffortRow", () => {
     const solMarkup = renderToStaticMarkup(createElement(EffortRow, {
       bot: { ...bot("ultra"), modelSelection: { instanceId: "codex", model: "gpt-6.2-sol", effort: "ultra" } },
     }));
-    expect(levelButtons(solMarkup).map((button) => button.label)).toEqual(["Default", "Low", "Medium", "High", "X-High", "Max", "Ultra"]);
+    expect(levelButtons(solMarkup).map((button) => button.label)).toEqual(["Follow model", "Low", "Medium", "High", "X-High", "Max", "Ultra"]);
 
     const lunaMarkup = renderToStaticMarkup(createElement(EffortRow, {
       bot: { ...bot(), modelSelection: { instanceId: "codex", model: "gpt-6-luna" } },
     }));
-    expect(levelButtons(lunaMarkup).map((button) => button.label)).toEqual(["Default", "Low", "Medium", "High", "X-High", "Max"]);
+    expect(levelButtons(lunaMarkup).map((button) => button.label)).toEqual(["Follow model", "Low", "Medium", "High", "X-High", "Max"]);
 
     expect(modelSelectionForPick(
       { instanceId: "codex", model: "gpt-6.2-sol", effort: "ultra" },

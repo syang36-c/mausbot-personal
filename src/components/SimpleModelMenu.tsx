@@ -14,7 +14,7 @@ import { MENU_GUTTER, MENU_ICON, MENU_LABEL, MENU_LINE, MENU_NOTE, MENU_ROW, MEN
 import { effortLabel } from "./ModelPicker";
 
 export type SimpleThinking =
-  | { levels: readonly EffortLevel[]; current?: EffortLevel; onPick: (level: EffortLevel) => void; onReset: () => void }
+  | { levels: readonly EffortLevel[]; current?: EffortLevel; perMessage: boolean; onPick: (level: EffortLevel) => void; onReset: () => void }
   | { variants: ReactNode };
 
 export interface SimpleMenuActions {
@@ -176,7 +176,7 @@ function Thinking({ thinking, labelId }: { thinking: SimpleThinking; labelId: st
   const levels = thinking;
   const auto = levels.current === undefined;
   const pill = (pressed: boolean) => cn(
-    "h-8 min-w-0 truncate rounded-full px-1.5 text-[13px] leading-4 transition-colors",
+    "h-8 min-w-0 grow truncate rounded-full px-1.5 text-[13px] leading-4 transition-colors",
     pressed ? "bg-ink/[0.1] font-medium text-ink" : "text-ink-secondary hover:text-ink",
   );
   return (
@@ -186,11 +186,10 @@ function Thinking({ thinking, labelId }: { thinking: SimpleThinking; labelId: st
         <span id={labelId} className="min-w-0 flex-1 truncate">{t("botSettings.simple.thinking")}</span>
       </div>
       <div>
-        <div data-simple-effort role="group" aria-labelledby={labelId} className="m-1 grid rounded-full bg-ink/[0.05] p-[3px]"
-          style={{ gridTemplateColumns: `repeat(${levels.levels.length + 1}, auto)` }}>
+        <div data-simple-effort role="group" aria-labelledby={labelId} className="m-1 flex flex-wrap rounded-2xl bg-ink/[0.05] p-[3px]">
           <button type="button" data-effort-pill data-effort-auto aria-pressed={auto} tabIndex={auto ? 0 : -1}
-            title={t("model.simple.thinkingDefault")} onClick={levels.onReset} className={pill(auto)}>
-            {t("model.simple.auto")}
+            title={t("model.effort.follow")} onClick={levels.onReset} className={pill(auto)}>
+            {t("model.effort.follow")}
           </button>
           {levels.levels.map((level) => (
             <button
@@ -207,9 +206,11 @@ function Thinking({ thinking, labelId }: { thinking: SimpleThinking; labelId: st
             </button>
           ))}
         </div>
-        <p data-simple-effort-auto={auto || undefined} className="px-2 pb-1 text-[12px] leading-4 text-ink-tertiary">
-          {auto ? t("model.simple.thinkingAuto") : t(`model.simple.effortHint.${levels.current!}`)}
-        </p>
+        {(levels.current || levels.perMessage) && (
+          <p className="px-2 pb-1 text-[12px] leading-4 text-ink-tertiary">
+            {levels.current ? t(`model.simple.effortHint.${levels.current}`) : t("decider.jobs.turnEffort")}
+          </p>
+        )}
       </div>
     </div>
   );

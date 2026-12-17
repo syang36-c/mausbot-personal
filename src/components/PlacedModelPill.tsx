@@ -223,7 +223,7 @@ function PlacedModelPicker({ bot, where, engines, quiet }: { bot: Bot; where: Wh
               <span className="text-[13px] leading-[18px] text-ink">{t("model.section.effort")}</span>
               <Select size="sm" variant="quiet" className="max-w-[65%]" aria-label={t("model.effort.label")} value={selection.effort ?? ""}
                 onChange={(event) => writeEffort(levels.find((level) => level === event.target.value))}>
-                <option value="">{t("model.effort.default")}</option>
+                <option value="">{t("model.effort.follow")}</option>
                 {levels.map((level) => <option key={level} value={level}>{effortLabel(level)}</option>)}
               </Select>
             </label>

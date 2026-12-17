@@ -1621,7 +1621,6 @@
   "settings.language.system": "Systemowy",
   "settings.language.aria": "Język aplikacji",
   "settings.language.error": "Nie udało się zapisać języka.",
-  "settings.newBotEffort.default": "Domyślne dostawcy",
   "settings.toolCalls.title": "Wywołania narzędzi",
   "settings.toolCalls.subtitle": "Pokazuj w transkrypcie każde narzędzie uruchamiane przez bota. Domyślnie wyłączone — maskotka już pokazuje, że praca trwa.",
   "settings.toolCalls.show": "Pokaż wywołania narzędzi",
@@ -2737,7 +2736,6 @@
   "model.effort.medium": "Średni",
   "model.effort.high": "Wysoki",
   "model.effort.xhigh": "Bardzo wysoki",
-  "model.effort.noLevel": "Nie wysyłaj poziomu wysiłku i pozwól zdecydować dostawcy",
   "model.effort.ask": "Poproś o wysiłek rozumowania: {level}",
   "model.variant.label": "Wariant rozumowania",
   "model.variant.openCodeDefault": "Domyślny OpenCode",
@@ -3341,7 +3339,6 @@
   "decider.jobs.roomRouting": "Kto odpowiada w pokojach",
   "decider.jobs.roomRoutingDetail": "W pokojach ustawionych na Auto wybiera bota pasującego do każdej wiadomości bez oznaczenia @. Gdy model decyzyjny nie jest pewien lub jest nieosiągalny, odpowiada lider pokoju.",
   "decider.jobs.turnEffort": "Wysiłek rozumowania dla każdej wiadomości",
-  "decider.jobs.turnEffortDetail": "W botach z wysiłkiem ustawionym na Auto wybiera, jak intensywnie AI ma myśleć nad każdą twoją wiadomością, spośród poziomów oferowanych przez model. Używa twojego klucza, może dodać do półtorej sekundy przed rozpoczęciem odpowiedzi, a w Claude nowy poziom uruchamia sesję od nowa.",
   "decider.jobs.browserClicks": "Kliknięcia w przeglądarce",
   "decider.jobs.toolSelection": "Wybór narzędzi",
   "decider.jobs.placement": "Gdzie wykonywana jest praca",
@@ -8261,5 +8258,6 @@
   "sidebar.newThreadIn": "Nowy temat w {name}",
   "botPanel.tab.activity": "Przegląd",
   "alwaysOn.awake.battery": "Na baterii funkcja zawsze dostępnego domu nie blokuje uśpienia.",
-  "alwaysOn.preventingSleep": "Obecnie blokują uśpienie"
+  "alwaysOn.preventingSleep": "Obecnie blokują uśpienie",
+  "model.effort.follow": "Zgodnie z modelem"
 }

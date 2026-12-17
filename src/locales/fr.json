@@ -704,7 +704,6 @@
   "settings.updates.restartingShort": "Redémarrage…",
   "common.save": "Enregistrer",
   "decider.jobs.turnEffort": "Effort de raisonnement par message",
-  "decider.jobs.turnEffortDetail": "Pour les bots dont l’effort est sur Auto, choisit à quel point l’IA réfléchit à chacun de tes messages, parmi les niveaux proposés par son modèle. Utilise ta propre clé, peut ajouter jusqu’à une seconde et demie avant le début d’une réponse et, avec Claude, un nouveau niveau redémarre sa session.",
   "common.cancel": "Annuler",
   "team.deleteKeepBotsSimple": "Ses bots et ses discussions de groupe restent, avec leurs conversations, hors de tout département. Le département et ses instructions partagées sont supprimés. Cette action est irréversible.",
   "common.add": "Ajouter",
@@ -3990,7 +3989,6 @@
   "settings.followUp.title": "Envoyer pendant qu'un bot travaille",
   "settings.group.ai": "IA",
   "settings.language.subtitleComplete": "L'app suit la langue du système, sauf si vous en choisissez une ici.",
-  "settings.newBotEffort.default": "Par défaut du fournisseur",
   "settings.notificationFeed.show": "Afficher le fil de notifications",
   "settings.reportNotifications.title": "Notifications des rapports planifiés",
   "settings.reportNotifications.subtitle": "Afficher une notification ici quand une routine termine une exécution planifiée. Pour ne voir que les rapports, désactivez d'abord l'option du dessus, puis activez celle-ci.",
@@ -5017,5 +5015,6 @@
   "inbox.settled.title": "Terminé",
   "devicesPage.atelierLine": "Agent Atelier, plein écran : {url}",
   "settings.app.updateFailedLine": "{version} · Impossible de rechercher les mises à jour",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "model.effort.follow": "Selon le modèle"
 }

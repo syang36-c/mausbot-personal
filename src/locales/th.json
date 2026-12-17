@@ -2166,7 +2166,6 @@
   "settings.language.system": "ระบบ",
   "settings.language.aria": "ภาษาของแอป",
   "settings.language.error": "บันทึกภาษาไม่สำเร็จ",
-  "settings.newBotEffort.default": "ค่าเริ่มต้นของผู้ให้บริการ",
   "settings.toolCalls.title": "การเรียกใช้เครื่องมือ",
   "settings.toolCalls.subtitle": "แสดงเครื่องมือแต่ละรายการที่บอทรันในบทสนทนา ปิดไว้เป็นค่าเริ่มต้น เพราะมาสคอตแสดงอยู่แล้วว่ากำลังทำงาน",
   "settings.toolCalls.show": "แสดงการเรียกใช้เครื่องมือ",
@@ -3466,13 +3465,10 @@
   "model.orgBlocked": "องค์กรของคุณปิดไว้",
   "model.simple.signIn": "ลงชื่อเข้าใช้",
   "model.simple.lookingModels": "กำลังค้นหาโมเดล…",
-  "model.simple.auto": "อัตโนมัติ",
   "model.simple.useDefault": "ใช้ค่าเริ่มต้น",
   "model.simple.back": "ย้อนกลับ",
   "model.simple.clearSearch": "ล้างการค้นหา",
   "model.simple.thinkingLevel": "การใช้เหตุผลระดับ {level} ยิ่งสูงยิ่งช้าแต่รอบคอบกว่า",
-  "model.simple.thinkingDefault": "ให้โมเดลเลือกว่าจะคิดลึกแค่ไหน",
-  "model.simple.thinkingAuto": "แนะนำ ใช้ระดับความพยายามแยกตามข้อความ",
   "model.simple.effortHint.none": "ไม่คิดเพิ่มเติม ตอบเร็วที่สุด",
   "model.simple.effortHint.low": "คิดเล็กน้อย ตอบเร็วสำหรับคำของ่าย ๆ",
   "model.simple.effortHint.medium": "คิดบ้าง สมดุลสำหรับงานส่วนใหญ่",
@@ -3700,7 +3696,6 @@
   "model.effort.medium": "ปานกลาง",
   "model.effort.high": "สูง",
   "model.effort.xhigh": "สูงมาก",
-  "model.effort.noLevel": "ไม่ส่งระดับความพยายาม ให้ผู้ให้บริการเป็นผู้เลือก",
   "model.effort.ask": "ขอระดับการใช้เหตุผล {level}",
   "model.variant.label": "ตัวเลือกการใช้เหตุผล",
   "model.variant.openCodeDefault": "ค่าเริ่มต้นของ OpenCode",
@@ -13088,5 +13083,6 @@
   "automations.sendRoom": "ส่งไปที่ “{room}” ตอนนี้",
   "team.moveFrom": "ย้ายจาก {name}",
   "team.manageIntroNoDepartment": "บันทึกเพื่อใช้การเปลี่ยนแปลงสมาชิก",
-  "alwaysOn.preventingSleep": "กำลังป้องกันการพักเครื่อง"
+  "alwaysOn.preventingSleep": "กำลังป้องกันการพักเครื่อง",
+  "model.effort.follow": "ตามโมเดล"
 }

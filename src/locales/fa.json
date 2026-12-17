@@ -1611,7 +1611,6 @@
   "settings.language.subtitle": "برنامه از زبان سیستم شما پیروی می‌کند مگر اینکه اینجا زبانی انتخاب کنید. تاکنون فقط بخشی از رابط کاربری ترجمه شده است. متن ترجمه‌نشده به انگلیسی می‌ماند.",
   "settings.language.system": "سیستم",
   "settings.language.aria": "زبان برنامه",
-  "settings.newBotEffort.default": "پیش‌فرض ارائه‌دهنده",
   "settings.toolCalls.title": "فراخوانی‌های ابزار",
   "settings.toolCalls.aria": "نمایش فراخوانی‌های ابزار در چت",
   "settings.toolCalls.error": "ذخیره تنظیم فراخوانی ابزار ممکن نشد.",
@@ -2761,5 +2760,6 @@
   "sidebar.nav.kb": "پایگاه دانش",
   "devices.computers.pairButton": "جفت کردن رایانه",
   "chat.speak.pause": "مکث در خواندن",
-  "chat.speak.resume": "ادامهٔ خواندن"
+  "chat.speak.resume": "ادامهٔ خواندن",
+  "model.effort.follow": "طبق مدل"
 }
