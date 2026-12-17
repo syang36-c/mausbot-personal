@@ -11,6 +11,7 @@ import type { Message } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { settingFix } from "../../shared/setting-fixes";
 import { ModelPicker } from "./ModelPicker"; import { isPlaceId } from "@/lib/place-chat";
+import { openBotSettings } from "./bot-panel/panel-link";
 
 export type FailedTurnAction = { label: string; onClick: () => void };
 
@@ -32,6 +33,9 @@ export function useFailedTurnFix(tool: NonNullable<Message["tool"]>, botId: stri
     if (!admin) return { action: null, control: line(t("chat.error.askOwnerSpendLimit")) };
     if (!advanced) return { action: null, control: line(t("chat.error.raiseSpendLimitAdvanced")) };
     return { action: { label: t("chat.error.openSpending"), onClick: () => dispatch({ type: "toggleAppSettings", open: true, section: "usage" }) } };
+  }
+  if (fix === "model" && bot && threadId && phone && /\baccount is out of credits\b/i.test(tool.name)) {
+    return { action: { label: t("chat.error.switchModel"), onClick: () => openBotSettings(dispatch, "model", { botId: bot.id }) } };
   }
   if (fix === "model" && bot && threadId && !phone) {
     return { control: <div data-failed-turn-fix="model" className="mt-1.5"><ModelPicker bot={bot} threadId={threadId} contained size="sm" label={<span className="text-[13px] text-ink-secondary">{t("chat.error.switchModel")}</span>} /></div> };

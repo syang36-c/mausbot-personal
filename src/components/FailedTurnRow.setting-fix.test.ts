@@ -59,6 +59,12 @@ describe("a failed turn one setting fixes", () => {
     expect(show(failedTurnTool(CREDITS))).not.toContain("data-failed-turn-fix");
   });
 
+  it("on the phone, offers Switch model in Retry's place when the AI's account is out of credits, and keeps Retry for a rate limit", () => {
+    fixture.phone = true;
+    expect(buttons(show(failedTurnTool(CREDITS)))).toEqual(["Switch model"]);
+    expect(buttons(show(failedTurnTool("Groq hit a rate limit (HTTP 429). Wait a minute, then run it again.")))).toEqual([" Retry"]);
+  });
+
   it("opens Spending for an admin in Advanced mode, and says the way in plain words to anyone else", () => {
     expect(buttons(show(failedTurnTool(SPEND)))).toEqual(["Open Spending"]);
     fixture.advanced = false;
