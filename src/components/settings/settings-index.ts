@@ -56,6 +56,7 @@ export interface SettingsPage {
 }
 
 const notClient = (ctx: SettingsContext) => !ctx.client;
+export const canEditVoicePreferences = (ctx: SettingsContext) => !ctx.client && ctx.admin;
 const browserAdmin = (ctx: SettingsContext) => !ctx.desktop && ctx.admin;
 /** What only an admin can use: a team's member isn't offered it at all (the installation's AI, desktops, spending, data). */
 const adminPage = (ctx: SettingsContext) => !ctx.client && !(ctx.team && !ctx.admin);
@@ -270,9 +271,9 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   { id: "your-computers", page: "app", anchor: "your-computers", labelKey: "settings.app.computers", when: desk, synonyms: ["servers", "connect to another computer", "connect to a server", "environments", "switch"] },
   { id: "help", page: "app", anchor: "help", labelKey: "sidebar.menu.helpShort", topFor: ["日志", "诊断", "日志和诊断", "导出诊断"], synonyms: ["help center", "feedback", "diagnostics", "logs", "tour", "welcome tour", "帮助", "反馈", "诊断报告", "日志文件夹"] },
   { id: "language", page: "general", anchor: "typing", labelKey: "settings.language.title", simple: { page: "app", anchor: "typing" }, synonyms: ["language", "translate", "语言", "中文", "界面语言"] },
-  { id: "voice-playback", page: "general", anchor: "voice-preferences", labelKey: "voice.playbackRate", when: adminPage, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["voice speed", "语速"] },
-  { id: "voice-pause", page: "general", anchor: "voice-preferences", labelKey: "voice.callPause", when: adminPage, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["pause", "停顿"] },
-  { id: "voice-replies", page: "general", anchor: "voice-preferences", labelKey: "voice.everyReply", when: adminPage, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["voice replies", "语音回复"] },
+  { id: "voice-playback", page: "general", anchor: "voice-preferences", labelKey: "voice.playbackRate", when: canEditVoicePreferences, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["voice speed", "语速"] },
+  { id: "voice-pause", page: "general", anchor: "voice-preferences", labelKey: "voice.callPause", when: canEditVoicePreferences, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["pause", "停顿"] },
+  { id: "voice-replies", page: "general", anchor: "voice-preferences", labelKey: "voice.everyReply", when: canEditVoicePreferences, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["voice replies", "语音回复"] },
   { id: "voice-model", page: "voice", anchor: "voice", labelKey: "settings.voice.models",
     synonyms: ["voice model", "speech model", "whisper", "parakeet", "install a model", "delete a model", "on this mac", "offline dictation", "transcribe"] },
   { id: "send-key", page: "general", anchor: "typing", labelKey: "settings.sendKey.title", synonyms: ["enter", "return", "shift+enter", "new line", "keyboard"] },

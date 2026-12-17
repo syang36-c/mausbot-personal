@@ -31,6 +31,7 @@ import { skinName, useSkinChoice, ThemeRow } from "../../ThemeRow";
 import { WindowFrameRow } from "../../WindowFrameRow";
 import { resolveSkin } from "@/lib/skins";
 import { versionLine } from "../settings-context";
+import { canEditVoicePreferences } from "../settings-index";
 import { useSettingsShell } from "../settings-shell";
 import { PlaceBadge } from "../SettingsNav";
 import { InertRow, useSwitchToComputer } from "../inert";
@@ -134,7 +135,7 @@ function PlacesFromHere() {
 
 function VoicePreferences() {
   const { ctx, place } = useSettingsShell();
-  if (ctx.client || (ctx.team && !ctx.admin)) return null;
+  if (!canEditVoicePreferences(ctx)) return null;
   return <SettingsGroup label={t("keys.section.voice")} description={t("settings.scope.for", { place: place.name })} block="voice-preferences">
     <SettingsRows selectWidth={208}>
       <VoicePlaybackRateSetting />

@@ -35,6 +35,15 @@ describe("the pages", () => {
     expect(find("mcp", PEOPLE["a team admin"]).some(({ entry }) => entry.id === "mausbot-mcp")).toBe(false);
   });
 
+  it("omits server voice preferences from search for self-hosted members in both modes", () => {
+    for (const advanced of [false, true]) {
+      const member = fullContext({ desktop: false, here: false, admin: false, advanced });
+      for (const key of ["voice.playbackRate", "voice.callPause", "voice.everyReply"] as const) {
+        expect(find(t(key), member).some(({ entry }) => entry.anchor === "voice-preferences"), key).toBe(false);
+      }
+    }
+  });
+
   it("finds voice preferences on This app in Simple and General in Advanced", () => {
     for (const advanced of [false, true]) {
       for (const key of ["voice.playbackRate", "voice.callPause", "voice.everyReply"] as const) {

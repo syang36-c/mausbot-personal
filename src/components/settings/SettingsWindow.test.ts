@@ -109,6 +109,15 @@ describe("the Settings window", () => {
     expect(render("connections").includes("Apps and tools")).toBe(true);
   });
 
+  it("hides server voice preferences from self-hosted members in both modes", () => {
+    vi.stubGlobal("window", {});
+    fixture.admin = false;
+    for (const advanced of [false, true]) {
+      fixture.advanced = advanced;
+      expect(render(advanced ? "general" : "app").includes('data-settings-block="voice-preferences"')).toBe(false);
+    }
+  });
+
   it("shows voice controls together with general preferences outside the key catalog", () => {
     for (const advanced of [false, true]) {
       fixture.advanced = advanced;
