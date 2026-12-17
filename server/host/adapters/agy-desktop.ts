@@ -30,6 +30,7 @@ import {
   type AgyTranscriptTailSignals,
 } from "./agy-transcript.ts";
 import { readAgySwarm } from "./agy-swarm.ts";
+import { wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
 
 export {
   cleanHarnessStepText,
@@ -115,27 +116,14 @@ function detectWindowsUserRootOnWsl(): string | undefined {
 }
 
 export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platform): {
-  agyDataDir: string; projectsDir: string; wslCliDataDir: string; languageServerExe: string;
+  agyDataDir: string; projectsDir: string; languageServerExe: string;
 } {
   if (platform === "win32") {
     const home = homedir();
     const localAppData = process.env.LOCALAPPDATA || win32.join(home, "AppData", "Local");
-    const wslDistro = process.env.OMB_WSL_DISTRO || "Ubuntu-24.04";
-    let wslCliDataDir = "";
-    try {
-      const wslHomes = `\\\\wsl.localhost\\${wslDistro}\\home`;
-      if (existsSync(wslHomes)) {
-        for (const entry of readdirSync(wslHomes, { withFileTypes: true })) {
-          if (!entry.isDirectory()) continue;
-          const cliCandidate = win32.join(wslHomes, entry.name, ".gemini", "antigravity-cli");
-          if (existsSync(cliCandidate)) { wslCliDataDir = cliCandidate; break; }
-        }
-      }
-    } catch { wslCliDataDir = ""; }
     return {
       agyDataDir: win32.join(home, ".gemini", "antigravity"),
       projectsDir: win32.join(home, ".gemini", "config", "projects"),
-      wslCliDataDir,
       languageServerExe: win32.join(localAppData, "Programs", "antigravity", "resources", "bin", "language_server.exe"),
     };
   }
@@ -143,7 +131,6 @@ export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platf
   return {
     agyDataDir: posix.join(winUser, ".gemini", "antigravity"),
     projectsDir: posix.join(winUser, ".gemini", "config", "projects"),
-    wslCliDataDir: join(homedir(), ".gemini", "antigravity-cli"),
     languageServerExe: posix.join(winUser, "AppData", "Local", "Programs", "antigravity", "resources", "bin", "language_server.exe"),
   };
 }
@@ -257,7 +244,11 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   const defaults = resolveDefaultAgyPaths(platform);
   const agyDataDir = deps.agyDataDir ?? defaults.agyDataDir;
   const projectsDir = deps.projectsDir ?? (deps.agyDataDir ? join(dirname(deps.agyDataDir), "config", "projects") : defaults.projectsDir);
-  const wslCliDataDir = deps.wslCliDataDir ?? defaults.wslCliDataDir;
+  const fixedCliDir = deps.wslCliDataDir ?? (platform === "win32" ? undefined : join(homedir(), ".gemini", "antigravity-cli"));
+  let foundCliDir: Promise<string> | undefined;
+  const wslCliDataDir = (): Promise<string> => fixedCliDir !== undefined ? Promise.resolve(fixedCliDir)
+    : (foundCliDir ??= wslHomeWith(wslHomesRoot(process.env.OMB_WSL_DISTRO || "Ubuntu-24.04"), [win32.join(".gemini", "antigravity-cli")])
+      .then((home) => home && win32.join(home, ".gemini", "antigravity-cli")));
   const rawLsExe = deps.languageServerExe ?? defaults.languageServerExe;
   const languageServerExe = platform === "win32" ? rawLsExe : windowsToWslPath(rawLsExe);
   const host = deps.host ?? "127.0.0.1";
@@ -468,16 +459,17 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   }
 
   async function readSteps(idOrConvId: string, source: "desktop" | "wsl-cli" = "desktop"): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number }> {
-    return await readTranscriptFromRoot(source === "wsl-cli" ? wslCliDataDir : agyDataDir, idOrConvId);
+    return await readTranscriptFromRoot(source === "wsl-cli" ? await wslCliDataDir() : agyDataDir, idOrConvId);
   }
 
   async function correlateWslCliSession(hint?: { sessionId?: string; cwd?: string }): Promise<AgyCliCorrelationMatch | null> {
-    if (!wslCliDataDir) return null;
+    const cliDir = await wslCliDataDir();
+    if (!cliDir) return null;
     if (hint?.sessionId) {
-      const exact = await readTranscriptFromRoot(wslCliDataDir, hint.sessionId);
+      const exact = await readTranscriptFromRoot(cliDir, hint.sessionId);
       if (exact.steps.length > 0) return { sessionId: stripAgyPrefix(hint.sessionId), ...exact };
     }
-    const brainDir = join(wslCliDataDir, "brain");
+    const brainDir = join(cliDir, "brain");
     try {
       const dirents = await readdir(brainDir, { withFileTypes: true });
       const stats = await Promise.all(dirents.map(async (dirent) => {
@@ -487,7 +479,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
       }));
       const entries = stats.filter((item): item is { id: string; mtimeMs: number } => item !== null).sort((a, b) => b.mtimeMs - a.mtimeMs);
       for (const candidate of entries.slice(0, 12)) {
-        const parsed = await readTranscriptFromRoot(wslCliDataDir, candidate.id);
+        const parsed = await readTranscriptFromRoot(cliDir, candidate.id);
         if (parsed.steps.length === 0) continue;
         if (hint?.cwd && !parsed.steps.some((s) => s.content?.includes(hint.cwd!) || s.thinking?.includes(hint.cwd!))) continue;
         return { sessionId: candidate.id, steps: parsed.steps, tokensUsed: parsed.tokensUsed, updatedAt: new Date(candidate.mtimeMs).toISOString() };

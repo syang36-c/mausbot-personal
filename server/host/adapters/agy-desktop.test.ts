@@ -15,10 +15,11 @@ import {
 } from "./agy-desktop.ts";
 import { createClaudeCodexSessionsAdapter } from "./claude-codex-sessions.ts";
 
-const statSyncCalls = vi.hoisted(() => ({ paths: [] as string[] }));
+const statSyncCalls = vi.hoisted(() => ({ paths: [] as string[], looked: [] as string[] }));
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
-  return { ...fs, statSync: ((path: string, ...rest: unknown[]) => { statSyncCalls.paths.push(String(path)); return (fs.statSync as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof fs.statSync };
+  const looking = <T extends (...args: never[]) => unknown>(call: T): T => ((path: string, ...rest: unknown[]) => { statSyncCalls.looked.push(String(path)); return (call as unknown as (...args: unknown[]) => unknown)(path, ...rest); }) as unknown as T;
+  return { ...fs, existsSync: looking(fs.existsSync), readdirSync: looking(fs.readdirSync), statSync: ((path: string, ...rest: unknown[]) => { statSyncCalls.paths.push(String(path)); return (fs.statSync as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof fs.statSync };
 });
 
 const tempDirs: string[] = [];
@@ -319,6 +320,15 @@ describe("isAgySidebarConversationCandidate", () => {
 });
 
 describe("createAgyDesktopAdapter", () => {
+  it("reaches into no WSL folder while the Windows server is starting", async () => {
+    statSyncCalls.looked.length = 0;
+    const agy = createAgyDesktopAdapter({ platform: "win32" });
+    const sessions = createClaudeCodexSessionsAdapter({ platform: "win32" });
+    expect(statSyncCalls.looked.filter((path) => path.includes("wsl.localhost"))).toEqual([]);
+    await agy.close();
+    void sessions;
+  });
+
   it("resolves human project names from config/projects/*.json, skips stale hubs, reads transcripts, and steers/cancels", async () => {
     const geminiRoot = makeTempDir("omb-gemini-win-");
     const agyDir = join(geminiRoot, "antigravity");

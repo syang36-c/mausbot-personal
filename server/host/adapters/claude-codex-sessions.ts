@@ -5,7 +5,7 @@ import { execFile as execFileCb } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { open as openFile, readdir, readFile, stat as statAsync } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { join, posix } from "node:path";
 import { promisify } from "node:util";
 import type {
   ExternalAgentAttention, ExternalAgentDetail, ExternalAgentInterruptResult,
@@ -13,6 +13,7 @@ import type {
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath, wslToWindowsPath } from "../../harness/wsl-launch.ts";
 import { cleanHarnessStepText } from "./agy-desktop.ts";
+import { wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
 
 const execFileAsync = promisify(execFileCb);
 
@@ -109,20 +110,6 @@ function detectWindowsHomeOnWsl(): string {
     }
   } catch { /* ignore */ }
   return "/mnt/c/Users/admin";
-}
-
-function detectWslHomeOnWindows(distro: string): string {
-  const root = `\\\\wsl.localhost\\${distro}\\home`;
-  try {
-    if (existsSync(root)) {
-      for (const entry of readdirSync(root, { withFileTypes: true })) {
-        if (!entry.isDirectory()) continue;
-        const candidate = win32.join(root, entry.name);
-        if (existsSync(win32.join(candidate, ".claude")) || existsSync(win32.join(candidate, ".codex"))) return candidate;
-      }
-    }
-  } catch { /* ignore */ }
-  return "";
 }
 
 function findNvmBin(wslHome: string, binName: string): string | undefined {
@@ -317,10 +304,14 @@ export function parseCodexRolloutJsonl(raw: string): { steps: ExternalAgentStep[
 export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps = {}): ClaudeCodexSessionsAdapter {
   const platform = deps.platform ?? process.platform;
   const wslDistro = deps.wslDistro ?? process.env.WSL_DISTRO_NAME ?? process.env.OMB_WSL_DISTRO ?? "Ubuntu-24.04";
-  const wslHomeDir = deps.wslHomeDir ?? (platform === "win32" ? detectWslHomeOnWindows(wslDistro) : homedir());
+  const fixedWslHome = deps.wslHomeDir ?? (platform === "win32" ? undefined : homedir());
+  const wslHomeDir = fixedWslHome ?? "";
+  let foundWslHome: Promise<string> | undefined;
+  const wslHome = (): Promise<string> => fixedWslHome !== undefined ? Promise.resolve(fixedWslHome)
+    : (foundWslHome ??= wslHomeWith(wslHomesRoot(wslDistro), [".claude", ".codex"]));
   const winHomeDir = deps.winHomeDir ?? (platform === "win32" ? homedir() : detectWindowsHomeOnWsl());
-  const wslClaudeDir = deps.wslClaudeDir ?? (wslHomeDir ? join(wslHomeDir, ".claude") : "");
-  const wslCodexDir = deps.wslCodexDir ?? (wslHomeDir ? join(wslHomeDir, ".codex") : "");
+  const wslClaudeDir = async (): Promise<string> => deps.wslClaudeDir ?? ((home) => home ? join(home, ".claude") : "")(await wslHome());
+  const wslCodexDir = async (): Promise<string> => deps.wslCodexDir ?? ((home) => home ? join(home, ".codex") : "")(await wslHome());
   const winCodexDir = deps.winCodexDir ?? (winHomeDir ? join(winHomeDir, ".codex") : "");
   const defaultMaxCodex = deps.maxCodexThreadsPerMachine ?? 12;
   const activeRolloutWindowMs = deps.activeRolloutWindowMs ?? 15_000;
@@ -441,8 +432,9 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   }
 
   async function findClaudeFile(sessionId: string, cwd?: string): Promise<string | undefined> {
-    if (!wslClaudeDir || !/^[a-zA-Z0-9_-]+$/.test(sessionId)) return undefined;
-    const projects = join(wslClaudeDir, "projects");
+    const claudeDir = await wslClaudeDir();
+    if (!claudeDir || !/^[a-zA-Z0-9_-]+$/.test(sessionId)) return undefined;
+    const projects = join(claudeDir, "projects");
     const prefix8 = sessionId.length >= 8 ? sessionId.slice(0, 8) : "";
 
     if (cwd) {
@@ -478,10 +470,11 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   }
 
   async function readClaudeJobFallback(idOrSessionId: string): Promise<ClaudeStepsResult & { updatedAtMs?: number }> {
-    if (!wslClaudeDir) return { steps: [] };
+    const claudeDir = await wslClaudeDir();
+    if (!claudeDir) return { steps: [] };
     const shortId = idOrSessionId.slice(0, 8);
     if (!/^[a-zA-Z0-9_-]+$/.test(shortId)) return { steps: [] };
-    const jobDir = join(wslClaudeDir, "jobs", shortId);
+    const jobDir = join(claudeDir, "jobs", shortId);
     let stateRaw: string | undefined;
     let timelineRaw: string | undefined;
     let mtimeMs: number | undefined;
@@ -560,8 +553,9 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
       const parsed = JSON.parse(stdout.trim()) as unknown;
       if (Array.isArray(parsed)) return parsed as RawClaudeAgentEntry[];
     } catch { /* fall back to session files */ }
-    if (!wslClaudeDir) return [];
-    const dir = join(wslClaudeDir, "sessions");
+    const claudeDir = await wslClaudeDir();
+    if (!claudeDir) return [];
+    const dir = join(claudeDir, "sessions");
     try {
       const files = (await readdir(dir)).filter((f) => f.endsWith(".json"));
       const entries = await Promise.all(files.map(async (f): Promise<RawClaudeAgentEntry | null> => {
@@ -635,7 +629,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     }));
   }
 
-  const codexRootFor = (machine: ExternalAgentMachine) => (machine === "win32" ? winCodexDir : wslCodexDir);
+  const codexRootFor = async (machine: ExternalAgentMachine): Promise<string> => (machine === "win32" ? winCodexDir : await wslCodexDir());
 
   async function findCodexRollout(root: string, threadId: string, updatedAtHint?: string): Promise<string | undefined> {
     if (!root || !/^[a-zA-Z0-9_-]+$/.test(threadId)) return undefined;
@@ -770,7 +764,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
 
   async function readCodexSteps(threadId: string, machine?: ExternalAgentMachine) {
     for (const m of (machine ? [machine] : ["wsl", "win32"]) as ExternalAgentMachine[]) {
-      const file = await findCodexRollout(codexRootFor(m), threadId);
+      const file = await findCodexRollout(await codexRootFor(m), threadId);
       if (file) {
         const { steps, tokensUsed, cwd } = await readCodexByPath(file);
         return { steps, tokensUsed, cwd };
@@ -786,7 +780,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     const now = Date.now();
 
     const batches = await Promise.all((["wsl", "win32"] as const).map(async (machine) => {
-      const root = codexRootFor(machine);
+      const root = await codexRootFor(machine);
       if (!root) return [];
       const [locks, recent] = await Promise.all([readActiveWriterLocks(root), readRecentCodexIndex(root, limit)]);
       const procAlive = machine === "wsl" ? wslCodexAlive : winCodexAlive;
@@ -883,10 +877,11 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     const prog = (input.program ?? "").toLowerCase();
     const targetCwd = normalizePath(input.cwd);
 
-    if ((!prog || prog.includes("claude")) && input.machine === "wsl" && wslClaudeDir) {
+    const claudeDir = input.machine === "wsl" && (!prog || prog.includes("claude")) ? await wslClaudeDir() : "";
+    if (claudeDir) {
       if (typeof input.pid === "number") {
         try {
-          const meta = JSON.parse(await readFile(join(wslClaudeDir, "sessions", `${input.pid}.json`), "utf8")) as RawClaudeAgentEntry;
+          const meta = JSON.parse(await readFile(join(claudeDir, "sessions", `${input.pid}.json`), "utf8")) as RawClaudeAgentEntry;
           if (meta.sessionId) {
             if (input.steps) {
               const t = await readClaudeSteps(meta.sessionId, meta.cwd ?? input.cwd);
@@ -899,7 +894,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
         } catch { /* fall through */ }
       }
       if (input.cwd && prog.includes("claude")) {
-        const slugDir = join(wslClaudeDir, "projects", claudeProjectSlug(windowsToWslPath(input.cwd)));
+        const slugDir = join(claudeDir, "projects", claudeProjectSlug(windowsToWslPath(input.cwd)));
         try {
           const names = (await readdir(slugDir)).filter((n) => n.endsWith(".jsonl"));
           const stats = await Promise.all(names.map(async (n) => ({ n, full: join(slugDir, n), mtime: (await statAsync(join(slugDir, n))).mtimeMs })));
@@ -913,7 +908,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     }
 
     if (prog.includes("codex")) {
-      const root = codexRootFor(input.machine);
+      const root = await codexRootFor(input.machine);
       if (root) {
         for (const item of await readRecentCodexIndex(root, 25)) {
           const rolloutPath = await findCodexRollout(root, item.id, item.updated_at);
