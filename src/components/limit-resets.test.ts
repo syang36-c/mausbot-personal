@@ -185,12 +185,12 @@ describe("the bars", () => {
       root!.unmount();
       return seen;
     };
-    expect(ringed(claude(38))).toEqual({ tone: "some", text: "Sonnet 5 · AutoClaude: 38% used, resets 3:40 PM", hoverOutline: false, bars: false });
+    expect(ringed(claude(38))).toEqual({ tone: "some", text: "Sonnet 5 · Follow modelClaude: 38% used, resets 3:40 PM", hoverOutline: false, bars: false });
     expect(ringed(claude(75), "high")).toMatchObject({ tone: "low", text: "Sonnet 5 · HighClaude: 75% used, resets 3:40 PM" });
     expect(ringed(windows(10, 80)), "a low week lights the ring though the 5-hour window has room").toMatchObject({ tone: "low" });
     expect(ringed(claude(92))).toMatchObject({ tone: "out" });
     expect(ringed(claude(40, true))).toMatchObject({ tone: "out" });
-    expect(ringed(null)).toMatchObject({ tone: undefined, hoverOutline: true, text: "Sonnet 5 · Auto" });
+    expect(ringed(null)).toMatchObject({ tone: undefined, hoverOutline: true, text: "Sonnet 5 · Follow model" });
   });
 
   it("show nothing for an engine that reports no usage", () => {
