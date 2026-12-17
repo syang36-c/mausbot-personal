@@ -4,7 +4,7 @@ import { withTourReset } from "@/lib/guided-tour";
 import { DESKTOP_NOTICES } from "../../electron/desktop-prefs.mjs";
 import { TEAM_PERSONAL_HINTS } from "../../shared/cloud-hints";
 import { ADPLUG_CARD_NOTICE, ANNOUNCEMENT_NOTICE, CLOUD_INTRO, CLOUD_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, dismissNotices, EARLIER_WHATS_NEW_NOTICE, FOLLOWERS, GROK_MOVE_NOTICE, introShown, introStage, launchNotice, localDay, markLaunchNotice, MODELGO_CARD_CAMPAIGN, MODELGO_CARD_NOTICE, MODELGO_OFFER_NOTICE, MUST_ACT, OLDER_WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE,
-  nextNotice, noticeSeen, NOTICES, OLD_PRO_DISMISSALS, PHONE_UPDATE_NOTICE, phoneUpdateHint, PRODUCT_HUNT_NOTICE, SIMPLE_MODE_NOTICE, STAR_NOTICE, TEAMS_NOTICE, TOGETHER_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, WHATS_NEW_NOTICE, type NoticeFacts,
+  nextNotice, noticeSeen, NOTICES, OLD_PRO_DISMISSALS, PHONE_UPDATE_NOTICE, phoneUpdateHint, PRODUCT_HUNT_NOTICE, RESTORE_NOTICE, SIMPLE_MODE_NOTICE, STAR_NOTICE, TEAMS_NOTICE, TOGETHER_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, WHATS_NEW_NOTICE, type NoticeFacts,
   type NoticeId, TEAM_NEWS_NOTICE } from "./notices";
 
 let storage: Map<string, string>, session: Map<string, string>;
@@ -19,13 +19,14 @@ const record = (hintsSeen: string[] = []): OnboardingStatus => ({ ...EMPTY_ONBOA
 const facts = (intro: boolean | null, trial: boolean | null, cloud: boolean | null, star: boolean | null, launch: boolean | null = false, popup: boolean | null = false,
   consent: boolean | null = false, simple: boolean | null = false, two: boolean | null = false,
   phone: boolean | null = false, announcement: boolean | null = false, teams: boolean | null = false, together: boolean | null = false): NoticeFacts =>
-  ({ [TOGETHER_NOTICE]: together, [TEAMS_NOTICE]: teams, [PHONE_UPDATE_NOTICE]: phone, [WHATS_NEW_NOTICE]: popup, [SIMPLE_MODE_NOTICE]: simple, [UPDATES_CONSENT_NOTICE]: consent, [TWO_PLACES_NOTICE]: two, [PRODUCT_HUNT_NOTICE]: launch, [CLOUD_INTRO]: intro, [CLOUD_TRIAL_NOTICE]: trial, [CLOUD_NOTICE]: cloud,
+  ({ [RESTORE_NOTICE]: false, [TOGETHER_NOTICE]: together, [TEAMS_NOTICE]: teams, [PHONE_UPDATE_NOTICE]: phone, [WHATS_NEW_NOTICE]: popup, [SIMPLE_MODE_NOTICE]: simple, [UPDATES_CONSENT_NOTICE]: consent, [TWO_PLACES_NOTICE]: two, [PRODUCT_HUNT_NOTICE]: launch, [CLOUD_INTRO]: intro, [CLOUD_TRIAL_NOTICE]: trial, [CLOUD_NOTICE]: cloud,
     [ADPLUG_CARD_NOTICE]: false, [MODELGO_CARD_NOTICE]: false, [ANNOUNCEMENT_NOTICE]: announcement, [STAR_NOTICE]: star, [TEAM_NEWS_NOTICE]: false });
 const none = () => false;
 const DAY = 86_400_000, NOON = new Date(2026, 9, 9, 12).getTime();
 
-it("a phone that lost its link is told first, ahead of every product intro, and nothing asks unprompted about moving from Grok Bot", () => {
-  expect(NOTICES[0]).toBe(PHONE_UPDATE_NOTICE);
+it("what a workspace restore left out is told first, even in a launch another notice took, then a phone that lost its link, ahead of every product intro, and nothing asks unprompted about moving from Grok Bot", () => {
+  expect(NOTICES.slice(0, 2)).toEqual([RESTORE_NOTICE, PHONE_UPDATE_NOTICE]);
+  expect(nextNotice({ ...facts(true, true, true, true, true, true, true, true, true, true, true, true), [RESTORE_NOTICE]: true }, none, TEAMS_NOTICE)).toBe(RESTORE_NOTICE);
   expect(NOTICES as readonly string[]).not.toContain(GROK_MOVE_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, true, true, true, true, true, true, true), none)).toBe(PHONE_UPDATE_NOTICE);
 });
@@ -35,7 +36,7 @@ it("is one queue: What's new first, then the Simple mode popup, the product-upda
   expect(nextNotice(facts(true, true, true, true, true, null, true, true), none), "nothing shows while What's new waits").toBeNull();
   expect(nextNotice(facts(true, true, true, true, true, true, true, true), id => id === WHATS_NEW_NOTICE)).toBe(SIMPLE_MODE_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, false, true, null), none), "nothing shows while the Simple mode popup waits").toBeNull();
-  expect(NOTICES).toEqual([PHONE_UPDATE_NOTICE, TEAMS_NOTICE, WHATS_NEW_NOTICE, TEAM_NEWS_NOTICE, SIMPLE_MODE_NOTICE, UPDATES_CONSENT_NOTICE, TWO_PLACES_NOTICE, PRODUCT_HUNT_NOTICE, CLOUD_INTRO, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, TOGETHER_NOTICE, ADPLUG_CARD_NOTICE, MODELGO_CARD_NOTICE, ANNOUNCEMENT_NOTICE, STAR_NOTICE]);
+  expect(NOTICES).toEqual([RESTORE_NOTICE, PHONE_UPDATE_NOTICE, TEAMS_NOTICE, WHATS_NEW_NOTICE, TEAM_NEWS_NOTICE, SIMPLE_MODE_NOTICE, UPDATES_CONSENT_NOTICE, TWO_PLACES_NOTICE, PRODUCT_HUNT_NOTICE, CLOUD_INTRO, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, TOGETHER_NOTICE, ADPLUG_CARD_NOTICE, MODELGO_CARD_NOTICE, ANNOUNCEMENT_NOTICE, STAR_NOTICE]);
   expect(nextNotice(facts(true, true, true, true, true, false, false, false, true), none), "bots in two places come before any promotion").toBe(TWO_PLACES_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, false, true, false, true), none), "after the product-updates question").toBe(UPDATES_CONSENT_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, false, false, false, null), none), "nothing lower shows while main hasn't answered").toBeNull();
@@ -223,8 +224,8 @@ it("an Update MausBot on your phone dismissal is kept per phone, in short hints,
   expect(dismissNotices(record([ids[0]!]), [...ids, ids[1]!])).toEqual({ onboarding: { hintsSeen: ids } });
 });
 
-it("only the product-updates question and an announcement card follow a launch's notice; the card never goes ahead of a notice to act on", () => {
-  expect([...FOLLOWERS]).toEqual([UPDATES_CONSENT_NOTICE, ANNOUNCEMENT_NOTICE]);
+it("only what a restore left out, the product-updates question and an announcement card follow a launch's notice; the card never goes ahead of a notice to act on", () => {
+  expect([...FOLLOWERS]).toEqual([RESTORE_NOTICE, UPDATES_CONSENT_NOTICE, ANNOUNCEMENT_NOTICE]);
   expect([...MUST_ACT]).toEqual([PHONE_UPDATE_NOTICE, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE]);
 });
 

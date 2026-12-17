@@ -5457,5 +5457,6 @@
   "backup.restoredNotice.kbKept": "Dein Arbeitsbereich wurde wiederhergestellt, nur die Wissensdatenbank aus der Sicherung nicht: Dieser Computer hat bereits eine eigene unter {path}, und die bleibt in Gebrauch.",
   "backup.restoredNotice.kbNoGit": "Dein Arbeitsbereich wurde wiederhergestellt, nur die Wissensdatenbank aus der Sicherung nicht: Sie braucht Git, und Git ist auf diesem Computer nicht installiert. Installiere Git und stelle die Sicherung dann erneut wieder her, um sie zurückzuholen.",
   "research.keyScope": "Alle Bots auf diesem Server mit aktivierter Recherche können diesen Schlüssel verwenden. Die Kosten für Aufrufe werden von deinem treg-Guthaben abgezogen.",
-  "research.saveForServer": "Für diesen Server speichern"
+  "research.saveForServer": "Für diesen Server speichern",
+  "backup.restoredNotice.title": "Arbeitsbereich wiederhergestellt"
 }

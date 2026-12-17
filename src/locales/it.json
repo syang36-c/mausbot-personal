@@ -6618,6 +6618,7 @@
   "backup.recovering": "Ripristino delle bozze e delle preferenze salvate di questo browser…",
   "backup.restoredNotice.kbKept": "Il tuo spazio di lavoro è stato ripristinato, tranne la base di conoscenza del backup: questo computer ne ha già una sua in {path}, e resta in uso quella.",
   "backup.restoredNotice.kbNoGit": "Il tuo spazio di lavoro è stato ripristinato, tranne la base di conoscenza del backup: richiede Git, e Git non è installato su questo computer. Installa Git, poi ripristina di nuovo il backup per recuperarla.",
+  "backup.restoredNotice.title": "Spazio di lavoro ripristinato",
   "backup.skipDrafts": "Continua senza ripristinare le bozze",
   "backup.skipDraftsHint": "Mantieni le bozze e le preferenze attuali di questo browser. Non annulla il ripristino dell'installazione.",
   "backup.serverBusy": "È già in corso un'operazione di backup dell'installazione.",

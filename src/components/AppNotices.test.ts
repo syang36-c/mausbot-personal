@@ -160,7 +160,7 @@ beforeEach(() => {
     f.state.config.onboarding.hintsSeen = patch.onboarding.hintsSeen;
     return f.state.config;
   });
-  vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) });
+  vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) });
   // The popups and the Product Hunt card start seen: the tests before their own are about the other cards.
   launchCardsSeen();
   accountListeners = new Set();
@@ -939,6 +939,23 @@ describe("cards from the announcements file", () => {
     expect(events()).toEqual([{ id: "phone-app", kind: "product", action: "shown" }]);
   });
 
+});
+
+describe("what a workspace restore left out", () => {
+  it("is the first card after the restart, though the launch showed another, and stays until dismissed", async () => {
+    returning();
+    storage.set("omb-workspace-restore-notices", JSON.stringify([{ kind: "kbNoGit" }]));
+    session.set("omb.launch.notice", TEAMS_NOTICE);
+    const shown = await launch();
+    expect(shown).toContain('data-notice="workspace-restore"');
+    expect(shown).toContain("it needs Git, and Git isn’t installed on this computer");
+    expect(await settle(), "no timer takes it away").toContain('data-notice="workspace-restore"');
+    press("Dismiss for good"); await flush();
+    expect(render()).toBe("");
+    expect(storage.has("omb-workspace-restore-notices")).toBe(false);
+    expect(await relaunch()).not.toContain("workspace-restore");
+    expect(f.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "notice" }));
+  });
 });
 
 describe("Update MausBot on your phone", () => {

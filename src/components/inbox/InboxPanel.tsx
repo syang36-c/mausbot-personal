@@ -51,6 +51,13 @@ export const InboxPanel = memo(function InboxPanel({ overlay = false }: { overla
   const [filter, setFilter] = useState<ThreadFilter>({});
   const [queueTab, setQueueTab] = useState<"all" | "my-work">("all");
   const [myWorkDept, setMyWorkDept] = useState("all");
+  const sheet = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!phone) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    sheet.current?.focus();
+    return () => opener?.focus();
+  }, [phone]);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
@@ -312,7 +319,7 @@ export const InboxPanel = memo(function InboxPanel({ overlay = false }: { overla
   if (phone) {
     return createPortal(
       <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/40" onMouseDown={(event) => { if (event.target === event.currentTarget) closeInbox(); }}>
-        <section role="dialog" aria-modal="true" aria-label={t("inbox.panel.title")} data-inbox-panel="sheet" onKeyDown={onKeyDown}
+        <section ref={sheet} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t("inbox.panel.title")} data-inbox-panel="sheet" onKeyDown={onKeyDown}
           className="animate-pop-in motion-reduce:animate-none flex max-h-[85dvh] min-h-[50dvh] flex-col overflow-hidden rounded-t-2xl border-t border-hairline/50 bg-panel pb-[env(safe-area-inset-bottom)]">
           {body}
         </section>

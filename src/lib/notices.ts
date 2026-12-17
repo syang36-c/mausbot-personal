@@ -47,6 +47,8 @@ export const MODELGO_CARD_CAMPAIGN = "2026-12";
 export const ADPLUG_CARD_NOTICE = "adplug-offer-2026-12";
 /** Update MausBot on your phone: once per phone with an older app after this computer's secure link ended. */
 export const PHONE_UPDATE_NOTICE = "phone-app-update";
+/** What the last workspace restore left out, such as its knowledge base: from the restart that applied it until dismissed. */
+export const RESTORE_NOTICE = "workspace-restore";
 /** A card from the project's announcements file (src/lib/announcements.ts keeps which ones each person saw, and allows one a
  * launch): after every notice someone must act on and every built-in offer, and it may follow the launch's notice once that
  * is closed, after the product-updates question. */
@@ -57,6 +59,7 @@ export const ANNOUNCEMENT_NOTICE = "announcement";
  * come after it there. The rest wait for later launches, in this order.
  */
 export const NOTICES = [
+  RESTORE_NOTICE,
   PHONE_UPDATE_NOTICE,
   TEAMS_NOTICE,
   WHATS_NEW_NOTICE,
@@ -79,9 +82,10 @@ export type NoticeId = (typeof NOTICES)[number];
 
 export type NoticeFacts = Record<NoticeId, boolean | null>;
 
-/** What may still come in a launch another notice took: the product-updates question and a card from the announcements
- * file, which everyone is to see on the first launch they may show in. Each in its place in NOTICES. */
-export const FOLLOWERS: readonly NoticeId[] = [UPDATES_CONSENT_NOTICE, ANNOUNCEMENT_NOTICE];
+/** What may still come in a launch another notice took: what a restore left out, which its restart (the same launch) owes,
+ * the product-updates question and a card from the announcements file, which everyone is to see on the first launch they
+ * may show in. Each in its place in NOTICES. */
+export const FOLLOWERS: readonly NoticeId[] = [RESTORE_NOTICE, UPDATES_CONSENT_NOTICE, ANNOUNCEMENT_NOTICE];
 /** The followers that are cards of their own: they never go ahead of a notice to act on, nor replace a card still up. */
 const FOLLOWING_CARDS: readonly NoticeId[] = [ANNOUNCEMENT_NOTICE];
 /** Notices the person has to act on. An announcement card never goes ahead of one, even one left for a later launch: it

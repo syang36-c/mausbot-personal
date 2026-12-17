@@ -6706,6 +6706,7 @@
   "backup.recovering": "正在还原此浏览器已保存的草稿与偏好设置…",
   "backup.restoredNotice.kbKept": "你的工作区已恢复，但备份中的知识库没有恢复：这台电脑已经在 {path} 有自己的知识库，会继续使用那一个。",
   "backup.restoredNotice.kbNoGit": "你的工作区已恢复，但备份中的知识库没有恢复：知识库需要 Git，而这台电脑没有安装 Git。安装 Git 后再恢复一次备份，就能把它找回来。",
+  "backup.restoredNotice.title": "工作区已恢复",
   "backup.skipDrafts": "继续，但不还原草稿",
   "backup.skipDraftsHint": "保留此浏览器目前的草稿与偏好设置。这不会复原安装的还原。",
   "backup.serverBusy": "已有安装备份作业正在运行。",

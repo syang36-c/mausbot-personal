@@ -4132,6 +4132,7 @@
   "backup.recovering": "Đang khôi phục các bản nháp và tùy chọn đã lưu của trình duyệt này…",
   "backup.restoredNotice.kbKept": "Không gian làm việc của bạn đã được khôi phục, trừ kho kiến thức trong bản sao lưu: máy tính này đã có kho kiến thức riêng tại {path}, và vẫn tiếp tục dùng kho đó.",
   "backup.restoredNotice.kbNoGit": "Không gian làm việc của bạn đã được khôi phục, trừ kho kiến thức trong bản sao lưu: kho này cần Git, nhưng máy tính này chưa cài Git. Hãy cài Git rồi khôi phục lại bản sao lưu để lấy lại kho kiến thức.",
+  "backup.restoredNotice.title": "Đã khôi phục không gian làm việc",
   "backup.skipDrafts": "Tiếp tục mà không khôi phục bản nháp",
   "backup.skipDraftsHint": "Giữ lại các bản nháp và tùy chọn hiện tại của trình duyệt này. Thao tác này không hoàn tác việc khôi phục bản cài đặt.",
   "backup.serverBusy": "Một tiến trình sao lưu bản cài đặt đang chạy.",
