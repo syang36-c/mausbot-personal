@@ -126,7 +126,8 @@ export function UpdateCard({
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const status = state.status;
-  useEffect(() => setPending(false), [status]);
+  const waitingForBots = state.restartForChats === "waiting";
+  useEffect(() => setPending(false), [status, state.restartForChats]);
 
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -163,7 +164,7 @@ export function UpdateCard({
   const highlights = releaseHighlights(state.releaseNotes);
   const downloading = status === "downloading" || status === "preparing";
   const percent = status === "downloading" && state.percent != null ? Math.max(0, Math.min(100, Math.round(state.percent))) : null;
-  const installing = status === "installing" || pending;
+  const installing = status === "installing" || pending || waitingForBots;
   const failed = status === "error";
 
   const action = () => {
@@ -178,7 +179,7 @@ export function UpdateCard({
   };
 
   const primaryLabel = installing
-    ? handoff ? t("settings.updates.opening") : t("settings.updates.restartingShort")
+    ? handoff ? t("settings.updates.opening") : t(waitingForBots ? "update.restart.waitingShort" : "settings.updates.restartingShort")
     : status === "preparing"
       ? t("settings.updates.preparingShort")
       : downloading
@@ -194,6 +195,8 @@ export function UpdateCard({
 
   const note = failed
     ? updaterMessage(state)?.split("\n")[0]?.slice(0, 160) || t("update.card.failed")
+    : state.restartForChats
+      ? t(waitingForBots ? "update.restart.waiting" : "update.restart.gaveUp")
     : downloading
       ? t("update.card.downloadingNote")
       : handoff

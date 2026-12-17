@@ -684,6 +684,8 @@ export interface UpdaterState {
   terminalOpened?: boolean;
   /** downloaded only: the app installs it by itself the next time the person is away and nothing is running */
   installsByItself?: boolean;
+  /** downloaded only: Restart was pressed while bots answer on this computer; "waiting" until they finish, "gave-up" once they did not finish in time */
+  restartForChats?: "waiting" | "gave-up";
   /** the version the app updated itself to while the person was away, until they have seen it said */
   updated?: string;
   /** false once the person turned automatic updates off: nothing is checked, downloaded or installed until they ask */

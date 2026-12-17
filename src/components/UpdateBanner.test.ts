@@ -81,6 +81,16 @@ describe("UpdateBanner", () => {
     expect(html).not.toContain("Try again");
   });
 
+  it("says Restart waits for the bots, and offers it again with the reason when they did not finish", () => {
+    const waiting = render({ status: "downloaded", version: "0.2.0", restartForChats: "waiting" });
+    expect(waiting).toContain("Will restart when your bots finish.");
+    expect(waiting).toContain("Waiting for bots…");
+    expect(waiting).not.toContain("Restart to update");
+    const gaveUp = render({ status: "downloaded", version: "0.2.0", restartForChats: "gave-up" });
+    expect(gaveUp).toContain("Bots were still working, so nothing restarted. Restart when they finish.");
+    expect(gaveUp).toContain("Restart to update");
+  });
+
   it("shows a preparation failure with a recovery action", () => {
     const html = render({ status: "error", message: "Native staging failed" });
     expect(html).toContain("Update failed");
