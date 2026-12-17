@@ -1275,12 +1275,12 @@ describe("every capability of the picker stays reachable", () => {
       "a managed engine stays on the rail, dimmed": html.includes("Managed by Acme") && html.includes("opacity-40"),
       "engine name, refresh and version": html.includes("data-model-refresh") && html.includes("2.1.300"),
       "the Claude account select": html.includes('aria-label="Account"'),
-      "the engine's update notice": html.includes("Update Claude"),
       "suggested models, the default and the bot's model tagged": html.includes(">Suggested<") && html.includes("(bot&#x27;s model)"),
       "effort select": html.includes('aria-label="Reasoning effort"'),
       "local models": html.includes("data-model-local-entry") && html.includes("1 available"),
       "providers and accounts, and API keys": html.includes("Model providers and accounts") && html.includes("data-model-add-api-keys"),
     };
     expect(missingFrom(checks)).toEqual([]);
+    expect(html, "an optional engine update waits in Settings, never above the models").not.toContain("data-engine-update-notice");
   });
 });
