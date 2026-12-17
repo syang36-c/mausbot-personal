@@ -2,6 +2,8 @@ import { avatarImageStatus } from "../avatar-image.ts";
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createAppSettings } from "../app-settings/host.ts";
+import { Store } from "../store.ts";
 import { createSettingsRegistry, type RegistryDeps } from "../app-settings/registry.ts";
 import { CONFIG_PATCH_FIELDS, ownerLendingEnabled, parseConfigPatch, DATA_DIR, instanceConfigs, loadConfig, saveConfig } from "../config.ts";
 import { describeDecider } from "../decider/index.ts";
@@ -313,17 +315,30 @@ describe("saving config and the engines' status", () => {
     expect(loadConfig().decider).toEqual({ provider: "off" });
   });
 
-  it("undoes routing fields without restoring credentials or unrelated decisions", async () => {
+  it.each(["roomRouting", "turnEffort", "openrouterApi"])("checks only the routing card's affected fields after changing %s", async (field) => {
     const fixture = routes();
     fixture.cfg.decider = { customKey: "synthetic-desktop-key", jobs: { roomRouting: true } };
-    const entry = setting("ai.routing", fixture);
-    const change = { customModel: "m", jobs: { turnEffort: true } };
-    const before = entry.current(change);
-    expect(before).toEqual({ customModel: null, jobs: { turnEffort: null } });
-    await entry.write(change);
-    await fixture.save({ decider: { jobs: { roomRouting: false } } });
-    await entry.write(before);
-    expect(loadConfig().decider).toEqual({ jobs: { roomRouting: false } });
+    const store = new Store(() => ({ instanceId: "test", model: "model" }));
+    const bot = store.createBot({ name: "Test" });
+    const turn = { botId: bot.id, threadId: bot.threadId, generation: "one" };
+    const host = createAppSettings({
+      store, dataDir: DATA_DIR, entries: [setting("ai.routing", fixture)],
+      turnOwner: () => "owner", guestDriven: () => false, language: () => "en", connectorThread: () => null,
+      requestCredential: async () => { throw new Error("unexpected credential request"); },
+    });
+    const value = { openrouterModel: "vendor/model", jobs: { turnEffort: true } };
+    expect((await host.handle({ action: "set", id: "ai.routing", value }, turn)).status).toBe(200);
+    const requestId = store.messagesFor(turn.threadId).at(-1)!.card!.requestId!;
+    const change = field === "openrouterApi" ? { openrouterApi: "decisions" } : { jobs: { [field]: false } };
+    expect(await fixture.save({ decider: change })).toEqual([200]);
+    const result = await host.undo({ threadId: turn.threadId, requestId });
+    if (field === "roomRouting") {
+      expect(result).toEqual({ claimed: true, state: "undone" });
+      expect(loadConfig().decider).toEqual({ jobs: { roomRouting: false } });
+    } else {
+      expect(result).toMatchObject({ state: "invalid", status: 409, stale: true });
+      expect(loadConfig().decider).toMatchObject(change);
+    }
   });
 
   it("removes a deleted browser from the running template without reloading other defaults", async () => {

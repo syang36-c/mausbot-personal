@@ -22,8 +22,8 @@ import { display, withoutKeys, type RegistryDeps, type SettingEntry, type Where,
 const visible = (value: unknown): unknown => (value && typeof value === "object" && !Array.isArray(value)
   ? Object.fromEntries(Object.entries(value).filter(([field]) => !/key|token|secret|password/i.test(field)).map(([field, inner]) => [field, field === "connectorTools" ? inner : visible(inner)]))
   : value);
-function previousFields(current: Record<string, unknown>, change?: object): unknown {
-  if (!change) return visible(current);
+function previousFields(current: Record<string, unknown>, change?: unknown): unknown {
+  if (!change || typeof change !== "object") return visible(current);
   return Object.fromEntries(Object.entries(change).map(([field, value]) => {
     const before = current[field];
     return [field, field === "jobs" || field === "timeouts"
@@ -42,9 +42,9 @@ export function configEntries(deps: Pick<RegistryDeps, "lendingScope" | "cfg" | 
   const cfg = deps.cfg;
   /** A setting saved with PUT /api/config; `says` is the applied card's line, else it shows before → after. */
   const section = <V,>(spec: { id: string; label: string; help: string; where: Where; synonyms: string[]; value: z.ZodType<V>; allowed: string;
-    available?(): boolean; current(value?: V): unknown; patch(value: V): Record<string, unknown>; says?(value: V): string; read?(): string }) => writable({
+    available?(): boolean; current(value?: V): unknown; undoTag?(before: unknown): string; patch(value: V): Record<string, unknown>; says?(value: V): string; read?(): string }) => writable({
     available: spec.available, id: spec.id, label: spec.label, help: spec.help, where: spec.where, synonyms: spec.synonyms, value: spec.value, allowed: spec.allowed,
-    current: spec.current, read: spec.read ?? (() => display(visible(spec.current()))), write: (value: V) => deps.saveConfig(spec.patch(value)),
+    current: spec.current, undoTag: spec.undoTag, read: spec.read ?? (() => display(visible(spec.current()))), write: (value: V) => deps.saveConfig(spec.patch(value)),
     ...(spec.says ? { describe: (value: V) => ({ change: spec.says!(value) }) } : {}),
   });
   const feature = (id: string, label: string, help: string, where: Where, synonyms: string[], field: string, onUnlessFalse: boolean, yes: string, no: string) => section({
@@ -79,6 +79,7 @@ export function configEntries(deps: Pick<RegistryDeps, "lendingScope" | "cfg" | 
         const current = cfg().decider;
         return previousFields({ ...current }, change && deciderChoices(change, current));
       },
+      undoTag: (before) => JSON.stringify(previousFields({ ...cfg().decider }, before)),
       patch: (decider) => ({ decider }),
       says: (decider) => `Decision and extraction: ${fields(decider)}. Decisions send conversation text to the chosen provider, off this computer`,
     }),
@@ -88,6 +89,7 @@ export function configEntries(deps: Pick<RegistryDeps, "lendingScope" | "cfg" | 
       value: nonEmpty(withoutKeys(z.object({ primary: imageSlot.optional(), fallback: imageSlot.nullable().optional(), maxPerTurn: z.number().int().min(1).max(10).optional(), complexity: z.enum(IMAGE_COMPLEXITIES).optional(), customUrl: z.string().trim().max(2048).optional() }).strict())),
       allowed: `{"primary"?:{"provider","model"?},"fallback"?:{...}|null,"maxPerTurn"?:1-10,"complexity"?:"low"|"medium"|"high" (GPT-Image-2.6 models only),"customUrl"?} with provider one of ${IMAGE_PROVIDERS.join(", ")}`,
       current: (change) => previousFields({ ...cfg().imageGen }, change && F.imageGen.unwrap().parse(change)), patch: (imageGen) => ({ imageGen }),
+      undoTag: (before) => JSON.stringify(previousFields({ ...cfg().imageGen }, before)),
       says: (imageGen) => `Image generation: ${fields(imageGen)}. Image prompts go to the chosen provider, off this computer`,
     }),
     section({
