@@ -30,6 +30,7 @@ import {
   type AgyTranscriptTailSignals,
 } from "./agy-transcript.ts";
 import { readAgySwarm } from "./agy-swarm.ts";
+import { appendedJsonl } from "./appended-jsonl.ts";
 import { wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
 
 export {
@@ -269,7 +270,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   });
   let cachedHub: AgyHubDaemonInfo | null = null;
   let cachedHubVerifiedAt = 0;
-  const transcriptCache = new Map<string, { size: number; mtimeMs: number; steps: ExternalAgentStep[]; tokensUsed?: number }>();
+  const transcripts = appendedJsonl(parseAgyTranscriptJsonl);
   const tailSignalsCache = new Map<string, { size: number; mtimeMs: number; signals: AgyTranscriptTailSignals }>();
   const annotationViewCache = new Map<string, { mtimeMs: number; lastViewMs?: number }>();
   const projectMetaCache = new Map<string, { mtimeMs: number; meta: AgyProjectMeta | null }>();
@@ -447,14 +448,8 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     if (!/^[a-zA-Z0-9_-]+$/.test(cleanId)) return { steps: [] };
     const transcriptPath = join(rootDir, "brain", cleanId, ".system_generated", "logs", "transcript.jsonl");
     try {
-      const stat = await statAsync(transcriptPath);
-      const cached = transcriptCache.get(transcriptPath);
-      if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
-        return { steps: cached.steps, tokensUsed: cached.tokensUsed };
-      }
-      const parsed = parseAgyTranscriptJsonl(await readFile(transcriptPath, "utf8"));
-      transcriptCache.set(transcriptPath, { size: stat.size, mtimeMs: stat.mtimeMs, steps: parsed.steps, tokensUsed: parsed.tokensUsed });
-      return parsed;
+      const { steps, tokensUsed } = await transcripts.read(transcriptPath);
+      return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}) };
     } catch { return { steps: [] }; }
   }
 
@@ -713,8 +708,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
           const agents: ExternalAgentRecord[] = [];
           for (const conv of conversations) {
             const cachedPath = join(agyDataDir, "brain", conv.id, ".system_generated", "logs", "transcript.jsonl");
-            const cached = transcriptCache.get(cachedPath);
-            agents.push(await hydrateConversationRecord(hub, conv, cached?.tokensUsed, false, false, fingerprints.get(conv.id)));
+            agents.push(await hydrateConversationRecord(hub, conv, transcripts.peek(cachedPath)?.value.tokensUsed, false, false, fingerprints.get(conv.id)));
           }
           const value = { connected: true, agents, projects };
           listCache.set(cacheKey, { expiresAt: Date.now() + LIST_CACHE_TTL_MS, value });

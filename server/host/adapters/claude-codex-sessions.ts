@@ -13,6 +13,7 @@ import type {
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath, wslToWindowsPath } from "../../harness/wsl-launch.ts";
 import { cleanHarnessStepText } from "./agy-desktop.ts";
+import { appendedJsonl, type JsonlParse } from "./appended-jsonl.ts";
 import { detectWindowsHomeOnWsl, wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
 
 const execFileAsync = promisify(execFileCb);
@@ -147,11 +148,11 @@ function parseClaudeCostMetrics(rawSlice: string): { costUsd?: number; tokensUse
   return { ...(costUsd !== undefined ? { costUsd } : {}), ...(tokensUsed !== undefined ? { tokensUsed } : {}) };
 }
 
-export function parseClaudeTranscriptJsonl(raw: string): ClaudeStepsResult {
-  const steps: ExternalAgentStep[] = [];
-  const metrics = parseClaudeCostMetrics(raw);
-  let cwd: string | undefined;
-  let stepIndex = 0;
+export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<ClaudeStepsResult>): ClaudeStepsResult {
+  const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
+  const metrics = { ...(previous?.value.costUsd !== undefined ? { costUsd: previous.value.costUsd } : {}), ...(previous?.value.tokensUsed !== undefined ? { tokensUsed: previous.value.tokensUsed } : {}), ...parseClaudeCostMetrics(raw) };
+  let cwd = previous?.value.cwd;
+  let stepIndex = steps.length;
 
   for (const rawLine of raw.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -239,11 +240,11 @@ export function parseClaudeJobTimeline(stateRaw: string | undefined, timelineRaw
   return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(cwd ? { cwd } : {}) };
 }
 
-export function parseCodexRolloutJsonl(raw: string): { steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string } {
-  const steps: ExternalAgentStep[] = [];
-  let tokensUsed: number | undefined;
-  let cwd: string | undefined;
-  let stepIndex = 0;
+export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexRollout>): CodexRollout {
+  const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
+  let tokensUsed = previous?.value.tokensUsed;
+  let cwd = previous?.value.cwd;
+  let stepIndex = steps.length;
 
   for (const rawLine of raw.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -284,6 +285,7 @@ export function parseCodexRolloutJsonl(raw: string): { steps: ExternalAgentStep[
   return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(cwd ? { cwd } : {}) };
 }
 
+interface CodexRollout { steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string }
 interface CodexTerminalCandidate { item: CodexIndexItem; rolloutPath: string; cwd?: string }
 
 export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps = {}): ClaudeCodexSessionsAdapter {
@@ -303,9 +305,9 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   const staleSessionMs = deps.staleSessionMs ?? DEFAULT_STALE_SESSION_MS;
   const commandTimeoutMs = deps.commandTimeoutMs ?? 5_000;
 
-  const claudeCache = new Map<string, { size: number; mtimeMs: number } & ClaudeStepsResult>();
+  const claudeTranscripts = appendedJsonl(parseClaudeTranscriptJsonl);
   const claudeTailCache = new Map<string, { size: number; mtimeMs: number; costUsd?: number; tokensUsed?: number }>();
-  const codexCache = new Map<string, { size: number; mtimeMs: number; steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string }>();
+  const codexRollouts = appendedJsonl(parseCodexRolloutJsonl);
   const codexHeaderCache = new Map<string, { size: number; mtimeMs: number; cwd?: string; isGuardian?: boolean }>();
   const rolloutPathCache = new Map<string, string>();
   const claudeMeta = new Map<string, { sessionId: string; bgId?: string; pid?: number; cwd?: string }>();
@@ -489,9 +491,9 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     try {
       fh = await openFile(filePath, "r");
       const stat = await fh.stat();
-      const fullHit = claudeCache.get(filePath);
+      const fullHit = claudeTranscripts.peek(filePath);
       if (fullHit && fullHit.size === stat.size && fullHit.mtimeMs === stat.mtimeMs) {
-        return { mtimeMs: stat.mtimeMs, costUsd: fullHit.costUsd, tokensUsed: fullHit.tokensUsed };
+        return { mtimeMs: stat.mtimeMs, costUsd: fullHit.value.costUsd, tokensUsed: fullHit.value.tokensUsed };
       }
       const tailHit = claudeTailCache.get(filePath);
       if (tailHit && tailHit.size === stat.size && tailHit.mtimeMs === stat.mtimeMs) {
@@ -508,16 +510,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   }
 
   async function readClaudeByPath(filePath: string): Promise<ClaudeStepsResult> {
-    try {
-      const stat = await statAsync(filePath);
-      const hit = claudeCache.get(filePath);
-      if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) {
-        return { steps: hit.steps, costUsd: hit.costUsd, tokensUsed: hit.tokensUsed, cwd: hit.cwd, mtimeMs: stat.mtimeMs };
-      }
-      const parsed = parseClaudeTranscriptJsonl(await readFile(filePath, "utf8"));
-      claudeCache.set(filePath, { size: stat.size, mtimeMs: stat.mtimeMs, ...parsed });
-      return { ...parsed, mtimeMs: stat.mtimeMs };
-    } catch { return { steps: [] }; }
+    try { return await claudeTranscripts.read(filePath); } catch { return { steps: [] }; }
   }
 
   async function readClaudeSteps(sessionId: string, cwd?: string): Promise<ClaudeStepsResult> {
@@ -661,8 +654,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
       const stat = await fh.stat();
       const hdrHit = codexHeaderCache.get(filePath);
       if (hdrHit && hdrHit.size === stat.size && hdrHit.mtimeMs === stat.mtimeMs) {
-        const fullHit = codexCache.get(filePath);
-        return { cwd: hdrHit.cwd, mtimeMs: stat.mtimeMs, tokensUsed: fullHit?.tokensUsed, isGuardian: hdrHit.isGuardian };
+        return { cwd: hdrHit.cwd, mtimeMs: stat.mtimeMs, tokensUsed: codexRollouts.peek(filePath)?.value.tokensUsed, isGuardian: hdrHit.isGuardian };
       }
       const len = Math.min(stat.size, HEADER_SNIFF_BYTES);
       let cwd: string | undefined;
@@ -693,14 +685,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   }
 
   async function readCodexByPath(filePath: string): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string; mtimeMs?: number }> {
-    try {
-      const stat = await statAsync(filePath);
-      const hit = codexCache.get(filePath);
-      if (hit && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return { ...hit };
-      const parsed = parseCodexRolloutJsonl(await readFile(filePath, "utf8"));
-      codexCache.set(filePath, { size: stat.size, mtimeMs: stat.mtimeMs, ...parsed });
-      return { ...parsed, mtimeMs: stat.mtimeMs };
-    } catch { return { steps: [] }; }
+    try { return await codexRollouts.read(filePath); } catch { return { steps: [] }; }
   }
 
   // shortcut: a tool output longer than the tail after the last token_count leaves the count out until the next one.

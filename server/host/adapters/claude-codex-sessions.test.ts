@@ -36,6 +36,35 @@ afterAll(async () => {
 });
 
 describe("Claude and Codex JSONL parsers", () => {
+  it("continue a transcript from an earlier parse exactly as a whole parse reads it", () => {
+    const claude = [
+      JSON.stringify({ type: "user", cwd: "/w", message: { content: "first ask" } }),
+      JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "first reply" }, { type: "tool_use", name: "Bash" }] } }),
+      JSON.stringify({ type: "cost-state", totalCostUSD: 1, modelUsage: { m: { inputTokens: 5, outputTokens: 5 } } }),
+      JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", content: "ok done" }] } }),
+      JSON.stringify({ type: "assistant", cwd: "/other", message: { content: "second reply" } }),
+      JSON.stringify({ type: "cost-state", totalCostUSD: 2 }),
+    ];
+    const codex = [
+      JSON.stringify({ type: "session_meta", payload: { cwd: "/w" } }),
+      JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: [{ text: "ask" }] } }),
+      JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: 10 } } } }),
+      JSON.stringify({ type: "response_item", payload: { type: "reasoning", summary: [{ text: "think" }] } }),
+      JSON.stringify({ type: "response_item", payload: { type: "function_call", name: "shell", arguments: "{}" } }),
+      JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { total_tokens: 30 } } } }),
+    ];
+    const parsers = [[claude, parseClaudeTranscriptJsonl], [codex, parseCodexRolloutJsonl]] as const;
+    for (const [lines, parse] of parsers) {
+      const whole = parse(lines.join("\n") + "\n");
+      for (let cut = 0; cut <= lines.length; cut++) {
+        const head = lines.slice(0, cut).join("\n") + (cut ? "\n" : "");
+        const tail = lines.slice(cut).join("\n") + "\n";
+        expect(parse(tail, { value: parse(head), lines: cut })).toEqual(whole);
+      }
+    }
+  });
+
+
   it("parses Claude project JSONL messages, thinking, tool calls, cwd, and cost-state metrics", () => {
     const raw = [
       JSON.stringify({

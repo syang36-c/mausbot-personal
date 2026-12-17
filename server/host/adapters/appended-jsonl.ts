@@ -1,0 +1,50 @@
+import { open, stat } from "node:fs/promises";
+
+export interface JsonlParse<T> { value: T; lines: number }
+
+interface Entry<T> extends JsonlParse<T> { ino: number; size: number; mtimeMs: number; offset: number; shown: T }
+
+export function appendedJsonl<T>(parse: (text: string, previous?: JsonlParse<T>) => T, max = 16) {
+  const entries = new Map<string, Entry<T>>();
+
+  async function read(path: string): Promise<T & { mtimeMs: number }> {
+    const info = await stat(path);
+    let entry = entries.get(path);
+    entries.delete(path);
+    if (entry && (entry.ino !== info.ino || info.size < entry.offset)) entry = undefined;
+    if (!entry || entry.size !== info.size || entry.mtimeMs !== info.mtimeMs) {
+      const from = entry?.offset ?? 0;
+      const handle = await open(path, "r");
+      let text: Buffer;
+      try {
+        const buffer = Buffer.allocUnsafe(Math.max(0, info.size - from));
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
+        text = buffer.subarray(0, bytesRead);
+      } finally {
+        await handle.close();
+      }
+      const end = text.lastIndexOf(0x0a) + 1;
+      const previous = entry && { value: entry.value, lines: entry.lines };
+      const complete = text.subarray(0, end).toString("utf8");
+      const committed = end > 0 || !previous ? { value: parse(complete, previous), lines: (previous?.lines ?? 0) + countLines(text, end) } : previous;
+      const rest = text.subarray(end).toString("utf8");
+      entry = { ...committed, ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, offset: from + end, shown: rest.trim() ? parse(rest, committed) : committed.value };
+    }
+    entries.set(path, entry);
+    if (entries.size > max) entries.delete(entries.keys().next().value!);
+    return { ...entry.shown, mtimeMs: entry.mtimeMs };
+  }
+
+  function peek(path: string): { size: number; mtimeMs: number; value: T } | undefined {
+    const entry = entries.get(path);
+    return entry && { size: entry.size, mtimeMs: entry.mtimeMs, value: entry.shown };
+  }
+
+  return { read, peek };
+}
+
+function countLines(text: Buffer, end: number): number {
+  let lines = 0;
+  for (let at = text.indexOf(0x0a); at >= 0 && at < end; at = text.indexOf(0x0a, at + 1)) lines++;
+  return lines;
+}

@@ -62,6 +62,23 @@ afterAll(async () => {
 });
 
 describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
+  it("continues a transcript from an earlier parse exactly as a whole parse reads it", () => {
+    const lines = [
+      JSON.stringify({ source: "USER_EXPLICIT", type: "USER_INPUT", content: "do it", input_tokens: 3 }),
+      JSON.stringify({ type: "PLANNER_RESPONSE", thinking: "plan", tool_calls: [{ name: "run_command", args: { CommandLine: "ls" } }], output_tokens: 4 }),
+      "",
+      JSON.stringify({ step_index: 9, type: "TOOL_RESPONSE", content: "listing" }),
+      JSON.stringify({ type: "PLANNER_RESPONSE", content: "done", output_tokens: 2 }),
+    ];
+    const whole = parseAgyTranscriptJsonl(lines.join("\n") + "\n");
+    for (let cut = 0; cut <= lines.length; cut++) {
+      const head = lines.slice(0, cut).join("\n") + (cut ? "\n" : "");
+      const tail = lines.slice(cut).join("\n") + "\n";
+      expect(parseAgyTranscriptJsonl(tail, { value: parseAgyTranscriptJsonl(head), lines: cut })).toEqual(whole);
+    }
+  });
+
+
   it("strips <USER_REQUEST>, <CONTEXT_SUMMARY>, <SYSTEM_MESSAGE>, and <system-reminder> wrappers cleanly", () => {
     expect(cleanHarnessStepText(
       "<CONTEXT_SUMMARY>\nhidden\n</CONTEXT_SUMMARY>\n<USER_REQUEST>\n天环星联与「烬海防线」\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nfoo\n</ADDITIONAL_METADATA>",

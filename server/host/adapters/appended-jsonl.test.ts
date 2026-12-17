@@ -1,0 +1,61 @@
+import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { removeTempDir } from "../../testing/cleanup.ts";
+import { appendedJsonl } from "./appended-jsonl.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "omb-appended-jsonl-"));
+afterAll(() => removeTempDir(dir));
+
+interface Lines { lines: string[]; startedAt: number[] }
+const parsed: string[] = [];
+const parse = (text: string, previous?: { value: Lines; lines: number }): Lines => {
+  parsed.push(text);
+  const lines = text.split(/\r?\n/).filter(Boolean);
+  return { lines: [...(previous?.value.lines ?? []), ...lines], startedAt: [...(previous?.value.startedAt ?? []), previous?.lines ?? 0] };
+};
+
+describe("appendedJsonl", () => {
+  it("parses only what was appended since the last read, continuing from where the last parse stopped", async () => {
+    const file = join(dir, "grow.jsonl");
+    writeFileSync(file, "a\nb\n");
+    const reader = appendedJsonl(parse);
+    parsed.length = 0;
+    expect((await reader.read(file)).lines).toEqual(["a", "b"]);
+    appendFileSync(file, "c\n");
+    const grown = await reader.read(file);
+    expect(grown.lines).toEqual(["a", "b", "c"]);
+    expect(grown.startedAt).toEqual([0, 2]);
+    expect(parsed).toEqual(["a\nb\n", "c\n"]);
+    expect((await reader.read(file)).lines).toEqual(["a", "b", "c"]);
+    expect(parsed).toHaveLength(2);
+  });
+
+  it("shows a last line still being written, and parses it again once it ends", async () => {
+    const file = join(dir, "partial.jsonl");
+    writeFileSync(file, "a\nb");
+    const reader = appendedJsonl(parse);
+    expect((await reader.read(file)).lines).toEqual(["a", "b"]);
+    appendFileSync(file, "c\n");
+    expect((await reader.read(file)).lines).toEqual(["a", "bc"]);
+  });
+
+  it("parses a file again from its start once it shrank", async () => {
+    const file = join(dir, "replaced.jsonl");
+    writeFileSync(file, "a\nb\nc\n");
+    const reader = appendedJsonl(parse);
+    await reader.read(file);
+    writeFileSync(file, "x\n");
+    expect((await reader.read(file)).lines).toEqual(["x"]);
+  });
+
+  it("keeps only the files read most recently", async () => {
+    const reader = appendedJsonl(parse, 2);
+    for (const name of ["one", "two", "three"]) writeFileSync(join(dir, `${name}.jsonl`), `${name}\n`);
+    for (const name of ["one", "two", "three"]) await reader.read(join(dir, `${name}.jsonl`));
+    expect(reader.peek(join(dir, "one.jsonl"))).toBeUndefined();
+    expect(reader.peek(join(dir, "three.jsonl"))?.value.lines).toEqual(["three"]);
+  });
+});
