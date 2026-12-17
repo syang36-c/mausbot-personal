@@ -7,7 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { setLocale } from "@/lib/i18n";
 
-vi.mock("../lib/session", async original => ({ ...await original<typeof import("../lib/session")>(), readSessionState: vi.fn().mockResolvedValue({ kind: "unauthenticated", error: "" }) }));
+const s = vi.hoisted(() => ({ start: vi.fn() }));
+vi.mock("../lib/session", async original => ({ ...await original<typeof import("../lib/session")>(), startEmailSignIn: s.start, readSessionState: vi.fn().mockResolvedValue({ kind: "unauthenticated", error: "" }) }));
 vi.mock("../components/DesktopWorkspaceSwitcher", () => ({ DesktopWorkspaceSwitcher: () => null }));
 const { PairPage } = await import("./PairPage");
 
@@ -56,4 +57,19 @@ it("says the version and OS, as before, when the server sends them", async () =>
   flushSync(() => root.render(createElement(PairPage, { initialCode: null })));
   await vi.waitFor(() => expect(host.textContent).toContain("Version 0.1.200 on linux."));
   expect(host.querySelector("h1")?.textContent).toBe("Connect to studio-box");
+});
+
+it("Send a new code sends one at once, clears the old code and stays on the code step", async () => {
+  s.start.mockReset().mockResolvedValue({ ok: true });
+  flushSync(() => root.render(createElement(PairPage, { initialCode: null, initialEmail: "ada@example.com" })));
+  host.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+  await vi.waitFor(() => expect(host.querySelector("#signin-code")).not.toBeNull());
+  const otp = host.querySelector<HTMLInputElement>("#signin-code")!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(otp, "11112222");
+  otp.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(otp.value).toBe("11112222"));
+  [...host.querySelectorAll("button")].find((node) => node.textContent === "Send a new code")!.click();
+  await vi.waitFor(() => expect(s.start).toHaveBeenCalledTimes(2));
+  expect(s.start).toHaveBeenLastCalledWith("ada@example.com");
+  await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>("#signin-code")?.value).toBe(""));
 });

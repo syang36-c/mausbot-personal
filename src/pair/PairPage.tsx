@@ -171,6 +171,7 @@ export function PairPage({ initialCode, initialEmail = null, reason, reasonKey }
   const cloudHome = environment?.capabilities.cloudHome === true;
   const hint = noCodeHint(environment);
   const problem = codeProblem(code);
+  const fromLink = Boolean(initialCode) && code === initialCode && codeReady(code) && !error;
   const where = typeof location !== "undefined" && typeof location.protocol === "string" ? location : null;
   const back = backToComputer();
 
@@ -204,6 +205,15 @@ export function PairPage({ initialCode, initialEmail = null, reason, reasonKey }
     setSent(true);
   }
 
+  async function resend() {
+    setBusy(true);
+    setError(null);
+    setOtp("");
+    const result = await startEmailSignIn(email);
+    setBusy(false);
+    if (!result.ok) setError(result.error);
+  }
+
   function switchMode(next: "email" | "code") {
     setMode(next);
     setError(null);
@@ -226,7 +236,7 @@ export function PairPage({ initialCode, initialEmail = null, reason, reasonKey }
         <h1 className="text-[20px] font-semibold">{pairTitle(environment, mode)}</h1>
         <p className="mt-1.5 text-[14px] leading-relaxed text-ink-secondary">
           {environment?.platform && !cloudHome ? `${t("pair.version", { version: environment.version, platform: environment.platform })} ` : ""}
-          {pairIntro({ mode, sent, email, cloudHome })}
+          {fromLink ? "" : pairIntro({ mode, sent, email, cloudHome })}
         </p>
         {reasonWorthShowing(reason, reasonKey) && !connected ? <p className="mt-3 text-[13px] text-ink-secondary">{reasonWorthShowing(reason, reasonKey)}</p> : null}
         {error && cloudHome && initialCode ? <p className="mt-3 text-[13px] text-ink-secondary">{t("pair.expired", { app: productName(), open: t("cloudHome.connect"), section: t("settings.section.cloudAccount") })}</p> : null}
@@ -287,12 +297,18 @@ export function PairPage({ initialCode, initialEmail = null, reason, reasonKey }
               {t(busy ? (sent ? "pair.signingIn" : "pair.sending") : sent ? "pair.signIn" : "cloudBuy.signIn.send")}
             </button>
             {sent ? (
-              <button type="button" onClick={() => setSent(false)} className="mt-3 w-full text-[13px] text-ink-secondary underline">
+              <button type="button" disabled={busy} onClick={() => void resend()} className="mt-3 w-full text-[13px] text-ink-secondary underline">
                 {t("pair.resend")}
               </button>
             ) : null}
             <button type="button" onClick={() => switchMode("code")} className="mt-3 w-full text-[13px] text-ink-secondary underline">
               {t("pair.useCode")}
+            </button>
+          </form>
+        ) : fromLink ? (
+          <form onSubmit={submitCode}>
+            <button type="submit" disabled={busy} className={button}>
+              {t(busy ? "pair.connecting" : "pair.connect")}
             </button>
           </form>
         ) : (
