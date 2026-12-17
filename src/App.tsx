@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ChevronLeft, Loader2, Menu } from "lucide-react";
 import { CLOUD_LINK_SETTINGS, openBot, StoreProvider } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
-import { sameFields, useStoreSelector } from "@/state/store-select";
+import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { takeWorkspaceRestoreNotice } from "@/lib/workspace-backup-client";
 import { nextShortcutBot, shortcutBots, shownBotIds } from "@/lib/sidebar-shortcut-order";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { useWelcomeViewer } from "@/components/onboarding/welcome-viewer";
@@ -655,6 +656,15 @@ function AppLoadSignal() {
   return null;
 }
 
+function WorkspaceRestoreNotice() {
+  const dispatch = useStoreDispatch();
+  useEffect(() => {
+    const text = takeWorkspaceRestoreNotice();
+    if (text) dispatch({ type: "notice", notice: { kind: "note", botName: null, text } });
+  }, [dispatch]);
+  return null;
+}
+
 function Application() {
   const viewer = useWelcomeViewer();
   const atelierOpen = useAgentAtelierOpen();
@@ -662,6 +672,7 @@ function Application() {
     <DesktopCapabilitiesProvider>
       <StoreProvider>
         <AppLoadSignal />
+        <WorkspaceRestoreNotice />
         <ThreadRefsProvider>
           <PageViewerContext value={viewer}><Shell viewer={viewer} /></PageViewerContext>
         </ThreadRefsProvider>

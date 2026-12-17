@@ -554,3 +554,10 @@ it("ends a refused export job failed with the English, the code and the reasons"
   await expect.poll(async () => (await get(path)).json(), { timeout: 10_000 }).toEqual({ state: "failed", error: OLD_BUSY_LINE, code: "workspace-busy", reasons: [{ kind: "background" }] });
   expect(maintenance.active).toBe(false);
 });
+
+it("hands the restoring browser what the restore left out, with its saved browser state", async () => {
+  const id = randomUUID();
+  await listen({ restored: { restored: true, id, clientState: { "omb-drafts": "restored" }, notices: [{ kind: "kbNoGit" }] } });
+  const answer = await post("/api/workspace-backup/client-state", { restoreId: id });
+  expect(await answer.json()).toEqual({ clientState: { "omb-drafts": "restored" }, notices: [{ kind: "kbNoGit" }] });
+});

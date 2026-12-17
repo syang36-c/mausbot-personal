@@ -5000,5 +5000,7 @@
   "settings.chatTextSize.title": "Taille du texte du chat",
   "settings.chatTextSize.aria": "Taille du texte du chat",
   "task.archived": "Archivé",
-  "engineSetup.cliUpdate.showCommand": "Afficher la commande"
+  "engineSetup.cliUpdate.showCommand": "Afficher la commande",
+  "backup.restoredNotice.kbKept": "Votre espace de travail a été restauré, sauf la base de connaissances de la sauvegarde : cet ordinateur a déjà la sienne dans {path}, et c’est elle qui reste utilisée.",
+  "backup.restoredNotice.kbNoGit": "Votre espace de travail a été restauré, sauf la base de connaissances de la sauvegarde : elle a besoin de Git, et Git n’est pas installé sur cet ordinateur. Installez Git, puis restaurez à nouveau la sauvegarde pour la récupérer."
 }

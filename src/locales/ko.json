@@ -5568,6 +5568,8 @@
   "backup.restartAction": "다시 시작하고 복원",
   "backup.restartFailed": "{app}을 다시 시작하지 못했어요. 복원을 마치려면 앱을 완전히 종료했다가 다시 여세요.",
   "backup.recovering": "이 브라우저에 저장된 초안과 환경설정을 복원하는 중…",
+  "backup.restoredNotice.kbKept": "작업 공간을 복원했어요. 다만 백업의 지식 베이스는 복원하지 않았어요. 이 컴퓨터에는 이미 {path}에 지식 베이스가 있어서 그걸 계속 써요.",
+  "backup.restoredNotice.kbNoGit": "작업 공간을 복원했어요. 다만 백업의 지식 베이스는 복원하지 않았어요. 지식 베이스에는 Git이 필요한데 이 컴퓨터에 Git이 설치되어 있지 않아요. Git을 설치한 뒤 백업을 다시 복원하면 되살릴 수 있어요.",
   "backup.skipDrafts": "초안을 복원하지 않고 계속",
   "backup.skipDraftsHint": "이 브라우저의 현재 초안과 환경설정을 유지해요. 설치 복원을 되돌리지는 않아요.",
   "backup.serverBusy": "이미 설치 백업 작업이 실행 중이에요.",
