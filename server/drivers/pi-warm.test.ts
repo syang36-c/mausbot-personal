@@ -125,6 +125,18 @@ describe("PiDriver kept processes (fake CLI)", () => {
     expect(launches()).toHaveLength(2);
   });
 
+  it("rejects a send waiting for prestart when disposed and ends the spare", async () => {
+    const input = { threadId: "dispose-spare-" + randomUUID(), text: "hello", ...split };
+    const spare = instance.adapter.prestart!.start(input, 30_000);
+    const pending = instance.adapter.sendTurn(input);
+    const shutdown = instance.dispose();
+    await expect(pending).rejects.toThrow(/shutting down/);
+    await shutdown;
+    expect(await spare).toBe(false);
+    expect(instance.adapter.prestart!.running(input.threadId)).toBe(false);
+    expect(recorder.events).toHaveLength(0);
+  });
+
   it("ends kept processes on dispose", async () => {
     const threadId = "dispose-" + randomUUID();
     await turn({ threadId, text: "first" });

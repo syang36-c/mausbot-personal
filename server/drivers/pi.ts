@@ -137,11 +137,15 @@ export const PiDriver: ProviderDriver<PiConfig> = {
     const warm = piWarmProcesses(instanceId);
     /** Processes being started ahead of a message, until they are kept or given up. */
     const spares = new Map<string, Promise<boolean>>();
+    const starting = new Set<PiProcess>();
     let disposing = false;
 
     const stopAll = async () => {
       const results = await Promise.allSettled([...active.values()].map(({ stop }) => Promise.resolve().then(stop)));
+      const stopped = await Promise.all([...starting].map((proc) => proc.end()));
+      await Promise.all(spares.values());
       await warm.closeAll("stopAll");
+      if (stopped.includes(false)) throw new Error("Pi process termination could not be confirmed");
       const failure = results.find((result) => result.status === "rejected");
       if (failure) throw failure.reason;
     };
@@ -210,8 +214,9 @@ export const PiDriver: ProviderDriver<PiConfig> = {
       if (!launch.sessionPath && typeof turn.resumeCursor === "string" && !turn.sessionReset && turn.recoveryText?.trim()) turn = { ...turn, text: turn.recoveryText };
       await spares.get(threadId);
       const kept = turn.sessionReset ? (await warm.close(threadId, "context reset"), null) : await warm.take(threadId, launch.contract, launch.sessionPath);
-      if (active.has(threadId)) {
-        if (kept) void kept.end();
+      if (disposing || active.has(threadId)) {
+        if (kept) await kept.end();
+        if (disposing) throw new Error("Pi is shutting down");
         throw new Error("a turn is already running on this thread");
       }
       // spawn can throw synchronously; it leaves no credential file behind.
@@ -614,17 +619,20 @@ export const PiDriver: ProviderDriver<PiConfig> = {
       if (disposing || active.has(threadId) || warm.peek(threadId) || turn.toolScope !== undefined || mounted.some((name) => OWN_LISTED_BY_HARNESS.has(name))) return false;
       const launch = launchFor(turn, undefined);
       const proc = launch.spawn();
+      starting.add(proc);
       proc.spare = { at: Date.now(), ms: waitMs };
       proc.attach({ frame: () => {}, error: () => {}, close: () => {} });
       try {
         // Bounded: a turn on this conversation waits for its start.
         await openSession(proc, launch, PRESTART_OPEN_MS);
       } catch {
-        void proc.end();
+        await proc.end();
         return false;
+      } finally {
+        starting.delete(proc);
       }
       if (disposing || active.has(threadId) || !warm.keep(threadId, proc)) {
-        void proc.end();
+        await proc.end();
         return false;
       }
       return true;

@@ -555,6 +555,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       settleTurn?: (ok: boolean, stopReason: string | null) => void;
     }
     const sessions = new Map<string, Session>();
+    let disposing = false;
+    const requireRunning = () => { if (disposing) throw new Error("Claude is shutting down"); };
     const warmContracts = new Map<string, KeepWarmContract>();
     /** The system prompt each thread's native session is known to hold: a fresh session holds what it launched with, and
      * a resumed one only when the CLI refreshed it (snapshot off); an older CLI's resume keeps what it started with. */
@@ -653,6 +655,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
 
     /** `spare`: launch the thread's process as this turn would and stop there: nothing is written to it and no turn starts. */
     const sendTurn = async (turn: SendTurnInput, logicalTurnId?: string, spare = false, spareMs?: number) => {
+      requireRunning();
       if (startupModelRefresh) await startupRefreshNow(startupModelRefresh);
       turn = { ...turn, toolScope: assertToolScopeSupported(DRIVER_KIND, turn.toolScope) };
       if (config.managedModels && (!turn.model || !config.managedModels.includes(turn.model))) throw new Error("This model is not assigned to this workspace.");
@@ -705,6 +708,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       const injected = config.managed || config.endpointModels ? { model: turnModel ?? null, injected: false } : applyClaudeInject({ ...turnEnvironment }, turnModel);
       const launchCli = findCliCandidates(config.cli, turnEnvironment.PATH ?? "")[0], inWsl = launchesThroughWsl(config.cli); await ensureCliVersion(turnEnvironment);
       for (let tries = 0; tries < 2 && cliVersionChecked && cliProbedAt !== launchCli; tries++) await ensureCliVersion(turnEnvironment); // another copy's late check landed while this turn waited
+      requireRunning();
       const ownCli = cliProbedAt === launchCli, turnCliVersion = ownCli ? cliVersion : null; // still another copy's state: none of its flags, its version counts as unknown
       if (shellOff(turn) && !claudeCliSupports(turnCliVersion, "--restricted")) {
         throw new Error(withWhy("This Claude Code is too old to run this turn without a shell. Update Claude Code.", turn.confinedWhy));
@@ -890,6 +894,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       // A process started ahead is taken once it has started up and has listed again the tools the harness serves only during a turn.
       const ahead = sessions.get(threadId);
       if (!spare && ahead?.spare && !ahead.closing && (Date.now() - (ahead.spareAt ?? 0) > (ahead.spareMs ?? PRESTART_IDLE_MS) + 5_000 || (ahead.argsKey === argsKey && !(ahead.tools?.ready && await ahead.tools.relist(Object.keys(mcpServers)))))) closeSession(threadId, "never used");
+      requireRunning();
       const live = sessions.get(threadId), transcript = imageFoldTarget(config, env, cwd), imagesOver = !!transcript && !turn.sessionReset && !!sessionId && live?.sessionId === sessionId && !live.turn && transcriptImagesOver({ ...transcript, sessionId }, turn.images?.length ?? 0);
       if (!turn.sessionReset && !imagesOver && live && !live.turn && !live.closing && live.child.exitCode === null && live.argsKey === argsKey && (sessionId ? sessionId === live.sessionId : !live.resumed)) {
         stopIdleClose(`${instanceId}\0${threadId}`, live.idleTimer); // busy again: no longer idle
@@ -949,6 +954,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       let sdk: Awaited<ReturnType<typeof loadClaudeSdk>>;
       try {
         sdk = await loadClaudeSdk();
+        requireRunning();
       } catch (error) {
         cleanupUnownedLaunch();
         throw error;
@@ -1097,18 +1103,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
         const t = session.turn;
         if (!t || t.settled) return;
         t.settled = true;
-        if (t.continuationGrace) {
-          clearTimeout(t.continuationGrace);
-          t.continuationGrace = null;
-        }
-        if (t.continuationSilence) {
-          clearTimeout(t.continuationSilence);
-          t.continuationSilence = null;
-        }
-        if (t.interruptTimer) {
-          clearTimeout(t.interruptTimer);
-          t.interruptTimer = null;
-        }
+        if (t.continuationGrace) clearTimeout(t.continuationGrace);
+        if (t.continuationSilence) clearTimeout(t.continuationSilence);
+        if (t.interruptTimer) clearTimeout(t.interruptTimer);
         session.asks?.pause();
         if (session.settingsPath) {
           if (removePrivateTempDir(session.settingsPath)) session.settingsPath = null;
@@ -1749,6 +1746,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       generateText: (prompt, options) => generateReview(prompt, options?.signal, options?.onUsage, options?.timeoutMs, options?.model, options?.maxOutputTokens),
       reviewPermission: generateReview,
       dispose: async () => {
+        disposing = true;
         try {
           await signIn.dispose();
         } finally {

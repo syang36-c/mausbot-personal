@@ -10,6 +10,16 @@ import { askAnswers, dumpedPid, fakeAsks, useClaudeTurns } from "../testing/clau
 describe("ClaudeDriver turns (fake CLI)", () => {
   const fx = useClaudeTurns();
 
+  it("rejects a send still preparing when the instance is disposed", async () => {
+    await fx.create();
+    const pending = fx.instance.adapter.sendTurn({ threadId: "disposed", text: "hello" });
+    const shutdown = fx.instance.dispose();
+    await expect(pending).rejects.toThrow(/shutting down/);
+    await shutdown;
+    expect(fx.instance.adapter.hasSession("disposed")).toBe(false);
+    expect(fx.recorder.events).toHaveLength(0);
+  });
+
   it("mounts the user's connected apps and claims the capability that gates them", async () => {
     await fx.create();
     const dump = join(fx.scratch, "dump.json");
