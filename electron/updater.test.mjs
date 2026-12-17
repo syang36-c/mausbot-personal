@@ -121,8 +121,21 @@ async function load(pageAllowed, serverPage = undefined, confirmRestart = undefi
   autoUpdater.quitAndInstall = vi.fn();
   fixture.autoUpdater = autoUpdater;
   const updater = await import("./updater.mjs");
-  updater.registerUpdaterIpc({ pageAllowed, ...(serverPage ? { serverPage, confirmRestart } : {}) });
-  return { updater, autoUpdater, handlers: fixture.handlers };
+  const { installUpdateAll } = await import("./update-all.mjs");
+  const { default: origin } = await import("./local-origin.cjs");
+  const local = { turns: 0, calls: [], remote: false, here: "http://127.0.0.1:49231" };
+  origin.setLocalOrigin(local.here);
+  const install = installUpdateAll({
+    ipcMain: { handle: vi.fn() }, guard: (_, fn) => fn, send: vi.fn(), remoteClient: () => local.remote,
+    fetch: async (url, init) => {
+      local.calls.push([url, init.method ?? "GET"]);
+      return Response.json(url.endsWith("/engines")
+        ? { running: false, activeTurns: local.turns, engines: [] }
+        : { held: init.method === "POST" });
+    },
+  });
+  updater.registerUpdaterIpc({ pageAllowed, install, ...(serverPage ? { serverPage, confirmRestart } : {}) });
+  return { updater, autoUpdater, handlers: fixture.handlers, local };
 }
 
 const settle = async () => {
@@ -614,6 +627,36 @@ it("sends updater progress to a reopened window without restarting the updater",
   expect(vi.getTimerCount()).toBe(timerCount);
 });
 
+it.each(["update:install", "update:for-server-page"])("%s waits for phone work and releases the local hold after a failed restart", async (channel) => {
+  const { updater, autoUpdater, handlers, local } = await load(() => true, () => OTHER, async () => true);
+  const { here } = local;
+  updater.startUpdater();
+  await handlers.get("update:check")({});
+  await settle();
+  autoUpdater.quitAndInstall.mockImplementation(() => { throw new Error("install failed"); });
+  local.turns = 1;
+  await handlers.get(channel)({});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+  expect(local.calls).toEqual([[`${here}/api/updates/engines`, "GET"]]);
+  local.turns = 0;
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+  expect(local.calls.slice(-2)).toEqual([[`${here}/api/updates/hold`, "POST"], [`${here}/api/updates/hold`, "DELETE"]]);
+});
+
+it("a desktop acting as a phone client restarts without putting its remote server on hold", async () => {
+  const { updater, autoUpdater, handlers, local } = await load(() => true);
+  local.remote = true;
+  updater.startUpdater();
+  await handlers.get("update:check")({});
+  await settle();
+  await handlers.get("update:install")({});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+  expect(local.calls).toEqual([]);
+});
+
 it("a server's page the window shows may ask for the app's own update: it learns only what was done, and nothing restarts unless the person says so", async () => {
   const rule = mainRule();
   const other = page(OTHER);
@@ -644,5 +687,6 @@ it("a server's page the window shows may ask for the app's own update: it learns
   expect(other.webContents.send).not.toHaveBeenCalled();
   expect(await ask(other.event)).toBe("installing");
   expect(confirmRestart).toHaveBeenLastCalledWith("2.0.0", OTHER);
+  await vi.advanceTimersByTimeAsync(0);
   expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
 });
