@@ -374,7 +374,7 @@ export interface WireBot extends DefaultBotFields, BotAccessFields {
    * defers to `composio` (unset/true = every tool, false = none); `{}` grants
    * none. Grants never travel in shareable exports. */
   connectorTools?: Record<string, ConnectorToolGrant>;
-  connectorScopes?: { apps: Record<string, "read" | "write"> };
+  connectorScopes?: import("./connector-scopes.ts").ConnectorScopes;
   outbound?: { policy: "ask" | "allow" };
   /** Which of a paired phone's apps this bot may use; absent: every bot may use what the phone allows (shared/phone-apps.ts). */
   phoneApps?: import("./phone-apps.ts").PhoneApps;

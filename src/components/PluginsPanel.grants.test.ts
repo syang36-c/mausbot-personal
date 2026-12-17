@@ -127,19 +127,19 @@ describe("after connecting an app", () => {
     expect(toast()?.textContent).toBe("Your bots can now use Apollo.Change");
   });
 
-  it("adds it to a bot with its own app list or tool list, by the same write as the bot's switch", async () => {
+  it("grants only the initiating bot access and keeps its account limits", async () => {
+    const accounts = { slack: ["ca_work"] };
     fixture.state.bots = [
       bot("scout", { connectorScopes: { apps: { slack: "read" } } }),
-      bot("ada", { connectorTools: { slack: { tools: "*" } } }),
-      bot("free"),
+      bot("ada", { connectorScopes: { apps: { slack: "read" }, accounts } }),
+      bot("free", { connectorTools: { slack: { tools: "*" } } }),
     ];
+    connectAppFromBot(fixture.dispatch, "ada");
     await open();
     await connectApollo();
     expect(writes()).toEqual([
-      { type: "updateBot", botId: "scout", patch: { connectorScopes: { apps: { slack: "read", apollo: "write" } } } },
-      { type: "updateBot", botId: "ada", patch: { connectorTools: { slack: { tools: "*" }, apollo: { tools: "*" } } } },
+      { type: "updateBot", botId: "ada", patch: { connectorScopes: { apps: { slack: "read", apollo: "write" }, accounts } } },
     ]);
-    expect(toast()?.textContent).toContain("Your bots can now use Apollo.");
   });
 
   it("leaves a bot whose apps are off alone, except the bot it was started from", async () => {
@@ -225,7 +225,8 @@ describe("after connecting an app", () => {
     expect(writes()).toEqual([]);
     expect(toast()).toBeNull();
     await act(async () => grants.appConnected("slack", "Slack"));
-    expect(writes()).toEqual([{ type: "updateBot", botId: "scout", patch: { connectorScopes: { apps: { slack: "write" } } } }]);
+    expect(writes()).toEqual([]);
+    expect(toast()?.textContent).toContain("No bot uses Slack yet.");
   });
 
   it("keeps the notice when the Apps pop-up closes at the same moment, and it goes away on its own", async () => {
@@ -403,13 +404,13 @@ describe("on a Team Cloud", () => {
     expect(toast()).toBeNull();
   });
 
-  it("gives an admin's team app to the team's bots without asking, never to a person's own helper", async () => {
+  it("keeps scoped team bots off until the admin chooses them", async () => {
     fixture.state.bots = [bot("scout", { connectorScopes: { apps: {} } }), bot("maus", { connectorScopes: { apps: {} }, defaultBot: { person: "ada@acme.test" } } as Partial<Bot>)];
     await open();
     await connectApollo();
     expect(prompt()).toBeNull();
-    expect(writes()).toEqual([{ type: "updateBot", botId: "scout", patch: { connectorScopes: { apps: { apollo: "write" } } } }]);
-    expect(toast()?.textContent).toContain("Your bots can now use Apollo.");
+    expect(writes()).toEqual([]);
+    expect(toast()?.textContent).toContain("No bot uses Apollo yet.");
   });
 
   it("leaves each person's own helper out of the choice", async () => {

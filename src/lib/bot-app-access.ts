@@ -39,7 +39,7 @@ export function withBotApp(
     if (!apps[slug]) return undefined;
     delete apps[slug];
   }
-  return { apps };
+  return { ...scopes, apps };
 }
 
 /** The first app switched on while the bot's apps are off turns them on with only that app granted. */
