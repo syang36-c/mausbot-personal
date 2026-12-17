@@ -70,5 +70,5 @@ export function useBotListDrawer(place: DrawerPlace) {
     });
   }, []);
   const backSteps = (state.open && !state.first ? 1 : 0) + (state.fromList ? 1 : 0);
-  return { open: state.open, show, hide, noteAction, back, backSteps };
+  return { open: state.open, show, hide, leave, noteAction, back, backSteps };
 }

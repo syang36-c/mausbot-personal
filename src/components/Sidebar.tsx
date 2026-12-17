@@ -137,11 +137,12 @@ export function openBotContextMenu(onMenu: (menu: MenuState) => void, botId: str
   onMenu({ botId, x: event.clientX, y: event.clientY });
 }
 
-export const GroupListItem = memo(function GroupListItem({ group, viewerEmail, density, query = "", onMenu, onOpen }: {
+export const GroupListItem = memo(function GroupListItem({ group, viewerEmail, density, query = "", onMenu, onOpen, onOpened }: {
   group: Group;
   viewerEmail?: string | null;
   density: SidebarDensity;
   query?: string;
+  onOpened?: () => void;
   onMenu: (menu: { groupId: string; x: number; y: number }) => void; /** A default group nobody opened yet (DefaultGroupRow): what a click or New thread does. */ onOpen?: (newThread: boolean) => void;
 }) {
   const store = useStoreRef(), { dispatch } = store;
@@ -169,7 +170,11 @@ export const GroupListItem = memo(function GroupListItem({ group, viewerEmail, d
     <button
       data-sidebar-group-row={group.id}
       aria-current={selected && !expanded ? "page" : undefined}
-      onClick={() => (onOpen ? onOpen(false) : openRoomRow(dispatch, group, store.state(), viewerEmail))}
+      onClick={() => {
+        if (onOpen) return onOpen(false);
+        openRoomRow(dispatch, group, store.state(), viewerEmail);
+        onOpened?.();
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         if (!onOpen) onMenu({ groupId: group.id, x: e.clientX, y: e.clientY });
@@ -715,9 +720,10 @@ export const BotListItem = memo(function BotListItem(props: BotRowProps) {
   );
 }, sameBotRowProps);
 
-export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = false, besidePanel = false }: {
+export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapseToIcons = false, besidePanel = false }: {
   open: boolean;
   onClose: () => void;
+  onOpened?: () => void;
   collapseToIcons?: boolean; besidePanel?: boolean;
 }) {
   const state = useStoreSelector(sidebarState, sameFields), dispatch = useStoreDispatch();
@@ -889,7 +895,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
   const { primary, unsectionedChief } = saved;
   const { pinnedBots, filed, unreadBots, unreadCount, sectionChiefs, sectionedBots, unsectionedBots, inPlace } = sidebarBotRows(saved, floats, false);
   /** A group's row; with `open`, the row of a default group nobody opened yet (DefaultGroupRow). */
-  const groupRow = (group: Group, open?: Parameters<DefaultGroupRowDraw>[1]) => <GroupListItem key={group.id} group={group} viewerEmail={viewerEmail} density={density} query={q} onMenu={setRoomMenu} onOpen={open} />;
+  const groupRow = (group: Group, open?: Parameters<DefaultGroupRowDraw>[1]) => <GroupListItem key={group.id} group={group} viewerEmail={viewerEmail} density={density} query={q} onMenu={setRoomMenu} onOpen={open} onOpened={onOpened} />;
   const teamHub = (group: Group) => !group.dm && group.defaultKind === "team", searchPill = <SidebarSearchPill query={query} onQuery={setQuery} autoFocus={searchOpen} />;
   /** What is the team's (its people, group chats, a default group nobody opened yet, an empty department, a department's
    * bots to manage) is listed under "Team" alone: never under "Just me". */
@@ -1009,8 +1015,9 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
       // The rail is a handle: resting on it pulls the whole sidebar in, as the window's left edge does.
       onPointerEnter={rail && focus ? () => armEdge("left") : undefined} onPointerLeave={rail && focus ? () => disarmEdge("left") : undefined}
       onKeyDownCapture={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target instanceof Element && !(e.target instanceof HTMLInputElement) && e.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection(); }} onClick={(event) => {
-        // The phone's list covers the whole screen: choosing the bot that is already open has to dismiss it too.
-        if (event.target instanceof Element && !(event.target instanceof HTMLInputElement) && event.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection(); if (phone && open && event.target instanceof Element && !(event.target instanceof HTMLInputElement) && event.target.closest("[data-sidebar-bot-row], [data-sidebar-hero]")) onClose();
+        if (!(event.target instanceof Element) || event.target instanceof HTMLInputElement) return;
+        if (event.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection();
+        if (event.target.closest("[data-sidebar-bot-row]")) onOpened?.();
       }}
       style={{ "--sidebar-width": `${sizing.width}px`, "--sidebar-max": sidePanelOpen ? "280px" : "calc(100vw - 320px)" } as CSSProperties}
       className={cn(
@@ -1080,7 +1087,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
           />
         </div>
       </div>}
-      {!q && <TeamSideSwitch compact={density === "icons"} listOnly={phone} />}{!q && !inboxInTopBar && !simpleDesk && !rail && <SidebarInboxRow icons={density === "icons"} large={!advanced} running={inboxRunning} onOpened={phone ? onClose : undefined} />}
+      {!q && <TeamSideSwitch compact={density === "icons"} listOnly={phone} />}{!q && !inboxInTopBar && !simpleDesk && !rail && <SidebarInboxRow icons={density === "icons"} large={!advanced} running={inboxRunning} onOpened={onOpened} />}
       {showNativeBots && universalPins && pinnedBots.length > 0 && !simpleDesk && (
         <SidebarPinnedArea resizable={pinnedCircles && density !== "icons" && !phone}>
           {density !== "icons" && !pinnedCircles && (
@@ -1121,7 +1128,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
             <div className="px-3 py-6 text-center text-[13px] text-ink-secondary">{t("sidebar.noMatch", { query })}</div>
           )}
           <SidebarWorkspaceModeBar density={density} query={query} listOnly={phone} />
-          {!q && showNativeBots && <NeedsYouButton compact={rail} />}{!q && showNativeBots && onTeamSide && <SidebarPeople compact={rail} onOpened={phone ? onClose : undefined} />}{showNativeBots && (everyoneGroup ? groupRow(everyoneGroup) : standIns && !state.groups.some(teamHub) && !state.departmentMeta.everyoneRemoved && <TeamHubDefaultRow bots={state.bots} sections={state.sections} draw={groupRow} onOpened={phone ? onClose : undefined} />)}
+          {!q && showNativeBots && <NeedsYouButton compact={rail} />}{!q && showNativeBots && onTeamSide && <SidebarPeople compact={rail} onOpened={onOpened} />}{showNativeBots && (everyoneGroup ? groupRow(everyoneGroup) : standIns && !state.groups.some(teamHub) && !state.departmentMeta.everyoneRemoved && <TeamHubDefaultRow bots={state.bots} sections={state.sections} draw={groupRow} onOpened={onOpened} />)}
           {showNativeBots && unsectionedChief && (!placeList || placeList.chiefAsBefore) && (phone ? (
             <PhoneHero bot={unsectionedChief} selected={botRow(unsectionedChief).selected} onOpen={() => openBotRow(dispatch, unsectionedChief, showThreads, botRow(unsectionedChief).selected)} onMenu={setMenu} />
           ) : (
@@ -1223,7 +1230,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
               </div>
             );
           })}
-          <SidebarExternalSessions density={density} query={query} mode={sidebarWorkspaceMode} onOpened={phone ? onClose : undefined} /><SidebarExternalAgents density={density} query={query} mode={sidebarWorkspaceMode} onOpened={phone ? onClose : undefined} />{showNativeBots && <>{placeList && <PlaceGroups list={placeList} simple={simple} dispatch={dispatch} row={botRow} Item={BotListItem} />}<OtherPlaceLine query={query} icons={density === "icons"} /><PlacedBotMenuHost /><MovedBotRows bots={state.bots} /><MovedToMyCloudRow bots={state.bots} /><MovedToPlaceRows bots={state.bots} /></>}{query.trim().length >= MIN_QUERY && <SearchResults query={query} onLanded={() => { setQuery(""); setSearchOpen(false); }} />}
+          <SidebarExternalSessions density={density} query={query} mode={sidebarWorkspaceMode} onOpened={onOpened} /><SidebarExternalAgents density={density} query={query} mode={sidebarWorkspaceMode} onOpened={onOpened} />{showNativeBots && <>{placeList && <PlaceGroups list={placeList} simple={simple} dispatch={dispatch} row={botRow} Item={BotListItem} />}<OtherPlaceLine query={query} icons={density === "icons"} /><PlacedBotMenuHost /><MovedBotRows bots={state.bots} /><MovedToMyCloudRow bots={state.bots} /><MovedToPlaceRows bots={state.bots} /></>}{query.trim().length >= MIN_QUERY && <SearchResults query={query} onLanded={() => { setQuery(""); setSearchOpen(false); onOpened?.(); }} />}
           {showNativeBots && showPinnedCircleThreads && (
             <PinnedCircleThreadSection
               bots={pinnedBots}
@@ -1286,7 +1293,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
             navigateThreadMenu(event);
           }}>
           <TeamMenuItems
-            department={oneList?.virtual(teamMotion.value!.name) ? undefined : teamMotion.value!.name} onRead={closeTeamMenu} onGroupChat={!remoteClient && !oneList?.virtual(teamMotion.value!.name) && canOpenDepartment(teamMotion.value!.name) ? () => { closeTeamMenu(); void openDepartmentRoom(dispatch, teamMotion.value!.name, state.groups); if (phone) onClose?.(); } : undefined} onAddBots={canManageDepartment(teamMotion.value!.name) ? () => { closeTeamMenu(); const name = teamMotion.value!.name; void (oneList?.realize(name) ?? Promise.resolve()).then(() => setMoveToTeam(name), () => {}); } : undefined}
+            department={oneList?.virtual(teamMotion.value!.name) ? undefined : teamMotion.value!.name} onRead={closeTeamMenu} onGroupChat={!remoteClient && !oneList?.virtual(teamMotion.value!.name) && canOpenDepartment(teamMotion.value!.name) ? () => { closeTeamMenu(); void openDepartmentRoom(dispatch, teamMotion.value!.name, state.groups); onOpened?.(); } : undefined} onAddBots={canManageDepartment(teamMotion.value!.name) ? () => { closeTeamMenu(); const name = teamMotion.value!.name; void (oneList?.realize(name) ?? Promise.resolve()).then(() => setMoveToTeam(name), () => {}); } : undefined}
             onManagePeople={canManageDepartment(teamMotion.value!.name) && !oneList?.virtual(teamMotion.value!.name) ? () => { closeTeamMenu(); setPeopleDepartment(teamMotion.value!.name); } : undefined}
             onMoveUp={phone && sections.interactive ? () => { layout.header(userSectionId(teamMotion.value!.name)).onMove(-1); } : undefined}
             onMoveDown={phone && sections.interactive ? () => { layout.header(userSectionId(teamMotion.value!.name)).onMove(1); } : undefined}

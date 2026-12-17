@@ -244,7 +244,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
   const drawnChat = usePrefetchedSwitch(chatBot);
   useReadAhead(store.state);
   const shownChat = useSwitchHold(activeView === "chat" ? drawnChat : undefined, (id) => bots.find((held) => held.id === id)) ?? drawnChat;
-  const { open: drawerOpen, show: openDrawer, hide: hideDrawer, noteAction: noteDrawerAction, back: drawerBack, backSteps: drawerBackSteps } = useBotListDrawer({ selectedId: hasExternalStage ? externalStageKey : selectedId, botThread: (selectedWorkspaceSpaceId ?? selectedExternalAgentId) ?? chatBot?.threadId, groupThread: group?.threadId,
+  const { open: drawerOpen, show: openDrawer, hide: hideDrawer, leave: leaveDrawer, noteAction: noteDrawerAction, back: drawerBack, backSteps: drawerBackSteps } = useBotListDrawer({ selectedId: hasExternalStage ? externalStageKey : selectedId, botThread: (selectedWorkspaceSpaceId ?? selectedExternalAgentId) ?? chatBot?.threadId, groupThread: group?.threadId,
     view: activeView, pluginsOpen, settingsOpen });
   const closeDrawer = useCallback(() => { hideDrawer(); menuButtonRef.current?.focus(); }, [hideDrawer]);
   const notificationFeed = useNotificationFeed() && !remoteClient;
@@ -520,6 +520,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
         besidePanel={sidebarBesidePanel}
         open={drawerOpen}
         onClose={closeDrawer}
+        onOpened={phoneLayout ? leaveDrawer : undefined}
       />}
       <div data-window-card={framed ? "" : undefined} data-chat-card={framed && !advanced ? "" : undefined}
         data-look={framed ? "window" : undefined} className={framed ? "relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-t-[12px] rounded-bl-[12px] bg-app" : "contents"}>
@@ -617,7 +618,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       </div>
       </div>
       {appSettingsOpen && <SettingsModal />}
-      <ProjectSessionDialogHost onOpened={phoneLayout ? closeDrawer : undefined} />
+      <ProjectSessionDialogHost onOpened={phoneLayout ? leaveDrawer : undefined} />
       {cloudAddOpened.current && <CloudAddDialog />}
       <CloudHowTo />
       <CloudSetup viewer={viewer} welcomeShown={welcomeOnScreen} />

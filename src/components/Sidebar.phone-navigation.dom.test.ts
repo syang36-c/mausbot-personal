@@ -1,0 +1,122 @@
+// @vitest-environment happy-dom
+import { act, createElement as h, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useBotListDrawer } from "@/hooks/use-bot-list-drawer";
+import { setLocale } from "@/lib/i18n";
+import { BotEditorStore, initialState, type Action, type Bot, type Group } from "@/state/store";
+import { Sidebar } from "./Sidebar";
+
+const fixture = vi.hoisted(() => ({ land: vi.fn(), api: vi.fn(), advanced: false }));
+vi.mock("@/state/store", async (original) => ({ ...await original<typeof import("@/state/store")>(), api: fixture.api }));
+vi.mock("./lazy-views", async () => import("./SearchResults"));
+vi.mock("@/lib/focus-message", async (original) => ({ ...await original<typeof import("@/lib/focus-message")>(), landOnSearchHit: fixture.land }));
+vi.mock("@/lib/interface-mode", async (original) => ({ ...await original<typeof import("@/lib/interface-mode")>(), useAdvancedMode: () => fixture.advanced }));
+vi.mock("@/lib/thread-preferences", async (original) => ({ ...await original<typeof import("@/lib/thread-preferences")>(), useShowThreads: () => false }));
+vi.mock("@/lib/use-media-query", async (original) => {
+  const actual = await original<typeof import("@/lib/use-media-query")>();
+  return { ...actual, useMediaQuery: (query: string) => query === actual.PHONE_LAYOUT };
+});
+vi.mock("./DesktopCapabilities", async (original) => ({
+  ...await original<typeof import("./DesktopCapabilities")>(),
+  useDesktopCapabilities: () => ({ capabilities: { dictation: { available: false }, host: { packaged: false, platform: "other" }, localComputer: { available: false } }, ready: true }),
+}));
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+
+const bot = (id: string, extra: Partial<Bot> = {}): Bot => ({
+  id, name: id, threadId: id, mainThreadId: id, title: "", description: "", color: "green", unread: false,
+  notifications: true, messages: [], modelSelection: { instanceId: "test", model: "test" }, ...extra,
+});
+const bots = [bot("chief", { chiefOfStaff: true }), bot("Ada"), bot("Ben")];
+const room: Group = { id: "room", name: "Launch", threadId: "room-thread", memberIds: ["Ben"], messages: [],
+  defaultResponder: { kind: "mentions" }, bulletin: "", unread: false, createdAt: 1 };
+const sent = vi.fn();
+
+function Phone({ start }: { start: string }) {
+  const [selectedId, select] = useState(start);
+  const state = { ...initialState, connected: true, hydrated: true, bots, groups: [room], selectedId };
+  const dispatch = (action: Action) => {
+    sent(action);
+    if (action.type === "select") select(action.id);
+  };
+  const drawer = useBotListDrawer({ selectedId, botThread: bots.find(b => b.id === selectedId)?.threadId,
+    groupThread: selectedId === room.id ? room.threadId : undefined, view: "chat", pluginsOpen: false, settingsOpen: false });
+  const props = { open: drawer.open, onClose: drawer.hide, onOpened: drawer.leave };
+  return h("div", { onClickCapture: drawer.open ? drawer.noteAction : undefined },
+    h("button", { id: "list", onClick: drawer.show, "aria-expanded": drawer.open }),
+    h("button", { id: "back", onClick: drawer.back, disabled: !drawer.backSteps }),
+    h(BotEditorStore, { value: { state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} },
+      children: h(Sidebar, props) }));
+}
+
+let root: Root, host: HTMLElement;
+const click = (selector: string) => act(async () => document.querySelector<HTMLElement>(selector)!.click());
+const open = async (start = "Ada") => {
+  await act(async () => root.render(h(Phone, { start })));
+  await click("#list");
+};
+const listOpen = () => host.querySelector("#list")!.getAttribute("aria-expanded") === "true";
+const search = async (value: string) => {
+  const input = host.querySelector<HTMLInputElement>("[data-sidebar-phone-bar] input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  return input;
+};
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  localStorage.clear();
+  setLocale("en");
+  fixture.land.mockReset();
+  fixture.api.mockReset().mockResolvedValue({ hits: [] });
+  fixture.advanced = false;
+  sent.mockClear();
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+it("returns to the phone list on Back after picking a different bot", async () => {
+  await open();
+  await click('[data-sidebar-bot-row="Ben"]');
+  expect(sent).toHaveBeenCalledWith({ type: "select", id: "Ben" });
+  expect(listOpen()).toBe(false);
+  await click("#back");
+  expect(listOpen()).toBe(true);
+});
+
+it("dismisses the phone list when reopening the current group", async () => {
+  await open("room");
+  await click('[data-sidebar-group-row="room"]');
+  expect(listOpen()).toBe(false);
+});
+
+it("dismisses the phone list only after landing on a message in the current chat", async () => {
+  vi.useFakeTimers();
+  try {
+    fixture.api.mockResolvedValue({ hits: [{ botId: "Ada", threadId: "Ada", messageId: "1", at: 5,
+      snippet: "invoice", matchStart: 0, matchLength: 7, onActivePath: true }] });
+    await open();
+    const input = await search("invoice");
+    expect(host.textContent).toContain("Messages");
+    await act(async () => { await vi.advanceTimersByTimeAsync(251); });
+    expect(fixture.api).toHaveBeenCalledWith("/api/search?q=invoice&limit=40");
+    expect(host.querySelector("mark")?.textContent).toBe("invoice");
+    fixture.land.mockRejectedValueOnce(new Error("offline"));
+    await click("mark");
+    expect(listOpen()).toBe(true);
+    expect(input.value).toBe("invoice");
+    await click("mark");
+    expect(input.value).toBe("");
+    expect(listOpen()).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
