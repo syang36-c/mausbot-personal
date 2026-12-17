@@ -16,7 +16,7 @@ import { configBackupRefusal, configSaveRefusal, readConfigFile, writeConfigBack
 import { MAX_CONCURRENT_BOT_THREADS } from "./bot-thread-limits.ts";
 import { anthropicKeyEnv } from "./anthropic-key-env.ts";
 import { withoutComputerEngine } from "./computer-engine-removal.ts";
-import { botDefaultModelSchema as defaultModelSelectionSchema, newBotDefaultsSchema, newBotTemplate, type NewBotDefaults } from "./new-bot-defaults.ts";
+import { botDefaultModelSchema as defaultModelSelectionSchema, newBotDefaultsSchema, newBotTemplate, removeMissingBrowserProfile, type NewBotDefaults } from "./new-bot-defaults.ts";
 import { replaySettings } from "./replay-settings.ts";
 import { EFFORT_LEVELS, type EffortLevel } from "../shared/wire.ts";
 import { type InstanceConfigMap, type McpServerSpec, type ModelSelection } from "./contracts.ts";
@@ -906,11 +906,7 @@ export function saveConfig(
     disk.browserProfiles = nextProfiles;
     if (disk.newBotDefaults) {
       const defaults = newBotDefaultsSchema.parse(disk.newBotDefaults);
-      const profileId = defaults.profile.browserProfile;
-      if (profileId && profileId !== "guest" && !nextProfiles.some(profile => profile.id === profileId)) {
-        delete defaults.profile.browserProfile;
-        disk.newBotDefaults = defaults;
-      }
+      if (removeMissingBrowserProfile(defaults, nextProfiles)) disk.newBotDefaults = defaults;
     }
   }
   if (checkedPatch.instances) {

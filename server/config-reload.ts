@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { revokeChangedMcpGrants } from "./bot-box/broker-mcp.ts";
 import { loadConfig, MERGED_SECTIONS, parseStoredConfig, type AppConfig } from "./config.ts";
+import { removeMissingBrowserProfile } from "./new-bot-defaults.ts";
 import { parseJson } from "./schema.ts";
 
 export type ConfigReloadResult =
@@ -115,6 +116,7 @@ export function applySavedConfig(cfg: AppConfig, patch: object): void {
     } else if (Object.hasOwn(saved, key)) live[key] = saved[key];
     else delete live[key];
   }
+  if ("browserProfiles" in patch && cfg.newBotDefaults && cfg.browserProfiles) removeMissingBrowserProfile(cfg.newBotDefaults, cfg.browserProfiles);
 }
 
 export interface ConfigReloadDeps {

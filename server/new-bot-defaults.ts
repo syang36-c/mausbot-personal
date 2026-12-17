@@ -126,6 +126,14 @@ export const newBotDefaultsSchema = z.object({
   "Bot defaults must fit within 900 KB");
 
 export type NewBotDefaults = z.infer<typeof newBotDefaultsSchema>;
+
+export function removeMissingBrowserProfile(defaults: NewBotDefaults, profiles: readonly { id: string }[]): boolean {
+  const id = defaults.profile.browserProfile;
+  if (!id || id === "guest" || profiles.some(profile => profile.id === id)) return false;
+  delete defaults.profile.browserProfile;
+  return true;
+}
+
 export function newBotTemplate({ newBotDefaults, defaultModelSelection }: { newBotDefaults?: NewBotDefaults; defaultModelSelection?: NewBotDefaults["profile"]["modelSelection"] }): NewBotDefaults | undefined {
   if (!newBotDefaults && !defaultModelSelection) return undefined;
   return newBotDefaultsSchema.parse({ ...newBotDefaults, profile: { ...newBotDefaults?.profile, modelSelection: defaultModelSelection } });

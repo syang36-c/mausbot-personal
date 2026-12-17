@@ -265,6 +265,16 @@ describe("saving config and the engines' status", () => {
     expect(loadConfig().decider).toEqual({ jobs: { roomRouting: false } });
   });
 
+  it("removes a deleted browser from the running template without reloading other defaults", async () => {
+    const { cfg, save } = routes();
+    const template = { profile: { name: "Current", browserProfile: "client" }, memory: {}, skills: [], routines: [] };
+    await save({ newBotDefaults: template });
+    saveConfig({ newBotDefaults: { ...template, profile: { ...template.profile, name: "Pending" } } });
+    expect(await save({ browserProfiles: [] })).toEqual([200]);
+    expect(loadConfig().newBotDefaults?.profile).toEqual({ name: "Pending" });
+    expect(cfg.newBotDefaults?.profile).toEqual({ name: "Current" });
+  });
+
   it("keeps unrelated file edits pending when saving a language or a neighboring flag", async () => {
     const { cfg, save } = routes();
     cfg.features = { browser: true };
