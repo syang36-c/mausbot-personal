@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AppWindow, Bell, Bot as BotIcon, Cloud, Download, Mail, Smartphone, Sparkles, type LucideIcon } from "lucide-react";
 
 import { track } from "@/lib/analytics";
 import { promotionsEnabled } from "@/lib/feature-flags";
 import { INTRO_CHIPS, setupSteps, type IntroChip, type SetupStep } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
+import { aiWorks } from "@/lib/onboarding";
 import { phonePairingSettingsAction } from "@/lib/phone-pairing";
 import type { LocaleKey } from "@/locales";
 import type { Action } from "@/state/store";
@@ -96,21 +97,24 @@ export function chipAction(chip: Exclude<IntroChip, "ai">): Action {
 function IntroConnectAi({ onClose }: { onClose: () => void }) {
   const instances = useStoreSelector((s) => s.instances);
   const [chosen, setChosen] = useState<string | null>(null);
+  const tested = useWelcomeAi(instances, true, chosen, "chat");
+  const works = aiWorks(tested);
+  useEffect(() => { if (works) onClose(); }, [works, onClose]);
   return <ConnectAiPlaceContext.Provider value="chat">
-    <ConnectAiDialog tested={useWelcomeAi(instances, true, chosen, "chat")} onChoose={setChosen} onClose={onClose} />
+    <ConnectAiDialog tested={tested} onChoose={setChosen} onClose={onClose} />
   </ConnectAiPlaceContext.Provider>;
 }
 
 /** What is still missing, as chips under MausBot's follow-up (Simple mode): at most INTRO_CHIPS, and one that was tapped
- * leaves for the next. */
+ * leaves for the next; Connect an AI stays until an AI works. */
 export function IntroChips({ chips }: { chips: readonly IntroChip[] }) {
   const dispatch = useStoreDispatch();
   const [tapped, setTapped] = useState<ReadonlySet<IntroChip>>(new Set());
   const [connecting, setConnecting] = useState(false);
   const shown = chips.filter((chip) => !tapped.has(chip)).slice(0, INTRO_CHIPS);
   const tap = (chip: IntroChip) => {
-    setTapped((now) => new Set([...now, chip]));
     if (chip === "ai") return setConnecting(true);
+    setTapped((now) => new Set([...now, chip]));
     if (chip === "cloud") track("onboarding_cloud", { action: "open" });
     dispatch(chipAction(chip));
   };

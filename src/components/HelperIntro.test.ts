@@ -13,7 +13,7 @@ import type { HelperFollowupFacts } from "../../shared/helper-followup";
 const f = vi.hoisted(() => ({
   state: {} as Record<string, unknown>, dispatch: vi.fn(), advanced: false, local: false, reduced: false,
   services: {} as Record<string, { connected: boolean }>, phones: [] as unknown[], found: null as unknown, detect: vi.fn(),
-  followups: [] as unknown[], saves: true, bots: 0, routines: 0,
+  followups: [] as unknown[], saves: true, bots: 0, routines: 0, tested: null as unknown,
 }));
 vi.mock("@/state/store", () => ({
   useStore: () => ({ state: f.state, dispatch: f.dispatch }),
@@ -37,7 +37,7 @@ vi.mock("./onboarding/ConnectAi", async () => {
   const { createElement: h } = await import("react");
   return { ConnectAiDialog: ({ onClose }: { onClose: () => void }) => h("div", { "data-connect-ai": "", onClick: onClose }) };
 });
-vi.mock("./onboarding/welcome-ai", () => ({ useWelcomeAi: () => null }));
+vi.mock("./onboarding/welcome-ai", () => ({ useWelcomeAi: () => f.tested }));
 const analytics = vi.hoisted(() => ({ track: vi.fn() }));
 vi.mock("@/lib/analytics", () => analytics);
 vi.mock("@/lib/setup-import", () => ({
@@ -88,6 +88,7 @@ beforeEach(() => {
   f.saves = true;
   f.bots = 0;
   f.routines = 0;
+  f.tested = null;
   f.state = { bots: [maus()], instances: [claude(true)], config: { profile: { name: "" } } };
   stageIntro(null);
   setWelcomingBot(null);
@@ -182,6 +183,22 @@ describe("in the chat (Simple mode)", () => {
     await act(async () => { host.querySelector<HTMLElement>('[data-helper-step="ai"]')!.click(); });
     expect(host.querySelector("[data-connect-ai]")).not.toBeNull();
     expect(f.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("keeps Connect an AI until an AI works: closing its dialog leaves the chip, and an AI that answers closes the dialog", async () => {
+    f.state = { ...f.state, instances: [claude(false)] };
+    await show();
+    await act(async () => { host.querySelector<HTMLElement>('[data-helper-step="ai"]')!.click(); });
+    await act(async () => { host.querySelector<HTMLElement>("[data-connect-ai]")!.click(); });
+    expect(host.querySelector("[data-connect-ai]")).toBeNull();
+    expect(chips()[0], "closed without an AI: still the first thing to do").toBe("ai");
+    await act(async () => { host.querySelector<HTMLElement>('[data-helper-step="ai"]')!.click(); });
+    expect(host.querySelector("[data-connect-ai]")).not.toBeNull();
+    f.tested = { instance: claude(true), state: "passed", retry: () => {} };
+    f.state = { ...f.state, instances: [claude(true)] };
+    await show();
+    expect(host.querySelector("[data-connect-ai]"), "back to the chat").toBeNull();
+    expect(chips()).not.toContain("ai");
   });
 
   it("never counts OpenCode's free model as the person's own AI", async () => {
