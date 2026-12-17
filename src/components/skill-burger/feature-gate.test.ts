@@ -23,6 +23,7 @@ const { SidebarPhoneBar } = await import("../SidebarPhoneBar");
 
 beforeEach(() => {
   fixture.config = {};
+  vi.stubGlobal("window", {});
   fixture.items = [];
   setLocale("en");
 });

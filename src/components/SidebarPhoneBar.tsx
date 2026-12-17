@@ -1,53 +1,24 @@
-import { Blocks, FolderOpen, Hamburger, LayoutGrid, Rocket, Search, UsersRound, X, Zap } from "lucide-react";
+import { Blocks, LayoutGrid, Search, X } from "lucide-react";
 
-import { useCloudFilesReady } from "@/lib/cloud-files";
 import { t } from "@/lib/i18n";
-import { useFeature } from "@/lib/use-feature";
-import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
 import { CloudRoomCard } from "./CloudRoomCard";
 import { CloudUsageCard } from "./CloudUsageMeter";
 import { useAutomationsNeedYou } from "./SidebarFooterNav";
+import { useAnnouncements } from "./announcements/use-announcements";
+import { useSessionState, useSidebarTools, type ArchivedBots } from "./SidebarProfileMenu";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
 import { UpdateIndicator } from "./UpdateIndicator";
 
 /** The phone's bottom bar: a round button for the tools that are rows in the desktop sidebar, and a search pill. */
-export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
-  const { activeView, pluginsOpen } = useStoreSelector((state) => ({ activeView: state.activeView, pluginsOpen: state.pluginsOpen }), sameFields);
+export function SidebarPhoneBar({ query, onQuery, archived }: { query: string; onQuery: (query: string) => void; archived?: ArchivedBots }) {
+  const pluginsOpen = useStoreSelector((state) => state.pluginsOpen);
   const dispatch = useStoreDispatch();
   const automationsNeedYou = useAutomationsNeedYou();
-  const filesReady = useCloudFilesReady();
-  const skillBurger = useFeature("skillBurger");
+  const tools = useSidebarTools({ automationsNeedYou, archived }, useAnnouncements(), useSessionState());
   const items: SidebarMenuItem[] = [
-    {
-      key: "automations",
-      label: t("sidebar.nav.automations"),
-      icon: <Zap size={18} />,
-      active: activeView === "routines",
-      attention: automationsNeedYou,
-      onSelect: () => dispatch({ type: "showRoutines", view: "list" }),
-    },
-    {
-      key: "team-map",
-      label: t("sidebar.nav.teamMap"),
-      icon: <UsersRound size={18} />,
-      active: activeView === "team-map",
-      onSelect: () => dispatch({ type: "showTeamMap" }),
-    },
-    ...(filesReady ? [{
-      key: "files",
-      label: t("sidebar.nav.files"),
-      icon: <FolderOpen size={18} />,
-      active: activeView === "files",
-      onSelect: () => dispatch({ type: "showFiles" }),
-    }] : []),
-    {
-      key: "published-apps",
-      label: t("sidebar.nav.publishedApps"),
-      icon: <Rocket size={18} />,
-      active: activeView === "published-apps",
-      onSelect: () => dispatch({ type: "showPublishedApps" }),
-    },
+    ...tools,
     {
       key: "apps",
       label: t("sidebar.nav.apps"),
@@ -55,13 +26,6 @@ export function SidebarPhoneBar({ query, onQuery }: { query: string; onQuery: (q
       active: pluginsOpen,
       onSelect: () => dispatch({ type: "togglePlugins", open: true }),
     },
-    ...(skillBurger ? [{
-      key: "skill-burgers",
-      label: t("skillBurger.list.title"),
-      icon: <Hamburger size={18} />,
-      active: activeView === "skill-burgers",
-      onSelect: () => dispatch({ type: "showSkillBurgers" }),
-    }] : []),
   ];
   return (
     <div data-sidebar-phone-bar className="px-3 pb-3 pt-1">

@@ -3,8 +3,9 @@ import { act, createElement as h, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useBotListDrawer } from "@/hooks/use-bot-list-drawer";
+import { saveSidebarDensity } from "@/lib/sidebar-preferences";
 import { setLocale } from "@/lib/i18n";
-import { BotEditorStore, initialState, type Action, type Bot, type Group } from "@/state/store";
+import { BotEditorStore, initialState, type Action, type AppState, type Bot, type Group } from "@/state/store";
 import { Sidebar } from "./Sidebar";
 
 const fixture = vi.hoisted(() => ({ land: vi.fn(), api: vi.fn(), advanced: false }));
@@ -36,7 +37,7 @@ const sent = vi.fn();
 
 function Phone({ start }: { start: string }) {
   const [selectedId, select] = useState(start);
-  const state = { ...initialState, connected: true, hydrated: true, bots, groups: [room], sections: ["Purchasing"], selectedId };
+  const state: AppState = { ...initialState, connected: true, hydrated: true, bots, groups: [room], sections: ["Purchasing"], selectedId };
   const dispatch = (action: Action) => {
     sent(action);
     if (action.type === "select") select(action.id);
@@ -161,5 +162,40 @@ it("searches messages for a single Han character after the debounce", async () =
     expect(fixture.api).toHaveBeenCalledWith("/api/search?q=%E7%A8%8E&limit=40");
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it.each([false, true])("opens the archive from phone tools only, advanced %s", async advanced => {
+  fixture.advanced = advanced;
+  await open();
+  await click('button[aria-label="New or share"]');
+  expect(document.querySelector('[role="menu"]')!.textContent).not.toContain("Archived bots");
+  await click('button[aria-label="New or share"]');
+  await click('[data-sidebar-phone-bar] button[aria-label="Tools"]');
+  expect(document.querySelector('[data-menu-key="archived"]')?.textContent).toContain("Archived bots");
+  await click('[data-menu-key="archived"]');
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog?.textContent).toContain("Hidden");
+  expect(dialog?.textContent).toContain("Restore");
+});
+
+it("keeps the phone archive reachable after collapsing the desktop sidebar", async () => {
+  saveSidebarDensity("icons");
+  await open();
+  const tools = host.querySelector<HTMLButtonElement>('[data-sidebar-phone-bar] button[aria-label="Tools"]');
+  expect(tools).not.toBeNull();
+  await act(async () => tools!.click());
+  expect(document.querySelector('[data-menu-key="archived"]')).not.toBeNull();
+});
+
+it("keeps phone tools together and out of the profile menu", async () => {
+  await open();
+  await click('[data-sidebar-top-row] button[aria-haspopup="menu"]');
+  expect(document.querySelector('[data-menu-key="settings"]')).not.toBeNull();
+  expect(document.querySelector('[data-menu-key="team-map"]')).toBeNull();
+  await click('[data-sidebar-top-row] button[aria-haspopup="menu"]');
+  await click('[data-sidebar-phone-bar] button[aria-label="Tools"]');
+  for (const key of ["automations", "agent-atelier", "team-map", "published-apps", "apps"]) {
+    expect(document.querySelectorAll(`[data-menu-key="${key}"]`), key).toHaveLength(1);
   }
 });

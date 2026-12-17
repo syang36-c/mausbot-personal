@@ -177,7 +177,7 @@ test("the rail's foot: only the rail's own page asks the page beside to open one
   for (const event of [{ sender: w.page, senderFrame: w.page.mainFrame }, { sender: view.webContents, senderFrame: { id: "an-iframe" } }, { sender: other, senderFrame: other.mainFrame }, {}]) {
     assert.throws(() => w.handlers.get("rail:act")(event, "plan"), /only available to the window's rail/);
   }
-  assert.throws(() => fromRail("rail:act", "javascript:alert(1)"), /opens only team-map, plan, announcements, shortcuts, about/);
+  assert.throws(() => fromRail("rail:act", "javascript:alert(1)"), /opens only plan, announcements, shortcuts, about/);
   fromRail("rail:act", "plan");
   fromRail("rail:act", "announcements");
   assert.deepEqual(w.page.acts, ["plan", "announcements"]);
@@ -498,7 +498,7 @@ test("every page beside the rail, from any server, gets the button's bridge, lea
   assert.deepEqual(news, [null, false, true, null, null, null], "the dot is a plain yes or no; anything else is the page beside not saying");
   const acts = [];
   const unheardActs = remote.bridge.rail.onAct((action) => acts.push(action));
-  for (const action of ["plan", "settings", "about", "javascript:alert(1)", { action: "plan" }]) remote.hear("rail:act", action);
+  for (const action of ["plan", "team-map", "settings", "about", "javascript:alert(1)", { action: "plan" }]) remote.hear("rail:act", action);
   unheardActs();
   assert.deepEqual(acts, ["plan", "about"], "a page beside, from any server, hears only the fixed few");
   await local.bridge.rail.setHidden(false);

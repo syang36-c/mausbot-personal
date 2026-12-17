@@ -46,7 +46,6 @@ import type { WorkspacePlace } from "./DesktopWorkspaceSwitcher";
 import { railShown, usePlaces, type RailState } from "@/lib/places";
 import { railTabsSupported } from "@/lib/chrome-rail";
 import { useDesktopCapabilities, windowFramed } from "./DesktopCapabilities";
-import { useAdvancedMode } from "@/lib/interface-mode";
 import { showAgentAtelier, useAutomationsNeedYou } from "./SidebarFooterNav";
 import { useCloudFilesReady } from "@/lib/cloud-files";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
@@ -645,18 +644,37 @@ export function railFootBeside(besideRail: boolean, circle: boolean, tabs = fals
   return besideRail && !circle && !tabs && typeof window.ogb?.rail?.onAct === "function";
 }
 
+export function useSidebarTools(options: { automationsNeedYou: boolean; archived?: ArchivedBots } | undefined, news: ReturnType<typeof useAnnouncements>, session: SessionState | null) {
+  const { activeView, hasTeam } = useStoreSelector((state) => ({ activeView: state.activeView, hasTeam: Boolean(state.config?.team) }), sameFields);
+  const dispatch = useStoreDispatch();
+  const skillBurger = useFeature("skillBurger"), promotions = useFeature("promotions"), atelierOpen = useAgentAtelierOpen();
+  const filesReady = useCloudFilesReady();
+  if (!options) return [];
+  const remote = window.ogb?.remoteClient?.active === true;
+  const createTeam = createTeamAction({ team: hasTeam, account: news.account, canAddCloud: news.cloudBridge, branded: news.branded, organization: news.organization, promotions, remote });
+  return toolMenuItems({
+    activeView, ...options,
+    onAutomations: () => dispatch({ type: "showRoutines", view: "list" }),
+    atelier: { open: atelierOpen, onSelect: () => showAgentAtelier(activeView, dispatch) },
+    onKb: window.ogb && isOwnerOrAdmin(session) ? () => dispatch({ type: "showKb" }) : undefined,
+    onTeamMap: () => dispatch({ type: "showTeamMap" }),
+    onCreateTeam: createTeam ? () => createTeam.inApp ? dispatch({ type: "openCloudAdd", source: createTeam.source }) : void openExternalLink(createTeam.url) : undefined,
+    onFiles: filesReady ? () => dispatch({ type: "showFiles" }) : undefined,
+    onPublishedApps: () => dispatch({ type: "showPublishedApps" }),
+    onSkillBurgers: skillBurger ? () => dispatch({ type: "showSkillBurgers" }) : undefined,
+    onTeamFiles: hasTeam ? () => dispatch({ type: "showTeamFiles" }) : undefined,
+  });
+}
+
 /** `circle` is the phone's round avatar button at the top of the bot list. */
 export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = false, simple: account }: {
   iconOnly?: boolean; rail?: boolean; circle?: boolean; simple?: SimpleAccount;
 } = {}) {
   const { cloudHome, configProfile, teamName, activeView } = useStoreSelector((state) => ({ cloudHome: state.config?.cloudHome === true, configProfile: state.config?.profile, teamName: state.config?.team?.name ?? null, activeView: state.activeView }), sameFields);
-  const hasTeam = teamName !== null;
   const dispatch = useStoreDispatch();
   const simple = account !== undefined;
   const [menuOpen, setMenuOpen] = useState(false);
-  const advancedMode = useAdvancedMode(), skillBurger = useFeature("skillBurger"), promotions = useFeature("promotions"), atelierOpen = useAgentAtelierOpen();
   const teamRole = useTeamPeople()?.me?.role, invite = useTeamInviteLink();
-  const automationsNeedYou = useAutomationsNeedYou();
   const phoneState = usePhonePlaceState(menuOpen);
   const place = useSettingsPlace();
   const summary = useAccountSummary();
@@ -674,14 +692,13 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
   const remote = window.ogb?.remoteClient?.active === true;
   const places = usePlaces(), besideRail = railShown(places);
   const sidebarShortcuts = railFootBeside(besideRail, circle, windowFramed(useDesktopCapabilities().capabilities) && railTabsSupported());
-  const filesReady = useCloudFilesReady();
   const desktop = Boolean(window.ogb);
   const openSettings = (section: AppSettingsSection) => dispatch({ type: "toggleAppSettings", open: true, section });
   const move = useAccountMove(cloudHome, { onOpen: () => openSettings("plan"), onPairPhone: () => dispatch(phonePairingSettingsAction()) });
   const accounts = useAccounts();
   const news = useAnnouncements();
   const openSource = desktop && !window.ogb?.cloudAccount && !window.ogb?.cloudPlan;
-  const createTeam = createTeamAction({ team: hasTeam, account: news.account, canAddCloud: news.cloudBridge, branded: news.branded, organization: news.organization, promotions, remote });
+  const tools = useSidebarTools(account, news, session);
 
   const items = profileMenuItems({
     phone: remote ? null : phoneDevicesItem(phoneState, place.name, () => openSettings("phone")),
@@ -707,24 +724,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
     switchPlace: switchPlaceOffered(places) && desktop && !remote && window.ogb?.workspaces && account?.place.switchable
       ? { key: "switch-place", label: t("sidebar.menu.switchPlace"), icon: <ArrowLeftRight size={16} />, chevron: true, onSelect: account.place.openMenu } : null,
     accounts: accountMenuItems(accounts),
-    // Simple's own places to go, at every width: the phone's round avatar has them too.
-    ...(account || (circle && !advancedMode) ? { simple: {
-      tools: toolMenuItems({
-        activeView: activeView,
-        automationsNeedYou: account?.automationsNeedYou ?? automationsNeedYou,
-        onAutomations: () => dispatch({ type: "showRoutines", view: "list" }),
-        atelier: { open: atelierOpen, onSelect: () => showAgentAtelier(activeView, dispatch) },
-        onKb: desktop && isOwnerOrAdmin(session) ? () => dispatch({ type: "showKb" }) : undefined,
-        // Every place has its bots and departments to see on the map, with or without a team.
-        onTeamMap: () => dispatch({ type: "showTeamMap" }),
-        onCreateTeam: createTeam ? () => createTeam.inApp ? dispatch({ type: "openCloudAdd", source: createTeam.source }) : void openExternalLink(createTeam.url) : undefined,
-        onFiles: filesReady ? () => dispatch({ type: "showFiles" }) : undefined,
-        onPublishedApps: () => dispatch({ type: "showPublishedApps" }),
-        onSkillBurgers: skillBurger ? () => dispatch({ type: "showSkillBurgers" }) : undefined,
-        onTeamFiles: hasTeam ? () => dispatch({ type: "showTeamFiles" }) : undefined,
-        archived: account?.archived,
-      }),
-    } } : {}),
+    ...(account ? { simple: { tools } } : {}),
     onSettings: () => openSettings("overview"),
     ...help.actions,
     announcements: { unread: news.unread, active: activeView === "announcements", onSelect: () => dispatch({ type: "showAnnouncements" }) },

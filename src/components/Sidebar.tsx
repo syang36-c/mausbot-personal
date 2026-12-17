@@ -780,7 +780,9 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
   const [searchOpen, setSearchOpen] = useState(false);
   // Simple on a desktop is the focus layout: the rail of bot faces, and the whole sidebar pulled in from the window's edge or kept open.
   const storedDensity = useSidebarDensity(), pull = useEdgePull(), focus = !advanced && !phone;
-  const density = focus ? (pull.open.left || (pull.pinned.left && !collapseToIcons) ? "comfortable" : "icons") : collapseToIcons ? (searchOpen ? "comfortable" : "icons") : storedDensity;
+  const density = phone ? "comfortable" : focus
+    ? (pull.open.left || (pull.pinned.left && !collapseToIcons) ? "comfortable" : "icons")
+    : collapseToIcons ? (searchOpen ? "comfortable" : "icons") : storedDensity;
   const simple = !advanced && density !== "icons";
   const simpleDesk = simple && !phone;
   const rail = !advanced && density === "icons";
@@ -981,7 +983,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
             {t("sidebar.teamLibrary")}
           </button>}
           {teamSettingsAllowed !== false && <button onClick={() => { setPlusOpen(false); setImportUrl(""); }} role="menuitem" className={plusItem}><FolderInput size={16} className="text-ink-secondary" />{t("sidebar.import")}</button>}
-          {advanced && archivedBots.length > 0 && (
+          {advanced && !phone && archivedBots.length > 0 && (
             <button
               onClick={() => {
                 setPlusOpen(false);
@@ -1259,7 +1261,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
       {rail ? <SimpleRailFooter
         owner={cloudOwner}
         archived={archivedEntry}
-      /> : phone ? <SidebarPhoneBar query={query} onQuery={setQuery} /> : <SidebarFooter density={density} simple={simpleDesk} owner={cloudOwner} archived={archivedEntry} toolsCollapsed={sectionCollapsed(TOOLS_SECTION_ID)} onToggleTools={() => toggleSection(TOOLS_SECTION_ID)} />}
+      /> : phone ? <SidebarPhoneBar query={query} onQuery={setQuery} archived={archivedEntry} /> : <SidebarFooter density={density} simple={simpleDesk} owner={cloudOwner} archived={archivedEntry} toolsCollapsed={sectionCollapsed(TOOLS_SECTION_ID)} onToggleTools={() => toggleSection(TOOLS_SECTION_ID)} />}
       </GlassBar>
       </GlassScrollFrame>
 

@@ -518,7 +518,7 @@ describe("Simple mode's account menu", () => {
     expect(toolMenuItems({ activeView: "chat", automationsNeedYou: false, onAutomations: noop, onTeamMap: noop, archived: { count: 0, open } }).map((item) => item.key)).toEqual(["automations", "team-map"]);
   });
 
-  it("puts Agent Atelier after Automations, as Advanced mode's tools do, lit only while it is open over the chat", () => {
+  it("puts Agent Atelier after Automations, lit only while it is open over the chat", () => {
     const onSelect = vi.fn();
     const items = toolMenuItems({ activeView: "chat", automationsNeedYou: false, onAutomations: noop, atelier: { open: true, onSelect }, onTeamMap: noop });
     expect(items.map((item) => [item.key, item.label, item.active])).toEqual([["automations", "Automations", false], ["agent-atelier", "Agent Atelier", true], ["team-map", "Team map", false]]);
