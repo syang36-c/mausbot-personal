@@ -622,6 +622,9 @@ describe("a bot limited to some accounts of an app", () => {
       file: join(dir, "turn-routines.json"), botState: () => "ready", createTask: () => ({ threadId: "thread-turn" }),
       startTurn: async (_botId, threadId, _prompt, _runOn, _source, _onDispatchError, runId) => {
         seen.push(host!.turnRefusal(threadId, runId));
+        bot.composio = false;
+        seen.push(host!.turnRefusal(threadId, runId));
+        bot.composio = true;
         bot.connectorScopes = { apps: { gmail: "read" }, accounts: { gmail: [support] } };
         seen.push(host!.turnRefusal(threadId, runId));
       },
@@ -638,7 +641,7 @@ describe("a bot limited to some accounts of an app", () => {
       await broker.deliver(trigger.remote.triggerId!, { subject: "Hello", sender: "j@acme.com" }, "msg_turn");
       await drain(host.manager);
       await starting.tick();
-      expect(seen).toEqual([null, expect.stringContaining("may no longer use this account")]);
+      expect(seen).toEqual([null, expect.stringContaining("may no longer use this account"), expect.stringContaining("may no longer use this account")]);
       expect(host.turnRefusal("thread-turn", undefined)).toBeNull();
     } finally {
       starting.close();

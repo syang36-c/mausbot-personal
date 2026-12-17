@@ -77,7 +77,10 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     service,
     connectedApps: deps.connectedApps,
     botState: deps.botState, canChooseEventThread: deps.canChooseEventThread,
-    accountLimit: (botId, app) => accountLimit(deps.store.bot(botId)?.connectorScopes, app),
+    accountLimit: (botId, app) => {
+      const bot = deps.store.bot(botId);
+      return bot && botMayWatchApp(bot, app) ? accountLimit(bot.connectorScopes, app) : [];
+    },
     runs: {
       enqueue: (input) => deps.routines().enqueueWebhook(input),
       merge: (triggerId, eventId, sameConversation, merge, resultsThreadId) => deps.routines().mergeIntoQueuedRun(triggerId, eventId, sameConversation, merge, resultsThreadId),
