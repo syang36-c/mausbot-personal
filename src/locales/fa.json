@@ -2773,6 +2773,8 @@
   "devices.computers.pairButton": "جفت کردن رایانه",
   "chat.speak.pause": "مکث در خواندن",
   "chat.speak.resume": "ادامهٔ خواندن",
+  "settings.chatTextSize.title": "اندازهٔ متن گفت‌وگو",
+  "settings.chatTextSize.aria": "اندازهٔ متن گفت‌وگو",
   "task.archived": "بایگانی شد",
   "task.archiveAria": "بایگانی {title}"
 }

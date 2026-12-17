@@ -5299,5 +5299,7 @@
   "settings.app.updateFailedLine": "{version} · Не вдалося перевірити оновлення",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "task.archiveAria": "Архівувати {title}",
+  "settings.chatTextSize.title": "Розмір тексту в чаті",
+  "settings.chatTextSize.aria": "Розмір тексту в чаті",
   "task.archived": "Заархівовано"
 }

@@ -8809,5 +8809,7 @@
   "devicesPage.atelierLine": "Agent Atelier 전체 화면: {url}",
   "settings.app.updateFailedLine": "{version} · 업데이트를 확인하지 못했습니다",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "task.archiveAria": "{title} 보관"
+  "task.archiveAria": "{title} 보관",
+  "settings.chatTextSize.title": "채팅 글자 크기",
+  "settings.chatTextSize.aria": "채팅 글자 크기"
 }

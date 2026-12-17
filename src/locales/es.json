@@ -7605,5 +7605,7 @@
   "devicesPage.atelierLine": "Agent Atelier, pantalla completa: {url}",
   "settings.app.updateFailedLine": "{version} · No se pudo buscar actualizaciones",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "task.archiveAria": "Archivar {title}"
+  "task.archiveAria": "Archivar {title}",
+  "settings.chatTextSize.title": "Tamaño del texto del chat",
+  "settings.chatTextSize.aria": "Tamaño del texto del chat"
 }

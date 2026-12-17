@@ -8289,5 +8289,7 @@
   "devicesPage.atelierLine": "Agent Atelier, pełny ekran: {url}",
   "settings.app.updateFailedLine": "{version} · Nie udało się sprawdzić aktualizacji",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "task.archiveAria": "Archiwizuj: {title}"
+  "task.archiveAria": "Archiwizuj: {title}",
+  "settings.chatTextSize.title": "Rozmiar tekstu na czacie",
+  "settings.chatTextSize.aria": "Rozmiar tekstu na czacie"
 }

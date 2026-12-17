@@ -5499,5 +5499,7 @@
   "settings.app.updateFailedLine": "{version} · Suche nach Updates fehlgeschlagen",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "task.archiveAria": "{title} archivieren",
+  "settings.chatTextSize.title": "Schriftgröße im Chat",
+  "settings.chatTextSize.aria": "Schriftgröße im Chat",
   "task.archived": "Archiviert"
 }

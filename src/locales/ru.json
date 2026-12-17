@@ -8342,5 +8342,7 @@
   "devicesPage.atelierLine": "Agent Atelier во весь экран: {url}",
   "settings.app.updateFailedLine": "{version} · Не удалось проверить обновления",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "task.archiveAria": "Архивировать {title}"
+  "task.archiveAria": "Архивировать {title}",
+  "settings.chatTextSize.title": "Размер текста в чате",
+  "settings.chatTextSize.aria": "Размер текста в чате"
 }

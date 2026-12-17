@@ -13795,5 +13795,11 @@
   "inbox.headline.many": "{count} 项待处理",
   "inbox.headline.none": "暂无待你处理的事项。",
   "inbox.headline.unreadOne": "1 条未读",
-  "inbox.headline.unreadMany": "{count} 条未读"
+  "inbox.headline.unreadMany": "{count} 条未读",
+  "settings.chatTextSize.title": "聊天字号",
+  "settings.chatTextSize.aria": "聊天字号",
+  "settings.chatTextSize.line": "调大或调小此设备上的消息文字。",
+  "settings.chatTextSize.small": "小",
+  "settings.chatTextSize.medium": "中",
+  "settings.chatTextSize.large": "大"
 }

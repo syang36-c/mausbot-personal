@@ -4886,5 +4886,7 @@
   "settings.app.updateFailedLine": "{version} · अपडेट जाँच नहीं पाए",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "task.archiveAria": "{title} को संग्रहित करें",
+  "settings.chatTextSize.title": "चैट के टेक्स्ट का आकार",
+  "settings.chatTextSize.aria": "चैट के टेक्स्ट का आकार",
   "task.archived": "संग्रहित"
 }

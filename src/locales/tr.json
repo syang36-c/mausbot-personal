@@ -7096,5 +7096,7 @@
   "devicesPage.atelierLine": "Agent Atelier, tam ekran: {url}",
   "settings.app.updateFailedLine": "{version} · Güncellemeler denetlenemedi",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "task.archiveAria": "{title} konuşmasını arşivle"
+  "task.archiveAria": "{title} konuşmasını arşivle",
+  "settings.chatTextSize.title": "Sohbet metni boyutu",
+  "settings.chatTextSize.aria": "Sohbet metni boyutu"
 }

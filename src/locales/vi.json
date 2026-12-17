@@ -7278,5 +7278,7 @@
   "devicesPage.atelierLine": "Agent Atelier, toàn màn hình: {url}",
   "settings.app.updateFailedLine": "{version} · Không kiểm tra được bản cập nhật",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "task.archiveAria": "Lưu trữ {title}"
+  "task.archiveAria": "Lưu trữ {title}",
+  "settings.chatTextSize.title": "Cỡ chữ trò chuyện",
+  "settings.chatTextSize.aria": "Cỡ chữ trò chuyện"
 }

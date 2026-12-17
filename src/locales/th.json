@@ -13131,5 +13131,7 @@
   "settings.app.updateFailedLine": "{version} · ตรวจหาอัปเดตไม่ได้",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "sidebar.bot.restoreRegular": "คืนค่าเป็นบอททั่วไป",
-  "task.archiveAria": "เก็บ {title} ถาวร"
+  "task.archiveAria": "เก็บ {title} ถาวร",
+  "settings.chatTextSize.title": "ขนาดข้อความในแชต",
+  "settings.chatTextSize.aria": "ขนาดข้อความในแชต"
 }
