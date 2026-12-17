@@ -52,6 +52,39 @@ describe("shared split-tree helpers", () => {
 });
 
 describe("createHerdrWorkspaceHost", () => {
+  it("cleans up only an uncommitted launch and reuses its verified worktree on retry", async () => {
+    const closeAgent = vi.fn(async () => ({ ok: true }));
+    const worktree = "/home/test/.herdr/worktrees/repo/feature";
+    let adds = 0, attempts = 0;
+    let doc: unknown = { spaces: [] };
+    const host = createHerdrWorkspaceHost({
+      herdrClient: {
+        endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }),
+        listAgents: vi.fn(), listMachines: vi.fn(), closeAgent,
+        spawn: async () => ({ ok: true, terminalId: "wsl/t" + ++attempts }),
+      },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.get") return { value: doc, version: 1 } as T;
+        if (method === "doc.set") {
+          if (attempts === 2) doc = params.value;
+          throw new Error("write failed");
+        }
+        const args = params.argv as string[];
+        if (args.includes("add") && ++adds > 1) throw new Error("duplicate worktree");
+        const out = args[0] === "sh" ? "/home/test" : args.includes("--git-common-dir") ? "/repo/.git"
+          : args.includes("--show-toplevel") ? "/repo" : args.includes("list") && adds
+            ? `worktree ${worktree}\0HEAD abc\0branch refs/heads/feature\0\0` : "";
+        return { code: 0, stdout: b64(out) } as T;
+      },
+    });
+    const request = { cwd: "/repo", branch: "feature", program: "codex", task: "task" };
+    await expect(host.createWorktreeSpace(request)).rejects.toThrow("write failed");
+    expect.soft(closeAgent).toHaveBeenCalledWith("wsl/t1");
+    expect(await host.createWorktreeSpace(request)).toMatchObject({ ok: true, worktreePath: worktree });
+    expect(closeAgent).toHaveBeenCalledOnce();
+    expect(adds).toBe(1);
+  });
+
   it("reads remote paths on the selected machine without overwriting local files", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "herdr-remote-"));
     const path = "src.ts";

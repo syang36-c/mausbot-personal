@@ -404,7 +404,15 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         id: rawSpaceId, name: explicitName, folder: isHomeSpace ? "~" : (resolvedCwd || spawnRes.agent?.cwd || ""), ...(request.color ? { color: request.color } : {}),
         tabs: [{ id: rawTabId, name: "", root: { id: rawTabId, type: "row", children: [{ id: rawPaneId, type: "block", content: localTerm ? { terminal: localTerm } : {} }] } }],
       };
-      await mutateMachineDoc(machine, (doc) => ({ spaces: [...(doc.spaces ?? []), newRawSpace] }));
+      try {
+        await mutateMachineDoc(machine, (doc) => ({ spaces: [...(doc.spaces ?? []), newRawSpace] }));
+      } catch (error) {
+        const { doc } = await readMachineDoc(machine);
+        if (!doc.spaces?.some(s => s.id === rawSpaceId)) {
+          if (spawnRes.terminalId) await deps.herdrClient.closeAgent(spawnRes.terminalId);
+          throw error;
+        }
+      }
       const byTerm = new Map<string, ExternalAgentRecord>();
       if (spawnRes.agent?.terminalId) byTerm.set(spawnRes.agent.terminalId, spawnRes.agent);
       return hydrateSpace(newRawSpace, machine, byTerm);
@@ -472,8 +480,15 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const worktreePath = `${remoteHome}/.herdr/worktrees/${repoName}/${slugifyBranch(branch)}`;
       const refCheck = await execCmd(machine, "git", ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], mainRepo, 8);
       const addArgs = refCheck.code === 0 ? ["worktree", "add", worktreePath, branch] : ["worktree", "add", "-b", branch, worktreePath, "HEAD"];
-      const addRes = await execCmd(machine, "git", addArgs, repoTop, 120);
-      if (addRes.code !== 0) throw new Error((addRes.stderr || addRes.stdout).trim() || "git worktree add failed.");
+      const trees = await execCmd(machine, "git", ["worktree", "list", "--porcelain", "-z"], repoTop);
+      const exists = trees.code === 0 && trees.stdout.split("\0\0").some(record => {
+        const fields = record.split("\0");
+        return fields[0]?.replace(/\\/g, "/") === `worktree ${worktreePath}` && fields.includes(`branch refs/heads/${branch}`);
+      });
+      if (!exists) {
+        const addRes = await execCmd(machine, "git", addArgs, repoTop, 120);
+        if (addRes.code !== 0) throw new Error((addRes.stderr || addRes.stdout).trim() || "git worktree add failed.");
+      }
 
       const space = await this.createSpace({ machine, cwd: worktreePath, name: request.name ?? "", program: request.program, task: request.task });
       return { ok: true, worktreePath, branch, space };
