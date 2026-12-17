@@ -185,6 +185,8 @@ describe("a My Cloud bot's model button", () => {
     await settle();
     expect(pill().textContent).toContain("Cloud Opus");
     await open();
+    expect(menu()!.textContent).toContain("Follow model");
+    expect(menu()!.textContent).not.toContain("Reasoning effort per message");
     flushSync(() => menu()!.querySelector<HTMLButtonElement>("[data-follow-bot-model]")!.click());
     expect(fixture.dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ type: "setModel", updateBotDefault: false, selection: { instanceId: "codex", model: "cloud-gpt" } }));
     await open();

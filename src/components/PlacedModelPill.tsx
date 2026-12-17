@@ -139,7 +139,7 @@ function PlacedModelPicker({ bot, where, engines, quiet }: { bot: Bot; where: Wh
     const { effort: _effort, ...model } = selection;
     write(effort ? { ...model, effort } : model);
   };
-  const thinking: SimpleThinking | null = levels.length > 0 ? { levels, current: selection.effort, onPick: writeEffort, onReset: () => writeEffort(undefined) } : null;
+  const thinking: SimpleThinking | null = levels.length > 0 ? { levels, current: selection.effort, perMessage: false, onPick: writeEffort, onReset: () => writeEffort(undefined) } : null;
 
   const name = modelName(active, selection.model, selection.variant);
   const summary = `${active ? `${engineDisplayName(active)} · ` : ""}${name}${selection.effort ? ` · ${effortLabel(selection.effort)}` : ""}`;
