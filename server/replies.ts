@@ -10,7 +10,7 @@ const MAX_REPLY_EXCERPT = 900;
 export function replyExcerpt(text: string, limit = MAX_REPLY_EXCERPT): string {
   const clean = withoutCitationMarkers(text)
     .replace(
-      /<attached-(image|file)\s+path="[^"]*"(?:\s+name="[^"]*")?\s*\/>/g,
+      /<attached-(image|file)\s+path="[^"]*"(?:\s+name="[^"]*")?(?:\s+local="true")?\s*\/>/g,
       (_tag, kind: "image" | "file") => kind === "image" ? "[image]" : "[file]",
     )
     .replace(/\s+/g, " ")
