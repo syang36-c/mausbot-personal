@@ -1485,6 +1485,26 @@ describe("Add a phone's ways in", () => {
     expect($<HTMLButtonElement>("[data-pair-turn-on]")?.disabled).toBe(false);
   });
 
+  it("says to install the app before the code starts its clock, and the code only to scan it in the app", async () => {
+    companion = { ...companion, lan: "192.168.1.5", hosts: ["192.168.1.5"], routes: { wifi: off, relay: off, tailscale: off, https: off } };
+    bridge.pairing.mockImplementation(async (open: boolean) => {
+      companion = { ...companion, pairing: open ? { code: "482913", token: `omb_pair_${"a".repeat(43)}`, expiresAt: NOW + 600_000 } : null };
+      return companion;
+    });
+    bridge.setRoute.mockImplementation(async (route: string, on: boolean) => {
+      companion = { ...companion, routes: { ...companion.routes!, [route]: on ? { on: true, since: NOW } : off } };
+      return companion;
+    });
+    await render();
+    await click("[data-add-group=phones]");
+    expect($("[data-add-card]")?.textContent).toContain("Install MausBot on your phone from the App Store or Google Play, then pair it here.");
+    await click("[data-pair-turn-on]");
+    await settle();
+    expect($("[data-pair-qr]")).not.toBeNull();
+    expect($("[data-pair-panel=phone]")?.textContent).not.toContain("App Store");
+    expect($("[data-pair-panel=phone]")?.textContent).toContain("Scan it from inside the MausBot app, not the camera.");
+  });
+
   it("signing in for Anywhere only signs in: nothing turns on and no code opens until Turn on, which turns on what is ticked", async () => {
     account = { available: true, status: "signed-out" };
     companion = { ...companion, enabled: false, routes: { wifi: off, relay: off, tailscale: off, https: off } };

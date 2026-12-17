@@ -54,7 +54,7 @@ export function PhoneCodeCard({ link, code, expiresAt, connected, noCode, childr
         <QRCodeSVG value={link} size={148} level="M" bgColor="#ffffff" fgColor="#111111" />
       </div>
       <div className="flex min-w-[min(100%,13rem)] flex-1 flex-col gap-3">
-        <p className="text-[13px] leading-[18px] text-ink">{t("phone.code.installAndScan", { app: productName() })}</p>
+        <p className="text-[13px] leading-[18px] text-ink">{t("phone.code.notCamera", { app: productName() })}</p>
         {code && expiresAt ? <TypedCode label={t("devicesPage.addFlow.orType")} code={code} expiresAt={expiresAt} />
           : <span className="flex flex-col gap-0.5 empty:hidden">
             {noCode}

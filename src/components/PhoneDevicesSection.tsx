@@ -304,6 +304,7 @@ export function PairPhoneSteps({ c, state, ask = null, codeView }: { c: PhoneSet
   if (step === "sign-in") return <PhoneSetupFlowView controller={c} />;
   if (step === "pairing") return <>{codeView}</>;
   return <>
+    <p className="text-[13px] leading-[18px] text-ink">{t("phone.pair.rowLine", { app: productName() })}</p>
     <p className="text-[13px] leading-[18px] text-ink-secondary">{t("phone.pair.howReach")}</p>
     <div role="group" aria-label={t("phone.pair.howReach")} className="-my-3 flex flex-col">
       <RouteCard route="wifi" chosen
