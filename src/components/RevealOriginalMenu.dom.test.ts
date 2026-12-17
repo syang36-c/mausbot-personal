@@ -146,7 +146,7 @@ it("offers the original on a file the reply links inline instead of showing it i
   const root = await mount(createElement(ChatMarkdown, {
     text: "Here it is: [q3.pdf](/home/me/Reports/q3.pdf)",
     message: { threadId: "t1", messageId: "m1" },
-    delivered: { "q3.pdf": copy },
+    delivered: { "/home/me/Reports/q3.pdf": copy },
     originals: { [copy]: ORIGINAL },
   }));
   const link = [...document.querySelectorAll("span[dir=ltr]")].at(-1)!;

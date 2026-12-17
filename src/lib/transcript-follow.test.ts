@@ -7,6 +7,7 @@ import {
   readTranscriptPosition,
   rememberTranscriptPosition,
   rowsInView,
+  topRow, rowScrollTop,
   transitionTranscriptFollow,
   wantsJumpToLatest,
   type TranscriptFollow,
@@ -64,6 +65,19 @@ describe("rows held across a window step", () => {
   const list = (tops: [string, number][]) => ({
     querySelectorAll: () => tops.map(([mid, top]) => ({ dataset: { mid }, getBoundingClientRect: () => ({ top, bottom: top + 150, height: 150 }) })),
   }) as unknown as HTMLElement;
+
+  it.each([[390, 844], [1280, 900]])("restores the line inside a live reply at %ix%i", (width, height) => {
+    const scroller = { scrollTop: 2 * height, clientHeight: height, scrollHeight: 5 * height,
+      getBoundingClientRect: () => ({ top: 0, bottom: height, width }) };
+    const transcript = { querySelectorAll: () => [["question", 0, 80], ["live:answer", 80, 5 * height]].map(([mid, start, end]) => ({
+      dataset: { mid }, getBoundingClientRect: () => ({ top: Number(start) - scroller.scrollTop, bottom: Number(end) - scroller.scrollTop, height: Number(end) - Number(start) }),
+    })) } as unknown as HTMLElement;
+    const view = scroller as unknown as HTMLElement;
+    const remembered = topRow(view, transcript);
+    expect(remembered?.rowId).toBe("question");
+    scroller.scrollTop = 0;
+    expect(rowScrollTop(view, transcript, remembered!.rowId, remembered!.offsetWithinRow)).toBe(2 * height);
+  });
 
   it("offers rows wholly on screen first and the window's first row last, skipping the pinned card and live rows", () => {
     const rows = rowsInView(view, list([["first", 40], ["card", 60], ["a", 190], ["live:x", 250], ["b", 340], ["c", 490], ["below", 520]]), "card");

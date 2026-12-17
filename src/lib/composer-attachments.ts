@@ -532,7 +532,7 @@ export function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-export function composeMessage(text: string, attachments: Attachment[]): string {
+export function composeMessage(text: string, attachments: readonly (Attachment | Pick<FileAttachment | ImageAttachment, "kind" | "path" | "name">)[]): string {
   const parts = [text.trim()];
   attachments.forEach((a, i) => {
     if (a.kind === "citation") {

@@ -10,7 +10,7 @@ vi.mock("./DesktopCapabilities", async (importOriginal) => ({
   useDesktopCapabilities: () => ({ capabilities: { dictation: { available: false }, host: { packaged: true, platform: "other" }, localComputer: { available: false } }, ready: true }),
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
+vi.mock("@/lib/cloud-guest", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/cloud-guest")>(), useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
 vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 
 const { ChatView } = await import("./ChatView");
@@ -38,10 +38,10 @@ const pepper = (messages: Message[]): Bot => ({
 const dispatch = vi.fn();
 let root: Root;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-async function draw(messages: Message[]) {
+async function draw(messages: Message[], showToolCalls = false) {
   const bot = pepper(messages);
   const state: AppState = {
-    ...initialState, connected: true, selectedId: "pepper", bots: [bot],
+    ...initialState, config: { features: { showToolCalls } } as AppState["config"], connected: true, selectedId: "pepper", bots: [bot],
     instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test", snapshot: { state: "available" } } as InstanceInfo],
   };
   const value = { state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
@@ -78,12 +78,13 @@ describe("an automation's line in the chat", () => {
   it("lets Advanced mode hide routine updates and open the bot's run history", async () => {
     localStorage.setItem("omb-advanced-mode", "1");
     try {
-      await draw(transcript([
+      const messages = transcript([
         { id: "routine", parentId: "m2", role: "bot", kind: "text", text: "No new calls.", at: at(3), automation: line("run-1") },
         { id: "resolved-tool", parentId: "routine", role: "bot", kind: "options", at: at(4), automation: line("run-1", { copyOf: "tool-1" }), card: { title: "Tool call", subtitle: "Read fixture", options: ["Allow", "Deny"], requestId: "tool-1", tool: "Bash", answered: "allow" } },
         { id: "pending-tool", parentId: "resolved-tool", role: "bot", kind: "options", at: at(5), automation: line("run-1", { copyOf: "tool-2", needsYou: true }), card: { title: "Pending tool call", subtitle: "Read fixture", options: ["Allow", "Deny"], requestId: "tool-2", tool: "Bash" } },
         { id: "approval", parentId: "pending-tool", role: "bot", kind: "text", text: "Please confirm.", at: at(6), automation: line("run-2", { needsYou: true }) },
-      ]));
+      ]);
+      await draw(messages);
       const button = (name: string) => [...document.querySelectorAll("button")].find((item) => item.textContent?.trim() === name)!;
       flushSync(() => button(t("chat.automation.activity")).click());
       flushSync(() => document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="' + t("chat.automation.showInChat") + '"]')!.click());
@@ -91,16 +92,11 @@ describe("an automation's line in the chat", () => {
       expect(document.querySelector('[data-mid="approval"]')?.textContent).toContain("Please confirm.");
       expect(document.querySelector('[data-mid="m2"]')?.textContent).toContain("Here is the draft.");
       expect(localStorage.getItem("omb-advanced-chat-automation")).toBe("hide");
-      const tools = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="' + t("chat.automation.showTools") + '"]')!;
-      expect(tools.getAttribute("aria-checked")).toBe("true");
-      expect(document.querySelector('[data-mid="resolved-tool"]')).not.toBeNull();
-      flushSync(() => tools.click());
-      expect(tools.getAttribute("aria-checked")).toBe("false");
+      expect(document.querySelectorAll('[role="switch"]')).toHaveLength(1);
       expect(document.querySelector('[data-mid="resolved-tool"]')).toBeNull();
       expect(document.querySelector('[data-mid="pending-tool"]')).not.toBeNull();
-      expect(document.querySelector('[data-mid="approval"]')?.textContent).toContain("Please confirm.");
-      flushSync(() => tools.click());
-
+      await draw(messages, true);
+      expect(document.querySelector('[data-mid="resolved-tool"]')).not.toBeNull();
       dispatch.mockClear();
       flushSync(() => button(t("chat.automation.openLogs")).click());
       expect(dispatch).toHaveBeenCalledWith({ type: "showRoutines", section: "logs", botId: "pepper" });
@@ -109,7 +105,6 @@ describe("an automation's line in the chat", () => {
     } finally {
       localStorage.removeItem("omb-advanced-mode");
       localStorage.removeItem("omb-advanced-chat-automation");
-      localStorage.removeItem("omb-advanced-chat-tools");
     }
   });
 

@@ -83,12 +83,19 @@ const ROW_SELECTOR = "[data-mid]";
 /** The first saved row at the top of the view, and how far above the view's top its own top lies. */
 export function topRow(scroller: HTMLElement, transcript: HTMLElement): { rowId: string; offsetWithinRow: number } | null {
   if (typeof transcript.querySelectorAll !== "function") return null;
-  const top = scroller.getBoundingClientRect().top;
+  const view = scroller.getBoundingClientRect();
+  let previous: { rowId: string; offsetWithinRow: number } | null = null;
   for (const row of Array.from(transcript.querySelectorAll<HTMLElement>(ROW_SELECTOR))) {
     const rowId = row.dataset.mid;
-    if (!rowId || rowId.startsWith("live:")) continue;
+    if (!rowId) continue;
     const box = rowBox(row);
-    if (box.bottom > top) return { rowId, offsetWithinRow: top - box.top };
+    if (rowId.startsWith("live:")) {
+      if (box.top <= view.top && box.bottom >= view.bottom) return previous;
+      continue;
+    }
+    if (box.bottom <= box.top) continue;
+    previous = { rowId, offsetWithinRow: view.top - box.top };
+    if (box.bottom > view.top) return previous;
   }
   return null;
 }

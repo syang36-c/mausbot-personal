@@ -61,29 +61,16 @@ const rows = (container: HTMLElement) => [...transcript(container).querySelector
 afterEach(() => vi.unstubAllGlobals());
 
 describe("a finished turn in a conversation", () => {
-  it("keeps the bot's progress lines above its answer, with no chip when steps are hidden", () => {
+  it.each([false, true])("keeps progress expandable with tool visibility %s", (tools) => {
     vi.stubGlobal("fetch", () => new Promise(() => {}));
-    const { container, unmount } = mount(false);
+    const { container, unmount } = mount(tools);
     try {
-      expect(rows(container)).toEqual(["ask", "ack", "helper", "answer"]);
-      const text = transcript(container).textContent ?? "";
-      expect(text).toContain("I'll check current pricing since this changes often.");
-      expect(text).toContain("I'll spin up a research specialist");
-      expect(text.indexOf("I'll check current pricing")).toBeLessThan(text.indexOf("Fathom, Fireflies and Granola"));
-      expect(text).not.toContain("Worked for");
-      expect(transcript(container).querySelector("button.ui-pill")).toBeNull();
-    } finally { unmount(); }
-  });
-
-  it("folds only its tool steps into one Worked-for chip when steps are shown", () => {
-    vi.stubGlobal("fetch", () => new Promise(() => {}));
-    const { container, unmount } = mount(true);
-    try {
-      expect(rows(container)).toEqual(["ask", "ack", "helper", "answer"]);
+      expect(rows(container)).toEqual(["ask", "answer"]);
       const chips = [...transcript(container).querySelectorAll<HTMLButtonElement>("button.ui-pill")];
       expect(chips.map((chip) => chip.textContent)).toEqual(["Worked for 29s"]);
       flushSync(() => chips[0]!.click());
-      expect(rows(container)).toEqual(["ask", "ack", "search", "fetch", "fetch-2", "helper", "answer"]);
+      expect(rows(container)).toEqual(tools ? ["ask", "ack", "search", "fetch", "helper", "fetch-2", "answer"] : ["ask", "ack", "helper", "answer"]);
+      expect(transcript(container).textContent).toContain("I'll spin up a research specialist");
     } finally { unmount(); }
   });
 });

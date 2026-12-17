@@ -5,9 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   QueuedComposerMessages,
   composerCanSteerQueuedMessages,
-  doubleEnterSteerWindowExpiresAt,
-  doubleEnterSteersQueue,
-  queuedImageNeedsStop,
+  queuedMediaBlocksSteering,
   roomSteersQueued,
 } from "./ComposerQueuedMessages";
 import { citationAttachment, createCitationTextSelector, serializeCitation } from "@/lib/citations";
@@ -36,13 +34,11 @@ describe("roomSteersQueued", () => {
 
 describe("a queued image on an engine that cannot steer images", () => {
   const image = 'Look\n\n<attached-image path="/tmp/a.png" name="a.png" />';
-  it("uses Stop and send instead of a Steer that only returns blockedBy images", () => {
-    expect(queuedImageNeedsStop(image, false)).toBe(true);
-    expect(queuedImageNeedsStop(image, undefined)).toBe(true);
-    expect(queuedImageNeedsStop(image, true)).toBe(false);
-    expect(queuedImageNeedsStop('File\n\n<attached-file path="/tmp/a.xlsx" name="a.xlsx" />', false)).toBe(false);
-    expect(queuedImageNeedsStop(undefined, false)).toBe(false);
-    expect(queuedImageNeedsStop(image, false, true)).toBe(false);
+  it("blocks steering only for actual unsupported media", () => {
+    expect(queuedMediaBlocksSteering(image, false)).toBe(true);
+    expect(queuedMediaBlocksSteering(image, true)).toBe(false);
+    expect(queuedMediaBlocksSteering('<attached-file path="/tmp/clip.mp4" />', true)).toBe(true);
+    expect(queuedMediaBlocksSteering('<attached-file path="/tmp/a.xlsx" />', false)).toBe(false);
   });
 });
 
@@ -63,25 +59,6 @@ describe("the queued line", () => {
     expect(starter).toContain("Starter runs one thread at a time per bot");
     expect(starter).toContain("A bigger plan runs more.");
     expect(starter).toContain("See plans");
-  });
-});
-
-describe("double-Enter steer gesture", () => {
-  it("opens the window only when a chip arrives on a busy steer-capable thread", () => {
-    const now = 1_000_000;
-    expect(doubleEnterSteerWindowExpiresAt(0, 1, true, true, now)).toBe(now + 1_500);
-    expect(doubleEnterSteerWindowExpiresAt(1, 1, true, true, now)).toBeNull();
-    expect(doubleEnterSteerWindowExpiresAt(2, 1, true, true, now)).toBeNull();
-    expect(doubleEnterSteerWindowExpiresAt(0, 1, false, true, now)).toBeNull();
-    expect(doubleEnterSteerWindowExpiresAt(0, 1, true, false, now)).toBeNull();
-  });
-
-  it("steers on the second Enter only while the composer is empty, a chip waits, and the window is open", () => {
-    const now = 1_000_000;
-    expect(doubleEnterSteersQueue(now + 1, now, 1, false)).toBe(true);
-    expect(doubleEnterSteersQueue(now, now, 1, false)).toBe(false);
-    expect(doubleEnterSteersQueue(now + 1, now, 0, false)).toBe(false);
-    expect(doubleEnterSteersQueue(now + 1, now, 1, true)).toBe(false);
   });
 });
 
@@ -146,7 +123,14 @@ describe("QueuedComposerMessages", () => {
     expect(markup).not.toContain("omb-citation-v1");
   });
 
-  it("offers Edit on every queued row only when the composer can take the words back", () => {
+  it("keeps the image visible beside pasted text in the queue", () => {
+    const text = '<pasted-text index="1">\nlong paste\n</pasted-text>\n\n<attached-image path="/tmp/mockup.png" />';
+    const markup = renderToStaticMarkup(createElement(QueuedComposerMessages, { items: [{ queueId: "q", text }], onCancel: () => undefined }));
+    expect(markup).toContain("long paste [image]");
+    expect(markup).not.toContain("pasted-text");
+  });
+
+  it("offers Edit on every queued row without promising to move it to the composer", () => {
     const items = [
       { queueId: "q1", text: "first" },
       { queueId: "q2", text: "second" },
@@ -157,25 +141,13 @@ describe("QueuedComposerMessages", () => {
       onEdit: () => undefined,
     }));
     expect(withEdit).toContain('aria-label="Edit queued message 1 of 2"');
+    expect(withEdit).toContain('title="Edit queued message 1 of 2"');
     expect(withEdit).toContain('aria-label="Edit queued message 2 of 2"');
     const withoutEdit = renderToStaticMarkup(createElement(QueuedComposerMessages, {
       items,
       onCancel: () => undefined,
     }));
     expect(withoutEdit).not.toContain("Edit queued message");
-  });
-
-  it("shows Stop and send on the button when the engine cannot steer live", () => {
-    const base = { items: oneItem, onSteer: () => undefined, onCancel: () => undefined } as const;
-    const liveMarkup = renderToStaticMarkup(createElement(QueuedComposerMessages, base));
-    expect(liveMarkup).toContain("aria-label=\"Steer queued message now\"");
-    const interruptMarkup = renderToStaticMarkup(
-      createElement(QueuedComposerMessages, { ...base, steerInterrupts: true }),
-    );
-    expect(interruptMarkup).toContain(">Stop and send</button>");
-    expect(interruptMarkup).toContain('aria-label="Stop and send"');
-    expect(interruptMarkup).toContain('title="Stop the running turn and any work it handed to other bots, then send this message now"');
-    expect(interruptMarkup).not.toContain("aria-label=\"Steer queued message now\"");
   });
 
   it("capable room chips offer the live head steer, one message at a time", () => {
@@ -192,37 +164,6 @@ describe("QueuedComposerMessages", () => {
     );
     expect(markup).toContain("aria-label=\"Steer the next queued message now\"");
     expect(markup).not.toContain("Stop the running turn");
-  });
-
-  it("room chips whose engine cannot steer live say the interrupt truth", () => {
-    const markup = renderToStaticMarkup(
-      createElement(QueuedComposerMessages, {
-        items: [
-          { queueId: "q1", text: "first queued in the room" },
-          { queueId: "q2", text: "second queued in the room" },
-        ],
-        onSteer: () => undefined,
-        steerMode: "next",
-        steerInterrupts: true,
-        onCancel: () => undefined,
-      }),
-    );
-    expect(markup).toContain(">Stop and send next</button>");
-    expect(markup).toContain('aria-label="Stop and send next"');
-    expect(markup).toContain('title="Stop the running turn and any work it handed to other bots, then send the next queued message now"');
-    expect(markup).not.toContain("aria-label=\"Steer the next queued message now\"");
-  });
-
-  it("shows Stop and send all when the action will stop the turn and drain the direct queue", () => {
-    const markup = renderToStaticMarkup(createElement(QueuedComposerMessages, {
-      items: [{ queueId: "q1", text: "first" }, { queueId: "q2", text: "second" }],
-      onSteer: () => undefined,
-      onCancel: () => undefined,
-      steerInterrupts: true,
-    }));
-    expect(markup).toContain(">Stop and send all</button>");
-    expect(markup).toContain('aria-label="Stop and send all"');
-    expect(markup).toContain('title="Stop the running turn and any work it handed to other bots, then send all 2 queued messages now"');
   });
 
   it("puts the queue-level Steer action on the head only and keeps every delete distinct", () => {

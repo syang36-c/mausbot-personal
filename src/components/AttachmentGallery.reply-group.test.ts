@@ -14,10 +14,19 @@ describe("files under a reply", () => {
     expect(replyAttachmentGroup(text, [])).toEqual({ images: [], files: [], delivered: {}, originals: {} });
   });
 
+  it("keeps the delivery separate when two paths share the same filename", () => {
+    const text = "[old](file:///C:/old/report.pdf) [new](file:///C:/new/report.pdf)";
+    for (const source of [undefined, "C:/new/report.pdf"]) {
+      const group = replyAttachmentGroup(text, [{ ...deliver("report.pdf"), source }]);
+      expect(group.delivered).toEqual({});
+      expect(group.files.map((file) => file.path)).toEqual(["/store/report.pdf"]);
+    }
+  });
+
   it("lets an inline link stand for the same file delivered with attach_file", () => {
     const text = "See [DESIGN_SYSTEM.md](/work/DESIGN_SYSTEM.md).";
-    const group = replyAttachmentGroup(text, [deliver("DESIGN_SYSTEM.md"), deliver("report.pdf")]);
-    expect(group.delivered).toEqual({ "DESIGN_SYSTEM.md": "/store/DESIGN_SYSTEM.md" });
+    const group = replyAttachmentGroup(text, [{ ...deliver("DESIGN_SYSTEM.md"), source: "/work/DESIGN_SYSTEM.md" }, deliver("report.pdf")]);
+    expect(group.delivered).toEqual({ "/work/DESIGN_SYSTEM.md": "/store/DESIGN_SYSTEM.md" });
     expect(group.files.map((file) => file.name)).toEqual(["report.pdf"]);
   });
 

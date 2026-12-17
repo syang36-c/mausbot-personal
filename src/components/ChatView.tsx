@@ -3,7 +3,7 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { ThreadLinkContext } from "@/components/ThreadLinkMenu";
 import { useShowThreads } from "@/lib/thread-preferences";
-import { Monitor, Square, Webhook } from "lucide-react";
+import { Monitor, Webhook } from "lucide-react";
 import { WorkingDots } from "@/components/WorkingIndicator";
 import { ChatBusyContext, CopyButton, MESSAGE_ROW, MessageActions, messageActionClass, ReplyAction } from "@/components/MessageActions";
 import { ReactAction, ReactionChips } from "@/components/Reactions";
@@ -88,7 +88,6 @@ import { LiveCallChip } from "./LiveCallPill";
 import { effectivePlace, type EffectivePlace } from "@/lib/place";
 import { cn } from "@/lib/cn";
 import { activeLocale, intlLocale, t } from "@/lib/i18n";
-import { COMPACT_BUBBLE } from "@/lib/compact-chip";
 import { groupTranscript, isStatusActivity, itemIndexOf, turnDurations, workedLabel } from "@/lib/activity-runs";
 import { StatusActivityRow } from "@/components/StatusActivityRow";
 import { CancelledTurnRow } from "./CancelledTurnRow";
@@ -157,7 +156,7 @@ const Bubble = memo(function Bubble({
   timeBelow?: boolean;
   /** Simple mode: how long the turn this answer ends took, for its tooltip. */
   workedFor?: number;
-  editing: boolean;
+  editing?: string;
   pinned: boolean;
   versions?: readonly Message[];
   onStartEdit: (messageId: string) => void;
@@ -237,10 +236,10 @@ const Bubble = memo(function Bubble({
     if ((focusedSearch && (collapsible || peer)) || (focusedHere && earlierRound !== undefined)) setExpanded(true);
   }, [focusedSearch, focusedHere, collapsible, Boolean(peer), earlierRound, focus?.nonce]);
 
-  if (user && editing && !webhookView && !hasAttachments) {
+  if (user && editing !== undefined && !webhookView && !hasAttachments) {
     return (
       <div className="flex w-full justify-end">
-        <BubbleEditor initial={text} bubbleStyle={bubbleStyle} onCancel={onCancelEdit} onSubmit={(edited) => onSubmitEdit(message.id, edited)} />
+        <BubbleEditor initial={editing} bubbleStyle={bubbleStyle} onCancel={onCancelEdit} onSubmit={(edited) => onSubmitEdit(message.id, edited)} />
       </div>
     );
   }
@@ -427,7 +426,7 @@ const MessagesList = memo(function MessagesList({
   place,
   pinnedMessageId,
   today,
-  editingId,
+  edit,
   lastBotTextId,
   emergingId,
   canRetryLast, redo,
@@ -449,7 +448,7 @@ const MessagesList = memo(function MessagesList({
   place: EffectivePlace;
   pinnedMessageId?: string;
   today: number;
-  editingId: string | null;
+  edit: { id: string; text?: string } | null;
   lastBotTextId: string | undefined;
   emergingId?: string | null;
   canRetryLast: boolean; redo: RedoStep | undefined;
@@ -465,8 +464,7 @@ const MessagesList = memo(function MessagesList({
   const { botId, threadId, botName, botColor, bots, hasMore, focus, showToolCalls, locale, dispatch, canReact, simple = false } = useChatRows(), busy = use(ChatBusyContext);
   const messages = useLiveTranscriptLayout(threadId, saved, transcript), forked = useForkedMessages("bot", botId, threadId), subagentsFor = useSubagentsFor(transcript);
   const chatFiles = useChatFileContext(botId, threadId);
-  // A finished turn keeps the bot's progress lines and folds only its tool steps under "Worked for", in both modes.
-  const items = useMemo(() => groupTranscript(messages), [messages, locale]), earlier = useMemo(() => earlierAnswers(messages), [messages]);
+  const items = useMemo(() => groupTranscript(messages, simple), [messages, simple, locale]), earlier = useMemo(() => earlierAnswers(messages), [messages]);
   const drawnFrom = useMemo(() => drawFrom ? Math.max(0, itemIndexOf(items, drawFrom)) : 0, [items, drawFrom]);
   const newestMessageId = messages.at(-1)?.id, rowKeys = useMemo(() => transcriptRowKeys(messages), [messages]), strips = useMemo(() => workingFileStrips(messages), [messages]);
   let newestUserMessageId: string | undefined;
@@ -479,7 +477,10 @@ const MessagesList = memo(function MessagesList({
   let dividerPlaced = false;
   const rowLayout = useMemo(() => simpleRowLayout(items, { botId, showToolCalls, unreadIds }), [items, unreadIds, showToolCalls, botId]), layout = simple ? rowLayout : null;
   const durations = useMemo(() => simple ? turnDurations(messages) : null, [messages, simple]), planRetry = usePlanRetry(transcript, canRetryLast ? lookups.retryableId : undefined, onRegenerate);
-  const stepChip = useCallback((step: Message) => <div key={step.id} className="contents" data-mid={step.id}><ActivityChip message={step} place={place} subagents={subagentsFor(step)} /></div>, [place, subagentsFor]);
+  const stepChip = useCallback((step: Message) => <div key={step.id} className="contents" data-mid={step.id}>
+    {step.kind === "text" ? <ChatMarkdown text={step.text ?? ""} message={{ threadId, messageId: step.id }} />
+      : <ActivityChip message={step} place={place} subagents={subagentsFor(step)} />}
+  </div>, [place, subagentsFor, threadId]);
   const dividerAbove = (rows: readonly Message[]) => {
     if (!unreadIds || dividerPlaced || !rows.some((row) => unreadIds.has(row.id))) return null;
     dividerPlaced = true;
@@ -495,14 +496,15 @@ const MessagesList = memo(function MessagesList({
         const divider = dividerAbove(item.kind === "message" ? [item.message] : item.messages);
         if (i < drawnFrom) return null;
         if (item.kind === "turn" || item.kind === "run") {
-          if (!showToolCalls) return divider && <div key={item.id} className="contents">{divider}</div>;
-          const forceOpen = item.messages.some((step) => step.id === focusedId);
+          const steps = showToolCalls ? item.messages : item.messages.filter((m) => m.kind === "text");
+          if (!steps.length) return divider && <div key={item.id} className="contents">{divider}</div>;
+          const forceOpen = steps.some((step) => step.id === focusedId);
           return (
             <div key={item.id} className="contents" data-earlier={i < latestFrom ? "" : undefined}>
               {newDay && <DaySeparator at={first.at} today={today} simple={simple} />}
               {divider}
               {item.kind === "turn"
-                ? <TurnNarrationRun label={item.label} title={t("chat.run.showSteps")} forceOpen={forceOpen} steps={item.messages} step={stepChip} />
+                ? <TurnNarrationRun label={item.label} title={t("chat.run.showSteps")} forceOpen={forceOpen} steps={steps} step={stepChip} />
                 : <ActivityRun messages={item.messages} forceOpen={forceOpen}>{item.messages.map(stepChip)}</ActivityRun>}
             </div>
           );
@@ -571,7 +573,7 @@ const MessagesList = memo(function MessagesList({
                   joinBelow={layout?.joins[i]?.below}
                   timeBelow={rowLayout.timeBelow[i]}
                   workedFor={durations?.get(m.id)}
-                  editing={editingId === m.id}
+                  editing={edit?.id === m.id ? edit.text ?? m.text : undefined}
                   pinned={m.id === pinnedMessageId}
                   versions={lookups.editVersions(m)}
                   onStartEdit={onStartEdit}
@@ -641,7 +643,8 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
   useChatFindShortcut(inForkPanel, state.forkPanelOpen, setFindOpen);
 
   const { messages: allMessages, activeLeafId } = bot;
-  const messages = useMemo(() => visibleMessages({ messages: allMessages, activeLeafId }), [allMessages, activeLeafId]), chatMessages = useMemo(() => chatActivityMessages(messages, advanced, activity, bot.pinnedMessageId), [advanced, activity, messages, bot.pinnedMessageId]);
+  const showToolCalls = showToolCallsEnabled(state.config), routines = !advanced || activity.routines;
+  const messages = useMemo(() => visibleMessages({ messages: allMessages, activeLeafId }), [allMessages, activeLeafId]), chatMessages = useMemo(() => chatActivityMessages(messages, routines, showToolCalls, bot.pinnedMessageId), [routines, showToolCalls, messages, bot.pinnedMessageId]);
   const pinnedSignIns = useMemo(() => messages.filter(isPinnedSignIn).map((m) => ({ message: m, botId: bot.id, botName: bot.name, color: bot.color, threadId: bot.threadId })), [messages, bot.id, bot.name, bot.color, bot.threadId]);
   const pinnedSignInIds = useMemo(() => new Set(pinnedSignIns.map((card) => card.message.id)), [pinnedSignIns]);
   const lookups = useMemo(() => transcriptLookups(allMessages, messages), [allMessages, messages]);
@@ -676,7 +679,6 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
   const bots = useStoreSelector((s) => s.bots, sameDrawnBots);
   const teammates = useTeammates(); const mentionPeers = useMemo(() => [...bots.filter((peer) => peer.id !== bot.id), ...teammates.peers], [bots, bot.id, teammates]);
   const focus = state.focusMessage?.threadId === bot.threadId ? state.focusMessage : null;
-  const showToolCalls = showToolCallsEnabled(state.config) && (!advanced || activity.tools);
   const tts = state.config?.tts;
   const localVoice = localSystemVoiceActive();
   const locale = activeLocale();
@@ -699,14 +701,15 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
   );
   const currentTask = bot.tasks?.find((task) => task.threadId === bot.threadId), place = effectivePlace(bot, currentTask), team = state.config?.team, privateChat = Boolean(team) && (currentTask?.private === true || isNewChatThread(bot.threadId) || (ownChatStarted(bot.threadId) && !currentTask?.shared)), ownHelper = Boolean(team) && !privateChat && Boolean(bot.defaultBot?.person), sharedChat = Boolean(team) && !privateChat && !ownHelper;
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  useEffect(() => setEditingId(null), [bot.id, bot.threadId]);
-  const startEdit = useCallback((id: string) => setEditingId(id), []);
-  const cancelEdit = useCallback(() => setEditingId(null), []);
+  const [edit, setEdit] = useState<{ id: string; text?: string } | null>(null);
+  useEffect(() => setEdit(null), [bot.id, bot.threadId]);
+  const startEdit = useCallback((id: string) => setEdit({ id }), []);
+  const cancelEdit = useCallback(() => setEdit(null), []);
   const submitEdit = useCallback(
     (messageId: string, text: string) => {
-      setEditingId(null); // closes the editor first — a double Enter can't fork twice
-      dispatch({ type: "editMessage", botId: bot.id, threadId: bot.threadId, messageId, text });
+      setEdit(null);
+      dispatch({ type: "editMessage", botId: bot.id, threadId: bot.threadId, messageId, text,
+        onError: () => setEdit((current) => current ?? { id: messageId, text }) });
     },
     [bot.id, bot.threadId, dispatch],
   );
@@ -845,23 +848,10 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
           data-chathead-controls
           className={cn("flex shrink-0 items-center gap-2", !phone && "col-start-3 justify-self-end")}
         >{sharedChat && <ThreadPresenceFaces threadId={bot.threadId} />}
-          {!simpleHead && (bot.busy || bot.waitingForTeammates) && (
-            <button
-              onClick={() => dispatch({ type: "interrupt", botId: bot.id, threadId: bot.threadId })}
-              className={cn(
-                "flex h-9 items-center gap-1.5 rounded-full border border-hairline/40 bg-raised/60 px-3 text-[13px] text-ink-secondary hover:bg-raised hover:text-ink",
-                COMPACT_BUBBLE,
-              )}
-              title={t("chat.stopTurn")}
-            >
-              <Square size={12} className="fill-current" />
-              <span className="@max-4xl/chathead:hidden">{t("chat.stop")}</span>
-            </button>
-          )}
           <ThreadContextWarning bot={bot} messages={messages} />
           {phone && <UsageAlert engine={bot.modelSelection?.instanceId} />}
           {/* Simple mode keeps the model here and moves only ⋯ into the bot panel; Advanced shows it under the composer's field. */}
-          {!phone && (!advanced || canWrite === false) && (isPlaceId(bot.id) ? <PlacedModelPill bot={bot} /> : <ModelPicker key={bot.threadId} bot={bot} threadId={bot.threadId} folded={state.settingsOpen || state.computerOpen} plain={simpleDesktop} />)}
+          {(phone ? phoneMenu && !isPlaceId(bot.id) : !advanced || canWrite === false) && (isPlaceId(bot.id) ? <PlacedModelPill bot={bot} /> : <ModelPicker key={bot.threadId} bot={bot} threadId={bot.threadId} folded={phone || state.settingsOpen || state.computerOpen} plain={simpleDesktop} />)}
           {simpleDesktop && <WatchScreenButton botId={bot.id} messages={messages} liveTools={liveTools} place={place} idle={computerButton} />}
           <LiveCallChip currentBotId={bot.id} onOpen={(botId, threadId) => openThread(dispatch, { botId, threadId }, store.state(), showThreads)} />{!phoneMenu && !simpleDesktop && <WatchScreenButton botId={bot.id} messages={messages} liveTools={liveTools} place={place} />}
           <PinnedMessagesMenu
@@ -882,7 +872,7 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
         {canOpenResults && resultsThreadId && <button type="button" onClick={() => openThread(dispatch, { botId: bot.id, threadId: resultsThreadId }, store.state(), showThreads)} className="rounded px-2 py-1 text-accent hover:bg-raised">{t("routines.results.back")}</button>}
         <button type="button" onClick={() => dispatch({ type: "showRoutines", section: "logs", routineId: routineExecution.routineId, botId: bot.id })} className="rounded px-2 py-1 hover:bg-raised hover:text-ink">{t("routines.logs")}</button>
       </div>}
-      {findOpen && <ChatFindBar threadId={bot.threadId} inForkPanel={inForkPanel} onClose={() => setFindOpen(false)} />}
+      {findOpen && <ChatFindBar messages={chatMessages} showToolCalls={showToolCalls} hasMore={hasMore} threadId={bot.threadId} inForkPanel={inForkPanel} onClose={() => setFindOpen(false)} />}
 
       <ChatErrorBanner message={state.error} onDismiss={() => dispatch({ type: "error", message: null })} />
       <ChatNotice notice={state.notice} />
@@ -927,7 +917,7 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
               place={place}
               pinnedMessageId={bot.pinnedMessageId}
               today={localDay(Date.now())}
-              editingId={editingId}
+              edit={edit}
               lastBotTextId={lastBotTextId}
               emergingId={popping}
               canRetryLast={!bot.busy && Boolean(lastUserMessage) && sharedRun.mayAct(lastUserMessage?.sender)}
@@ -1004,7 +994,7 @@ export const ChatView = memo(function ChatView({ bot: profile, inForkPanel = fal
         onConsumeReply={consumeReply}
         onRestoreReply={restoreReply}
         onEditLast={lastTypedMessage && !lastTypedMessageHasAttachments && !bot.busy && !lastTypedMessage.id.startsWith("optimistic-")
-          ? () => setEditingId(lastTypedMessage.id)
+          ? () => startEdit(lastTypedMessage.id)
           : undefined}
       />
       )}

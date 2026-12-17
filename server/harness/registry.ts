@@ -1,4 +1,5 @@
 // Provider instance registry — port of upstream's ProviderInstanceRegistryLive behavior, minus Effect.
+import { engineAcceptsImageSteer } from "../admission.ts";
 import { findCliCandidates } from "../env-path.ts";
 import { installNpmEngine, npmAvailable, serverInstallFor, standaloneLookupPath } from "../engine-install.ts";
 import { installStandaloneEngine, isAppStandaloneCopy, type StandaloneInstalled } from "../engine-standalone.ts";
@@ -765,7 +766,7 @@ export class ProviderRegistry {
             effortLevels: inst.adapter.capabilities.effortLevels,
             modelVariants: inst.adapter.capabilities.modelVariants === true,
             queueing: inst.adapter.capabilities.queueing === true,
-            steerImages: inst.adapter.capabilities.steerImages === true,
+            steerImages: engineAcceptsImageSteer(inst),
             localComputerMcp: inst.adapter.capabilities.localComputerMcp === true
               || inst.adapter.capabilities.localComputerMcp === "full-access"
               ? inst.adapter.capabilities.localComputerMcp

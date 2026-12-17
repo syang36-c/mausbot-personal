@@ -13,7 +13,7 @@ import { useComposerFocused } from "@/lib/composer-focus";
 import { BotSettingsDialog, preloadOverNetwork } from "./lazy-screens";
 import { BotAvatar } from "./Avatar";
 import { ELEVATED_FLOAT, ELEVATED_HOVER, ELEVATED_OPEN, ELEVATED_TINT } from "./elevated";
-import { sidebarBotActivityTasks } from "./SidebarBotActivity";
+import { attentionRowStatus, sidebarBotActivityTasks } from "./SidebarBotActivity";
 import { BOT_PANEL_ID } from "./bot-panel/side-panel";
 import { sharedChatAudience } from "./TeamPrivateChatsLine";
 import { ShortcutHint } from "./ShortcutHint";
@@ -110,7 +110,8 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
   const open = useStoreSelector((state) => state.settingsOpen), pendingQueued = useStoreSelector((state) => state.pendingQueued);
   const composerFocused = useComposerFocused(bot.threadId);
   const glance = composerFocused && !bot.busy ? COMPOSER_GLANCE : undefined;
-  const elsewhere = activityDot ? sidebarBotActivityTasks(bot, pendingQueued).filter((task) => task.threadId !== bot.threadId).length : 0;
+  const activity = new Map(sidebarBotActivityTasks(bot, pendingQueued).map((task) => [task.threadId, task]));
+  const elsewhere = activityDot ? activity.size - Number(activity.has(bot.threadId)) : 0;
   const privacyLabel = privacyLabelOf(privacy);
   const PrivacyIcon = privacy ? PRIVACY_ICONS[privacy.kind] : Users;
   const title = bot.tasks?.find((task) => task.threadId === bot.threadId)?.title;
@@ -213,10 +214,16 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
     const selected = tab.threadId === active;
     const task = tab.draft ? undefined : tasks.get(tab.threadId);
     const at = task ? threadRecency(task) : 0;
+    const activeTask = activity.get(tab.threadId);
+    const status = activeTask && attentionRowStatus(activeTask);
     return {
       key: `thread:${tab.threadId}`, label: tabTitle(tab), title: tabTitle(tab), checked: selected,
       value: at ? threadUpdatedLabel(at, now) : undefined,
-      trailing: selected ? <span className="flex items-center gap-2"><ThreadMark tab={tab} /><Check size={16} aria-hidden="true" /></span> : <ThreadMark tab={tab} />,
+      trailing: <span className="flex items-center gap-2">
+        {status ? <status.Icon size={14} role="img" aria-label={status.label} className={cn("text-accent", status.colorClass)} /> : <ThreadMark tab={tab} />}
+        {activeTask?.unread && status?.label !== t("task.unread") && <span role="img" aria-label={t("task.unread")} className="size-1.5 rounded-full bg-accent" />}
+        {selected && <Check size={16} aria-hidden="true" />}
+      </span>,
       onSelect: () => { if (!selected) dispatch({ type: "switchTask", botId: bot.id, threadId: tab.threadId }); },
       rowIntent: readAheadIntent(bot.id, tab.threadId),
     };

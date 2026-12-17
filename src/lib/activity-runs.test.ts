@@ -265,6 +265,17 @@ describe("groupTranscript", () => {
     expect(items[2]).toMatchObject({ kind: "turn", id: "turn:turn-1", label: "Worked for 29s", messages: [search, read, fetch] });
   });
 
+  it("folds only plain progress in Simple mode once an answer exists", () => {
+    const progress = assistant("Checking prices", "a");
+    const question = assistant("Which region?", "a");
+    const file = { ...assistant("Report", "a"), attachments: [{ kind: "file" as const, path: "/report.pdf", name: "report.pdf", mime: "application/pdf" }] };
+    const unfinished = assistant("Looking", "b");
+    const answer = assistant("Done", "a", true);
+    const items = groupTranscript([progress, question, file, unfinished, answer], true);
+    expect(items[0]).toMatchObject({ kind: "turn", messages: [progress] });
+    expect(items.slice(1)).toEqual([question, file, unfinished, answer].map((message) => ({ kind: "message", message })));
+  });
+
   it("shows just the answer for a turn with nothing to say: its steps fold, no line of it is hidden", () => {
     const user: Message = { id: "u2", at: 1_000, role: "user", kind: "text", text: "what time is it in Tokyo?" };
     const lookup = step("Bash", "turn-2", 1_500);

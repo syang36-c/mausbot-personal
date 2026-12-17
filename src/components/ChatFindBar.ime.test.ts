@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 function render() {
-  flushSync(() => root.render(createElement(ChatFindBar, { threadId: "ime-thread", onClose })));
+  flushSync(() => root.render(createElement(ChatFindBar, { threadId: "ime-thread", onClose, messages: [], showToolCalls: false })));
   return host.querySelector<HTMLInputElement>("input")!;
 }
 

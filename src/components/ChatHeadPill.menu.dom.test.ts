@@ -51,6 +51,14 @@ describe("the pill's conversations menu", () => {
     expect(q("[role=menu]")).toBeNull();
   });
 
+  it("marks unread and waiting conversations where the title dot leads", () => {
+    render(pepper([THREADS[0]!, task("launch", "Launch", 3, { pinned: true, unread: true }),
+      task("trip", "Trip", 1, { activity: "waiting-on-you", busy: true })], "sales"));
+    act(() => trigger().click());
+    expect(rows().find((row) => row.title === "Launch")?.querySelector('[aria-label="Unread"]')).toBeTruthy();
+    expect(rows().find((row) => row.title === "Trip")?.querySelector('[aria-label="Waiting"]')).toBeTruthy();
+  });
+
   it("opens on a click, never on hover, into a menu under the pill: pinned first, the open one checked", () => {
     render(pepper(THREADS, "launch"));
     act(() => { trigger().dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); });

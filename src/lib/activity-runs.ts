@@ -1,4 +1,5 @@
 import type { Message } from "@/state/store";
+import { isFormattedReply } from "@/lib/formatted-reply";
 import { formatElapsed } from "@/lib/working-time";
 import { t } from "@/lib/i18n";
 import { activityText } from "@/lib/activity-text";
@@ -135,9 +136,17 @@ function assistantTurnFolds(messages: Message[]) {
   return settledTurnFolds(messages, (message, turnId) => isNarration(message, turnId) && !askedAbout.has(message.id));
 }
 
-/** A conversation keeps the bot's own progress lines and folds only its finished tool steps; its plan stays out as a card. */
-function toolStepFolds(messages: Message[]) {
-  return settledTurnFolds(messages, (message, turnId) => message.turnId === turnId && foldable(message) && !isPlanStep(message));
+function conversationFolds(messages: Message[], simple: boolean) {
+  const askedAbout = simple ? askedAboutIds(messages) : null;
+  return settledTurnFolds(messages, (message, turnId) => {
+    if (message.turnId !== turnId) return false;
+    if (foldable(message)) return !isPlanStep(message);
+    return Boolean(askedAbout && isNarration(message, turnId) && !askedAbout.has(message.id)
+      && message.text?.trim() && !/[?？؟]/.test(message.text) && !message.text.includes("](") && !isFormattedReply(message.text)
+      && !message.attachments?.length && !message.media && !message.publishedPage && !message.template
+      && !message.automation && !message.relay && !message.inbox && !message.setupOffer && !message.savedSteps
+      && !message.from && !message.reaction && !message.reactions?.length && !message.replyToId);
+  });
 }
 
 export function roomTurnFolds(messages: Message[]): {
@@ -157,10 +166,10 @@ export function roomTurnFolds(messages: Message[]): {
   return { byTerminalId, hiddenIds };
 }
 
-function group(messages: Message[], foldAssistantTurns: boolean): TranscriptItem[] {
+function group(messages: Message[], foldAssistantTurns: boolean, simple = false): TranscriptItem[] {
   const items: TranscriptItem[] = [];
   const folds = foldAssistantTurns
-    ? toolStepFolds(messages)
+    ? conversationFolds(messages, simple)
     : { byAnchorId: new Map<string, TurnFold>(), hiddenIds: new Set<string>() };
   const planAnchors = new Map(foldAssistantTurns ? taskPlans(messages).flatMap((plan) => plan.ids.map((id) => [id, id === plan.anchorId] as const)) : []);
   let run: Message[] = [];
@@ -211,8 +220,8 @@ export function groupActivityRuns(messages: Message[]): ActivityTranscriptItem[]
   return group(messages, false) as ActivityTranscriptItem[];
 }
 
-export function groupTranscript(messages: Message[]): TranscriptItem[] {
-  return group(messages, true);
+export function groupTranscript(messages: Message[], simple = false): TranscriptItem[] {
+  return group(messages, true, simple);
 }
 
 const MAX_NAMES = 3;

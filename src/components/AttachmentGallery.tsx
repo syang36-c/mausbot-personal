@@ -114,18 +114,27 @@ export function replyAttachmentGroup(text: string, attachments: readonly Message
 } {
   const attached = splitMessageAttachments(attachments);
   const links = collectMessageFiles(text);
-  const linkedNames = new Set(links.map((link) => link.name));
-  const delivered: Record<string, string> = {};
-  const files: GalleryFile[] = [];
-  const deliveredNames = new Map<string, number>();
-  for (const file of attached.files) deliveredNames.set(file.name, (deliveredNames.get(file.name) ?? 0) + 1);
+  const byPath = new Map<string, string | null>();
   for (const file of attached.files) {
-    if (linkedNames.has(file.name) && deliveredNames.get(file.name) === 1) delivered[file.name] = file.path;
-    else files.push(file);
+    for (const path of new Set([file.path, attached.originals[file.path]])) {
+      if (path) byPath.set(path, byPath.has(path) ? null : file.path);
+    }
   }
+  const delivered: Record<string, string> = {};
+  const inline = new Set<string>();
+  const uniqueNames = new Map<string, boolean>();
+  for (const link of links) uniqueNames.set(link.name, !uniqueNames.has(link.name));
+  for (const link of links) {
+    const path = fileIdentity(link.path);
+    const copy = byPath.get(path);
+    if (!copy || !uniqueNames.get(link.name)) continue;
+    delivered[path] = copy;
+    inline.add(copy);
+  }
+  const files = attached.files.filter((file) => !inline.has(file.path));
   const taken = new Set([...attached.images, ...attached.files.map((file) => file.path)].map(fileIdentity));
   for (const link of links) {
-    if (Object.hasOwn(delivered, link.name) || taken.has(fileIdentity(link.path))) continue;
+    if (Object.hasOwn(delivered, fileIdentity(link.path)) || taken.has(fileIdentity(link.path))) continue;
     if (isVideoAttachment(link.path) || isAudioAttachment(link.path)) files.push(link);
   }
   return { images: attached.images, files, delivered, originals: attached.originals };

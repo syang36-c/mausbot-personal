@@ -476,7 +476,7 @@ export function GroupView({ group, inForkPanel = false, bare = false }: { group:
         membersTriggerRef={membersTriggerRef}
       />}
 
-      {findOpen && <ChatFindBar threadId={group.threadId} inForkPanel={inForkPanel} onClose={() => setFindOpen(false)} />}
+      {findOpen && <ChatFindBar messages={group.messages} showToolCalls={showToolCallsEnabled(state.config)} hasMore={group.hasMore} threadId={group.threadId} inForkPanel={inForkPanel} onClose={() => setFindOpen(false)} />}
       <ChatErrorBanner message={state.error} onDismiss={() => dispatch({ type: "error", message: null })} />
       <ChatNotice notice={state.notice} />
       <RoomContextWarnings group={group} members={members} />{!remoteClient && !bare && !simpleHeader && <RoomChiefAbsent group={group} />}
