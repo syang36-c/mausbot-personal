@@ -236,9 +236,7 @@ describe("the model picker in Simple mode", () => {
     const opened = open(bot());
     expect(list(opened).groups.map((entry) => entry.label))
       .toEqual(["Claude", "OpenAI", "Grok", "Cursor", "OpenAI · API key", "Claude · API key", "pi"]);
-    expect(list(opened).ais.map((ai) => [ai.label, ai.pick])).toEqual([
-      ["OpenAI", "gpt-5.6"], ["Grok", "grok-5"], ["Cursor", "auto"], ["Claude", "claude-opus-5-5"], ["OpenAI · API key", "gpt-5.6"], ["Claude · API key", "claude-opus-5-5"], ["pi", "llama"],
-    ]);
+    expect(list(opened).ais.map((ai) => ai.label)).toEqual(["OpenAI", "Grok", "Cursor", "Claude", "OpenAI · API key", "Claude · API key", "pi"]);
     const html = menu(go(opened, bot(), "ai").html);
     for (const name of ["Claude", "OpenAI", "Grok", "Cursor", "OpenAI · API key", "Claude · API key", "pi"]) expect(html).toContain(`>${name}</span>`);
     expect(html).not.toContain("data-simple-key");
@@ -474,9 +472,9 @@ describe("the model picker in Simple mode", () => {
     const bottom = region(menu(opened.html), "data-simple-effort-band");
     expect(bottom).toMatch(/aria-pressed="true"[^>]*>X-High<\/button>/);
     expect(bottom).toContain('role="group" aria-labelledby=');
-    expect(bottom).toMatch(/data-simple-effort="true"[^>]*class="[^"]*rounded-full bg-ink\/\[0.05\] p-\[3px\]/);
+    expect(bottom).toMatch(/data-simple-effort="true"[^>]*class="[^"]*rounded-2xl bg-ink\/\[0.05\] p-\[3px\]/);
     expect(bottom).toContain('title="High thinking. Higher is slower but more careful."');
-    expect(bottom).toMatch(/data-effort-auto="true" aria-pressed="false"[^>]*title="The model decides how hard to think."[^>]*>Auto<\/button>/);
+    expect(bottom).toMatch(/data-effort-auto="true" aria-pressed="false"[^>]*title="Follow model"[^>]*>Follow model<\/button>/);
     thinking(opened).onReset();
     expect(fixture.dispatch).toHaveBeenLastCalledWith({
       type: "setModel", botId: "scout", threadId: "thread-scout",
@@ -485,8 +483,18 @@ describe("the model picker in Simple mode", () => {
     fixture.values = [];
     const atDefault = region(menu(open(bot()).html), "data-simple-effort-band");
     expect(atDefault.match(/aria-pressed="true"/g)).toHaveLength(1);
-    expect(atDefault).toMatch(/data-effort-auto="true" aria-pressed="true"[^>]*>Auto<\/button>/);
-    expect(atDefault).toContain('data-simple-effort-auto="true" class="px-2 pb-1 text-[12px] leading-4 text-ink-tertiary">Recommended. Effort is picked per message.</p>');
+    expect(atDefault).toMatch(/data-effort-auto="true" aria-pressed="true"[^>]*>Follow model<\/button>/);
+    expect(atDefault).not.toContain("Recommended");
+    expect(atDefault).not.toContain("Reasoning effort per message");
+  });
+
+  it("mentions effort per message only for an enabled helper with its own credentials", () => {
+    for (const [configured, enabled, included, expected] of [[true, true, false, true], [false, true, false, false], [true, false, false, false], [true, true, true, false]]) {
+      fixture.values = [];
+      fixture.config = { decider: { configured, enabled, included, jobs: { turnEffort: true } } };
+      const html = region(menu(open(bot()).html), "data-simple-effort-band");
+      expect(html.includes("Reasoning effort per message")).toBe(expected);
+    }
   });
 
   it("offers ultra and its tooltip hint only on models whose effortLevels include ultra", () => {
@@ -771,7 +779,6 @@ describe("the model picker in Simple mode", () => {
     expect(list(opened).current).toMatchObject({ label: "Opus 5.5", meta: "Sign-in required", warning: true });
     expect(group(opened, "claude")!.body).toEqual({ kind: "signIn" });
     expect(list(opened).ais).toMatchObject([{ label: "Claude", current: true, meta: "Sign-in required" }]);
-    expect(list(opened).ais[0]!.pick).toBeUndefined();
     expect(region(menu(opened.html), 'data-simple-go="ai"', 'data-simple-go="model"')).toMatch(/data-simple-ai-warning="true"[^>]*>Sign-in required</);
     expect(menu(opened.html)).not.toContain("data-simple-model-warning");
     const html = menu(go(opened, forBot, "model").html);
@@ -800,7 +807,7 @@ describe("the model picker in Simple mode", () => {
     const html = region(menu(go(opened, forBot, "model").html), 'data-simple-provider="cursor"');
     expect(html).toContain(">Set up</span>");
     expect(html).toContain("data-simple-set-up");
-    expect(html).not.toContain('data-simple-provider="claude"');
+    expect(html).toContain('data-simple-provider="claude"');
     const ais = go(render(forBot), forBot, "ai");
     expect(region(menu(ais.html), 'data-simple-ai="cursor"')).toMatch(/data-simple-set-up="true" aria-pressed="true"[^>]*title="Cursor needs to be set up before you can use it."/);
     pane(opened)!.props.onSetUp(missing, false);
@@ -1169,14 +1176,14 @@ describe("every capability of the picker stays reachable", () => {
       "use the bot's model": simple.follow && html.includes("Use Scout&#x27;s model"),
       "the follow row carries the bot's model, once": region(html, "data-follow-bot-model", 'role="separator"').includes(">Opus 5.5</span>") && !labels(opened, "claude").includes("Opus 5.5"),
       "the AI and the model each open a page": main.includes('data-simple-go="ai"') && main.includes('data-simple-go="model"'),
-      "every listed AI on the AI page, one model list at a time": ais.includes('data-simple-ai="pi"') && simple.ais.find((ai) => ai.instance === local)?.pick === "llama"
-        && labels(opened, "claude").length > 0 && !html.includes('data-simple-provider="pi"'),
+      "every listed AI on the AI page and models grouped by provider": ais.includes('data-simple-ai="pi"') && simple.ais.some((ai) => ai.instance === local)
+        && labels(opened, "claude").length > 0 && html.includes('data-simple-provider="pi"'),
       "local models beside a provider's own": html.includes(">Local models</div>") && labels(opened, "claude").includes("qwen3 (Ollama)"),
       "show every model of an AI with more than it suggests": group(opened, "pi")?.body.kind === "models" && (group(opened, "pi")!.body as { toggle: string | null }).toggle === "more",
       "a signed-out account signs in": body("claude-work") === "signIn",
       "a managed provider says who manages it": body("openai") === "policy" && ais.includes("Managed by Acme"),
       "a provider with nothing listed says so, and opens its setup": body("chatgpt") === "empty" && region(ais, 'data-simple-ai="chatgpt"').includes("No models to show here yet."),
-      "thinking levels in the provider's own names, and back to Default": main.includes(">X-High</button>") && main.includes(">Auto</button>"),
+      "thinking levels in the provider's own names, and back to Default": main.includes(">X-High</button>") && main.includes(">Follow model</button>"),
       "AI accounts in Settings": ais.includes("data-simple-manage"),
     };
     expect(missingFrom(before)).toEqual([]);

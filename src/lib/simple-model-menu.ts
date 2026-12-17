@@ -75,8 +75,6 @@ export interface MenuAi {
   current: boolean;
   /** Why it cannot be switched to as it is: it needs setting up or signing in, is managed, or lists no model. */
   meta?: string;
-  /** The model switching to it selects: its default, else its first. Left out when it has to be set up first. */
-  pick?: string;
 }
 
 export interface SimpleMenu {
@@ -106,7 +104,6 @@ export interface SimpleMenuInput {
   probing: ReadonlySet<string>;
   loading: boolean;
   refreshing?: string | null;
-  /** The menu shows one AI's models at a time, the selected AI's: only those decide whether there is a search box. */
   paged?: boolean;
   hiddenSignedOut?: number;
   hiddenSignInForOwn?: ReadonlySet<string>;
@@ -173,7 +170,7 @@ function heading(instance: InstanceInfo, listed: readonly InstanceInfo[]): Pick<
   return { label: account ? account.startsWith(provider) ? account : `${provider} · ${account}` : provider, provider, account };
 }
 
-function currentRow(input: SimpleMenuInput): MenuCurrent {
+function currentRow(input: SimpleMenuInput, repeated: Set<string>): MenuCurrent {
   const { instances, selection, bot, loading } = input;
   const active = instances.find((instance) => instance.instanceId === selection.instanceId);
   const option = active?.models.options.find((candidate) => candidate.id === selection.model);
@@ -188,6 +185,7 @@ function currentRow(input: SimpleMenuInput): MenuCurrent {
   if (needsCli(active)) return { ...row, meta: t("model.setupRequired"), warning: true };
   if (needsSignIn(active) && !isCustomOnly(active) && !option?.custom) return { ...row, meta: t("model.signInRequired"), warning: true };
   if (bot.follows === true) return { ...row, meta: t("model.simple.botsModel", { name: bot.name }) };
+  if (option && repeated.has(option.label)) return { ...row, meta: option.provider ?? heading(active, input.listed).label };
   const family = signInFamily(active);
   const accounts = family ? instances.filter((instance) => signInFamily(instance) === family).length : 0;
   if (accounts > 1 || active.snapshot.chatgptPlan) return { ...row, meta: engineDisplayName(active) };
@@ -200,8 +198,11 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
   const { subscription, api, custom } = splitEngineRail(listed);
   const ordered = [...subscription, ...api, ...custom];
   const current = ordered.find((instance) => instance.instanceId === selection.instanceId);
-  const pickable = (input.paged ? ordered.filter((instance) => instance === current) : ordered).filter((instance) => !instance.policy && !needsCli(instance));
-  const search = pickable.reduce((sum, instance) => sum + models.get(instance.instanceId)!.all.length, 0) > (input.paged ? PAGED_SEARCH_AFTER : SIMPLE_SEARCH_AFTER)
+  const pickable = ordered.filter((instance) => !instance.policy && !needsCli(instance));
+  const options = pickable.flatMap((instance) => models.get(instance.instanceId)!.all);
+  const repeated = repeatedModelLabels(options);
+  const search = (input.paged && ordered.length > 1)
+    || options.length > (input.paged ? PAGED_SEARCH_AFTER : SIMPLE_SEARCH_AFTER)
     || pickable.some(takesTypedModels);
   const query = search ? input.query.trim() : "";
   const ais = ordered.map((instance): MenuAi => {
@@ -209,9 +210,8 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
     if (instance.policy) return { ...ai, meta: t("policy.managedBy", { organization: instance.policy.organizationName }) };
     if (needsCli(instance)) return { ...ai, meta: t("model.setupRequired") };
     const { signedOut, all } = models.get(instance.instanceId)!;
-    const open = all.filter((option) => !option.orgBlocked && option.needsCliUpdate === undefined).map((option: ModelChoice) => option.nativeModel ?? option.id);
-    const pick = open.includes(instance.models.default) ? instance.models.default : open[0];
-    return pick === undefined ? { ...ai, meta: t(signedOut ? "model.signInRequired" : "model.simple.noModels") } : { ...ai, pick };
+    if (all.some((option) => !option.orgBlocked && option.needsCliUpdate === undefined)) return ai;
+    return { ...ai, meta: t(signedOut ? "model.signInRequired" : "model.simple.noModels") };
   });
   const pinned: MenuFavorite[] = [];
 
@@ -221,7 +221,6 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
     const { signedOut, own, all } = models.get(instance.instanceId)!;
     if (all.length === 0) return query ? null : signedOut ? { kind: "signIn" } : { kind: "empty", loading: input.refreshing === instance.instanceId };
     const currentSelection = instance.instanceId === selection.instanceId ? selection : undefined;
-    const repeated = repeatedModelLabels(all);
     const botSelection = bot.follows === false && bot.selection.instanceId === instance.instanceId ? bot.selection : undefined;
     const row = (option: ModelChoice): MenuModelRow => {
       const detail = localModelDetail(option.local);
@@ -230,7 +229,7 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
         ...(option.nativeModel ? { model: option.nativeModel } : {}),
         ...(option.variant ? { variant: option.variant } : {}),
         label: shortModelLabel(modelOptionLabel(option), provider),
-        ...(repeated.has(option.label) && option.provider ? { route: option.provider } : {}),
+        ...(repeated.has(option.label) ? { route: option.provider ?? label } : {}),
         ...(detail ? { detail } : {}),
         current: currentSelection ? choiceIsSelected(option, currentSelection) : false,
         blocked: option.orgBlocked === true || option.needsCliUpdate !== undefined,
@@ -248,7 +247,7 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
       }
     }
     if (query) {
-      const rows = favoritesFirst(filterCustomModels(all, query), instance.instanceId).map(row);
+      const rows = favoritesFirst(query.toLowerCase() === label.toLowerCase() ? all : filterCustomModels(all, query), instance.instanceId).map(row);
       return rows.length === 0 ? null
         : { kind: "models", rows, total: all.length, toggle: null, localFrom: localFrom(rows, mixed), signInForOwn: false, probing: false };
     }
@@ -279,7 +278,7 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
     (rank.get(favoriteKey(a.instance.instanceId, a.row.option.id)) ?? 0) - (rank.get(favoriteKey(b.instance.instanceId, b.row.option.id)) ?? 0));
 
   return {
-    current: query ? null : currentRow(input),
+    current: query ? null : currentRow(input, repeated),
     ais,
     follow: !query && bot.follows === false,
     favorites,

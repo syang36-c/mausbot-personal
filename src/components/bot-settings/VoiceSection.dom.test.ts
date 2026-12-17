@@ -26,7 +26,7 @@ let host: HTMLDivElement;
 let root: Root;
 const patch = vi.fn();
 const render = (live: LiveSettings | undefined, bot: Bot = atlas, draft = false) => {
-  const value = { state: { ...initialState, config: { live } as AppState["config"] }, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
+  const value = { state: { ...initialState, config: { live, tts: { provider: "openai", configured: false } } as AppState["config"] }, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
   const derived = { patch } as unknown as ReturnType<typeof useBotSettingsDerived>;
   const section = createElement(VoiceSection, { bot, derived });
   const editor = createElement(BotEditorContext.Provider, { value: { request: vi.fn(), draft }, children: section });
@@ -51,6 +51,13 @@ afterEach(() => {
 });
 
 describe("a bot's Live call voice in its voice settings", () => {
+  it("locks the workspace voice service in drafts and saved bots", () => {
+    for (const draft of [true, false]) {
+      render(openAiLive, atlas, draft);
+      expect(host.querySelector('[aria-label="Voice provider"]')).toBeNull();
+    }
+  });
+
   it("shows the bot's own call voice and saves a new pick to the same setting the call uses", () => {
     render(openAiLive, { ...atlas, liveVoice: "cedar" });
     expect(card()?.textContent).toContain("Live call voice");
@@ -80,7 +87,16 @@ describe("a bot's Live call voice in its voice settings", () => {
     expect(card()).toBeNull();
   });
 
-  it("lets an admin choose a Fish agent, a GPT-Live voice, or the workspace service", () => {
+  it("hides fixed Codex voices even with the service menu open", () => {
+    const live = { ...openAiLive, provider: "codex" } as const;
+    render(live);
+    expect(card()).toBeNull();
+    admin = true;
+    render(live);
+    expect(card()?.querySelectorAll("select")).toHaveLength(1);
+  });
+
+  it("lets an admin choose default Fish, a GPT-Live voice, or the workspace service", () => {
     admin = true;
     render(openAiLive);
     expect(picker()?.value).toBe("");
@@ -89,11 +105,8 @@ describe("a bot's Live call voice in its voice settings", () => {
     expect(patch).toHaveBeenLastCalledWith({ liveOverride: { provider: "fish" } });
 
     render(openAiLive, { ...atlas, liveOverride: { provider: "fish" } });
-    const agent = card()?.querySelector("input");
-    expect(agent).toBeDefined();
-    agent!.value = " fish-atlas ";
-    flushSync(() => agent!.dispatchEvent(new Event("focusout", { bubbles: true })));
-    expect(patch).toHaveBeenLastCalledWith({ liveOverride: { provider: "fish", fishAgentId: "fish-atlas" } });
+    expect(card()?.querySelector("input")).toBeNull();
+    expect(card()?.textContent).not.toContain("delegate");
 
     render({ ...openAiLive, provider: "fish" }, { ...atlas, liveOverride: { provider: "openai" }, liveVoice: "cedar" });
     expect(picker()?.value).toBe("openai");
@@ -111,7 +124,7 @@ describe("a bot's Live call voice in its voice settings", () => {
     expect(card()?.textContent).not.toContain("Use the default call service");
     render(openAiLive, { ...atlas, liveOverride: { provider: "fish", fishAgentId: "fish-atlas" } });
     expect(picker()?.value).toBe("fish");
-    expect(card()?.querySelector("input")?.value).toBe("fish-atlas");
+    expect(card()?.querySelector("input")).toBeNull();
   });
 
   it("is not on a bot being created, whose defaults keep no call voice", () => {

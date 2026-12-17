@@ -181,7 +181,6 @@ describe("usedInstanceIds", () => {
       bots: [
         {
           modelSelection: { instanceId: "claude", model: "m" },
-          newThreadModel: { instanceId: "new-thread", model: "m" },
           imageModelSelection: { instanceId: "images", model: "m" },
           tasks: [
             { threadId: "one", title: "One", createdAt: 1, modelSelection: { instanceId: "codex", model: "m" } },
@@ -208,7 +207,7 @@ describe("usedInstanceIds", () => {
       },
       departmentMeta: { defaults: { Design: { modelSelection: { instanceId: "department", model: "m" } } } },
     });
-    expect([...used].sort()).toEqual(["claude", "codex", "department", "grok", "images", "new-thread", "recovery", "routine", "titles"]);
+    expect([...used].sort()).toEqual(["claude", "codex", "department", "grok", "images", "recovery", "routine", "titles"]);
     expect(used.has("off")).toBe(false);
     expect([...usedInstanceIds({ bots: [], config: { automaticRecovery: { enabled: false, backup: { instanceId: "recovery", model: "m" } } } })]).toEqual([]);
   });

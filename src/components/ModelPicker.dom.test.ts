@@ -198,7 +198,7 @@ describe("choosing a model with the keyboard", () => {
     expect(parentKey).not.toHaveBeenCalledWith("Escape");
   });
 
-  it("switches to another AI on its default model from the AI page, back on the first page, and leaves the model alone for the AI it is on", async () => {
+  it("browses another provider without a write and picks its non-default model once", async () => {
     const options = [{ id: "gpt-5.6-mini", label: "GPT-5.6 mini" }, { id: "gpt-5.6", label: "GPT-5.6" }];
     const codex: InstanceInfo = { instanceId: "codex", driverKind: "codex", displayName: "Codex", access: "subscription",
       snapshot: { state: "available", authenticated: true }, models: { default: "gpt-5.6", options } };
@@ -221,7 +221,26 @@ describe("choosing a model with the keyboard", () => {
     press("ArrowDown");
     press("Enter");
     await settle();
-    expect(fixture.dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ type: "setModel", selection: { instanceId: "codex", model: "gpt-5.6" } }));
+    expect(fixture.dispatch).not.toHaveBeenCalled();
+    const mini = menu()!.querySelector<HTMLButtonElement>('[data-simple-provider="codex"] [aria-label="GPT-5.6 mini"]')!;
+    flushSync(() => mini.click());
+    expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: "setModel", selection: { instanceId: "codex", model: "gpt-5.6-mini" } }));
+  });
+
+  it("searches all connected services and names the source of identical models", async () => {
+    const options = [{ id: "shared", label: "Shared" }];
+    const codex: InstanceInfo = { instanceId: "codex", driverKind: "codex", displayName: "Codex", access: "subscription",
+      snapshot: { state: "available", authenticated: true }, models: { default: "shared", options } };
+    fixture.instances = [claude(three), codex, { ...codex, instanceId: "key", access: "api", displayName: "OpenAI" }];
+    render();
+    await openWith("click");
+    const search = menu()!.querySelector<HTMLInputElement>("[data-menu-search]");
+    expect(search).not.toBeNull();
+    type(search!, "shared");
+    expect([...menu()!.querySelectorAll("[data-simple-route]")].map(row => row.textContent)).toEqual(["OpenAI", "OpenAI · API key"]);
+    expect(fixture.dispatch).not.toHaveBeenCalled();
+    flushSync(() => menu()!.querySelector<HTMLButtonElement>('[data-simple-provider="key"] [data-menu-row]')!.click());
+    expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ selection: { instanceId: "key", model: "shared" } }));
   });
 
   it("moves through the Thinking steps with the arrow keys and applies one only on Enter, staying open", async () => {

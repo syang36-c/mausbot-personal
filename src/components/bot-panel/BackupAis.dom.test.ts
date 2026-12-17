@@ -131,7 +131,7 @@ describe("a bot's backup AIs in Simple", () => {
     render([backup, other]);
     const picker = host.querySelector<HTMLSelectElement>('select[aria-label="Reasoning · gpt-5.5"]')!;
     expect([...picker.options].map((option) => option.value)).toEqual(["", "low", "medium"]);
-    expect(picker.selectedOptions[0]?.textContent).toBe("Provider default");
+    expect(picker.selectedOptions[0]?.textContent).toBe("Follow model");
     picker.value = "medium";
     flushSync(() => picker.dispatchEvent(new Event("change", { bubbles: true })));
     expect(onChange).toHaveBeenLastCalledWith([{ ...backup, effort: "medium" }, other]);
@@ -149,7 +149,7 @@ describe("a bot's backup AIs in Simple", () => {
     const backup = { instanceId: gemini.instanceId, model: model.id };
     render([backup]);
     const picker = host.querySelector<HTMLSelectElement>("select")!;
-    expect([...picker.options].map((option) => option.textContent)).toEqual(["Provider default", "Medium"]);
+    expect([...picker.options].map((option) => option.textContent)).toEqual(["Follow model", "Medium"]);
     picker.value = "thinking-medium";
     flushSync(() => picker.dispatchEvent(new Event("change", { bubbles: true })));
     expect(onChange).toHaveBeenCalledWith([{ ...backup, variant: "thinking-medium" }]);

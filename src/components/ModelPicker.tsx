@@ -78,7 +78,7 @@ export function EffortRow({
       <Select size="sm" variant="quiet" className="max-w-[65%]" aria-label={t("model.effort.label")} value={selection.effort ?? ""}
         onChange={(event) => dispatch({ type: "setModel", botId: bot.id, threadId,
           selection: { ...selection, effort: levels.find((level) => level === event.target.value) } })}>
-        <option value="">{t("model.effort.default")}</option>
+        <option value="">{t("model.effort.follow")}</option>
         {levels.map((level) => <option key={level} value={level}>{effortLabel(level)}</option>)}
       </Select>
     </label>
@@ -95,7 +95,7 @@ export function EffortRow({
             aria-pressed={selection.effort === level}
             title={
               level === undefined
-                ? t("model.effort.noLevel")
+                ? t("model.effort.follow")
                 : t("model.effort.ask", { level: effortLabel(level) })
             }
             onClick={() => dispatch({ type: "setModel", botId: bot.id, threadId, selection: { ...selection, effort: level } })}
@@ -106,7 +106,7 @@ export function EffortRow({
                 : "border-hairline/40 text-ink-secondary hover:bg-control/60 hover:text-ink",
             )}
           >
-            {level === undefined ? t("model.effort.default") : effortLabel(level)}
+            {level === undefined ? t("model.effort.follow") : effortLabel(level)}
           </button>
         ))}
       </div>
@@ -533,6 +533,8 @@ export function ModelPicker({
     const { effort: _effort, ...model } = selection;
     dispatch({ type: "setModel", botId: bot.id, threadId, selection: effort ? { ...model, effort } : model });
   };
+  const decider = useStoreSelector((s) => s.config?.decider);
+  const perMessage = Boolean(decider?.enabled && decider.configured && !decider.included && decider.jobs.turnEffort && selection.variant === undefined);
   const thinking: SimpleThinking | null = contained ? null
     : variantChoices(state, selection, threadId ?? bot.threadId) ? {
       variants: (
@@ -540,7 +542,7 @@ export function ModelPicker({
           label={<span className="shrink-0 text-[12px] font-medium leading-4 text-ink-tertiary">{t("botSettings.simple.thinking")}</span>} />
       ),
     }
-    : levels.length > 0 && !shown.busy ? { levels, current: selection.effort, onPick: writeEffort, onReset: () => writeEffort(undefined) }
+    : levels.length > 0 && !shown.busy ? { levels, current: selection.effort, perMessage, onPick: writeEffort, onReset: () => writeEffort(undefined) }
     : null;
 
   const botModelSelection = follows !== undefined && profile.modelSelection.instanceId === railInstance?.instanceId

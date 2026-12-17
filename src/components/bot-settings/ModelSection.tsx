@@ -37,12 +37,6 @@ export function ModelSection({ bot }: { bot: Bot }) {
           }
         />}
         {!draft && <ThreadModelsLine bot={bot} className="mt-3" />}
-        {!draft && bot.newThreadModel && (
-          <div data-new-thread-model className="mt-3 text-[13px] text-ink-secondary">
-            {t("model.section.newThreads", { model: modelName(state.instances.find((instance) => instance.instanceId === bot.newThreadModel!.instanceId),
-              bot.newThreadModel.model, bot.newThreadModel.variant) })}
-          </div>
-        )}
         {!draft && <div className="mt-3 text-[13px] text-ink-secondary">{t("model.section.installationDefault")}</div>}
       </div>
 

@@ -37,7 +37,7 @@ export function SimpleModelTrigger({ active, selection, attention, contained, si
   const traced = useEngineUsage(plain && usage ? selection.instanceId : undefined);
   // The header names the thinking level after the model, as the menu's Thinking row does: "Sonnet 5.5 · Auto".
   const thinking = plain && selection.variant === undefined && offeredEffortLevels(active, selection.model).length > 0
-    ? ` · ${selection.effort ? t(`model.effort.${selection.effort}`) : t("model.simple.auto")}` : undefined;
+    ? ` · ${selection.effort ? t(`model.effort.${selection.effort}`) : t("model.effort.follow")}` : undefined;
   return (
     <button
       {...button}

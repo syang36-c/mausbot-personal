@@ -1428,7 +1428,6 @@
   "settings.language.system": "Sistema",
   "settings.language.aria": "Idioma de la app",
   "settings.language.error": "No se pudo guardar el idioma.",
-  "settings.newBotEffort.default": "Predeterminado del proveedor",
   "settings.toolCalls.title": "Llamadas a herramientas",
   "settings.toolCalls.subtitle": "Muestra en la transcripción cada herramienta que usa un bot. Desactivado por defecto: la mascota ya indica que hay trabajo en marcha.",
   "settings.toolCalls.show": "Mostrar llamadas a herramientas",
@@ -3074,7 +3073,6 @@
   "decider.jobs.roomRouting": "Quién responde en los grupos",
   "decider.jobs.roomRoutingDetail": "En los grupos configurados en Auto, elige el bot adecuado para cada mensaje en el que nadie hizo una @mención. Si el modelo de decisión no está seguro o no responde, contesta el líder del grupo.",
   "decider.jobs.turnEffort": "Esfuerzo de razonamiento por mensaje",
-  "decider.jobs.turnEffortDetail": "En los bots con el esfuerzo en Auto, elige cuánto piensa la IA en cada uno de tus mensajes, entre los niveles que ofrece su modelo. Usa tu propia clave, puede sumar hasta un segundo y medio antes de que empiece la respuesta y, en Claude, un nivel nuevo reinicia la sesión.",
   "decider.jobs.browserClicks": "Clics en el navegador",
   "decider.jobs.toolSelection": "Elección de herramientas",
   "decider.jobs.placement": "Dónde se ejecuta el trabajo",
@@ -5034,10 +5032,8 @@
   "newBot.sections": "Configuración del bot",
   "newBot.saveDefaults": "Guardar como predeterminados",
   "newBot.create": "Crear bot",
-  "newBot.startingRole": "Rol inicial",
   "newBot.presetsFromOrganization": "De {name}",
   "newBot.presetsImported": "Preajustes importados",
-  "newBot.builtInRoles": "Roles integrados",
   "newBot.presetFrom": "De {package} {release}",
   "newBot.presetFromOrg": "De {package} {release} · {publisher}",
   "newBot.presetSkillsOn": "Habilidades, añadidas activadas: {names}",
@@ -5843,8 +5839,6 @@
   "voice.usesYours": "Este bot habla con tu voz de {provider}. Elige otra arriba para darle una propia.",
   "voice.usesOwn": "Este bot habla con su propia voz.",
   "voice.liveCall.workspaceProvider": "Usar el servicio de llamadas predeterminado",
-  "voice.liveCall.fishAgentId": "ID del agente de Fish Audio",
-  "voice.liveCall.fishAgentHelp": "Déjalo en blanco para usar el agente predeterminado. Un agente propio de Fish Live 3 debe permitir cambiar el prompt del sistema y tener la herramienta de cliente delegate.",
   "server.voice.noNoteNoVoice": "Sin nota de voz en esta respuesta: este bot todavía no tiene una voz configurada.",
   "server.video.firstClipCost": "Los clips cuestan dinero en tu clave de {provider}: cada uno se cobra allí. Los bots gastan como máximo {cap} al día en clips.",
   "server.voice.noNoteFailed": "Sin nota de voz en esta respuesta: no se pudo generar la voz ({reason}).",
@@ -7561,5 +7555,6 @@
   "activity.panel.openOtherTask": "Abrir {name}",
   "activity.panel.aria": "Historial de herramientas y aprobaciones de {name}",
   "alwaysOn.awake.battery": "Con batería, el hogar siempre activo no impide la suspensión.",
-  "alwaysOn.preventingSleep": "Impiden la suspensión ahora"
+  "alwaysOn.preventingSleep": "Impiden la suspensión ahora",
+  "model.effort.follow": "Según el modelo"
 }

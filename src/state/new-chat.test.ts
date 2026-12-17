@@ -499,14 +499,15 @@ describe("a blank chat's model", () => {
   const blank = { session: 1, botId: "bot", held: [] };
   const opus = { instanceId: "fake", model: "opus" };
 
-  it("is the model new threads start on: the bot's last thread pick, else the bot's own", () => {
+  it("uses the bot default even if an old snapshot holds a previous thread pick", () => {
     expect(newChatBot(bot("a", ["a"]), blank).modelSelection).toEqual({ instanceId: "fake", model: "fixture" });
-    expect(newChatBot({ ...bot("a", ["a"]), newThreadModel: opus }, blank).modelSelection).toEqual(opus);
+    const snapshot = { ...bot("a", ["a"]), newThreadModel: opus };
+    expect(newChatBot(snapshot, blank).modelSelection).toEqual(snapshot.modelSelection);
   });
 
   it("is the pick made in the blank chat once there is one", () => {
     const haiku = { instanceId: "fake", model: "haiku" };
     const held = [{ type: "setModel" as const, botId: "bot", threadId: DRAFT, selection: haiku }];
-    expect(newChatBot({ ...bot("a", ["a"]), newThreadModel: opus }, { ...blank, held }).modelSelection).toEqual(haiku);
+    expect(newChatBot(bot("a", ["a"]), { ...blank, held }).modelSelection).toEqual(haiku);
   });
 });

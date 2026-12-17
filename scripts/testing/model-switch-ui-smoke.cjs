@@ -109,9 +109,9 @@ module.exports = async function verifyModelSwitch({ root, url, api, until, grant
     assert.equal(threadOnly.tasks.find(task => task.threadId === sibling.threadId).approvalMode, "custom");
     assert.deepEqual(calls[0], { threadId: selected.threadId, modelSelection: selection, updateBotDefault: false });
     window.setSize(1100, 850);
-    const newThread = (await api(`/api/bots/${bot.id}/tasks`, "POST", { title: "Starts on the last pick" })).body.task;
-    assert.equal(newThread.modelSelection.instanceId, "claude");
-    assert.equal(newThread.approvalMode, "ask");
+    const newThread = (await api(`/api/bots/${bot.id}/tasks`, "POST", { title: "Starts on the bot default" })).body.task;
+    assert.equal(newThread.modelSelection.instanceId, "codex");
+    assert.equal(newThread.approvalMode, "custom");
     const after = await read();
     assert.equal(after.modelSelection.instanceId, "codex");
     assert.equal(after.approvalMode, "custom");

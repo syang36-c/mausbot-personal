@@ -69,7 +69,7 @@ describe("ThreadRefsProvider", () => {
     const view = mounted();
     const before = view.latest();
     const renders = view.seen.length;
-    view.act({ type: "botPatched", bot: { ...scout, unread: true, newThreadModel: { instanceId: "fake", model: "other" } } });
+    view.act({ type: "botPatched", bot: { ...scout, unread: true } });
     view.act({ type: "connected", value: false });
     expect(view.seen.length).toBe(renders);
     expect(view.latest()).toBe(before);

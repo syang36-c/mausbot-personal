@@ -795,7 +795,6 @@
   "settings.updates.restartingShort": "Перезапуск…",
   "common.save": "Зберегти",
   "decider.jobs.turnEffort": "Глибина міркувань для кожного повідомлення",
-  "decider.jobs.turnEffortDetail": "Для ботів із зусиллям Auto вибирає, наскільки глибоко ШІ думає над кожним вашим повідомленням, із рівнів, які пропонує його модель. Використовує ваш власний ключ, може додати до півтори секунди перед початком відповіді, а в Claude новий рівень перезапускає сесію.",
   "common.cancel": "Скасувати",
   "common.close": "Закрити",
   "team.deleteKeepBotsSimple": "Його боти й групові чати залишаються разом зі своїми розмовами, але поза відділами. Відділ і його спільні інструкції буде видалено. Це не можна скасувати.",
@@ -3500,8 +3499,6 @@
   "voice.usesYours": "Цей бот говорить вашим голосом {provider}. Виберіть інший вище, щоб дати йому власний.",
   "voice.usesOwn": "Цей бот говорить власним голосом.",
   "voice.liveCall.workspaceProvider": "Служба дзвінків за замовчуванням",
-  "voice.liveCall.fishAgentId": "ID агента Fish Audio",
-  "voice.liveCall.fishAgentHelp": "Залиште порожнім, щоб використати агента за замовчуванням. Власний агент Fish Live 3 має дозволяти заміну системного промпту й мати клієнтський інструмент delegate.",
   "voice.fish.modelDrama": "Drama 3",
   "server.voice.noNoteNoVoice": "Без голосової нотатки до цієї відповіді: цей бот ще не має налаштованого голосу.",
   "server.video.firstClipCost": "Кліпи коштують грошей на вашому ключі {provider}: кожен оплачується там. Боти витрачають на кліпи не більше {cap} на день.",
@@ -4260,7 +4257,6 @@
   "settings.followUp.title": "Надсилання, поки бот працює",
   "settings.group.ai": "ШІ",
   "settings.language.subtitleComplete": "Застосунок використовує мову системи, якщо ви не виберете іншу тут.",
-  "settings.newBotEffort.default": "Типово для провайдера",
   "settings.notificationFeed.show": "Показувати стрічку сповіщень",
   "settings.reportNotifications.title": "Сповіщення про планові звіти",
   "settings.reportNotifications.subtitle": "Показувати тут сповіщення, коли рутина завершує плановий запуск. Щоб бачити лише звіти, спершу вимкніть перемикач вище, а потім увімкніть цей.",
@@ -5275,5 +5271,6 @@
   "team.moveFrom": "Перенести з «{name}»",
   "team.manageIntroNoDepartment": "Збережіть зміни складу відділу.",
   "sidebar.newThreadIn": "Нова тема в «{name}»",
-  "room.responder.autoOff": "Зараз відповідає {name}"
+  "room.responder.autoOff": "Зараз відповідає {name}",
+  "model.effort.follow": "Як у моделі"
 }

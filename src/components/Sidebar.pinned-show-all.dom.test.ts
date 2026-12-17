@@ -124,6 +124,7 @@ describe("a bot's ungrouped threads", () => {
 });
 
 describe("a bot's main thread", () => {
+  const rows = () => [...host.querySelectorAll("[data-sidebar-thread-row]")].map((row) => row.getAttribute("data-sidebar-thread-row"));
   const marked = () => [...host.querySelectorAll("[data-main-thread-mark]")].map((mark) => mark.closest("[data-sidebar-thread-row]")?.getAttribute("data-sidebar-thread-row"));
 
   it("is marked in the thread list and stays listed when it is older than the short list", async () => {
@@ -141,7 +142,6 @@ describe("a bot's main thread", () => {
   });
 
   it("leads the list, above folders and pinned threads, folded or open, and is listed once", async () => {
-    const rows = () => [...host.querySelectorAll("[data-sidebar-thread-row]")].map((row) => row.getAttribute("data-sidebar-thread-row"));
     bot.mainThreadId = "loose-0";
     await mount();
     expect(rows().slice(0, 2)).toEqual(["loose-0", "filed-pinned"]);
@@ -161,7 +161,22 @@ describe("a bot's main thread", () => {
     delete bot.mainThreadId;
   });
 
-  it("leaves its folder where the folder's other threads put it", async () => {
+  it("keeps saved folder order when the last folder has the newest conversation", async () => {
+    const projects = [...bot.projects!, { id: "later", name: "Later" }];
+    const tasks = [
+      { threadId: "older", title: "Older", createdAt: 1, projectId: "folder" },
+      { threadId: "newer", title: "Newer", createdAt: 2, projectId: "folder" },
+      { threadId: "newest", title: "Newest", createdAt: 3, projectId: "later" },
+    ];
+    await mount({ ...bot, projects, tasks, threadId: "newest" });
+    await toggleOtherThreads();
+    expect(rows()).toEqual(["newer", "older", "newest"]);
+    await render({ ...bot, projects: [...projects].reverse(), tasks, threadId: "newest" });
+    expect(rows()).toEqual(["newest", "newer", "older"]);
+    await unmount();
+  });
+
+  it("keeps the main thread apart from the saved folder order", async () => {
     const folders = () => [...host.querySelectorAll("[data-sidebar-folder-row]")].map((row) => row.getAttribute("data-sidebar-folder-row"));
     const before = { projects: bot.projects, tasks: bot.tasks };
     bot.projects = [...bot.projects!, { id: "later", name: "Later" }];

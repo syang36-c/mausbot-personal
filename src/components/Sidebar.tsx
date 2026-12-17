@@ -274,12 +274,6 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
   const foldedTasks = fold.folded.map((task) => ({ ...task, queued: Boolean(pendingQueued[task.threadId]?.length) }));
   const otherThreads = foldable && fold.any;
   const visibleTasks = folded ? foldedTasks : orderedThreadList(visibleSidebarThreads(ownTasks, bot.threadId, query, projects, showAll || bulk.active, routineRuns, bot.mainThreadId)), mainTask = visibleTasks.find((task) => task.threadId === bot.mainThreadId);
-  const visibleProjectIndex = (projectId: string) => visibleTasks.findIndex((task) => task !== mainTask && task.projectId === projectId);
-  const folderRank = (projectId: string) => {
-    const index = visibleProjectIndex(projectId);
-    return index < 0 ? Number.POSITIVE_INFINITY : index;
-  };
-  const orderedProjects = query ? projects : [...projects].sort((a, b) => folderRank(a.id) - folderRank(b.id) || projects.indexOf(a) - projects.indexOf(b));
   useRevealedThreadRow(reveal, selected ? bot.threadId : null);
   const latest = useRef(bot); latest.current = bot;
   const botId = bot.id;
@@ -310,7 +304,7 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
   const ungroupedTasks = ownTasks.filter((task) => !projects.some((project) => project.id === task.projectId));
   const ungrouped = visibleSidebarThreads(ungroupedTasks, bot.threadId, query, [], showAll || bulk.active, routineRuns, bot.mainThreadId)
     .filter((task) => task !== mainTask);
-  const shownRows = [...(mainTask ? [mainTask] : []), ...orderedProjects.filter((project) => query || bulk.active || !isCollapsed(project.id)).flatMap((project) => visibleTasks.filter((task) => task !== mainTask && task.projectId === project.id)), ...ungrouped]
+  const shownRows = [...(mainTask ? [mainTask] : []), ...projects.filter((project) => query || bulk.active || !isCollapsed(project.id)).flatMap((project) => visibleTasks.filter((task) => task !== mainTask && task.projectId === project.id)), ...ungrouped]
     .map((task) => { const thread = currentTaskBot(bot, task.threadId); return { ...task, busy: thread.busy, activity: thread.activity }; });
   const selection = bulk.forRows(shownRows);
   const projectToEdit = projects.find((project) => project.id === editingProject);
@@ -348,8 +342,7 @@ export function BotThreadList({ bot, selected, drafting, query, pendingQueued, r
         <span className="truncate">{t("task.otherThreads")}</span>
         {fold.hidden > 0 && <span className="shrink-0 text-[12px] opacity-50">{fold.hidden}</span>}
       </button>}
-      {(folded ? [] : orderedProjects).map((project) => {
-        const index = projects.indexOf(project);
+      {(folded ? [] : projects).map((project, index) => {
         const projectTasks = tasks.filter((task) => task.projectId === project.id && task.threadId !== bot.mainThreadId);
         const visible = visibleTasks.filter((task) => task !== mainTask && task.projectId === project.id);
         if (query && visible.length === 0 && !project.name.toLowerCase().includes(query.toLowerCase())) return null;

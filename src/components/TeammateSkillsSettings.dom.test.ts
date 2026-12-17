@@ -30,7 +30,7 @@ const none = () => null;
 vi.mock("./ProfileSettings", () => ({ ProfileFields: none }));
 vi.mock("./DisplayNameSetting", () => ({ DisplayNameSetting: none }));
 vi.mock("./AwayEmailsSetting", () => ({ AwayEmailsSetting: none }));
-vi.mock("./NewBotDialog", () => ({ DefaultBotSettings: none }));
+vi.mock("./NewBotDialog", () => ({ DefaultBotSettings: () => "Template" }));
 vi.mock("./RemoteTeammatesSettings", () => ({ RemoteTeammatesSettings: none }));
 vi.mock("./RoomTurnTimeoutSettings", () => ({ RoomTurnTimeoutSettings: none }));
 vi.mock("./McpCallTimeoutSettings", () => ({ McpCallTimeoutSettings: none }));
@@ -60,10 +60,11 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root?.unmount()); root = null; host.remove(); });
 
-it("keeps reasoning effort inside the new bot template", async () => {
+it("uses only the template for new bot reasoning", async () => {
   await mount();
-  expect(host.querySelector('[data-settings-block="new-bots"]')).not.toBeNull();
-  expect(host.textContent).not.toContain("Effort for new bots");
+  const group = host.querySelector('[data-settings-block="new-bots"]');
+  expect(group?.textContent).toContain("Template");
+  expect(group?.textContent).not.toContain("Effort for new bots");
 });
 
 it("shows in Advanced mode under Limits, with Yes, Ask me first and No, Yes by default", async () => {

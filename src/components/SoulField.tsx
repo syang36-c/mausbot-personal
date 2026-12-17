@@ -14,6 +14,12 @@ import { intlLocale, t } from "@/lib/i18n";
 
 type SoulRead = { soul: string; revision: string; bytes: number; limit: number; file: string; drift: boolean; fileText?: string };
 
+const unsaved = new Map<string, string>();
+
+export function hasUnsavedInstructions(botId: string) {
+  return unsaved.has(botId);
+}
+
 export function SoulField({
   bot,
   onPatch,
@@ -21,12 +27,12 @@ export function SoulField({
 }: {
   bot: Bot;
   onPatch: (patch: { soul?: string; description?: string }) => void;
-  simple?: { label: string; placeholder: string };
+  simple?: { label: string; placeholder: string; onOverLimit: (over: boolean) => void };
 }) {
   const { dispatch, flushBotPatches } = useStoreActions();
-  const { request: api } = useBotEditor();
+  const { request: api, draft: creating } = useBotEditor();
   const limit = BOT_PROFILE_LIMITS.soul;
-  const [draft, setDraft] = useState(bot.soul ?? "");
+  const [draft, setDraft] = useState(() => unsaved.get(bot.id) ?? bot.soul ?? "");
   const [info, setInfo] = useState<SoulRead | null>(null);
   const [resolving, setResolving] = useState(false);
   const [large, setLarge] = useState(false);
@@ -35,7 +41,7 @@ export function SoulField({
   const largeCountId = useId();
 
   useEffect(() => {
-    setDraft(bot.soul ?? "");
+    setDraft(unsaved.get(bot.id) ?? bot.soul ?? "");
   }, [bot.id, bot.soul]);
 
   // Must not key off bot.soul: onPatch updates it on every keystroke, which would refetch per keystroke.
@@ -52,7 +58,17 @@ export function SoulField({
   const change = (value: string) => {
     setDraft(value);
     const patch = soulPatchFor(value, limit);
-    if (patch) onPatch(patch);
+    if (creating) {
+      onPatch({ soul: value });
+      return;
+    }
+    if (patch) {
+      unsaved.delete(bot.id);
+      onPatch(patch);
+    } else {
+      unsaved.set(bot.id, value);
+    }
+    simple?.onOverLimit(!patch);
   };
   const resolve = async (action: "apply-file" | "discard-file") => {
     if (resolving || !info?.revision || typeof info.fileText !== "string") return;
@@ -70,8 +86,8 @@ export function SoulField({
       setResolving(false);
     }
   };
-  const canMigrate = bot.description.length > 400 && !(bot.soul ?? "").trim();
-  const label = simple ? simple.label : t("botIdentity.soul.label");
+  const canMigrate = !over && bot.description.length > 400 && !(bot.soul ?? "").trim();
+  const label = simple ? simple.label : t("botSettings.simple.instructions");
   const editor = (className: string, attrs: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
     <textarea
       {...attrs}
@@ -84,9 +100,18 @@ export function SoulField({
       onChange={(e) => change(e.target.value)}
     />
   );
+  const excess = over ? draft.slice(new TextEncoder().encodeInto(draft, new Uint8Array(limit)).read) : "";
   const byteCount = (id?: string) => (
-    <span id={id} className={cn("shrink-0 tabular-nums", over && "font-medium text-danger")}>
+    <span id={id} role={over ? "alert" : undefined} className={cn("min-w-0 tabular-nums", over && "font-medium text-danger")}>
       {t(over ? "botIdentity.soul.bytesOver" : "botIdentity.soul.bytes", { bytes: bytes.toLocaleString(intlLocale()), limit: limit.toLocaleString(intlLocale()) })}
+      {over && <>
+        <mark className="block max-h-20 overflow-auto whitespace-pre-wrap break-all bg-danger/10 text-danger">{excess}</mark>
+        {!creating && <button type="button" className={HEADER_BUTTON} onClick={() => {
+          unsaved.delete(bot.id);
+          setDraft(bot.soul ?? "");
+          simple?.onOverLimit(false);
+        }}>{t("memory.discard")}</button>}
+      </>}
     </span>
   );
 
@@ -140,7 +165,7 @@ export function SoulField({
       </div>}
       {advanced && large && (
         <Layer modal>
-          <SoulLargeDialog titleId={largeTitleId} title={label} byteCount={byteCount(largeCountId)} onClose={() => setLarge(false)}>
+          <SoulLargeDialog over={over} titleId={largeTitleId} title={label} byteCount={byteCount(largeCountId)} onClose={() => setLarge(false)}>
             {editor(
               cn("min-h-0 flex-1 resize-none leading-relaxed", simple ? "rounded-xl text-[14px]" : "font-mono"),
               { "aria-labelledby": largeTitleId, "aria-describedby": largeCountId },
@@ -154,7 +179,8 @@ export function SoulField({
 
 const HEADER_BUTTON = "rounded-md px-1.5 py-1 text-[12px] font-medium text-accent-text enabled:hover:bg-ink/[0.06] disabled:opacity-50";
 
-function SoulLargeDialog({ titleId, title, byteCount, onClose, children }: {
+function SoulLargeDialog({ over, titleId, title, byteCount, onClose, children }: {
+  over: boolean;
   titleId: string;
   title: string;
   byteCount: ReactNode;
@@ -178,7 +204,7 @@ function SoulLargeDialog({ titleId, title, byteCount, onClose, children }: {
         <div className="flex min-h-0 flex-1 flex-col px-5">{children}</div>
         <footer className="flex items-center justify-between gap-3 px-5 pb-4 pt-3 text-[12px] text-ink-secondary">
           {byteCount}
-          <button type="button" onClick={onClose} className="ui-button ui-button-md">{t("common.done")}</button>
+          <button type="button" disabled={over} onClick={onClose} className="ui-button ui-button-md">{t("common.done")}</button>
         </footer>
       </div>
     </div>

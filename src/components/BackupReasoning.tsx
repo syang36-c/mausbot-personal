@@ -21,7 +21,7 @@ export function BackupReasoning({ instance, selection, onChange }: {
     <Select size="sm" variant="quiet" className="min-w-0 max-w-[42%]" value={value}
       aria-label={`${t("model.simple.reasoning")} · ${model}`}
       onChange={(event) => onChange({ instanceId, model, ...options.find((option) => option.value === event.target.value)?.reasoning })}>
-      <option value="">{t("settings.newBotEffort.default")}</option>
+      <option value="">{t("model.effort.follow")}</option>
       {value && !options.some((option) => option.value === value) && <option value={value} disabled>{value}</option>}
       {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
     </Select>

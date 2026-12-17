@@ -376,11 +376,11 @@ describe("the Simple model menu", () => {
 });
 
 describe("the paged menu's AI page and Model page", () => {
-  it("lists every AI in a steady order with the model switching to it selects: its default, else its first it may pick", () => {
+  it("lists every AI in a steady order without preselecting a model", () => {
     const blockedDefault = engine("router", "openai-compat", "OpenRouter", "api", [{ id: "r-1", label: "Router 1", orgBlocked: true }, { id: "r-2", label: "Router 2" }]);
     const built = menu([codex, pi, blockedDefault, claude()]);
-    expect(built.ais.map((ai) => [ai.label, ai.current, ai.pick, ai.meta])).toEqual([
-      ["OpenAI", false, "gpt-5.6", undefined], ["Claude", true, "sonnet-5", undefined], ["OpenRouter · API key", false, "r-2", undefined], ["pi", false, "gemma", undefined],
+    expect(built.ais.map((ai) => [ai.label, ai.current, ai.meta])).toEqual([
+      ["OpenAI", false, undefined], ["Claude", true, undefined], ["OpenRouter · API key", false, undefined], ["pi", false, undefined],
     ]);
   });
 
@@ -390,16 +390,18 @@ describe("the paged menu's AI page and Model page", () => {
     const managed = { ...openaiKey, policy: { organizationName: "Acme", reason: "Company models only." } };
     const plan = engine("chatgpt", "codex", "ChatGPT plan", "subscription", [], { snapshot: { state: "available", authenticated: true, chatgptPlan: true } });
     const built = menu([claude(), missing, signedOut, managed, plan]);
-    expect(Object.fromEntries(built.ais.map((ai) => [ai.instance.instanceId, [ai.meta, ai.pick]]))).toEqual({
-      claude: [undefined, "sonnet-5"], cursor: ["Setup required", undefined], codex: ["Sign-in required", undefined],
-      openai: ["Managed by Acme", undefined], chatgpt: ["No models to show here yet.", undefined],
+    expect(Object.fromEntries(built.ais.map((ai) => [ai.instance.instanceId, ai.meta]))).toEqual({
+      claude: undefined, cursor: "Setup required", codex: "Sign-in required",
+      openai: "Managed by Acme", chatgpt: "No models to show here yet.",
     });
   });
 
-  it("searches once the selected AI alone has more than eight models, whatever the others hold", () => {
+  it("searches across providers even in small catalogs and within long single-provider lists", () => {
     const nine = [...claudeModels, { id: "opus-4", label: "Claude Opus 4" }];
     const big = engine("router", "openai-compat", "OpenRouter", "api", Array.from({ length: 20 }, (_, index) => ({ id: `model-${index}`, label: `Router ${index}` })));
-    expect(menu([claude(), big], { paged: true }).search).toBe(false);
+    expect(menu([claude(), big], { paged: true }).search).toBe(true);
+    expect(menu([codex, openaiKey], { paged: true, query: "gpt-5.6" }).results).toBe(3);
+    expect(menu([codex, openaiKey], { paged: true, selection: { instanceId: "openai", model: "gpt-5.6" } }).current?.meta).toBe("OpenAI · API key");
     expect(menu([claude(), big]).search).toBe(true);
     expect(menu([claude({}, nine)], { paged: true }).search).toBe(true);
     expect(menu([claude({}, nine)]).search).toBe(false);

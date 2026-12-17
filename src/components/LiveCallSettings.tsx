@@ -12,7 +12,7 @@ import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import type { LiveHistoryLimits, LiveSettings } from "../../shared/wire";
 import { LiveKeySetup } from "./LiveKeySetup";
 import { LiveProviderSettings } from "./LiveProviderSettings";
-import { BotLiveVoiceSelect } from "./BotLiveVoiceSelect";
+import { BotLiveVoiceSelect, botVoiceProvider } from "./BotLiveVoiceSelect";
 import { KeysLink } from "./keys/KeysLink";
 import { Select } from "./Select";
 
@@ -50,7 +50,7 @@ export function LiveCallSettings({ bot, onClose }: { bot?: Pick<Bot, "id" | "nam
   const fish = live.provider === "fish";
   const gemini = live.provider === "gemini";
   const elevenlabs = live.provider === "elevenlabs";
-  const botProvider = bot?.liveOverride?.provider ?? live.provider;
+  const botProvider = bot && botVoiceProvider(bot, live);
   const copy = liveKeyCopy(live.provider);
   const hasKey = live.keySource === (fish ? "fishAudio" : gemini ? "gemini" : elevenlabs ? "elevenlabs" : "live");
   // Gemini has its own voices, kept apart from the GPT-Live one.
@@ -129,8 +129,7 @@ export function LiveCallSettings({ bot, onClose }: { bot?: Pick<Bot, "id" | "nam
       }}
     >
       <LiveProviderSettings locked={keySaving} onSaving={setProviderSaving} />
-      {/* Fish Audio and ElevenLabs calls speak in their agent's own voice. */}
-      {!codex && bot && botProvider !== "fish" && botProvider !== "elevenlabs" && (
+      {bot && botProvider && (
         <BotLiveVoiceSelect bot={bot} gemini={botProvider === "gemini"} onChange={(liveVoice) => dispatch({ type: "updateBot", botId: bot.id, patch: { liveVoice } })} />
       )}
       {!codex && !fish && !elevenlabs && <>

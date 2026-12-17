@@ -59,7 +59,7 @@ describe("the standing instructions editor opened large", () => {
     const large = panel.querySelector("textarea")!;
     expect(large.value).toBe("# Rules\nBe brief.");
     expect(document.activeElement).toBe(large);
-    expect(document.getElementById(large.getAttribute("aria-labelledby")!)!.textContent).toBe("Standing instructions (SOUL.md)");
+    expect(document.getElementById(large.getAttribute("aria-labelledby")!)!.textContent).toBe("Instructions");
     expect(panel.getAttribute("aria-labelledby")).toBe(large.getAttribute("aria-labelledby"));
     expect(document.getElementById(large.getAttribute("aria-describedby")!)!.textContent).toBe("17 / 24,000 bytes");
 
@@ -82,10 +82,39 @@ describe("the standing instructions editor opened large", () => {
     render(bot("Be brief."), onPatch);
     flushSync(() => openLarge()!.click());
     const large = dialog()!.querySelector("textarea")!;
-    type(large, "x".repeat(24_001));
+    type(large, "汉".repeat(8_001));
     expect(onPatch).not.toHaveBeenCalled();
     expect(large.getAttribute("aria-invalid")).toBe("true");
-    expect(document.getElementById(large.getAttribute("aria-describedby")!)!.textContent).toBe("24,001 / 24,000 bytes — not saved");
+    expect(dialog()!.textContent).toContain("24,003 / 24,000 bytes — not saved");
+    expect(dialog()!.querySelector("mark")?.textContent).toBe("汉");
+    expect([...dialog()!.querySelectorAll("button")].find(button => button.textContent === "Done")?.disabled).toBe(true);
+    flushSync(() => root.render(null));
+    render(bot("Be brief."), onPatch);
+    const field = host.querySelector("textarea")!;
+    expect(field.value).toBe("汉".repeat(8_001));
+    type(field, "x".repeat(23_999) + "🐭");
+    expect(host.querySelector("mark")?.textContent).toBe("🐭");
+    type(field, "汉".repeat(8_000));
+    expect(onPatch).toHaveBeenLastCalledWith({ soul: "汉".repeat(8_000) });
+    expect(host.querySelector("mark")).toBeNull();
+  });
+
+  it("discards overlong instructions only when requested", () => {
+    const onPatch = vi.fn();
+    render(bot("Saved"), onPatch);
+    type(host.querySelector("textarea")!, "汉".repeat(8_001));
+    const discard = [...host.querySelectorAll("button")].find(button => button.textContent === "Discard changes")!;
+    flushSync(() => discard.click());
+    expect(host.querySelector("textarea")!.value).toBe("Saved");
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the entire overlong text in the creation draft", () => {
+    const onPatch = vi.fn();
+    flushSync(() => root.render(createElement(BotEditorContext.Provider, { value: { request: fx.request, draft: true } },
+      createElement(SoulField, { bot: bot("original"), onPatch }))));
+    type(host.querySelector("textarea")!, "汉".repeat(8_001));
+    expect(onPatch).toHaveBeenCalledWith({ soul: "汉".repeat(8_001) });
   });
 
   it("closes with Done or a click outside", () => {

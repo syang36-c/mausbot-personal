@@ -142,7 +142,7 @@ const { requestAiSwitch, resetAiSwitch } = await import("@/lib/ai-switch");
 const { LibraryTab } = await import("./bot-panel/LibraryTab");
 const { BotKeeps } = await import("./bot-panel/Keeps");
 const { ApprovalChip } = await import("./ComposerPlusMenu");
-const { callMode, setCallMode } = await import("@/lib/call-mode");
+const { setCallMode } = await import("@/lib/call-mode");
 const { CloudBackendPicker } = await import("./CloudBackendPicker");
 const { CloudPreference } = await import("./bot-settings/AccessSection");
 const { ComputerCard, WherePage } = await import("./bot-panel/ComputerTab");
@@ -390,7 +390,8 @@ describe("the bot panel in Simple mode", () => {
     (ofType(panel(bot), PageHeader)!.props.onBack as () => void)();
 
     (ofType(panel(bot), DetailsTab)!.props.onOpen as (page: string) => void)("folder");
-    expect(ofType(panel(bot), PageIntro)!.props.children).toBe("Where Scout keeps and edits files.");
+    expect(ofType(panel(bot), PageHeader)!.props).toMatchObject({ back: "Overview", title: "Working folder for new conversations" });
+    expect(ofType(panel(bot), PageIntro)).toBeUndefined();
   });
 
   it("puts New routine on the Routines page's header, opening the editor and closing it when the panel moves on", () => {
@@ -979,7 +980,7 @@ describe("the Bot settings page", () => {
       const rendered = settingsPage(makeBot({ checkWork: {}, approvalMode: "ask" }));
       const value = (row: string) => find(rendered, "data-panel-row", row).props.value;
       expect(value("model")).toBe("Claude Opus 5.5");
-      expect(value("voice")).toBe("Live");
+      expect(value("voice")).toBeUndefined();
       expect(value("access")).toBe("Ask for approval");
       expect(value("check-work")).toBe("On");
       expect(value("where")).toBe("Let it choose");
@@ -992,7 +993,7 @@ describe("the Bot settings page", () => {
 
   it("opens each row's controls in a pop-up named for it, that never repeats its title inside, and closes it", () => {
     fixture.storeState = { ...fixture.storeState, instances: [engine()] };
-    const bot = makeBot();
+    const bot = makeBot({ approvalMode: "ask" });
     const model = opened(bot, "model");
     expect(popupOf(model)!.title).toBe("Model");
     popupOf(model)!.onClose();
@@ -1006,15 +1007,15 @@ describe("the Bot settings page", () => {
       expect(onPopup, row).toHaveBeenLastCalledWith(popup);
     }
     const popups: Array<[SettingPopupId, string, string[]]> = [
-      ["instructions", "Instructions", ["Job"]],
+      ["instructions", "Instructions", ["Reply style", "Job"]],
       ["model", "Model", ["Reasoning", "Backup AIs"]],
-      ["voice", "Voice", ["Call mode", "Reply style"]],
+      ["voice", "Voice", []],
       ["memory", "What it remembers", []],
       ["skills", "Skills", []],
-      ["folder", "Working folder", []],
+      ["folder", "Working folder for new conversations", []],
       ["where", "Where Scout works", []],
       ["apps", "Apps it can use", ["Signed-in sites"]],
-      ["access", "Access", ["All conversations with Scout, including existing ones", "In this conversation"]],
+      ["access", "Access", ["All conversations with Scout, including existing ones"]],
       ["check-work", "Check before done", []],
       ["connect", "Connect", []],
     ];
@@ -1085,7 +1086,7 @@ describe("the Bot settings page", () => {
   });
 
   it("chooses the reply style from two pills, the hint in each one's tooltip", () => {
-    const style = segment(opened(makeBot(), "voice"), "data-reply-style");
+    const style = segment(opened(makeBot(), "soul", "data-panel-edit"), "data-reply-style");
     expect(style.options.map((option) => [option.value, option.label])).toEqual([["default", "Default"], ["conversational", "Conversational"]]);
     expect(style.value).toBe("default");
     style.onChange("conversational");
@@ -1144,6 +1145,24 @@ describe("the Bot settings page", () => {
     click(find(capture(() => AdvancedSettingsRow()), "data-panel-row", "advanced"));
     expect(fixture.setAdvanced).toHaveBeenCalledExactlyOnceWith(true);
     expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: "toggleSettings", open: true, section: "permissions" });
+  });
+
+  it("keeps instructions open on Done and close until an overlong edit is resolved", () => {
+    const bot = makeBot();
+    const editor = ofType(opened(bot, "soul", "data-panel-edit"), SoulField)!;
+    const field = draw(editor);
+    change(find(field, "id", "bot-soul-scout"), "汉".repeat(8_001));
+    const invalid = settingsPage(bot);
+    const done = find(invalid, "data-panel-done", "soul");
+    expect(done.props.disabled).toBe(true);
+    click(done);
+    popupOf(invalid)!.onClose();
+    expect(openPopup).toBe("instructions");
+    expect(patch).not.toHaveBeenCalled();
+    change(find(draw(ofType(invalid, SoulField)!), "id", "bot-soul-scout"), "shorter");
+    expect(patch).toHaveBeenCalledWith({ soul: "shorter" });
+    click(find(settingsPage(bot), "data-panel-done", "soul"));
+    expect(openPopup).toBeNull();
   });
 
   it("edits the instructions in a pop-up that Done or closing saves", () => {
@@ -1230,34 +1249,30 @@ describe("the Bot settings page", () => {
     expect(settingsPage(makeBot()).html).not.toContain("The bot is working");
   });
 
-  it("holds the conversation's approval level, the composer's choice, beside the bot's own, and values Access with both", () => {
+  it("names every conversation in the approval title and shows only a conversation exception", () => {
     expect(sectionTitles(opened(makeBot(), "access"))).toEqual(["All conversations with Scout, including existing ones"]);
     fixture.storeState = { ...fixture.storeState, instances: [engine({ displayName: "Claude" })] };
     const bot = makeBot({ tasks: [{ threadId: "thread-scout", title: "Plan", createdAt: 1, approvalMode: "full" }] });
     expect(find(settingsPage(bot), "data-panel-row", "access").props.value).toBe("Ask for approval · Full access");
-    fixture.derived.approvalMode = "full";
-    expect(find(settingsPage(bot), "data-panel-row", "access").props.value).toBe("Full access");
     const rendered = opened(bot, "access");
     expect(sectionTitles(rendered)).toEqual(["All conversations with Scout, including existing ones", "In this conversation"]);
     expect(has(rendered, "data-panel-row", "thread-approval")).toBe(true);
     const choice = ofType(rendered, ApprovalChip)!.props.choice as Parameters<typeof ApprovalChip>[0]["choice"];
+    fixture.derived.approvalMode = "full";
+    const same = settingsPage(bot);
+    expect(find(same, "data-panel-row", "access").props.value).toBe("Full access");
+    expect(has(same, "data-panel-row", "thread-approval")).toBe(false);
     expect(choice).toMatchObject({ approvalMode: "full", providerName: "Claude", driverKind: "claudeAgent" });
     choice.onSelect("ask");
     expect(fixture.dispatch).toHaveBeenLastCalledWith({ type: "updateTask", botId: "scout", threadId: "thread-scout", patch: { approvalMode: "ask" } });
   });
 
-  it("chooses the call mode, Take turns or Live", () => {
-    setCallMode("turns");
-    try {
-      const rendered = opened(makeBot(), "voice");
-      expect(find(rendered, "data-panel-row", "voice").props.value).toBe("Take turns");
-      const calls = segment(rendered, "data-call-mode");
-      expect(calls.options.map((option) => [option.value, option.label])).toEqual([["turns", "Take turns"], ["live", "Live"]]);
-      calls.onChange("live");
-      expect(callMode()).toBe("live");
-    } finally {
-      setCallMode("turns");
-    }
+  it("shows bot voices without the device call mode or reply style", () => {
+    fixture.storeState = { ...fixture.storeState, config: { live: { configured: true, voice: "marin" } } };
+    const { html } = opened(makeBot(), "voice");
+    expect(html).toContain("Voice for Scout");
+    expect(html).not.toContain("data-call-mode");
+    expect(html).not.toContain("data-reply-style");
   });
 
   it("values the Apps row with the apps switched on, or None yet", () => {
@@ -1698,6 +1713,14 @@ describe("the drill-in pages", () => {
     expect(ofType(settingsPage(makeBot()), PackageProvenance)?.props.bot).toMatchObject({ id: "scout" });
   });
 
+  it("shows the project still used by the current conversation after choosing private", () => {
+    const task = { threadId: "thread-scout", title: "Plan", createdAt: 1, cwd: "/project-a" };
+    const { html } = body("folder", makeBot({ tasks: [task] }));
+    expect(html).not.toContain("Nothing on this computer is touched");
+    expect(html).toContain("This task is pinned to /project-a");
+    expect(body("folder", makeBot({ tasks: [task], cwd: task.cwd })).html).not.toContain("pinned");
+  });
+
   it("keeps the bot's own private folder, or a folder chosen with the native picker, saved through the bot route", async () => {
     const pickFolder = vi.fn(() => Promise.resolve("/Users/omkar/Projects/site"));
     (window as unknown as { ogb: unknown }).ogb = { pickFolder };
@@ -1812,13 +1835,20 @@ describe("the bot settings dialog", () => {
     expect(ofType(dialog(makeBot()), BotPanel)!.props.linkedSection).toBeNull();
   });
 
+  it("edits the blurb inline without presenting it as instructions", async () => {
+    const { IdentitySection } = await import("./bot-settings/IdentitySection");
+    const rendered = capture(() => IdentitySection({ bot: makeBot(), patch, parts: ["blurb"], activeState: "idle", mascotMotion: null }));
+    expect(rendered.html).toContain("<textarea");
+    expect(rendered.html).not.toContain("View full");
+  });
+
   it("leaves Advanced mode on the full accordion", () => {
     fixture.advanced = true;
     const rendered = dialog(makeBot());
     expect(ofType(rendered, BotPanel)).toBeUndefined();
     expect(rendered.html).not.toContain('id="bot-panel"');
     expect(rendered.html).toContain("Search settings");
-    for (const label of ["Overview", "Identity", "Soul", "Skills", "Memory", "Routines", "Access", "Model", "Permissions", "Voice &amp; alerts", "History", "Usage"]) {
+    for (const label of ["Overview", "Identity", "Instructions", "Skills", "Memory", "Routines", "Access", "Model", "Permissions", "Voice &amp; alerts", "History", "Usage"]) {
       expect(rendered.html).toContain(`>${label}</span>`);
     }
     // The accordion keeps the Memory and Access sections, where the memory, upkeep, browser and record-steps switches live.

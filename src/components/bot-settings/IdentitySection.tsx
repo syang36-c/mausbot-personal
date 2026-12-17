@@ -1,13 +1,10 @@
-import { useState } from "react";
 import { DefaultBotHideRow } from "../DefaultBotControls";
-import { BookOpen } from "lucide-react";
 
 import { type Bot } from "@/state/store";
 import type { MausMotion, MausState } from "@/lib/mascot";
 import { cn } from "@/lib/cn";
 import { BOT_PROFILE_LIMITS } from "../../../shared/bot-profile";
 import { BotProfileAvatarCard } from "../BotProfileAvatarCard";
-import { BotInstructionsDialog } from "../BotInstructionsDialog";
 import { Field, inputCls } from "./field";
 import type { BotPatch } from "./useBotSettingsDerived";
 import { useBotEditor } from "./BotEditorContext";
@@ -34,7 +31,6 @@ export function IdentitySection({
   namePlaceholder?: string;
   parts?: readonly IdentityPart[];
 }) {
-  const [instructionsOpen, setInstructionsOpen] = useState(false);
   const { draft } = useBotEditor();
   const store = useStoreRef();
   const shows = (part: IdentityPart) => !parts || parts.includes(part);
@@ -77,21 +73,12 @@ export function IdentitySection({
         />
       </Field>}
       {shows("blurb") && <div className="block">
-        <div className="mb-1.5 flex items-center justify-between gap-3">
-          <label htmlFor={`bot-instructions-${bot.id}`} className="text-[13px] text-ink-secondary">
-            {t("botSettings.identity.blurb")}
-          </label>
-          <button
-            type="button"
-            onClick={() => setInstructionsOpen(true)}
-            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[12px] font-medium text-accent-text hover:bg-accent/10"
-          >
-            <BookOpen size={12} /> {t("botSettings.identity.viewFull")}
-          </button>
-        </div>
+        <label htmlFor={`bot-blurb-${bot.id}`} className="mb-1.5 block text-[13px] text-ink-secondary">
+          {t("botSettings.identity.blurb")}
+        </label>
         <ProposalStatus bot={bot} kind="chief" />
         <textarea
-          id={`bot-instructions-${bot.id}`}
+          id={`bot-blurb-${bot.id}`}
           className={cn(inputCls, "min-h-[72px] resize-y leading-relaxed")}
           maxLength={BOT_PROFILE_LIMITS.description}
           placeholder={t("botSettings.identity.blurbPlaceholder")}
@@ -110,7 +97,6 @@ export function IdentitySection({
       </div>}
 
       <DefaultBotHideRow bot={bot} />
-      {instructionsOpen && <BotInstructionsDialog bot={bot} inline={draft} onClose={() => setInstructionsOpen(false)} />}
     </div>
   );
 }

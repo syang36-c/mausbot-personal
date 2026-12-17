@@ -47,10 +47,10 @@ let root: Root;
 const trigger = () => host.querySelector<HTMLButtonElement>('[data-tour="model"]')!;
 const buttonNamed = (name: string) => Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
   .find((button) => button.getAttribute("aria-label") === name || button.textContent?.includes(name));
-/** Simple's menu shows one AI's models: its AI row opens the page of AIs, where Codex picks its own model, GPT-5.6. */
 const pickCodex = () => {
   act(() => document.querySelector<HTMLButtonElement>('[data-simple-go="ai"]')!.click());
   act(() => document.querySelector<HTMLButtonElement>('[data-simple-ai="codex"]')!.click());
+  act(() => document.querySelector<HTMLButtonElement>('[data-simple-provider="codex"] [data-menu-row]')!.click());
 };
 
 beforeEach(() => {

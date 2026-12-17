@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { KEY_CATALOG } from "@/components/keys/key-catalog";
-import { BOT_ROLES } from "@/lib/bot-roles";
 import { BUILT_IN_INSTANCE_DRIVERS } from "@/lib/built-in-instances";
 import { CURATED_CONNECTOR_SLUGS } from "../../shared/connector-curated";
 import { CREDENTIAL_TARGETS } from "../../shared/credential-request";
@@ -68,7 +67,6 @@ describe("engine slugs", () => {
 describe("app, role and key lists", () => {
   it("knows the curated Composio apps and the built-in roles", () => {
     expect(APP).toEqual([...CURATED_CONNECTOR_SLUGS]);
-    expect(BOT_TEMPLATE).toEqual(BOT_ROLES.map((role) => role.id));
     expect(BOT_TEMPLATE).toEqual(["assistant", "inbox", "research", "coder", "community", "ops"]);
   });
 

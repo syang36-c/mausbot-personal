@@ -328,10 +328,12 @@ describe("configuration boundaries", () => {
     expect(parseConfigPatch(input)).toEqual(expected);
   });
 
-  it("ignores a separate new bot effort in stored settings and patches", () => {
-    const input = { newBots: { effort: "high" } };
-    expect(parseStoredConfig(input)).not.toHaveProperty("newBots");
-    expect(parseConfigPatch(input)).not.toHaveProperty("newBots");
+  it("takes new bot effort only from the template model", () => {
+    const modelSelection = { instanceId: "codex", model: "chosen", effort: "high" };
+    const newBotDefaults = { profile: { modelSelection }, memory: {}, skills: [], routines: [] };
+    const input = { newBotDefaults, newBots: { effort: "low" } };
+    expect(parseStoredConfig(input)).toEqual({ newBotDefaults });
+    expect(parseConfigPatch(input)).toEqual({ newBotDefaults });
   });
 
   it("round-trips an opaque model variant without converting omission to none", () => {
