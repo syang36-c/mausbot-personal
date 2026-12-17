@@ -1,6 +1,6 @@
 // EventSource hides SSE comment keepalives, so liveness comes from the server's visible `ping` frame.
 import type { ExternalAgentUpdatedEvent } from "../../shared/external-agents";
-import { isDirectWebBrowser, websocketEvents } from "./websocket-events";
+import { isDirectWebBrowser, servedFromThisComputer, websocketEvents } from "./websocket-events";
 import type { ServerFrame } from "../../shared/wire";
 import { cloudAsleep, markCloudAsleep, onCloudPower, sleepingFrame } from "./cloud-power";
 import { relayEventSource, relayLink, type LiveEventSourceLike } from "./relay-server";
@@ -227,7 +227,7 @@ function browserPlatform(overrides: Partial<LiveEventsPlatform>): LiveEventsPlat
         : undefined),
     isVisible:
       overrides.isVisible ?? (() => !browserDocument || browserDocument.visibilityState === "visible"),
-    isOnline: overrides.isOnline ?? (() => globalThis.navigator?.onLine !== false),
+    isOnline: overrides.isOnline ?? (() => globalThis.navigator?.onLine !== false || servedFromThisComputer()),
     now: overrides.now ?? Date.now,
   };
 }

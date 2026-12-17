@@ -15,6 +15,7 @@ import { markCloudAsleep, resetCloudPowerForTests } from "@/lib/cloud-power";
 let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
+  vi.stubGlobal("location", { hostname: "mausbot.example" });
   vi.useFakeTimers();
   session.noteRefusedRequest.mockClear();
   container = document.createElement("div");
@@ -23,6 +24,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   resetCloudPowerForTests();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -42,6 +44,13 @@ it("says the device is offline at once", () => {
   act(() => { window.dispatchEvent(new Event("offline")); });
   expect(container.textContent).toContain(t("liveConnection.offline"));
   act(() => { window.dispatchEvent(new Event("online")); });
+  expect(container.textContent).toBe("");
+});
+
+it("says nothing about the device's network on a page served from this computer, whose server it still reaches", () => {
+  vi.stubGlobal("location", { hostname: "127.0.0.1" });
+  draw(true);
+  act(() => { window.dispatchEvent(new Event("offline")); });
   expect(container.textContent).toBe("");
 });
 

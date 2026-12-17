@@ -125,6 +125,26 @@ describe("the chat's status line", () => {
   });
 });
 
+describe("a page served from this computer", () => {
+  const open = (hostname: string) => {
+    vi.stubGlobal("navigator", { onLine: false });
+    vi.stubGlobal("location", { hostname });
+    const test = harness();
+    const stop = openLiveEvents({ onFrame: vi.fn(), onSnapshotRequired: async () => true }, { ...test.platform, isOnline: undefined });
+    stop();
+    return test.sources.length;
+  };
+
+  it("opens its live stream while the device reports no network, since its server is on the same machine", () => {
+    expect(open("127.0.0.1")).toBe(1);
+    expect(open("localhost")).toBe(1);
+  });
+
+  it("waits for the network on a page served from another machine", () => {
+    expect(open("mausbot.example")).toBe(0);
+  });
+});
+
 describe("live events supervisor", () => {
   it("retries immediately with its saved cursor, cancels backoff, and removes the retry listener on stop", () => {
     const test = harness();
