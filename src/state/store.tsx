@@ -535,6 +535,8 @@ export interface AppState {
   notificationsOpen: boolean;
   notificationsPinned: boolean;
   notifications: NotificationLogEntry[];
+  /** The server's notification list has arrived at least once; until then an empty `notifications` says nothing. */
+  notificationsLoaded: boolean;
   appSettingsOpen: boolean;
   appSettingsSection: AppSettingsSection;
   appSettingsCloudLink: number;
@@ -880,7 +882,9 @@ function reduceApp(state: AppState, action: Action): AppState {
       }
     }
   }
-  if (isNotificationFeedAction(action)) return { ...state, notifications: reduceNotificationFeed(state.notifications, action) };
+  if (isNotificationFeedAction(action)) {
+    return { ...state, notifications: reduceNotificationFeed(state.notifications, action), ...(action.type === "notificationsHydrated" ? { notificationsLoaded: true } : {}) };
+  }
   switch (action.type) {
     case "hydrate": {
       const placed = keptPlaceBots(state.bots), selectedId = hydratedSelectedId(state.selectedId, [...action.bots, ...placed], action.groups, action.resumeId); // a bot open in place is My Cloud's
@@ -1832,6 +1836,7 @@ export const initialState: AppState = {
   notificationsOpen: false,
   notificationsPinned: false,
   notifications: [],
+  notificationsLoaded: false,
   appSettingsOpen: false,
   appSettingsSection: "overview",
   appSettingsCloudLink: 0,

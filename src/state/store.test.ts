@@ -3417,6 +3417,12 @@ describe("notifications feed", () => {
     id, at, kind: "done" as const, botId: "b1", botName: "Scout", threadId: "t1", title: `${id} finished`, body: "", read: false,
   });
 
+  it("knows it has the server's list only once the first one arrives, empty or not", () => {
+    expect(initialState.notificationsLoaded).toBe(false);
+    expect(reducer(initialState, { type: "notificationReceived", entry: entry("n1", 1) }).notificationsLoaded).toBe(false);
+    expect(reducer(initialState, { type: "notificationsHydrated", notifications: [] }).notificationsLoaded).toBe(true);
+  });
+
   it("hydrates, then grows on each push without duplicating a replayed id", () => {
     let state = reducer(initialState, { type: "notificationsHydrated", notifications: [entry("n1", 1)] });
     expect(state.notifications.map((n) => n.id)).toEqual(["n1"]);

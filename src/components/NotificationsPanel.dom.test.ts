@@ -15,7 +15,7 @@ describe("the notifications panel's bulk actions", () => {
   let root: Root, host: HTMLElement, posts: string[];
   const dispatch = vi.fn();
   const render = (open: boolean) => act(async () => root.render(createElement(StoreContext.Provider, {
-    value: { state: { ...initialState, notificationsOpen: open, notifications: [entry("a", "ada", "Ada", 1), entry("b", "bo", "Bo", 2)] } as AppState, dispatch } as never,
+    value: { state: { ...initialState, notificationsOpen: open, notificationsLoaded: true, notifications: [entry("a", "ada", "Ada", 1), entry("b", "bo", "Bo", 2)] } as AppState, dispatch } as never,
   }, createElement(NotificationsPanel))));
   const button = (label: string) => [...document.querySelectorAll("button")].find((candidate) => candidate.getAttribute("aria-label") === label || candidate.textContent === label);
 
@@ -46,6 +46,20 @@ describe("the notifications panel's bulk actions", () => {
     });
     expect(button("Mark all read")).toBeUndefined();
     expect(button("Clear all")).toBeUndefined();
+  });
+
+  it("says it is still getting notifications before the first list arrives, and offers no bulk action on nothing", async () => {
+    const draw = (loaded: boolean) => act(async () => root.render(createElement(StoreContext.Provider, {
+      value: { state: { ...initialState, notificationsOpen: true, notificationsLoaded: loaded, notifications: [] } as AppState, dispatch } as never,
+    }, createElement(NotificationsPanel))));
+    await draw(false);
+    expect(host.textContent).toContain("Getting notifications…");
+    expect(host.textContent).not.toContain("Nothing yet.");
+    expect(button("Mark all read")).toBeUndefined();
+    expect(button("Clear all")).toBeUndefined();
+    await draw(true);
+    expect(host.textContent).toContain("Nothing yet.");
+    expect(button("Mark all read")).toBeUndefined();
   });
 
   it("keeps Undo for its full time after the panel closes, and clears on the server only then", async () => {

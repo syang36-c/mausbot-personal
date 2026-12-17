@@ -128,6 +128,7 @@ export async function postNotificationRead(path: string, dispatch: (action: Acti
 export function NotificationsPanel() {
   const state = useStoreSelector((s) => ({
     open: s.notificationsOpen,
+    loaded: s.notificationsLoaded,
     notifications: s.notifications,
     notificationsPinned: s.notificationsPinned,
     bots: s.bots,
@@ -213,7 +214,7 @@ export function NotificationsPanel() {
           {t("notifications.title")}
           {unreadCount > 0 && <span className="ml-1.5 text-[12px] font-normal text-accent">· {t("notifications.unread", { count: unreadCount })}</span>}
         </span>
-        {activeFilter === ALL_BOTS && <>
+        {activeFilter === ALL_BOTS && state.notifications.length > 0 && <>
           <button type="button" onClick={markAllRead} className="shrink-0 whitespace-nowrap text-[12px] text-accent hover:underline">
             {t("notifications.markAllRead")}
           </button>
@@ -264,7 +265,7 @@ export function NotificationsPanel() {
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {visible.length === 0 && (
-          <div className="px-3.5 py-6 text-[13px] text-ink-secondary">{state.notifications.length === 0 ? t("notifications.empty") : t("notifications.emptyForBot")}</div>
+          <div className="px-3.5 py-6 text-[13px] text-ink-secondary">{!state.loaded && state.notifications.length === 0 ? t("notifications.loading") : state.notifications.length === 0 ? t("notifications.empty") : t("notifications.emptyForBot")}</div>
         )}
         {visible.map((entry) => (
           <NotificationRow key={entry.id} entry={entry} title={entry.title} now={now} bot={notificationBotForAvatar(entry, state.bots)} threadName={notificationThreadName(entry, state)} onOpen={() => openRow(entry)} />
