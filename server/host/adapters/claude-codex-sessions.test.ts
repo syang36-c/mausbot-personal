@@ -8,7 +8,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...fs,
-    readdir: (path: string) => { reads.dirs.push(path); return fs.readdir(path); },
+    readdir: ((path: string, ...rest: unknown[]) => { reads.dirs.push(String(path)); return (fs.readdir as unknown as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof fs.readdir,
     readFile: ((path: string, ...rest: unknown[]) => { reads.files.push(String(path)); return (fs.readFile as unknown as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof fs.readFile,
     open: ((path: string, ...rest: unknown[]) => { reads.opened.push(String(path)); return (fs.open as unknown as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof fs.open,
   };
