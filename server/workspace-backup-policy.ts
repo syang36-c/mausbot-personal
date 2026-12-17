@@ -14,6 +14,7 @@ export function portableWorkspaceConfig(value: unknown): Record<string, unknown>
   const config = parseStoredConfig(value as Parameters<typeof parseStoredConfig>[0]);
   return {
     ...Object.fromEntries(PORTABLE_CONFIG_KEYS.filter((key) => config[key] !== undefined).map((key) => [key, config[key]])),
+    ...(config.kb && { kb: { stewardBotId: config.kb.stewardBotId, deepSearch: config.kb.deepSearch } }),
     ...(config.threadTitles?.followUp === undefined ? {} : { threadTitles: { followUp: config.threadTitles.followUp } }),
   };
 }

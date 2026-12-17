@@ -65,11 +65,17 @@ function configureBackup(dir: string, git: KbGit) {
   git(["config", "commit.gpgsign", "false"], dir);
 }
 
+export function managedKb(dir: string): boolean {
+  const stat = (path: string) => lstatSync(join(dir, path), { throwIfNoEntry: false });
+  return Boolean(stat(".git")?.isDirectory() && stat(".githooks")?.isDirectory() && stat(HOOK)?.isFile()
+    && stat("wiki")?.isDirectory() && stat("index.md")?.isFile());
+}
+
 export function restoreKbBackup(dir: string) {
+  if (!managedKb(dir)) return;
   const hook = join(dir, HOOK);
-  if (!lstatSync(join(dir, ".git")).isDirectory() || !lstatSync(join(dir, ".githooks"), { throwIfNoEntry: false })?.isDirectory()
-    || !lstatSync(hook, { throwIfNoEntry: false })?.isFile() || !existsSync(join(dir, "wiki")) || !existsSync(join(dir, "index.md"))) return;
-  if (!readFileSync(hook).equals(readFileSync(new URL("./kb-template/post-commit", import.meta.url)))) return;
+  const template = readFileSync(new URL("./kb-template/post-commit", import.meta.url));
+  if (lstatSync(hook).size !== template.length || !readFileSync(hook).equals(template)) return;
   if (!defaultGit(["config", "--local", "--name-only", "--list"], dir).split("\n").includes("core.hookspath")) {
     configureBackup(dir, defaultGit);
   }
