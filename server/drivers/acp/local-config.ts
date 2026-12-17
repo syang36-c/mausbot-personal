@@ -19,7 +19,7 @@ export const spawnAcp: typeof spawnCli = (cli, args, opts, owner) => {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path, config.text, { mode: 0o600, flag: "wx" });
     const box = typeof opts.box === "object" ? { ...opts.box, rw: [...opts.box.rw ?? [], home] } : opts.box;
-    const child = spawnCli(cli, args, { ...opts, box, env: { ...opts.env, [config.home]: home } }, owner);
+    const child = spawnCli(cli, args, { ...opts, box, privateHome: { name: config.home, path: home } }, owner);
     child.once("close", () => void rm(home, { recursive: true, force: true, maxRetries: 4 }).catch(() => {}));
     return child;
   } catch (error) {

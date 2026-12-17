@@ -341,7 +341,7 @@ export interface BoxSpawnOptions {
    * spawn (oom-score.ts), with no box and no engine tracking. */
   botWork?: boolean;
 }
-export type CliSpawnOptions = SpawnOptions & BoxSpawnOptions;
+export type CliSpawnOptions = SpawnOptions & BoxSpawnOptions & { privateHome?: { name: string; path: string } };
 
 /** The box for this spawn, or null when it runs as is. A spawn in an engine home has that home in place of HOME. */
 export function boxedSpawn(resolved: ResolvedSpawn, opts: CliSpawnOptions, owner: CliOwner, homed: HomedSpawn | null = null): WrappedSpawn | null {
@@ -407,16 +407,17 @@ export function outsideBoxOptions<T extends { env?: NodeJS.ProcessEnv; cwd?: str
 export function spawnCli(
   cli: string,
   args: string[],
-  opts: CliSpawnOptions,
+  { privateHome, ...opts }: CliSpawnOptions,
   owner: CliOwner = "openmausbot",
 ): ChildProcessByStdio<Writable, Readable, Readable> {
-  const resolved = wslSpawn(resolveCli(cli, args), cli, opts.env);
-  assertSafeCliArgv(resolved);
   const homed = owner === "bot" || opts.engineHome ? engineHomes.forSpawn(opts.env ?? process.env) : null;
-  const env = homed?.env ?? opts.env;
+  const base = homed?.env ?? opts.env;
+  const env = privateHome ? { ...base, [privateHome.name]: privateHome.path } : base;
+  const resolved = wslSpawn(resolveCli(cli, args), cli, env);
+  assertSafeCliArgv(resolved);
   const options: CliSpawnOptions = resolved.env
     ? { ...opts, env: { ...(env ?? process.env), ...resolved.env } }
-    : homed ? { ...opts, env } : opts;
+    : homed || privateHome ? { ...opts, env } : opts;
   const boxed = boxedSpawn(resolved, options, owner, homed);
   const { box: _box, engineHome: _engineHome, botWork, ...spawnOpts } = boxed ? options : outsideBoxOptions(resolved.command, options);
   // An unboxed bot's git gets this server's GitHub sign-in after the person's own credentials (git-credential.ts).
