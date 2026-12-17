@@ -28,7 +28,7 @@ import {
   forgetFailedComposerSend,
   markDraftEdited,
   recoverFailedComposerSend,
-  rememberFailedComposerSend,
+  rememberFailedComposerSend, forgetUnsentInBox,
   restoredSendId,
   restoredSendIdFor,
   restoredRequestText,
@@ -203,8 +203,8 @@ export function Composer({
   );
   const restoreDraft = useCallback(
     /** `keepBeside`: the send's pointed parts no longer fit back into the message box, so it waits beside it. */
-    (sent: ComposerDraftSnapshot, keepBeside = false) => {
-      const outcome = recoverFailedComposerSend(sent, keepBeside);
+    (sent: ComposerDraftSnapshot, keepBeside = false, reason?: string) => {
+      const outcome = recoverFailedComposerSend(sent, keepBeside, reason);
       if (outcome === "restored") {
         restoreMentionPicks(sent.draftId, sent.mentions); if (sent.reply) onRestoreReply?.(sent.reply, sent.threadId);
       }
@@ -447,8 +447,8 @@ export function Composer({
   const editQueued = (queueId: string, text: string) => {
     const onCancelled = () => {
       const sendId = randomUuid();
-      const send = { text, threadId, sendId, followUp: "queue" as const, onError: () => rememberFailedComposerSend(draftId, {
-        sendId, text: replySnippet(text), requestText: text, threadId, followUp: "queue",
+      const send = { text, threadId, sendId, followUp: "queue" as const, onError: (reason?: string) => rememberFailedComposerSend(draftId, {
+        sendId, text: replySnippet(text), requestText: text, threadId, followUp: "queue", ...(reason ? { reason } : {}),
       }) };
       if (group) (onSendGroup ?? dispatch)({ type: "sendGroup", groupId: group.id, ...send });
       else if (bot) dispatch({ type: "send", botId: bot.id, ...send, ...appsField(text, appChoices, bots) });
@@ -522,9 +522,9 @@ export function Composer({
       text: failed.requestText,
       replyToId: failed.replyToId,
       threadId: failed.threadId, mentions: failed.mentions,
-      onError: () => {
+      onError: (reason?: string) => {
         const { id: _id, ...again } = failed;
-        rememberFailedComposerSend(draftId, again);
+        rememberFailedComposerSend(draftId, { ...again, ...(reason ? { reason } : {}) });
       },
     };
     if (group) {
@@ -559,6 +559,7 @@ export function Composer({
     if (!composed && !commentsQueued) return; if (!emailAsked && devsEmail.asks(freshPrompt || effectiveText, [...bots.map((one) => one.name), ...(store.state().sections ?? [])], () => send(followUp, fromCiteCard, true))) return;
     stopDictation();
     const body = restoredRequestText(draftId) ?? composed;
+    forgetUnsentInBox(draftId);
     const dataContext = dataContextFor(body, store.state().computerOpen ? store.state().dataView : null, !group && bot ? { botId: bot.id, threadId: sentThread } : undefined);
     const sentDraft: ComposerDraftSnapshot = {
       draftId: sentDraftId,
@@ -583,7 +584,7 @@ export function Composer({
         threadId,
         mode: effectiveChannelMode, mentions: sentDraft.mentions,
         ...(points ? { pointed: points.pointed } : {}), ...(followUp ? { followUp } : {}),
-        onError: () => { points?.restore(); restoreDraft(sentDraft); },
+        onError: (reason) => { points?.restore(); restoreDraft(sentDraft, false, reason); },
       });
       roomMessageSent(effectiveChannelMode, busy);
     } else if (bot) {
@@ -597,7 +598,7 @@ export function Composer({
       dispatch({
         type: "send", botId: bot.id, text: body, sendId: sending.sendId, replyToId: sentThread === threadId ? replyTo?.id : undefined, threadId: sentThread, dataContext, mode: effectiveChannelMode, mentions: sentDraft.mentions,
         ...(pointed ? { pointed } : {}), ...(page ? { openPage: page } : {}), ...(followUp ? { followUp } : {}), ...appsField(body, appChoices, bots),
-        onError: () => { if (restoreDraft(sending, points ? !points.fits() : false) === "restored") points?.restore(); },
+        onError: (reason) => { if (restoreDraft(sending, points ? !points.fits() : false, reason) === "restored") points?.restore(); },
       });
       directMessageSent(state.instances, bot.modelSelection?.instanceId, busy && followUp !== "steer");
     }

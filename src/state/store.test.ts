@@ -3230,6 +3230,21 @@ describe("restoring the open conversation", () => {
       expect(seen.notice).toEqual({ kind: "steer-images", botName: null, threadId: "bot-1-thread" });
     });
 
+    it("a send its composer takes back hands the composer the reason and raises no chat-wide error", async () => {
+      const { stream } = await boot();
+      stream.send(hello());
+      await settle();
+      vi.stubGlobal("fetch", (path: string) => Promise.resolve(path.replace(/\?since=[^&]*$/, "").match(/^\/api\/(?:bots\/bot-1|groups\/room-1)\/messages/)
+        ? new Response(JSON.stringify({ error: "the server could not take it" }), { status: 500 })
+        : new Response("{}")));
+      const reasons: Array<string | undefined> = [];
+      flushSync(() => dispatch({ type: "send", botId: "bot-1", text: "hello", threadId: "bot-1-thread", sendId: "send-lost", onError: (reason) => reasons.push(reason) }));
+      flushSync(() => dispatch({ type: "sendGroup", groupId: "room-1", text: "hello room", sendId: "send-lost-room", onError: (reason) => reasons.push(reason) }));
+      await settle();
+      expect(reasons).toEqual(["the server could not take it", "the server could not take it"]);
+      expect(seen.error).toBeFalsy();
+    });
+
     it("an earlier notice timer does not clear a newer pictures notice", async () => {
       const { stream } = await boot();
       stream.send(hello());

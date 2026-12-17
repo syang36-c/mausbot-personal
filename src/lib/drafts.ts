@@ -37,9 +37,13 @@ export interface FailedComposerSend {
   pointed?: Array<PointedItem | BrowserPick | ScreenPick | DemonstrationPick>;
   /** The ids of the file comments in `pointed`, in their file's list. */
   commentIds?: string[];
+  /** Why it did not send. */
+  reason?: string;
+  /** Its text went back into the message box, where Send sends it again: the row only says why. */
+  inBox?: true;
 }
 type FailedComposerSendInput = Omit<FailedComposerSend, "id">;
-export interface ComposerSendSnapshot extends FailedComposerSendInput {
+export interface ComposerSendSnapshot extends Omit<FailedComposerSendInput, "reason" | "inBox"> {
   draftId: string;
   revision: number;
   attachments: Attachment[];
@@ -270,6 +274,7 @@ export function draftRevision(draftId: string): number {
 }
 
 export function markDraftEdited(draftId: string): void {
+  forgetUnsentInBox(draftId);
   restoredSends.delete(draftId);
   setStoredSendId(getStore(), draftId, undefined);
   draftRevisions.set(draftId, draftRevision(draftId) + 1);
@@ -579,10 +584,11 @@ function landedSend(sent: ComposerSendSnapshot): ComposerSendSnapshot {
 
 /** A failed send goes back into its untouched draft, or beside an edited one with a Retry. `keepBeside` sends it beside
  * the draft anyway, for a send whose pointed parts no longer fit back into the message box. */
-export function recoverFailedComposerSend(sent: ComposerSendSnapshot, keepBeside = false): "restored" | "outbox" {
+export function recoverFailedComposerSend(sent: ComposerSendSnapshot, keepBeside = false, reason?: string): "restored" | "outbox" {
   sent = landedSend(sent);
+  const why = reason ? { reason } : {};
   if (keepBeside || draftRevision(sent.draftId) !== sent.revision) {
-    rememberFailedComposerSend(sent.draftId, {
+    rememberFailedComposerSend(sent.draftId, { ...why,
       sendId: sent.sendId,
       text: sent.text,
       requestText: sent.requestText,
@@ -606,7 +612,12 @@ export function recoverFailedComposerSend(sent: ComposerSendSnapshot, keepBeside
   const retry = { sendId: sent.sendId, requestText: sent.requestText, ...(sent.commentIds?.length ? { commentIds: sent.commentIds } : {}) };
   restoredSends.set(sent.draftId, retry);
   setStoredSendId(getStore(), sent.draftId, retry);
+  if (reason) rememberFailedComposerSend(sent.draftId, { sendId: sent.sendId, text: sent.text, requestText: sent.requestText, threadId: sent.threadId, ...why, inBox: true });
   return "restored";
+}
+
+export function forgetUnsentInBox(id: string): void {
+  for (const failed of failedComposerSends(id)) if (failed.inBox) forgetFailedComposerSend(id, failed.id);
 }
 
 export function forgetFailedComposerSend(id: string, failedId: string): void {
