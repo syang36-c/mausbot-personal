@@ -72,7 +72,6 @@ export const SERVICE_ALLOW: ReadonlyArray<{ methods: readonly string[]; path: Re
   { methods: ["DELETE"], path: /^\/api\/bots\/[\w-]+\/queue\/[\w-]+$/ },
   { methods: ["POST"], path: /^\/api\/threads\/[\w-]+\/respond$/ }, // decline only: see the handler
   { methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], path: /^\/api\/internal\// }, // capability bearer checked in the handler
-  { methods: ["GET", "POST"], path: /^\/api\/agent-mesh\// }, // mesh bearer token checked in the handler
   { methods: ["POST"], path: /^\/api\/testing\/internal-capability$/ }, // exists only with its private key
 ];
 
@@ -815,7 +814,6 @@ function mutatingPublicRoute(method: string, path: string): boolean {
   if (["GET", "HEAD", "OPTIONS"].includes(upper)) return false;
   // Internal routes carry their own per-boot authorization; pairing-code exchange is public (the one-time code is its authorization).
   return !path.startsWith("/api/internal/") &&
-    !path.startsWith("/api/agent-mesh/") &&
     path !== "/api/testing/internal-capability" &&
     path !== "/api/auth/pair" &&
     path !== "/api/pair";

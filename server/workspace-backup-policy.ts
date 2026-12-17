@@ -85,8 +85,6 @@ export function excludedWorkspaceAuthPath(path: string): boolean {
   if (/^(?:logins\.json\.enc|member-secrets\.json\.enc|logins-key|webhook-key|stable-bearers\.key|grok-connector-key)(?:$|\.\d+\.[0-9a-f-]+\.tmp$)/.test(path)) return true;
   // A mailbox's sealed store and the key beside it: together they would restore its passwords in the clear.
   if (legacyMailboxCredentialPath(path)) return true;
-  // The local agent mesh's bearer (host/agent-mesh.ts): a restore makes a fresh one.
-  if (/^agent-mesh\.token(?:$|\.\d+\.tmp$)/.test(path)) return true;
   // The owner's keys file (keys-file.ts): its keys stay on the computer they were written on.
   if (path === ".env") return true;
   // The iCloud Calendar sign-in's sealed store and the key beside it, for the same reason: its app-specific password.
