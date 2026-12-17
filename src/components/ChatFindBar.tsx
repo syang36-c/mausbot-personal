@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 
 import { landOnSearchHit } from "@/lib/focus-message";
@@ -6,10 +6,14 @@ import { t } from "@/lib/i18n";
 import { imeComposing } from "@/lib/send-key";
 import type { SearchHit } from "@/lib/search-hit";
 import { useShowThreads } from "@/lib/thread-preferences";
-import { api } from "@/state/store";
+import { api, type Message } from "@/state/store";
+import { quietRow } from "./chat-bubble";
+import { roomActivityVisible } from "@/lib/room-activity";
 import { useStoreRef } from "@/state/store-ref";
 
-export function ChatFindBar({ threadId, onClose, inForkPanel = false }: { threadId: string; onClose: () => void; inForkPanel?: boolean }) {
+export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, showToolCalls, hasMore }: {
+  threadId: string; onClose: () => void; inForkPanel?: boolean; messages: Message[]; showToolCalls: boolean; hasMore?: boolean;
+}) {
   const storeRef = useStoreRef();
   const dispatch = storeRef.dispatch;
   const showThreads = useShowThreads();
@@ -25,6 +29,16 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false }: { thread
     inputRef.current?.select();
   }, []);
 
+  const visibleHits = useEffectEvent((results: SearchHit[]) => {
+    const rows = new Map(messages.map((m) => [m.id, m]));
+    return results.filter((hit) => {
+      if (!hit.onActivePath || hit.threadId !== threadId) return false;
+      const row = rows.get(hit.messageId);
+      if (!row) return hasMore && hit.at <= messages[0]?.at && (hit.kind !== "activity" || showToolCalls);
+      return hit.groupId && row.kind === "activity" ? roomActivityVisible(row, showToolCalls) : !quietRow(row, showToolCalls);
+    });
+  });
+
   useEffect(() => {
     const trimmed = query.trim();
     const request = ++requestRef.current;
@@ -39,7 +53,7 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false }: { thread
       void api(`/api/search?q=${encodeURIComponent(trimmed)}&limit=100&threadId=${encodeURIComponent(threadId)}`)
         .then((body) => {
           if (request !== requestRef.current) return;
-          setHits(Array.isArray(body?.hits) ? body.hits : []);
+          setHits(Array.isArray(body?.hits) ? visibleHits(body.hits) : []);
           setIndex(0);
         })
         .catch((error) => {
@@ -63,13 +77,6 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false }: { thread
     const landing = inForkPanel
       ? (async () => {
         if (panel?.threadId !== hit.threadId) throw new Error(t("chat.find.unavailable"));
-        if (panel.kind === "bot" && !hit.onActivePath) {
-          const branch = await api(`/api/bots/${panel.ownerId}/active-branch`, {
-            method: "POST",
-            body: JSON.stringify({ messageId: hit.messageId, threadId: hit.threadId }),
-          });
-          if (branch?.activeLeafId) dispatch({ type: "forkPanelActive", threadId: hit.threadId, activeLeafId: branch.activeLeafId });
-        }
         dispatch({ type: "focusMessage", threadId: hit.threadId, messageId: hit.messageId,
           matchText: hit.snippet.slice(hit.matchStart, hit.matchStart + hit.matchLength) });
       })()

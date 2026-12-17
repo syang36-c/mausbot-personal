@@ -29,7 +29,7 @@ it("focuses a fork search hit without selecting or switching the main conversati
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(createElement(ChatFindBar, { threadId: "fork", inForkPanel: true, onClose: () => {} })));
+  await act(async () => root.render(createElement(ChatFindBar, { threadId: "fork", inForkPanel: true, messages: [{ id: "copied", role: "bot", kind: "text", at: 1 }], showToolCalls: false, onClose: () => {} })));
   const input = host.querySelector("input")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Matching");
@@ -42,4 +42,32 @@ it("focuses a fork search hit without selecting or switching the main conversati
   expect(fixture.dispatch).toHaveBeenCalledWith({ type: "focusMessage", threadId: "fork", messageId: "copied", matchText: "Matching" });
   await act(async () => root.unmount());
   host.remove();
+});
+
+it.each([
+  { name: "old versions", hidden: { messageId: "old", onActivePath: false, kind: "text" }, inForkPanel: true },
+  { name: "hidden tool calls", hidden: { messageId: "tool", onActivePath: true, kind: "activity" }, inForkPanel: false },
+])("ignores $name and locates the visible status without changing branches", async ({ hidden, inForkPanel }) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const hit = { botId: "bot", threadId: "fork", kind: "activity", onActivePath: true, snippet: "Matching", matchStart: 0, matchLength: 8 };
+  fixture.api.mockResolvedValue({ hits: [{ ...hit, ...hidden }, { ...hit, messageId: "status" }] });
+  fixture.navigate.mockResolvedValue(undefined);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(ChatFindBar, { threadId: "fork", inForkPanel, onClose: () => {}, showToolCalls: false, messages: [
+      { id: "tool", role: "bot", at: 1, kind: "activity", tool: { name: "Matching", ok: true } },
+      { id: "status", role: "bot", at: 2, kind: "activity", tool: { name: "notice: Matching" } },
+    ] })));
+    const input = host.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Matching");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => vi.waitFor(() => expect(fixture.api).toHaveBeenCalled()));
+    expect(host.textContent).toContain("1 of 1");
+    expect(fixture.api).toHaveBeenCalledTimes(1);
+    if (inForkPanel) expect(fixture.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "focusMessage", messageId: "status" }));
+    else expect(fixture.navigate.mock.calls[0][0].messageId).toBe("status");
+  } finally { await act(async () => root.unmount()); }
 });
