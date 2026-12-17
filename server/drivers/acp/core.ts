@@ -542,7 +542,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         hostKey: string | null): AcpHost => {
         const running = sharedHost(hostKey, threadId, cwd);
         if (running) return running;
-        const child = spawnAcp(launch.command, argv, { cwd, env, stdio: ["pipe", "pipe", "pipe"], box: { allowEnv: spawnAllowEnv(input.environment, env, support.credentialEnv), botThreads: hostKey !== null, ro: launch.ro, rw: launch.rw, engine: DRIVER_KIND } }, "bot");
+        const child = spawnAcp(launch.command, argv, { cwd, env, stdio: ["pipe", "pipe", "pipe"], box: { allowEnv: spawnAllowEnv(input.environment, env, support.credentialEnv), botThreads: hostKey !== null, ro: launch.ro, rw: launch.rw, engine: DRIVER_KIND } }, "bot", { instanceId, threadId });
         const host = new AcpHost(child, hostKey, { source: SOURCE, logMessage: nativeLogMessage, unrouted: refuse, promptCompletion: support.promptCompletion });
         hosts.add(host); signIn.watch(host); if (support.stderrFailure) watchStderrFailure(host, support.stderrFailure);
         child.once("close", () => hosts.delete(host));

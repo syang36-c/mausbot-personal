@@ -22,6 +22,30 @@ afterEach(() => {
 });
 
 describe("private local model configuration", () => {
+  it("resumes local sessions only for the same account and conversation after the CLI exits", async () => {
+    const env = { ...process.env, KIMI_CODE_HOME: temp("kimi-account-") };
+    localConfigs.set(env, { home: "KIMI_CODE_HOME", file: "config.toml", text: "test-key" });
+    const launch = async (instanceId: string, threadId: string) => {
+      const script = `const fs = require("node:fs"), home = process.env.KIMI_CODE_HOME;
+        fs.mkdirSync(home + "/sessions", { recursive: true });
+        const file = home + "/sessions/first";
+        console.log(home);
+        console.log(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "new");
+        fs.writeFileSync(file, "resumed")`;
+      const child = spawnAcp(process.execPath, ["-e", script], { env, box: false }, "bot", { instanceId, threadId });
+      let output = "";
+      child.stdout.on("data", (chunk) => { output += chunk; });
+      expect((await once(child, "close"))[0]).toBe(0);
+      const [home, status] = output.trim().split(/\r?\n/);
+      await vi.waitFor(() => expect(existsSync(join(home!, "config.toml"))).toBe(false));
+      return status;
+    };
+    expect(await launch("a", "one")).toBe("new");
+    expect(await launch("a", "one")).toBe("resumed");
+    expect(await launch("b", "one")).toBe("new");
+    expect(await launch("a", "two")).toBe("new");
+  });
+
   it.each([["KIMI_CODE_HOME", "config.toml"], ["HERMES_HOME", "config.yaml"], ["GROK_HOME", "config.toml"], ["FACTORY_HOME_OVERRIDE", ".factory/settings.json"]] as const)(
     "keeps the team spawn's %s token out of permanent sign-ins", async (key, file) => {
       const root = temp("omb-team-config-");
@@ -31,7 +55,7 @@ describe("private local model configuration", () => {
       localConfigs.set(env, { home: key, file, text: "test-token" });
       const script = `const home = process.env.${key}; console.log(home);
         console.log(require('node:fs').readFileSync(require('node:path').join(home, '${file}'), 'utf8'))`;
-      const child = engineHomes.within("thread", () => spawnAcp(process.execPath, ["-e", script], { env, box: false }, "bot"));
+      const child = engineHomes.within("thread", () => spawnAcp(process.execPath, ["-e", script], { env, box: false }, "bot", { instanceId: "test", threadId: "thread" }));
       let output = "";
       child.stdout.on("data", (chunk) => { output += chunk; });
       expect((await once(child, "close"))[0]).toBe(0);
