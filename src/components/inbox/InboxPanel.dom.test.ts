@@ -160,6 +160,15 @@ describe("the inbox panel", () => {
     expect(document.body.textContent).not.toContain("Open one to answer it");
   });
 
+  it("shows the translated compact empty inbox in German", async () => {
+    setLocale("de");
+    setAdvancedMode(true);
+    shown(inboxView([]));
+    openInbox();
+    await mount(createElement(InboxPanel));
+    expect(document.querySelector('[data-inbox-empty="compact"]')?.textContent).toBe("Noch nichts für dich.");
+  });
+
   it("says the phone inbox is empty once and lets a question be answered here", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
     setLocale("zh-CN");

@@ -519,9 +519,14 @@ export function UniversalFilePreviewHost() {
             onClick={async () => {
               const target = stripFileReferenceAnchor(snap.menu!.rawRef);
               closeFileReferenceMenu();
-              const path = resolveWorkspaceFileReference(target, snap.menu!.ctx).then((res) => res?.found ? res.hostPath || res.absolutePath : target);
+              const path = resolveWorkspaceFileReference(target, snap.menu!.ctx).then((res) => {
+                if (!res?.found) return "";
+                return [res.hostPath, res.absolutePath].find((p) => p && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(p)) ?? "";
+              });
               const result = await copyText(path);
-              flashPreviewToast(t(result === "copied" ? "attach.pathCopied" : "common.copyFailed"));
+              flashPreviewToast(result === "empty"
+                ? t("attach.pathUnresolved", { path: target })
+                : t(result === "copied" ? "attach.pathCopied" : "common.copyFailed"));
             }}
             className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised"
           >

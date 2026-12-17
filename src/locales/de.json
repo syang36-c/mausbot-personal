@@ -1015,6 +1015,7 @@
   "sidebar.people.yourInbox": "Dein Posteingang: alles, was an dich geht",
   "sidebar.people.yourInboxWaiting": "Dein Posteingang: wartet auf dich, {count}",
   "inbox.panel.title": "Posteingang",
+  "inbox.emptyCompact": "Noch nichts für dich.",
   "inbox.waitsOnYou": "Wartet auf dich",
   "inbox.card.summary": "{needs} brauchen dich · {info} zur Info",
   "inbox.card.forInfo": "{count} zur Info",

@@ -3462,6 +3462,7 @@
   "attach.showInFinder": "Mostrar no Finder",
   "attach.copyPath": "Copiar caminho completo",
   "attach.pathCopied": "Caminho copiado",
+  "attach.pathUnresolved": "Não foi possível encontrar o caminho completo de {path}",
   "attach.originalMissing": "O arquivo original foi movido ou excluído",
   "attach.folderEmpty": "Esta pasta não tem arquivos para abrir aqui",
   "attach.folderFilesAria": "Arquivos em {name}",

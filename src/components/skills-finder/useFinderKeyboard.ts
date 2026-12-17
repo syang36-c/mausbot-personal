@@ -48,19 +48,15 @@ export function useFinderKeyboard(params: {
         onSelectIds(new Set(visibleSkills.map((s) => s.id)));
         return;
       }
-      if (mod && key === "c" && selectedIds.size > 0) {
+      if (mod && (key === "c" || key === "x")) {
+        const items = location.kind === "skill" && activeSkill
+          ? [activeSkill]
+          : visibleSkills.filter((s) => selectedIds.has(s.id));
+        if (!items.length) return;
         e.preventDefault();
-        const ids = visibleSkills.filter((s) => selectedIds.has(s.id)).map((s) => s.id);
-        if (ids.length) onCopy(ids, location.kind === "skill" ? location.parent : location);
-        return;
-      }
-      if (mod && key === "x" && selectedIds.size > 0) {
-        e.preventDefault();
-        const ids = [...selectedIds].filter((id) => {
-          const item = visibleSkills.find((s) => s.id === id);
-          return item && !item.readOnly;
-        });
-        if (ids.length) onCut(ids, location.kind === "skill" ? location.parent : location);
+        const ids = items.filter((s) => key === "c" || !s.readOnly).map((s) => s.id);
+        const transfer = key === "c" ? onCopy : onCut;
+        if (ids.length) transfer(ids, location.kind === "skill" ? location.parent : location);
         return;
       }
       if (mod && key === "v") { e.preventDefault(); onPaste(); return; }

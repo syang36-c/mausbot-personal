@@ -109,9 +109,17 @@ export function isWritableLocation(loc: FinderLocation): boolean {
     || base.kind === "device";
 }
 
+function assignedOnlyByBot(scope: SkillScope) {
+  return !scope.allBots && !scope.departments.length && !scope.devices?.length;
+}
+
 export function skillRemovalKey(skill: WorkspaceSkillItem, botContextId?: string) {
-  if (skill.readOnly || (botContextId && skill.origin !== "bot")) return null;
-  return skill.origin === "workspace" ? "skillsFinder.deleteFromWorkspace" : "skills.remove";
+  if (skill.readOnly) return null;
+  if (skill.origin === "bot") return !botContextId || skill.containerId === botContextId ? "skills.remove" : null;
+  if (skill.origin !== "workspace") return null;
+  const { scope } = skill;
+  if (botContextId && (!assignedOnlyByBot(scope) || scope.bots.length !== 1 || scope.bots[0] !== botContextId)) return null;
+  return "skillsFinder.deleteFromWorkspace";
 }
 
 export function skillsForLocation(
@@ -121,7 +129,7 @@ export function skillsForLocation(
 ): WorkspaceSkillItem[] {
   switch (loc.kind) {
     case "root":
-      return [];
+      return snapshot.skills.filter((s) => s.origin === "workspace" && assignedOnlyByBot(s.scope) && s.scope.bots.length > 1);
     case "all-bots":
       return snapshot.skills.filter((s) => (s.origin === "workspace" || s.origin === "linked") && s.scope.allBots);
     case "department":

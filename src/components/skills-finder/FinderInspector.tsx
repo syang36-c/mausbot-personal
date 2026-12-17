@@ -1,5 +1,5 @@
 import { AlertTriangle, Copy, FilePlus2, FolderOpen, Pencil, Save, Trash2, X } from "lucide-react";
-import { useEffect, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 import { t } from "@/lib/i18n";
 import type { WorkspaceSkillItem } from "../../../shared/workspace-skills";
@@ -25,6 +25,7 @@ export function FinderInspector({
   skill,
   locationLabel,
   selectedFile,
+  drafts,
   botContextId,
   pluginSkills,
   busy,
@@ -46,6 +47,7 @@ export function FinderInspector({
   skill: WorkspaceSkillItem;
   locationLabel: string;
   selectedFile: string;
+  drafts: Map<string, string>;
   botContextId?: string;
   pluginSkills: readonly WorkspaceSkillItem[];
   busy: boolean;
@@ -67,8 +69,10 @@ export function FinderInspector({
   const [width, setWidth] = useState<number>(readSavedWidth);
   const [content, setContent] = useState("");
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
+  const draftKey = `${skill.id}\u0000${selectedFile}`;
+  const currentFile = useRef(draftKey);
+  const [draft, setDraft] = useState<string | null>(null);
+  const editing = draft !== null;
   const [saving, setSaving] = useState(false);
   const [addingFile, setAddingFile] = useState(false);
   const [newFileName, setNewFileName] = useState("");
@@ -76,16 +80,17 @@ export function FinderInspector({
 
   useEffect(() => {
     let alive = true;
+    currentFile.current = draftKey;
     setLoading(true);
     setError("");
-    setEditing(false);
+    setContent("");
+    setDraft(skill.editable ? drafts.get(draftKey) ?? null : null);
     void readSkillFileApi(skill.id, selectedFile)
       .then((text) => {
         if (!alive) return;
         setContent(text);
-        setDraft(text);
         if (startEditing && skill.editable) {
-          setEditing(true);
+          setDraft((current) => current ?? text);
           onClearStartEditing?.();
         }
       })
@@ -104,14 +109,18 @@ export function FinderInspector({
   const pluginOnHere = botContextId !== undefined && pluginSkillsOn.some((item) => !item.botOff.includes(botContextId));
 
   const save = async () => {
+    if (draft === null || saving) return;
     setSaving(true);
     setError("");
     try {
       await onSaveFile(skill, selectedFile, draft);
-      setContent(draft);
-      setEditing(false);
+      if (drafts.get(draftKey) === draft) drafts.delete(draftKey);
+      if (currentFile.current === draftKey) {
+        setContent(draft);
+        setDraft(null);
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("skills.error.update"));
+      if (currentFile.current === draftKey) setError(cause instanceof Error ? cause.message : t("skills.error.update"));
     } finally {
       setSaving(false);
     }
@@ -227,7 +236,7 @@ export function FinderInspector({
                 />
               )}
             </div>
-            {!botContextId && (
+            {pluginSkills.every((item) => skillRemovalKey(item, botContextId)) && (
               <button type="button" disabled={busy} onClick={() => onRemovePlugin(plugin.name)} className="ui-button ui-button-sm self-start text-danger hover:bg-danger/10">
                 <Trash2 size={13} aria-hidden="true" />
                 {t("skillsFinder.plugin.remove")}
@@ -280,11 +289,11 @@ export function FinderInspector({
         <section className="flex min-h-0 flex-1 flex-col gap-1.5">
           <div className="flex items-center justify-between">
             <span className="truncate text-[12px] font-medium text-ink-secondary">{selectedFile}</span>
-            {skill.editable && !editing && (
+            {skill.editable && !loading && !editing && (
               <button
                 type="button"
                 data-finder-edit
-                onClick={() => setEditing(true)}
+                onClick={() => setDraft(content)}
                 className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-ink-secondary hover:bg-ink/[0.06] hover:text-ink"
               >
                 <Pencil size={12} aria-hidden="true" />
@@ -296,7 +305,7 @@ export function FinderInspector({
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => { setDraft(content); setEditing(false); }}
+                  onClick={() => { drafts.delete(draftKey); setDraft(null); }}
                   className="rounded-md px-1.5 py-0.5 text-[12px] text-ink-secondary hover:bg-ink/[0.06]"
                 >
                   {t("common.cancel")}
@@ -320,7 +329,11 @@ export function FinderInspector({
             <textarea
               dir="auto"
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              readOnly={saving}
+              onChange={(e) => {
+                drafts.set(draftKey, e.target.value);
+                setDraft(e.target.value);
+              }}
               onKeyDown={(e) => {
                 if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
                   e.preventDefault();
