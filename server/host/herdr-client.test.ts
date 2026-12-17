@@ -44,6 +44,7 @@ class FakeHerdrCore {
   afterSnapshot?: () => void;
   seq = 10;
   failConnectCount = 0;
+  failMethod?: string;
 
   connect = (_endpoint: HerdrEndpoint): HerdrTransport => {
     if (this.failConnectCount > 0) {
@@ -85,6 +86,7 @@ class FakeHerdrCore {
       );
     };
 
+    if (req.method === this.failMethod) return fail("timeout", "timed out");
     switch (req.method) {
       case "hello":
         reply({
@@ -438,6 +440,20 @@ function bridge(fake: FakeHerdrCore, openTransport = fake.connect) {
 }
 
 describe("createHerdrClient", () => {
+  it("keeps the known task when a screen read times out and distinguishes a failed lookup", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "t1", state: "live", status: { state: "working" } }];
+    const client = bridge(fake);
+    await client.start();
+    fake.failMethod = "terminal.read";
+    expect.soft(await client.getDetail("t1")).toMatchObject({ agent: { attention: "working" } });
+    fake.failMethod = "terminal.get";
+    await expect(client.getDetail("t2")).rejects.toThrow("timed out");
+    fake.failMethod = undefined;
+    expect(await client.getDetail("t2")).toBeNull();
+    await client.close();
+  });
+
   it("disables lost tasks and never resolves their bindings to a restarted shell", async () => {
     const fake = new FakeHerdrCore();
     fake.terminals = [{ address: "wsl/t2", state: "live", status: { app: "codex", state: "working" } }];

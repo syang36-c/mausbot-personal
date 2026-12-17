@@ -542,7 +542,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       return detail ? { ...detail, agent: withAdoptionAndSeen(detail.agent) } : null;
     }
 
-    const herdrDetail = await herdr.getDetail(id, { lines: 160 }).catch(() => null);
+    const herdrDetail = await herdr.getDetail(id, { lines: 160 });
     if (!herdrDetail) return null;
     let agent = withAdoptionAndSeen(herdrDetail.agent);
     let steps = herdrDetail.steps;

@@ -153,7 +153,8 @@ export function createExternalAgentWatchManager(deps: ExternalAgentWatchManagerD
     if (closed || entries.size === 0) { syncTimers(); return; }
     for (const entry of Array.from(entries.values())) {
       if (entry.settling || !entries.has(entry.watch.id)) continue;
-      const detail = await deps.host.readDetail(entry.watch.agentId).catch(() => null);
+      const detail = await deps.host.readDetail(entry.watch.agentId).catch(() => undefined);
+      if (detail === undefined) continue;
       if (!detail) { await maybeSettleRemoved(entry); continue; }
       await evaluateEntry(entry, detail.agent, detail);
     }

@@ -663,10 +663,18 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       let agent = cached && toExternalAgentRecord(cached, reducer.allTerminals());
       if (!agent) {
         try { agent = toExternalAgentRecord(reducer.upsert(await rpcCall<HerdrTerminal>("terminal.get", { terminal: address })), reducer.allTerminals()); }
-        catch { return null; }
+        catch (err) {
+          if (err instanceof HerdrRpcError && err.kind === "not_found") return null;
+          throw err;
+        }
       }
       try { const screen = await this.readScreen(address, options); return { agent, screenText: screen.text, screenComplete: screen.complete }; }
-      catch { return agent.attention === "finished" ? { agent } : null; }
+      catch (err) {
+        if (!(err instanceof HerdrRpcError && err.kind === "not_found")) return { agent };
+        reducer.remove(address);
+        emitChange({ removedAddress: address });
+        return null;
+      }
     },
     async send(idOrTerminal: string, optionsOrText: HerdrSendOptions | string): Promise<ExternalAgentSendResult> {
       const options = typeof optionsOrText === "string" ? { text: optionsOrText } : optionsOrText;
