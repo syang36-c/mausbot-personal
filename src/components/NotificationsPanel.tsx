@@ -151,6 +151,7 @@ export function NotificationsPanel() {
   const showThreads = useShowThreads();
   const [now, setNow] = useState(() => Date.now());
   const [botFilter, setBotFilter] = useState(ALL_BOTS);
+  if (!state.open && botFilter !== ALL_BOTS) setBotFilter(ALL_BOTS);
   const bots = notificationBots(state.notifications);
   const activeFilter = botFilter === ALL_BOTS || bots.some((bot) => bot.id === botFilter) ? botFilter : ALL_BOTS;
   const visible = filterNotifications(state.notifications, activeFilter);

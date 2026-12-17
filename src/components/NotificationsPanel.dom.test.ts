@@ -48,6 +48,19 @@ describe("the notifications panel's bulk actions", () => {
     expect(button("Clear all")).toBeUndefined();
   });
 
+  it("shows every bot again after the panel closes, so a filter picked days ago doesn't hide the bulk actions", async () => {
+    await render(true);
+    const select = host.querySelector("select")!;
+    await act(async () => {
+      select.value = "ada";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await render(false);
+    await render(true);
+    expect(button("Mark all read")).toBeTruthy();
+    expect(button("Clear all")).toBeTruthy();
+  });
+
   it("says it is still getting notifications before the first list arrives, and offers no bulk action on nothing", async () => {
     const draw = (loaded: boolean) => act(async () => root.render(createElement(StoreContext.Provider, {
       value: { state: { ...initialState, notificationsOpen: true, notificationsLoaded: loaded, notifications: [] } as AppState, dispatch } as never,
