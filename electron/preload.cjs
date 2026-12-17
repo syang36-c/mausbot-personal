@@ -121,12 +121,12 @@ if (typeof window !== "undefined") {
 const iconBytes = (value) => (ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : undefined);
 const REMOTE_SAFE = new Set(["platform", "app", "getCapabilities", "onCapabilitiesChanged", "applySkin", "setUnreadCount", "permStatus", "workspaces", "rail", "cloudAdd", "cloudPlan", "cloudSendPage", "placesTogether", "accountSheet", "desktopNotices", "desktopNotifications", "desktopLanguage", "updatesConsent", "windowControls", "onOpenAppSettings", "windowFrame", "softwareRendering", "appUpdate", "lendComputer"]);
 /** My Cloud's own page once it is the person's home (main checks the sender again): it is this app's page then. */
-const HOME_PAGE = ["home", "onChatLink", "localApps", "onPackageInstall", "exportDiagnostics", "openLogsFolder", "openAtLogin", "callActive"];
+const HOME_PAGE = ["home", "onChatLink", "localApps", "onPackageInstall", "exportDiagnostics", "openLogsFolder", "callActive"];
 function updaterOffered() {
   try { return ipcRenderer.sendSync("update:offered") === true; } catch { return false; }
 }
 /** The self-hosted server chosen as home (main checks the sender again): its page is this app's too, for the app-level keys only. */
-const OWN_HOME_PAGE = ["exportDiagnostics", "openLogsFolder", "openAtLogin", "callActive"];
+const OWN_HOME_PAGE = ["exportDiagnostics", "openLogsFolder", "callActive"];
 function ownHomeProbe() {
   try { return ipcRenderer.sendSync("own-home:page") === true; } catch { return false; }
 }
@@ -499,12 +499,6 @@ const bridge = {
   alwaysOnHome: {
     state: () => ipcRenderer.invoke("always-on-home:state"),
     set: on => ipcRenderer.invoke("always-on-home:set", on === true),
-  },
-  // A server's page (My Cloud's or a self-hosted home's) switches it either way only from the person's click.
-  openAtLogin: {
-    state: () => ipcRenderer.invoke("open-at-login:state"),
-    set: on => isLocalPage || navigator.userActivation?.isActive === true
-      ? ipcRenderer.invoke("open-at-login:set", on === true) : Promise.reject(new Error("Use the switch to change whether OpenMausBot opens at login.")),
   },
   setCredential: (name, value, options) => ipcRenderer.invoke("credential:set", name, value, options),
   // Saved keys this launch could not read, and "Reset saved keys" (main asks the person first, then restarts).

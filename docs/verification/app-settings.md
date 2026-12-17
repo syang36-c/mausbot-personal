@@ -59,7 +59,7 @@ would. Nothing touches live app data.
 The scripted engine stands in for the model. This recipe does not show whether
 a real model follows the tool's instructions. It checks server and proxy
 behaviour, not the rendered cards or how phones draw them. The desktop-bridge
-preferences (remote access, open at login, window frame, sidebar colour, talk
+preferences (remote access, window frame, sidebar colour, talk
 shortcut, product emails) are covered only by `src/lib/window-prefs.test.ts`
 with a stubbed bridge, not a packaged desktop app. Undo of the per-bot,
 browser-profile and library-skill settings, turning a way in on but not off,

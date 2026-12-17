@@ -115,17 +115,6 @@ describe("buildApplicationMenu", () => {
     expect(alone.some(entry => entry.label === "Server"), "home alone: nothing to switch to").toBe(false);
   });
 
-  it.each(["darwin", "linux", "win32"])("offers Open at Login on %s, in the app menu on macOS and the File menu elsewhere", (platform) => {
-    const onToggle = vi.fn();
-    const template = build(platform, { openAtLogin: { checked: false, onToggle } });
-    const item = template[0].submenu.find((entry) => entry.id === "open-at-login");
-    expect(template[0].label).toBe(platform === "darwin" ? "OpenMausBot" : "File");
-    expect(item).toMatchObject({ label: "Open at Login", type: "checkbox", checked: false });
-    item.click();
-    expect(onToggle).toHaveBeenCalledWith(true);
-    expect(build(platform).flatMap((menu) => menu.submenu ?? []).some((entry) => entry.id === "open-at-login")).toBe(false);
-  });
-
   it("macOS app menu wires an explicit Settings item to the settings callback", () => {
     const onOpenSettings = vi.fn();
     const template = build("darwin", { onOpenSettings });
@@ -148,12 +137,11 @@ describe("buildApplicationMenu", () => {
     expect(build("darwin")[0].submenu.some((entry) => entry.id === "point-at-something")).toBe(false);
   });
 
-  it.each([["linux", false], ["linux", true], ["win32", false], ["win32", true]])(
-    "registers Ctrl+, on %s with Open at Login present: %s",
-    (platform, loginItem) => {
+  it.each(["linux", "win32"])(
+    "registers Ctrl+, on %s",
+    (platform) => {
       const onOpenSettings = vi.fn();
-      const template = build(platform, { onOpenSettings,
-        openAtLogin: loginItem ? { checked: false, onToggle: vi.fn() } : null });
+      const template = build(platform, { onOpenSettings });
       const items = template.flatMap((menu) => menu.submenu ?? []).filter((item) => item.accelerator === "CmdOrCtrl+,");
       expect(items).toHaveLength(1);
       expect(items[0]).toMatchObject({ label: "Settings…", visible: false });
@@ -165,11 +153,11 @@ describe("buildApplicationMenu", () => {
 
   const settingsFileItems = (template) => template.flatMap((menu) => (menu.submenu ?? []).filter((entry) => entry.id === "open-settings-file" || entry.id === "reload-settings").map((entry) => ({ menu: menu.label, entry })));
 
-  it.each([["darwin", false], ["darwin", true], ["linux", false], ["linux", true], ["win32", false], ["win32", true]])(
-    "offers Open Settings File and Reload Settings on %s (Open at Login: %s), beside Settings… on macOS and in the File menu elsewhere",
-    (platform, loginItem) => {
+  it.each(["darwin", "linux", "win32"])(
+    "offers Open Settings File and Reload Settings on %s, beside Settings… on macOS and in the File menu elsewhere",
+    (platform) => {
       const onOpen = vi.fn(), onReload = vi.fn();
-      const template = build(platform, { settingsFile: { enabled: true, onOpen, onReload }, openAtLogin: loginItem ? { checked: false, onToggle: vi.fn() } : null });
+      const template = build(platform, { settingsFile: { enabled: true, onOpen, onReload } });
       const found = settingsFileItems(template);
       expect(found.map(({ menu, entry }) => [menu, entry.label, entry.enabled, entry.visible])).toEqual([
         [platform === "darwin" ? "OpenMausBot" : "File", "Open Settings File", true, undefined],

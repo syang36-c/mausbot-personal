@@ -10,7 +10,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createCloudPowerGate } from "./cloud-power.mjs";
 import { createComputerSharing, saidNo } from "./computer-sharing.mjs";
 import { createLendingTarget } from "./lending-target.mjs";
-import { autostartEntry, createOpenAtLogin, HIDDEN_ARG } from "./open-at-login.mjs";
 import { createAllWindowsClosedQuit } from "./window-all-closed.mjs";
 
 const ORIGIN = "https://omb-u-fixture.fly.dev";
@@ -221,54 +220,7 @@ test("Pause survives a restart: nothing is lent or dialled until Resume, which l
   assert.equal(home.connects.at(-1).id, home.connects[0].id, "the same grant");
   assert.equal(JSON.parse(await readFile(file, "utf8")).automatic.paused, false);
 });
-test("lending on opens the app at login, out of sight; off removes only the login item this app added", async (t) => {
-  const dir = await realpath(await mkdtemp(path.join(tmpdir(), "omb-login-item-")));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const calls = [];
-  const fakeApp = (settings = { openAtLogin: false, wasOpenedAtLogin: false }) => ({
-    isPackaged: true, settings,
-    getLoginItemSettings(options) { calls.push(["get", options]); return { ...settings }; },
-    setLoginItemSettings(next) { calls.push(["set", next]); Object.assign(settings, { openAtLogin: next.openAtLogin }); },
-  });
-  const mac = fakeApp();
-  const login = createOpenAtLogin({ app: mac, file: path.join(dir, "mac.json"), platform: "darwin", home: dir });
-  login.follow(true);
-  assert.equal(mac.settings.openAtLogin, true);
-  mac.settings.wasOpenedAtLogin = true;
-  assert.equal(login.startedHidden(), true, "a launch from the login item lending added starts hidden");
-  login.follow(false);
-  assert.equal(mac.settings.openAtLogin, false);
-  const theirs = fakeApp({ openAtLogin: true, wasOpenedAtLogin: true });
-  const kept = createOpenAtLogin({ app: theirs, file: path.join(dir, "theirs.json"), platform: "darwin", home: dir });
-  kept.follow(true);
-  kept.follow(false);
-  assert.equal(theirs.settings.openAtLogin, true, "a login item the person set up is theirs");
-  assert.equal(kept.startedHidden(), true, "and a launch from it starts in the tray too");
-  const windows = fakeApp();
-  const win = createOpenAtLogin({ app: windows, file: path.join(dir, "win.json"), platform: "win32", home: dir, argv: ["OpenMausBot.exe", HIDDEN_ARG] });
-  win.follow(true);
-  assert.deepEqual(calls.filter(([kind]) => kind === "set").at(-1), ["set", { openAtLogin: true, args: [HIDDEN_ARG] }]);
-  assert.equal(win.startedHidden(), true);
-  assert.equal(createOpenAtLogin({ app: windows, file: path.join(dir, "win.json"), platform: "win32", home: dir, argv: ["OpenMausBot.exe"] }).startedHidden(), false);
-  const config = path.join(dir, "config");
-  const linux = createOpenAtLogin({ app: fakeApp(), file: path.join(dir, "linux.json"), platform: "linux", home: dir, env: { XDG_CONFIG_HOME: config, APPIMAGE: "/home/me/Apps/Open Maus$Bot.AppImage" } });
-  linux.follow(true);
-  const entry = path.join(config, "autostart", "openmausbot.desktop");
-  assert.equal(await readFile(entry, "utf8"), autostartEntry("/home/me/Apps/Open Maus$Bot.AppImage"));
-  assert.match(await readFile(entry, "utf8"), /^Exec="\/home\/me\/Apps\/Open Maus\\\$Bot\.AppImage" --omb-hidden$/m);
-  linux.follow(false);
-  await assert.rejects(readFile(entry, "utf8"), { code: "ENOENT" });
-  await mkdir(path.dirname(entry), { recursive: true });
-  await writeFile(entry, "[Desktop Entry]\nExec=openmausbot\n");
-  linux.follow(true);
-  linux.follow(false);
-  assert.equal(await readFile(entry, "utf8"), "[Desktop Entry]\nExec=openmausbot\n", "an autostart entry the person wrote is never replaced or removed");
-  const unpackaged = { ...fakeApp(), isPackaged: false };
-  createOpenAtLogin({ app: unpackaged, file: path.join(dir, "dev.json"), platform: "darwin", home: dir }).follow(true);
-  assert.equal(unpackaged.settings.openAtLogin, false, "a development build never registers itself");
-});
-
-test("an app started hidden at login runs with no window until the person opens one, then quits on its last close as before", () => {
+test("an app restarted hidden after an update runs with no window until the person opens one, then quits on its last close as before", () => {
   const listeners = new Map();
   const app = { on: (event, listener) => listeners.set(event, listener), quit: () => app.quits++, quits: 0 };
   const windows = [];

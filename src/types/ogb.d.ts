@@ -125,13 +125,11 @@ const __APP_VERSION__: string;
     at: number | null;
     onBattery: boolean;
   }
-  /** Use this computer as an always-on home, as main reads it now. `available`: a packaged app, where Open at login works.
+  /** Use this computer as an always-on home, as main reads it now.
    * `awake`: held awake on power, let sleep on battery, or off. `updates`: how an update arrives with nobody at the computer. */
   interface AlwaysOnHomeState {
-    available: boolean;
     on: boolean;
     platform: string;
-    openAtLogin: boolean;
     awake: "holding" | "battery" | "off";
     updates: "by-itself" | "restart" | "package" | "none";
   }
@@ -542,8 +540,6 @@ const __APP_VERSION__: string;
       openFolder?(folderPath: string): Promise<"opened" | "not-folder" | "missing" | "invalid" | "failed">;
       /** Opens this app's logs folder in Explorer or Finder and says where it is. */
       openLogsFolder?(): Promise<{ folder: string; opened: boolean; error?: string }>;
-      /** This app's own login item, which opens the window. `available`: false in a build that cannot add one. */
-      openAtLogin?: { state(): Promise<{ available: boolean; on: boolean }>; set(on: boolean): Promise<{ available: boolean; on: boolean }> };
       /** Use this computer as an always-on home (this computer's own page only). Absent on an older app. */
       alwaysOnHome?: { state(): Promise<AlwaysOnHomeState>; set(on: boolean): Promise<AlwaysOnHomeState> };
       /** Saved keys this launch could not read (this app's own page only). `reset` asks the person, moves the unreadable

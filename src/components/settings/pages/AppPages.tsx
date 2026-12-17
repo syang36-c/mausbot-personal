@@ -17,11 +17,10 @@ import { LendComputerSwitch } from "../../LendComputerSwitch";
 import { CustomThemesSettings } from "../../CustomThemesSettings";
 import { DiagnosticsRow } from "../../DiagnosticsRow";
 import { NotificationRows } from "../../NotificationSettingsRows";
-import { OpenAtLoginRow } from "../../OpenAtLoginRow";
 import { PointAndAskRow } from "../../PointAndAskRow";
 import { PinnedPanelsSettings } from "../../PinnedPanelsSettings";
 import { RemoteComputerSection } from "../../RemoteComputerSection";
-import { SettingRow, SettingsGroup, SettingsLinkRow, SettingsRows, Switch } from "../../SettingsPrimitives";
+import { SettingRow, SettingsGroup, SettingsLinkRow, SettingsRows } from "../../SettingsPrimitives";
 import { SkinPicker } from "../../SkinPicker";
 import { TalkShortcutRow } from "../../TalkShortcutRow";
 import { skinName, useSkinChoice, ThemeRow } from "../../ThemeRow";
@@ -144,11 +143,6 @@ export function GeneralPage() {
       footnote={!ctx.client && <>{t("settings.general.awayEmails")}{" "}<button type="button" className="cursor-pointer text-accent-text hover:underline" onClick={() => go("bots", "about-you")}>{`${place.name} › ${t("settings.page.bots")}`}</button></>}>
       <SettingsRows><NotificationRows simple advanced /></SettingsRows>
     </SettingsGroup></AdvancedPagePart>
-    {ctx.desktop && !ctx.client && (
-      <AdvancedPagePart anchor="startup"><SettingsGroup label={t("settings.general.startup")} block="startup">
-        <SettingsRows>{window.ogb?.openAtLogin ? <OpenAtLoginRow simple /> : <InertRow title={t("settings.openAtLogin.title")} control={<Switch checked={false} tabIndex={-1} aria-label={t("settings.openAtLogin.title")} />} />}</SettingsRows>
-      </SettingsGroup></AdvancedPagePart>
-    )}
   </>;
 }
 

@@ -635,10 +635,10 @@ describe("every other setting applies at once with Undo, Full access or not", ()
       (fx: ReturnType<typeof fixture>) => expect(fx.saved).toEqual([{ anthropic: { url: "https://proxy.example/v1" } }, { anthropic: { url: "https://api.anthropic.com" } }])],
     ["a library skill", "skills.library", { name: "notes", enabled: true }, "Turn on the library skill notes",
       (fx: ReturnType<typeof fixture>) => expect(fx.routeCalls).toEqual([{ route: "skills", method: "PATCH", path: "/api/skills-library/notes", body: { enabled: true } }, { route: "skills", method: "PATCH", path: "/api/skills-library/notes", body: { enabled: false } }])],
-    ["a window preference", "general.openAtLogin", true, "Open MausBot when you log in", (fx: ReturnType<typeof fixture>) => expect(fx.windowValues.get("general.openAtLogin")).toBe(false)],
+    ["a window preference", "general.notificationFeed", true, "Keep a feed of bot updates", (fx: ReturnType<typeof fixture>) => expect(fx.windowValues.get("general.notificationFeed")).toBe(false)],
   ])("%s applies with no card to answer, and Undo puts it back", async (_kind, id, value, subtitle, check) => {
     const fx = fixture();
-    fx.windowValues.set("general.openAtLogin", false);
+    fx.windowValues.set("general.notificationFeed", false);
     const before = written(fx);
     const result = await fx.set(id, typeof value === "string" ? value : JSON.stringify(value));
     expect(result.status).toBe(200);
@@ -722,7 +722,7 @@ describe("every other setting applies at once with Undo, Full access or not", ()
 
   it("a window preference is refused while no window is open, and nothing is posted", async () => {
     const fx = fixture({ window: false });
-    expect((await fx.set("general.openAtLogin", true)).body.error).toContain("Open MausBot on this computer first");
+    expect((await fx.set("general.notificationFeed", true)).body.error).toContain("Open MausBot on this computer first");
     expect(fx.cards()).toEqual([]);
     expect(fx.windowValues.size).toBe(0);
   });

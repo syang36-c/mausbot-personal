@@ -20,7 +20,7 @@ const companionState = (devices = 0, computers = false): CompanionState => ({
   routes: { wifi: { on: true, since: 1 }, relay: off, tailscale: computers ? { on: true, since: 1, name: "mini", computers: true } : off, https: off } as CompanionState["routes"],
 });
 const home = (over: Partial<AlwaysOnHomeState> = {}): AlwaysOnHomeState =>
-  ({ available: true, on: false, platform: "darwin", openAtLogin: false, awake: "off", updates: "by-itself", ...over });
+  ({ on: false, platform: "darwin", awake: "off", updates: "by-itself", ...over });
 
 let host: HTMLDivElement;
 let root: Root;
@@ -49,16 +49,16 @@ function render(state: CompanionState, { act = vi.fn<Act>(async () => state), on
 
 describe("what the switch says it did", () => {
   it("one line for each part, from main's own state", () => {
-    expect(alwaysOnLines(home({ on: true, openAtLogin: true, awake: "holding" })).map((line) => [line.key, line.good])).toEqual([
-      ["alwaysOn.login.on", true], ["alwaysOn.awake.on", true], ["alwaysOn.updates.byItself", true], ["alwaysOn.windowClosed", true], ["alwaysOn.restarts", true],
+    expect(alwaysOnLines(home({ on: true, awake: "holding" })).map((line) => [line.key, line.good])).toEqual([
+      ["alwaysOn.awake.on", true], ["alwaysOn.updates.byItself", true], ["alwaysOn.windowClosed", true], ["alwaysOn.restarts", true],
     ]);
-    expect(alwaysOnLines(home({ on: true, awake: "battery", updates: "package", available: false })).map((line) => line.key)).toEqual([
-      "alwaysOn.login.unavailable", "alwaysOn.awake.battery", "alwaysOn.updates.package", "alwaysOn.windowClosed", "alwaysOn.restarts",
+    expect(alwaysOnLines(home({ on: true, awake: "battery", updates: "package" })).map((line) => line.key)).toEqual([
+      "alwaysOn.awake.battery", "alwaysOn.updates.package", "alwaysOn.windowClosed", "alwaysOn.restarts",
     ]);
   });
 
   it("names the Mac's own settings on a Mac only", () => {
-    expect(systemSettingLines("darwin")).toHaveLength(4);
+    expect(systemSettingLines("darwin")).toHaveLength(3);
     expect(systemSettingLines("win32")).toEqual([]);
     expect(systemSettingLines("linux")).toEqual([]);
   });
@@ -84,7 +84,7 @@ describe("what the switch says it did", () => {
 describe("on the spare computer", () => {
   it("one switch turns it on; then what it did, the status, the next step and the Mac's own settings", async () => {
     let saved = home();
-    const set = vi.fn(async (on: boolean) => (saved = home({ on, openAtLogin: on, awake: on ? "holding" : "off" })));
+    const set = vi.fn(async (on: boolean) => (saved = home({ on, awake: on ? "holding" : "off" })));
     (globalThis as { ogb?: unknown }).ogb = { platform: "darwin", alwaysOnHome: { state: vi.fn(async () => saved), set } };
     sessions.list = [{ id: "laptop", lastSeenAt: Date.now() }, { id: "old", lastSeenAt: Date.now() - 2 * RECENT_SESSION_MS }];
     const { onAddPhone } = render(companionState(1));
@@ -94,7 +94,7 @@ describe("on the spare computer", () => {
     flushSync(() => $<HTMLButtonElement>("[data-always-on-switch] [role=switch]")!.click());
     await vi.waitFor(() => expect($("[data-always-on-details]")).not.toBeNull());
     expect(set).toHaveBeenCalledWith(true);
-    expect(text()).toContain("Opens at login");
+    expect(text()).not.toContain("Opens at login");
     expect(text()).toContain("Stays awake while plugged in");
     expect(text()).toContain("Installs updates by itself at a quiet moment. While its bots are busy, an update waits.");
     expect(text()).toContain("Starts its server again if it crashes");
@@ -110,7 +110,7 @@ describe("on the spare computer", () => {
     expect($<HTMLElement>("[data-always-on-system]")?.hidden).toBe(false);
     expect($("[data-always-on-system]")?.textContent).toContain("System Settings → Energy → Start up automatically after a power failure");
     expect($("[data-always-on-system]")?.textContent).not.toContain("power is connected");
-    expect($("[data-always-on-system]")?.textContent).toContain("Automatically log in as");
+    expect($("[data-always-on-system]")?.textContent).not.toContain("Automatically log in as");
     expect($("[data-always-on-system]")?.textContent).toContain("Accessibility and Screen & System Audio Recording");
     expect($("[data-always-on-steps]"), "a home doesn't offer adding another").toBeNull();
     flushSync(() => $<HTMLButtonElement>("[data-always-on-add-phone]")!.click());
@@ -118,7 +118,7 @@ describe("on the spare computer", () => {
   });
 
   it("Add your other computer opens the page's own steps for a computer, whether or not the share is on yet", async () => {
-    (globalThis as { ogb?: unknown }).ogb = { platform: "darwin", alwaysOnHome: { state: async () => home({ on: true, openAtLogin: true, awake: "holding" }), set: vi.fn() } };
+    (globalThis as { ogb?: unknown }).ogb = { platform: "darwin", alwaysOnHome: { state: async () => home({ on: true, awake: "holding" }), set: vi.fn() } };
     const { act, onAddComputer } = render(companionState(0));
     await vi.waitFor(() => expect($("[data-always-on-add-computer]")).not.toBeNull());
     flushSync(() => $<HTMLButtonElement>("[data-always-on-add-computer]")!.click());
@@ -129,14 +129,14 @@ describe("on the spare computer", () => {
   });
 
   it("with no way in on, the status says nothing can reach it yet", async () => {
-    (globalThis as { ogb?: unknown }).ogb = { platform: "darwin", alwaysOnHome: { state: async () => home({ on: true, openAtLogin: true, awake: "holding" }), set: vi.fn() } };
+    (globalThis as { ogb?: unknown }).ogb = { platform: "darwin", alwaysOnHome: { state: async () => home({ on: true, awake: "holding" }), set: vi.fn() } };
     const closed = { ...companionState(1), enabled: false, routes: { wifi: off, relay: off, tailscale: off, https: off } as CompanionState["routes"] };
     render(closed);
     await vi.waitFor(() => expect($("[data-always-on-status]")?.textContent).toBe("Home is on · no phone or computer can reach it yet"));
   });
 
   it("an organization that keeps remote access off: neither next step turns a way in on, and it says why", async () => {
-    (globalThis as { ogb?: unknown }).ogb = { platform: "darwin", alwaysOnHome: { state: async () => home({ on: true, openAtLogin: true, awake: "holding" }), set: vi.fn() } };
+    (globalThis as { ogb?: unknown }).ogb = { platform: "darwin", alwaysOnHome: { state: async () => home({ on: true, awake: "holding" }), set: vi.fn() } };
     const c = { busy: false, accountBusy: false, act: vi.fn() } as unknown as PhoneSetupController;
     flushSync(() => root.render(createElement(AlwaysOnHomeSection, { c, state: companionState(0), onAddPhone: vi.fn(), onAddComputer: vi.fn(), onConnect: vi.fn(), blocked: "Managed by Acme" })));
     await vi.waitFor(() => expect($("[data-always-on-add-phone]")).not.toBeNull());
@@ -146,7 +146,7 @@ describe("on the spare computer", () => {
   });
 
   it("on Windows the Mac's settings are left out, and a Linux package's updates say where they come from", async () => {
-    (globalThis as { ogb?: unknown }).ogb = { platform: "linux", alwaysOnHome: { state: async () => home({ on: true, platform: "linux", openAtLogin: true, awake: "holding", updates: "package" }), set: vi.fn() } };
+    (globalThis as { ogb?: unknown }).ogb = { platform: "linux", alwaysOnHome: { state: async () => home({ on: true, platform: "linux", awake: "holding", updates: "package" }), set: vi.fn() } };
     render(companionState(0));
     await vi.waitFor(() => expect($("[data-always-on-details]")).not.toBeNull());
     expect(text()).toContain("Use this computer as an always-on home");

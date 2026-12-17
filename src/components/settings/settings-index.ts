@@ -16,7 +16,7 @@ export interface SettingsContext {
   /** this computer's own page */
   here: boolean;
   /** main says this page is the app's home (home:page): This computer's page, or My Cloud's own page once it is home.
-   * The one source for whether This app's rows (Open at login, Logs and diagnostics) and the account live here. */
+   * The one source for whether Logs and diagnostics and the account live here. */
   home: boolean;
   /** a MausBot Cloud's page, personal or a team's */
   cloud: boolean;
@@ -101,7 +101,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { id: "app", owner: "app", labelKey: "settings.page.app", when: () => true,
     synonyms: ["this app", "updates", "update", "version", "help", "about", "servers", "your computers", "environments", "diagnostics", "logs", "tour"] },
   { id: "general", owner: "app", labelKey: "settings.section.general", icon: SlidersHorizontal, when: advancedOnly(() => true),
-    synonyms: ["general", "language", "typing", "send", "enter", "notifications", "sounds", "startup", "login", "talk"] },
+    synonyms: ["general", "language", "typing", "send", "enter", "notifications", "sounds", "talk"] },
   { id: "voice", owner: "app", labelKey: "settings.page.voice", icon: AudioLines, when: (ctx) => ctx.voice === true && ctx.here && !ctx.client,
     synonyms: ["voice", "speech", "speech to text", "transcription", "dictation", "mic", "microphone", "whisper", "parakeet", "local model", "offline", "show and tell"] },
   { id: "appearance", owner: "app", labelKey: "settings.section.appearance", icon: Palette, when: () => true,
@@ -210,7 +210,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   { id: "keep-awake", page: "devices", anchor: "reach", labelKey: "remote.keepAwake", sectionKey: "phone.reach.title", when: hereOnly, synonyms: ["sleep", "awake", "overnight", "scheduled"] },
   { id: "wake-automations", page: "devices", labelKey: "settings.search.wakeAutomations", jump: "automations", when: hereOnly, topFor: ["sleep", "overnight", "scheduled"], synonyms: ["awake"] },
   { id: "always-on", page: "devices", anchor: "always-on", labelKey: "alwaysOn.title", macLabelKey: "alwaysOn.titleMac", sectionKey: "alwaysOn.section", when: hereOnly,
-    topFor: ["always on", "always-on", "home server", "spare computer", "mac mini"], synonyms: ["mini", "server at home", "run all day", "24/7", "open at login", "awake"] },
+    topFor: ["always on", "always-on", "home server", "spare computer", "mac mini"], synonyms: ["mini", "server at home", "run all day", "24/7", "awake"] },
   { id: "add-always-on", page: "devices", anchor: "always-on", labelKey: "alwaysOn.add.title", sectionKey: "alwaysOn.section", when: hereOnly,
     topFor: ["add a mac mini", "add mac mini", "add a computer", "add always-on computer"], synonyms: ["mac mini", "mini", "home server", "spare computer", "move my bots"] },
   { id: "other-computers", page: "devices", anchor: "network", labelKey: "devices.computers.title", sectionKey: "devicesPage.network.title", when: hereOnly, topFor: ["tailscale", "other computers", "another computer", "other computer", "my other computer"],
@@ -277,7 +277,6 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   { id: "notifications", page: "general", anchor: "notifications", labelKey: "notifications.title", simple: { page: "app", anchor: "typing" }, topFor: ["notifications", "notify", "alerts", "sounds", "通知"], synonyms: ["mute", "silent", "chime", "test notification", "allow notifications", "提醒", "声音", "静音"] },
   { id: "report-notifications", page: "general", anchor: "notifications", labelKey: "settings.reportNotifications.title", sectionKey: "notifications.title", synonyms: ["scheduled", "routine report"] },
   { id: "notification-feed", page: "general", anchor: "notifications", labelKey: "settings.notificationFeed.title", sectionKey: "notifications.title", synonyms: ["feed", "bell", "notification history"] },
-  { id: "startup", page: "general", anchor: "startup", labelKey: "settings.general.startup", when: desk, topFor: ["开机", "开机启动", "自启动"], synonyms: ["open at login", "startup", "launch", "启动", "登录时打开"] },
   { id: "light-dark", page: "appearance", anchor: "look", labelKey: "settings.theme.lightOrDark", topFor: ["dark mode", "night mode", "light mode", "深色模式", "暗黑模式", "暗色模式", "夜间模式", "浅色模式"], synonyms: ["dark", "light", "system", "深色", "暗黑", "暗色", "夜间", "浅色", "主题"] },
   { id: "theme", page: "appearance", anchor: "look", labelKey: "settings.theme.title", synonyms: ["skin", "looks", "themes"] },
   { id: "bubbles", page: "appearance", anchor: "look", labelKey: "settings.userBubbles.simpleTitle", synonyms: ["message color", "my messages", "bubbles"] },

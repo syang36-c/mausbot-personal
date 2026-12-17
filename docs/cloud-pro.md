@@ -694,11 +694,8 @@ link in an older bot message shows as plain text. There are no analytics events
 for lending: product events are sent from the app's page, and the menu-bar item
 lives in main.
 
-While a Cloud can use it, the app opens at login, out of sight
-(`electron/open-at-login.mjs`: a login item on macOS and Windows, an XDG
-autostart entry on Linux; only one this app added is ever removed, and only such
-a launch starts hidden). Lending runs while the app is open: quitting it (or the
-computer sleeping) only pauses it until the app runs again. When this app's
+Lending starts when you open the app. It pauses when the computer sleeps or you
+quit the app. Sharing leaves the computer's login settings alone. When this app's
 session on a Cloud has ended (unused for a month, or signed out there), main
 signs the window back in to that Cloud with a fresh one-time code, at most every
 15 minutes. A saved Cloud sign-in still being read at startup waits; it never

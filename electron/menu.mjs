@@ -128,12 +128,10 @@ const serverRows = (places, folders, how) => {
  * @param {{ origin: string, onBack: () => void } | null} [input.home] My Cloud once the person's bots moved there: the
  *   menu lists only the other saved servers, with Back to My Cloud, and is absent without any.
  * @param {(key: string, params?: Record<string, string | number>) => string} [input.t]
- * @param {{ checked: boolean, onToggle: (on: boolean) => void } | null} [input.openAtLogin] Open at Login, in the app
- *   menu on macOS and the File menu elsewhere; absent when this build cannot add a login item.
  * @param {{ enabled: boolean, onOpen: () => void, onReload: () => void } | null} [input.settingsFile] Open Settings File and
  *   Reload Settings, beside Settings… on macOS and in the File menu elsewhere; off unless This computer is on screen.
  */
-export function buildApplicationMenu({ environments, activeId, onSwitch, onAddFromClipboard, onConnect, onForget, onOpenSettings, onOrganizationSignIn, onAddCloud, sublabels = {}, places = null, home = null, localPlace = true, openAtLogin = null, settingsFile = null, pointAt = null, t = nativeText.englishText.t }) {
+export function buildApplicationMenu({ environments, activeId, onSwitch, onAddFromClipboard, onConnect, onForget, onOpenSettings, onOrganizationSignIn, onAddCloud, sublabels = {}, places = null, home = null, localPlace = true, settingsFile = null, pointAt = null, t = nativeText.englishText.t }) {
   const isMac = process.platform === "darwin";
   const active = environments.find((e) => e.id === activeId) ?? null;
   const saved = (id) => environments.find((e) => e.id === id) ?? null;
@@ -180,15 +178,13 @@ export function buildApplicationMenu({ environments, activeId, onSwitch, onAddFr
       },
     ],
   };
-  const atLogin = openAtLogin ? [{ id: "open-at-login", label: t("native.menu.openAtLogin"), type: "checkbox", checked: openAtLogin.checked, click: () => openAtLogin.onToggle(!openAtLogin.checked) }] : [];
   const roles = roleMenus(t, isMac);
   const settings = { label: t("native.menu.settings"), accelerator: "CmdOrCtrl+,", click: () => onOpenSettings() };
   const fileItems = settingsFile ? [
     { id: "open-settings-file", label: t("native.menu.openSettingsFile"), enabled: settingsFile.enabled, click: () => settingsFile.onOpen() },
     { id: "reload-settings", label: t("native.menu.reloadSettings"), enabled: settingsFile.enabled, click: () => settingsFile.onReload() },
   ] : [];
-  const roleFile = !isMac && openAtLogin ? { ...roles.file, submenu: [...atLogin, { type: "separator" }, role(t, "quit", "native.role.quit")] } : roles.file;
-  const file = !isMac && fileItems.length ? { ...roleFile, submenu: [...fileItems, { type: "separator" }, ...roleFile.submenu] } : roleFile;
+  const file = !isMac && fileItems.length ? { ...roles.file, submenu: [...fileItems, { type: "separator" }, ...roles.file.submenu] } : roles.file;
   if (!isMac) file.submenu.push({ ...settings, visible: false });
   const appMenu = {
     label: app.name,
@@ -198,7 +194,6 @@ export function buildApplicationMenu({ environments, activeId, onSwitch, onAddFr
       // Show and tell, while it runs: the crosshair without the keys.
       ...(pointAt ? [{ id: "point-at-something", label: t("native.menu.pointAt"), click: () => pointAt() }] : []),
       ...fileItems,
-      ...atLogin,
       { type: "separator" },
       role(t, "hide", "native.role.hide", { app: app.name }),
       role(t, "hideOthers", "native.role.hideOthers"),

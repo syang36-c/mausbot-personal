@@ -207,8 +207,8 @@ describe("the Settings window", () => {
     expect(render("overview")).toContain("Always on");
     fixture.advanced = true;
     const app = render("general");
-    expect(app).toContain("Open at login");
-    expect(app).toContain('data-settings-inert=""');
+    expect(app).not.toContain("Open at login");
+    expect(app).not.toContain('data-settings-block="startup"');
   });
 
   it("decides This app's rows and the account's place from one home: a Cloud page that is the app's home has them live", () => {
@@ -216,7 +216,7 @@ describe("the Settings window", () => {
     fixture.config = { cloudHome: true };
     const cloudPage = (home: boolean) => vi.stubGlobal("window", { ogb: { platform: "darwin", workspaces: { state: () => new Promise(() => {}), places: () => new Promise(() => {}) },
       rail: { openComputer: () => Promise.resolve() },
-      ...(home ? { home: {}, openAtLogin: { state: () => new Promise(() => {}), set: () => new Promise(() => {}) }, exportDiagnostics: () => Promise.resolve() } : {}) } });
+      ...(home ? { home: {}, exportDiagnostics: () => Promise.resolve() } : {}) } });
     cloudPage(false);
     expect(render("general")).toContain('data-settings-inert=""');
     expect(render("app")).toMatch(/Logs and diagnostics[\s\S]*data-settings-reason/);
