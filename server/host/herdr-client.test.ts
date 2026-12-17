@@ -6,6 +6,7 @@ import * as daemon from "./herdr-daemon.ts";
 import { describe, expect, it, vi } from "vitest";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { createClaudeCodexSessionsAdapter } from "./adapters/claude-codex-sessions.ts";
+import { createHerdrWorkspaceHost } from "./herdr-workspace.ts";
 import { createExternalAgentsHost } from "./external-agents-host.ts";
 
 import {
@@ -440,6 +441,33 @@ function bridge(fake: FakeHerdrCore, openTransport = fake.connect) {
 }
 
 describe("createHerdrClient", () => {
+  it("uses the discovered WSL name for the PTY and for space documents", async () => {
+    const fake = new FakeHerdrCore();
+    fake.machines[0]!.name = "ubuntu";
+    const herdr = bridge(fake);
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-name-"));
+    const host = createExternalAgentsHost({ herdr, dataDir, pollMs: 0 });
+    const writes: Record<string, unknown>[] = [];
+    const workspace = createHerdrWorkspaceHost({
+      herdrClient: herdr,
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.set") writes.push(params);
+        return { version: 1, code: 1 } as T;
+      },
+    });
+    try {
+      await host.start();
+      const space = await workspace.createSpace({ machine: "wsl", cwd: "/repo" });
+      expect.soft(writes[0]?.on).toBe("ubuntu");
+      expect.soft(JSON.stringify(writes[0]?.value)).toContain('"terminal":"t99"');
+      expect.soft(space.tabs[0]?.root).toMatchObject({ terminalId: "ubuntu/t99", agentId: "herdr:wsl:t99" });
+      expect(await host.ptyAddress!("herdr:wsl:t99")).toBe("ubuntu/t99");
+    } finally {
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
   it("keeps the known task when a screen read times out and distinguishes a failed lookup", async () => {
     const fake = new FakeHerdrCore();
     fake.terminals = [{ address: "t1", state: "live", status: { state: "working" } }];

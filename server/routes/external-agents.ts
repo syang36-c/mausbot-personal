@@ -56,6 +56,7 @@ import type {
 } from "../../shared/herdr-workspace-types.ts";
 
 export interface ExternalAgentsRouteHost {
+  ptyAddress?(id: string): Promise<string>;
   list(): Promise<ExternalAgentsListResponse>;
   readDetail(id: string): Promise<ExternalAgentDetail | null>;
   readSwarm?(id: string): Promise<AgySwarmSnapshot | null>;
@@ -231,10 +232,12 @@ export function createExternalAgentsRoutes(
           const color = url.searchParams.get(key);
           return color && /^#[0-9a-f]{6}$/i.test(color) ? [[key, color]] : [];
         }));
+        if (!host.ptyAddress) return json(res, 501, { error: "Terminal streaming unavailable." });
+        const terminal = await host.ptyAddress(agentId);
         pending.release();
         wss.handleUpgrade(req, pending.socket, pending.head, (ws) => {
           void attachHerdrPtyWebSocket(ws, {
-            terminalOrAgentId: agentId,
+            terminalOrAgentId: terminal,
             cols,
             rows,
             history: 1500,

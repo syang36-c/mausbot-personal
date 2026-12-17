@@ -849,6 +849,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
 
   return {
     start: ensureStarted,
+    ptyAddress: async id => { await ensureStarted(); return herdr.resolveTerminalAddress(id); },
     close: async () => {
       closed = true;
       if (agyPollTimer) clearTimeout(agyPollTimer);

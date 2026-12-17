@@ -51,7 +51,7 @@ interface GitPlaceCacheEntry {
 }
 
 export interface HerdrWorkspaceHostDeps {
-  herdrClient: Pick<HerdrClient, "listAgents" | "listMachines" | "spawn" | "closeAgent" | "endpoint">;
+  herdrClient: Pick<HerdrClient, "listAgents" | "listMachines" | "spawn" | "closeAgent" | "endpoint" | "wslMachineName">;
   rpcCall?: <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<T>;
   spawnExplorerImpl?: typeof spawnChild;
   gitCacheTtlMs?: number;
@@ -81,8 +81,8 @@ const MAX_PREVIEW_BYTES = 262_144;
 const randomHexId = (prefix: string) => `${prefix}${randomBytes(16).toString("hex")}`;
 const qualifyId = (id: string, m: string) => (!id || m === "win32" || id.startsWith(`${m}/`) ? id : `${m}/${id}`);
 const localId = (id: string, m: string) => (!id || m === "win32" ? id : (id.startsWith(`${m}/`) ? id.slice(m.length + 1) : id));
-const agentIdForTerminal = (m: string, localTerm: string) =>
-  m === "win32" ? `herdr:win32:${localTerm}` : m === "wsl" ? `herdr:wsl:${localTerm}` : `herdr:win32:${m}/${localTerm}`;
+const agentIdForTerminal = (m: string, localTerm: string, wslName: string) =>
+  m === "win32" ? `herdr:win32:${localTerm}` : m === wslName ? `herdr:wsl:${localTerm}` : `herdr:win32:${m}/${localTerm}`;
 
 function createOneShotRpcCaller(resolveEndpoint: () => HerdrEndpoint | null) {
   return async function rpcCall<T = unknown>(method: string, params: Record<string, unknown>, timeoutMs = 12_000): Promise<T> {
@@ -118,28 +118,28 @@ function createOneShotRpcCaller(resolveEndpoint: () => HerdrEndpoint | null) {
   };
 }
 
-function parsePaneTree(raw: RawDocNode | undefined, machine: string, fallbackId: string): HerdrPaneNode {
+function parsePaneTree(raw: RawDocNode | undefined, machine: string, fallbackId: string, wslName: string): HerdrPaneNode {
   if (!raw) return { kind: "leaf", id: qualifyId(fallbackId, machine), viewMode: "terminal" };
   if (raw.type === "block" || raw.content?.terminal) {
     const localTerm = raw.content?.terminal ? localId(raw.content.terminal, machine) : undefined;
     return {
       kind: "leaf", id: qualifyId(raw.id || fallbackId, machine),
-      ...(localTerm ? { terminalId: qualifyId(localTerm, machine), agentId: agentIdForTerminal(machine, localTerm) } : {}),
+      ...(localTerm ? { terminalId: qualifyId(localTerm, machine), agentId: agentIdForTerminal(machine, localTerm, wslName) } : {}),
       viewMode: "terminal",
     };
   }
   const children = Array.isArray(raw.children) ? raw.children : [];
   if (children.length === 0) return { kind: "leaf", id: qualifyId(raw.id || fallbackId, machine), viewMode: "terminal" };
-  if (children.length === 1) return parsePaneTree(children[0], machine, raw.id || fallbackId);
+  if (children.length === 1) return parsePaneTree(children[0], machine, raw.id || fallbackId, wslName);
 
   const direction: "row" | "col" = raw.type === "column" || raw.type === "col" ? "col" : "row";
   const weights = children.map((c) => (typeof c.size?.weight === "number" && c.size.weight > 0 ? c.size.weight : 1));
   const buildFolded = (idx: number): HerdrPaneNode => {
-    const firstNode = parsePaneTree(children[idx], machine, `${fallbackId}-${idx}`);
+    const firstNode = parsePaneTree(children[idx], machine, `${fallbackId}-${idx}`, wslName);
     const splitNodeId = idx === 0 ? qualifyId(raw.id || fallbackId, machine) : qualifyId(`${raw.id || fallbackId}-s${idx}`, machine);
     if (idx === children.length - 2) {
       const w1 = weights[idx]!, w2 = weights[idx + 1]!;
-      return { kind: "split", id: splitNodeId, direction, ratio: w1 / (w1 + w2), first: firstNode, second: parsePaneTree(children[idx + 1], machine, `${fallbackId}-${idx + 1}`) };
+      return { kind: "split", id: splitNodeId, direction, ratio: w1 / (w1 + w2), first: firstNode, second: parsePaneTree(children[idx + 1], machine, `${fallbackId}-${idx + 1}`, wslName) };
     }
     const restWeight = weights.slice(idx + 1).reduce((a, b) => a + b, 0);
     return { kind: "split", id: splitNodeId, direction, ratio: weights[idx]! / (weights[idx]! + restWeight), first: firstNode, second: buildFolded(idx + 1) };
@@ -207,8 +207,9 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
   const homeCache = new Map<string, string>();
 
   const hostKind = () => (deps.herdrClient.endpoint() ?? discoverHerdrEndpoint())?.hostKind ?? "win32-bridge";
+  const targetMachine = (name = "wsl") => name.trim() === "wsl" ? deps.herdrClient.wslMachineName : name.trim();
   const machineToOn = (machine: string | undefined): string | null => {
-    const m = (machine || "wsl").trim();
+    const m = targetMachine(machine);
     return hostKind() === "win32-bridge" ? (m === "win32" || m === "local" ? null : m) : (m === "wsl" || m === "local" ? null : m);
   };
 
@@ -309,7 +310,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     const spaceId = qualifyId(rawId, machine);
     const tabs: HerdrTab[] = (Array.isArray(rawSpace.tabs) ? rawSpace.tabs : []).map((rawTab, idx) => {
       const tabId = qualifyId(rawTab.id || `${rawId}-tb${idx}`, machine);
-      const root = parsePaneTree(rawTab.root, machine, rawTab.id || `${rawId}-p${idx}`);
+      const root = parsePaneTree(rawTab.root, machine, rawTab.id || `${rawId}-p${idx}`, deps.herdrClient.wslMachineName);
       const leadAgent = collectHerdrLeafPanes(root).map((l) => (l.terminalId ? byTerminal.get(l.terminalId) : undefined)).find(Boolean);
       const rawTabName = (rawTab.name ?? "").trim();
       return { id: tabId, title: rawTabName || leadAgent?.title || "Terminal", named: Boolean(rawTabName), root };
@@ -388,14 +389,14 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     async createSpace(request: HerdrCreateSpaceRequest): Promise<HerdrSpace> {
-      const machine = (request.machine || "wsl").trim();
+      const machine = targetMachine(request.machine);
       const requestedCwdRaw = request.cwd?.trim() || "";
       const isHomeSpace = !requestedCwdRaw || requestedCwdRaw === "~";
       const resolvedCwd = await resolveMachineCwd(machine, requestedCwdRaw || "~");
       const rawSpaceId = randomHexId("sp"), rawTabId = randomHexId("tb"), rawPaneId = randomHexId("p");
       const explicitName = request.name?.trim() || (isHomeSpace ? "~" : "");
       const spawnRes = await deps.herdrClient.spawn({
-        source: "herdr", machine: machine === "win32" ? "win32" : "wsl", ...(machine !== "win32" && machine !== "wsl" ? { on: machine } : {}),
+        source: "herdr", machine: machine === "win32" ? "win32" : "wsl", ...(machine !== "win32" && machine !== deps.herdrClient.wslMachineName ? { on: machine } : {}),
         program: request.program || "shell", ...(request.task ? { task: request.task } : {}), ...(resolvedCwd ? { cwd: resolvedCwd } : {}),
         space: rawSpaceId, tab: rawTabId,
       });
@@ -445,7 +446,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       if (options?.closeTerminals !== false) {
         const terms = new Set<string>();
         if (removedRaw) {
-          for (const tab of removedRaw.tabs ?? []) for (const leaf of collectHerdrLeafPanes(parsePaneTree(tab.root, machine, tab.id || "tb"))) if (leaf.terminalId) terms.add(leaf.terminalId);
+          for (const tab of removedRaw.tabs ?? []) for (const leaf of collectHerdrLeafPanes(parsePaneTree(tab.root, machine, tab.id || "tb", deps.herdrClient.wslMachineName))) if (leaf.terminalId) terms.add(leaf.terminalId);
         }
         const allAgents = await deps.herdrClient.listAgents({ includeShells: true }).catch(() => []);
         for (const a of allAgents) {

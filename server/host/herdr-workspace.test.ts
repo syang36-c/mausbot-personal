@@ -58,7 +58,7 @@ describe("createHerdrWorkspaceHost", () => {
     let adds = 0, attempts = 0;
     let doc: unknown = { spaces: [] };
     const host = createHerdrWorkspaceHost({
-      herdrClient: {
+      herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }),
         listAgents: vi.fn(), listMachines: vi.fn(), closeAgent,
         spawn: async () => ({ ok: true, terminalId: "wsl/t" + ++attempts }),
@@ -89,7 +89,7 @@ describe("createHerdrWorkspaceHost", () => {
     const cwd = await mkdtemp(join(tmpdir(), "herdr-remote-"));
     const path = "src.ts";
     const host = createHerdrWorkspaceHost({
-      herdrClient: { endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), closeAgent: vi.fn() },
+      herdrClient: { wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), closeAgent: vi.fn() },
       rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
         expect(method).toBe("file.read");
         expect(params).toMatchObject({ on: "gpu-box", cwd, path });
@@ -112,7 +112,7 @@ describe("createHerdrWorkspaceHost", () => {
     const wslDoc = { version: 7, value: { spaces: [{ id: "sp1", name: "wiki", folder: "", tabs: [] }] } };
     let failDoc = false, failMachines = false, wslState = "connected";
     const host = createHerdrWorkspaceHost({
-      herdrClient: {
+      herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
         listAgents: async () => [],
         listMachines: async () => {
@@ -224,7 +224,7 @@ describe("createHerdrWorkspaceHost", () => {
     ];
 
     const host = createHerdrWorkspaceHost({
-      herdrClient: {
+      herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
         listAgents: async () => agents,
         listMachines: async () => [
@@ -312,7 +312,7 @@ describe("createHerdrWorkspaceHost", () => {
 
   it("lists directories with git badges, reads files capped at maxBytes, and computes git changes & diffs", async () => {
     const host = createHerdrWorkspaceHost({
-      herdrClient: {
+      herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
         listAgents: async () => [],
         listMachines: async () => [],
@@ -397,7 +397,7 @@ describe("createHerdrWorkspaceHost", () => {
     const seenFileReads: Array<{ path: string; cwd?: string }> = [];
 
     const host = createHerdrWorkspaceHost({
-      herdrClient: {
+      herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
         listAgents: async () => [],
         listMachines: async () => [],

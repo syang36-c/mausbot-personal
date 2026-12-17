@@ -60,6 +60,8 @@ export interface HerdrClientDeps {
 
 export interface HerdrClient {
   start(): Promise<void>; stop(): Promise<void>; close(): Promise<void>;
+  readonly wslMachineName: string;
+  resolveTerminalAddress(id: string): string;
   isConnected(): boolean; endpoint(): HerdrEndpoint | null;
   getAgents(options?: HerdrListOptions): ExternalAgentRecord[];
   listAgents(options?: HerdrListOptions): Promise<ExternalAgentRecord[]>;
@@ -394,7 +396,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       const slash = address.indexOf("/");
       const prefix = address.slice(0, slash);
       const localTerminalId = address.slice(slash + 1);
-      return { machine: prefix === (wslMachineName ?? "wsl") || prefix.toLowerCase().startsWith("wsl") ? "wsl" : "win32", machinePrefix: prefix, localTerminalId };
+      return { machine: prefix === (wslMachineName ?? "wsl") ? "wsl" : "win32", machinePrefix: prefix, localTerminalId };
     }
     return { machine: hostKind === "wsl-local" ? "wsl" : "win32", machinePrefix: null, localTerminalId: address };
   }
@@ -472,9 +474,9 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       id: idFromAddress(terminal.address), source: "herdr", machine, program, title, attention,
       ...(blockedKind ? { blockedKind } : {}), ...(statusMessage ? { statusMessage } : {}),
       ...(cwd ? { cwd } : {}), ...(workspace ? { workspace } : {}), ...(typeof pid === "number" ? { pid } : {}),
-      terminalId: activeEndpoint?.hostKind === "wsl-local" ? localTerminalId : canonicalTerminalId,
-      ...(terminal.labels?.["herdr.space"] ? { space: qualifyWithMachine(terminal.labels["herdr.space"], machinePrefix) } : {}),
-      ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix) } : {}),
+      terminalId: canonicalTerminalId,
+      ...(terminal.labels?.["herdr.space"] ? { space: qualifyWithMachine(terminal.labels["herdr.space"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
+      ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
       ...(typeof terminal.cols === "number" && terminal.cols > 0 ? { cols: terminal.cols } : {}),
       ...(typeof terminal.rows === "number" && terminal.rows > 0 ? { rows: terminal.rows } : {}),
       ...(typeof terminal.keep === "boolean" ? { keep: terminal.keep } : {}),
@@ -631,6 +633,8 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   return {
     start() { running = true; return startup ??= connectSubscriber(); },
     stop, close: stop, isConnected: () => connected,
+    get wslMachineName() { return wslMachineName ?? "wsl"; },
+    resolveTerminalAddress,
     endpoint: () => activeEndpoint ?? resolveEndpoint(),
     getAgents: (options) => filterAndProject(reducer.allTerminals(), options),
 
