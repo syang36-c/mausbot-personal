@@ -165,10 +165,12 @@ describe("which AI carries on while one is limited", () => {
 
   it("counts the installation's saved backup only while Automatic recovery is on", () => {
     const backup = on("codex", "gpt-6");
-    const off = takeover({ chosen: () => chosenBackups(undefined, { enabled: false, backup }) }).instance;
+    const off = takeover({ chosen: () => chosenBackups({}, { enabled: false, backup }) }).instance;
     for (const scope of ["model", "credits", "engine"] as const) {
       expect(off.backups("kai", on("claude", "claude-sonnet-5"), scope), `recovery off, backup saved: none for ${scope}`).toEqual([]);
     }
+    const own = [on("claude", "claude-opus-5-5")];
+    expect(chosenBackups({ fallback: own }, { enabled: true, backup })).toEqual(own);
     expect(chosenBackups({ fallback: [] }, { enabled: true, backup })).toEqual([backup]);
     expect(chosenBackups({ fallback: [on("claude", "claude-opus-5-5")] }, { enabled: false, backup }), "the bot's own list always counts").toEqual([on("claude", "claude-opus-5-5")]);
   });
@@ -512,7 +514,7 @@ describe("a sign-out that goes on", () => {
   it("names the bots with nothing to carry on for them, and leaves out those with a backup", () => {
     const mira = { id: "mira", name: "Mira", modelSelection: CLAUDE_ON };
     const lin = { id: "lin", name: "Lin", modelSelection: CLAUDE_ON };
-    const { instance } = takeover({ where: "on the Cloud", cloud: true, botsOn: () => [mira, lin] as never, signedOutChosen: (botId) => botId === "lin" ? [on("codex", "gpt-6")] : [] });
+    const { instance } = takeover({ where: "on the Cloud", cloud: true, botsOn: () => [mira, lin] as never, chosen: (botId) => botId === "lin" ? [on("codex", "gpt-6")] : [] });
     expect(instance.tell(KAI, CLAUDE_ON, { scope: "signed-out" }))
       .toBe("Claude isn't signed in on My Cloud yet. Sign in in Settings → AI to use it. Until then Mira can't run: it has no backup.");
   });
@@ -615,11 +617,11 @@ it("sends a signed-out AI's turns only to the backups a turn its AI never starte
   const event = (type: string, extra: Record<string, unknown> = {}) =>
     ({ eventId: "e", provider: "claudeAgent", createdAt: new Date(NOW).toISOString(), threadId: "t1", type, ...extra }) as RuntimeEvent;
   let startup: ModelSelection[] = [];
-  const { instance } = takeover({ chosen: () => [on("opencode", "go-default")], signedOutChosen: () => startup });
+  const { instance } = takeover({ chosen: () => startup });
   instance.noteRuntimeEvent("kai", on("claude", "claude-opus-5-5"), event("turn.completed", { ok: false, stopReason: "auth_required" }));
   expect(instance.backups("kai", on("claude", "claude-opus-5-5"), "signed-out"), "Automatic recovery off and no list of the bot's own").toEqual([]);
   expect(instance.heldAtStart(KAI, on("claude", "claude-opus-5-5"))).toBeNull();
-  expect(instance.backups("kai", on("codex", "gpt-6")), "a usage limit's backups stay its own").toEqual([on("opencode", "go-default")]);
+  expect(instance.backups("kai", on("codex", "gpt-6"))).toEqual([]);
   startup = [on("codex", "gpt-6")];
   expect(instance.heldAtStart(KAI, on("claude", "claude-opus-5-5"))).toEqual({ scope: "signed-out" });
 });

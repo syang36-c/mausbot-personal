@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { builtInBrowserEnabled, parseSkillReviewSteps, roomMemoryCaptureEnabled, savedStepsEnabled, shareLearnedSkillsMode, sharedComputersEnabled, showToolCallsEnabled, skillAuthoringEnabled, skillReviewEnabled, skillReviewSteps, skillReviewUnavailableEngines, suggestedRepliesEnabled, usbPhoneTakeoverEnabled } from "./feature-flags";
+import { builtInBrowserEnabled, parseSkillReviewSteps, roomMemoryCaptureEnabled, savedStepsEnabled, shareLearnedSkillsMode, sharedComputersEnabled, skillAuthoringEnabled, skillReviewEnabled, skillReviewSteps, skillReviewUnavailableEngines, suggestedRepliesEnabled, usbPhoneTakeoverEnabled } from "./feature-flags";
 
 describe("experimental feature flags", () => {
   it("keeps skill authoring on by default, before and after the config arrives", () => {
@@ -49,16 +49,6 @@ describe("experimental feature flags", () => {
     expect(builtInBrowserEnabled({})).toBe(false);
     expect(builtInBrowserEnabled({ features: { browser: false } })).toBe(false);
     expect(builtInBrowserEnabled({ features: { browser: true } })).toBe(true);
-  });
-
-  it("hides tool-call chips by default", () => {
-    expect(showToolCallsEnabled(null)).toBe(false);
-    expect(showToolCallsEnabled({})).toBe(false);
-    expect(showToolCallsEnabled({ features: { showToolCalls: false } })).toBe(false);
-  });
-
-  it("shows tool-call chips only after explicit opt-in", () => {
-    expect(showToolCallsEnabled({ features: { showToolCalls: true } })).toBe(true);
   });
 
   it("keeps computer sharing off unless the server says it is on", () => {

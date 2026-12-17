@@ -25,6 +25,39 @@ const PEOPLE = {
 };
 
 describe("the pages", () => {
+  it("takes connector searches to Apps and offers task links only where they work", () => {
+    const phone = fullContext({ desktop: false, here: false });
+    expect(first("connector", phone)).toMatchObject({ id: "apps", jump: "apps" });
+    expect(find("mcp", phone).some(({ entry }) => entry.id === "mausbot-mcp")).toBe(false);
+    for (const ctx of [fullContext(), PEOPLE["My Cloud in a browser (owner)"]]) {
+      expect(first("mcp", ctx)).toMatchObject({ id: "mausbot-mcp", jump: "apps" });
+    }
+    expect(find("mcp", PEOPLE["a team admin"]).some(({ entry }) => entry.id === "mausbot-mcp")).toBe(false);
+  });
+
+  it("finds voice preferences on This app in Simple and General in Advanced", () => {
+    for (const advanced of [false, true]) {
+      for (const key of ["voice.playbackRate", "voice.callPause", "voice.everyReply"] as const) {
+        expect(first(t(key), fullContext({ advanced }))).toMatchObject({ page: advanced ? "general" : "app", anchor: "voice-preferences" });
+      }
+    }
+    expect(find(t("voice.playbackRate"), PEOPLE["a team member"])).toEqual([]);
+  });
+
+  it("finds the actual chat, backup and cleanup controls by their Chinese titles", () => {
+    setLocale("zh");
+    const simple = fullContext({ advanced: false });
+    for (const [query, anchor] of Object.entries({
+      聊天宽度: "chat-width", 界面字体: "font", 工具调用: "tool-calls", 备用模型: "backup-model", 事件记录清理: "cleanup",
+      "chat width": "chat-width", font: "font", "event log": "cleanup", cleanup: "cleanup",
+    })) expect(first(query, simple)?.anchor, query).toBe(anchor);
+  });
+
+  it("hides links without a bot, a team or an editable place color", () => {
+    const browser = fullContext({ desktop: false });
+    for (const query of ["memory", "away emails", "tint"]) expect(find(query, browser), query).toEqual([]);
+  });
+
   it("lists the place's pages, then Your account, then This app, in one fixed order", () => {
     expect(ids(fullContext())).toEqual([...PLACE_PAGES, "features", "account", "plan", "app", "general", "appearance"]);
   });
@@ -69,7 +102,7 @@ describe("the pages", () => {
 
   it("finds every Advanced-only row from Simple, marked Advanced; Simple's own homes win for moved rows", () => {
     const simple = fullContext({ advanced: false });
-    for (const query of ["parallel threads", "effort", "send", "storage"]) {
+    for (const query of ["tool time limit", "effort", "send", "storage"]) {
       const hit = find(query, simple)[0];
       expect(hit, query).toBeDefined();
       expect(hit!.advanced, query).toBe(true);
@@ -255,11 +288,12 @@ describe("search", () => {
 
   it("lists no import, export or backup row under Data", () => {
     const data = SETTINGS_INDEX.filter((entry) => entry.page === "data").map((entry) => entry.id);
-    expect(data).toEqual(["storage", "activity"]);
+    expect(data).toEqual(["storage", "cleanup", "activity"]);
   });
 
-  it("finds Advanced rows from Simple too, so they can be used in place", () => {
-    expect(find("parallel threads", fullContext({ advanced: false }))[0]?.advanced).toBe(true);
+  it("offers parallel threads only to teams", () => {
+    expect(find("parallel threads")).toEqual([]);
+    expect(first("parallel threads", fullContext({ team: true }))?.id).toBe("parallel");
   });
 
   it("lists This computer's rows under On your other places on My Cloud's rail, and never with one place", () => {

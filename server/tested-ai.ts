@@ -31,8 +31,6 @@ export interface TestedAiDeps {
   context: DefaultSelectionContext;
   store(): Pick<Store, "bots" | "bot" | "tasks" | "messagesFor" | "applyModelDefault" | "needsSeed" | "seedIfEmpty" | "onChange">;
   threadBusy(botId: string, threadId: string): boolean;
-  /** The selection the first bot gets when it follows the default: the new-bot effort added. */
-  forBot(selection: ModelSelection): ModelSelection;
   /** A test finished or a retry is due: the server reads the engines and the default again, which settles here. */
   changed(): Promise<unknown> | void;
   /** The engine's own settings (configIdentity): a changed key is a new sign-in. */
@@ -205,7 +203,7 @@ export function createTestedAi(deps: TestedAiDeps) {
     if (tasks.some((task) => task.modelSelection !== undefined)
       || tasks.some((task) => store.messagesFor(task.threadId).some((message) => message.role === "user"))) return clearFollower();
     if (tasks.some((task) => deps.threadBusy(bot.id, task.threadId))) return;
-    saved.follower = { botId: bot.id, selection: structuredClone(deps.forBot(target)) };
+    saved.follower = { botId: bot.id, selection: structuredClone(target) };
     save();
     store.applyModelDefault(bot.id, saved.follower.selection);
   };

@@ -32,7 +32,7 @@ const LAUNCH_TIMEOUT_MS = forced ? 600_000 : 180_000;
 const TOOL_CALLS = JSON.stringify([
   { name: "Bash", input: { command: "pnpm control:omb doctor" }, ok: true },
   { name: "Bash", input: { command: "pnpm control:omb ui click --name Missing" }, ok: false },
-  { name: "Bash", input: { command: "pnpm control:omb ui flag --set features.showToolCalls=true --dry-run" }, ok: true },
+  { name: "Bash", input: { command: "pnpm control:omb ui flag --set features.threadTabs=false --dry-run" }, ok: true },
 ]);
 const REPLY = "hello from fake claude"; // the fake engine's default reply text
 // OMB_UI_EVIDENCE_DIR keeps the screenshot (CI uploads it); otherwise it is temporary.
@@ -262,11 +262,12 @@ describe("control-omb ui drives the real renderer", () => {
     expect(handle).toMatchObject({ url: info.url, previewUrl: info.previewUrl, botId: info.botId, home: info.dataDir, session: `omb-ui-${new URL(info.url).port}` });
     expect(existsSync(handle.binary)).toBe(true);
 
-    const dry = await ui("flag", info.ui, "--set", "features.showToolCalls=true", "--dry-run");
-    expect(dry).toMatchObject({ ok: true, dryRun: true, patch: { features: { showToolCalls: true } } });
-    const flagged = await ui("flag", info.ui, "--set", "features.showToolCalls=true");
-    expect(flagged).toMatchObject({ ok: true, features: { showToolCalls: true } });
+    const dry = await ui("flag", info.ui, "--set", "features.threadTabs=false", "--dry-run");
+    expect(dry).toMatchObject({ ok: true, dryRun: true, patch: { features: { threadTabs: false } } });
+    const flagged = await ui("flag", info.ui, "--set", "features.threadTabs=false");
+    expect(flagged).toMatchObject({ ok: true, features: { threadTabs: false } });
     expect(flagged.features).toMatchObject({ skillAuthoring: true });
+    await ui("eval", info.ui, "--js", "localStorage.setItem('omb-advanced-chat-tools', 'show'); window.dispatchEvent(new StorageEvent('storage'))");
 
     const savedBot = async () => (await fetch(`${info.url}/api/bots`).then((response) => response.json())).bots.find((bot: any) => bot.id === info.botId);
     const originalBot = await savedBot();

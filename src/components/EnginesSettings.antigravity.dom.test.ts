@@ -102,6 +102,17 @@ async function openSimpleCard() {
 }
 
 describe("Google Gemini (Antigravity) accounts share one card", () => {
+  it("shows the full account domain without hover for identically named accounts", async () => {
+    const emails = ["project.owner@example.com", "project.owner@example.org"];
+    fixture.state.instances = emails.map((email, i) => google(i ? "antigravity-work" : "antigravity", "Google Gemini (Antigravity)", { account: { email } }));
+    await openSimpleCard();
+    for (const email of emails) {
+      const detail = container.querySelector(`[data-account] [title="${email}"]`)!;
+      expect(detail.textContent).toBe(email);
+      expect(detail.classList.contains("truncate")).toBe(false);
+    }
+  });
+
   it("lists an added account under the first one, even with other providers between them in the config", async () => {
     fixture.state.instances = [fixture.state.instances[0]!, other("opencodeGo", "OpenCode"), google("antigravity-work", "Work", { account: { email: "work@example.test" } })];
     await openSimpleCard();

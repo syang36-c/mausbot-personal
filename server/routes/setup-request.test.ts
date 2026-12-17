@@ -15,7 +15,7 @@ const member = { kind: "session", scopes: ["client"], via: "bearer", session: { 
 const admin = { kind: "session", scopes: ["admin", "client"], via: "bearer", session: { id: "s2" } } as unknown as RequestAuth;
 
 function setup(refusal: string | null = null, options: { canSetUp?: boolean; sendFails?: boolean; hold?: Promise<void> } = {}) {
-  const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }), undefined, undefined, "en");
+  const store = new Store(() => ({ instanceId: "claude", model: "claude-sonnet-5" }), undefined, "en");
   const bot = store.createBot({ name: "Ava" });
   let presser: string | undefined;
   let auth = person;

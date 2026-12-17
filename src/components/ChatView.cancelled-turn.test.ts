@@ -9,12 +9,11 @@ import type { ModelPicker } from "./ModelPicker";
 
 const fixture = vi.hoisted(() => ({
   dispatch: vi.fn(),
-  showToolCalls: false,
 }));
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
   return { ...original, useStore: () => ({
-    state: { ...original.initialState, config: fixture.showToolCalls ? { features: { showToolCalls: true } } : null,
+    state: { ...original.initialState, config: null,
       instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test" } as InstanceInfo] },
     dispatch: fixture.dispatch,
   }) };
@@ -59,7 +58,6 @@ const retry = () => [...host.querySelectorAll("button")].find((button) => button
 
 beforeEach(() => {
   fixture.dispatch.mockClear();
-  fixture.showToolCalls = false;
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } })));
   host = document.createElement("div");
   document.body.append(host);

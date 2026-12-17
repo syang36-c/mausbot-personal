@@ -55,6 +55,13 @@ const render = (section: AppSettingsSection = fixture.section) => { fixture.sect
 const navPages = (html: string) => [...html.matchAll(/data-settings-page="([a-z]+)"/g)].map((match) => match[1]);
 
 describe("the Settings window", () => {
+  it("offers browser access without a driver switch", () => {
+    fixture.advanced = true;
+    const html = render("computer");
+    expect(html).not.toContain("new-browser-settings");
+    expect(html).toContain("Built-in browser");
+  });
+
   it("opens with the place, Your account and This app, each headed by an identity row", () => {
     fixture.advanced = true;
     const html = render();
@@ -94,6 +101,24 @@ describe("the Settings window", () => {
     fixture.advanced = true;
     const advanced = navPages(render("overview"));
     for (const page of ["bots", "desktops", "data", "general"]) expect(advanced).toContain(page);
+  });
+
+  it("keeps application keys out of the normal AI list and reachable by direct key links", () => {
+    fixture.advanced = true;
+    expect(render("ai").includes("Apps and tools")).toBe(false);
+    expect(render("connections").includes("Apps and tools")).toBe(true);
+  });
+
+  it("shows voice controls together with general preferences outside the key catalog", () => {
+    for (const advanced of [false, true]) {
+      fixture.advanced = advanced;
+      const html = render(advanced ? "general" : "app");
+      for (const name of ["playback-rate", "call-pause", "every-reply"]) expect(html.includes(`data-voice-${name}`), name).toBe(true);
+      expect(render("connections").includes("data-voice-playback-rate")).toBe(false);
+    }
+    fixture.admin = false;
+    fixture.config = { team: { name: "Company" } };
+    expect(render("general").includes("data-voice-playback-rate")).toBe(false);
   });
 
   it("keeps the rows a Simple person needs: language and notifications on This app", () => {

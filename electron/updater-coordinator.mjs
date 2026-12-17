@@ -102,7 +102,7 @@ export function createUpdaterCoordinator(
         setState({ status: "error", ...updateWords("native.update.checkFailed", { error: updateErrorMessage(error) }), ...said(error) });
         return;
       }
-      setState({ status: available ? "available" : "idle" });
+      setState({ status: available ? "available" : "idle", upToDate: false });
       return;
     }
     setState({ status: "error", message: updateErrorMessage(error), ...said(error) });
@@ -144,7 +144,7 @@ export function createUpdaterCoordinator(
     if (!checkOwnsState()) return;
     quietFailures = 0;
     available = false;
-    setState({ status: "idle" });
+    setState({ status: "idle", upToDate: true });
   });
   // macOS native staging (quitAndInstall) reports failure only through this event; quitAndInstall returns void.
   updater.on("error", (error) => {

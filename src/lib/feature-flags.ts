@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 
 export interface FeatureFlagConfig {
-  features?: { skillAuthoring?: boolean; skillReview?: boolean; skillReviewSteps?: number; showToolCalls?: boolean; browser?: boolean; sharedComputers?: boolean; claudeUserMcp?: boolean; claudeUserSkills?: boolean; continueAfterLimit?: boolean; skillsLibrary?: boolean; shareLearnedSkills?: "off" | "ask" | "auto"; roomMemoryCapture?: boolean; savedSteps?: boolean; savedStepsHere?: boolean; usbPhoneTakeover?: boolean; skillBurger?: boolean; threadTabs?: boolean; roomFeed?: boolean; roomFeedSince?: number; suggestedReplies?: boolean };
+  features?: { skillAuthoring?: boolean; skillReview?: boolean; skillReviewSteps?: number; browser?: boolean; sharedComputers?: boolean; claudeUserMcp?: boolean; claudeUserSkills?: boolean; continueAfterLimit?: boolean; skillsLibrary?: boolean; shareLearnedSkills?: "off" | "ask" | "auto"; roomMemoryCapture?: boolean; savedSteps?: boolean; savedStepsHere?: boolean; usbPhoneTakeover?: boolean; skillBurger?: boolean; threadTabs?: boolean; roomFeed?: boolean; roomFeedSince?: number; suggestedReplies?: boolean };
   browserEngine?: { kind: "engine" | "unavailable"; reason?: string; installable?: boolean; installing?: boolean; installError?: string };
 }
 
@@ -56,10 +56,6 @@ export function builtInBrowserEnabled(config: FeatureFlagConfig | null | undefin
   return config?.features?.browser === true;
 }
 
-export function showToolCallsEnabled(config: FeatureFlagConfig | null | undefined): boolean {
-  return config?.features?.showToolCalls === true;
-}
-
 export function sharedComputersEnabled(config: FeatureFlagConfig | null | undefined): boolean {
   return config?.features?.sharedComputers === true;
 }
@@ -107,11 +103,7 @@ export function skillBurgerEnabled(config: FeatureFlagConfig | null | undefined)
 }
 
 
-/** A faded next-line suggestion in an empty composer after a bot replies. The server reports it on unless switched off; a
- * server that doesn't report it has no suggestions to give. */
-export function suggestedRepliesEnabled(config: FeatureFlagConfig | null | undefined): boolean {
-  return config?.features?.suggestedReplies === true;
-}
+export { suggestedRepliesEnabled } from "../../shared/suggested-reply";
 
 export function threadTabsEnabled(config: FeatureFlagConfig | null | undefined): boolean {
   return config?.features?.threadTabs === true;

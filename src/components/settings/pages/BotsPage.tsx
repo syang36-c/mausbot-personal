@@ -3,7 +3,7 @@ import { skillsLibraryEnabled } from "@/lib/feature-flags";
 import { t } from "@/lib/i18n";
 import { useStoreSelector } from "@/state/store-select";
 import { AdminOnly } from "../../AdminOnly";
-import { ExperimentalFeaturesRow, NewBotEffortRow } from "../../AppSettingsRows";
+import { ExperimentalFeaturesRow } from "../../AppSettingsRows";
 import { AwayEmailsSetting } from "../../AwayEmailsSetting";
 import { PausedBotsButton } from "../../AwakeBotsPicker";
 import { CacheKeepWarmSettings } from "../../CacheKeepWarmSettings";
@@ -34,14 +34,14 @@ export function BotsPage() {
       </div>
     </SettingsGroup></AdvancedPagePart>
     <AdvancedPagePart anchor="new-bots"><SettingsGroup label={t("settings.bots.newBots")} block="new-bots">
-      <SettingsRows><NewBotEffortRow /><DefaultBotSettings simple /></SettingsRows>
+      <SettingsRows><DefaultBotSettings simple /></SettingsRows>
     </SettingsGroup></AdvancedPagePart>
     {!(ctx.team && !ctx.admin) && <AdvancedSection anchor="remote-teammates"><AdminOnly><RemoteTeammatesSettings /></AdminOnly></AdvancedSection>}
     {!(ctx.team && !ctx.admin) && <AdvancedSection anchor="limits" also={["parallel", "group-turns", "tool-time", "keep-warm", "teammate-skills"]}><SettingsGroup label={t("settings.simple.more.limits")} block="limits">
       <SettingsRows selectWidth={160}>
         <div data-settings-block="group-turns" className="contents"><RoomTurnTimeoutSettings /></div>
         <div data-settings-block="tool-time" className="contents"><McpCallTimeoutSettings /></div>
-        <ThreadConcurrencySettings />
+        {ctx.team && <ThreadConcurrencySettings />}
         <div data-settings-block="keep-warm" className="contents"><CacheKeepWarmSettings /></div>
         <TeammateSkillsSettings />
       </SettingsRows>

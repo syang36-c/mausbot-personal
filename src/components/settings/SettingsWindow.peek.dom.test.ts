@@ -12,6 +12,7 @@ const fx = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
   dispatch: vi.fn(),
   setAdvancedMode: vi.fn(),
+  botId: null as string | null,
   features: {} as Record<string, boolean>,
 }));
 const { marker } = vi.hoisted(() => ({ marker: (name: string) => () => `MARKER:${name};` }));
@@ -25,7 +26,7 @@ vi.mock("@/state/store", async (original) => {
     api: () => new Promise(() => {}),
     useStore: () => {
       const section = useSyncExternalStore(subscribe, () => fx.section);
-      return { state: { ...actual.initialState, appSettingsSection: section, config: { composio: { configured: false }, features: fx.features }, instances: [], bots: [] }, dispatch: fx.dispatch };
+      return { state: { ...actual.initialState, appSettingsSection: section, config: { composio: { configured: false }, features: fx.features }, instances: [], selectedId: fx.botId, bots: fx.botId ? [{ id: fx.botId }] : [] }, dispatch: fx.dispatch };
     },
   };
 });
@@ -64,6 +65,7 @@ beforeEach(() => {
   setLocale("en");
   fx.section = "overview";
   fx.features = {};
+  fx.botId = null;
   fx.dispatch.mockReset();
   fx.setAdvancedMode.mockReset();
   fx.dispatch.mockImplementation((action: { type: string; section?: AppSettingsSection }) => {
@@ -83,6 +85,34 @@ afterEach(() => {
 });
 
 describe("an Advanced setting found from Simple", () => {
+  it("opens the selected bot’s memory from search", () => {
+    fx.botId = "pepper";
+    flushSync(() => root.render(createElement(SettingsModal)));
+    search("memory");
+    flushSync(() => hit("bot-memory").click());
+    expect(fx.dispatch).toHaveBeenCalledWith({ type: "toggleSettings", open: true, section: "memory", botId: "pepper" });
+  });
+
+  it("keeps the search when returning from a narrow result", async () => {
+    const media = window.matchMedia.bind(window);
+    vi.stubGlobal("matchMedia", (query: string) => media(query === "(max-width: 767.98px)" ? "(min-width: 1px)" : query));
+    flushSync(() => root.render(createElement(SettingsModal)));
+    search("routing");
+    flushSync(() => hit("routing").click());
+    await vi.waitFor(() => expect(body().textContent).toContain("MARKER:routing;"));
+    flushSync(() => document.querySelector<HTMLButtonElement>("[data-settings-back]")!.click());
+    expect(field().value).toBe("routing");
+    expect(hit("routing")).not.toBeNull();
+  });
+
+  it.each(["chat-width", "font", "cleanup"])("reveals the requested advanced row %s in Simple", async (anchor) => {
+    flushSync(() => root.render(createElement(SettingsModal)));
+    search(anchor.replace("-", " "));
+    flushSync(() => hit(anchor).click());
+    await vi.waitFor(() => expect(body().querySelector(`[data-settings-block="${anchor}"]`)).not.toBeNull());
+    expect(fx.setAdvancedMode).not.toHaveBeenCalled();
+  });
+
   it("opens on its page, marked, and Simple mode stays on; clearing the search puts it away", async () => {
     flushSync(() => root.render(createElement(SettingsModal)));
     search("routing");

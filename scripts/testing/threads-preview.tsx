@@ -19,6 +19,7 @@ if (new URLSearchParams(location.search).has("ombVoiceProbe")) {
 if (languageChoice() === null) setLanguageChoice("en");
 // Every launch is a new browser, so it opens in Simple mode as a new install does, unless a test chose a mode first.
 // ?onboarding=1 plays a brand-new install.
+if (new URL(import.meta.url).searchParams.has("tools")) localStorage.setItem("omb-advanced-chat-tools", "show");
 if (localStorage.getItem(ADVANCED_MODE_KEY) == null) setAdvancedMode(false);
 // Simple on a desktop rests its sidebar as a rail of faces, pulled in from the window's edge: tests drive it kept open,
 // as it was before, unless a test chose first.

@@ -76,7 +76,7 @@ export function useAppSubLine(desktop: boolean): string {
   if (update?.status === "downloaded") return t("settings.app.updateReadyLine", { version: desktopAppVersion() });
   if (update?.status === "error") return t("settings.app.updateFailedLine", { version: desktopAppVersion() });
   // Up to date only once a check has settled with nothing new; while it checks or downloads, the version alone.
-  return update?.status === "idle" ? t("settings.app.upToDateLine", { version: desktopAppVersion() }) : desktopAppVersion();
+  return update?.status === "idle" && update.upToDate ? t("settings.app.upToDateLine", { version: desktopAppVersion() }) : desktopAppVersion();
 }
 
 export function ownerLabel(owner: SettingsOwner, place: SettingsPlace, desktop: boolean): string {

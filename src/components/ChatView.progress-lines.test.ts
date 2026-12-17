@@ -11,7 +11,7 @@ vi.mock("./DesktopCapabilities", async (importOriginal) => ({
   useCaptionChrome: () => ({}),
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
+vi.mock("@/lib/cloud-guest", () => ({ useCloudGuest: () => null, useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
 vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 
 const { ChatView } = await import("./ChatView");
@@ -39,13 +39,13 @@ const bot: Bot = {
 };
 
 function mount(showToolCalls: boolean) {
+  localStorage.setItem("omb-advanced-chat-tools", showToolCalls ? "show" : "hide");
   const state: AppState = {
     ...initialState,
     connected: true,
     selectedId: "maus",
     bots: [bot],
     instances: [{ instanceId: "test", driverKind: "claude", displayName: "Claude", snapshot: { state: "available" } } as InstanceInfo],
-    config: { features: { showToolCalls } } as unknown as AppState["config"],
   };
   const container = document.createElement("div");
   document.body.append(container);
@@ -58,7 +58,7 @@ function mount(showToolCalls: boolean) {
 const transcript = (container: HTMLElement) => container.querySelector<HTMLElement>("[role=log]")!;
 const rows = (container: HTMLElement) => [...transcript(container).querySelectorAll<HTMLElement>("[data-mid]")].map((row) => row.dataset.mid);
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { localStorage.removeItem("omb-advanced-chat-tools"); vi.unstubAllGlobals(); });
 
 describe("a finished turn in a conversation", () => {
   it.each([false, true])("keeps progress expandable with tool visibility %s", (tools) => {

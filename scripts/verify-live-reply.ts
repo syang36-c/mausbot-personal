@@ -261,9 +261,8 @@ for (const engine of values.engines!.split(",")) {
     const bots = (await api(handle, "GET", "/api/bots")).bots as Array<{ id: string; name: string; threadId: string }>;
     const pepper = bots.find((bot) => bot.id === handle.botId)!;
     const other = bots.find((bot) => bot.id !== handle.botId)!;
-    await evaluate(handle, "localStorage.setItem('omb-advanced-mode', 'true'); location.reload(); 'reloaded'");
+    await evaluate(handle, "localStorage.setItem('omb-advanced-mode', 'true'); localStorage.setItem('omb-advanced-chat-tools', 'show'); location.reload(); 'reloaded'");
     await pause(4_000);
-    await ui(handle, "flag", "--set", "features.showToolCalls=true");
     const before = await CONSOLE_ERRORS(handle);
     await evaluate(handle, "console.error('verify-live-reply console probe'); 'probed'");
     if ((await CONSOLE_ERRORS(handle)) !== before + 1) throw new Error("the console check cannot see console errors");

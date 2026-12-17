@@ -373,7 +373,7 @@ export function DecisionModelSettings() {
                 type="password"
                 value={value}
                 onChange={(event) => { setVerdict(null); setError(null); setValue(event.target.value); }}
-                onKeyDown={(event) => event.key === "Enter" && void save()}
+                onKeyDown={(event) => event.key === "Enter" && draft && void save()}
                 disabled={saving}
                 placeholder={ownKey ? t("keys.replace") : t(sharedOpenRouter ? "decider.openrouter.key.overridePlaceholder" : COPY[provider].placeholder)}
                 aria-label={keyLabel}

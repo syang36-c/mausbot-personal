@@ -54,7 +54,7 @@ const room = {
 const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
 const answers: Record<string, unknown> = {
   "/api/instances": { instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test", snapshot: { state: "available" }, models: { options: [{ id: "m", label: "Model" }] } } as unknown as InstanceInfo] },
-  "/api/config": { features: { showToolCalls: true } },
+  "/api/config": {},
   "/api/routines": { routines: [], runs: [] },
   "/api/webhooks": { webhooks: [], attempts: [] },
 };
@@ -88,6 +88,7 @@ const delta = (text: string) => flushSync(() => noteLiveReplyEvent({
 } as RuntimeEvent));
 
 beforeAll(async () => {
+  localStorage.setItem("omb-advanced-chat-tools", "show");
   vi.stubGlobal("EventSource", FixtureEventSource);
   vi.stubGlobal("fetch", (path: string) => path.startsWith("/api/bots?")
     ? json({ bots: [announced("a", "Ada"), announced("b", "Bea"), announced("c", "Cy")].map((bot) => ({ ...bot, messages: [] })), groups: [room] })
@@ -103,6 +104,7 @@ beforeAll(async () => {
   await settle();
 });
 afterAll(() => {
+  localStorage.removeItem("omb-advanced-chat-tools");
   flushSync(() => root.unmount());
   vi.unstubAllGlobals();
 });

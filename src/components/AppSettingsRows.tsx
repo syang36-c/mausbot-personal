@@ -1,19 +1,18 @@
 import { useState } from "react";
 import { api, type ConfigStatus } from "@/state/store";
-import { builtInBrowserEnabled, showToolCallsEnabled, skillAuthoringEnabled } from "@/lib/feature-flags";
+import { builtInBrowserEnabled, skillAuthoringEnabled } from "@/lib/feature-flags";
 import { localeChoices } from "@/locales";
 import { activeLocale, activePackComplete, t } from "@/lib/i18n";
 import { withTourReset } from "@/lib/guided-tour";
 import { completionPatch } from "@/lib/onboarding";
 import { updaterMessage, useUpdaterState } from "@/lib/updater";
 import { productName } from "../lib/brand";
+import { toggleTools, useToolCalls } from "./ChatActivity";
 import { BrowserProfilesManager } from "./BrowserProfilesManager";
 import { friendlyError } from "./UpdateBanner";
 import { UsbPhoneTakeoverSettings } from "./UsbPhoneTakeoverSettings";
 import { MoreText, SettingRow, SettingsGroup, SettingsRows, Switch } from "./SettingsPrimitives";
 import { LearnedSkillsSettings } from "./ShareLearnedSkillsSettings";
-import { effortLabel } from "./ModelPicker";
-import { EFFORT_LEVELS, isEffortLevel } from "../../shared/wire";
 import { setColorUserBubbles, useColorUserBubbles } from "@/lib/user-bubble-preference";
 import { setShowThreads, useShowThreadsChoice } from "@/lib/thread-preferences";
 import { setPinnedCircles, setUniversalPins, usePinnedCircles, useUniversalPins } from "@/lib/sidebar-preferences";
@@ -49,7 +48,7 @@ export function UpdatesRow({ title = t("settings.updates.title") }: { title?: st
                 ? t("settings.updates.handedOff")
                 : s.status === "error"
                   ? t("settings.updates.failed", { message: friendlyError(updaterMessage(s)) })
-                  : s.status === "available" ? t("update.card.title") : t("settings.updates.latest");
+                  : s.status === "available" ? t("update.card.title") : s.upToDate ? t("settings.updates.latest") : undefined;
   return (
     <SettingRow title={title} subtitle={label}>
       <button
@@ -89,62 +88,6 @@ export function AutoUpdatesRow() {
   return (
     <SettingRow title={t("settings.updates.automatic")} subtitle={t("settings.updates.automaticShort")}>
       <Switch checked={on} aria-label={t("settings.updates.automatic")} onClick={() => void setAutomatic(!on)} />
-    </SettingRow>
-  );
-}
-
-function useNewBotEffort() {
-  const state = useStoreSelector((s) => ({ config: s.config }), sameFields), dispatch = useStoreDispatch();
-  const current = state.config?.newBots?.effort ?? "";
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const save = async (value: string) => {
-    if (saving) return;
-    setSaving(true);
-    setError("");
-    try {
-      const config: ConfigStatus = await api("/api/config", {
-        method: "PATCH",
-        body: JSON.stringify({ newBots: { effort: isEffortLevel(value) ? value : null } }),
-      });
-      dispatch({ type: "configStatus", config });
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("settings.newBotEffort.error"));
-    } finally {
-      setSaving(false);
-    }
-  };
-  return { current, saving, error, save };
-}
-
-function NewBotEffortSelect({ effort, className }: { effort: ReturnType<typeof useNewBotEffort>; className: string }) {
-  return (
-    <Select size="sm" className={className}
-      value={effort.current}
-      disabled={effort.saving}
-      aria-label={t("settings.newBotEffort.aria")}
-      onChange={(event) => void effort.save(event.target.value)}
-    >
-      <option value="">{t("settings.newBotEffort.default")}</option>
-      {EFFORT_LEVELS.map((level) => (
-        <option key={level} value={level}>
-          {effortLabel(level)}
-        </option>
-      ))}
-    </Select>
-  );
-}
-
-export function NewBotEffortRow() {
-  const effort = useNewBotEffort();
-  return (
-    <SettingRow
-      title={t("settings.newBotEffort.title")}
-      subtitle={t("settings.newBotEffort.short")}
-      message={effort.error ? <p role="alert" className="text-danger">{effort.error}</p> : null}
-    >
-      <NewBotEffortSelect effort={effort} className="w-full max-w-[240px]" />
     </SettingRow>
   );
 }
@@ -309,41 +252,10 @@ export function UniversalPinsRow() {
 }
 
 export function ToolCallsRow() {
-  const state = useStoreSelector((s) => ({ config: s.config }), sameFields), dispatch = useStoreDispatch();
-  const enabled = showToolCallsEnabled(state.config);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const toggle = async () => {
-    if (saving) return;
-    setSaving(true);
-    setError("");
-    try {
-      const config: ConfigStatus = await api("/api/config", {
-        method: "PATCH",
-        body: JSON.stringify({ features: { showToolCalls: !enabled } }),
-      });
-      dispatch({ type: "configStatus", config });
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("settings.toolCalls.error"));
-    } finally {
-      setSaving(false);
-    }
-  };
-
+  const enabled = useToolCalls();
   return (
-    <SettingRow
-      title={t("settings.toolCalls.title")}
-      subtitle={t("settings.toolCalls.short")}
-      message={error ? <p role="alert" className="text-danger">{error}</p> : null}
-    >
-      <Switch
-        checked={enabled}
-        aria-label={t("settings.toolCalls.aria")}
-        disabled={saving}
-        onClick={() => void toggle()}
-        className="disabled:cursor-wait disabled:opacity-50"
-      />
+    <SettingRow title={t("settings.toolCalls.title")} subtitle={t("settings.toolCalls.short")}>
+      <Switch checked={enabled} aria-label={t("settings.toolCalls.aria")} onClick={toggleTools} />
     </SettingRow>
   );
 }

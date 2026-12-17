@@ -10,7 +10,7 @@ vi.mock("./DesktopCapabilities", async (importOriginal) => ({
   useDesktopCapabilities: () => ({ capabilities: { dictation: { available: false }, host: { packaged: true, platform: "other" }, localComputer: { available: false } }, ready: true }),
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-vi.mock("@/lib/cloud-guest", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/cloud-guest")>(), useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
+vi.mock("@/lib/cloud-guest", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/cloud-guest")>(), useCloudGuest: () => null, useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
 vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 
 const { ChatView } = await import("./ChatView");
@@ -38,10 +38,10 @@ const pepper = (messages: Message[]): Bot => ({
 const dispatch = vi.fn();
 let root: Root;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-async function draw(messages: Message[], showToolCalls = false) {
+async function draw(messages: Message[]) {
   const bot = pepper(messages);
   const state: AppState = {
-    ...initialState, config: { features: { showToolCalls } } as AppState["config"], connected: true, selectedId: "pepper", bots: [bot],
+    ...initialState, connected: true, selectedId: "pepper", bots: [bot],
     instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test", snapshot: { state: "available" } } as InstanceInfo],
   };
   const value = { state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
@@ -95,7 +95,8 @@ describe("an automation's line in the chat", () => {
       expect(document.querySelectorAll('[role="switch"]')).toHaveLength(1);
       expect(document.querySelector('[data-mid="resolved-tool"]')).toBeNull();
       expect(document.querySelector('[data-mid="pending-tool"]')).not.toBeNull();
-      await draw(messages, true);
+      localStorage.setItem("omb-advanced-chat-tools", "show");
+      await draw(messages);
       expect(document.querySelector('[data-mid="resolved-tool"]')).not.toBeNull();
       dispatch.mockClear();
       flushSync(() => button(t("chat.automation.openLogs")).click());
@@ -105,6 +106,7 @@ describe("an automation's line in the chat", () => {
     } finally {
       localStorage.removeItem("omb-advanced-mode");
       localStorage.removeItem("omb-advanced-chat-automation");
+      localStorage.removeItem("omb-advanced-chat-tools");
     }
   });
 

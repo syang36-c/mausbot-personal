@@ -145,15 +145,12 @@ export interface DeciderKeyFallback {
 
 const KEY_FIELDS = ["key", "workersAiToken", "openrouterKey", "customKey"] as const;
 
-/** Jobs merge per job, because saveConfig replaces a section's nested objects whole. Saving any key switches the helper
- * models and their jobs on; clearing the last key with nothing to fall back on switches them off. A save that ends switched on
- * also lifts a `provider: "off"`, which Settings has no control for. */
 export function deciderSavePatch(
   patch: NonNullable<ConfigPatch["decider"]>,
   current: DeciderConfig | undefined,
   fallback: DeciderKeyFallback = {},
 ): { ok: true; patch: Partial<DeciderConfig> } | ({ ok: false } & UserError) {
-  const next = { ...patch };
+  const next = deciderChoices({ ...patch }, current);
   for (const field of [...KEY_FIELDS, "workersAiAccountId"] as const) if (typeof patch[field] === "string") next[field] = patch[field].trim();
   const saving = KEY_FIELDS.some((field) => Boolean(next[field]));
   const clearing = KEY_FIELDS.some((field) => next[field] === "");
@@ -167,8 +164,8 @@ export function deciderSavePatch(
   if (next.workersAiToken && !after("workersAiAccountId")) return { ok: false, ...userError("serverError.decider.accountRequired") };
   if (next.customKey && !customEndpoint(after("customBaseUrl"), CUSTOM_DEFAULT_API)) return { ok: false, ...userError("serverError.decider.baseUrlRequired") };
   if (saving) {
-    next.enabled = patch.enabled ?? true;
-    next.jobs = { ...current?.jobs, roomRouting: true, ...patch.jobs };
+    next.enabled = patch.enabled ?? current?.enabled ?? true;
+    next.jobs = { roomRouting: true, ...current?.jobs, ...patch.jobs };
   } else if (clearing) {
     if (!ownAfter && !fallbackHere) next.enabled = false;
   } else if (patch.jobs) {
@@ -177,7 +174,7 @@ export function deciderSavePatch(
   if (next.enabled === true && !saving && !ownAfter && !fallbackHere) {
     return { ok: false, ...userError("serverError.decider.keyRequired") };
   }
-  return { ok: true, patch: deciderChoices(next, current) };
+  return { ok: true, patch: next };
 }
 
 export interface DeciderKeyCheck { key: string; provider: DeciderProvider; model?: string; api?: OpenRouterApi | CustomApi; accountId?: string }

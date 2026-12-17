@@ -645,6 +645,7 @@ export interface LinuxLocalControlStatus {
 export type AppUpdateAnswer = "installing" | "later" | "downloading" | "current" | "failed" | "unavailable";
 
 export interface UpdaterState {
+  upToDate?: boolean;
   status:
     | "idle"
     | "checking"

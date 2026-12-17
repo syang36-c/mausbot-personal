@@ -1,9 +1,38 @@
-import { useState, type CSSProperties } from "react";
+import { useState, useSyncExternalStore, type CSSProperties } from "react";
 import { List } from "lucide-react";
 import { Switch } from "./SettingsPrimitives";
 import { t } from "@/lib/i18n";
 import type { Message } from "@/state/store";
 import { useStoreDispatch } from "@/state/store-select";
+
+const TOOLS_KEY = "omb-advanced-chat-tools";
+let sessionTools: boolean | undefined;
+function readTools() {
+  try { return sessionTools ?? localStorage.getItem(TOOLS_KEY) === "show"; }
+  catch { return false; }
+}
+
+function subscribeTools(update: () => void) {
+  window.addEventListener("storage", update);
+  window.addEventListener(TOOLS_KEY, update);
+  return () => {
+    window.removeEventListener("storage", update);
+    window.removeEventListener(TOOLS_KEY, update);
+  };
+}
+
+export function useToolCalls() {
+  return useSyncExternalStore(subscribeTools, readTools, readTools);
+}
+
+export function toggleTools() {
+  const next = !readTools();
+  try {
+    localStorage.setItem(TOOLS_KEY, next ? "show" : "hide");
+    sessionTools = undefined;
+  } catch { sessionTools = next; }
+  window.dispatchEvent(new Event(TOOLS_KEY));
+}
 
 export function useChatActivity() {
   const key = "omb-advanced-chat-automation";

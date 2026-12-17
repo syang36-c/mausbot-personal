@@ -68,7 +68,7 @@ try {
   const codexHome = join(fixture.info.dataDir, ".codex");
   mkdirSync(codexHome, { recursive: true, mode: 0o700 });
   copyFileSync(auth, join(codexHome, "auth.json"));
-  await api("PUT", "/api/config", { features: { browser: true, showToolCalls: true } });
+  await api("PUT", "/api/config", { features: { browser: true } });
   await api("PATCH", "/api/instances/codex", { cli });
   for (const model of models) {
     const { bot } = await api("POST", "/api/bots", { name: `Browser test ${model}`, description: "A helpful assistant.", modelSelection: { instanceId: "codex", model } });

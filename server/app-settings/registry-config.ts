@@ -6,7 +6,6 @@ import { z } from "zod";
 
 import { MAX_DECIDER_TIMEOUT_MS, MIN_DECIDER_TIMEOUT_MS } from "../../shared/decider-timeouts.ts";
 import { IMAGE_COMPLEXITIES, IMAGE_PROVIDERS } from "../../shared/image-generation.ts";
-import { EFFORT_LEVELS } from "../../shared/wire.ts";
 import { DEFAULT_WINDOW_MINUTES } from "../cache-keepwarm.ts";
 import { botsTowardLimit } from "../../shared/bot-limit.ts";
 import { parseSocks5Proxy } from "../browser/egress/policy.ts";
@@ -110,13 +109,8 @@ export function configEntries(deps: Pick<RegistryDeps, "lendingScope" | "cfg" | 
       patch: (everyBotRules) => ({ everyBotRules }), says: (text) => (text ? `Make every bot follow: ${quoted(text)}` : "Clear the rules every bot follows"),
     }),
     section({
-      id: "bots.newBotEffort", label: "Effort for new bots", help: "The reasoning effort a new bot starts with when its model names none; null uses the engine's own.", where: "new-bots",
-      synonyms: ["effort", "reasoning", "new bots", "thinking"], value: z.enum(EFFORT_LEVELS).nullable(), allowed: `${EFFORT_LEVELS.join(", ")}, or null`,
-      current: () => cfg().newBots?.effort ?? null, patch: (effort) => ({ newBots: { effort } }),
-    }),
-    section({
       id: "bots.newBotTemplate", label: "New-bot template", help: "Everything a new bot starts with (profile, model, approval level, skills), as the new-bot dialog saves it. get shows the current template.", where: "new-bots",
-      synonyms: ["new bots", "defaults", "template", "preset"], value: withoutKeys(newBotDefaultsSchema), allowed: "the whole template object, as get shows it",
+      synonyms: ["new bots", "defaults", "template", "preset", "effort", "reasoning"], value: withoutKeys(newBotDefaultsSchema), allowed: "the whole template object, as get shows it",
       current: () => newBotTemplate(cfg()) ?? null, patch: (newBotDefaults) => ({ newBotDefaults }),
       says: (template) => `Replace the template every new bot starts from with: ${display(visible(template)).slice(0, 400)}`,
     }),
@@ -158,13 +152,11 @@ export function configEntries(deps: Pick<RegistryDeps, "lendingScope" | "cfg" | 
       current: () => cfg().features?.shareLearnedSkills ?? null, read: () => shareLearnedSkillsMode(cfg()), patch: (shareLearnedSkills) => ({ features: { shareLearnedSkills } }),
     }),
     section({
-      id: "threads.eventLogMaxBytes", label: "Thread log size limit", help: "The most bytes each conversation's event log keeps; null keeps up to 256 MiB, the default ceiling.", where: "storage",
+      id: "threads.eventLogMaxBytes", label: "Thread log size limit", help: "The most bytes each conversation's event log keeps; null keeps up to 256 MiB, the default ceiling.", where: "cleanup",
       synonyms: ["log size", "storage", "event log", "cleanup"], value: z.number().int().min(MIN_THREAD_EVENT_LOG_BYTES).max(MAX_THREAD_EVENT_LOG_BYTES).nullable(),
       allowed: `${MIN_THREAD_EVENT_LOG_BYTES} to ${MAX_THREAD_EVENT_LOG_BYTES} bytes, or null for the default ceiling (256 MiB)`,
       current: () => cfg().threads?.eventLogMaxBytes ?? null, read: () => display(cfg().threads?.eventLogMaxBytes ?? "256 MiB (default ceiling)"), patch: (eventLogMaxBytes) => ({ threads: { eventLogMaxBytes } }),
     }),
-    feature("appearance.toolCalls", "Show tool calls", "Show each tool a bot runs in the conversation.", "tool-calls", ["tool calls", "tools", "show tools"], "showToolCalls", false,
-      "Show each tool a bot runs in its conversation", "Hide tool runs from conversations"),
     feature("desktops.browser", "Built-in browser", "Bots may use the built-in browser; each bot also has its own switch.", "browser", ["browser", "built-in browser"], "browser", true,
       "Let bots use the built-in browser", "Turn off the built-in browser for every bot"),
     section({

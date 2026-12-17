@@ -95,7 +95,6 @@ describe("testing an AI with one tiny message before a new bot's default trusts 
     context: { company: (instanceId) => company(instanceId) },
     store: () => store as unknown as ReturnType<TestedAiDeps["store"]>,
     threadBusy: (botId, threadId) => busy.has(`${botId}/${threadId}`),
-    forBot: (selection) => ({ ...selection, effort: "high" }),
     changed: async () => refresh(),
     background: true,
     file: join(data, "ai-checks.json"),
@@ -189,7 +188,7 @@ describe("testing an AI with one tiny message before a new bot's default trusts 
     expect(chief().modelSelection).toEqual(on("claude"));
     grokAnswers("OK");
     await settled();
-    expect(chief().modelSelection).toEqual({ ...on("grok"), effort: "high" });
+    expect(chief().modelSelection).toEqual(on("grok"));
   });
 
   it("keeps the default on the AI that answered while one that didn't is being tried again", async () => {
@@ -239,7 +238,7 @@ describe("testing an AI with one tiny message before a new bot's default trusts 
     await tested.check({ ...engineFor("grok"), snapshot: async () => instances[0]!.snapshot });
     await settled();
     expect(pick).toEqual(on("grok"));
-    expect(chief().modelSelection, "the first bot goes where the welcome said").toEqual({ ...on("grok"), effort: "high" });
+    expect(chief().modelSelection, "the first bot goes where the welcome said").toEqual(on("grok"));
     // Claude answers its retry: the first bot, still following, moves back up.
     answers.claude = async () => "OK";
     await wait(2 * MINUTE);
@@ -264,7 +263,7 @@ describe("testing an AI with one tiny message before a new bot's default trusts 
     refresh();
     await settled();
     expect(pick).toEqual(on("grok"));
-    expect(chief().modelSelection).toEqual({ ...on("grok"), effort: "high" });
+    expect(chief().modelSelection).toEqual(on("grok"));
     expect(sent("claude"), "Claude's retry is still two minutes off").toBe(0);
   });
 

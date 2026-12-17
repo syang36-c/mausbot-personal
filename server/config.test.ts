@@ -32,7 +32,6 @@ import { cacheUntilConfigChanges,
   mcpCallTimeoutMinutes,
   threadEventLogMaxBytes,
   threadEventLogRetentionDays,
-  showToolCallsEnabled,
   onConfigSaved,
   saveConfig,
   skillAuthoringEnabled,
@@ -329,12 +328,10 @@ describe("configuration boundaries", () => {
     expect(parseConfigPatch(input)).toEqual(expected);
   });
 
-  it("accepts a new-bot effort default and clears it with null", () => {
-    expect(parseStoredConfig({ newBots: { effort: "medium" } })).toEqual({ newBots: { effort: "medium" } });
-    expect(parseConfigPatch({ newBots: { effort: "medium" } })).toEqual({ newBots: { effort: "medium" } });
-    expect(parseConfigPatch({ newBots: { effort: null } })).toEqual({ newBots: { effort: null } });
-    expect(() => parseConfigPatch({ newBots: { effort: "turbo" } })).toThrow("newBots");
-    expect(() => parseConfigPatch({ newBots: { approvalMode: "full" } })).toThrow("newBots");
+  it("ignores a separate new bot effort in stored settings and patches", () => {
+    const input = { newBots: { effort: "high" } };
+    expect(parseStoredConfig(input)).not.toHaveProperty("newBots");
+    expect(parseConfigPatch(input)).not.toHaveProperty("newBots");
   });
 
   it("round-trips an opaque model variant without converting omission to none", () => {
@@ -788,18 +785,10 @@ describe("configuration boundaries", () => {
     );
   });
 
-  it("drops the retired routines-in-conversation switch instead of refusing the config", () => {
-    expect(parseConfigPatch({ features: { routinesInConversation: true, showToolCalls: true } })).toEqual({
-      features: { showToolCalls: true },
+  it("drops device-only tool and routine visibility from server patches", () => {
+    expect(parseConfigPatch({ features: { routinesInConversation: true, showToolCalls: true, browser: false } })).toEqual({
+      features: { browser: false },
     });
-  });
-
-  it("keeps tool-call chips off by default and accepts an explicit opt-in", () => {
-    expect(showToolCallsEnabled({})).toBe(false);
-    expect(parseConfigPatch({ features: { showToolCalls: true } })).toEqual({
-      features: { showToolCalls: true },
-    });
-    expect(showToolCallsEnabled({ features: { showToolCalls: true } })).toBe(true);
   });
 
   it.each([0, 1.5, 9, "2", null])("rejects an invalid per-bot VM limit: %j", (maxInstances) => {
@@ -1026,7 +1015,7 @@ describe("saving the newer sections", () => {
     }
   });
 
-  it("keeps concurrency automatic after saving log retention", () => {
+  it("keeps concurrency automatic when retention is the first thread setting", () => {
     const path = join(DATA_DIR, "config.json");
     mkdirSync(DATA_DIR, { recursive: true });
     writeFileSync(path, JSON.stringify({}));
@@ -2115,12 +2104,12 @@ describe("credential env preference", () => {
       ],
     });
 
-    saveConfig({ features: { showToolCalls: true } });
+    saveConfig({ features: { skillAuthoring: true } });
     const persisted = JSON.parse(readFileSync(path, "utf8"));
     expect(persisted).toMatchObject({
       xai: { key: "file-xai", url: "https://api.example.test/v1" },
       profile: { name: "Ada" },
-      features: { browser: true, showToolCalls: true },
+      features: { browser: true, skillAuthoring: true },
       browserProfiles: [
         { id: "client", name: "Client one", partitionId: "Client" },
         { id: "client-2", name: "Client two" },
@@ -2478,7 +2467,7 @@ describe("loadConfig with an unusable config.json", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("loads a log cap without requiring a concurrency override", () => {
+  it("accepts log settings without a thread count", () => {
     writeFileSync(path, JSON.stringify({
       instances: { claude: { driver: "claudeAgent", displayName: "Claude (work)" } },
       threads: { eventLogMaxBytes: 1_000_000 },

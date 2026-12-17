@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { glassPopupFrameStyle, glassPopupTopInset, GLASS_POPUP_GUTTER } from "@/lib/glass-popup";
 import { scrollWithin } from "@/lib/scroll-within";
+import { openBotSettings } from "../bot-panel/panel-link";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { setAdvancedMode } from "@/lib/interface-mode";
 import { api, type ConfigStatus } from "@/state/store";
@@ -86,7 +87,7 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
     (candidate) => pageLabel(candidate, place, ctx.desktop)), [query, ctx, place]);
 
   const keyHits = useMemo(() => (ctx.client || !query.trim() ? [] : KEY_CATALOG.filter((entry) => !keyHidden(entry.id, config) && keyMatches(entry, query.trim().toLowerCase(), config)).slice(0, 8)), [ctx.client, query, config]);
-  const openKey = (entry: KeyEntry) => { setQuery(""); setNarrowPage(true); dispatch(entry.uses ? openKeySettings(entry.uses, entry.id) : openKeySettings(entry.id)); };
+  const openKey = (entry: KeyEntry) => { if (!narrow) setQuery(""); setNarrowPage(true); dispatch(entry.uses ? openKeySettings(entry.uses, entry.id) : openKeySettings(entry.id)); };
   const computer = useSwitchToComputer();
   const close = () => dispatch({ type: "toggleAppSettings", open: false });
   const go = (next: SettingsPageId, nextAnchor?: string) => {
@@ -97,10 +98,14 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
   };
   const openHit = (hit: SearchHit) => {
     const entry = hit.entry;
-    if (entry.jump === "apps") { close(); dispatch({ type: "togglePlugins", open: true }); return; }
+    if (entry.jump === "apps") { close(); dispatch({ type: "togglePlugins", open: true, surface: "apps" }); return; }
     if (entry.jump === "automations") { close(); dispatch({ type: "showRoutines", view: "list" }); return; }
     if (entry.jump === "shortcuts") { close(); dispatch({ type: "toggleShortcuts", open: true }); return; }
-    if (entry.jump === "bot") { close(); return; }
+    if (entry.jump === "bot" && ctx.botId) {
+      close();
+      openBotSettings(dispatch, entry.id === "bot-memory" ? "memory" : "overview", { botId: ctx.botId });
+      return;
+    }
     if (hit.elsewhere) { computer.open?.(); return; }
     go(entry.page, entry.anchor);
   };
@@ -181,7 +186,7 @@ export function SettingsWindow({ paged = false }: { paged?: boolean }) {
                   {showList ? <h2 className="flex-1 px-2 text-[17px] font-semibold leading-[22px] text-ink">{t("settings.title")}</h2> : (
                     <>
                       <button type="button" data-settings-back="" aria-label={backLabel === null ? sub?.back ?? t("settings.backTo") : undefined} title={backLabel === backFull ? undefined : backFull}
-                        onClick={() => { if (sub) { sub.onBack(); return; } setNarrowPage(false); setQuery(""); }}
+                        onClick={() => { if (sub) { sub.onBack(); return; } setNarrowPage(false); }}
                         className={cn("flex h-8 shrink-0 cursor-pointer items-center gap-0.5 rounded-full text-[13px] font-medium leading-5 text-ink-secondary hover:bg-menu-hover hover:text-ink", backLabel === null ? "w-8 justify-center" : "ps-1 pe-2")}>
                         <ChevronLeft size={16} aria-hidden="true" className="rtl:-scale-x-100" />{backLabel}
                       </button>

@@ -50,7 +50,7 @@ function transcript(bot: string): Message[] {
 const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
 const answers: Record<string, unknown> = {
   "/api/instances": { instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test", snapshot: { state: "available" }, models: { options: [{ id: "m", label: "Model" }] } } as unknown as InstanceInfo] },
-  "/api/config": { features: { showToolCalls: true } },
+  "/api/config": {},
   "/api/routines": { routines: [], runs: [] },
   "/api/webhooks": { webhooks: [], attempts: [] },
 };
@@ -88,6 +88,7 @@ const bubbles = () => [...document.querySelectorAll<HTMLElement>('[role="log"] [
 const bubbleOf = (id: string) => document.querySelector<HTMLElement>(`[data-mid="${id}"] [data-look="message-user"]`);
 
 beforeAll(async () => {
+  localStorage.setItem("omb-advanced-chat-tools", "show");
   const isScroller = (el: Element) => el.classList.contains("glass-scroller");
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get() { return isScroller(this) ? 900 : 0; } });
   Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get() { return isScroller(this) ? 120 * this.querySelectorAll("[data-mid]").length : 0; } });
@@ -109,6 +110,7 @@ beforeAll(async () => {
   await frames();
 });
 afterAll(() => {
+  localStorage.removeItem("omb-advanced-chat-tools");
   flushSync(() => root.unmount());
   vi.unstubAllGlobals();
 });

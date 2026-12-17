@@ -20,7 +20,7 @@ export function DataPage() {
     <AdvancedPagePart anchor="storage"><SettingsGroup label={t("settings.data.storage")} block="storage">
       <SettingsRows><AttachmentStorageSettings /></SettingsRows>
     </SettingsGroup></AdvancedPagePart>
-    {ctx.advanced && <ThreadCleanupSettings />}
+    <AdvancedPagePart anchor="cleanup"><ThreadCleanupSettings /></AdvancedPagePart>
     {!ctx.desktop && ctx.admin && <AdvancedPagePart anchor="activity"><ActivitySection /></AdvancedPagePart>}
   </>;
 }

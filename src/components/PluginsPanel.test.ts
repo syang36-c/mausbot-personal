@@ -268,7 +268,7 @@ describe("connected apps setup notice", () => {
 
   it("tells a fresh install what to do instead of reporting an outage", () => {
     expect(connectorSetupNotice({ ...base, setup: "needs-setup" })).toEqual({
-      key: "connectors.setupNeeded",
+      key: "connectors.setupTitle",
       tone: "info",
     });
     expect(connectorSetupNotice({ ...base, setup: "needs-setup", remoteClient: true })).toEqual({

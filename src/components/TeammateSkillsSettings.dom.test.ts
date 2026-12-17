@@ -37,7 +37,7 @@ vi.mock("./McpCallTimeoutSettings", () => ({ McpCallTimeoutSettings: none }));
 vi.mock("./ThreadConcurrencySettings", () => ({ ThreadConcurrencySettings: none }));
 vi.mock("./CacheKeepWarmSettings", () => ({ CacheKeepWarmSettings: none }));
 vi.mock("./SkillsSection", () => ({ SkillsSection: none }));
-vi.mock("./AppSettingsRows", async (original) => ({ ...(await original<object>()), NewBotEffortRow: none, ExperimentalFeaturesRow: none }));
+vi.mock("./AppSettingsRows", async (original) => ({ ...(await original<object>()), ExperimentalFeaturesRow: none }));
 const { BotsPage } = await import("./settings/pages/BotsPage");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -59,6 +59,12 @@ beforeEach(() => {
   document.body.append(host);
 });
 afterEach(async () => { await act(async () => root?.unmount()); root = null; host.remove(); });
+
+it("keeps reasoning effort inside the new bot template", async () => {
+  await mount();
+  expect(host.querySelector('[data-settings-block="new-bots"]')).not.toBeNull();
+  expect(host.textContent).not.toContain("Effort for new bots");
+});
 
 it("shows in Advanced mode under Limits, with Yes, Ask me first and No, Yes by default", async () => {
   await mount();

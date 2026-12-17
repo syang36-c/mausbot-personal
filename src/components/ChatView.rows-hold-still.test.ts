@@ -12,7 +12,7 @@ vi.mock("./DesktopCapabilities", async (importOriginal) => ({
   useDesktopCapabilities: () => ({ capabilities: { dictation: { available: false }, host: { packaged: true, platform: "other" }, localComputer: { available: false } }, ready: true }),
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
+vi.mock("@/lib/cloud-guest", () => ({ useCloudGuest: () => null, useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
 vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => false, setAdvancedMode: vi.fn() }));
 
 class FixtureEventSource {
@@ -54,7 +54,7 @@ function transcript(): Message[] {
 const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
 const answers: Record<string, unknown> = {
   "/api/instances": { instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test", snapshot: { state: "available" }, models: { options: [{ id: "m", label: "Model" }] } } as unknown as InstanceInfo] },
-  "/api/config": { features: { showToolCalls: true } },
+  "/api/config": {},
   "/api/routines": { routines: [], runs: [] },
   "/api/webhooks": { webhooks: [], attempts: [] },
 };
@@ -87,6 +87,7 @@ const liveRow = () => document.querySelector('[data-mid^="live:"]');
 let mounted = new Map<string, number>();
 
 beforeAll(async () => {
+  localStorage.setItem("omb-advanced-chat-tools", "show");
   vi.stubGlobal("EventSource", FixtureEventSource);
   vi.stubGlobal("fetch", (path: string) => path.startsWith("/api/bots?")
     ? json({ bots: [{ ...announced("a", "Ada"), messages: [] }, { ...announced("b", "Bea"), messages: transcript() }], groups: [] })
@@ -104,6 +105,7 @@ beforeAll(async () => {
   mounted = countBy(renderedSince(mark), (entry) => entry.component);
 });
 afterAll(() => {
+  localStorage.removeItem("omb-advanced-chat-tools");
   flushSync(() => root.unmount());
   vi.unstubAllGlobals();
 });

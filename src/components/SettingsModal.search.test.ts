@@ -83,9 +83,15 @@ describe("Settings search in Simple mode", () => {
     expect(document.querySelector("[data-settings-hit]")!.textContent).toContain("Devices");
   });
 
+  it("opens the Apps catalog for connector even when the last view was MCP", () => {
+    type("connector");
+    flushSync(() => document.querySelector<HTMLButtonElement>('[data-settings-hit="apps"]')!.click());
+    expect(fixture.dispatch).toHaveBeenCalledWith({ type: "togglePlugins", open: true, surface: "apps" });
+  });
+
   it("tags an Advanced row from Simple; choosing it lands on the row and Simple mode stays on", () => {
-    type("parallel threads");
-    const hit = document.querySelector<HTMLButtonElement>('[data-settings-hit="parallel"]')!;
+    type("group turns");
+    const hit = document.querySelector<HTMLButtonElement>('[data-settings-hit="group-turns"]')!;
     expect(hit.textContent).toContain("Advanced");
     flushSync(() => hit.click());
     expect(vi.mocked(setAdvancedMode)).not.toHaveBeenCalled();

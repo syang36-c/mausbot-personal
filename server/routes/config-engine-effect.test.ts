@@ -13,17 +13,16 @@ describe("which config patches can change an engine's status", () => {
     for (const patch of [
       { onboarding: { hintsSeen: ["welcome"], reelSeen: true, completedAt: "2026-11-20", version: 3, firstTurnAt: "2026-11-20" } },
       { profile: { name: "Ada", email: "ada@example.test", aboutMe: "I write compilers", avatarUrl: "" } },
-      { features: { showToolCalls: true } },
       { language: "de" },
       { computerName: "Desk" },
       { everyBotRules: "Be brief." },
-      { language: "de", onboarding: { reelSeen: true }, features: { showToolCalls: false, browser: undefined }, tts: undefined },
+      { language: "de", onboarding: { reelSeen: true }, tts: undefined },
       {},
     ]) expect(patchMayChangeEngineStatus(patch), JSON.stringify(patch)).toBe(false);
   });
 
   it("is every other field a patch can carry, whatever it holds", () => {
-    const quiet = new Set(["language", "computerName", "everyBotRules", "onboarding", "profile", "features"]);
+    const quiet = new Set(["language", "computerName", "everyBotRules", "onboarding", "profile"]);
     const others = Object.keys(CONFIG_PATCH_FIELDS).filter((field) => !quiet.has(field));
     expect(others).toEqual(expect.arrayContaining(["anthropic", "openai", "openaiCompat", "xai", "opencodeGo", "composio", "box", "vps", "tts", "decider", "imageGen", "live", "signIn",
       "defaultModelSelection", "automaticRecovery", "localVm", "browserEngine", "browserProfiles", "threads", "context", "mcp"]));
@@ -36,7 +35,7 @@ describe("which config patches can change an engine's status", () => {
   it("is a field or a flag nobody has listed yet", () => {
     expect(patchMayChangeEngineStatus({ somethingNew: true })).toBe(true);
     expect(patchMayChangeEngineStatus({ instances: {} })).toBe(true);
-    expect(patchMayChangeEngineStatus({ features: { showToolCalls: true, somethingNew: true } })).toBe(true);
+    expect(patchMayChangeEngineStatus({ features: { somethingNew: true } })).toBe(true);
     expect(patchMayChangeEngineStatus({ onboarding: { somethingNew: 1 } })).toBe(true);
     expect(patchMayChangeEngineStatus({ profile: { name: "Ada", shell: "/bin/zsh" } })).toBe(true);
     expect(patchMayChangeEngineStatus({ toString: 1 })).toBe(true);
@@ -50,7 +49,7 @@ describe("which config patches can change an engine's status", () => {
 
   it("is a quiet field holding something other than its own shape", () => {
     expect(patchMayChangeEngineStatus({ onboarding: null })).toBe(true);
-    expect(patchMayChangeEngineStatus({ features: ["showToolCalls"] })).toBe(true);
+    expect(patchMayChangeEngineStatus({ onboarding: ["reelSeen"] })).toBe(true);
     expect(patchMayChangeEngineStatus({ profile: "Ada" })).toBe(true);
   });
 });
@@ -357,10 +356,9 @@ describe("saving config and the engines' status", () => {
   it("keeps every engine's status through a save of what the app shows", async () => {
     const { save, forgotten, broadcasts, cfg } = routes();
     expect(await save({ onboarding: { hintsSeen: ["welcome"] } })).toEqual([200]);
-    expect(await save({ features: { showToolCalls: true } })).toEqual([200]);
     expect(await save({ profile: { name: "Ada" }, language: "de" })).toEqual([200]);
-    expect(cfg).toMatchObject({ onboarding: { hintsSeen: ["welcome"] }, features: { showToolCalls: true }, profile: { name: "Ada" }, language: "de" });
-    expect(broadcasts()).toBe(3);
+    expect(cfg).toMatchObject({ onboarding: { hintsSeen: ["welcome"] }, profile: { name: "Ada" }, language: "de" });
+    expect(broadcasts()).toBe(2);
     expect(forgotten()).toBe(0);
   });
 
@@ -368,7 +366,7 @@ describe("saving config and the engines' status", () => {
     const { save, forgotten } = routes();
     expect(await save({ groq: { url: "http://127.0.0.1:9/v1" } })).toEqual([200]);
     expect(forgotten()).toBe(1);
-    expect(await save({ onboarding: { reelSeen: true }, features: { showToolCalls: false, claudeUserMcp: true } })).toEqual([200]);
+    expect(await save({ onboarding: { reelSeen: true }, features: { claudeUserMcp: true } })).toEqual([200]);
     expect(forgotten()).toBe(2);
     expect(await save({ context: { autoCompact: false } })).toEqual([200]);
     expect(forgotten()).toBe(3);

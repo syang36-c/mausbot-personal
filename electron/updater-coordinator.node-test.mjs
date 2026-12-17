@@ -386,6 +386,7 @@ test("an update a check finds downloads without a click; only the restart waits 
   };
   await notAvailable.coordinator.check();
   assert.equal(notAvailable.getState().status, "idle");
+  assert.equal(notAvailable.getState().upToDate, true);
 });
 
 test("a download the hourly check started fails quietly, and the next check tries again", async () => {
@@ -856,6 +857,7 @@ test("a successful check resets the silent failure count", async () => {
   await coordinator.check();
 
   assert.equal(getState().status, "idle");
+  assert.equal(getState().upToDate, false);
 });
 
 test("a manual retry after the notice clears it and checks again", async () => {

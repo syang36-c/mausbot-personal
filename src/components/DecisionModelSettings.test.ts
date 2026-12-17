@@ -84,6 +84,14 @@ beforeEach(() => {
 afterEach(() => { setLocale("en"); vi.unstubAllGlobals(); });
 
 describe("DecisionModelSettings", () => {
+  it("never clears a saved key on Enter in a blank replacement field", () => {
+    fixture.config = status({ provider: "jev", configured: true, enabled: true, jobs: { roomRouting: true } });
+    type(render().input, "draft");
+    type(render().input, " ");
+    (render().input.props.onKeyDown as (event: { key: string }) => void)({ key: "Enter" });
+    expect(fixture.api).not.toHaveBeenCalled();
+  });
+
   it("explains itself, then the switch, the key, and what it decides", () => {
     const view = render();
     const order = ["Small, fast models that sort and read things for your bots", "Use fast decisions and extraction", "Decisions: not set up · Extraction: not set up",
