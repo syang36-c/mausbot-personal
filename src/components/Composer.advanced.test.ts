@@ -252,21 +252,51 @@ describe("the Advanced composer in a bot chat", () => {
     expect(container.querySelector('button[aria-label="Stop this turn"]')).not.toBeNull();
   });
 
-  it("stops and sends a queued image when the working engine cannot steer images", () => {
+  const queuedImage = { queueId: "q-image", text: 'Check this\n\n<attached-image path="/tmp/shot.png" name="shot.png" />' };
+  const working = { ...bot, busy: true };
+  function workingWithoutImageSteering() {
     fixture.instances = [{
-      instanceId: ENGINE, driverKind: "claudeAgent", displayName: "Claude",
+      instanceId: ENGINE, driverKind: "codex", displayName: "Codex",
       capabilities: { queueing: true, steerImages: false }, snapshot: { state: "available" }, models: { default: "fake", options: [] },
     }];
-    fixture.queued = { [bot.threadId]: [{ queueId: "q-image", text: 'Check this\n\n<attached-image path="/tmp/shot.png" name="shot.png" />' }] };
-    render({ bot: { ...bot, busy: true } });
-    const stop = [...container.querySelectorAll("button")].find((button) => button.textContent === "Stop and send");
-    expect(stop).not.toBeNull();
-    expect(container.querySelector('button[aria-label="Steer queued message now"]')).toBeNull();
-    click(stop!);
-    expect(fixture.dispatch.mock.calls.map(([action]) => action)).toContainEqual(expect.objectContaining({
-      type: "interrupt", botId: bot.id, threadId: bot.threadId,
-    }));
-    expect(fixture.dispatch.mock.calls.map(([action]) => action).some((action) => action.type === "steerQueued")).toBe(false);
+  }
+
+  it("leaves a newly queued image alone on empty Enter", () => {
+    workingWithoutImageSteering();
+    render({ bot: working });
+    fixture.queued = { [bot.threadId]: [queuedImage] };
+    render({ bot: working });
+    flushSync(() => container.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect(fixture.dispatch.mock.calls.map(([action]) => action.type)).not.toContain("interrupt");
+    expect(fixture.dispatch.mock.calls.map(([action]) => action.type)).not.toContain("steerQueued");
+  });
+
+  it("offers only the composer stop and explains that the queue continues", () => {
+    workingWithoutImageSteering();
+    fixture.queued = { [bot.threadId]: [queuedImage] };
+    render({ bot: working });
+    expect(container.textContent).not.toContain("Stop and send");
+    const stop = container.querySelector('button[aria-label="Stop this turn and continue the queue"]');
+    click(stop);
+    expect(fixture.dispatch).toHaveBeenCalledWith({ type: "interrupt", botId: bot.id, threadId: bot.threadId });
+  });
+
+  it("checks the entire batch before offering Steer all", () => {
+    workingWithoutImageSteering();
+    fixture.queued = { [bot.threadId]: [{ queueId: "first", text: "First" }, queuedImage] };
+    render({ bot: working });
+    expect(container.textContent).not.toContain("Steer all");
+  });
+
+  it("queues a draft image without offering unsupported steering", () => {
+    workingWithoutImageSteering();
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    restoreComposerDraft(`bot:${bot.id}:${bot.threadId}`, { text: "look", attachments: [
+      { id: "i", kind: "image", path: "/tmp/i.png", name: "i.png", mime: "image/png", size: 1 },
+    ] });
+    render({ bot: working });
+    click(container.querySelector('[title="Choose how to send this message"]'));
+    expect(keys()).toEqual(["queue", "restart"]);
   });
 
   it("keeps Steer for a queued image when the engine takes images mid-turn", () => {

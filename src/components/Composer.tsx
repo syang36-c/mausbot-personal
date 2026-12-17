@@ -91,8 +91,7 @@ import { useThreadRefs } from "./ThreadRefs";
 import {
   QueuedComposerMessages,
   composerCanSteerQueuedMessages,
-  doubleEnterSteerWindowExpiresAt,
-  doubleEnterSteersQueue, queuedImageNeedsStop,
+  isTurnVideo, queuedMediaBlocksSteering,
   roomSteersQueued,
 } from "./ComposerQueuedMessages";
 import { skillReviewEnabled } from "@/lib/feature-flags";
@@ -163,7 +162,7 @@ export function Composer({
     ? members?.find((member) => member.id === groupBusyBotId)?.modelSelection.instanceId
     : bot?.modelSelection.instanceId;
   const steerCapabilities = state.instances.find((i) => i.instanceId === steerInstanceId)?.capabilities;
-  const canSteer = steerCapabilities?.queueing === true;
+  const engineSteers = steerCapabilities?.queueing === true;
   const composerTask = profile?.tasks?.find((task) => task.threadId === threadId);
   // Visible branch only: an approval left on an abandoned branch must not block the composer.
   const approvals = pendingApprovals(group ? group.messages : bot ? visibleMessages(bot) : []);
@@ -423,14 +422,17 @@ export function Composer({
 
   const sharedChat = Boolean(state.config?.team && !group && profile?.tasks?.some((task) => task.threadId === threadId && !task.private));
   const queuedMessages = sharedChat ? [] : state.queued ?? [];
-  const pendingCount = queuedMessages.length, queuedImagesNeedStop = queuedImageNeedsStop(queuedMessages[0]?.text, steerCapabilities?.steerImages, Boolean(group));
+  const pendingCount = queuedMessages.length;
+  const canSteer = engineSteers && !attachments.some((a) => a.kind === "image" ? !steerCapabilities.steerImages : a.kind === "file" && isTurnVideo(a));
   const canSteerQueued = composerCanSteerQueuedMessages(
     busy,
     locked,
     pendingCount,
     blocking,
   );
-  const roomSteers = Boolean(group) && roomSteersQueued(canSteer, groupBusyBotId);
+  const roomSteers = Boolean(group) && roomSteersQueued(engineSteers, groupBusyBotId);
+  const offerSteer = canSteerQueued && (group ? roomSteers : engineSteers) && !queuedMessages.some((item, index) =>
+    (!group || index === 0) && queuedMediaBlocksSteering(item.text, steerCapabilities?.steerImages));
   const [steering, setSteering] = useState(false);
   const interruptTurn = () => {
     if (group) dispatch({ type: "interruptGroup", groupId: group.id, threadId });
@@ -441,14 +443,8 @@ export function Composer({
     if (!queueHeadId) return;
     setSteering(true);
     const settle = () => setSteering(false);
-    if (group) {
-      if (roomSteers) dispatch({ type: "steerGroupQueued", groupId: group.id, threadId, queueId: queueHeadId, onError: settle, onSettled: settle });
-      else settle();
-    } else if (bot && canSteer && !queuedImagesNeedStop) {
-      dispatch({ type: "steerQueued", botId: bot.id, threadId, queueId: queueHeadId, onError: settle, onSettled: settle });
-    } else if (bot) {
-      dispatch({ type: "interrupt", botId: bot.id, threadId, onError: settle });
-    }
+    if (group) dispatch({ type: "steerGroupQueued", groupId: group.id, threadId, queueId: queueHeadId, onError: settle, onSettled: settle });
+    else if (bot) dispatch({ type: "steerQueued", botId: bot.id, threadId, queueId: queueHeadId, onError: settle, onSettled: settle });
   };
   useEffect(() => setSteering(false), [threadId, queueHeadId]);
   // Only a confirmed removal hands the words back, so a message that already drained into a turn is never resent.
@@ -471,18 +467,6 @@ export function Composer({
     if (group) dispatch({ type: "cancelGroupQueued", groupId: group.id, threadId, queueId, onCancelled });
     else if (bot) dispatch({ type: "cancelQueued", botId: bot.id, threadId, queueId, onCancelled });
   };
-  const steerAgainUntilRef = useRef(0);
-  const prevPendingCountRef = useRef(pendingCount);
-  useEffect(() => {
-    const expiresAt = doubleEnterSteerWindowExpiresAt(
-      prevPendingCountRef.current,
-      pendingCount,
-      busy,
-      group ? roomSteers : canSteer,
-    );
-    if (expiresAt !== null) steerAgainUntilRef.current = expiresAt;
-    prevPendingCountRef.current = pendingCount;
-  }, [pendingCount, busy, canSteer, group, roomSteers]);
   useEffect(() => {
     if (!busy || pendingCount === 0) {
       setSteering(false);
@@ -761,9 +745,8 @@ export function Composer({
           items={queuedMessages}
           oneThreadPerBot={state.config?.cloudStarter === true}
           onSeePlans={() => dispatch({ type: "toggleAppSettings", open: true, section: "cloudAccount" })}
-          onSteer={canSteerQueued && (!group || roomSteers) ? steerQueued : undefined}
-          steerInterrupts={!group && (!canSteer || queuedImagesNeedStop)}
-          held={Boolean(group) && busy && !roomSteers}
+          onSteer={offerSteer ? steerQueued : undefined}
+          held={Boolean(group) && busy && !offerSteer}
           steerMode={group ? "next" : "all"}
           steering={steering}
           onCancel={(queueId) => {
@@ -894,14 +877,6 @@ export function Composer({
             }
             if (sendsMessage(e.nativeEvent, sendKey)) {
               e.preventDefault();
-              if (
-                (group ? roomSteers : canSteer) &&
-                doubleEnterSteersQueue(steerAgainUntilRef.current, Date.now(), pendingCount, sendable)
-              ) {
-                steerAgainUntilRef.current = 0;
-                steerQueued();
-                return;
-              }
               send(followUpFor(alternateSend(e.nativeEvent, sendKey)));
             } else if (applyComposerListKey(e, text, caret, (n) => { if (recording) stopDictation(); editText(n.text); setCaret(n.caret); requestAnimationFrame(() => { const input = inputRef.current; if (!input) return; input.focus(); input.setSelectionRange(n.caret, n.caret); revealCaret(input); }); })) return;
             if (e.key !== "Escape") return;
@@ -938,7 +913,7 @@ export function Composer({
           {stoppable && !locked && (
           <button
             onClick={() => { tapHaptic(); interruptTurn(); }} data-composer-end="stop"
-            aria-label={t("chat.stopTurn")}
+            aria-label={t(pendingCount ? "chat.stopAndContinueQueue" : "chat.stopTurn")}
             data-composer-stop={simpleDock ? (stopInSlot ? "slot" : "beside") : undefined}
             className={cn(
               "flex shrink-0 items-center justify-center rounded-full",
@@ -947,7 +922,7 @@ export function Composer({
                 : SIMPLE_CONTROL,
             )}
             style={stopInSlot ? slot.button.style : undefined}
-            title={t("chat.stop")}
+            title={t(pendingCount ? "chat.stopAndContinueQueue" : "chat.stop")}
           >
             <Square size={simpleDock ? 10 : 14} className="fill-current" />
           </button>

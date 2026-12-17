@@ -25,6 +25,15 @@ describe("ProviderRegistry", () => {
     expect(registry.instances()).toHaveLength(1);
   });
 
+  it("reports image steering when the running engine accepts image paths", async () => {
+    const registry = new ProviderRegistry([makeFakeDriver().driver]);
+    await registry.load({ a: { driver: "fake" } });
+    const { adapter } = registry.get("a")!;
+    Object.assign(adapter.capabilities, { queueing: true, steerImagePaths: true });
+    adapter.steer = vi.fn();
+    expect((await registry.describe())[0].capabilities.steerImages).toBe(true);
+  });
+
   it("uses defaultConfig when the entry has no config", async () => {
     const fake = makeFakeDriver();
     const registry = new ProviderRegistry([fake.driver]);

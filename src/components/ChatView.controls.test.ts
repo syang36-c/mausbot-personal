@@ -124,9 +124,9 @@ describe("the header's right side", () => {
     }
   });
 
-  it("keeps Stop in the Advanced header while a turn runs", () => {
+  it("omits the duplicate Stop in the Advanced header while a turn runs", () => {
     const { controls } = header({ ...bot, busy: true, tasks: (bot.tasks ?? []).map((task) => ({ ...task, busy: true })) });
-    expect(controls).toContain('title="Stop this turn"');
+    expect(controls).not.toContain('title="Stop this turn"');
   });
 
   it("leaves Advanced mode's model, computer and ⋯ exactly as they were, the inspector unlocked", () => {
@@ -266,7 +266,7 @@ describe("header name", () => {
       expect(/<span data-chathead-working="true" class="[^"]*lowercase text-ink-secondary">· Working<\/span>/.test(pillOf(busyMarkup))).toBe(true);
       expect(busyMarkup).toMatch(/<span role="status" class="sr-only" data-chathead-status="true">Working…<\/span>/);
       expect(idleMarkup).toMatch(/<span role="status" class="sr-only" data-chathead-status="true"><\/span>/);
-      expect(busyMarkup).toContain(advanced ? 'title="Stop this turn"' : 'aria-label="Stop this turn"');
+      expect(busyMarkup).toContain('aria-label="Stop this turn"');
     }
     fixture.advanced = true;
   });

@@ -1,17 +1,20 @@
 import { CornerDownRight, Pencil, Trash2 } from "lucide-react";
 
 import type { SteerQueueReason } from "../../shared/wire";
+import { splitTranscriptAttachments } from "@/lib/composer-attachments";
 import { t } from "@/lib/i18n";
 import { replySnippet } from "@/lib/replies";
 import { splitTranscriptCitations } from "@/lib/citations";
 
 const ATTACHMENT_TAG = /<attached-(?:image|file)\s/;
-const IMAGE_TAG = /<attached-image\s/;
+export function isTurnVideo(file: { path: string }): boolean {
+  return /\.(mp4|mov|webm)$/i.test(file.path);
+}
 
-/** A queued head that carries an image can only steer when the engine takes images mid-turn. Otherwise the composer's
- * "Send now" becomes "Stop and send": the queued message drains once the turn ends, instead of a dead action. */
-export function queuedImageNeedsStop(text: string | undefined, steerImages: boolean | undefined, group = false): boolean {
-  return !group && Boolean(text && IMAGE_TAG.test(text)) && steerImages !== true;
+export function queuedMediaBlocksSteering(text: string, steerImages: boolean | undefined): boolean {
+  if (!ATTACHMENT_TAG.test(text)) return false;
+  const { images, files } = splitTranscriptAttachments(text);
+  return (!steerImages && images.length > 0) || files.some(isTurnVideo);
 }
 
 function queuedMessageLabel(text: string): string {
@@ -31,34 +34,11 @@ export function roomSteersQueued(busyEngineCanSteer: boolean, busyBotId: string 
   return busyEngineCanSteer || !busyBotId;
 }
 
-export const DOUBLE_ENTER_STEER_WINDOW_MS = 1_500;
-
-export function doubleEnterSteerWindowExpiresAt(
-  prevPendingCount: number,
-  pendingCount: number,
-  busy: boolean,
-  canSteer: boolean,
-  now = Date.now(),
-): number | null {
-  if (!busy || !canSteer) return null;
-  return pendingCount > prevPendingCount ? now + DOUBLE_ENTER_STEER_WINDOW_MS : null;
-}
-
-export function doubleEnterSteersQueue(
-  windowExpiresAt: number,
-  now: number,
-  pendingCount: number,
-  hasContent: boolean,
-): boolean {
-  return !hasContent && pendingCount > 0 && now < windowExpiresAt;
-}
-
 export function QueuedComposerMessages({
   items,
   onSteer,
   steerMode = "all",
   steering = false,
-  steerInterrupts = false,
   held = false,
   onCancel,
   onEdit,
@@ -71,7 +51,6 @@ export function QueuedComposerMessages({
   onSteer?: () => void;
   steerMode?: "all" | "next";
   steering?: boolean;
-  steerInterrupts?: boolean;
   held?: boolean;
   onCancel: (queueId: string) => void;
   onEdit?: (queueId: string) => void;
@@ -81,26 +60,10 @@ export function QueuedComposerMessages({
   const multiple = items.length > 1;
   const steerLabel = steering
     ? t("composer.queued.steering")
-    : steerInterrupts
-      ? multiple
-        ? t(steerMode === "all" ? "composer.queued.stopAndSendAll" : "composer.queued.stopAndSendNext")
-        : t("composer.queued.stopAndSend")
-      : multiple
-        ? steerMode === "all"
-          ? t("composer.queued.steerAll")
-          : t("composer.queued.steerNext")
-        : t("composer.queued.steer");
-  const steerDescription = steerInterrupts
-    ? multiple
-      ? steerMode === "all"
-        ? t("composer.queued.steerAllInterruptHint", { count: items.length })
-        : t("composer.queued.steerNextInterruptHint")
-      : t("composer.queued.steerInterruptHint")
-    : multiple
-      ? steerMode === "all"
-        ? t("composer.queued.steerAllHint", { count: items.length })
-        : t("composer.queued.steerNextHint")
-      : t("composer.queued.steerHint");
+    : multiple ? t(steerMode === "all" ? "composer.queued.steerAll" : "composer.queued.steerNext") : t("composer.queued.steer");
+  const steerDescription = multiple
+    ? steerMode === "all" ? t("composer.queued.steerAllHint", { count: items.length }) : t("composer.queued.steerNextHint")
+    : t("composer.queued.steerHint");
 
   return (
     <div
@@ -139,7 +102,7 @@ export function QueuedComposerMessages({
                 type="button"
                 onClick={onSteer}
                 disabled={steering}
-                aria-label={steering ? t("composer.queued.steeringAria") : steerInterrupts ? steerLabel : steerDescription}
+                aria-label={steering ? t("composer.queued.steeringAria") : steerDescription}
                 title={steerDescription}
                 className="flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[13px] font-medium text-ink-secondary outline-none hover:bg-raised-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-wait disabled:opacity-60"
               >
