@@ -79,8 +79,7 @@ function isTerminalEvent(event: RuntimeEvent): boolean {
 }
 
 function logLine(event: RuntimeEvent): string {
-  const logged = event.type === "item.completed" && event.itemType === "assistant_image" ? { ...event, data: `[${event.data.length} base64 characters omitted]` } : event;
-  return JSON.stringify(redactSecrets(logged));
+  return JSON.stringify(redactSecrets(event));
 }
 
 export class EventBus {
@@ -214,6 +213,9 @@ export class EventBus {
   }
 
   private enqueue(event: RuntimeEvent) {
+    if (event.type === "item.completed" && event.itemType === "assistant_image") {
+      event = { ...event, data: `[${event.data.length} base64 characters omitted]` };
+    }
     // People paste this log into bug reports: scrub credential-shaped content as the native tee does.
     const line = logLine(event);
     const bytes = Buffer.byteLength(line);
