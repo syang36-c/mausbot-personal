@@ -1058,6 +1058,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, collapseToIcons = 
           style={windowNoDragStyle}
         >
           {focus && <KeepOpen edge="left" />}{simpleDesk && <SidebarInboxButton className={SIMPLE_DESK_BUTTON} iconSize={16} running={inboxRunning} />}
+          {density === "icons" && !phone && <SidebarAtelierTopPill compact style={windowNoDragStyle} />}
           {density === "icons" && <SidebarIconsSearch onClick={openCommandPalette} />}
           {advanced && inboxSupport === "no" && <SidebarActiveThreads entries={attention} icons={density === "icons"} phone={phone} dispatch={dispatch} />}
           {plusControl}

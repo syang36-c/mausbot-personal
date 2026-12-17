@@ -14475,7 +14475,7 @@
   "kb.review.kind.merge": "Mesclar",
   "kb.review.kind.rewrite": "Reescrever",
   "kb.review.kind.contradiction": "Contradição",
-  "sidebar.toolsLayout.subtitle": "Mostre Automações, Ateliê de agentes, Mapa da equipe e suas outras ferramentas em linhas ou em uma linha de ícones. Como coluna de avatares, a barra lateral sempre mostra ícones.",
+  "sidebar.toolsLayout.subtitle": "Mostre Automações, Mapa da equipe e suas outras ferramentas em linhas ou em uma linha de ícones. Como coluna de avatares, a barra lateral sempre mostra ícones.",
   "kb.emptyAt": "Ela será criada em {path}",
   "kb.create": "Criar base de conhecimento",
   "kb.createFailed": "Não foi possível criar a base de conhecimento: {error}",

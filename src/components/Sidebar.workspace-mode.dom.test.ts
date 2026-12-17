@@ -21,7 +21,7 @@ const { Sidebar } = await import("./Sidebar");
 const { BotEditorStore, initialState } = await import("@/state/store");
 const { setLocale } = await import("@/lib/i18n");
 const { setInboxSupport } = await import("@/state/inbox");
-const { setSidebarWorkspaceMode } = await import("@/lib/external-agents-store");
+const { setSidebarWorkspaceMode, getAgentAtelierOpen, closeAgentAtelier } = await import("@/lib/external-agents-store");
 
 const bot = (id: string, extra: Partial<Bot> = {}): Bot => ({
   id, name: id[0]!.toUpperCase() + id.slice(1), threadId: `${id}-main`, mainThreadId: `${id}-main`, title: "", description: "", color: "green", unread: false,
@@ -31,11 +31,11 @@ const bot = (id: string, extra: Partial<Bot> = {}): Bot => ({
 const BOTS = [bot("mausbot", { chiefOfStaff: true }), bot("mail")];
 
 let host: HTMLDivElement, root: Root;
-async function render() {
+async function render(collapseToIcons = false) {
   await act(async () => root.render(createElement(BotEditorStore, {
     value: { state: { ...initialState, connected: true, hydrated: true, bots: BOTS, selectedId: "mail" }, dispatch: vi.fn(),
       flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} },
-    children: createElement(Sidebar, { open: true, onClose: () => {} }),
+    children: createElement(Sidebar, { open: true, collapseToIcons, onClose: () => {} }),
   })));
   await act(async () => { await Promise.resolve(); });
 }
@@ -52,7 +52,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
-  act(() => setSidebarWorkspaceMode("bots"));
+  act(() => { closeAgentAtelier(); setSidebarWorkspaceMode("bots"); });
   setInboxSupport("unknown");
   host.remove();
 });
@@ -85,4 +85,12 @@ describe("the sidebar's three modes", () => {
       expect(workshop.getAttribute("aria-label"), mode).toBeTruthy();
     }
   });
+});
+
+it("opens the workshop from the only shortcut in the collapsed sidebar", async () => {
+  await render(true);
+  const buttons = host.querySelectorAll<HTMLButtonElement>('button[title="Agent Atelier"]');
+  expect(buttons).toHaveLength(1);
+  act(() => buttons[0]!.click());
+  expect(getAgentAtelierOpen()).toBe(true);
 });

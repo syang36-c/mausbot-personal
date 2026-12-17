@@ -2893,7 +2893,7 @@
   "sidebar.archived.restoredMany": "{count} bots restored",
   "sidebar.resize": "Resize sidebar",
   "sidebar.toolsLayout.title": "Tools layout",
-  "sidebar.toolsLayout.subtitle": "Show Automations, Agent Atelier, Team map and your other tools as rows or as one row of icons. As a column of avatars, the sidebar always shows icons.",
+  "sidebar.toolsLayout.subtitle": "Show Automations, Team map and your other tools as rows or as one row of icons. As a column of avatars, the sidebar always shows icons.",
   "sidebar.toolsLayout.rows": "Rows",
   "sidebar.toolsLayout.toolbar": "Toolbar",
   "sidebar.toolsLayout.chooseAria": "Choose tools layout",

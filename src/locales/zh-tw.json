@@ -2337,7 +2337,7 @@
   "sidebar.archived.restoredMany": "已還原 {count} 個機器人",
   "sidebar.resize": "調整側邊欄大小",
   "sidebar.toolsLayout.title": "工具版面",
-  "sidebar.toolsLayout.subtitle": "將「自動化」「智慧體工坊」「團隊地圖」等工具顯示為多列，或一列圖示。側邊欄顯示為頭像欄時，一律顯示圖示。",
+  "sidebar.toolsLayout.subtitle": "將「自動化」「團隊地圖」等工具顯示為多列，或一列圖示。側邊欄顯示為頭像欄時，一律顯示圖示。",
   "sidebar.toolsLayout.rows": "多列",
   "sidebar.toolsLayout.toolbar": "工具列",
   "sidebar.toolsLayout.chooseAria": "選擇工具版面",

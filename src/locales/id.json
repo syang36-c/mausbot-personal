@@ -2720,7 +2720,7 @@
   "sidebar.archived.restoredMany": "{count} bot dipulihkan",
   "sidebar.resize": "Ubah ukuran bilah samping",
   "sidebar.toolsLayout.title": "Tata letak alat",
-  "sidebar.toolsLayout.subtitle": "Tampilkan Otomatisasi, Agent Atelier, Peta tim, dan alat Anda yang lain sebagai baris terpisah atau satu baris ikon. Jika bilah samping berupa kolom avatar, alat selalu ditampilkan sebagai ikon.",
+  "sidebar.toolsLayout.subtitle": "Tampilkan Otomatisasi, Peta tim, dan alat Anda yang lain sebagai baris terpisah atau satu baris ikon. Jika bilah samping berupa kolom avatar, alat selalu ditampilkan sebagai ikon.",
   "sidebar.toolsLayout.rows": "Baris",
   "sidebar.toolsLayout.toolbar": "Bilah alat",
   "sidebar.toolsLayout.chooseAria": "Pilih tata letak alat",
