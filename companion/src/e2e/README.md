@@ -77,6 +77,8 @@ reveals nothing about `psk`: the two are separate HMAC outputs under different l
 - **Pair response.** `POST /api/pair` returns 200 with `{token, device, serverName, hosts?, endpoints?}` plus `"e2e": {…same object…}`.
 - **Endpoint list.** `GET /api/companion/endpoints` returns `{serverName, hosts?, endpoints[]}` plus `"e2e": {…}`. The response is built for
   the device that asks: a restricted device's `e2e` says `"routes":"local"`.
+- **Outside a session** (the `hosted` route), the pair response, the endpoint list and the endpoint event carry `e2e` only when it has `h`
+  and `r`. Without a relay, a phone that pinned `k` there would lose its only way in from away (rule 11.3).
 - **Endpoint event.** When a device's routes change, the sidecar writes the same body plus `"kind":"companion.endpoints"` as one event
   (`data:` only, no `id:` and no `seq`, never replayed) on every `/api/events` stream that device holds, so the phone hears it inside its
   session. Narrowing to `"local"`: the event first, then the relay keeps the device admitted 300 ms more so the event lands, then the
@@ -306,8 +308,8 @@ own the `sid`, and a `sid` is single-use with a 10 s life. The relay then splice
    computer. Pair again." and does **not** retry that connection automatically.
 3. Once a connection has a pinned `k`, the phone NEVER again uses the plain HTTP routes (`lan`, `bonjour`, plain `tailnet`) or the `hosted`
    tunnel route for that connection. E2E routes only.
-4. Once a device has completed an E2E session (`DeviceRecord.e2eAt`), the sidecar refuses that device's token on the plain `:8810` listener
-   (`426 {"error":"update_app"}`). The only exception is `/api/health`.
+4. The sidecar refuses every plain request on the `:8810` listener
+   (`426`, with an `error` telling the person to pair the phone again). The only exception is `/api/health`.
 5. Every AEAD failure, unexpected yamux frame or window violation closes the whole session. Nothing is skipped.
 6. Key and pin comparisons are full-length and constant-time.
 

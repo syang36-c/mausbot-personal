@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveCompanionEntry } from "./companion-entry.mjs";
+import { ownerCompanionAddress } from "./owner-companion-address.mjs";
 import { COMPANION_SETTINGS_VERSION, countPairedPhones, directRoutesOn, hasTailnetAddress, phoneLinkStartsAtLaunch, readCompanionSettings, readPairedDevices, removePairedDeviceAtRest, setRoute } from "./companion-settings.mjs";
 import {
   cleanupCompanionOriginEndpoint,
@@ -47,8 +48,9 @@ export function companionSettings() {
     raw = JSON.parse(fs.readFileSync(settingsFile(), "utf8"));
   } catch {
   }
-  if (raw?.version === COMPANION_SETTINGS_VERSION) return readCompanionSettings(raw);
-  const settings = readCompanionSettings(raw, raw?.enabled === true ? { devices: readPairedDevices() ?? [], tailnetAddress: hasTailnetAddress(), ...migrationFacts() } : {});
+  const ownerAddress = ownerCompanionAddress() !== null;
+  if (raw?.version === COMPANION_SETTINGS_VERSION) return readCompanionSettings(raw, { ownerAddress });
+  const settings = readCompanionSettings(raw, raw?.enabled === true ? { devices: readPairedDevices() ?? [], tailnetAddress: hasTailnetAddress(), ownerAddress, ...migrationFacts() } : { ownerAddress });
   if (raw) writeCompanionSettings(settings);
   return settings;
 }
@@ -447,12 +449,14 @@ export async function companionRevoke(deviceId, localRequest) {
     if (proc) return false;
     // A companion this app did not start keeps its phones in memory and would save the removed one back.
     if (await controlPortServed()) throw new Error(`port ${CONTROL_PORT} is already serving another companion — stop it and try again`);
+    if (localRequest) {
+      const response = await localRequest("/api/live/device-revoked", {
+        method: "POST", signal: AbortSignal.timeout(4_000),
+        headers: { "x-openmausbot-companion": "1", "x-openmausbot-companion-device": deviceId },
+      });
+      if (!response.ok) throw new Error("Could not revoke phone notifications.");
+    }
     removePairedDeviceAtRest(deviceId);
-    const response = await localRequest("/api/live/device-revoked", {
-      method: "POST", signal: AbortSignal.timeout(4_000),
-      headers: { "x-openmausbot-companion": "1", "x-openmausbot-companion-device": deviceId },
-    });
-    if (!response.ok) throw new Error("Could not revoke phone notifications.");
     return true;
   });
   if (removedAtRest) return companionState();

@@ -31,12 +31,21 @@ test("Remove with the phone link asleep takes the phone out of the store it load
     calls.push([method, path, headers["x-openmausbot-companion"], headers["x-openmausbot-companion-device"]]);
     return { ok: true };
   });
-  assert.deepEqual(calls, [["serialize"], ["port probe"], ["at rest", "phone-1"], ["POST", "/api/live/device-revoked", "1", "phone-1"]]);
+  assert.deepEqual(calls, [["serialize"], ["port probe"], ["POST", "/api/live/device-revoked", "1", "phone-1"], ["at rest", "phone-1"]]);
 });
 
-test("an unconfirmed push revocation is reported when removing a sleeping phone", async () => {
-  const { revoke } = revokeWith({ running: false });
-  await assert.rejects(revoke("phone-1", async () => ({ ok: false })), /notification/);
+test("a sleeping phone whose push revocation the server refused stays paired, so the error on the page is true", async () => {
+  for (const localRequest of [async () => ({ ok: false }), async () => { throw new Error("socket hang up"); }]) {
+    const { revoke, calls } = revokeWith({ running: false });
+    await assert.rejects(revoke("phone-1", localRequest));
+    assert.equal(calls.some(([step]) => step === "at rest"), false);
+  }
+});
+
+test("with this computer's server not running, a sleeping phone is removed without the push revocation", async () => {
+  const { revoke, calls } = revokeWith({ running: false });
+  await revoke("phone-1", null);
+  assert.deepEqual(calls, [["serialize"], ["port probe"], ["at rest", "phone-1"]]);
 });
 
 test("asleep, a companion this app did not start keeps the phone: the removal is refused, the store untouched", async () => {
@@ -47,7 +56,7 @@ test("asleep, a companion this app did not start keeps the phone: the removal is
 
 test("a removal that could not be saved while asleep is an error, never a quiet success", async () => {
   const { revoke } = revokeWith({ running: false, removeAtRest: () => { throw new Error("could not save"); } });
-  await assert.rejects(revoke("phone-1"), /could not save/);
+  await assert.rejects(revoke("phone-1", null), /could not save/);
 });
 
 test("Remove with the phone link running goes to the sidecar, and its failure reaches the page", async () => {

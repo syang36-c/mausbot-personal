@@ -187,6 +187,17 @@ test("someone who has not moved hears their bots live on this computer, even wit
   assert.equal(moved.places, "Your bots live on My Cloud. This computer has its own: Scout.");
 });
 
+test("the places line reads this computer's bots only through the reader main gives, never an unauthenticated fetch", async (t) => {
+  const fetched = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    fetched.push(String(url));
+    return new Response(JSON.stringify({ bots: [{ name: "Scout" }] }));
+  });
+  const options = await env.placesMenuOptions({ cloud: { id: "cloud", name: "My Cloud" }, platform: "linux" });
+  assert.deepEqual(fetched, []);
+  assert.equal("places" in options, false);
+});
+
 test("the send line counts bots first, then everything else, and is absent when nothing waits", () => {
   assert.equal(env.sendLine({ waiting: { bots: 1, total: 1 } }), "1 bot not on My Cloud · Send");
   assert.equal(env.sendLine({ cloudName: "Studio Cloud", waiting: { bots: 1, total: 4 } }), "1 bot and 3 more not on Studio Cloud · Send");

@@ -65,7 +65,7 @@ describe("the sidecar's end-to-end connection, through the real relay", () => {
     expect((await state()).devices[0].route).toBe("wifi");
     const plain = await fetch(`http://127.0.0.1:${rig.companionPort}/api/threads/t1/messages`, { headers: { authorization: `Bearer ${deviceToken}` } });
     expect(plain.status).toBe(426);
-    expect(await plain.json()).toEqual({ error: "update_app" });
+    expect(((await plain.json()) as { error: string }).error).toMatch(/pair this phone again/i);
     expect((await fetch(`http://127.0.0.1:${rig.companionPort}/api/health`, { headers: { authorization: `Bearer ${deviceToken}` } })).status).toBe(200);
     session.shutdown();
   });

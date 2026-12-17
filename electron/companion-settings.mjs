@@ -6,7 +6,8 @@ import path from "node:path";
  * `wifi` is Same Wi-Fi (the device port on the LAN, and Bonjour), `relay` is Anywhere, through MausBot, `tailscale`
  * the tailnet address (with `computers` when the person's other computers may open this one's server over it, and
  * `forShare` when turning that share on is what turned this route on, so turning the share off turns it off again), `https`
- * the HTTPS address (the managed tunnel). `notices` lists routes kept on by the update that the person has not seen yet. */
+ * the HTTPS address (the managed tunnel, or the owner's own `OMB_COMPANION_HOSTED_URL`, which reads as on until the person
+ * turns it off: `chosen`). `notices` lists routes kept on by the update that the person has not seen yet. */
 export const COMPANION_SETTINGS_VERSION = 2;
 export const ROUTES = Object.freeze(["wifi", "relay", "tailscale", "https"]);
 /** A device seen this recently counts as using its routes. */
@@ -19,7 +20,7 @@ export function defaultCompanionSettings() {
 }
 
 function readRoute(value, route) {
-  if (!value || typeof value !== "object" || value.on !== true) return off();
+  if (!value || typeof value !== "object" || value.on !== true) return route === "https" && value?.chosen === true ? { ...off(), chosen: true } : off();
   const since = Number.isSafeInteger(value.since) ? value.since : null;
   if (route === "tailscale") return { on: true, since, name: typeof value.name === "string" && /\.ts\.net$/i.test(value.name) ? value.name : null, ...(value.computers === true ? { computers: true } : {}), ...(value.forShare === true ? { forShare: true } : {}) };
   return { on: true, since };
@@ -34,6 +35,12 @@ function readRoute(value, route) {
  * Anything unreadable is "off": these flags open network listeners.
  */
 export function readCompanionSettings(raw, facts = {}) {
+  const settings = readStoredSettings(raw, facts);
+  if (facts.ownerAddress !== true || settings.routes.https.on || settings.routes.https.chosen) return settings;
+  return { ...settings, routes: { ...settings.routes, https: { on: true, since: null } } };
+}
+
+function readStoredSettings(raw, facts) {
   const parsed = raw && typeof raw === "object" ? raw : {};
   const keepAwake = parsed.keepAwake === true;
   if (parsed.version === COMPANION_SETTINGS_VERSION) {
@@ -66,7 +73,7 @@ export const directRoutesOn = (settings) => ({ wifi: settings?.routes?.wifi?.on 
 export function setRoute(settings, route, on, { now = Date.now(), name, computers, forShare } = {}) {
   if (!ROUTES.includes(route)) return settings;
   const current = settings.routes[route];
-  const next = on ? { on: true, since: current.on ? current.since : now, ...(route === "tailscale" ? { name: name !== undefined ? name : current.name ?? null, ...((computers ?? current.computers) === true ? { computers: true } : {}), ...((forShare ?? current.forShare) === true ? { forShare: true } : {}) } : {}) } : off();
+  const next = on ? { on: true, since: current.on ? current.since : now, ...(route === "tailscale" ? { name: name !== undefined ? name : current.name ?? null, ...((computers ?? current.computers) === true ? { computers: true } : {}), ...((forShare ?? current.forShare) === true ? { forShare: true } : {}) } : {}) } : route === "https" ? { ...off(), chosen: true } : off();
   return { ...settings, routes: { ...settings.routes, [route]: next }, notices: on ? settings.notices : settings.notices.filter((notice) => notice !== route) };
 }
 
