@@ -41,6 +41,7 @@ beforeEach(() => {
     const method = init?.method ?? "GET";
     requests.push(`${method} ${pathname}`);
     if (pathname.endsWith("/copy-external")) return Response.json({ skill: SKILL });
+    if (pathname.endsWith("/file") && method === "GET") return Response.json({ content: "Saved" });
     const body = pathname.endsWith("/import") ? { skills: [], plugin: REVIEW } : { skills, computerLocations: [], linkedFolders: [], localAvailable: false };
     return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   }));
@@ -63,6 +64,13 @@ const press = async (key: string, init: KeyboardEventInit = {}) => {
 describe("shortcuts", () => {
   const removals = () => requests.filter((request) => request.startsWith("DELETE"));
   const row = (id: string) => host.querySelector<HTMLElement>(`[data-finder-row="${id}"]`)!;
+  const fill = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    act(() => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const search = () => host.querySelector<HTMLInputElement>('[placeholder="Search skills"]')!;
 
   const openMenu = () => {
     act(() => { row(SKILL.id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
@@ -122,6 +130,47 @@ describe("shortcuts", () => {
     ]);
   });
 
+  it("keeps drafts by skill and file through search until save or cancel", async () => {
+    skills = [{ ...SKILL, files: ["SKILL.md", "notes.md"] }, { ...SKILL, id: "ws:other", name: "other" }];
+    act(() => root.render(createElement(SkillsFinderPage, {})));
+    await settle();
+    const select = async (element: HTMLElement) => {
+      act(() => element.click());
+      await settle();
+    };
+    const notes = () => host.querySelector<HTMLElement>('[data-finder-inspector] [data-finder-tree-file="notes.md"]')!;
+    const edit = (text: string) => {
+      act(() => host.querySelector<HTMLElement>("[data-finder-edit]")!.click());
+      fill(host.querySelector("textarea")!, text);
+    };
+    await select(row(SKILL.id));
+    edit("new instructions");
+    fill(search(), "change");
+    expect(host.querySelector("[data-finder-inspector]")).toBeNull();
+    await select(row(SKILL.id));
+    expect(host.querySelector("textarea")?.value).toBe("new instructions");
+    await select(notes());
+    expect(host.querySelector("textarea")).toBeNull();
+    edit("new notes");
+    fill(search(), "");
+    await select(row("ws:other"));
+    expect(host.querySelector("textarea")).toBeNull();
+    await select(row(SKILL.id));
+    expect(host.querySelector("textarea")?.value).toBe("new instructions");
+    const saving = Promise.withResolvers<Response>();
+    vi.mocked(fetch).mockReturnValueOnce(saving.promise);
+    await select(host.querySelector("[data-finder-save]")!);
+    await select(notes());
+    await act(async () => saving.resolve(Response.json({ skill: SKILL })));
+    await settle();
+    expect(host.querySelector("textarea")?.value).toBe("new notes");
+    await select([...host.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!);
+    await select(row(SKILL.id));
+    expect(host.querySelector("textarea")).toBeNull();
+    await select(notes());
+    expect(host.querySelector("textarea")).toBeNull();
+  });
+
   it("keeps shared skill and plugin removal out of a bot", async () => {
     skills = [{ ...SKILL, files: ["SKILL.md", "notes.md"] }];
     act(() => root.render(createElement(SkillsFinderPage, { initialBotId: "scout" })));
@@ -144,11 +193,7 @@ describe("shortcuts", () => {
     await press("Backspace");
     expect.soft(removals()).toEqual([]);
     await press("a", { ctrlKey: true });
-    const input = host.querySelector<HTMLInputElement>('[placeholder="Search skills"]')!;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "changelog");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    fill(search(), "changelog");
     expect(host.querySelector('[data-finder-row="ws:tagger"]')).toBeNull();
     expect.soft(host.textContent).not.toContain("2 selected");
     const remove = [...openMenu().querySelectorAll("button")].find((b) => b.textContent?.includes("Delete from shared library"))!;
@@ -181,7 +226,7 @@ describe("a plugin's switch for one bot", () => {
   const show = async (...pluginSkills: WorkspaceSkillItem[]) => {
     const nothing = vi.fn();
     const props = {
-      skill: pluginSkills[0]!, pluginSkills, locationLabel: "", selectedFile: "SKILL.md", botContextId: "scout", busy: false,
+      skill: pluginSkills[0]!, pluginSkills, locationLabel: "", selectedFile: "SKILL.md", drafts: new Map(), botContextId: "scout", busy: false,
       onSelectFile: nothing, onToggleEnabled: nothing, onSaveFile: nothing, onCreateFile: nothing, onDeleteFile: nothing, onDuplicate: nothing,
       onCopyToWorkspace: nothing, onRemove: nothing, onTogglePlugin: nothing, onRemovePlugin: nothing, onClose: nothing,
     } as ComponentProps<typeof Inspector>;

@@ -107,6 +107,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
 
   const [selection, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [selectedFile, setSelectedFile] = useState("SKILL.md");
+  const drafts = useRef(new Map<string, string>());
   const [clipboard, setClipboard] = useState<ClipboardState | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<FinderMenuState | null>(null);
@@ -841,6 +842,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
               skill={activeSkill}
               locationLabel={formatScope(activeSkill)}
               selectedFile={selectedFile}
+              drafts={drafts.current}
               botContextId={botContextId}
               pluginSkills={snapshot.skills.filter((s) => s.plugin && s.plugin.name === activeSkill.plugin?.name)}
               busy={busy}
