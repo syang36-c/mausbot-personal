@@ -5811,7 +5811,7 @@
   "limits.grokBuildUsageLink": "Abrir o painel do Cursor",
   "limits.dueOne": "1 automação roda antes disso",
   "limits.dueMany": "{count} automações rodam antes disso",
-  "limits.moveAfterReset": "Mover para depois da renovação",
+  "limits.moveAfterReset": "Adiar estas tarefas ({count})",
   "limits.moved": "Reagendamento feito para depois da renovação",
   "limits.marker": "Renovação de {engine}: {time}",
   "limits.markerDrop": "Solte aqui um bot ou uma automação para rodar quando o limite de {engine} for renovado",
@@ -5849,7 +5849,6 @@
   "automations.run.failed": "Não terminou",
   "automations.run.partial": "Concluída em parte: {reason}",
   "automations.panel.label": "Automação",
-  "automations.panel.recent": "Execuções recentes",
   "automations.panel.noRuns": "Ainda não rodou.",
   "automations.panel.close": "Fechar",
   "automations.panel.open": "Abrir",
@@ -14569,5 +14568,7 @@
   "alwaysOn.add.step2": "Lá, em Casa sempre ligada, escolha Adicionar seu outro computador e siga os passos. Os dois computadores precisam do Tailscale, conectado à mesma conta.",
   "inbox.settled.title": "Concluído",
   "room.feed.empty": "Escreva abaixo para começar uma.",
-  "skillBurger.pill.add": "Salvar como habilidade"
+  "skillBurger.pill.add": "Salvar como habilidade",
+  "automations.roomWhen": "{when}, enviar para “{room}”",
+  "automations.sendRoom": "Enviar agora para “{room}”"
 }

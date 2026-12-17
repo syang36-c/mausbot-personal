@@ -5908,7 +5908,7 @@
   "limits.checked": "{when}に確認",
   "limits.dueOne": "それまでに 1 件の自動化が実行されます",
   "limits.dueMany": "それまでに {count} 件の自動化が実行されます",
-  "limits.moveAfterReset": "リセット後に移動",
+  "limits.moveAfterReset": "この{count}件を延期",
   "limits.moved": "リセット後に移動しました",
   "limits.marker": "{engine} は{time}にリセット",
   "limits.markerDrop": "ボットまたは自動化をここにドロップすると、{engine} の上限リセット時に実行します",
@@ -5946,7 +5946,6 @@
   "automations.run.failed": "完了しませんでした",
   "automations.run.partial": "一部完了：{reason}",
   "automations.panel.label": "自動化",
-  "automations.panel.recent": "最近の実行",
   "automations.panel.noRuns": "まだ実行されていません。",
   "automations.panel.close": "閉じる",
   "automations.panel.open": "開く",
@@ -13597,5 +13596,7 @@
   "placeLook.colorLine": "{place}のアイコンの色です。",
   "devicesPage.atelierLine": "Agent Atelier（全画面）: {url}",
   "settings.app.updateFailedLine": "{version} · アップデートを確認できませんでした",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "automations.roomWhen": "{when}に「{room}」に送信",
+  "automations.sendRoom": "「{room}」に今すぐ送信"
 }

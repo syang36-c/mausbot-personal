@@ -45,7 +45,7 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const focus = state.routinesFocus;
   const view = focus?.view === "calendar" ? "calendar" : "list";
-  const [openId, setOpenId] = useState<string | null>(focus?.section !== "logs" ? focus?.routineId ?? null : null);
+  const [openId, setOpenId] = useState<string | null>(focus?.routineId ?? null);
   const [botFilter, setBotFilter] = useState(focus?.botId ?? "all");
   const [department, setDepartment] = useState("all");
   const [search, setSearch] = useState("");
@@ -62,12 +62,12 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
   useEffect(() => {
     setBotFilter(focus?.botId ?? "all");
     // "Open" from a chat card or a notice names the automation: open its panel.
-    if (focus?.routineId && focus.section !== "logs") setOpenId(focus.routineId);
+    if (focus?.routineId) setOpenId(focus.routineId);
   }, [focus]);
   useEffect(() => { backButtonRef.current?.focus({ preventScroll: true }); }, []);
 
-  const all = useMemo(() => automationsFrom({ routines: state.routines, webhooks: routinesOnly ? [] : state.webhooks, appTriggers: appTriggers.triggers, runs: state.routineRuns, bots }),
-    [state.routines, state.webhooks, appTriggers.triggers, state.routineRuns, bots, routinesOnly]);
+  const all = useMemo(() => automationsFrom({ routines: state.routines, webhooks: routinesOnly ? [] : state.webhooks, appTriggers: appTriggers.triggers, runs: state.routineRuns, bots, groups: state.groups }),
+    [state.routines, state.groups, state.webhooks, appTriggers.triggers, state.routineRuns, bots, routinesOnly]);
   const departments = filterableDepartments(bots, [...new Set([...(state.sections ?? []), ...bots.flatMap((bot) => bot.section ? [bot.section] : [])])]);
   const showDepartments = departments.names.length + (departments.hasGeneral ? 1 : 0) > 1;
   const activeDepartment = department === "all" || (department === GENERAL_DEPARTMENT ? departments.hasGeneral : departments.names.includes(department)) ? department : "all";
@@ -78,12 +78,13 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
   }, [activeDepartment, department]);
   const inDepartment = (botId: string) => botInDepartment(bots.find((bot) => bot.id === botId), activeDepartment);
   const departmentBots = visibleBots.filter((bot) => botInDepartment(bot, activeDepartment));
-  const showFilter = all.length >= FILTER_FROM && new Set(all.map((automation) => automation.botId)).size > 1;
+  const showFilter = botFilter !== "all" || (all.length >= FILTER_FROM && new Set(all.map((automation) => automation.botId)).size > 1);
   const showSearch = all.length >= FILTER_FROM;
   const query = showSearch ? search.trim() : "";
   const sentenceOf = (automation: Automation) => automationSentence(automation, botName(automation.botId));
-  const listed = orderAutomations(all.filter((automation) => inDepartment(automation.botId) && (!showFilter || botFilter === "all" || automation.botId === botFilter)
+  const listed = orderAutomations(all.filter((automation) => inDepartment(automation.botId) && (botFilter === "all" || automation.botId === botFilter)
     && matchesSearch(query, automation.name, sentenceOf(automation), botName(automation.botId))));
+  const shownSchedules = new Set(listed.filter((item) => item.kind === "schedule").map((item) => item.id));
   const emptyShown = view === "list" && listed.length === 0 && !query && !state.routinesUnreadable && (all.length > 0 || (state.routinesLoadState !== "loading" && state.hydrated));
   const groups = groupByBot(listed, botName);
   const open = all.find((automation) => automation.id === openId) ?? null;
@@ -133,7 +134,7 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
         {view === "calendar" ? <AutomationsCalendar botFilter={botFilter} department={activeDepartment} selectedAutomationId={openId} onOpenAutomation={setOpenId} onOpenRoom={onOpenRoom} /> : (
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-3xl p-4 sm:p-6">
-              <LimitWarnings botFilter={showFilter ? botFilter : "all"} />
+              <LimitWarnings routines={state.routines.filter((routine) => shownSchedules.has(routine.id))} />
               {state.routinesUnreadable && <div role="alert" className="mb-4 rounded-lg bg-danger/10 p-3 text-[12px] leading-relaxed text-danger" data-routines-unreadable="">{t("routines.unreadable")}</div>}
               {all.length === 0 && !state.routinesUnreadable && state.routinesLoadState !== "loading" && state.hydrated ? (
                 <section aria-label={t("automations.empty.title")} className="px-6 py-16 text-center">

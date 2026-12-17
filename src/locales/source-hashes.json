@@ -8670,7 +8670,7 @@
       "limits.resets": "6c3e3fa4a372e003437cd623842b67c27f301cd6b43f5bbe39015b597ae83c0a",
       "limits.dueOne": "d4e37760b7ce52337c637f7e0579b61e04edad9d8b2131ef9f6ec0022863df4b",
       "limits.dueMany": "7555c85e68270db7a38d70c114ed41a40cecf2254e9fe25786ebdbd7a194d5b7",
-      "limits.moveAfterReset": "ad9efa3d7e228c71e5b2c5d28c8ae4a683837ad7be7ab016b35a153d6d25d2f3",
+      "limits.moveAfterReset": "af81f0685425f658a5b9100db8599b3f87b72db7e76b4dbc898ed1a0a336e83d",
       "limits.moved": "ff0382626e8c230a3c522d3adba320540ec77c7176234bfaa874ca6452f5f2de",
       "limits.marker": "aaed696f61eef6bf1cbde012bab76dad4650edef778f8c5de4be819bcbcfa0c6",
       "limits.markerDrop": "dd535929ddf837ba88387565ac61f0b56ea19256f242f2b57cbe78f9136c2fdb",
@@ -8705,7 +8705,6 @@
       "automations.run.stopped": "1a4f630ac1b69fd00728fa8a672ded71d0eae8516cb23e78f94529113399b79b",
       "automations.run.failed": "17bc444d05c8789b2ea2d181388bc8bb8a42b226971f8b47c599cc255682965c",
       "automations.panel.label": "d909750b1bbb71a39b6330ba8f81f4f8f6e889ed96d7ab366e74857909750c64",
-      "automations.panel.recent": "237112b89b77be8e2772378d1a09a3bc2dcb7d907698757cc2170107ee3026eb",
       "automations.panel.noRuns": "88a531285ad8a0105b0979e3b736f122aae4ccac80b535c06b575aa4c28149e3",
       "automations.panel.close": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
       "automations.panel.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
@@ -13118,7 +13117,9 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
-      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2"
+      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
+      "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
     },
     "fr": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -26597,7 +26598,7 @@
       "limits.resets": "6c3e3fa4a372e003437cd623842b67c27f301cd6b43f5bbe39015b597ae83c0a",
       "limits.dueOne": "d4e37760b7ce52337c637f7e0579b61e04edad9d8b2131ef9f6ec0022863df4b",
       "limits.dueMany": "7555c85e68270db7a38d70c114ed41a40cecf2254e9fe25786ebdbd7a194d5b7",
-      "limits.moveAfterReset": "ad9efa3d7e228c71e5b2c5d28c8ae4a683837ad7be7ab016b35a153d6d25d2f3",
+      "limits.moveAfterReset": "af81f0685425f658a5b9100db8599b3f87b72db7e76b4dbc898ed1a0a336e83d",
       "limits.moved": "ff0382626e8c230a3c522d3adba320540ec77c7176234bfaa874ca6452f5f2de",
       "limits.marker": "aaed696f61eef6bf1cbde012bab76dad4650edef778f8c5de4be819bcbcfa0c6",
       "limits.markerDrop": "dd535929ddf837ba88387565ac61f0b56ea19256f242f2b57cbe78f9136c2fdb",
@@ -26632,7 +26633,6 @@
       "automations.run.stopped": "1a4f630ac1b69fd00728fa8a672ded71d0eae8516cb23e78f94529113399b79b",
       "automations.run.failed": "17bc444d05c8789b2ea2d181388bc8bb8a42b226971f8b47c599cc255682965c",
       "automations.panel.label": "d909750b1bbb71a39b6330ba8f81f4f8f6e889ed96d7ab366e74857909750c64",
-      "automations.panel.recent": "237112b89b77be8e2772378d1a09a3bc2dcb7d907698757cc2170107ee3026eb",
       "automations.panel.noRuns": "88a531285ad8a0105b0979e3b736f122aae4ccac80b535c06b575aa4c28149e3",
       "automations.panel.close": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
       "automations.panel.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
@@ -36648,7 +36648,9 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
-      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2"
+      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
+      "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
     },
     "pt-br": {
       "voice.playbackRate": "afec2b22114c05f14fbe3f9cdb6afa6ae4350d5dbb011fd034731924be2dbbba",
@@ -41979,7 +41981,7 @@
       "limits.resets": "6c3e3fa4a372e003437cd623842b67c27f301cd6b43f5bbe39015b597ae83c0a",
       "limits.dueOne": "d4e37760b7ce52337c637f7e0579b61e04edad9d8b2131ef9f6ec0022863df4b",
       "limits.dueMany": "7555c85e68270db7a38d70c114ed41a40cecf2254e9fe25786ebdbd7a194d5b7",
-      "limits.moveAfterReset": "ad9efa3d7e228c71e5b2c5d28c8ae4a683837ad7be7ab016b35a153d6d25d2f3",
+      "limits.moveAfterReset": "af81f0685425f658a5b9100db8599b3f87b72db7e76b4dbc898ed1a0a336e83d",
       "limits.moved": "ff0382626e8c230a3c522d3adba320540ec77c7176234bfaa874ca6452f5f2de",
       "limits.marker": "aaed696f61eef6bf1cbde012bab76dad4650edef778f8c5de4be819bcbcfa0c6",
       "limits.markerDrop": "dd535929ddf837ba88387565ac61f0b56ea19256f242f2b57cbe78f9136c2fdb",
@@ -42017,7 +42019,6 @@
       "automations.run.failed": "17bc444d05c8789b2ea2d181388bc8bb8a42b226971f8b47c599cc255682965c",
       "automations.run.partial": "ccb744d150774a316237a3cf50476daa78339e795e7af318b5c991811c1ec913",
       "automations.panel.label": "d909750b1bbb71a39b6330ba8f81f4f8f6e889ed96d7ab366e74857909750c64",
-      "automations.panel.recent": "237112b89b77be8e2772378d1a09a3bc2dcb7d907698757cc2170107ee3026eb",
       "automations.panel.noRuns": "88a531285ad8a0105b0979e3b736f122aae4ccac80b535c06b575aa4c28149e3",
       "automations.panel.close": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
       "automations.panel.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
@@ -51221,7 +51222,9 @@
       "native.cloud.copy.unavailable": "d8271b070f6bc7a27298127b0d47359098fdbe8337402f3a57dfc5b03fc810c3",
       "native.cloud.copy.failed": "47a92b7e5e89e87a0e57c6cc668286cbe977bf9f05e9991b73195680214d7f32",
       "native.cloud.copy.cutShort": "4c715a5893a30ebe46df61803e18b11ab25ba1347af3ac44702c7be97bb9aefa",
-      "native.cloud.copy.otherCloud": "4b1a0f02bc271a38f15a61f7879f4e6a5ac12d459086735ec90de2de9d1579ab"
+      "native.cloud.copy.otherCloud": "4b1a0f02bc271a38f15a61f7879f4e6a5ac12d459086735ec90de2de9d1579ab",
+      "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
     },
     "zh": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -56599,7 +56602,7 @@
       "limits.resets": "6c3e3fa4a372e003437cd623842b67c27f301cd6b43f5bbe39015b597ae83c0a",
       "limits.dueOne": "d4e37760b7ce52337c637f7e0579b61e04edad9d8b2131ef9f6ec0022863df4b",
       "limits.dueMany": "7555c85e68270db7a38d70c114ed41a40cecf2254e9fe25786ebdbd7a194d5b7",
-      "limits.moveAfterReset": "ad9efa3d7e228c71e5b2c5d28c8ae4a683837ad7be7ab016b35a153d6d25d2f3",
+      "limits.moveAfterReset": "af81f0685425f658a5b9100db8599b3f87b72db7e76b4dbc898ed1a0a336e83d",
       "limits.moved": "ff0382626e8c230a3c522d3adba320540ec77c7176234bfaa874ca6452f5f2de",
       "limits.marker": "aaed696f61eef6bf1cbde012bab76dad4650edef778f8c5de4be819bcbcfa0c6",
       "limits.markerDrop": "dd535929ddf837ba88387565ac61f0b56ea19256f242f2b57cbe78f9136c2fdb",
@@ -56634,7 +56637,6 @@
       "automations.run.stopped": "1a4f630ac1b69fd00728fa8a672ded71d0eae8516cb23e78f94529113399b79b",
       "automations.run.failed": "17bc444d05c8789b2ea2d181388bc8bb8a42b226971f8b47c599cc255682965c",
       "automations.panel.label": "d909750b1bbb71a39b6330ba8f81f4f8f6e889ed96d7ab366e74857909750c64",
-      "automations.panel.recent": "237112b89b77be8e2772378d1a09a3bc2dcb7d907698757cc2170107ee3026eb",
       "automations.panel.noRuns": "88a531285ad8a0105b0979e3b736f122aae4ccac80b535c06b575aa4c28149e3",
       "automations.panel.close": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
       "automations.panel.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
@@ -64893,7 +64895,9 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "externalAgents.herdr.minimized": "9960a4ce30101dc1b91e81bee55476021edd77b891542011790825249500ec99",
-      "externalAgents.herdr.restorePane": "7f586e7e2c49b35b489ac75752c37a9115e6494f38fa042a396d531ac573e959"
+      "externalAgents.herdr.restorePane": "7f586e7e2c49b35b489ac75752c37a9115e6494f38fa042a396d531ac573e959",
+      "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
     },
     "zh-tw": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -71138,7 +71142,7 @@
       "limits.title": "9971f4725f55ebd9246bb7a0d93a0a375d7043376f8eb221e8814497dca7861f",
       "limits.dueOne": "d4e37760b7ce52337c637f7e0579b61e04edad9d8b2131ef9f6ec0022863df4b",
       "limits.dueMany": "7555c85e68270db7a38d70c114ed41a40cecf2254e9fe25786ebdbd7a194d5b7",
-      "limits.moveAfterReset": "ad9efa3d7e228c71e5b2c5d28c8ae4a683837ad7be7ab016b35a153d6d25d2f3",
+      "limits.moveAfterReset": "af81f0685425f658a5b9100db8599b3f87b72db7e76b4dbc898ed1a0a336e83d",
       "limits.moved": "ff0382626e8c230a3c522d3adba320540ec77c7176234bfaa874ca6452f5f2de",
       "limits.marker": "aaed696f61eef6bf1cbde012bab76dad4650edef778f8c5de4be819bcbcfa0c6",
       "limits.markerDrop": "dd535929ddf837ba88387565ac61f0b56ea19256f242f2b57cbe78f9136c2fdb",
@@ -71174,7 +71178,6 @@
       "automations.run.failed": "17bc444d05c8789b2ea2d181388bc8bb8a42b226971f8b47c599cc255682965c",
       "automations.run.partial": "ccb744d150774a316237a3cf50476daa78339e795e7af318b5c991811c1ec913",
       "automations.panel.label": "d909750b1bbb71a39b6330ba8f81f4f8f6e889ed96d7ab366e74857909750c64",
-      "automations.panel.recent": "237112b89b77be8e2772378d1a09a3bc2dcb7d907698757cc2170107ee3026eb",
       "automations.panel.noRuns": "88a531285ad8a0105b0979e3b736f122aae4ccac80b535c06b575aa4c28149e3",
       "automations.panel.close": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
       "automations.panel.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
@@ -79575,7 +79578,9 @@
       "native.cloud.copy.cutShort": "4c715a5893a30ebe46df61803e18b11ab25ba1347af3ac44702c7be97bb9aefa",
       "native.cloud.copy.otherCloud": "4b1a0f02bc271a38f15a61f7879f4e6a5ac12d459086735ec90de2de9d1579ab",
       "externalAgents.herdr.minimized": "9960a4ce30101dc1b91e81bee55476021edd77b891542011790825249500ec99",
-      "externalAgents.herdr.restorePane": "7f586e7e2c49b35b489ac75752c37a9115e6494f38fa042a396d531ac573e959"
+      "externalAgents.herdr.restorePane": "7f586e7e2c49b35b489ac75752c37a9115e6494f38fa042a396d531ac573e959",
+      "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
     },
     "uk": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -102779,7 +102784,7 @@
       "limits.resets": "6c3e3fa4a372e003437cd623842b67c27f301cd6b43f5bbe39015b597ae83c0a",
       "limits.dueOne": "d4e37760b7ce52337c637f7e0579b61e04edad9d8b2131ef9f6ec0022863df4b",
       "limits.dueMany": "7555c85e68270db7a38d70c114ed41a40cecf2254e9fe25786ebdbd7a194d5b7",
-      "limits.moveAfterReset": "ad9efa3d7e228c71e5b2c5d28c8ae4a683837ad7be7ab016b35a153d6d25d2f3",
+      "limits.moveAfterReset": "af81f0685425f658a5b9100db8599b3f87b72db7e76b4dbc898ed1a0a336e83d",
       "limits.moved": "ff0382626e8c230a3c522d3adba320540ec77c7176234bfaa874ca6452f5f2de",
       "limits.marker": "aaed696f61eef6bf1cbde012bab76dad4650edef778f8c5de4be819bcbcfa0c6",
       "limits.markerDrop": "dd535929ddf837ba88387565ac61f0b56ea19256f242f2b57cbe78f9136c2fdb",
@@ -102814,7 +102819,6 @@
       "automations.run.stopped": "1a4f630ac1b69fd00728fa8a672ded71d0eae8516cb23e78f94529113399b79b",
       "automations.run.failed": "17bc444d05c8789b2ea2d181388bc8bb8a42b226971f8b47c599cc255682965c",
       "automations.panel.label": "d909750b1bbb71a39b6330ba8f81f4f8f6e889ed96d7ab366e74857909750c64",
-      "automations.panel.recent": "237112b89b77be8e2772378d1a09a3bc2dcb7d907698757cc2170107ee3026eb",
       "automations.panel.noRuns": "88a531285ad8a0105b0979e3b736f122aae4ccac80b535c06b575aa4c28149e3",
       "automations.panel.close": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
       "automations.panel.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
@@ -107568,7 +107572,9 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
-      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2"
+      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
+      "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
     },
     "ru": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -111112,7 +111118,7 @@
       "limits.resets": "6c3e3fa4a372e003437cd623842b67c27f301cd6b43f5bbe39015b597ae83c0a",
       "limits.dueOne": "d4e37760b7ce52337c637f7e0579b61e04edad9d8b2131ef9f6ec0022863df4b",
       "limits.dueMany": "7555c85e68270db7a38d70c114ed41a40cecf2254e9fe25786ebdbd7a194d5b7",
-      "limits.moveAfterReset": "ad9efa3d7e228c71e5b2c5d28c8ae4a683837ad7be7ab016b35a153d6d25d2f3",
+      "limits.moveAfterReset": "af81f0685425f658a5b9100db8599b3f87b72db7e76b4dbc898ed1a0a336e83d",
       "limits.moved": "ff0382626e8c230a3c522d3adba320540ec77c7176234bfaa874ca6452f5f2de",
       "limits.marker": "aaed696f61eef6bf1cbde012bab76dad4650edef778f8c5de4be819bcbcfa0c6",
       "limits.markerDrop": "dd535929ddf837ba88387565ac61f0b56ea19256f242f2b57cbe78f9136c2fdb",
@@ -111148,7 +111154,6 @@
       "automations.run.stoppedBecause": "0fa3dcda5e9b7fb49662bb3178383256d9cfe80da98976172a41d89b16ebf2b2",
       "automations.run.failed": "17bc444d05c8789b2ea2d181388bc8bb8a42b226971f8b47c599cc255682965c",
       "automations.panel.label": "d909750b1bbb71a39b6330ba8f81f4f8f6e889ed96d7ab366e74857909750c64",
-      "automations.panel.recent": "237112b89b77be8e2772378d1a09a3bc2dcb7d907698757cc2170107ee3026eb",
       "automations.panel.noRuns": "88a531285ad8a0105b0979e3b736f122aae4ccac80b535c06b575aa4c28149e3",
       "automations.panel.close": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
       "automations.panel.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
@@ -115918,7 +115923,9 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
-      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2"
+      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
+      "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
     },
     "it": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -119367,7 +119374,7 @@
       "limits.resets": "6c3e3fa4a372e003437cd623842b67c27f301cd6b43f5bbe39015b597ae83c0a",
       "limits.dueOne": "d4e37760b7ce52337c637f7e0579b61e04edad9d8b2131ef9f6ec0022863df4b",
       "limits.dueMany": "7555c85e68270db7a38d70c114ed41a40cecf2254e9fe25786ebdbd7a194d5b7",
-      "limits.moveAfterReset": "ad9efa3d7e228c71e5b2c5d28c8ae4a683837ad7be7ab016b35a153d6d25d2f3",
+      "limits.moveAfterReset": "af81f0685425f658a5b9100db8599b3f87b72db7e76b4dbc898ed1a0a336e83d",
       "limits.moved": "ff0382626e8c230a3c522d3adba320540ec77c7176234bfaa874ca6452f5f2de",
       "limits.marker": "aaed696f61eef6bf1cbde012bab76dad4650edef778f8c5de4be819bcbcfa0c6",
       "limits.markerDrop": "dd535929ddf837ba88387565ac61f0b56ea19256f242f2b57cbe78f9136c2fdb",
@@ -119401,7 +119408,6 @@
       "automations.run.stopped": "1a4f630ac1b69fd00728fa8a672ded71d0eae8516cb23e78f94529113399b79b",
       "automations.run.failed": "17bc444d05c8789b2ea2d181388bc8bb8a42b226971f8b47c599cc255682965c",
       "automations.panel.label": "d909750b1bbb71a39b6330ba8f81f4f8f6e889ed96d7ab366e74857909750c64",
-      "automations.panel.recent": "237112b89b77be8e2772378d1a09a3bc2dcb7d907698757cc2170107ee3026eb",
       "automations.panel.noRuns": "88a531285ad8a0105b0979e3b736f122aae4ccac80b535c06b575aa4c28149e3",
       "automations.panel.close": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
       "automations.panel.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
@@ -129700,7 +129706,9 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
-      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2"
+      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
+      "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
     },
     "ko": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -133781,7 +133789,7 @@
       "limits.resets": "6c3e3fa4a372e003437cd623842b67c27f301cd6b43f5bbe39015b597ae83c0a",
       "limits.dueOne": "d4e37760b7ce52337c637f7e0579b61e04edad9d8b2131ef9f6ec0022863df4b",
       "limits.dueMany": "7555c85e68270db7a38d70c114ed41a40cecf2254e9fe25786ebdbd7a194d5b7",
-      "limits.moveAfterReset": "ad9efa3d7e228c71e5b2c5d28c8ae4a683837ad7be7ab016b35a153d6d25d2f3",
+      "limits.moveAfterReset": "af81f0685425f658a5b9100db8599b3f87b72db7e76b4dbc898ed1a0a336e83d",
       "limits.moved": "ff0382626e8c230a3c522d3adba320540ec77c7176234bfaa874ca6452f5f2de",
       "limits.marker": "aaed696f61eef6bf1cbde012bab76dad4650edef778f8c5de4be819bcbcfa0c6",
       "limits.markerDrop": "dd535929ddf837ba88387565ac61f0b56ea19256f242f2b57cbe78f9136c2fdb",
@@ -133817,7 +133825,6 @@
       "automations.run.stoppedBecause": "0fa3dcda5e9b7fb49662bb3178383256d9cfe80da98976172a41d89b16ebf2b2",
       "automations.run.failed": "17bc444d05c8789b2ea2d181388bc8bb8a42b226971f8b47c599cc255682965c",
       "automations.panel.label": "d909750b1bbb71a39b6330ba8f81f4f8f6e889ed96d7ab366e74857909750c64",
-      "automations.panel.recent": "237112b89b77be8e2772378d1a09a3bc2dcb7d907698757cc2170107ee3026eb",
       "automations.panel.noRuns": "88a531285ad8a0105b0979e3b736f122aae4ccac80b535c06b575aa4c28149e3",
       "automations.panel.close": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
       "automations.panel.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
@@ -138517,7 +138524,9 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
-      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2"
+      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
+      "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
     },
     "th": {
       "connectedWorkspaces.localTitle": "7d6deafeab011d734c3fdd1bfd6f69544fbb746a004019269bdb48544b01164b",
@@ -144120,7 +144129,7 @@
       "limits.checked": "3a849fba78010294a3ee88a8b38088f4164759ae4f70b74fa498703de17a471c",
       "limits.dueOne": "d4e37760b7ce52337c637f7e0579b61e04edad9d8b2131ef9f6ec0022863df4b",
       "limits.dueMany": "7555c85e68270db7a38d70c114ed41a40cecf2254e9fe25786ebdbd7a194d5b7",
-      "limits.moveAfterReset": "ad9efa3d7e228c71e5b2c5d28c8ae4a683837ad7be7ab016b35a153d6d25d2f3",
+      "limits.moveAfterReset": "af81f0685425f658a5b9100db8599b3f87b72db7e76b4dbc898ed1a0a336e83d",
       "limits.moved": "ff0382626e8c230a3c522d3adba320540ec77c7176234bfaa874ca6452f5f2de",
       "limits.marker": "aaed696f61eef6bf1cbde012bab76dad4650edef778f8c5de4be819bcbcfa0c6",
       "limits.markerDrop": "dd535929ddf837ba88387565ac61f0b56ea19256f242f2b57cbe78f9136c2fdb",
@@ -144158,7 +144167,6 @@
       "automations.run.failed": "17bc444d05c8789b2ea2d181388bc8bb8a42b226971f8b47c599cc255682965c",
       "automations.run.partial": "ccb744d150774a316237a3cf50476daa78339e795e7af318b5c991811c1ec913",
       "automations.panel.label": "d909750b1bbb71a39b6330ba8f81f4f8f6e889ed96d7ab366e74857909750c64",
-      "automations.panel.recent": "237112b89b77be8e2772378d1a09a3bc2dcb7d907698757cc2170107ee3026eb",
       "automations.panel.noRuns": "88a531285ad8a0105b0979e3b736f122aae4ccac80b535c06b575aa4c28149e3",
       "automations.panel.close": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
       "automations.panel.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
@@ -151656,7 +151664,9 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
-      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2"
+      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
+      "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
     },
     "fa": {
       "connectedWorkspaces.localTitle": "7d6deafeab011d734c3fdd1bfd6f69544fbb746a004019269bdb48544b01164b",
@@ -160548,7 +160558,7 @@
       "limits.checked": "3a849fba78010294a3ee88a8b38088f4164759ae4f70b74fa498703de17a471c",
       "limits.dueOne": "d4e37760b7ce52337c637f7e0579b61e04edad9d8b2131ef9f6ec0022863df4b",
       "limits.dueMany": "7555c85e68270db7a38d70c114ed41a40cecf2254e9fe25786ebdbd7a194d5b7",
-      "limits.moveAfterReset": "ad9efa3d7e228c71e5b2c5d28c8ae4a683837ad7be7ab016b35a153d6d25d2f3",
+      "limits.moveAfterReset": "af81f0685425f658a5b9100db8599b3f87b72db7e76b4dbc898ed1a0a336e83d",
       "limits.moved": "ff0382626e8c230a3c522d3adba320540ec77c7176234bfaa874ca6452f5f2de",
       "limits.marker": "aaed696f61eef6bf1cbde012bab76dad4650edef778f8c5de4be819bcbcfa0c6",
       "limits.markerDrop": "dd535929ddf837ba88387565ac61f0b56ea19256f242f2b57cbe78f9136c2fdb",
@@ -160586,7 +160596,6 @@
       "automations.run.failed": "17bc444d05c8789b2ea2d181388bc8bb8a42b226971f8b47c599cc255682965c",
       "automations.run.partial": "ccb744d150774a316237a3cf50476daa78339e795e7af318b5c991811c1ec913",
       "automations.panel.label": "d909750b1bbb71a39b6330ba8f81f4f8f6e889ed96d7ab366e74857909750c64",
-      "automations.panel.recent": "237112b89b77be8e2772378d1a09a3bc2dcb7d907698757cc2170107ee3026eb",
       "automations.panel.noRuns": "88a531285ad8a0105b0979e3b736f122aae4ccac80b535c06b575aa4c28149e3",
       "automations.panel.close": "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
       "automations.panel.open": "ed077f3d8125d60dca1979c7133601bd187d47c73ed9975028f677e49e709942",
@@ -168342,7 +168351,9 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
-      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2"
+      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
+      "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
     }
   }
 }

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The engines' usage limits on screen: the warning with "Move to after reset", the usage bars in the model button with
+// The engines' usage limits on screen: the warning with "Postpone these (1)", the usage bars in the model button with
 // their card, the stopped turn's Continue button, and the calendar's reset marker that a bot or an automation is dropped on.
 import { createElement } from "react";
 import { flushSync } from "react-dom";
@@ -133,11 +133,11 @@ describe("the Automations page warning", () => {
     fixture.state = { ...fixture.state, routines: [routine("brief", NOW + HOUR)] };
     const moved = routine("brief", RESET + 60_000);
     fixture.api.mockImplementation(async (path: unknown) => String(path).startsWith("/api/limit-resets/after-reset") ? { routine: moved } : { checkedAt: NOW, engines: [claude(92)] });
-    const container = mount(createElement(LimitWarnings));
+    const container = mount(createElement(LimitWarnings, { routines: fixture.state.routines as Routine[] }));
     const warning = container.querySelector('[data-limit-warning="claude"]')!;
     expect(warning.textContent).toContain("Claude: 92% used · resets 3:40 PM");
     expect(warning.textContent).toContain("1 automation runs before then");
-    flushSync(() => button(container, "Move to after reset").click());
+    flushSync(() => button(container, "Postpone these (1)").click());
     await settle();
     expect(fixture.api).toHaveBeenCalledWith("/api/limit-resets/after-reset", { method: "POST", body: JSON.stringify({ routineId: "brief", engine: "claude" }) });
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "routinePatched", routine: moved });
@@ -146,7 +146,7 @@ describe("the Automations page warning", () => {
   it("stays away while every engine has room", () => {
     limits.rememberLimits({ checkedAt: NOW, engines: [claude(40)] });
     fixture.api.mockImplementation(async () => ({ checkedAt: NOW, engines: [claude(40)] }));
-    expect(mount(createElement(LimitWarnings)).innerHTML).toBe("");
+    expect(mount(createElement(LimitWarnings, { routines: fixture.state.routines as Routine[] })).innerHTML).toBe("");
   });
 });
 

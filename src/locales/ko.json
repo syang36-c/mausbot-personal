@@ -4762,7 +4762,7 @@
   "limits.chatGptPlanUsageLink": "ChatGPT에서 사용량 열기",
   "limits.dueOne": "그 전에 자동화 1개가 실행돼요",
   "limits.dueMany": "그 전에 자동화 {count}개가 실행돼요",
-  "limits.moveAfterReset": "초기화 이후로 옮기기",
+  "limits.moveAfterReset": "이 {count}개 미루기",
   "limits.moved": "초기화 이후로 옮겼어요",
   "limits.marker": "{engine} {time} 초기화",
   "limits.markerDrop": "{engine} 한도가 초기화될 때 실행하려면 봇이나 자동화를 여기에 놓으세요",
@@ -4798,7 +4798,6 @@
   "automations.run.stoppedBecause": "멈춤: {reason}",
   "automations.run.failed": "끝내지 못했어요",
   "automations.panel.label": "자동화",
-  "automations.panel.recent": "최근 실행",
   "automations.panel.noRuns": "아직 실행되지 않았어요.",
   "automations.panel.close": "닫기",
   "automations.panel.open": "열기",
@@ -8813,5 +8812,7 @@
   "inbox.settled.title": "완료됨",
   "devicesPage.atelierLine": "Agent Atelier 전체 화면: {url}",
   "settings.app.updateFailedLine": "{version} · 업데이트를 확인하지 못했습니다",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "automations.roomWhen": "{when}에 ‘{room}’에 보내기",
+  "automations.sendRoom": "지금 ‘{room}’에 보내기"
 }

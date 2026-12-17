@@ -17,6 +17,10 @@ vi.mock("@/state/store", async (importOriginal) => ({
   useStore: () => ({ state: fixture.state, dispatch: fixture.dispatch }),
   api: (...args: unknown[]) => fixture.api(...args),
 }));
+vi.mock("@/lib/limit-resets", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/limit-resets")>(),
+  useEngineLimits: () => fixture.state.limits ?? [],
+}));
 vi.mock("@/lib/thread-preferences", () => ({ useShowThreads: () => false }));
 const copied = vi.hoisted(() => ({ texts: [] as string[] }));
 const credentials = vi.hoisted(() => {
@@ -146,7 +150,7 @@ describe("the automation panel", () => {
     expect(container.querySelector("[data-automation-status]")!.textContent).toContain("On");
     expect(text).not.toContain("Working");
     expect(text).toContain("Paste this address into the other app");
-    expect(text).toContain("Recent runs");
+    expect(text).toContain("Run logs");
     expect(text).toMatch(/Today [^✓]*✓Drafted a follow-up for Ada\./);
     for (const label of ["Copy address", "Run now", "Pause", "Edit", "Delete"]) expect(button(container, label)).toBeTruthy();
     expect(container.querySelector("details summary")!.textContent).toBe("More");
@@ -256,6 +260,25 @@ describe("the Automations list switch", () => {
     expect(writes.map(([calledPath, init]) => [calledPath, JSON.parse((init as { body: string }).body)])).toEqual([[path, body(false)], [path, body(true)]]);
   });
 
+  it("names the target room on the schedule and send button", () => {
+    fixture.state.groups = [{ id: "launch", name: "Project" }];
+    fixture.state.routines = [{ ...routine, target: "room-message", groupId: "launch" }];
+    mountPage();
+    expect(row(routine.id).textContent).toContain("Project");
+    flushSync(() => button(container, routine.name).click());
+    expect(container.textContent).toContain("Send now to “Project”");
+    expect(container.textContent?.split("Project").length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("opens Run logs and keeps a short list scoped to its bot", () => {
+    fixture.state.routinesFocus = { section: "logs", botId: botA.id, routineId: routine.id };
+    fixture.state.webhooks = [{ ...webhook, botId: botB.id }];
+    mountPage();
+    expect(container.textContent).toContain("Run logs");
+    expect(row(webhook.id)).toBeNull();
+    expect(container.querySelector("[data-automations-set-all]")).toBeNull();
+  });
+
   it("uses the bot filter for new requests even when another chat was open", () => {
     fixture.state.selectedId = botA.id;
     fixture.state.routines = Array.from({ length: 9 }, (_, i) => ({ ...routine, botId: botB.id, id: String(i) }));
@@ -265,6 +288,21 @@ describe("the Automations list switch", () => {
     flushSync(() => container.querySelector<HTMLButtonElement>("[data-automations-new]")!.click());
     expect(container.querySelector<HTMLSelectElement>('[role="dialog"] select')?.value).toBe(botB.id);
     expect(container.textContent).toContain("Ask Ledger to set it up");
+  });
+
+  it("defers only the visible department before the limit resets", async () => {
+    fixture.state.bots = [botA, botB].map((bot) => ({ ...bot, section: bot.name, modelSelection: { instanceId: "shared" } }));
+    fixture.state.limits = [{ engine: "shared", name: "Shared", usedPercent: 98, resetsAt: now + 7_200_000 }];
+    fixture.state.routines = [routine, { ...routine, id: "other", botId: botB.id }];
+    mountPage();
+    const picker = container.querySelector<HTMLSelectElement>('select[aria-label="All departments"]')!;
+    flushSync(() => { picker.value = botA.name; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+    const move = container.querySelector<HTMLButtonElement>("[data-limit-warning] button")!;
+    fixture.api.mockResolvedValue({ routine });
+    flushSync(() => move.click());
+    await vi.waitFor(() => expect(move.disabled).toBe(false));
+    expect(fixture.api.mock.calls.filter(([path]) => path === "/api/limit-resets/after-reset").map(([, init]) => JSON.parse((init as RequestInit).body as string).routineId)).toEqual([routine.id]);
+    expect(move.textContent).toBe("Postpone these (1)");
   });
 
   it("says why beside the automation when turning it back on is refused, and keeps it off", async () => {

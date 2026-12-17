@@ -6,19 +6,18 @@ import { dueBeforeReset, limitLine, nearLimitEngines, useEngineLimits, type Engi
 import type { Routine } from "@/lib/routines";
 import { api } from "@/state/store";
 import { useBotsApartFromTurns } from "@/state/apart-from-turns";
-import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
+import { useStoreDispatch } from "@/state/store-select";
 
 /** Each engine near its limit, with the automations due before it resets and one button that moves just their next
  * run to after the reset. */
-export function LimitWarnings({ botFilter = "all" }: { botFilter?: string }) {
-  const allRoutines = useStoreSelector((state) => state.routines), bots = useBotsApartFromTurns(), dispatch = useStoreDispatch();
+export function LimitWarnings({ routines }: { routines: Routine[] }) {
+  const bots = useBotsApartFromTurns(), dispatch = useStoreDispatch();
   const engines = nearLimitEngines(useEngineLimits());
   const [busy, setBusy] = useState<string | null>(null);
   const [moved, setMoved] = useState<string | null>(null);
   const [error, setError] = useState("");
   if (!engines.length) return null;
   const botEngine = (botId: string) => bots.find((bot) => bot.id === botId)?.modelSelection?.instanceId;
-  const routines = allRoutines.filter((routine) => botFilter === "all" || routine.botId === botFilter);
   const move = async (limit: EngineLimit, due: Routine[]) => {
     setBusy(limit.engine);
     setError("");
@@ -48,7 +47,7 @@ export function LimitWarnings({ botFilter = "all" }: { botFilter?: string }) {
                 <span className="text-ink-secondary">{t(due.length === 1 ? "limits.dueOne" : "limits.dueMany", { count: due.length })}</span>
                 <button type="button" disabled={busy === limit.engine} onClick={() => void move(limit, due)}
                   className="ml-auto rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-accent-ink hover:brightness-110 disabled:opacity-50">
-                  {t("limits.moveAfterReset")}
+                  {t("limits.moveAfterReset", { count: due.length })}
                 </button>
               </>
             ) : moved === limit.engine && <span className="text-ink-secondary">{t("limits.moved")}</span>}

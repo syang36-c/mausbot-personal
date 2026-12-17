@@ -5808,7 +5808,7 @@
   "limits.checked": "ตรวจสอบเมื่อ {when}",
   "limits.dueOne": "มีงานอัตโนมัติ 1 งานก่อนถึงเวลานั้น",
   "limits.dueMany": "มีงานอัตโนมัติ {count} งานก่อนถึงเวลานั้น",
-  "limits.moveAfterReset": "ย้ายไปหลังรีเซ็ต",
+  "limits.moveAfterReset": "เลื่อน {count} รายการนี้",
   "limits.moved": "ย้ายไปหลังรีเซ็ตแล้ว",
   "limits.marker": "{engine} รีเซ็ต {time}",
   "limits.markerDrop": "ลากบอทหรืองานอัตโนมัติมาวางที่นี่เพื่อให้เริ่มทำงานเมื่อรีเซ็ตขีดจำกัด {engine}",
@@ -5846,7 +5846,6 @@
   "automations.run.failed": "ทำไม่เสร็จ",
   "automations.run.partial": "เสร็จบางส่วน: {reason}",
   "automations.panel.label": "ระบบอัตโนมัติ",
-  "automations.panel.recent": "รอบการทำงานล่าสุด",
   "automations.panel.noRuns": "ยังไม่เคยรัน",
   "automations.panel.close": "ปิด",
   "automations.panel.open": "เปิด",
@@ -13135,5 +13134,7 @@
   "inbox.settled.title": "เสร็จแล้ว",
   "devicesPage.atelierLine": "Agent Atelier แบบเต็มจอ: {url}",
   "settings.app.updateFailedLine": "{version} · ตรวจหาอัปเดตไม่ได้",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "automations.roomWhen": "{when} ส่งไปที่ “{room}”",
+  "automations.sendRoom": "ส่งไปที่ “{room}” ตอนนี้"
 }

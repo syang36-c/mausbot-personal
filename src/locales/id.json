@@ -6077,7 +6077,7 @@
   "limits.checked": "diperiksa {when}",
   "limits.dueOne": "1 otomatisasi berjalan sebelum itu",
   "limits.dueMany": "{count} otomatisasi berjalan sebelum itu",
-  "limits.moveAfterReset": "Pindahkan ke setelah reset",
+  "limits.moveAfterReset": "Tunda tugas ini ({count})",
   "limits.moved": "Dipindahkan ke setelah reset",
   "limits.marker": "{engine} direset {time}",
   "limits.markerDrop": "Letakkan bot atau otomatisasi di sini untuk menjalankannya saat batas {engine} direset",
@@ -6115,7 +6115,6 @@
   "automations.run.failed": "Tidak selesai",
   "automations.run.partial": "Selesai sebagian: {reason}",
   "automations.panel.label": "Otomatisasi",
-  "automations.panel.recent": "Eksekusi terbaru",
   "automations.panel.noRuns": "Belum pernah dijalankan.",
   "automations.panel.close": "Tutup",
   "automations.panel.open": "Buka",
@@ -13906,5 +13905,7 @@
   "devicesPage.atelierLine": "Agent Atelier, layar penuh: {url}",
   "settings.app.updateFailedLine": "{version} · Tidak bisa memeriksa pembaruan",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "sidebar.nav.kb": "Basis pengetahuan"
+  "sidebar.nav.kb": "Basis pengetahuan",
+  "automations.roomWhen": "{when}, kirim ke “{room}”",
+  "automations.sendRoom": "Kirim sekarang ke “{room}”"
 }

@@ -4003,7 +4003,7 @@
   "limits.chatGptPlanUsageLink": "Abrir Uso en ChatGPT",
   "limits.dueOne": "1 automatización se ejecuta antes",
   "limits.dueMany": "{count} automatizaciones se ejecutan antes",
-  "limits.moveAfterReset": "Mover a después del restablecimiento",
+  "limits.moveAfterReset": "Posponer estas tareas ({count})",
   "limits.moved": "Movido a después del restablecimiento",
   "limits.marker": "{engine} se restablece a las {time}",
   "limits.markerDrop": "Suelta aquí un bot o una automatización para ejecutarlo cuando se restablezca el límite de {engine}",
@@ -4039,7 +4039,6 @@
   "automations.run.stoppedBecause": "Detenida: {reason}",
   "automations.run.failed": "No terminó",
   "automations.panel.label": "Automatización",
-  "automations.panel.recent": "Ejecuciones recientes",
   "automations.panel.noRuns": "Aún no se ha ejecutado.",
   "automations.panel.close": "Cerrar",
   "automations.panel.open": "Abrir",
@@ -7609,5 +7608,7 @@
   "inbox.settled.title": "Terminado",
   "devicesPage.atelierLine": "Agent Atelier, pantalla completa: {url}",
   "settings.app.updateFailedLine": "{version} · No se pudo buscar actualizaciones",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "automations.roomWhen": "{when}, enviar a «{room}»",
+  "automations.sendRoom": "Enviar ahora a «{room}»"
 }

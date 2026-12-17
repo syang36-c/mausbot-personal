@@ -5756,7 +5756,7 @@
   "limits.checked": "controllato {when}",
   "limits.dueOne": "1 automazione parte prima di allora",
   "limits.dueMany": "{count} automazioni partono prima di allora",
-  "limits.moveAfterReset": "Sposta dopo l'azzeramento",
+  "limits.moveAfterReset": "Rinvia queste attività ({count})",
   "limits.moved": "Spostate dopo l'azzeramento",
   "limits.marker": "{engine} si azzera {time}",
   "limits.markerDrop": "Trascina qui un bot o un'automazione per avviarlo quando si azzera il limite di {engine}",
@@ -5794,7 +5794,6 @@
   "automations.run.failed": "Non ha finito",
   "automations.run.partial": "Parzialmente completato: {reason}",
   "automations.panel.label": "Automazione",
-  "automations.panel.recent": "Esecuzioni recenti",
   "automations.panel.noRuns": "Non è ancora partita.",
   "automations.panel.close": "Chiudi",
   "automations.panel.open": "Apri",
@@ -13778,5 +13777,7 @@
   "alwaysOn.add.step2": "Lì, in Computer principale sempre attivo, scegli Aggiungi il tuo altro computer e segui i passaggi. Entrambi i computer devono avere Tailscale attivo con lo stesso account.",
   "devicesPage.atelierLine": "Agent Atelier, schermo intero: {url}",
   "settings.app.updateFailedLine": "{version} · Impossibile cercare aggiornamenti",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "automations.roomWhen": "{when}, invia a «{room}»",
+  "automations.sendRoom": "Invia ora a «{room}»"
 }

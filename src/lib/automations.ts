@@ -23,6 +23,7 @@ export interface Automation {
   instructions: string;
   enabled: boolean;
   pausedByAll?: true;
+  messageRoom?: string;
   schedule?: RoutineSchedule;
   eventTypes?: string[];
   /** kind "app": what it watches, its problem and what it skipped. */
@@ -51,12 +52,13 @@ const runTime = (run: RoutineRun) => run.startedAt ?? run.scheduledFor ?? run.cr
 const newestFirst = (left: RoutineRun, right: RoutineRun) => runTime(right) - runTime(left);
 
 /** With `bots`, an automation whose bot no longer exists is left out: it can never run, so it is never shown. */
-export function automationsFrom(sources: { routines: readonly Routine[]; webhooks: readonly WebhookTrigger[]; appTriggers?: readonly AppTrigger[]; runs: readonly RoutineRun[]; bots?: readonly { id: string }[] }): Automation[] {
+export function automationsFrom(sources: { routines: readonly Routine[]; webhooks: readonly WebhookTrigger[]; appTriggers?: readonly AppTrigger[]; runs: readonly RoutineRun[]; bots?: readonly { id: string }[]; groups?: readonly { id: string; name: string }[] }): Automation[] {
   const runsOf = (id: string) => sources.runs.filter((run) => run.routineId === id).sort(newestFirst);
   const botIds = sources.bots && new Set(sources.bots.map((bot) => bot.id));
   return [
     ...sources.routines.map((routine): Automation => ({
       kind: "schedule", id: routine.id, name: routine.name, botId: routine.botId, instructions: routine.prompt, enabled: routine.enabled, pausedByAll: routine.pausedByAll,
+      ...(routine.target === "room-message" && routine.groupId ? { messageRoom: sources.groups?.find((group) => group.id === routine.groupId)?.name ?? routine.groupId } : {}),
       schedule: routine.schedule, nextRunAt: routine.enabled ? routine.nextRunAt : null, runs: runsOf(routine.id),
       ...(routine.checkedAt !== undefined ? { checkedAt: routine.checkedAt } : {}), ...(routine.checkTrouble ? { checkTrouble: routine.checkTrouble, ...(routine.checkTroubleCode ? { checkTroubleCode: routine.checkTroubleCode } : {}) } : {}),
       ...(routine.access === "read-and-draft" ? { readsAndDrafts: true } : {}), ...(routine.deliver === "brief" ? { feedsBrief: true } : {}), ...(routine.noStartStreak ? { noStartStreak: routine.noStartStreak } : {}),
@@ -228,7 +230,8 @@ export function sourcePhrase(name: string): string {
 }
 
 /** "Every weekday at 9 AM, Scout sends you a summary of your inbox"; "When your sales form sends something, Scout drafts…". */
-export function automationSentence(automation: Pick<Automation, "kind" | "name" | "instructions" | "schedule" | "appTrigger" | "feedsBrief">, botName: string): string {
+export function automationSentence(automation: Pick<Automation, "kind" | "name" | "instructions" | "schedule" | "appTrigger" | "feedsBrief" | "messageRoom">, botName: string): string {
+  if (automation.messageRoom && automation.schedule) return t("automations.roomWhen", { when: plainWhen(automation.schedule), room: automation.messageRoom });
   const does = doesPhrase(automation.instructions);
   const sentence = automation.kind === "app" && automation.appTrigger ? t("automations.sentence.appEvent", { when: appWhen(automation.appTrigger), bot: botName, does })
     : automation.kind === "schedule" && automation.schedule ? t("automations.sentence.schedule", { when: plainWhen(automation.schedule), bot: botName, does })
@@ -433,6 +436,9 @@ export function lastReceived(webhook: Pick<WebhookTrigger, "id" | "verificationS
   if (latest) return { at: latest.receivedAt, preview: latest.preview! };
   return webhook.verificationSample?.preview ? { at: webhook.verificationSample.receivedAt, preview: webhook.verificationSample.preview } : null;
 }
+
+export const runNowLabel = (automation: Automation) => automation.messageRoom
+  ? t("automations.sendRoom", { room: automation.messageRoom }) : t("automations.runNow");
 
 /** Under an automation's name: when it runs and which bot runs it, or its whole sentence when it waits on an app. */
 export function automationSubtitle(automation: Automation, botName: string): string {

@@ -4420,7 +4420,7 @@
   "limits.chatGptPlanUsageLink": "Открыть «Использование» в ChatGPT",
   "limits.dueOne": "1 автоматизация запустится до этого момента",
   "limits.dueMany": "{count} автоматизаций запустятся до этого момента",
-  "limits.moveAfterReset": "Перенести на время после сброса",
+  "limits.moveAfterReset": "Отложить эти задачи ({count})",
   "limits.moved": "Перенесено на время после сброса",
   "limits.marker": "{engine} сбрасывается в {time}",
   "limits.markerDrop": "Перетащите сюда бота или автоматизацию, чтобы запустить их при сбросе лимита {engine}",
@@ -4456,7 +4456,6 @@
   "automations.run.stoppedBecause": "Остановлено: {reason}",
   "automations.run.failed": "Не завершилось",
   "automations.panel.label": "Автоматизация",
-  "automations.panel.recent": "Недавние запуски",
   "automations.panel.noRuns": "Ещё ни разу не запускалось.",
   "automations.panel.close": "Закрыть",
   "automations.panel.open": "Открыть",
@@ -8346,5 +8345,7 @@
   "inbox.settled.title": "Завершено",
   "devicesPage.atelierLine": "Agent Atelier во весь экран: {url}",
   "settings.app.updateFailedLine": "{version} · Не удалось проверить обновления",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "automations.roomWhen": "{when}, отправить в «{room}»",
+  "automations.sendRoom": "Отправить сейчас в «{room}»"
 }

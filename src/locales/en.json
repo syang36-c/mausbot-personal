@@ -6308,7 +6308,7 @@
   "limits.checked": "checked {when}",
   "limits.dueOne": "1 automation runs before then",
   "limits.dueMany": "{count} automations run before then",
-  "limits.moveAfterReset": "Move to after reset",
+  "limits.moveAfterReset": "Postpone these ({count})",
   "limits.moved": "Moved to after the reset",
   "limits.marker": "{engine} resets {time}",
   "limits.markerDrop": "Drop a bot or an automation here to run it when {engine}'s limit resets",
@@ -6346,7 +6346,6 @@
   "automations.run.failed": "It didn't finish",
   "automations.run.partial": "Partly done: {reason}",
   "automations.panel.label": "Automation",
-  "automations.panel.recent": "Recent runs",
   "automations.panel.noRuns": "It hasn't run yet.",
   "automations.panel.close": "Close",
   "automations.panel.open": "Open",
@@ -14705,5 +14704,7 @@
   "apps.category.scheduling": "Scheduling & booking",
   "apps.category.notes": "Notes",
   "apps.category.documents": "Documents",
-  "apps.category.projectManagement": "Project management"
+  "apps.category.projectManagement": "Project management",
+  "automations.roomWhen": "{when}, send to “{room}”",
+  "automations.sendRoom": "Send now to “{room}”"
 }

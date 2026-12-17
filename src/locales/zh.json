@@ -5826,7 +5826,7 @@
   "limits.checked": "{when}检查",
   "limits.dueOne": "在此之前有 1 个自动化会运行",
   "limits.dueMany": "在此之前有 {count} 个自动化会运行",
-  "limits.moveAfterReset": "移到重置之后",
+  "limits.moveAfterReset": "推迟这 {count} 项",
   "limits.moved": "已移到重置之后",
   "limits.marker": "{engine} 将于 {time} 重置",
   "limits.markerDrop": "把机器人或自动化拖到这里，让它在 {engine} 限额重置时运行",
@@ -5864,7 +5864,6 @@
   "automations.run.failed": "未能完成",
   "automations.run.partial": "部分完成：{reason}",
   "automations.panel.label": "自动化",
-  "automations.panel.recent": "最近的执行",
   "automations.panel.noRuns": "尚未运行。",
   "automations.panel.close": "关闭",
   "automations.panel.open": "打开",
@@ -13668,5 +13667,7 @@
   "devices.computers.title": "允许我的其他电脑连接",
   "placeLook.colorLine": "{place} 图标的颜色。",
   "alwaysOn.add.step2": "在那里的「常开的家」中选择「添加你的另一台电脑」，并按步骤操作。两台电脑都需要 Tailscale，并登录同一账户。",
-  "inbox.settled.title": "已完成"
+  "inbox.settled.title": "已完成",
+  "automations.roomWhen": "{when}发到「{room}」",
+  "automations.sendRoom": "立即发送到「{room}」"
 }

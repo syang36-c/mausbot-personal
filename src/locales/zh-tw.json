@@ -5162,7 +5162,7 @@
   "limits.checked": "{when}檢查",
   "limits.dueOne": "在那之前有 1 個自動化會執行",
   "limits.dueMany": "在那之前有 {count} 個自動化會執行",
-  "limits.moveAfterReset": "移到重設之後",
+  "limits.moveAfterReset": "延後這 {count} 項",
   "limits.moved": "已移到重設之後",
   "limits.marker": "{engine} 於 {time} 重設",
   "limits.markerDrop": "將機器人或自動化放到這裡，讓它在 {engine} 的限制重設時執行",
@@ -5200,7 +5200,6 @@
   "automations.run.failed": "未完成",
   "automations.run.partial": "部分完成：{reason}",
   "automations.panel.label": "自動化",
-  "automations.panel.recent": "最近的執行",
   "automations.panel.noRuns": "它尚未執行。",
   "automations.panel.close": "關閉",
   "automations.panel.open": "開啟",
@@ -14678,5 +14677,7 @@
   "devices.computers.title": "允許我的其他電腦連線",
   "placeLook.colorLine": "{place} 圖示的顏色。",
   "alwaysOn.add.step2": "接著在該處的「常開的家」中選擇「新增你的另一台電腦」，並依步驟操作。兩台電腦皆需安裝 Tailscale 並登入相同帳號。",
-  "inbox.settled.title": "已完成"
+  "inbox.settled.title": "已完成",
+  "automations.roomWhen": "{when}傳送到「{room}」",
+  "automations.sendRoom": "立即傳送到「{room}」"
 }
