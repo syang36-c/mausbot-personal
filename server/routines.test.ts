@@ -698,6 +698,21 @@ describe("a run waiting on an approval nobody is there to give", () => {
     expect(JSON.parse(readFileSync(h.options.file!, "utf8")).runs[0]).toMatchObject({ status: "failed", error: stopped });
   });
 
+  it("starts a retry with a fresh time limit after an answered request", async () => {
+    const h = harness();
+    const at = await started(h);
+    h.manager.handleRuntimeEvent(opened("thread-1", "r1", "shell"));
+    h.setNow(at + minutes(60));
+    h.manager.handleRuntimeEvent(resolved("thread-1", "r1", "user"));
+    h.manager.failThread("thread-1", "503 Service unavailable");
+    h.setNow(at + minutes(61));
+    await h.manager.tick();
+    expect(h.started).toHaveLength(2);
+    h.setNow(at + minutes(72));
+    await h.manager.tick();
+    expect(h.manager.listRuns()[0]?.status).toBe("failed");
+  });
+
   it("counts only the time it worked toward the limit once the person answers", async () => {
     const h = harness();
     const at = await started(h);
@@ -4594,6 +4609,23 @@ describe("runs that report into a chat", () => {
 });
 
 describe("the scheduler wakes only when work is due", () => {
+  it("retries an unconfirmed stop even with no other work due", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-09-13T08:00:00Z") });
+    const h = harness();
+    const interruptTurn = vi.fn(() => new Promise<void>(() => {}));
+    const manager = new RoutineManager({ ...h.options, now: Date.now, interruptTurn });
+    try {
+      manager.start();
+      manager.create({ name: "Once", prompt: "Do it", botId: "maus-1", schedule: { type: "once", at: Date.now() + 30_000 } });
+      await vi.advanceTimersByTimeAsync(30_000);
+      const stop = manager.cancelRun(manager.listRuns()[0]!.id);
+      await vi.advanceTimersByTimeAsync(7 * 60_000);
+      await stop;
+      expect(interruptTurn).toHaveBeenCalledTimes(5);
+      expect(manager.listRuns()[0]?.attentionCode).toBe("routines.server.stopUnconfirmed");
+    } finally { manager.close(); vi.useRealTimers(); }
+  });
+
   it("sleeps with nothing due, runs a new routine on its time and stops the run at its limit", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-09-13T08:00:00Z") });
     try {
