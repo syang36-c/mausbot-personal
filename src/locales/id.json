@@ -2415,9 +2415,9 @@
   "team.markAllRead": "Tandai semua sudah dibaca",
   "team.markingAllRead": "Menandai sudah dibaca…",
   "team.saveAsTemplate": "Simpan sebagai templat…",
-  "team.manageBots": "Tambahkan atau hapus bot",
+  "team.manageBots": "Kelola anggota departemen",
   "team.manageBotsIn": "Tambahkan atau hapus bot di {name}",
-  "team.manageIntroNoDepartment": "Bot yang dicentang berada di departemen ini. Bot yang tidak dicentang tidak memiliki departemen.",
+  "team.manageIntroNoDepartment": "Simpan untuk menerapkan perubahan anggota.",
   "team.noDepartment": "Tanpa departemen",
   "team.addBotsTo": "Tambahkan bot ke {name}",
   "team.renameEmpty": "Ganti nama departemen kosong",
@@ -2560,7 +2560,7 @@
   "sidebar.copyConversationId": "Salin ID percakapan",
   "sidebar.newChannel.title": "Obrolan grup baru",
   "sidebar.newConversationWith": "Percakapan baru dengan {name}",
-  "sidebar.newThreadIn": "Percakapan baru di {name}",
+  "sidebar.newThreadIn": "Topik baru di {name}",
   "sidebar.newChannel.emptyHint": "Buat bot terlebih dahulu. Obrolan grup beranggotakan bot.",
   "sidebar.newChannel.create": "Buat obrolan grup",
   "sidebar.newChannel.createOne": "Buat obrolan grup · 1 bot",
@@ -13907,5 +13907,7 @@
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "sidebar.nav.kb": "Basis pengetahuan",
   "automations.roomWhen": "{when}, kirim ke “{room}”",
-  "automations.sendRoom": "Kirim sekarang ke “{room}”"
+  "automations.sendRoom": "Kirim sekarang ke “{room}”",
+  "team.moveFrom": "Pindahkan dari {name}",
+  "team.openChat": "Buka obrolan departemen"
 }

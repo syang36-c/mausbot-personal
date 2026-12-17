@@ -1521,7 +1521,7 @@
   "team.moveMany": "Mover {count} bots",
   "team.moveSelected": "Mover los bots seleccionados",
   "team.addBots": "Añadir bots",
-  "team.manageBots": "Añadir o quitar bots",
+  "team.manageBots": "Gestionar miembros del departamento",
   "team.manageBotsIn": "Añadir o quitar bots en {name}",
   "team.addBotsTo": "Añadir bots a {name}",
   "team.renameEmpty": "Cambiar el nombre del departamento vacío",
@@ -1644,7 +1644,7 @@
   "sidebar.room.deleteChannelBody": "Esto elimina de forma permanente el chat de grupo {name}, sus mensajes y todos sus hilos, y desactiva las rutinas que se ejecutan ahí. Los bots que contiene no se eliminan. No se puede deshacer.",
   "sidebar.room.deleteChatBody": "Esto elimina de forma permanente el hilo {name} y sus mensajes. Los bots que contiene no se eliminan. No se puede deshacer.",
   "sidebar.copyConversationId": "Copiar el ID de la conversación",
-  "sidebar.newChannel.title": "Nuevo chat de grupo",
+  "sidebar.newChannel.title": "Nuevo chat grupal",
   "sidebar.newChannel.emptyHint": "Primero crea un bot: los chats de grupo se forman con bots.",
   "sidebar.newChannel.create": "Crear chat de grupo",
   "sidebar.newChannel.createOne": "Crear chat de grupo · 1 bot",
@@ -7610,5 +7610,9 @@
   "settings.app.updateFailedLine": "{version} · No se pudo buscar actualizaciones",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "automations.roomWhen": "{when}, enviar a «{room}»",
-  "automations.sendRoom": "Enviar ahora a «{room}»"
+  "automations.sendRoom": "Enviar ahora a «{room}»",
+  "team.moveFrom": "Mover desde {name}",
+  "team.manageIntroNoDepartment": "Guarda para aplicar los cambios de miembros.",
+  "team.openChat": "Abrir chat del departamento",
+  "sidebar.newThreadIn": "Nuevo tema en {name}"
 }

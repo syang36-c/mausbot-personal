@@ -2321,9 +2321,9 @@
   "team.markAllRead": "すべて既読にする",
   "team.markingAllRead": "既読にしています…",
   "team.saveAsTemplate": "テンプレートとして保存…",
-  "team.manageBots": "ボットを追加・削除",
+  "team.manageBots": "部門のメンバーを管理",
   "team.manageBotsIn": "{name} のボットを追加・削除",
-  "team.manageIntroNoDepartment": "チェックしたボットはこの部署に入ります。チェックを外したボットは部署に属しません。",
+  "team.manageIntroNoDepartment": "保存するとメンバーの変更が反映されます。",
   "team.noDepartment": "部署なし",
   "team.addBotsTo": "{name} にボットを追加",
   "team.renameEmpty": "空の部署の名前を変更",
@@ -2466,7 +2466,7 @@
   "sidebar.copyConversationId": "会話 ID をコピー",
   "sidebar.newChannel.title": "新しいグループチャット",
   "sidebar.newConversationWith": "{name} との新しい会話",
-  "sidebar.newThreadIn": "{name} に新しいスレッド",
+  "sidebar.newThreadIn": "{name}で新しいトピックを作成",
   "sidebar.newChannel.emptyHint": "先にボットを作成してください。グループチャットにはボットが必要です。",
   "sidebar.newChannel.create": "グループチャットを作成",
   "sidebar.newChannel.createOne": "グループチャットを作成 · ボット 1 体",
@@ -13598,5 +13598,7 @@
   "settings.app.updateFailedLine": "{version} · アップデートを確認できませんでした",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "automations.roomWhen": "{when}に「{room}」に送信",
-  "automations.sendRoom": "「{room}」に今すぐ送信"
+  "automations.sendRoom": "「{room}」に今すぐ送信",
+  "team.moveFrom": "{name}から移動",
+  "team.openChat": "部門チャットを開く"
 }

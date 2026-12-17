@@ -1220,7 +1220,7 @@
   "team.moveMany": "Di chuyển {count} bot",
   "team.moveSelected": "Di chuyển các bot đã chọn",
   "team.addBots": "Thêm bot",
-  "team.manageBots": "Thêm hoặc gỡ bot",
+  "team.manageBots": "Quản lý thành viên phòng ban",
   "team.manageBotsIn": "Thêm hoặc gỡ bot trong {name}",
   "team.addBotsTo": "Thêm bot vào {name}",
   "team.renameEmpty": "Đổi tên phòng ban trống",
@@ -1343,7 +1343,7 @@
   "sidebar.room.deleteChannelBody": "Thao tác này sẽ xóa vĩnh viễn group chat {name}, tin nhắn và mọi luồng trong đó, đồng thời tắt các tác vụ định kỳ chạy tại đây. Các bot trong group chat sẽ không bị xóa. Không thể hoàn tác thao tác này.",
   "sidebar.room.deleteChatBody": "Thao tác này sẽ xóa vĩnh viễn luồng {name} và các tin nhắn trong đó. Các bot trong luồng sẽ không bị xóa. Không thể hoàn tác thao tác này.",
   "sidebar.copyConversationId": "Sao chép ID cuộc trò chuyện",
-  "sidebar.newChannel.title": "Group chat mới",
+  "sidebar.newChannel.title": "Tạo nhóm trò chuyện",
   "sidebar.newChannel.emptyHint": "Hãy tạo bot trước — group chat được tạo thành từ các bot.",
   "sidebar.newChannel.create": "Tạo group chat",
   "sidebar.newChannel.createOne": "Tạo group chat · 1 bot",
@@ -7282,5 +7282,9 @@
   "inbox.settled.title": "Đã xong",
   "devicesPage.atelierLine": "Agent Atelier, toàn màn hình: {url}",
   "settings.app.updateFailedLine": "{version} · Không kiểm tra được bản cập nhật",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "team.moveFrom": "Chuyển từ {name}",
+  "team.manageIntroNoDepartment": "Lưu để áp dụng thay đổi thành viên.",
+  "team.openChat": "Mở nhóm trò chuyện của phòng ban",
+  "sidebar.newThreadIn": "Chủ đề mới trong {name}"
 }

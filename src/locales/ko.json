@@ -1808,7 +1808,7 @@
   "team.moveMany": "봇 {count}개 옮기기",
   "team.moveSelected": "선택한 봇 옮기기",
   "team.addBots": "봇 추가",
-  "team.manageBots": "봇 추가 또는 제거",
+  "team.manageBots": "부서 구성원 관리",
   "team.manageBotsIn": "{name}에서 봇 추가 또는 제거",
   "team.addBotsTo": "{name}에 봇 추가",
   "team.renameEmpty": "빈 부서 이름 바꾸기",
@@ -8814,5 +8814,9 @@
   "settings.app.updateFailedLine": "{version} · 업데이트를 확인하지 못했습니다",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "automations.roomWhen": "{when}에 ‘{room}’에 보내기",
-  "automations.sendRoom": "지금 ‘{room}’에 보내기"
+  "automations.sendRoom": "지금 ‘{room}’에 보내기",
+  "team.moveFrom": "{name}에서 이동",
+  "team.manageIntroNoDepartment": "저장하면 구성원 변경 사항이 적용됩니다.",
+  "team.openChat": "부서 채팅 열기",
+  "sidebar.newThreadIn": "{name}에서 새 주제 시작"
 }

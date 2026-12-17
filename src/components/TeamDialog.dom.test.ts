@@ -57,7 +57,7 @@ describe("a department's dialogs", () => {
     expect(boxes[0]!.querySelector("span.rounded-md"), "a multi-select draws square boxes").not.toBeNull();
     expect(text()).not.toContain("changes who they can work with");
     expect(text()).not.toContain("General");
-    expect(text()).toContain("Unchecked bots have no department.");
+    expect(text()).toContain("Save to apply membership changes.");
 
     draw(createElement(TeamDialog, { onClose: () => {} }));
     expect([...document.querySelectorAll('[role="checkbox"]')].map((box) => box.getAttribute("aria-label"))).toEqual(["Seedling", "Forge"]);
@@ -74,15 +74,14 @@ describe("a department's dialogs", () => {
     expect(fixture.calls, "nothing to save first").toEqual([]);
   });
 
-  it("saves the ticks already made before New bot closes the dialog, so none are lost", async () => {
-    const onClose = vi.fn();
-    draw(createElement(TeamDialog, { section: "Marketing", onClose }));
-    act(() => document.querySelector<HTMLElement>('[role="checkbox"][aria-label="Seedling"]')!.click());
-    const newBot = [...document.querySelectorAll("button")].find((button) => button.textContent === "New bot")!;
-    await act(async () => { newBot.click(); });
-    expect(fixture.calls).toEqual([["/api/sidebar-sections?section=Marketing", { addBotIds: ["seedling"], removeBotIds: [] }]]);
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(fixture.dispatch).toHaveBeenLastCalledWith({ type: "newBot", section: "Marketing" });
+  it("shows where a selected bot moves from and saves membership only through Save", async () => {
+    draw(createElement(TeamDialog, { section: "Marketing", onClose: vi.fn() }));
+    act(() => document.querySelector<HTMLElement>('[role="checkbox"][aria-label="Forge"]')!.click());
+    expect(text()).not.toContain("New bot");
+    expect(text()).toContain("Move from Engineering");
+    expect(fixture.calls).toEqual([]);
+    await act(async () => { [...document.querySelectorAll("button")].find((button) => button.textContent === "Save")!.click(); });
+    expect(fixture.calls).toEqual([["/api/sidebar-sections?section=Marketing", { addBotIds: ["forge"], removeBotIds: [] }]]);
   });
 });
 

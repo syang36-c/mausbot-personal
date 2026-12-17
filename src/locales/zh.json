@@ -2306,7 +2306,7 @@
   "team.moveDown": "下移",
   "team.markAllRead": "全部标为已读",
   "team.markingAllRead": "正在标为已读…",
-  "team.manageBots": "添加或移除机器人",
+  "team.manageBots": "管理部门成员",
   "team.manageBotsIn": "添加或移除 {name} 中的机器人",
   "team.addBotsTo": "将机器人添加至 {name}",
   "team.renameEmpty": "重命名空白部门",
@@ -2447,9 +2447,9 @@
   "sidebar.room.deleteChannelBody": "这会永久删除群组聊天 {name}、其中的消息以及里面的所有对话，并停止在那里运行的例行任务。其中的机器人不会被删除。此操作无法撤销。",
   "sidebar.room.deleteChatBody": "这会永久删除对话 {name} 及其消息。其中的机器人不会被删除。此操作无法撤销。",
   "sidebar.copyConversationId": "复制对话 ID",
-  "sidebar.newChannel.title": "添加群组聊天",
+  "sidebar.newChannel.title": "新建群聊",
   "sidebar.newConversationWith": "与 {name} 的新对话",
-  "sidebar.newThreadIn": "在 {name} 中新建对话",
+  "sidebar.newThreadIn": "在「{name}」中新建话题",
   "sidebar.newChannel.emptyHint": "请先创建机器人，群组聊天由机器人组成。",
   "sidebar.newChannel.create": "创建群组聊天",
   "sidebar.newChannel.createOne": "创建群组聊天 · 1 个机器人",
@@ -13669,5 +13669,8 @@
   "alwaysOn.add.step2": "在那里的「常开的家」中选择「添加你的另一台电脑」，并按步骤操作。两台电脑都需要 Tailscale，并登录同一账户。",
   "inbox.settled.title": "已完成",
   "automations.roomWhen": "{when}发到「{room}」",
-  "automations.sendRoom": "立即发送到「{room}」"
+  "automations.sendRoom": "立即发送到「{room}」",
+  "team.moveFrom": "从「{name}」移入",
+  "team.manageIntroNoDepartment": "点击「保存」后，成员变更才会生效。",
+  "team.openChat": "打开部门群"
 }

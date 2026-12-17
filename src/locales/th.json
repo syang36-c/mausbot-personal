@@ -2291,7 +2291,7 @@
   "team.moveDown": "ย้ายลง",
   "team.markAllRead": "ทำเครื่องหมายว่าอ่านแล้วทั้งหมด",
   "team.markingAllRead": "กำลังทำเครื่องหมายว่าอ่านแล้ว…",
-  "team.manageBots": "เพิ่มหรือนำบอทออก",
+  "team.manageBots": "จัดการสมาชิกแผนก",
   "team.manageBotsIn": "เพิ่มหรือนำบอทออกจาก {name}",
   "team.addBotsTo": "เพิ่มบอทไปที่ {name}",
   "team.renameEmpty": "เปลี่ยนชื่อแผนกว่าง",
@@ -2434,7 +2434,7 @@
   "sidebar.copyConversationId": "คัดลอก ID การสนทนา",
   "sidebar.newChannel.title": "แชตกลุ่มใหม่",
   "sidebar.newConversationWith": "เริ่มการสนทนาใหม่กับ {name}",
-  "sidebar.newThreadIn": "เธรดใหม่ใน {name}",
+  "sidebar.newThreadIn": "หัวข้อใหม่ใน {name}",
   "sidebar.newChannel.emptyHint": "สร้างบอทก่อน แชตกลุ่มประกอบด้วยบอท",
   "sidebar.newChannel.create": "สร้างแชตกลุ่ม",
   "sidebar.newChannel.createOne": "สร้างแชตกลุ่ม · 1 บอท",
@@ -13136,5 +13136,8 @@
   "settings.app.updateFailedLine": "{version} · ตรวจหาอัปเดตไม่ได้",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "automations.roomWhen": "{when} ส่งไปที่ “{room}”",
-  "automations.sendRoom": "ส่งไปที่ “{room}” ตอนนี้"
+  "automations.sendRoom": "ส่งไปที่ “{room}” ตอนนี้",
+  "team.moveFrom": "ย้ายจาก {name}",
+  "team.manageIntroNoDepartment": "บันทึกเพื่อใช้การเปลี่ยนแปลงสมาชิก",
+  "team.openChat": "เปิดแชตแผนก"
 }

@@ -1729,7 +1729,7 @@
   "team.moveMany": "Переместить ботов: {count}",
   "team.moveSelected": "Переместить выбранных ботов",
   "team.addBots": "Добавить ботов",
-  "team.manageBots": "Добавить или удалить ботов",
+  "team.manageBots": "Управление участниками отдела",
   "team.manageBotsIn": "Добавить или удалить ботов в {name}",
   "team.addBotsTo": "Добавить ботов в {name}",
   "team.renameEmpty": "Переименовать пустой отдел",
@@ -8347,5 +8347,9 @@
   "settings.app.updateFailedLine": "{version} · Не удалось проверить обновления",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "automations.roomWhen": "{when}, отправить в «{room}»",
-  "automations.sendRoom": "Отправить сейчас в «{room}»"
+  "automations.sendRoom": "Отправить сейчас в «{room}»",
+  "team.moveFrom": "Перенести из «{name}»",
+  "team.manageIntroNoDepartment": "Сохраните изменения состава отдела.",
+  "team.openChat": "Открыть чат отдела",
+  "sidebar.newThreadIn": "Новая тема в «{name}»"
 }

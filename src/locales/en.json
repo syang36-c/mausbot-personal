@@ -2574,9 +2574,9 @@
   "team.markAllRead": "Mark all as read",
   "team.markingAllRead": "Marking as read…",
   "team.saveAsTemplate": "Save as template…",
-  "team.manageBots": "Add or remove bots",
+  "team.manageBots": "Manage department members",
   "team.manageBotsIn": "Add or remove bots in {name}",
-  "team.manageIntroNoDepartment": "Checked bots are in this department. Unchecked bots have no department.",
+  "team.manageIntroNoDepartment": "Save to apply membership changes.",
   "team.noDepartment": "No department",
   "team.addBotsTo": "Add bots to {name}",
   "team.renameEmpty": "Rename empty department",
@@ -2722,7 +2722,7 @@
   "sidebar.copyConversationId": "Copy conversation ID",
   "sidebar.newChannel.title": "New group chat",
   "sidebar.newConversationWith": "New conversation with {name}",
-  "sidebar.newThreadIn": "New thread in {name}",
+  "sidebar.newThreadIn": "New topic in {name}",
   "sidebar.newChannel.emptyHint": "Create a bot first. Group chats are made of bots.",
   "sidebar.newChannel.create": "Create group chat",
   "sidebar.newChannel.createOne": "Create group chat · 1 bot",
@@ -14705,5 +14705,7 @@
   "apps.category.documents": "Documents",
   "apps.category.projectManagement": "Project management",
   "automations.roomWhen": "{when}, send to “{room}”",
-  "automations.sendRoom": "Send now to “{room}”"
+  "automations.sendRoom": "Send now to “{room}”",
+  "team.moveFrom": "Move from {name}",
+  "team.openChat": "Open department chat"
 }

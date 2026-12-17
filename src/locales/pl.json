@@ -1724,7 +1724,7 @@
   "team.moveMany": "Przenieś boty: {count}",
   "team.moveSelected": "Przenieś wybrane boty",
   "team.addBots": "Dodaj boty",
-  "team.manageBots": "Dodaj lub usuń boty",
+  "team.manageBots": "Zarządzaj członkami działu",
   "team.manageBotsIn": "Dodaj lub usuń boty w dziale {name}",
   "team.addBotsTo": "Dodaj boty do działu {name}",
   "team.renameEmpty": "Zmień nazwę pustego działu",
@@ -8294,5 +8294,9 @@
   "settings.app.updateFailedLine": "{version} · Nie udało się sprawdzić aktualizacji",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "automations.roomWhen": "{when}, wyślij do „{room}”",
-  "automations.sendRoom": "Wyślij teraz do „{room}”"
+  "automations.sendRoom": "Wyślij teraz do „{room}”",
+  "team.moveFrom": "Przenieś z {name}",
+  "team.manageIntroNoDepartment": "Zapisz, aby zastosować zmiany członkostwa.",
+  "team.openChat": "Otwórz czat działu",
+  "sidebar.newThreadIn": "Nowy temat w {name}"
 }

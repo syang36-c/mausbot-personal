@@ -5302,5 +5302,10 @@
   "inbox.settled.title": "Завершено",
   "devicesPage.atelierLine": "Agent Atelier на весь екран: {url}",
   "settings.app.updateFailedLine": "{version} · Не вдалося перевірити оновлення",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "team.manageBots": "Керувати учасниками відділу",
+  "team.moveFrom": "Перенести з «{name}»",
+  "team.manageIntroNoDepartment": "Збережіть зміни складу відділу.",
+  "team.openChat": "Відкрити чат відділу",
+  "sidebar.newThreadIn": "Нова тема в «{name}»"
 }

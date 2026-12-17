@@ -2301,9 +2301,9 @@
   "team.markAllRead": "Marcar tudo como lido",
   "team.markingAllRead": "Marcando como lido…",
   "team.saveAsTemplate": "Salvar como modelo…",
-  "team.manageBots": "Adicionar ou remover bots",
+  "team.manageBots": "Gerenciar membros do departamento",
   "team.manageBotsIn": "Adicionar ou remover bots em {name}",
-  "team.manageIntroNoDepartment": "Os bots marcados ficam neste departamento. Os desmarcados ficam sem departamento.",
+  "team.manageIntroNoDepartment": "Salve para aplicar as alterações de membros.",
   "team.noDepartment": "Sem departamento",
   "team.addBotsTo": "Adicionar bots a {name}",
   "team.renameEmpty": "Renomear equipe vazia",
@@ -2449,7 +2449,7 @@
   "sidebar.copyConversationId": "Copiar ID da conversa",
   "sidebar.newChannel.title": "Novo chat em grupo",
   "sidebar.newConversationWith": "Nova conversa com {name}",
-  "sidebar.newThreadIn": "Nova conversa em {name}",
+  "sidebar.newThreadIn": "Novo tópico em {name}",
   "sidebar.newChannel.emptyHint": "Crie um bot primeiro. Chats em grupo são formados por bots.",
   "sidebar.newChannel.create": "Criar chat em grupo",
   "sidebar.newChannel.createOne": "Criar chat em grupo · 1 bot",
@@ -14569,5 +14569,7 @@
   "room.feed.empty": "Escreva abaixo para começar uma.",
   "skillBurger.pill.add": "Salvar como habilidade",
   "automations.roomWhen": "{when}, enviar para “{room}”",
-  "automations.sendRoom": "Enviar agora para “{room}”"
+  "automations.sendRoom": "Enviar agora para “{room}”",
+  "team.moveFrom": "Mover de {name}",
+  "team.openChat": "Abrir chat do departamento"
 }

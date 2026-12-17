@@ -2288,7 +2288,7 @@
   "team.moveDown": "Sposta in basso",
   "team.markAllRead": "Segna tutto come letto",
   "team.markingAllRead": "Segno come letto…",
-  "team.manageBots": "Aggiungi o rimuovi bot",
+  "team.manageBots": "Gestisci membri del reparto",
   "team.manageBotsIn": "Aggiungi o rimuovi bot in {name}",
   "team.addBotsTo": "Aggiungi bot a {name}",
   "team.renameEmpty": "Rinomina il reparto vuoto",
@@ -2433,7 +2433,7 @@
   "sidebar.copyConversationId": "Copia ID conversazione",
   "sidebar.newChannel.title": "Nuova chat di gruppo",
   "sidebar.newConversationWith": "Nuova conversazione con {name}",
-  "sidebar.newThreadIn": "Nuova conversazione in {name}",
+  "sidebar.newThreadIn": "Nuovo argomento in {name}",
   "sidebar.newChannel.emptyHint": "Crea prima un bot: le chat di gruppo sono composte da bot.",
   "sidebar.newChannel.create": "Crea chat di gruppo",
   "sidebar.newChannel.createOne": "Crea chat di gruppo · 1 bot",
@@ -13330,7 +13330,7 @@
   "settings.chatTextSize.medium": "Media",
   "settings.chatTextSize.large": "Grande",
   "team.saveAsTemplate": "Salva come modello…",
-  "team.manageIntroNoDepartment": "I bot selezionati sono in questo reparto. I bot non selezionati non hanno un reparto.",
+  "team.manageIntroNoDepartment": "Salva per applicare le modifiche ai membri.",
   "team.noDepartment": "Nessun reparto",
   "inbox.reply.inThread": "Rispondi in {thread}",
   "inbox.reply.privately": "Rispondi in privato a {name}",
@@ -13779,5 +13779,7 @@
   "settings.app.updateFailedLine": "{version} · Impossibile cercare aggiornamenti",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "automations.roomWhen": "{when}, invia a «{room}»",
-  "automations.sendRoom": "Invia ora a «{room}»"
+  "automations.sendRoom": "Invia ora a «{room}»",
+  "team.moveFrom": "Sposta da {name}",
+  "team.openChat": "Apri chat del reparto"
 }

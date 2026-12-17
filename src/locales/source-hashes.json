@@ -6472,7 +6472,7 @@
       "team.moveMany": "15fc1c062102a7f1c06e6d7bf684922a16a4514440ba2464aabe35442e5ecb3d",
       "team.moveSelected": "fb689742b59f1e15e3775567960005b1f175477bac60feaac4bdfa796adfb383",
       "team.addBots": "3520a07904ec634dc31b83e8e96884c2e584de592f8f888f4c3ee808314729a0",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -13119,7 +13119,11 @@
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
-      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0"
     },
     "fr": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -24178,7 +24182,7 @@
       "team.moveMany": "15fc1c062102a7f1c06e6d7bf684922a16a4514440ba2464aabe35442e5ecb3d",
       "team.moveSelected": "fb689742b59f1e15e3775567960005b1f175477bac60feaac4bdfa796adfb383",
       "team.addBots": "3520a07904ec634dc31b83e8e96884c2e584de592f8f888f4c3ee808314729a0",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -31779,7 +31783,7 @@
       "team.moveUp": "c66feb5eb8f217c76bfb0f1b41e3ee73ab41cb9959fae8284911bd3ad3816086",
       "team.moveDown": "40bb50da160cdc21d6029a927b68f92b07fd450688e609826cbc70d202db96da",
       "team.saveAsTemplate": "5e0170017e90e9ab02680a085a1309a3f9a5b1437b5dc6b1121e39a65f2681b4",
-      "team.manageIntroNoDepartment": "ee0fce3b951ef6aceb86061a2a6522270919a29f5f0296c7003e0d9b380517ea",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
       "team.noDepartment": "fc8437bb0fb3e57119a7a232006e40565af34e261ab398f36f84f5636bfd5693",
       "teamSettings.tab.access": "ec5ba0abb717da87aab2655bd4b4a40f93f2a591a0ade63611c42925c49c17e9",
       "teamSettings.keepEveryone": "95c6bfb61fb4fa1dbf58972638ea7fddeb64c41ad1573675129a6ddb75260263",
@@ -31795,7 +31799,7 @@
       "orgLibrary.newerRelease": "7cb155a99f6bd1d7e1e31fc67eba70046225ae30c426c1a036f3a1d191e9fe23",
       "sidebar.preview.failed": "213bff15eaf6048215a9f4732b2bce9b6edc2041470139400d7eb11bfaf8e7e4",
       "sidebar.newConversationWith": "980cf3e4baa59749dbe29ac4960fccb0ec6a5278903cdef15e4afae74657c2ac",
-      "sidebar.newThreadIn": "c36cc2df99ede351d1f7aba4c23e962513274bc439ce5ffc937a656cf7a77136",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0",
       "chat.pinThread": "fe73dde8e92db9c8b0bca5d1961d11992af58a28d10f9f8793f01ab46d81f625",
       "chat.unpinThread": "7716d5c0473c91afcfd988ae83c5e6a792a74f982bf974aae25dddc6ab817e9a",
       "sidebar.bot.modelWithProvider": "730419e20f9f418d6e6ecf7c029e144eca9d47e3715b2d6f6effef7a75ab0667",
@@ -36650,7 +36654,9 @@
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
-      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327"
     },
     "pt-br": {
       "voice.playbackRate": "afec2b22114c05f14fbe3f9cdb6afa6ae4350d5dbb011fd034731924be2dbbba",
@@ -38728,7 +38734,7 @@
       "team.moveDown": "40bb50da160cdc21d6029a927b68f92b07fd450688e609826cbc70d202db96da",
       "team.markAllRead": "d7592650e1c90a85fc6151e5454c57227d9474f1ce9fdbf184178bea34974c44",
       "team.markingAllRead": "7a012f7daaede269141cff788a485ea18a98078b47b3b2d7ea48f10c40649c98",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -38871,7 +38877,7 @@
       "sidebar.copyConversationId": "3f82e951bb42b54d08bd2f2b7bb154bf4048e7a7bb1e149d202be5c132970393",
       "sidebar.newChannel.title": "4a50a828941823edfd7d04d43736bb467fa8bbc272179add02af2e1238406486",
       "sidebar.newConversationWith": "980cf3e4baa59749dbe29ac4960fccb0ec6a5278903cdef15e4afae74657c2ac",
-      "sidebar.newThreadIn": "c36cc2df99ede351d1f7aba4c23e962513274bc439ce5ffc937a656cf7a77136",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0",
       "sidebar.newChannel.emptyHint": "848a323b9d606d9c998a325832ab6256f960c3b282899eb899b3f6cf974afa5a",
       "sidebar.newChannel.create": "4587861700d299e64df1a3b58d0a6bc6db9a6f589c408c9ad810fdaa00712797",
       "sidebar.newChannel.createOne": "b2e6bed303a8d220c43210c03a715b7795524f33198b9a557dc1ab8b6c661025",
@@ -49643,7 +49649,7 @@
       "point.recording.step.point": "1e05aa222d652ef58080e59b350186f061b9bb8a74fb1bdb2a5c132337a3c709",
       "point.recording.step.pointHere": "1201d69b6bdc8a295169457097ff3857f397d51c056bd394baf5f55635720ce7",
       "team.saveAsTemplate": "5e0170017e90e9ab02680a085a1309a3f9a5b1437b5dc6b1121e39a65f2681b4",
-      "team.manageIntroNoDepartment": "ee0fce3b951ef6aceb86061a2a6522270919a29f5f0296c7003e0d9b380517ea",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
       "team.noDepartment": "fc8437bb0fb3e57119a7a232006e40565af34e261ab398f36f84f5636bfd5693",
       "team.color": "6b73191a0a4b67420e61d51c9f207c35277eaf18fbbf5beb52a320a23fe09653",
       "team.colorNone": "e3a821f25b91a4edd7f3cd56842d0a04644ca948b4512b0281796d64ae426e68",
@@ -51223,7 +51229,9 @@
       "native.cloud.copy.cutShort": "4c715a5893a30ebe46df61803e18b11ab25ba1347af3ac44702c7be97bb9aefa",
       "native.cloud.copy.otherCloud": "4b1a0f02bc271a38f15a61f7879f4e6a5ac12d459086735ec90de2de9d1579ab",
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
-      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327"
     },
     "zh": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -55330,7 +55338,7 @@
       "common.saved": "b5c120b316c237a0deab3140267aebedba61947d3ae268d708a53d5be119e9fb",
       "common.ok": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
       "common.copyFailed": "d5cb934f8035e733ae4ce309fe314887ded6b2045c52b635248eb4d1c3a1bf6d",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.rename": "bd3b11a8364ec433dc50c953cfaf0f33aa8b022564d843f5d82e7a9e5ba720df",
       "team.actions": "8ce403c52122921205e33f9677610cf0934b0843c40bcc8ce3dea71999085953",
@@ -61806,7 +61814,7 @@
       "team.moveDown": "40bb50da160cdc21d6029a927b68f92b07fd450688e609826cbc70d202db96da",
       "sidebar.preview.failed": "213bff15eaf6048215a9f4732b2bce9b6edc2041470139400d7eb11bfaf8e7e4",
       "sidebar.newConversationWith": "980cf3e4baa59749dbe29ac4960fccb0ec6a5278903cdef15e4afae74657c2ac",
-      "sidebar.newThreadIn": "c36cc2df99ede351d1f7aba4c23e962513274bc439ce5ffc937a656cf7a77136",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0",
       "inbox.emptyHint": "0105954275918cda7ea87a1d942173015f96aaf820ba74a4bd07386d6426b4d8",
       "inbox.reason.asked": "e646b5766912bb377a496663ff7ec8b85d912a23ebe5669162daa4bb4c3728e2",
       "inbox.reason.approval": "4e9f2de31a0fba95db88c8c5a7f7aefe783d7682a5ddd08897efcebdccd0a4e6",
@@ -64896,7 +64904,10 @@
       "externalAgents.herdr.minimized": "9960a4ce30101dc1b91e81bee55476021edd77b891542011790825249500ec99",
       "externalAgents.herdr.restorePane": "7f586e7e2c49b35b489ac75752c37a9115e6494f38fa042a396d531ac573e959",
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
-      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327"
     },
     "zh-tw": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -65536,7 +65547,7 @@
       "team.moveMany": "15fc1c062102a7f1c06e6d7bf684922a16a4514440ba2464aabe35442e5ecb3d",
       "team.moveSelected": "fb689742b59f1e15e3775567960005b1f175477bac60feaac4bdfa796adfb383",
       "team.addBots": "3520a07904ec634dc31b83e8e96884c2e584de592f8f888f4c3ee808314729a0",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -75608,7 +75619,7 @@
       "team.moveUp": "c66feb5eb8f217c76bfb0f1b41e3ee73ab41cb9959fae8284911bd3ad3816086",
       "team.moveDown": "40bb50da160cdc21d6029a927b68f92b07fd450688e609826cbc70d202db96da",
       "sidebar.preview.failed": "213bff15eaf6048215a9f4732b2bce9b6edc2041470139400d7eb11bfaf8e7e4",
-      "sidebar.newThreadIn": "c36cc2df99ede351d1f7aba4c23e962513274bc439ce5ffc937a656cf7a77136",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0",
       "inbox.reason.asked": "e646b5766912bb377a496663ff7ec8b85d912a23ebe5669162daa4bb4c3728e2",
       "inbox.reason.approval": "4e9f2de31a0fba95db88c8c5a7f7aefe783d7682a5ddd08897efcebdccd0a4e6",
       "inbox.reason.mentioned": "44c08b55164b0e8045379b23a3784356f3ce0109dda9141ee89e830c8a1c1cb3",
@@ -77814,7 +77825,7 @@
       "point.recording.step.point": "1e05aa222d652ef58080e59b350186f061b9bb8a74fb1bdb2a5c132337a3c709",
       "point.recording.step.pointHere": "1201d69b6bdc8a295169457097ff3857f397d51c056bd394baf5f55635720ce7",
       "team.saveAsTemplate": "5e0170017e90e9ab02680a085a1309a3f9a5b1437b5dc6b1121e39a65f2681b4",
-      "team.manageIntroNoDepartment": "ee0fce3b951ef6aceb86061a2a6522270919a29f5f0296c7003e0d9b380517ea",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
       "team.noDepartment": "fc8437bb0fb3e57119a7a232006e40565af34e261ab398f36f84f5636bfd5693",
       "team.color": "6b73191a0a4b67420e61d51c9f207c35277eaf18fbbf5beb52a320a23fe09653",
       "team.colorNone": "e3a821f25b91a4edd7f3cd56842d0a04644ca948b4512b0281796d64ae426e68",
@@ -79578,7 +79589,9 @@
       "externalAgents.herdr.minimized": "9960a4ce30101dc1b91e81bee55476021edd77b891542011790825249500ec99",
       "externalAgents.herdr.restorePane": "7f586e7e2c49b35b489ac75752c37a9115e6494f38fa042a396d531ac573e959",
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
-      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327"
     },
     "uk": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -84884,7 +84897,12 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
-      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2"
+      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0"
     },
     "vi": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -85662,7 +85680,7 @@
       "team.moveMany": "15fc1c062102a7f1c06e6d7bf684922a16a4514440ba2464aabe35442e5ecb3d",
       "team.moveSelected": "fb689742b59f1e15e3775567960005b1f175477bac60feaac4bdfa796adfb383",
       "team.addBots": "3520a07904ec634dc31b83e8e96884c2e584de592f8f888f4c3ee808314729a0",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -92170,7 +92188,11 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
-      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2"
+      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0"
     },
     "tr": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -92948,7 +92970,7 @@
       "team.moveMany": "15fc1c062102a7f1c06e6d7bf684922a16a4514440ba2464aabe35442e5ecb3d",
       "team.moveSelected": "fb689742b59f1e15e3775567960005b1f175477bac60feaac4bdfa796adfb383",
       "team.addBots": "3520a07904ec634dc31b83e8e96884c2e584de592f8f888f4c3ee808314729a0",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -99274,7 +99296,11 @@
       "app.liveHeld.told": "7284e7cd9c671513345d4681f05df767a47a35b66b1df1f69d7927f3d9ded78e",
       "cloudCopy.settings.group": "e0cb7c437f2fe6555dd0772d90b4981f0e17247b67577e8ebd1f4301c7ecf10e",
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
-      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2"
+      "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0"
     },
     "pl": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -100396,7 +100422,7 @@
       "team.moveMany": "15fc1c062102a7f1c06e6d7bf684922a16a4514440ba2464aabe35442e5ecb3d",
       "team.moveSelected": "fb689742b59f1e15e3775567960005b1f175477bac60feaac4bdfa796adfb383",
       "team.addBots": "3520a07904ec634dc31b83e8e96884c2e584de592f8f888f4c3ee808314729a0",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -107572,7 +107598,11 @@
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
-      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0"
     },
     "ru": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -108700,7 +108730,7 @@
       "team.moveMany": "15fc1c062102a7f1c06e6d7bf684922a16a4514440ba2464aabe35442e5ecb3d",
       "team.moveSelected": "fb689742b59f1e15e3775567960005b1f175477bac60feaac4bdfa796adfb383",
       "team.addBots": "3520a07904ec634dc31b83e8e96884c2e584de592f8f888f4c3ee808314729a0",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -115923,7 +115953,11 @@
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
-      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0"
     },
     "it": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -117016,7 +117050,7 @@
       "team.moveMany": "15fc1c062102a7f1c06e6d7bf684922a16a4514440ba2464aabe35442e5ecb3d",
       "team.moveSelected": "fb689742b59f1e15e3775567960005b1f175477bac60feaac4bdfa796adfb383",
       "team.addBots": "3520a07904ec634dc31b83e8e96884c2e584de592f8f888f4c3ee808314729a0",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -127707,7 +127741,7 @@
       "voice.fish.modelDrama": "cf5ba5aad6c1c1d3c5e6529ee9268c11a473c7cb31d8e5e421fbb31155d13cad",
       "team.moveUp": "c66feb5eb8f217c76bfb0f1b41e3ee73ab41cb9959fae8284911bd3ad3816086",
       "team.moveDown": "40bb50da160cdc21d6029a927b68f92b07fd450688e609826cbc70d202db96da",
-      "sidebar.newThreadIn": "c36cc2df99ede351d1f7aba4c23e962513274bc439ce5ffc937a656cf7a77136",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0",
       "inbox.reason.asked": "e646b5766912bb377a496663ff7ec8b85d912a23ebe5669162daa4bb4c3728e2",
       "inbox.reason.approval": "4e9f2de31a0fba95db88c8c5a7f7aefe783d7682a5ddd08897efcebdccd0a4e6",
       "inbox.reason.mentioned": "44c08b55164b0e8045379b23a3784356f3ce0109dda9141ee89e830c8a1c1cb3",
@@ -128355,7 +128389,7 @@
       "point.recording.step.point": "1e05aa222d652ef58080e59b350186f061b9bb8a74fb1bdb2a5c132337a3c709",
       "point.recording.step.pointHere": "1201d69b6bdc8a295169457097ff3857f397d51c056bd394baf5f55635720ce7",
       "team.saveAsTemplate": "5e0170017e90e9ab02680a085a1309a3f9a5b1437b5dc6b1121e39a65f2681b4",
-      "team.manageIntroNoDepartment": "ee0fce3b951ef6aceb86061a2a6522270919a29f5f0296c7003e0d9b380517ea",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
       "team.noDepartment": "fc8437bb0fb3e57119a7a232006e40565af34e261ab398f36f84f5636bfd5693",
       "chat.pinThread": "fe73dde8e92db9c8b0bca5d1961d11992af58a28d10f9f8793f01ab46d81f625",
       "chat.unpinThread": "7716d5c0473c91afcfd988ae83c5e6a792a74f982bf974aae25dddc6ab817e9a",
@@ -129706,7 +129740,9 @@
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
-      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327"
     },
     "ko": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -131060,7 +131096,7 @@
       "team.moveMany": "15fc1c062102a7f1c06e6d7bf684922a16a4514440ba2464aabe35442e5ecb3d",
       "team.moveSelected": "fb689742b59f1e15e3775567960005b1f175477bac60feaac4bdfa796adfb383",
       "team.addBots": "3520a07904ec634dc31b83e8e96884c2e584de592f8f888f4c3ee808314729a0",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -138524,7 +138560,11 @@
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
-      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0"
     },
     "th": {
       "connectedWorkspaces.localTitle": "7d6deafeab011d734c3fdd1bfd6f69544fbb746a004019269bdb48544b01164b",
@@ -140748,7 +140788,7 @@
       "team.moveDown": "40bb50da160cdc21d6029a927b68f92b07fd450688e609826cbc70d202db96da",
       "team.markAllRead": "d7592650e1c90a85fc6151e5454c57227d9474f1ce9fdbf184178bea34974c44",
       "team.markingAllRead": "7a012f7daaede269141cff788a485ea18a98078b47b3b2d7ea48f10c40649c98",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -140891,7 +140931,7 @@
       "sidebar.copyConversationId": "3f82e951bb42b54d08bd2f2b7bb154bf4048e7a7bb1e149d202be5c132970393",
       "sidebar.newChannel.title": "4a50a828941823edfd7d04d43736bb467fa8bbc272179add02af2e1238406486",
       "sidebar.newConversationWith": "980cf3e4baa59749dbe29ac4960fccb0ec6a5278903cdef15e4afae74657c2ac",
-      "sidebar.newThreadIn": "c36cc2df99ede351d1f7aba4c23e962513274bc439ce5ffc937a656cf7a77136",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0",
       "sidebar.newChannel.emptyHint": "848a323b9d606d9c998a325832ab6256f960c3b282899eb899b3f6cf974afa5a",
       "sidebar.newChannel.create": "4587861700d299e64df1a3b58d0a6bc6db9a6f589c408c9ad810fdaa00712797",
       "sidebar.newChannel.createOne": "b2e6bed303a8d220c43210c03a715b7795524f33198b9a557dc1ab8b6c661025",
@@ -151664,7 +151704,10 @@
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
-      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327"
     },
     "fa": {
       "connectedWorkspaces.localTitle": "7d6deafeab011d734c3fdd1bfd6f69544fbb746a004019269bdb48544b01164b",
@@ -156897,9 +156940,9 @@
       "team.markAllRead": "d7592650e1c90a85fc6151e5454c57227d9474f1ce9fdbf184178bea34974c44",
       "team.markingAllRead": "7a012f7daaede269141cff788a485ea18a98078b47b3b2d7ea48f10c40649c98",
       "team.saveAsTemplate": "5e0170017e90e9ab02680a085a1309a3f9a5b1437b5dc6b1121e39a65f2681b4",
-      "team.manageBots": "69c8a52baa3f32fc43ab7dcf24d24cc5e58edc650f2f178d0e601328140feb22",
+      "team.manageBots": "34cd8c2a36c225ce8e4e522efc0ea7ddd7e9f2d89b19e542abbdd44081ca2f93",
       "team.manageBotsIn": "a279ac7d993f6b3211c669d3855885da2fda7f1db76d447eba094a23e7433aa3",
-      "team.manageIntroNoDepartment": "ee0fce3b951ef6aceb86061a2a6522270919a29f5f0296c7003e0d9b380517ea",
+      "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
       "team.noDepartment": "fc8437bb0fb3e57119a7a232006e40565af34e261ab398f36f84f5636bfd5693",
       "team.addBotsTo": "94cd41d9048e15082206546e505839586b545d67fc4e13a7851e74f5f9d7f44c",
       "team.renameEmpty": "30565c1c43be5171da2d671832068953e4eb4c8f185e3220fcd202c8a3c6a3e2",
@@ -157042,7 +157085,7 @@
       "sidebar.copyConversationId": "3f82e951bb42b54d08bd2f2b7bb154bf4048e7a7bb1e149d202be5c132970393",
       "sidebar.newChannel.title": "4a50a828941823edfd7d04d43736bb467fa8bbc272179add02af2e1238406486",
       "sidebar.newConversationWith": "980cf3e4baa59749dbe29ac4960fccb0ec6a5278903cdef15e4afae74657c2ac",
-      "sidebar.newThreadIn": "c36cc2df99ede351d1f7aba4c23e962513274bc439ce5ffc937a656cf7a77136",
+      "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0",
       "sidebar.newChannel.emptyHint": "848a323b9d606d9c998a325832ab6256f960c3b282899eb899b3f6cf974afa5a",
       "sidebar.newChannel.create": "4587861700d299e64df1a3b58d0a6bc6db9a6f589c408c9ad810fdaa00712797",
       "sidebar.newChannel.createOne": "b2e6bed303a8d220c43210c03a715b7795524f33198b9a557dc1ab8b6c661025",
@@ -168351,7 +168394,9 @@
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
-      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7"
+      "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
+      "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
+      "team.openChat": "ae1c1493530258426f1e2619560960496b4bd60aaa5255832b3bc5fd5cd4d327"
     }
   }
 }
