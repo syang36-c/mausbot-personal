@@ -1627,7 +1627,6 @@
   "settings.toolCalls.show": "Pokaż wywołania narzędzi",
   "settings.toolCalls.detail": "Nazwane znaczniki dla Bash, wyszukiwania i innych narzędzi. Błędy i wiadomości między botami nadal są wyświetlane.",
   "settings.toolCalls.aria": "Pokaż wywołania narzędzi w czacie",
-  "settings.toolCalls.error": "Nie udało się zapisać ustawienia wywołań narzędzi.",
   "settings.updates.title": "Aktualizacje",
   "settings.updates.checking": "Sprawdzanie…",
   "settings.updates.downloading": "Pobieranie {percent}%",

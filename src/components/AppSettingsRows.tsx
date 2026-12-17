@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { api, type ConfigStatus } from "@/state/store";
-import { builtInBrowserEnabled, showToolCallsEnabled, skillAuthoringEnabled } from "@/lib/feature-flags";
+import { builtInBrowserEnabled, skillAuthoringEnabled } from "@/lib/feature-flags";
 import { localeChoices } from "@/locales";
 import { activeLocale, activePackComplete, t } from "@/lib/i18n";
 import { withTourReset } from "@/lib/guided-tour";
 import { completionPatch } from "@/lib/onboarding";
 import { updaterMessage, useUpdaterState } from "@/lib/updater";
 import { productName } from "../lib/brand";
+import { toggleTools, useToolCalls } from "./ChatActivity";
 import { BrowserProfilesManager } from "./BrowserProfilesManager";
 import { friendlyError } from "./UpdateBanner";
 import { UsbPhoneTakeoverSettings } from "./UsbPhoneTakeoverSettings";
@@ -251,41 +252,10 @@ export function UniversalPinsRow() {
 }
 
 export function ToolCallsRow() {
-  const state = useStoreSelector((s) => ({ config: s.config }), sameFields), dispatch = useStoreDispatch();
-  const enabled = showToolCallsEnabled(state.config);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const toggle = async () => {
-    if (saving) return;
-    setSaving(true);
-    setError("");
-    try {
-      const config: ConfigStatus = await api("/api/config", {
-        method: "PATCH",
-        body: JSON.stringify({ features: { showToolCalls: !enabled } }),
-      });
-      dispatch({ type: "configStatus", config });
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("settings.toolCalls.error"));
-    } finally {
-      setSaving(false);
-    }
-  };
-
+  const enabled = useToolCalls();
   return (
-    <SettingRow
-      title={t("settings.toolCalls.title")}
-      subtitle={t("settings.toolCalls.short")}
-      message={error ? <p role="alert" className="text-danger">{error}</p> : null}
-    >
-      <Switch
-        checked={enabled}
-        aria-label={t("settings.toolCalls.aria")}
-        disabled={saving}
-        onClick={() => void toggle()}
-        className="disabled:cursor-wait disabled:opacity-50"
-      />
+    <SettingRow title={t("settings.toolCalls.title")} subtitle={t("settings.toolCalls.short")}>
+      <Switch checked={enabled} aria-label={t("settings.toolCalls.aria")} onClick={toggleTools} />
     </SettingRow>
   );
 }

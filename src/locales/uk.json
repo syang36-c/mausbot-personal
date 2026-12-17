@@ -764,7 +764,6 @@
   "settings.toolCalls.show": "Показувати виклики інструментів",
   "settings.toolCalls.detail": "Іменовані чіпи для Bash, пошуку та інших інструментів. Помилки і повідомлення бот-бот все одно з'являються.",
   "settings.toolCalls.aria": "Показувати виклики інструментів у чаті",
-  "settings.toolCalls.error": "Не вдалося зберегти налаштування викликів інструментів.",
   "settings.updates.title": "Оновлення",
   "settings.updates.checking": "Перевірка…",
   "settings.updates.downloading": "Завантаження {percent}%",

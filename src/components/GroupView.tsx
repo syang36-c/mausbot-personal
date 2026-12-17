@@ -22,7 +22,7 @@ import { RoomHoldsBanner } from "./RoomHoldsBanner";
 import { ThreadChip } from "./ThreadChip";
 import { ToolActivity } from "./ToolActivity";
 import { TurnPresence } from "./TurnPresence";
-import { showToolCallsEnabled } from "@/lib/feature-flags";
+import { useToolCalls } from "./ChatActivity";
 import { CompactionChip, DigestChip } from "./DigestChip";
 import { roomActivityVisible } from "@/lib/room-activity";
 import { StatusActivityRow } from "@/components/StatusActivityRow";
@@ -151,10 +151,10 @@ export const Transcript = memo(function Transcript({
   unreadDividerFading?: boolean;
   onReply: (message: Message) => void;
 }) {
-  const dispatch = useStoreDispatch(), store = useStoreRef(), config = useStoreSelector((s) => s.config), focus = useStoreSelector((s) => s.focusMessage);
+  const dispatch = useStoreDispatch(), store = useStoreRef(), focus = useStoreSelector((s) => s.focusMessage);
   const phone = useMediaQuery(PHONE_LAYOUT);
   const showThreads = useShowThreads();
-  const showToolCalls = showToolCallsEnabled(config);
+  const showToolCalls = useToolCalls();
   const canReact = useCanReact(group.threadId); const teammatePeers = useTeammates().peers;
   const memberOf = (id?: string) => members.find((b) => b.id === id), speakingNow = roomThreadSpeakerId(group, group.threadId);
   const messages = useLiveTranscriptLayout(group.threadId, saved, transcript, useMemo(() => roomLiveSpeaker(members, speakingNow), [members, speakingNow]));

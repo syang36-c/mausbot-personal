@@ -53,7 +53,6 @@ const enabled = process.env.OMB_UI_E2E === "1" || Boolean(resolveAgentBrowserBin
       [info.botId]: { steps: [{ arguments: { bot_ids: [lead.id], request_key: "review", message: "Check the fixture CSV export" } }], reply: "Assigned", resumeReply: "Engineer checked the fixture CSV export" },
       [lead.id]: { gateFile, reply: "CSV export checked in my separate task" },
     }));
-    await ui("flag", "--set", "features.showToolCalls=false");
     await ui("type", "--name", "Message Pepper", "--text", "Please have Engineer check the CSV export and report back");
     await ui("press", "--keys", "Enter");
     await expect.poll(snapshot, { timeout: 15_000 }).toContain("Teammates working");

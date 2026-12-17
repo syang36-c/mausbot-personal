@@ -64,7 +64,7 @@ function transcript(bot: string): Message[] {
 const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
 const answers: Record<string, unknown> = {
   "/api/instances": { instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test", snapshot: { state: "available" }, models: { options: [{ id: "m", label: "Model" }] } } as unknown as InstanceInfo] },
-  "/api/config": { features: { showToolCalls: true } },
+  "/api/config": {},
   "/api/routines": { routines: [], runs: [] },
   "/api/webhooks": { webhooks: [], attempts: [] },
 };
@@ -135,6 +135,7 @@ const tray = (id: string) => row(id).querySelector<HTMLElement>('[data-testid="m
 const more = (id: string) => tray(id).querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
 
 beforeAll(async () => {
+  localStorage.setItem("omb-advanced-chat-tools", "show");
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   layout();
   vi.stubGlobal("EventSource", FixtureEventSource);
@@ -154,6 +155,7 @@ beforeAll(async () => {
   await switchTo("a");
 });
 afterAll(() => {
+  localStorage.removeItem("omb-advanced-chat-tools");
   flushSync(() => root.unmount());
   vi.unstubAllGlobals();
   vi.useRealTimers();

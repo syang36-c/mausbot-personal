@@ -669,7 +669,6 @@
   "settings.toolCalls.show": "Afficher les appels d'outils",
   "settings.toolCalls.detail": "Des étiquettes nommant Bash, la recherche et les autres outils. Les erreurs et les messages entre bots restent affichés.",
   "settings.toolCalls.aria": "Afficher les appels d'outils dans la conversation",
-  "settings.toolCalls.error": "Impossible d'enregistrer le réglage des appels d'outils.",
   "settings.updates.title": "Mises à jour",
   "settings.updates.checking": "Vérification…",
   "settings.updates.downloading": "Téléchargement {percent} %",

@@ -667,7 +667,6 @@
   "settings.toolCalls.show": "टूल कॉल दिखाएँ",
   "settings.toolCalls.detail": "Bash, खोज और दूसरे टूल के नाम वाले चिप। त्रुटियाँ और बॉट-से-बॉट संदेश फिर भी दिखते हैं।",
   "settings.toolCalls.aria": "चैट में टूल कॉल दिखाएँ",
-  "settings.toolCalls.error": "टूल कॉल सेटिंग सहेजी नहीं जा सकी।",
   "settings.updates.title": "अपडेट",
   "settings.updates.checking": "जाँच जारी…",
   "settings.updates.downloading": "{percent}% डाउनलोड हो रहा है",

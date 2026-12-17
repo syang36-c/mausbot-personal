@@ -1141,7 +1141,6 @@
   "settings.toolCalls.show": "Hiển thị tool call",
   "settings.toolCalls.detail": "Các thẻ có tên cho Bash, tìm kiếm và những công cụ khác. Lỗi và tin nhắn giữa bot với bot vẫn hiển thị.",
   "settings.toolCalls.aria": "Hiển thị tool call trong đoạn chat",
-  "settings.toolCalls.error": "Không thể lưu cài đặt tool call.",
   "settings.updates.title": "Bản cập nhật",
   "settings.updates.checking": "Đang kiểm tra…",
   "settings.updates.downloading": "Đang tải xuống {percent}%",

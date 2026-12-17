@@ -10,7 +10,7 @@ vi.mock("./DesktopCapabilities", async (importOriginal) => ({
   useDesktopCapabilities: () => ({ capabilities: { dictation: { available: false }, host: { packaged: true, platform: "other" }, localComputer: { available: false } }, ready: true }),
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
+vi.mock("@/lib/cloud-guest", () => ({ useCloudGuest: () => null, useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
 vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 
 const { ChatView } = await import("./ChatView");
@@ -92,6 +92,9 @@ describe("an automation's line in the chat", () => {
       expect(document.querySelector('[data-mid="m2"]')?.textContent).toContain("Here is the draft.");
       expect(localStorage.getItem("omb-advanced-chat-automation")).toBe("hide");
       const tools = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="' + t("chat.automation.showTools") + '"]')!;
+      expect(tools.getAttribute("aria-checked")).toBe("false");
+      flushSync(() => tools.click());
+      expect(localStorage.getItem("omb-advanced-chat-tools")).toBe("show");
       expect(tools.getAttribute("aria-checked")).toBe("true");
       expect(document.querySelector('[data-mid="resolved-tool"]')).not.toBeNull();
       flushSync(() => tools.click());

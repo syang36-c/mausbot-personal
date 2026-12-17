@@ -909,7 +909,6 @@
   "settings.toolCalls.show": "Werkzeugaufrufe zeigen",
   "settings.toolCalls.detail": "Benannte Chips für Bash, Suche und andere Werkzeuge. Fehler und Bot-zu-Bot-Nachrichten erscheinen weiterhin.",
   "settings.toolCalls.aria": "Werkzeugaufrufe im Chat zeigen",
-  "settings.toolCalls.error": "Die Einstellung für Werkzeugaufrufe konnte nicht gespeichert werden.",
   "settings.updates.title": "Updates",
   "settings.updates.checking": "Prüfe…",
   "settings.updates.downloading": "Lade {percent}%",

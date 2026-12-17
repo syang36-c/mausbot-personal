@@ -15,7 +15,6 @@ vi.mock("@/state/store", async (importOriginal) => {
       state: {
         ...original.initialState,
         bots,
-        config: { features: { showToolCalls: true } },
         focusMessage: { threadId: "room-thread", messageId: "agent", nonce: 1, consumed: false },
       },
       dispatch: vi.fn(),
@@ -29,6 +28,7 @@ vi.mock("./DesktopCapabilities", async (importOriginal) => ({
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 
+const { ToolCallsRow } = await import("./AppSettingsRows");
 const { GroupView } = await import("./GroupView");
 
 const member = (id: string, name: string) =>
@@ -69,12 +69,18 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  localStorage.removeItem("omb-advanced-chat-tools");
   vi.unstubAllGlobals();
 });
 
 describe("a room run's subagent rows", () => {
   it("keeps the child activity under its Agent step when the run is expanded", async () => {
-    await act(async () => root.render(createElement(GroupView, { group: room })));
+    await act(async () => root.render(createElement("div", null, createElement(ToolCallsRow), createElement(GroupView, { group: room }))));
+    const toggle = host.querySelector<HTMLButtonElement>('[aria-label="Show tool calls in chat"]')!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(host.querySelector('[data-testid="subagent-mark"]')).toBeNull();
+    await act(async () => toggle.click());
+    expect(localStorage.getItem("omb-advanced-chat-tools")).toBe("show");
     expect(host.textContent).toContain("Agent");
     expect(host.querySelector('[data-testid="subagent-mark"]')).not.toBeNull();
     expect(host.textContent).toContain("Inspect the code");

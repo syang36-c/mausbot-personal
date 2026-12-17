@@ -11,7 +11,7 @@ vi.mock("./DesktopCapabilities", async (importOriginal) => ({
   useCaptionChrome: () => ({}),
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
+vi.mock("@/lib/cloud-guest", () => ({ useCloudGuest: () => null, useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
 vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 
 const { ChatView } = await import("./ChatView");
@@ -41,7 +41,7 @@ const state: AppState = {
   selectedId: "pepper",
   bots: [bot],
   instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test", snapshot: { state: "available" } } as InstanceInfo],
-  config: { features: { showToolCalls: false }, rooms: { turnTimeoutMinutes: 30 } } as unknown as AppState["config"],
+  config: { rooms: { turnTimeoutMinutes: 30 } } as unknown as AppState["config"],
 };
 
 function mount(children: React.ReactElement) {

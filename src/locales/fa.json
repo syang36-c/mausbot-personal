@@ -1612,7 +1612,6 @@
   "settings.newBotEffort.default": "پیش‌فرض ارائه‌دهنده",
   "settings.toolCalls.title": "فراخوانی‌های ابزار",
   "settings.toolCalls.aria": "نمایش فراخوانی‌های ابزار در چت",
-  "settings.toolCalls.error": "ذخیره تنظیم فراخوانی ابزار ممکن نشد.",
   "settings.updates.title": "به‌روزرسانی‌ها",
   "settings.updates.checking": "در حال بررسی…",
   "settings.updates.downloading": "در حال دانلود {percent}٪",

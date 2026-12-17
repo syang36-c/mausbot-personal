@@ -44,8 +44,7 @@ a browser it did not launch.
 
 ```sh
 H=/tmp/openmausbot-verify-data-XXXXXX/ui.json
-pnpm control:omb ui flag --ui $H --set features.showToolCalls=true --dry-run
-pnpm control:omb ui flag --ui $H --set features.showToolCalls=true
+pnpm control:omb ui eval --ui $H --js "localStorage.setItem('omb-advanced-chat-tools', 'show'); window.dispatchEvent(new StorageEvent('storage'))"
 pnpm control:omb ui snapshot --ui $H --interactive
 pnpm control:omb ui type --ui $H --name "Message Pepper" --text hello
 pnpm control:omb ui press --ui $H --keys Enter
@@ -69,7 +68,7 @@ Expected: the interactive snapshot has exactly one `textbox "Message Pepper"`.
 After the turn, the `log "Conversation with Pepper"` landmark contains
 `StaticText "hello"`, a `StaticText "Bash"` tool chip (the scripted call) and
 `StaticText "hello from fake claude"` (the fake engine's reply). The chip is
-present only because `showToolCalls` is on; the sidebar row previews the reply
+present only because Tool calls is on in Appearance; the sidebar row previews the reply
 too, so read the transcript landmark, not the whole tree.
 
 ## Evidence

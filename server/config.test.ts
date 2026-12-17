@@ -30,7 +30,6 @@ import { cacheUntilConfigChanges,
   mcpCallTimeoutMinutes,
   threadEventLogMaxBytes,
   threadEventLogRetentionDays,
-  showToolCallsEnabled,
   saveConfig,
   skillAuthoringEnabled,
   sharedComputersEnabled,
@@ -784,18 +783,10 @@ describe("configuration boundaries", () => {
     );
   });
 
-  it("drops the retired routines-in-conversation switch instead of refusing the config", () => {
-    expect(parseConfigPatch({ features: { routinesInConversation: true, showToolCalls: true } })).toEqual({
-      features: { showToolCalls: true },
+  it("drops device-only tool and routine visibility from server patches", () => {
+    expect(parseConfigPatch({ features: { routinesInConversation: true, showToolCalls: true, browser: false } })).toEqual({
+      features: { browser: false },
     });
-  });
-
-  it("keeps tool-call chips off by default and accepts an explicit opt-in", () => {
-    expect(showToolCallsEnabled({})).toBe(false);
-    expect(parseConfigPatch({ features: { showToolCalls: true } })).toEqual({
-      features: { showToolCalls: true },
-    });
-    expect(showToolCallsEnabled({ features: { showToolCalls: true } })).toBe(true);
   });
 
   it.each([0, 1.5, 9, "2", null])("rejects an invalid per-bot VM limit: %j", (maxInstances) => {
@@ -2103,12 +2094,12 @@ describe("credential env preference", () => {
       ],
     });
 
-    saveConfig({ features: { showToolCalls: true } });
+    saveConfig({ features: { skillAuthoring: true } });
     const persisted = JSON.parse(readFileSync(path, "utf8"));
     expect(persisted).toMatchObject({
       xai: { key: "file-xai", url: "https://api.example.test/v1" },
       profile: { name: "Ada" },
-      features: { browser: true, showToolCalls: true },
+      features: { browser: true, skillAuthoring: true },
       browserProfiles: [
         { id: "client", name: "Client one", partitionId: "Client" },
         { id: "client-2", name: "Client two" },

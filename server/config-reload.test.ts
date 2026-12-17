@@ -87,9 +87,9 @@ describe("reloadConfig", () => {
   it("applies a feature switch that closes nothing", () => {
     write({ features: { browser: true } });
     const cfg = loadConfig();
-    write({ features: { browser: true, showToolCalls: true } });
+    write({ features: { browser: true, skillAuthoring: true } });
     expect(reload(cfg)).toMatchObject({ ok: true, applied: ["features"], restart: [] });
-    expect(cfg.features).toMatchObject({ browser: true, showToolCalls: true });
+    expect(cfg.features).toMatchObject({ browser: true, skillAuthoring: true });
   });
 
   it("lists sections the app reads only at start or changes with side effects", () => {

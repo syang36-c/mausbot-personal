@@ -264,7 +264,7 @@ async function resolveTarget(handle: UiHandle, values: Record<string, unknown>, 
 
 function parseFlagPatch(raw: unknown): { features: Record<string, boolean | number | string> } {
   const assignments = Array.isArray(raw) ? raw.filter((value): value is string => typeof value === "string") : [];
-  if (!assignments.length) throw new ControlOmbError("ui flag requires --set features.NAME=VALUE", "example: --set features.showToolCalls=true");
+  if (!assignments.length) throw new ControlOmbError("ui flag requires --set features.NAME=VALUE", "example: --set features.threadTabs=true");
   const features: Record<string, boolean | number | string> = {};
   for (const assignment of assignments) {
     const separator = assignment.indexOf("=");
@@ -272,7 +272,7 @@ function parseFlagPatch(raw: unknown): { features: Record<string, boolean | numb
     const value = separator === -1 ? "" : assignment.slice(separator + 1);
     const [scope, name, ...rest] = path.split(".");
     if (scope !== "features" || !name || rest.length || !/^[A-Za-z][\w-]*$/.test(name) || separator === -1) {
-      throw new ControlOmbError(`--set must be features.NAME=VALUE, got ${JSON.stringify(assignment)}`, "example: --set features.showToolCalls=true");
+      throw new ControlOmbError(`--set must be features.NAME=VALUE, got ${JSON.stringify(assignment)}`, "example: --set features.threadTabs=true");
     }
     features[name] = value === "true" ? true : value === "false" ? false : /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value;
   }

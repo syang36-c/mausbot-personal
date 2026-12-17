@@ -2293,7 +2293,6 @@
   "settings.toolCalls.show": "Tampilkan panggilan alat",
   "settings.toolCalls.detail": "Label bernama untuk Bash, pencarian, dan alat lainnya. Error dan pesan antarbot tetap ditampilkan.",
   "settings.toolCalls.aria": "Tampilkan panggilan alat dalam obrolan",
-  "settings.toolCalls.error": "Tidak dapat menyimpan pengaturan panggilan alat.",
   "settings.updates.title": "Pembaruan",
   "settings.updates.checking": "Memeriksa…",
   "settings.updates.downloading": "Mengunduh {percent}%",

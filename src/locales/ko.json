@@ -1696,7 +1696,6 @@
   "settings.toolCalls.show": "도구 호출 표시",
   "settings.toolCalls.detail": "Bash, 검색 등 도구 이름이 붙은 칩이에요. 오류와 봇 간 메시지는 계속 표시돼요.",
   "settings.toolCalls.aria": "채팅에 도구 호출 표시",
-  "settings.toolCalls.error": "도구 호출 설정을 저장하지 못했어요.",
   "settings.updates.title": "업데이트",
   "settings.updates.checking": "확인 중…",
   "settings.updates.downloading": "다운로드 중 {percent}%",

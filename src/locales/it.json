@@ -2167,7 +2167,6 @@
   "settings.toolCalls.show": "Mostra le chiamate agli strumenti",
   "settings.toolCalls.detail": "Chip con nome per Bash, la ricerca e gli altri strumenti. Errori e messaggi tra bot restano visibili.",
   "settings.toolCalls.aria": "Mostra le chiamate agli strumenti nella chat",
-  "settings.toolCalls.error": "Impossibile salvare l'impostazione delle chiamate agli strumenti.",
   "settings.updates.title": "Aggiornamenti",
   "settings.updates.checking": "Controllo…",
   "settings.updates.downloading": "Download {percent}%",

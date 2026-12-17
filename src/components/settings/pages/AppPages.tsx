@@ -178,7 +178,7 @@ export function AppearancePage() {
     <CustomThemesSettings />
     <SettingsGroup label={t("settings.appearance.chat")} block="chat">
       <SettingsRows>
-        {!ctx.client && <ToolCallsRow />}
+        <ToolCallsRow />
         {ctx.advanced && <ChatWidthRow />}
         {ctx.advanced && <FontRow />}
         <ChatTextSizeRow />

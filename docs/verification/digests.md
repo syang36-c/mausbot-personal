@@ -86,7 +86,7 @@ pnpm exec vitest run src/components/DigestChip.test.ts
 ```
 
 For the real desktop renderer, follow [the chat UI recipe](chat-ui.md), launching
-with `--tool-calls '[]'` and setting `features.showToolCalls=true`. Send `hello`
+with `--tool-calls '[]'` and turning on Tool calls in Settings → Appearance. Send `hello`
 and wait for settlement: the reply remains visible and the transcript contains
 no `[data-testid="digest-chip"]`. Repeat in a new disposable fixture with
 `--tool-calls '[{"name":"Bash","input":{"command":"echo hi"},"ok":true}]'`:

@@ -48,7 +48,7 @@ vi.mock("./DesktopCapabilities", async (importOriginal) => ({
   useDesktopCapabilities: () => ({ capabilities: { dictation: { available: false }, host: { packaged: true, platform: "other" }, localComputer: { available: false } }, ready: true }),
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
+vi.mock("@/lib/cloud-guest", () => ({ useCloudGuest: () => null, useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
 vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 
 const { ChatView } = await import("./ChatView");
@@ -82,7 +82,7 @@ let state: AppState = {
   selectedId: "pepper",
   bots: [profile("pepper", { messages, activeLeafId: running.id }), profile("scout")],
   instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test", snapshot: { state: "available" } } as InstanceInfo],
-  config: { features: { showToolCalls: true } } as AppState["config"],
+  config: {} as AppState["config"],
 };
 const dispatch = vi.fn();
 let root: Root;
@@ -120,6 +120,7 @@ async function rowRendersAfter(change: (current: AppState) => AppState) {
 }
 
 beforeAll(async () => {
+  localStorage.setItem("omb-advanced-chat-tools", "show");
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 9, 3, 23, 0));
   vi.stubGlobal("fetch", () => new Promise(() => {}));
@@ -130,6 +131,7 @@ beforeAll(async () => {
   await settle();
 });
 afterAll(() => {
+  localStorage.removeItem("omb-advanced-chat-tools");
   root.unmount();
   vi.unstubAllGlobals();
   vi.useRealTimers();

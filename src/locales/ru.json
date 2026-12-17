@@ -1632,7 +1632,6 @@
   "settings.toolCalls.show": "Показывать вызовы инструментов",
   "settings.toolCalls.detail": "Именованные плашки для Bash, поиска и других инструментов. Ошибки и сообщения между ботами по-прежнему отображаются.",
   "settings.toolCalls.aria": "Показывать вызовы инструментов в чате",
-  "settings.toolCalls.error": "Не удалось сохранить настройку вызовов инструментов.",
   "settings.updates.title": "Обновления",
   "settings.updates.checking": "Проверка…",
   "settings.updates.downloading": "Загрузка {percent}%",

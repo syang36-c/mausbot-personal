@@ -2366,7 +2366,6 @@
   "settings.toolCalls.show": "Show tool calls",
   "settings.toolCalls.detail": "Named chips for Bash, search, and other tools. Errors and bot-to-bot messages still appear.",
   "settings.toolCalls.aria": "Show tool calls in chat",
-  "settings.toolCalls.error": "Could not save the tool-call setting.",
   "settings.updates.title": "Updates",
   "settings.updates.checking": "Checking…",
   "settings.updates.downloading": "Downloading {percent}%",

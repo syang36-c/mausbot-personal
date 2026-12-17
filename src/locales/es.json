@@ -1438,7 +1438,6 @@
   "settings.toolCalls.show": "Mostrar llamadas a herramientas",
   "settings.toolCalls.detail": "Etiquetas con el nombre de Bash, la búsqueda y otras herramientas. Los errores y los mensajes entre bots siguen apareciendo.",
   "settings.toolCalls.aria": "Mostrar llamadas a herramientas en el chat",
-  "settings.toolCalls.error": "No se pudo guardar el ajuste de llamadas a herramientas.",
   "settings.updates.title": "Actualizaciones",
   "settings.updates.checking": "Comprobando…",
   "settings.updates.downloading": "Descargando {percent}%",

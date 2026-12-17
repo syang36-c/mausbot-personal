@@ -87,7 +87,7 @@ describe("the agents tool bridge switch", () => {
     expect(agentsToolBridgeEnabled(parseStoredConfig({ features: { agentsToolBridge: true } }), {})).toBe(true);
     expect(() => parseConfigPatch({ features: { agentsToolBridge: "yes" } })).toThrow("features.agentsToolBridge");
     // the other flags are still read beside it, and an unknown one still drops
-    expect(parseConfigPatch({ features: { agentsToolBridge: false, showToolCalls: true, skillRecorder: true } })).toEqual({ features: { agentsToolBridge: false, showToolCalls: true } });
+    expect(parseConfigPatch({ features: { agentsToolBridge: false, skillAuthoring: true, skillRecorder: true } })).toEqual({ features: { agentsToolBridge: false, skillAuthoring: true } });
   });
 });
 

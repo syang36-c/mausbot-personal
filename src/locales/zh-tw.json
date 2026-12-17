@@ -1945,7 +1945,6 @@
   "settings.toolCalls.show": "顯示工具呼叫",
   "settings.toolCalls.detail": "為 Bash、搜尋及其他工具顯示名稱標籤。錯誤與機器人之間的訊息仍會顯示。",
   "settings.toolCalls.aria": "在對話中顯示工具呼叫",
-  "settings.toolCalls.error": "無法儲存工具呼叫設定。",
   "settings.updates.title": "更新",
   "settings.updates.checking": "檢查中…",
   "settings.updates.downloading": "下載中 {percent}%",

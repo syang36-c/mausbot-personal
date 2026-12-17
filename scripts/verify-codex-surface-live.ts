@@ -22,7 +22,7 @@ try {
   chmodSync(join(codexHome, "auth.json"), 0o600);
   const api = fixtureApi(fixture.info.url);
   await api("PUT", "/api/config", {
-    features: { browser: true, showToolCalls: true },
+    features: { browser: true },
   });
   await api("PATCH", "/api/instances/codex", { cli });
   const { bot } = await api("POST", "/api/bots", {

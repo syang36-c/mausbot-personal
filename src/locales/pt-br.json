@@ -2175,7 +2175,6 @@
   "settings.toolCalls.show": "Mostrar chamadas de ferramenta",
   "settings.toolCalls.detail": "Etiquetas com os nomes das ferramentas, como Bash e busca. Erros e mensagens entre bots continuam aparecendo.",
   "settings.toolCalls.aria": "Mostrar chamadas de ferramenta no chat",
-  "settings.toolCalls.error": "Não foi possível salvar a preferência de chamadas de ferramenta.",
   "settings.updates.title": "Atualizações",
   "settings.updates.checking": "Verificando…",
   "settings.updates.downloading": "Baixando {percent}%",

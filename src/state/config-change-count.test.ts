@@ -24,7 +24,7 @@ const settingsOf = (savedSteps: boolean) => ({
   rooms: { turnTimeoutMinutes: 10 }, mcp: { callTimeoutMinutes: 5 }, threads: { maxConcurrentPerBot: 3 },
   localVm: { mode: "shared", maxInstances: 1, idleTimeoutMinutes: 30, preserveInstalledApps: false },
   profile: { name: "Ada", email: "ada@example.com", aboutMe: "" }, language: "", everyBotRules: "",
-  features: { skillAuthoring: true, showToolCalls: false, browser: true, savedSteps },
+  features: { skillAuthoring: true, browser: true, savedSteps },
   onboarding: { completedAt: "2026-01-01", version: 1, reelSeen: true, hintsSeen: ["a", "b"] },
   edition: { edition: "community", features: [] }, browserProfiles: [{ id: "work", name: "Work" }],
   budgets: {}, billing: { currency: "USD", prices: {} }, pausedBots: [], heldBots: [],

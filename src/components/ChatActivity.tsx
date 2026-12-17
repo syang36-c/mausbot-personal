@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { List } from "lucide-react";
 import { Switch } from "./SettingsPrimitives";
 import { t } from "@/lib/i18n";
@@ -13,25 +13,49 @@ export interface ChatActivity {
   toggleTools(): void;
 }
 
-function useVisibility(key: string) {
-  const [visible, setVisible] = useState(() => {
-    try { return localStorage.getItem(key) !== "hide"; }
-    catch { return true; }
-  });
-  const toggle = () => {
-    setVisible(!visible);
-    try { localStorage.setItem(key, visible ? "hide" : "show"); }
-    catch { /* Keep the preference for this visit. */ }
+const TOOLS_KEY = "omb-advanced-chat-tools";
+let sessionTools: boolean | undefined;
+function readTools() {
+  try { return sessionTools ?? localStorage.getItem(TOOLS_KEY) === "show"; }
+  catch { return false; }
+}
+
+function subscribeTools(update: () => void) {
+  window.addEventListener("storage", update);
+  window.addEventListener(TOOLS_KEY, update);
+  return () => {
+    window.removeEventListener("storage", update);
+    window.removeEventListener(TOOLS_KEY, update);
   };
-  return [visible, toggle] as const;
+}
+
+export function useToolCalls() {
+  return useSyncExternalStore(subscribeTools, readTools, readTools);
+}
+
+export function toggleTools() {
+  const next = !readTools();
+  try {
+    localStorage.setItem(TOOLS_KEY, next ? "show" : "hide");
+    sessionTools = undefined;
+  } catch { sessionTools = next; }
+  window.dispatchEvent(new Event(TOOLS_KEY));
 }
 
 export function useChatActivity(): ChatActivity {
-  const [routines, toggleRoutines] = useVisibility("omb-advanced-chat-automation");
-  const [tools, toggleTools] = useVisibility("omb-advanced-chat-tools");
-  // One object per pair of choices, so the chat's filtered list changes only when a switch does.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- each toggle is fresh exactly when its value changes
-  return useMemo(() => ({ routines, tools, toggleRoutines, toggleTools }), [routines, tools]);
+  const tools = useToolCalls();
+  const [routines, setRoutines] = useState(() => {
+    try { return localStorage.getItem("omb-advanced-chat-automation") !== "hide"; }
+    catch { return true; }
+  });
+  return useMemo(() => ({
+    routines, tools, toggleTools,
+    toggleRoutines() {
+      setRoutines(!routines);
+      try { localStorage.setItem("omb-advanced-chat-automation", routines ? "hide" : "show"); }
+      catch { /* Keep the preference for this visit. */ }
+    },
+  }), [routines, tools]);
 }
 
 /** The messages the chat draws: everything outside Advanced mode; there, without what the person hid. Anything that

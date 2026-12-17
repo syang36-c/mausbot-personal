@@ -2170,7 +2170,6 @@
   "settings.toolCalls.show": "แสดงการเรียกใช้เครื่องมือ",
   "settings.toolCalls.detail": "ชิปชื่อ Bash การค้นหา และเครื่องมืออื่น ๆ ข้อผิดพลาดและข้อความระหว่างบอทยังแสดงอยู่",
   "settings.toolCalls.aria": "แสดงการเรียกใช้เครื่องมือในแชต",
-  "settings.toolCalls.error": "บันทึกการตั้งค่าการเรียกใช้เครื่องมือไม่สำเร็จ",
   "settings.updates.title": "อัปเดต",
   "settings.updates.checking": "กำลังตรวจสอบ…",
   "settings.updates.downloading": "กำลังดาวน์โหลด {percent}%",

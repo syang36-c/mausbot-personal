@@ -2199,7 +2199,6 @@
   "settings.toolCalls.show": "ツールの呼び出しを表示",
   "settings.toolCalls.detail": "Bash や検索などのツール名のチップです。エラーとボット同士のメッセージは引き続き表示されます。",
   "settings.toolCalls.aria": "チャットにツールの呼び出しを表示",
-  "settings.toolCalls.error": "ツール呼び出しの設定を保存できませんでした。",
   "settings.updates.title": "アップデート",
   "settings.updates.checking": "確認中…",
   "settings.updates.downloading": "{percent}% をダウンロード中",
