@@ -732,6 +732,16 @@ describe("Voice server address in Other services", () => {
   const voiceAction = (label: string) =>
     [...host.querySelectorAll<HTMLButtonElement>("[data-voice-server-url] button")].find((button) => button.textContent === label)!;
 
+  it("warns that changing the shared provider resets all read-aloud voices", async () => {
+    setConfig({ ...fx.config, tts: { provider: "elevenlabs", configured: true, baseUrl: "http://127.0.0.1:4123" } });
+    page();
+    expect(section("voice").textContent).toContain("resets every bot’s read-aloud voice");
+    fx.api.mockResolvedValueOnce({ ...fx.config, tts: { provider: "openai" } });
+    const openai = [...section("voice").querySelectorAll<HTMLButtonElement>('[role=radio]')].find((button) => button.textContent === "OpenAI")!;
+    await answered(() => openai.click());
+    expect(fx.api).toHaveBeenCalledWith("/api/config", { method: "PUT", body: JSON.stringify({ tts: { provider: "openai" } }) });
+  });
+
   it("shows, validates, updates, and clears a stale voice server address even when another voice provider is active", async () => {
     setConfig({ ...fx.config, tts: { provider: "elevenlabs", configured: true, ready: true, voice: "v1", baseUrl: "http://127.0.0.1:4123", model: "" } });
     page();

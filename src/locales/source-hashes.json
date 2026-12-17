@@ -64768,7 +64768,8 @@
       "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
       "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
       "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
-      "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9"
+      "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
+      "voice.providerReset": "abe4a7631da6319bb59143c7fe25f5f0c5d6902ce2896deca7e09580a0e5afc5"
     },
     "zh-tw": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -79422,7 +79423,8 @@
       "automations.roomWhen": "ba5f01dcdceae8b4c47f29f866ce931218c5bfbecb8ccce6e0d03c57066f0b9c",
       "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
       "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
-      "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9"
+      "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
+      "voice.providerReset": "abe4a7631da6319bb59143c7fe25f5f0c5d6902ce2896deca7e09580a0e5afc5"
     },
     "uk": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",

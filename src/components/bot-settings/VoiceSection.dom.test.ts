@@ -26,7 +26,7 @@ let host: HTMLDivElement;
 let root: Root;
 const patch = vi.fn();
 const render = (live: LiveSettings | undefined, bot: Bot = atlas, draft = false) => {
-  const value = { state: { ...initialState, config: { live } as AppState["config"] }, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
+  const value = { state: { ...initialState, config: { live, tts: { provider: "openai", configured: false } } as AppState["config"] }, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
   const derived = { patch } as unknown as ReturnType<typeof useBotSettingsDerived>;
   const section = createElement(VoiceSection, { bot, derived });
   const editor = createElement(BotEditorContext.Provider, { value: { request: vi.fn(), draft }, children: section });
@@ -51,6 +51,13 @@ afterEach(() => {
 });
 
 describe("a bot's Live call voice in its voice settings", () => {
+  it("locks the workspace voice service in drafts and saved bots", () => {
+    for (const draft of [true, false]) {
+      render(openAiLive, atlas, draft);
+      expect(host.querySelector('[aria-label="Voice provider"]')).toBeNull();
+    }
+  });
+
   it("shows the bot's own call voice and saves a new pick to the same setting the call uses", () => {
     render(openAiLive, { ...atlas, liveVoice: "cedar" });
     expect(card()?.textContent).toContain("Live call voice");

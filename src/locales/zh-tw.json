@@ -14651,5 +14651,6 @@
   "automations.roomWhen": "{when}傳送到「{room}」",
   "automations.sendRoom": "立即傳送到「{room}」",
   "team.moveFrom": "從「{name}」移入",
-  "alwaysOn.preventingSleep": "目前正在阻止休眠"
+  "alwaysOn.preventingSleep": "目前正在阻止休眠",
+  "voice.providerReset": "切換服務會重設所有機器人的朗讀與輪流通話音色。即時通話音色不變。"
 }

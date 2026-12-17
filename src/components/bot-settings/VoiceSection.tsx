@@ -32,7 +32,7 @@ export function VoiceSection({
 
   return (
     <div className="flex flex-col gap-4">
-      <VoiceSettings bot={bot} onPatch={patch} />
+      <VoiceSettings bot={bot} onPatch={patch} workspaceConfigurationLocked />
 
       {!draft && (canChooseService || liveVoicePicker) && (
         <div data-live-call-voice className="flex flex-col gap-2 rounded-xl bg-card p-4 text-[13px]">

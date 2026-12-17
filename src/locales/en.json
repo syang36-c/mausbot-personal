@@ -14678,5 +14678,6 @@
   "automations.roomWhen": "{when}, send to “{room}”",
   "automations.sendRoom": "Send now to “{room}”",
   "team.moveFrom": "Move from {name}",
-  "alwaysOn.preventingSleep": "Preventing sleep now"
+  "alwaysOn.preventingSleep": "Preventing sleep now",
+  "voice.providerReset": "Changing the provider resets every bot’s read-aloud voice, including for turn-based calls. Live call voices stay the same."
 }

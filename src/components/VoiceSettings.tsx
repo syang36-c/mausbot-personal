@@ -24,6 +24,7 @@ import type { LocaleKey } from "@/locales";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { cn } from "@/lib/cn";
 import { voiceKeyDraftValue, type VoiceKeyDraft } from "@/lib/voice-key-draft";
+import { VoiceProviderSetting } from "./VoiceProviderSetting";
 import { VoicePicker, type PickerVoice } from "./VoicePicker";
 import { Select } from "./Select";
 import { Switch } from "./SettingsPrimitives";
@@ -57,7 +58,6 @@ export function VoiceSettings({
   const [saving, setSaving] = useState(false);
   const [savingServer, setSavingServer] = useState(false);
   const [savingFishModel, setSavingFishModel] = useState(false);
-  const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [voices, setVoices] = useState<Array<{ id: string; label: string; description?: string; previewUrl?: string }>>([]);
   const [loadingVoices, setLoadingVoices] = useState(false);
@@ -221,25 +221,6 @@ export function VoiceSettings({
       .finally(() => current() && setAddingVoice(null));
   };
 
-  const setProvider = (next: NonNullable<NonNullable<ConfigStatus["tts"]>["provider"]>) => {
-    if (next === provider || switching || (next === "system" && !systemVoicesAvailable)) return;
-    setSwitching(true);
-    setKeyDraft({ provider: null, value: "" });
-    setError(null);
-    api("/api/config", { method: "PUT", body: JSON.stringify({ tts: { provider: next } }) })
-      .then((status: ConfigStatus) => {
-        if (next === "openai" && currentBot.current.id === bot.id && !OPENAI_VOICES.some((voice) => voice === currentBot.current.voice)) {
-          onPatch({ voice: DEFAULT_OPENAI_VOICE });
-        }
-        if (next === "deepseek" && currentBot.current.id === bot.id && !DEEPSEEK_VOICES.some((voice) => voice === currentBot.current.voice)) {
-          onPatch({ voice: DEFAULT_DEEPSEEK_VOICE });
-        }
-        dispatch({ type: "configStatus", config: status });
-      })
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setSwitching(false));
-  };
-
   const onEnter = (event: KeyboardEvent<HTMLInputElement>, go: () => void) => {
     if (event.nativeEvent && imeComposing(event.nativeEvent)) return;
     if (event.key === "Enter") go();
@@ -349,41 +330,14 @@ export function VoiceSettings({
         </div>
       )}
 
-      {!workspaceConfigurationLocked && (
-        <div className="mt-4">
-          <div className="mb-2 text-[13px] text-ink-secondary">{t("voice.engine")}</div>
-          <div className="grid grid-cols-4 gap-1 rounded-xl bg-inset p-1" role="radiogroup" aria-label={t("voice.engine")}>
-            {([
-              { value: "elevenlabs", label: t("voice.elevenlabs.label"), available: true, span: "col-span-1" },
-              { value: "fish", label: t("voice.fish.label"), available: true, span: "col-span-1" },
-              { value: "openai", label: "OpenAI", available: true, span: "col-span-1" },
-              { value: "xai", label: t("voice.grok.label"), available: true, span: "col-span-1" },
-              { value: "gemini", label: "Gemini", available: true, span: "col-span-1" },
-              { value: "system", label: builtInLabel, available: systemVoicesAvailable, span: "col-span-1" },
-              { value: "chatterbox", label: t("voice.chatterboxLocal"), available: true, span: "col-span-1" },
-              { value: "deepseek", label: "DeepSeek", available: true, span: "col-span-1" },
-              { value: "cartesia", label: "Cartesia", available: true, span: "col-span-1" },
-            ] as const).map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={provider === option.value}
-                disabled={switching || !option.available}
-                title={!option.available ? t("voice.builtInPlatforms") : undefined}
-                onClick={() => setProvider(option.value)}
-                className={cn(
-                  "min-w-0 rounded-lg px-2 py-1.5 text-[13px] leading-tight transition-colors disabled:opacity-50",
-                  option.span,
-                  provider === option.value ? "bg-raised text-ink shadow" : "text-ink-secondary hover:text-ink",
-                )}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      {!workspaceConfigurationLocked && <VoiceProviderSetting onSelected={(next) => {
+        if (next === "openai" && currentBot.current.id === bot.id && !OPENAI_VOICES.some((voice) => voice === currentBot.current.voice)) {
+          onPatch({ voice: DEFAULT_OPENAI_VOICE });
+        }
+        if (next === "deepseek" && currentBot.current.id === bot.id && !DEEPSEEK_VOICES.some((voice) => voice === currentBot.current.voice)) {
+          onPatch({ voice: DEFAULT_DEEPSEEK_VOICE });
+        }
+      }} />}
 
       {!workspaceConfigurationLocked && cloudProvider && (
         <div className="mt-4">
