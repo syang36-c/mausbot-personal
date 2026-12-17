@@ -481,7 +481,10 @@ export function createExternalAgentsRoutes(
         if (action === "screen" && method === "GET") {
           const detail = await host.readDetail(agentId);
           if (!detail) return json(res, 404, { error: "External agent not found." });
-          return json(res, 200, { ...detail, ...(detail.steps ? { steps: detail.steps.slice(-SCREEN_STEPS) } : {}) });
+          if (!detail.steps) return json(res, 200, detail);
+          const after = url.searchParams.get("after");
+          const anchor = after === null ? -1 : detail.steps.findIndex((step) => step.index === Number(after));
+          return json(res, 200, { ...detail, steps: detail.steps.slice(Math.max(anchor, 0)).slice(-SCREEN_STEPS) });
         }
         if (action === "send" && method === "POST") {
           const parsed = sendSchema.safeParse((await readBody(req)) ?? {});

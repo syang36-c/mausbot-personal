@@ -197,6 +197,18 @@ describe("external-agents routes", () => {
     expect(body.steps.map((step) => step.index)).toEqual(steps.slice(-200).map((step) => step.index));
   });
 
+  it("sends the steps from the caller's last step on, or the last 200 when that step is gone", async () => {
+    const { base, host } = await startFixture();
+    const steps = Array.from({ length: 300 }, (_, index) => ({ index, role: "assistant" as const, summary: `step ${index}` }));
+    const screen = async (after: string) => {
+      vi.mocked(host.readDetail).mockResolvedValueOnce({ agent: sampleAgent, screenText: "", steps });
+      const res = await fetch(`${base}/api/external-agents/${encodeURIComponent(sampleAgent.id)}/screen?after=${after}`);
+      return ((await res.json()) as { steps: Array<{ index: number }> }).steps.map((step) => step.index);
+    };
+    expect(await screen("297")).toEqual([297, 298, 299]);
+    expect(await screen("5000")).toEqual(steps.slice(-200).map((step) => step.index));
+  });
+
   it("refuses service-trust loopback or non-admin callers with 403", async () => {
     const { base } = await startFixture({
       kind: "loopback",
