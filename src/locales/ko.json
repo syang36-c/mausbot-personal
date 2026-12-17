@@ -8024,9 +8024,6 @@
   "imageGen.higgsfield.help": "{app}은(는) 플러그인에서 로그인한 Higgsfield 계정으로 이미지를 만듭니다. 이미지마다 그 계정의 크레딧이 소모됩니다.",
   "imageGen.higgsfield.open": "플러그인 열기",
   "inbox.settled.read": "읽음",
-  "sidebar.threads.hidden": "스레드를 숨겼어요",
-  "sidebar.threads.hide": "{title} 숨기기",
-  "sidebar.threads.hideShort": "숨기기",
   "sidebar.threads.running": "+{count}개 실행 중",
   "sidebar.threads.more": "{count}개 더",
   "skillBurger.aria": "Skill Burger",
@@ -8812,5 +8809,6 @@
   "inbox.settled.title": "완료됨",
   "devicesPage.atelierLine": "Agent Atelier 전체 화면: {url}",
   "settings.app.updateFailedLine": "{version} · 업데이트를 확인하지 못했습니다",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "task.archiveAria": "{title} 보관"
 }

@@ -4082,9 +4082,6 @@
   "imageGen.higgsfield.help": "{app} उस Higgsfield खाते से तस्वीरें बनाता है जिससे आप प्लगइन में साइन इन करते हैं। हर तस्वीर उस खाते के क्रेडिट खर्च करती है।",
   "imageGen.higgsfield.open": "प्लगइन खोलें",
   "inbox.settled.read": "पढ़ा गया",
-  "sidebar.threads.hidden": "थ्रेड छिपाया गया",
-  "sidebar.threads.hide": "{title} छिपाएँ",
-  "sidebar.threads.hideShort": "छिपाएँ",
   "sidebar.threads.running": "+{count} चल रहे",
   "sidebar.threads.more": "{count} और",
   "botPanel.library.showAll": "सभी दिखाएँ",
@@ -4888,5 +4885,7 @@
   "inbox.settled.title": "पूर्ण",
   "devicesPage.atelierLine": "Agent Atelier, पूरी स्क्रीन: {url}",
   "settings.app.updateFailedLine": "{version} · अपडेट जाँच नहीं पाए",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "task.archiveAria": "{title} को संग्रहित करें",
+  "task.archived": "संग्रहित"
 }

@@ -221,7 +221,7 @@ describe("the pill's conversations menu", () => {
     ]);
     render(pepper([THREADS[0]!, task("trip", "Berlin trip", 3, { archivedAt: 1234 })], "sales"));
     expect(q("[data-chathead-conversation]"), "back on the main thread: only the bot's name").toBeNull();
-    expect(document.body.textContent).toContain("Thread hidden");
+    expect(document.body.textContent).toContain("Archived");
     dispatch.mockClear();
     act(() => [...document.querySelectorAll("button")].find((button) => button.textContent === "Undo")!.click());
     expect(sent()).toEqual([

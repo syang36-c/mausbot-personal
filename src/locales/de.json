@@ -4670,9 +4670,6 @@
   "botAccess.cloud.serverPickDefault": "Standardserver ({alias})",
   "botAccess.cloud.serverPickNone": "Kein Server gewählt",
   "botAccess.cloud.serverPickOther": "Anderer SSH-Alias …",
-  "sidebar.threads.hidden": "Thread ausgeblendet",
-  "sidebar.threads.hide": "{title} ausblenden",
-  "sidebar.threads.hideShort": "Ausblenden",
   "sidebar.threads.running": "+{count} laufen",
   "sidebar.threads.more": "{count} weitere",
   "botPanel.library.showAll": "Alle anzeigen",
@@ -5501,5 +5498,7 @@
   "inbox.settled.title": "Erledigt",
   "devicesPage.atelierLine": "Agent Atelier, Vollbild: {url}",
   "settings.app.updateFailedLine": "{version} · Suche nach Updates fehlgeschlagen",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "task.archiveAria": "{title} archivieren",
+  "task.archived": "Archiviert"
 }

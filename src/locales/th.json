@@ -12348,9 +12348,6 @@
   "chat.botExchange.stopFailed": "หยุดไม่สำเร็จ ตรวจสอบการเชื่อมต่ออินเทอร์เน็ตแล้วลองอีกครั้ง",
   "chat.botExchange.waiting": "{helper} ยังไม่เริ่มทำงาน กำลังรอคิว",
   "chat.botExchange.unknown": "ระบุไม่ได้ว่าบรรทัดใดในการสนทนาของ {helper} เป็นส่วนหนึ่งของการแลกเปลี่ยนนี้ จึงไม่แสดงบรรทัดใด",
-  "sidebar.threads.hidden": "ซ่อนเธรดแล้ว",
-  "sidebar.threads.hide": "ซ่อน {title}",
-  "sidebar.threads.hideShort": "ซ่อน",
   "sidebar.threads.running": "+{count} กำลังทำงาน",
   "sidebar.threads.more": "อีก {count} รายการ",
   "sidebar.threads.main": "หลัก",
@@ -13135,5 +13132,6 @@
   "devicesPage.atelierLine": "Agent Atelier แบบเต็มจอ: {url}",
   "settings.app.updateFailedLine": "{version} · ตรวจหาอัปเดตไม่ได้",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "sidebar.bot.restoreRegular": "คืนค่าเป็นบอททั่วไป"
+  "sidebar.bot.restoreRegular": "คืนค่าเป็นบอททั่วไป",
+  "task.archiveAria": "เก็บ {title} ถาวร"
 }

@@ -4495,9 +4495,6 @@
   "imageGen.higgsfield.help": "{app} створює зображення через акаунт Higgsfield, у який ви входите в розділі «Плагіни». Кожне зображення витрачає кредити цього акаунта.",
   "imageGen.higgsfield.open": "Відкрити «Плагіни»",
   "inbox.settled.read": "Прочитано",
-  "sidebar.threads.hidden": "Гілку приховано",
-  "sidebar.threads.hide": "Сховати {title}",
-  "sidebar.threads.hideShort": "Сховати",
   "sidebar.threads.running": "+{count} у роботі",
   "sidebar.threads.more": "ще {count}",
   "botPanel.library.showAll": "Показати всі",
@@ -5301,5 +5298,7 @@
   "inbox.settled.title": "Завершено",
   "devicesPage.atelierLine": "Agent Atelier на весь екран: {url}",
   "settings.app.updateFailedLine": "{version} · Не вдалося перевірити оновлення",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "task.archiveAria": "Архівувати {title}",
+  "task.archived": "Заархівовано"
 }

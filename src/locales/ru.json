@@ -7558,9 +7558,6 @@
   "imageGen.higgsfield.help": "{app} создаёт изображения через аккаунт Higgsfield, в который вы входите в разделе «Плагины». Каждое изображение расходует кредиты этого аккаунта.",
   "imageGen.higgsfield.open": "Открыть «Плагины»",
   "inbox.settled.read": "Прочитано",
-  "sidebar.threads.hidden": "Ветка скрыта",
-  "sidebar.threads.hide": "Скрыть {title}",
-  "sidebar.threads.hideShort": "Скрыть",
   "sidebar.threads.running": "+{count} в работе",
   "sidebar.threads.more": "ещё {count}",
   "botPanel.library.showAll": "Показать все",
@@ -8345,5 +8342,6 @@
   "inbox.settled.title": "Завершено",
   "devicesPage.atelierLine": "Agent Atelier во весь экран: {url}",
   "settings.app.updateFailedLine": "{version} · Не удалось проверить обновления",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "task.archiveAria": "Архивировать {title}"
 }

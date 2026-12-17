@@ -13399,9 +13399,6 @@
   "chat.botExchange.stopFailed": "Couldn't stop it. Check that you're online and try again.",
   "chat.botExchange.waiting": "{helper} hasn't started on this yet. It's waiting its turn.",
   "chat.botExchange.unknown": "It isn't clear which lines of {helper}'s conversation belong to this exchange, so none are shown.",
-  "sidebar.threads.hidden": "Thread hidden",
-  "sidebar.threads.hide": "Hide {title}",
-  "sidebar.threads.hideShort": "Hide",
   "sidebar.threads.running": "+{count} running",
   "sidebar.threads.more": "{count} more",
   "sidebar.threads.main": "Main",
@@ -14711,5 +14708,6 @@
   "fileLink.revealed": "Showed {name} in its folder",
   "fileLink.opened": "Opened {name} in its default app",
   "fileLink.executable": "Selected {name} in its folder. Executables won’t run automatically.",
-  "fileLink.openFailed": "Could not open {name}"
+  "fileLink.openFailed": "Could not open {name}",
+  "task.archiveAria": "Archive {title}"
 }

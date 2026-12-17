@@ -12933,9 +12933,6 @@
   "chat.botExchange.stopFailed": "Tidak dapat menghentikan. Pastikan Anda terhubung ke internet, lalu coba lagi.",
   "chat.botExchange.waiting": "{helper} belum mulai mengerjakan ini. Masih menunggu giliran.",
   "chat.botExchange.unknown": "Belum jelas bagian mana dari percakapan {helper} yang termasuk dalam percakapan ini, sehingga tidak ada yang ditampilkan.",
-  "sidebar.threads.hidden": "Percakapan disembunyikan",
-  "sidebar.threads.hide": "Sembunyikan {title}",
-  "sidebar.threads.hideShort": "Sembunyikan",
   "sidebar.threads.running": "+{count} berjalan",
   "sidebar.threads.more": "{count} lainnya",
   "sidebar.threads.main": "Utama",
@@ -13905,5 +13902,6 @@
   "settings.app.updateFailedLine": "{version} · Tidak bisa memeriksa pembaruan",
   "sidebar.nav.agentAtelier": "Agent Atelier",
   "sidebar.nav.kb": "Basis pengetahuan",
-  "sidebar.bot.restoreRegular": "Pulihkan sebagai bot biasa"
+  "sidebar.bot.restoreRegular": "Pulihkan sebagai bot biasa",
+  "task.archiveAria": "Arsipkan {title}"
 }

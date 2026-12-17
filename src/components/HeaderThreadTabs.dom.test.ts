@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadLocale, setLocale } from "@/lib/i18n";
 import type { Action, Bot, Task } from "@/state/store";
 import { newChatThreadId } from "@/state/new-chat";
 
@@ -33,7 +34,7 @@ const closeOf = (title: string) => tab(title).querySelector<HTMLButtonElement>("
 const sent = () => dispatch.mock.calls.map(([action]) => action as Action);
 
 beforeEach(() => { feature.on = true; dispatch.mockClear(); });
-afterEach(() => { act(() => root?.unmount()); root = null; document.body.innerHTML = ""; });
+afterEach(() => { act(() => root?.unmount()); root = null; document.body.innerHTML = ""; setLocale("en"); });
 
 describe("thread tab strip", () => {
   it("is not there while Thread tabs is off, even for a bot with many threads", () => {
@@ -80,9 +81,20 @@ describe("thread tab strip", () => {
     expect(closeOf("Weekly sales"), "no close on the main or a running thread").toBeNull();
   });
 
+  it("keeps the archive tooltip and notice in the thread list language", async () => {
+    await loadLocale("de");
+    render(kiwi(FIVE, "launch"));
+    expect(closeOf("Berlin trip").title).toBe("Berlin trip archivieren");
+    act(() => closeOf("Berlin trip").click());
+    expect(document.body.textContent).toContain("Archiviert");
+  });
+
   it("archives with ✕, never deletes, and gives Undo", () => {
     render(kiwi(FIVE, "launch"));
+    expect(closeOf("Berlin trip").title).toBe("Archive Berlin trip");
+    expect(closeOf("Berlin trip").getAttribute("aria-label")).toBe("Archive Berlin trip");
     act(() => closeOf("Berlin trip").click());
+    expect(document.body.textContent).toContain("Archived");
     expect(sent()).toEqual([expect.objectContaining({ type: "updateTask", botId: "kiwi", threadId: "trip", patch: { archivedAt: expect.any(Number) } })]);
     expect(sent().some((action) => action.type === "deleteTask" || action.type === "switchTask")).toBe(false);
     const undo = [...document.querySelectorAll("button")].find((button) => button.textContent === "Undo")!;
@@ -101,6 +113,7 @@ describe("thread tab strip", () => {
     store.state = { bots: [{ id: "kiwi", threadId: "launch" }], newChat: null };
     render(kiwi(FIVE, newChatThreadId("kiwi")));
     expect(tab("New thread").getAttribute("aria-selected")).toBe("true");
+    expect(closeOf("New thread").title).toBe("Close");
     act(() => closeOf("New thread").click());
     expect(sent()).toEqual([{ type: "switchTask", botId: "kiwi", threadId: "launch" }]);
   });

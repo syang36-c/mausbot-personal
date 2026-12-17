@@ -7507,9 +7507,6 @@
   "imageGen.higgsfield.help": "{app} tworzy obrazy na koncie Higgsfield, na które logujesz się w sekcji Wtyczki. Każdy obraz zużywa kredyty z tego konta.",
   "imageGen.higgsfield.open": "Otwórz Wtyczki",
   "inbox.settled.read": "Przeczytane",
-  "sidebar.threads.hidden": "Wątek ukryty",
-  "sidebar.threads.hide": "Ukryj {title}",
-  "sidebar.threads.hideShort": "Ukryj",
   "sidebar.threads.running": "+{count} w toku",
   "sidebar.threads.more": "jeszcze {count}",
   "botPanel.library.showAll": "Pokaż wszystkie",
@@ -8292,5 +8289,6 @@
   "inbox.settled.title": "Zakończone",
   "devicesPage.atelierLine": "Agent Atelier, pełny ekran: {url}",
   "settings.app.updateFailedLine": "{version} · Nie udało się sprawdzić aktualizacji",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "task.archiveAria": "Archiwizuj: {title}"
 }

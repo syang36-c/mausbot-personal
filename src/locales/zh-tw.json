@@ -11097,9 +11097,6 @@
   "imageGen.higgsfield.help": "{app} 使用你在「外掛」中登入的 Higgsfield 帳號產生圖片。每張圖片都會消耗該帳號的額度。",
   "imageGen.higgsfield.open": "開啟外掛",
   "inbox.settled.read": "已讀",
-  "sidebar.threads.hidden": "已隱藏對話",
-  "sidebar.threads.hide": "隱藏 {title}",
-  "sidebar.threads.hideShort": "隱藏",
   "sidebar.threads.running": "+{count} 個執行中",
   "sidebar.threads.more": "還有 {count} 個",
   "skillBurger.aria": "Skill Burger",
@@ -14676,5 +14673,6 @@
   "alwaysOn.add.step2": "接著在該處的「常開的家」中選擇「新增你的另一台電腦」，並依步驟操作。兩台電腦皆需安裝 Tailscale 並登入相同帳號。",
   "inbox.settled.title": "已完成",
   "skillsFinder.deleteFromWorkspace": "從工作區刪除",
-  "sidebar.bot.restoreRegular": "恢復為一般機器人"
+  "sidebar.bot.restoreRegular": "恢復為一般機器人",
+  "task.archiveAria": "封存對話「{title}」"
 }

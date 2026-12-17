@@ -102,7 +102,7 @@ const Strip = memo(function Strip({ bot, tabs, active }: StripProps) {
       if (next) dispatch({ type: "switchTask", botId: bot.id, threadId: next });
     }
     dispatch({ type: "updateTask", botId: bot.id, threadId: tab.threadId, patch: { archivedAt: Date.now() } });
-    setToast({ text: t("sidebar.threads.hidden"), undo: () => dispatch({ type: "updateTask", botId: bot.id, threadId: tab.threadId, patch: { archivedAt: null } }) });
+    setToast({ text: t("task.archived"), undo: () => dispatch({ type: "updateTask", botId: bot.id, threadId: tab.threadId, patch: { archivedAt: null } }) });
   };
   const focusTab = (threadId: string) =>
     requestAnimationFrame(() => scroller.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(threadId)}"]`)?.focus());
@@ -163,6 +163,7 @@ const Strip = memo(function Strip({ bot, tabs, active }: StripProps) {
         {shown.map((tab) => {
           const selected = tab.threadId === active && !tab.leaving;
           const title = tab.draft ? t("task.newShort") : localizedTaskTitle(tab.title);
+          const closeLabel = tab.draft ? t("common.close") : t("task.archiveAria", { title });
           const closable = tab.closable && canWrite && !tab.leaving;
           return (
             <div key={tab.threadId} role="tab" data-tab-id={tab.threadId} aria-selected={selected} tabIndex={selected ? 0 : -1} title={title}
@@ -190,7 +191,7 @@ const Strip = memo(function Strip({ bot, tabs, active }: StripProps) {
                 </span>
               )}
               {renaming === tab.threadId ? null : !closable ? <span aria-hidden="true" className="ms-1 size-5 shrink-0" /> : (
-                <button type="button" tabIndex={-1} aria-label={t("sidebar.threads.hide", { title })} title={t("sidebar.threads.hideShort")}
+                <button type="button" tabIndex={-1} aria-label={closeLabel} title={closeLabel}
                   onClick={(event) => { event.stopPropagation(); close(tab); }} onDoubleClick={(event) => event.stopPropagation()}
                   className={cn(CLOSE, selected && "pointer-events-auto opacity-100")}>
                   <X size={12} aria-hidden="true" />

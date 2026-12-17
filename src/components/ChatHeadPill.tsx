@@ -137,7 +137,7 @@ export function ChatHeadPill({ bot, avatar, privacy, onToggle, switcher = false,
     const back = bot.mainThreadId && bot.mainThreadId !== threadId ? bot.mainThreadId : tabs.find((tab) => !tab.draft && tab.threadId !== threadId)?.threadId;
     if (back) dispatch({ type: "switchTask", botId: bot.id, threadId: back });
     dispatch({ type: "updateTask", botId: bot.id, threadId, patch: { archivedAt: Date.now() } });
-    setToast({ text: t("sidebar.threads.hidden"), undo: () => {
+    setToast({ text: t("task.archived"), undo: () => {
       dispatch({ type: "updateTask", botId: bot.id, threadId, patch: { archivedAt: null } });
       dispatch({ type: "switchTask", botId: bot.id, threadId });
     } });

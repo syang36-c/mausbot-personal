@@ -4225,9 +4225,6 @@
   "imageGen.higgsfield.help": "{app} crée des images avec le compte Higgsfield auquel vous vous connectez sous Plugins. Chaque image consomme des crédits de ce compte.",
   "imageGen.higgsfield.open": "Ouvrir Plugins",
   "inbox.settled.read": "Lu",
-  "sidebar.threads.hidden": "Fil masqué",
-  "sidebar.threads.hide": "Masquer {title}",
-  "sidebar.threads.hideShort": "Masquer",
   "sidebar.threads.running": "+{count} en cours",
   "sidebar.threads.more": "{count} de plus",
   "botPanel.library.showAll": "Tout afficher",
@@ -5031,5 +5028,7 @@
   "inbox.settled.title": "Terminé",
   "devicesPage.atelierLine": "Agent Atelier, plein écran : {url}",
   "settings.app.updateFailedLine": "{version} · Impossible de rechercher les mises à jour",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "task.archiveAria": "Archiver {title}",
+  "task.archived": "Archivé"
 }

@@ -12296,9 +12296,6 @@
   "chat.botExchange.stopFailed": "Impossibile fermarlo. Controlla la connessione e riprova.",
   "chat.botExchange.waiting": "{helper} non ha ancora iniziato. Sta aspettando il suo turno.",
   "chat.botExchange.unknown": "Non è chiaro quali messaggi della conversazione di {helper} appartengano a questo scambio, quindi non ne viene mostrato nessuno.",
-  "sidebar.threads.hidden": "Conversazione nascosta",
-  "sidebar.threads.hide": "Nascondi {title}",
-  "sidebar.threads.hideShort": "Nascondi",
   "sidebar.threads.running": "+{count} in esecuzione",
   "sidebar.threads.more": "altri {count}",
   "sidebar.threads.main": "Principale",
@@ -13778,5 +13775,6 @@
   "devicesPage.atelierLine": "Agent Atelier, schermo intero: {url}",
   "settings.app.updateFailedLine": "{version} · Impossibile cercare aggiornamenti",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "sidebar.bot.restoreRegular": "Ripristina come bot normale"
+  "sidebar.bot.restoreRegular": "Ripristina come bot normale",
+  "task.archiveAria": "Archivia {title}"
 }

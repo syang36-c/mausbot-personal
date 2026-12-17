@@ -12665,9 +12665,6 @@
   "chat.botExchange.stopFailed": "停止できませんでした。接続を確認してもう一度お試しください。",
   "chat.botExchange.waiting": "{helper} はまだ着手していません。順番を待っています。",
   "chat.botExchange.unknown": "{helper} の会話のどのメッセージがこのやり取りのものか判別できないため、表示していません。",
-  "sidebar.threads.hidden": "スレッドを非表示にしました",
-  "sidebar.threads.hide": "{title} を非表示",
-  "sidebar.threads.hideShort": "非表示",
   "sidebar.threads.running": "+{count} 件実行中",
   "sidebar.threads.more": "他 {count} 件",
   "sidebar.threads.main": "メイン",
@@ -13597,5 +13594,6 @@
   "devicesPage.atelierLine": "Agent Atelier（全画面）: {url}",
   "settings.app.updateFailedLine": "{version} · アップデートを確認できませんでした",
   "sidebar.nav.agentAtelier": "Agent Atelier",
-  "sidebar.bot.restoreRegular": "通常のボットとして復元"
+  "sidebar.bot.restoreRegular": "通常のボットとして復元",
+  "task.archiveAria": "{title} をアーカイブ"
 }

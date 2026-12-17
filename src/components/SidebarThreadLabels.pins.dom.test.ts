@@ -21,6 +21,7 @@ const row = () => container.querySelector('[data-thread-label="weekly"]');
 it("keeps a pinned thread under its folded bot, marked, and folds it away with the fold motion once unpinned", async () => {
   await show(true);
   expect(row()?.textContent).toContain("weekly");
+  expect(row()?.querySelector("button")?.getAttribute("aria-label")).toBe("Archive weekly");
   expect(row()?.querySelector('[aria-label="Pinned"]')).not.toBeNull();
   expect(container.querySelector('[data-thread-label="once"]')).toBeNull();
   await show(false);

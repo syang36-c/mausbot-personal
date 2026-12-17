@@ -6297,9 +6297,6 @@
   "imageGen.higgsfield.help": "{app} tạo ảnh bằng tài khoản Higgsfield mà bạn đăng nhập trong Plugin. Mỗi ảnh tốn tín dụng của tài khoản đó.",
   "imageGen.higgsfield.open": "Mở Plugin",
   "inbox.settled.read": "Đã đọc",
-  "sidebar.threads.hidden": "Đã ẩn luồng",
-  "sidebar.threads.hide": "Ẩn {title}",
-  "sidebar.threads.hideShort": "Ẩn",
   "sidebar.threads.running": "+{count} đang chạy",
   "sidebar.threads.more": "thêm {count}",
   "botPanel.library.showAll": "Hiển thị tất cả",
@@ -7281,5 +7278,6 @@
   "inbox.settled.title": "Đã xong",
   "devicesPage.atelierLine": "Agent Atelier, toàn màn hình: {url}",
   "settings.app.updateFailedLine": "{version} · Không kiểm tra được bản cập nhật",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "task.archiveAria": "Lưu trữ {title}"
 }
