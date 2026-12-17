@@ -12,13 +12,14 @@ describe("a saved key's hint", () => {
   });
 
   it("says a key came from .env when it is the one .env set at boot", () => {
-    bootKeysFile.values.add("sk-from-dot-env-5678");
+    bootKeysFile.loaded.push("OMB_OPENAI_API_KEY");
     try {
-      expect(keyStatus(" sk-from-dot-env-5678\n")).toEqual({ configured: true, last4: "5678", source: "env" });
+      expect(nestedKeyStatus({ imageGen: { key: "sk-from-dot-env-5678" } }).openaiImageApiKey).not.toHaveProperty("source");
+      expect(keyStatus(" sk-from-dot-env-5678\n", "OMB_OPENAI_API_KEY")).toEqual({ configured: true, last4: "5678", source: "env" });
       expect(keyStatus("sk-from-settings-9012")).toEqual({ configured: true, last4: "9012" });
       expect(keyStatus("")).toEqual({ configured: false });
     } finally {
-      bootKeysFile.values.clear();
+      bootKeysFile.loaded = [];
     }
   });
 
