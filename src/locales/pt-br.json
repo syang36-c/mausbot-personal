@@ -3856,7 +3856,7 @@
   "approvalMode.custom.desc": "Usa as permissões definidas no config.toml",
   "approvalMode.antigravity.label": "Auto (acesso total)",
   "approvalMode.antigravity.desc": "Aprova automaticamente os pedidos deste bot para usar ferramentas, incluindo comandos, edições e ações no computador. Sem revisão automática.",
-  "approvalMode.noNativeReview": "Este provedor não tem revisão automática; funciona como Pedir",
+  "approvalMode.noNativeReview": "Sem revisão automática. A pesquisa na web é permitida sem perguntar.",
   "approvalMode.triggerAria": "{mode} para {provider}",
   "approvalMode.whileWorking": "O bot está trabalhando. A mudança vale a partir da próxima etapa, se a IA permitir. Caso contrário, vale a partir da próxima sessão.",
   "approvalMode.threadTrustedNotice": "Os modos “Acesso total” e “Personalizado” ficam nas configurações do bot, no app para computador.",

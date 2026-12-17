@@ -1,4 +1,5 @@
 {
+  "approvalMode.noNativeReview": "بررسی خودکار وجود ندارد. جست‌وجوی وب بدون پرسش مجاز است.",
   "apps.accountCount": "{count} حساب",
   "apps.section.signedOut": "خارج‌شده ({count})",
   "apps.accountsSignedOut": "{count} خارج‌شده",

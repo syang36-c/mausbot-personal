@@ -1014,7 +1014,7 @@ describe("the Bot settings page", () => {
       ["folder", "Working folder", []],
       ["where", "Where Scout works", []],
       ["apps", "Apps it can use", ["Signed-in sites"]],
-      ["access", "Access", ["Before Scout acts", "In this conversation"]],
+      ["access", "Access", ["All conversations with Scout, including existing ones", "In this conversation"]],
       ["check-work", "Check before done", []],
       ["connect", "Connect", []],
     ];
@@ -1217,14 +1217,14 @@ describe("the Bot settings page", () => {
   });
 
   it("holds the conversation's approval level, the composer's choice, beside the bot's own, and values Access with both", () => {
-    expect(sectionTitles(opened(makeBot(), "access"))).toEqual(["Before Scout acts"]);
+    expect(sectionTitles(opened(makeBot(), "access"))).toEqual(["All conversations with Scout, including existing ones"]);
     fixture.storeState = { ...fixture.storeState, instances: [engine({ displayName: "Claude" })] };
     const bot = makeBot({ tasks: [{ threadId: "thread-scout", title: "Plan", createdAt: 1, approvalMode: "full" }] });
     expect(find(settingsPage(bot), "data-panel-row", "access").props.value).toBe("Ask for approval · Full access");
     fixture.derived.approvalMode = "full";
     expect(find(settingsPage(bot), "data-panel-row", "access").props.value).toBe("Full access");
     const rendered = opened(bot, "access");
-    expect(sectionTitles(rendered)).toEqual(["Before Scout acts", "In this conversation"]);
+    expect(sectionTitles(rendered)).toEqual(["All conversations with Scout, including existing ones", "In this conversation"]);
     expect(has(rendered, "data-panel-row", "thread-approval")).toBe(true);
     const choice = ofType(rendered, ApprovalChip)!.props.choice as Parameters<typeof ApprovalChip>[0]["choice"];
     expect(choice).toMatchObject({ approvalMode: "full", providerName: "Claude", driverKind: "claudeAgent" });

@@ -55,7 +55,7 @@ describe("approval mode selector", () => {
     ]);
   });
 
-  it.each(["grokBuild", "opencodeGo"])("offers Full access for %s, and no Edits level it cannot map", (kind) => {
+  it.each(["grokBuild"])("offers Full access for %s, and no Edits level it cannot map", (kind) => {
     expect(approvalModeOptionsFor(kind).map((option) => option.mode)).toEqual(["ask", "auto", "full"]);
     expect(approvalModeOptionsFor(kind, false).map((option) => option.mode)).toEqual(["ask", "auto", "full"]);
   });
@@ -85,10 +85,17 @@ describe("approval mode selector", () => {
     expect(render("full", false, false)).toContain('aria-label="Auto (full access) for Antigravity"');
   });
 
-  it("explains Auto fallbacks and offers Full, the default level, on every provider", () => {
-    expect(approvalModeOptionsFor("grokBuild").find((option) => option.mode === "auto")?.description).toContain("automatic review to approve routine actions");
-    expect(approvalModeOptionsFor("customAgent").find((option) => option.mode === "auto")?.description).toContain("behaves like Ask");
-    expect(approvalModeOptionsFor("customAgent").map((option) => option.mode)).toEqual(["ask", "auto", "full"]);
+  it("describes workspace writes on Codex and offers Auto only with a reviewer", () => {
+    expect(approvalModeOptionsFor("codex")[0].description).toContain("change files in the workspace");
+    for (const kind of ["customAgent", "geminiAgent", "opencodeGo"]) {
+      expect(approvalModeOptionsFor(kind).map((option) => option.mode)).not.toContain("auto");
+      const html = renderToStaticMarkup(createElement(ApprovalModeSelector, {
+        approvalMode: "auto", providerName: "Gemini", driverKind: kind, onSelect: () => {}, wide: true,
+      }));
+      expect(html).toContain("Ask for approval");
+      expect(html).toContain("Web search");
+      expect(html).not.toContain("Approve for me");
+    }
   });
 
   it("offers Full without the packaged desktop bridge and hides only Custom", () => {

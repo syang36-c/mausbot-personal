@@ -52,7 +52,8 @@ const check = <Check size={16} className="shrink-0 text-accent" aria-hidden="tru
  * Simple mode names the levels as the bot panel does. */
 function approvalMenu(choice: ApprovalChoice, simple: boolean) {
   const trusted = choice.trustedModesAvailable ?? true;
-  const mode = shownApprovalMode(choice.driverKind, approvalModeFor({ approvalMode: choice.approvalMode, autoApprove: choice.autoApprove }));
+  const saved = approvalModeFor(choice);
+  const mode = shownApprovalMode(choice.driverKind, saved);
   const all = approvalModeOptions();
   const shown = approvalModeOptionsFor(choice.driverKind).find((option) => option.mode === mode)
     ?? all.find((option) => option.mode === mode)
@@ -62,7 +63,7 @@ function approvalMenu(choice: ApprovalChoice, simple: boolean) {
   const localOnly = approvalModeSelectionRequiresLocalDesktop(mode, trusted);
   return {
     current,
-    note: localOnly ? t("approvalMode.customLocalOnlyDot") : choice.busy ? t("approvalMode.whileWorking") : undefined,
+    note: saved !== mode ? t("approvalMode.noNativeReview") : localOnly ? t("approvalMode.customLocalOnlyDot") : choice.busy ? t("approvalMode.whileWorking") : undefined,
     items: [
       ...approvalModeOptionsFor(choice.driverKind, trusted).map((option): SidebarMenuItem => {
         const Icon = option.Icon;

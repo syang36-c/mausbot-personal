@@ -2838,7 +2838,7 @@
   "approvalMode.custom.desc": "Использует права доступа, определённые в config.toml",
   "approvalMode.antigravity.label": "Авто (полный доступ)",
   "approvalMode.antigravity.desc": "Автоматически одобрять запросы инструментов этого бота, включая команды, правки и действия на компьютере. Без автоматической проверки.",
-  "approvalMode.noNativeReview": "У этого провайдера нет автоматической проверки; работает как «Спросить»",
+  "approvalMode.noNativeReview": "Автопроверки нет. Поиск в интернете разрешён без запроса.",
   "approvalMode.triggerAria": "{mode} для {provider}",
   "approvalMode.whileWorking": "Бот сейчас работает. Изменение действует с его следующего шага, если это позволяет его AI, иначе — со следующего хода.",
   "approvalMode.threadTrustedNotice": "Полный и Свой доступ управляются в настройках бота в десктоп-приложении.",

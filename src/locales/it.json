@@ -3774,7 +3774,7 @@
   "approvalMode.custom.desc": "Usa i permessi definiti in config.toml",
   "approvalMode.antigravity.label": "Auto (accesso completo)",
   "approvalMode.antigravity.desc": "Approva in automatico le richieste di strumenti di questo bot, inclusi comandi, modifiche e azioni sul computer. Nessuna revisione automatica.",
-  "approvalMode.noNativeReview": "Questo provider non ha la revisione automatica; si comporta come Chiedi",
+  "approvalMode.noNativeReview": "Nessuna revisione automatica. La ricerca web è consentita senza chiedere.",
   "approvalMode.triggerAria": "{mode} per {provider}",
   "approvalMode.whileWorking": "Il bot sta lavorando. Una modifica vale dal suo prossimo passo se la sua AI lo consente, altrimenti dal suo prossimo turno.",
   "approvalMode.threadTrustedNotice": "Accesso completo e Accesso personalizzato si gestiscono nelle impostazioni del bot nell'app desktop.",

@@ -127,10 +127,9 @@ export function PermissionsSection({
             wide
             busy={Boolean(bot.busy)}
             trustedModesAvailable={trustedModesAvailable}
-            onManageCommandAllowlist={!draft && ownerOrAdmin === true ? () => setCommandAllowlistTarget({ botId: bot.id, botName: bot.name }) : undefined}
           />
         </div>
-        {!draft && approvalMode === "full" && <button
+        {!draft && approvalMode === "full" && threadApprovalModes(bot).some((mode) => mode !== "full") && <button
           type="button"
           className="mt-3 text-[13px] text-accent hover:underline disabled:opacity-40"
           onClick={() => applyEverywhere("full")}
@@ -169,7 +168,7 @@ function OutboundControl({ bot, fullAccess, onChange }: { bot: Bot; fullAccess: 
     <div className="rounded-xl bg-card p-4">
       <div className="text-[15px] font-medium text-ink">{t("permissions.outbound.title")}</div>
       <div className="mt-0.5 text-[13px] text-ink-secondary">
-        {t("permissions.outbound.help")}
+        {t(bot.outbound ? "permissions.outbound.separate" : "permissions.outbound.inherited")} {t("permissions.outbound.help")}
       </div>
       <div className="mt-3 flex gap-1 rounded-lg bg-inset p-0.5">
         {(
@@ -184,7 +183,7 @@ function OutboundControl({ bot, fullAccess, onChange }: { bot: Bot; fullAccess: 
             type="button"
             aria-pressed={policy.policy === value}
             onClick={() => {
-              if (value !== bot.outbound?.policy) onChange({ policy: value });
+              if (value !== policy.policy) onChange({ policy: value });
             }}
             className={cn(
               "flex-1 rounded-md px-2.5 py-1.5 text-[13px] font-medium",

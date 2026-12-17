@@ -67,6 +67,11 @@ describe("Full access in bot settings", () => {
     });
   });
 
+  it("hides Apply Full when every conversation already has full access", () => {
+    render({ ...base, approvalMode: "full", tasks: base.tasks!.map((task) => ({ ...task, approvalMode: "full" })) });
+    expect(host.textContent).not.toContain("Apply Full access to all threads");
+  });
+
   it("re-applies Full to every thread from its button, with no dialog and no desktop bridge", () => {
     render({ ...base, approvalMode: "full" });
     const button = [...host.querySelectorAll("button")].find((candidate) => candidate.textContent === "Apply Full access to all threads");
@@ -177,10 +182,16 @@ describe("Sending on your behalf", () => {
     expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "updateBot", botId: "pepper", patch: { outbound: { policy: "allow" } } });
   });
 
-  it("saves Ask as the bot's own rule when it already shows Ask, so a thread at Full asks too", () => {
+  it("leaves the active sending option tied to the approval level until a different rule is chosen", () => {
+    render({ ...base, approvalMode: "full" });
+    flushSync(() => option("Send without asking")!.click());
     render(base);
     flushSync(() => option("Ask every time")!.click());
-    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "updateBot", botId: "pepper", patch: { outbound: { policy: "ask" } } });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Follows the approval level");
+    render({ ...base, outbound: { policy: "allow" } });
+    expect(host.textContent).toContain("Set separately");
+    expect(option("Send without asking")?.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("has no limit to set or count, even for a rule saved with a daily cap", () => {

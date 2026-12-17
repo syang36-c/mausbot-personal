@@ -3775,7 +3775,7 @@
   "approvalMode.custom.desc": "ใช้สิทธิ์ที่กำหนดใน config.toml",
   "approvalMode.antigravity.label": "อัตโนมัติ (สิทธิ์เต็ม)",
   "approvalMode.antigravity.desc": "อนุมัติคำขอใช้เครื่องมือของบอทนี้โดยอัตโนมัติ รวมถึงคำสั่ง การแก้ไข และการดำเนินการบนคอมพิวเตอร์ ไม่มีการตรวจสอบอัตโนมัติ",
-  "approvalMode.noNativeReview": "ผู้ให้บริการนี้ไม่มีการตรวจสอบอัตโนมัติ จึงทำงานเหมือนโหมดถามก่อน",
+  "approvalMode.noNativeReview": "ไม่มีการตรวจสอบอัตโนมัติ ค้นเว็บได้โดยไม่ต้องถาม",
   "approvalMode.triggerAria": "{mode} สำหรับ {provider}",
   "approvalMode.whileWorking": "บอทกำลังทำงาน การเปลี่ยนแปลงมีผลตั้งแต่ขั้นตอนถัดไปที่ AI อนุญาต มิฉะนั้นมีผลตั้งแต่รอบถัดไป",
   "approvalMode.threadTrustedNotice": "จัดการสิทธิ์เต็มและกำหนดเองได้ในการตั้งค่าบอทในแอปเดสก์ท็อป",

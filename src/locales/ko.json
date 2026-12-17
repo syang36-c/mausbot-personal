@@ -3007,7 +3007,7 @@
   "approvalMode.custom.desc": "config.toml에 정의된 권한을 써요",
   "approvalMode.antigravity.label": "자동(전체 접근)",
   "approvalMode.antigravity.desc": "이 봇의 도구 요청을 명령, 편집, 컴퓨터 작업까지 모두 자동으로 승인해요. 자동 검토는 없어요.",
-  "approvalMode.noNativeReview": "이 제공자에는 자동 검토가 없어서 확인 요청처럼 작동해요",
+  "approvalMode.noNativeReview": "자동 검토가 없습니다. 웹 검색은 승인 없이 허용됩니다.",
   "approvalMode.triggerAria": "{provider}: {mode}",
   "approvalMode.whileWorking": "봇이 작업 중이에요. 변경 사항은 AI가 허용하면 다음 단계부터, 아니면 다음 턴부터 적용돼요.",
   "approvalMode.threadTrustedNotice": "전체 접근과 사용자 지정 접근은 데스크톱 앱의 봇 설정에서 관리해요.",
