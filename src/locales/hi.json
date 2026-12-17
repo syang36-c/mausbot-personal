@@ -1,4 +1,5 @@
 {
+  "approval.action.alwaysAllowCommand": "इस फ़ोल्डर में यह कमांड याद रखें",
   "grokMove.connector.title": "MausBot MCP",
   "chat.draftBlock.title": "ड्राफ़्ट",
   "chat.draftBlock.edited": "बदला गया",
@@ -1320,7 +1321,7 @@
   "approval.action.cancel": "रद्द करें",
   "approval.action.stopAsking": "{name} से {key} के बारे में पूछना बंद करें",
   "approval.action.alwaysAllow": "हमेशा अनुमति दें",
-  "approval.action.alwaysAllowForBot": "इस बॉट को हमेशा अनुमति दें",
+  "approval.action.alwaysAllowForBot": "{name} के साथ हर बातचीत में {tool} की अनुमति दें",
   "approval.alwaysFile": "{tool} को हमेशा अनुमति देने पर यह बॉट दूसरी फ़ाइलों के सार्वजनिक लिंक भी पा सकेगा।",
   "approval.alwaysCode": "{tool} को हमेशा अनुमति देने पर यह बॉट दूसरे कोड भी चला सकेगा जो आपके ऐप बदल सकते हैं।",
   "approval.action.update": "अपडेट करें",

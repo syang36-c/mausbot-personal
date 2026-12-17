@@ -3,7 +3,7 @@
 // bot but not connected here, an MCP server that runs on the person's computer, and what stayed on the
 // computer the bots moved here from. So the bot says so in plain words, with the link that connects it.
 import type { ConnectorToolGrant } from "../shared/wire.ts";
-import { toolkitName } from "./activity.ts";
+import { toolkitName } from "../shared/activity.ts";
 import type { McpAuthState } from "./mcp-oauth.ts";
 import { isRemoteMcpServer, parseStoredMcpServer } from "./mcp-registry.ts";
 import { signsInOnlyElsewhere, type McpServerApp } from "./mcp-server-app.ts";

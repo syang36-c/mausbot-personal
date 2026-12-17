@@ -9,7 +9,7 @@ import { SkillRequestPreview } from "@/components/SkillRequestPreview";
 import { SkillBatchPreview } from "@/components/SkillBatchPreview";
 import { titledCard, titledCardAction, toolLabel } from "./ApprovalCard";
 import { ASK_DARK_PRIMARY, ASK_QUIET_ANSWER, ASK_QUIET_BUTTON, ASK_SECONDARY_BUTTON, AskDetail, AskHeader, AskKickerRow, askPrimary, type Asker } from "./AskCard";
-import { approvalDetailText, outboundSummary } from "@/lib/approval-summary";
+import { approvalDetailText, grantLabel, outboundSummary } from "@/lib/approval-summary";
 import { reviewedSkillSha256 } from "../../shared/skill-request";
 import { awaitsScriptApproval } from "../../shared/routine-request";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
@@ -139,9 +139,9 @@ function approvalWords(pending: Pending, botName?: string): { line: string; summ
   const turnOn = computerAskWords(card, botName ?? t("approval.someone"));
   if (turnOn) return { line: turnOn.line, summary: turnOn.why ?? turnOn.reason, ...(turnOn.why ? { note: turnOn.reason } : {}), detail: "" };
   const ask = yourComputerAsk(card, botName ?? t("approval.someone"));
-  const detail = (pending.commandAllowlist?.command ?? ask?.detail ?? (card ? approvalDetailText(card) : pending.detail)).trim();
+  const detail = (pending.commandAllowlist?.command ?? (card ? approvalDetailText(card) : pending.detail)).trim();
   if (outbound) return { line: outbound.headline, ...(outbound.summary ? { summary: outbound.summary } : {}), detail };
-  if (ask) return { line: ask.line, detail };
+  if (ask) return { line: ask.line, summary: ask.detail, detail: "" };
   if (card?.mcpRequest || card?.lendingLift) return { line: card.title, inline: detail, detail };
   if (isDurable(pending)) return { line: label(pending), detail };
   const action = COMMAND_TOOLS.has(pending.tool) ? t("approval.tool.runCommand") : toolLabel(pending.tool);
@@ -203,10 +203,10 @@ export const PendingApprovalPanel = memo(function PendingApprovalPanel({
     >
       <div className="flex min-w-0 items-center gap-2" aria-live="polite">
         <div className="min-w-0 flex-1">
-          {!placeCard && <h3 data-approval-title className="mb-1 text-[14px] font-medium leading-5 text-ink">{t("approval.required")}</h3>}
+          {!placeCard && !pending.message.card?.yourComputer && <h3 data-approval-title className="mb-1 text-[14px] font-medium leading-5 text-ink">{t("approval.required")}</h3>}
           {placeCard ? <AskKickerRow kicker={{ icon: <Monitor />, label: line }} /> : asker ? pending.message.inbox?.origin ? <CopyHeader message={pending.message} asker={asker} line={line} /> : <AskHeader asker={asker} line={line} /> : (
             <div className="flex items-center gap-1.5 text-[13px] leading-[18px] text-ink-secondary">
-              <ShieldCheck size={15} className="shrink-0" aria-hidden="true" /><span className="min-w-0 truncate">{line}</span>
+              <ShieldCheck size={15} className="shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{line}</span>
             </div>
           )}
         </div>
@@ -346,15 +346,18 @@ export function PendingApprovalActions({
   }
   const appGrant = Boolean(pending.message.card?.outboundRequest && pending.allowKey?.startsWith("app-tool:"));
   const sessionLabel = [t("approval.action.allowSession"), pending.message.card?.sessionRules].filter(Boolean).join(" · ");
-  const alwaysLabel = t(appGrant ? "approval.action.alwaysAllowForBot" : "approval.action.alwaysAllow");
+  const tool = pending.allowKey && grantLabel(pending.allowKey);
+  const alwaysLabel = bot && tool && (appGrant || pending.allowKey?.startsWith("provider-tool:"))
+    ? t("approval.action.alwaysAllowForBot", { name: bot.name, tool })
+    : t("approval.action.alwaysAllow");
   const always = durableRequest || (appGrant && !ownerOrAdmin) ? null
-    : bot && pending.allowKey
-      ? { label: alwaysLabel, name: alwaysLabel, hint: t("approval.action.stopAsking", { name: bot.name, key: pending.allowKey }), run: () => decide("allow", true) }
+    : bot && tool
+      ? { label: alwaysLabel, hint: t("approval.action.stopAsking", { name: bot.name, key: tool }), run: () => decide("allow", true) }
       : canRememberCommand && pending.commandAllowlist
-        ? { label: t("approval.action.alwaysAllow"), name: t("approval.action.alwaysAllowCommand"), hint: t("approval.action.alwaysAllowCommandHint", { cwd: pending.commandAllowlist.cwd }), run: () => decide("allow", false, true) }
+        ? { label: t("approval.action.alwaysAllowCommand"), hint: t("approval.action.alwaysAllowCommandHint", { cwd: pending.commandAllowlist.cwd }), run: () => decide("allow", false, true) }
         : !pending.allowKey && pending.allowSession
           // Nothing is saved for this one: it lasts while the AI's session does, and the button says so.
-          ? { label: sessionLabel, name: sessionLabel, hint: t("approval.action.alwaysAllowSessionHint"), run: () => decide("allow", true) }
+          ? { label: sessionLabel, hint: t("approval.action.alwaysAllowSessionHint"), run: () => decide("allow", true) }
           : null;
   const more = showMore && !durableRequest ? [
     <button key="cancel" type="button" onClick={onCancelTurn} disabled={sending} className={ASK_QUIET_ANSWER}>
@@ -368,9 +371,9 @@ export function PendingApprovalActions({
         type="button"
         onClick={always.run}
         disabled={sending}
-        aria-label={always.name}
+        aria-label={always.label}
         title={always.hint}
-        className={cn(ASK_QUIET_ANSWER, "h-auto min-h-8 whitespace-normal break-all")}
+        className={cn(ASK_QUIET_ANSWER, "max-w-full [overflow-wrap:anywhere]")}
       >
         {always.label}
       </button>

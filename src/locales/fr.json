@@ -1,4 +1,5 @@
 {
+  "approval.action.alwaysAllowCommand": "Mémoriser cette commande dans ce dossier",
   "grokMove.connector.title": "MausBot MCP",
   "chat.draftBlock.title": "Brouillon",
   "chat.draftBlock.edited": "Modifié",
@@ -1324,7 +1325,7 @@
   "approval.action.cancel": "Annuler",
   "approval.action.stopAsking": "Ne plus demander à {name} pour {key}",
   "approval.action.alwaysAllow": "Toujours autoriser",
-  "approval.action.alwaysAllowForBot": "Toujours autoriser pour ce bot",
+  "approval.action.alwaysAllowForBot": "Autoriser {tool} dans toutes les conversations avec {name}",
   "approval.alwaysFile": "Autoriser toujours {tool} permet aussi à ce bot d’obtenir des liens publics vers d’autres fichiers.",
   "approval.alwaysCode": "Autoriser toujours {tool} permet aussi à ce bot d’exécuter d’autres codes pouvant modifier vos applis.",
   "approval.action.update": "Mettre à jour",

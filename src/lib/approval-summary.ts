@@ -1,3 +1,4 @@
+import { humanize, toolkitName } from "../../shared/activity";
 import type { OutboundCall } from "../../shared/outbound";
 import { t } from "@/lib/i18n";
 import type { OptionCardData } from "@/state/store";
@@ -107,4 +108,18 @@ export function composioActionPhrase(tool: string): string | undefined {
   const match = COMPOSIO_TOOL.exec(tool);
   if (!match) return undefined;
   return match[1]!.replace(/_+/g, " ").trim().toLowerCase() || undefined;
+}
+
+export function grantLabel(entry: string): string {
+  if (entry.startsWith("provider-tool:")) {
+    const [, , server, ...parts] = entry.split(":");
+    const tool = parts.slice(0, -1).join(":");
+    if (server && tool) return `${humanize(server)} · ${humanize(tool)}`;
+  }
+  if (entry.startsWith("app-tool:")) {
+    const tool = entry.slice("app-tool:".length);
+    const action = composioActionPhrase(tool);
+    if (action) return `${toolkitName(tool.split("_")[0]!)} · ${humanize(action)}`;
+  }
+  return entry;
 }

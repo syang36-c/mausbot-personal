@@ -8,6 +8,7 @@ const fixture = vi.hoisted(() => ({ dispatch: vi.fn() }));
 vi.mock("@/state/store-select", async (original) => ({ ...await original<typeof import("@/state/store-select")>(), useStoreDispatch: () => fixture.dispatch }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => true }));
 
+import { setLocale } from "@/lib/i18n";
 import { ApprovalCard } from "./ApprovalCard";
 import { pendingApprovals, PendingApprovalActions, PendingApprovalPanel } from "./PendingApproval";
 
@@ -23,7 +24,7 @@ beforeEach(() => {
   fixture.dispatch.mockReset();
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); setLocale("en"); vi.unstubAllGlobals(); });
 
 async function waitingCard() {
   const pending = pendingApprovals([message()])[0]!;
@@ -43,9 +44,25 @@ describe("a waiting approval", () => {
     const pending = pendingApprovals([message({ tool, allowKey, outboundRequest: { tool, app: "Google Drive", calls: [{ app: "Google Drive", label: "Download file" }] } })])[0]!;
     await act(async () => root.render(createElement(PendingApprovalActions, { pending, bot, threadId: "t", onCancelTurn: () => {} })));
     const buttons = [...container.querySelectorAll("button")];
-    expect(buttons.map(b => b.textContent)).toContain("Always allow for this bot");
-    await click(buttons.find(b => b.textContent === "Always allow for this bot")!);
+    expect(buttons.map(b => b.textContent)).toContain("Allow Google Drive · Download file in all conversations with Scout");
+    await click(buttons.find(b => b.textContent === "Allow Google Drive · Download file in all conversations with Scout")!);
     expect(fixture.dispatch).toHaveBeenCalledWith(expect.objectContaining({ behavior: "allow", alwaysAllow: { botId: bot.id, key: allowKey } }));
+  });
+
+  it("shows the site and one-time computer access before both Chinese choices", async () => {
+    setLocale("zh");
+    const pending = pendingApprovals([message({ tool: "use_your_computer", allowSession: undefined, yourComputer: { app: "Chrome", site: "calendar.google.com" } })])[0]!;
+    await act(async () => root.render(createElement(PendingApprovalPanel, {
+      pending, botName: bot.name, count: 1, index: 0,
+      actions: createElement(PendingApprovalActions, { part: "primary", pending, threadId: "t", bot, onCancelTurn: () => {} }),
+    })));
+    expect(container.querySelector("[data-approval-title]")).toBeNull();
+    const visible = container.textContent!.split("拒绝")[0]!;
+    expect(visible).toContain("Chrome");
+    expect(visible).toContain("calendar.google.com");
+    expect(visible).toContain("仅限本次请求");
+    expect(visible).not.toContain("I need");
+    expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["拒绝", "仅允许本次"]);
   });
 
   it("says what it is, who asks and what would run, and sends nothing until answered", async () => {

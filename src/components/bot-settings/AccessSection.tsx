@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, FolderOpen, Plus } from "lucide-react";
 import { api, type Bot } from "@/state/store";
 import { useBotEditor } from "./BotEditorContext";
 import { VpsAliasField } from "./VpsAliasField";
+import { grantLabel } from "@/lib/approval-summary";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
@@ -840,10 +841,10 @@ export function AccessSection({
           <div className="mt-3 divide-y divide-hairline/40 overflow-hidden rounded-lg border border-hairline/40">
             {alwaysAllow.map((entry) => (
               <div key={entry} className="flex items-center justify-between gap-3 px-3 py-2">
-                <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink">{entry}</span>
+                <span className="min-w-0 flex-1 break-words text-[13px] text-ink">{grantLabel(entry)}</span>
                 <button
                   type="button"
-                  aria-label={t("botAccess.always.remove", { entry })}
+                  aria-label={t("botAccess.always.remove", { entry: grantLabel(entry) })}
                   onClick={() => patch({ alwaysAllow: alwaysAllow.filter((key) => key !== entry) })}
                   className="shrink-0 rounded-md px-2 py-1 text-[12px] text-ink-secondary hover:bg-danger/10 hover:text-danger"
                 >

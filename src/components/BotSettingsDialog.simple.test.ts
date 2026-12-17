@@ -1061,13 +1061,16 @@ describe("the Bot settings page", () => {
   });
 
   it("lists what the bot may do without asking under Before it acts, each with a button that takes it off", () => {
-    const rendered = opened(makeBot({ alwaysAllow: ["Bash(git status)", "mcp__linear__list_issues"] }), "access");
+    const grant = "provider-tool:claude:linear:list_issues:0123456789abcdef";
+    const rendered = opened(makeBot({ alwaysAllow: ["Bash(git status)", grant] }), "access");
     const html = rendered.html;
     expect(html.indexOf('data-panel-row="always-allow"')).toBeGreaterThan(html.indexOf("data-approval-choice"));
     expect(html).toContain(">Always allowed<");
     expect(html).toContain(">Bash(git status)<");
+    expect(html).toContain(">Linear · List issues<");
+    expect(html).not.toContain(grant);
     click(find(rendered, "data-panel-action", "always-allow:Bash(git status)"));
-    expect(patch).toHaveBeenLastCalledWith({ alwaysAllow: ["mcp__linear__list_issues"] });
+    expect(patch).toHaveBeenLastCalledWith({ alwaysAllow: [grant] });
   });
 
   it("chooses the reply style from two pills, the hint in each one's tooltip", () => {
