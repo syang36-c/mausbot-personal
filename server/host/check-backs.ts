@@ -66,6 +66,7 @@ export interface CheckBackDeps {
   guests?(): boolean;
   /** The refusal is the bot being paused or held: it waits for the bot, however long, without using up its tries. */
   paused?(error: unknown): boolean;
+  isPaused?(botId: string, threadId: string): boolean;
   log?(text: string): void;
 }
 
@@ -180,6 +181,10 @@ export function createCheckBacks(deps: CheckBackDeps) {
     close(record, lineOf(record, "started", { startedAt: at }));
   }
 
+  const pending = (record: CheckBackRecord) => record.startingAt === undefined && !deps.isPaused?.(record.botId, record.threadId);
+  const nextDue = (rows: CheckBackRecord[]) => rows.reduce<number | null>((soonest, record) => !pending(record) ? soonest
+    : Math.min(soonest ?? Infinity, Math.max(record.dueAt, waitUntil.get(record.id) ?? 0)), null);
+
   async function tick(): Promise<void> {
     if (running) return;
     running = true;
@@ -187,7 +192,7 @@ export function createCheckBacks(deps: CheckBackDeps) {
       live();
       const at = now();
       for (const record of records.slice()) {
-        if (record.startingAt !== undefined || at < record.dueAt || at < (waitUntil.get(record.id) ?? 0)) continue;
+        if (!pending(record) || at < record.dueAt || at < (waitUntil.get(record.id) ?? 0)) continue;
         if (deps.busy(record.botId, record.threadId)) { waitUntil.set(record.id, at + BUSY_RETRY_MS); continue; }
         await startOne(record, at);
       }
@@ -238,10 +243,8 @@ export function createCheckBacks(deps: CheckBackDeps) {
       return { ...found };
     },
     /** When a sleeping Cloud should wake: the soonest check-back's time. */
-    nextDueAt(): number | null {
-      const pending = live().filter((record) => record.startingAt === undefined);
-      return pending.length ? Math.min(...pending.map((record) => Math.max(record.dueAt, waitUntil.get(record.id) ?? 0))) : null;
-    },
+    nextDueAt: () => nextDue(live()),
+    pausesChanged: () => timer?.poke(),
     start(): void {
       if (!recovered) {
         recovered = true;
@@ -251,8 +254,7 @@ export function createCheckBacks(deps: CheckBackDeps) {
       if (timer) return;
       timer = startDueTimer({
         run: () => tick(),
-        next: () => records.reduce<number | null>((soonest, record) => record.startingAt !== undefined ? soonest
-          : Math.min(soonest ?? Infinity, Math.max(record.dueAt, waitUntil.get(record.id) ?? 0)), null),
+        next: () => nextDue(records),
         now,
         retryMs: BUSY_RETRY_MS,
         onError: (error) => log(`check-back tick failed: ${String(error)}`),
