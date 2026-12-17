@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { RoutineManager } from "./routines.ts";
 import { CalendarCallManager, type CalendarCallInput } from "./calendar-calls.ts";
 
 const dirs: string[] = [];
@@ -62,6 +63,22 @@ describe("CalendarCallManager", () => {
       durationMinutes: 5,
       attachments: [{ path: "/safe/local/Launch brief.pdf", kind: "file" }],
     });
+  });
+
+  it("includes only group meetings in desktop and cloud wake times", () => {
+    const calls = manager(tempFile(), 1_000);
+    const routines = new RoutineManager({
+      file: tempFile(), now: () => 1_000, botState: () => "ready", createTask: () => null, startTurn: async () => {},
+      nextCallAt: () => calls.nextGroupCallAt(),
+    });
+    try {
+      calls.create(input({ botIds: ["writer"], schedule: { type: "once", at: 2_000 } }));
+      expect(routines.nextDueAt()).toBeNull();
+      calls.create(input({ schedule: { type: "once", at: 3_000 } }));
+      expect(routines.nextDueAt()).toBe(3_000);
+      expect(routines.wakeHold(1_000)).toEqual({ hold: false });
+      expect(routines.wakeHold(2_000)).toEqual({ hold: true, reason: "due", at: 3_000 });
+    } finally { routines.close(); }
   });
 
   it("fires a due call once and persists the occurrence cursor", async () => {
