@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cjkSearchText, cjkTokenParts, ensureSearchIndex, ftsPhrase, SEARCH_MARK, withoutSearchMarks } from "./cjk-search.ts";
 import { DATA_DIR } from "./config.ts";
@@ -67,6 +67,39 @@ describe("the search index", () => {
   const match = (db: DatabaseSync, query: string) =>
     (db.prepare("SELECT m.id FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid WHERE messages_fts MATCH ?").all(query) as Array<{ id: string }>)
       .map((row) => row.id);
+
+  it("rolls back an interrupted rebuild and retries it on open", () => {
+    const db = legacy();
+    const exec = db.exec.bind(db);
+    const fail = vi.spyOn(db, "exec").mockImplementation((sql) => {
+      if (sql.includes("'rebuild'")) throw new Error("disk full");
+      exec(sql);
+    });
+    expect(() => ensureSearchIndex(db, SPEC)).toThrow("disk full");
+    fail.mockRestore();
+    expect(match(db, '"milk"')).toEqual(["en"]);
+    ensureSearchIndex(db, SPEC);
+    expect(match(db, ftsPhrase("图书馆"))).toEqual(["zh"]);
+    db.close();
+  });
+
+  it("repairs an empty index left by the previous rebuild on first open only", () => {
+    const db = legacy();
+    db.exec(`
+      ALTER TABLE messages ADD COLUMN search_text TEXT;
+      DROP TRIGGER messages_fts_ai;
+      DROP TABLE messages_fts;
+      CREATE VIEW messages_search AS SELECT rowid AS rid, coalesce(search_text, text) AS text FROM messages;
+      CREATE VIRTUAL TABLE messages_fts USING fts5(text, content='messages_search', content_rowid='rid', tokenize='unicode61');
+    `);
+    ensureSearchIndex(db, SPEC);
+    expect(match(db, '"milk"')).toEqual(["en"]);
+    const changes = db.prepare("SELECT total_changes()").get();
+    ensureSearchIndex(db, SPEC);
+    expect(db.prepare("SELECT total_changes()").get()).toEqual(changes);
+    db.exec("DELETE FROM messages");
+    db.close();
+  });
 
   it("migrates a plain-text index so a word inside a Chinese sentence is found, and English still is", () => {
     const db = legacy();
