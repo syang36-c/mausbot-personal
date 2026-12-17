@@ -512,7 +512,8 @@ describe("createHerdrClient", () => {
     try {
       await host.start();
       expect(await host.resolveAgent(binding)).toMatchObject({ program: "codex" });
-      expect.soft(await host.resolveAgent({ ...binding, sessionId: "previous" })).toBeNull();
+      expect.soft(await host.resolveAgent({ ...binding, sessionId: "previous" })).toMatchObject({ id: binding.agentId });
+      expect.soft(await host.resolveAgent({ ...binding, program: "shell" })).toMatchObject({ program: "codex" });
       fake.pushNotification({ method: "event", params: { seq: 11, type: "lost", terminal: "wsl/t2" } });
       expect.soft(herdr.getAgent(binding.agentId)).toMatchObject({ attention: "error", canSend: false, canKeys: false });
       await expect.soft(herdr.send(binding.agentId, "secret")).rejects.toThrow();

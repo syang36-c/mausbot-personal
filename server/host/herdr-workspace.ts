@@ -196,6 +196,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
 
   const hostKind = () => (deps.herdrClient.endpoint() ?? discoverHerdrEndpoint())?.hostKind ?? "win32-bridge";
   const targetMachine = (name = "wsl") => name.trim() === "wsl" ? deps.herdrClient.wslMachineName : name.trim();
+  const fsMachine = (name?: string) => name?.trim() === deps.herdrClient.wslMachineName ? "wsl" : name;
   const machineToOn = (machine: string | undefined): string | null => {
     const m = targetMachine(machine);
     return hostKind() === "win32-bridge" ? (m === "win32" || m === "local" ? null : m) : (m === "wsl" || m === "local" ? null : m);
@@ -560,7 +561,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     async resolveFile(request): Promise<HerdrResolveFileResponse> {
-      return resolveWorkspaceFileReference(request, { resolveMachineCwd });
+      return resolveWorkspaceFileReference({ ...request, machine: fsMachine(request.machine) }, { resolveMachineCwd });
     },
 
     async readFileContent(options): Promise<HerdrFileContentResponse> {
@@ -568,7 +569,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const target = await resolveNormalizedTarget({
         path: options.path,
         cwd: options.cwd,
-        machine: options.machine,
+        machine: fsMachine(options.machine),
         resolveMachineCwd,
       });
       const shownPath = target.outsideCwd ? target.absolutePath : (target.relPath || target.absolutePath);
@@ -613,7 +614,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const target = await resolveNormalizedTarget({
         path: options.path,
         cwd: options.cwd,
-        machine: options.machine,
+        machine: fsMachine(options.machine),
         resolveMachineCwd,
       });
       if (!target.absolutePath) throw new Error("File path is required.");
@@ -645,7 +646,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     async writeFileContent(options): Promise<{ ok: true; size: number }> {
-      const target = await resolveNormalizedTarget({ path: options.path, cwd: options.cwd, machine: options.machine, resolveMachineCwd });
+      const target = await resolveNormalizedTarget({ path: options.path, cwd: options.cwd, machine: fsMachine(options.machine), resolveMachineCwd });
       // shortcut: only files this computer reaches (local, WSL) are saved; a remote machine needs a herdr file.write RPC.
       if (!target.hostFsPath) throw Object.assign(new Error("Only files on this computer can be saved here."), { status: 400 });
       return writeDirectHostFileContent(target.hostFsPath, options.content, options.base);
@@ -656,7 +657,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const target = await resolveNormalizedTarget({
         path: hasExplicitSubpath ? options.path : options.cwd,
         cwd: hasExplicitSubpath ? options.cwd : undefined,
-        machine: options.machine,
+        machine: fsMachine(options.machine),
         resolveMachineCwd,
       });
       const winPath = target.hostFsPath ?? target.absolutePath;
@@ -664,7 +665,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     async inspectProjectContext(options): Promise<HerdrProjectContextResponse> {
-      const machine = (options.machine || "wsl").trim();
+      const machine = fsMachine(options.machine)?.trim() || "wsl";
       const resolvedCwd = await resolveMachineCwd(machine, options.cwd);
       const winPath = mapWorkspacePathToHostFs(machine, resolvedCwd) ?? resolvedCwd;
       const name = resolvedCwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Project";

@@ -108,6 +108,23 @@ describe("createHerdrWorkspaceHost", () => {
     }
   });
 
+  it("reads and saves files on this computer's WSL when herdr gives it its own name", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "herdr-wsl-named-"));
+    const host = createHerdrWorkspaceHost({
+      herdrClient: { wslMachineName: "ubuntu", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), closeAgent: vi.fn() },
+      rpcCall: async (method: string) => { throw new Error(`unexpected ${method}`); },
+    });
+    try {
+      await writeFile(join(cwd, "AGENTS.md"), "rules");
+      const file = { machine: "ubuntu", cwd, path: "AGENTS.md" };
+      expect.soft(await host.writeFileContent({ ...file, base: "rules", content: "new rules" })).toMatchObject({ ok: true });
+      expect.soft((await host.readFileContent(file)).content).toBe("new rules");
+      expect(await host.inspectProjectContext({ machine: "ubuntu", cwd })).toMatchObject({ contextFiles: ["AGENTS.md"] });
+    } finally {
+      await rm(cwd, { recursive: true });
+    }
+  });
+
   it("keeps a machine's last spaces through a failed read, and drops them once the machine is gone", async () => {
     const wslDoc = { version: 7, value: { spaces: [{ id: "sp1", name: "wiki", folder: "", tabs: [] }] } };
     let failDoc = false, failMachines = false, wslState = "connected";

@@ -47,6 +47,10 @@ describe("a folder made after it was first opened", () => {
   });
 });
 
+it("stops spinning the refresh icon once the Files tree has loaded", () => {
+  expect(refreshButton().querySelector("svg")!.classList.contains("animate-spin")).toBe(false);
+});
+
 it("distinguishes zero matches from no changes and keeps the filter after refresh", async () => {
   let count = 6;
   const fetchChangesImpl = async () => ({
