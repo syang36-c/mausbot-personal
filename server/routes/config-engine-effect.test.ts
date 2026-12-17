@@ -1,6 +1,6 @@
 import { avatarImageStatus } from "../avatar-image.ts";
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createSettingsRegistry, type RegistryDeps } from "../app-settings/registry.ts";
 import { CONFIG_PATCH_FIELDS, ownerLendingEnabled, parseConfigPatch, DATA_DIR, instanceConfigs, loadConfig, saveConfig } from "../config.ts";
@@ -56,7 +56,11 @@ describe("which config patches can change an engine's status", () => {
 });
 
 describe("saving config and the engines' status", () => {
-  beforeEach(() => { rmSync(DATA_DIR, { recursive: true, force: true }); });
+  beforeEach(() => {
+    rmSync(DATA_DIR, { recursive: true, force: true });
+    for (const key of ["OMB_OPENAI_IMAGE_KEY", "OMB_OPENAI_API_KEY", "OPENAI_COMPAT_URL", "OPENAI_COMPAT_API_KEY"]) vi.stubEnv(key, undefined);
+    return () => { vi.unstubAllEnvs(); };
+  });
 
   const auth = { kind: "owner", via: "loopback", scopes: ["admin", "client"] } as unknown as RequestAuth;
 
@@ -238,6 +242,20 @@ describe("saving config and the engines' status", () => {
     expect(fixture.sent).toHaveLength(2);
     expect(JSON.stringify(fixture.sent)).not.toContain(slot.model);
     expect(JSON.stringify(fixture.cfg.imageGen)).not.toContain(slot.model);
+  });
+
+  it.each([["primary", "old"], ["fallback", undefined]] as const)("undoes the custom model remembered from the %s slot", async (slot, customModel) => {
+    const fixture = routes();
+    const original = { primary: { provider: "custom" }, ...(customModel ? { customModel } : {}) };
+    expect(await fixture.save({ imageGen: original })).toEqual([200]);
+    const entry = setting("ai.images", fixture);
+    const change = { [slot]: { provider: "custom", model: "new" } };
+    const before = entry.current(change);
+    await entry.write(change);
+    expect(fixture.cfg.imageGen?.customModel).toBe("new");
+    await entry.write(before);
+    expect(loadConfig().imageGen).toEqual(original);
+    expect(fixture.cfg.imageGen).toEqual(original);
   });
 
   it("undoes only the image limit after removing a desktop key", async () => {

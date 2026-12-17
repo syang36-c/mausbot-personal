@@ -87,7 +87,7 @@ export function configEntries(deps: Pick<RegistryDeps, "lendingScope" | "cfg" | 
       synonyms: ["images", "image generation", "picture", "generate"],
       value: nonEmpty(withoutKeys(z.object({ primary: imageSlot.optional(), fallback: imageSlot.nullable().optional(), maxPerTurn: z.number().int().min(1).max(10).optional(), complexity: z.enum(IMAGE_COMPLEXITIES).optional(), customUrl: z.string().trim().max(2048).optional() }).strict())),
       allowed: `{"primary"?:{"provider","model"?},"fallback"?:{...}|null,"maxPerTurn"?:1-10,"complexity"?:"low"|"medium"|"high" (GPT-Image-2.6 models only),"customUrl"?} with provider one of ${IMAGE_PROVIDERS.join(", ")}`,
-      current: (change) => previousFields({ ...cfg().imageGen }, change), patch: (imageGen) => ({ imageGen }),
+      current: (change) => previousFields({ ...cfg().imageGen }, change && F.imageGen.unwrap().parse(change)), patch: (imageGen) => ({ imageGen }),
       says: (imageGen) => `Image generation: ${fields(imageGen)}. Image prompts go to the chosen provider, off this computer`,
     }),
     section({
