@@ -144,9 +144,6 @@ export interface DeciderKeyFallback {
 
 const KEY_FIELDS = ["key", "workersAiToken", "openrouterKey", "customKey"] as const;
 
-/** Jobs merge per job, because saveConfig replaces a section's nested objects whole. Saving any key switches the helper
- * models and their jobs on; clearing the last key with nothing to fall back on switches them off. A save that ends switched on
- * also lifts a `provider: "off"`, which Settings has no control for. */
 export function deciderSavePatch(
   patch: NonNullable<ConfigPatch["decider"]>,
   current: DeciderConfig | undefined,
@@ -167,14 +164,14 @@ export function deciderSavePatch(
   if (next.workersAiToken && !after("workersAiAccountId")) return { ok: false, ...userError("serverError.decider.accountRequired") };
   if (next.customKey && !customEndpoint(after("customBaseUrl"), CUSTOM_DEFAULT_API)) return { ok: false, ...userError("serverError.decider.baseUrlRequired") };
   if (saving) {
-    next.enabled = patch.enabled ?? true;
-    next.jobs = { ...current?.jobs, roomRouting: true, ...patch.jobs };
+    next.enabled = patch.enabled ?? current?.enabled ?? true;
+    next.jobs = { roomRouting: true, ...current?.jobs, ...patch.jobs };
   } else if (clearing) {
     if (!ownAfter && !fallbackHere) next.enabled = false;
   } else if (patch.jobs) {
     next.jobs = { ...current?.jobs, ...patch.jobs };
   }
-  if (next.enabled === true && current?.provider === "off" && patch.provider === undefined) next.provider = undefined;
+  if (patch.enabled === true && current?.provider === "off" && patch.provider === undefined) next.provider = undefined;
   if (next.enabled === true && !saving && !ownAfter && !fallbackHere) {
     return { ok: false, ...userError("serverError.decider.keyRequired") };
   }

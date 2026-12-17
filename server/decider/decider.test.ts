@@ -270,10 +270,10 @@ describe("the key check", () => {
 });
 
 describe("settings rules", () => {
-  it("saving a key switches the decider and its room job on", () => {
+  it("saving a key respects previous decision and routing choices", () => {
     expect(deciderSavePatch({ key: " tsk_new " }, undefined)).toEqual({ ok: true, patch: { key: "tsk_new", enabled: true, jobs: { roomRouting: true } } });
     expect(deciderSavePatch({ key: "tsk_new" }, { enabled: false, jobs: { roomRouting: false } }))
-      .toMatchObject({ ok: true, patch: { enabled: true, jobs: { roomRouting: true } } });
+      .toMatchObject({ ok: true, patch: { enabled: false, jobs: { roomRouting: false } } });
   });
 
   it("clearing the key switches it off; switching on with no key is refused", () => {
@@ -490,7 +490,7 @@ describe("Cloud Pro's included decisions", () => {
     expect(deciderSavePatch({ key: "" }, { enabled: true, key: KEY }, { included: true })).toEqual({ ok: true, patch: { key: "" } });
     expect(deciderSavePatch({ enabled: true }, {}, { included: true })).toEqual({ ok: true, patch: { enabled: true } });
     expect(deciderSavePatch({ enabled: false }, {}, { included: true })).toEqual({ ok: true, patch: { enabled: false } });
-    expect(deciderSavePatch({ key: "tsk_new" }, { enabled: false }, { included: true })).toEqual({ ok: true, patch: { key: "tsk_new", enabled: true, jobs: { roomRouting: true } } });
+    expect(deciderSavePatch({ key: "tsk_new" }, { enabled: false }, { included: true })).toEqual({ ok: true, patch: { key: "tsk_new", enabled: false, jobs: { roomRouting: true } } });
     expect(deciderSavePatch({ key: "" }, { enabled: true, key: KEY }, { included: false })).toEqual({ ok: true, patch: { key: "", enabled: false } });
     expect(deciderSavePatch({ enabled: true }, {}, { included: false })).toMatchObject({ ok: false });
   });
@@ -681,7 +681,7 @@ describe("OpenRouter as the provider", () => {
         .toEqual({ ok: true, patch: { openrouterKey: "" } });
       expect(deciderSavePatch({ provider: "openrouter" }, { provider: "jev", enabled: false }, fallback)).toEqual({ ok: true, patch: { provider: "openrouter" } });
       expect(deciderSavePatch({ openrouterKey: "sk-or-new" }, { provider: "openrouter", enabled: false }, fallback))
-        .toMatchObject({ ok: true, patch: { enabled: true, jobs: { roomRouting: true } } });
+        .toMatchObject({ ok: true, patch: { enabled: false, jobs: { roomRouting: true } } });
       expect(deciderSavePatch({ enabled: true }, { provider: "openrouter" }, {})).toMatchObject({ ok: false });
       expect(deciderSavePatch({ openrouterKey: "" }, { provider: "openrouter", enabled: true, openrouterKey: OR_KEY }, {}))
         .toEqual({ ok: true, patch: { openrouterKey: "", enabled: false } });
@@ -714,11 +714,11 @@ describe("OpenRouter as the provider", () => {
 });
 
 describe("settings rules with two providers", () => {
-  it("saving the OpenRouter key switches the decider and its room job on", () => {
+  it("saving the OpenRouter key respects previous decision and routing choices", () => {
     expect(deciderSavePatch({ provider: "openrouter", openrouterKey: " sk-or-new " }, undefined))
       .toEqual({ ok: true, patch: { provider: "openrouter", openrouterKey: "sk-or-new", enabled: true, jobs: { roomRouting: true } } });
     expect(deciderSavePatch({ openrouterKey: "sk-or-new" }, { provider: "openrouter", enabled: false, jobs: { roomRouting: false } }))
-      .toMatchObject({ ok: true, patch: { enabled: true, jobs: { roomRouting: true } } });
+      .toMatchObject({ ok: true, patch: { enabled: false, jobs: { roomRouting: false } } });
   });
 
   it("clearing the last own key keeps it on only where something else answers: Cloud's relay or the engine's OpenRouter key", () => {
@@ -728,9 +728,9 @@ describe("settings rules with two providers", () => {
       .toEqual({ ok: true, patch: { openrouterKey: "", enabled: false } });
   });
 
-  it("any key saved switches it on; clearing one while another is on file leaves the switch alone", () => {
-    expect(deciderSavePatch({ key: " tsk_new " }, { provider: "openrouter", enabled: false })).toEqual({ ok: true, patch: { key: "tsk_new", enabled: true, jobs: { roomRouting: true } } });
-    expect(deciderSavePatch({ openrouterKey: "sk-or" }, { enabled: false, key: KEY })).toEqual({ ok: true, patch: { openrouterKey: "sk-or", enabled: true, jobs: { roomRouting: true } } });
+  it("saving or clearing another key preserves the switch", () => {
+    expect(deciderSavePatch({ key: " tsk_new " }, { provider: "openrouter", enabled: false })).toEqual({ ok: true, patch: { key: "tsk_new", enabled: false, jobs: { roomRouting: true } } });
+    expect(deciderSavePatch({ openrouterKey: "sk-or" }, { enabled: false, key: KEY })).toEqual({ ok: true, patch: { openrouterKey: "sk-or", enabled: false, jobs: { roomRouting: true } } });
     expect(deciderSavePatch({ openrouterKey: "" }, { enabled: true, key: KEY })).toEqual({ ok: true, patch: { openrouterKey: "" } });
   });
 

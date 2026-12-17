@@ -89,17 +89,17 @@ describe("decider config", () => {
     expect(process.env.OMB_JEV_API_KEY).toBeUndefined();
   });
 
-  it("saving a key persists the switch and the room job on, merged into the section", () => {
+  it("saving a key keeps a disabled room job on disk", () => {
     saveConfig({ decider: { jobs: { roomRouting: false } } });
     const planned = deciderSavePatch({ key: KEY }, loadConfig().decider);
     if (!planned.ok) throw new Error(planned.error);
     saveConfig({ decider: planned.patch });
     const disk = JSON.parse(readFileSync(join(DATA_DIR, "config.json"), "utf8"));
-    expect(disk.decider).toEqual({ key: KEY, enabled: true, jobs: { roomRouting: true } });
-    expect(describeDecider(loadConfig())).toEqual({ provider: "jev", configured: true, enabled: true, jobs: { roomRouting: true }, timeouts: { roomRoutingMs: 1_500, turnEffortMs: 1_500 } });
+    expect(disk.decider).toEqual({ key: KEY, enabled: true, jobs: { roomRouting: false } });
+    expect(describeDecider(loadConfig())).toEqual({ provider: "jev", configured: true, enabled: true, jobs: { roomRouting: false }, timeouts: { roomRoutingMs: 1_500, turnEffortMs: 1_500 } });
   });
 
-  it("switching on, or saving a key, lifts a provider set to off, so a saved Workers AI token decides again", () => {
+  it("only switching on explicitly lifts a provider set to off", () => {
     const off = { enabled: true, provider: "off" as const, workersAiToken: "cf-token-config-0123456789", workersAiAccountId: "0123456789abcdef0123456789abcdef" };
     for (const save of [{ enabled: true }, { workersAiToken: "cf-token-config-new-0123456789" }]) {
       writeFileSync(join(DATA_DIR, "config.json"), JSON.stringify({ decider: off }));
@@ -108,8 +108,8 @@ describe("decider config", () => {
       if (!planned.ok) throw new Error(planned.error);
       saveConfig({ decider: planned.patch });
       const disk = JSON.parse(readFileSync(join(DATA_DIR, "config.json"), "utf8"));
-      expect(disk.decider.provider).toBeUndefined();
-      expect(describeDecider(loadConfig())).toMatchObject({ provider: "workersai", configured: true, enabled: true });
+      expect(disk.decider.provider).toBe(save.enabled ? undefined : "off");
+      expect(describeDecider(loadConfig())).toMatchObject({ provider: "workersai", configured: true, enabled: !!save.enabled });
     }
   });
 
