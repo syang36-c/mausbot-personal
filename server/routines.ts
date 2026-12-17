@@ -129,6 +129,7 @@ export interface RoutineRun extends RoutineLineCodes, RoutineOwnerMark, WakeRetr
   /** A queued run starts no earlier than this. */
   retryAt?: number;
   retried?: RoutineRetryCause;
+  noRetry?: true;
   /** When its current wait began; read only while the run is waiting. */
   waitingSince?: number;
   asked?: RoutineRunAsk;
@@ -932,6 +933,7 @@ export class RoutineManager {
 
   stop() {
     this.timer?.stop(); this.timer = null;
+    this.gate.sweep(() => false);
     try { this.progress.flush(); } catch (error) { console.error("routines: could not save run progress", error); }
   }
 
@@ -1456,6 +1458,7 @@ export class RoutineManager {
   }
 
   private emitRun(run: RoutineRun) {
+    if (run.status === "cancelled") this.gate.sweep((id) => id !== run.id);
     this.timer?.poke(); this.options.emit?.({ kind: "routine.run", run: cloneRun(run) });
     this.notifyRunChanged(run);
     if (run.checkKey && !["queued", "running", "waiting"].includes(run.status)) this.options.checks?.settled(cloneRun(run));

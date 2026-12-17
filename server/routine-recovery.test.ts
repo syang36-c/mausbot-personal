@@ -163,6 +163,19 @@ describe("classifyRoutineFailure", () => {
 });
 
 describe("an unattended run that fails for a passing reason", () => {
+  it.each(["pause", "delete"])("blocks failure and restart retries after %s", async (operation) => {
+    for (const restart of [false, true]) {
+      const h = harness();
+      const run = await h.start(h.routine().id);
+      if (operation === "pause") h.manager.update(run.routineId, { enabled: false });
+      else h.manager.remove(run.routineId);
+      expect(h.run(run.id).status).toBe("running");
+      if (restart) h.restart();
+      else h.fail("thread-1", ROUTING);
+      expect(h.run(run.id).status).toBe("failed");
+    }
+  });
+
   it("starts again once in its own thread, tells the engine to check what it already did, and completes", async () => {
     const h = harness();
     const run = await h.start(h.routine().id);

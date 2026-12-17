@@ -165,7 +165,7 @@ function attend(run: RoutineRun, line: RoutineLine): void {
 /** Queues the run's one second start; false when it already had it or is not a bot's run. */
 export function requeueOnce(run: RoutineRun, cause: RoutineRetryCause, failure: string, now: number,
   at = now + (cause === "rate_limited" ? RATE_LIMIT_RETRY_MS : ROUTINE_RETRY_MS)): boolean {
-  if (run.target !== "bot" || run.retried !== undefined) return false;
+  if (run.target !== "bot" || run.noRetry || run.retried !== undefined) return false;
   run.status = "queued";
   run.retried = cause;
   run.retryAt = at;
@@ -227,6 +227,7 @@ export function recoverRun(run: RoutineRun, failure: string, facts: RoutineFailu
     return { queued: false, error: line.text, ...(alert === undefined ? {} : { alert }) };
   };
   if (verdict.kind === "busy") {
+    if (run.noRetry) return failed(again);
     // A server with no room to start the run's engine is waited for once, 30 s, behind the server's own wait for room; a
     // second refusal fails the run with it. Each recheck is a real spawn, unlike a busy bot's, so a server that stays full
     // is not asked for a process every 30 s for an hour, and the routine's failure spacing counts the run at once.

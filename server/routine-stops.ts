@@ -6,7 +6,9 @@ export function cancelUnfinishedRuns(runs: readonly RoutineRun[], routineId: str
   const cancelled: RoutineRun[] = [];
   const waited: RoutineRun[] = [];
   for (const run of runs) {
-    if (run.routineId !== routineId || (run.status !== "queued" && run.status !== "waiting" && !(run.target === "room-message" && run.status === "running"))) continue;
+    if (run.routineId !== routineId) continue;
+    if (run.status === "running" && run.target === "bot") run.noRetry = true;
+    if (run.status !== "queued" && run.status !== "waiting" && !(run.target === "room-message" && run.status === "running")) continue;
     if (run.status === "waiting" || run.status === "running") {
       run.error = run.status === "running" ? `The routine was ${change} while the room was replying` : `The routine was ${change} while this run waited for you`;
       if (run.target === "room-goal") run.goalStatus = "stopped";
