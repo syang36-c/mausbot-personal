@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { removeTempDir } from "../../testing/cleanup.ts";
 import {
   cleanHarnessStepText,
@@ -14,6 +14,12 @@ import {
   toAgyAgentRecord,
 } from "./agy-desktop.ts";
 import { createClaudeCodexSessionsAdapter } from "./claude-codex-sessions.ts";
+
+const statSyncCalls = vi.hoisted(() => ({ paths: [] as string[] }));
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, statSync: ((path: string, ...rest: unknown[]) => { statSyncCalls.paths.push(String(path)); return (fs.statSync as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof fs.statSync };
+});
 
 const tempDirs: string[] = [];
 const servers: Server[] = [];
@@ -636,6 +642,27 @@ describe("createAgyDesktopAdapter", () => {
 
       await adapter.interrupt("agy-desktop:conv-pipette");
       expect(cancelledIds).toEqual(expect.arrayContaining(["conv-pipette", "child-browser-1"]));
+    } finally {
+      await adapter.close();
+    }
+  });
+
+  it("looks at each idle conversation's subagent and swarm folders once per list", async () => {
+    const agyDir = makeTempDir("omb-agy-stats-");
+    mkdirSync(join(agyDir, "daemon"), { recursive: true });
+    const ids = ["idle-1", "idle-2", "idle-3"];
+    const livePort = await listenJson((url, _headers, body) => {
+      if (url !== "/product.v1.ConversationService/ListConversations") return { status: 404, json: {} };
+      if (body.pageSize === 1) return { json: { conversations: [] } };
+      return { json: { conversations: ids.map((id) => ({ id, annotations: { title: id }, state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-29T00:00:00Z" } })) } };
+    });
+    writeFileSync(join(agyDir, "daemon", `hub_${livePort}.json`), JSON.stringify({ pid: 1, httpPort: livePort, csrfToken: "tok" }), "utf8");
+    const adapter = createAgyDesktopAdapter({ platform: "linux", agyDataDir: agyDir, wslCliDataDir: "" });
+    try {
+      statSyncCalls.paths.length = 0;
+      expect((await adapter.listAgents()).agents).toHaveLength(3);
+      const brainStats = statSyncCalls.paths.filter((path) => path.includes(join(agyDir, "brain")));
+      expect(brainStats).toHaveLength(ids.length * 2);
     } finally {
       await adapter.close();
     }

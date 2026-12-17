@@ -78,7 +78,7 @@ export function createExternalAgentWatchManager(deps: ExternalAgentWatchManagerD
   const syncTimers = () => {
     if (closed || entries.size === 0) {
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-      if (unsubHost && closed) { unsubHost(); unsubHost = null; }
+      if (unsubHost) { unsubHost(); unsubHost = null; }
       return;
     }
     if (!unsubHost) {
