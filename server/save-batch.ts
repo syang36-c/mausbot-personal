@@ -5,7 +5,7 @@ import { RESTART_EXIT_CODE } from "./restart.ts";
 // the server yields to the event loop, with one write instead of one per change.
 
 let depth = 0;
-const pending = new Map<object, () => void>();
+const pending = new Map<object | string, () => void>();
 
 export function batchSaves<T>(run: () => T): T {
   beginSaves();
@@ -33,7 +33,7 @@ export function endSaves(): void {
 }
 
 /** Writes now, or once at the end of the running batch; `owner` keeps one pending write per file. */
-export function saveSoon(owner: object, write: () => void): void {
+export function saveSoon(owner: object | string, write: () => void): void {
   if (depth === 0) write();
   else pending.set(owner, write);
 }
@@ -45,7 +45,7 @@ function writePending(): void {
     try {
       write();
     } catch (error) {
-      // The changes stay in memory and the next save of the file writes them; a failed save never ends the pass early.
+      if (typeof owner === "string") saveLater(owner, write);
       console.error("a batched save failed; the next save of the file retries it", error);
     }
   }

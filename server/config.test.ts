@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { botThreadLimitText, defaultBotThreads, maxConcurrentBotThreads, maxConcurrentChildThreads } from "./bot-thread-limits.ts";
+import { listConfigBackups } from "./config-backup.ts";
 import type { JsonValue } from "./schema.ts";
 import { imageSlots } from "./image-generation.ts";
 
@@ -31,6 +32,7 @@ import { cacheUntilConfigChanges,
   threadEventLogMaxBytes,
   threadEventLogRetentionDays,
   showToolCallsEnabled,
+  onConfigSaved,
   saveConfig,
   skillAuthoringEnabled,
   sharedComputersEnabled,
@@ -2635,6 +2637,20 @@ describe("a value derived from config.json", () => {
   };
   beforeEach(() => { mkdirSync(DATA_DIR, { recursive: true }); rmSync(path, { force: true }); });
   afterEach(() => { rmSync(path, { force: true }); });
+
+  it("keeps the last distinct settings when the same save is retried", () => {
+    saveConfig({ language: "en" });
+    saveConfig({ language: "zh" });
+    const saved = statSync(path).ino;
+    const backups = listConfigBackups(DATA_DIR);
+    const listener = vi.fn();
+    const stop = onConfigSaved(listener);
+    try { saveConfig({ language: "zh" }); } finally { stop(); }
+    expect(listener).toHaveBeenCalledOnce();
+    expect(listConfigBackups(DATA_DIR)).toEqual(backups);
+    expect(JSON.parse(readFileSync(backups.at(-1)!.path, "utf8")).language).toBe("en");
+    expect(statSync(path).ino).toBe(saved);
+  });
 
   it("reads config.json once while the file is unchanged", () => {
     writeSettled({ members: ["one@example.test"] });

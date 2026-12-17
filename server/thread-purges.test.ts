@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DATA_DIR } from "./config.ts";
 import { appendMessage, closeMessageDb, deleteThreads, importThread, prepared, readThread } from "./message-db.ts";
-import type { Message } from "./store.ts";
+import { Store, type Message } from "./store.ts";
 import { ensureThreadPurges, THREAD_PURGES_TABLE } from "./thread-purges.ts";
 
 const row = (id: string, text: string): Message => ({ id, at: 1, role: "user", kind: "text", text });
@@ -40,7 +40,40 @@ describe("the thread_purges table in the real messages.db", () => {
     expect(queued()).toEqual([]);
   });
 
-  it("nothing queues a purge: a delete removes the transcript at once, and an import writes no row", () => {
+  const open = () => new Store(() => ({ instanceId: "test", model: "test" }));
+
+  it.each(["bot", "room", "thread"])("finishes a %s deletion after a failed SQLite commit", (kind) => {
+    const store = open();
+    const bot = store.createBot({}, { seedMessages: false });
+    const room = store.createGroup("Room", [bot.id]);
+    const threadId = kind === "room" ? room.threadId : bot.threadId;
+    store.appendMessage(threadId, { role: "user", kind: "text", text: "private" });
+    prepared("CREATE TABLE fail_commit (id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)").run();
+    prepared("CREATE TABLE parent (id INTEGER PRIMARY KEY)").run();
+    prepared("CREATE TRIGGER fail_delete AFTER DELETE ON messages BEGIN INSERT INTO fail_commit VALUES (1); END").run();
+    expect(() => kind === "bot" ? store.deleteBot(bot.id) : kind === "room" ? store.deleteGroup(room.id)
+      : store.deleteTask(bot.id, threadId)).toThrow(/FOREIGN KEY/);
+    expect(readThread(threadId, "").messages).not.toHaveLength(0);
+    prepared("DROP TRIGGER fail_delete").run();
+    closeMessageDb();
+    const again = open();
+    expect(again.taskByThread(bot.id, threadId)).toBeUndefined();
+    if (kind === "room") expect(again.group(room.id)).toBeFalsy();
+    expect(readThread(threadId, "").messages).toEqual([]);
+    expect(queued()).toEqual([]);
+  });
+
+  it("cancels a pending purge if the roster still owns the thread", () => {
+    const store = open();
+    const { threadId } = store.createBot({}, { seedMessages: false });
+    store.appendMessage(threadId, { role: "user", kind: "text", text: "kept" });
+    prepared("INSERT INTO thread_purges(thread_id, requested_at) VALUES (?, 1)").run(threadId);
+    closeMessageDb();
+    expect(open().messagesFor(threadId)[0].text).toBe("kept");
+    expect(queued()).toEqual([]);
+  });
+
+  it("a delete removes the transcript and queue entry at once, and an import writes no row", () => {
     appendMessage("doomed", row("m1", "hello"));
     appendMessage("kept", row("m2", "still here"));
     deleteThreads(["doomed"]);

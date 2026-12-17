@@ -8,14 +8,14 @@ import { parseJson } from "./schema.ts";
 export const CONFIG_USAGE = `openmausbot config backups [--data-dir DIR] [--json]
 openmausbot config restore NAME [--data-dir DIR] [--dry-run] [--json]
 
-Shows and puts back the dated copies of the settings file. Every save keeps a
+Shows and puts back the dated copies of the settings file. Each change keeps a
 copy of the file as it was, named config.json.bak.YYYYMMDD-HHMMSS, beside it,
 and the last ten are kept. A save never replaces a file it could not read: it
 fails and says so, so a settings file that cannot be read is never overwritten.
 
 backups   list the dated copies, oldest first
-restore   put a copy back, by name or "latest"; the file it replaces is kept,
-          so the restore can be undone. Stop the server first if it is
+restore   restore portable settings by name or "latest". Keep this machine’s
+          connections and a copy of the replaced file. Stop the server if it is
           running, so nothing it holds in memory is written over the copy.
 
 --data-dir DIR  the OpenMausBot data folder (default ~/.openmausbot)
@@ -101,7 +101,7 @@ export function runConfigCli(
   const name = args.name === "latest" ? copies[copies.length - 1]?.name : args.name;
   if (!name) {
     if (args.json) io.log(JSON.stringify({ ok: false, error: `there is no dated copy to put back in ${args.dataDir}` }));
-    else io.error(`config: there is no dated copy to put back in ${args.dataDir}; a copy is taken at every save`);
+    else io.error(`config: there is no dated copy to put back in ${args.dataDir}; a copy is taken at every change`);
     return 1;
   }
   const restored = restoreConfigBackup(args.dataDir, name, { dryRun: args.dryRun, check: settingsProblem });

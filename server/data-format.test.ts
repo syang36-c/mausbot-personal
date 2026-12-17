@@ -290,10 +290,10 @@ describe("a server starting on a data folder", () => {
     expect(readFileSync(join(data, DATA_FORMAT_FILE), "utf8")).toBe(marker);
   }, 60_000);
 
-  it("marks a new data folder with the format it writes", async () => {
+  it("keeps a new data folder at format 2 while its threads are inline", async () => {
     const dir = dataDir();
     const marker = join(dir, "data", DATA_FORMAT_FILE);
     await start(dir, () => existsSync(marker));
-    expect(JSON.parse(readFileSync(marker, "utf8"))).toMatchObject({ format: DATA_FORMAT.writes, writtenBy: VERSION });
+    expect(JSON.parse(readFileSync(marker, "utf8"))).toMatchObject({ format: 2, writtenBy: VERSION });
   }, 60_000);
 });

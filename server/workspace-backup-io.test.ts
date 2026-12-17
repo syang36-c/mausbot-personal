@@ -1,14 +1,19 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { createWorkspaceBackupSnapshot, stageWorkspaceBackup, stagedWorkspaceData } from "./workspace-backup.ts";
 
-const io = vi.hoisted(() => ({ shortReads: false, shortWrites: false }));
+const io = vi.hoisted(() => ({ shortReads: false, shortWrites: false, duplicateSnapshot: false }));
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
   return {
     ...fs,
+    createWriteStream(path: string, options: Parameters<typeof fs.createWriteStream>[1]) {
+      if (path.endsWith(".ombbackup")) io.duplicateSnapshot = fs.existsSync(join(dirname(path), "snapshot", "messages-snapshot.db"));
+      return fs.createWriteStream(path, options);
+    },
     readSync(...args: unknown[]) {
       const buffer = args[1];
       if (io.shortReads && Buffer.isBuffer(buffer) && [44, 16].includes(buffer.length) && typeof args[3] === "number") {
@@ -31,6 +36,17 @@ afterEach(() => {
   io.shortReads = false;
   io.shortWrites = false;
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+});
+
+it("moves the SQLite snapshot into the archive tree before encryption", async () => {
+  const home = mkdtempSync(join(tmpdir(), "omb-backup-io-"));
+  homes.push(home);
+  const db = new DatabaseSync(join(home, "messages.db"));
+  db.exec("CREATE TABLE messages(thread_id TEXT); CREATE TABLE thread_state(thread_id TEXT); INSERT INTO messages VALUES ('t')");
+  db.close();
+  const saved = await createWorkspaceBackupSnapshot(home, { password: "backup-io-fixture-password" });
+  expect(saved.summary.messages).toBe(1);
+  expect(io.duplicateSnapshot).toBe(false);
 });
 
 async function roundTrip() {

@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from "nod
 import { dirname, join } from "node:path";
 
 import { writeFileAtomic } from "./atomic.ts";
+import { restoreSettings } from "./config-restore-policy.ts";
 import { parseJson, type JsonObject } from "./schema.ts";
 import { keepUnreadableAside } from "./unreadable-aside.ts";
 
@@ -76,6 +77,12 @@ export function configBackupRefusal(path: string): Error {
     new Error(`The settings file ${path} was left as it is because its dated copy could not be written, so nothing was saved.`),
     { status: 503 },
   );
+}
+
+export function writeChangedConfig(path: string, before: string | undefined, after: string): void {
+  if (before === after) return;
+  if (before !== undefined && !writeConfigBackup(path, before)) throw configBackupRefusal(path);
+  writeFileAtomic(path, after, { mode: 0o600 });
 }
 
 function stampOf(now: Date): string {
@@ -169,8 +176,9 @@ export function restoreConfigBackup(dir: string, name: string, options: { dryRun
   } catch {
     return { ok: false, error: `The copy ${name} could not be read; run openmausbot config backups to see the copies` };
   }
+  let parsed;
   try {
-    const parsed = parseJson(text);
+    parsed = parseJson(text);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, error: `The copy ${name} is not a settings file, so it was not put back` };
   } catch {
     return { ok: false, error: `The copy ${name} is not valid JSON, so it was not put back` };
@@ -191,6 +199,7 @@ export function restoreConfigBackup(dir: string, name: string, options: { dryRun
     if (!aside) return { ok: false, error: `The file ${target} could not be kept as a copy, so it was left as it is and nothing was put back` };
     kept = aside;
   }
-  writeFileAtomic(target, text, { mode: 0o600 });
+  const restored = restoreSettings(parsed, current.state === "ok" ? current.value : {});
+  writeFileAtomic(target, JSON.stringify(restored, null, 2), { mode: 0o600 });
   return { ok: true, name, kept, restored: true };
 }

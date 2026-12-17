@@ -58,47 +58,47 @@ export interface SearchIndexSpec {
 
 /** The table's FTS5 index over `coalesce(search_text, text)`, built or migrated from the plain-text index. */
 export function ensureSearchIndex(db: DatabaseSync, { table, fts, view, triggerPrefix: t }: SearchIndexSpec): void {
-  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-  if (!columns.some((column) => column.name === "search_text")) db.exec(`ALTER TABLE ${table} ADD COLUMN search_text TEXT`);
-  const existing = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(fts) as { sql: string } | undefined;
-  const current = Boolean(existing?.sql.includes(`'${view}'`));
-  if (!current) {
-    db.exec(`DROP TRIGGER IF EXISTS ${t}_ai; DROP TRIGGER IF EXISTS ${t}_ad; DROP TRIGGER IF EXISTS ${t}_au; DROP TABLE IF EXISTS ${fts};`);
-    const update = db.prepare(`UPDATE ${table} SET search_text = ? WHERE rowid = ?`);
-    db.exec("BEGIN");
-    try {
+  db.exec("BEGIN");
+  try {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === "search_text")) db.exec(`ALTER TABLE ${table} ADD COLUMN search_text TEXT`);
+    const existing = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(fts) as { sql: string } | undefined;
+    const current = Boolean(existing?.sql.includes(`'${view}_v2'`));
+    if (!current) {
+      db.exec(`DROP TRIGGER IF EXISTS ${t}_ai; DROP TRIGGER IF EXISTS ${t}_ad; DROP TRIGGER IF EXISTS ${t}_au; DROP TABLE IF EXISTS ${fts}; DROP VIEW IF EXISTS ${view};`);
+      const update = db.prepare(`UPDATE ${table} SET search_text = ? WHERE rowid = ?`);
       for (const row of db.prepare(`SELECT rowid, text FROM ${table} WHERE text IS NOT NULL AND search_text IS NULL`).iterate()) {
         const searchText = cjkSearchText(row.text as string);
         if (searchText) update.run(searchText, row.rowid as number);
       }
-      db.exec("COMMIT");
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
     }
-  }
-  db.exec(`
-    CREATE VIEW IF NOT EXISTS ${view} AS SELECT rowid AS rid, coalesce(search_text, text) AS text FROM ${table};
-    CREATE VIRTUAL TABLE IF NOT EXISTS ${fts} USING fts5(
-      text, content='${view}', content_rowid='rid', tokenize='unicode61'
-    );
-    CREATE TRIGGER IF NOT EXISTS ${t}_ai AFTER INSERT ON ${table} BEGIN
-      INSERT INTO ${fts}(rowid, text) VALUES (new.rowid, coalesce(new.search_text, new.text));
-    END;
-    CREATE TRIGGER IF NOT EXISTS ${t}_ad AFTER DELETE ON ${table} BEGIN
-      INSERT INTO ${fts}(${fts}, rowid, text) VALUES ('delete', old.rowid, coalesce(old.search_text, old.text));
-    END;
-  `);
-  const updateTrigger = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?").get(`${t}_au`) as { sql: string } | undefined;
-  if (!updateTrigger?.sql.includes(" WHEN ")) {
     db.exec(`
-      DROP TRIGGER IF EXISTS ${t}_au;
-      CREATE TRIGGER ${t}_au AFTER UPDATE ON ${table}
-      WHEN old.rowid IS NOT new.rowid OR coalesce(old.search_text, old.text) IS NOT coalesce(new.search_text, new.text) BEGIN
-        INSERT INTO ${fts}(${fts}, rowid, text) VALUES ('delete', old.rowid, coalesce(old.search_text, old.text));
+      CREATE VIEW IF NOT EXISTS ${view}_v2 AS SELECT rowid AS rid, coalesce(search_text, text) AS text FROM ${table};
+      CREATE VIRTUAL TABLE IF NOT EXISTS ${fts} USING fts5(
+        text, content='${view}_v2', content_rowid='rid', tokenize='unicode61'
+      );
+      CREATE TRIGGER IF NOT EXISTS ${t}_ai AFTER INSERT ON ${table} BEGIN
         INSERT INTO ${fts}(rowid, text) VALUES (new.rowid, coalesce(new.search_text, new.text));
       END;
+      CREATE TRIGGER IF NOT EXISTS ${t}_ad AFTER DELETE ON ${table} BEGIN
+        INSERT INTO ${fts}(${fts}, rowid, text) VALUES ('delete', old.rowid, coalesce(old.search_text, old.text));
+      END;
     `);
+    const updateTrigger = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?").get(`${t}_au`) as { sql: string } | undefined;
+    if (!updateTrigger?.sql.includes(" WHEN ")) {
+      db.exec(`
+        DROP TRIGGER IF EXISTS ${t}_au;
+        CREATE TRIGGER ${t}_au AFTER UPDATE ON ${table}
+        WHEN old.rowid IS NOT new.rowid OR coalesce(old.search_text, old.text) IS NOT coalesce(new.search_text, new.text) BEGIN
+          INSERT INTO ${fts}(${fts}, rowid, text) VALUES ('delete', old.rowid, coalesce(old.search_text, old.text));
+          INSERT INTO ${fts}(rowid, text) VALUES (new.rowid, coalesce(new.search_text, new.text));
+        END;
+      `);
+    }
+    if (!current) db.exec(`INSERT INTO ${fts}(${fts}) VALUES ('rebuild')`);
+    db.exec("COMMIT");
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw error;
   }
-  if (!current) db.exec(`INSERT INTO ${fts}(${fts}) VALUES ('rebuild')`);
 }

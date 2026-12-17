@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+import { storageProblem } from "./registry-flipped-io.ts";
 import { writeFileAtomic } from "./atomic.ts";
 
 export const REGISTRY_STOP_FILE = "registry-stop.json";
@@ -57,15 +58,15 @@ export class RegistryLoadError extends Error {
   }
 }
 
-/** A registry's list, or an empty one when it cannot be read: an unreadable file must never read as "every bot was
- * deleted", so the Store notes that nothing was loaded. A flipped folder's stop is never swallowed: it ends the start. */
-export function rosterOrEmpty<T>(load: () => T[]): { list: T[]; loaded: boolean } {
+export function rosterOrEmpty<T>(name: string, load: () => T[]): { list: T[]; loaded: boolean } {
   try {
     const list = load();
-    return { list, loaded: Array.isArray(list) };
+    if (!Array.isArray(list)) throw new RegistryLoadError("records_unreadable", `${name} is damaged (it does not read as a whole list)`);
+    return { list, loaded: true };
   } catch (error) {
     if (error instanceof RegistryLoadError) throw error;
-    return { list: [], loaded: false };
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return { list: [], loaded: false };
+    throw new RegistryLoadError(error instanceof SyntaxError ? "records_unreadable" : storageProblem(error), `${name} could not be read`);
   }
 }
 

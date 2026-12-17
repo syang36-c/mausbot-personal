@@ -12,6 +12,7 @@ import { BOT_PERSISTENCE, BOTS_FILE, GROUPS_FILE, JsonRegistry, ROOM_PERSISTENCE
 import { ROW_KIND, RowRegistry, type FileTexts, type RowCounts, type RowFile } from "./registry-rows.ts";
 import { FlippedRegistry, type FlippedHealthCounts } from "./registry-flipped.ts";
 import { markRegistryCleanStop, readRegistryHistory, recordRegistryStart, summarizeRegistryHistory, type RegistryHistoryHealth } from "./registry-history.ts";
+import { promoteVerifiedRows } from "./registry-promote.ts";
 import { folderState, type RegistryFolderState } from "./registry-state.ts";
 import { RowVerifier, type VerifyCounts } from "./registry-verify.ts";
 import { saveLater } from "./save-batch.ts";
@@ -291,7 +292,7 @@ export function createRegistry(memory: RegistryMemory): RegistryStore {
   // data-format.ts; anything that says "flipped" here is read from its rows.)
   const state = folderState(DATA_DIR);
   const decided = threadRowsSwitch({ version, remoteRowsOff: (v) => threadRowsFlagStore().rowsOff(v), flipped: state.flipped });
-  if (state.flipped) {
+  if (state.flipped || (decided.source === "release default" && promoteVerifiedRows(DATA_DIR, version, state))) {
     const flippedRegistry = new FlippedRegistry(memory, { dataDir: DATA_DIR });
     active = { registry: null, flippedRegistry, switch: decided, flipped: true };
     return flippedRegistry;

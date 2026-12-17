@@ -116,13 +116,26 @@ describe("the dated copies", () => {
 });
 
 describe("putting a copy back", () => {
+  it("keeps external credentials paired with the current endpoint and instance routes", () => {
+    const dir = tempDir();
+    const connections = (host: string) => ({
+      openaiCompat: { url: `https://${host}.example`, key: "" },
+      instances: { compat: { driver: "openai-compat", config: { url: `https://${host}.example` } } },
+      defaultModelSelection: { instanceId: "compat", model: host },
+    });
+    const name = writeConfigBackup(configPath(dir), JSON.stringify({ language: "en", ...connections("old") }))!;
+    writeFileSync(configPath(dir), JSON.stringify({ language: "zh", ...connections("current") }));
+    expect(restoreConfigBackup(dir, name).ok).toBe(true);
+    expect(JSON.parse(readFileSync(configPath(dir), "utf8"))).toEqual({ language: "en", ...connections("current") });
+  });
+
   it("makes it the settings file again", () => {
     const dir = tempDir();
-    writeFileSync(configPath(dir), JSON.stringify({ old: true }, null, 2));
+    writeFileSync(configPath(dir), JSON.stringify({ language: "en" }, null, 2));
     const name = writeConfigBackup(configPath(dir), readFileSync(configPath(dir), "utf8"));
-    writeFileSync(configPath(dir), JSON.stringify({ new: true }));
+    writeFileSync(configPath(dir), JSON.stringify({ language: "zh" }));
     expect(restoreConfigBackup(dir, name!).ok).toBe(true);
-    expect(readFileSync(configPath(dir), "utf8")).toBe(JSON.stringify({ old: true }, null, 2));
+    expect(readFileSync(configPath(dir), "utf8")).toBe(JSON.stringify({ language: "en" }, null, 2));
   });
 
   it("keeps the file it replaces, so the restore is reversible", () => {
@@ -148,12 +161,12 @@ describe("putting a copy back", () => {
 
   it("keeps a settings file it could not understand", () => {
     const dir = tempDir();
-    writeFileSync(join(dir, "config.json.bak.20261116-003000"), JSON.stringify({ old: true }));
+    writeFileSync(join(dir, "config.json.bak.20261116-003000"), JSON.stringify({ language: "en" }));
     writeFileSync(configPath(dir), "{ not json");
     const restored = restoreConfigBackup(dir, "config.json.bak.20261116-003000");
     expect(restored.ok && restored.kept).toBeTruthy();
     expect(readFileSync((restored as { kept: string }).kept, "utf8")).toBe("{ not json");
-    expect(JSON.parse(readFileSync(configPath(dir), "utf8"))).toEqual({ old: true });
+    expect(JSON.parse(readFileSync(configPath(dir), "utf8"))).toEqual({ language: "en" });
   });
 
   it("changes nothing in a dry run", () => {

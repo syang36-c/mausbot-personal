@@ -1,7 +1,8 @@
 // The receipt is written in the same SQLite transaction as the command's own rows, so only synchronous writes to this
 // database belong in `apply`. Files, provider calls, caches and broadcasts are not transactional: prepare replay-safe files
 // before and publish after. A receipt does not make external side effects exactly-once.
-import { readCommandReceipt, withCommandReceipt } from "./message-db.ts";
+import type { Message } from "./store.ts";
+import { readCommandReceipt, readMessage, withCommandReceipt } from "./message-db.ts";
 
 export interface Command {
   /** Stable, dotted name of the mutation: "digest.append", "hook.ingest". */
@@ -26,6 +27,18 @@ export function runCommand<T>(command: Command, apply: () => T, now: () => numbe
     now(),
   );
   return JSON.parse(result) as T;
+}
+
+export function runMessageCommand(command: Command, threadId: string, apply: () => Message): Message {
+  let written: Message | undefined;
+  const ref = runCommand(command, () => {
+    written = apply();
+    return { threadId, messageId: written.id };
+  });
+  if (written) return written;
+  const message = ref.threadId === threadId && readMessage(threadId, ref.messageId);
+  if (!message) throw new Error("The saved command does not refer to a message in this conversation.");
+  return message;
 }
 
 export function commandReceipt<T = unknown>(kind: string, key: string): CommandReceipt<T> | null {

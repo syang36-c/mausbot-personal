@@ -143,6 +143,7 @@ export class JsonRegistry implements RegistryStore {
 
   loadGroups(): GroupRecord[] {
     tightenRegistryFile(GROUPS_FILE);
+    supersedeLaterSave(GROUPS_FILE);
     const text = readFileSync(GROUPS_FILE, "utf8"), groups = JSON.parse(text) as GroupRecord[];
     this.groupsFile.loaded(text);
     this.loaded.groups = text;
@@ -173,6 +174,7 @@ export class JsonRegistry implements RegistryStore {
   writeGroups(groups: readonly GroupRecord[]): void {
     const { text, texts, commit } = this.roomsText.build(groups, false);
     this.groupsFile.write(text);
+    supersedeLaterSave(GROUPS_FILE);
     commit();
     this.loaded.groups = undefined;
     this.written("groups", texts);
@@ -200,7 +202,7 @@ export class JsonRegistry implements RegistryStore {
       const whole = write;
       write = () => this.narrowed(whole);
     }
-    if (durability === "pass") saveSoon(owner.kind === "bot" ? this.botsFile : this.groupsFile, write);
+    if (durability === "pass") saveSoon(owner.kind === "bot" ? BOTS_FILE : GROUPS_FILE, write);
     else if (durability === "later") saveLater(BOTS_FILE, write); // bots only (see RegistryDurability)
     else write();
   }

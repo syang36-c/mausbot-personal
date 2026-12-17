@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
 import { Worker } from "node:worker_threads";
-import { readBackupBytes } from "./workspace-backup-io.ts";
+import { hashFile, readBackupBytes } from "./workspace-backup-io.ts";
 import { writeFileAtomic } from "./atomic.ts";
 import { userErrorFields, userErrorThrown } from "./user-errors.ts";
 import { WORKSPACE_BACKUP_CLIENT_KEYS } from "../shared/workspace-backup-client.ts";
@@ -19,7 +19,7 @@ import { cjkSearchText } from "./cjk-search.ts";
 import { setAsideRegistryCopy, setAsideRequestFor, threadRowsFile, LINK_STATE_FILES, linkStateFile, browserProfileFolder, bytecodeCache, carriedTwice, dataEngineSpillPath, dataRelativePath, dataRelativePaths, examplePaths, ephemeralWorkspaceTokenPath, excludedWorkspaceAuthPath, installedDependencyFolder, legacyMailboxCredentialPath, managedTaskSkillLink, pathUnder, portableWorkspaceConfig, redownloadedOrgLibraryPath, restoredWorkspaceConfig, topLevelLinksOut, type FollowedTopLevelLink } from "./workspace-backup-policy.ts";
 import { omittedAsTeamPrivate, routinesWithoutTeamPrivate, stripTeamPrivate, TEAM_PRIVATE_NOTE, teamPrivateAttachments, teamPrivateThreads, withoutTeamPrivate } from "./workspace-backup-team-private.ts";
 import { flushLaterSaves } from "./save-batch.ts"; import { materializedRegistryRecords, readRegistryFolder, type RegistryPart } from "./registry-folder.ts";
-import { DATA_TABLES, foldLegacySidecars, LEGACY_SIDECARS, LIVE_DATABASE_SIDECARS, SNAPSHOT_DATABASES, snapshotDatabases, tooLargeError } from "./workspace-backup-databases.ts";
+import { databaseCounts, DATA_TABLES, foldLegacySidecars, LEGACY_SIDECARS, LIVE_DATABASE_SIDECARS, SNAPSHOT_DATABASES, snapshotDatabases, tooLargeError } from "./workspace-backup-databases.ts";
 import type { WorkspaceBackupClientState, WorkspaceBackupPrivateMetadata, WorkspaceBackupSummary, WorkspaceLeftBehind } from "../shared/workspace-backup.ts";
 
 export type { WorkspaceBackupSummary, WorkspaceBackupPrivateMetadata } from "../shared/workspace-backup.ts";
@@ -158,16 +158,17 @@ function entryExists(path: string): boolean {
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
 }
 const privateJson = (path: string): unknown => JSON.parse(privateText(path));
-function privateText(path: string): string {
+const rosterText = (path: string) => privateText(path, MAX_WORKSPACE_BACKUP_BYTES);
+function privateText(path: string, limit = MAX_METADATA_BYTES): string {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > MAX_METADATA_BYTES) throw new Error("Workspace backup metadata is too large or is not a regular file.");
+    if (!stat.isFile() || stat.size > limit) throw new Error("Workspace backup metadata is too large or is not a regular file.");
     return readFileSync(fd, "utf8");
   } finally { closeSync(fd); } }
-function writeJson(path: string, value: unknown): void {
+function writeJson(path: string, value: unknown, limit = MAX_METADATA_BYTES): void {
   const text = JSON.stringify(value);
-  if (Buffer.byteLength(text) > MAX_METADATA_BYTES) throw new Error("Workspace backup metadata exceeds the size limit.");
+  if (Buffer.byteLength(text) > limit) throw new Error("Workspace backup metadata exceeds the size limit.");
   writeFileAtomic(path, text, { mode: 0o600 });
 }
 function privateMetadata(manifest: Manifest): WorkspaceBackupPrivateMetadata {
@@ -245,21 +246,8 @@ function copyRegular(source: string, destination: string): { size: number; mode:
     if (output !== undefined) closeSync(output);
   }
 }
-function hashFile(path: string): string {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    if (!fstatSync(fd).isFile()) throw new Error("The workspace archive contains an unsafe file.");
-    const hash = createHash("sha256");
-    const chunk = Buffer.allocUnsafe(1024 * 1024);
-    for (;;) {
-      const count = readSync(fd, chunk, 0, chunk.length, null);
-      if (!count) return hash.digest("hex");
-      hash.update(chunk.subarray(0, count));
-    }
-  } finally { closeSync(fd); }
-}
 function countRoster(dataDir: string, part: RegistryPart): number {
-  const registry = readRegistryFolder(dataDir, { read: privateText }); if (!existsSync(registry.file(part))) return 0;
+  const registry = readRegistryFolder(dataDir, { read: rosterText }); if (!existsSync(registry.file(part))) return 0;
   const value = registry.records(part);
   if (!Array.isArray(value)) throw new Error("A workspace roster is not a valid JSON array.");
   const ids = new Set<string>();
@@ -271,19 +259,6 @@ function countRoster(dataDir: string, part: RegistryPart): number {
   }
   return value.length;
 }
-function databaseCounts(path: string): { threads: number; messages: number } {
-  if (!existsSync(path)) return { threads: 0, messages: 0 };
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    const check = db.prepare("PRAGMA quick_check").all();
-    if (check.length !== 1 || Object.values(check[0])[0] !== "ok") throw new Error("The message database failed its integrity check.");
-    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('messages', 'thread_state')").all();
-    if (tables.length !== 2) throw new Error("The backup does not contain a supported message database.");
-    const counts = db.prepare("SELECT COUNT(*) AS messages, COUNT(DISTINCT thread_id) AS threads FROM messages").get()!;
-    return { threads: Number(counts.threads), messages: Number(counts.messages) };
-  } finally { db.close(); }
-}
-
 /** The existing maintenance gate owns exclusivity until this worker has exited; `signal` stops the worker, and the export fails.
  * Keep synchronous file validation/fsync intact, but off the request thread. */
 export async function createWorkspaceBackup(dataDir: string, options: CreateWorkspaceBackupOptions, signal?: AbortSignal): Promise<CreatedWorkspaceBackup> {
@@ -336,7 +311,7 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
   try {
     const root = realpathSync(dataDir);
     await snapshotDatabases(root, snapshot);
-    const teamPrivate = teamPrivateThreads({ starters: join(root, "thread-starters.json"), registry: readRegistryFolder(root) });
+    const teamPrivate = teamPrivateThreads({ starters: join(root, "thread-starters.json"), registry: readRegistryFolder(root, { read: rosterText }) });
     const privacy = teamPrivate && { ...teamPrivate, attachments: teamPrivateAttachments(root, join(snapshot, SNAPSHOT_DATABASES["messages.db"]!), teamPrivate) };
     if (privacy) {
       stripTeamPrivate({ messages: join(snapshot, SNAPSHOT_DATABASES["messages.db"]!), runtime: join(snapshot, SNAPSHOT_DATABASES["runtime.db"]!) }, privacy);
@@ -412,11 +387,11 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
           // Said before a copy that could take minutes: Data tables are the files a workspace grows past the limit with.
           if (DATA_TABLES.test(path) && bytes + stat.size > MAX_WORKSPACE_BACKUP_BYTES) throw tooLargeError(bytes + stat.size, dataBytes + stat.size);
           let copied: { size: number; mode: number; sha256: string };
-          const part: RegistryPart | null = path === "bots.json" ? "bots" : path === "groups.json" ? "rooms" : null; const inline = part ? (options.inlineRegistry?.[part] ?? (privacy && part === "bots" ? readRegistryFolder(root, { read: privateText, at: { bots: source } }).records("bots") : materializedRegistryRecords(root, part, { read: privateText, at: { [part]: source } }))) : undefined;
+          const part: RegistryPart | null = path === "bots.json" ? "bots" : path === "groups.json" ? "rooms" : null; const inline = part ? (options.inlineRegistry?.[part] ?? (privacy && part === "bots" ? readRegistryFolder(root, { read: rosterText, at: { bots: source } }).records("bots") : materializedRegistryRecords(root, part, { read: rosterText, at: { [part]: source } }))) : undefined;
           if (inline !== undefined || path === "config.json" || path === "webhooks.json" || (privacy && path === "routines.json")) {
-            if (inline !== undefined) writeJson(destination, privacy && part === "bots" ? withoutTeamPrivate(inline, privacy) : inline);
+            if (inline !== undefined) writeJson(destination, privacy && part === "bots" ? withoutTeamPrivate(inline, privacy) : inline, MAX_WORKSPACE_BACKUP_BYTES);
             else if (path === "config.json") writeJson(destination, portableWorkspaceConfig(privateJson(source)));
-            else if (path === "routines.json") writeJson(destination, routinesWithoutTeamPrivate(privateJson(source), options.inlineRegistry?.bots ?? readRegistryFolder(root, { read: privateText }).records("bots"), privacy!));
+            else if (path === "routines.json") writeJson(destination, routinesWithoutTeamPrivate(privateJson(source), options.inlineRegistry?.bots ?? readRegistryFolder(root, { read: rosterText }).records("bots"), privacy!));
             else {
               const value = privateJson(source); if (!record(value)) throw new Error("Invalid webhook definitions in workspace backup.");
               if (Array.isArray(value.webhooks)) for (const webhook of value.webhooks) if (record(webhook)) { delete webhook.secretHash; delete webhook.sealedSecret; }
@@ -424,7 +399,11 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
               writeJson(destination, value);
             }
             copied = { size: lstatSync(destination).size, mode: 0o600, sha256: hashFile(destination) };
-          } else copied = copyRegular(SNAPSHOT_DATABASES[path] ? join(snapshot, SNAPSHOT_DATABASES[path]) : source, destination);
+          } else if (Object.hasOwn(SNAPSHOT_DATABASES, path)) {
+            renameSync(join(snapshot, SNAPSHOT_DATABASES[path]), destination);
+            chmodSync(destination, 0o600);
+            copied = { size: lstatSync(destination).size, mode: 0o600, sha256: hashFile(destination) };
+          } else copied = copyRegular(source, destination);
           bytes += copied.size;
           if (DATA_TABLES.test(path)) dataBytes += copied.size;
           if (bytes > MAX_WORKSPACE_BACKUP_BYTES) throw tooLargeError(bytes, dataBytes);
@@ -670,8 +649,8 @@ export function commitPendingWorkspaceRestore(dataDir: string, id: string) {
   if (existsSync(join(root, `safety-${id}`))) throw new Error("This restore was already attempted. Preview the backup again to create a fresh restore attempt.");
   const metadata = readStagedWorkspaceBackup(dataDir, id);
   const manifest = validateStaged(join(jobPath(dataDir, id), "staged"));
-  // Adapt before persisting a restart request: a broken legacy file must not trap later boots.
-  prepareRestore(dataDir, id, manifest);
+  try { prepareRestore(dataDir, id, manifest, true); }
+  finally { rmSync(join(jobPath(dataDir, id), "apply"), { recursive: true, force: true }); }
   writeJson(join(root, "pending-restore.json"), { id });
   return { id, restartRequired: true as const, summary: metadata.summary };
 }
@@ -720,39 +699,44 @@ function rollback(dataDir: string, journal: RestoreJournal): void {
   }
 }
 
-function prepareRestore(dataDir: string, id: string, manifest: Manifest): string {
+const RESTORE_DEFINITIONS = new Set(["bots.json", "groups.json", "config.json", "routines.json", "calendar-calls.json", "webhooks.json", "app-triggers.json"]);
+
+function prepareRestore(dataDir: string, id: string, manifest: Manifest, preflight = false): string {
   assertLocalAuthOutsideSnapshot(dataDir);
   const job = jobPath(dataDir, id);
   const prepared = join(job, "apply", "data");
   if (existsSync(join(job, "apply"))) rmSync(join(job, "apply"), { recursive: true, force: true });
   folder(prepared);
-  const installed = manifest.entries.filter((entry) => !ephemeralWorkspaceTokenPath(entry.path) && !legacyMailboxCredentialPath(entry.path) && !threadRowsFile(entry.path) && !linkStateFile(entry.path));
+  const legacyWal = manifest.entries.some(({ path }) => path === "bursts.db-wal");
+  const installed = manifest.entries.filter(({ path }) => preflight
+    ? RESTORE_DEFINITIONS.has(path) || /^messages-[^/]+\.json$/.test(path) || (legacyWal && (path === "bursts.db" || LEGACY_SIDECARS.has(path)))
+    : !ephemeralWorkspaceTokenPath(path) && !legacyMailboxCredentialPath(path) && !threadRowsFile(path) && !linkStateFile(path));
   for (const entry of installed.filter((entry) => entry.type === "directory")) folder(join(prepared, entry.path));
   for (const entry of installed) {
     const destination = join(prepared, entry.path);
     if (entry.type === "file" && copyRegular(join(job, "staged", "data", entry.path), destination).sha256 !== entry.sha256) throw new Error("A workspace backup file failed its checksum.");
   }
   foldLegacySidecars(prepared);
-  const changeJson = (name: string, change: (value: unknown) => void, read: (path: string) => unknown = privateJson) => {
+  const changeJson = (name: string, change: (value: unknown) => void, part?: RegistryPart) => {
     const path = join(prepared, name);
     if (!existsSync(path)) return;
-    const value = read(path);
+    const value = part ? readRegistryFolder(prepared, { read: rosterText }).records(part) : privateJson(path);
     change(value);
-    writeJson(path, value);
+    writeJson(path, value, part ? MAX_WORKSPACE_BACKUP_BYTES : MAX_METADATA_BYTES);
   };
   const paths = restoreWorkspacePaths(manifest.sourceDataDir, resolve(dataDir));
-  const roster = (part: RegistryPart) => () => readRegistryFolder(prepared, { read: privateText }).records(part); changeJson("bots.json", (value) => {
+  changeJson("bots.json", (value) => {
     if (!Array.isArray(value)) throw new Error("Invalid bot definitions in workspace backup.");
     for (const bot of value) if (record(bot)) {
       paths.definitions(bot, String(bot.id));
       if (typeof bot.soul === "string") bot.soul = paths.text(bot.soul);
       delete bot.voice;
     }
-  }, roster("bots"));
+  }, "bots");
   changeJson("groups.json", (value) => {
     paths.definitions(value);
     if (Array.isArray(value)) for (const group of value) if (record(group) && typeof group.bulletin === "string") group.bulletin = paths.text(group.bulletin);
-  }, roster("rooms"));
+  }, "rooms");
   for (const name of ["config.json", "routines.json", "calendar-calls.json"]) changeJson(name, (value) => paths.definitions(value));
   for (const entry of installed) {
     if (entry.type !== "file" || entry.size > MAX_METADATA_BYTES || !INSTRUCTION_FILE.test(entry.path)) continue;
@@ -777,7 +761,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
     if (!entryExists(homePath)) continue;
     if (!lstatSync(homePath).isDirectory()) throw new Error("Stop managed desktops and repair the VM home directory before restoring.");
     const source = join(dataDir, home, ".browser-profiles");
-    if (!entryExists(source)) continue;
+    if (preflight || !entryExists(source)) continue;
     folder(join(prepared, home));
     cpSync(source, join(prepared, home, ".browser-profiles"), { recursive: true, dereference: false, verbatimSymlinks: true, errorOnExist: true, force: false });
   }
@@ -828,9 +812,10 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
       else if (record(value) && Array.isArray(value.messages)) for (const message of value.messages) paths.message(message);
     });
   }
-  const dbPath = join(prepared, "messages.db");
+  const databases = preflight ? join(job, "staged", "data") : prepared;
+  const dbPath = join(databases, "messages.db");
   if (existsSync(dbPath)) {
-    const db = new DatabaseSync(dbPath);
+    const db = new DatabaseSync(dbPath, { readOnly: preflight });
     try {
       db.exec("BEGIN");
       if (manifest.sourceDataDir !== resolve(dataDir)) {
@@ -838,6 +823,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
         const update = db.prepare(`UPDATE messages SET json = ?, text = ?${searchText ? ", search_text = ?" : ""} WHERE thread_id = ? AND id = ?`);
         for (const row of db.prepare("SELECT thread_id, id, json FROM messages").iterate()) {
           const message: unknown = JSON.parse(String(row.json));
+          if (preflight) continue;
           paths.message(message);
           const json = JSON.stringify(message);
           const text = record(message) && typeof message.text === "string" ? message.text : null;
@@ -849,6 +835,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
         const pause = db.prepare("UPDATE chat_followups SET status = 'interrupted', payload = ? WHERE id = ?");
         for (const row of db.prepare("SELECT id, payload FROM chat_followups WHERE status IN ('pending', 'dispatching', 'interrupted')").iterate()) {
           const payload: unknown = JSON.parse(String(row.payload));
+          if (preflight) continue;
           paths.message(payload);
           if (record(payload)) delete payload.prompt;
           pause.run(JSON.stringify(payload), row.id);
@@ -857,9 +844,9 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
       db.exec("COMMIT");
     } finally { db.close(); }
   }
-  const runtimePath = join(prepared, "runtime.db");
+  const runtimePath = join(databases, "runtime.db");
   if (existsSync(runtimePath)) {
-    const db = new DatabaseSync(runtimePath);
+    const db = new DatabaseSync(runtimePath, { readOnly: preflight });
     try {
       db.exec("BEGIN");
       const now = Date.now();
@@ -867,7 +854,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
       const event = db.prepare("INSERT INTO assignment_events (assignment_id, at, kind, detail) VALUES (?, ?, 'settled', ?)");
       for (const row of db.prepare("SELECT id, json FROM assignments WHERE status NOT IN ('completed', 'failed', 'cancelled')").iterate()) {
         const assignment: unknown = JSON.parse(String(row.json));
-        if (!record(assignment)) continue;
+        if (preflight || !record(assignment)) continue;
         assignment.status = "failed";
         assignment.outcome = "interrupted";
         assignment.outcomeDetail = "Not resumed after workspace restore.";
@@ -881,9 +868,10 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
         event.run(row.id, now, "failed: interrupted — Not resumed after workspace restore.");
       }
       db.exec("COMMIT");
-      db.exec("PRAGMA journal_mode = DELETE");
+      if (!preflight) db.exec("PRAGMA journal_mode = DELETE");
     } finally { db.close(); }
   }
+  if (preflight) return prepared;
   const leftBehind = paths.leftBehind();
   if (leftBehind) writeJson(join(job, "left-behind.json"), leftBehind);
   else rmSync(join(job, "left-behind.json"), { force: true });
@@ -914,7 +902,14 @@ function finishRestore(dataDir: string, id: string, consumePending = true): Last
   const result: LastWorkspaceRestore = { restored: true, id, safetyCopyPath: join(root, `safety-${id}`), summary, clientState, pathsRewritten: true,
     ...(existsSync(leftBehind) ? { leftBehind: privateJson(leftBehind) as WorkspaceLeftBehind } : {}) };
   writeJson(join(root, "last-restore.json"), result);
-  if (consumePending) rmSync(join(root, "pending-restore.json"), { force: true });
+  if (consumePending) {
+    rmSync(join(root, "pending-restore.json"), { force: true });
+    const job = jobPath(dataDir, id);
+    try {
+      if (lstatSync(join(job, "staged")).isDirectory()) rmSync(join(job, "staged", "data"), { recursive: true, force: true });
+      rmSync(join(job, "apply"), { recursive: true, force: true });
+    } catch (error) { console.warn("Could not remove temporary restore files", error); }
+  }
   return result;
 }
 

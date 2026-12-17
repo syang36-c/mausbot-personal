@@ -12,7 +12,7 @@ import { folderState } from "./registry-state.ts";
  * one ahead. A change the previous release cannot read takes two releases: raise `reads` (and ship the code that reads
  * the new format) in one, raise `writes` in the next. server/data-format.test.ts fails on any other step.
  */
-export const DATA_FORMAT = { writes: 2, reads: 3 } as const;
+export const DATA_FORMAT = { writes: 3, reads: 3 } as const;
 
 export const DATA_FORMAT_FILE = "data-format.json";
 
@@ -139,7 +139,7 @@ export function dataFormatAtStart(step: "check" | "stamp", dataDir: string, vers
   try {
     if (step === "check") checkDataFormat(dataDir, version);
     else {
-      stampDataFormat(dataDir, version);
+      stampDataFormat(dataDir, version, { writes: 2, reads: DATA_FORMAT.reads });
       // A flipped folder found with a marker below 3 has marker 3 written again before any store opens. First, while
       // the marker still says less, the one case that goes back to the JSON is decided (registry-flipping.ts): that
       // folder is unflipped again and keeps its marker, so older releases can still open it.

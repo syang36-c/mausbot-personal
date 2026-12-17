@@ -19,7 +19,8 @@ import {
 import type { ModelSelection } from "./contracts.ts";
 import * as mdb from "./message-db.ts";
 import { hasTeamAuthority } from "./peer-roster.ts";
-import { flushLaterSaves } from "./save-batch.ts";
+import { JsonRegistry } from "./registry-store.ts";
+import { batchSaves, flushLaterSaves, waitingSaves } from "./save-batch.ts";
 import { Store, toWireTask, type BotRecord, type Message } from "./store.ts";
 import type { TeamSetupRequest } from "../shared/team-setup.ts";
 import { SECTION_CONTEXTS_FILE, readSectionContext, writeSectionContext } from "./section-context.ts";
@@ -477,6 +478,35 @@ describe("Store", () => {
     expect(new Store(selection).taskByThread(bot.id, bot.threadId)?.resumeCursors).toEqual({ opencode: "fork" });
   });
 
+  it("retries a failed batched session even if the next event repeats it", () => {
+    const store = new Store(selection);
+    const bot = store.createBot({}, { seedMessages: false });
+    const save = vi.spyOn(store as unknown as { saveBots(): void }, "saveBots")
+      .mockImplementationOnce(() => { throw new Error("disk full"); });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const send = () => batchSaves(() => store.setResumeCursor(bot.id, "claude", "latest"));
+      send();
+      send();
+      flushLaterSaves();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(new Store(selection).bot(bot.id)?.resumeCursors.claude).toBe("latest");
+    } finally { log.mockRestore(); }
+  });
+
+  it("cancels a failed session retry after a newer roster save", () => {
+    const store = new Store(selection);
+    const bot = store.createBot({}, { seedMessages: false });
+    vi.spyOn(store as unknown as { saveBots(): void }, "saveBots").mockImplementationOnce(() => { throw new Error("disk full"); });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      batchSaves(() => store.setResumeCursor(bot.id, "claude", "latest"));
+      expect(waitingSaves()).toBe(1);
+      store.createBot({}, { seedMessages: false });
+      expect(waitingSaves()).toBe(0);
+    } finally { log.mockRestore(); flushLaterSaves(); }
+  });
+
   it("leaves bots.json alone when a save changes nothing, and writes the next real change", () => {
     const file = join(DATA_DIR, "bots.json");
     const store = new Store(selection);
@@ -531,6 +561,44 @@ describe("Store", () => {
     reloaded.createBot({}, { seedMessages: false });
     expect(mode("bots.json")).toBe(0o600);
     expect(mode("groups.json")).toBe(0o600);
+  });
+
+  it("removes old receipt copies without replaying existing messages", () => {
+    mdb.closeMessageDb();
+    const store = new Store(selection);
+    const { threadId } = store.createBot({}, { seedMessages: false });
+    const msg = { role: "bot", kind: "text", text: "private" } as const;
+    const message = store.appendMessage(threadId, msg);
+    const cmd = { kind: "digest.append", key: `${threadId}:turn` };
+    mdb.prepared("DROP INDEX IF EXISTS command_receipts_thread").run();
+    const add = mdb.prepared("INSERT INTO command_receipts(kind, key, at, result) VALUES (?, ?, ?, ?)");
+    add.run(cmd.kind, cmd.key, 1, JSON.stringify(message));
+    add.run(cmd.kind, "gone:turn", 1, JSON.stringify({ ...message, id: "deleted" }));
+    mdb.closeMessageDb();
+    expect(store.appendMessage(threadId, msg, cmd).id).toBe(message.id);
+    expect(mdb.readCommandReceipt(cmd.kind, cmd.key)?.result).not.toContain("private");
+    expect(mdb.readCommandReceipt(cmd.kind, "gone:turn")).toBeNull();
+  });
+
+  it("keeps only message references in receipts and deletes them with the thread", () => {
+    const store = new Store(selection);
+    const { threadId } = store.createBot({}, { seedMessages: false });
+    const append = { kind: "digest.append", key: `${threadId}:turn` };
+    const patch = { kind: "digest.files", key: append.key };
+    const send = () => store.appendMessage(threadId, { role: "bot", kind: "text", text: "original" }, append);
+    const { id } = send();
+    const update = () => store.patchMessage(threadId, id, { text: "files" }, patch);
+    update();
+    store.patchMessage(threadId, id, { text: "latest" });
+    for (const cmd of [append, patch]) {
+      expect(JSON.parse(mdb.readCommandReceipt(cmd.kind, cmd.key)!.result)).toEqual({ threadId, messageId: id });
+    }
+    expect(send().text).toBe("latest");
+    expect(update()?.text).toBe("latest");
+    expect(() => mdb.deleteThreads([threadId], () => { throw new Error("rollback"); })).toThrow("rollback");
+    expect(mdb.readCommandReceipt(append.kind, append.key)).not.toBeNull();
+    mdb.deleteThread(threadId);
+    for (const cmd of [append, patch]) expect(mdb.readCommandReceipt(cmd.kind, cmd.key)).toBeNull();
   });
 
   it("commits receipt-backed transcript changes before publishing and replays without duplicates", () => {
@@ -1899,6 +1967,22 @@ describe("Store", () => {
     expect(reread.find((message) => message.id === typedAgain.id)).not.toHaveProperty("automated");
   });
 
+  it.each(["edit", "switch"])("keeps the previous branch after a failed %s", (operation) => {
+    const store = new Store(selection);
+    const { threadId } = store.createBot({}, { seedMessages: false });
+    const first = store.appendMessage(threadId, { role: "user", kind: "text", text: "original" });
+    const current = store.branchMessage(threadId, first.id, "current")!;
+    const write = vi.spyOn(mdb, operation === "edit" ? "appendMessage" : "setActiveLeaf")
+      .mockImplementationOnce(() => { throw new Error("disk full"); });
+    try {
+      expect(() => operation === "edit" ? store.branchMessage(threadId, first.id, "lost") : store.setActiveLeaf(threadId, first.id)).toThrow("disk full");
+    } finally { write.mockRestore(); }
+    const next = store.appendMessage(threadId, { role: "user", kind: "text", text: "next" });
+    expect(next.parentId).toBe(current.id);
+    expect(store.messagesFor(threadId).map((m) => m.text)).toEqual(["original", "current", "next"]);
+    expect(new Store(selection).activePath(threadId).map((m) => m.text)).toEqual(["current", "next"]);
+  });
+
   it("setActiveLeaf switches branches and descends to the newest leaf", () => {
     const store = new Store(selection);
     const bot = store.createBot();
@@ -1927,13 +2011,22 @@ describe("Store", () => {
     expect(reloaded.activePath(bot.threadId).map((m) => m.text)).not.toContain("v1");
   });
 
-  it("tolerates a corrupt bots.json by starting empty", () => {
-    const store = new Store(selection);
-    store.createBot();
-    writeFileSync(join(DATA_DIR, "bots.json"), "{not json");
+  it("stops before seeding when the bot roster is busy", () => {
+    const bot = new Store(selection).createBot();
+    const read = vi.spyOn(JsonRegistry.prototype, "loadBots").mockImplementationOnce(() => {
+      throw Object.assign(new Error("locked"), { code: "EBUSY" });
+    });
+    try {
+      expect(() => new Store(selection).seedIfEmpty()).toThrow(expect.objectContaining({ reason: "busy" }));
+    } finally { read.mockRestore(); }
+    expect(new Store(selection).bot(bot.id)).toBeDefined();
+  });
 
-    const reloaded = new Store(selection);
-    expect(reloaded.bots).toEqual([]);
+  it.each([["bots.json", "{not json"], ["groups.json", "{}"]])("stops on an unreadable %s", (file, contents) => {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(join(DATA_DIR, file), contents);
+    expect(() => new Store(selection)).toThrow(expect.objectContaining({ reason: "records_unreadable" }));
+    expect(readFileSync(join(DATA_DIR, file), "utf8")).toBe(contents);
   });
 
   it("busy is wiped even when bots.json says otherwise", () => {

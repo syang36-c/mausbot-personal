@@ -1,13 +1,17 @@
 // A real Store on a hand-flipped folder (docs/design/threads-in-sqlite.md, section 4 (c2)): everything a person does
 // to conversations survives a restart, and a conversation change never rewrites bots.json.
-import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { DATA_DIR } from "./config.ts";
+import { folderDataFormat } from "./data-format.ts";
 import { closeMessageDb } from "./message-db.ts";
 import { activeFlippedRegistry, activeThreadRows, closeThreadRows, threadRowsHealth } from "./registry-dual.ts";
+import { readRegistryFolder } from "./registry-folder.ts";
 import { folderState } from "./registry-state.ts";
+import { RegistryLoadError } from "./registry-stop.ts";
 import { persistedBots, persistedGroups } from "./registry-store.ts";
 import { flushLaterSaves } from "./save-batch.ts";
 import { Store } from "./store.ts";
@@ -54,6 +58,60 @@ describe("a real Store on a hand-flipped folder", () => {
     closeMessageDb();
     rmSync(DATA_DIR, { recursive: true, force: true });
     mkdirSync(DATA_DIR, { recursive: true });
+  });
+
+  it.each(["clean", "tampered", "interrupted"])("uses verified rows by default after clean starts with a %s transition", (scenario) => {
+    const was = process.env.OMB_THREAD_ROWS;
+    try {
+      delete process.env.OMB_THREAD_ROWS;
+      const first = new Store(REGISTRY_SELECTION);
+      const bot = first.createBot({}, { seedMessages: false });
+      const other = first.createTask(bot.id, "Other", false)!;
+      const group = first.createGroup("Room", [bot.id]);
+      activeThreadRows()!.startNow();
+      for (let i = 0; i < 3; i++) {
+        restart();
+        activeThreadRows()!.startNow();
+        expect(threadRowsHealth()?.history.lastLoadCompare).toBe("clean");
+      }
+      closeThreadRows();
+      const original = botsFile();
+      const copy = join(DATA_DIR, "bots.before-rows.json");
+      if (scenario === "interrupted") {
+        mkdirSync(copy);
+        expect(() => restart()).toThrow(RegistryLoadError);
+        expect(folderState(DATA_DIR).flipped).toBe(false);
+        expect(botsFile()).toBe(original);
+        rmSync(copy, { recursive: true });
+      }
+      if (scenario === "tampered") {
+        const db = new DatabaseSync(join(DATA_DIR, "registry.db"));
+        db.prepare("UPDATE threads SET record = json_set(record, '$.title', 'wrong') WHERE thread_id = ?").run(other.threadId);
+        db.close();
+      }
+      const store = restart();
+      expect(store.taskByThread(bot.id, other.threadId)?.title).toBe("Other");
+      if (scenario === "tampered") {
+        expect(folderState(DATA_DIR).flipped).toBe(false);
+        return;
+      }
+      expect(readFileSync(copy, "utf8")).toBe(original);
+      expect(readdirSync(DATA_DIR).filter((name) => name.includes(".json.unaccepted-"))).toEqual([]);
+      const before = statSync(join(DATA_DIR, "bots.json")).ino;
+      store.setResumeCursor(bot.id, "claude", "changed", other.threadId);
+      expect(statSync(join(DATA_DIR, "bots.json")).ino).toBe(before);
+      expect(folderDataFormat(DATA_DIR)).toBe(3);
+      expect(readRegistryFolder(DATA_DIR).records("bots")).toMatchObject([{ tasks: expect.arrayContaining([
+        expect.objectContaining({ threadId: other.threadId, resumeCursors: { claude: "changed" } }),
+      ]) }]);
+      const again = restart();
+      expect(again.taskByThread(bot.id, other.threadId)?.resumeCursors.claude).toBe("changed");
+      expect(again.group(group.id)?.threadId).toBe(group.threadId);
+    } finally {
+      if (was === undefined) delete process.env.OMB_THREAD_ROWS;
+      else process.env.OMB_THREAD_ROWS = was;
+      closeThreadRows();
+    }
   });
 
   it("loads from rows exactly what the unflipped folder held, through the flipped registry", () => {

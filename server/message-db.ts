@@ -13,8 +13,9 @@ import { GOAL_MESSAGE_INDEXES_SQL } from "./message-db-goals.ts";
 import { ensureMemoryIndex } from "./message-db-memory-index.ts"; import { createAttachmentNameIndex, STORED_UPLOAD_NAME } from "./message-db-attachment-names.ts";
 import { cjkSearchText, cjkTokenParts, ensureSearchIndex, ftsPhrase, hasCjk, withoutSearchMarks } from "./cjk-search.ts";
 import { attentionSelect } from "./message-db-attention.ts";
+import { ensureCommandReceipts } from "./message-db-receipts.ts";
 import { ensureNotificationLog } from "./message-db-notification-schema.ts";
-import { ensureThreadPurges } from "./thread-purges.ts";
+import { ensureThreadPurges, pendingThreadPurges, queueThreadPurges } from "./thread-purges.ts";
 import { MessageSearchWorker } from "./message-search-worker.ts"; import { messageWritten } from "./message-writes.ts";
 import { searchMessagesInDatabase, type SearchHit } from "./message-search-query.ts";
 import type { Notification, NotificationLogEntry } from "../shared/notification.ts";
@@ -94,14 +95,8 @@ function open(): DatabaseSync {
       payload TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS chat_followups_receipt ON chat_followups(kind, owner_id, thread_id, send_id);
-    CREATE TABLE IF NOT EXISTS command_receipts (
-      kind TEXT NOT NULL,
-      key TEXT NOT NULL,
-      at INTEGER NOT NULL,
-      result TEXT NOT NULL,
-      PRIMARY KEY (kind, key)
-    );
   `);
+  ensureCommandReceipts(db);
   ensureNotificationLog(db);
   ensureThreadPurges(db);
   ensureRecallIndex(db);
@@ -636,6 +631,10 @@ function newestAts(threadIds: readonly string[], where: string, at = "at", index
   return out;
 }
 
+export function resumeThreadPurges(owned: ReadonlySet<string>): void {
+  if (existsSync(DB_FILE())) deleteThreads(pendingThreadPurges(db(), owned));
+}
+
 export function deleteThread(threadId: string): void {
   deleteThreads([threadId]);
 }
@@ -643,8 +642,11 @@ export function deleteThread(threadId: string): void {
 /** One transaction: every listed thread goes, or none does; `beforeCommit` throwing keeps them all. */
 export function deleteThreads(threadIds: readonly string[], beforeCommit?: () => void): void {
   if (threadIds.length === 0 && !beforeCommit) return;
+  if (beforeCommit) writeFollowups((connection) => queueThreadPurges(connection, threadIds));
   writeFollowups((connection) => {
     const statements = [
+      preparedOn(connection, "DELETE FROM command_receipts WHERE json_valid(result) AND json_extract(result, '$.threadId') = ? AND json_type(result, '$.messageId') = 'text'"),
+      preparedOn(connection, "DELETE FROM thread_purges WHERE thread_id = ?"),
       preparedOn(connection, "DELETE FROM chat_followups WHERE thread_id = ?"),
       preparedOn(connection, "DELETE FROM messages WHERE thread_id = ?"),
       preparedOn(connection, "DELETE FROM thread_state WHERE thread_id = ?"),

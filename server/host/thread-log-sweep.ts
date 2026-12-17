@@ -1,4 +1,4 @@
-// A Cloud home's conversation logs (events/ and native/, one file per conversation) get a total cap and an age limit.
+// Conversation logs (events/ and native/, one file per conversation) get a total cap and an age limit.
 //
 // What reads them: the Inspector (thread-events.ts readThreadEvents, the newest lines within MAX_TAIL_BYTES), a bot's
 // Activity panel (activity.ts, the newest EVENTS_PER_THREAD events of each conversation), the sentinel's turn records
@@ -404,10 +404,11 @@ export interface StartThreadLogSweepDeps {
   log?(line: string): void;
 }
 
-/** Cloud homes only, and only with OMB_THREAD_LOG_SWEEP set: a pass when due, at the earliest FIRST_PASS_MS after start. */
 export function startThreadLogSweep(deps: StartThreadLogSweepDeps): boolean {
-  const mode = threadLogSweepMode(deps.env);
-  if (!deps.cloudHome || mode === "off") return false;
+  const desktop = deps.env.OMB_DESKTOP_PARENT === "1";
+  if (!deps.cloudHome && !desktop) return false;
+  const mode = desktop && deps.env.OMB_THREAD_LOG_SWEEP === undefined ? "on" : threadLogSweepMode(deps.env);
+  if (mode === "off") return false;
   const log = deps.log ?? ((line: string) => console.log(line));
   const pass = async (): Promise<boolean> => {
     // A frozen or backing-up home: no read, no change, and no stamp, so the pass is tried again soon.
