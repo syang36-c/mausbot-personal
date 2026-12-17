@@ -28,7 +28,7 @@ import {
   isValidSshAlias,
   localVmMode,
   mergeOpenCodeProviderKeys,
-  loadConfig, saveConfig,
+  loadConfig, RESTORE_INSTANCE_URL, saveConfig,
   syncCredentialEnv,
   vpsSshAlias,
   type AppConfig,
@@ -169,6 +169,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
       }
       if (hostedModels && ["instances", "anthropic", "openai", "openrouter", "openaiCompat", "xai", "mistral", "minimax", "cerebras", "groq", "greenference", "modelgo", "meta", "opencodeGo"].some(key => Object.hasOwn(body, key))) return json(res, 403, { error: HOSTED_PROVIDER_SETTINGS_ERROR });
       const patch = parseConfigPatchForPerson(body);
+      const restoreInstanceUrl: string | undefined = body[RESTORE_INSTANCE_URL];
       if (patch.live) {
         const live = liveKeyPatchSchema.safeParse(patch.live);
         if (!live.success) return json(res, 400, { error: "Those Live settings are not valid." });
@@ -707,12 +708,12 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
           if (persisted.postiz?.key !== undefined) persisted.postiz.key = "";
           saveConfig(persisted, { imageKeys });
         } else {
-          saveConfig(patch, { imageKeys });
+          saveConfig(patch, { imageKeys, restoreInstanceUrl });
         }
         configWriteCommitted = true;
         savedVpsNotice = vpsNotice;
         syncCredentialEnv(patch);
-        applySavedConfig(cfg, patch);
+        applySavedConfig(cfg, patch, restoreInstanceUrl);
       } catch (error) {
         if (configWriteCommitted) {
           for (const request of browserCleanupRequests) {

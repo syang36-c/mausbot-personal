@@ -8,6 +8,7 @@ import { Store } from "../store.ts";
 import { createSettingsRegistry, type RegistryDeps } from "../app-settings/registry.ts";
 import { CONFIG_PATCH_FIELDS, ownerLendingEnabled, parseConfigPatch, DATA_DIR, instanceConfigs, loadConfig, saveConfig } from "../config.ts";
 import { describeDecider } from "../decider/index.ts";
+import { OpenAICompatDriver } from "../drivers/openai-compat.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { patchMayChangeEngineStatus } from "./config-engine-effect.ts";
 import { createConfigRoutes, type ConfigRouteDeps } from "./config.ts";
@@ -139,7 +140,7 @@ describe("saving config and the engines' status", () => {
       cfg: () => cfg,
       lendingScope: () => cfg.features?.sharedComputers ? "everyone" : ownerLendingEnabled(cfg) ? "owner only" : "off",
       saveConfig: async (patch) => {
-        expect(await save(JSON.parse(JSON.stringify(patch)))).toEqual([200]);
+        expect(await save(patch)).toEqual([200]);
         return null;
       },
     } as RegistryDeps).find((candidate) => candidate.id === id);
@@ -236,6 +237,33 @@ describe("saving config and the engines' status", () => {
     const active = instanceConfigs(cfg).openaiCompat;
     expect(active.config).toMatchObject({ url: independent ? old : url, model: "running" });
     expect(active.environment?.OPENAI_COMPAT_API_KEY).toBe(independent ? undefined : "shared");
+  });
+
+  it("restores the local default instance address on workspace URL undo", async () => {
+    const fixture = routes();
+    const url = "http://127.0.0.1:11434/v1";
+    saveConfig({ instances: { openaiCompat: { driver: "openai-compat", config: { url, model: "local" } } } });
+    Object.assign(fixture.cfg, loadConfig());
+    const undo = await card("providers.openaiCompat.url", fixture)("http://127.0.0.1:1234/v1");
+    expect(fixture.cfg.instances?.openaiCompat.config).not.toHaveProperty("url");
+    expect(await undo()).toMatchObject({ state: "undone" });
+    for (const cfg of [fixture.cfg, loadConfig()]) {
+      expect(cfg.openaiCompat?.url).toBeUndefined();
+      expect(OpenAICompatDriver.decodeConfig(instanceConfigs(cfg).openaiCompat.config)).toMatchObject({ url, model: "local" });
+    }
+  });
+
+  it("refuses workspace URL undo after a separate default instance address edit", async () => {
+    const fixture = routes();
+    const entry = { driver: "openai-compat", config: { url: "http://127.0.0.1:11434/v1" } };
+    saveConfig({ instances: { openaiCompat: entry } });
+    Object.assign(fixture.cfg, loadConfig());
+    const undo = await card("providers.openaiCompat.url", fixture)("http://127.0.0.1:1234/v1");
+    const url = "http://127.0.0.1:8080/v1";
+    saveConfig({ instances: { openaiCompat: { ...entry, config: { url } } } });
+    Object.assign(fixture.cfg, loadConfig());
+    expect(await undo()).toMatchObject({ state: "invalid", status: 409, stale: true });
+    expect(loadConfig().instances?.openaiCompat.config).toEqual({ url });
   });
 
   it("writes only the model and never a desktop credential", async () => {
