@@ -108,6 +108,17 @@ describe("the conversation logs' switch and cap", () => {
     }
   });
 
+  it("schedules idle log trimming by default only for the desktop", () => {
+    vi.useFakeTimers();
+    try {
+      const deps = { dataDir, threads: threads({}), cloudHome: false };
+      expect(startThreadLogSweep({ ...deps, env: { OMB_DESKTOP_PARENT: "1" } })).toBe(true);
+      expect(startThreadLogSweep({ ...deps, env: { OMB_DESKTOP_PARENT: "1", OMB_THREAD_LOG_SWEEP: "off" } })).toBe(false);
+      expect(startThreadLogSweep({ ...deps, env: {} })).toBe(false);
+      expect(startThreadLogSweep({ ...deps, cloudHome: true, env: {} })).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("is off unless set, and counts only in report", () => {
     expect(threadLogSweepMode({})).toBe("off");
     expect(threadLogSweepMode({ OMB_THREAD_LOG_SWEEP: "maybe" })).toBe("off");
