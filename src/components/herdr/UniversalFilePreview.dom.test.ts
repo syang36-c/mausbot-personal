@@ -76,6 +76,16 @@ it("reports the clipboard result in the file menu language", async () => {
   expect(copy).toHaveBeenCalledTimes(2);
 });
 
+it("shows the file hint and missing file feedback in Traditional Chinese", async () => {
+  setLocale("zh-TW");
+  await act(async () => root.render(createElement("div", null,
+    createElement(InlineFileCodeChip, null, "notes.md"), createElement(UniversalFilePreviewHost))));
+  const chip = container.querySelector("code")!;
+  expect.soft(chip.title).toContain("按一下可預覽");
+  await act(async () => chip.click());
+  expect(document.querySelector('[role="status"]')?.textContent).toBe("找不到檔案 notes.md");
+});
+
 it("sends the session's threadId when a ~/ link in chat is clicked plainly", async () => {
   await act(async () => root.render(createElement(WorkspaceFileContext, { value: { threadId: "t1" } },
     createElement(ChatMarkdown, { text: "[脚本](~/p/a.md)", message: { threadId: "t1", messageId: "m1" } }))));
