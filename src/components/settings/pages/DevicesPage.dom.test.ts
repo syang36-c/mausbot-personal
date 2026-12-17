@@ -16,6 +16,8 @@ import { setDevicesSignal, useDevicesSignal } from "../devices-signal";
 import { DevicesPage, nextNetworkStep, tailscaleDownload } from "./DevicesPage";
 import { overrideDeviceMap, SHOW_DEVICE_MAP } from "../../devices/DeviceMap";
 
+vi.mock("qrcode.react", () => ({ QRCodeSVG: ({ value }: { value: string }) => createElement("svg", { "data-qr-value": value }) }));
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const NOW = Date.now();
 const off = { on: false, since: null };
@@ -143,6 +145,17 @@ const BOTS = [{ id: "b1", name: "Scout", color: "green" }, { id: "b2", name: "Wr
 const gpu = { configured: true, sshAlias: "", servers: [{ name: "GPU box", sshAlias: "gpu" }] };
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
 const $ = <T extends Element = HTMLElement>(selector: string) => document.body.querySelector<T & HTMLElement>(selector);
+const phoneQr = () => new URL($("[data-pair-qr] svg")!.getAttribute("data-qr-value")!);
+function enablePhoneCode() {
+  bridge.pairing.mockImplementation(async (open: boolean) => {
+    companion = { ...companion, pairing: open ? { code: "482913", token: `omb_pair_${"a".repeat(43)}`, expiresAt: NOW + 600_000 } : null };
+    return companion;
+  });
+  bridge.setRoute.mockImplementation(async (route: string, on: boolean) => {
+    companion = { ...companion, routes: { ...companion.routes!, [route]: on ? { on: true, since: NOW } : off } };
+    return companion;
+  });
+}
 const click = async (selector: string) => { await act(async () => $(selector)!.click()); await settle(); };
 const openThisComputer = () => click("[data-devices-tab=this-computer]");
 const openDevicesTab = () => click("[data-devices-tab=devices]");
@@ -657,6 +670,20 @@ describe("Add a device, in the page", () => {
     expect(requests).not.toContain("POST /api/auth/pairing");
   });
 
+  it("shows where to install the phone app before the first Wi-Fi code starts its clock", async () => {
+    companion = { ...companion, devices: [], connectedDeviceIds: [], lan: "192.168.1.5" };
+    enablePhoneCode();
+    await render();
+    const install = "Install MausBot on your phone from the App Store or Google Play, then pair it here.";
+    expect($("[data-add-group=phones]")?.closest("[data-settings-empty]")?.textContent).toContain(install);
+    await click("[data-add-device]");
+    expect($("[data-add-kind=phone]")?.textContent).toContain(install);
+    expect(bridge.pairing).not.toHaveBeenCalled();
+    await click("[data-add-kind=phone]");
+    expect(bridge.pairing).toHaveBeenCalledOnce();
+    expect($("[data-pair-qr]")).not.toBeNull();
+  });
+
   it("goes straight to the phone's code when a way in is already on, asking the phone link for it once", async () => {
     companion = { ...companion, lan: "192.168.1.5", hosts: ["192.168.1.5"] };
     bridge.pairing.mockImplementation(async (open: boolean) => {
@@ -726,6 +753,25 @@ describe("Add a device, in the page", () => {
       await act(async () => root.unmount());
       root = createRoot(host);
     }
+  });
+
+  it("keeps a Wi-Fi code's reach and Public warning when HTTPS comes online after the scan link was made", async () => {
+    const lan = { url: "http://192.168.1.5:8810", kind: "lan" as const, priority: 0 };
+    companion = { ...companion, endpoints: [lan], publicNetwork: "Wi-Fi" };
+    enablePhoneCode();
+    await render();
+    await click("[data-add-group=phones]");
+    const link = phoneQr();
+    expect(JSON.parse(Buffer.from(link.searchParams.get("endpoints")!, "base64url").toString())).toEqual([lan]);
+    expect($("[data-add-panel]")?.textContent).toContain("Wi-Fi network set to Public");
+    companion = { ...companion, routes: { ...companion.routes!, https: { on: true, since: NOW } },
+      endpoints: [lan, { url: "https://late.example.com", kind: "hosted", priority: 100 }] };
+    bridge.state.mockClear();
+    await wait(1050);
+    expect(bridge.state).toHaveBeenCalled();
+    expect(phoneQr().href).toBe(link.href);
+    expect($("[data-pair-reach]")?.textContent).toBe("Reaches this computer on the same Wi-Fi.");
+    expect($("[data-add-panel]")?.textContent).toContain("Wi-Fi network set to Public");
   });
 
   it("asks for the private network first when sharing this computer comes before it, with the later steps shown but quiet", async () => {
@@ -1098,9 +1144,11 @@ describe("Always-on home, on Devices", () => {
 
   it("adds a phone or another computer to this home with the page's own steps", async () => {
     alwaysOn = { ...home, on: true };
+    companion = { ...companion, devices: [], connectedDeviceIds: [] };
     install();
     await render();
     await openThisComputer();
+    expect($("[data-always-on-details]")?.textContent).toContain("App Store or Google Play");
     await click("[data-always-on-add-phone]");
     expect($("[data-add-panel]")?.getAttribute("data-add-step")).toBe("phone");
     await click("[data-add-back]");
@@ -1112,6 +1160,18 @@ describe("Always-on home, on Devices", () => {
 });
 
 describe("pairing asked for from elsewhere", () => {
+  it("waits for installation before starting a first Wi-Fi code opened from chat", async () => {
+    companion = { ...companion, devices: [], connectedDeviceIds: [], lan: "192.168.1.5" };
+    enablePhoneCode();
+    takePhonePairingRequest("http://127.0.0.1/?desktop-settings=phone&pair=open", true);
+    await render({}, {}, 1);
+    expect($("[data-add-card]")?.textContent).toContain("App Store or Google Play");
+    expect(bridge.pairing).not.toHaveBeenCalled();
+    await click("[data-create-phone-code]");
+    expect(bridge.pairing).toHaveBeenCalledOnce();
+    expect($("[data-pair-qr]")).not.toBeNull();
+  });
+
   it("opens Add a phone in the page once, and keeps it when the window then names the phones section", async () => {
     takePhonePairingRequest("http://127.0.0.1/?desktop-settings=phone&pair=open", true);
     await render({}, {}, 1);
@@ -1136,6 +1196,9 @@ describe("pairing asked for from elsewhere", () => {
     takePhonePairingRequest("http://127.0.0.1/?desktop-settings=phone&pair=open", true);
     await render({ here: false, cloud: true }, {}, 1);
     expect($("[data-add-panel]")?.getAttribute("data-add-step")).toBe("phone");
+    expect($("[data-add-card]")?.textContent).toContain("App Store or Google Play");
+    expect(requests).not.toContain("POST /api/auth/pairing");
+    await click("[data-create-phone-code]");
     expect(requests).toContain("POST /api/auth/pairing");
     expect($("[data-pairing-code]")?.textContent).toBe("7KQ2-M9XD-H4TP");
     expect(layers()).toBe(0);
@@ -1178,6 +1241,7 @@ describe("what a Cloud's or server's page says about pairing", () => {
     });
     await render({ here: false, advanced: true });
     expect($<HTMLInputElement>("[data-computer-name] input")?.value).toBe("garage");
+    expect($("[data-add-group=phones]")?.closest("[data-settings-empty]")?.textContent).toContain("App Store or Google Play");
     await click("[data-add-group=phones]");
     expect($("[data-pair-no-phone-secrets]")).not.toBeNull();
     expect($("[data-pair-same-wifi]")).not.toBeNull();
@@ -1466,13 +1530,19 @@ describe("Add a phone's ways in", () => {
   });
 
   it("asks to turn Wi-Fi on when only Anywhere is on, never going to a code it can't make", async () => {
-    companion = { ...companion, routes: { wifi: off, relay: { on: true, since: NOW }, tailscale: off, https: off } };
+    const descriptor = { v: 1 as const, k: "k".repeat(87), h: "h".repeat(22), r: ["relay1.openmausbot.com"] };
+    companion = { ...companion, lan: "192.168.1.5", hosts: ["192.168.1.5"], e2e: { enabled: true, relay: "connected", node: "relay1", descriptor },
+      routes: { wifi: off, relay: { on: true, since: NOW }, tailscale: off, https: off } };
+    enablePhoneCode();
     await render();
     await click("[data-add-group=phones]");
     expect($("[data-pair-turn-on]")).not.toBeNull();
+    expect($<HTMLInputElement>("[data-route-card=relay] input")).toMatchObject({ checked: true, disabled: true });
+    expect($("[data-route-card=relay]")?.textContent).toContain("On");
     expect(bridge.pairing).not.toHaveBeenCalled();
     await click("[data-pair-turn-on]");
     expect(bridge.setRoute.mock.calls).toEqual([["wifi", true]]);
+    expect(JSON.parse(Buffer.from(phoneQr().searchParams.get("e2e")!, "base64url").toString())).toEqual(descriptor);
   });
 
   it("with no relay to offer, the one step is to turn on Wi-Fi and show the code, nothing to untick", async () => {
@@ -1487,14 +1557,7 @@ describe("Add a phone's ways in", () => {
 
   it("says to install the app before the code starts its clock, and the code only to scan it in the app", async () => {
     companion = { ...companion, lan: "192.168.1.5", hosts: ["192.168.1.5"], routes: { wifi: off, relay: off, tailscale: off, https: off } };
-    bridge.pairing.mockImplementation(async (open: boolean) => {
-      companion = { ...companion, pairing: open ? { code: "482913", token: `omb_pair_${"a".repeat(43)}`, expiresAt: NOW + 600_000 } : null };
-      return companion;
-    });
-    bridge.setRoute.mockImplementation(async (route: string, on: boolean) => {
-      companion = { ...companion, routes: { ...companion.routes!, [route]: on ? { on: true, since: NOW } : off } };
-      return companion;
-    });
+    enablePhoneCode();
     await render();
     await click("[data-add-group=phones]");
     expect($("[data-add-card]")?.textContent).toContain("Install MausBot on your phone from the App Store or Google Play, then pair it here.");
@@ -1505,13 +1568,13 @@ describe("Add a phone's ways in", () => {
     expect($("[data-pair-panel=phone]")?.textContent).toContain("Scan it from inside the MausBot app, not the camera.");
   });
 
-  it("signing in for Anywhere only signs in: nothing turns on and no code opens until Turn on, which turns on what is ticked", async () => {
+  async function verifyAnywhere(verify: () => Promise<Record<string, unknown>>) {
     account = { available: true, status: "signed-out" };
     companion = { ...companion, enabled: false, routes: { wifi: off, relay: off, tailscale: off, https: off } };
     await render();
     const remote = (window as unknown as { ogb: { companionAccount: Record<string, unknown> } }).ogb.companionAccount;
     remote.requestCode = vi.fn(async () => account);
-    remote.verifyCode = vi.fn(async () => { account = { available: true, status: "ready", email: "ada@example.com" }; return account; });
+    remote.verifyCode = vi.fn(async () => { account = await verify(); return account; });
     await click("[data-add-group=phones]");
     await click("[data-pair-sign-in]");
     await type("input[autocomplete=email]", "ada@example.com");
@@ -1519,11 +1582,60 @@ describe("Add a phone's ways in", () => {
     await type("input[autocomplete=one-time-code]", "12345678");
     await click("[data-add-card] button.bg-accent");
     expect(remote.verifyCode).toHaveBeenCalledOnce();
+  }
+
+  const ready = { available: true, status: "ready" as const, email: "ada@example.com" };
+
+  it("signing in for Anywhere only signs in: nothing turns on and no code opens until Turn on, which turns on what is ticked", async () => {
+    await verifyAnywhere(async () => ready);
     expect(bridge.start, "nothing turned on by signing in").not.toHaveBeenCalled();
     expect(bridge.pairing, "no code opened by signing in").not.toHaveBeenCalled();
     expect($<HTMLInputElement>("[data-route-card=relay] input[type=checkbox]")?.checked, "back at the choice, Anywhere added").toBe(true);
     await click("[data-pair-turn-on]");
     expect(bridge.setRoute.mock.calls).toEqual([["wifi", true], ["relay", true]]);
+  });
+
+  it("waits through a connecting poll and selects Anywhere only once verification succeeds", async () => {
+    const verification = Promise.withResolvers<typeof ready>();
+    await verifyAnywhere(() => verification.promise);
+    account = { available: true, status: "connecting" };
+    await wait(1050);
+    expect($("[data-pair-turn-on]")).toBeNull();
+    expect($("[data-add-card]")?.textContent).toContain("Creating secure remote access");
+    await act(async () => verification.resolve(ready));
+    await settle();
+    expect($<HTMLInputElement>("[data-route-card=relay] input")?.checked).toBe(true);
+    await click("[data-pair-turn-on]");
+    expect(bridge.setRoute.mock.calls).toEqual([["wifi", true], ["relay", true]]);
+  });
+
+  it("keeps the sign-in error and retry visible when verification returns an error state", async () => {
+    await verifyAnywhere(async () => ({ available: true, status: "error", message: "Address unavailable" }));
+    expect($("[data-add-card]")?.textContent).toContain("Address unavailable");
+    expect($("[data-add-card] button.bg-accent")?.textContent).toBe("Try secure access again");
+    expect($("[data-pair-turn-on]")).toBeNull();
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
+  it("retries an Anywhere sign-in without enabling a route or opening a code before consent", async () => {
+    account = { available: true, status: "error", message: "Address unavailable" };
+    companion = { ...companion, enabled: false, devices: [], connectedDeviceIds: [], routes: { wifi: off, relay: off, tailscale: off, https: off } };
+    const remote = window.ogb!.companionAccount!;
+    remote.retry = vi.fn(async () => {
+      account = ready;
+      return ready;
+    });
+    await render();
+    await click("[data-add-group=phones]");
+    await click("[data-pair-sign-in]");
+    expect($("[data-add-card]")?.textContent).toContain("Address unavailable");
+    await click("[data-add-card] button.bg-accent");
+    expect(remote.retry).toHaveBeenCalledOnce();
+    expect(bridge.start).not.toHaveBeenCalled();
+    expect(remote.prepare).not.toHaveBeenCalled();
+    expect(bridge.setRoute).not.toHaveBeenCalled();
+    expect(bridge.pairing).not.toHaveBeenCalled();
+    expect($<HTMLInputElement>("[data-route-card=relay] input")?.checked).toBe(true);
   });
 
   it("Pair on this Wi-Fi instead, from the sign-in, comes back to the choice, where Wi-Fi turns on first", async () => {

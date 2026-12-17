@@ -11729,7 +11729,6 @@
   "devices.route.setUp": "Siapkan",
   "devices.pair.pickOne": "Pilih setidaknya satu cara akses.",
   "devices.pair.done": "Selesai",
-  "devices.reach.https": "di alamat web {app}",
   "devices.reach.httpsAt": "di {address}",
   "devices.reach.relay": "dari mana saja melalui {app}",
   "devices.reach.line": "Menjangkau komputer ini {ways}.",

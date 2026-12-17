@@ -6790,7 +6790,6 @@
   "devices.route.setUp": "Настроить",
   "devices.pair.pickOne": "Выберите хотя бы один способ.",
   "devices.pair.done": "Готово",
-  "devices.reach.https": "по его веб-адресу {app}",
   "devices.reach.httpsAt": "по адресу {address}",
   "devices.reach.relay": "откуда угодно через {app}",
   "devices.reach.line": "Подключается к этому компьютеру {ways}.",

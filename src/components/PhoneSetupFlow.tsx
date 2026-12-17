@@ -139,7 +139,7 @@ export interface PhoneSetupController {
   address: string | undefined;
   pairingPort: number;
   addressText: string | undefined;
-  hostedReady: boolean;
+  pairingEndpoints: CompanionState["endpoints"];
   localFallback: boolean;
   tailscaleFallback: boolean;
   tailscaleAvailable: boolean;
@@ -566,8 +566,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
         setAccount(next);
         setCodeState("");
         setCodeSent(false);
-        if (signInOnly) dispatchFlow({ type: "reset" });
-        else await openPairing("automatic", next, generation);
+        if (!signInOnly) await openPairing("automatic", next, generation);
       })
       .catch((cause: unknown) => {
         if (!mounted.current || setupGeneration.current !== generation) return;
@@ -584,11 +583,11 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
   const retryAccount = useCallback(() => {
     const remote = companionAccountBridge();
     if (!remote) return;
-    const baseline = flow.active ? phoneSetupBaseline(state?.devices ?? null) : null;
+    const baseline = flow.active && !flow.signInOnly ? phoneSetupBaseline(state?.devices ?? null) : null;
     const generation = ++setupGeneration.current;
     if (baseline) dispatchFlow({ type: "start", deviceIds: baseline });
     setAccountBusy(true);
-    setProvisioning(true);
+    setProvisioning(!flow.signInOnly);
     setSetupTimedOut(false);
     setAccountError(null);
     void mutateCompanionBridgeState(
@@ -598,6 +597,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
       .then(async (next) => {
         if (!mounted.current || setupGeneration.current !== generation) return;
         setAccount(next);
+        if (flow.signInOnly) return;
         if (flow.active) await openPairing("automatic", next, generation);
         else {
           await load();
@@ -614,7 +614,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
       .finally(() => {
         if (mounted.current && setupGeneration.current === generation) setAccountBusy(false);
       });
-  }, [flow.active, load, openPairing, state?.devices]);
+  }, [flow.active, flow.signInOnly, load, openPairing, state?.devices]);
 
   const phase = derivePhoneSetupPhase(flow, {
     accountStatus: account?.available ? account.status : "unavailable",
@@ -707,9 +707,12 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
   }, [flow, state]);
 
   useEffect(() => {
+    if (flow.signInOnly) {
+      if (account?.status === "ready") dispatchFlow({ type: "reset" });
+      return;
+    }
     if (
       !flow.active ||
-      flow.signInOnly ||
       flow.localFallback ||
       flow.tailscaleFallback ||
       flow.pairingAttempted ||
@@ -805,7 +808,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
     address: pairingRoute?.address,
     pairingPort: pairingRoute?.port ?? state?.port ?? 8810,
     addressText: pairingRoute ? companionPairingAddressText(pairingRoute) : undefined,
-    hostedReady: Boolean(state?.endpoints?.some((endpoint) => endpoint.kind === "hosted")),
+    pairingEndpoints: pairingRoute?.endpoints,
     localFallback: flow.localFallback,
     tailscaleFallback: flow.tailscaleFallback,
     tailscaleAvailable: Boolean(state && companionPairingRoute(state, "tailscale")),

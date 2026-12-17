@@ -11276,7 +11276,6 @@
   "devices.route.setUp": "设置",
   "devices.pair.pickOne": "请至少选择一种方式。",
   "devices.pair.done": "完成",
-  "devices.reach.https": "通过它的 {app} 网址",
   "devices.reach.httpsAt": "通过 {address}",
   "devices.reach.relay": "通过 {app} 随处",
   "devices.reach.line": "可连到这台电脑：{ways}。",

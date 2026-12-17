@@ -1,17 +1,13 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AppWindow, Bell, Bot as BotIcon, Download, Mail, Smartphone, Sparkles, type LucideIcon } from "lucide-react";
 
 import { INTRO_CHIPS, setupSteps, type IntroChip, type SetupStep } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
-import { aiWorks } from "@/lib/onboarding";
 import { phonePairNowAction } from "@/lib/phone-pairing";
 import type { LocaleKey } from "@/locales";
 import type { Action } from "@/state/store";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { engineReady } from "./EngineLibrary";
-import { ConnectAiDialog } from "./onboarding/ConnectAi";
-import { ConnectAiPlaceContext } from "@/lib/connect-ai-events";
-import { useWelcomeAi } from "./onboarding/welcome-ai";
 
 const STEPS: Record<SetupStep, { label: LocaleKey; icon: LucideIcon }> = {
   ai: { label: "helperIntro.step.ai", icon: Sparkles },
@@ -82,45 +78,29 @@ export function chipAction(chip: Exclude<IntroChip, "ai">): Action {
   }
 }
 
-function IntroConnectAi({ onClose }: { onClose: () => void }) {
-  const instances = useStoreSelector((s) => s.instances);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const tested = useWelcomeAi(instances, true, chosen, "chat");
-  const works = aiWorks(tested);
-  useEffect(() => { if (works) onClose(); }, [works, onClose]);
-  return <ConnectAiPlaceContext.Provider value="chat">
-    <ConnectAiDialog tested={tested} onChoose={setChosen} onClose={onClose} />
-  </ConnectAiPlaceContext.Provider>;
-}
-
 /** What is still missing, as chips under MausBot's follow-up (Simple mode): at most INTRO_CHIPS, and one that was tapped
  * leaves for the next; Connect an AI stays until an AI works. */
-export function IntroChips({ chips }: { chips: readonly IntroChip[] }) {
+export function IntroChips({ chips, onConnect }: { chips: readonly IntroChip[]; onConnect: () => void }) {
   const dispatch = useStoreDispatch();
   const [tapped, setTapped] = useState<ReadonlySet<IntroChip>>(new Set());
-  const [connecting, setConnecting] = useState(false);
   const shown = chips.filter((chip) => !tapped.has(chip)).slice(0, INTRO_CHIPS);
   const tap = (chip: IntroChip) => {
-    if (chip === "ai") return setConnecting(true);
+    if (chip === "ai") return onConnect();
     setTapped((now) => new Set([...now, chip]));
     dispatch(chipAction(chip));
   };
+  if (!shown.length) return null;
   return (
-    <>
-      {shown.length > 0 && (
-        <div role="group" aria-label={t("helperIntro.setup")} data-helper-setup="" className="animate-msg-in mt-1 flex max-w-full flex-wrap gap-2">
-          {shown.map((chip) => {
-            const { label, icon: Icon } = CHIPS[chip];
-            return (
-              <button key={chip} type="button" data-helper-step={chip} onClick={() => tap(chip)}
-                className="inline-flex h-8 items-center gap-2 rounded-full border-[0.5px] border-ink/[0.08] bg-card px-3 text-[14px] leading-5 text-ink transition-colors hover:bg-raised-hover">
-                <Icon size={16} aria-hidden="true" className="text-ink-secondary" />{t(label)}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {connecting && <IntroConnectAi onClose={() => setConnecting(false)} />}
-    </>
+    <div role="group" aria-label={t("helperIntro.setup")} data-helper-setup="" className="animate-msg-in mt-1 flex max-w-full flex-wrap gap-2">
+      {shown.map((chip) => {
+        const { label, icon: Icon } = CHIPS[chip];
+        return (
+          <button key={chip} type="button" data-helper-step={chip} onClick={() => tap(chip)}
+            className="inline-flex h-8 items-center gap-2 rounded-full border-[0.5px] border-ink/[0.08] bg-card px-3 text-[14px] leading-5 text-ink transition-colors hover:bg-raised-hover">
+            <Icon size={16} aria-hidden="true" className="text-ink-secondary" />{t(label)}
+          </button>
+        );
+      })}
+    </div>
   );
 }

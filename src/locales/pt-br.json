@@ -11726,7 +11726,6 @@
   "devices.route.setUp": "Configurar",
   "devices.pair.pickOne": "Escolha pelo menos uma forma de acesso.",
   "devices.pair.done": "Concluído",
-  "devices.reach.https": "pelo endereço web do {app}",
   "devices.reach.httpsAt": "pelo endereço {address}",
   "devices.reach.relay": "de qualquer lugar pelo {app}",
   "devices.reach.line": "Chega a este computador {ways}.",

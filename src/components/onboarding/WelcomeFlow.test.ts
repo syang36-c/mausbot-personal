@@ -158,11 +158,17 @@ describe("What's new", () => {
 describe("with no AI working yet", () => {
   it("Set up ChatGPT opens Connect an AI on ChatGPT's own setup, the other AIs left under it", async () => {
     const codex = { ...claude(false), instanceId: "codex", driverKind: "codex", displayName: "Codex" } as InstanceInfo;
-    f.state = { ...f.state, instances: [claude(false), codex] };
+    f.state = { ...f.state, instances: [claude(false), codex, notInstalledOpenCode] };
     await show();
     const chatgpt = [...host.querySelectorAll<HTMLButtonElement>("[data-sign-in]")].find((node) => node.textContent?.includes("ChatGPT"))!;
     await act(async () => { chatgpt.click(); });
     expect([...host.querySelectorAll("[data-connect-ai] [data-ai-recommended]")].map((node) => node.getAttribute("data-ai-recommended"))).toEqual(["codex"]);
+    await press("OpenCode");
+    await act(async () => { host.querySelector<HTMLElement>("[data-engine-setup=opencodeGo]")!.click(); });
+    f.state = { ...f.state, instances: [claude(false), codex, { ...freeOpenCode, aiTest: undefined }] };
+    await show();
+    expect(f.checks).toEqual(["/api/instances/opencodeGo/check"]);
+    expect(f.onDone).toHaveBeenCalledExactlyOnceWith("maus");
   });
 
   it("shows one screen with the sign-ins and nothing that looks like it works but doesn't", async () => {
@@ -231,6 +237,22 @@ describe("with no AI working yet", () => {
     await act(async () => {});
     expect(f.checks).toEqual(["/api/instances/chatgpt/check", "/api/instances/chatgpt/check"]);
     expect(pills()).toEqual(["Sign in with Claude", "Waiting for ChatGPT…"]);
+  });
+
+  it("retries the chosen OpenCode and shows its own failure when Claude also failed", async () => {
+    f.state = { ...f.state, instances: [claude(true, "failed"), { ...freeOpenCode, aiTest: "failed" }] };
+    await show();
+    const openCode = () => [...host.querySelectorAll<HTMLButtonElement>("[data-sign-in]")].find((node) => node.textContent?.includes("OpenCode"))!;
+    expect(openCode().hasAttribute("data-primary")).toBe(false);
+    expect(openCode().textContent).toContain("Check again");
+    f.api.mockImplementationOnce(async (path: string) => { f.checks.push(path); return { ok: false, error: "OpenCode timed out" }; });
+    await act(async () => { openCode().click(); });
+    expect(f.checks).toEqual(["/api/instances/opencodeGo/check"]);
+    expect(host.querySelector("[role=alert]")?.textContent).toBe("OpenCode timed out");
+    expect(openCode().textContent).toContain("Check again");
+    await act(async () => { openCode().click(); });
+    expect(f.checks).toEqual(["/api/instances/opencodeGo/check", "/api/instances/opencodeGo/check"]);
+    expect(f.onDone).toHaveBeenCalledExactlyOnceWith("maus");
   });
 
   it("offers Claude, ChatGPT and OpenCode as equal pills, Claude first and the one Enter presses", async () => {

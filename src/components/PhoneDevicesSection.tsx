@@ -266,8 +266,9 @@ export type PairAsk = "https" | "sign-in" | null;
 export function PairPhoneSteps({ c, state, ask = null, codeView }: { c: PhoneSetupController; state: CompanionState; ask?: PairAsk; codeView: ReactNode }) {
   const signedIn = c.account?.status === "ready";
   const relayAvailable = c.account?.available !== false;
+  const relayOn = state.routes?.relay?.on;
   const [relayPicked, setRelayPicked] = useState(false);
-  const ways: PairRoute[] = relayPicked && signedIn && relayAvailable ? ["wifi", "relay"] : ["wifi"];
+  const ways: PairRoute[] = !relayOn && relayPicked && signedIn && relayAvailable ? ["wifi", "relay"] : ["wifi"];
   const [step, setStep] = useState<PairStep>(() => (ask === "sign-in" && !signedIn ? "sign-in" : firstPairStep(state, ask === "https")));
   const { start, signIn } = c;
   const startAsked = useRef(ask === "https" ? start : ask === "sign-in" && !signedIn ? signIn : null);
@@ -279,11 +280,11 @@ export function PairPhoneSteps({ c, state, ask = null, codeView }: { c: PhoneSet
   const signingIn = useRef(false);
   useEffect(() => {
     if (step === "consent") return;
-    if (step === "sign-in" && signedIn) { setRelayPicked(true); setStep("consent"); return; }
-    if (c.phase === "sign-in") signingIn.current = true;
-    else if (signingIn.current) {
+    if (c.phase === "sign-in" || (step === "sign-in" && c.phase === "verifying")) signingIn.current = true;
+    if (signingIn.current && c.phase === "intro") {
       signingIn.current = false;
-      if (step === "sign-in" || c.phase === "intro") setStep("consent");
+      if (step === "sign-in") setRelayPicked(signedIn);
+      setStep("consent");
     }
   }, [step, signedIn, c.phase]);
   const opened = useRef(false);
@@ -310,7 +311,7 @@ export function PairPhoneSteps({ c, state, ask = null, codeView }: { c: PhoneSet
     <div role="group" aria-label={t("phone.pair.howReach")} className="-my-3 flex flex-col">
       <RouteCard route="wifi" chosen
         hint={localHint ? <span data-local-network-hint="">{t("phone.pair.localNetworkHint", { app: productName() })}</span> : undefined} />
-      {relayAvailable && (
+      {relayOn ? <RouteCard route="relay" chosen needs={t("devices.route.on")} /> : relayAvailable && (
         <RouteCard route="relay" chosen={signedIn && relayPicked} disabled={!signedIn} onChoose={setRelayPicked}
           needs={signedIn ? undefined : t("phone.pair.needsSignIn", { app: productName() })}
           action={!signedIn && (
@@ -350,7 +351,7 @@ export function reachLine(state: CompanionState): string {
   const ways = [
     on("wifi") && hasWifiAddress(state) && t("devices.reach.sameWifi"),
     on("tailscale") && t("devices.reach.privateNetwork"),
-    hosted ? t("devices.reach.httpsAt", { address: endpointHost(hosted.url) }) : on("https") && t("devices.reach.https", { app: productName() }),
+    hosted && t("devices.reach.httpsAt", { address: endpointHost(hosted.url) }),
     on("relay") && relayConnected(state) && t("devices.reach.relay", { app: productName() }),
   ].filter((way): way is string => Boolean(way));
   const relayLater = on("relay") && !relayConnected(state) ? t("devices.reach.relayConnecting", { app: productName() }) : null;

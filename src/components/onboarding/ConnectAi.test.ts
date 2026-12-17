@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, useState } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ManagedDesktopBridge } from "../../../electron/managed-desktop.mjs";
@@ -37,8 +37,8 @@ const { track } = await import("@/lib/analytics");
 /** As the first screen has it: the AI it stands on, tested once, handed to the block, with the one picked there. */
 function FirstScreenAi({ hosted = false }: { hosted?: boolean }) {
   const { state } = useStore();
-  const [chosen, setChosen] = useState<string | null>(null);
-  return createElement(ConnectAi, { hosted, tested: useWelcomeAi(state.instances, !hosted, chosen), onChoose: setChosen });
+  const { tested, choose } = useWelcomeAi(state.instances, !hosted);
+  return createElement(ConnectAi, { hosted, tested, onChoose: choose });
 }
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

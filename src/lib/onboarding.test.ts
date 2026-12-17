@@ -228,6 +228,12 @@ describe("the AI the welcome stands on", () => {
     expect(welcomeAi([backup, ai("claude", "claudeAgent")], (instance) => instance.ready, (instance) => instance.aiTest, picked)?.instance.id).toBe("claude");
   });
 
+  it("reports the chosen failure when every available AI failed", () => {
+    const backup = ai("opencodeGo", "opencodeGo", { snapshot: { freeFallback: true }, aiTest: "failed" });
+    const found = welcomeAi([ai("claude", "claudeAgent", { aiTest: "failed" }), backup], (item) => item.ready, (item) => item.aiTest, (item) => item === backup);
+    expect(found).toEqual({ instance: backup, state: "failed" });
+  });
+
   it("is the best ready AI, waiting on its test, and works once it answered", () => {
     expect(stand([ai("grok", "grokAgent"), ai("claude", "claudeAgent")])).toEqual({ id: "claude", state: "testing" });
     expect(stand([ai("grok", "grokAgent"), ai("claude", "claudeAgent", { aiTest: "testing" })])).toEqual({ id: "claude", state: "testing" });
