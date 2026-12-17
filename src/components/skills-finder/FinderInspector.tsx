@@ -236,7 +236,7 @@ export function FinderInspector({
                 />
               )}
             </div>
-            {!botContextId && (
+            {pluginSkills.every((item) => skillRemovalKey(item, botContextId)) && (
               <button type="button" disabled={busy} onClick={() => onRemovePlugin(plugin.name)} className="ui-button ui-button-sm self-start text-danger hover:bg-danger/10">
                 <Trash2 size={13} aria-hidden="true" />
                 {t("skillsFinder.plugin.remove")}

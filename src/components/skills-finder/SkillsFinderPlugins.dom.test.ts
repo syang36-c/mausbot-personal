@@ -63,6 +63,7 @@ const press = async (key: string, init: KeyboardEventInit = {}) => {
 
 describe("shortcuts", () => {
   const removals = () => requests.filter((request) => request.startsWith("DELETE"));
+  const scoutOnly = { ...SKILL, scope: { allBots: false, departments: [], bots: ["scout"] }, files: ["SKILL.md", "notes.md"] };
   const row = (id: string) => host.querySelector<HTMLElement>(`[data-finder-row="${id}"]`)!;
   const fill = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     act(() => {
@@ -171,8 +172,55 @@ describe("shortcuts", () => {
     expect(host.querySelector("textarea")).toBeNull();
   });
 
-  it("keeps shared skill and plugin removal out of a bot", async () => {
-    skills = [{ ...SKILL, files: ["SKILL.md", "notes.md"] }];
+  it("lets Scout delete its own workspace skill, files and plugin", async () => {
+    skills = [scoutOnly, { ...scoutOnly, id: "ws:tagger", name: "tagger" }];
+    act(() => root.render(createElement(SkillsFinderPage, { initialBotId: "scout" })));
+    await settle();
+    act(() => row(SKILL.id).click());
+    await settle();
+    expect.soft(host.querySelector('[aria-label="Delete notes.md"]')).toBeTruthy();
+    expect.soft(host.textContent).toContain("Delete from shared library");
+    expect(host.textContent).toContain("Remove plugin");
+    expect(openMenu().textContent).toContain("Delete from shared library");
+    await press("Delete");
+    expect(removals()).toEqual(["DELETE /api/workspace-skills/item/ws%3Achangelog"]);
+  });
+
+  it("checks even hidden members before offering to remove a plugin from Scout", async () => {
+    skills = [scoutOnly, { ...scoutOnly, id: "ws:tagger", name: "tagger", scope: { ...scoutOnly.scope, bots: ["other"] } }];
+    act(() => root.render(createElement(SkillsFinderPage, { initialBotId: "scout" })));
+    await settle();
+    act(() => row(SKILL.id).click());
+    await settle();
+    expect(row("ws:tagger")).toBeNull();
+    expect(host.textContent).toContain("Delete from shared library");
+    expect(host.textContent).not.toContain("Remove plugin");
+  });
+
+  it("manages a skill assigned to multiple individual bots from All folders", async () => {
+    skills = [{ ...scoutOnly, scope: { ...scoutOnly.scope, bots: ["scout", "other"] } }];
+    act(() => root.render(createElement(SkillsFinderPage, { initialBotId: "scout" })));
+    await settle();
+    act(() => row(SKILL.id).click());
+    expect(host.textContent).not.toMatch(/Remove plugin|Delete from shared library/);
+    await press("Delete");
+    expect(removals()).toEqual([]);
+    act(() => host.querySelector<HTMLElement>('[data-finder-nav="root"]')!.click());
+    expect(row(SKILL.id)).toBeTruthy();
+    act(() => row(SKILL.id).click());
+    expect(host.textContent).toContain("Remove plugin");
+    await press("Delete");
+    expect(removals()).toEqual(["DELETE /api/workspace-skills/item/ws%3Achangelog"]);
+    expect(requests.some((request) => request.startsWith("PATCH"))).toBe(false);
+  });
+
+  it.each<[string, WorkspaceSkillItem]>([
+    ["all bots", { ...scoutOnly, scope: SKILL.scope }],
+    ["a department", { ...scoutOnly, scope: { ...scoutOnly.scope, departments: ["Sales"] } }],
+    ["a device", { ...scoutOnly, scope: { ...scoutOnly.scope, devices: ["local"] } }],
+    ["a read-only entry", { ...scoutOnly, readOnly: true }],
+  ])("keeps shared skill and plugin removal out of a bot for %s", async (_label, skill) => {
+    skills = [skill];
     act(() => root.render(createElement(SkillsFinderPage, { initialBotId: "scout" })));
     await settle();
     await press("a", { ctrlKey: true });
