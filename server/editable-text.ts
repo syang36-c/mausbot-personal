@@ -10,8 +10,8 @@ export function encodeText(text: string, encoding?: TextEncoding): Buffer | null
   return new TextDecoder(encoding).decode(bytes) === text ? bytes : null;
 }
 
-export function fileText(bytes: Buffer): FileText {
-  const decoded = guessTextEncoding(bytes, "zh");
+export function fileText(bytes: Buffer, partial = false): FileText {
+  const decoded = guessTextEncoding(bytes, "zh", partial);
   if (!decoded) return { text: bytes.toString(), readOnly: true };
   const { text, encoding } = decoded;
   if (encoding === "utf-8" && !byteOrderMark(bytes)) return { text };

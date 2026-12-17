@@ -13,7 +13,7 @@ import { WIKILINK } from "../shared/kb-wikilink.ts";
 import { writeFileAtomic } from "./atomic.ts";
 import { FRONT_MATTER, createKbIndex, listPages, namesOf, type KbPage } from "./kb-index.ts";
 import { KB_NIGHTLY, KB_USER, commitKb, type KbGitRun } from "./kb-git.ts";
-import { KbStoreError, sha256, type KbChange, type KbStore } from "./kb-store.ts";
+import { KbStoreError, type KbChange, type KbStore } from "./kb-store.ts";
 import { memoryDate } from "./workspace.ts";
 
 export type KbProposal = { kind: KbProposalKind; path: string; beforeHash: string; after?: string; reason: string; sources?: string[] };
@@ -372,7 +372,7 @@ export function createKbReview({ file, store, git, index = createKbIndex(store),
   /** Writes the proposed page as the owner, but only over the very text the proposal was made against. */
   async function accept(item: Stored) {
     const current = store.readDoc(item.path);
-    if (current.hash !== sha256(item.before)) throw new KbStoreError("conflict", `Changed since proposed: ${item.path}`, { current: current.text, currentHash: current.hash });
+    if (current.text !== item.before) throw new KbStoreError("conflict", `Changed since proposed: ${item.path}`, { current: current.text, currentHash: current.hash });
     await store.writeBatch([{ path: item.path, text: item.after!, expectedHash: current.hash }], { author: KB_USER, subject: `accept: ${item.path}` });
   }
 

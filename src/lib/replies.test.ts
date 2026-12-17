@@ -20,6 +20,10 @@ describe("reply display", () => {
     expect(replySnippet("123456", 5)).toBe("1234…");
   });
 
+  it("shows a file attached from this computer as a file, never its path", () => {
+    expect(replySnippet('<attached-file path="C:\\Users\\Ada\\big.zip" name="big.zip" local="true" />')).toBe("[file]");
+  });
+
   it("uses readable citation content without leaking metadata", () => {
     const citation = citationAttachment(
       { ownerType: "bot", ownerId: "b1", threadId: "t1", messageId: "m1" },

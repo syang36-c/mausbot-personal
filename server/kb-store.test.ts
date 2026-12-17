@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { kbGit } from "./kb-git.ts";
 import { initKb } from "./kb-init.ts";
@@ -53,6 +53,16 @@ describe("kb store reading", () => {
     expect(config()).toContain("core.hookspath=.git/kb-hooks");
     expect(readFileSync(join(clone, ".git/kb-hooks/post-commit"))).toEqual(trusted);
     expect(config()).toContain("user.name=kb-user");
+  });
+
+  it("stays ready when Git cannot set up the backup hook", () => {
+    const source = tmp(), clone = tmp();
+    initKb(source);
+    execFileSync("git", ["clone", "-q", source, clone]);
+    vi.stubEnv("PATH", tmp());
+    try {
+      expect(createKbStore(clone).ready()).toBe(true);
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("lists one level, folders first, hiding dot entries", () => {

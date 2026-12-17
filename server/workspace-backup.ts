@@ -19,7 +19,7 @@ import { cjkSearchText } from "./cjk-search.ts";
 import { setAsideRegistryCopy, setAsideRequestFor, threadRowsFile, LINK_STATE_FILES, linkStateFile, browserProfileFolder, bytecodeCache, carriedTwice, dataEngineSpillPath, dataRelativePath, dataRelativePaths, examplePaths, ephemeralWorkspaceTokenPath, excludedWorkspaceAuthPath, installedDependencyFolder, legacyMailboxCredentialPath, managedTaskSkillLink, pathUnder, portableWorkspaceConfig, redownloadedOrgLibraryPath, restoredWorkspaceConfig, topLevelLinksOut, type FollowedTopLevelLink } from "./workspace-backup-policy.ts";
 import { omittedAsTeamPrivate, routinesWithoutTeamPrivate, stripTeamPrivate, TEAM_PRIVATE_NOTE, teamPrivateAttachments, teamPrivateThreads, withoutTeamPrivate } from "./workspace-backup-team-private.ts";
 import { flushLaterSaves } from "./save-batch.ts"; import { materializedRegistryRecords, readRegistryFolder, type RegistryPart } from "./registry-folder.ts";
-import { KB_FOLDER, backupKbRoot, kbContent, restoreKb } from "./workspace-backup-kb.ts";
+import { KB_FOLDER, backupKbRoot, kbContent, kbStaysInPlace, restoreKb } from "./workspace-backup-kb.ts";
 import { databaseCounts, DATA_TABLES, foldLegacySidecars, LEGACY_SIDECARS, LIVE_DATABASE_SIDECARS, SNAPSHOT_DATABASES, snapshotDatabases, tooLargeError } from "./workspace-backup-databases.ts";
 import type { WorkspaceBackupClientState, WorkspaceBackupPrivateMetadata, WorkspaceBackupSummary, WorkspaceLeftBehind } from "../shared/workspace-backup.ts";
 
@@ -760,7 +760,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest, preflig
   const newConfig = join(prepared, "config.json");
   if (existsSync(oldConfig) || existsSync(newConfig) || existsSync(join(prepared, KB_FOLDER))) {
     const restored = restoredWorkspaceConfig(existsSync(newConfig) ? privateJson(newConfig) : {}, existsSync(oldConfig) ? privateJson(oldConfig) : {});
-    restoreKb(prepared, dataDir, restored);
+    writeJson(join(job, "restore-warnings.json"), restoreKb(prepared, dataDir, restored));
     writeJson(newConfig, restored);
   }
   const browserHomes = ["vm-home"];
@@ -902,6 +902,8 @@ export function readLastWorkspaceRestore(dataDir: string): LastWorkspaceRestore 
 function finishRestore(dataDir: string, id: string, consumePending = true): LastWorkspaceRestore {
   const root = backupRoot(dataDir);
   const { summary, clientState } = readStagedWorkspaceBackup(dataDir, id);
+  const warnings = join(jobPath(dataDir, id), "restore-warnings.json");
+  if (existsSync(warnings)) summary.warnings.push(...privateJson(warnings) as string[]);
   const draftAttachments = clientState["omb-draft-attachments"];
   if (draftAttachments) {
     try {
@@ -965,7 +967,7 @@ export function applyPendingWorkspaceRestore(dataDir: string, { checked = false,
   folder(join(safetyCopyPath, "data"));
   const journal: RestoreJournal = {
     id: pending.id, phase: "applying",
-    existing: readdirSync(dataDir).filter((name) => !keptInPlace(name)).sort(),
+    existing: readdirSync(dataDir).filter((name) => !keptInPlace(name) && !(name === KB_FOLDER && kbStaysInPlace(dataDir, prepared))).sort(),
     incoming: readdirSync(prepared).sort(),
   };
   // Names are checked before any move is recorded; a restored root never traverses an archive-controlled directory.

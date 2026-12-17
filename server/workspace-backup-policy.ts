@@ -9,7 +9,7 @@ function backupConfig(value: unknown) {
   return parseStoredConfig(value as Parameters<typeof parseStoredConfig>[0]);
 }
 
-const kbRules = ({ kb }: ReturnType<typeof backupConfig>) => kb && { kb: { stewardBotId: kb.stewardBotId, deepSearch: kb.deepSearch } };
+const kbRules = ({ kb }: ReturnType<typeof backupConfig>, root?: unknown) => kb && { kb: { root, stewardBotId: kb.stewardBotId, deepSearch: kb.deepSearch } };
 
 export const portableWorkspaceConfig = (value: unknown): Record<string, unknown> => {
   const config = backupConfig(value);
@@ -17,7 +17,7 @@ export const portableWorkspaceConfig = (value: unknown): Record<string, unknown>
 };
 export const restoredWorkspaceConfig = (portable: unknown, destination: unknown): Record<string, unknown> => {
   const config = backupConfig(portable);
-  return { ...restoreSettings(config, destination), ...kbRules(config) };
+  return { ...restoreSettings(config, destination), ...kbRules(config, (destination as { kb?: { root?: unknown } }).kb?.root) };
 };
 
 /** A mailbox store or key as a backup made before their exclusion can carry them: read, never installed. */

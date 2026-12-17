@@ -98,14 +98,18 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     try {
       // A base without its own repository would commit into whatever repository encloses it.
       if (!statSync(root).isDirectory() || !existsSync(join(root, ".git"))) return false;
-      if (!checkedBackup) {
-        restoreKbBackup(root);
-        checkedBackup = true;
-      }
-      return true;
     } catch {
       return false;
     }
+    if (!checkedBackup) {
+      checkedBackup = true;
+      try {
+        restoreKbBackup(root);
+      } catch (error) {
+        console.warn("Could not set up the knowledge base backup hook", error);
+      }
+    }
+    return true;
   };
 
   function listTree(dir = ""): KbEntry[] {

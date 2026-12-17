@@ -6,7 +6,7 @@ import { citationPreviewText } from "./citations";
 export function replySnippet(text: string, limit = 160): string {
   const clean = citationPreviewText(text)
     .replace(
-      /<attached-(image|file)\s+path="[^"]*"(?:\s+name="[^"]*")?\s*\/>/g,
+      /<attached-(image|file)\s+path="[^"]*"(?:\s+name="[^"]*")?(?:\s+local="true")?\s*\/>/g,
       (_tag, kind: "image" | "file") => (kind === "image" ? t("chat.reply.image") : t("chat.reply.file")),
     )
     .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, "$1")
