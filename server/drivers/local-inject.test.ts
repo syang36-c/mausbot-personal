@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 
+import { localConfigs } from "./acp/local-config.ts";
 import { applyDroidLocalAuthEnv, DroidAgentDriver, ensureDroidInjectModel } from "./acp/droid.ts";
 import { ensureGrokInjectSlug, GrokAgentDriver } from "./acp/grok.ts";
 import { applyKimiLocalModelEnv, ensureKimiInjectAlias, KimiAgentDriver } from "./acp/kimi.ts";
@@ -490,26 +491,25 @@ describe("codexLocalProviderArgs", () => {
 describe("ensureGrokInjectSlug", () => {
   it("writes a config block the first time and reuses it after", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-grok-inject-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     mkdirSync(join(home, ".grok"), { recursive: true });
     writeFileSync(join(home, ".grok", "config.toml"), "[cli]\nchannel = \"alpha\"\n");
-    const first = ensureGrokInjectSlug("omlx::GLM-5.2-fp8", { HOME: home });
-    const again = ensureGrokInjectSlug("omlx::GLM-5.2-fp8", { HOME: home });
+    const first = ensureGrokInjectSlug("omlx::GLM-5.2-fp8", env);
+    const again = ensureGrokInjectSlug("omlx::GLM-5.2-fp8", env);
     expect(first).toBe(again);
-    const text = readFileSync(join(home, ".grok", "config.toml"), "utf8");
+    const text = localConfigs.get(env)!.text;
     expect(text).toContain(`model = "GLM-5.2-fp8"`);
     expect(text).toContain(`base_url = "http://127.0.0.1:8080/v1"`);
   });
 
   it("writes the resolved Unsloth credential instead of a placeholder", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-grok-unsloth-"));
+    const env: NodeJS.ProcessEnv = { HOME: home, UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret" };
     scratchDirs.push(home);
     mkdirSync(join(home, ".grok"), { recursive: true });
-    ensureGrokInjectSlug("unsloth::local-model", {
-      HOME: home,
-      UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret",
-    });
-    const text = readFileSync(join(home, ".grok", "config.toml"), "utf8");
+    ensureGrokInjectSlug("unsloth::local-model", env);
+    const text = localConfigs.get(env)!.text;
     expect(text).toContain(`api_key = "unsloth-secret"`);
   });
 
@@ -548,7 +548,7 @@ describe("ensureGrokInjectSlug", () => {
         method: "session/set_model",
         params: { sessionId: "fake-acp-session", modelId: "omlx-glm-5.2-fp8" },
       });
-      expect(readFileSync(join(home, ".grok", "config.toml"), "utf8")).toContain(`model = "GLM-5.2-fp8"`);
+      expect(existsSync(join(home, ".grok", "config.toml"))).toBe(false);
     } finally {
       await instance.dispose();
     }
@@ -558,15 +558,16 @@ describe("ensureGrokInjectSlug", () => {
 describe("ensureKimiInjectAlias", () => {
   it("writes an openai_legacy provider and model alias without touching hooks", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-inject-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
     writeFileSync(join(root, "config.toml"), "# keep me\n[[hooks]]\nevent = \"Stop\"\n");
-    const first = ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const again = ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
+    const first = ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const again = ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
     expect(first).toBe("omlx/GLM-5.2-fp8");
     expect(again).toBe(first);
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    const text = localConfigs.get(env)!.text;
     expect(text).toContain("[[hooks]]");
     expect(text.match(/\[providers\.omlx\]/g)?.length).toBe(1);
     expect(text).toContain(`base_url = "http://127.0.0.1:8080/v1"`);
@@ -577,6 +578,7 @@ describe("ensureKimiInjectAlias", () => {
 
   it("amends an existing alias with protocol and context size and leaves user keys", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-patch-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -598,9 +600,9 @@ describe("ensureKimiInjectAlias", () => {
         "",
       ].join("\n"),
     );
-    expect(ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home })).toBe("omlx/GLM-5.2-fp8");
-    expect(ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home })).toBe("omlx/GLM-5.2-fp8");
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    expect(ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env)).toBe("omlx/GLM-5.2-fp8");
+    expect(ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env)).toBe("omlx/GLM-5.2-fp8");
+    const text = localConfigs.get(env)!.text;
     expect(text).toContain("[[hooks]]");
     expect(text).toContain('display_name = "keep me"');
     expect(text).toContain('provider = "omlx"');
@@ -611,6 +613,7 @@ describe("ensureKimiInjectAlias", () => {
 
   it("does not overwrite a user's protocol or context size", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-keep-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -625,8 +628,8 @@ describe("ensureKimiInjectAlias", () => {
         "",
       ].join("\n"),
     );
-    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text).toContain('protocol = "openai_responses"');
     expect(text).toContain("max_context_size = 8192");
     expect(text).not.toContain('protocol = "openai"');
@@ -635,6 +638,7 @@ describe("ensureKimiInjectAlias", () => {
 
   it("treats a quoted protocol key as already set and does not duplicate it", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-quoted-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -648,14 +652,15 @@ describe("ensureKimiInjectAlias", () => {
         "",
       ].join("\n"),
     );
-    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text.match(/protocol/g)?.length).toBe(1);
     expect(text).toContain("max_context_size = 262144");
   });
 
   it("finds a heading with a trailing comment and does not append a second table", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-heading-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -663,8 +668,8 @@ describe("ensureKimiInjectAlias", () => {
       join(root, "config.toml"),
       ['[models."omlx/GLM-5.2-fp8"] # keep', 'provider = "omlx"', 'model = "GLM-5.2-fp8"', ""].join("\n"),
     );
-    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text.match(/\[models\./g)?.length).toBe(1);
     expect(text).toContain("# keep");
     expect(text).toContain('protocol = "openai"');
@@ -672,6 +677,7 @@ describe("ensureKimiInjectAlias", () => {
 
   it("does not hide a model table behind an apostrophe in a preceding comment", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-apos-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -685,8 +691,8 @@ describe("ensureKimiInjectAlias", () => {
         "",
       ].join("\n"),
     );
-    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text.match(/\[models\./g)?.length).toBe(1);
     expect(text).toContain("# user's setting");
     expect(text).toContain('protocol = "openai"');
@@ -695,6 +701,7 @@ describe("ensureKimiInjectAlias", () => {
 
   it("stops a model table before a following array-of-tables heading", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-aot-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -710,8 +717,8 @@ describe("ensureKimiInjectAlias", () => {
         "",
       ].join("\n"),
     );
-    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text.indexOf('protocol = "openai"')).toBeLessThan(text.indexOf("[[hooks]]"));
     expect(text.indexOf("max_context_size = 262144")).toBeLessThan(text.indexOf("[[hooks]]"));
     expect(text).toMatch(/\[\[hooks\]\]\s*event = "Stop"/);
@@ -719,6 +726,7 @@ describe("ensureKimiInjectAlias", () => {
 
   it("treats a unicode-escaped model key as the same table as the literal alias", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-unicode-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -726,8 +734,8 @@ describe("ensureKimiInjectAlias", () => {
       join(root, "config.toml"),
       ['[models."omlx/GLM-\\u0035.2-fp8"]', 'provider = "omlx"', 'model = "GLM-5.2-fp8"', ""].join("\n"),
     );
-    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text.match(/\[models\./g)?.length).toBe(1);
     expect(text).toContain("GLM-\\u0035.2-fp8");
     expect(text).toContain('protocol = "openai"');
@@ -736,6 +744,7 @@ describe("ensureKimiInjectAlias", () => {
 
   it("does not treat a malformed escape as a canonical alias", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-badesc-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -743,8 +752,8 @@ describe("ensureKimiInjectAlias", () => {
       join(root, "config.toml"),
       ['[models."omlx/GLM-\\q.2-fp8"]', 'provider = "omlx"', 'model = "nope"', ""].join("\n"),
     );
-    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text).toContain("GLM-\\q.2-fp8");
     expect(text).toContain('model = "nope"');
     expect(text.match(/\[models\./g)?.length).toBe(2);
@@ -754,6 +763,7 @@ describe("ensureKimiInjectAlias", () => {
 
   it("treats whitespace around dotted heading keys as the same table", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-dots-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -761,8 +771,8 @@ describe("ensureKimiInjectAlias", () => {
       join(root, "config.toml"),
       ['[models . "omlx/GLM-5.2-fp8"]', 'provider = "omlx"', 'model = "GLM-5.2-fp8"', ""].join("\n"),
     );
-    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text.match(/\[models/g)?.length).toBe(1);
     expect(text).toContain('protocol = "openai"');
     expect(text).toContain("max_context_size = 262144");
@@ -770,6 +780,7 @@ describe("ensureKimiInjectAlias", () => {
 
   it("does not treat a triple-quote inside a single-line string as multiline", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-squote-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -784,14 +795,15 @@ describe("ensureKimiInjectAlias", () => {
         "",
       ].join("\n"),
     );
-    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text.match(/protocol = "openai"/g)?.length).toBe(1);
     expect(text).toContain("max_context_size = 262144");
   });
 
   it("does not treat a triple-quote inside a comment as multiline", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-hash-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -806,14 +818,15 @@ describe("ensureKimiInjectAlias", () => {
         "",
       ].join("\n"),
     );
-    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text.match(/protocol = "openai"/g)?.length).toBe(1);
     expect(text).toContain("max_context_size = 262144");
   });
 
   it("does not treat a bracket line inside a multiline string as a table", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-kimi-ml-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const root = join(home, ".kimi-code");
     mkdirSync(root, { recursive: true });
@@ -830,8 +843,8 @@ describe("ensureKimiInjectAlias", () => {
         "",
       ].join("\n"),
     );
-    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(root, "config.toml"), "utf8");
+    ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text).toContain('protocol = "skip"');
     expect(text).toContain('protocol = "openai"');
     const notesOpen = text.indexOf('"""', text.indexOf("notes"));
@@ -858,8 +871,9 @@ describe("ensureKimiInjectAlias", () => {
       const snap = await instance.snapshot();
       expect(snap.state).toBe("available");
       expect(snap.authenticated).toBe(true);
-      expect(ensureKimiInjectAlias("omlx::GLM-5.2-fp8", { HOME: undefined, USERPROFILE: home })).toBe("omlx/GLM-5.2-fp8");
-      expect(readFileSync(join(home, ".kimi-code", "config.toml"), "utf8")).toContain("[providers.omlx]");
+      const env = { HOME: undefined, USERPROFILE: home };
+      expect(ensureKimiInjectAlias("omlx::GLM-5.2-fp8", env)).toBe("omlx/GLM-5.2-fp8");
+      expect(localConfigs.get(env)?.text).toContain("[providers.omlx]");
     } finally {
       await instance.dispose();
     }
@@ -939,14 +953,15 @@ describe("applyKimiLocalModelEnv", () => {
 describe("ensureDroidInjectModel", () => {
   it("upserts a generic-chat-completion BYOK row and reuses it", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-droid-inject-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     mkdirSync(join(home, ".factory"), { recursive: true });
     writeFileSync(join(home, ".factory", "settings.json"), JSON.stringify({ hooks: { Stop: [] } }));
-    const first = ensureDroidInjectModel("omlx::MiniMax-M3-4bit", { HOME: home });
-    const again = ensureDroidInjectModel("omlx::MiniMax-M3-4bit", { HOME: home });
+    const first = ensureDroidInjectModel("omlx::MiniMax-M3-4bit", env);
+    const again = ensureDroidInjectModel("omlx::MiniMax-M3-4bit", env);
     expect(first).toBe("custom:openmausbot-omlx-MiniMax-M3-4bit");
     expect(again).toBe(first);
-    const settings = JSON.parse(readFileSync(join(home, ".factory", "settings.json"), "utf8")) as {
+    const settings = JSON.parse(localConfigs.get(env)!.text) as {
       hooks: unknown;
       customModels: Array<{ id: string; model: string; baseUrl: string; provider: string }>;
     };
@@ -962,6 +977,7 @@ describe("ensureDroidInjectModel", () => {
 
   it("persists a generated id onto a matching customModels row that has none", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-droid-inject-noid-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     mkdirSync(join(home, ".factory"), { recursive: true });
     writeFileSync(
@@ -970,8 +986,8 @@ describe("ensureDroidInjectModel", () => {
         customModels: [{ model: "MiniMax-M3-4bit", baseUrl: "http://127.0.0.1:8080/v1", displayName: "local" }],
       }),
     );
-    const id = ensureDroidInjectModel("omlx::MiniMax-M3-4bit", { HOME: home });
-    const settings = JSON.parse(readFileSync(join(home, ".factory", "settings.json"), "utf8")) as {
+    const id = ensureDroidInjectModel("omlx::MiniMax-M3-4bit", env);
+    const settings = JSON.parse(localConfigs.get(env)!.text) as {
       customModels: Array<{ id?: string; model: string }>;
     };
     expect(id).toBe("custom:openmausbot-omlx-MiniMax-M3-4bit");
@@ -1047,8 +1063,9 @@ describe("applyDroidLocalAuthEnv", () => {
 });
 
 describe("ensureOpenCodeInjectModel", () => {
-  it("merges a host provider into opencode.json without dropping existing models", () => {
+  it("overlays a host provider without dropping existing models", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-opencode-inject-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const dir = join(home, ".config", "opencode");
     mkdirSync(dir, { recursive: true });
@@ -1065,24 +1082,25 @@ describe("ensureOpenCodeInjectModel", () => {
         },
       }),
     );
-    const native = ensureOpenCodeInjectModel("omlx::GLM-5.2-fp8", { HOME: home });
+    const native = ensureOpenCodeInjectModel("omlx::GLM-5.2-fp8", env);
     expect(native).toBe("omlx/GLM-5.2-fp8");
-    const config = JSON.parse(readFileSync(join(dir, "opencode.json"), "utf8")) as {
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as {
       provider: { omlx: { models: Record<string, { name: string }>; options: { baseURL: string } } };
     };
-    expect(config.provider.omlx.models["already-there"]).toEqual({ name: "Keep me" });
+    expect(JSON.parse(readFileSync(join(dir, "opencode.json"), "utf8")).provider.omlx.models["already-there"]).toEqual({ name: "Keep me" });
     expect(config.provider.omlx.models["GLM-5.2-fp8"]).toBeTruthy();
     expect(config.provider.omlx.options.baseURL).toBe("http://127.0.0.1:8080/v1");
   });
 
-  it("injects into a default object when opencode.json is malformed", () => {
+  it("leaves malformed opencode.json alone", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-opencode-bad-json-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     const dir = join(home, ".config", "opencode");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "opencode.json"), "{not-json");
-    expect(ensureOpenCodeInjectModel("omlx::GLM-5.2-fp8", { HOME: home })).toBe("omlx/GLM-5.2-fp8");
-    const config = JSON.parse(readFileSync(join(dir, "opencode.json"), "utf8")) as {
+    expect(ensureOpenCodeInjectModel("omlx::GLM-5.2-fp8", env)).toBe("omlx/GLM-5.2-fp8");
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as {
       provider: { omlx: { models: Record<string, unknown> } };
     };
     expect(config.provider.omlx.models["GLM-5.2-fp8"]).toBeTruthy();
@@ -1092,14 +1110,15 @@ describe("ensureOpenCodeInjectModel", () => {
 describe("ensureHermesInjectProvider", () => {
   it("writes a named custom provider and returns the ACP model id", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-hermes-inject-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     mkdirSync(join(home, ".hermes"), { recursive: true });
     writeFileSync(join(home, ".hermes", "config.yaml"), "model:\n  provider: auto\n  base_url: https://openrouter.ai/api/v1\n");
-    const native = ensureHermesInjectProvider("omlx::gemma-4-31b-it-bf16", { HOME: home });
+    const native = ensureHermesInjectProvider("omlx::gemma-4-31b-it-bf16", env);
     expect(native).toBe("custom:omlx:gemma-4-31b-it-bf16");
-    const again = ensureHermesInjectProvider("omlx::gemma-4-31b-it-bf16", { HOME: home });
+    const again = ensureHermesInjectProvider("omlx::gemma-4-31b-it-bf16", env);
     expect(again).toBe(native);
-    const text = readFileSync(join(home, ".hermes", "config.yaml"), "utf8");
+    const text = localConfigs.get(env)!.text;
     expect(text).toContain("provider: auto");
     expect(text).toContain("https://openrouter.ai/api/v1");
     expect(text.match(/^  omlx:$/gm)?.length).toBe(1);
@@ -1107,8 +1126,9 @@ describe("ensureHermesInjectProvider", () => {
     expect(text).toContain("api_key: omlx");
   });
 
-  it("replaces a nested provider block without leaving orphan YAML lines", () => {
+  it("keeps a conflicting nested provider intact in the launch config", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-hermes-nested-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     mkdirSync(join(home, ".hermes"), { recursive: true });
     writeFileSync(
@@ -1125,12 +1145,12 @@ describe("ensureHermesInjectProvider", () => {
         "",
       ].join("\n"),
     );
-    ensureHermesInjectProvider("omlx::gemma-4-31b-it-bf16", { HOME: home });
-    const text = readFileSync(join(home, ".hermes", "config.yaml"), "utf8");
+    ensureHermesInjectProvider("omlx::gemma-4-31b-it-bf16", env);
+    const text = localConfigs.get(env)!.text;
     expect(text).toContain("  other:\n    base_url: http://other");
     expect(text).toContain("base_url: http://127.0.0.1:8080/v1");
-    expect(text).not.toContain("nested: keep-sibling-not-this");
-    expect(text).not.toContain("http://old");
+    expect(text).toContain("nested: keep-sibling-not-this");
+    expect(text).toContain("http://old");
     expect(text.match(/^  omlx:$/gm)?.length).toBe(1);
   });
 
@@ -1187,9 +1207,9 @@ describe("ensureHermesInjectProvider", () => {
     const env = { HERMES_HOME: home };
     const native = ensureHermesInjectProvider("ollama::qwen-64k:latest", env);
     expect(native).toBe("custom:ollama:qwen-64k:latest");
-    const text = readFileSync(path, "utf8");
+    const text = localConfigs.get(env)!.text;
     expect(ensureHermesInjectProvider("ollama::qwen-64k:latest", env)).toBe(native);
-    expect(readFileSync(path, "utf8")).toBe(text);
+    expect(localConfigs.get(env)!.text).toBe(text);
     expect(parseYaml(text)).toMatchObject({
       other: { ollama: { value: "keep" } },
       providers: {
@@ -1203,6 +1223,7 @@ describe("ensureHermesInjectProvider", () => {
 describe("ensureQwenInjectModel", () => {
   it("upserts an OpenAI-compatible provider without dropping existing rows", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-qwen-inject-"));
+    const env: NodeJS.ProcessEnv = { HOME: home };
     scratchDirs.push(home);
     mkdirSync(join(home, ".qwen"), { recursive: true });
     writeFileSync(
@@ -1213,29 +1234,25 @@ describe("ensureQwenInjectModel", () => {
         },
       }),
     );
-    const native = ensureQwenInjectModel("omlx::GLM-5.2-fp8", { HOME: home });
+    const native = ensureQwenInjectModel("omlx::GLM-5.2-fp8", env);
     expect(native).toBe("GLM-5.2-fp8");
-    const settings = JSON.parse(readFileSync(join(home, ".qwen", "settings.json"), "utf8")) as {
+    const settings = JSON.parse(localConfigs.get(env)!.text) as {
       env: Record<string, string>;
       modelProviders: { openai: Array<{ id: string }> };
     };
     expect(settings.modelProviders.openai.map((row) => row.id)).toEqual(["keep-me", "GLM-5.2-fp8"]);
-    expect(settings.env.OPENMAUSBOT_QWEN_OMLX_API_KEY).toBe("omlx");
-    if (process.platform !== "win32") {
-      expect(statSync(join(home, ".qwen", "settings.json")).mode & 0o777).toBe(0o600);
-    }
+    expect(env.OPENMAUSBOT_QWEN_OMLX_API_KEY).toBe("omlx");
+    expect(settings.env).toBeUndefined();
   });
 
-  it("injects into a default object when settings.json is malformed", () => {
+  it("refuses malformed Qwen settings without overwriting them", () => {
     const home = mkdtempSync(join(tmpdir(), "omb-qwen-bad-json-"));
     scratchDirs.push(home);
     mkdirSync(join(home, ".qwen"), { recursive: true });
-    writeFileSync(join(home, ".qwen", "settings.json"), "{not-json");
-    expect(ensureQwenInjectModel("omlx::GLM-5.2-fp8", { HOME: home })).toBe("GLM-5.2-fp8");
-    const settings = JSON.parse(readFileSync(join(home, ".qwen", "settings.json"), "utf8")) as {
-      modelProviders: { openai: Array<{ id: string }> };
-    };
-    expect(settings.modelProviders.openai.map((row) => row.id)).toEqual(["GLM-5.2-fp8"]);
+    const path = join(home, ".qwen", "settings.json");
+    writeFileSync(path, "{not-json");
+    expect(() => ensureQwenInjectModel("omlx::GLM-5.2-fp8", { HOME: home })).toThrow();
+    expect(readFileSync(path, "utf8")).toBe("{not-json");
   });
 });
 
@@ -1281,4 +1298,56 @@ describe("live Custom lists on every local CLI harness", () => {
       for (const instance of instances) await instance.dispose();
     }
   });
+});
+
+describe("local model launch isolation", () => {
+  it("preserves commented OpenCode and BOM Qwen settings byte for byte", () => {
+    const home = mkdtempSync(join(tmpdir(), "omb-preserve-"));
+    scratchDirs.push(home);
+    const env = { HOME: home, USERPROFILE: home };
+    const opencode = join(home, ".config", "opencode", "opencode.json");
+    const qwen = join(home, ".qwen", "settings.json");
+    for (const path of [opencode, qwen]) mkdirSync(dirname(path), { recursive: true });
+    const jsonc = '{// keep\n"permission":{"external_directory":"deny"},"mcp":{}}';
+    const bom = '\ufeff{"theme":"dark","mcpServers":{"mine":{}}}';
+    writeFileSync(opencode, jsonc);
+    writeFileSync(qwen, bom);
+    ensureOpenCodeInjectModel("lmstudio::example", env);
+    ensureQwenInjectModel("lmstudio::example", env);
+    expect([readFileSync(opencode, "utf8"), readFileSync(qwen, "utf8")]).toEqual([jsonc, bom]);
+  });
+
+  it("keeps a different lmstudio address and key separate from the local server", () => {
+    const home = mkdtempSync(join(tmpdir(), "omb-provider-"));
+    scratchDirs.push(home);
+    const env: NodeJS.ProcessEnv = { HOME: home, USERPROFILE: home };
+    const opencode = join(home, ".config", "opencode", "opencode.json");
+    const hermes = join(home, ".hermes", "config.yaml");
+    for (const path of [opencode, hermes]) mkdirSync(dirname(path), { recursive: true });
+    const json = '{"provider":{"lmstudio":{"options":{"baseURL":"https://private","apiKey":"other"}}}}';
+    const yaml = 'providers: {lmstudio: {base_url: https://private, api_key: other, timeout: 30}}';
+    writeFileSync(opencode, json);
+    writeFileSync(hermes, yaml);
+    expect(ensureOpenCodeInjectModel("lmstudio::example", env)).toBe("openmausbot-lmstudio/example");
+    expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT!).provider["openmausbot-lmstudio"].options.apiKey).toBe("lm-studio");
+    expect(ensureHermesInjectProvider("lmstudio::example", env)).toBe("custom:openmausbot-lmstudio:example");
+    expect([readFileSync(opencode, "utf8"), readFileSync(hermes, "utf8")]).toEqual([json, yaml]);
+  });
+
+  it.each([ensureOpenCodeInjectModel, ensureQwenInjectModel, ensureHermesInjectProvider, ensureGrokInjectSlug, ensureKimiInjectAlias, ensureDroidInjectModel])(
+    "keeps rotated studio keys out of personal files with %s", (inject) => {
+      const home = mkdtempSync(join(tmpdir(), "omb-rotate-"));
+      scratchDirs.push(home);
+      for (const token of ["first-test-token", "second-test-token"]) {
+        const env = { HOME: home, USERPROFILE: home, UNSLOTH_STUDIO_AUTH_TOKEN: token };
+        inject("unsloth::local", env);
+        const config = localConfigs.get(env)?.text ?? (env as NodeJS.ProcessEnv).OPENCODE_CONFIG_CONTENT;
+        expect(config).toBeTruthy();
+        expect(config + ((env as NodeJS.ProcessEnv).OPENMAUSBOT_QWEN_UNSLOTH_API_KEY ?? "")).toContain(token);
+        for (const path of [".config/opencode/opencode.json", ".qwen/settings.json", ".hermes/config.yaml", ".grok/config.toml", ".kimi-code/config.toml", ".factory/settings.json"]) {
+          expect(existsSync(join(home, path)), path).toBe(false);
+        }
+      }
+    },
+  );
 });

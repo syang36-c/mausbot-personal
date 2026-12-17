@@ -165,20 +165,15 @@ describe("OpenCode config file", () => {
     expect(addLocalModel(home)).toBe("omlx/GLM-5.2-fp8");
     const after = JSON.parse(readFileSync(path, "utf8")) as { provider: Record<string, unknown> };
     expect(after.provider.myrouter).toEqual(pasted.provider.myrouter);
-    expect(after.provider.omlx).toBeTruthy();
+    expect(readFileSync(path, "utf8")).toBe(source);
   });
 
-  it("loses a provider written with a comment, which is why the page asks for plain JSON", () => {
+  it("keeps a provider written with a comment", () => {
     const commented = example().replace("\"myrouter\": {", "// my router\n    \"myrouter\": {");
     const { home, path } = configHome(commented);
 
     addLocalModel(home);
-    const after = JSON.parse(readFileSync(path, "utf8")) as { provider: Record<string, unknown> };
-    expect(after.provider.myrouter).toBeUndefined();
-
-    expect(section("### OpenCode")).toContain(
-      "Keep this file plain JSON, with no comments or trailing commas. MausBot edits it when an OpenCode bot uses a model running on this computer.",
-    );
+    expect(readFileSync(path, "utf8")).toBe(commented);
   });
 });
 

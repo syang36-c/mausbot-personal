@@ -1,3 +1,4 @@
+import { localConfigs } from "./local-config.ts";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -249,7 +250,7 @@ describe("hermesAcpModelId", () => {
     const env = { HERMES_HOME: hermesHome };
     expect(hermesAcpModelId("ollama::qwen:latest", env)).toBe("custom:ollama:qwen:latest");
     expect(ensureHermesInjectProvider("ollama::qwen:latest", env)).toBe("custom:ollama:qwen:latest");
-    expect(readFileSync(join(hermesHome, "config.yaml"), "utf8")).toContain("\n  ollama:\n");
+    expect(localConfigs.get(env)?.text).toContain("\n  ollama:\n");
   });
 
   it("avoids custom:<model> when a legacy custom_providers name matches the model tag", () => {
@@ -273,7 +274,7 @@ describe("hermesAcpModelId", () => {
     const env = { HERMES_HOME: hermesHome };
     expect(hermesAcpModelId("ollama::qwen:latest", env)).toBe("custom:ollama:qwen:latest");
     expect(ensureHermesInjectProvider("ollama::qwen:latest", env)).toBe("custom:ollama:qwen:latest");
-    expect(readFileSync(join(hermesHome, "config.yaml"), "utf8")).toContain("\n  ollama:\n");
+    expect(localConfigs.get(env)?.text).toContain("\n  ollama:\n");
   });
 
   it("reads providers.<name> when Hermes uses provider custom:<name>", () => {
@@ -298,7 +299,7 @@ describe("hermesAcpModelId", () => {
     const env = { HERMES_HOME: hermesHome };
     expect(hermesAcpModelId("ollama::llama3", env)).toBe("custom:ollama:llama3");
     expect(ensureHermesInjectProvider("ollama::llama3", env)).toBe("custom:ollama:llama3");
-    expect(readFileSync(join(hermesHome, "config.yaml"), "utf8")).toContain("\n  ollama:\n");
+    expect(localConfigs.get(env)?.text).toContain("\n  ollama:\n");
   });
 
   it("keeps custom:<name>:<model> when a named custom provider already points at the local host", () => {

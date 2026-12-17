@@ -5,11 +5,11 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parse as parseYaml } from "yaml";
 
-import { writeFileAtomic } from "../../atomic.ts";
 import type { ModelCatalog, SendTurnInput } from "../../contracts.ts";
 import { harnessHome, splitCliString } from "../../env-path.ts";
 import type { DeviceSignIn, DeviceSignInState } from "../device-auth.ts";
 import { decodeInjectId, hostApiKey, localHost, mergeLocalInject } from "../local-inject.ts";
+import { localConfigs } from "./local-config.ts";
 import { createAcpDriver, type AcpSupport } from "./core.ts";
 import { LiveSwitchRefused } from "./driver-hooks.ts";
 import { grokLoginCheck } from "./grok-sign-in.ts";
@@ -236,7 +236,7 @@ export function ensureGrokInjectSlug(
     if (key === "base_url") current.baseUrl = value;
   }
   flush();
-  if (found) return found;
+  if (found && !host.apiKeyEnv) return found;
 
   const slug = suggestGrokSlug(inject.host, inject.model, taken);
   const heading = /[^a-z0-9_-]/i.test(slug) ? `[model."${slug}"]` : `[model.${slug}]`;
@@ -250,7 +250,7 @@ export function ensureGrokInjectSlug(
     "",
   ].join("\n");
   const next = text && !text.endsWith("\n") ? `${text}\n\n${block}` : `${text}${text ? "\n" : ""}${block}`;
-  writeFileAtomic(path, next, { mode: 0o600 });
+  localConfigs.set(env, { home: "GROK_HOME", file: "config.toml", text: next });
   return slug;
 }
 

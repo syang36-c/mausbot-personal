@@ -1,7 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { once } from "node:events";
+import { spawnAcp } from "./local-config.ts";
+import { afterEach, vi, describe, expect, it } from "vitest";
 
 import { ensureGrokInjectSlug } from "./grok.ts";
 import { ensureKimiInjectAlias } from "./kimi.ts";
@@ -17,40 +19,30 @@ afterEach(() => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
-// A fixed host from LOCAL_HOSTS: it carries its own key, so the written block really holds api_key and no probe runs.
-const MODEL = "omlx::qwen3-4b-instruct";
-
-describe("an injected local model's engine config", () => {
-  it("writes Kimi's config.toml 0600, and tightens one an older run left broader", () => {
-    const root = temp("omb-kimi-config-");
-    const path = join(root, "config.toml");
-    writeFileSync(path, "[ui]\nscreen_mode = \"minimal\"\n", { mode: 0o644 });
-    const before = statSync(path).ino;
-
-    ensureKimiInjectAlias(MODEL, { KIMI_CODE_HOME: root });
-
-    const text = readFileSync(path, "utf8");
-    expect(text).toContain("[providers.omlx]");
-    expect(text).toContain("api_key");
-    expect(text).toContain("screen_mode");
-    // A file an older run left broad cannot be tightened in place: the save has to land on a new inode.
-    expect(statSync(path).ino).not.toBe(before);
-    if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
-  });
-
-  it("writes the Grok config.toml 0600, and tightens one an older run left broader", () => {
-    const root = temp("omb-grok-config-");
-    mkdirSync(root, { recursive: true });
-    const path = join(root, "config.toml");
-    writeFileSync(path, "[ui]\nscreen_mode = \"minimal\"\n", { mode: 0o644 });
-    const before = statSync(path).ino;
-
-    ensureGrokInjectSlug(MODEL, { GROK_HOME: root });
-
-    const text = readFileSync(path, "utf8");
-    expect(text).toContain("api_key");
-    expect(text).toContain("screen_mode");
-    expect(statSync(path).ino).not.toBe(before);
-    if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
-  });
+describe("private local model configuration", () => {
+  it.each([["KIMI_CODE_HOME", ensureKimiInjectAlias], ["GROK_HOME", ensureGrokInjectSlug]] as const)(
+    "limits the %s config to the lifetime of the child", async (key, inject) => {
+      const root = temp("omb-cli-config-");
+      const path = join(root, "config.toml");
+      const original = '[ui]\nscreen_mode = "minimal"\n';
+      writeFileSync(path, original, { mode: 0o644 });
+      const env = { ...process.env, [key]: root };
+      inject("omlx::qwen3-4b-instruct", env);
+      const child = spawnAcp(process.execPath, ["-e", `console.log(process.env.${key});process.stdin.resume()`], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const [data] = await once(child.stdout, "data");
+      const home = String(data).trim();
+      try {
+        const config = join(home, "config.toml");
+        expect(home).not.toBe(root);
+        expect(readFileSync(path, "utf8")).toBe(original);
+        expect(readFileSync(config, "utf8")).toContain("api_key");
+        expect(readFileSync(config, "utf8")).toContain("screen_mode");
+        if (process.platform !== "win32") expect(statSync(config).mode & 0o777).toBe(0o600);
+      } finally {
+        child.stdin.end();
+        await once(child, "close");
+      }
+      await vi.waitFor(() => expect(existsSync(home)).toBe(false));
+    },
+  );
 });

@@ -1,5 +1,4 @@
-// Qwen Code (`qwen --acp`), custom-only: live local hosts are written into ~/.qwen/settings.json modelProviders.
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
@@ -8,6 +7,7 @@ import { qualifiedModelLabel } from "../../contracts.ts";
 import { harnessHome } from "../../env-path.ts";
 import { parseQwenLogLine } from "./quiet-status.ts";
 import { decodeInjectId, hostApiKey, localHost, mergeLocalInject } from "../local-inject.ts";
+import { localConfigs } from "./local-config.ts";
 import { createAcpDriver, type AcpSupport } from "./core.ts";
 
 const EMPTY: ModelCatalog = { default: "", options: [] };
@@ -20,10 +20,16 @@ type QwenRoute = { id: string; model: string; label: string; provider: string; p
 // Qwen's own subscription auth type: routes the CLI resolves against subscription_credentials.json, no envKey.
 const PROTOCOLS = new Set(["openai", "anthropic", "gemini", "vertex-ai", "qwen-subscription"]);
 
+function qwenSettings(env: NodeJS.ProcessEnv): unknown {
+  const path = join(env.QWEN_HOME || harnessHome("qwen", env), "settings.json");
+  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, "")) : {};
+}
+
 function readQwenRoutes(env: Record<string, string | undefined>): QwenRoute[] {
   let settings: unknown;
   try {
-    settings = JSON.parse(readFileSync(join(harnessHome("qwen", env), "settings.json"), "utf8")) as unknown;
+    const staged = localConfigs.get(env);
+    settings = staged ? JSON.parse(staged.text) : qwenSettings(env);
   } catch {
     return [];
   }
@@ -104,24 +110,10 @@ export function ensureQwenInjectModel(
   const host = localHost(inject.host);
   if (!host) return modelId;
 
-  const dir = harnessHome("qwen", env);
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, "settings.json");
-  let settings: Record<string, unknown> = {};
-  if (existsSync(path)) {
-    try {
-      settings = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-    } catch {}
-  }
+  const settings = qwenSettings(env);
+  if (!isRecord(settings)) throw new Error("Invalid Qwen settings");
   const keyName = envKeyFor(inject.host);
-  const key = hostApiKey(host, env);
-  const envMap =
-    settings.env && typeof settings.env === "object" && !Array.isArray(settings.env)
-      ? { ...(settings.env as Record<string, unknown>) }
-      : {};
-  envMap[keyName] = key;
-  settings.env = envMap;
-
+  env[keyName] = hostApiKey(host, env);
   const providers =
     settings.modelProviders && typeof settings.modelProviders === "object" && !Array.isArray(settings.modelProviders)
       ? { ...(settings.modelProviders as Record<string, unknown>) }
@@ -134,7 +126,8 @@ export function ensureQwenInjectModel(
       (row as { id?: unknown }).id === inject.model &&
       (row as { baseUrl?: unknown }).baseUrl === host.baseUrl,
   );
-  if (!match) {
+  if (match) match.envKey = keyName;
+  else {
     openai.push({
       id: inject.model,
       name: `${inject.model} (${host.label})`,
@@ -144,10 +137,7 @@ export function ensureQwenInjectModel(
     providers.openai = openai;
     settings.modelProviders = providers;
   }
-  writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
-  try {
-    chmodSync(path, 0o600);
-  } catch {}
+  localConfigs.set(env, { home: "QWEN_HOME", file: "settings.json", text: JSON.stringify(settings) });
   return inject.model;
 }
 

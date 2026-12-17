@@ -3,13 +3,14 @@
 // not configure JSON-RPC sessions: -m/--model, --auto, -r/--reasoning-effort, and
 // --disable-builtin-skills are still validated, but session settings come from JSON-RPC requests."
 // So model and autonomy are set over the wire in configureSession (verified on droid 0.196.0).
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { ModelCatalog } from "../../contracts.ts";
 import { execCliProbe } from "../../cli-probe-cache.ts";
 import { userHome } from "../../env-path.ts";
 import { decodeInjectId, hostApiKey, localHost, mergeLocalInject } from "../local-inject.ts";
+import { localConfigs } from "./local-config.ts";
 import { createAcpDriver, type AcpConfig, type AcpSupport } from "./core.ts";
 import { parseDroidHelpModels } from "./droid-catalog.ts";
 
@@ -46,16 +47,6 @@ export function droidInjectId(host: string, model: string): string {
   return `${INJECT_ID_PREFIX}${safe}`;
 }
 
-/** A custom model carries its apiKey, so the settings file it lands in is the server user's alone. The mode
- *  applies only when the write creates the file, so an existing one is chmodded too. */
-function writeFactorySettings(path: string, settings: FactorySettings & Record<string, unknown>): void {
-  writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
-  try {
-    chmodSync(path, 0o600);
-  } catch {}
-}
-
-/** Upsert a BYOK custom model so session/set_model can reach the local host. */
 export function ensureDroidInjectModel(
   modelId: string,
   env: Record<string, string | undefined> = process.env,
@@ -67,7 +58,6 @@ export function ensureDroidInjectModel(
 
   const id = droidInjectId(inject.host, inject.model);
   const dir = join(env.FACTORY_HOME_OVERRIDE || userHome(env), ".factory");
-  mkdirSync(dir, { recursive: true });
   const path = join(dir, "settings.json");
   let settings: FactorySettings & Record<string, unknown> = {};
   try {
@@ -76,29 +66,23 @@ export function ensureDroidInjectModel(
     if (existsSync(path)) throw error;
   }
   const custom = Array.isArray(settings.customModels) ? [...settings.customModels] : [];
-  const match = custom.find(
-    (row) =>
-      row.id === id || (row.model === inject.model && row.baseUrl === host.baseUrl),
-  );
+  const match = custom.find((row) => row.model === inject.model && row.baseUrl === host.baseUrl);
   if (match) {
-    if (!match.id) {
-      match.id = id;
-      settings.customModels = custom;
-      writeFactorySettings(path, settings);
-    }
-    return match.id;
+    match.id ||= id;
+    if (host.apiKeyEnv) match.apiKey = hostApiKey(host, env);
+  } else {
+    custom.push({
+      id,
+      model: inject.model,
+      displayName: `${inject.model} (${host.label})`,
+      baseUrl: host.baseUrl,
+      apiKey: hostApiKey(host, env),
+      provider: "generic-chat-completion-api",
+    });
   }
-  custom.push({
-    id,
-    model: inject.model,
-    displayName: `${inject.model} (${host.label})`,
-    baseUrl: host.baseUrl,
-    apiKey: hostApiKey(host, env),
-    provider: "generic-chat-completion-api",
-  });
   settings.customModels = custom;
-  writeFactorySettings(path, settings);
-  return id;
+  localConfigs.set(env, { home: "FACTORY_HOME_OVERRIDE", file: ".factory/settings.json", text: JSON.stringify(settings) });
+  return match?.id ?? id;
 }
 
 /** ACP `session/new` throws "Authentication required" without a Factory login or FACTORY_API_KEY, even
@@ -110,7 +94,7 @@ export function applyDroidLocalAuthEnv(
   if (!decodeInjectId(modelId)) return;
   if (env.FACTORY_API_KEY?.trim()) return;
   // A placeholder FACTORY_API_KEY can take precedence over a login file.
-  if (authFilePaths(env).some(existsSync)) return;
+  if (!localConfigs.has(env) && authFilePaths(env).some(existsSync)) return;
   env.FACTORY_API_KEY = "openmausbot-local";
 }
 
