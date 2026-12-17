@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { appVersion } from "@/lib/app-links";
 import { pageIsThisComputer } from "@/lib/companion-bridge";
+import { useAgentAtelierOpen, useHasWorkspaceSelection } from "@/lib/external-agents-store";
 import { savedStepsHere, skillsLibraryEnabled } from "@/lib/feature-flags";
 import { t } from "@/lib/i18n";
 export { useSettingsPlace, type PlaceKind, type SettingsPlace } from "./settings-place";
@@ -17,7 +18,9 @@ import type { SettingsContext } from "./settings-index";
 export function useSettingsContext(): SettingsContext {
   const config = useStoreSelector((state) => state.config);
   const advanced = useAdvancedMode();
-  const botId = useStoreSelector((state) => state.bots.find((bot) => bot.id === state.selectedId)?.id);
+  const workspace = useHasWorkspaceSelection(), atelier = useAgentAtelierOpen();
+  const botId = useStoreSelector((state) => workspace || atelier ? undefined
+    : state.bots.find((bot) => bot.id === state.selectedId && !bot.hidden)?.id);
   const placeColor = Boolean(usePlaceLook()?.change);
   const admin = useOwnerOrAdmin() === true;
   const places = usePlaces();

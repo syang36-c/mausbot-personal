@@ -40,7 +40,7 @@ const appList = (apps: readonly string[]) => appNames(apps);
 
 /** Under the Composio key: which apps of the person's own Composio account this computer uses, and the choice of another
  * set when the account holds several. Shown only to whoever may read it (the route refuses everyone else). */
-export function ComposioUsers() {
+export function ComposioUsers({ inApps = false }: { inApps?: boolean }) {
   const config = useStoreSelector((s) => ({ mode: s.config?.composio?.mode, last4: s.config?.composio?.last4, configured: s.config?.composio?.configured, personal: s.config?.composio?.personal }), sameFields);
   const dispatch = useStoreDispatch();
   const [answer, setAnswer] = useState<ComposioUsersAnswer | null>(null);
@@ -166,6 +166,7 @@ export function ComposioUsers() {
     );
   }
   if (config.mode === "unavailable") {
+    if (inApps) return null;
     return (
       <div data-composio-users-connect className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] leading-4">
         <p className="min-w-0 flex-1 text-ink-secondary">{t("keys.composio.users.connectHint")}</p>
@@ -215,7 +216,7 @@ export function ComposioUsers() {
           {t("keys.composio.users.switchBack")}
         </button>
       )}
-      {nothing && (
+      {nothing && !inApps && (
         <div data-composio-users-none className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <p className="min-w-0 flex-1 text-ink-secondary">{t("keys.composio.users.none")}</p>
           {openApps}

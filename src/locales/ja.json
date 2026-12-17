@@ -4459,6 +4459,8 @@
   "keys.treg.working": "treg は動作しています ✓",
   "keys.treg.balance": "残高：{balance}。",
   "research.title": "リサーチ (treg)",
+  "research.keyScope": "このサーバーでリサーチが有効なすべてのボットがこのキーを使用できます。利用料金はあなたの treg 残高から差し引かれます。",
+  "research.saveForServer": "このサーバーに保存",
   "research.ownOn": "このボットは、あなたの treg キーを使って X の検索や、企業、人物などの調査ができます。利用料金は treg の残高から差し引かれます。",
   "research.planOn": "MausBot Cloud プランに含まれています。このボットは、プランの月間利用枠の範囲内で X の検索や、企業、人物などの調査ができます。",
   "research.off": "このボットではオフです。オンにすると、X の検索や、企業、人物などの調査ができるようになります。",

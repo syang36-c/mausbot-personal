@@ -5459,7 +5459,9 @@
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "attach.localOnly": "faaadf955567e042044a8cc154c0250a80ccc6d2a6d79560038b26ec4d32f613",
-      "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab"
+      "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "es": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -13011,7 +13013,9 @@
       "alwaysOn.awake.battery": "7446097d3a10429b40be4a4f3f25eeb6a00ab2bb80e7bee4f125025205695476",
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "fr": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -18003,7 +18007,9 @@
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "attach.localOnly": "faaadf955567e042044a8cc154c0250a80ccc6d2a6d79560038b26ec4d32f613",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "hi": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -22852,7 +22858,9 @@
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "attach.localOnly": "faaadf955567e042044a8cc154c0250a80ccc6d2a6d79560038b26ec4d32f613",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "ja": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -36349,7 +36357,9 @@
       "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "pt-br": {
       "voice.playbackRate": "afec2b22114c05f14fbe3f9cdb6afa6ae4350d5dbb011fd034731924be2dbbba",
@@ -50813,7 +50823,9 @@
       "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
       "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
-      "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab"
+      "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "zh": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -64389,7 +64401,9 @@
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
       "decider.jobs.turnEffortWait": "3775602e628679efd4aca39131df7be17c24677458cb1904abd58b3fdd48a6a9",
       "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
-      "voice.liveCall.readAloud": "c8ab487019adf37eb031ccd90b34b156005f23eb4a582757823e34e92cc0672e"
+      "voice.liveCall.readAloud": "c8ab487019adf37eb031ccd90b34b156005f23eb4a582757823e34e92cc0672e",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "zh-tw": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -78964,7 +78978,9 @@
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
       "voice.providerReset": "57e6b8cc1bfb1104ed8be3e5cf533718b528adc1d9065a6b8d067f5fab790dea",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "voice.liveCall.readAloud": "c8ab487019adf37eb031ccd90b34b156005f23eb4a582757823e34e92cc0672e"
+      "voice.liveCall.readAloud": "c8ab487019adf37eb031ccd90b34b156005f23eb4a582757823e34e92cc0672e",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "uk": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -84230,7 +84246,9 @@
       "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0",
       "room.responder.autoOff": "d02345631eaf8b5ba2faab87860a2b1b2eb22c6c91c3d684bc2ff66e15930eb6",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "vi": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -91450,7 +91468,9 @@
       "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
       "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "tr": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -98489,7 +98509,9 @@
       "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
       "sidebar.newThreadIn": "b35aa05493ede0ab7c801467d89e35db4bebee7ec78621a047352b11b5b88cd0",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "pl": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -106711,7 +106733,9 @@
       "alwaysOn.awake.battery": "7446097d3a10429b40be4a4f3f25eeb6a00ab2bb80e7bee4f125025205695476",
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "ru": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -114985,7 +115009,9 @@
       "alwaysOn.awake.battery": "7446097d3a10429b40be4a4f3f25eeb6a00ab2bb80e7bee4f125025205695476",
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "it": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -128663,7 +128689,9 @@
       "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "ko": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -137401,7 +137429,9 @@
       "alwaysOn.awake.battery": "7446097d3a10429b40be4a4f3f25eeb6a00ab2bb80e7bee4f125025205695476",
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "th": {
       "connectedWorkspaces.localTitle": "7d6deafeab011d734c3fdd1bfd6f69544fbb746a004019269bdb48544b01164b",
@@ -150444,7 +150474,9 @@
       "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0"
+      "engineSetup.cliUpdate.showCommand": "ac5e309c4918d2536af52cb28c7074c70ac5c6e9f40aebfeb4219b7ca54497d0",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "fa": {
       "connectedWorkspaces.localTitle": "7d6deafeab011d734c3fdd1bfd6f69544fbb746a004019269bdb48544b01164b",
@@ -153194,7 +153226,9 @@
       "devicesPage.atelierLine": "b6b4dc9ad6a7d9833a45e9fee5aa50c2ecb23222a6af6d89d7d30f729547dd53",
       "settings.app.updateFailedLine": "f93274c7dec713017e779f069d2c4021fb526949c25fcafa39d71ea3f66102a2",
       "attach.localOnly": "faaadf955567e042044a8cc154c0250a80ccc6d2a6d79560038b26ec4d32f613",
-      "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab"
+      "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     },
     "id": {
       "connectedWorkspaces.localTitle": "7d6deafeab011d734c3fdd1bfd6f69544fbb746a004019269bdb48544b01164b",
@@ -166998,7 +167032,9 @@
       "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
       "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
-      "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab"
+      "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
+      "research.keyScope": "b54ddac7b2c1ccf6e777fcb3a4fc05c3922f979ac60ac09c7d0329fee1b482e1",
+      "research.saveForServer": "91f6d365398cf21d2e0f17e9120ab9aa5264c0f4ff164e9bba61771a08a1d4dd"
     }
   }
 }

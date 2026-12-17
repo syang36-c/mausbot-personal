@@ -5275,5 +5275,7 @@
   "sidebar.newThreadIn": "Нова тема в «{name}»",
   "room.responder.autoOff": "Зараз відповідає {name}",
   "model.effort.follow": "Як у моделі",
-  "engineSetup.cliUpdate.showCommand": "Показати команду"
+  "engineSetup.cliUpdate.showCommand": "Показати команду",
+  "research.keyScope": "Усі боти на цьому сервері з увімкненим пошуком можуть використовувати цей ключ. Вартість запитів списується з вашого балансу treg.",
+  "research.saveForServer": "Зберегти для цього сервера"
 }

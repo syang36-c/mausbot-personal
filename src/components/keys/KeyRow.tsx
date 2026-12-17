@@ -90,6 +90,7 @@ export function KeyRow({
   row: rowId,
   via = "settings",
   onSaved,
+  confirmSaveLabel,
   bare = false,
   rejected: rejectedHere,
   className,
@@ -99,6 +100,7 @@ export function KeyRow({
   row?: KeyId;
   via?: KeyVia;
   onSaved?: (configured: boolean) => void;
+  confirmSaveLabel?: string;
   bare?: boolean;
   rejected?: boolean;
   className?: string;
@@ -321,7 +323,7 @@ export function KeyRow({
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      void save(draft);
+      if (!confirmSaveLabel) void save(draft);
     } else if (event.key === "Escape" && replacing) {
       event.preventDefault();
       event.stopPropagation();
@@ -354,7 +356,7 @@ export function KeyRow({
         setDraft(pasted);
         setNotice(null);
         setProblem(null);
-        if (looksLikeKey(pasted) && !looksLikeOtherKey(row, pasted)) void save(pasted);
+        if (!confirmSaveLabel && looksLikeKey(pasted) && !looksLikeOtherKey(row, pasted)) void save(pasted);
       }}
       onKeyDown={onKeyField}
       disabled={busy === "saving"}
@@ -379,7 +381,7 @@ export function KeyRow({
       <span className="flex items-center justify-end gap-2">
         {replacing && <button type="button" className="settings-quiet cursor-pointer" onClick={cancelReplace}>{t("common.cancel")}</button>}
         <button type="button" data-key-save className="ui-button ui-button-md rounded-full" disabled={!draft.trim() || busy !== null} onClick={() => void save(draft)}>
-          {t("common.save")}
+          {confirmSaveLabel ?? t("common.save")}
         </button>
       </span>
     </div>
@@ -392,7 +394,7 @@ export function KeyRow({
       </div>
       <span className="flex shrink-0 items-center gap-2">
         <button type="button" data-key-save className="ui-button" disabled={!draft.trim() || busy !== null} onClick={() => void save(draft)}>
-          {t("common.save")}
+          {confirmSaveLabel ?? t("common.save")}
         </button>
         {replacing && <button type="button" className="ui-button" onClick={cancelReplace}>{t("common.cancel")}</button>}
       </span>

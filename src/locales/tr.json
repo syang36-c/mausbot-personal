@@ -7046,5 +7046,7 @@
   "team.manageIntroNoDepartment": "Üye değişikliklerini uygulamak için kaydedin.",
   "sidebar.newThreadIn": "{name} içinde yeni konu",
   "model.effort.follow": "Modele uy",
-  "engineSetup.cliUpdate.showCommand": "Komutu göster"
+  "engineSetup.cliUpdate.showCommand": "Komutu göster",
+  "research.keyScope": "Bu sunucuda araştırma özelliği açık olan tüm botlar bu anahtarı kullanabilir. Çağrı ücretleri treg bakiyenizden düşülür.",
+  "research.saveForServer": "Bu sunucu için kaydet"
 }

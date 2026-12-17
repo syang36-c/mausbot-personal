@@ -7227,5 +7227,7 @@
   "team.manageIntroNoDepartment": "Lưu để áp dụng thay đổi thành viên.",
   "sidebar.newThreadIn": "Chủ đề mới trong {name}",
   "model.effort.follow": "Theo mô hình",
-  "engineSetup.cliUpdate.showCommand": "Hiện lệnh"
+  "engineSetup.cliUpdate.showCommand": "Hiện lệnh",
+  "research.keyScope": "Mọi bot đã bật tính năng nghiên cứu trên máy chủ này đều có thể dùng khóa này. Phí gọi được trừ vào số dư treg của bạn.",
+  "research.saveForServer": "Lưu cho máy chủ này"
 }

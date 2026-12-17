@@ -4,9 +4,10 @@
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { verificationServerEnvironment } from "./control-omb.ts";
+import { verifyThreadTabsFlag } from "./testing/verify-thread-tabs-flag.ts";
 
 const dataDir = mkdtempSync(join(tmpdir(), "omb-fixture-env-"));
 afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
@@ -26,6 +27,32 @@ it("reuses a PATH containing only the current node and refuses a different execu
 });
 
 describe("a fixture driven from a real browser", () => {
+  it.each([true, false])("checks threadTabs persistence and restores the chat header (save=%s)", async (save) => {
+    const ui = join(dataDir, "ui.json"), url = "https://fixture.invalid";
+    writeFileSync(ui, JSON.stringify({ url, previewUrl: url, home: dataDir, session: "test", binary: "test", chrome: null, botId: "b", logPath: "log" }));
+    let saved = false;
+    const reads: boolean[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      if (init.method === "PATCH") {
+        const { threadTabs } = JSON.parse(String(init.body)).features;
+        if (save) saved = threadTabs;
+        return Response.json({ features: { threadTabs, skillAuthoring: true } });
+      }
+      reads.push(saved);
+      return Response.json({ features: { threadTabs: saved, skillAuthoring: true } });
+    });
+    try {
+      if (save) {
+        await verifyThreadTabsFlag({ ui, url });
+        expect(reads).toEqual([true, false]);
+      } else {
+        await expect(verifyThreadTabsFlag({ ui, url })).rejects.toThrow(/threadTabs/);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("trusts this machine's browsers as `pnpm dev` does, unless the caller tests the sign-in", () => {
     expect(childEnv({}).OMB_DEV_TRUST_LOCAL_BROWSER).toBe("1");
     expect(childEnv({ OMB_DEV_TRUST_LOCAL_BROWSER: "0" })).not.toHaveProperty("OMB_DEV_TRUST_LOCAL_BROWSER");

@@ -14,6 +14,7 @@ import { removeTempDir, waitForExit } from "../../server/testing/cleanup.ts";
 import { runControlOmb } from "../control-omb.ts";
 import { UI_TOOLS_DIR } from "./control-omb-ui.ts";
 import { fixtureApi } from "./preview-fixture.ts";
+import { verifyThreadTabsFlag } from "./verify-thread-tabs-flag.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CLI = join(ROOT, "scripts", "control-omb.ts");
@@ -264,9 +265,7 @@ describe("control-omb ui drives the real renderer", () => {
 
     const dry = await ui("flag", info.ui, "--set", "features.threadTabs=false", "--dry-run");
     expect(dry).toMatchObject({ ok: true, dryRun: true, patch: { features: { threadTabs: false } } });
-    const flagged = await ui("flag", info.ui, "--set", "features.threadTabs=false");
-    expect(flagged).toMatchObject({ ok: true, features: { threadTabs: false } });
-    expect(flagged.features).toMatchObject({ skillAuthoring: true });
+    await verifyThreadTabsFlag(info);
     await ui("eval", info.ui, "--js", "localStorage.setItem('omb-advanced-chat-tools', 'show'); window.dispatchEvent(new StorageEvent('storage'))");
 
     const savedBot = async () => (await fetch(`${info.url}/api/bots`).then((response) => response.json())).bots.find((bot: any) => bot.id === info.botId);

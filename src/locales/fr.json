@@ -5002,5 +5002,7 @@
   "task.archived": "Archivé",
   "engineSetup.cliUpdate.showCommand": "Afficher la commande",
   "backup.restoredNotice.kbKept": "Votre espace de travail a été restauré, sauf la base de connaissances de la sauvegarde : cet ordinateur a déjà la sienne dans {path}, et c’est elle qui reste utilisée.",
-  "backup.restoredNotice.kbNoGit": "Votre espace de travail a été restauré, sauf la base de connaissances de la sauvegarde : elle a besoin de Git, et Git n’est pas installé sur cet ordinateur. Installez Git, puis restaurez à nouveau la sauvegarde pour la récupérer."
+  "backup.restoredNotice.kbNoGit": "Votre espace de travail a été restauré, sauf la base de connaissances de la sauvegarde : elle a besoin de Git, et Git n’est pas installé sur cet ordinateur. Installez Git, puis restaurez à nouveau la sauvegarde pour la récupérer.",
+  "research.keyScope": "Tous les bots de ce serveur dont la recherche est activée peuvent utiliser cette clé. Les appels sont déduits de votre solde treg.",
+  "research.saveForServer": "Enregistrer pour ce serveur"
 }

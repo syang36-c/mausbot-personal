@@ -495,6 +495,7 @@ function ResearchCard({ bot, patch }: { bot: Bot; patch: (patch: { xResearch: bo
   const connecting = xResearchAction(useCloudPlan()?.view ?? null) === "connecting" && state.config?.xResearch?.unavailable !== true;
   const ownKey = state.config?.treg?.configured === true, included = state.config?.xResearch?.included === true;
   const available = ownKey || included;
+  const [savedHere, setSavedHere] = useState(false);
   const on = bot.xResearch !== false;
   const line = !available ? t(connecting ? "research.connecting" : "keys.purpose.treg")
     : !on ? t("research.off") : t(ownKey ? "research.ownOn" : "research.planOn");
@@ -502,7 +503,10 @@ function ResearchCard({ bot, patch }: { bot: Bot; patch: (patch: { xResearch: bo
     <div className="flex items-center justify-between gap-4 rounded-xl bg-card p-4" data-testid="access-x-research">
       <div>
         <div className="text-[15px] font-medium text-ink">{t("research.title")}</div>
-        {!available && !connecting && canEditKey ? <KeyRow id="treg" /> : <div className="mt-0.5 text-[13px] text-ink-secondary">{line}</div>}
+        {canEditKey && (savedHere || (!available && !connecting)) ? <>
+          <p className="mt-0.5 text-[13px] text-ink-secondary">{t("research.keyScope")}</p>
+          <KeyRow id="treg" confirmSaveLabel={t("research.saveForServer")} onSaved={setSavedHere} />
+        </> : <div className="mt-0.5 text-[13px] text-ink-secondary">{line}</div>}
       </div>
       <Switch
         checked={available && on}

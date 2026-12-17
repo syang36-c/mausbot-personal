@@ -56,6 +56,7 @@ export interface SettingsPage {
 }
 
 const notClient = (ctx: SettingsContext) => !ctx.client;
+export const canEditVoicePreferences = (ctx: SettingsContext) => !ctx.client && ctx.admin;
 const browserAdmin = (ctx: SettingsContext) => !ctx.desktop && ctx.admin;
 /** What only an admin can use: a team's member isn't offered it at all (the installation's AI, desktops, spending, data). */
 const adminPage = (ctx: SettingsContext) => !ctx.client && !(ctx.team && !ctx.admin);
@@ -270,15 +271,15 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   { id: "your-computers", page: "app", anchor: "your-computers", labelKey: "settings.app.computers", when: desk, synonyms: ["servers", "connect to another computer", "connect to a server", "environments", "switch"] },
   { id: "help", page: "app", anchor: "help", labelKey: "sidebar.menu.helpShort", topFor: ["日志", "诊断", "日志和诊断", "导出诊断"], synonyms: ["help center", "feedback", "diagnostics", "logs", "tour", "welcome tour", "帮助", "反馈", "诊断报告", "日志文件夹"] },
   { id: "language", page: "general", anchor: "typing", labelKey: "settings.language.title", simple: { page: "app", anchor: "typing" }, synonyms: ["language", "translate", "语言", "中文", "界面语言"] },
-  { id: "voice-playback", page: "general", anchor: "voice-preferences", labelKey: "voice.playbackRate", when: adminPage, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["voice speed", "语速"] },
-  { id: "voice-pause", page: "general", anchor: "voice-preferences", labelKey: "voice.callPause", when: adminPage, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["pause", "停顿"] },
-  { id: "voice-replies", page: "general", anchor: "voice-preferences", labelKey: "voice.everyReply", when: adminPage, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["voice replies", "语音回复"] },
+  { id: "voice-playback", page: "general", anchor: "voice-preferences", labelKey: "voice.playbackRate", when: canEditVoicePreferences, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["voice speed", "语速"] },
+  { id: "voice-pause", page: "general", anchor: "voice-preferences", labelKey: "voice.callPause", when: canEditVoicePreferences, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["pause", "停顿"] },
+  { id: "voice-replies", page: "general", anchor: "voice-preferences", labelKey: "voice.everyReply", when: canEditVoicePreferences, simple: { page: "app", anchor: "voice-preferences" }, synonyms: ["voice replies", "语音回复"] },
   { id: "voice-model", page: "voice", anchor: "voice", labelKey: "settings.voice.models",
     synonyms: ["voice model", "speech model", "whisper", "parakeet", "install a model", "delete a model", "on this mac", "offline dictation", "transcribe"] },
   { id: "send-key", page: "general", anchor: "typing", labelKey: "settings.sendKey.title", synonyms: ["enter", "return", "shift+enter", "new line", "keyboard"] },
   { id: "talk", page: "general", anchor: "typing", labelKey: "settings.search.talk", when: desk, topFor: ["voice", "microphone", "mic", "dictation", "talk"] },
   { id: "notifications", page: "general", anchor: "notifications", labelKey: "notifications.title", simple: { page: "app", anchor: "typing" }, topFor: ["notifications", "notify", "alerts", "sounds", "通知"], synonyms: ["mute", "silent", "chime", "test notification", "allow notifications", "提醒", "声音", "静音"] },
-  { id: "report-notifications", page: "general", anchor: "notification-status", simple: { page: "app", anchor: "notification-status" }, labelKey: "settings.reportNotifications.title", sectionKey: "notifications.title", synonyms: ["scheduled", "routine report"] },
+  { id: "report-notifications", page: "general", anchor: "report-notifications", simple: { page: "app", anchor: "report-notifications" }, labelKey: "settings.reportNotifications.title", sectionKey: "notifications.title", synonyms: ["scheduled", "routine report"] },
   { id: "notification-feed", page: "general", anchor: "notifications", labelKey: "settings.notificationFeed.title", sectionKey: "notifications.title", synonyms: ["feed", "bell", "notification history"] },
   { id: "light-dark", page: "appearance", anchor: "look", labelKey: "settings.theme.lightOrDark", topFor: ["dark mode", "night mode", "light mode", "深色模式", "暗黑模式", "暗色模式", "夜间模式", "浅色模式"], synonyms: ["dark", "light", "system", "深色", "暗黑", "暗色", "夜间", "浅色", "主题"] },
   { id: "theme", page: "appearance", anchor: "look", labelKey: "settings.theme.title", synonyms: ["skin", "looks", "themes"] },
@@ -297,7 +298,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     topFor: ["mcp", "mausbot mcp", "claude code", "agent"], synonyms: ["agents", "codex", "cursor", "chatgpt", "grok bot", "mcp link", "mcp server", "hand off", "tasks from"] },
   { id: "apps", page: "overview", labelKey: "settings.search.apps", jump: "apps", topFor: ["connector", "connectors"], synonyms: ["apps", "gmail", "slack", "calendar", "notion", "connect app", "integrations"] },
   { id: "bot-settings", page: "overview", labelKey: "settings.search.bot", jump: "bot", when: (ctx) => Boolean(ctx.botId), synonyms: ["approvals", "safety", "routines", "bot's notifications"] },
-  { id: "bot-memory", page: "overview", labelKey: "botSettings.sections.memory", jump: "bot", when: (ctx) => Boolean(ctx.botId), synonyms: ["memory"] },
+  { id: "bot-memory", page: "overview", labelKey: "botSettings.sections.memory", jump: "bot", when: (ctx) => !ctx.client && Boolean(ctx.botId), synonyms: ["memory"] },
   { id: "shortcuts", page: "app", labelKey: "sidebar.menu.shortcuts", jump: "shortcuts", synonyms: ["keyboard shortcuts", "hotkeys", "cheat sheet"] },
 ];
 

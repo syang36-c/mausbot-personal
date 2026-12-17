@@ -676,7 +676,7 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
               {connectedHosted.length > 0
                 ? t("hostedMcp.otherAppsSetup", { services: new Intl.ListFormat(activeLocale(), { style: "long", type: "conjunction" }).format(connectedHosted.map((app) => app.label)) })
                 : t(setupNotice.key)}
-              {admin && !remoteClient && <KeyRow id="composio" via="apps"><ComposioSignIn /><ComposioUsers /></KeyRow>}
+              {admin && !remoteClient && <KeyRow id="composio" via="apps"><ComposioSignIn /><ComposioUsers inApps /></KeyRow>}
             </section>
           )}
           {configured && !remoteClient && source === "curated" && mode === "self-hosted" && filter !== "mcp" && (
