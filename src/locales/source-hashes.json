@@ -64379,9 +64379,10 @@
       "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
       "team.manageIntroNoDepartment": "83c1c883b18f0bf77a4fcdd925b01836a0fc33c6df48d27095ec8e6b0739b065",
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
-      "voice.providerReset": "abe4a7631da6319bb59143c7fe25f5f0c5d6902ce2896deca7e09580a0e5afc5",
+      "voice.providerReset": "57e6b8cc1bfb1104ed8be3e5cf533718b528adc1d9065a6b8d067f5fab790dea",
       "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
-      "decider.jobs.turnEffortWait": "3775602e628679efd4aca39131df7be17c24677458cb1904abd58b3fdd48a6a9"
+      "decider.jobs.turnEffortWait": "3775602e628679efd4aca39131df7be17c24677458cb1904abd58b3fdd48a6a9",
+      "voice.liveCall.readAloud": "c8ab487019adf37eb031ccd90b34b156005f23eb4a582757823e34e92cc0672e"
     },
     "zh-tw": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",
@@ -78953,8 +78954,9 @@
       "automations.sendRoom": "f7070a48faffec5380dae8d83e9c4f21bb08bd5f51917912cc3cd3afdd115ee7",
       "team.moveFrom": "4ef7b991a7196808ecbe715072938d671d79eb07de76f25fcfa8ee7589a25611",
       "alwaysOn.preventingSleep": "e888eaa5e0baee20dbc44bbc9cdd40bb94b9268ff286faf793c173c0a1d25fe9",
-      "voice.providerReset": "abe4a7631da6319bb59143c7fe25f5f0c5d6902ce2896deca7e09580a0e5afc5",
-      "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab"
+      "voice.providerReset": "57e6b8cc1bfb1104ed8be3e5cf533718b528adc1d9065a6b8d067f5fab790dea",
+      "model.effort.follow": "241c5400f84c74d79ba60e7dadf12f827bb65aabe93c6af45422aa1e025fdfab",
+      "voice.liveCall.readAloud": "c8ab487019adf37eb031ccd90b34b156005f23eb4a582757823e34e92cc0672e"
     },
     "uk": {
       "decider.jobs.turnEffort": "8b804811264677dfc4654be1b156c2a87f82826a816ab6c78b6a585c7b836875",

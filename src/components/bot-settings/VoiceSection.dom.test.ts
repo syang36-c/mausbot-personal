@@ -25,8 +25,8 @@ const openAiLive: LiveSettings = { configured: true, voice: "marin", readTypedRe
 let host: HTMLDivElement;
 let root: Root;
 const patch = vi.fn();
-const render = (live: LiveSettings | undefined, bot: Bot = atlas, draft = false) => {
-  const value = { state: { ...initialState, config: { live, tts: { provider: "openai", configured: false } } as AppState["config"] }, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
+const render = (live: LiveSettings | undefined, bot: Bot = atlas, draft = false, tts = { provider: "openai", configured: false, ready: false, voice: "" }) => {
+  const value = { state: { ...initialState, config: { live, tts } as AppState["config"] }, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
   const derived = { patch } as unknown as ReturnType<typeof useBotSettingsDerived>;
   const section = createElement(VoiceSection, { bot, derived });
   const editor = createElement(BotEditorContext.Provider, { value: { request: vi.fn(), draft }, children: section });
@@ -48,6 +48,7 @@ beforeEach(() => {
 afterEach(() => {
   flushSync(() => root.unmount());
   host.remove();
+  vi.unstubAllGlobals();
 });
 
 describe("a bot's Live call voice in its voice settings", () => {
@@ -66,6 +67,23 @@ describe("a bot's Live call voice in its voice settings", () => {
     picker()!.value = "marin";
     flushSync(() => picker()!.dispatchEvent(new Event("change", { bubbles: true })));
     expect(patch).toHaveBeenCalledWith({ liveVoice: "marin" });
+  });
+
+  it("uses the read-aloud voice for Gemini verbatim replies and the Live voice for free talk", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ voices: [] })));
+    const live = { ...openAiLive, provider: "gemini" } as const;
+    const tts = { provider: "openai", configured: true, ready: true, voice: "marin" };
+    const bot = { ...atlas, liveVoice: "Kore" };
+    render(live, bot, false, tts);
+    expect(card()?.textContent).toContain("In Gemini calls, replies are read word for word using the read-aloud voice above");
+    expect(card()?.textContent).not.toContain("A new voice starts");
+    expect(picker()).toBeNull();
+    render({ ...live, freeTalk: true }, bot, false, tts);
+    expect(picker()?.value).toBe("Kore");
+    render(live, { ...bot, voice: "marin" }, false, { ...tts, ready: false, voice: "" });
+    expect(picker()).toBeNull();
+    render(live, { ...bot, liveOverride: { provider: "openai" } }, false, tts);
+    expect(picker()?.value).toBe("");
   });
 
   it("follows the default call voice until the bot has one of the provider's own", () => {

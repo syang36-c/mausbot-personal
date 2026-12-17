@@ -14627,6 +14627,7 @@
   "automations.sendRoom": "Send now to “{room}”",
   "team.moveFrom": "Move from {name}",
   "alwaysOn.preventingSleep": "Preventing sleep now",
-  "voice.providerReset": "Changing the provider resets every bot’s read-aloud voice, including for turn-based calls. Live call voices stay the same.",
-  "model.effort.follow": "Follow model"
+  "voice.providerReset": "Changing the provider resets every bot’s read-aloud voice. Turn-based calls and Gemini calls that read replies word for word use that voice too.",
+  "model.effort.follow": "Follow model",
+  "voice.liveCall.readAloud": "In Gemini calls, replies are read word for word using the read-aloud voice above."
 }

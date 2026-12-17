@@ -14586,6 +14586,7 @@
   "automations.sendRoom": "立即傳送到「{room}」",
   "team.moveFrom": "從「{name}」移入",
   "alwaysOn.preventingSleep": "目前正在阻止休眠",
-  "voice.providerReset": "切換服務會重設所有機器人的朗讀與輪流通話音色。即時通話音色不變。",
-  "model.effort.follow": "跟隨模型"
+  "voice.providerReset": "切換服務會重設所有機器人的朗讀音色。輪流通話和逐字朗讀回覆的 Gemini 即時通話也使用這個音色。",
+  "model.effort.follow": "跟隨模型",
+  "voice.liveCall.readAloud": "Gemini 即時通話會用上方的朗讀音色逐字讀出回覆。"
 }

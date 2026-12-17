@@ -51,6 +51,22 @@ describe("Call settings for Gemini calls", () => {
     await vi.waitFor(() => expect(fx.api).toHaveBeenCalledWith("/api/live/settings", { method: "PATCH", body: JSON.stringify({ freeTalk: true }) }));
   });
 
+  it("only offers Gemini call voices for a ready bot when free talk is on", () => {
+    const bot = { id: "atlas", name: "Atlas", voice: "marin" };
+    const tts = { configured: true, ready: false, voice: "" };
+    const show = (freeTalk: boolean) => {
+      fx.config = { live: { ...gemini, freeTalk }, tts };
+      flushSync(() => root.render(createElement(LiveCallSettings, { bot, onClose: vi.fn() })));
+    };
+    show(false);
+    expect(host.textContent).toContain("read-aloud voice");
+    expect(host.textContent).not.toContain("Voice for Atlas");
+    expect(host.textContent).not.toContain("A new voice starts");
+    show(true);
+    expect(host.textContent).toContain("Voice for Atlas");
+    expect(host.textContent).toContain("A new voice starts");
+  });
+
   it("show free talk as off when it was chosen, and offer nothing of it for other services", () => {
     fx.config = { live: { ...gemini, freeTalk: true } };
     flushSync(() => root.render(createElement(LiveCallSettings, { onClose: vi.fn() })));
