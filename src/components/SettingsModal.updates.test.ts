@@ -18,6 +18,11 @@ it("says nothing about updates on a page the desktop app doesn't answer, such as
   expect(render(null)).toBe("");
 });
 
+it("only confirms the latest version after a successful check", () => {
+  expect(render({ status: "idle" })).not.toContain("latest version");
+  expect(render({ status: "idle", upToDate: true })).toContain("latest version");
+});
+
 it("shows this app's update where the desktop app answers, with no Download step", () => {
   expect(render({ status: "idle" })).toContain("Check for updates");
   const downloading = render({ status: "downloading", version: "0.2.0", percent: 40 });
