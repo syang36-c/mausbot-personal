@@ -137,6 +137,28 @@ export interface ThreadPagesLoaded {
   hasMore: boolean;
 }
 
+export async function messagesThrough<T extends { threadId: string; messages: Message[]; hasMore?: boolean }>(
+  owner: T, messageId: string, signal?: AbortSignal,
+): Promise<T> {
+  signal?.throwIfAborted();
+  const pages = [owner.messages];
+  let current = owner.messages;
+  let hasMore = owner.hasMore;
+  while (hasMore && current[0] && !current.some((message) => message.id === messageId)) {
+    const before = current[0].id;
+    const page = await api<ThreadPagesLoaded>(
+      `/api/threads/${encodeURIComponent(owner.threadId)}/messages?limit=${MESSAGE_PAGE_SIZE}&before=${encodeURIComponent(before)}&through=${encodeURIComponent(messageId)}`,
+      { signal },
+    );
+    signal?.throwIfAborted();
+    if (!page.messages.length || page.messages[0]!.id === before) break;
+    pages.push(page.messages);
+    current = page.messages;
+    hasMore = page.hasMore;
+  }
+  return pages.length === 1 ? owner : { ...owner, messages: pages.reverse().flat(), hasMore };
+}
+
 export async function* threadPagesNewestFirst(threadId: string): AsyncGenerator<ThreadPagesLoaded> {
   let messages: Message[] = [];
   let before: string | undefined;

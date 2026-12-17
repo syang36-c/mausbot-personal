@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Message } from "../store.ts";
 import { messagePages, pageMessage, TOOL_OUTPUT_PREVIEW } from "./message-pages.ts";
@@ -68,6 +68,31 @@ describe("a jump to an old message", () => {
     messagesTail: (_threadId, limit) => ({ messages: all.slice(-limit), hasMore: all.length > limit, activeLeafId: "m599" }),
     messagesBefore: (_threadId, id, limit) => { asked.push(id); return before(id, limit); },
     activeLeaf: () => "m599",
+  });
+
+  it.each(["m0", "deleted"])("bounds rows read per request while reaching for %s", (through) => {
+    asked.length = 0;
+    const page = pages.messagePageBefore("t", "m599", 200, through)!;
+    expect(asked).toEqual(["m599", "m399"]);
+    expect(page.messages).toHaveLength(400);
+    expect(page.hasMore).toBe(true);
+    expect(pages.messagePageBefore("t", String(page.messages[0]!.id), 200, through)?.messages[0]?.id).toBe("m0");
+  });
+
+  it.each(["", "界".repeat(4096)])("bounds the bytes of long output while keeping a contiguous tail %#", (text) => {
+    const messages = all.map((row) => ({ ...row, tool: { ...row.tool!, output: "x".repeat(16_384) }, text }));
+    const read = vi.fn((_thread: string, id: string, limit: number) => {
+      const end = Number(id.slice(1));
+      return { ...before(id, limit), messages: messages.slice(Math.max(0, end - limit), end) };
+    });
+    const page = messagePages({ messagesBefore: read, messagesFor: () => messages, activeLeaf: () => "m599",
+      messagesTail: () => ({ messages: messages.slice(-200), activeLeafId: "m599", hasMore: true }),
+    }).messagePageBefore("t", "m599", 200, "m0")!;
+    expect(read).toHaveBeenCalledOnce();
+    expect(Buffer.byteLength(JSON.stringify(page.messages))).toBeLessThanOrEqual(2 * 1024 * 1024);
+    expect(page.hasMore).toBe(true);
+    expect(page.messages.map((row) => row.id)).toEqual(messages.slice(599 - page.messages.length, 599).map((row) => row.id));
+    expect((page.messages[0] as Message).tool?.output).toHaveLength(TOOL_OUTPUT_PREVIEW);
   });
 
   it("is answered in one reply that reaches back through the message, every step's output clipped", () => {

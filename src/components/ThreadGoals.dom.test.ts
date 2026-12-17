@@ -9,8 +9,8 @@ import { StoreRefContext } from "@/state/store-ref-context";
 import { ThreadGoals } from "./ThreadGoals";
 
 const fixture = vi.hoisted(() => ({ api: vi.fn(), viewer: "first@example.org" }));
-vi.mock("@/state/store", async (original) => ({
-  ...await original<typeof import("@/state/store")>(),
+vi.mock("@/state/api", async (original) => ({
+  ...await original<typeof import("@/state/api")>(),
   api: (...args: unknown[]) => fixture.api(...args),
 }));
 vi.mock("@/lib/default-bot", () => ({ useViewerEmail: () => fixture.viewer }));

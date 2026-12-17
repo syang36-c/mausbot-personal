@@ -1,6 +1,7 @@
 // Rows are `display: contents` wrappers with no box, so their last child is what gets scrolled and highlighted.
 import { useEffect, type RefObject } from "react";
 import { api, MESSAGE_PAGE_SIZE, type Action, type AppState, type Message } from "@/state/store";
+import { messagesThrough } from "@/state/message-history";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import type { SearchHit } from "@/lib/search-hit";
 import { t } from "@/lib/i18n";
@@ -15,16 +16,13 @@ export async function loadThroughMessage(
   dispatch: React.Dispatch<Action>,
   signal?: AbortSignal,
 ): Promise<void> {
-  const heldFrom = owner.messages[0]?.id;
-  if (!owner.hasMore || !heldFrom || owner.messages.some((message) => message.id === messageId)) return;
-  const page = await api<{ messages?: Message[]; hasMore?: boolean }>(
-    `/api/threads/${encodeURIComponent(owner.threadId)}/messages?limit=${MESSAGE_PAGE_SIZE}&before=${encodeURIComponent(heldFrom)}&through=${encodeURIComponent(messageId)}`,
-    signal ? { signal } : undefined,
-  );
-  signal?.throwIfAborted();
-  const older = page.messages ?? [];
-  if (older.length) dispatch({ type: "olderMessages", threadId: owner.threadId, generation, before: heldFrom, messages: older, hasMore: Boolean(page.hasMore) });
+  const page = await messagesThrough(owner, messageId, signal);
+  if (page === owner) return;
+  dispatch({ type: "olderMessages", threadId: owner.threadId, generation, before: owner.messages[0]!.id,
+    messages: page.messages.slice(0, -owner.messages.length), hasMore: Boolean(page.hasMore) });
 }
+
+const searches = new WeakMap<React.Dispatch<Action>, AbortController>();
 
 export async function landOnSearchHit(
   hit: SearchHit,
@@ -32,6 +30,20 @@ export async function landOnSearchHit(
   dispatch: React.Dispatch<Action>,
   threadsShown: boolean,
 ): Promise<void> {
+  searches.get(dispatch)?.abort();
+  const controller = new AbortController();
+  searches.set(dispatch, controller);
+  try {
+    await openHit(hit, state, dispatch, threadsShown, controller.signal);
+  } catch (error) {
+    if (!controller.signal.aborted) throw error;
+  }
+}
+
+async function openHit(
+  hit: SearchHit, state: Pick<AppState, "bots" | "groups" | "transcriptGeneration">, dispatch: React.Dispatch<Action>,
+  threadsShown: boolean, signal: AbortSignal,
+) {
   const ownerId = hit.botId ?? hit.groupId;
   const bot = hit.botId ? state.bots.find((candidate) => candidate.id === hit.botId) : undefined;
   const group = hit.groupId ? state.groups.find((candidate) => candidate.id === hit.groupId) : undefined;
@@ -41,15 +53,16 @@ export async function landOnSearchHit(
   const throughHit = `messages=${MESSAGE_PAGE_SIZE}&through=${encodeURIComponent(hit.messageId)}`;
   if (!switchAlone) dispatch({ type: "select", id: ownerId });
   if (bot && bot.threadId !== hit.threadId && !switchAlone) {
-    const result = await api(`/api/bots/${bot.id}/tasks/${hit.threadId}?${throughHit}`, { method: "POST" });
-    if (result?.bot) dispatch({ type: "taskSwitched", bot: result.bot });
+    const result = await api(`/api/bots/${bot.id}/tasks/${hit.threadId}?${throughHit}`, { method: "POST", signal });
+    if (result?.bot) dispatch({ type: "taskSwitched", bot: await messagesThrough(result.bot, hit.messageId, signal) });
   }
   if (group && group.threadId !== hit.threadId) {
-    const result = await api(`/api/groups/${group.id}/tasks/${hit.threadId}?${throughHit}`, { method: "POST" });
-    if (result?.group) dispatch({ type: "groupPatched", group: result.group });
+    const result = await api(`/api/groups/${group.id}/tasks/${hit.threadId}?${throughHit}`, { method: "POST", signal });
+    if (result?.group) dispatch({ type: "groupPatched", group: await messagesThrough(result.group, hit.messageId, signal) });
   }
   const open = bot?.threadId === hit.threadId ? bot : group?.threadId === hit.threadId ? group : undefined;
-  if (open) await loadThroughMessage(open, hit.messageId, state.transcriptGeneration[hit.threadId] ?? 0, dispatch);
+  if (open) await loadThroughMessage(open, hit.messageId, state.transcriptGeneration[hit.threadId] ?? 0, dispatch, signal);
+  signal.throwIfAborted();
   if (bot && !hit.onActivePath) {
     const branch = await api(`/api/bots/${bot.id}/active-branch`, {
       method: "POST",
@@ -59,7 +72,8 @@ export async function landOnSearchHit(
       dispatch({ type: "threadActive", threadId: hit.threadId, activeLeafId: branch.activeLeafId });
     }
   }
-  if (switchAlone) dispatch({ type: "switchTask", botId: switchAlone.id, threadId: hit.threadId, through: hit.messageId });
+  signal.throwIfAborted();
+  if (switchAlone) dispatch({ type: "switchTask", botId: switchAlone.id, threadId: hit.threadId, through: hit.messageId, signal });
   dispatch({
     type: "focusMessage",
     threadId: hit.threadId,

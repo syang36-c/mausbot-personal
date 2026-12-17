@@ -3,6 +3,7 @@ import { messagesAround } from "../thread-history.ts";
 import { toolResultPrefix } from "../tool-results.ts";
 
 const MESSAGE_PAGE_MAX = 200;
+const JUMP_MAX_BYTES = 2 * 1024 * 1024;
 /** How much of a tool step's output a conversation page or a live frame carries: the rest is fetched when the step is
  * opened, so switching to a conversation full of tool steps stays light. */
 export const TOOL_OUTPUT_PREVIEW = 1_000;
@@ -33,35 +34,43 @@ export function pageMessage(message: Message): Message | Record<string, unknown>
   return { ...slim, tool: { ...tool, output: toolResultPrefix(output, TOOL_OUTPUT_PREVIEW), clipped: true } };
 }
 
-/** A conversation's messages one page at a time (newest first when `before` is absent), and the page around one message.
- * With `through`, a page reaches back until that message is in it, so a jump to an old message takes one answer. */
 export function messagePages(store: Pick<Store, "messagesFor" | "messagesTail" | "messagesBefore" | "activeLeaf">) {
-  function reachBack<T extends { messages: Message[]; hasMore: boolean }>(threadId: string, page: T, through: string | undefined): T {
-    if (!through) return page;
-    const messages = [...page.messages];
-    let hasMore = page.hasMore;
-    while (hasMore && messages[0] && !messages.some((message) => message.id === through)) {
-      const older = store.messagesBefore(threadId, messages[0].id, MESSAGE_PAGE_MAX);
+  function reachBack(threadId: string, page: ReturnType<Store["messagesTail"]>, through?: string) {
+    if (!through) return { ...page, messages: page.messages.map(pageMessage) };
+    const messages: ReturnType<typeof pageMessage>[] = [];
+    let bytes = 2;
+    let found = false;
+    let current = page;
+    for (let count = 1; ; count++) {
+      for (let i = current.messages.length - 1; i >= 0; i--) {
+        const row = current.messages[i]!;
+        const slim = pageMessage(row);
+        bytes += Buffer.byteLength(JSON.stringify(slim)) + 1;
+        if (messages.length && bytes > JUMP_MAX_BYTES) return { ...page, messages: messages.reverse(), hasMore: true };
+        messages.push(slim);
+        if (row.id === through) found = true;
+      }
+      const before = current.messages[0]?.id;
+      if (found || count === 2 || !current.hasMore || !before) break;
+      const outputBytes = current.messages.reduce((total, row) => total + Buffer.byteLength(row.tool?.output ?? ""), 0);
+      if (outputBytes >= JUMP_MAX_BYTES) break;
+      const older = store.messagesBefore(threadId, before, MESSAGE_PAGE_MAX);
       if (!older?.messages.length) break;
-      messages.unshift(...older.messages);
-      hasMore = older.hasMore;
+      current = older;
     }
-    return { ...page, messages, hasMore };
+    return { ...page, messages: messages.reverse(), hasMore: current.hasMore };
   }
 
   function messagePage(threadId: string, limit: number | undefined, through?: string) {
     if (limit === undefined) {
       return { messages: store.messagesFor(threadId).map(pageMessage), activeLeafId: store.activeLeaf(threadId) };
     }
-    const tail = reachBack(threadId, store.messagesTail(threadId, limit), through);
-    return { ...tail, messages: tail.messages.map(pageMessage) };
+    return reachBack(threadId, store.messagesTail(threadId, limit), through);
   }
 
   function messagePageBefore(threadId: string, before: string, limit: number, through?: string) {
     const found = store.messagesBefore(threadId, before, limit);
-    if (!found) return null;
-    const page = reachBack(threadId, found, through);
-    return { ...page, messages: page.messages.map(pageMessage) };
+    return found && reachBack(threadId, found, through);
   }
 
   function messageWindow(threadId: string, messageId: string, limit: number) {
