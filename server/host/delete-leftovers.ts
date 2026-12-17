@@ -2,7 +2,7 @@
 // conversation, its box uploads folder, its own notes, the session files the engines wrote for it, and for a bot its checkpoints and
 // the memory layers kept beside its own folder. A conversation's own folder (task-workspaces/<bot>/<thread>) holds
 // files the bot made for the person, and stays when the conversation or the bot is deleted: on a Cloud home only its
-// package installs, and the conversation's full tool results, go (conversation-folder-cleanup.ts).
+// package installs go. Full tool results go on every device.
 //
 // Security: a file goes only when it is provably the deleted conversation's or bot's. An upload another conversation,
 // a picture or a routine still names stays; an engine session a remaining conversation still resumes stays. Nothing is
@@ -12,6 +12,7 @@ import { lstatSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { AttachmentReferences } from "../attachment-references.ts";
+import { createConversationFolderCleanup } from "./conversation-folder-cleanup.ts";
 import { baseBotId, isLayerId } from "../audience.ts";
 
 /** A file in attachments/, by its URL or by its path (as JSON escapes it) a sent document's tag carries. */
@@ -44,7 +45,7 @@ export interface DeleteLeftoversDeps {
   dataDir: string;
   store: {
     readonly bots: ReadonlyArray<{ id: string; threadId?: string; resumeCursors?: Cursors; tasks?: ReadonlyArray<{ threadId: string; resumeCursors?: Cursors; cwd?: Folder }> }>;
-    readonly groups?: ReadonlyArray<{ threadId?: string; pinnedCwd?: Folder; tasks?: ReadonlyArray<{ threadId: string; pinnedCwd?: Folder }> }>;
+    readonly groups?: ReadonlyArray<{ id: string; threadId?: string; pinnedCwd?: Folder; tasks?: ReadonlyArray<{ threadId: string; pinnedCwd?: Folder }> }>;
     messagesFor(threadId: string): readonly unknown[];
     onChange(listener: (change: Change) => void): unknown;
     /** Set here: the store calls it before it tries to delete these conversations. */
@@ -217,6 +218,10 @@ const nothingNoted = (): Noted => ({ attachments: new Set(), sessions: new Set()
 
 export function createDeleteLeftovers(deps: DeleteLeftoversDeps) {
   const dataDir = resolve(deps.dataDir);
+  const results = deps.folders ? undefined : createConversationFolderCleanup({
+    dataDir, records: () => ({ bots: deps.store.bots, groups: deps.store.groups ?? [] }),
+    warn: deps.warn,
+  });
   const attachments = join(dataDir, "attachments");
   const warn = deps.warn ?? ((line: string) => console.warn(line));
   const defer = deps.defer ?? ((flush: () => void) => queueMicrotask(flush));
@@ -355,6 +360,10 @@ export function createDeleteLeftovers(deps: DeleteLeftoversDeps) {
       const folders = deps.folders;
       attempt("conversation folders", () => folders.conversationsGone(threads.keys(), [...threads.values()].flatMap((found) => [...found.folders])));
       for (const botId of bots) if (!isLayerId(botId)) attempt(`conversation folders of ${botId}`, () => folders.botGone(botId));
+    }
+    if (results && threads.size) {
+      results.orphans({ results: threads.keys() });
+      return Promise.all([uploads, results.idle()]).then(() => {});
     }
     return uploads;
   }

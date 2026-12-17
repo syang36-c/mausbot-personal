@@ -141,6 +141,20 @@ describe("a deleted conversation's uploads", () => {
     expect(existsSync(config)).toBe(true);
   });
 
+  it("clears only private tool results on desktop without touching projects or links", async () => {
+    const { dataDir, bots, outside, deleteThreads } = fixture();
+    bots.push({ id: "scout", tasks: [{ threadId: "t1" }, { threadId: "live" }] });
+    const folder = join(dataDir, "tool-results");
+    const mine = put(join(folder, "t1", "abc.txt"));
+    const shared = put(join(folder, "live", "shared.txt"));
+    const kept = put(join(dataDir, "task-workspaces", "scout", "t1", "report.md"));
+    const external = put(join(outside, "private"));
+    symlinkSync(outside, join(folder, "t2"), "junction");
+    await deleteThreads("t1", "t2");
+    expect(existsSync(mine)).toBe(false);
+    expect([shared, kept, external].every(existsSync)).toBe(true);
+  });
+
   it("take the conversation's box uploads folder too", async () => {
     const { dataDir, bots, deleteThreads } = fixture();
     bots.push({ id: "scout", tasks: [{ threadId: "t1" }, { threadId: "t2" }] });
