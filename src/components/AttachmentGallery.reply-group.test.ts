@@ -30,6 +30,21 @@ describe("files under a reply", () => {
     expect(group.files.map((file) => file.name)).toEqual(["report.pdf"]);
   });
 
+  it("matches a Windows link to the source the engine attached, whatever its slashes and drive-letter case", () => {
+    const source = "C:\\Users\\admin\\out\\report.pdf";
+    for (const href of ["file:///C:/Users/admin/out/report.pdf", "C:/Users/admin/out/report.pdf", "c:\\Users\\admin\\out\\report.pdf"]) {
+      const group = replyAttachmentGroup(`[report.pdf](${href})`, [{ ...deliver("report.pdf"), source }]);
+      expect(Object.values(group.delivered)).toEqual(["/store/report.pdf"]);
+      expect(group.files).toEqual([]);
+    }
+  });
+
+  it("matches a delivery saved without a source by its one file name", () => {
+    const group = replyAttachmentGroup("See [report.pdf](/work/report.pdf).", [deliver("report.pdf")]);
+    expect(Object.values(group.delivered)).toEqual(["/store/report.pdf"]);
+    expect(group.files).toEqual([]);
+  });
+
   it("carries where each attached copy came from, for Show in Finder", () => {
     const group = replyAttachmentGroup("Done.", [{ ...deliver("report.pdf"), source: "/Users/me/Reports/report.pdf" }, deliver("plain.md")]);
     expect(group.originals).toEqual({ "/store/report.pdf": "/Users/me/Reports/report.pdf" });

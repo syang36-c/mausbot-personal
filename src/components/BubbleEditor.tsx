@@ -13,11 +13,13 @@ export function BubbleEditor({
   initial,
   onCancel,
   onSubmit,
+  onChange,
   bubbleStyle,
 }: {
   initial: string;
   onCancel: () => void;
   onSubmit: (text: string) => void;
+  onChange?: (text: string) => void;
   bubbleStyle?: ReturnType<typeof userBubbleStyle>;
 }) {
   const simple = !useAdvancedMode();
@@ -60,7 +62,10 @@ export function BubbleEditor({
         ref={ref}
         dir="auto"
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          onChange?.(composeMessage(e.target.value, attachments));
+        }}
         onKeyDown={(e) => {
           if (sendsMessage(e.nativeEvent, sendKey)) {
             e.preventDefault();

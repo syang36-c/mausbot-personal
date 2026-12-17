@@ -1,5 +1,5 @@
 import { CornerDownRight, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { SteerQueueReason } from "../../shared/wire";
 import { splitTranscriptAttachments } from "@/lib/composer-attachments";
@@ -40,6 +40,23 @@ export function roomSteersQueued(busyEngineCanSteer: boolean, busyBotId: string 
   return busyEngineCanSteer || !busyBotId;
 }
 
+function QueuedEditor({ initial, onCancel, onSubmit, onUnsent }: {
+  initial: string;
+  onCancel: () => void;
+  onSubmit: (text: string) => void;
+  onUnsent: (text: string) => void;
+}) {
+  const unsent = useRef<string | null>(null);
+  const leave = useEffectEvent(() => { if (unsent.current !== null) onUnsent(unsent.current); });
+  useEffect(() => leave, []);
+  return <BubbleEditor
+    initial={initial}
+    onChange={(text) => { unsent.current = text === initial ? null : text; }}
+    onCancel={() => { unsent.current = null; onCancel(); }}
+    onSubmit={(text) => { unsent.current = null; onSubmit(text); }}
+  />;
+}
+
 export function QueuedComposerMessages({
   items,
   onSteer,
@@ -48,6 +65,7 @@ export function QueuedComposerMessages({
   held = false,
   onCancel,
   onEdit,
+  onEditUnsent,
   oneThreadPerBot = false,
   onSeePlans,
 }: {
@@ -60,6 +78,8 @@ export function QueuedComposerMessages({
   held?: boolean;
   onCancel: (queueId: string) => void;
   onEdit?: (queueId: string, text: string) => void;
+  /** An open edit whose row left the queue, or whose composer closed, before the edit was sent. */
+  onEditUnsent?: (text: string) => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   if (!items.length) return null;
@@ -95,7 +115,7 @@ export function QueuedComposerMessages({
       <ul className="divide-y divide-hairline/25" aria-label={t("composer.queued.list")}>
         {items.map((item, index) => {
           if (editing === item.queueId && onEdit) return <li key={item.queueId} className="p-2">
-            <BubbleEditor initial={item.text} onCancel={() => setEditing(null)} onSubmit={(text) => onEdit(item.queueId, text)} />
+            <QueuedEditor initial={item.text} onCancel={() => setEditing(null)} onSubmit={(text) => onEdit(item.queueId, text)} onUnsent={(text) => onEditUnsent?.(text)} />
           </li>;
           const label = queuedMessageLabel(item.text);
           const editLabel = t("composer.queued.editAria", { index: index + 1, count: items.length });

@@ -23,7 +23,10 @@ export function cancelGroupQueued(
       send.dispatch(action);
       action.onCancelled?.();
     })
-    .catch(send.showError);
+    .catch((error) => {
+      send.showError(error);
+      action.onError?.();
+    });
 }
 
 export function steerGroupQueued(

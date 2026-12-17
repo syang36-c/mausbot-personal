@@ -782,7 +782,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
   const storedDensity = useSidebarDensity(), pull = useEdgePull(), focus = !advanced && !phone;
   const density = phone ? "comfortable" : focus
     ? (pull.open.left || (pull.pinned.left && !collapseToIcons) ? "comfortable" : "icons")
-    : collapseToIcons ? (searchOpen ? "comfortable" : "icons") : storedDensity;
+    : searchOpen ? "comfortable" : collapseToIcons ? "icons" : storedDensity;
   const simple = !advanced && density !== "icons";
   const simpleDesk = simple && !phone;
   const rail = !advanced && density === "icons";
@@ -1065,10 +1065,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
         >
           {focus && <KeepOpen edge="left" />}{simpleDesk && <SidebarInboxButton className={SIMPLE_DESK_BUTTON} iconSize={16} running={inboxRunning} />}
           {density === "icons" && !phone && <SidebarAtelierTopPill compact style={windowNoDragStyle} />}
-          {density === "icons" && <SidebarIconsSearch onClick={() => {
-            setSearchOpen(true);
-            if (!collapseToIcons) setSidebarDensity("comfortable");
-          }} />}
+          {density === "icons" && <SidebarIconsSearch onClick={() => setSearchOpen(true)} />}
           {advanced && inboxSupport === "no" && <SidebarActiveThreads entries={attention} icons={density === "icons"} phone={phone} dispatch={dispatch} />}
           {plusControl}
         </div>}
@@ -1082,7 +1079,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
           <input
             value={query}
             autoFocus={searchOpen}
-            onBlur={() => { if (!q || !collapseToIcons) setSearchOpen(false); }}
+            onBlur={() => { if (!q) setSearchOpen(false); }}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Escape") { setQuery(""); setSearchOpen(false); } }}
             placeholder={t("sidebar.search")}

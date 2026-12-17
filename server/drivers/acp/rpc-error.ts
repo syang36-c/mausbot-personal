@@ -75,6 +75,16 @@ export function transientEntityNotFoundBackoff(error: unknown, message: string):
     : null;
 }
 
+const ACCESS_DENIED = /\baccess denied\b/i;
+
+/** A load refusal a fresh session would not get past: invalidParams that do not name the missing session (a bad model
+ * or config), or an access policy that denies this person. */
+export function acpLoadRefused(error: unknown, cursor: string): boolean {
+  if ((error as { code?: unknown } | null)?.code === -32602) return !acpMissingSession(error, cursor);
+  const message = (error && typeof error === "object" ? vendorFailures.get(error)?.message : undefined) ?? (error instanceof Error ? error.message : "");
+  return ACCESS_DENIED.test(message);
+}
+
 /** The provider rejected this resume id. A bare invalidParams (a bad model or config) is not this. */
 export function acpMissingSession(error: unknown, cursor: string): boolean {
   const record = error && typeof error === "object" ? error as { code?: unknown; data?: unknown } : undefined;

@@ -2668,6 +2668,24 @@ describe("ACP turns (fake CLI)", () => {
   });
 
   it.each([
+    [-32002, "Resource not found"],
+    [-32603, "Session not found: saved-session"],
+  ])("rebuilds from the recovery text when the saved session fails to load in another shape (%s)", async (code, message) => {
+    process.env.FAKE_ACP_LOAD_ERROR = JSON.stringify({ code, message });
+    const rpcFile = join(scratch, "other-load-failure.json");
+    process.env.FAKE_ACP_RPC_DUMP = rpcFile;
+    await create(AcmeDriver);
+    const turn = { threadId: "t-load-other", text: "Continue", resumeCursor: "saved-session", recoveryText: "Prior messages\nContinue" };
+    await instance.adapter.sendTurn(turn);
+    expect(await recorder.until((e) => e.type === "turn.completed")).toMatchObject({ ok: true });
+    expect(recorder.events.find((e) => e.type === "session.started")).toMatchObject({ rebuilt: true });
+    const retry = await instance.adapter.sendTurn(turn);
+    expect(await recorder.until((e) => e.type === "turn.completed" && e.turnId === retry.turnId)).toMatchObject({ ok: true });
+    const methods: string[] = JSON.parse(readFileSync(rpcFile, "utf8"));
+    expect(methods.filter((m) => m === "session/load")).toHaveLength(1);
+  });
+
+  it.each([
     [-32000, "authentication required", "auth_required"],
     [-32602, "Invalid params", "rpc_error"],
     [-32603, "Access denied by policy", "rpc_error"],

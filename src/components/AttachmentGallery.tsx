@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { windowsPathDestinations } from "../../shared/markdown-windows-paths";
 import { decodedLinkPath, localFilePath } from "./ChatMarkdown";
+import { deliveredPathKey } from "@/lib/delivered-path";
 import {
   AttachedFileChip,
   LazyAttachmentPreviewDialog,
@@ -114,9 +115,16 @@ export function replyAttachmentGroup(text: string, attachments: readonly Message
 } {
   const attached = splitMessageAttachments(attachments);
   const links = collectMessageFiles(text);
+  const storedKey = (path: string) => deliveredPathKey(/^file:/i.test(path) ? fileIdentity(path) : path);
+  const linkKey = (path: string) => deliveredPathKey(fileIdentity(path));
   const byPath = new Map<string, string | null>();
+  const sameName = new Map<string, number>();
+  for (const file of attached.files) sameName.set(file.name, (sameName.get(file.name) ?? 0) + 1);
+  const byName = new Map<string, string>();
   for (const file of attached.files) {
-    for (const path of new Set([file.path, attached.originals[file.path]])) {
+    const source = attached.originals[file.path];
+    if (!source && sameName.get(file.name) === 1) byName.set(file.name, file.path);
+    for (const path of new Set([file.path, source].map((path) => path && storedKey(path)))) {
       if (path) byPath.set(path, byPath.has(path) ? null : file.path);
     }
   }
@@ -125,8 +133,8 @@ export function replyAttachmentGroup(text: string, attachments: readonly Message
   const uniqueNames = new Map<string, boolean>();
   for (const link of links) uniqueNames.set(link.name, !uniqueNames.has(link.name));
   for (const link of links) {
-    const path = fileIdentity(link.path);
-    const copy = byPath.get(path);
+    const path = linkKey(link.path);
+    const copy = byPath.has(path) ? byPath.get(path) : byName.get(link.name);
     if (!copy || !uniqueNames.get(link.name)) continue;
     delivered[path] = copy;
     inline.add(copy);
@@ -134,7 +142,7 @@ export function replyAttachmentGroup(text: string, attachments: readonly Message
   const files = attached.files.filter((file) => !inline.has(file.path));
   const taken = new Set([...attached.images, ...attached.files.map((file) => file.path)].map(fileIdentity));
   for (const link of links) {
-    if (Object.hasOwn(delivered, fileIdentity(link.path)) || taken.has(fileIdentity(link.path))) continue;
+    if (Object.hasOwn(delivered, linkKey(link.path)) || taken.has(fileIdentity(link.path))) continue;
     if (isVideoAttachment(link.path) || isAudioAttachment(link.path)) files.push(link);
   }
   return { images: attached.images, files, delivered, originals: attached.originals };
