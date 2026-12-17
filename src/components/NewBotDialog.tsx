@@ -7,6 +7,8 @@ import { createConfiguredBot, preparedBotTemplate } from "@/lib/create-configure
 import { checkerTemplate, readyBot, readyBotTemplate } from "@/lib/ready-bots";
 import { modelName } from "@/lib/simple-model-menu";
 import { chosenPreset, presetDraftPatch, presetGroups, presetPictureFile, presetSummaryLines, type BotPreset } from "@/lib/bot-presets";
+import { BOT_PROFILE_LIMITS } from "../../shared/bot-profile";
+import { utf8Bytes } from "@/lib/soul";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
@@ -79,7 +81,11 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
   const choosesVisibility = !team && !defaultsMode && typeof window !== "undefined" && !window.ogb && ownerOrAdmin === true;
   const dialog = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
-  closeRef.current = onClose;
+  const bot = draft.bot;
+  const overLimit = utf8Bytes(bot.soul ?? "") > BOT_PROFILE_LIMITS.soul;
+  closeRef.current = () => {
+    if (!overLimit || window.confirm(t("externalAgents.doc.discardTitle"))) onClose();
+  };
   const [checkerModel, setCheckerModel] = useState<{ other: ModelSelection | null; start: ModelSelection } | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
@@ -123,7 +129,7 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
     return () => { window.removeEventListener("keydown", onKey); if (previous?.isConnected) previous.focus(); };
   }, [isTop]);
   const save = async () => {
-    if (!ready || savingRef.current || parent.state.botCreationPending) return;
+    if (!ready || overLimit || savingRef.current || parent.state.botCreationPending) return;
     if (!defaultsMode && draft.bot.approvalMode === "auto" && draft.bot.computer === "local" && !draft.consent.acknowledgeLocalAuto) { setWarning("local"); return; }
     const visibility = choosesVisibility ? visibilityFromForm(audience, people) : team && everyone ? { ok: true as const, visibility: "everyone" as const } : null;
     if (visibility && !visibility.ok) { setError(t("botSettings.visibility.needPeople")); return; }
@@ -146,7 +152,6 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
       if (alive.current) setSaving(false);
     }
   };
-  const bot = draft.bot;
   const scopedStore: ReturnType<typeof useStore> = {
     ...parent,
     state: { ...parent.state, bots: [bot, ...parent.state.bots], routines: draft.routines, routineRuns: [], routinesLoadState: "ready" },
@@ -201,7 +206,7 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         <nav aria-label={t("newBot.sections")} className="flex shrink-0 gap-1 overflow-x-auto border-b border-hairline/40 p-2 sm:w-40 sm:flex-col sm:border-b-0 sm:border-r">
           {sections.map(label => <button key={label} type="button" onClick={() => setActive(label)} aria-current={active === label ? "page" : undefined}
-            className={cn("shrink-0 rounded-lg px-3 py-2 text-left text-[13px]", active === label ? "bg-control text-ink" : "text-ink-secondary hover:bg-control/50")}>{t(SECTION_KEYS[label])}</button>)}
+            className={cn("shrink-0 rounded-lg px-3 py-2 text-left text-[13px]", active === label ? "bg-control text-ink" : "text-ink-secondary hover:bg-control/50", overLimit && label === "Soul" && "text-danger")}>{t(SECTION_KEYS[label])}</button>)}
         </nav>
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-5">
           {!ready && !error && <div role="status" className="flex items-center gap-2 text-[13px] text-ink-secondary"><Loader2 size={16} className="animate-spin" />{t("newBot.loading")}</div>}
@@ -213,10 +218,13 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
           </fieldset>}
         </div>
       </div>
+      {overLimit && active !== "Soul" && <button type="button" className="text-[13px] text-danger" onClick={() => setActive("Soul")}>
+        {t("botSettings.simple.instructions")} · {t("botIdentity.soul.bytesOver", { bytes: utf8Bytes(bot.soul ?? ""), limit: BOT_PROFILE_LIMITS.soul })}
+      </button>}
       {error && <p role="alert" className="max-h-24 overflow-y-auto border-t border-hairline/40 px-5 py-3 text-[13px] text-danger">{error}</p>}
       <div className="flex shrink-0 justify-end gap-2 border-t border-hairline/40 px-5 py-3">
         <button type="button" onClick={() => closeRef.current()} className="rounded-lg px-4 py-2 text-[13px] text-ink-secondary hover:bg-control">{t("common.cancel")}</button>
-        <button type="button" disabled={!ready || saving || (!defaultsMode && !bot.name.trim())} onClick={() => void save()}
+        <button type="button" disabled={!ready || overLimit || saving || (!defaultsMode && !bot.name.trim())} onClick={() => void save()}
           className="ui-button-primary flex items-center gap-2 rounded-lg bg-accent px-5 py-2 text-[13px] font-medium text-white hover:brightness-110 disabled:opacity-40">
           {saving && <Loader2 size={15} className="animate-spin" />}{t(defaultsMode ? "newBot.saveDefaults" : "newBot.create")}
         </button>

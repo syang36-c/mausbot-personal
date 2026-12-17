@@ -20,7 +20,7 @@ import { BotVoices } from "../bot-settings/VoiceSection";
 import { DefaultBotHideNavRow } from "../DefaultBotControls";
 import { Layer } from "../Layer";
 import { offersReasoning } from "../model-picker-reasoning";
-import { SoulField } from "../SoulField";
+import { hasUnsavedInstructions, SoulField } from "../SoulField";
 import { BotApiCard } from "../bot-settings/BotApiCard";
 import { CheckWorkSetting } from "../bot-settings/CheckWorkSetting";
 import { PackageProvenance } from "../bot-settings/PackageProvenance";
@@ -70,6 +70,7 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
   // sign-ins, how it calls) is left out; the rest is the bot's own, at its place.
   const placed = isPlaceId(bot.id);
   const showsVault = useShowsBotVault() && !placed;
+  const [overLimit, setOverLimit] = useState(() => hasUnsavedInstructions(bot.id));
   const [jobDraft, setJobDraft] = useState<string | null>(null);
   const { patch, approvalMode, engine } = derived;
   const name = bot.name;
@@ -120,6 +121,7 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
   const manages = !bot.defaultBot && ownerOrAdmin !== false;
 
   const finishInstructions = () => {
+    if (hasUnsavedInstructions(bot.id)) return;
     commitJob();
     void flushBotPatches(bot.id);
     open(null);
@@ -159,14 +161,14 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
         return {
           title: t("botSettings.simple.instructions"),
           body: <>
-            <SoulField bot={bot} onPatch={patch} simple={{ label: t("botSettings.simple.instructions"), placeholder: t("botSettings.simple.instructionsPlaceholder", { name }) }} />
+            <SoulField bot={bot} onPatch={patch} simple={{ onOverLimit: setOverLimit, label: t("botSettings.simple.instructions"), placeholder: t("botSettings.simple.instructionsPlaceholder", { name }) }} />
             <SoulChanges bot={bot} />
             <PopupSection title={t("botSettings.replyStyle.title")}>
               <Segmented attr="data-reply-style" label={t("botSettings.replyStyle.title")} value={replyStyle} onChange={(style) => patch({ replyStyle: style })} options={replyOptions} />
             </PopupSection>
             <PopupSection title={t("botSettings.simple.job")}>{jobField}</PopupSection>
             <div className="flex justify-end">
-              <button type="button" data-panel-done="soul" onClick={finishInstructions} className={buttonCls}>{t("botSettings.simple.done")}</button>
+              <button type="button" data-panel-done="soul" disabled={overLimit} onClick={finishInstructions} className={buttonCls}>{t("botSettings.simple.done")}</button>
             </div>
           </>,
         };

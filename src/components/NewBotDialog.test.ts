@@ -288,6 +288,24 @@ describe("bot draft dialog", () => {
     expect(fixture.track).not.toHaveBeenCalled();
   });
 
+  it("blocks creation and defaults with overlong instructions until fixed or discarded", () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("window", { confirm });
+    fixture.ready = true;
+    fixture.profile = { soul: "汉".repeat(8_001) };
+    for (const defaults of [false, true]) {
+      const dialog = render(defaults);
+      const submit = dialog.nodes.filter(node => node.type === "button").at(-1)!;
+      expect(submit.props.disabled).toBe(true);
+      submit.props.onClick!();
+      dialog.nodes.find(node => node.props["aria-label"] === "Close")!.props.onClick!();
+      expect(fixture.close).not.toHaveBeenCalled();
+    }
+    expect(fixture.create).not.toHaveBeenCalled();
+    expect(fixture.api).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
   it("uses the same section editor for default templates", () => {
     const result = render(true);
     expect(result.html).toContain("Defaults for new bots");

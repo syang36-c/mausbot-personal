@@ -1132,6 +1132,24 @@ describe("the Bot settings page", () => {
     expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: "toggleSettings", open: true, section: "permissions" });
   });
 
+  it("keeps instructions open on Done and close until an overlong edit is resolved", () => {
+    const bot = makeBot();
+    const editor = ofType(opened(bot, "soul", "data-panel-edit"), SoulField)!;
+    const field = draw(editor);
+    change(find(field, "id", "bot-soul-scout"), "汉".repeat(8_001));
+    const invalid = settingsPage(bot);
+    const done = find(invalid, "data-panel-done", "soul");
+    expect(done.props.disabled).toBe(true);
+    click(done);
+    popupOf(invalid)!.onClose();
+    expect(openPopup).toBe("instructions");
+    expect(patch).not.toHaveBeenCalled();
+    change(find(draw(ofType(invalid, SoulField)!), "id", "bot-soul-scout"), "shorter");
+    expect(patch).toHaveBeenCalledWith({ soul: "shorter" });
+    click(find(settingsPage(bot), "data-panel-done", "soul"));
+    expect(openPopup).toBeNull();
+  });
+
   it("edits the instructions in a pop-up that Done or closing saves", () => {
     const bot = makeBot();
     const closed = settingsPage(bot);
