@@ -93,6 +93,39 @@ describe("AppTriggerManager", () => {
     expect(runsOf(saved.id).every((run) => run.resultsThreadId === "orders")).toBe(true);
   });
 
+  it("separates queued messages when instructions or run location change", async () => {
+    const triggers = manager();
+    const trigger = await gmailTrigger(triggers);
+    const deliver = async (subject: string) => {
+      await broker.deliver(trigger.remote.triggerId!, { subject, sender: "j@acme.com" });
+      await drain(triggers);
+    };
+    await deliver("Order A");
+    await triggers.update(trigger.id, { prompt: "Draft only" });
+    await deliver("Order B");
+    await triggers.update(trigger.id, { runOn: "cloud" });
+    await deliver("Order C");
+    const runs = runsOf(trigger.id);
+    expect(runs).toHaveLength(3);
+    expect(runs.find((run) => run.prompt?.includes("Order B"))?.prompt).toContain("Draft only");
+    expect(runs.find((run) => run.prompt?.includes("Order C"))?.runOn).toBe("cloud");
+  });
+
+  it("tests only the selected automation and keeps its test separate from live events", async () => {
+    const client = brokerClient(() => ({ url: broker.url, token: owner.token }));
+    const triggers = manager({ broker: client });
+    const trigger = await gmailTrigger(triggers);
+    vi.spyOn(client, "create").mockResolvedValue({ triggerId: trigger.remote.triggerId! });
+    const sibling = await triggers.create({ botId: "other", name: "All", prompt: "Read", app: "gmail", event: trigger.event });
+    expect(sibling.remote.triggerId).toBe(trigger.remote.triggerId);
+    await triggers.runNow(trigger.id);
+    await broker.deliver(trigger.remote.triggerId!, { subject: "Order A", sender: "j@acme.com" });
+    await drain(triggers);
+    expect(runsOf(sibling.id)).toHaveLength(1);
+    expect(runsOf(trigger.id)).toHaveLength(2);
+    expect(runsOf(trigger.id).find((run) => run.prompt?.includes("TEST EVENT"))?.prompt).not.toContain("Order A");
+  });
+
   it("rejects a concurrent duplicate before one event can queue two runs", async () => {
     const client = brokerClient(() => ({ url: broker.url, token: owner.token }));
     const type = await client.triggerType("GMAIL_NEW_GMAIL_MESSAGE");
@@ -622,6 +655,9 @@ describe("a bot limited to some accounts of an app", () => {
       file: join(dir, "turn-routines.json"), botState: () => "ready", createTask: () => ({ threadId: "thread-turn" }),
       startTurn: async (_botId, threadId, _prompt, _runOn, _source, _onDispatchError, runId) => {
         seen.push(host!.turnRefusal(threadId, runId));
+        bot.composio = false;
+        seen.push(host!.turnRefusal(threadId, runId));
+        bot.composio = true;
         bot.connectorScopes = { apps: { gmail: "read" }, accounts: { gmail: [support] } };
         seen.push(host!.turnRefusal(threadId, runId));
       },
@@ -638,7 +674,7 @@ describe("a bot limited to some accounts of an app", () => {
       await broker.deliver(trigger.remote.triggerId!, { subject: "Hello", sender: "j@acme.com" }, "msg_turn");
       await drain(host.manager);
       await starting.tick();
-      expect(seen).toEqual([null, expect.stringContaining("may no longer use this account")]);
+      expect(seen).toEqual([null, expect.stringContaining("may no longer use this account"), expect.stringContaining("may no longer use this account")]);
       expect(host.turnRefusal("thread-turn", undefined)).toBeNull();
     } finally {
       starting.close();

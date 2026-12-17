@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, Laptop, Pause, Pencil, Play, RotateCw, Trash2, X } from "lucide-react";
 
-import { automationStatus, automationSubtitle, capital, lastReceived, lastWhen, runLine, scriptRunText, scriptUsesText, statusWord, webhookCalls, type Automation } from "@/lib/automations";
+import { automationStatus, automationSubtitle, capital, runNowLabel, lastReceived, lastWhen, runLine, scriptRunText, scriptUsesText, statusWord, webhookCalls, type Automation } from "@/lib/automations";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
@@ -64,7 +64,7 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
       <div className="flex items-start gap-3 border-b border-hairline/40 px-5 py-4">
         <div className="min-w-0 flex-1">
           <h2 className="text-[16px] font-semibold leading-snug text-ink">{name || sentence}</h2>
-          {name && <p className="mt-0.5 text-[13px] text-ink-secondary">{automationSubtitle(automation, botName)}</p>}
+          {name && <p className="mt-0.5 text-[13px] text-ink-secondary">{automation.messageRoom ? sentence : automationSubtitle(automation, botName)}</p>}
         </div>
         <button type="button" onClick={onClose} className="rounded-full p-1.5 text-ink-secondary hover:bg-raised hover:text-ink" aria-label={t("automations.panel.close")}><X size={16} /></button>
       </div>
@@ -150,7 +150,7 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
         )}
 
         <section>
-          <h3 className="mb-2 text-[12px] font-medium text-ink-tertiary">{t("automations.panel.recent")}</h3>
+          <h3 className="mb-2 text-[12px] font-medium text-ink-tertiary">{t("routines.logs")}</h3>
           {automation.runs.length === 0
             ? <p className="text-[13px] text-ink-secondary">{t("automations.panel.noRuns")}</p>
             : <ul className="space-y-1">{visibleRuns.map((run) => {
@@ -171,7 +171,7 @@ export function AutomationPanel({ automation, sentence, onClose, onEdit, onDelet
       </div>
 
       <div className="grid grid-cols-2 gap-2 border-t border-hairline/40 px-5 py-3.5">
-        <button type="button" disabled={Boolean(actions.busy)} title={actions.busy ? t("common.busy") : undefined} onClick={() => void actions.runNow(automation)} className={cn(BUTTON, "bg-accent text-accent-ink hover:brightness-110")}><Play size={14} />{actions.busy === `run:${automation.id}` ? t("automations.starting") : t("automations.runNow")}</button>
+        <button type="button" disabled={Boolean(actions.busy)} title={actions.busy ? t("common.busy") : undefined} onClick={() => void actions.runNow(automation)} className={cn(BUTTON, "bg-accent text-accent-ink hover:brightness-110")}><Play size={14} />{actions.busy === `run:${automation.id}` ? t("automations.starting") : runNowLabel(automation)}</button>
         {status.state !== "done" && <button type="button" disabled={Boolean(actions.busy)} title={actions.busy ? t("common.busy") : undefined} onClick={() => void actions.toggle(automation)} className={cn(BUTTON, "border border-hairline/50 bg-control text-ink hover:bg-raised-hover")}>{automation.enabled ? <Pause size={14} /> : <Play size={14} />}{automation.enabled ? t("automations.pause") : t("automations.resume")}</button>}
         <button type="button" onClick={onEdit} className={cn(BUTTON, "text-ink hover:bg-raised")}><Pencil size={14} />{t("automations.edit")}</button>
         <button type="button" disabled={Boolean(actions.busy)} title={actions.busy ? t("common.busy") : undefined} onClick={() => void actions.remove(automation, t("automations.deleteConfirm", { sentence })).then((gone) => { if (gone) onDeleted(); })} className={cn(BUTTON, "text-danger hover:bg-danger/10")}><Trash2 size={14} />{t("automations.delete")}</button>

@@ -101,8 +101,8 @@ describe("a department's menu", () => {
   it("lists its actions in order, with Delete set apart at the end", () => {
     fixture.admin = true;
     fixture.state = { bots: [opsBot("ada", true)], groups: [] };
-    full();
-    expect(rows()).toEqual(["Add bots", "Rename department", "Color", "Settings for all bots…", "Pause department", "Mark all as read", "Save as template…", "—", "Delete department"]);
+    full({ onGroupChat: noop });
+    expect(rows()).toEqual(["Manage department members", "Open department chat", "Rename department", "Color", "Settings for all bots…", "Pause department", "Mark all as read", "Save as template…", "—", "Delete department"]);
   });
 
   it("offers Move up and Move down only when the caller passes them", () => {
@@ -111,7 +111,7 @@ describe("a department's menu", () => {
     expect(host.querySelector("[data-team-move-up], [data-team-move-down]")).toBeNull();
     expect(host.textContent).not.toMatch(/Move (up|down)/);
     full({ onMoveUp: noop, onMoveDown: noop });
-    expect(rows()).toEqual(["Add bots", "Rename department", "Color", "Settings for all bots…", "Save as template…", "Move up", "Move down", "—", "Delete department"]);
+    expect(rows()).toEqual(["Manage department members", "Rename department", "Color", "Settings for all bots…", "Save as template…", "Move up", "Move down", "—", "Delete department"]);
   });
 
   it("never lets a long label squeeze out an item's icon", () => {

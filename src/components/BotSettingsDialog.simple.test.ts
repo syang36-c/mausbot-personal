@@ -327,7 +327,7 @@ beforeEach(() => {
 });
 
 describe("the bot panel in Simple mode", () => {
-  it("has the Bot settings gear, the ⋯ menu and a × close at the end on top, the hero, and two tabs: Activity and Library", () => {
+  it("has the Bot settings gear, the ⋯ menu and a × close at the end on top, the hero, and two tabs: Overview and Library", () => {
     const bot = makeBot();
     const rendered = panel(bot);
     expect(rendered.html.match(/<button[^>]*>/)![0]).toContain("data-panel-gear");
@@ -340,7 +340,7 @@ describe("the bot panel in Simple mode", () => {
     expect(hero.props.bot).toBe(bot);
     expect(hero.props.patch).toBe(patch);
     const tabs = [...rendered.html.matchAll(/data-panel-tab="(\w+)"[^>]*>([^<]+)<\/button>/g)].map((match) => [match[1], match[2]]);
-    expect(tabs).toEqual([["details", "Activity"], ["library", "Library"]]);
+    expect(tabs).toEqual([["details", "Overview"], ["library", "Library"]]);
     expect(shown(rendered)).toEqual({ tab: "details", page: undefined });
     expect(ofType(rendered, DetailsTab)!.props.bot).toBe(bot);
     expect(rendered.html).toContain('id="bot-settings-title"');
@@ -356,14 +356,14 @@ describe("the bot panel in Simple mode", () => {
     }
   });
 
-  it("opens Bot settings from the gear on any tab, with Back to Activity, and hides the gear there", () => {
+  it("opens Bot settings from the gear on any tab, with Back to Overview, and hides the gear there", () => {
     const bot = makeBot();
     click(find(panel(bot), "data-panel-tab", "library"));
     openSettings(panel(bot));
     const settings = panel(bot);
     expect(shown(settings)).toEqual({ tab: undefined, page: "settings" });
     expect(has(settings, "data-panel-gear")).toBe(false);
-    expect(ofType(settings, PageHeader)!.props).toMatchObject({ back: "Activity", title: "Bot settings" });
+    expect(ofType(settings, PageHeader)!.props).toMatchObject({ back: "Overview", title: "Bot settings" });
     expect(ofType(settings, PageIntro)).toBeUndefined();
     (ofType(settings, PageHeader)!.props.onBack as () => void)();
     expect(shown(panel(bot))).toEqual({ tab: "details", page: undefined });
@@ -375,13 +375,13 @@ describe("the bot panel in Simple mode", () => {
     const page = panel(bot);
     expect(shown(page)).toEqual({ tab: undefined, page: "routines" });
     expect(has(page, "role", "tablist")).toBe(false);
-    expect(ofType(page, PageHeader)!.props).toMatchObject({ back: "Activity", title: "Routines" });
+    expect(ofType(page, PageHeader)!.props).toMatchObject({ back: "Overview", title: "Routines" });
     expect(page.html).toContain('id="bot-settings-title"');
     (ofType(page, PageHeader)!.props.onBack as () => void)();
     expect(shown(panel(bot))).toEqual({ tab: "details", page: undefined });
 
     (ofType(panel(bot), DetailsTab)!.props.onOpen as (page: string) => void)("memory");
-    expect(ofType(panel(bot), PageHeader)!.props).toMatchObject({ back: "Activity", title: "What it remembers" });
+    expect(ofType(panel(bot), PageHeader)!.props).toMatchObject({ back: "Overview", title: "What it remembers" });
     expect(ofType(panel(bot), PageIntro)).toBeUndefined();
     (ofType(panel(bot), PageHeader)!.props.onBack as () => void)();
 
@@ -406,12 +406,12 @@ describe("the bot panel in Simple mode", () => {
     expect(ofType(panel(bot), PageBody)!.props.addingRoutine).toBe(false);
   });
 
-  it("opens the Threads page from Activity, with New thread and no New routine on its header", () => {
+  it("opens the Threads page from Overview, with New thread and no New routine on its header", () => {
     const bot = makeBot();
     (ofType(panel(bot), DetailsTab)!.props.onOpen as (page: string) => void)("threads");
     const page = panel(bot);
     expect(shown(page)).toEqual({ tab: undefined, page: "threads" });
-    expect(ofType(page, PageHeader)!.props).toMatchObject({ back: "Activity", title: "Threads" });
+    expect(ofType(page, PageHeader)!.props).toMatchObject({ back: "Overview", title: "Threads" });
     expect(ofType(page, NewRoutineButton)).toBeUndefined();
     expect(ofType(page, NewThreadButton)!.props.bot).toBe(bot);
   });

@@ -4,7 +4,11 @@ import { t } from "./i18n";
 
 export type ResponderChoice = `member:${string}` | "auto" | "everyone" | "mentions";
 
-export function responderChoice(responder: GroupDefaultResponder): ResponderChoice {
+export function responderChoice(responder: GroupDefaultResponder, members: Bot[], jevOn: boolean): ResponderChoice {
+  if (responder.kind === "auto" && !jevOn) {
+    const id = responder.fallbackBotId ?? members[0]?.id;
+    return id ? `member:${id}` : "mentions";
+  }
   return responder.kind === "member" ? `member:${responder.botId}` : responder.kind;
 }
 
@@ -29,10 +33,10 @@ export function responderTitle(group: Group, members: Bot[], jevOn: boolean): st
         : t("room.responder.lead", { name: lead?.name ?? t("room.responder.leadFallback") });
 }
 
-export function responderShortLabel(group: Group, members: Bot[]): string {
+export function responderShortLabel(group: Group, members: Bot[], jevOn: boolean): string {
   const responder = effectiveDefaultResponder(group, members);
   if (responder.kind === "everyone") return t("room.panel.responder.everyone");
   if (responder.kind === "mentions") return t("room.panel.responder.mentions");
-  if (responder.kind === "auto") return t("room.panel.responder.auto");
+  if (responder.kind === "auto") return jevOn ? t("room.panel.responder.auto") : responderTitle(group, members, false);
   return members.find((member) => member.id === responder.botId)?.name ?? t("room.responder.leadFallback");
 }

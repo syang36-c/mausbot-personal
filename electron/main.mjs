@@ -473,7 +473,7 @@ const { isLocalSender: senderIsLocal, localOnly, localOnlySync, setLocalOrigin }
 const localOrHome = (channel, handler) => (event, ...args) => (homeWindow.homePage(event) || ownHomePage(event) ? handler : localOnly(channel, handler))(event, ...args);
 
 const keepAwakeBlocker = createKeepAwakeBlocker({ electronBlocker: powerSaveBlocker, log: slog });
-const syncCompanionKeepAwake = createCompanionKeepAwake(keepAwakeBlocker);
+const companionWake = createCompanionKeepAwake(keepAwakeBlocker);
 
 const routineWake = createRoutineWakeHold({
   fetchStatus: () => (serverReady && !desktopShutdownStarted
@@ -569,7 +569,7 @@ function publicManagedCompanionState() {
 }
 
 function decorateDesktopCompanionState(state) {
-  syncCompanionKeepAwake(!desktopShutdownStarted && reachableForKeepAwake(state, tailnetShare.state()), state.keepAwake === true);
+  companionWake.sync(!desktopShutdownStarted && reachableForKeepAwake(state, tailnetShare.state()), state.keepAwake === true);
   return { ...state, ownerHttpsUrl: ownerCompanionUrl, managedConnection: publicManagedCompanionState(), tailnetShare: tailnetShare.state(), relayToken: companionE2E?.relayToken ?? null };
 }
 
@@ -677,7 +677,7 @@ async function stopDesktopCompanion({ remember = true } = {}) {
   companionDesiredThisLaunch = false;
   companionLaunchGeneration += 1;
   if (remember) { for (const route of ["wifi", "relay", "tailscale", "https"]) await rememberCompanionRoute(route, false); await tailnetShare.apply(companionSettings().routes.tailscale); }
-  syncCompanionKeepAwake(false, false);
+  companionWake.sync(false, false);
   await managedCompanionConnector?.stop();
   await ownerCompanionGateway.close();
   await stopCompanion();
@@ -693,7 +693,7 @@ setCompanionLifecycleListener(({ expected, pid }) => {
   slog(`owned companion exited unexpectedly pid=${pid ?? "unknown"}`);
   companionDesiredThisLaunch = false;
   companionLaunchGeneration += 1;
-  syncCompanionKeepAwake(false, false);
+  companionWake.sync(false, false);
   void Promise.allSettled([managedCompanionConnector?.stop(), ownerCompanionGateway.close()]).then(() => recoverCompanion?.());
 });
 
@@ -1346,7 +1346,7 @@ function reconnectCloud(origin) {
   const other = otherOwnClouds(cloudAccount?.state().clouds).find(cloud => cloud.origin === origin);
   return signInCloudSession({ origin, mine: other ? origin : myCloud(), pair: () => ensureCloudAccount().pairHome(other?.id ?? null), fetch: (...args) => session.defaultSession.fetch(...args) });
 }
-const alwaysOnHome = installAlwaysOnHome({ ipcMain, guard: localOnly, file: path.join(app.getPath("userData"), "always-on-home.json"), blocker: keepAwakeBlocker, isOnBattery: () => powerMonitor.isOnBatteryPower(), updates: unattendedUpdates, log: slog });
+const alwaysOnHome = installAlwaysOnHome({ ipcMain, guard: localOnly, otherHolds: () => ({ remoteHolding: companionWake.holding(), routineHolding: routineWake.holding() }), file: path.join(app.getPath("userData"), "always-on-home.json"), blocker: keepAwakeBlocker, isOnBattery: () => powerMonitor.isOnBatteryPower(), updates: unattendedUpdates, log: slog });
 let hiddenStart = false;
 
 async function openCloudSettings() {
@@ -2871,7 +2871,7 @@ app.on("before-quit", (e) => {
   e.preventDefault();
   // Cancel a scheduled recovery before yielding.
   const stoppingServer = serverSupervisor.shutdown();
-  syncCompanionKeepAwake(false, false);
+  companionWake.sync(false, false);
   routineWake.stop();
   alwaysOnHome.stop();
   try {

@@ -77,7 +77,10 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
     service,
     connectedApps: deps.connectedApps,
     botState: deps.botState, canChooseEventThread: deps.canChooseEventThread,
-    accountLimit: (botId, app) => accountLimit(deps.store.bot(botId)?.connectorScopes, app),
+    accountLimit: (botId, app) => {
+      const bot = deps.store.bot(botId);
+      return bot && botMayWatchApp(bot, app) ? accountLimit(bot.connectorScopes, app) : [];
+    },
     runs: {
       enqueue: (input) => deps.routines().enqueueWebhook(input),
       merge: (triggerId, eventId, sameConversation, merge, resultsThreadId) => deps.routines().mergeIntoQueuedRun(triggerId, eventId, sameConversation, merge, resultsThreadId),
@@ -157,6 +160,7 @@ export function createAppTriggerHost(deps: AppTriggerHostDeps) {
           ...(body.runOn === "maus" || body.runOn === "cloud" ? { runOn: body.runOn } : {}),
           ...(body.filter === null || (body.filter && typeof body.filter === "object") ? { filter: body.filter as never } : {}),
           ...(body.config && typeof body.config === "object" ? { config: body.config as Record<string, unknown> } : {}),
+          ...(body.pausedByAll === true ? { pausedByAll: true } : {}),
           ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
           ...(typeof body.sameConversation === "boolean" ? { sameConversation: body.sameConversation } : {}),
         };

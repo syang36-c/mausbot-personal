@@ -60,13 +60,15 @@ export function createKeepAwakeBlocker({ electronBlocker, platform = process.pla
 
 export function createCompanionKeepAwake(blocker) {
   let blockerId = null;
-  return (reachable, keepAwake) => {
+  const holding = () => blockerId !== null && blocker.isStarted(blockerId);
+  const sync = (reachable, keepAwake) => {
     const hold = reachable && keepAwake;
-    const started = blockerId !== null && blocker.isStarted(blockerId);
+    const started = holding();
     if (hold && !started) blockerId = blocker.start("prevent-app-suspension");
     if (!hold) {
       if (started) blocker.stop(blockerId);
       blockerId = null;
     }
   };
+  return { sync, holding };
 }

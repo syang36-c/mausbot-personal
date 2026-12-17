@@ -131,6 +131,12 @@ export class SlowStops {
     return threadId !== undefined && this.open.has(threadId);
   }
 
+  dueAt(): number | null {
+    let due = Infinity;
+    for (const stop of this.open.values()) due = Math.min(due, stop.triedAt + STOP_RETRY_MS, stop.since + STOP_CONFIRM_WAIT_MS);
+    return due === Infinity ? null : due;
+  }
+
   /** Gives up on stops outstanding for STOP_CONFIRM_WAIT_MS; the conversations whose stop is due to be sent again. */
   sweep(): string[] {
     const now = this.now(), again: string[] = [];

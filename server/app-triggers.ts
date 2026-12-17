@@ -63,8 +63,8 @@ export interface AppTriggerManagerOptions {
   /** The account ids of an app a bot may use, from its Access settings; undefined when it may use every account. */
   accountLimit?: (botId: string, app: string) => string[] | undefined;
   runs: {
-    enqueue(input: { webhookId: string; webhookName: string; prompt: string; botId: string; runOn: RoutineRunOn; deliveryId: string; receivedAt: number; eventSource: "app"; sameConversation?: boolean; resultsThreadId?: string }): { id: string };
-    merge(triggerId: string, eventId: string, sameConversation: boolean, merge: (prompt: string) => string | null, resultsThreadId?: string): { id: string } | null;
+    enqueue(input: { webhookId: string; webhookName: string; prompt: string; botId: string; runOn: RoutineRunOn; deliveryId: string; receivedAt: number; eventSource: "app"; byPerson?: true; sameConversation?: boolean; resultsThreadId?: string }): { id: string };
+    merge(triggerId: string, eventId: string, sameConversation: boolean, merge: (prompt: string, runOn: RoutineRunOn) => string | null, resultsThreadId?: string): { id: string } | null;
     receipt(triggerId: string, eventId: string): { id: string } | null;
     pending(triggerId: string): number;
     cancelQueued(triggerId: string, message: string): void;
@@ -89,6 +89,7 @@ const storedSchema = z.object({
   botId: z.string().min(1),
   runOn: z.enum(["maus", "cloud"]),
   enabled: z.boolean(),
+  pausedByAll: z.literal(true).optional(),
   app: z.string().min(1),
   appName: z.string(),
   event: z.string().min(1),
@@ -133,6 +134,7 @@ const fileSchema = z.object({
   pollerId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
   cursor: z.number().int().nonnegative(),
   triggers: z.array(storedSchema),
+  releasePending: z.array(z.string()).default([]),
   attempts: z.array(attemptSchema).default([]),
   deleted: z.array(z.object({ at: z.number(), trigger: storedSchema })).default([]),
 });
@@ -155,6 +157,7 @@ export interface AppTriggerInput {
 }
 
 export interface AppTriggerPatch {
+  pausedByAll?: true;
   preferredThreadId?: string | null;
   name?: string;
   prompt?: string;
@@ -222,7 +225,7 @@ export class AppTriggerManager {
   private loop: Promise<void> | null = null;
   private runVersion = 0;
   /** A deleted automation's service copy could not be removed yet; reconciliation removes it. */
-  private releasePending = false;
+  private releasePending = new Set<string>();
 
   constructor(options: AppTriggerManagerOptions) {
     this.options = options;
@@ -234,6 +237,7 @@ export class AppTriggerManager {
       this.pollerId = parsed.data.pollerId;
       this.cursor = parsed.data.cursor;
       this.triggers = parsed.data.triggers;
+      this.releasePending = new Set(parsed.data.releasePending);
       this.attemptLog = parsed.data.attempts.slice(-MAX_ATTEMPTS);
       this.deleted = parsed.data.deleted.filter((entry) => entry.at >= this.now() - RESTORE_WINDOW_MS);
     } catch (error) {
@@ -375,6 +379,8 @@ export class AppTriggerManager {
       else delete trigger.filter;
       if (patch.sameConversation === true) trigger.sameConversation = true;
       else if (patch.sameConversation === false) delete trigger.sameConversation;
+      if (patch.enabled === false && patch.pausedByAll) trigger.pausedByAll = true;
+      else if (patch.enabled !== undefined) delete trigger.pausedByAll;
       if (patch.enabled === false) this.options.runs.cancelQueued(trigger.id, "The automation was paused before this event's run started");
       try {
         if (reconfigure && (!previous || JSON.stringify(config) !== previousConfig)) {
@@ -415,12 +421,13 @@ export class AppTriggerManager {
       this.deleted = [...this.deleted.filter((entry) => entry.at >= this.now() - RESTORE_WINDOW_MS && entry.trigger.id !== id),
         { at: this.now(), trigger: structuredClone(trigger) }].slice(-MAX_DELETED);
       this.options.runs.cancelQueued(id, "The automation was deleted before this event's run started");
+      const remoteId = trigger.remote.triggerId;
+      if (remoteId && !this.bound(remoteId).length) this.releasePending.add(remoteId);
       this.save();
       try {
-        await this.release(trigger.remote.triggerId);
+        await this.release(remoteId);
       } catch (error) {
         this.log(`could not remove ${trigger.remote.triggerId ?? id} from the connected-apps service yet: ${String(error)}`);
-        this.releasePending = true;
         this.nextReconcileAt = this.now();
       }
     });
@@ -454,27 +461,17 @@ export class AppTriggerManager {
     return trigger && !this.botMayUse(trigger.botId, trigger.app, trigger.accountId) ? QUEUED_RUN_REFUSED : null;
   }
 
-  /** A test event marked as one, sent through the service's real queue when the automation has its copy there. */
-  async runNow(id: string): Promise<{ via: "service" | "here"; runId?: string } | null> {
+  async runNow(id: string): Promise<{ runId: string } | null> {
     const trigger = this.triggers.find((candidate) => candidate.id === id);
     if (!trigger) return null;
     if (!this.botMayUse(trigger.botId, trigger.app, trigger.accountId)) throw new AppTriggerError(ACCOUNT_NOT_ALLOWED, 403);
     const data = { omb_test: true, note: "A test run started from OpenMausBot." };
-    if (trigger.remote.triggerId && trigger.remote.state === "active" && this.options.service().available) {
-      try {
-        await this.options.broker.testEvent(trigger.remote.triggerId, data);
-        this.wake();
-        return { via: "service" };
-      } catch (error) {
-        if (!(error instanceof BrokerError) || !error.transient) throw new AppTriggerError(error instanceof Error ? error.message : String(error), 502);
-      }
-    }
     const eventId = `test_${randomUUID()}`;
     const run = this.options.runs.enqueue({
       webhookId: trigger.id, webhookName: trigger.name, botId: trigger.botId, runOn: trigger.runOn, deliveryId: eventId, receivedAt: this.now(),
-      eventSource: "app", resultsThreadId: this.resultsThreadId(trigger), sameConversation: trigger.sameConversation, prompt: eventPrompt(trigger.prompt, eventBlock(trigger, { id: eventId, receivedAt: this.now(), test: true, data })),
+      eventSource: "app", byPerson: true, resultsThreadId: this.resultsThreadId(trigger), sameConversation: trigger.sameConversation, prompt: eventPrompt(trigger.prompt, eventBlock(trigger, { id: eventId, receivedAt: this.now(), test: true, data })),
     });
-    return { via: "here", runId: run.id };
+    return { runId: run.id };
   }
 
   start(): void {
@@ -569,7 +566,8 @@ export class AppTriggerManager {
       }
       const block = eventBlock(trigger, { id: event.id, receivedAt: event.receivedAt, test: event.kind === "test", data });
       const resultsThreadId = this.resultsThreadId(trigger);
-      const joined = this.options.runs.merge(trigger.id, event.id, trigger.sameConversation === true, (prompt) => mergeEventBlock(prompt, block), resultsThreadId);
+      const joined = this.options.runs.merge(trigger.id, event.id, trigger.sameConversation === true, (prompt, runOn) =>
+        runOn === trigger.runOn && prompt.startsWith(eventPrompt(trigger.prompt, "")) ? mergeEventBlock(prompt, block) : null, resultsThreadId);
       let runId = joined?.id;
       if (!runId) {
         if (this.options.runs.pending(trigger.id) >= DEFAULT_MAX_PENDING_RUNS) {
@@ -596,7 +594,7 @@ export class AppTriggerManager {
     while (!this.stopped && version === this.runVersion) {
       const signal = this.abort.signal;
       try {
-        if (this.options.service().available && this.now() >= this.nextReconcileAt && (this.triggers.length > 0 || this.releasePending)) {
+        if (this.options.service().available && this.now() >= this.nextReconcileAt && (this.triggers.length > 0 || this.releasePending.size > 0)) {
           this.nextReconcileAt = this.now() + (this.pollable() ? RECONCILE_ACTIVE_MS : RECONCILE_IDLE_MS);
           await this.reconcile().catch((error) => {
             this.nextReconcileAt = this.now() + Math.min(RECONCILE_ACTIVE_MS, 30_000 * 2 ** Math.min(failures, 5));
@@ -666,7 +664,7 @@ export class AppTriggerManager {
         this.log(`could not remove ${triggerId}: ${String(error)}`);
       });
     }
-    if (removed && inventory.unbound !== null) this.releasePending = false;
+    if (removed && inventory.unbound !== null) this.releasePending.clear();
     this.save();
     for (const trigger of changed) this.emitTrigger(trigger);
     this.options.emit?.({ kind: "app-trigger.service", service: this.service() });
@@ -764,10 +762,11 @@ export class AppTriggerManager {
       return;
     }
     if (this.serviceOutOfReach()) {
-      this.releasePending = true;
+      this.releasePending.add(triggerId);
       return;
     }
     await this.options.broker.remove(triggerId);
+    if (this.releasePending.delete(triggerId)) this.save();
   }
 
   /** A new or restored automation is not in this.triggers yet when its binding is configured. */
@@ -855,9 +854,14 @@ export class AppTriggerManager {
     if (this.options.sleep) return this.options.sleep(ms, signal);
     return new Promise((resolve) => {
       if (signal.aborted) return resolve();
-      const timer = setTimeout(resolve, ms);
+      const finish = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, ms);
       timer.unref?.();
-      signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+      signal.addEventListener("abort", finish);
     });
   }
 
@@ -869,7 +873,7 @@ export class AppTriggerManager {
     if (this.unreadable) return;
     mkdirSync(dirname(this.file), { recursive: true });
     writeFileAtomic(this.file, JSON.stringify({
-      version: 1, pollerId: this.pollerId, cursor: overrides.cursor ?? this.cursor, triggers: this.triggers, attempts: this.attemptLog, deleted: this.deleted,
+      version: 1, pollerId: this.pollerId, cursor: overrides.cursor ?? this.cursor, triggers: this.triggers, attempts: this.attemptLog, deleted: this.deleted, releasePending: [...this.releasePending],
     } satisfies z.input<typeof fileSchema>, null, 2), { mode: 0o600 });
   }
 }

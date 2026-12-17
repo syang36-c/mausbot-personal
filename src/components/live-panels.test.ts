@@ -310,10 +310,24 @@ describe("Activity on the app's live stream", () => {
       at: "2026-10-04T09:00:00.000Z", threadId: "thread", tool, app: "Email", appKey: "activity.app.email", label: "Send email", outcome: "ran",
     }] }))));
     await mount(ActivityPanel);
-    const line = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.title === tool)!;
+    const line = [...document.querySelectorAll<HTMLElement>("section [title]")].find((line) => line.title === tool)!;
     expect(line.querySelector(".font-medium")?.textContent).toBe(app);
     expect(line.textContent).toContain("Send email");
     expect(line.title).toBe(tool);
+  });
+
+  it("wraps current activity as text and labels jumps with the other conversation", async () => {
+    const rows = ["thread", "other", "gone"].map((threadId) => ({
+      at: "2026-10-04T09:00:00.000Z", threadId, tool: "read", label: "Read file", summary: threadId, outcome: "ran",
+    }));
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(JSON.stringify({ rows }))));
+    const render = await mount(ActivityPanel);
+    render({ ...bot, tasks: [...bot.tasks!, { ...bot.tasks![0]!, threadId: "other", title: "Weekly report" }] });
+    expect(document.querySelectorAll("section button")).toHaveLength(1);
+    expect(document.querySelector("section button")?.textContent).toContain("Weekly report");
+    expect(document.querySelector("section .font-mono")?.classList.contains("truncate")).toBe(false);
+    expect(document.body.textContent).toContain("Tool and approval history");
+    expect(document.body.textContent).toContain("300");
   });
 
   it("reloads when one of the bot's turns settles, with no stream of its own", async () => {

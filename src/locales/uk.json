@@ -3822,7 +3822,7 @@
   "phone.pair.withPlace": "Під'єднати до {place}",
   "phone.pair.withPlaceLine": "{place} завжди увімкнений, тож телефон дістається до ваших ботів звідусіль.",
   "phone.reach.anywhereLine": "Працює і поза домом. Наскрізне шифрування.",
-  "phone.reach.awakeLine": "Щоб телефон і заплановані завдання й далі могли до нього дістатися.",
+  "phone.reach.awakeLine": "Не дає комп’ютеру заснути, коли доступне віддалене підключення, навіть від батареї.",
   "phone.reach.title": "Як телефон зв'язується з цим комп'ютером",
   "phone.reach.wifiLine": "Працює, коли телефон у тій самій мережі Wi-Fi, що й цей комп'ютер.",
   "remote.devices.retiredShort": "Старий застосунок {app}. Оновіть його й один раз відкрийте у своїй мережі Wi-Fi.",
@@ -5292,5 +5292,10 @@
   "inbox.settled.title": "Завершено",
   "devicesPage.atelierLine": "Agent Atelier на весь екран: {url}",
   "settings.app.updateFailedLine": "{version} · Не вдалося перевірити оновлення",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "team.manageBots": "Керувати учасниками відділу",
+  "team.moveFrom": "Перенести з «{name}»",
+  "team.manageIntroNoDepartment": "Збережіть зміни складу відділу.",
+  "sidebar.newThreadIn": "Нова тема в «{name}»",
+  "room.responder.autoOff": "Зараз відповідає {name}"
 }

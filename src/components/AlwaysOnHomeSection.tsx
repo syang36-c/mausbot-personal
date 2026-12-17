@@ -26,7 +26,7 @@ const UPDATE_LINE = {
 /** What the switch turned on, one line each, as main reads it now. */
 export function alwaysOnLines(state: AlwaysOnHomeState): Line[] {
   return [
-    { key: state.awake === "holding" ? "alwaysOn.awake.on" : "alwaysOn.awake.battery", good: state.awake === "holding" },
+    ...(state.awake === "off" ? [] : [{ key: state.awake === "holding" ? "alwaysOn.awake.on" : "alwaysOn.awake.battery", good: state.awake === "holding" } as const]),
     { key: UPDATE_LINE[state.updates], good: state.updates === "by-itself" },
     { key: state.platform === "linux" ? "alwaysOn.windowClosedLinux" : "alwaysOn.windowClosed", good: true },
     { key: "alwaysOn.restarts", good: true },
@@ -85,9 +85,19 @@ function ThisComputerHome({ home, setHome, c, state, onAddPhone, onAddComputer, 
     setBusy(true); setFailed(false);
     void bridge.set(on).then(setHome, () => setFailed(true)).finally(() => setBusy(false));
   };
+  const holds = [
+    home.remoteHolding && t("remote.title"),
+    home.awake === "holding" && t("alwaysOn.section"),
+    home.routineHolding && t("automations.title"),
+  ].filter(Boolean);
   const title = t(isMac() ? "alwaysOn.titleMac" : "alwaysOn.title");
   return (
     <>
+      {holds.length > 0 && (
+        <SettingRow title={t("alwaysOn.preventingSleep")}>
+          <span role="status" className="text-[13px] text-ink-secondary">{holds.join(" · ")}</span>
+        </SettingRow>
+      )}
       <SettingRow title={title} subtitle={t("alwaysOn.line")}
         message={failed ? <span role="alert" className="text-danger">{t("alwaysOn.failed")}</span>
           : home.on ? <span data-always-on-status="" aria-live="polite">{companionRoutesOn(state) ? homeStatusLine(paired) : t("alwaysOn.status.noWay")}</span> : undefined}>
@@ -224,10 +234,20 @@ export function AlwaysOnHomeSection({ c, state, onAddPhone, onAddComputer, onCon
   const bridge = ogb()?.alwaysOnHome;
   const [home, setHome] = useState<AlwaysOnHomeState | null>(null);
   useEffect(() => {
+    if (!bridge) return;
     let alive = true;
-    void bridge?.state().then((next) => { if (alive) setHome(next); }).catch(() => {});
-    return () => { alive = false; };
-  }, [bridge]);
+    const refresh = () => {
+      if (!document.hidden) void bridge.state().then((next) => { if (alive) setHome(next); }).catch(() => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [bridge, state.keepAwake]);
   const addHere = Boolean(ogb()?.environments && ogb()?.workspaces?.probe);
   if (!home && !addHere) return null;
   return (

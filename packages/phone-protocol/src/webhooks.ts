@@ -10,6 +10,7 @@ export interface WebhookTrigger {
   botId: string;
   runOn: RoutineRunOn;
   enabled: boolean;
+  pausedByAll?: true;
   createdAt: number;
   updatedAt: number;
   lastReceivedAt?: number;

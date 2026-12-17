@@ -6,6 +6,7 @@ import { ChevronRight, FileText, Folder, MessagesSquare, Users, X } from "lucide
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { closeRoomPanel } from "@/lib/room-panel";
+import { jevRoomRoutingOn } from "@/lib/group-routing";
 import { responderShortLabel } from "@/lib/room-responder";
 import { imeComposing } from "@/lib/send-key";
 import type { LocaleKey } from "@/locales";
@@ -128,6 +129,7 @@ export function RoomPanel({ group, overlay = false }: { group: Group; overlay?: 
   const bodyRef = useRef<HTMLDivElement>(null);
   const membersRowRef = useRef<HTMLButtonElement>(null);
   const leftPage = useRef<RoomPage | null>(null);
+  const jevOn = useStoreSelector((state) => jevRoomRoutingOn(state.config));
   const members = useStoreSelector(
     (state) => group.memberIds.map((id) => state.bots.find((bot) => bot.id === id)).filter((bot): bot is Bot => Boolean(bot)),
     sameItems,
@@ -210,7 +212,7 @@ export function RoomPanel({ group, overlay = false }: { group: Group; overlay?: 
                   data-panel-page="responder"
                   icon={MessagesSquare}
                   title={t("room.panel.whoResponds")}
-                  value={responderShortLabel(group, members)}
+                  value={responderShortLabel(group, members, jevOn)}
                   onClick={() => openPage("responder")}
                 />
                 <NavRow

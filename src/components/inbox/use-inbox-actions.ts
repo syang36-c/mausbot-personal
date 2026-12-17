@@ -55,6 +55,7 @@ export function useInboxJump() {
   const phone = useMediaQuery(PHONE_LAYOUT);
   return useCallback((entry: AttentionThread) => {
     if (phone || !openThreadBeside(dispatch, entry.task.threadId, store.state())) dispatch(attentionJumpAction(entry));
+    if (phone) closeInbox();
   }, [store, dispatch, phone]);
 }
 

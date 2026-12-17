@@ -22,7 +22,6 @@ function harness() {
     remove: async () => { exists = false; enabled = false; },
     inventory: async () => ({ triggers: [], unbound: [], limits: { plan: "desktop", eventsPerDay: 100 }, usage: { eventsToday: 0 } }),
     poll: async () => ({ events: [], cursor: 0 }),
-    testEvent: async () => {},
   };
   const options = {
     file: join(dir, "triggers.json"), broker, service: () => ({ available: true as const }),
@@ -115,4 +114,13 @@ it.each([
   expect(h.manager.get(saved.id)?.enabled).toBe(enabled);
   expect(h.remoteEnabled()).toBe(enabled);
   expect(h.reopened().get(saved.id)).toMatchObject({ enabled, prompt, config, filter });
+});
+
+it("keeps bulk pause ownership until an app switch is used", async () => {
+  const h = harness();
+  const { id } = await h.create("first", true);
+  await h.manager.update(id, { enabled: false, pausedByAll: true });
+  const next = h.reopened();
+  expect(next.get(id)?.pausedByAll).toBe(true);
+  expect((await next.update(id, { enabled: true }))?.pausedByAll).toBeUndefined();
 });

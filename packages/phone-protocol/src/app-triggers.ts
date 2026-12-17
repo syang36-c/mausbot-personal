@@ -38,6 +38,7 @@ export interface AppTrigger {
   botId: string;
   runOn: RoutineRunOn;
   enabled: boolean;
+  pausedByAll?: true;
   /** Composio toolkit slug, e.g. `gmail`. */
   app: string;
   appName: string;

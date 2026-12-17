@@ -3866,7 +3866,7 @@
   "phone.pair.withPlace": "Mit {place} koppeln",
   "phone.pair.withPlaceLine": "{place} ist immer an, so erreicht dein Telefon deine Bots überall.",
   "phone.reach.anywhereLine": "Funktioniert auch unterwegs. Ende-zu-Ende-verschlüsselt.",
-  "phone.reach.awakeLine": "Damit dein Telefon und geplante Arbeit ihn weiter erreichen.",
+  "phone.reach.awakeLine": "Verhindert bei verfügbarem Fernzugriff den Ruhezustand, auch im Akkubetrieb.",
   "phone.reach.title": "Wie dein Telefon diesen Computer erreicht",
   "phone.reach.wifiLine": "Funktioniert, wenn dein Telefon im selben WLAN ist wie dieser Computer.",
   "remote.devices.retiredShort": "Ältere {app}-App. Aktualisiere sie und öffne sie einmal in deinem WLAN.",

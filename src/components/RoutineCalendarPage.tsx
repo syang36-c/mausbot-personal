@@ -275,7 +275,7 @@ export function EventEditor({
   const existingCall = seed.call;
   const [kind, setKind] = useState<EventKind>(routinesOnly ? "routine" : seed.kind);
   const [editorOpenedAt] = useState(() => Date.now());
-  const [name, setName] = useState(existingRoutine?.name ?? existingCall?.name ?? seed.name ?? "");
+  const [name, setName] = useState(existingRoutine?.name ?? existingCall?.name ?? seed.name ?? seed.description?.trim().split("\n", 1)[0]?.slice(0, 80) ?? "");
   const [description, setDescription] = useState(existingRoutine?.prompt ?? existingCall?.description ?? seed.description ?? "");
   const initialAt = existingRoutine?.schedule.type === "once"
     ? existingRoutine.schedule.at

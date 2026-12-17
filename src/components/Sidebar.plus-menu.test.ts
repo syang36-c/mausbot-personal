@@ -144,7 +144,7 @@ describe("the sidebar's + menu with a room open", () => {
 
   it("offers a new thread in that room first, keeps New group chat, and starts it the way the room's own + does", () => {
     const items = withRoom().filter(item);
-    expect(items.map(itemWords)).toEqual(["New thread in Launch room", "New bot", "New project / desktop session…", "New group chat", "Add department", "Templates", "Import…"]);
+    expect(items.map(itemWords)).toEqual(["New topic in Launch room", "New bot", "New project / desktop session…", "New group chat", "Add department", "Templates", "Import…"]);
     fixture.dispatch.mockClear();
     items[0]!.props.onClick!();
     expect(fixture.dispatch.mock.calls).toEqual([[{ type: "newGroupTask", groupId: "room" }]]);
@@ -164,6 +164,6 @@ describe("the sidebar's + menu with a room open", () => {
   });
 
   it("offers none for a bot-to-bot room", () => {
-    expect(withRoom({ dm: true }).filter((node) => node.props.role === "menuitem").map((node) => words(node.props.children))).not.toContain("New thread in Launch room");
+    expect(withRoom({ dm: true }).filter((node) => node.props.role === "menuitem").map((node) => words(node.props.children))).not.toContain("New topic in Launch room");
   });
 });

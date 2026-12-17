@@ -21,7 +21,6 @@ import { KeepAwakeCloudLine, MissedRunsLine } from "./automations/MissedRunsLine
 import { NewAutomation, type SetUpKind } from "./automations/NewAutomation";
 import { groupByBot, matchesSearch } from "./automations/list-groups";
 import { FixButton, StatusMark } from "./automations/parts";
-import { usePausedByAll } from "./automations/paused-by-all";
 import { RoutineEditor } from "./RoutineCalendarPage";
 import { Select } from "./Select";
 import { Switch } from "./SettingsPrimitives";
@@ -37,7 +36,7 @@ const NO_BOTS: Bot[] = [];
 /** Automations: every schedule and every "when another app sends something", each as one plain sentence. */
 export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpenRoom: (id: string) => void }) {
   const state = useStoreSelector((s) => ({
-    routinesFocus: s.routinesFocus, routines: s.routines, webhooks: s.webhooks, routineRuns: s.routineRuns, sections: s.sections,
+    groups: s.groups, selectedId: s.selectedId, routinesFocus: s.routinesFocus, routines: s.routines, webhooks: s.webhooks, routineRuns: s.routineRuns, sections: s.sections,
     routinesUnreadable: s.config?.routinesUnreadable, routinesLoadState: s.routinesLoadState, hydrated: s.hydrated,
   }), sameFields), bots = useBotsApartFromTurns(), dispatch = useStoreDispatch();
   const actions = useAllAutomationActions();
@@ -46,12 +45,12 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const focus = state.routinesFocus;
   const view = focus?.view === "calendar" ? "calendar" : "list";
-  const [openId, setOpenId] = useState<string | null>(focus?.section !== "logs" ? focus?.routineId ?? null : null);
+  const [openId, setOpenId] = useState<string | null>(focus?.routineId ?? null);
   const [botFilter, setBotFilter] = useState(focus?.botId ?? "all");
   const [department, setDepartment] = useState("all");
   const [search, setSearch] = useState("");
   const [newText, setNewText] = useState<string | null>(null);
-  const [editing, setEditing] = useState<{ kind: SetUpKind; id?: string; botId?: string } | null>(null);
+  const [editing, setEditing] = useState<{ kind: SetUpKind; id?: string; botId?: string; description?: string } | null>(null);
   const routinesOnly = window.ogb?.remoteClient?.active === true;
   const visibleBots = bots.filter((bot) => !bot.hidden);
   // An editor reads each bot's threads, so while one is open the page follows every change to the bots.
@@ -63,12 +62,12 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
   useEffect(() => {
     setBotFilter(focus?.botId ?? "all");
     // "Open" from a chat card or a notice names the automation: open its panel.
-    if (focus?.routineId && focus.section !== "logs") setOpenId(focus.routineId);
+    if (focus?.routineId) setOpenId(focus.routineId);
   }, [focus]);
   useEffect(() => { backButtonRef.current?.focus({ preventScroll: true }); }, []);
 
-  const all = useMemo(() => automationsFrom({ routines: state.routines, webhooks: routinesOnly ? [] : state.webhooks, appTriggers: appTriggers.triggers, runs: state.routineRuns, bots }),
-    [state.routines, state.webhooks, appTriggers.triggers, state.routineRuns, bots, routinesOnly]);
+  const all = useMemo(() => automationsFrom({ routines: state.routines, webhooks: routinesOnly ? [] : state.webhooks, appTriggers: appTriggers.triggers, runs: state.routineRuns, bots, groups: state.groups }),
+    [state.routines, state.groups, state.webhooks, appTriggers.triggers, state.routineRuns, bots, routinesOnly]);
   const departments = filterableDepartments(bots, [...new Set([...(state.sections ?? []), ...bots.flatMap((bot) => bot.section ? [bot.section] : [])])]);
   const showDepartments = departments.names.length + (departments.hasGeneral ? 1 : 0) > 1;
   const activeDepartment = department === "all" || (department === GENERAL_DEPARTMENT ? departments.hasGeneral : departments.names.includes(department)) ? department : "all";
@@ -79,16 +78,17 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
   }, [activeDepartment, department]);
   const inDepartment = (botId: string) => botInDepartment(bots.find((bot) => bot.id === botId), activeDepartment);
   const departmentBots = visibleBots.filter((bot) => botInDepartment(bot, activeDepartment));
-  const showFilter = all.length >= FILTER_FROM && new Set(all.map((automation) => automation.botId)).size > 1;
+  const showFilter = botFilter !== "all" || (all.length >= FILTER_FROM && new Set(all.map((automation) => automation.botId)).size > 1);
   const showSearch = all.length >= FILTER_FROM;
   const query = showSearch ? search.trim() : "";
   const sentenceOf = (automation: Automation) => automationSentence(automation, botName(automation.botId));
-  const listed = orderAutomations(all.filter((automation) => inDepartment(automation.botId) && (!showFilter || botFilter === "all" || automation.botId === botFilter)
+  const listed = orderAutomations(all.filter((automation) => inDepartment(automation.botId) && (botFilter === "all" || automation.botId === botFilter)
     && matchesSearch(query, automation.name, sentenceOf(automation), botName(automation.botId))));
+  const shownSchedules = new Set(listed.filter((item) => item.kind === "schedule").map((item) => item.id));
   const emptyShown = view === "list" && listed.length === 0 && !query && !state.routinesUnreadable && (all.length > 0 || (state.routinesLoadState !== "loading" && state.hydrated));
   const groups = groupByBot(listed, botName);
   const open = all.find((automation) => automation.id === openId) ?? null;
-  const setAll = usePauseAll(view === "list" ? listed : [], all, JSON.stringify([activeDepartment, showFilter ? botFilter : "all", query]), actions);
+  const setAll = usePauseAll(view === "list" ? listed : [], all, actions);
 
   const editRoutine = editing?.kind === "schedule" ? state.routines.find((routine) => routine.id === editing.id) : undefined;
   const editWebhook = editing?.kind === "webhook" ? state.webhooks.find((webhook) => webhook.id === editing.id) : undefined;
@@ -134,7 +134,7 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
         {view === "calendar" ? <AutomationsCalendar botFilter={botFilter} department={activeDepartment} selectedAutomationId={openId} onOpenAutomation={setOpenId} onOpenRoom={onOpenRoom} /> : (
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-3xl p-4 sm:p-6">
-              <LimitWarnings botFilter={showFilter ? botFilter : "all"} />
+              <LimitWarnings routines={state.routines.filter((routine) => shownSchedules.has(routine.id))} />
               {state.routinesUnreadable && <div role="alert" className="mb-4 rounded-lg bg-danger/10 p-3 text-[12px] leading-relaxed text-danger" data-routines-unreadable="">{t("routines.unreadable")}</div>}
               {all.length === 0 && !state.routinesUnreadable && state.routinesLoadState !== "loading" && state.hydrated ? (
                 <section aria-label={t("automations.empty.title")} className="px-6 py-16 text-center">
@@ -190,7 +190,7 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
                           {!!automation.noStartStreak && <div className="mt-1 text-[13px] text-warning" data-automation-no-start="">{t("routines.noStartStreak", { count: automation.noStartStreak })}</div>}
                           {!open && actions.error && actions.errorFor?.endsWith(`:${automation.id}`) && <p role="alert" className="mt-1 text-[12px] text-danger">{actions.error}</p>}
                         </div>
-                        {status.state !== "done" && <Switch checked={automation.enabled} disabled={actions.busy === `toggle:${automation.id}` || actions.busy === SET_ALL_BUSY} title={actions.busy ? t("common.busy") : undefined} aria-label={t("automations.toggle", { name: automation.name })} onClick={() => { setAll.forget(automation.id); void actions.toggle(automation); }} className="relative z-10 mt-0.5 shrink-0" />}
+                        {status.state !== "done" && <Switch checked={automation.enabled} disabled={actions.busy === `toggle:${automation.id}` || actions.busy === SET_ALL_BUSY} title={actions.busy ? t("common.busy") : undefined} aria-label={t("automations.toggle", { name: automation.name })} onClick={() => void actions.toggle(automation)} className="relative z-10 mt-0.5 shrink-0" />}
                       </li>
                     );
                   })}
@@ -213,13 +213,13 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
       </div>
 
       {newText !== null && (
-        <NewAutomation initialText={newText} preferredBotId={activeDepartment !== "all" ? departmentBots[0]?.id : undefined} onClose={() => setNewText(null)} onSetUpYourself={(kind, botId) => { setNewText(null); setEditing({ kind, botId }); }} />
+        <NewAutomation initialText={newText} preferredBotId={botFilter !== "all" ? botFilter : activeDepartment !== "all" ? (departmentBots.find((bot) => bot.id === state.selectedId) ?? departmentBots[0])?.id : undefined} onClose={() => setNewText(null)} onSetUpYourself={(kind, botId, description) => { setNewText(null); setEditing({ kind, botId, description }); }} />
       )}
-      {editing?.kind === "schedule" && (editRoutine || !editing.id) && <RoutineEditor routine={editRoutine} bots={schedulableBots(editorBots, team, editRoutine?.botId)} initialBotId={editing.botId} plain onClose={() => setEditing(null)} />}
+      {editing?.kind === "schedule" && (editRoutine || !editing.id) && <RoutineEditor routine={editRoutine} bots={schedulableBots(editorBots, team, editRoutine?.botId)} initialBotId={editing.botId} initialDescription={editing.description} plain onClose={() => setEditing(null)} />}
       {editing?.kind === "webhook" && (editWebhook || !editing.id) && (
-        <WebhookEditor webhook={editWebhook} bots={editorBots} initialBotId={editing.botId} onClose={() => setEditing(null)} onCredential={(credential, id) => { saveWebhookCredential(webhookCredentialStore(), id, credential); setOpenId(id); }} />
+        <WebhookEditor webhook={editWebhook} bots={editorBots} initialBotId={editing.botId} initialDescription={editing.description} onClose={() => setEditing(null)} onCredential={(credential, id) => { saveWebhookCredential(webhookCredentialStore(), id, credential); setOpenId(id); }} />
       )}
-      {editing?.kind === "app" && (editApp || !editing.id) && <AppEventEditor trigger={editApp} bots={editorBots} initialBotId={editing.botId} onClose={() => setEditing(null)} onSaved={(trigger) => setOpenId(trigger.id)} />}
+      {editing?.kind === "app" && (editApp || !editing.id) && <AppEventEditor trigger={editApp} bots={editorBots} initialBotId={editing.botId} initialDescription={editing.description} onClose={() => setEditing(null)} onSaved={(trigger) => setOpenId(trigger.id)} />}
       <UndoToast toast={setAll.toast} onDone={setAll.hideToast} />
     </ToolPage>
   );
@@ -228,27 +228,22 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
 /** "Pause all" turns off every automation on in the list shown, with Undo; "Resume all" then turns back on only the
  * ones it turned off and that are still off. One the person switches by hand is theirs again. Shown for two or more
  * automations with a switch. */
-function usePauseAll(listed: readonly Automation[], everyAutomation: readonly Automation[], list: string, actions: AutomationActions) {
-  const [pausedByAll, remember] = usePausedByAll(list);
+function usePauseAll(listed: readonly Automation[], everyAutomation: readonly Automation[], actions: AutomationActions) {
   const [toast, showToast] = useUndoToast();
   const latest = useRef({ everyAutomation, actions });
   latest.current = { everyAutomation, actions };
   const switchable = listed.filter((automation) => automationStatus(automation).state !== "done");
-  const toResume = switchable.filter((automation) => !automation.enabled && pausedByAll.includes(automation.id));
+  const toResume = switchable.filter((automation) => !automation.enabled && automation.pausedByAll);
   const toPause = switchable.filter((automation) => automation.enabled);
   const offer = switchable.length < 2 ? null : toResume.length ? "resume" : toPause.length ? "pause" : null;
 
-  /** Turns back on those of `ids` still off, and keeps in the list's set only the ones that could not be. Looks them up
-   * among all automations, so Undo still finds them after a search or filter change hid them from the list. */
-  const resume = async (ids: readonly string[]) => {
-    const off = latest.current.everyAutomation.filter((automation) => !automation.enabled && ids.includes(automation.id) && automationStatus(automation).state !== "done");
-    const resumed = await latest.current.actions.setAllEnabled(off, true);
-    remember(off.map((automation) => automation.id).filter((id) => !resumed.includes(id)));
+  const resume = (ids: readonly string[]) => {
+    const off = latest.current.everyAutomation.filter((automation) => automation.pausedByAll && !automation.enabled && ids.includes(automation.id) && automationStatus(automation).state !== "done");
+    return latest.current.actions.setAllEnabled(off, true);
   };
   const pause = async () => {
     const paused = await actions.setAllEnabled(toPause, false);
     if (!paused.length) return;
-    remember(paused);
     showToast({
       text: paused.length === 1 ? t("automations.pausedAll.one") : t("automations.pausedAll.other", { count: paused.length }),
       undo: () => void resume(paused),
@@ -257,7 +252,6 @@ function usePauseAll(listed: readonly Automation[], everyAutomation: readonly Au
   return {
     offer,
     run: () => offer === "resume" ? resume(toResume.map((automation) => automation.id)) : pause(),
-    forget: (id: string) => { if (pausedByAll.includes(id)) remember(pausedByAll.filter((kept) => kept !== id)); },
     toast,
     hideToast: () => showToast(null),
   };

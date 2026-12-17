@@ -51,7 +51,7 @@ export function createAlwaysOnHome({ file, blocker, isOnBattery, updates = () =>
     return {
       on: saved.on,
       platform,
-      awake: !saved.on ? "off" : battery() ? "battery" : "holding",
+      awake: holding() ? "holding" : saved.on && battery() ? "battery" : "off",
       updates: UPDATES.has(kind) ? kind : "none",
     };
   }
@@ -87,9 +87,9 @@ export function createAlwaysOnHome({ file, blocker, isOnBattery, updates = () =>
   };
 }
 
-export function installAlwaysOnHome({ ipcMain, guard, ...options }) {
+export function installAlwaysOnHome({ ipcMain, guard, otherHolds, ...options }) {
   const home = createAlwaysOnHome(options);
-  ipcMain.handle("always-on-home:state", guard("always-on-home:state", () => home.state()));
-  ipcMain.handle("always-on-home:set", guard("always-on-home:set", (_event, on) => home.set(on === true)));
+  ipcMain.handle("always-on-home:state", guard("always-on-home:state", () => ({ ...home.state(), ...otherHolds() })));
+  ipcMain.handle("always-on-home:set", guard("always-on-home:set", (_event, on) => ({ ...home.set(on === true), ...otherHolds() })));
   return home;
 }

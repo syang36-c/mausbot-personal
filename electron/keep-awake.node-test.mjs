@@ -111,15 +111,18 @@ test("a synchronous launch failure leaves no active Linux hold", () => {
 
 test("companion retries a Linux hold after systemd-inhibit exits unexpectedly", () => {
   const { blocker, children, logs } = linuxFixture();
-  const sync = createCompanionKeepAwake(blocker);
+  const { sync, holding } = createCompanionKeepAwake(blocker);
   sync(false, true);
   sync(true, false);
+  assert.equal(holding(), false);
   assert.equal(children.length, 0);
   sync(true, true);
   sync(true, true);
   assert.equal(children.length, 1);
   children[0].emit("spawn");
+  assert.equal(holding(), true);
   children[0].emit("exit", 1, null);
+  assert.equal(holding(), false);
   assert.match(logs[0], /systemd-inhibit.*exit code 1/);
   sync(true, true);
   assert.equal(children.length, 2);

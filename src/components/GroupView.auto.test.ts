@@ -52,11 +52,12 @@ describe("room responder selector", () => {
     expect(markup).toContain("The decision model picks who answers each plain message");
   });
 
-  it("reads plain Auto, and names who answers, while the decision model is off", () => {
+  it("hides Auto and names who answers, while the decision model is off", () => {
     fixture.config = jev(false);
     const markup = renderToStaticMarkup(createElement(DefaultResponderSelect, { group: room({ kind: "auto", fallbackBotId: "theo" }), members }));
-    expect(markup).toContain('<option value="auto" selected="">Auto</option>');
-    expect(markup).toContain("The decision model is off, so plain messages go to Theo");
+    expect(markup).not.toContain('value="auto"');
+    expect(markup).toContain('value="member:theo" selected=""');
+    expect(markup).toContain("Theo currently replies");
   });
 
   it("uses the neutral wording in the Chinese selector with Workers AI", async () => {

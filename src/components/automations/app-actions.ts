@@ -38,9 +38,10 @@ export function useAllAutomationActions() {
     setAllEnabled: async (automations: readonly Automation[], enabled: boolean): Promise<string[]> => {
       const changed: string[] = [];
       await attempt(SET_ALL_BUSY, async () => {
+        const pausedByAll = enabled ? undefined : true;
         for (const automation of automations) {
-          if (automation.kind === "app") await appTriggerApi.update(automation.id, { enabled });
-          else await base.setEnabled(automation, enabled);
+          if (automation.kind === "app") await appTriggerApi.update(automation.id, { enabled, pausedByAll });
+          else await base.setEnabled(automation, enabled, pausedByAll);
           changed.push(automation.id);
         }
       });

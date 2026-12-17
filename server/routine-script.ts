@@ -144,6 +144,7 @@ export interface ScriptInput {
   runs: number;
   tools: ScriptTools;
   timeoutMs?: number;
+  signal?: AbortSignal;
   /** The bot whose script it is: one bot runs at most SCRIPTS_PER_BOT at once (routine-script-runner.ts). */
   owner?: string;
 }

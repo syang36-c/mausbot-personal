@@ -319,6 +319,7 @@ export function createTeamAway(deps: TeamAwayDeps) {
 
   return {
     noticed,
+    connected: forget,
     routes,
     /** Runs every person's timer now, as if each were due. */
     async runTimers(): Promise<void> {

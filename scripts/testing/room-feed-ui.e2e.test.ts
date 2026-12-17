@@ -92,7 +92,7 @@ async function until<T>(probe: () => Promise<T> | T, what: string, timeoutMs = 3
     // The sidebar's top + offers the same, for the room that is open.
     await evaluate("document.activeElement.blur(); document.querySelector('button[aria-label=\"New or share\"]').click(); true");
     await until(() => evaluate(`Boolean(document.querySelector('[data-plus-room-thread="${room.id}"]'))`), "New thread in the room on the + menu");
-    expect(await evaluate(`document.querySelector('[data-plus-room-thread="${room.id}"]').textContent`)).toBe("New thread in Launch room");
+    expect(await evaluate(`document.querySelector('[data-plus-room-thread="${room.id}"]').textContent`)).toBe("New topic in Launch room");
     await evaluate(`document.querySelector('[data-plus-room-thread="${room.id}"]').click(); true`);
     await until(() => evaluate("document.activeElement === document.querySelector('[data-room-feed-composer] textarea')"), "the cursor in the feed's composer after the top +");
     expect(await current()).toBe(room.threadId);

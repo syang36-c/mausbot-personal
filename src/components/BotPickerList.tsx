@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import type { Bot } from "@/state/store";
 import { teamBotName, useTeamPeople } from "@/state/team-people";
 import { BotAvatar } from "./Avatar";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
 import { isPlaceId } from "@/lib/place-chat";
 
@@ -10,11 +11,13 @@ export function BotPickerList({
   picked,
   onToggle,
   emptyHint,
+  movingTo,
 }: {
   bots: Bot[];
   picked: Set<string>;
   onToggle: (id: string) => void;
   emptyHint: string;
+  movingTo?: string;
 }) {
   const team = useTeamPeople();
   // A My Cloud bot open in place is in this page's store but not this computer's: no room, team or routine here takes it.
@@ -33,6 +36,9 @@ export function BotPickerList({
         >
           <BotAvatar bot={b} state="happy" size={28} animated={false} />
           <span className="min-w-0 flex-1 truncate text-[14px] text-ink">{teamBotName(b, team)}</span>
+          {movingTo && picked.has(b.id) && b.section?.trim() && b.section.trim() !== movingTo && (
+            <span className="text-xs text-ink-secondary">{t("team.moveFrom", { name: b.section.trim() })}</span>
+          )}
           <span
             className={cn(
               "flex size-[18px] shrink-0 items-center justify-center rounded-md border",

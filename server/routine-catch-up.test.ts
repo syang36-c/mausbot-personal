@@ -17,6 +17,11 @@ describe("the occurrences passed while nothing could start them", () => {
     expect(passedOccurrences(cron("0 9 * * 1-5"), Date.parse("2026-11-16T09:00:00Z"), Date.parse("2026-11-23T08:00:00Z"))).toEqual({ latest: Date.parse("2026-11-20T09:00:00Z"), count: 5 });
   });
 
+  it("uses the latest minute even before staggering starts", () => {
+    expect(planOccurrence({ schedule: cron("* * * * *"), nextRunAt: START }, START + 90_000, false))
+      .toMatchObject({ scheduledFor: START + MINUTE, count: 2, late: false, older: { count: 1, scheduledFor: START } });
+  });
+
   it("finds the newest slot of an every-minute rule a month later without walking the month", () => {
     const first = START + MINUTE, now = START + 30 * DAY + 30_000;
     const passed = passedOccurrences(cron("* * * * *"), first, now);

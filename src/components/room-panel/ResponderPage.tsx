@@ -1,4 +1,4 @@
-import { defaultResponderName, effectiveDefaultResponder, jevRoomRoutingOn } from "@/lib/group-routing";
+import { effectiveDefaultResponder, jevRoomRoutingOn } from "@/lib/group-routing";
 import { t } from "@/lib/i18n";
 import { normalizeState } from "@/lib/mascot";
 import { chosenResponder, responderChoice, type ResponderChoice } from "@/lib/room-responder";
@@ -13,17 +13,13 @@ export function ResponderPage({ group, members }: { group: Group; members: Bot[]
   const jevOn = useStoreSelector((state) => jevRoomRoutingOn(state.config));
   const dispatch = useStoreDispatch();
   const responder = effectiveDefaultResponder(group, members);
-  const current = responderChoice(responder);
+  const current = responderChoice(responder, members, jevOn);
   const choose = (choice: ResponderChoice) => {
     if (choice === current) return;
     dispatch({ type: "patchGroup", groupId: group.id, patch: { defaultResponder: chosenResponder(choice, responder) } });
   };
-  const behaviours: { choice: ResponderChoice; title: string; hint?: string }[] = [
-    {
-      choice: "auto",
-      title: t("room.panel.responder.autoOption"),
-      hint: jevOn ? undefined : t("room.responder.autoOff", { name: defaultResponderName(group, members) ?? t("room.responder.leadFallback") }),
-    },
+  const behaviours: { choice: ResponderChoice; title: string }[] = [
+    { choice: "auto", title: t("room.panel.responder.autoOption") },
     { choice: "everyone", title: t("room.panel.responder.everyone") },
     { choice: "mentions", title: t("room.panel.responder.mentions") },
   ];
@@ -49,12 +45,11 @@ export function ResponderPage({ group, members }: { group: Group; members: Bot[]
               onClick={() => choose(`member:${member.id}`)}
             />
           ))}
-          {behaviours.map(({ choice, title, hint }) => (
+          {behaviours.map(({ choice, title }) => (choice !== "auto" || jevOn) && (
             <RadioRow
               key={choice}
               data-panel-choice={choice}
               title={title}
-              hint={hint}
               checked={current === choice}
               onClick={() => choose(choice)}
             />

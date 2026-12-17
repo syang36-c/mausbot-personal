@@ -29,6 +29,7 @@ export interface TeamAwayHostDeps {
 }
 
 export interface TeamAwayHost {
+  connected(person: string): void;
   /** A line reached a person's inbox (person-inbox.ts `delivered`). */
   delivered(item: Item, delivery: Delivery): void;
   /** A notification went out, as `notify` had it and as the inbox routed it. */
@@ -39,7 +40,7 @@ export interface TeamAwayHost {
 
 export function createTeamAwayHost(deps: TeamAwayHostDeps): TeamAwayHost {
   const home = deps.cloudHome;
-  if (!home?.team) return { delivered: () => {}, notified: () => {}, routes: (async () => PASS) as RouteHandler };
+  if (!home?.team) return { connected: () => {}, delivered: () => {}, notified: () => {}, routes: (async () => PASS) as RouteHandler };
   const windowMs = Number(process.env.OMB_TEAM_AWAY_WINDOW_MS);
   const away = createTeamAway({
     here: deps.here, language: deps.language, dataDir: deps.dataDir, adminOrigin: home.adminOrigin, machineId: home.machineId, secret: home.bootstrapSecret,
@@ -49,6 +50,7 @@ export function createTeamAwayHost(deps: TeamAwayHostDeps): TeamAwayHost {
   const events = createTeamAwayEvents({ audienceOf: deps.audienceOf, store: deps.store, unseen: deps.unseen, noticed: away.noticed,
     unread: (person, threadId, groupId) => roomUnreadFor(deps.store.activePath(threadId), deps.readUpTo(groupId ?? threadReadKey(threadId), person), true) });
   return {
+    connected: (person) => { if (!deps.here(person)) away.connected(person); },
     delivered: events.delivered,
     notified: (original, routed, how) => { if (original) events.notified(original, routed, how); },
     routes: away.routes(deps.session),

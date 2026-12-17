@@ -47,7 +47,7 @@ export function DefaultResponderSelect({ group, members }: { group: Group; membe
       className="shrink-0 max-w-[190px]"
       title={responderTitle(group, members, jevOn)}
       aria-label={t("room.responder.aria")}
-      value={responderChoice(responder)}
+      value={responderChoice(responder, members, jevOn)}
       onChange={(event) => change(event.target.value)}
     >
       <optgroup label={t("room.responder.groupLead")}>
@@ -58,7 +58,7 @@ export function DefaultResponderSelect({ group, members }: { group: Group; membe
         ))}
       </optgroup>
       <optgroup label={t("room.responder.groupBehavior")}>
-        <option value="auto">{jevOn ? t("room.responder.autoOption") : t("room.responder.autoOptionOff")}</option>
+        {jevOn && <option value="auto">{t("room.responder.autoOption")}</option>}
         <option value="everyone">{t("room.responder.everyoneOption")}</option>
         <option value="mentions">{t("room.responder.mentionsOption")}</option>
       </optgroup>

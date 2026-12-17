@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CHECK_BACK_LIMITS, type CheckBackLine } from "../../shared/check-back.ts";
 import { BUSY_RETRY_MS, CHECK_BACK_FILE, START_RETRY_MS, START_TRIES, checkBackPrompt, createCheckBacks, type CheckBackDeps, type NewCheckBack } from "./check-backs.ts";
@@ -257,6 +257,24 @@ describe("check-backs", () => {
     await stored.manager.tick();
     expect([...stored.h.lines.values()].at(-1)).toMatchObject({ status: "failed", why: "This bot is paused." });
     expect(stored.manager.nextDueAt()).toBeNull();
+  });
+
+  it("excludes paused check-backs until the bot resumes", async () => {
+    let paused = true;
+    const { h, manager } = harness({ isPaused: () => paused });
+    vi.useFakeTimers();
+    try {
+      manager.create(asked());
+      h.clock += 5 * MIN;
+      manager.start();
+      await vi.advanceTimersByTimeAsync(MIN);
+      expect(h.started).toHaveLength(0);
+      expect(manager.nextDueAt()).toBeNull();
+      paused = false;
+      manager.pausesChanged();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(h.started).toHaveLength(1);
+    } finally { manager.stop(); vi.useRealTimers(); }
   });
 
   it("waits out a paused bot without using up its tries", async () => {

@@ -132,6 +132,32 @@ describe("the inbox panel", () => {
     expect(listed()).toEqual([approvalRow.id, reportRow.id]);
   });
 
+  it.each([true, false])("opens a pinned chat and dismisses only the phone sheet (phone %s)", async (phone) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: phone && query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+    setAdvancedMode(true);
+    openInbox();
+    await mount(createElement(InboxPanel), [{ id: "reporter", name: "Reporter", threadId: "rep-main", tasks: [
+      { threadId: "rep-pin", title: "Pinned digest", createdAt: 0, updatedAt: INBOX_NOW, pinned: true },
+    ] } as unknown as Bot]);
+    await click("[data-pinned-row]");
+    expect(dispatch).toHaveBeenCalled();
+    expect(currentInboxPanel().open).toBe(!phone);
+  });
+
+  it("keeps a solo approval in its actionable card without duplicate work tabs", async () => {
+    shown(inboxView([approvalRow]));
+    openInbox();
+    await mount(createElement(InboxPanel), [{ id: "reporter", name: "Reporter", messages: [], threadId: "rep-main", tasks: [
+      { threadId: "rep-main", title: "Approval", activity: "waiting-on-you", createdAt: 0, updatedAt: INBOX_NOW },
+      { threadId: "other", title: "Other request", activity: "waiting-on-you", createdAt: 0, updatedAt: INBOX_NOW },
+    ] } as unknown as Bot]);
+    expect(document.querySelector("[data-inbox-view-tab]")).toBeNull();
+    expect(document.querySelectorAll('[data-inbox-action="allow"]')).toHaveLength(1);
+    expect(document.querySelector("[data-inbox-active]")?.textContent).toContain("Other request");
+    expect(document.querySelector("[data-inbox-active]")?.textContent).not.toContain("Approval");
+    expect(document.body.textContent).not.toContain("Open one to answer it");
+  });
+
   it("is a sheet at phone width", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
     openInbox();
@@ -140,7 +166,7 @@ describe("the inbox panel", () => {
     expect(document.querySelector('[data-inbox-panel="side"]')).toBeNull();
   });
 
-  it("keeps pinned, read and done work behind Show earlier in Simple mode on a desktop, without search or filters for a short list", async () => {
+  it("keeps pins visible and read and done work behind Show earlier in Simple mode on a desktop, without search or filters for a short list", async () => {
     const reporter = {
       id: "reporter", name: "Reporter", threadId: "rep-main", tasks: [
         { threadId: "rep-pin", title: "Pinned digest", createdAt: 0, updatedAt: INBOX_NOW, pinned: true },
@@ -152,7 +178,8 @@ describe("the inbox panel", () => {
     await mount(createElement(InboxPanel), [reporter]);
     const panel = document.querySelector<HTMLElement>("[data-inbox-panel]")!;
     expect(panel.querySelector('input[type="search"]')).toBeNull();
-    for (const earlier of ["[data-inbox-thread-filter]", "[data-inbox-pinned]", "[data-inbox-finished]", "[data-inbox-done]", "[data-inbox-pin]"]) expect(panel.querySelector(earlier), earlier).toBeNull();
+    expect(panel.querySelector("[data-pinned-title]")?.textContent).toBe("Pinned digest");
+    for (const earlier of ["[data-inbox-thread-filter]", "[data-inbox-finished]", "[data-inbox-done]", "[data-inbox-pin]"]) expect(panel.querySelector(earlier), earlier).toBeNull();
     const toggle = panel.querySelector<HTMLElement>("[data-inbox-earlier-toggle]")!;
     expect(toggle.textContent).toBe("Show earlier");
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -290,6 +317,23 @@ describe("the inbox's bot and status filters", () => {
   const titles = (section: string) => [...document.querySelectorAll<HTMLElement>(`[${section}] button[title]:not([data-inbox-pin])`)].map((row) => row.querySelector("span.min-w-0 > span")?.textContent ?? row.textContent);
   const choose = (selector: string, value: string) => pickOption(document.querySelector(selector)!, value);
   const picked = (selector: string) => selectTrigger(document.querySelector(selector))?.textContent;
+
+  it("finds pinned, active and older conversations in simple desktop search", async () => {
+    shown(inboxView([]));
+    openInbox();
+    const pinned = { ...ben, tasks: ben.tasks!.map((task, index) => index === 0 ? { ...task, pinned: true, title: "Launch plan" } : task) };
+    await mount(createElement(InboxPanel), [ada, pinned]);
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    expect(search).not.toBeNull();
+    for (const [term, section] of [["Launch", "pinned"], ["running", "active"], ["Ada finished", "finished"]]) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, term);
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(document.querySelector(`[data-inbox-${section}]`)?.textContent).toContain(term);
+      expect(document.body.textContent).not.toContain("Nothing in the inbox matches.");
+    }
+  });
 
   it("lists every bot that has a conversation, and keeps the lists whole until the person picks", async () => {
     setAdvancedMode(true);

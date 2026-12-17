@@ -318,6 +318,10 @@ export class CalendarCallManager {
     return affected;
   }
 
+  nextGroupCallAt(): number | null {
+    return this.calls.reduce<number | null>((at, call) => call.botIds.length < 2 || call.nextRunAt == null ? at : Math.min(at ?? Infinity, call.nextRunAt), null);
+  }
+
   get isTicking(): boolean { return this.ticking; }
 
   start(): void {

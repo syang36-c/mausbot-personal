@@ -122,6 +122,15 @@ describe("the scheduler and a run that is being made ready", () => {
     expect(runOf(h, run.id)).toMatchObject({ status: "running", threadId: expect.any(String) });
   });
 
+  it.each(["pause", "close"])("aborts preparation immediately on %s", async (operation) => {
+    const h = harness();
+    const routine = h.routine("cloud-bot");
+    await h.due();
+    if (operation === "pause") h.manager.update(routine.id, { enabled: false });
+    else h.manager.close();
+    expect(h.prepared[0]!.signal.aborted).toBe(true);
+  });
+
   it("stops the work for a held run that is cancelled, and never starts it", async () => {
     const h = harness();
     h.routine("cloud-bot");
