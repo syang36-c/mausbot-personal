@@ -2141,7 +2141,7 @@ ipcMain.handle("companion:browser-control", localOnly("companion:browser-control
   companionBrowserControlAccess(deviceId, Boolean(allowed)).then(() => desktopCompanionState()),
 ));
 ipcMain.handle("companion:revoke", localOnly("companion:revoke", (_event, deviceId) =>
-  companionRevoke(deviceId, localServerRequest).then(() => desktopCompanionState()),
+  companionRevoke(deviceId, serverProc && serverReady ? localServerRequest : null).then(() => desktopCompanionState()),
 ));
 ipcMain.handle("companion:pairing-renew", localOnly("companion:pairing-renew", () => companionPairingRenew().then(decorateDesktopCompanionState)));
 ipcMain.handle("companion:routes", localOnly("companion:routes", (_event, deviceId, routes) =>
