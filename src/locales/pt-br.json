@@ -5739,8 +5739,8 @@
   "automations.view": "Mostrar como",
   "automations.list": "Lista",
   "automations.calendar": "Calendário",
-  "automations.wake": "Manter este computador acordado para automações agendadas",
-  "automations.wakeBattery": "Ligue na tomada para mantê-lo acordado.",
+  "automations.wake": "Na tomada, o computador fica acordado desde uma hora antes da tarefa até o fim da execução. Não é possível despertá-lo automaticamente.",
+  "automations.wakeBattery": "Na bateria, as automações não impedem a suspensão.",
   "automations.wakeCloud": "Um Cloud continua rodando enquanto este computador está desligado.",
   "automations.missedRuns.one": "1 execução agendada não rodou nos últimos 7 dias porque este computador estava em repouso ou o {app} não estava aberto.",
   "automations.missedRuns.many": "{count} execuções agendadas não rodaram nos últimos 7 dias porque este computador estava em repouso ou o {app} não estava aberto.",
@@ -11936,7 +11936,7 @@
   "phone.pair.withPlace": "Parear com {place}",
   "phone.pair.withPlaceLine": "{place} fica sempre ligado, então seu celular alcança seus bots de qualquer lugar.",
   "phone.reach.anywhereLine": "Funciona fora de casa também. Criptografado de ponta a ponta.",
-  "phone.reach.awakeLine": "Para que seu celular e o trabalho agendado ainda consigam chegar a ele.",
+  "phone.reach.awakeLine": "Impede a suspensão enquanto o acesso remoto estiver disponível, mesmo na bateria.",
   "phone.reach.title": "Como seu celular chega a este computador",
   "phone.reach.wifiLine": "Funciona quando seu celular está no mesmo Wi-Fi que este computador.",
   "remote.devices.retiredShort": "App {app} antigo. Atualize e abra uma vez no seu Wi-Fi.",
@@ -12766,7 +12766,7 @@
   "alwaysOn.login.off": "Abrir ao iniciar a sessão está desligado. Ative em Itens de Início nos ajustes do sistema.",
   "alwaysOn.login.unavailable": "Abrir ao iniciar a sessão só funciona no app instalado.",
   "alwaysOn.awake.on": "Fica acordado enquanto está na tomada",
-  "alwaysOn.awake.battery": "Na bateria agora: dorme normalmente até ser ligado na tomada",
+  "alwaysOn.awake.battery": "Na bateria, a base sempre ativa não impede a suspensão.",
   "alwaysOn.updates.byItself": "Instala atualizações sozinho num momento tranquilo. Enquanto os bots estão ocupados, a atualização espera.",
   "alwaysOn.updates.restart": "As atualizações esperam você escolher Reiniciar no {app}",
   "alwaysOn.updates.package": "As atualizações chegam pelo seu gerenciador de pacotes",
@@ -14568,5 +14568,6 @@
   "automations.roomWhen": "{when}, enviar para “{room}”",
   "automations.sendRoom": "Enviar agora para “{room}”",
   "team.moveFrom": "Mover de {name}",
-  "team.openChat": "Abrir chat do departamento"
+  "team.openChat": "Abrir chat do departamento",
+  "alwaysOn.preventingSleep": "Impedindo a suspensão agora"
 }

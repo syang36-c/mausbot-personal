@@ -133,6 +133,8 @@ const __APP_VERSION__: string;
     platform: string;
     openAtLogin: boolean;
     awake: "holding" | "battery" | "off";
+    remoteHolding: boolean;
+    routineHolding: boolean;
     updates: "by-itself" | "restart" | "package" | "none";
   }
   interface DesktopRemoteClientState {

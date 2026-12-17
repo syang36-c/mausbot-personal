@@ -6219,8 +6219,8 @@
   "automations.view": "Show as",
   "automations.list": "List",
   "automations.calendar": "Calendar",
-  "automations.wake": "Keep this computer awake for scheduled automations",
-  "automations.wakeBattery": "Plug in to hold it awake.",
+  "automations.wake": "When plugged in, this computer stays awake for the hour before a scheduled run and while it runs. It can’t wake itself from sleep.",
+  "automations.wakeBattery": "On battery, automations don’t prevent sleep.",
   "automations.wakeCloud": "A Cloud keeps running while this computer is off.",
   "automations.missedRuns.one": "1 scheduled run was missed in the last 7 days because this computer was asleep or {app} was not running.",
   "automations.missedRuns.many": "{count} scheduled runs were missed in the last 7 days because this computer was asleep or {app} was not running.",
@@ -12379,7 +12379,7 @@
   "phone.pair.withPlace": "Pair with {place}",
   "phone.pair.withPlaceLine": "{place} is always on, so your phone reaches your bots anywhere.",
   "phone.reach.anywhereLine": "Works away from home too. End-to-end encrypted.",
-  "phone.reach.awakeLine": "So your phone and scheduled work can still reach it.",
+  "phone.reach.awakeLine": "Keeps this computer awake while remote access is available, even on battery.",
   "phone.reach.title": "How your phone reaches this computer",
   "phone.reach.wifiLine": "Works when your phone is on the same Wi-Fi as this computer.",
   "remote.devices.retiredShort": "Older {app} app. Update it, then open it once on your Wi-Fi.",
@@ -13147,7 +13147,7 @@
   "alwaysOn.login.off": "Open at login is off. Turn it on in Login Items in your system's settings.",
   "alwaysOn.login.unavailable": "Open at login works only in the installed app.",
   "alwaysOn.awake.on": "Stays awake while plugged in",
-  "alwaysOn.awake.battery": "On battery now: it sleeps as usual until it's plugged in",
+  "alwaysOn.awake.battery": "On battery, Always-on home isn’t preventing sleep.",
   "alwaysOn.updates.byItself": "Installs updates by itself at a quiet moment. While its bots are busy, an update waits.",
   "alwaysOn.updates.restart": "Updates wait for you to choose Restart in {app}",
   "alwaysOn.updates.package": "Updates come through your package manager",
@@ -14704,5 +14704,6 @@
   "automations.roomWhen": "{when}, send to “{room}”",
   "automations.sendRoom": "Send now to “{room}”",
   "team.moveFrom": "Move from {name}",
-  "team.openChat": "Open department chat"
+  "team.openChat": "Open department chat",
+  "alwaysOn.preventingSleep": "Preventing sleep now"
 }

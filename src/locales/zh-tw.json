@@ -5104,8 +5104,8 @@
   "automations.view": "顯示方式",
   "automations.list": "清單",
   "automations.calendar": "行事曆",
-  "automations.wake": "讓這台電腦保持喚醒以執行排程的自動化",
-  "automations.wakeBattery": "接上電源以保持喚醒。",
+  "automations.wake": "接上電源時，排程開始前一小時和執行期間會防止休眠。電腦休眠後無法自動喚醒。",
+  "automations.wakeBattery": "使用電池時，自動化不會阻止休眠。",
   "automations.wakeCloud": "Cloud 會在這台電腦關機時繼續運作。",
   "automations.missedRuns.one": "過去 7 天有 1 次排程執行被錯過，因為這台電腦處於睡眠狀態，或 {app} 未執行。",
   "automations.missedRuns.many": "過去 7 天有 {count} 次排程執行被錯過，因為這台電腦處於睡眠狀態，或 {app} 未執行。",
@@ -10499,7 +10499,7 @@
   "phone.pair.withPlace": "與 {place} 配對",
   "phone.pair.withPlaceLine": "{place} 一直在線，所以你的手機在任何地方都能連到你的機器人。",
   "phone.reach.anywhereLine": "在外面也能用。端對端加密。",
-  "phone.reach.awakeLine": "讓你的手機和排程工作仍能連到它。",
+  "phone.reach.awakeLine": "遠端存取可用時防止這台電腦休眠，使用電池時也生效。",
   "phone.reach.title": "你的手機如何連到這台電腦",
   "phone.reach.wifiLine": "當你的手機和這台電腦在同一個 Wi-Fi 時可用。",
   "remote.devices.retiredShort": "舊版 {app} 應用程式。請先更新，然後在你的 Wi-Fi 下開啟一次。",
@@ -13097,7 +13097,7 @@
   "alwaysOn.login.off": "「登入時自動開啟」已關閉，請在系統設定的「登入項目」中開啟。",
   "alwaysOn.login.unavailable": "「登入時自動開啟」僅支援已安裝的應用程式版本。",
   "alwaysOn.awake.on": "接上電源時保持喚醒",
-  "alwaysOn.awake.battery": "目前使用電池供電：在接上電源前，電腦仍會依正常設定進入睡眠",
+  "alwaysOn.awake.battery": "正在使用電池，「常開的家」未阻止休眠。",
   "alwaysOn.updates.byItself": "會在閒置時段自動安裝更新；當機器人正在執行任務時，更新會暫緩進行。",
   "alwaysOn.updates.restart": "更新已就緒，等待你在 {app} 中選擇「重新啟動」",
   "alwaysOn.updates.package": "更新將透過你的套件管理程式進行",
@@ -14677,5 +14677,6 @@
   "automations.roomWhen": "{when}傳送到「{room}」",
   "automations.sendRoom": "立即傳送到「{room}」",
   "team.moveFrom": "從「{name}」移入",
-  "team.openChat": "開啟部門群聊"
+  "team.openChat": "開啟部門群聊",
+  "alwaysOn.preventingSleep": "目前正在阻止休眠"
 }

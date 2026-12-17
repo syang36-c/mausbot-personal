@@ -3539,7 +3539,7 @@
   "phone.pair.withPlace": "Associer à {place}",
   "phone.pair.withPlaceLine": "{place} est toujours allumé, donc votre téléphone atteint vos bots partout.",
   "phone.reach.anywhereLine": "Fonctionne aussi hors de chez vous. Chiffré de bout en bout.",
-  "phone.reach.awakeLine": "Pour que votre téléphone et le travail programmé puissent toujours l'atteindre.",
+  "phone.reach.awakeLine": "Empêche la mise en veille lorsque l’accès à distance est disponible, même sur batterie.",
   "phone.reach.title": "Comment votre téléphone atteint cet ordinateur",
   "phone.reach.wifiLine": "Fonctionne quand votre téléphone est sur le même Wi-Fi que cet ordinateur.",
   "remote.devices.retiredShort": "Ancienne app {app}. Mettez-la à jour, puis ouvrez-la une fois sur votre Wi-Fi.",

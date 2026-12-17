@@ -3954,8 +3954,8 @@
   "automations.view": "Mostrar como",
   "automations.list": "Lista",
   "automations.calendar": "Calendario",
-  "automations.wake": "Mantener este equipo despierto para las automatizaciones programadas",
-  "automations.wakeBattery": "Conéctalo para mantenerlo despierto.",
+  "automations.wake": "Con corriente, se evita la suspensión desde una hora antes de la tarea y durante su ejecución. El equipo no puede reactivarse solo.",
+  "automations.wakeBattery": "Con batería, las automatizaciones no impiden la suspensión.",
   "automations.wakeCloud": "Una Cloud sigue funcionando mientras este equipo está apagado.",
   "automations.missedRuns.one": "Se perdió 1 ejecución programada en los últimos 7 días porque este equipo estaba en reposo o {app} no se estaba ejecutando.",
   "automations.missedRuns.many": "Se perdieron {count} ejecuciones programadas en los últimos 7 días porque este equipo estaba en reposo o {app} no se estaba ejecutando.",
@@ -6192,7 +6192,7 @@
   "phone.pair.withPlace": "Vincular con {place}",
   "phone.pair.withPlaceLine": "{place} está siempre encendido, así tu teléfono llega a tus bots desde cualquier sitio.",
   "phone.reach.anywhereLine": "Funciona también fuera de casa. Cifrado de extremo a extremo.",
-  "phone.reach.awakeLine": "Para que tu teléfono y el trabajo programado sigan llegando a él.",
+  "phone.reach.awakeLine": "Evita la suspensión mientras haya acceso remoto, incluso con batería.",
   "phone.reach.title": "Cómo llega tu teléfono a este ordenador",
   "phone.reach.wifiLine": "Funciona cuando tu teléfono está en la misma red Wi-Fi que este ordenador.",
   "remote.devices.retiredShort": "App de {app} antigua. Actualízala y ábrela una vez en tu Wi-Fi.",
@@ -7616,5 +7616,7 @@
   "activity.panel.title": "Historial de herramientas y aprobaciones",
   "activity.panel.subtitle": "Hasta {count} entradas recientes de {name}, de más a menos reciente.",
   "activity.panel.openOtherTask": "Abrir {name}",
-  "activity.panel.aria": "Historial de herramientas y aprobaciones de {name}"
+  "activity.panel.aria": "Historial de herramientas y aprobaciones de {name}",
+  "alwaysOn.awake.battery": "Con batería, el hogar siempre activo no impide la suspensión.",
+  "alwaysOn.preventingSleep": "Impiden la suspensión ahora"
 }

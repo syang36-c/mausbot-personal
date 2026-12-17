@@ -5670,7 +5670,7 @@
   "phone.pair.withPlace": "Ghép nối với {place}",
   "phone.pair.withPlaceLine": "{place} luôn bật, nên điện thoại của bạn kết nối tới bot ở bất cứ đâu.",
   "phone.reach.anywhereLine": "Dùng được cả khi ra ngoài. Mã hóa đầu cuối.",
-  "phone.reach.awakeLine": "Để điện thoại và các việc đã lên lịch vẫn kết nối được tới nó.",
+  "phone.reach.awakeLine": "Ngăn máy tính ngủ khi có thể truy cập từ xa, kể cả khi dùng pin.",
   "phone.reach.title": "Cách điện thoại kết nối tới máy tính này",
   "phone.reach.wifiLine": "Dùng được khi điện thoại ở cùng mạng Wi-Fi với máy tính này.",
   "remote.devices.retiredShort": "Ứng dụng {app} cũ. Hãy cập nhật, rồi mở một lần trên Wi-Fi của bạn.",

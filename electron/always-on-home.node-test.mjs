@@ -75,6 +75,7 @@ test("always-on home retries a stale hold and stops responding to power events o
   home.start(monitor);
   world.held.clear();
   assert.equal(home.holding(), false);
+  assert.equal(home.state().awake, "off");
   home.look();
   assert.deepEqual([...world.held], [2]);
   home.stop();
@@ -133,12 +134,17 @@ test("Settings' channels go through main's guard, and set takes only true as on"
   const handlers = new Map(), guarded = [];
   let changed = 0;
   const home = installAlwaysOnHome({ ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) }, guard: (channel, handler) => { guarded.push(channel); return handler; },
+    otherHolds: () => ({ remoteHolding: true, routineHolding: false }),
     changed: () => changed++, file: f.file, loginItem: simpleLogin(f.world),
     blocker: { start: () => 1, stop: () => {}, isStarted: () => false }, isOnBattery: () => false });
   assert.deepEqual(guarded, ["always-on-home:state", "always-on-home:set"]);
   assert.equal((await handlers.get("always-on-home:set")({}, "true")).on, false, "a string is not a yes");
   assert.equal((await handlers.get("always-on-home:set")({}, true)).on, true);
-  assert.equal((await handlers.get("always-on-home:state")({})).on, true);
-  assert.equal(changed, 2);
+  const state = await handlers.get("always-on-home:state")({});
+  assert.equal(state.on, true);
+  assert.equal(state.remoteHolding, true);
+  assert.equal(state.routineHolding, false);
+  assert.equal((await handlers.get("always-on-home:set")({}, false)).remoteHolding, true);
+  assert.equal(changed, 3);
   home.stop();
 });

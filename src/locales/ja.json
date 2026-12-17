@@ -5847,8 +5847,8 @@
   "automations.view": "表示形式",
   "automations.list": "リスト",
   "automations.calendar": "カレンダー",
-  "automations.wake": "スケジュールされた自動化のために、このコンピューターをスリープさせない",
-  "automations.wakeBattery": "スリープを防ぐには、電源に接続してください。",
+  "automations.wake": "電源接続時は、予定の1時間前から実行終了までスリープを防ぎます。スリープ中のパソコンは自動で起動できません。",
+  "automations.wakeBattery": "バッテリー使用時は自動化によるスリープ防止は無効です。",
   "automations.wakeCloud": "Cloud なら、このコンピューターの電源が切れている間も動き続けます。",
   "automations.missedRuns.one": "このコンピューターがスリープ中だったか {app} が起動していなかったため、過去 7 日間に予定されていた実行が 1 回行われませんでした。",
   "automations.missedRuns.many": "このコンピューターがスリープ中だったか {app} が起動していなかったため、過去 7 日間に予定されていた実行が {count} 回行われませんでした。",
@@ -11664,7 +11664,7 @@
   "phone.pair.withPlace": "{place} とペアリング",
   "phone.pair.withPlaceLine": "{place} は常にオンなので、スマホからどこでもボットにつながります。",
   "phone.reach.anywhereLine": "外出先でも使えます。エンドツーエンドで暗号化されます。",
-  "phone.reach.awakeLine": "スマホや予定した作業から引き続きつながるようにします。",
+  "phone.reach.awakeLine": "リモートアクセスが可能な間は、バッテリー使用時でもスリープを防ぎます。",
   "phone.reach.title": "スマホからこのコンピュータへのつなぎ方",
   "phone.reach.wifiLine": "スマホがこのコンピュータと同じ Wi-Fi にあるときに使えます。",
   "remote.devices.retiredShort": "古い {app} アプリです。更新してから、一度 Wi-Fi で開いてください。",
@@ -12428,7 +12428,7 @@
   "alwaysOn.login.off": "ログイン時に開く設定がオフです。システム設定の「ログイン項目」でオンにしてください。",
   "alwaysOn.login.unavailable": "ログイン時に開く機能は、インストールしたアプリでのみ使えます。",
   "alwaysOn.awake.on": "電源接続中はスリープしない",
-  "alwaysOn.awake.battery": "現在バッテリー駆動中：電源に接続するまでは通常どおりスリープします",
+  "alwaysOn.awake.battery": "バッテリー使用中のため、常時稼働ホームによるスリープ防止は無効です。",
   "alwaysOn.updates.byItself": "落ち着いたタイミングで自動的にアップデートをインストールします。ボットが作業中の間、アップデートは待機します。",
   "alwaysOn.updates.restart": "アップデートは {app} で「再起動」を選ぶまで待機します",
   "alwaysOn.updates.package": "アップデートはパッケージマネージャー経由で届きます",
@@ -13597,5 +13597,6 @@
   "automations.roomWhen": "{when}に「{room}」に送信",
   "automations.sendRoom": "「{room}」に今すぐ送信",
   "team.moveFrom": "{name}から移動",
-  "team.openChat": "部門チャットを開く"
+  "team.openChat": "部門チャットを開く",
+  "alwaysOn.preventingSleep": "スリープを防止中"
 }

@@ -5678,7 +5678,7 @@
   "phone.pair.withPlace": "{place} ile eşle",
   "phone.pair.withPlaceLine": "{place} her zaman açık, böylece telefonunuz botlarınıza her yerden ulaşır.",
   "phone.reach.anywhereLine": "Evden uzaktayken de çalışır. Uçtan uca şifrelidir.",
-  "phone.reach.awakeLine": "Telefonunuz ve zamanlanmış işler ona ulaşmaya devam edebilsin diye.",
+  "phone.reach.awakeLine": "Uzaktan erişim açıkken pilde bile uyku modunu engeller.",
   "phone.reach.title": "Telefonunuz bu bilgisayara nasıl ulaşır",
   "phone.reach.wifiLine": "Telefonunuz bu bilgisayarla aynı Wi-Fi ağındayken çalışır.",
   "remote.devices.retiredShort": "Eski {app} uygulaması. Güncelleyin, sonra Wi-Fi'nizde bir kez açın.",

@@ -20,7 +20,7 @@ const companionState = (devices = 0, computers = false): CompanionState => ({
   routes: { wifi: { on: true, since: 1 }, relay: off, tailscale: computers ? { on: true, since: 1, name: "mini", computers: true } : off, https: off } as CompanionState["routes"],
 });
 const home = (over: Partial<AlwaysOnHomeState> = {}): AlwaysOnHomeState =>
-  ({ available: true, on: false, platform: "darwin", openAtLogin: false, awake: "off", updates: "by-itself", ...over });
+  ({ available: true, on: false, platform: "darwin", openAtLogin: false, awake: "off", remoteHolding: false, routineHolding: false, updates: "by-itself", ...over });
 
 let host: HTMLDivElement;
 let root: Root;
@@ -82,6 +82,18 @@ describe("what the switch says it did", () => {
 });
 
 describe("on the spare computer", () => {
+  it("names only active sleep blockers even on battery and refreshes after a route changes", async () => {
+    let current = home({ on: true, awake: "battery", remoteHolding: true });
+    (globalThis as { ogb?: unknown }).ogb = { platform: "win32", alwaysOnHome: { state: async () => current } };
+    render({ ...companionState(), keepAwake: true });
+    await vi.waitFor(() => expect(text()).toContain("Preventing sleep nowRemote access"));
+    expect(text()).not.toContain("sleeps as usual");
+    current = home({ on: true, awake: "holding", routineHolding: true });
+    render(companionState());
+    await vi.waitFor(() => expect(text()).toContain("Always-on home · Automations"));
+    expect(text()).not.toContain("Preventing sleep nowRemote access");
+  });
+
   it("one switch turns it on; then what it did, the status, the next step and the Mac's own settings", async () => {
     let saved = home();
     const set = vi.fn(async (on: boolean) => (saved = home({ on, openAtLogin: on, awake: on ? "holding" : "off" })));

@@ -5765,8 +5765,8 @@
   "automations.view": "显示方式",
   "automations.list": "列表",
   "automations.calendar": "日历",
-  "automations.wake": "为计划执行的自动化让这台电脑保持唤醒",
-  "automations.wakeBattery": "接上电源即可保持唤醒。",
+  "automations.wake": "接电时，任务开始前一小时和执行期间会防止休眠。电脑睡着后无法自动唤醒。",
+  "automations.wakeBattery": "使用电池时，自动化不会阻止休眠。",
   "automations.wakeCloud": "Cloud 会在这台电脑关机时继续运行。",
   "automations.missedRuns.one": "过去 7 天有 1 次计划运行被错过，因为这台电脑处于睡眠状态，或 {app} 没有运行。",
   "automations.missedRuns.many": "过去 7 天有 {count} 次计划运行被错过，因为这台电脑处于睡眠状态，或 {app} 没有运行。",
@@ -11423,7 +11423,7 @@
   "phone.pair.withPlace": "与 {place} 配对",
   "phone.pair.withPlaceLine": "{place} 一直在线，所以你的手机在任何地方都能连到你的机器人。",
   "phone.reach.anywhereLine": "在外面也能用。端到端加密。",
-  "phone.reach.awakeLine": "让你的手机和定时任务仍能连接到它。",
+  "phone.reach.awakeLine": "远程访问可用时防止这台电脑休眠，使用电池时也生效。",
   "phone.reach.title": "你的手机如何连接到这台电脑",
   "phone.reach.wifiLine": "当你的手机和这台电脑在同一 Wi-Fi 时可用。",
   "remote.devices.retiredShort": "旧版 {app} 应用。请先更新，然后在你的 Wi-Fi 下打开一次。",
@@ -12182,7 +12182,7 @@
   "alwaysOn.login.off": "「登录时打开」已关闭。请在系统设置的「登录项」中开启。",
   "alwaysOn.login.unavailable": "「登录时打开」仅在已安装的应用中可用。",
   "alwaysOn.awake.on": "接通电源时保持唤醒",
-  "alwaysOn.awake.battery": "当前使用电池：它会照常睡眠，直到接通电源",
+  "alwaysOn.awake.battery": "正在使用电池，「常开的家」未阻止休眠。",
   "alwaysOn.updates.byItself": "会在安静的时候自行安装更新。当它的机器人正忙时，更新会等待。",
   "alwaysOn.updates.restart": "更新会等你在 {app} 中选择「重启」",
   "alwaysOn.updates.package": "更新通过你的软件包管理器进行",
@@ -13669,5 +13669,6 @@
   "automations.sendRoom": "立即发送到「{room}」",
   "team.moveFrom": "从「{name}」移入",
   "team.manageIntroNoDepartment": "点击「保存」后，成员变更才会生效。",
-  "team.openChat": "打开部门群"
+  "team.openChat": "打开部门群",
+  "alwaysOn.preventingSleep": "当前正在阻止休眠"
 }

@@ -73,7 +73,7 @@ export function createAlwaysOnHome({ file, loginItem, blocker, isOnBattery, upda
       on: saved.on,
       platform,
       openAtLogin: loginOn(),
-      awake: !saved.on ? "off" : battery() ? "battery" : "holding",
+      awake: holding() ? "holding" : saved.on && battery() ? "battery" : "off",
       updates: UPDATES.has(kind) ? kind : "none",
     };
   }
@@ -125,9 +125,9 @@ export function createAlwaysOnHome({ file, loginItem, blocker, isOnBattery, upda
 
 /** The switch and Settings' channels for it, on this computer's own page (`guard`). `changed()` redraws what shows Open
  * at login elsewhere (the app menu). Nothing is held until `start()`, once the app is ready. */
-export function installAlwaysOnHome({ ipcMain, guard, changed = () => {}, ...options }) {
+export function installAlwaysOnHome({ ipcMain, guard, otherHolds, changed = () => {}, ...options }) {
   const home = createAlwaysOnHome(options);
-  ipcMain.handle("always-on-home:state", guard("always-on-home:state", () => home.state()));
-  ipcMain.handle("always-on-home:set", guard("always-on-home:set", (_event, on) => { const next = home.set(on === true); changed(); return next; }));
+  ipcMain.handle("always-on-home:state", guard("always-on-home:state", () => ({ ...home.state(), ...otherHolds() })));
+  ipcMain.handle("always-on-home:set", guard("always-on-home:set", (_event, on) => { const next = home.set(on === true); changed(); return { ...next, ...otherHolds() }; }));
   return home;
 }
