@@ -6447,7 +6447,6 @@
   "chat.pinnedMessages": "Tin nhắn đã ghim",
   "chat.automation.activity": "Hoạt động trò chuyện",
   "chat.automation.showInChat": "Cập nhật tác vụ định kỳ",
-  "chat.automation.showTools": "Hoạt động công cụ",
   "chat.automation.openLogs": "Xem lịch sử lần chạy",
   "chat.automation.partial": "xong một phần",
   "chat.callSheet.keptSpoken": "Các yêu cầu của bạn và những gì {name} nói, làm và trả lời. Mọi thứ khác bạn nói trong cuộc gọi không được giữ lại.",

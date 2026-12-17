@@ -2833,7 +2833,6 @@
   "chat.peer.exchangeTitle": "{peer} และ {bot}",
   "chat.automation.activity": "กิจกรรมในแชต",
   "chat.automation.showInChat": "การอัปเดต routine",
-  "chat.automation.showTools": "กิจกรรมเครื่องมือ",
   "chat.automation.openLogs": "เปิดประวัติการทำงาน",
   "chat.automation.openRun": "ดูรอบการทำงาน",
   "chat.automation.openRunFor": "ดูรอบการทำงานเบื้องหลังข้อความของ {name} นี้",

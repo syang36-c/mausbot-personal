@@ -2966,7 +2966,6 @@
   "chat.peer.exchangeTitle": "{peer} dan {bot}",
   "chat.automation.activity": "Aktivitas percakapan",
   "chat.automation.showInChat": "Pembaruan rutinitas",
-  "chat.automation.showTools": "Aktivitas alat",
   "chat.automation.openLogs": "Buka riwayat eksekusi",
   "chat.automation.openRun": "Lihat eksekusi",
   "chat.automation.openRunFor": "Lihat eksekusi di balik pesan {name} ini",

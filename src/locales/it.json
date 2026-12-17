@@ -2832,7 +2832,6 @@
   "chat.peer.exchangeTitle": "{peer} e {bot}",
   "chat.automation.activity": "Attività della chat",
   "chat.automation.showInChat": "Aggiornamenti delle routine",
-  "chat.automation.showTools": "Attività degli strumenti",
   "chat.automation.openLogs": "Apri cronologia esecuzioni",
   "chat.automation.openRun": "Vedi l'esecuzione",
   "chat.automation.openRunFor": "Vedi l'esecuzione relativa a questo messaggio di {name}",

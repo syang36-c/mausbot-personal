@@ -2850,7 +2850,6 @@
   "chat.peer.exchangeTitle": "{peer} 和 {bot}",
   "chat.automation.activity": "聊天动态",
   "chat.automation.showInChat": "例行任务更新",
-  "chat.automation.showTools": "工具动态",
   "chat.automation.openLogs": "打开运行历史",
   "chat.automation.openRun": "查看执行",
   "chat.automation.openRunFor": "查看这条 {name} 消息背后的执行",

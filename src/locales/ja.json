@@ -2870,7 +2870,6 @@
   "chat.peer.exchangeTitle": "{peer} と {bot}",
   "chat.automation.activity": "チャットのアクティビティ",
   "chat.automation.showInChat": "ルーティンの更新情報",
-  "chat.automation.showTools": "ツールのアクティビティ",
   "chat.automation.openLogs": "実行履歴を開く",
   "chat.automation.openRun": "実行を見る",
   "chat.automation.openRunFor": "この{name}のメッセージを生んだ実行を見る",

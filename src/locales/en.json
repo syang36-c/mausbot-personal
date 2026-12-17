@@ -3146,7 +3146,6 @@
   "chat.peer.exchangeTitle": "{peer} and {bot}",
   "chat.automation.activity": "Chat activity",
   "chat.automation.showInChat": "Routine updates",
-  "chat.automation.showTools": "Tool activity",
   "chat.automation.openLogs": "Open run history",
   "chat.automation.openRun": "See run",
   "chat.automation.openRunFor": "See the run behind this {name} message",

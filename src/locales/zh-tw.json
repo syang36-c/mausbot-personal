@@ -12088,7 +12088,6 @@
   "chat.pinnedMessages": "已釘選訊息",
   "chat.automation.activity": "對話動態",
   "chat.automation.showInChat": "例行任務更新",
-  "chat.automation.showTools": "工具動態",
   "chat.automation.openLogs": "開啟執行紀錄",
   "chat.callSheet.keptSpoken": "系統僅保留你的請求，以及 {name} 說過、執行過與回覆的內容，通話中的其餘對話均不會保留。",
   "chat.checkWork.earlierAnswer": "第 {round} 次檢查之前",
