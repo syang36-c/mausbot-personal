@@ -99,7 +99,7 @@ import { useLiveMedia } from "@/lib/live-call-media";
 import { LiveCallPill, liveBadgeFor } from "./LiveCallPill";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { useAdvancedMode } from "@/lib/interface-mode"; import { useRoomFeed } from "./room-feed/use-room-feed"; import { feedPreview, roomFeedShows } from "@/lib/room-feed";
-import { myDefaultBot, useViewerEmail, useWelcomingBot } from "@/lib/default-bot";
+import { myDefaultBot, someoneElsesDefaultBot, useViewerEmail, useWelcomingBot } from "@/lib/default-bot";
 import { PinnedBotRoster, PinnedCircleThreadSection } from "./PinnedCircleThreads";
 import { archiveBotWithNotice, onArchiveNotice, type ArchiveNotice } from "./bot-archive";
 import { ArchivedBotsPanel, botConfirmProps, type BotConfirmKind } from "./ArchivedBotsPanel"; import { MovedBotRows } from "./MoveToTeam"; import { MovedToMyCloudRow } from "./MoveToMyCloud"; import { MovedToPlaceRows } from "./MoveToPlace"; import { RowMoveLine, RowMoveNoteOf } from "./MoveTo";
@@ -873,20 +873,21 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
   const botDrag = useSidebarBotDrag({ dispatch, announce: sections.announce, onNamed: sections.focusHeader, onRenamed: sections.renamed,
     onError: (text) => setTeamFeedback({ error: true, text }), onCancelled: () => sidebarRef.current?.focus() }), roomDrag = useSidebarRoomDrag({ dispatch, announce: sections.announce, enabled: (sections.interactive || density === "icons") && !phone && !q, groups: state.groups });
 
-  const sideLists = useTeamSideLists(state), matchingBots = sideLists.bots
-    .filter((b) => !b.hidden && !isPlaceId(b.id)) // a My Cloud bot open in place is drawn as its own row of the one list
-    .filter(
-      (b) =>
-        !q ||
-        b.name.toLowerCase().includes(q) ||
-        (b.title ?? "").toLowerCase().includes(q) ||
-        botPreview(b, visibleMessages(b), state.instances, advanced).toLowerCase().includes(q) ||
-        b.tasks?.some((task) => !task.routineRunId && task.title.toLowerCase().includes(q)) ||
-        b.projects?.some((folder) => folder.name.toLowerCase().includes(q)),
-    );
-  const visibleGroups = sideLists.groups.filter((g) => !q || groupDisplayName(g).toLowerCase().includes(q) || g.tasks?.some((task) => task.title.toLowerCase().includes(q)));
+  const sideLists = useTeamSideLists(state), listedBots = sideLists.bots
+    .filter((b) => !b.hidden && !isPlaceId(b.id)); // a My Cloud bot open in place is drawn as its own row of the one list
+  const matchingBots = listedBots.filter((b) => !q ||
+    b.section?.toLowerCase().includes(q) ||
+    b.name.toLowerCase().includes(q) ||
+    (b.title ?? "").toLowerCase().includes(q) ||
+    botPreview(b, visibleMessages(b), state.instances, advanced).toLowerCase().includes(q) ||
+    (showThreads && searchMatchesThreads(q, b.tasks)) ||
+    b.projects?.some((folder) => folder.name.toLowerCase().includes(q)),
+  );
+  const visibleGroups = sideLists.groups.filter((g) => !q || g.section?.toLowerCase().includes(q) || groupDisplayName(g).toLowerCase().includes(q) || g.tasks?.some((task) => task.title.toLowerCase().includes(q)));
   const viewerEmail = useViewerEmail(), placed = useOtherPlaceBots(q), placeHere = useOneListHere(), oneList = useOneList(matchingBots, placed, state.sections ?? NO_SECTIONS, dispatch, state.hydrated === true), placeList = usePlaceList(placed, matchingBots.length, q, density === "icons", sections);
   const welcoming = useWelcomingBot();
+  const titleMatches = q && !showThreads ? listedBots.filter((bot) =>
+    bot.id !== welcoming && !someoneElsesDefaultBot(bot, viewerEmail) && searchMatchesThreads(q, bot.tasks)) : [];
   const parts = partitionSidebarBots(botDrag.preview(oneList?.bots ?? matchingBots), { universalPins, viewerEmail, welcoming, searching: Boolean(q) });
   const saved = simpleDesk ? withPrimaryTile(parts, myDefaultBot(state.bots, viewerEmail)?.id) : { ...parts, primary: null };
   // Rows keep their place while the app is in use: unread, work and a wait on the person show as marks on the row, never
@@ -902,7 +903,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
   const onTeamSide = !sideLists.switchable || sideLists.side === "team", standIns = !q && !remoteClient && onTeamSide;
   const everyoneGroup = visibleGroups.find(teamHub), { botChats, sectionedRooms, unsectionedRooms } = partitionSidebarGroups(everyoneGroup ? visibleGroups.filter((group) => group !== everyoneGroup) : visibleGroups);
 
-  const sectionNames = sectionsInUse([...(onTeamSide ? oneList?.sections ?? state.sections ?? [] : []).filter((name) => !q || name.toLowerCase().includes(q.toLowerCase())), ...botDrag.pending], [...filed, ...sectionedRooms]);
+  const sectionNames = sectionsInUse([...(onTeamSide && !q ? oneList?.sections ?? state.sections ?? [] : []), ...botDrag.pending], [...filed, ...sectionedRooms]);
   const drops = botDrag.arrange({ enabled: (sections.interactive || density === "icons") && !phone, withinList: density === "icons", main: inPlace.unsectionedBots, sectioned: inPlace.sectionedBots, departments: sectionNames, bots: state.bots, taken: departmentNames(state), floats, route: oneList?.route });
   const naturalSectionIds = [
     ...(pinnedBots.length > 0 && !universalPins && !simpleDesk ? [PINNED_SECTION_ID] : []),
@@ -1014,10 +1015,10 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
       data-sidebar
       // The rail is a handle: resting on it pulls the whole sidebar in, as the window's left edge does.
       onPointerEnter={rail && focus ? () => armEdge("left") : undefined} onPointerLeave={rail && focus ? () => disarmEdge("left") : undefined}
-      onKeyDownCapture={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target instanceof Element && !(e.target instanceof HTMLInputElement) && e.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection(); }} onClick={(event) => {
+      onKeyDownCapture={(e) => { if ((e.key === "Enter" || e.key === " ") && e.target instanceof Element && !(e.target instanceof HTMLInputElement) && e.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-thread-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection(); }} onClick={(event) => {
         if (!(event.target instanceof Element) || event.target instanceof HTMLInputElement) return;
-        if (event.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection();
-        if (event.target.closest("[data-sidebar-bot-row]")) onOpened?.();
+        if (event.target.closest("[data-sidebar-bot-row], [data-sidebar-group-row], [data-sidebar-thread-row], [data-sidebar-inbox], [data-sidebar-hero], [data-sidebar-tile], [data-sidebar-activity-row], [data-sidebar-nav]")) clearWorkspaceSelection();
+        if (event.target.closest("[data-sidebar-bot-row], [data-sidebar-thread-row]")) onOpened?.();
       }}
       style={{ "--sidebar-width": `${sizing.width}px`, "--sidebar-max": sidePanelOpen ? "280px" : "calc(100vw - 320px)" } as CSSProperties}
       className={cn(
@@ -1127,6 +1128,10 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
           {matchingBots.length === 0 && visibleGroups.length === 0 && !placed.length && !externalMatch && q && q.length < MIN_QUERY && (
             <div className="px-3 py-6 text-center text-[13px] text-ink-secondary">{t("sidebar.noMatch", { query })}</div>
           )}
+          {titleMatches.map((bot) => <div key={bot.id}>
+            <div className="truncate px-3 py-1 text-[12px] text-ink-secondary">{bot.name}</div>
+            <BotThreadList {...botRow(bot)} />
+          </div>)}
           <SidebarWorkspaceModeBar density={density} query={query} listOnly={phone} />
           {!q && showNativeBots && <NeedsYouButton compact={rail} />}{!q && showNativeBots && onTeamSide && <SidebarPeople compact={rail} onOpened={onOpened} />}{showNativeBots && (everyoneGroup ? groupRow(everyoneGroup) : standIns && !state.groups.some(teamHub) && !state.departmentMeta.everyoneRemoved && <TeamHubDefaultRow bots={state.bots} sections={state.sections} draw={groupRow} onOpened={onOpened} />)}
           {showNativeBots && unsectionedChief && (!placeList || placeList.chiefAsBefore) && (phone ? (

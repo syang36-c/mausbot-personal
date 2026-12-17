@@ -27,14 +27,16 @@ const bot = (id: string, extra: Partial<Bot> = {}): Bot => ({
   id, name: id, threadId: id, mainThreadId: id, title: "", description: "", color: "green", unread: false,
   notifications: true, messages: [], modelSelection: { instanceId: "test", model: "test" }, ...extra,
 });
-const bots = [bot("chief", { chiefOfStaff: true }), bot("Ada"), bot("Ben")];
-const room: Group = { id: "room", name: "Launch", threadId: "room-thread", memberIds: ["Ben"], messages: [],
+const bots = [bot("chief", { chiefOfStaff: true }), bot("Ada", { tasks: [
+  { threadId: "Ada", title: "Main", createdAt: 2 }, { threadId: "older", title: "Conference budget", createdAt: 1 },
+] }), bot("Ben", { section: "Purchasing" }), bot("Hidden", { section: "Purchasing", hidden: true })];
+const room: Group = { id: "room", name: "Launch", section: "Purchasing", threadId: "room-thread", memberIds: ["Ben"], messages: [],
   defaultResponder: { kind: "mentions" }, bulletin: "", unread: false, createdAt: 1 };
 const sent = vi.fn();
 
 function Phone({ start }: { start: string }) {
   const [selectedId, select] = useState(start);
-  const state = { ...initialState, connected: true, hydrated: true, bots, groups: [room], selectedId };
+  const state = { ...initialState, connected: true, hydrated: true, bots, groups: [room], sections: ["Purchasing"], selectedId };
   const dispatch = (action: Action) => {
     sent(action);
     if (action.type === "select") select(action.id);
@@ -129,4 +131,23 @@ it("leaves profile editing but no inline rename on the phone hero", async () => 
   expect(labels()).not.toContain("Rename");
   await click("[data-bot-menu-more]");
   expect(labels()).toContain("Edit profile");
+});
+
+it("opens a folded matching title without a misleading bot destination", async () => {
+  await open();
+  await search("budget");
+  expect(host.querySelector('[data-sidebar-thread-row="older"]')).not.toBeNull();
+  expect(host.querySelector("[data-sidebar-bot-row]")).toBeNull();
+  expect(host.querySelector('[data-sidebar-thread-row="Ada"]')).toBeNull();
+  await click('[data-sidebar-thread-row="older"]');
+  expect(sent).toHaveBeenCalledWith({ type: "switchTask", botId: "Ada", threadId: "older" });
+});
+
+it("lists visible members and rooms for a department name", async () => {
+  await open();
+  await search("purchasing");
+  expect(host.querySelector('[data-sidebar-bot-row="Ben"]')).not.toBeNull();
+  expect(host.querySelector('[data-sidebar-group-row="room"]')).not.toBeNull();
+  expect(host.querySelector('[data-sidebar-bot-row="Hidden"]')).toBeNull();
+  expect(host.querySelector('[data-sidebar-bot-row="Ada"]')).toBeNull();
 });
