@@ -104,3 +104,21 @@ it.each([false, true])("expands and focuses sidebar search from the icon column,
   expect(input.closest(".hidden")).toBeNull();
   expect(document.activeElement).toBe(input);
 });
+
+it("searches a chosen icon column without saving a wider sidebar, and keeps it open for the results", async () => {
+  const { loadSidebarDensity, setSidebarDensity } = await import("@/lib/sidebar-preferences");
+  setSidebarDensity("icons");
+  await render();
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Search bots and messages"]')!.click());
+  const field = () => host.querySelector<HTMLInputElement>('input[aria-label="Search bots and messages"]');
+  expect(loadSidebarDensity(localStorage)).toBe("icons");
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(), "mail");
+    field()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => field()!.blur());
+  expect(field()).not.toBeNull();
+  act(() => field()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(field()).toBeNull();
+  expect(loadSidebarDensity(localStorage)).toBe("icons");
+});
