@@ -77,6 +77,7 @@ export function useSignInPill(instance: InstanceInfo | undefined, place: Connect
     setSlot({ kind: "start" });
   };
 
+  const [installed, setInstalled] = useState(false);
   const install = async () => {
     setSlot({ kind: "busy" });
     setError(null);
@@ -84,7 +85,7 @@ export function useSignInPill(instance: InstanceInfo | undefined, place: Connect
       await api(`${base}/install`, { method: "POST" });
       try { await refreshInstances(); } catch {}
       try { await refreshModels(id); } catch {}
-      if (live.current) setSlot({ kind: "start" });
+      if (live.current) { setSlot({ kind: "start" }); setInstalled(true); }
     } catch (cause) { fail(cause); }
   };
 
@@ -116,6 +117,14 @@ export function useSignInPill(instance: InstanceInfo | undefined, place: Connect
       }
     } catch (cause) { fail(cause); }
   };
+
+  const startNow = useRef(start);
+  startNow.current = start;
+  useEffect(() => {
+    if (!installed) return;
+    setInstalled(false);
+    if (instance && pillWay(instance, way) === "sign-in") void startNow.current();
+  }, [installed, instance, way]);
 
   const submit = async (code: string) => {
     if (slot.kind !== "paste" || !code.trim()) return;

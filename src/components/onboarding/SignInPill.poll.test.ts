@@ -180,6 +180,20 @@ describe("the sign-in pill's status poll", () => {
   });
 });
 
+describe("an AI the app installs from the pill", () => {
+  it("goes on to its sign-in once installed, with no second press", async () => {
+    const notInstalled = { ...instance, authentication: undefined, snapshot: { state: "unavailable" },
+      install: { managed: { label: "Install", downloadBytes: 1 } } } as never as InstanceInfo;
+    fixture.responses = [{ ok: true, body: {} }, { ok: true, body: { auth: { phase: "waiting", flowId: "f1" } } }];
+    fixture.refreshInstances.mockImplementationOnce(async () => { render(instance); });
+    render(notInstalled);
+    await probe.pill!.install();
+    await settle();
+    expect(calls().map(([path]) => path)).toEqual(["/api/instances/kimi-1/install", "/api/instances/kimi-1/auth/start"]);
+    expect(probe.pill!.slot.kind).toBe("waiting");
+  });
+});
+
 describe("the pill at the computer itself", () => {
   const claude = (authenticated: boolean) => ({
     instanceId: "claude", driverKind: "claudeAgent", displayName: "Claude", access: "subscription",

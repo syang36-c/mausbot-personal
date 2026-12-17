@@ -62,7 +62,7 @@ export function FirstAiScreen({ onConnected, onLater }: {
   // OpenCode's free model already answers here: it leads, needing no account.
   const free = first.find(({ instance }) => freeFallback(instance) && aiRuns(instance));
   const shown = free ? [free, ...first.filter((entry) => entry !== free)] : first.length ? first : [{ kind: "claude" as const, instance: lead }];
-  const [dialog, setDialog] = useState(false);
+  const [dialog, setDialog] = useState<{ service?: string } | null>(null);
 
   const logo = brand().logo;
   const failure = shown.map(({ kind }) => pills[kind].error).find(Boolean)
@@ -89,17 +89,17 @@ export function FirstAiScreen({ onConnected, onLater }: {
               name={kind === "chatgpt" ? t("cloudSignIn.codex") : undefined}
               setUp={kind === "chatgpt" && instance?.snapshot.state !== "available"}
               waiting={(testing !== null && instance?.instanceId === testing) || settling(instance)}
-              onDialog={() => setDialog(true)}
+              onDialog={() => setDialog({ service: instance?.instanceId })}
               onPick={instance && (() => (retrying?.instance.instanceId === instance.instanceId ? retrying.retry() : setChosen(instance.instanceId)))} />
           ))}
         </div>
         <p className="mt-3 text-[13px] leading-[18px] text-ink-secondary">
-          <button type="button" onClick={() => setDialog(true)} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.otherWays")}</button>
+          <button type="button" onClick={() => setDialog({})} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.otherWays")}</button>
           <span aria-hidden="true"> · </span>
           <button type="button" data-welcome-later="" onClick={() => { step("later"); onLater(); }} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.setupLater")}</button>
         </p>
         {failure && <p role="alert" className="mt-2 max-w-[420px] text-[13px] leading-[18px] text-danger">{failure}</p>}
-        {dialog && <ConnectAiDialog tested={tested} onChoose={setChosen} onClose={() => setDialog(false)} />}
+        {dialog && <ConnectAiDialog tested={tested} service={dialog.service} onChoose={setChosen} onClose={() => setDialog(null)} />}
       </div>
     </ConnectAiPlaceContext.Provider>
   );

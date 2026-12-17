@@ -111,6 +111,13 @@ describe("connecting an AI on the first screen", () => {
     for (const word of [/\bengines?\b/i, /\bReady\b/, /Needs setup/i, /to set up/i, /provider/i]) expect(text()).not.toMatch(word);
   });
 
+  it("opened for one AI, leads with that AI's own setup only, every other way still listed under it", async () => {
+    f.instances.push(openCode());
+    await act(async () => { root.render(createElement(ConnectAi, { tested: null, service: "codex" })); });
+    expect([...host.querySelectorAll("[data-ai-recommended]")].map((node) => node.getAttribute("data-ai-recommended"))).toEqual(["codex"]);
+    expect([...host.querySelectorAll("button[aria-expanded]")].map((node) => node.textContent)).toEqual(["Grok Build", "Claude", "OpenCode"]);
+  });
+
   it("says one plain line on a sign-in at the provider's website, and leaves a step finished in Terminal and a local-model setup their own words", async () => {
     const signsIn = (instance: InstanceInfo, method?: "paste-code" | "device-code"): InstanceInfo =>
       ({ ...instance, snapshot: { state: "available", authenticated: false }, ...(method ? { authentication: { method } } : {}) });

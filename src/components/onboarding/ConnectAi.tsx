@@ -49,8 +49,8 @@ function OtherWay({ instance, open, onToggle }: { instance: InstanceInfo; open: 
 /** Every way to connect an AI, until one has answered a test message (`tested`, from useWelcomeAi): Claude's, ChatGPT's
  * and OpenCode's own setups first (else the recommended one's), then the organization and every other AI. One that
  * didn't answer says why, with Check again; OpenCode's free model is only a backup until the person picks it
- * (`onChoose`). */
-export function ConnectAi({ hosted = false, tested, onChoose }: { hosted?: boolean; tested: WelcomeAiNow | null; onChoose?: (instanceId: string) => void }) {
+ * (`onChoose`). Opened for one AI (`service`), that AI's setup leads alone. */
+export function ConnectAi({ hosted = false, tested, service, onChoose }: { hosted?: boolean; tested: WelcomeAiNow | null; service?: string; onChoose?: (instanceId: string) => void }) {
   const state = useStoreSelector((s) => ({ instances: s.instances, config: s.config }), sameFields);
   const dispatch = useStoreDispatch();
   const organisation = organisationSignIn(window.ogb, { hosted });
@@ -87,7 +87,8 @@ export function ConnectAi({ hosted = false, tested, onChoose }: { hosted?: boole
   const offered = state.instances.filter((instance) => instance.install && !engineReady(instance));
   const first = firstAis(state.instances, engineReady).map(({ instance }) => instance).filter((instance) => offered.includes(instance));
   const { recommended } = aiChoices(offered);
-  const leading = first.length ? first : recommended ? [recommended] : [];
+  const asked = offered.find((instance) => instance.instanceId === service);
+  const leading = asked ? [asked] : first.length ? first : recommended ? [recommended] : [];
   const others = offered.filter((instance) => !leading.includes(instance));
   const modelgoReady = state.instances.some((instance) => instance.driverKind === "modelgo" && engineReady(instance));
   // Hosted: the organization provides the AI and refuses a key of the person's own.
@@ -184,8 +185,8 @@ export function ConnectAi({ hosted = false, tested, onChoose }: { hosted?: boole
 }
 
 /** "Connect an AI": every way to connect one, over the first screen or the chat, until it is closed. */
-export function ConnectAiDialog({ hosted = false, tested, onChoose, onClose }: {
-  hosted?: boolean; tested: WelcomeAiNow | null; onChoose?: (instanceId: string) => void; onClose: () => void;
+export function ConnectAiDialog({ hosted = false, tested, service, onChoose, onClose }: {
+  hosted?: boolean; tested: WelcomeAiNow | null; service?: string; onChoose?: (instanceId: string) => void; onClose: () => void;
 }) {
   useDialogOpened(useConnectAiPlace());
   return (
@@ -215,7 +216,7 @@ export function ConnectAiDialog({ hosted = false, tested, onChoose, onClose }: {
         </div>
         <div className="ui-modal-divider shrink-0" />
         <div className="min-h-0 overflow-y-auto p-4 [scrollbar-width:thin]">
-          <ConnectAi hosted={hosted} tested={tested} onChoose={onChoose} />
+          <ConnectAi hosted={hosted} tested={tested} service={service} onChoose={onChoose} />
         </div>
       </div>
     </div>

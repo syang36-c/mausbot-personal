@@ -156,6 +156,15 @@ describe("What's new", () => {
 });
 
 describe("with no AI working yet", () => {
+  it("Set up ChatGPT opens Connect an AI on ChatGPT's own setup, the other AIs left under it", async () => {
+    const codex = { ...claude(false), instanceId: "codex", driverKind: "codex", displayName: "Codex" } as InstanceInfo;
+    f.state = { ...f.state, instances: [claude(false), codex] };
+    await show();
+    const chatgpt = [...host.querySelectorAll<HTMLButtonElement>("[data-sign-in]")].find((node) => node.textContent?.includes("ChatGPT"))!;
+    await act(async () => { chatgpt.click(); });
+    expect([...host.querySelectorAll("[data-connect-ai] [data-ai-recommended]")].map((node) => node.getAttribute("data-ai-recommended"))).toEqual(["codex"]);
+  });
+
   it("shows one screen with the sign-ins and nothing that looks like it works but doesn't", async () => {
     f.state = { ...f.state, instances: [signIn()] };
     await show();
