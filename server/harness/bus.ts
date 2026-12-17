@@ -78,6 +78,11 @@ function isTerminalEvent(event: RuntimeEvent): boolean {
   return event.type === "runtime.error" && event.terminal === true;
 }
 
+function logLine(event: RuntimeEvent): string {
+  const logged = event.type === "item.completed" && event.itemType === "assistant_image" ? { ...event, data: `[${event.data.length} base64 characters omitted]` } : event;
+  return JSON.stringify(redactSecrets(logged));
+}
+
 export class EventBus {
   private listeners = new Set<RuntimeEventListener>();
   private unsubscribes = new Map<string, () => void>();
@@ -210,7 +215,7 @@ export class EventBus {
 
   private enqueue(event: RuntimeEvent) {
     // People paste this log into bug reports: scrub credential-shaped content as the native tee does.
-    const line = JSON.stringify(redactSecrets(event));
+    const line = logLine(event);
     const bytes = Buffer.byteLength(line);
     const overCount = this.queued.length >= this.limits.queueEvents;
     const overBytes = this.queued.length > 0 && this.queuedBytes + bytes > this.limits.queueBytes;
@@ -231,7 +236,7 @@ export class EventBus {
     this.push(event, line, bytes);
   }
 
-  private push(event: RuntimeEvent, line = JSON.stringify(redactSecrets(event)), bytes = Buffer.byteLength(line)) {
+  private push(event: RuntimeEvent, line = logLine(event), bytes = Buffer.byteLength(line)) {
     this.queued.push({ event, line, bytes });
     this.queuedBytes += bytes;
     this.kick();

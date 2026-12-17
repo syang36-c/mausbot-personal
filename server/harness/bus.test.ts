@@ -104,6 +104,19 @@ describe("EventBus", () => {
     expect(logged).toContain("«redacted");
   });
 
+  it("logs a generated image by its length, not its bytes, and hands listeners the whole image", async () => {
+    const data = "A".repeat(4096);
+    const bus = new EventBus();
+    const seen: RuntimeEvent[] = [];
+    bus.subscribe((event) => seen.push(event));
+    bus.publish(testEvent({ threadId: "image-log", type: "item.completed", itemType: "assistant_image", data, fromTool: true } as Partial<RuntimeEvent>));
+    await bus.flush();
+
+    const logged = JSON.parse(readFileSync(join(EVENTS_DIR, "image-log.ndjson"), "utf8").trim());
+    expect(logged.data).toBe("[4096 base64 characters omitted]");
+    expect((seen[0] as { data?: string }).data).toBe(data);
+  });
+
   it("scrubs each event once on its way to the log", async () => {
     const bus = new EventBus();
     const scrubbed: string[] = [];
