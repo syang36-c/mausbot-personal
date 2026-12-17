@@ -14663,6 +14663,8 @@
   "externalAgents.inspector.showHidden": "Show hidden files",
   "externalAgents.inspector.collapseFolders": "Collapse folders",
   "externalAgents.inspector.filterChanges": "Filter changes",
+  "externalAgents.inspector.noChanges": "No changes",
+  "externalAgents.inspector.noMatches": "No matching files",
   "externalAgents.inspector.worktree": "Worktree",
   "externalAgents.inspector.worktreeBranch": "Worktree branch name",
   "externalAgents.inspector.notRepo": "This folder is not a Git repository.",

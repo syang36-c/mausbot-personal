@@ -14495,6 +14495,8 @@
   "externalAgents.inspector.showHidden": "Mostrar arquivos ocultos",
   "externalAgents.inspector.collapseFolders": "Recolher pastas",
   "externalAgents.inspector.filterChanges": "Filtrar alterações",
+  "externalAgents.inspector.noChanges": "Nenhuma alteração",
+  "externalAgents.inspector.noMatches": "Nenhum arquivo correspondente",
   "externalAgents.inspector.worktree": "Worktree",
   "externalAgents.inspector.worktreeBranch": "Nome do branch da worktree",
   "externalAgents.inspector.notRepo": "Esta pasta não é um repositório Git.",

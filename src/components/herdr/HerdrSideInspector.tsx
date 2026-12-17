@@ -245,7 +245,7 @@ export function HerdrSideInspector({
   const [loadingTree, setLoadingTree] = useState(false);
   const [treeError, setTreeError] = useState<string | null>(null);
   const [gitStatus, setGitStatus] = useState<HerdrGitStatusResponse>({ isRepo: true, changes: [] });
-  const [loadingGit, setLoadingGit] = useState(false);
+  const [loadingGit, setLoadingGit] = useState(true);
   const [gitError, setGitError] = useState<string | null>(null);
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   const [worktreeBranch, setWorktreeBranch] = useState("");
@@ -527,7 +527,7 @@ export function HerdrSideInspector({
               <button type="submit" disabled={!worktreeBranch.trim() || creatingWorktree} className="ui-button ui-button-sm ui-button-primary">{t("common.add")}</button>
             </form>
           )}
-          {gitStatus.changes.length > 5 && (
+          {(gitStatus.changes.length > 5 || changesFilter) && (
             <div className="shrink-0 px-3 pt-2">
               <div className="relative flex items-center">
                 <Search size={14} aria-hidden="true" className="pointer-events-none absolute start-2.5 text-ink-tertiary" />
@@ -546,8 +546,8 @@ export function HerdrSideInspector({
             </div>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto py-2">
-            {filteredChanges.length === 0 && !loadingGit ? (
-              <div className="py-8 text-center text-[13px] leading-[18px] text-ink-tertiary">{t("files.status.synced")}</div>
+            {filteredChanges.length === 0 && !loadingGit && !gitError ? (
+              <div className="py-8 text-center text-[13px] leading-[18px] text-ink-tertiary">{t(gitStatus.changes.length ? "externalAgents.inspector.noMatches" : "externalAgents.inspector.noChanges")}</div>
             ) : (
               groupGitChanges(filteredChanges).map(({ group, label, changes }) => {
                 const collapsed = collapsedGroups.has(group);

@@ -13368,6 +13368,8 @@
   "externalAgents.inspector.showHidden": "显示隐藏文件",
   "externalAgents.inspector.collapseFolders": "折叠文件夹",
   "externalAgents.inspector.filterChanges": "筛选改动",
+  "externalAgents.inspector.noChanges": "没有改动",
+  "externalAgents.inspector.noMatches": "没有匹配的文件",
   "externalAgents.inspector.worktree": "工作树",
   "externalAgents.inspector.worktreeBranch": "工作树分支名",
   "externalAgents.inspector.notRepo": "当前目录不是 Git 仓库。",
