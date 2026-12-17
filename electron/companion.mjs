@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveCompanionEntry } from "./companion-entry.mjs";
+import { ownerCompanionAddress } from "./owner-companion-address.mjs";
 import { COMPANION_SETTINGS_VERSION, countPairedPhones, directRoutesOn, hasTailnetAddress, phoneLinkStartsAtLaunch, readCompanionSettings, readPairedDevices, removePairedDeviceAtRest, setRoute } from "./companion-settings.mjs";
 import {
   cleanupCompanionOriginEndpoint,
@@ -47,8 +48,9 @@ export function companionSettings() {
     raw = JSON.parse(fs.readFileSync(settingsFile(), "utf8"));
   } catch {
   }
-  if (raw?.version === COMPANION_SETTINGS_VERSION) return readCompanionSettings(raw);
-  const settings = readCompanionSettings(raw, raw?.enabled === true ? { devices: readPairedDevices() ?? [], tailnetAddress: hasTailnetAddress(), ...migrationFacts() } : {});
+  const ownerAddress = ownerCompanionAddress() !== null;
+  if (raw?.version === COMPANION_SETTINGS_VERSION) return readCompanionSettings(raw, { ownerAddress });
+  const settings = readCompanionSettings(raw, raw?.enabled === true ? { devices: readPairedDevices() ?? [], tailnetAddress: hasTailnetAddress(), ownerAddress, ...migrationFacts() } : { ownerAddress });
   if (raw) writeCompanionSettings(settings);
   return settings;
 }

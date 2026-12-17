@@ -36,6 +36,18 @@ test("an empty sidecar sleeps; one with a device or an open code stays", () => {
   assert.equal(phoneLinkShouldSleep({ enabled: false, devices: [], pairing: null }), false);
 });
 
+test("with the owner's own HTTPS address configured, HTTPS reads as on until the person turns it off", () => {
+  const stored = (settings) => JSON.parse(JSON.stringify(settings));
+  const owner = { ownerAddress: true };
+  assert.equal(readCompanionSettings(null, owner).routes.https.on, true, "a new install");
+  const wifiOnly = stored(on(["wifi"]));
+  assert.equal(readCompanionSettings(wifiOnly, owner).routes.https.on, true, "HTTPS was saved as off but never switched");
+  assert.equal(readCompanionSettings(wifiOnly).routes.https.on, false, "no owner address");
+  const turnedOff = stored(setRoute(readCompanionSettings(wifiOnly, owner), "https", false));
+  assert.equal(readCompanionSettings(turnedOff, owner).routes.https.on, false);
+  assert.equal(readCompanionSettings(stored(setRoute(turnedOff, "https", true, { now: NOW })), owner).routes.https.on, true);
+});
+
 test("each route is its own switch; turning one off drops its notice", () => {
   let settings = setRoute(defaultCompanionSettings(), "tailscale", true, { now: NOW, name: "mac.tail1.ts.net" });
   assert.deepEqual(directRoutesOn(settings), { wifi: false, tailscale: true });
