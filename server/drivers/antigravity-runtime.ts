@@ -441,7 +441,7 @@ export async function antigravityCliUpdate(options: {
   const now = options.now ?? Date.now();
   if (channelAnswer === undefined || now - channelAnswer.at >= UPDATE_CHECK_INTERVAL_MS || now < channelAnswer.at) {
     const latest = await (options.latest ?? latestAntigravityCliRelease)();
-    if (!latest) return null;
+    if (!latest) throw new Error("Could not check the Antigravity release channel.");
     channelAnswer = { at: now, version: latest.version };
   }
   if (!active) return from;
@@ -454,7 +454,7 @@ export async function antigravityCliVersions(options: Parameters<typeof antigrav
   const active = await activeAntigravityCli(runtimeRoot(options.baseDir));
   const current = active?.version ?? (await antigravityClassicVersion(options.baseDir));
   if (!current) return null;
-  await antigravityCliUpdate(options).catch(() => null);
+  try { await antigravityCliUpdate(options); } catch { return { current, latest: null }; }
   return { current, latest: channelAnswer?.version ?? null };
 }
 

@@ -71,14 +71,14 @@ function classicComputer() {
   return { baseDir, pinnedDir, token };
 }
 
-async function updaterFor(baseDir: string, served: Awaited<ReturnType<typeof channel>>, options: { wanted?: boolean; cliFirst?: boolean } = {}) {
+async function updaterFor(baseDir: string, served: Awaited<ReturnType<typeof channel>>, options: { wanted?: boolean; cliFirst?: boolean; offline?: boolean } = {}) {
   let latestAsked = 0;
   const { antigravityManagedRuntime } = await import("./engine-updates-host.ts");
   const { createEngineUpdater } = await import("./engine-updates.ts");
   const lines: string[] = [];
   let changed = 0;
   const managed = antigravityManagedRuntime({
-    baseDir, fetchImpl: served.fetchImpl, cliRelease: served.asset, latest: async () => { latestAsked += 1; return served.asset; }, validate: async () => {},
+    baseDir, fetchImpl: served.fetchImpl, cliRelease: served.asset, latest: async () => { latestAsked += 1; return options.offline ? null : served.asset; }, validate: async () => {},
     wanted: () => options.wanted === true, changed: () => { changed += 1; },
     ...(options.cliFirst === undefined ? {} : { cliFirst: options.cliFirst }),
   });
@@ -108,6 +108,15 @@ describe.skipIf(WINDOWS)("the engine updater on a computer with no Antigravity r
     served.asked.length = 0;
     await updater.check();
     expect(served.asked).toEqual([]);
+  });
+
+  it("reports a silent release channel as failed and retries before tomorrow", async () => {
+    vi.resetModules();
+    const { updater } = await updaterFor(folder(), await channel(), { wanted: true, offline: true });
+    await updater.check();
+    await updater.check({ force: true });
+    expect(await updater.engines({ fresh: true })).toMatchObject([{ current: "1.5.8", latest: null, state: "failed" }]);
+    expect(updater.dueAt()).toBeLessThan(Date.now() + 24 * 60 * 60_000);
   });
 
   it("downloads nothing when the server is not opted in and nobody here uses Antigravity", async () => {

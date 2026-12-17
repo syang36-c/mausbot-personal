@@ -208,7 +208,7 @@ describe("installing the native CLI from Google's channel", () => {
     expect(await antigravityCliUpdate({ baseDir, now: start + hour, latest: async () => current.asset })).toBeNull();
     // A channel that did not answer is asked again on the next look.
     const silent = vi.fn(async () => null);
-    expect(await antigravityCliUpdate({ baseDir, now: start + 2 * hour, latest: silent })).toBeNull();
+    await expect(antigravityCliUpdate({ baseDir, now: start + 2 * hour, latest: silent })).rejects.toThrow(/channel/);
     expect(await antigravityCliUpdate({ baseDir, now: start + 2 * hour + 1, latest })).toBe("1.5.7");
     expect(await antigravityCliUpdate({ baseDir: folder(), now: start + 4 * hour, latest })).toBeNull();
   });

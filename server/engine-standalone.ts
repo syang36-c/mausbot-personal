@@ -328,10 +328,15 @@ export function registerStandaloneBinDirs(baseDir = DATA_DIR, releases: readonly
   }
 }
 
-/** The version the app's copy of this engine points at, checked or not; null when the app installed none. */
 export function standaloneCurrentVersion(release: StandaloneRelease, baseDir = DATA_DIR): string | null {
-  const pointer = readJsonFile(join(standaloneEngineDir(release.engine, baseDir), CURRENT)) as Partial<CurrentPointer> | null;
-  return typeof pointer?.version === "string" && usableVersionName(pointer.version) ? pointer.version : null;
+  const dir = standaloneEngineDir(release.engine, baseDir);
+  if (!realDirectory(standaloneRoot(baseDir)) || !realDirectory(dir)) return null;
+  return verifiedCurrent(dir, release)?.version ?? null;
+}
+
+export function standaloneNeedsRepair(release: StandaloneRelease, baseDir: string): boolean {
+  const dir = standaloneEngineDir(release.engine, baseDir);
+  return realDirectory(standaloneRoot(baseDir)) && realDirectory(dir) && realFile(join(dir, CURRENT));
 }
 
 function resolvesInside(folder: string, cli: string, path?: string): boolean {
