@@ -1184,6 +1184,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               break;
             }
             const sessionId = session.sessionId;
+            session.replaceResumeCursor = turn.replaceResumeCursor;
             if (sessionId === null) throw new Error("session/new returned no sessionId"); bearers.opened(threadId, sessionId, mcpServers);
             let selectedModel: string | null = null;
             let sessionStarted = false;

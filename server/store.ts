@@ -1744,13 +1744,14 @@ export class Store {
     return moves;
   }
 
-  setResumeCursor(botId: string, instanceId: string, cursor: unknown, threadId?: string) {
+  setResumeCursor(botId: string, instanceId: string, cursor: unknown, threadId?: string, expected?: string) {
     const bot = this.own(botId);
     if (!bot) return;
     const task = threadId ? this.taskByThread(botId, threadId) : this.activeTask(botId), mirrored = !threadId || bot.threadId === threadId;
+    if (expected !== undefined && task?.resumeCursors[instanceId] !== expected) return;
     if (isDeepStrictEqual(task?.resumeCursors[instanceId], cursor) && (!mirrored || isDeepStrictEqual(bot.resumeCursors[instanceId], cursor))) return;
     if (task) task.resumeCursors[instanceId] = cursor; if (mirrored) bot.resumeCursors[instanceId] = cursor;
-    saveRegistryFor("bots.json", "the conversation's engine session", () => this.saveBotThread(botId, task?.threadId, "pass"));
+    saveRegistryFor("bots.json", "the conversation's engine session", () => this.saveBotThread(botId, task?.threadId, expected === undefined ? "pass" : "now"));
     this.emit({ type: "bot", botId, ...(task ? { threadId: task.threadId } : {}) });
   }
 

@@ -10,7 +10,7 @@ export interface AcpBackgroundWork {
   resumeCursor(cursor: unknown, live: string | null, session?: object): string | null;
   /** Ends the session's background work and any turn it woke, keeping its history. Never throws. Resolves false when the work
    * could not be ended and may still wake turns; the driver then closes the session's process. */
-  end(session: { sessionId: string | null; cwd: string; initResult: any }, request: Request): Promise<boolean | void>;
+  end(session: { sessionId: string | null; cwd: string; initResult: any; replaceResumeCursor?(original: string, replacement: string): void }, request: Request): Promise<boolean | void>;
 }
 
 /** The session/update kinds a turn streams; titles, usage, compaction and command lists are not one. */

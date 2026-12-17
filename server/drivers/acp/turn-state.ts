@@ -71,6 +71,7 @@ export interface AcpSession {
    *  and bearer tokens rotate every turn, so a change re-establishes the session on the same child. */
   sessionKey: string | null;
   sessionId: string | null;
+  replaceResumeCursor?: SendTurnInput["replaceResumeCursor"];
   sessionConfigResult: any;
   /** Monotonic counter incremented on live `current_mode_update` notifications so an in-flight `session/set_mode` response cannot overwrite a newer server update. */
   modeVersion: number;

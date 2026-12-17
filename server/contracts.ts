@@ -158,6 +158,8 @@ export interface SendTurnInput {
   effort?: EffortLevel;
   variant?: string;
   resumeCursor?: unknown;
+  /** Persist a replacement only while this thread still points at the original session. */
+  replaceResumeCursor?(original: string, replacement: string): void;
   /** Start without the previous native context or retained process; wins over resumeCursor. */
   sessionReset?: boolean;
   /** Keep the native session out of the person's engine history. A warm process may reuse it; a cold one rebuilds from recoveryText. */
