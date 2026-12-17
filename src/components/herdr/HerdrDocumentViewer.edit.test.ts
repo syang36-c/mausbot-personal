@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock("@/state/api", async (load) => ({ ...(await load<typeof import("@/state/api")>()), api: apiMock }));
 
+import { openFileReferencePreview, UniversalFilePreviewHost, closeUniversalFilePreview } from "./UniversalFilePreview";
 import { ApiError } from "@/state/api";
 import { discardDocDraft, hasDocDraft, HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
 
@@ -133,4 +134,24 @@ it("previews the unsaved text in a table", async () => {
   type("\napples,3");
   act(() => host.querySelector<HTMLButtonElement>('[aria-label="Document view mode"] button')!.click());
   expect(host.textContent).toContain("apples");
+});
+
+it("pins only files in the current folder using the file tree identity", async () => {
+  const onOpenInWorkbench = vi.fn();
+  const ctx = { cwd: "/repo", machine: "wsl", onOpenInWorkbench };
+  const preview = async (cwd: string, machine = "wsl") => {
+    apiMock.mockResolvedValueOnce({ found: true, path: "README.md", cwd, machine, absolutePath: cwd + "/README.md" });
+    await act(async () => openFileReferencePreview("README.md", ctx));
+    return document.querySelector<HTMLButtonElement>('[data-testid="herdr-doc-pin-workbench"]');
+  };
+  act(() => root.render(createElement(UniversalFilePreviewHost)));
+  try {
+    const pin = await preview("/repo");
+    act(() => pin!.click());
+    expect.soft(onOpenInWorkbench).toHaveBeenCalledWith(expect.objectContaining({ id: "file:wsl:/repo:README.md" }));
+    expect.soft(await preview("/other")).toBeNull();
+    expect(await preview("/repo", "remote")).toBeNull();
+  } finally {
+    act(() => closeUniversalFilePreview());
+  }
 });
