@@ -13,11 +13,12 @@ import type { HelperFollowupFacts } from "../../shared/helper-followup";
 const f = vi.hoisted(() => ({
   state: {} as Record<string, unknown>, dispatch: vi.fn(), advanced: false, local: false, reduced: false,
   services: {} as Record<string, { connected: boolean }>, phones: [] as unknown[], found: null as unknown, detect: vi.fn(),
-  followups: [] as unknown[], saves: true, bots: 0, routines: 0, tested: null as unknown,
+  followups: [] as unknown[], saves: true, bots: 0, routines: 0, check: vi.fn(),
 }));
 vi.mock("@/state/store", () => ({
   useStore: () => ({ state: f.state, dispatch: f.dispatch }),
   api: async (path: string, init?: { body?: string }) => {
+    if (path.endsWith("/check")) return f.check(path);
     if (path === "/api/phones") return { phones: f.phones };
     if (path.endsWith("/helper-followup")) {
       const body = JSON.parse(init?.body ?? "{}");
@@ -35,9 +36,10 @@ vi.mock("./mascot-clock", () => ({ usePrefersReducedMotion: () => f.reduced }));
 vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => f.advanced }));
 vi.mock("./onboarding/ConnectAi", async () => {
   const { createElement: h } = await import("react");
-  return { ConnectAiDialog: ({ onClose }: { onClose: () => void }) => h("div", { "data-connect-ai": "", onClick: onClose }) };
+  return { ConnectAiDialog: ({ onClose, onChoose, tested }: { onClose: () => void; onChoose: (id: string) => void; tested: { error?: string } | null }) =>
+    h("div", { "data-connect-ai": "", onClick: onClose }, tested?.error,
+      h("button", { onClick: (event) => { event.stopPropagation(); onChoose("opencodeGo"); } })) };
 });
-vi.mock("./onboarding/welcome-ai", () => ({ useWelcomeAi: () => f.tested }));
 const analytics = vi.hoisted(() => ({ track: vi.fn() }));
 vi.mock("@/lib/analytics", () => analytics);
 vi.mock("@/lib/setup-import", () => ({
@@ -89,7 +91,7 @@ beforeEach(() => {
   f.saves = true;
   f.bots = 0;
   f.routines = 0;
-  f.tested = null;
+  f.check.mockReset().mockResolvedValue({ ok: true });
   f.state = { bots: [maus()], instances: [claude(true)], config: { profile: { name: "" } } };
   stageIntro(null);
   pickFreeAi(false);
@@ -196,11 +198,38 @@ describe("in the chat (Simple mode)", () => {
     expect(chips()[0], "closed without an AI: still the first thing to do").toBe("ai");
     await act(async () => { host.querySelector<HTMLElement>('[data-helper-step="ai"]')!.click(); });
     expect(host.querySelector("[data-connect-ai]")).not.toBeNull();
-    f.tested = { instance: claude(true), state: "passed", retry: () => {} };
     f.state = { ...f.state, instances: [claude(true)] };
     await show();
     expect(host.querySelector("[data-connect-ai]"), "back to the chat").toBeNull();
     expect(chips()).not.toContain("ai");
+  });
+
+  it("removes Connect an AI after the free OpenCode chosen in chat passes its check", async () => {
+    f.state = { ...f.state, instances: [] };
+    await show();
+    await act(async () => { host.querySelector<HTMLElement>("[data-helper-step=ai]")!.click(); });
+    await act(async () => { host.querySelector<HTMLElement>("[data-connect-ai] button")!.click(); });
+    f.state = { ...f.state, instances: [{ instanceId: "opencodeGo", driverKind: "opencodeGo", displayName: "OpenCode",
+      snapshot: { state: "available", authenticated: true, freeFallback: true }, models: { default: "m", options: [] } }] };
+    await show();
+    expect(f.check).toHaveBeenCalledExactlyOnceWith("/api/instances/opencodeGo/check");
+    expect(host.querySelector("[data-connect-ai]")).toBeNull();
+    expect(chips()).not.toContain("ai");
+  });
+
+  it("keeps Connect an AI and its error after closing a signed-in ChatGPT that failed its check", async () => {
+    f.state = { ...f.state, instances: [] };
+    f.check.mockResolvedValue({ ok: false, error: "Plan limit reached" });
+    await show();
+    await act(async () => { host.querySelector<HTMLElement>("[data-helper-step=ai]")!.click(); });
+    f.state = { ...f.state, instances: [{ ...claude(true), instanceId: "codex", driverKind: "codex", displayName: "ChatGPT" }] };
+    await show();
+    expect(host.querySelector("[data-connect-ai]")?.textContent).toBe("Plan limit reached");
+    await act(async () => { host.querySelector<HTMLElement>("[data-connect-ai]")!.click(); });
+    expect(chips()[0]).toBe("ai");
+    await act(async () => { host.querySelector<HTMLElement>("[data-helper-step=ai]")!.click(); });
+    expect(host.querySelector("[data-connect-ai]")?.textContent).toBe("Plan limit reached");
+    expect(f.check).toHaveBeenCalledExactlyOnceWith("/api/instances/codex/check");
   });
 
   it("never counts OpenCode's free model as the person's own AI", async () => {

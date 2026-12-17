@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/cn";
-import { freeAiPicked, introChips, introStaged, stageIntro, useWelcomingBot } from "@/lib/default-bot";
+import { ConnectAiPlaceContext } from "@/lib/connect-ai-events";
+import { freeAiPicked, introChips, introStaged, pickFreeAi, stageIntro, useWelcomingBot } from "@/lib/default-bot";
+import { aiWorks } from "@/lib/onboarding";
 import { offersNotificationChip, useNotificationStatus } from "@/lib/notification-status";
 import { activeLocale, t } from "@/lib/i18n";
 import { detectSetupWithin, localSetupImport, setupImportApi } from "@/lib/setup-import";
-import { api, type Bot, type InstanceInfo, type Message } from "@/state/store";
+import { api, type Message } from "@/state/store";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import { useTeamPeople, type TeamPeople } from "@/state/team-people";
 import { freeFallback } from "../../shared/ai-ranking";
@@ -14,7 +16,8 @@ import { followupText, type HelperFollowupFacts } from "../../shared/helper-foll
 import { BotAvatar } from "./Avatar";
 import { joinedCorners, SIMPLE_BOT_BUBBLE, SIMPLE_BUBBLE_MAX } from "./chat-bubble";
 import { loadAppCards } from "./bot-settings/useBotApps";
-import { engineReady } from "./EngineLibrary";
+import { ConnectAiDialog } from "./onboarding/ConnectAi";
+import { aiRuns, useWelcomeAi } from "./onboarding/welcome-ai";
 import { IntroChips } from "./HelperSetup";
 import { usePrefersReducedMotion } from "./mascot-clock";
 import { preloadConnectedApps } from "@/lib/connected-apps";
@@ -45,12 +48,6 @@ export function followupLine(facts: HelperFollowupFacts): string {
 /** Who a User reads connects the AI, once the team's people are known; nothing for someone who can connect one themselves. */
 export function whoConnectsAi(team: Pick<TeamPeople, "people" | "admin"> | null): string | undefined {
   return team && !team.admin ? team.people.find((person) => person.role === "owner")?.name ?? "" : undefined;
-}
-
-function thinksWith(bot: Bot | undefined, instances: readonly InstanceInfo[]): HelperFollowupFacts["ai"] {
-  const works = (instance: InstanceInfo) => engineReady(instance) && (!freeFallback(instance) || freeAiPicked());
-  if (instances.some((instance) => instance.instanceId === bot?.modelSelection.instanceId && works(instance)) || instances.some(works)) return "own";
-  return instances.some((instance) => engineReady(instance) && freeFallback(instance)) ? "backup" : "none";
 }
 
 interface Look {
@@ -126,7 +123,19 @@ export function SimpleHelperIntro({ botId, threadId, message, answered, followup
   const person = greetingName(state.config?.profile?.name) || undefined;
   const lines = introLines({ name: bot?.name ?? "MausBot", chief: Boolean(bot?.chiefOfStaff), person, team });
   const look = useLookAround(!answered);
-  const ai = thinksWith(bot, state.instances);
+  const [dialog, setDialog] = useState<"idle" | "open" | "closed">("idle");
+  const [chosen, setChosen] = useState<string | null>(null);
+  const tested = useWelcomeAi(state.instances, dialog === "open", chosen, "chat");
+  const connected = aiWorks(tested);
+  useEffect(() => {
+    if (dialog !== "open" || !connected || !tested) return;
+    pickFreeAi(freeFallback(tested.instance));
+    setDialog("closed");
+  }, [dialog, connected, tested]);
+  const own = dialog === "idle"
+    ? state.instances.some((instance) => aiRuns(instance) && instance.aiTest !== "failed" && (!freeFallback(instance) || freeAiPicked()))
+    : connected;
+  const ai = own ? "own" : state.instances.some((instance) => aiRuns(instance) && freeFallback(instance)) ? "backup" : "none";
   const connects = whoConnectsAi(useTeamPeople());
 
   // A first run's intro plays once: it asks for the follow-up, which then stays in the conversation. One the person could
@@ -195,7 +204,10 @@ export function SimpleHelperIntro({ botId, threadId, message, answered, followup
           <span className="text-[14px] leading-5 text-ink-tertiary">{t("helperIntro.typing")}</span>
         </div>
       )}
-      <IntroChips chips={chips} />
+      <IntroChips chips={chips} onConnect={() => setDialog("open")} />
+      {dialog === "open" && <ConnectAiPlaceContext.Provider value="chat">
+        <ConnectAiDialog tested={tested} onChoose={setChosen} onClose={() => setDialog("closed")} />
+      </ConnectAiPlaceContext.Provider>}
     </div>
   );
 }
