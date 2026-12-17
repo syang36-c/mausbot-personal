@@ -85,7 +85,7 @@ describe("saving config and the engines' status", () => {
       hostedModels: false,
       cloudHome: false,
       composioProjectShared: () => false,
-      lendingEnabled: () => true,
+      featuresChanged: () => {},
       providerConfigs: () => ({}),
       localVmIdleMs: () => (deps.cfg.localVm?.idleTimeoutMinutes ?? 480) * 60_000,
       localVmIdles: new Map([["private", { setIdleMs: (ms: number) => localDeadlines.push(ms) }]]),
@@ -125,6 +125,17 @@ describe("saving config and the engines' status", () => {
     };
     return { save, localDeadlines, vpsDeadlines, switchedBots, forgotten: () => forgotten, broadcasts: () => broadcasts, cfg: deps.cfg };
   }
+
+  it("keeps unrelated file edits pending when saving a language or a neighboring flag", async () => {
+    const { cfg, save } = routes();
+    cfg.features = { browser: true };
+    saveConfig({ features: { browser: false }, localVm: { idleTimeoutMinutes: 25 } });
+    expect(await save({ language: "de" })).toEqual([200]);
+    expect(await save({ features: { threadTabs: true } })).toEqual([200]);
+    expect(cfg.localVm).toBeUndefined();
+    expect(cfg.features).toEqual({ browser: true, threadTabs: true });
+    expect(loadConfig().features).toMatchObject({ browser: false, threadTabs: true });
+  });
 
   it("checks Codex availability before changing the live provider", async () => {
     expect(await routes().save({ live: { provider: "codex" } })).toEqual([403]);

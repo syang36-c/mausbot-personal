@@ -23,14 +23,12 @@ import { personalKeysHeld } from "../composio-session.ts";
 import {
   browserProfilePartitionTarget,
   browserProfileReplacementConflict,
-  builtInBrowserEnabled,
   changedInstanceIds,
   engineLaunches,
   isValidSshAlias,
-  loadConfig,
   localVmMode,
   mergeOpenCodeProviderKeys,
-  saveConfig,
+  loadConfig, saveConfig,
   syncCredentialEnv,
   vpsSshAlias,
   type AppConfig,
@@ -46,8 +44,7 @@ import { forgetKey } from "../key-rejections.ts";
 import type { ComputerIdleTimer } from "../computer-idle.ts";
 import { isPhoneKeyPatch, PROVIDER_KEY_KINDS } from "../provider-key-check.ts";
 import type { SessionRegistry } from "../sessions.ts";
-import type { SharedComputerControl } from "../shared-computer-control.ts";
-import type { SharedComputers } from "../shared-computers.ts";
+import { applySavedConfig } from "../config-reload.ts";
 import { parseSkillMd } from "../skills.ts";
 import type { BotRecord, Store } from "../store.ts";
 import * as tts from "../tts/index.ts";
@@ -85,8 +82,7 @@ export interface ConfigRouteDeps {
   /** After browserEngine.engine changed: closes the viewers and the browsers the other engine ran. */
   browserEngineSwitched(): void;
   decider: Pick<Decider, "testKey">;
-  sharedComputers: Pick<SharedComputers, "close">;
-  sharedComputerControl: Pick<SharedComputerControl, "close">;
+  featuresChanged(before: AppConfig["features"]): void;
   hostedModels: boolean;
   cloudHome: boolean;
   /** A Team Cloud shares one browser egress policy across every member. */
@@ -94,7 +90,6 @@ export interface ConfigRouteDeps {
   /** Security: a Team Cloud, or any server more than one person signs in to, never takes over another Composio user, since
    * every member's bots would then get that person's apps. */
   composioProjectShared: () => boolean;
-  lendingEnabled(): boolean;
   providerConfigs(): InstanceConfigMap;
   vpsIdleMs(): number;
   vpsIdles: ConfigRouteDeps["localVmIdles"];
@@ -154,7 +149,7 @@ function vpsEnvironmentFilter(): string | null {
 export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
   const {
     store, cfg, registry, sessions, browserCleanup, browserLive, browserRuntime, usedBrowserSessions, decider,
-    closeBrowser, browserEngineSwitched, sharedComputers, sharedComputerControl, hostedModels, cloudHome: CLOUD_HOME, composioProjectShared, lendingEnabled, providerConfigs,
+    closeBrowser, browserEngineSwitched, hostedModels, cloudHome: CLOUD_HOME, composioProjectShared, providerConfigs,
     vpsIdleMs, vpsIdles, localVmIdleMs, localVmIdles, localVmActiveThreads, localVmLifecycleBusy, localVmImageBusy, localVmModeChangeBusy, localVmModeChanging,
     providerConfigBusy, computerProviderConfigTransitions, managedBoatOwners, providerOperationConflict,
     perBotLocalVmCountForModeChange, checkedModelSelection, policyModelRefusal, browserSessionSpec, configStatus,
@@ -288,7 +283,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
           return json(res, 409, { error: "Browser profiles changed in another window. Review the refreshed list and try again." });
         }
       }
-      const disablingBuiltInBrowser = patch.features?.browser === false && builtInBrowserEnabled(cfg);
+      const previousFeatures = cfg.features;
       const switchingBrowserEngine = patch.browserEngine?.engine !== undefined && patch.browserEngine.engine !== browserEngineKind(cfg);
       const removedBrowserProfileIds = patch.browserProfiles === undefined
         ? []
@@ -709,18 +704,13 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
           if (persisted.treg?.key !== undefined) persisted.treg.key = "";
           if (persisted.postiz?.key !== undefined) persisted.postiz.key = "";
           saveConfig(persisted);
-          configWriteCommitted = true;
-          savedVpsNotice = vpsNotice;
-          syncCredentialEnv(patch);
-          Object.assign(cfg, loadConfig());
         } else {
           saveConfig(patch);
-          configWriteCommitted = true;
-          savedVpsNotice = vpsNotice;
-          // loadConfig prefers env over the file for credentials, so the env must follow the save.
-          syncCredentialEnv(patch);
-          Object.assign(cfg, loadConfig());
         }
+        configWriteCommitted = true;
+        savedVpsNotice = vpsNotice;
+        syncCredentialEnv(patch);
+        applySavedConfig(cfg, patch);
       } catch (error) {
         if (configWriteCommitted) {
           for (const request of browserCleanupRequests) {
@@ -736,11 +726,9 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         // The key was set last, so it is the one used from now on. Never awaited: the packaged app saves this key and the
         // sign-in through one queue, and this request is inside that queue's turn.
         void boatSignIn()?.preferKey().catch(() => undefined);
-        Object.assign(cfg, loadConfig());
+        cfg.box = loadConfig().box;
       }
       for (const key of resetKeys) if (key) forgetKey(key);
-      // null took the key out of the file; Object.assign above cannot take it out of the running config.
-      for (const key of ["teammateSkills", "maxTurnToolCalls"] as const) if (patch[key] === null) delete cfg[key];
       localVmModeChanged?.();
       postiz?.configSaved(patch);
       // A saved key reaches an engine through the environment its status read uses, often with no reload.
@@ -761,11 +749,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         sessions.revalidateEmailSessions();
         resyncOpenCodeProviderKeys();
       }
-      if (!lendingEnabled()) {
-        sharedComputers.close();
-        sharedComputerControl.close();
-      }
-      if (disablingBuiltInBrowser) browserLive.closeAll();
+      if (patch.features) deps.featuresChanged(previousFeatures);
       if (switchingBrowserEngine) browserEngineSwitched();
       for (const request of browserCleanupRequests) {
         if (request.kind === "profile") browserLive.closeForSession(browserSessionId("", request.partitionId));
@@ -801,12 +785,6 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         ensure: (request) => browserCleanup.ensure(request),
         mandatory: async () => {
           let mandatoryError: unknown = null;
-          if (disablingBuiltInBrowser) {
-            try {
-            } catch (error) {
-              mandatoryError = error;
-            }
-          }
           if (changedEngines.size > 0) {
             try {
               await reloadProviders(enginesBefore);
