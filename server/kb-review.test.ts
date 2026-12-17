@@ -455,6 +455,13 @@ describe("kb review decisions", () => {
     expect(t.commits()).toBe(commits);
   });
 
+  it("accepts a proposal on a page saved with a byte order mark", async () => {
+    const t = setup();
+    const { review, id } = await park(t, "wiki/bom.md", "\uFEFF# M\n\nold\n", "# M\n\nnew\n");
+    await review.decide(id, "accept");
+    expect(t.read("wiki/bom.md")).toBe("\uFEFF# M\n\nnew\n");
+  });
+
   it("refuses to accept over a page that changed since, and keeps the proposal", async () => {
     const t = setup();
     const { review, id } = await park(t, "wiki/mine.md", "# M\n\nold\n", "# M\n\nnew\n");
