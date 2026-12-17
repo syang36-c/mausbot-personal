@@ -6289,15 +6289,15 @@
   "memory.openObsidian": "Открыть в Obsidian",
   "memory.showFileManager": "Показать в файловом менеджере",
   "memory.capacity.sentence": "{lines} из {maxLines} строк · {bytes} из {maxBytes} — за каждый ход загружаются только первые {maxLoaded} строк.",
-  "activity.panel.aria": "Активность: {name}",
-  "activity.panel.title": "Активность",
+  "activity.panel.aria": "История инструментов и одобрений для {name}",
+  "activity.panel.title": "История инструментов и одобрений",
   "activity.panel.reload": "Обновить активность",
   "activity.panel.close": "Закрыть журнал активности",
-  "activity.panel.subtitle": "Все использованные инструментом {name} вызовы и все запрошенные подтверждения, от новых к старым.",
+  "activity.panel.subtitle": "До {count} последних записей для {name}, сначала новые.",
   "activity.panel.error": "Не удалось загрузить: {message}",
   "activity.panel.empty": "Пока ничего. Как только {name} запустит инструмент или запросит подтверждение, это появится здесь.",
   "activity.panel.loading": "Загрузка…",
-  "activity.panel.openOtherTask": "{tool} — в другой задаче; нажмите, чтобы открыть",
+  "activity.panel.openOtherTask": "Открыть «{name}»",
   "templates.title": "Шаблоны",
   "readyBots.title": "Готовые боты",
   "readyBots.subtitle": "Добавьте один и начинайте общение. Перед созданием вы всё проверите.",
@@ -8348,5 +8348,6 @@
   "team.moveFrom": "Перенести из «{name}»",
   "team.manageIntroNoDepartment": "Сохраните изменения состава отдела.",
   "team.openChat": "Открыть чат отдела",
-  "sidebar.newThreadIn": "Новая тема в «{name}»"
+  "sidebar.newThreadIn": "Новая тема в «{name}»",
+  "botPanel.tab.activity": "Обзор"
 }

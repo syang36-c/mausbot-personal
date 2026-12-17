@@ -6203,15 +6203,15 @@
   "memory.openObsidian": "Otwórz w Obsidian",
   "memory.showFileManager": "Pokaż w menedżerze plików",
   "memory.capacity.sentence": "Wiersze: {lines} z {maxLines} · Bajty: {bytes} z {maxBytes} — w każdej turze wczytuje się tylko pierwsze wiersze: {maxLoaded}.",
-  "activity.panel.aria": "Aktywność: {name}",
-  "activity.panel.title": "Aktywność",
+  "activity.panel.aria": "Historia narzędzi i zatwierdzeń dla {name}",
+  "activity.panel.title": "Historia narzędzi i zatwierdzeń",
   "activity.panel.reload": "Wczytaj ponownie aktywność",
   "activity.panel.close": "Zamknij aktywność",
-  "activity.panel.subtitle": "Wszystkie narzędzia użyte przez {name} i wszystkie prośby o zatwierdzenie — od najnowszych.",
+  "activity.panel.subtitle": "Do {count} ostatnich wpisów dla {name}, od najnowszych.",
   "activity.panel.error": "Nie udało się wczytać: {message}",
   "activity.panel.empty": "Jeszcze nic. Gdy {name} uruchomi narzędzie lub poprosi o zatwierdzenie, pojawi się to tutaj.",
   "activity.panel.loading": "Ładowanie…",
-  "activity.panel.openOtherTask": "{tool} — w innym zadaniu; kliknij, aby otworzyć",
+  "activity.panel.openOtherTask": "Otwórz {name}",
   "templates.title": "Szablony",
   "readyBots.title": "Gotowe boty",
   "readyBots.subtitle": "Dodaj bota i zacznij rozmawiać. Wszystko przejrzysz przed utworzeniem.",
@@ -8295,5 +8295,6 @@
   "team.moveFrom": "Przenieś z {name}",
   "team.manageIntroNoDepartment": "Zapisz, aby zastosować zmiany członkostwa.",
   "team.openChat": "Otwórz czat działu",
-  "sidebar.newThreadIn": "Nowy temat w {name}"
+  "sidebar.newThreadIn": "Nowy temat w {name}",
+  "botPanel.tab.activity": "Przegląd"
 }

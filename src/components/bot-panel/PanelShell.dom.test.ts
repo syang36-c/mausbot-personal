@@ -184,11 +184,11 @@ describe("named links into the bot panel", () => {
 });
 
 describe("the panel's tabs", () => {
-  it("are Activity and Library, opening on Activity, each drawing its own tab", async () => {
+  it("are Overview and Library, opening on Overview, each drawing its own tab", async () => {
     render(null);
     await settle();
     expect([...host.querySelectorAll('[role="tab"]')].map((element) => [element.getAttribute("data-panel-tab"), element.textContent]))
-      .toEqual([["details", "Activity"], ["library", "Library"]]);
+      .toEqual([["details", "Overview"], ["library", "Library"]]);
     expect(tab()).toBe("details");
     const strip = host.querySelector('[role="tablist"]')!.className.split(" ");
     expect(strip).toEqual(expect.arrayContaining(["sticky", "top-0", "bg-app"]));
@@ -241,7 +241,7 @@ describe("the panel's top", () => {
     expect(top[3]!.className).toContain("ms-auto");
   });
 
-  it("opens Bot settings from the header's gear on any tab, hides the gear on that page, with Back to Activity", async () => {
+  it("opens Bot settings from the header's gear on any tab, hides the gear on that page, with Back to Overview", async () => {
     render(null);
     await settle();
     click(host.querySelector('[data-panel-tab="library"]'));
@@ -254,7 +254,7 @@ describe("the panel's top", () => {
     click(moreButton());
     expect(menuKeys()).not.toContain("bot-settings");
     press(moreButton(), "Escape");
-    expect(host.querySelector("[data-panel-back]")!.getAttribute("aria-label")).toBe("Back to Activity");
+    expect(host.querySelector("[data-panel-back]")!.getAttribute("aria-label")).toBe("Back to Overview");
     click(host.querySelector("[data-panel-back]"));
     expect([tab(), page()]).toEqual(["details", null]);
     expect(gear()).not.toBeNull();

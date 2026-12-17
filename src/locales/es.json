@@ -7611,5 +7611,10 @@
   "team.moveFrom": "Mover desde {name}",
   "team.manageIntroNoDepartment": "Guarda para aplicar los cambios de miembros.",
   "team.openChat": "Abrir chat del departamento",
-  "sidebar.newThreadIn": "Nuevo tema en {name}"
+  "sidebar.newThreadIn": "Nuevo tema en {name}",
+  "botPanel.tab.activity": "Resumen",
+  "activity.panel.title": "Historial de herramientas y aprobaciones",
+  "activity.panel.subtitle": "Hasta {count} entradas recientes de {name}, de más a menos reciente.",
+  "activity.panel.openOtherTask": "Abrir {name}",
+  "activity.panel.aria": "Historial de herramientas y aprobaciones de {name}"
 }
