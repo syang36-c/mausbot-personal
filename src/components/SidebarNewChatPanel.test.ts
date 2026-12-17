@@ -66,8 +66,8 @@ describe("SidebarNewChatPanel", () => {
     fixture.showThreads = true;
   });
 
-  function open(makesBots = true) {
-    const props = { anchor: null, onClose: vi.fn(), onNewBot: makesBots ? vi.fn() : undefined, onNewGroup: vi.fn() };
+  function open() {
+    const props = { anchor: null, onClose: vi.fn() };
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -82,24 +82,16 @@ describe("SidebarNewChatPanel", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
-  it("lists visible bots under the create actions and focuses To:", () => {
+  it("lists only visible bots and focuses To:", () => {
     const { input } = open();
     expect(document.activeElement).toBe(input);
     const text = container!.textContent ?? "";
-    expect(text).toContain("Create new bot");
-    expect(text).toContain("Create group chat");
+    expect(text).not.toContain("Create new bot");
+    expect(text).not.toContain("Create group chat");
     expect(text).toContain("Scout");
     expect(text).not.toContain("Writes the newsletter");
     expect(container!.querySelector("[aria-label^='Quill, Writes the newsletter']")).not.toBeNull();
     expect(text).not.toContain("Ghost");
-  });
-
-  it("offers no new bot to someone who can't make one, and Enter still starts with the first bot", () => {
-    const { input } = open(false);
-    expect(container!.textContent).not.toContain("Create new bot");
-    expect(container!.textContent).toContain("Create group chat");
-    key(input, "Enter");
-    expect(fixture.dispatch).toHaveBeenCalledWith({ type: "newTask", botId: "scout" });
   });
 
   it("starts a new thread with the first bot on Enter", () => {
@@ -123,23 +115,23 @@ describe("SidebarNewChatPanel", () => {
     expect(container!.textContent).toContain("No bot matches");
     key(input, "Enter");
     expect(fixture.dispatch).not.toHaveBeenCalled();
-    expect(props.onNewBot).not.toHaveBeenCalled();
-    expect(props.onNewGroup).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
   });
 
-  it("reaches the create actions with the arrow keys", () => {
-    const { props, input } = open();
+  it("wraps to the last bot with ArrowUp", () => {
+    const { input } = open();
     key(input, "ArrowUp");
     key(input, "Enter");
-    expect(props.onNewGroup).toHaveBeenCalledOnce();
+    expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: "newTask", botId: "quill" });
   });
 
-  it("opens the bot's one conversation, its main thread, in simple mode", () => {
+  it("starts a fresh chat even when the thread list is hidden", () => {
     fixture.showThreads = false;
-    const { input } = open();
-    expect(container!.querySelector("[aria-label$='. Open']")).not.toBeNull();
-    key(input, "Enter");
-    expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: "switchTask", botId: "scout", threadId: "latest" });
+    open();
+    const scout = container!.querySelector<HTMLButtonElement>("[aria-label^='Scout,']")!;
+    flushSync(() => scout.click());
+    expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith({ type: "newTask", botId: "scout" });
+    expect(scout.getAttribute("aria-label")).toContain("New chat");
   });
 
   it("has a close button for when it covers the whole window", () => {
@@ -176,7 +168,7 @@ describe("SidebarNewChatPanel with an input method", () => {
   });
 
   function open() {
-    const props = { anchor: null, onClose: vi.fn(), onNewBot: vi.fn(), onNewGroup: vi.fn() };
+    const props = { anchor: null, onClose: vi.fn() };
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);

@@ -1,11 +1,10 @@
 import { isPlaceId } from "@/lib/place-chat";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { Plus, Users, X } from "lucide-react";
-import { openBot, type Bot } from "@/state/store";
+import { X } from "lucide-react";
+import type { Bot } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { rankByName } from "@/lib/palette-rank";
 import { imeComposing } from "@/lib/send-key";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { usePopoverDismiss } from "@/hooks/use-popover-dismiss";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
@@ -42,22 +41,16 @@ export function newChatSubtext(bot: Pick<Bot, "title" | "description">): string 
 export function SidebarNewChatPanel({
   anchor,
   onClose,
-  onNewBot,
-  onNewGroup,
   style,
 }: {
   anchor: HTMLElement | null;
   onClose: () => void;
-  /** Absent for someone who can't make a bot here. */
-  onNewBot?: () => void;
-  onNewGroup: () => void;
   style?: CSSProperties;
 }) {
   const storeBots = useStoreSelector((state) => state.bots);
   const dispatch = useStoreDispatch();
-  const showThreads = useShowThreads();
   const [query, setQuery] = useState("");
-  const [cursor, setCursor] = useState(onNewBot ? 2 : 1);
+  const [cursor, setCursor] = useState(0);
   const [place, setPlace] = useState(() => newChatPanelPlacement(null, typeof window === "undefined" ? 0 : window.innerWidth));
   const [maxHeight, setMaxHeight] = useState(() => newChatPanelMaxHeight(typeof window === "undefined" ? 0 : window.innerHeight));
   const rootRef = useRef<HTMLDivElement>(null);
@@ -87,39 +80,26 @@ export function SidebarNewChatPanel({
   }, [cursor]);
 
   const bots = rankByName(storeBots.filter((bot) => !bot.hidden && !isPlaceId(bot.id)), query);
-  const actions = [
-    ...(onNewBot ? [{ key: "bot", icon: <Plus size={16} />, label: t("sidebar.newChat.createBot"), run: onNewBot }] : []),
-    { key: "group", icon: <Users size={16} />, label: t("sidebar.newChat.createGroup"), run: onNewGroup },
-  ];
-  const count = actions.length + bots.length;
-  const selected = cursor < actions.length ? cursor : bots.length ? Math.min(cursor, count - 1) : -1;
-  const rowLabel = showThreads ? t("sidebar.newChat.start") : t("sidebar.newChat.open");
-
+  const count = bots.length;
+  const selected = Math.min(cursor, count - 1);
   const start = (bot: Bot) => {
-    if (showThreads) dispatch({ type: "newTask", botId: bot.id });
-    else openBot(dispatch, bot, false);
+    dispatch({ type: "newTask", botId: bot.id });
     onClose();
-  };
-  const activate = (index: number) => {
-    if (index < actions.length) actions[index]?.run();
-    else {
-      const bot = bots[index - actions.length];
-      if (bot) start(bot);
-    }
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
     // Enter and Escape that pick or cancel an input-method candidate belong to the IME, not to this list or the panel.
     if (imeComposing(event.nativeEvent)) { event.stopPropagation(); return; }
+    if (!count) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setCursor(selected < 0 ? 0 : (selected + 1) % count);
+      setCursor((selected + 1) % count);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setCursor(selected < 0 ? actions.length - 1 : (selected - 1 + count) % count);
+      setCursor((selected - 1 + count) % count);
     } else if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
       event.preventDefault();
-      if (selected >= 0) activate(selected);
+      start(bots[selected]!);
     }
   };
 
@@ -154,7 +134,7 @@ export function SidebarNewChatPanel({
           autoFocus
           dir="auto"
           value={query}
-          onChange={(event) => { setQuery(event.target.value); setCursor(actions.length); }}
+          onChange={(event) => { setQuery(event.target.value); setCursor(0); }}
           placeholder={t("sidebar.newChat.placeholder")}
           aria-label={t("sidebar.newChat.placeholder")}
           aria-controls="new-chat-bots"
@@ -178,26 +158,11 @@ export function SidebarNewChatPanel({
         style={{ maxHeight }}
         className="mx-3 mt-2 min-h-0 overflow-y-auto rounded-2xl border border-hairline/60 bg-composer p-1.5 shadow-xl shadow-black/25 [scrollbar-width:thin]"
       >
-        {actions.map((action, index) => (
-          <div role="listitem" key={action.key}>
-            <button
-              type="button"
-              ref={index === selected ? selectedRef : undefined}
-              onClick={action.run}
-              onMouseMove={() => setCursor(index)}
-              className={rowClass(index)}
-            >
-              <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-raised-hover text-ink-secondary">{action.icon}</span>
-              <span className="truncate">{action.label}</span>
-            </button>
-          </div>
-        ))}
         {storeBots.every((bot) => bot.hidden) ? (
           <div className="px-3 py-4 text-center text-[13px] text-ink-secondary">{t("sidebar.newChannel.emptyHint")}</div>
         ) : bots.length === 0 ? (
           <div className="px-3 py-4 text-center text-[13px] text-ink-secondary">{t("sidebar.newChat.noMatch", { query: query.trim() })}</div>
-        ) : bots.map((bot, i) => {
-          const index = actions.length + i;
+        ) : bots.map((bot, index) => {
           const subtext = newChatSubtext(bot);
           return (
             <div role="listitem" key={bot.id}>
@@ -208,7 +173,7 @@ export function SidebarNewChatPanel({
                 // mousemove, not mouseenter: a list scrolling under a resting pointer must not steal the keyboard
                 // selection.
                 onMouseMove={() => setCursor(index)}
-                aria-label={`${bot.name}${subtext ? `, ${subtext}` : ""}. ${rowLabel}`}
+                aria-label={`${bot.name}${subtext ? `, ${subtext}` : ""}. ${t("sidebar.newChat.start")}`}
                 title={subtext || undefined}
                 className={rowClass(index)}
               >
