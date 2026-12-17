@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { dataEngineSpillPath, ephemeralWorkspaceTokenPath, excludedWorkspaceAuthPath, portableWorkspaceConfig, redownloadedOrgLibraryPath, restoredWorkspaceConfig } from "./workspace-backup-policy.ts";
 
 describe("workspace backup data boundary", () => {
+  it("replaces or clears the destination rules for every bot", () => {
+    const destination = { everyBotRules: "Use imperial units" };
+    const portable = portableWorkspaceConfig({ everyBotRules: "Use metric units" });
+    expect(restoredWorkspaceConfig(portable, destination).everyBotRules).toBe("Use metric units");
+    expect(restoredWorkspaceConfig({}, destination)).not.toHaveProperty("everyBotRules");
+  });
+
   it("exports ordinary settings only and retains destination connection sections unchanged", () => {
     const connections = {
       xai: { key: "xai-secret", url: "https://source.example" },

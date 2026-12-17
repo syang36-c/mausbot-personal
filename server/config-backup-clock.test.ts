@@ -10,7 +10,7 @@ function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "omb-backup-clock-"));
   dirs.push(dir);
   const path = join(dir, "config.json");
-  const names = Array.from({ length: CONFIG_BACKUP_KEEP }, (_, i) => writeConfigBackup(path, JSON.stringify({ saved: i }), new Date(Date.UTC(2099, 0, 1, 0, 0, i)))!);
+  const names = Array.from({ length: CONFIG_BACKUP_KEEP }, (_, i) => writeConfigBackup(path, JSON.stringify({ profile: { name: String(i) } }), new Date(Date.UTC(2099, 0, 1, 0, 0, i)))!);
   return { dir, path, names };
 }
 
@@ -34,7 +34,7 @@ describe("config rollback copies after a clock correction", () => {
     const restored = restoreConfigBackup(dir, names.at(-1)!);
     expect(restored.ok).toBe(true);
     if (!restored.ok || !restored.kept) throw new Error("expected the replaced settings to be kept");
-    expect(readFileSync(path, "utf8")).toBe(JSON.stringify({ saved: CONFIG_BACKUP_KEEP - 1 }));
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ ...JSON.parse(current), profile: { name: String(CONFIG_BACKUP_KEEP - 1) } });
     expect(existsSync(restored.kept)).toBe(true);
     expect(readFileSync(restored.kept, "utf8")).toBe(current);
     expect(listConfigBackups(dir)).toHaveLength(CONFIG_BACKUP_KEEP);
