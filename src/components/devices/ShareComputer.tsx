@@ -24,13 +24,12 @@ const LABEL = "text-[13px] font-medium leading-[18px] text-ink";
 /** The person's own computer or browser, or someone else's, who only chats and answers approvals. */
 type Audience = "own" | "guest";
 type Scope = "full" | "chat";
-interface Offer { id: string; code: string; expiresAt: number; link: string; lanOpen?: boolean; lanError?: string | null }
+interface Offer { id: string; code: string; expiresAt: number; link: string }
 
-const KIND = { tailnet: "devices.share.kind.tailnet", lan: "devices.share.kind.lan" } as const;
 const CUSTOM = "custom";
 const TAILNET_TRIES = 5;
 const TAILNET_WAIT_MS = 600;
-const TYPED_PROBLEM = { loopback: "devices.share.custom.loopback", "public-http": "devices.share.custom.publicHttp", invalid: "devices.share.custom.invalid" } as const;
+const TYPED_PROBLEM = { loopback: "devices.share.custom.loopback", invalid: "devices.share.custom.invalid" } as const;
 
 /** On This computer's row: the one way to let another computer or a browser in. */
 export function ShareRow({ onShare }: { onShare: () => void }) {
@@ -63,7 +62,7 @@ function LinkBox({ link }: { link: string }) {
 
 function OptionLine({ option }: { option: ShareOption }) {
   return <span className="flex min-w-0 flex-col">
-    <span className="text-[13px] leading-[18px] text-ink">{t(KIND[option.kind])}</span>
+    <span className="text-[13px] leading-[18px] text-ink">{option.kind === "https" ? "HTTPS" : t("devices.share.kind.tailnet")}</span>
     <span className="break-all font-mono text-[12px] leading-4 text-ink-secondary">{option.host}</span>
   </span>;
 }
@@ -126,10 +125,11 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
 
   const options = shareOptions(listed, network);
   const customUsable = advanced && listed !== null;
-  const chosen = picked === CUSTOM && customUsable ? null : options.find((option) => optionKey(option) === picked) ?? options[0] ?? null;
-  const typed = picked === CUSTOM && customUsable ? customOrigin(custom) : null;
-  const typedProblem = picked === CUSTOM ? customProblem(custom) : null;
-  const ready = picked === CUSTOM ? Boolean(typed) : Boolean(chosen);
+  const useCustom = customUsable && (picked === CUSTOM || !options.length);
+  const chosen = useCustom ? null : options.find((option) => optionKey(option) === picked) ?? options[0] ?? null;
+  const typed = useCustom ? customOrigin(custom) : null;
+  const typedProblem = useCustom ? customProblem(custom) : null;
+  const ready = useCustom ? Boolean(typed) : Boolean(chosen);
   const showPicker = advanced || picking || options.length === 0;
 
   const create = async () => {
@@ -139,8 +139,8 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
     setConnected(null);
     cancelOpen();
     try {
-      let origin = picked === CUSTOM ? typed : chosen?.origin ?? null;
-      if (picked !== CUSTOM && chosen?.turnOn) {
+      let origin = useCustom ? typed : chosen?.origin ?? null;
+      if (!useCustom && chosen?.turnOn) {
         await onShareTailnet();
         // The private network's listener comes up a moment after the switch: ask a few times before saying it didn't.
         for (let attempt = 0; attempt < TAILNET_TRIES && !origin; attempt++) {
@@ -156,7 +156,6 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
       setOffer(made);
       setNow(Date.now());
       onChanged();
-      if (made.lanOpen !== undefined) void load();
     } catch (cause) {
       setError(t("devices.share.error.failed", { error: cause instanceof Error ? cause.message : String(cause) }));
     } finally {
@@ -211,7 +210,6 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
   }, [setSub, title]);
 
   const expired = offer !== null && offer.expiresAt <= now && !connected;
-  const lanChosen = picked !== CUSTOM && chosen?.kind === "lan";
   return (
     <div ref={heading} tabIndex={-1} data-share-panel="" className="flex flex-col gap-4 outline-none!">
       <div className="flex flex-col gap-1 px-4">
@@ -232,7 +230,7 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
             options={[{ value: "own", label: t("devices.share.who.own") }, { value: "guest", label: t("devices.share.who.guest") }]} />
         </div>
 
-        <div data-share-address={chosen?.kind ?? (picked === CUSTOM ? CUSTOM : "none")} className="flex flex-col gap-2">
+        <div data-share-address={chosen?.kind ?? (useCustom ? CUSTOM : "none")} className="flex flex-col gap-2">
           <span className="flex items-center justify-between gap-3">
             <span className={LABEL}>{t("devices.share.address")}</span>
             {(showPicker || loading) && <button type="button" data-share-refresh="" disabled={loading} onClick={() => void load()} className="settings-quiet inline-flex cursor-pointer items-center gap-1">
@@ -246,7 +244,7 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
             </div>
             : !showPicker && chosen ? <span className="flex items-center justify-between gap-3">
               <OptionLine option={chosen} />
-              <button type="button" data-share-change="" onClick={() => setPicking(true)} className="settings-quiet shrink-0 cursor-pointer">{t("devices.share.change")}</button>
+              {options.length > 1 && <button type="button" data-share-change="" onClick={() => setPicking(true)} className="settings-quiet shrink-0 cursor-pointer">{t("devices.share.change")}</button>}
             </span>
             : <div role="radiogroup" aria-label={t("devices.share.address")} className="flex flex-col gap-1">
               {options.length === 0 && <p data-share-none="" className={BODY}>{t("devices.share.none")} {t("devices.share.noneDo")}</p>}
@@ -257,15 +255,14 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
                   {option ? <OptionLine option={option} /> : <span className="text-[13px] leading-[18px] text-ink">{t("devices.share.kind.custom")}</span>}
                 </label>;
               })}
-              {picked === CUSTOM && customUsable && <div className="flex flex-col gap-1 ps-8">
+              {useCustom && <div className="flex flex-col gap-1 ps-8">
                 <input id={customId} value={custom} onChange={(event) => { reset(); setCustom(event.target.value); }} aria-label={t("devices.share.kind.custom")}
                   aria-invalid={Boolean(typedProblem) || undefined} placeholder="https://maus.example.com" autoCapitalize="none" autoCorrect="off" spellCheck={false}
                   className={cn(SETTINGS_INPUT, "font-normal")} />
                 {typedProblem && <span role="alert" className="text-[12px] leading-4 text-danger">{t(TYPED_PROBLEM[typedProblem])}</span>}
               </div>}
             </div>}
-          {chosen?.turnOn && picked !== CUSTOM && <p className="text-[12px] leading-4 text-ink-secondary">{t("devices.share.turnOnNote")}</p>}
-          {lanChosen && <p data-share-lan-note="" className="text-[12px] leading-4 text-ink-secondary">{t("devices.share.lanNote")}</p>}
+          {chosen?.turnOn && !useCustom && <p className="text-[12px] leading-4 text-ink-secondary">{t("devices.share.turnOnNote")}</p>}
           {advanced && listed && <p data-share-port="" className="text-[12px] leading-4 text-ink-tertiary tabular-nums">{t("devices.share.port", { port: listed.port })}</p>}
         </div>
 
@@ -293,7 +290,6 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
             <QRCodeSVG value={offer.link} size={132} level="M" bgColor="#ffffff" fgColor="#111111" />
           </div>}
           <p className={BODY}>{audience === "guest" ? t("devices.share.guestStep", { app: productName() }) : t("devicesPage.addFlow.computerPasteOther", { app: productName() })}</p>
-          {offer.lanOpen === false && <p role="alert" className="text-[13px] leading-[18px] text-danger">{t("devices.share.lanFailed")}</p>}
           <Waiting connected={connected} />
         </div>}
       </div>

@@ -14,7 +14,6 @@ function rowLine(row: AccessRow, now: number): string {
   const parts = row.type === "link"
     ? [t("devices.access.notUsed"), codeUntil(row.expiresAt)]
     : [t(KIND[row.kind]), row.pairedAgainAt ? t("devices.access.pairedAgain", { when: lastSeen(row.pairedAgainAt, now) }) : t("devices.access.lastUsed", { when: lastSeen(row.lastUsed, now) })];
-  if (row.homeNetwork) parts.push(t("devices.share.kind.lan"));
   if (row.chatOnly) parts.push(t("remote.serverPairing.scope.client"));
   return parts.join(" · ");
 }

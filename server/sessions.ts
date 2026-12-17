@@ -98,8 +98,6 @@ const sessionSchema = z.object({
   /** Chosen at pairing from platform, user agent, or label heuristics — not from an arbitrary display name alone. Display
    * only (the device list's icon and group): a kind this version doesn't know reads as none, so the file still loads. */
   deviceKind: z.enum(["phone", "laptop", "desktop"]).optional().catch(undefined),
-  /** Opened with a link made for this home network address: while any such session lives, this computer answers there. */
-  homeAddress: z.string().max(64).optional().catch(undefined),
   /** Who the link that opened it was made for when sharing this computer: the person's own computer or browser, or
    * someone else. Security: a `guest` session never holds admin, and while one lives this server is no single-owner
    * home (own-home.ts `guests`). */
@@ -132,7 +130,6 @@ export interface PublicSession {
   /** Who this device belongs to, when the server can tell and it is not just the device's own label. */
   person?: string;
   deviceKind?: SessionDeviceKind;
-  reach?: ShareReach;
   audience?: ShareAudience;
   pairedAgainAt?: number;
   /** The copy of MausBot it belongs to: its own sign-in names its installation; a listing shows only an opaque key that
@@ -140,8 +137,6 @@ export interface PublicSession {
   installation?: string;
 }
 
-/** Made for the home network: the listener stays open on its address while the link or its device lives. */
-export type ShareReach = "lan";
 export type ShareAudience = "own" | "guest";
 
 export interface PairingCode {
@@ -161,8 +156,6 @@ export interface PairingCode {
   memberCheckedAt?: number;
   /** The session it opens is an access token that lasts exactly this long. */
   tokenTtlMs?: number;
-  /** The home network address the link names, which this computer answers on while the link or its device lives. */
-  homeAddress?: string;
   audience?: ShareAudience;
   /** Only an exchange that presents this installation redeems it; any other is a wrong code. */
   installation?: string;
@@ -180,7 +173,6 @@ export interface PublicPairing {
   scopes: Scope[];
   createdAt: number;
   expiresAt: number;
-  reach?: ShareReach;
   audience?: ShareAudience;
 }
 
@@ -251,7 +243,6 @@ function publicSession(record: SessionRecord, personName?: (record: SessionRecor
   if (record.teamRole) view.teamRole = record.teamRole;
   if (record.token) view.token = true;
   if (record.deviceKind) view.deviceKind = record.deviceKind;
-  if (record.homeAddress) view.reach = "lan";
   if (record.audience) view.audience = record.audience;
   if (record.pairedAgainAt) view.pairedAgainAt = record.pairedAgainAt;
   if (record.installation) view.installation = listed ? installationGroup(record.installation, record.email) : record.installation;
@@ -432,7 +423,7 @@ export class SessionRegistry {
     }
   }
 
-  openPairing(input: { scopes?: Scope[]; label?: string; ttlMs?: number; tokenTtlMs?: number; browser?: boolean; owner?: string; member?: TeamMember; memberCheckedAt?: number; homeAddress?: string; audience?: ShareAudience; installation?: string; renewal?: true; account?: { email: string; userId?: string }; challenge?: string; restore?: true } = {}): { id: string; code: string; credential: string; expiresAt: number } {
+  openPairing(input: { scopes?: Scope[]; label?: string; ttlMs?: number; tokenTtlMs?: number; browser?: boolean; owner?: string; member?: TeamMember; memberCheckedAt?: number; audience?: ShareAudience; installation?: string; renewal?: true; account?: { email: string; userId?: string }; challenge?: string; restore?: true } = {}): { id: string; code: string; credential: string; expiresAt: number } {
     this.prune();
     const now = this.now();
     this.copyRemoved(input.installation, input.member?.email ?? input.account?.email, input.restore === true && input.renewal !== true);
@@ -451,7 +442,7 @@ export class SessionRegistry {
       ...(input.browser ? { browser: true as const, ...(input.owner ? { owner: input.owner } : {}) } : {}),
       ...(input.member ? { member: input.member, ...(input.memberCheckedAt !== undefined ? { memberCheckedAt: input.memberCheckedAt } : {}) } : {}),
       ...(input.tokenTtlMs !== undefined && !input.browser && !input.member ? { tokenTtlMs: input.tokenTtlMs } : {}),
-      ...(input.homeAddress ? { homeAddress: input.homeAddress } : {}), ...(input.audience ? { audience: input.audience } : {}),
+      ...(input.audience ? { audience: input.audience } : {}),
       ...(isInstallation(input.installation) && !input.browser ? { installation: input.installation, ...(input.renewal ? { renewal: true as const } : {}) } : {}),
       ...(input.challenge && PKCE.test(input.challenge) && !input.browser ? { challenge: input.challenge } : {}),
       ...(input.account?.email && !input.browser && !input.member ? { account: { email: input.account.email, ...(input.account.userId ? { userId: input.account.userId } : {}) } } : {}),
@@ -463,7 +454,7 @@ export class SessionRegistry {
   openPairings(): PublicPairing[] {
     this.prune();
     return this.pairings.map((p) => ({ id: p.id, label: p.label, scopes: [...p.scopes], createdAt: p.createdAt, expiresAt: p.expiresAt,
-      ...(p.homeAddress ? { reach: "lan" as const } : {}), ...(p.audience ? { audience: p.audience } : {}) }));
+      ...(p.audience ? { audience: p.audience } : {}) }));
   }
 
   /** Someone else signs in here: a session that can still sign in was opened with a link made for someone else. */
@@ -479,12 +470,6 @@ export class SessionRegistry {
     const other = (one: { scopes: Scope[]; audience?: ShareAudience }, member: boolean) =>
       one.audience === "guest" || (!member && !one.scopes.includes("admin") && one.audience !== "own");
     return this.sessions.some((session) => other(session, session.teamRole !== undefined)) || this.pairings.some((pairing) => other(pairing, pairing.member !== undefined));
-  }
-
-  /** The home network addresses an open link or a session that can still sign in was made for. */
-  homeAddresses(): string[] {
-    this.prune();
-    return [...new Set([...this.pairings, ...this.sessions].flatMap((one) => (one.homeAddress ? [one.homeAddress] : [])))];
   }
 
   /** `previous` was the same device's session (it sent that session's cookie while pairing again): it ends, and
@@ -635,7 +620,7 @@ export class SessionRegistry {
       ...(pairing.browser ? { cookieOnly: true as const, ...(pairing.owner ? { owner: pairing.owner } : {}) } : {}),
       ...(pairing.member ? { email: pairing.member.email, teamRole: pairing.member.role, membershipAuthority: "team" as const } : {}),
       ...(pairing.member && pairing.memberCheckedAt !== undefined ? { memberCheckedAt: pairing.memberCheckedAt } : {}),
-      ...(pairing.homeAddress ? { homeAddress: pairing.homeAddress } : {}), ...(pairing.audience ? { audience: pairing.audience } : {}),
+      ...(pairing.audience ? { audience: pairing.audience } : {}),
       ...(installation ? { installation } : {}),
       ...(pairing.account ? { email: pairing.account.email, ...(pairing.account.userId ? { userId: pairing.account.userId } : {}) } : {}),
     };

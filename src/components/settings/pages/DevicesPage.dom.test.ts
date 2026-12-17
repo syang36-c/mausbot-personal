@@ -1570,7 +1570,7 @@ describe("sharing this computer", () => {
     if (path === "/api/auth/session") return Response.json(session);
     if (path === "/api/auth/sessions") return Response.json({ sessions, current: null });
     if (path === "/api/auth/pairing") return Response.json({ pairings: links });
-    if (path === "/api/share/addresses") return Response.json({ port: 8799, addresses, lanAllowed: true, lanOn: false, lanError: null });
+    if (path === "/api/share/addresses") return Response.json({ port: 8799, addresses });
     if (path === "/api/share/link") {
       const { address } = JSON.parse(String(init?.body)) as { address: string };
       return Response.json({ id: "share-1", code: "7KQ2-M9XD-H4TP", expiresAt: NOW + 600_000, link: `${address}/pair#code=7KQ2-M9XD-H4TP` });
@@ -1582,7 +1582,7 @@ describe("sharing this computer", () => {
 
   it("makes one link for the best address, shows when it ends, and keeps it listed after going back", async () => {
     const seen: Array<{ method: string; path: string; body: string }> = [];
-    shareFetch([{ kind: "tailnet", origin: "http://ada.tail1.ts.net:8799", open: true }, { kind: "lan", origin: "http://192.168.1.23:8799", open: false }], seen);
+    shareFetch([{ kind: "tailnet", origin: "http://ada.tail1.ts.net:8799" }, { kind: "https", origin: "https://maus.example.com" }], seen);
     await render({ here: true });
     await openThisComputer();
     expect($("[data-settings-block=access] [data-access-empty]")).not.toBeNull();
@@ -1607,7 +1607,7 @@ describe("sharing this computer", () => {
 
   it("changing who connects cancels the link made for the other", async () => {
     const seen: Array<{ method: string; path: string; body: string }> = [];
-    shareFetch([{ kind: "lan", origin: "http://192.168.1.23:8799", open: false }], seen);
+    shareFetch([{ kind: "https", origin: "https://maus.example.com" }], seen);
     await render({ here: true });
     await openThisComputer();
     await click("[data-share-open]");
@@ -1619,7 +1619,7 @@ describe("sharing this computer", () => {
 
   it("a link for someone else asks only for chat and approvals, says so, and offers no fuller access even in Advanced", async () => {
     const seen: Array<{ method: string; path: string; body: string }> = [];
-    shareFetch([{ kind: "lan", origin: "http://192.168.1.23:8799", open: false }], seen);
+    shareFetch([{ kind: "https", origin: "https://maus.example.com" }], seen);
     await render({ here: true, advanced: true });
     await openThisComputer();
     await click("[data-share-open]");
@@ -1634,20 +1634,19 @@ describe("sharing this computer", () => {
 
   it("changes the address in Simple only when asked, and offers a typed address and access in Advanced", async () => {
     const seen: Array<{ method: string; path: string; body: string }> = [];
-    shareFetch([{ kind: "lan", origin: "http://192.168.1.23:8799", open: false }], seen);
+    shareFetch([{ kind: "tailnet", origin: "http://ada.tail1.ts.net:8799" }, { kind: "https", origin: "https://maus.example.com" }], seen);
     await render({ here: true });
     await openThisComputer();
     await click("[data-share-open]");
-    expect($("[data-share-lan-note]"), "the home network opens only while it is shared, and the page says so").not.toBeNull();
     expect($("[data-share-option]")).toBeNull();
     await click("[data-share-change]");
-    expect([...document.querySelectorAll("[data-share-option]")].map((one) => one.getAttribute("data-share-option"))).toEqual(["lan"]);
+    expect([...document.querySelectorAll("[data-share-option]")].map((one) => one.getAttribute("data-share-option"))).toEqual(["tailnet", "https"]);
     act(() => root.unmount());
     root = createRoot(host);
     await render({ here: true, advanced: true });
     await openThisComputer();
     await click("[data-share-open]");
-    expect([...document.querySelectorAll("[data-share-option]")].map((one) => one.getAttribute("data-share-option"))).toEqual(["lan", "custom"]);
+    expect([...document.querySelectorAll("[data-share-option]")].map((one) => one.getAttribute("data-share-option"))).toEqual(["tailnet", "https", "custom"]);
     expect($("[data-share-scope]")).not.toBeNull();
     expect($("[data-share-port]")?.textContent).toBe("Port 8799");
   });
@@ -1662,7 +1661,7 @@ describe("sharing this computer", () => {
       const path = new URL(String(input), "http://127.0.0.1").pathname;
       seen.push({ method: init?.method ?? "GET", path, body: String(init?.body ?? "") });
       if (path === "/api/auth/session") return Response.json(session);
-      if (path === "/api/share/addresses") return Response.json({ port: 8799, lanAllowed: true, lanOn: false, lanError: null, addresses: shared ? [{ kind: "tailnet", origin: "http://ada.tail1.ts.net:8799", open: true }] : [] });
+      if (path === "/api/share/addresses") return Response.json({ port: 8799, addresses: shared ? [{ kind: "tailnet", origin: "http://ada.tail1.ts.net:8799" }] : [] });
       if (path === "/api/share/link") return Response.json({ id: "share-1", code: "7KQ2-M9XD-H4TP", expiresAt: NOW + 600_000, link: "http://ada.tail1.ts.net:8799/pair#code=7KQ2-M9XD-H4TP" });
       if (path === "/api/config") return Response.json({ membership: { authority: "local", pairingCodes: true } });
       return Response.json({ sessions: [], current: null, pairings: [], rows: [], phones: [] });

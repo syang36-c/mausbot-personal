@@ -11,40 +11,40 @@ const NOW = 1_700_000_000_000;
 const MIN = 60_000;
 
 const listed = (over: Partial<ShareAddresses> = {}): ShareAddresses => ({
-  port: 8799, lanAllowed: true, lanOn: false, lanError: null,
+  port: 8799,
   addresses: [
-    { kind: "lan", origin: "http://192.168.1.23:8799", open: false },
-    { kind: "tailnet", origin: "http://ada-macbook.tail4c2e.ts.net:8799", open: true },
+    { kind: "https", origin: "https://maus.example.com" },
+    { kind: "tailnet", origin: "http://ada-macbook.tail4c2e.ts.net:8799" },
   ],
   ...over,
 });
 
 describe("the address picker", () => {
-  it("puts the private network first, then the home network", () => {
+  it("uses only Tailscale and configured HTTPS for computer sharing", () => {
     const options = shareOptions(listed(), null);
-    expect(options.map((option) => [option.kind, option.host])).toEqual([["tailnet", "ada-macbook.tail4c2e.ts.net:8799"], ["lan", "192.168.1.23:8799"]]);
+    expect(options.map((option) => [option.kind, option.host])).toEqual([["tailnet", "ada-macbook.tail4c2e.ts.net:8799"], ["https", "maus.example.com"]]);
     expect(new Set(options.map(optionKey)).size).toBe(2);
   });
 
   it("offers the private network when Tailscale is ready but other computers aren't let in yet, to turn that on", () => {
-    const options = shareOptions(listed({ addresses: [{ kind: "lan", origin: "http://192.168.1.23:8799", open: false }] }), { state: "ready", name: "ada-macbook.tail4c2e.ts.net", shared: false });
+    const options = shareOptions(listed({ addresses: [] }), { state: "ready", name: "ada-macbook.tail4c2e.ts.net", shared: false });
     expect(options[0]).toEqual({ kind: "tailnet", origin: null, host: "ada-macbook.tail4c2e.ts.net", turnOn: true });
   });
 
-  it("leaves the home network out where this computer may not open itself there, and has nothing when nothing works", () => {
-    expect(shareOptions(listed({ lanAllowed: false }), null).map((option) => option.kind)).toEqual(["tailnet"]);
+  it("offers HTTPS alone or no address when Tailscale is unavailable", () => {
+    expect(shareOptions(listed({ addresses: [{ kind: "https", origin: "https://maus.example.com" }] }), null)[0].kind).toBe("https");
     expect(shareOptions(listed({ addresses: [] }), { state: "unknown", name: null, shared: false })).toEqual([]);
     expect(shareOptions(null, null)).toEqual([]);
   });
 
   it("takes a typed address another device could open, and says why it can't take the rest", () => {
     expect(customOrigin("maus.example.com")).toBe("https://maus.example.com");
-    expect(customOrigin("192.168.1.20:9000")).toBe("http://192.168.1.20:9000");
-    expect(customOrigin("http://studio.local:8799/")).toBe("http://studio.local:8799");
+    expect(customOrigin("192.168.1.20:9000")).toBe("https://192.168.1.20:9000");
+    expect(customOrigin("http://studio.local:8799/")).toBeNull();
     expect(customOrigin("https://maus.example.com/pair")).toBeNull();
     expect(customProblem("127.0.0.1:8799")).toBe("loopback");
     expect(customProblem("http://localhost")).toBe("loopback");
-    expect(customProblem("http://maus.example.com")).toBe("public-http");
+    expect(customProblem("http://maus.example.com")).toBe("invalid");
     expect(customProblem("not an address")).toBe("invalid");
     expect(customProblem("")).toBeNull();
   });
@@ -55,16 +55,16 @@ const link = (over: Partial<AccessPairing> & Pick<AccessPairing, "id">): AccessP
 
 describe("who can use this computer", () => {
   it("lists a link until it is used, then the device it paired, never the device asking, a phone or a script", () => {
-    const open = accessRows([], [link({ id: "p1", reach: "lan" })], null, NOW);
-    expect(open).toEqual([{ type: "link", id: "p1", kind: "own", expiresAt: NOW + 10 * MIN, chatOnly: false, homeNetwork: true }]);
+    const open = accessRows([], [link({ id: "p1" })], null, NOW);
+    expect(open).toEqual([{ type: "link", id: "p1", kind: "own", expiresAt: NOW + 10 * MIN, chatOnly: false }]);
     const used = accessRows([
-      session({ id: "mac", audience: "own", reach: "lan" }),
+      session({ id: "mac", audience: "own" }),
       session({ id: "me" }),
       session({ id: "phone", label: "Ada’s iPhone", deviceKind: "phone" }),
       session({ id: "script", token: true }),
     ], [], "me", NOW);
     expect(used.map((row) => row.id)).toEqual(["mac"]);
-    expect(used[0]).toMatchObject({ type: "session", kind: "own", homeNetwork: true });
+    expect(used[0]).toMatchObject({ type: "session", kind: "own" });
   });
 
   it("drops a link once it expires, and names one made for chat only", () => {
