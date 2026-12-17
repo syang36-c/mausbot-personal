@@ -383,7 +383,7 @@ export async function readDirectHostFileContent(
     const { bytesRead } = await fh.read(buf, 0, toRead, 0);
     const slice = buf.subarray(0, bytesRead);
     const truncated = info.size > meta.maxBytes || bytesRead < info.size;
-    const doc = fileText(slice.subarray(0, meta.maxBytes));
+    const doc = fileText(slice.subarray(0, meta.maxBytes), truncated);
     const binary = doc.text.slice(0, 8192).includes("\0");
     return {
       path: meta.path,

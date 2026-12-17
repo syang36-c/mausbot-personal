@@ -45,6 +45,13 @@ describe("writeDirectHostFileContent", () => {
     }
   });
 
+  it("previews a long UTF-8 Chinese file cut inside a character as UTF-8", async () => {
+    const path = join(dir, "long-cn.txt");
+    writeFileSync(path, "中文中文");
+    const doc = await readDirectHostFileContent(path, { path, absolutePath: path, relativePath: path, maxBytes: 10 });
+    expect(doc).toMatchObject({ content: "中文中", truncated: true });
+  });
+
   it("previews malformed text without allowing a lossy save", async () => {
     const path = join(dir, "bad.txt");
     writeFileSync(path, Buffer.from([0xff]));
