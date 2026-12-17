@@ -10,7 +10,7 @@ export function PhoneSetupSignInRoutes({ c }: { c: PhoneSetupController }) {
       </div>
       <button
         disabled={c.busy || c.accountBusy}
-        onClick={c.useLocal}
+        onClick={c.cancel}
         className="flex items-center justify-center gap-2 rounded-lg border border-hairline/50 py-2.5 text-[13px] text-ink hover:bg-control disabled:opacity-40"
       >
         <Wifi size={15} /> {t("phone.signIn.wifiInstead")}

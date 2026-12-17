@@ -42,6 +42,7 @@ const controller = (over: Partial<PhoneSetupController>): PhoneSetupController =
   setCode: noop,
   changeEmail: noop,
   start: noop,
+  signIn: noop,
   useLocal: noop,
   useTailscale: noop,
   refreshTailscale: noop,
