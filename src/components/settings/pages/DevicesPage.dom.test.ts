@@ -16,6 +16,8 @@ import { setDevicesSignal, useDevicesSignal } from "../devices-signal";
 import { DevicesPage, nextNetworkStep, tailscaleDownload } from "./DevicesPage";
 import { overrideDeviceMap, SHOW_DEVICE_MAP } from "../../devices/DeviceMap";
 
+vi.mock("qrcode.react", () => ({ QRCodeSVG: ({ value }: { value: string }) => createElement("svg", { "data-qr-value": value }) }));
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const NOW = Date.now();
 const off = { on: false, since: null };
@@ -143,6 +145,17 @@ const BOTS = [{ id: "b1", name: "Scout", color: "green" }, { id: "b2", name: "Wr
 const gpu = { configured: true, sshAlias: "", servers: [{ name: "GPU box", sshAlias: "gpu" }] };
 const settle = async () => { for (let i = 0; i < 12; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
 const $ = <T extends Element = HTMLElement>(selector: string) => document.body.querySelector<T & HTMLElement>(selector);
+const phoneQr = () => new URL($("[data-pair-qr] svg")!.getAttribute("data-qr-value")!);
+function enablePhoneCode() {
+  bridge.pairing.mockImplementation(async (open: boolean) => {
+    companion = { ...companion, pairing: open ? { code: "482913", token: `omb_pair_${"a".repeat(43)}`, expiresAt: NOW + 600_000 } : null };
+    return companion;
+  });
+  bridge.setRoute.mockImplementation(async (route: string, on: boolean) => {
+    companion = { ...companion, routes: { ...companion.routes!, [route]: on ? { on: true, since: NOW } : off } };
+    return companion;
+  });
+}
 const click = async (selector: string) => { await act(async () => $(selector)!.click()); await settle(); };
 const openThisComputer = () => click("[data-devices-tab=this-computer]");
 const openDevicesTab = () => click("[data-devices-tab=devices]");
@@ -1466,13 +1479,19 @@ describe("Add a phone's ways in", () => {
   });
 
   it("asks to turn Wi-Fi on when only Anywhere is on, never going to a code it can't make", async () => {
-    companion = { ...companion, routes: { wifi: off, relay: { on: true, since: NOW }, tailscale: off, https: off } };
+    const descriptor = { v: 1 as const, k: "k".repeat(87), h: "h".repeat(22), r: ["relay1.openmausbot.com"] };
+    companion = { ...companion, lan: "192.168.1.5", hosts: ["192.168.1.5"], e2e: { enabled: true, relay: "connected", node: "relay1", descriptor },
+      routes: { wifi: off, relay: { on: true, since: NOW }, tailscale: off, https: off } };
+    enablePhoneCode();
     await render();
     await click("[data-add-group=phones]");
     expect($("[data-pair-turn-on]")).not.toBeNull();
+    expect($<HTMLInputElement>("[data-route-card=relay] input")).toMatchObject({ checked: true, disabled: true });
+    expect($("[data-route-card=relay]")?.textContent).toContain("On");
     expect(bridge.pairing).not.toHaveBeenCalled();
     await click("[data-pair-turn-on]");
     expect(bridge.setRoute.mock.calls).toEqual([["wifi", true]]);
+    expect(JSON.parse(Buffer.from(phoneQr().searchParams.get("e2e")!, "base64url").toString())).toEqual(descriptor);
   });
 
   it("with no relay to offer, the one step is to turn on Wi-Fi and show the code, nothing to untick", async () => {
@@ -1487,14 +1506,7 @@ describe("Add a phone's ways in", () => {
 
   it("says to install the app before the code starts its clock, and the code only to scan it in the app", async () => {
     companion = { ...companion, lan: "192.168.1.5", hosts: ["192.168.1.5"], routes: { wifi: off, relay: off, tailscale: off, https: off } };
-    bridge.pairing.mockImplementation(async (open: boolean) => {
-      companion = { ...companion, pairing: open ? { code: "482913", token: `omb_pair_${"a".repeat(43)}`, expiresAt: NOW + 600_000 } : null };
-      return companion;
-    });
-    bridge.setRoute.mockImplementation(async (route: string, on: boolean) => {
-      companion = { ...companion, routes: { ...companion.routes!, [route]: on ? { on: true, since: NOW } : off } };
-      return companion;
-    });
+    enablePhoneCode();
     await render();
     await click("[data-add-group=phones]");
     expect($("[data-add-card]")?.textContent).toContain("Install MausBot on your phone from the App Store or Google Play, then pair it here.");
