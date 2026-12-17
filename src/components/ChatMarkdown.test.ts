@@ -872,7 +872,7 @@ describe("ChatMarkdown attachments", () => {
       const html = renderToStaticMarkup(createElement(ChatMarkdown, {
         text: "See https://github.com/a/app/pull/7 and [report.zip](/work/report.zip).",
         message,
-        delivered: { "report.zip": "/store/delivered-report.zip" },
+        delivered: { "/work/report.zip": "/store/delivered-report.zip" },
       }));
       expect(html).toContain('data-github-ref="pull"');
       expect(html).toContain("<span>#7</span>");
@@ -936,7 +936,7 @@ describe("ChatMarkdown attachments", () => {
   it("names a delivered copy by its literal file name, without decoding it", () => {
     const html = renderToStaticMarkup(createElement(ChatMarkdown, {
       text: "[Report](/old/100%41.html)", message: { threadId: "thread-1", messageId: "message-1" },
-      delivered: { "100%41.html": "/store/delivered-100.html" },
+      delivered: { "/old/100A.html": "/store/delivered-100.html" },
     }));
     expect(html).toContain('title="Preview page: 100%41.html"');
     expect(html).not.toContain("100A.html");
