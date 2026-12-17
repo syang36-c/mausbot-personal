@@ -1,7 +1,4 @@
 // @vitest-environment happy-dom
-// The Automations page's missed-runs line, drawn for real: who sees it (someone with no Cloud plan, on this computer's own
-// page, where the Cloud popup's gates allow an offer), its exact words, Add a Cloud, Not now for good, and the Promotional
-// messages switch.
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,7 +23,7 @@ vi.mock("@/state/store", async (original) => ({
 
 const { track } = await import("@/lib/analytics");
 const { BotEditorStore, initialState } = await import("@/state/store");
-const { MissedRunsLine, resetMissedRunsLineForTest } = await import("./MissedRunsLine");
+const { MissedRunsLine } = await import("./MissedRunsLine");
 
 const HOUR = 3_600_000;
 const missed = (count: number, extra: Partial<RoutineRun> = {}): RoutineRun => {
@@ -60,27 +57,23 @@ beforeEach(() => {
   dispatch = vi.fn();
   facts.account = { status: "signed-out" }; facts.local = true; facts.branded = false;
   saved.bodies = [];
-  resetMissedRunsLineForTest();
   localStorage.clear();
   vi.mocked(track).mockClear();
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); delete (window as unknown as { ogb?: unknown }).ogb; });
 
 describe("the missed-runs line", () => {
-  it("someone with no Cloud: the count, why, what a Cloud does, Add a Cloud and Not now", async () => {
+  it("shows missed runs without pitching a Cloud", async () => {
     await render();
-    expect(line()!.textContent).toBe("3 scheduled runs were missed in the last 7 days because this computer was asleep or MausBot was not running. "
-      + "A Cloud runs your automations while this computer is off. Add a Cloud Not now");
-    expect(vi.mocked(track).mock.calls).toEqual([["missed_runs_line", { action: "shown" }]]);
-    await act(async () => line()!.querySelector<HTMLElement>("[data-missed-runs-add]")!.click());
-    expect(dispatch).toHaveBeenCalledWith({ type: "openCloudAdd", source: "app_missed_runs" });
-    expect(vi.mocked(track)).toHaveBeenLastCalledWith("missed_runs_line", { action: "clicked" });
+    expect(line()!.textContent).toContain("3 scheduled runs were missed");
+    expect(line()!.textContent).not.toContain("Cloud");
+    expect(line()!.querySelector("[data-missed-runs-add]")).toBeNull();
   });
 
   it("one run in the singular; signed in with no plan sees it too", async () => {
     facts.account = { status: "connected", account: { id: "a", email: "person@example.test" }, entitlement: { plan: "free", status: "inactive", expiresAt: null, version: 1 } };
     await render({ runs: [missed(1, { skipped: undefined, scheduledFor: Date.now() - 3 * HOUR })] });
-    expect(line()!.textContent).toMatch(/^1 scheduled run was missed in the last 7 days because this computer was asleep or MausBot was not running\. A Cloud runs/);
+    expect(line()!.textContent).toMatch(/^1 scheduled run was missed in the last 7 days because this computer was asleep or MausBot was not running\. Not now$/);
   });
 
   it("Not now hides it for good: saved in the workspace record, and not shown again once that record says so", async () => {
@@ -89,7 +82,6 @@ describe("the missed-runs line", () => {
     await flush();
     expect(line()).toBeNull();
     expect(saved.bodies).toEqual([{ onboarding: { hintsSeen: ["missed-runs-cloud"] } }]);
-    expect(vi.mocked(track)).toHaveBeenLastCalledWith("missed_runs_line", { action: "dismissed" });
     expect(dispatch).toHaveBeenCalledWith({ type: "configStatus", config: { features: {}, onboarding: { hintsSeen: ["missed-runs-cloud"] } } });
     // A later visit: a fresh page that reads only the record.
     localStorage.clear();
@@ -99,37 +91,8 @@ describe("the missed-runs line", () => {
     expect(line()).toBeNull();
   });
 
-  it("Promotional messages off: nothing", async () => {
-    await render({ config: { features: { promotions: false } } });
-    expect(line()).toBeNull();
-    expect(track).not.toHaveBeenCalled();
-  });
-
-  it("nothing for someone who already has a Cloud plan, a checkout open, or a team", async () => {
-    facts.account = { status: "connected", account: { id: "a", email: "person@example.test" }, entitlement: { plan: "pro", tier: "pro", status: "active", expiresAt: Date.now() + 30 * 24 * HOUR, version: 2 } };
-    await render();
-    expect(line()).toBeNull();
-    facts.account = { status: "connected", account: { id: "a", email: "person@example.test" }, entitlement: { plan: "free", status: "inactive", expiresAt: null, version: 1 }, checkout: { plan: "pro", startedAt: Date.now() } };
-    await render();
-    expect(line()).toBeNull();
-    facts.account = { status: "signed-out" };
-    await render({ config: { team: { id: "t" } } });
-    expect(line()).toBeNull();
-  });
-
-  it("nothing where Cloud offers are not allowed: not this computer's page, a Cloud's page, a branded or unpackaged app, an unknown sign-in", async () => {
+  it("does not blame this computer for runs on a server", async () => {
     facts.local = false;
-    await render();
-    expect(line()).toBeNull();
-    facts.local = true;
-    await render({ config: { cloudHome: true } });
-    expect(line()).toBeNull();
-    await render({ sold: false });
-    expect(line()).toBeNull();
-    facts.branded = true;
-    await render();
-    expect(line()).toBeNull();
-    facts.branded = false; facts.account = null;
     await render();
     expect(line()).toBeNull();
   });

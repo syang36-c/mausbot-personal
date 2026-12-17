@@ -63,7 +63,6 @@ import type { CloudPlanSnapshot } from "../../electron/cloud-account.mjs";
 import { activeLocale, t } from "@/lib/i18n";
 import { profileInitials, profileLabel } from "@/lib/profile-name";
 import { useCloudPhoneDestination } from "./devices/cloud-phone-destination";
-import { createTeamAction } from "@/lib/teams-whats-new";
 import type { LocaleKey } from "@/locales";
 import { useTeamPeople } from "@/state/team-people";
 import { useTeamInviteLink } from "./InvitePeople";
@@ -303,7 +302,7 @@ export function connectPhoneItem(state: PhonePlaceState, onSelect: () => void): 
   return { key: "connect-phone", label: t("sidebar.menu.connectPhone"), icon: <QrCode size={16} />, onSelect };
 }
 
-export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, atelier, onTeamMap, onCreateTeam, onFiles, onKb, onPublishedApps, onSkillBurgers, onTeamFiles, archived }: {
+export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, atelier, onTeamMap, onFiles, onKb, onPublishedApps, onSkillBurgers, onTeamFiles, archived }: {
   activeView: string;
   automationsNeedYou: boolean;
   onAutomations: () => void;
@@ -312,7 +311,6 @@ export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, a
   /** set only on a team */
   onTeamMap?: () => void;
   /** set only where someone with no team may start one */
-  onCreateTeam?: () => void;
   /** set once My Cloud's files are ready to open */
   onFiles?: () => void;
   /** set for a desktop owner or admin: the knowledge base page */
@@ -327,7 +325,6 @@ export function toolMenuItems({ activeView, automationsNeedYou, onAutomations, a
     { key: "automations", label: t("sidebar.nav.automations"), icon: <Zap size={16} />, active: activeView === "routines", attention: automationsNeedYou, onSelect: onAutomations },
     ...(atelier ? [{ key: "agent-atelier", label: t("sidebar.nav.agentAtelier"), icon: <Building2 size={16} />, active: activeView === "chat" && atelier.open, onSelect: atelier.onSelect }] : []),
     ...(onTeamMap ? [{ key: "team-map", label: t("sidebar.nav.teamMap"), icon: <UsersRound size={16} />, active: activeView === "team-map", onSelect: onTeamMap }] : []),
-    ...(onCreateTeam ? [{ key: "create-team", label: t("sidebar.menu.createTeam"), icon: <UserPlus size={16} />, onSelect: onCreateTeam }] : []),
     ...(onFiles ? [{ key: "files", label: t("sidebar.nav.files"), icon: <FolderOpen size={16} />, active: activeView === "files", onSelect: onFiles }] : []),
     ...(onKb ? [{ key: "kb", label: t("sidebar.nav.kb"), icon: <BookOpen size={16} />, active: activeView === "kb", onSelect: onKb }] : []),
     ...(onPublishedApps ? [{ key: "published-apps", label: t("sidebar.nav.publishedApps"), icon: <Rocket size={16} />, active: activeView === "published-apps", onSelect: onPublishedApps }] : []),
@@ -654,7 +651,7 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
   const dispatch = useStoreDispatch();
   const simple = account !== undefined;
   const [menuOpen, setMenuOpen] = useState(false);
-  const advancedMode = useAdvancedMode(), skillBurger = useFeature("skillBurger"), promotions = useFeature("promotions"), atelierOpen = useAgentAtelierOpen();
+  const advancedMode = useAdvancedMode(), skillBurger = useFeature("skillBurger"), atelierOpen = useAgentAtelierOpen();
   const teamRole = useTeamPeople()?.me?.role, invite = useTeamInviteLink();
   const automationsNeedYou = useAutomationsNeedYou();
   const phoneState = usePhonePlaceState(menuOpen);
@@ -681,7 +678,6 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
   const accounts = useAccounts();
   const news = useAnnouncements();
   const openSource = desktop && !window.ogb?.cloudAccount && !window.ogb?.cloudPlan;
-  const createTeam = createTeamAction({ team: hasTeam, account: news.account, canAddCloud: news.cloudBridge, branded: news.branded, organization: news.organization, promotions, remote });
 
   const items = profileMenuItems({
     phone: remote ? null : phoneDevicesItem(phoneState, place.name, () => openSettings("phone")),
@@ -717,7 +713,6 @@ export function SidebarProfileMenu({ iconOnly = false, rail = false, circle = fa
         onKb: desktop && isOwnerOrAdmin(session) ? () => dispatch({ type: "showKb" }) : undefined,
         // Every place has its bots and departments to see on the map, with or without a team.
         onTeamMap: () => dispatch({ type: "showTeamMap" }),
-        onCreateTeam: createTeam ? () => createTeam.inApp ? dispatch({ type: "openCloudAdd", source: createTeam.source }) : void openExternalLink(createTeam.url) : undefined,
         onFiles: filesReady ? () => dispatch({ type: "showFiles" }) : undefined,
         onPublishedApps: () => dispatch({ type: "showPublishedApps" }),
         onSkillBurgers: skillBurger ? () => dispatch({ type: "showSkillBurgers" }) : undefined,

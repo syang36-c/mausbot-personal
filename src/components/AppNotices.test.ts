@@ -39,14 +39,12 @@ vi.mock("@/components/EngineLibrary", () => ({ engineReady: (instance: { snapsho
 import { AppNotices } from "./AppNotices";
 import { Select } from "./Select";
 import { TwoPlacesCard } from "./TwoPlacesCard";
-import { ADPLUG_CARD_NOTICE, CLOUD_INTRO, CLOUD_OFFER_NOTICE, EARLIER_WHATS_NEW_NOTICE, GROK_MOVE_NOTICE, launchNotice, localDay, MODELGO_CARD_NOTICE, MODELGO_OFFER_NOTICE, OLDER_WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE, PRODUCT_HUNT_NOTICE, PRODUCT_HUNT_UNTIL, PRODUCT_HUNT_URL, STAR_NOTICE, TEAMS_NOTICE, WHATS_NEW_NOTICE, TEAM_NEWS_NOTICE } from "@/lib/notices";
+import { ADPLUG_CARD_NOTICE, CLOUD_INTRO, CLOUD_OFFER_NOTICE, EARLIER_WHATS_NEW_NOTICE, GROK_MOVE_NOTICE, launchNotice, MODELGO_CARD_NOTICE, MODELGO_OFFER_NOTICE, OLDER_WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE, PRODUCT_HUNT_NOTICE, STAR_NOTICE, TEAMS_NOTICE, WHATS_NEW_NOTICE } from "@/lib/notices";
 import { track } from "@/lib/analytics";
-import { takeServerSetup } from "@/lib/server-setup-request";
 import { ADVANCED_MODE_KEY, setAdvancedMode } from "@/lib/interface-mode";
 import { SIMPLE_MODE_PROMPT_KEY } from "@/lib/simple-mode-prompt";
 import { ADVANCED_BACK_KEY } from "@/lib/new-look";
 import { api } from "@/state/store";
-import { openKeySettings } from "./keys/key-focus";
 import { forgetAnnouncementCards, seenKey } from "@/lib/announcements";
 import { CLOUD_WELCOME_DONE } from "../../shared/cloud-hints";
 import { createPlacesTogether, installPlacesTogether } from "../../electron/places-together.mjs";
@@ -60,12 +58,10 @@ const plans = [
 ];
 const TRIAL_OFFER: CloudOffer = { plans, recommended: "pro", creditUsd: 5, refundDays: 14 };
 const PLAIN_OFFER: CloudOffer = { plans: plans.map(({ trialDays: _days, ...plan }) => plan), recommended: "pro", refundDays: 14 };
-const INTRO = "Keep your bots working when this computer is off";
 const STAR = "Enjoying MausBot?";
 const signedOut: CloudAccountState = { status: "signed-out" };
 const free: CloudAccountState = { status: "connected", account: { id: "a", email: "person@example.test" }, entitlement: { plan: "free", status: "inactive", expiresAt: null, version: 1 } };
 const paid = (extra: Partial<CloudAccountState> = {}): CloudAccountState => ({ ...free, entitlement: { plan: "pro", tier: "pro", status: "active", expiresAt: NOW + 30 * DAY, version: 2 }, ...extra });
-const ready = { status: "ready" as const, origin: "https://omb-u-1.fly.dev" };
 const trial = (state: CloudTrial["state"], extra: Partial<CloudTrial> = {}): CloudTrial =>
   ({ state, tier: "pro", endsAt: NOW + DAY, amount: 4900, chargeAt: NOW + DAY, holdUntil: null, deleteAt: null, keep: "none", ...extra });
 
@@ -181,9 +177,8 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); setLocale("en"); });
 
 describe("promotional messages", () => {
-  it("skips the Cloud offer and shows a trial deadline when promotions are off", async () => {
+  it("skips the Cloud offer by default and shows a trial deadline", async () => {
     returning();
-    f.state.config.features = { promotions: false };
     storage.delete(PRODUCT_HUNT_NOTICE);
     expect(await launch()).toBe("");
     expect(bridges.cloud.offer).not.toHaveBeenCalled();
@@ -194,158 +189,12 @@ describe("promotional messages", () => {
 
   it("keeps the What's new slide about your own server, with no plan pitches and no sponsor", async () => {
     returning();
-    f.state.config.features = { promotions: false };
     storage.delete(WHATS_NEW_NOTICE);
     desk.saved = null;
     offer = { ...TRIAL_OFFER, plans: [...plans, { tier: "team", label: "Team", amount: 9900, trialDays: 7 }] };
     storage.delete(MODELGO_CARD_NOTICE);
     expect(slidesOf(await launch())).toEqual(["server"]);
     expect(bridges.cloud.offer).not.toHaveBeenCalled();
-  });
-});
-
-describe("the card after the update", () => {
-  it("offers the free trial to someone signed out who has used the app before, in the Admin's numbers, with Start free trial and Show me how", async () => {
-    returning();
-    const html = await launch();
-    const words = [INTRO, "Free for 7 days", "MausBot Cloud runs your bots for you in the cloud, always on.", "Routines run on time, day and night",
-      "Reach your bots from your phone, even with this computer off", "$5 of Claude credit to start", "Then from $15/month + tax. Cancel any time.",
-      "14-day money-back on every plan.", "Start free trial", "Show me how", "Sign in to your Cloud plan", "Not now"];
-    for (const text of words) expect(html).toContain(text);
-    for (let i = 1; i < words.length; i++) expect(html.indexOf(words[i - 1]!), words[i]).toBeLessThan(html.indexOf(words[i]!));
-    for (const gone of ["launch price", "first 100", "$89", "New features first", "Get Pro", STAR]) expect(html).not.toContain(gone);
-    expect(html).not.toContain('aria-modal="true"');
-    expect(bridges.cloud.offer).toHaveBeenCalled();
-    expect(track).toHaveBeenCalledWith("cloud_card_shown", { variant: "signed_out" });
-    expect(JSON.parse(storage.get(`${CLOUD_INTRO}:days`)!)).toEqual([localDay(NOW)]);
-    expect(hints()).toContain(`${CLOUD_INTRO}:day-1`);
-    expect(await settle()).toContain(INTRO);
-    expect(await launch()).toBe("");
-    now = NOW + 3 * 3600_000; expect(await launch()).toBe("");
-    now = NOW + DAY; account = free;
-    const again = await launch();
-    expect(again).toContain(INTRO); expect(again).not.toContain("Sign in to your Cloud plan");
-    expect(track).toHaveBeenCalledWith("cloud_card_shown", { variant: "free" });
-  });
-
-  it("needs a trial: without one it waits (the star may show), and without money-back from the Admin it says none", async () => {
-    returning(); offer = { ...PLAIN_OFFER };
-    let html = await launch();
-    expect(html).not.toContain(INTRO); expect(html).toContain(STAR);
-    expect(storage.get(`${CLOUD_INTRO}:days`)).toBeUndefined();
-    offer = null; expect(await relaunch()).not.toContain(INTRO);
-    offer = { ...TRIAL_OFFER, refundDays: undefined, creditUsd: undefined };
-    html = await relaunch();
-    expect(html).toContain(INTRO); expect(html).toContain("Voice and cloud desktops by Boat included");
-    expect(html).not.toContain("money-back"); expect(html).not.toContain("Claude credit");
-  });
-
-  it("a trial only Team has is not this card's: a free signed-in account sees no card and no Free for days until a plan of one's own has one", async () => {
-    returning(); account = free;
-    const team = { tier: "team", label: "Team", amount: 4000, trialDays: 3 };
-    offer = { ...PLAIN_OFFER, creditUsd: 5, plans: [...PLAIN_OFFER.plans, team] };
-    const html = await launch();
-    expect(html).not.toContain(INTRO); expect(html).not.toMatch(/Free for|Start free trial|\$40/);
-    expect(storage.get(`${CLOUD_INTRO}:days`)).toBeUndefined();
-    offer = { ...TRIAL_OFFER, plans: [...TRIAL_OFFER.plans, team] };
-    const own = await relaunch();
-    expect(own).toContain(INTRO); expect(own).toContain("Free for 7 days"); expect(own).toContain("Then from $15/month + tax. Cancel any time.");
-  });
-
-  it("never to someone new this launch, who pays or may pay, on a branded build, or a desktop signed in with an organization", async () => {
-    expect(await launch()).toBe("");
-    returning();
-    for (const state of [paid(), paid({ trial: trial("active") }), { ...free, purchase: { state: "confirming" as const } },
-      { status: "reauth-required" as const, lastPlan: { active: true } }, { status: "unavailable" as const }, { status: "connecting" as const }]) {
-      account = state; expect(await launch(), JSON.stringify(state)).not.toContain(INTRO);
-    }
-    account = signedOut; f.brand = "file";
-    expect(await launch()).toBe("");
-    f.brand = "default";
-    (window.ogb as Record<string, unknown>).organization = { state: async () => ({ status: "connected", organization: { id: "o", name: "Acme" } }), onState: () => () => {} };
-    const org = await launch();
-    expect(org).not.toContain(INTRO); expect(org).toContain(STAR);
-  });
-
-  it("Start free trial opens the Add a Cloud dialog from the card, and the card is done for good", async () => {
-    returning(); await launch();
-    press("Start free trial"); await flush();
-    expect(f.dispatch).toHaveBeenCalledWith({ type: "openCloudAdd", source: "app_card" });
-    expect(track).toHaveBeenCalledWith("cloud_card_action", { action: "start" });
-    expect(storage.get(CLOUD_INTRO)).toBe("1"); expect(hints()).toContain(CLOUD_INTRO);
-    expect(render()).toBe("");
-    now = NOW + 5 * DAY; storage.clear(); launchCardsSeen(); expect(await launch()).not.toContain(INTRO);
-  });
-
-  it("Show me how starts the one-step tip; Not now, the X and Escape end it for good, then say where Add a Cloud lives", async () => {
-    returning(); await launch();
-    press("Show me how");
-    expect(f.dispatch).toHaveBeenCalledWith({ type: "cloudHowTo", open: true });
-    expect(track).toHaveBeenCalledWith("cloud_card_action", { action: "howto" });
-    expect(storage.get(CLOUD_INTRO)).toBe("1");
-    for (const close of ["Not now", "Dismiss for good", "Escape"]) {
-      storage.clear(); launchCardsSeen(); f.state.config.onboarding.hintsSeen = withTourFinished(undefined); now += DAY;
-      expect(await launch(), close).toContain(INTRO);
-      if (close === "Escape") {
-        const card = tree().find(node => node.type === "aside")!;
-        const event = { key: "Escape", preventDefault: vi.fn(), stopPropagation: vi.fn() };
-        card.props.onKeyDown(event); expect(event.preventDefault).toHaveBeenCalled();
-      } else press(close);
-      expect(storage.get(CLOUD_INTRO), close).toBe("1"); expect(hints()).toContain(CLOUD_INTRO);
-      expect(render()).toContain("You can add a Cloud any time from the menu on the left of the app.");
-    }
-    expect(track).toHaveBeenCalledWith("cloud_card_action", { action: "not_now" });
-    expect(track).toHaveBeenCalledWith("cloud_card_action", { action: "close" });
-  });
-
-  it("Sign in to your Cloud plan opens the sheet at its own sign-in and only hides the card for now", async () => {
-    returning(); await launch();
-    press("Sign in to your Cloud plan");
-    expect(f.dispatch).toHaveBeenCalledWith({ type: "openCloudAdd", source: "app_card", signIn: true });
-    expect(storage.get(CLOUD_INTRO)).toBeUndefined(); expect(render()).toBe("");
-    now = NOW + DAY; expect(await launch()).toContain(INTRO);
-  });
-
-  it("shows on at most three days, or one for someone who closed the earlier Pro card", async () => {
-    returning();
-    for (let day = 0; day < 3; day++) { now = NOW + day * DAY; expect(await relaunch(), `day ${day}`).toContain(INTRO); }
-    now = NOW + 3 * DAY;
-    const after = await relaunch();
-    expect(after).not.toContain(INTRO); expect(after).toContain(STAR);
-    storage.clear(); launchCardsSeen(); f.state.config.onboarding.hintsSeen = [...withTourFinished(undefined), "pro-introduction-dismissed-v3"];
-    now = NOW + 10 * DAY; expect(await relaunch()).toContain(INTRO);
-    now = NOW + 11 * DAY; expect(await relaunch()).not.toContain(INTRO);
-  });
-
-  it("never after the welcome's Cloud step, which was this desktop's Cloud offer however it was answered", async () => {
-    returning(); f.state.config.onboarding.hintsSeen = [...withTourFinished(undefined), "onboarding-cloud-v1"];
-    for (const state of [signedOut, free]) {
-      account = state;
-      for (let day = 0; day < 3; day++) {
-        now = NOW + day * DAY;
-        const html = await launch();
-        expect(html, `${state.status} day ${day}`).not.toContain(INTRO); expect(html, `${state.status} day ${day}`).toContain(STAR);
-      }
-    }
-    expect(storage.get(`${CLOUD_INTRO}:days`)).toBeUndefined();
-    expect(track).not.toHaveBeenCalledWith("cloud_card_shown", expect.anything());
-    expect(bridges.cloud.offer, "nothing to load the offer for").not.toHaveBeenCalled();
-  });
-
-  it("never over setup, a dialog, the Add a Cloud dialog or its tip, busy work, or an update being offered", async () => {
-    returning();
-    const waits: Array<() => void> = [
-      () => { f.state.welcomeOpen = true; }, () => { f.state.tourOpen = true; }, () => { f.state.appSettingsOpen = true; },
-      () => { f.state.cloudAdd = { source: "app_menu" }; }, () => { f.state.cloudHowTo = true; }, () => { f.updater = { status: "downloaded" }; },
-      () => { f.state.bots = [{ busy: true, tasks: [{ threadId: "t", createdAt: 1, usage: { turns: 2 } }] }]; }, () => { f.state.connected = false; },
-    ];
-    for (const wait of waits) {
-      const saved = structuredClone(f.state); wait();
-      expect(await launch(), wait.toString()).toBe("");
-      f.state = saved; f.updater = null;
-    }
-    expect(storage.get(`${CLOUD_INTRO}:days`)).toBeUndefined();
-    expect(await launch()).toContain(INTRO);
   });
 });
 
@@ -405,93 +254,23 @@ describe("the first conversation after meeting the Chief", () => {
   });
 });
 
-describe("This computer's Cloud sign-in card and the star", () => {
-  it("an ended sign-in on a paid plan asks to sign in again; the star comes last and is for good", async () => {
+describe("This computer's Cloud sign-in card", () => {
+  it("an ended sign-in on a paid plan asks to sign in again without a star request", async () => {
     account = { status: "reauth-required", message: "expired", lastPlan: { tier: "pro", active: true } }; returning();
     expect(await launch()).toContain("Sign in again to reach the Cloud");
     press("Sign in again"); await flush();
     expect(bridges.cloud.signInAgain).toHaveBeenCalledOnce();
     account = { ...free }; offer = { ...PLAIN_OFFER };
-    expect(await relaunch()).toContain(STAR);
-    press("Not now");
-    expect(storage.get(STAR_NOTICE)).toBe("1"); expect(await relaunch()).toBe("");
-  });
-});
-
-describe("the Product Hunt launch card", () => {
-  const PH = "live on Product Hunt";
-  const fresh = () => { storage.delete(PRODUCT_HUNT_NOTICE); };
-
-  it("waits for a new install's first reply, so it never lands on the first chat", async () => {
-    fresh(); f.state.bots = [];
-    expect(await launch()).not.toContain(PH);
-    f.state.bots = structuredClone(FIRST_REPLY);
-    expect(await launch()).toContain(PH);
-  });
-
-  it("comes first, for everyone (new or not, any plan), and the upvote opens the launch and ends it for good", async () => {
-    fresh(); account = paid({ machine: ready });
-    const html = await launch();
-    expect(html).toContain(PH); expect(html).toContain("Upvote on Product Hunt");
-    expect(html).not.toContain(STAR); expect(html).not.toContain("Your always-on bots are in the Cloud");
-    press("Upvote on Product Hunt"); await flush();
-    expect(window.ogb?.openExternal).toHaveBeenCalledWith(PRODUCT_HUNT_URL);
-    expect(vi.mocked(track)).toHaveBeenCalledWith("product_hunt_card", { action: "upvote" });
-    expect(storage.get(PRODUCT_HUNT_NOTICE)).toBe("1"); expect(hints()).toContain(PRODUCT_HUNT_NOTICE);
-    expect(await launch()).not.toContain(PH);
-  });
-
-  it("Not now, the X and Escape end it for good too", async () => {
-    fresh();
-    expect(await launch()).toContain(PH);
-    press("Not now");
-    expect(vi.mocked(track)).toHaveBeenCalledWith("product_hunt_card", { action: "not_now" });
-    expect(storage.get(PRODUCT_HUNT_NOTICE)).toBe("1");
-    expect(await launch()).not.toContain(PH);
-  });
-
-  it("never while the bots move to My Cloud, nor in the first minutes after; the star and the Cloud offers wait too", async () => {
-    fresh(); returning(); storage.delete(STAR_NOTICE);
-    const line = (move: unknown) => desk.handlers.set("cloud-send:notice", () => ({ ready: true, bots: [], move }));
-    for (const move of [{ phase: "copy", chats: { done: 1, total: 5 } }, { phase: "wait" }, { phase: "finishing" }, { phase: "copy", failing: { error: null } }, { phase: "home-again" }]) {
-      line(move);
-      const html = await launch();
-      expect(html, JSON.stringify(move)).not.toContain(PH); expect(html, JSON.stringify(move)).not.toContain(STAR);
-    }
-    line({ phase: "done", at: NOW - 60_000, phone: false, held: [] });
-    expect(await launch(), "a minute after: still quiet").not.toContain(PH);
-    line(undefined);
-    expect(await settle(), "the done line closed a minute after: still quiet").not.toContain(PH);
-    line({ phase: "done", at: NOW - 6 * 60_000, phone: false, held: [] });
-    expect(await launch(), "some minutes after: the card shows").toContain(PH);
-    line(undefined);
-    expect(await launch(), "no move at all").toContain(PH);
-    desk.handlers.set("cloud-send:notice", () => { throw new Error("cloud-send:notice is only available in this app's window"); });
-    expect(await launch(), "a page main tells nothing").toContain(PH);
-    desk.handlers.set("cloud-send:notice", () => new Promise(() => {}));
-    expect(await launch(), "until main says whether a move goes, nothing shows").not.toContain(PH);
-  });
-
-  it("never on a branded build or an organization's desktop, never after the launch window, never over setup or an update", async () => {
-    fresh(); f.brand = "file";
-    expect(await launch()).not.toContain(PH);
-    f.brand = "default"; now = PRODUCT_HUNT_UNTIL;
-    expect(await launch()).not.toContain(PH);
-    now = NOW; f.updater = { status: "available", version: "9.9.9" };
-    expect(await launch()).not.toContain(PH);
+    expect(await relaunch()).toBe("");
   });
 });
 
 describe("What's new after the update", () => {
-  const PRO = "Meet the new MausBot Cloud", TEAM = "Shared bots for your whole team", SERVER = "Your own server, no terminal needed";
   const ID = WHATS_NEW_NOTICE;
   let modal: boolean;
   const steps = () => vi.mocked(track).mock.calls.filter(([event]) => event === "whats_new").map(([, props]) => props as Record<string, unknown>);
-  const step = (action: string, slide: string, audience = "no_plan", signedIn = false) => ({ action, slide, audience, signed_in: signedIn, campaign: ID });
   const seenOnDesktop = () => desk.saved?.seen ?? [];
   const on = (html: string) => /data-whats-new="(\w+)"/.exec(html)?.[1] ?? null;
-  /** Next, with the slide's own effects run as the page runs them. */
-  const next = async (times = 1) => { for (let i = 0; i < times; i++) { press("Next"); render(); f.effects.forEach(effect => effect()); await flush(); } };
   const fresh = () => { desk = desktopMachine(); storage.delete(ID); f.state.config.onboarding.hintsSeen = withTourFinished(undefined); };
   const keptForGood = async () => {
     expect(render()).toBe("");
@@ -505,126 +284,12 @@ describe("What's new after the update", () => {
     handler(event);
     return event;
   };
-  const tierPlan = (tier: string, extra: Partial<CloudAccountState> = {}) =>
-    paid({ entitlement: { plan: "pro", tier, status: "active", expiresAt: NOW + 30 * DAY, version: 2 }, ...extra });
-  const teamOffer: CloudOffer = { ...PLAIN_OFFER, plans: [...PLAIN_OFFER.plans, { tier: "team", label: "Team", amount: 4000, trialDays: 3 }] };
 
   beforeEach(() => {
-    fresh(); modal = false; offer = teamOffer;
+    fresh(); modal = false;
     vi.stubGlobal("document", { documentElement: { dataset: {} }, activeElement: TITLE, body: null, getElementById: () => null,
       querySelector: (selector: string) => selector === "[data-whats-new]" ? DIALOG : null,
       querySelectorAll: () => modal ? [{ closest: () => null, checkVisibility: () => true }] : [] });
-  });
-
-  it("no Cloud plan: once, before every other card, a modal with your own server, then the new Cloud and Team in the Admin's numbers; Get Pro opens Add a Cloud with its tag", async () => {
-    returning(); storage.delete(STAR_NOTICE);
-    const html = await launch();
-    expect(on(html)).toBe("server");
-    expect(slidesOf(html)).toEqual(["server", "pro", "team"]);
-    for (const text of [SERVER, "Add your own server", PRO, TEAM, "Pro · $49/month + tax · 14-day money-back", "Free for 3 days, then $40/month + tax", "Get Pro", "See the new Cloud", "Start a Team", "Next", "Not now"])
-      expect(html).toContain(text);
-    for (const part of ['role="dialog"', 'aria-modal="true"', 'aria-labelledby="whats-new-server-title"']) expect(html).toContain(part);
-    for (const other of [STAR, INTRO]) expect(html).not.toContain(other);
-    expect(steps()).toEqual([step("seen", "server")]);
-    expect(await settle()).toContain(PRO);
-    expect(steps(), "seen once while it is up").toHaveLength(1);
-    expect(seenOnDesktop()).toEqual([]);
-    expect(launchNotice(), "it takes the launch").toBe(ID);
-
-    press("Get Pro"); await flush();
-    expect(f.dispatch).toHaveBeenCalledWith({ type: "openCloudAdd", source: "app_whats_new_pro" });
-    expect(steps().at(-1)).toEqual(step("get_pro", "pro"));
-    await keptForGood();
-  });
-
-  it("Next walks your own server, the new Cloud and Team; Back goes back; each step counted", async () => {
-    account = free;
-    await launch();
-    await next(1);
-    expect(on(render())).toBe("pro");
-    press("Next");
-    expect(on(render())).toBe("team");
-    f.effects.forEach(effect => effect()); await flush();
-    press("Back");
-    expect(on(render())).toBe("pro");
-    const at = (action: string, slide: string) => step(action, slide, "no_plan", true);
-    expect(steps()).toEqual([at("seen", "server"), at("next", "server"), at("seen", "pro"), at("next", "pro"), at("seen", "team"), at("back", "team")]);
-    expect(f.dispatch).not.toHaveBeenCalled(); expect(seenOnDesktop()).toEqual([]);
-  });
-
-  it("See the new Cloud and Start a Team open the Cloud website with their slide's tag, and end it for good", async () => {
-    await launch(); await next(1);
-    press("See the new Cloud"); await flush();
-    expect(window.ogb?.openExternal).toHaveBeenCalledWith("https://cloud.openmausbot.com/cloud?src=app_whats_new_pro");
-    expect(steps().at(-1)).toEqual(step("see_cloud", "pro"));
-    await keptForGood();
-    fresh(); vi.mocked(window.ogb!.openExternal!).mockClear();
-    await relaunch(); await next(2);
-    press("Start a Team"); await flush();
-    expect(window.ogb?.openExternal).toHaveBeenCalledWith("https://cloud.openmausbot.com/pro/buy?plan=team&src=app_whats_new_team");
-    expect(steps().at(-1)).toEqual(step("start_team", "team"));
-    await keptForGood();
-  });
-
-  it("a Cloud plan of one's own, in no team: your own server and Team, never the new Cloud's sale", async () => {
-    for (const state of [paid(), tierPlan("starter"), tierPlan("personal"), tierPlan("max"), paid({ trial: trial("active") })]) {
-      vi.clearAllMocks(); fresh(); account = state;
-      const html = await relaunch();
-      expect(on(html), JSON.stringify(state.entitlement)).toBe("server");
-      expect(slidesOf(html)).toEqual(["server", "team"]);
-      expect(html).not.toContain(PRO); expect(html).not.toContain("Get Pro");
-      expect(steps()).toEqual([step("seen", "server", "own_plan", true)]);
-    }
-    press("Start a Team"); await flush();
-    expect(f.dispatch, "the app's own Add a Cloud, which lists the Team plan").toHaveBeenCalledWith({ type: "openCloudAdd", source: "app_whats_new_team" });
-    expect(window.ogb?.openExternal).not.toHaveBeenCalled();
-    await keptForGood();
-  });
-
-  it("no plan slides for anyone in a team, nor while a payment is linked or needs attention or a checkout is open: Team on the website where it is news", async () => {
-    returning();
-    const team = { id: "t1", name: "Design Studio", role: "member" as const, machine: null };
-    const inTeam: CloudAccountState[] = [paid({ teams: [team] }), { ...free, teams: [{ ...team, role: "owner" }] }, tierPlan("team"), tierPlan("business")];
-    const buying: CloudAccountState[] = [{ ...free, purchase: { state: "confirming" as const } }, { ...free, entitlement: { plan: "pro", tier: "pro", status: "inactive", expiresAt: null, version: 3 } },
-      { ...free, checkout: { plan: "pro", startedAt: NOW } }];
-    for (const [cases, shown] of [[inTeam, ["server"]], [buying, ["server", "team"]]] as const) {
-      for (const state of cases) {
-        fresh(); account = state;
-        const html = await relaunch();
-        expect(slidesOf(html), JSON.stringify(state)).toEqual(shown);
-        expect(html).not.toContain(PRO);
-      }
-    }
-    expect(steps().filter(props => props.slide === "pro")).toEqual([]);
-  });
-
-  it("a plan slide the Admin doesn't sell is left out; offline, Team at its listed price; your own server stays", async () => {
-    returning();
-    offer = PLAIN_OFFER;
-    const proOnly = await relaunch();
-    expect(slidesOf(proOnly)).toEqual(["server", "pro"]); expect(proOnly).not.toContain(TEAM);
-    fresh(); account = paid();
-    expect(slidesOf(await relaunch()), "a plan of one's own and no Team plan sold").toEqual(["server"]);
-    fresh(); account = signedOut; offer = null;
-    const offline = await relaunch();
-    expect(slidesOf(offline)).toEqual(["server", "team"]); expect(offline).toContain("$40 a month for 2 people, $12 for each extra person.");
-    fresh(); account = { status: "unavailable" }; offer = teamOffer;
-    expect(slidesOf(await relaunch())).toEqual(["server", "team"]);
-    fresh(); account = signedOut;
-    expect(slidesOf(await relaunch()), "back online").toEqual(["server", "pro", "team"]);
-  });
-
-  it("one promo a launch: What's new first; the star card waits for the next launch, a reload in this one included", async () => {
-    returning(); storage.delete(STAR_NOTICE); storage.set(CLOUD_INTRO, "1"); desk.saved = null; offer = { ...PLAIN_OFFER };
-    const first = await launch();
-    expect(on(first)).toBe("server"); expect(first).not.toContain(STAR);
-    press("Not now"); await flush();
-    expect(render(), "nothing else after it in this launch").toBe("");
-    expect(await launch(), "a reload is the same launch").toBe("");
-    const next = await relaunch();
-    expect(on(next)).toBeNull(); expect(next).toContain(STAR);
-    expect(launchNotice()).toBe(STAR_NOTICE);
-    expect(steps().map(props => props.action)).toEqual(["seen", "not_now"]);
   });
 
   it("a new install sees it once onboarding is done and a bot has answered, the welcome's own launch included, never in the launch MausBot's card took", async () => {
@@ -657,8 +322,6 @@ describe("What's new after the update", () => {
       () => { f.state.bots = [{ busy: true, tasks: [{ threadId: "t", createdAt: 1, usage: { turns: 2 } }] }]; }, () => { f.state.groups = [{ working: true }]; },
       () => { modal = true; }, () => { f.state.liveCall = { status: "live" }; }, () => { f.state.appSettingsOpen = true; },
       () => { f.state.cloudAdd = { source: "app_menu" }; }, () => { f.updater = { status: "downloaded" }; },
-      () => { account = { status: "signed-out", message: "restoring" }; }, () => { account = { status: "connecting" }; },
-      () => { bridges.cloud.offer.mockImplementation(() => new Promise(() => {})); },
       () => { desk.handlers.set("desktop-notices:state", () => new Promise(() => {})); },
     ];
     for (const wait of waits) {
@@ -711,19 +374,19 @@ describe("What's new after the update", () => {
     f.state.config.onboarding.hintsSeen = [...withTourFinished(undefined), ...earlier];
     const html = await relaunch();
     expect(ID).toBe("whats-new-2026-12");
-    expect(slidesOf(html)).toEqual(["server", "pro", "team"]);
+    expect(slidesOf(html)).toEqual(["server"]);
     press("Not now"); await flush();
     await keptForGood();
     for (const id of [PREVIOUS_WHATS_NEW_NOTICE, OLDER_WHATS_NEW_NOTICE, EARLIER_WHATS_NEW_NOTICE, TEAMS_NOTICE, MODELGO_OFFER_NOTICE]) expect(seenOnDesktop(), id).toContain(id);
   });
 
-  it("on every page but a branded build's: the plan slides only on this computer's page of a desktop that sells the Cloud and no organization runs", async () => {
+  it("omits plan slides on all desktops", async () => {
     (window.ogb as Record<string, any>).remoteClient.active = true;
-    expect(slidesOf(await relaunch()), "a remote client's window: no setup of a server from there").toEqual(["team"]);
+    expect(slidesOf(await relaunch()), "a remote client's window: no setup of a server from there").toEqual([]);
     fresh(); showWindow(LOCAL_ORIGIN); f.brand = "file";
     expect(on(await relaunch()), "a branded build").toBeNull();
     fresh(); f.brand = "default"; desk.offered = false;
-    expect(slidesOf(await relaunch()), "a desktop that sells no Cloud").toEqual(["server", "team"]);
+    expect(slidesOf(await relaunch()), "a desktop that sells no Cloud").toEqual(["server"]);
     fresh(); desk.offered = true;
     (window.ogb as Record<string, unknown>).organization = { state: async () => ({ status: "connected", organization: { id: "o", name: "Acme" } }), onState: () => () => {} };
     expect(slidesOf(await relaunch()), "an organization's desktop").toEqual(["server"]);
@@ -750,7 +413,7 @@ describe("What's new after the update", () => {
 
   it("a browser with no slide for it shows nothing and keeps nothing: What's new stays for a page that has one", async () => {
     vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn(), open: vi.fn() });
-    viewer = { hosted: true, canSave: true, cloudHome: true }; f.state.config = { ...f.state.config, cloudHome: true, features: { promotions: false } };
+    viewer = { hosted: true, canSave: true, cloudHome: true }; f.state.config = { ...f.state.config, cloudHome: true };
     f.state.config.onboarding.hintsSeen = [...withTourFinished(undefined), "cloud-setup-hidden", CLOUD_WELCOME_DONE];
     vi.mocked(api).mockClear();
     expect(on(await relaunch()), "nothing to say here").toBeNull();
@@ -759,7 +422,7 @@ describe("What's new after the update", () => {
 });
 
 describe("the product-updates question after the update", () => {
-  const QUESTION = "Get MausBot updates?", POPUP = "Meet the new MausBot Cloud";
+  const QUESTION = "Get MausBot updates?", POPUP = "Your own server, no terminal needed";
   const RECEIPT = "R".repeat(43);
   let saved: unknown;
   let accountAnswer: { status: string; textVersion: string } | null;
@@ -876,7 +539,7 @@ describe("no Use my Mac popup", () => {
     desk.handlers.set("cloud-lending:due", async () => true);
     desk.handlers.set("cloud-lending:ask", (_event: unknown, language: unknown) => { asked.push(language); return Promise.resolve(); });
     returning(); storage.set(CLOUD_INTRO, "1");
-    expect(await launch()).toContain(STAR);
+    expect(await launch()).not.toContain(STAR);
     snapshot = { status: "none" }; viewer = { hosted: false, canSave: true, cloudHome: true }; f.state.config.cloudHome = true;
     f.state.config.onboarding.hintsSeen = [...withTourFinished(undefined), "cloud-setup-hidden"]; showWindow(MY_CLOUD);
     await launch();
@@ -885,7 +548,7 @@ describe("no Use my Mac popup", () => {
 });
 
 describe("the Move from Grok Bot popup", () => {
-  const TITLE = "Move from Grok Bot", WHATS_NEW = "Meet the new MausBot Cloud", DIALOG = "THE MOVE DIALOG";
+  const TITLE = "Move from Grok Bot", WHATS_NEW = "Your own server, no terminal needed", DIALOG = "THE MOVE DIALOG";
   let modal: boolean;
   const events = () => vi.mocked(track).mock.calls.filter(([name]) => name === "grok_move_popup").map(([, props]) => (props as { action: string }).action);
   const reads = () => vi.mocked(api).mock.calls.map(([path]) => path).filter(path => path === "/api/setup-import/grok");
@@ -1023,7 +686,7 @@ describe("the Move from Grok Bot popup", () => {
 });
 
 describe("the Simple mode popup after the update", () => {
-  const TITLE = "Try the new Simple mode", ON = "You&#x27;re on Simple mode", POPUP = "Meet the new MausBot Cloud";
+  const TITLE = "Try the new Simple mode", ON = "You&#x27;re on Simple mode", POPUP = "Your own server, no terminal needed";
   let modal: boolean;
   const prompts = () => vi.mocked(track).mock.calls.filter(([event]) => event === "simple_mode_prompt").map(([, props]) => props);
 
@@ -1284,181 +947,6 @@ describe("bots in two places", () => {
   });
 });
 
-describe("What's new for everyone once more: your own server, the sponsor's, then the Cloud and Team", () => {
-  const SERVER = "Your own server, no terminal needed", TEAMS = "MausBot is better with your team", CORNER = 'data-notice="modelgo-offer"';
-  const SPONSOR = "ModelGo is now in MausBot";
-  const OLD = [PREVIOUS_WHATS_NEW_NOTICE, OLDER_WHATS_NEW_NOTICE, EARLIER_WHATS_NEW_NOTICE, TEAMS_NOTICE, MODELGO_OFFER_NOTICE];
-  const due = () => { storage.delete(WHATS_NEW_NOTICE); desk = desktopMachine(); f.state.config.onboarding.hintsSeen = hints().filter(id => id !== WHATS_NEW_NOTICE); };
-  const sponsor = () => vi.mocked(track).mock.calls.filter(([name]) => name === "modelgo_offer").map(([, props]) => props);
-  const next = async () => { press("Next"); render(); f.effects.forEach(effect => effect()); await flush(); };
-  const gone = async () => {
-    expect(render()).toBe("");
-    for (const id of [WHATS_NEW_NOTICE, ...OLD]) {
-      expect(storage.get(id), id).toBe("1"); expect(hints(), id).toContain(id); expect(desk.saved?.seen, id).toContain(id);
-    }
-    const again = await relaunch();
-    for (const text of [SERVER, TEAMS, CORNER]) expect(again, "never again, nor the old Teams popup or corner card").not.toContain(text);
-  };
-  beforeEach(() => {
-    due();
-    vi.stubGlobal("document", { activeElement: null, body: null, documentElement: { dataset: {} }, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] });
-  });
-
-  it("someone who closed every earlier What's new, the Teams popup and the sponsor's card sees it once; closing it is for good, on every record", async () => {
-    for (const id of OLD) storage.set(id, "1");
-    desk.saved = { seen: [...OLD] }; f.state.config.onboarding.hintsSeen = [...hints(), ...OLD];
-    const html = await launch();
-    expect(slidesOf(html), "the Admin's offer here sells no Team plan").toEqual(["server", "pro"]);
-    for (const part of ['role="dialog"', 'aria-modal="true"', "items-center justify-center"]) expect(html, "a centred modal").toContain(part);
-    expect(html).not.toContain(CORNER);
-    expect(launchNotice()).toBe(WHATS_NEW_NOTICE);
-    press("Not now"); await flush();
-    await gone();
-  });
-
-  it("someone who saw none of them: What's new, and never the Teams popup or the corner card after it", async () => {
-    for (const id of OLD) storage.delete(id);
-    const html = await launch();
-    expect(html).toContain(SERVER); expect(html).not.toContain(TEAMS); expect(html).not.toContain(CORNER);
-    press("Close"); await flush();
-    expect(render(), "nothing follows in this launch").toBe("");
-    await gone();
-  });
-
-  it("your own server names Settings' page and steps as the app does; its button opens Settings → Devices at Add your own server and ends it for good", async () => {
-    const html = await launch();
-    expect(html).toContain("Pick a Mac or Linux machine you can sign in to with SSH, like a Mac mini at home or one you rent. MausBot installs itself there and stays connected. It&#x27;s in Settings → Devices → Add a device → Your own server.");
-    press("Add your own server"); await flush();
-    expect(f.dispatch).toHaveBeenCalledWith({ type: "toggleAppSettings", open: true, section: "devices" });
-    expect(takeServerSetup(), "Devices opens Add your own server once").toBe(true);
-    expect(takeServerSetup()).toBe(false);
-    expect(vi.mocked(track)).toHaveBeenCalledWith("whats_new", expect.objectContaining({ action: "set_up_server", slide: "server", campaign: WHATS_NEW_NOTICE }));
-    await gone();
-  });
-
-  it("the sponsor's slide, where its corner card would show: after your own server; seen there, the card is done; closed before it, the card comes on a later launch", async () => {
-    storage.delete(MODELGO_CARD_NOTICE);
-    const first = await launch();
-    expect(slidesOf(first)).toEqual(["server", "modelgo", "pro"]);
-    expect(first).toContain(SPONSOR); expect(first).not.toContain(CORNER);
-    press("Not now"); await flush();
-    expect(storage.get(MODELGO_CARD_NOTICE), "never on screen: the card is still owed").toBeUndefined();
-    expect(sponsor()).toEqual([]);
-    expect(await relaunch(), "the next launch: the corner card").toContain(CORNER);
-
-    vi.clearAllMocks(); due(); storage.delete(MODELGO_CARD_NOTICE);
-    f.state.config.onboarding.hintsSeen = hints().filter(id => id !== MODELGO_CARD_NOTICE); desk = desktopMachine();
-    await relaunch(); await next();
-    expect(sponsor()).toEqual([{ action: "shown", place: "popup", campaign: WHATS_NEW_NOTICE }]);
-    press("Not now"); await flush();
-    expect(sponsor().at(-1)).toEqual({ action: "not_now", place: "popup", campaign: WHATS_NEW_NOTICE });
-    expect(storage.get(MODELGO_CARD_NOTICE)).toBe("1"); expect(hints()).toContain(MODELGO_CARD_NOTICE); expect(desk.saved?.seen).toContain(MODELGO_CARD_NOTICE);
-    expect(await relaunch(), "seen on the slide: no corner card after").not.toContain(CORNER);
-  });
-
-  it("Add key on the sponsor's slide opens Settings at ModelGo's key", async () => {
-    storage.delete(MODELGO_CARD_NOTICE);
-    await launch(); await next();
-    press("Add key"); await flush();
-    expect(f.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "toggleAppSettings", open: true }));
-    expect(storage.get(MODELGO_CARD_NOTICE)).toBe("1");
-  });
-
-  it("no sponsor's slide where its card is not for them: promotions off, an organization that refuses it, ModelGo already set up", async () => {
-    for (const setup of [() => { f.state.config.features = { promotions: false }; }, () => { f.state.config.managedPolicy = { organizationName: "Acme", companyModelsOnly: false, allowedEngines: ["claudeAgent"] }; },
-      () => { f.state.config.modelgo = { configured: true }; }]) {
-      due(); storage.delete(MODELGO_CARD_NOTICE); delete f.state.config.features; delete f.state.config.managedPolicy; delete f.state.config.modelgo; setup();
-      const html = await relaunch();
-      expect(html, setup.toString()).toContain(SERVER); expect(html).not.toContain(SPONSOR); expect(html).not.toContain("Get a ModelGo key");
-    }
-    expect(sponsor()).toEqual([]);
-  });
-
-  it("on every page but a branded build's; a Team Cloud's member on its page in this desktop's window gets it on this computer's page", async () => {
-    f.brand = "file";
-    expect(await launch(), "white-label").toBe("");
-    f.brand = "default";
-    f.state.config.managedPolicy = { organizationName: "Acme", companyModelsOnly: false, allowedEngines: ["claudeAgent"] };
-    expect(slidesOf(await relaunch())).toEqual(["server", "pro"]);
-    delete f.state.config.managedPolicy;
-    due(); showWindow(MY_CLOUD); snapshot = { status: "none" };
-    viewer = { hosted: true, canSave: false, cloudHome: true, teamRole: "member" };
-    f.state.config = { ...f.state.config, cloudHome: true, team: { id: "team-acme", name: "Acme" } };
-    f.state.config.onboarding.hintsSeen = [...hints(), "cloud-setup-hidden", CLOUD_WELCOME_DONE];
-    const member = await relaunch();
-    expect(member, "nothing for a member on the team's page").not.toContain("data-whats-new");
-    for (const sale of ["Get Pro", "Start a Team", "Invite your team", "See the new Cloud"]) expect(member).not.toContain(sale);
-  });
-
-  for (const metChief of [false, true]) {
-    it(`a new install: never in the welcome or before the first reply, then once in the welcome's own launch${metChief ? " (after meeting the Chief)" : ""}`, async () => {
-      f.state.bots = [];
-      f.state.config.onboarding = { ...EMPTY_ONBOARDING };
-      expect(await launch(), "the welcome is due").not.toContain(SERVER);
-      f.state.welcomeOpen = true;
-      f.state.config.onboarding = { ...EMPTY_ONBOARDING, completedAt: "2026-11-01", version: 1, hintsSeen: [...withTourFinished(undefined), ...(metChief ? [MET_CHIEF_HINT] : [])] };
-      expect(await settle(), "the welcome is open").not.toContain(SERVER);
-      f.state.welcomeOpen = false; markWelcomeFinished();
-      expect(await settle(), "the welcome just finished, nothing said yet").not.toContain(SERVER);
-      f.state.bots = [{ tasks: [{ threadId: "first" }] }];
-      expect(await settle(), "the first chat, before its first reply").not.toContain(SERVER);
-      expect(launchNotice()).toBeNull();
-      f.state.bots = structuredClone(FIRST_REPLY);
-      expect(await settle(), "the first reply came").toContain(SERVER);
-      expect(launchNotice()).toBe(WHATS_NEW_NOTICE);
-      press("Not now"); await flush();
-      expect(await launch(), "a reload").toBe("");
-      expect(await relaunch(), "a later launch").not.toContain(SERVER);
-    });
-  }
-
-  it("before a new install's first reply it holds nothing back: a trial's notice still shows", async () => {
-    const running = trial("active");
-    account = paid({ trial: running }); snapshot = { status: "paid", tier: "pro", trial: running, notice: "active", credit: { grantedUsd: 5, remainingUsd: 5, state: "active" } };
-    f.state.bots = [{ tasks: [{ threadId: "first" }] }]; markWelcomeFinished();
-    const html = await launch();
-    expect(html).toContain("Your free trial ends on"); expect(html).not.toContain(SERVER);
-  });
-
-  it("a launch the move popup took leaves it for the next launch", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
-    storage.delete(GROK_MOVE_NOTICE);
-    vi.stubGlobal("document", { activeElement: null, body: null, documentElement: { dataset: {} }, getElementById: () => null,
-      querySelector: (selector: string) => selector === "[data-grok-move-popup]" ? { querySelectorAll: () => [] } : null, querySelectorAll: () => [] });
-    f.state.bots = [{ tasks: [{ threadId: "first" }] }];
-    f.state.config.onboarding = { ...EMPTY_ONBOARDING, completedAt: "2026-11-01", version: 1, hintsSeen: [...withTourFinished(undefined), MET_CHIEF_HINT] };
-    markWelcomeFinished();
-    expect(await launch(), "its first messages are still arriving").toBe("");
-    vi.advanceTimersByTime(6_000);
-    const grok = await settle();
-    expect(grok).toContain("data-grok-move-popup"); expect(grok).not.toContain(SERVER);
-    press("Not now"); await flush();
-    f.state.bots = structuredClone(FIRST_REPLY);
-    const after = await settle();
-    expect(after, "not in this launch, nor the old corner card").not.toContain(SERVER); expect(after).not.toContain(CORNER);
-    expect(await relaunch(), "the next launch").toContain(SERVER);
-  });
-
-  it("never in the launch MausBot's first-launch card took", async () => {
-    f.viewerEmail = null;
-    f.state.bots = [{ ...structuredClone(FIRST_REPLY[0]), id: "maus", defaultBot: {} }];
-    expect(await launch(), "the card is due").not.toContain(SERVER);
-    markLaunchDialog("mausbot"); f.state.bots[0].welcomed = true;
-    expect(await settle(), "the card closed in this launch").not.toContain(SERVER);
-    f.state.bots[0].welcomed = true;
-    expect(await relaunch(), "the next launch").toContain(SERVER);
-  });
-
-  it("never over a live call or a move, and waits for the bots to load", async () => {
-    f.state.liveCall = { status: "active" };
-    expect(await launch(), "a live call").not.toContain(SERVER);
-    f.state.liveCall = undefined; f.state.hydrated = false;
-    expect(await relaunch(), "until the bots load").not.toContain(SERVER);
-    f.state.hydrated = true;
-    expect(await relaunch()).toContain(SERVER);
-  });
-});
-
 describe("cards from the announcements file", () => {
   const card = (id: string, extra: Record<string, unknown> = {}) => ({ id, kind: "product", label: "New", title: `Title of ${id}`, body: `Body of ${id}.`,
     primary: { label: `Open ${id}`, action: { open_url: `https://example.com/${id}` } }, ends: new Date(NOW + 30 * DAY).toISOString(), ...extra });
@@ -1510,11 +998,11 @@ describe("cards from the announcements file", () => {
     feed = [card("first-card"), card("second-card")];
     returning(); desk.saved = null; storage.delete(WHATS_NEW_NOTICE); storage.set(CLOUD_INTRO, "1");
     const popup = await launch();
-    expect(popup).toContain("Meet the new MausBot Cloud"); expect(popup, "never two at once").not.toContain("Title of first-card");
+    expect(popup).toContain("Your own server, no terminal needed"); expect(popup, "never two at once").not.toContain("Title of first-card");
     expect(events()).toEqual([]);
     press("Not now"); await flush();
     const after = await settle();
-    expect(after, "right after What's new closes").toContain("Title of first-card"); expect(after).not.toContain("Meet the new MausBot Cloud");
+    expect(after, "right after What's new closes").toContain("Title of first-card"); expect(after).not.toContain("Your own server, no terminal needed");
     expect(launchNotice(), "What's new keeps the launch").toBe(WHATS_NEW_NOTICE);
     expect(await launch(), "a reload in the same launch").toContain("Title of first-card");
     press("Not now"); await flush();
@@ -1532,16 +1020,6 @@ describe("cards from the announcements file", () => {
     expect(await settle(), "it stays up alone").not.toContain("Title of phone-app");
     press("Not now"); await flush();
     expect(await settle(), "after the move's popup").toContain("Title of phone-app");
-  });
-
-  it("a card left up keeps the corner: a card that arrives meanwhile waits for it to close", async () => {
-    returning(); storage.delete(STAR_NOTICE); storage.set(CLOUD_INTRO, "1"); feed = [];
-    expect(await launch()).toContain("Enjoying MausBot?");
-    feed = [card("phone-app")]; forgetAnnouncementCards();
-    const still = await settle();
-    expect(still, "the star took the launch and is still up").toContain("Enjoying MausBot?"); expect(still).not.toContain("Title of phone-app");
-    press("Not now"); await flush();
-    expect(await settle()).toContain("Title of phone-app");
   });
 
   it("not after another remote card in the same launch, even with a third card due", async () => {
@@ -1580,39 +1058,12 @@ describe("cards from the announcements file", () => {
     expect(await relaunch()).not.toContain("Title of branded");
   });
 
-  it("skips sponsored cards but still shows product news when promotions are off", async () => {
-    f.state.config.features = { promotions: false };
+  it("skips sponsored cards and still shows product news", async () => {
     feed = [card("sponsor", { kind: "sponsor" }), card("phone-app")];
     expect(await launch()).toContain("Title of phone-app");
     expect(events()).toEqual([{ id: "phone-app", kind: "product", action: "shown" }]);
   });
 
-  describe("a sponsor's card", () => {
-    const sponsor = (id: string) => card(id, { kind: "sponsor", label: "Sponsor" });
-
-    it("one a week: a second sponsor waits while a product card may show", async () => {
-      feed = [sponsor("sponsor-one"), sponsor("sponsor-two"), card("product-news")];
-      expect(await launch()).toContain("Title of sponsor-one");
-      press("Not now"); await flush();
-      expect(await relaunch()).toContain("Title of product-news");
-      press("Not now"); await flush();
-      expect(await relaunch()).toBe("");
-      now += 7 * DAY;
-      expect(await relaunch()).toContain("Title of sponsor-two");
-    });
-
-    it("never where an organization restricts providers, nor to a Team Cloud's members who are not its owner or an admin", async () => {
-      feed = [sponsor("sponsor-one"), card("product-news")];
-      f.state.config.managedPolicy = { organizationName: "Acme", companyModelsOnly: false, allowedEngines: ["claudeAgent"] };
-      expect(await launch()).toContain("Title of product-news");
-      f.state.config.managedPolicy = undefined; storage.set(seenKey("product-news"), "1");
-      viewer = { hosted: true, canSave: false, cloudHome: true }; f.state.config.cloudHome = true; f.state.config.team = { id: "t", name: "Team" };
-      f.state.config.onboarding.hintsSeen = [...withTourFinished(undefined), "cloud-setup-hidden", TEAM_NEWS_NOTICE]; showWindow(VPS);
-      expect(await relaunch(), "a member").toBe("");
-      viewer = { hosted: true, canSave: true, cloudHome: true };
-      expect(await relaunch(), "the team's owner or an admin").toContain("Title of sponsor-one");
-    });
-  });
 });
 
 describe("Update MausBot on your phone", () => {
@@ -1757,7 +1208,7 @@ describe("the Teams What's new", () => {
     }]) {
       setup();
       const html = await relaunch();
-      expect(html).toContain("data-whats-new"); expect(html).not.toContain(TITLE);
+      expect(html.includes("data-whats-new")).toBe(!viewer?.cloudHome); expect(html).not.toContain(TITLE);
       expect(steps()).toEqual([]);
     }
   });
@@ -1894,14 +1345,14 @@ describe("bots together by default", () => {
     expect(await settle()).toContain("This computer&#x27;s bots and their routines now run while the app is open.");
   });
 
-  it("no Cloud plan of the kind sold here: the selling Cloud and Team slides, unchanged, before the notice's", async () => {
+  it("keeps device news and omits the selling slides", async () => {
     returning(); whatsNewUnseen(); account = signedOut;
     offer = { ...PLAIN_OFFER, plans: [...PLAIN_OFFER.plans, { tier: "team", label: "Team", amount: 4000, trialDays: 3 }] };
     install();
     const html = await launch();
-    expect(slidesOf(html)).toEqual(["server", "pro", "team", "together"]);
-    expect(html).toContain("Meet the new MausBot Cloud");
-    expect(html).toContain("Start a Team");
+    expect(slidesOf(html)).toEqual(["server", "together"]);
+    expect(html).not.toContain("Meet the new MausBot Cloud");
+    expect(html).not.toContain("Start a Team");
   });
 
   it("someone who already saw this What's new never gets the carousel again for the notice: the corner notice, as before", async () => {
@@ -1975,674 +1426,5 @@ describe("bots together by default", () => {
     const branded = await relaunch();
     expect(branded).not.toContain(SLIDE);
     expect(branded, "a branded build has no What's new: the corner notice, as before").toContain(CORNER);
-  });
-});
-
-describe("ModelGo's sponsor card, once more on its own", () => {
-  const TITLE = "ModelGo is now in MausBot", LINE = "One API key, every model.", CARD = 'data-notice="modelgo-offer"';
-  const URL_EXACT = "https://modelgo.ai/?utm_source=openmausbot&utm_medium=sponsorship&utm_content=app&campaign_id=openmausbot&ad_group_id=app";
-  const due = () => { storage.delete(MODELGO_CARD_NOTICE); };
-  const events = () => vi.mocked(track).mock.calls.filter(([name]) => name === "modelgo_offer").map(([, props]) => props);
-  const escape = () => tree().find(node => node.type === "aside")!.props.onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() {} });
-  const gone = async () => {
-    expect(render()).toBe("");
-    expect(storage.get(MODELGO_CARD_NOTICE)).toBe("1"); expect(hints()).toContain(MODELGO_CARD_NOTICE); expect(desk.saved?.seen).toContain(MODELGO_CARD_NOTICE);
-    expect(await launch(), "a reload").not.toContain(TITLE);
-    expect(await relaunch(), "a later launch").not.toContain(TITLE);
-  };
-  beforeEach(due);
-
-  it("shows once under its new id to someone who closed the first card and every What's new: the mark, the line, Sponsor, Get a key, Add key, Not now and close", async () => {
-    for (const id of [MODELGO_OFFER_NOTICE, WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE, EARLIER_WHATS_NEW_NOTICE]) storage.set(id, "1");
-    desk.saved = { seen: [WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE, MODELGO_OFFER_NOTICE] };
-    f.state.config.onboarding.hintsSeen = [...hints(), MODELGO_OFFER_NOTICE, WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE];
-    const shown = await launch();
-    for (const text of [TITLE, LINE, "Sponsor", "Get a ModelGo key", "Add key", "Not now"]) expect(shown).toContain(text);
-    expect(shown).toContain(CARD); expect(shown).not.toContain('aria-modal="true"'); expect(shown).toContain("<svg");
-    expect(tree().filter(node => node.type === "button"), "close, Get a key, Add key, Not now").toHaveLength(4);
-    expect(launchNotice()).toBe(MODELGO_CARD_NOTICE);
-    expect(events()).toEqual([{ action: "shown", place: "popup", campaign: "2026-12" }]);
-    expect(await settle(), "stays up, counted once").toContain(TITLE);
-    expect(events()).toHaveLength(1);
-  });
-
-  it("Get a key opens exactly the sponsor's address, and records the new id only, everywhere, for good", async () => {
-    await launch(); press("Get a ModelGo key"); await flush();
-    expect(window.ogb!.openExternal).toHaveBeenCalledWith(URL_EXACT);
-    expect(events().at(-1)).toEqual({ action: "get_key", place: "popup", campaign: "2026-12" });
-    expect(hints(), "nothing else counted seen with it").not.toContain(WHATS_NEW_NOTICE);
-    await gone();
-  });
-
-  it("Add key opens Settings at ModelGo's key, and ends it for good", async () => {
-    await launch(); press("Add key"); await flush();
-    expect(f.dispatch).toHaveBeenCalledWith(openKeySettings("modelgo"));
-    expect(events().at(-1)).toEqual({ action: "add_key", place: "popup", campaign: "2026-12" });
-    await gone();
-  });
-
-  it("Not now and close (the X or Escape) record their action and end it for good", async () => {
-    await launch(); press("Not now"); await flush();
-    expect(events().at(-1)).toEqual({ action: "not_now", place: "popup", campaign: "2026-12" });
-    await gone();
-    due(); desk = desktopMachine(); f.state.config.onboarding.hintsSeen = hints().filter(id => id !== MODELGO_CARD_NOTICE);
-    expect(await relaunch()).toContain(TITLE);
-    escape(); await flush();
-    expect(events().at(-1)).toEqual({ action: "close", place: "popup", campaign: "2026-12" });
-    await gone();
-  });
-
-  it("closing What's new before its sponsor's slide never counts it seen: What's new takes its launch, the card comes on the next", async () => {
-    storage.delete(WHATS_NEW_NOTICE); desk = desktopMachine();
-    const first = await launch();
-    expect(first).toContain("Your own server, no terminal needed"); expect(first).not.toContain(CARD);
-    press("Not now"); await flush();
-    expect(render(), "no second card in What's new's launch").toBe("");
-    expect(storage.get(MODELGO_CARD_NOTICE)).toBeUndefined(); expect(hints()).not.toContain(MODELGO_CARD_NOTICE); expect(desk.saved?.seen).not.toContain(MODELGO_CARD_NOTICE);
-    expect(await relaunch()).toContain(TITLE);
-  });
-
-  it("shares seen across this desktop's pages and the place's record", async () => {
-    desk.saved = { seen: [WHATS_NEW_NOTICE, MODELGO_CARD_NOTICE] };
-    expect(await launch(), "the desktop's record").not.toContain(TITLE);
-    desk.saved = { seen: [WHATS_NEW_NOTICE] };
-    f.state.config.onboarding.hintsSeen = [...hints(), MODELGO_CARD_NOTICE];
-    expect(await relaunch(), "the server's record").not.toContain(TITLE);
-  });
-
-  it("never for someone with ModelGo set up: a saved key, or a ready ModelGo provider", async () => {
-    f.state.config.modelgo = { configured: true, last4: "abcd" };
-    expect(await launch(), "a saved key").not.toContain(TITLE);
-    f.state.config.modelgo = { configured: false };
-    f.state.instances = [...f.state.instances, { instanceId: "modelgo", driverKind: "modelgo", access: "api", snapshot: { state: "available", authenticated: true } }];
-    expect(await relaunch(), "a ready provider").not.toContain(TITLE);
-    f.state.instances = [...f.state.instances.slice(0, -1), { instanceId: "modelgo", driverKind: "modelgo", access: "api", snapshot: { state: "available", authenticated: false } }];
-    expect(await relaunch(), "listed, not set up: it shows").toContain(TITLE);
-  });
-
-  it("never on a branded build, where the organization refuses ModelGo, or with promotional messages off", async () => {
-    f.brand = "file";
-    expect(await launch(), "white-label").not.toContain(TITLE);
-    f.brand = "default";
-    f.state.config.managedPolicy = { organizationName: "Acme", companyModelsOnly: false, allowedEngines: ["claudeAgent"] };
-    expect(await relaunch(), "a list without ModelGo").not.toContain(TITLE);
-    f.state.config.managedPolicy = { organizationName: "Acme", companyModelsOnly: true, allowedEngines: "all" };
-    expect(await relaunch(), "company models only").not.toContain(TITLE);
-    delete f.state.config.managedPolicy;
-    f.state.config.features = { promotions: false };
-    expect(await relaunch(), "promotional messages off").not.toContain(TITLE);
-    delete f.state.config.features;
-    expect(await relaunch()).toContain(TITLE);
-    expect(storage.get(MODELGO_CARD_NOTICE), "none of those counted it seen").toBeUndefined();
-  });
-
-  it("never in a launch a first reply has not come in, nor over a live call", async () => {
-    f.state.bots = [{ tasks: [{ threadId: "first" }] }];
-    expect(await launch(), "before the first reply").not.toContain(TITLE);
-    f.state.bots = structuredClone(FIRST_REPLY); f.state.liveCall = { status: "active" };
-    expect(await relaunch(), "a live call").not.toContain(TITLE);
-    f.state.liveCall = undefined;
-    expect(await relaunch()).toContain(TITLE);
-  });
-
-  it("on a Team Cloud: each Owner and Admin once, in their own record; never its members", async () => {
-    const TEAM = { id: "team-acme", name: "Acme" };
-    showWindow(MY_CLOUD); snapshot = { status: "none" };
-    viewer = { hosted: true, canSave: false, cloudHome: true, teamRole: "member" };
-    f.state.config = { ...f.state.config, cloudHome: true, team: TEAM, onboarding: { ...f.state.config.onboarding, hintsSeen: [...hints(), TEAM_NEWS_NOTICE] } };
-    expect(await relaunch(), "a member").not.toContain(TITLE);
-    viewer = { hosted: true, canSave: true, cloudHome: true, teamRole: "admin" };
-    vi.mocked(api).mockImplementation(async (path, init) => {
-      if (path === "/api/me/welcome") return { welcome: { hints: JSON.parse(String((init as RequestInit).body)).hints } };
-      if (path === "/api/config" && !init) return { ...f.state.config, onboarding: { ...f.state.config.onboarding, hintsSeen: [...hints(), MODELGO_CARD_NOTICE] } };
-      throw new Error(`not the team's record: ${path}`);
-    });
-    expect(await relaunch(), "an admin").toContain(TITLE);
-    press("Not now"); await flush();
-    const welcome = vi.mocked(api).mock.calls.filter(([path]) => path === "/api/me/welcome").map(([, init]) => JSON.parse(String((init as RequestInit).body)));
-    expect(welcome).toEqual([{ hints: [MODELGO_CARD_NOTICE] }]);
-    expect(await relaunch()).not.toContain(TITLE);
-  });
-});
-
-describe("AdPlug's partner card, once for everyone after the update", () => {
-  const TITLE = "AdPlug is now in MausBot", CARD = 'data-notice="adplug-offer"';
-  const LINE = "Google Ads, Meta Ads (Facebook and Instagram), LinkedIn Ads, Microsoft Ads (Bing) and Reddit Ads in one connection: reports, campaigns, budgets, keywords and audiences.";
-  const URL_EXACT = "https://www.adplug.app/?utm_source=MausBot&utm_medium=app&utm_campaign=partnership";
-  const due = () => { storage.delete(ADPLUG_CARD_NOTICE); };
-  const events = () => vi.mocked(track).mock.calls.filter(([name]) => name === "adplug_offer").map(([, props]) => props);
-  const escape = () => tree().find(node => node.type === "aside")!.props.onKeyDown({ key: "Escape", preventDefault() {}, stopPropagation() {} });
-  const gone = async () => {
-    expect(render()).toBe("");
-    expect(storage.get(ADPLUG_CARD_NOTICE)).toBe("1"); expect(hints()).toContain(ADPLUG_CARD_NOTICE); expect(desk.saved?.seen).toContain(ADPLUG_CARD_NOTICE);
-    expect(await launch(), "a reload").not.toContain(TITLE);
-    expect(await relaunch(), "a later launch").not.toContain(TITLE);
-  };
-  beforeEach(due);
-
-  it("shows once to someone who saw What's new and ModelGo's card: the logo, the line, Partner, Visit AdPlug, Set up in Apps, Not now and close", async () => {
-    const shown = await launch();
-    for (const text of [TITLE, LINE, "Partner", "Visit AdPlug", "Set up in Apps", "Not now"]) expect(shown).toContain(text);
-    expect(shown).toContain(CARD); expect(shown).not.toContain('aria-modal="true"'); expect(shown).toMatch(/<img[^>]+logo/);
-    expect(tree().filter(node => node.type === "button"), "close, Visit, Set up, Not now").toHaveLength(4);
-    expect(launchNotice()).toBe(ADPLUG_CARD_NOTICE);
-    expect(events()).toEqual([{ action: "shown" }]);
-    expect(await settle(), "stays up, counted once").toContain(TITLE);
-    expect(events()).toHaveLength(1);
-  });
-
-  it("Visit AdPlug opens exactly the partnership's tracked address, and ends it for good on every record", async () => {
-    await launch(); press("Visit AdPlug"); await flush();
-    expect(window.ogb!.openExternal).toHaveBeenCalledWith(URL_EXACT);
-    expect(events().at(-1)).toEqual({ action: "visit" });
-    expect(hints(), "nothing else counted seen with it").not.toContain(MODELGO_CARD_NOTICE);
-    await gone();
-  });
-
-  it("Set up in Apps opens Apps, and ends it for good", async () => {
-    await launch(); press("Set up in Apps"); await flush();
-    expect(f.dispatch).toHaveBeenCalledWith({ type: "togglePlugins", open: true, surface: "apps" });
-    expect(events().at(-1)).toEqual({ action: "set_up" });
-    await gone();
-  });
-
-  it("Not now and close (the X or Escape) record their action and end it for good", async () => {
-    await launch(); press("Not now"); await flush();
-    expect(events().at(-1)).toEqual({ action: "not_now" });
-    await gone();
-    due(); desk = desktopMachine(); f.state.config.onboarding.hintsSeen = hints().filter(id => id !== ADPLUG_CARD_NOTICE);
-    expect(await relaunch()).toContain(TITLE);
-    escape(); await flush();
-    expect(events().at(-1)).toEqual({ action: "close" });
-    await gone();
-  });
-
-  it("shares seen across this desktop's pages and the place's record", async () => {
-    desk.saved = { seen: [WHATS_NEW_NOTICE, ADPLUG_CARD_NOTICE] };
-    expect(await launch(), "the desktop's record").not.toContain(TITLE);
-    desk.saved = { seen: [WHATS_NEW_NOTICE] };
-    f.state.config.onboarding.hintsSeen = [...hints(), ADPLUG_CARD_NOTICE];
-    expect(await relaunch(), "the server's record").not.toContain(TITLE);
-  });
-
-  it("one promo a launch: with ModelGo's card due too, AdPlug takes this launch and ModelGo waits for the next", async () => {
-    storage.delete(MODELGO_CARD_NOTICE);
-    const first = await launch();
-    expect(first).toContain(CARD); expect(first).not.toContain('data-notice="modelgo-offer"');
-    press("Not now"); await flush();
-    expect(render(), "no second card in its launch").toBe("");
-    const next = await relaunch();
-    expect(next).toContain('data-notice="modelgo-offer"'); expect(next).not.toContain(CARD);
-  });
-
-  it("a new install: never over the welcome, the first chat or in the welcome's own launch; once on the next launch", async () => {
-    f.state.bots = [];
-    f.state.config.onboarding = { ...EMPTY_ONBOARDING };
-    expect(await launch(), "the welcome is due").not.toContain(TITLE);
-    f.state.welcomeOpen = true;
-    f.state.config.onboarding = { ...EMPTY_ONBOARDING, completedAt: "2026-12-14", version: 1, hintsSeen: [...withTourFinished(undefined), MET_CHIEF_HINT] };
-    expect(await settle(), "the welcome is open").not.toContain(TITLE);
-    f.state.welcomeOpen = false; markWelcomeFinished();
-    f.state.bots = [{ tasks: [{ threadId: "first" }] }];
-    expect(await settle(), "the first chat, before its first reply").not.toContain(TITLE);
-    f.state.bots = structuredClone(FIRST_REPLY);
-    expect(await settle(), "the welcome's own launch").not.toContain(TITLE);
-    expect(storage.get(ADPLUG_CARD_NOTICE), "still owed").toBeUndefined();
-    expect(await relaunch(), "the next launch").toContain(TITLE);
-  });
-
-  it("never in the launch MausBot's first-launch card took, nor over a live call", async () => {
-    markLaunchDialog("mausbot");
-    expect(await launch(), "MausBot's card took the launch").not.toContain(TITLE);
-    f.state.liveCall = { status: "active" };
-    expect(await relaunch(), "a live call").not.toContain(TITLE);
-    f.state.liveCall = undefined;
-    expect(await relaunch()).toContain(TITLE);
-  });
-
-  it("never on a branded build or with promotional messages off; an organization's rules for providers do not hide it", async () => {
-    f.brand = "file";
-    expect(await launch(), "white-label").not.toContain(TITLE);
-    f.brand = "default";
-    f.state.config.features = { promotions: false };
-    expect(await relaunch(), "promotional messages off").not.toContain(TITLE);
-    delete f.state.config.features;
-    f.state.config.managedPolicy = { organizationName: "Acme", companyModelsOnly: true, allowedEngines: "all" };
-    expect(await relaunch()).toContain(TITLE);
-    expect(storage.get(ADPLUG_CARD_NOTICE), "none of those counted it seen").toBeUndefined();
-  });
-
-  it("on a Team Cloud: every person once, in their own record; a member who can't save gets no Set up button", async () => {
-    const TEAM = { id: "team-acme", name: "Acme" };
-    showWindow(MY_CLOUD); snapshot = { status: "none" };
-    viewer = { hosted: true, canSave: false, cloudHome: true, teamRole: "member" };
-    f.state.config = { ...f.state.config, cloudHome: true, team: TEAM, onboarding: { ...f.state.config.onboarding, hintsSeen: [...hints(), TEAM_NEWS_NOTICE] } };
-    vi.mocked(api).mockImplementation(async (path, init) => {
-      if (path === "/api/me/welcome") return { welcome: { hints: JSON.parse(String((init as RequestInit).body)).hints } };
-      if (path === "/api/config" && !init) return { ...f.state.config, onboarding: { ...f.state.config.onboarding, hintsSeen: [...hints(), ADPLUG_CARD_NOTICE] } };
-      throw new Error(`not the team's record: ${path}`);
-    });
-    const html = await relaunch();
-    expect(html, "a member").toContain(TITLE); expect(html).not.toContain("Set up in Apps");
-    press("Not now"); await flush();
-    const welcome = vi.mocked(api).mock.calls.filter(([path]) => path === "/api/me/welcome").map(([, init]) => JSON.parse(String((init as RequestInit).body)));
-    expect(welcome).toEqual([{ hints: [ADPLUG_CARD_NOTICE] }]);
-    expect(await relaunch()).not.toContain(TITLE);
-  });
-});
-
-describe("the MausBot Cloud popup, once after the update", () => {
-  const TITLE = "Keep your bots working with MausBot Cloud", POPUP = "data-cloud-offer-popup";
-  const POINTS = ["Your bots keep running when this computer is off or asleep", "Reach them from your phone, wherever you are", "Nothing to set up: we run it for you"];
-  const PRICE = "Plans from $15 a month", CREDIT = "Your first month includes Claude credit";
-  const credit = (usd: number) => ({ cpus: 1, memoryMb: 1024, diskGb: 10, maxDiskGb: 10, computers: 1, computerHours: 10, voiceCharacters: 1, claudeCreditUsdPerMonth: usd, claudeCreditFirstMonthOnly: true as const });
-  // What the Admin offers now: no trial, each plan's first month with Claude credit.
-  const LIVE_OFFER: CloudOffer = { plans: [{ tier: "starter", label: "Starter", amount: 1500, allowances: credit(3) }, { tier: "pro", label: "Pro", amount: 4900, allowances: credit(5) },
-    { tier: "team", label: "Team", amount: 4000 }], recommended: "pro", refundDays: 14 };
-  const events = () => vi.mocked(track).mock.calls.filter(([name]) => name === "cloud_offer_popup").map(([, props]) => props);
-  /** The window stays quiet the few seconds it waits for. */
-  const quiet = async () => { vi.advanceTimersByTime(4_000); return settle(); };
-  const showsAfterQuiet = async (launched: Promise<string>) => { expect(await launched, "not at once").not.toContain(TITLE); return quiet(); };
-  // Escape, while the popup is on the page.
-  const escape = () => {
-    const keys = vi.mocked(window.addEventListener).mock.calls.filter(([type]) => type === "keydown"), page = document as { querySelector: (selector: string) => unknown };
-    const find = page.querySelector; page.querySelector = selector => (selector === "[data-cloud-offer-popup]" ? {} : find(selector));
-    try { (keys.at(-1)![1] as (event: unknown) => void)({ key: "Escape", preventDefault() {}, stopPropagation() {} }); } finally { page.querySelector = find; }
-  };
-  const gone = async () => {
-    expect(render()).toBe("");
-    expect(storage.get(CLOUD_OFFER_NOTICE)).toBe("1"); expect(hints()).toContain(CLOUD_OFFER_NOTICE); expect(desk.saved?.seen).toContain(CLOUD_OFFER_NOTICE);
-    expect(await launch(), "a reload").not.toContain(TITLE);
-    storage.delete(CLOUD_OFFER_NOTICE);
-    expect(await relaunch().then(quiet), "a later launch: the desktop's record holds it").not.toContain(TITLE);
-  };
-  /** A desktop that never showed it. */
-  const forget = () => { storage.delete(CLOUD_OFFER_NOTICE); desk = desktopMachine(); f.state.config.onboarding.hintsSeen = hints().filter(id => id !== CLOUD_OFFER_NOTICE); };
-  beforeEach(() => {
-    storage.delete(CLOUD_OFFER_NOTICE); offer = LIVE_OFFER;
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
-  });
-
-  it("shows a few seconds into a quiet launch to someone signed out: what Cloud gives, the Admin's price and credit, Get MausBot Cloud and Not now", async () => {
-    const shown = await showsAfterQuiet(launch());
-    for (const text of [TITLE, ...POINTS, PRICE, CREDIT, "Get MausBot Cloud", "Not now"]) expect(shown).toContain(text);
-    expect(shown).toContain(POPUP); expect(shown).toContain('aria-modal="true"');
-    expect(tree().filter(node => node.type === "button"), "Get MausBot Cloud, Not now, close").toHaveLength(3);
-    expect(launchNotice()).toBe(CLOUD_OFFER_NOTICE); expect(launchDialogShown(), "it owns the launch").toBe("notices");
-    expect(events()).toEqual([{ action: "shown", campaign: "cloud-offer-2026-12" }]);
-    expect(await settle(), "stays up, counted once").toContain(TITLE);
-    expect(events()).toHaveLength(1);
-    expect(storage.get(CLOUD_OFFER_NOTICE), "shown is seen, everywhere").toBe("1"); expect(hints()).toContain(CLOUD_OFFER_NOTICE); expect(desk.saved?.seen).toContain(CLOUD_OFFER_NOTICE);
-  });
-
-  it("quitting with it open never brings it back: a later launch has ModelGo, not the popup again", async () => {
-    storage.delete(MODELGO_CARD_NOTICE);
-    expect(await showsAfterQuiet(launch())).toContain(TITLE);
-    expect(await relaunch().then(quiet), "the app quit with it open, then opened again").not.toContain(TITLE);
-    expect(render()).toContain("ModelGo is now in MausBot");
-  });
-
-  it("Get MausBot Cloud opens the app's own Cloud purchase, tagged as this popup, and it never shows again", async () => {
-    await showsAfterQuiet(launch()); press("Get MausBot Cloud"); await flush();
-    expect(f.dispatch).toHaveBeenCalledWith({ type: "openCloudAdd", source: "update_popup" });
-    expect(events().at(-1)).toEqual({ action: "clicked", campaign: "cloud-offer-2026-12" });
-    await gone();
-  });
-
-  it("Not now, the X and Escape dismiss it for good", async () => {
-    for (const end of [() => press("Not now"), () => press("Close"), escape]) {
-      storage.delete(CLOUD_OFFER_NOTICE); desk = desktopMachine(); f.state.config.onboarding.hintsSeen = hints().filter(id => id !== CLOUD_OFFER_NOTICE);
-      expect(await relaunch().then(quiet)).toContain(TITLE);
-      end(); await flush();
-      expect(events().at(-1)).toEqual({ action: "dismissed", campaign: "cloud-offer-2026-12" });
-      expect(f.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "openCloudAdd" }));
-      await gone();
-    }
-  });
-
-  it("signed in with no plan: shown; with a plan of their own (store-billed ones included), a trial, or in a team: never", async () => {
-    account = free;
-    expect(await showsAfterQuiet(launch())).toContain(TITLE);
-    forget();
-    for (const [label, next] of [["a plan", paid()], ["a store-billed plan, the same active plan here", paid({ entitlement: { plan: "pro", tier: "starter", status: "active", expiresAt: null, version: 3 } })],
-      ["a trial", paid({ trial: trial("active") })], ["a team's member", { ...free, teams: [{ id: "t", name: "Acme", role: "member" as const, machine: null }] }],
-      ["invited into a team", { ...free, landing: { teamId: "t" } }]] as const) {
-      account = next as CloudAccountState;
-      expect(await relaunch().then(quiet), label).not.toContain(TITLE);
-    }
-    expect(storage.get(CLOUD_OFFER_NOTICE), "none of those counted it seen").toBeUndefined();
-  });
-
-  it("a plan that can't be checked now (offline, the Admin unreachable): not shown and not counted, so a later launch asks again", async () => {
-    account = { status: "unavailable" };
-    expect(await relaunch().then(quiet)).not.toContain(TITLE);
-    account = { status: "signed-out", message: "restoring" };
-    expect(await relaunch().then(quiet), "the sign-in still being restored").not.toContain(TITLE);
-    expect(storage.get(CLOUD_OFFER_NOTICE)).toBeUndefined(); expect(desk.saved?.seen ?? []).not.toContain(CLOUD_OFFER_NOTICE);
-    account = signedOut;
-    expect(await relaunch().then(quiet)).toContain(TITLE);
-  });
-
-  it("an offer that can't be read: no price line and no credit line, never a made-up price", async () => {
-    offer = null;
-    const shown = await showsAfterQuiet(launch());
-    expect(shown).toContain(TITLE); expect(shown).not.toContain("Plans from"); expect(shown).not.toContain(CREDIT); expect(shown).not.toContain("$");
-    offer = { ...LIVE_OFFER, plans: [{ tier: "starter", amount: 1900 }] };
-    forget();
-    const plain = await relaunch().then(quiet);
-    expect(plain, "the Admin's own price").toContain("Plans from $19 a month"); expect(plain, "no credit on that plan").not.toContain(CREDIT);
-  });
-
-  it("never on a Cloud's own page, a server's page or in client mode", async () => {
-    showWindow(MY_CLOUD); viewer = { hosted: true, canSave: true, cloudHome: true }; f.state.config.cloudHome = true;
-    expect(await relaunch().then(quiet), "My Cloud").not.toContain(TITLE);
-    delete f.state.config.cloudHome;
-    showWindow(VPS); viewer = { hosted: true, canSave: true, cloudHome: false };
-    expect(await relaunch().then(quiet), "a server of their own").not.toContain(TITLE);
-    showWindow(LOCAL_ORIGIN); viewer = LOCAL_VIEWER;
-    (window.ogb as { remoteClient: { active: boolean } }).remoteClient.active = true;
-    expect(await relaunch().then(quiet), "client mode").not.toContain(TITLE);
-    showWindow(LOCAL_ORIGIN);
-    expect(await relaunch().then(quiet)).toContain(TITLE);
-  });
-
-  it("never during a first run, before a first reply, while a bot is answering, or over a live call", async () => {
-    f.state.welcomeOpen = true;
-    expect(await relaunch().then(quiet), "the welcome").not.toContain(TITLE);
-    f.state.welcomeOpen = false; f.state.bots = [{ tasks: [{ threadId: "first" }] }];
-    expect(await relaunch().then(quiet), "before the first reply").not.toContain(TITLE);
-    f.state.bots = [{ busy: true, tasks: [{ threadId: "first", usage: { turns: 1 } }] }];
-    expect(await relaunch().then(quiet), "a bot answering").not.toContain(TITLE);
-    f.state.bots = structuredClone(FIRST_REPLY);
-    expect(await settle(), "the bot done: it waits a few seconds of quiet first").not.toContain(TITLE);
-    expect(await quiet()).toContain(TITLE);
-    forget(); f.state.liveCall = { status: "active" };
-    expect(await relaunch().then(quiet), "a live call").not.toContain(TITLE);
-    expect(storage.get(CLOUD_OFFER_NOTICE)).toBeUndefined();
-  });
-
-  it("after anything that made it wait (a bot working, Settings), the few quiet seconds start over", async () => {
-    expect(await launch()).not.toContain(TITLE);
-    expect(await quiet(), "quiet: it would show now").toContain(TITLE);
-    forget(); session.clear(); f.values = [];
-    expect(await launch()).not.toContain(TITLE);
-    vi.advanceTimersByTime(4_000);
-    f.state.appSettingsOpen = true;
-    expect(await settle(), "Settings open").not.toContain(TITLE);
-    f.state.appSettingsOpen = false;
-    expect(await settle(), "Settings closed: not at once").not.toContain(TITLE);
-    vi.advanceTimersByTime(3_000);
-    expect(await settle(), "3 s later").not.toContain(TITLE);
-    expect(await quiet()).toContain(TITLE);
-  });
-
-  it("never over a card asking the person something, nor while a bot waits on them", async () => {
-    const card = { checkVisibility: () => true, closest: () => null };
-    const page = document as unknown as { querySelectorAll: (selector: string) => unknown[] };
-    page.querySelectorAll = selector => (selector.includes("[data-ask-card]") ? [card] : []);
-    expect(await relaunch().then(quiet), "an approval card on screen").not.toContain(TITLE);
-    page.querySelectorAll = () => [];
-    f.state.bots = [{ activity: "waiting-on-you", tasks: [{ threadId: "first", usage: { turns: 1 } }] }];
-    expect(await relaunch().then(quiet), "a bot waiting on them").not.toContain(TITLE);
-    f.state.bots = [{ tasks: [{ threadId: "first", activity: "waiting-on-you", usage: { turns: 1 } }] }];
-    expect(await relaunch().then(quiet), "a thread waiting on them").not.toContain(TITLE);
-    f.state.bots = structuredClone(FIRST_REPLY);
-    expect(storage.get(CLOUD_OFFER_NOTICE)).toBeUndefined();
-    expect(await relaunch().then(quiet)).toContain(TITLE);
-  });
-
-  it("focus starts on the dialog itself, never on Get MausBot Cloud", async () => {
-    const html = await showsAfterQuiet(launch());
-    expect(html).toMatch(/data-cloud-offer-popup="" tabindex="-1"/);
-    expect(html, "no button marked to take focus").not.toContain("data-primary");
-  });
-
-  it("a self-hosted server of their own connected to the account, and no Cloud plan: shown on this computer's page", async () => {
-    account = { ...free, clouds: [{ id: "srv_1", name: "Home server", color: null, role: "owner", tier: null, runsOn: "server", status: "ready", origin: null, teamId: null, primary: false, managed: false }] };
-    expect(await relaunch().then(quiet)).toContain(TITLE);
-  });
-
-  it("never on a branded build, a desktop that doesn't sell Cloud, or with promotional messages off", async () => {
-    f.brand = "file";
-    expect(await relaunch().then(quiet), "white-label").not.toContain(TITLE);
-    f.brand = "default"; desk.offered = false;
-    expect(await relaunch().then(quiet), "not sold here").not.toContain(TITLE);
-    desk.offered = true; f.state.config.features = { promotions: false };
-    expect(await relaunch().then(quiet), "promotional messages off").not.toContain(TITLE);
-    delete f.state.config.features;
-    expect(await relaunch().then(quiet)).toContain(TITLE);
-  });
-
-  it("someone typing or clicking starts the few seconds over, so no key lands in the popup", async () => {
-    expect(await launch()).not.toContain(TITLE);
-    vi.advanceTimersByTime(3_000);
-    const typing = vi.mocked(window.addEventListener).mock.calls.filter(([type]) => type === "keydown").map(([, listener]) => listener as () => void);
-    expect(typing.length, "it listens while it waits").toBeGreaterThan(0);
-    for (const listener of typing) listener();
-    vi.advanceTimersByTime(3_000);
-    expect(await settle(), "3 s after the last key").not.toContain(TITLE);
-    expect(await quiet()).toContain(TITLE);
-  });
-
-  it("keeps ModelGo's sponsor card: the popup takes its launch and ModelGo shows on the next; someone it isn't for sees ModelGo as before", async () => {
-    const MODELGO = "ModelGo is now in MausBot";
-    storage.delete(MODELGO_CARD_NOTICE);
-    const first = await showsAfterQuiet(launch());
-    expect(first).toContain(TITLE); expect(first, "one notice a launch").not.toContain(MODELGO);
-    press("Not now"); await flush();
-    expect(render(), "nothing else in its launch").toBe("");
-    expect(await relaunch().then(quiet), "the next launch").toContain(MODELGO);
-    expect(storage.get(MODELGO_CARD_NOTICE), "showing it alone counts nothing seen").toBeUndefined();
-    session.clear(); storage.delete(CLOUD_OFFER_NOTICE); desk = desktopMachine(); account = paid();
-    f.state.config.onboarding.hintsSeen = hints().filter(id => id !== CLOUD_OFFER_NOTICE);
-    const notFor = await launch();
-    expect(notFor, "a plan of their own: ModelGo at once, as today").toContain(MODELGO); expect(notFor).not.toContain(TITLE);
-  });
-
-  it("goes ahead of What's new; What's new comes on the next launch", async () => {
-    storage.delete(WHATS_NEW_NOTICE); desk = desktopMachine();
-    expect(await showsAfterQuiet(launch())).toContain(TITLE);
-    press("Not now"); await flush();
-    expect(render(), "nothing else in its launch").toBe("");
-    expect(await relaunch().then(quiet)).toContain("Your own server, no terminal needed");
-  });
-});
-
-describe("the MausBot Cloud popup where the server lets it come back", () => {
-  const TITLE = "Keep your bots working with MausBot Cloud", UPGRADE_TITLE = "Give your bots more room with Pro", NEVER = "Don&#x27;t show again";
-  const LIVE_OFFER: CloudOffer = { plans: [{ tier: "starter", label: "Starter", amount: 1500 }, { tier: "pro", label: "Pro", amount: 4900 }], recommended: "pro" };
-  const sizes = (extra: Record<string, number>) => ({ cpus: 1, memoryMb: 2048, diskGb: 10, maxDiskGb: 10, computers: 1, computerHours: 10, voiceCharacters: 1, ...extra });
-  const CATALOG = [{ tier: "starter", amount: 1500, allowances: sizes({}) }, { tier: "pro", amount: 4900, allowances: sizes({ cpus: 2, memoryMb: 4096, maxDiskGb: 100, computers: 2, computerHours: 50 }) }];
-  const USAGE = { tier: "starter", resetsAt: NOW + 20 * DAY, meters: [{ kind: "computerHours" as const, used: 1, max: 10 }], upgrades: [{ tier: "pro" as const, amount: 4900 }] };
-  const ROOM = { id: "offer-1", cause: { kind: "memory" as const, waits: 3, waitMinutes: 6, stopped: 0 }, plan: { tier: "pro" as const, amount: 4900, memoryMb: 4096, fromMemoryMb: 2048, diskGb: 100, fromDiskGb: 10 } };
-  const events = () => vi.mocked(track).mock.calls.filter(([name]) => name === "cloud_offer_popup").map(([, props]) => props);
-  const quiet = async () => { vi.advanceTimersByTime(4_000); return settle(); };
-  /** The popup's mark for a showing at this moment of the test's clock. */
-  const shownNow = () => `cloud-popup-s${now}`;
-  let prompts: { upgradeCards: boolean; cloudPopup: boolean } | null;
-  beforeEach(() => {
-    storage.delete(CLOUD_OFFER_NOTICE); offer = LIVE_OFFER; prompts = { upgradeCards: true, cloudPopup: true };
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
-    vi.mocked(api).mockImplementation(async (path, init) => {
-      if (path === "/api/announcements") return { cards: [], ...(prompts ? { prompts } : {}) };
-      f.state.config.onboarding.hintsSeen = JSON.parse(String((init as RequestInit).body)).onboarding.hintsSeen;
-      return f.state.config;
-    });
-  });
-  /** The person's own Cloud, open in the desktop app, on a paid plan below the top one. */
-  const onMyCloud = (extra: Partial<CloudPlanSnapshot> = {}) => {
-    viewer = { hosted: false, canSave: true, cloudHome: true }; showWindow(MY_CLOUD); (window.ogb as Record<string, any>).cloudPlan.plans = vi.fn(async () => CATALOG);
-    f.state.config = { ...f.state.config, cloudHome: true, onboarding: { ...f.state.config.onboarding, firstTurnAt: new Date(NOW - 10 * DAY).toISOString(), hintsSeen: [...withTourFinished(undefined), "cloud-setup-hidden"] } };
-    snapshot = { status: "paid", tier: "starter", usage: USAGE, ...extra };
-  };
-
-  it("no plan: the same popup with Don't show again, marked shown for the day, then at most once in fourteen days", async () => {
-    expect(await launch(), "not at once").not.toContain(TITLE);
-    const shown = await quiet();
-    for (const text of [TITLE, "Your bots keep running when this computer is off or asleep", "Reach them from your phone, wherever you are", "Nothing to set up: we run it for you", "Plans from $15 a month", "Get MausBot Cloud", "Not now", NEVER]) expect(shown).toContain(text);
-    expect(shown).not.toMatch(/money-back|refund|free trial|discount|a year/i);
-    expect(events()).toEqual([{ action: "shown", campaign: "cloud-offer-2026-12", variant: "cloud" }]);
-    expect(hints()).toContain(shownNow()); expect(hints(), "the one-time popup counts as seen with it").toContain(CLOUD_OFFER_NOTICE);
-    press("Not now"); await flush();
-    expect(render()).toBe(""); expect(events().at(-1)).toMatchObject({ action: "dismissed", variant: "cloud" });
-    now += 14 * DAY - 60_000;
-    expect(await relaunch().then(quiet), "a minute short of fourteen days").not.toContain(TITLE);
-    now += 60_000;
-    expect(await relaunch().then(quiet), "fourteen days on").toContain(TITLE);
-    expect(hints().filter(id => id.startsWith("cloud-popup-s")), "one entry, replaced").toEqual([shownNow()]);
-  });
-
-  it("Get MausBot Cloud opens the usual purchase with the popup's own source; Don't show again ends it for good", async () => {
-    await launch(); await quiet();
-    press("Get MausBot Cloud"); await flush();
-    expect(f.dispatch).toHaveBeenCalledWith({ type: "openCloudAdd", source: "cloud_popup" });
-    now += 15 * DAY;
-    expect(await relaunch().then(quiet)).toContain(TITLE);
-    press(NEVER); await flush();
-    expect(render()).toBe(""); expect(hints()).toContain("cloud-popup-off"); expect(events().at(-1)).toMatchObject({ action: "never" });
-    now += 400 * DAY;
-    expect(await relaunch().then(quiet)).not.toContain(TITLE);
-  });
-
-  it("not before the third day of using the app", async () => {
-    f.state.config.onboarding.completedAt = new Date(NOW - 3_600_000).toISOString();
-    expect(await launch().then(quiet), "the first day").not.toContain(TITLE);
-    now += DAY;
-    expect(await relaunch().then(quiet), "the second day").not.toContain(TITLE);
-    now += DAY;
-    expect(await relaunch().then(quiet), "the third day").toContain(TITLE);
-  });
-
-  it("someone who saw the one-time popup of an earlier release waits the full fourteen days from now", async () => {
-    storage.set(CLOUD_OFFER_NOTICE, "1");
-    expect(await launch().then(quiet)).not.toContain(TITLE);
-    expect(hints()).toContain(shownNow()); expect(events()).toEqual([]);
-    now += 15 * DAY;
-    expect(await relaunch().then(quiet)).toContain(TITLE);
-  });
-
-  it("never saves over a record that hasn't loaded, and a save the server refuses still rests the popup here", async () => {
-    storage.set(CLOUD_OFFER_NOTICE, "1");
-    const loaded = f.state.config; f.state.config = null;
-    await launch().then(quiet);
-    expect(vi.mocked(api).mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "PUT"), "nothing is written before the record is read").toEqual([]);
-    f.state.config = loaded; storage.delete(CLOUD_OFFER_NOTICE); desk = desktopMachine();
-    vi.mocked(api).mockImplementation(async (path) => { if (path === "/api/announcements") return { cards: [], prompts }; throw new Error("the record is full"); });
-    expect(await relaunch().then(quiet)).toContain(TITLE);
-    press("Not now"); await flush();
-    expect(hints().some(id => id.startsWith("cloud-popup")), "the save was refused").toBe(false);
-    now += DAY;
-    expect(await relaunch().then(quiet), "the next day: this page's own storage holds it").not.toContain(TITLE);
-  });
-
-  it("with the switch off, or a server that says nothing of it, the one-time popup is all there is", async () => {
-    for (const said of [{ upgradeCards: true, cloudPopup: false }, null]) {
-      prompts = said; forgetAnnouncementCards(); storage.delete(CLOUD_OFFER_NOTICE); desk = desktopMachine(); f.state.config.onboarding.hintsSeen = withTourFinished(undefined);
-      const shown = await relaunch().then(quiet);
-      expect(shown).toContain(TITLE); expect(shown).not.toContain(NEVER);
-      expect(hints().some(id => id.startsWith("cloud-popup"))).toBe(false);
-      press("Not now"); await flush(); now += 30 * DAY;
-      expect(await relaunch().then(quiet), "never again").not.toContain(TITLE);
-    }
-    onMyCloud(); prompts = { upgradeCards: true, cloudPopup: false }; forgetAnnouncementCards();
-    expect(await relaunch().then(quiet), "and nothing about a bigger plan").not.toContain(UPGRADE_TITLE);
-  });
-
-  it("promotional messages off: neither form", async () => {
-    f.state.config.features = { promotions: false };
-    expect(await launch().then(quiet)).not.toContain(TITLE);
-    onMyCloud(); f.state.config.features = { promotions: false };
-    expect(await relaunch().then(quiet)).not.toContain(UPGRADE_TITLE);
-    expect(hints().some(id => id.startsWith("cloud-popup"))).toBe(false);
-  });
-
-  it("a paid plan below the top one, on the person's own Cloud: what the next plan adds, in the catalog's numbers", async () => {
-    onMyCloud();
-    expect(await launch(), "not at once").not.toContain(UPGRADE_TITLE);
-    const shown = await quiet();
-    for (const text of [UPGRADE_TITLE, "4 GB of memory and 2 CPUs, so more bots can work at once", "2 cloud desktops running at once", "50 cloud desktop hours a month", "Storage that grows to 100 GB",
-      "$49 a month. Today you pay only for the rest of this month.", "Upgrade to Pro", "Not now", NEVER]) expect(shown).toContain(text);
-    expect(shown).not.toContain(TITLE); expect(shown).not.toMatch(/money-back|refund|free trial|discount|a year|faster/i);
-    expect(events()).toEqual([{ action: "shown", campaign: "cloud-offer-2026-12", variant: "upgrade" }]);
-    expect(hints()).toContain(shownNow()); expect(hints(), "the one-time popup's own mark is left alone").not.toContain(CLOUD_OFFER_NOTICE);
-    expect(await settle(), "stays up once the record says shown").toContain(UPGRADE_TITLE);
-    now += 14 * DAY - 60_000;
-    expect(await relaunch().then(quiet)).not.toContain(UPGRADE_TITLE);
-    now += 60_000;
-    expect(await relaunch().then(quiet)).toContain(UPGRADE_TITLE);
-  });
-
-  it("a showing dated a year ahead by a clock that was wrong is saved as made now, so it rests fourteen days and no longer", async () => {
-    f.state.config.onboarding.hintsSeen = [...hints(), `cloud-popup-s${now + 365 * DAY}`];
-    expect(await launch().then(quiet)).not.toContain(TITLE);
-    expect(hints().filter(id => id.startsWith("cloud-popup-s"))).toEqual([shownNow()]);
-    now += 14 * DAY;
-    expect(await relaunch().then(quiet)).toContain(TITLE);
-  });
-
-  it("a trial that has ended, or an old trial end left on a paying account's record, is no trial", async () => {
-    onMyCloud({ trial: trial("ended"), usage: { ...USAGE, trialEndsAt: NOW - 90 * DAY } });
-    expect(await launch().then(quiet)).toContain(UPGRADE_TITLE);
-  });
-
-  it("waits for seven days on the Cloud, unless a limit was met first", async () => {
-    onMyCloud(); f.state.config.onboarding.firstTurnAt = new Date(NOW - 2 * DAY).toISOString();
-    expect(await launch().then(quiet)).not.toContain(UPGRADE_TITLE);
-    f.state.config.onboarding.hintsSeen = [...hints(), `upc-wait-x${now - 3 * DAY}`];
-    expect(await relaunch().then(quiet), "a card only hidden is no limit met").not.toContain(UPGRADE_TITLE);
-    f.state.config.onboarding.hintsSeen = [...hints(), `upc-wait-s${now - 3_600_000}`];
-    expect(await relaunch().then(quiet), "a chat's card was shown an hour ago: never both in one day").not.toContain(UPGRADE_TITLE);
-    f.state.config.onboarding.hintsSeen = [...hints().filter(id => !id.startsWith("upc-wait-s")), `upc-wait-s${now - 2 * DAY}`];
-    expect(await relaunch().then(quiet), "a chat's upgrade card was shown two days ago").toContain(UPGRADE_TITLE);
-  });
-
-  it("holds while a chat's card is on screen or was shown today, even when it is due by its days; and an allowance the next plan doesn't raise is no limit", async () => {
-    onMyCloud(); f.state.config.onboarding.hintsSeen = [...hints(), `upc-memory-s${now - 3_600_000}`];
-    expect(await launch().then(quiet), "ten days on the Cloud, a card an hour ago").not.toContain(UPGRADE_TITLE);
-    f.state.config.onboarding.hintsSeen = hints().filter(id => !id.startsWith("upc-"));
-    (document as { querySelector: (selector: string) => unknown }).querySelector = selector => (selector === "[data-upgrade-card]" ? {} : null);
-    expect(await relaunch().then(quiet), "a card is on screen now").not.toContain(UPGRADE_TITLE);
-    (document as { querySelector: (selector: string) => unknown }).querySelector = () => null;
-    f.state.config.onboarding.firstTurnAt = new Date(NOW - 2 * DAY).toISOString();
-    snapshot = { status: "paid", tier: "starter", usage: { ...USAGE, meters: [{ kind: "voice", used: 10, max: 10, usedUp: true }, { kind: "research", used: 9, max: 10 }] } };
-    expect(await relaunch().then(quiet), "voice and research: the popup says nothing of them").not.toContain(UPGRADE_TITLE);
-    snapshot = { status: "paid", tier: "starter", usage: { ...USAGE, meters: [{ kind: "computerHours", used: 9, max: 10 }] } };
-    expect(await relaunch().then(quiet), "cloud desktop hours, which Pro raises").toContain(UPGRADE_TITLE);
-  });
-
-  it("never the upgrade form: the top plan, a team's Cloud, a Cloud someone else pays for, no catalog, this computer's own page", async () => {
-    const cases: Array<[string, () => void]> = [
-      ["the top plan", () => onMyCloud({ tier: "max", usage: { ...USAGE, tier: "max", upgrades: [] } })],
-      ["a team's Cloud", () => { onMyCloud(); f.state.config.team = { id: "t", name: "Acme" }; }],
-      ["no plan read", () => onMyCloud({ status: "none", usage: undefined })],
-      ["a catalog that can't be read", () => { onMyCloud(); (window.ogb as Record<string, any>).cloudPlan.plans = vi.fn(async () => []); }],
-      ["an older app with no catalog, whose main would refuse the upgrade, though the room offer has numbers", () => { onMyCloud({ room: ROOM }); delete (window.ogb as Record<string, any>).cloudPlan.plans; }],
-      ["a desktop an organization runs: main hands it no catalog", () => { onMyCloud({ room: ROOM }); (window.ogb as Record<string, any>).cloudPlan.plans = vi.fn(async () => null); }],
-      ["a free trial", () => onMyCloud({ trial: trial("active"), room: ROOM })],
-      ["a free trial, by its usage", () => onMyCloud({ usage: { ...USAGE, trialEndsAt: NOW + 5 * DAY }, room: ROOM })],
-      ["a branded build", () => { onMyCloud({ room: ROOM }); f.brand = "file"; }],
-    ];
-    for (const [name, arrange] of cases) {
-      arrange();
-      const shown = await relaunch().then(quiet);
-      expect(shown, name).not.toContain(UPGRADE_TITLE); expect(shown, name).not.toContain(TITLE);
-      delete f.state.config.team; f.brand = "default";
-    }
-    viewer = LOCAL_VIEWER; showWindow(LOCAL_ORIGIN); f.state.config.cloudHome = false; account = paid(); snapshot = { status: "paid", tier: "starter", usage: USAGE };
-    const here = await relaunch().then(quiet);
-    expect(here, "this computer's page, with a plan").not.toContain(UPGRADE_TITLE); expect(here).not.toContain(TITLE);
-  });
-
-  it("never over a bot that is working or waiting on the person, a first chat, or another dialog", async () => {
-    f.state.bots = [{ busy: true, tasks: [{ threadId: "t", createdAt: 1, usage: { turns: 2 } }] }];
-    expect(await launch().then(quiet), "a turn is streaming").not.toContain(TITLE);
-    f.state.bots = [{ activity: "waiting-on-you", tasks: [{ threadId: "t", createdAt: 1, usage: { turns: 2 } }] }];
-    expect(await relaunch().then(quiet), "a bot waits on the person").not.toContain(TITLE);
-    f.state.bots = [{ tasks: [{ threadId: "t", createdAt: 1 }] }];
-    expect(await relaunch().then(quiet), "before a first reply").not.toContain(TITLE);
-    f.state.bots = structuredClone(FIRST_REPLY); f.state.appSettingsOpen = true;
-    expect(await relaunch().then(quiet), "Settings is open").not.toContain(TITLE);
-    f.state.appSettingsOpen = false;
-    expect(await relaunch().then(quiet)).toContain(TITLE);
   });
 });

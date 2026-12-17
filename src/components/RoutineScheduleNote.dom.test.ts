@@ -40,15 +40,14 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); delete (window as unknown as { ogb?: unknown }).ogb; });
 
 describe("the routine's schedule note on this computer", () => {
-  it("someone who may buy: where it runs, then Add a Cloud", async () => {
+  it("explains local schedules without an offer", async () => {
     await render();
-    expect(note()!.textContent).toBe(`${INFO} To run routines 24/7, add a Cloud.`);
-    await act(async () => note()!.querySelector<HTMLElement>("button")!.click());
-    expect(dispatch).toHaveBeenCalledWith({ type: "openCloudAdd", source: "app_routines" });
+    expect(note()!.textContent).toBe(INFO);
+    expect(note()!.querySelector("button")).toBeNull();
   });
 
-  it("Promotional messages off, a Team Cloud's page or an organization's desktop: where it runs, and no offer", async () => {
-    for (const setup of [{ config: { features: { promotions: false } } }, { config: { team: { id: "t" } } }, { organization: true }]) {
+  it("A Team Cloud's page or an organization's desktop: where it runs, and no offer", async () => {
+    for (const setup of [{ config: { team: { id: "t" } } }, { organization: true }]) {
       await render(setup);
       expect(note()!.textContent, JSON.stringify(setup)).toBe(INFO);
       expect(note()!.querySelector("button"), JSON.stringify(setup)).toBeNull();

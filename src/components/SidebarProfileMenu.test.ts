@@ -488,13 +488,7 @@ describe("Simple mode's account menu", () => {
     expect(simpleUpdateTop(null)).toBeNull();
   });
 
-  it("has Team map everywhere, with Create a team beside it for someone with no team who may start one", () => {
-    const start = vi.fn();
-    const solo = toolMenuItems({ activeView: "chat", automationsNeedYou: false, onAutomations: noop, onTeamMap: noop, onCreateTeam: start });
-    expect(solo.map((item) => item.key)).toEqual(["automations", "team-map", "create-team"]);
-    expect(solo[2]).toMatchObject({ label: "Create a team" });
-    solo[2]!.onSelect();
-    expect(start).toHaveBeenCalledOnce();
+  it("keeps Team map available without advertising a plan", () => {
     expect(toolMenuItems({ activeView: "chat", automationsNeedYou: false, onAutomations: noop, onTeamMap: noop }).map((item) => item.key), "on a team, or where no team may be started here").toEqual(["automations", "team-map"]);
   });
 
