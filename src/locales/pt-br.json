@@ -4031,6 +4031,7 @@
   "engineSetup.cliUpdate.manual": "Execute isto para atualizar o {name}:",
   "engineSetup.cliUpdate.waitingShort": "Aguardando…",
   "engineSetup.cliUpdate.waitingFor": "Aguardando {bot} terminar…",
+  "engineSetup.cliUpdate.showCommand": "Mostrar o comando",
   "settings.experimental.title": "Recursos em teste",
   "settings.experimental.subtitle": "Recursos em desenvolvimento podem mudar durante os testes. Cada um indica se começa ligado ou desligado.",
   "settings.experimental.error": "Não foi possível salvar a preferência do recurso experimental.",

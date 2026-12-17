@@ -568,7 +568,7 @@ export function createInstanceRoutes(deps: InstanceRouteDeps): RouteHandler {
       if (appUpdateLock.held()) return json(res, 409, { error: "Another AI app is updating. Try again when it finishes." });
       const active = busyProviderSelections().some((selection) => registry.cliTarget(selection.instanceId)?.cli === target.cli);
       if (active) {
-        return json(res, 409, { error: "wait for running Claude tasks to finish before updating" });
+        return json(res, 409, { error: "wait for running Claude tasks to finish before updating", code: "busy" });
       }
 
       claudeUpdatesInFlight.add(target.cli);

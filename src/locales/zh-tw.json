@@ -14424,6 +14424,7 @@
   "engineSetup.cliUpdate.manual": "請執行以下指令來更新 {name}：",
   "engineSetup.cliUpdate.waitingShort": "等待中…",
   "engineSetup.cliUpdate.waitingFor": "正在等待 {bot} 完成…",
+  "engineSetup.cliUpdate.showCommand": "顯示指令",
   "decider.jobs.turnEffortWait": "當機器人的思考程度設為「跟隨模型」時，會依每則訊息決定適當的思考深度。此功能會使用你自己的金鑰，且可能延長回覆前的等待時間。使用 Claude 時，變更思考程度會重新啟動工作階段。",
   "decider.test.overRoutingBudget": "這比 {ms} 毫秒的聊天室路由逾時時間還慢，因此聊天室會退回由主導機器人處理。請改試更快的模型。",
   "botPanel.conversations.newNote": "開啟一個空白對話。目前的對話仍會保留在清單中。",

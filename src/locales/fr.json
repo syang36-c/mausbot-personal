@@ -4999,5 +4999,6 @@
   "task.archiveAria": "Archiver {title}",
   "settings.chatTextSize.title": "Taille du texte du chat",
   "settings.chatTextSize.aria": "Taille du texte du chat",
-  "task.archived": "Archivé"
+  "task.archived": "Archivé",
+  "engineSetup.cliUpdate.showCommand": "Afficher la commande"
 }

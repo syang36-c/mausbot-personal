@@ -13,7 +13,8 @@ vi.mock("@/lib/cloud-intent", async original => {
   const actual = await original<typeof import("@/lib/cloud-intent")>();
   return { ...actual, dismissCloudIntent: vi.fn(actual.dismissCloudIntent) };
 });
-import { CloudIntent } from "./CloudIntent";
+import { CloudIntent, startCloudSetup } from "./CloudIntent";
+import { failedComposerSends } from "@/lib/drafts";
 import { dismissCloudIntent } from "@/lib/cloud-intent";
 import { api } from "@/state/store";
 
@@ -62,4 +63,15 @@ it("sends nothing while the box is empty", () => {
   send.props.onClick!();
   expect(store.dispatch).not.toHaveBeenCalled();
   expect(api).not.toHaveBeenCalled();
+});
+
+it("a setup send that fails goes back in the box with a Not sent line saying why", () => {
+  vi.stubGlobal("document", { documentElement: { dataset: {} } });
+  try {
+    const dispatch = vi.fn();
+    expect(startCloudSetup("Watch my inbox", { bots: [{ id: "b1", threadId: "t1" }] as never, selectedId: "b1" }, dispatch)).toBe(true);
+    const send = dispatch.mock.calls.map(([action]) => action).find((action) => action.type === "send");
+    send.onError("Failed to fetch");
+    expect(failedComposerSends("bot:b1:t1")).toEqual([expect.objectContaining({ sendId: send.sendId, text: send.text, reason: "Failed to fetch", inBox: true })]);
+  } finally { vi.unstubAllGlobals(); }
 });

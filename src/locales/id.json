@@ -4131,6 +4131,7 @@
   "engineSetup.cliUpdate.manual": "Jalankan ini untuk memperbarui {name}:",
   "engineSetup.cliUpdate.waitingShort": "Menunggu…",
   "engineSetup.cliUpdate.waitingFor": "Menunggu {bot} selesai…",
+  "engineSetup.cliUpdate.showCommand": "Tampilkan perintah",
   "settings.experimental.title": "Fitur awal",
   "settings.experimental.subtitle": "Fitur awal dapat berubah selama kami mengujinya. Setiap fitur menyebutkan apakah awalnya aktif atau nonaktif.",
   "settings.experimental.error": "Tidak dapat menyimpan pengaturan fitur eksperimental.",

@@ -118,7 +118,8 @@ export function CliUpdateLine({ row, start, className }: { row: CliUpdateRow; st
     </div>;
   }
   const failed = row.state === "failed";
-  return <div data-cli-update={row.key} data-state={failed ? "failed" : "available"} className={cn(box, "flex items-center gap-3")}>
+  return <div data-cli-update={row.key} data-state={failed ? "failed" : "available"} className={box}>
+    <div className="flex items-center gap-3">
     <span className="flex min-w-0 flex-1 flex-col">
       <span role={failed ? "alert" : undefined} className="text-[13px] font-medium text-ink">{failed ? t("engineSetup.cliUpdate.didntUpdate", { name: row.name }) : t("engineSetup.cliUpdate.available")}</span>
       <span className="break-words text-[12px] text-ink-secondary">{failed && row.reason ? plainErrorLine(row.reason) ?? row.reason : t("engineSetup.cliUpdate.versions", { latest: row.latest, current: row.current })}</span>
@@ -127,6 +128,11 @@ export function CliUpdateLine({ row, start, className }: { row: CliUpdateRow; st
       aria-label={t("engineSetup.cliUpdate.updateAria", { name: row.name, version: row.latest })}>
       {t("engineSetup.cliUpdate.update")}
     </button>
+    </div>
+    {failed && row.fallback && <details className="mt-2 text-[12px] text-ink-secondary">
+      <summary className="cursor-pointer">{t("engineSetup.cliUpdate.showCommand")}</summary>
+      <div className="mt-2"><CommandRow command={row.fallback} actionLabel={t("engineSetup.openUpdate")} compact /></div>
+    </details>}
   </div>;
 }
 

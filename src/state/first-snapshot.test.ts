@@ -131,6 +131,42 @@ describe("a store opened with a started snapshot", () => {
     }
   });
 
+  it("keeps a snapshot whose answer began in time but finishes after the deadline, and reads it once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+      requests.push(path);
+      if (snapshotReads() === 1 && path.startsWith("/api/bots?")) {
+        const body = new ReadableStream({
+          start(controller) {
+            init?.signal?.addEventListener("abort", () => controller.error(new Error("aborted")));
+            setTimeout(() => {
+              if (init?.signal?.aborted) return;
+              controller.enqueue(new TextEncoder().encode(JSON.stringify({ bots: [bot("a")], groups: [], cursor: "run:7" })));
+              controller.close();
+            }, FIRST_SNAPSHOT_DEADLINE_MS + 1);
+          },
+        });
+        return Promise.resolve(new Response(body, { status: 200 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify(path.startsWith("/api/bots?") ? { bots: [bot("b")], groups: [] } : {}), { status: 200 }));
+    });
+    startFirstSnapshot();
+    const { StoreProvider } = await import("./store");
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      flushSync(() => root.render(createElement(StoreProvider, null)));
+      await vi.advanceTimersByTimeAsync(FIRST_SNAPSHOT_DEADLINE_MS + 1);
+      expect(FixtureEventSource.opened).toHaveLength(1);
+      expect(new URL(FixtureEventSource.opened[0]!.url, "http://page").searchParams.get("since")).toBe("run:7");
+      expect(snapshotReads()).toBe(1);
+    } finally {
+      root.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it("waits for hello and reads a new snapshot when the started one has no cursor", async () => {
     answer = (path) => path.startsWith("/api/bots?") ? { bots: [bot("a")], groups: [] } : {};
     startFirstSnapshot();

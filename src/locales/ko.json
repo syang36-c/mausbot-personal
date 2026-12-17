@@ -8743,5 +8743,6 @@
   "sidebar.newThreadIn": "{name}에서 새 주제 시작",
   "alwaysOn.awake.battery": "배터리 사용 중에는 상시 가동 홈이 절전 모드를 막지 않습니다.",
   "alwaysOn.preventingSleep": "현재 절전 모드 방지 중",
-  "model.effort.follow": "모델 설정 따르기"
+  "model.effort.follow": "모델 설정 따르기",
+  "engineSetup.cliUpdate.showCommand": "명령 보기"
 }
