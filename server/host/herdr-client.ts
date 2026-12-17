@@ -310,8 +310,13 @@ export class HerdrEventReducer {
         current.exit_code = (data.exit_code as number | null | undefined) ?? null;
         current.signal = (data.signal as number | null | undefined) ?? null;
         current.finished_ms = kind === "lost" ? null : ((data.finished_ms as number | null | undefined) ?? null);
-        current.state = kind === "lost" ? "live" : "finished";
-        if (kind === "lost") current.pid = null;
+        current.state = kind;
+        if (kind === "lost") {
+          current.pid = null;
+          current.status = { state: "error" };
+          delete current.records;
+          current.reported = false;
+        }
         delete current.foreground;
         break;
       case "status":
@@ -415,6 +420,12 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     return trimmed;
   }
 
+  function inputAddress(id: string) {
+    const address = resolveTerminalAddress(id);
+    if (reducer.getTerminal(address)?.state === "lost") throw new HerdrRpcError("Terminal process lost", { kind: "unavailable" });
+    return address;
+  }
+
   function toExternalAgentRecord(terminal: HerdrTerminal, allTerminals: ReadonlyArray<HerdrTerminal>): ExternalAgentRecord {
     const { machine, machinePrefix, localTerminalId } = machineOfAddress(terminal.address);
     const activeArgv = terminal.foreground?.argv?.length ? terminal.foreground.argv : (terminal.argv ?? []);
@@ -479,7 +490,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const includeShells = options.includeShells ?? true;
     const records: ExternalAgentRecord[] = [];
     for (const terminal of terminals) {
-      if (!includeFinished && terminal.state !== "live") continue;
+      if (!includeFinished && terminal.state === "finished") continue;
       const projected = toExternalAgentRecord(terminal, terminals);
       if (!includeShells && projected.program === "shell" && !terminal.reported) continue;
       records.push(projected);
@@ -659,7 +670,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     },
     async send(idOrTerminal: string, optionsOrText: HerdrSendOptions | string): Promise<ExternalAgentSendResult> {
       const options = typeof optionsOrText === "string" ? { text: optionsOrText } : optionsOrText;
-      const terminal = resolveTerminalAddress(idOrTerminal);
+      const terminal = inputAddress(idOrTerminal);
       const cached = reducer.getTerminal(terminal);
       if (cached && !options.force && deriveHerdrAttention(cached, reducer.seenTurnOf(terminal)).attention === "blocked") {
         throw new HerdrRpcError(`Terminal ${terminal} is blocked waiting for user input; pass force: true or use sendKeys`, { kind: "blocked" });
@@ -673,11 +684,11 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       return { ok: true, turn: res.turn, started: res.started ?? null, status: res.status ?? null };
     },
     async sendKeys(idOrTerminal: string, keys: string[]): Promise<ExternalAgentKeysResult> {
-      const res = await rpcCall<{ turn: number; status?: string | null }>("terminal.keys", { terminal: resolveTerminalAddress(idOrTerminal), keys });
+      const res = await rpcCall<{ turn: number; status?: string | null }>("terminal.keys", { terminal: inputAddress(idOrTerminal), keys });
       return { ok: true, turn: res.turn, status: res.status ?? null };
     },
     async interrupt(idOrTerminal: string, timeoutSec = 10): Promise<ExternalAgentInterruptResult> {
-      const res = await rpcCall<{ key: string; outcome: string }>("terminal.interrupt", { terminal: resolveTerminalAddress(idOrTerminal), timeout: timeoutSec }, Math.max(callTimeoutMs, (timeoutSec + 5) * 1000));
+      const res = await rpcCall<{ key: string; outcome: string }>("terminal.interrupt", { terminal: inputAddress(idOrTerminal), timeout: timeoutSec }, Math.max(callTimeoutMs, (timeoutSec + 5) * 1000));
       return { ok: true, key: res.key, outcome: res.outcome };
     },
 

@@ -91,6 +91,8 @@ function normalizeProvidersConfig(raw: unknown): ExternalDesktopProvidersConfig 
 }
 
 function matchesBinding(agent: ExternalAgentRecord, binding: ExternalAgentTargetBinding): boolean {
+  if (binding.targetKind === "herdr" && (agent.source !== "herdr" || agent.machine !== binding.machine ||
+    (binding.program && agent.program !== binding.program) || (binding.sessionId && agent.sessionId !== binding.sessionId))) return false;
   return Boolean(
     (binding.agentId && agent.id === binding.agentId) ||
     (binding.terminalId && agent.terminalId && agent.terminalId === binding.terminalId) ||
@@ -405,6 +407,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         return;
       }
       if (change.changed) {
+        if (!change.changed.canSend) correlationCache.delete(change.changed.id);
         void enrichHerdrSummary(change.changed).then((enriched) => {
           emit({
             type: "external_agent.updated",
@@ -587,13 +590,13 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const resolveAgent = async (binding: ExternalAgentTargetBinding): Promise<ExternalAgentRecord | null> => {
     if (!enabled) return null;
     await ensureStarted();
+    if (binding.targetKind === "herdr" && (binding.agentId || binding.terminalId)) {
+      const detail = await readDetail(binding.agentId || binding.terminalId!);
+      return detail?.agent.canSend && matchesBinding(detail.agent, binding) ? detail.agent : null;
+    }
     if (binding.agentId) {
       const direct = await readDetail(binding.agentId);
       if (direct) return direct.agent;
-    }
-    if (binding.targetKind === "herdr" && binding.terminalId) {
-      const match = herdr.getAgent(binding.terminalId);
-      if (match) return enrichHerdrSummary(match);
     }
     if (binding.targetKind === "agy-desktop" && binding.sessionId) {
       const conv = await agy.getConversation(binding.sessionId).catch(() => null);

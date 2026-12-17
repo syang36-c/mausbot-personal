@@ -438,6 +438,30 @@ function bridge(fake: FakeHerdrCore, openTransport = fake.connect) {
 }
 
 describe("createHerdrClient", () => {
+  it("disables lost tasks and never resolves their bindings to a restarted shell", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "wsl/t2", state: "live", status: { app: "codex", state: "working" } }];
+    const herdr = bridge(fake);
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-lost-"));
+    const sessions = createClaudeCodexSessionsAdapter({ wslHomeDir: dataDir, winHomeDir: dataDir });
+    const host = createExternalAgentsHost({ herdr, sessions, dataDir, pollMs: 0 });
+    const binding = { targetKind: "herdr", machine: "wsl", agentId: "herdr:wsl:t2", terminalId: "wsl/t2", program: "codex" } as const;
+    try {
+      await host.start();
+      expect(await host.resolveAgent(binding)).toMatchObject({ program: "codex" });
+      expect.soft(await host.resolveAgent({ ...binding, sessionId: "previous" })).toBeNull();
+      fake.pushNotification({ method: "event", params: { seq: 11, type: "lost", terminal: "wsl/t2" } });
+      expect.soft(herdr.getAgent(binding.agentId)).toMatchObject({ attention: "error", canSend: false, canKeys: false });
+      await expect.soft(herdr.send(binding.agentId, "secret")).rejects.toThrow();
+      fake.pushNotification({ method: "event", params: { seq: 12, type: "restarted", terminal: "wsl/t2", data: { address: "wsl/t2", state: "live", argv: ["bash"] } } });
+      expect(await host.resolveAgent(binding)).toBeNull();
+      expect(herdr.getAgent(binding.agentId)).toMatchObject({ program: "shell", canSend: true });
+    } finally {
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
   it("waits for machine discovery before closing during startup", async () => {
     const fake = new FakeHerdrCore();
     fake.machines[0]!.name = "ubuntu";
