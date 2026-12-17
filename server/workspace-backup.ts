@@ -54,7 +54,7 @@ export const EXCLUDED = new Set([ // exported so a test can add a name that a la
   ".removing", "orphan-sweep.json", "idle-reclaim.json",
   // A Team Cloud's engine homes (engine-homes/layout.ts): CLI login homes, each audience's own transcripts and the held
   // folder, which no admin reads.
-  "engine-homes",
+  "engine-homes", "local-model-homes",
   WAITS_FILE,
   // The data folder's format marker (data-format.ts) describes the folder it is in. Carried into a server older than the
   // one that wrote it, it would stop that server on every start; the destination keeps its own.
