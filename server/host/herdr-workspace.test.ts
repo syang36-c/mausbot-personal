@@ -85,6 +85,24 @@ describe("createHerdrWorkspaceHost", () => {
     expect(adds).toBe(1);
   });
 
+  it("reads each space's branch with one Git command", async () => {
+    const git: string[][] = [];
+    const heads: Record<string, { code: number; stdout?: string }> = { "/main": { code: 0, stdout: "main\n" }, "/loose": { code: 1 }, "/plain": { code: 128 } };
+    const host = createHerdrWorkspaceHost({
+      herdrClient: { wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
+        listAgents: async () => [], listMachines: async () => [], spawn: vi.fn(), closeAgent: vi.fn() },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.get") return { value: { spaces: Object.keys(heads).map((folder, i) => ({ id: `sp${i}`, name: folder.slice(1), folder, tabs: [] })) }, version: 1 } as T;
+        git.push(params.argv as string[]);
+        const head = heads[String(params.cwd)]!;
+        return { code: head.code, stdout: b64(head.stdout ?? "") } as T;
+      },
+    });
+    const { spaces } = await host.listSpaces();
+    expect(spaces.map((s) => [s.cwd, s.branch, s.detached ?? false])).toEqual([["/main", "main", false], ["/loose", "detached", true], ["/plain", undefined, false]]);
+    expect(git).toHaveLength(3);
+  });
+
   it("reads remote paths on the selected machine without overwriting local files", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "herdr-remote-"));
     const path = "src.ts";
@@ -291,10 +309,10 @@ describe("createHerdrWorkspaceHost", () => {
     });
 
     const snap = await host.listSpaces();
-    expect(snap.spaces.map((s) => [s.machine, s.name, s.detached ?? false, s.linkedWorktree ?? false])).toEqual([
-      ["win32", "~", false, false],
-      ["wsl", "storagent 子代理", true, true],
-      ["wsl", "StoraGent", true, false],
+    expect(snap.spaces.map((s) => [s.machine, s.name, s.detached ?? false])).toEqual([
+      ["win32", "~", false],
+      ["wsl", "storagent 子代理", true],
+      ["wsl", "StoraGent", true],
     ]);
 
     // Verify 2-pane split ratio & qualified IDs on sp62a ("StoraGent")

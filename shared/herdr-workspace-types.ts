@@ -55,11 +55,7 @@ export interface HerdrSpace {
   cwd: string;
   color: HerdrSpaceColor;
   detached?: boolean;
-  linkedWorktree?: boolean;
   branch?: string;
-  ahead?: number;
-  behind?: number;
-  repoName?: string;
   tabs: HerdrTab[];
   activeTabId?: string;
 }

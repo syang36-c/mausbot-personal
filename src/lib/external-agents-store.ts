@@ -853,7 +853,7 @@ function attachSharedSubscription() {
       const next = idx === -1 ? [updated, ...snapshot.agents] : snapshot.agents.map((item, i) => (i === idx ? updated : item));
       snapshot = { ...snapshot, agents: next, available: true, loading: false };
       notify();
-      if (idx === -1 || updated.source === "herdr") scheduleWorkspaceSpacesRefresh();
+      if (idx === -1) scheduleWorkspaceSpacesRefresh();
     }
   });
   scheduleFallbackPoll();
