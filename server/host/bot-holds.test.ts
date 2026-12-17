@@ -80,6 +80,7 @@ describe("pausing every bot", () => {
     expect(holds.heldBots()).toEqual(["ada", "bo", "cy", "di"]);
     expect(holds.text("cy")).toBe("server.botHeldAll:Cy");
     expect(holds.handoff("di")).toContain("@Di is paused by the person (every bot is paused)");
+    expect(holds.handoff("di")).toContain("resume every bot from Team map");
     bots.push({ id: "ed", name: "Ed" });
     expect(holds.held("ed")).toBe(true);
     expect(JSON.parse(readFileSync(join(dataDir, "paused-bots.json"), "utf8"))).toMatchObject({ bots: ["cy"], all: true });

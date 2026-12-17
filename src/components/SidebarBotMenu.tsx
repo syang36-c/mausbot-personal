@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Archive, ArrowRightLeft, BellDot, Check, CheckCheck, ChevronRight, ClipboardCopy, Copy, Crown, FolderMinus, FolderOpen, FolderPlus, List, Loader2, MoreHorizontal, Pause, Pencil, Pin, PinOff, Play, SquarePen, Star, TextCursorInput, Trash2, Upload, Users } from "lucide-react";
-import { isBotHeld, isEveryBotPaused, isPausedHere, setEveryBotPaused, setPaused } from "@/lib/bot-pause";
+import { isBotHeld, isEveryBotPaused, isPausedHere, setPaused } from "@/lib/bot-pause";
 import { api, openBot, type Bot } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -247,9 +247,6 @@ export function BotContextMenu({
     t(pausedHere ? "pause.resumeBot" : "pause.pauseBot"),
     () => { void setPaused("bot", bot.id, !pausedHere).catch((error: unknown) => dispatch({ type: "error", message: error instanceof Error ? error.message : String(error) })); },
     !pausedHere && isBotHeld(config, bot.id) ? { disabled: true, hint: t(everyBotPaused ? "pause.byAll" : "pause.byDepartment") } : undefined);
-  const pauseAll = admin !== true ? null : item(everyBotPaused ? <Play size={16} className="text-ink-secondary" /> : <Pause size={16} className="text-ink-secondary" />,
-    t(everyBotPaused ? "pause.resumeAll" : "pause.pauseAll"),
-    () => { void setEveryBotPaused(!everyBotPaused).catch((error: unknown) => dispatch({ type: "error", message: error instanceof Error ? error.message : String(error) })); });
 
   const newThreadHint = selectedIsBot ? <ShortcutHint id="new-thread" /> : undefined;
 
@@ -375,7 +372,6 @@ export function BotContextMenu({
     const moreItems = remoteClient ? [editProfile, owner, copyId, ...deleteAll] : [
       editProfile,
       pause,
-      pauseAll,
       offersChief(bot, team) ? chiefItem() : null,
       member && !ownEdit ? null : item(<Copy size={16} className="text-ink-secondary" />, t("sidebar.bot.duplicate"), () => dispatch({ type: "duplicateBot", botId: bot.id })),
       owner,
@@ -499,7 +495,6 @@ export function BotContextMenu({
           dispatch({ type: "duplicateBot", botId: bot.id }),
         ),
         pause,
-        pauseAll,
         divider("d2"),
         publishRow,
         item(<ClipboardCopy size={16} className="text-ink-secondary" />, t("sidebar.copyConversationId"), () => {

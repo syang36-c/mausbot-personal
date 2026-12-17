@@ -82,7 +82,7 @@ export function createBotHolds(deps: {
       const found = bot(botId);
       if (!found || !held(botId)) return null;
       if (state.all) return `@${found.name} is paused by the person (every bot is paused), so nothing was handed to it. `
-        + "Tell the person in one line that they can resume every bot from any bot's menu in the sidebar. Do not retry, and do not hand this to another bot to work around the pause.";
+        + "Tell the person in one line that they can resume every bot from Team map. Do not retry, and do not hand this to another bot to work around the pause.";
       return `@${found.name} is paused by the person${state.bots.includes(botId) ? "" : ` (its ${department(found)} department is paused)`}, so nothing was handed to it. `
         + "Tell the person in one line that they can resume it from its menu in the sidebar. Do not retry, and do not hand this to another bot to work around the pause.";
     },

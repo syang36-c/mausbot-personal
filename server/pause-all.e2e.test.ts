@@ -58,7 +58,7 @@ it("pausing every bot stops what the routines spend, each due run leaving its ro
   await expect.poll(async () => (await runsOf(during.map((routine) => routine.id))).map((run) => run.status), { timeout: 60_000 }).toEqual(["cancelled", "cancelled", "cancelled"]);
   const rows = await runsOf(during.map((routine) => routine.id));
   expect(rows.map((run) => run.error).sort()).toEqual(["Ada", "Bo", "Cy"].map((name) =>
-    `Every bot is paused, so ${name} takes no new work. Resume every bot from any bot’s menu in the sidebar.`));
+    `Every bot is paused, so ${name} takes no new work. Resume every bot from Team map.`));
   const refused = await send(bots[1]!, "Hello.");
   expect(refused.status).toBe(409);
   expect(refused.body).toMatchObject({ code: "bot_held" });
