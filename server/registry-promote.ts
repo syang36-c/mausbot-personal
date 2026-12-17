@@ -8,7 +8,7 @@ import { quickCheck, REGISTRY_DB_VERSION, registryDbPath } from "./registry-db.t
 import { acceptHash, drainSliced, FLIPPED_PRAGMAS, FLIPPED_VERSION, getMetaJson, getMetaWord, setMeta, writeRecordsFile } from "./registry-flipped-io.ts";
 import { checkFlippedFiles } from "./registry-flipped-load.ts";
 import { bumpGeneration, loadErrorOf } from "./registry-flipped-open.ts";
-import { FLIP_UNBLOCK_CLEAN_STARTS, readRegistryHistory, recordRegistryFlip } from "./registry-history.ts";
+import { FLIP_UNBLOCK_CLEAN_STARTS, readRegistryHistory, recordPromoteFailure, recordRegistryFlip } from "./registry-history.ts";
 import { loadCompareSliced } from "./registry-load-compare.ts";
 import type { FileTexts, RowFile } from "./registry-rows.ts";
 import type { RegistryFolderState } from "./registry-state.ts";
@@ -65,7 +65,11 @@ export function promoteVerifiedRows(dataDir: string, version: string, state: Reg
     recordRegistryFlip(dataDir, { at, durationMs: Date.now() - at, threadsBefore: threads.size, threadsAfter: comparison.counts.compared });
     return true;
   } catch (error) {
-    throw loadErrorOf(error, "checking the saved conversations");
+    const failure = loadErrorOf(error, "switching the conversations to rows");
+    if (failure.reason === "db_damaged") throw failure;
+    console.warn(`[registry-promote] the conversations stay in bots.json and groups.json: ${failure.detail}`);
+    recordPromoteFailure(dataDir, failure.reason, at);
+    return false;
   } finally {
     db?.close();
   }

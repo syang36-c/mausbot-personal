@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { writeFileAtomic } from "./atomic.ts";
+import type { RegistryStopReason } from "./registry-stop.ts";
 
 export const REGISTRY_HISTORY_FILE = "registry-history.json";
 export const MAX_START_RECORDS = 30;
@@ -53,22 +54,25 @@ export interface FlipRecord {
   threadsAfter: number;
 }
 
+export type FlipBlockedReason = "load_compare" | "verifier" | "promote";
+
 export interface RegistryHistory {
   v: 1;
   flipBlocked: boolean;
-  flipBlockedReason: "load_compare" | "verifier" | null;
+  flipBlockedReason: FlipBlockedReason | null;
   flipBlockedAt: number | null;
   cleanStartsSinceWrong: number;
   starts: StartRecord[];
   verifyDays: DayVerifySummary[];
   lastWrong: WrongRecord | null;
   flip: FlipRecord | null;
+  promoteFailure: { at: number; reason: RegistryStopReason } | null;
   lastCleanStop: boolean;
 }
 
 export interface RegistryHistoryHealth {
   flipBlocked: boolean;
-  flipBlockedReason: "load_compare" | "verifier" | null;
+  flipBlockedReason: FlipBlockedReason | null;
   flipBlockedAt: number | null;
   cleanStartsSinceWrong: number;
   startsCount: number;
@@ -103,6 +107,7 @@ export function emptyRegistryHistory(): RegistryHistory {
     verifyDays: [],
     lastWrong: null,
     flip: null,
+    promoteFailure: null,
     lastCleanStop: false,
   };
 }
@@ -118,13 +123,14 @@ export function readRegistryHistory(dataDir: string): RegistryHistory {
     return {
       v: 1,
       flipBlocked: raw.flipBlocked === true,
-      flipBlockedReason: raw.flipBlockedReason === "load_compare" || raw.flipBlockedReason === "verifier" ? raw.flipBlockedReason : null,
+      flipBlockedReason: raw.flipBlockedReason === "load_compare" || raw.flipBlockedReason === "verifier" || raw.flipBlockedReason === "promote" ? raw.flipBlockedReason : null,
       flipBlockedAt: typeof raw.flipBlockedAt === "number" ? raw.flipBlockedAt : null,
       cleanStartsSinceWrong: typeof raw.cleanStartsSinceWrong === "number" && raw.cleanStartsSinceWrong >= 0 ? raw.cleanStartsSinceWrong : 0,
       starts: Array.isArray(raw.starts) ? raw.starts.slice(-MAX_START_RECORDS) : [],
       verifyDays: Array.isArray(raw.verifyDays) ? raw.verifyDays.slice(-VERIFY_DAYS_RETENTION) : [],
       lastWrong: raw.lastWrong && typeof raw.lastWrong === "object" ? raw.lastWrong : null,
       flip: raw.flip && typeof raw.flip === "object" ? raw.flip : null,
+      promoteFailure: raw.promoteFailure && typeof raw.promoteFailure === "object" ? raw.promoteFailure : null,
       lastCleanStop: raw.lastCleanStop === true,
     };
   } catch {
@@ -238,6 +244,18 @@ export function recordRegistryFlip(dataDir: string, record: FlipRecord): Registr
   history.flip = record;
   writeRegistryHistory(dataDir, history);
   return history;
+}
+
+/** Records an automatic switch to rows that failed before its commit: the folder stays on JSON, and the switch waits as
+ * after a "wrong" result. */
+export function recordPromoteFailure(dataDir: string, reason: RegistryStopReason, now = Date.now()): void {
+  const history = readRegistryHistory(dataDir);
+  history.flipBlocked = true;
+  history.flipBlockedReason = "promote";
+  history.flipBlockedAt = now;
+  history.cleanStartsSinceWrong = 0;
+  history.promoteFailure = { at: now, reason };
+  writeRegistryHistory(dataDir, history);
 }
 
 /** Compact, privacy-safe summary attached to `cloud-health.ts` under `threadRows.history`. */
