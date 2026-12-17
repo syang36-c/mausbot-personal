@@ -8,7 +8,7 @@ import { parseJson } from "./schema.ts";
 export const CONFIG_USAGE = `openmausbot config backups [--data-dir DIR] [--json]
 openmausbot config restore NAME [--data-dir DIR] [--dry-run] [--json]
 
-Shows and puts back the dated copies of the settings file. Every save keeps a
+Shows and puts back the dated copies of the settings file. Each change keeps a
 copy of the file as it was, named config.json.bak.YYYYMMDD-HHMMSS, beside it,
 and the last ten are kept. A save never replaces a file it could not read: it
 fails and says so, so a settings file that cannot be read is never overwritten.
@@ -101,7 +101,7 @@ export function runConfigCli(
   const name = args.name === "latest" ? copies[copies.length - 1]?.name : args.name;
   if (!name) {
     if (args.json) io.log(JSON.stringify({ ok: false, error: `there is no dated copy to put back in ${args.dataDir}` }));
-    else io.error(`config: there is no dated copy to put back in ${args.dataDir}; a copy is taken at every save`);
+    else io.error(`config: there is no dated copy to put back in ${args.dataDir}; a copy is taken at every change`);
     return 1;
   }
   const restored = restoreConfigBackup(args.dataDir, name, { dryRun: args.dryRun, check: settingsProblem });

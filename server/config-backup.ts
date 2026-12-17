@@ -79,6 +79,12 @@ export function configBackupRefusal(path: string): Error {
   );
 }
 
+export function writeChangedConfig(path: string, before: string | undefined, after: string): void {
+  if (before === after) return;
+  if (before !== undefined && !writeConfigBackup(path, before)) throw configBackupRefusal(path);
+  writeFileAtomic(path, after, { mode: 0o600 });
+}
+
 function stampOf(now: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}`;
