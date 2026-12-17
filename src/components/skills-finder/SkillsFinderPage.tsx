@@ -103,7 +103,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
   const [sortDir, setSortDir] = useState<FinderSortDir>("asc");
   const [query, setQuery] = useState("");
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [startEditingNew, setStartEditingNew] = useState(false);
+  const [newFile, setNewFile] = useState<{ skillId: string; path: string } | null>(null);
 
   const [selection, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [selectedFile, setSelectedFile] = useState("SKILL.md");
@@ -599,12 +599,15 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
         const created = await createWorkspaceSkillApi({ name: value, scope });
         setPrompt(null);
         await refresh();
-        if (location.kind === "root" || location.kind === "computer" || location.kind === "linked") {
+        if (target.kind === "root" || !isWritableLocation(target)) {
           navigate({ kind: "all-bots" });
+        } else if (location.kind === "skill") {
+          navigate(target);
         }
+        if (!filterAndSortSkills([created], query, sortKey, sortDir, formatScope).length) setQuery("");
         setSelectedIds(new Set([created.id]));
         setSelectedFile("SKILL.md");
-        setStartEditingNew(true);
+        setNewFile({ skillId: created.id, path: "SKILL.md" });
         setInspectorOpen(true);
         notice(t("skillsFinder.notice.created", { name: created.name }));
       } else if (prompt.kind === "paste-link") {
@@ -846,8 +849,8 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
               botContextId={botContextId}
               pluginSkills={snapshot.skills.filter((s) => s.plugin && s.plugin.name === activeSkill.plugin?.name)}
               busy={busy}
-              startEditing={startEditingNew}
-              onClearStartEditing={() => setStartEditingNew(false)}
+              startEditing={newFile?.skillId === activeSkill.id && newFile.path === selectedFile}
+              onClearStartEditing={() => setNewFile(null)}
               onSelectFile={setSelectedFile}
               onToggleEnabled={(skill) => void toggleSkill(skill)}
               onSaveFile={async (skill, path, content) => {
@@ -859,7 +862,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
                 await writeSkillFileApi(skill.id, path, "");
                 await refresh();
                 setSelectedFile(path);
-                setStartEditingNew(true);
+                setNewFile({ skillId: skill.id, path });
               }}
               onDeleteFile={async (skill, path) => {
                 await deleteSkillFileApi(skill.id, path);

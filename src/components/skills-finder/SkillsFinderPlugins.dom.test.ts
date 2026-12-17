@@ -41,6 +41,12 @@ beforeEach(() => {
     const method = init?.method ?? "GET";
     requests.push(`${method} ${pathname}`);
     if (pathname.endsWith("/copy-external")) return Response.json({ skill: SKILL });
+    if (pathname.endsWith("/create")) {
+      const { name } = JSON.parse(String(init?.body));
+      const created = { ...SKILL, id: `ws:${name}`, name, plugin: undefined };
+      skills.push(created);
+      return Response.json({ skill: created });
+    }
     if (pathname.endsWith("/file") && method === "GET") return Response.json({ content: "Saved" });
     const body = pathname.endsWith("/import") ? { skills: [], plugin: REVIEW } : { skills, computerLocations: [], linkedFolders: [], localAvailable: false };
     return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
@@ -129,6 +135,29 @@ describe("shortcuts", () => {
     expect(transfers.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
       { sourceId: "bot:scout:b", scope: SKILL.scope, move: key === "x" },
     ]);
+  });
+
+  it.each([
+    { from: "list", query: "change", remaining: "" },
+    { from: "skill", query: "e", remaining: "e" },
+  ])("edits only the newly created skill from a filtered $from", async ({ from, query, remaining }) => {
+    act(() => root.render(createElement(SkillsFinderPage, {})));
+    await settle();
+    fill(search(), query);
+    if (from === "skill") act(() => { row(SKILL.id).dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+    act(() => host.querySelector<HTMLElement>("[data-finder-add]")!.click());
+    const create = [...document.querySelectorAll<HTMLButtonElement>("[data-finder-context-menu] button")]
+      .find((button) => button.textContent === "New skill…")!;
+    act(() => create.click());
+    fill(document.querySelector<HTMLInputElement>('[role="dialog"] form input')!, "other");
+    act(() => document.querySelector<HTMLButtonElement>('[role="dialog"] [type="submit"]')!.click());
+    await settle();
+    expect.soft(search().value).toBe(remaining);
+    expect.soft(host.querySelector('[data-finder-inspector="ws:other"] textarea[aria-label="SKILL.md"]')).toBeTruthy();
+    fill(search(), "");
+    act(() => row(SKILL.id).click());
+    await settle();
+    expect(host.querySelector('[data-finder-inspector="ws:changelog"] pre')?.textContent).toBe("Saved");
   });
 
   it("keeps drafts by skill and file through search until save or cancel", async () => {
