@@ -9,7 +9,7 @@ import { productName } from "@/lib/brand";
 import { CLOUD_INTENT_ASKED, CLOUD_INTENT_GIVEN } from "@/lib/cloud-setup";
 import { dismissCloudIntent, markIntentSent, reopenCloudIntent, setPendingIntent, setupMessage, useCloudIntent } from "@/lib/cloud-intent";
 import { cn } from "@/lib/cn";
-import { restoreComposerDraft } from "@/lib/drafts";
+import { rememberFailedComposerSend, restoreComposerDraft } from "@/lib/drafts";
 import { t } from "@/lib/i18n";
 import { sendKeyLabel, sendsMessage, useSendKey } from "@/lib/send-key";
 import type { MausMotion, MausState } from "@/lib/mascot";
@@ -46,9 +46,13 @@ export function startCloudSetup(job: string, state: Pick<AppState, "bots" | "sel
     markIntentSent(bot.id);
     dispatch({ type: "showChat" });
     dispatch({ type: "select", id: bot.id });
+    const draftId = `bot:${bot.id}:${bot.threadId}`, sendId = randomUuid();
     dispatch({
-      type: "send", botId: bot.id, text, sendId: randomUuid(), threadId: bot.threadId,
-      onError: () => restoreComposerDraft(`bot:${bot.id}:${bot.threadId}`, { text, attachments: [] }),
+      type: "send", botId: bot.id, text, sendId, threadId: bot.threadId,
+      onError: (reason) => {
+        restoreComposerDraft(draftId, { text, attachments: [] });
+        if (reason) rememberFailedComposerSend(draftId, { sendId, text, requestText: text, threadId: bot.threadId, reason, inBox: true });
+      },
     });
   });
   const tidy = () => { delete root.dataset.cloudIntentMorph; };
