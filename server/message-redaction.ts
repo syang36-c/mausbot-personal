@@ -62,6 +62,10 @@ export function redactBotAuthored<T extends Omit<WireMessage, "id" | "at"> & { a
     if (typeof card.summary === "string") card.summary = clean(card.summary);
     if (typeof card.held === "string") card.held = clean(card.held);
     if (typeof card.answeredText === "string") card.answeredText = clean(card.answeredText);
+    if (card.outboundRequest?.calls) {
+      const calls = card.outboundRequest.calls.map((call) => call.review ? { ...call, review: cleanParams(call.review) } : call);
+      card.outboundRequest = { ...card.outboundRequest, calls };
+    }
     if (card.reviewCommand) card.reviewCommand = clean(card.reviewCommand);
     if (card.commandAllowlist && (
       clean(card.commandAllowlist.command) !== card.commandAllowlist.command ||

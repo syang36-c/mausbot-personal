@@ -1,3 +1,4 @@
+import type { OutboundCall } from "../../shared/outbound";
 import { t } from "@/lib/i18n";
 import type { OptionCardData } from "@/state/store";
 import { noticeText } from "./activity-text";
@@ -6,10 +7,7 @@ export function approvalDetailText(card: Pick<OptionCardData, "subtitle" | "summ
   return noticeText(card.summaryCode, card.subtitle, card.summaryParams);
 }
 
-export interface OutboundCall {
-  app: string | null;
-  label: string;
-}
+export type { OutboundCall };
 
 const SUMMARY_GROUPS = 3;
 
@@ -46,6 +44,16 @@ export function outboundApp(calls: OutboundCall[]): string | null {
 }
 
 export function collapseOutboundCalls(calls: OutboundCall[], namingApps: boolean): string {
+  if (calls.some((call) => call.review)) {
+    return calls.map(({ app, label, review }) => [
+      namingApps && app ? `${app} · ${label}` : label,
+      review?.to && `${t("chat.emailDraft.to")} · ${review.to}`,
+      review?.cc && `${t("chat.emailDraft.cc")} · ${review.cc}`,
+      review?.bcc && `${t("chat.emailDraft.bcc")} · ${review.bcc}`,
+      review?.subject && `${t("chat.emailDraft.subject")} · ${review.subject}`,
+      review?.attachments && `${t("settings.attachments.title")} · ${review.attachments}`,
+    ].filter(Boolean).join("\n")).join("\n\n");
+  }
   const order: OutboundCall[] = [];
   const counts = new Map<string, number>();
   for (const call of calls) {

@@ -229,7 +229,7 @@ export const PendingApprovalPanel = memo(function PendingApprovalPanel({
           </button>
         )}
       </div>
-      {summary && <p dir="auto" className={cn("break-words text-[15px] leading-[22px] text-ink", placeCard ? "mt-2 font-semibold" : "mt-1.5 font-medium")}>{summary}</p>}
+      {summary && <p dir="auto" className={cn("whitespace-pre-wrap break-words text-[15px] leading-[22px] text-ink", placeCard ? "mt-2 font-semibold" : "mt-1.5 font-medium")}>{summary}</p>}
       {pending.message.card?.lendingLift?.memoryToken && (
         <p className="mt-2 break-words text-[13px] leading-[18px] text-ink-secondary">
           {t("approval.lendingLift.why")}{" "}
