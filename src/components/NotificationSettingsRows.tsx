@@ -23,7 +23,7 @@ export function NotificationRows({ simple = false, advanced = false }: { simple?
     <div data-settings-block="notification-status" className="contents">
       <NotificationStatusRow />
       <DeviceNotificationsRow simple={simple} />
-      <ReportNotificationsRow simple={simple} />
+      <div data-settings-block="report-notifications" className="contents"><ReportNotificationsRow simple={simple} /></div>
       <NotificationSoundsRow simple={simple} />
       {advanced && <NotificationFeedRow simple={simple} />}
     </div>

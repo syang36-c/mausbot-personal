@@ -12,6 +12,7 @@ const fx = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
   dispatch: vi.fn(),
   setAdvancedMode: vi.fn(),
+  advanced: false,
   botId: null as string | null,
   features: {} as Record<string, boolean>,
 }));
@@ -30,7 +31,7 @@ vi.mock("@/state/store", async (original) => {
     },
   };
 });
-vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => false, setAdvancedMode: fx.setAdvancedMode }));
+vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => fx.advanced, setAdvancedMode: fx.setAdvancedMode }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => true }));
 vi.mock("../DesktopCapabilities", () => ({ useDesktopCapabilities: () => ({ capabilities: {} }) }));
@@ -64,6 +65,7 @@ function search(value: string) {
 beforeEach(() => {
   setLocale("en");
   fx.section = "overview";
+  fx.advanced = false;
   fx.features = {};
   fx.botId = null;
   fx.dispatch.mockReset();
@@ -82,6 +84,22 @@ afterEach(() => {
   flushSync(() => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+});
+
+it.each([false, true])("focuses the scheduled report switch after search with permission granted (advanced=%s)", async (advanced) => {
+  fx.advanced = advanced;
+  vi.stubGlobal("Notification", { permission: "granted" });
+  const style = document.createElement("style");
+  style.textContent = ".contents { display: contents; }";
+  document.head.append(style);
+  try {
+    flushSync(() => root.render(createElement(SettingsModal)));
+    search("Scheduled report notifications");
+    flushSync(() => hit("report-notifications").click());
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Notify me about scheduled reports"));
+  } finally {
+    style.remove();
+  }
 });
 
 describe("an Advanced setting found from Simple", () => {
