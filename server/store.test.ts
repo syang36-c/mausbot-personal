@@ -554,6 +554,44 @@ describe("Store", () => {
     expect(mode("groups.json")).toBe(0o600);
   });
 
+  it("removes old receipt copies without replaying existing messages", () => {
+    mdb.closeMessageDb();
+    const store = new Store(selection);
+    const { threadId } = store.createBot({}, { seedMessages: false });
+    const msg = { role: "bot", kind: "text", text: "private" } as const;
+    const message = store.appendMessage(threadId, msg);
+    const cmd = { kind: "digest.append", key: `${threadId}:turn` };
+    mdb.prepared("DROP INDEX IF EXISTS command_receipts_thread").run();
+    const add = mdb.prepared("INSERT INTO command_receipts(kind, key, at, result) VALUES (?, ?, ?, ?)");
+    add.run(cmd.kind, cmd.key, 1, JSON.stringify(message));
+    add.run(cmd.kind, "gone:turn", 1, JSON.stringify({ ...message, id: "deleted" }));
+    mdb.closeMessageDb();
+    expect(store.appendMessage(threadId, msg, cmd).id).toBe(message.id);
+    expect(mdb.readCommandReceipt(cmd.kind, cmd.key)?.result).not.toContain("private");
+    expect(mdb.readCommandReceipt(cmd.kind, "gone:turn")).toBeNull();
+  });
+
+  it("keeps only message references in receipts and deletes them with the thread", () => {
+    const store = new Store(selection);
+    const { threadId } = store.createBot({}, { seedMessages: false });
+    const append = { kind: "digest.append", key: `${threadId}:turn` };
+    const patch = { kind: "digest.files", key: append.key };
+    const send = () => store.appendMessage(threadId, { role: "bot", kind: "text", text: "original" }, append);
+    const { id } = send();
+    const update = () => store.patchMessage(threadId, id, { text: "files" }, patch);
+    update();
+    store.patchMessage(threadId, id, { text: "latest" });
+    for (const cmd of [append, patch]) {
+      expect(JSON.parse(mdb.readCommandReceipt(cmd.kind, cmd.key)!.result)).toEqual({ threadId, messageId: id });
+    }
+    expect(send().text).toBe("latest");
+    expect(update()?.text).toBe("latest");
+    expect(() => mdb.deleteThreads([threadId], () => { throw new Error("rollback"); })).toThrow("rollback");
+    expect(mdb.readCommandReceipt(append.kind, append.key)).not.toBeNull();
+    mdb.deleteThread(threadId);
+    for (const cmd of [append, patch]) expect(mdb.readCommandReceipt(cmd.kind, cmd.key)).toBeNull();
+  });
+
   it("commits receipt-backed transcript changes before publishing and replays without duplicates", () => {
     const store = new Store(selection);
     const bot = store.createBot();
