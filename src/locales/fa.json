@@ -1126,6 +1126,7 @@
   "attach.showLess": "نمایش کمتر",
   "attach.video": "ویدیو",
   "attach.image": "تصویر",
+  "attach.localOnly": "فقط روی رایانه",
   "attach.file": "فایل",
   "attach.previewVideo": "پیش‌نمایش {name}",
   "attach.loadVideo": "بارگذاری ویدیو",

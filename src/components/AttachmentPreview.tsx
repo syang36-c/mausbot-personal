@@ -23,7 +23,7 @@ import { t } from "@/lib/i18n";
 import { serverErrorText } from "@/lib/server-error";
 import { FilePreviewButton } from "./FilePreviewButton";
 import { chipNameAction, SaveIconButton, useHtmlPreview } from "./HtmlFilePreview";
-import { ImageLoading } from "./ImageLoading"; import { OutsideWorkspaceFile } from "./OutsideWorkspacePreview"; import { openLinkedFolder } from "./RevealOriginalMenu"; import { isPlaceId } from "@/lib/place-chat"; import { serverFetch } from "@/lib/relay-server";
+import { ImageLoading } from "./ImageLoading"; import { LocalFileReference, OutsideWorkspaceFile } from "./OutsideWorkspacePreview"; import { openLinkedFolder } from "./RevealOriginalMenu"; import { isPlaceId } from "@/lib/place-chat"; import { serverFetch } from "@/lib/relay-server";
 import { lazyScreen } from "./lazy-screens";
 import { useMediaBesideChat } from "./media-pane/open-media";
 import { resolvePreviewQueue, useTranscriptImageQueue } from "./image-preview-queue-context";
@@ -757,6 +757,11 @@ export function AttachedFileChip({ file, message, linked = false, compact = fals
   const save = useLocalFileSave(file.path, file.name, message);
   const preview = useHtmlPreview(file.path, file.name, message, file.shownPath);
   const failed = save.state === "failed";
+  if (file.local) return <div className={cn("flex min-w-0 items-center gap-2 rounded-lg border border-hairline/40 px-2.5 py-2 text-[12px]", className)}>
+    <FileTypeIcon name={file.name} size={14} />
+    <span className="min-w-0 truncate">{file.name}</span>
+    <LocalFileReference path={file.path} />
+  </div>;
   if (compact) return <CompactFileChip file={file} message={message} linked={linked} save={save} preview={preview} className={className} icon={icon} />;
   if (!message || (!file.private && !linked)) {
     return (

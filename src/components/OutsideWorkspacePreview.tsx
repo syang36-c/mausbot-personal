@@ -4,6 +4,13 @@ import { FolderOpen } from "lucide-react";
 import { REVEALABLE_PATH, revealBridge, revealHostPath, revealProblemText } from "@/lib/reveal-host-path";
 import { t } from "@/lib/i18n";
 
+export function LocalFileReference({ path }: { path: string }) {
+  return <span className="flex flex-wrap items-center gap-1 text-[11px] text-ink-secondary">
+    {t("attach.localOnly")}
+    {revealBridge() && REVEALABLE_PATH.test(path) && <OutsideWorkspaceFile filePath={path} />}
+  </span>;
+}
+
 export function OutsideWorkspaceFile({
   filePath,
   standalone = false,

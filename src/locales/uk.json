@@ -1364,6 +1364,7 @@
   "attach.loadImage": "Завантажити зображення",
   "attach.oldImage": "Це старе посилання на зображення більше недоступне",
   "attach.legacyFile": "{name} — недоступне старе вкладення",
+  "attach.localOnly": "Лише на комп’ютері",
   "attach.unavailable": "Недоступно",
   "task.chip": "Гілка",
   "task.newShort": "Нова гілка",

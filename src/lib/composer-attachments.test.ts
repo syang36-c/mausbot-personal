@@ -9,6 +9,7 @@ import {
   clipboardHasImages,
   clipboardImageFiles,
   composeMessage,
+  intakeFiles,
   dataTransferFiles,
   dataTransferHasFiles,
   documentMime,
@@ -31,6 +32,15 @@ import {
   dataContextFor,
   discardUnsentUpload,
 } from "./composer-attachments";
+
+it("keeps oversized desktop files as local references even with a UUID name", async () => {
+  const name = "123e4567-e89b-42d3-a456-426614174003.mp4", path = "C:/Home/" + name;
+  const { attachments } = await intakeFiles([{ name, type: "video/mp4", size: FILE_MAX_BYTES + 1, text: async () => "" }], {
+    allowImages: true, localPath: () => path, getPath: () => "", uploadImage: async () => null,
+  });
+  expect(attachments[0]).toMatchObject({ kind: "file", local: true });
+  expect(splitTranscriptAttachments(composeMessage("", attachments)).files).toEqual([{ name, path, local: true }]);
+});
 
 describe("discardUnsentUpload", () => {
   it("asks the server to drop an uploaded file taken off the message, and nothing else", () => {

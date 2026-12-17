@@ -3553,6 +3553,7 @@
   "attach.loadImage": "Carica immagine",
   "attach.oldImage": "Questo riferimento a un'immagine precedente non è più disponibile",
   "attach.legacyFile": "{name} (allegato precedente non disponibile)",
+  "attach.localOnly": "Solo sul computer",
   "attach.unavailable": "Non disponibile",
   "task.chip": "Conversazione",
   "task.newShort": "Nuova conversazione",

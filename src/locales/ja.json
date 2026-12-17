@@ -3627,6 +3627,7 @@
   "attach.loadImage": "画像を読み込む",
   "attach.oldImage": "この古い画像参照はもう利用できません",
   "attach.legacyFile": "{name} — 利用できない旧形式の添付",
+  "attach.localOnly": "パソコン上のみ",
   "attach.unavailable": "利用不可",
   "task.chip": "スレッド",
   "task.newShort": "新しいスレッド",

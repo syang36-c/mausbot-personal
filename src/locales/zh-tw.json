@@ -3149,6 +3149,7 @@
   "attach.loadImage": "載入圖片",
   "attach.oldImage": "此較舊的圖片參照已無法使用",
   "attach.legacyFile": "{name} — 無法使用的舊版附件",
+  "attach.localOnly": "僅在電腦上",
   "attach.unavailable": "無法使用",
   "task.chip": "對話",
   "task.newShort": "新增對話",

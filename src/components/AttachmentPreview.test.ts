@@ -242,6 +242,20 @@ describe("attachment preview surfaces", () => {
   });
 });
 
+it("shows local references in their folder on desktop and as computer only on phones", () => {
+  const render = () => renderToStaticMarkup(createElement(AttachedFileChips, {
+    files: [{ name: "movie.mp4", path: "C:/Private/movie.mp4", local: true }],
+    message: { threadId: "t", messageId: "m" },
+  }));
+  vi.stubGlobal("window", { ogb: { revealInFolder: vi.fn() } });
+  try {
+    expect(render()).toContain("Show in folder");
+    vi.stubGlobal("window", { ogb: { remoteClient: { active: true } } });
+    expect(render()).toContain("Only on the computer");
+    expect(render()).not.toMatch(/Unavailable|Private/);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 describe("Show in folder for a file outside the workspace", () => {
   const render = (filePath: string) => renderToStaticMarkup(createElement(OutsideWorkspaceFile, { filePath }));
 

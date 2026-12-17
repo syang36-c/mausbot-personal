@@ -1201,6 +1201,7 @@
   "attach.loadImage": "छवि लोड करें",
   "attach.oldImage": "यह पुराना छवि संदर्भ अब उपलब्ध नहीं है",
   "attach.legacyFile": "{name} — पुराना अटैचमेंट उपलब्ध नहीं",
+  "attach.localOnly": "केवल कंप्यूटर पर",
   "attach.unavailable": "उपलब्ध नहीं",
   "task.chip": "थ्रेड",
   "task.newShort": "नया थ्रेड",
