@@ -429,7 +429,7 @@ function ModelPage(props: SimpleModelMenuProps) {
   return (
     <>
       <PageHead title={ai ? t("model.simple.modelsOf", { name: ai.label }) : t("model.simple.model")} onPage={props.onPage} />
-      <SimpleModelList {...props} headings={!ai} thinking={null} onResetVariant={undefined} onManage={undefined} />
+      <SimpleModelList {...props} menu={{ ...menu, favorites: [] }} headings={!ai} thinking={null} onResetVariant={undefined} onManage={undefined} />
     </>
   );
 }
