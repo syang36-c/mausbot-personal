@@ -86,7 +86,6 @@ export async function readClaudeInitializeAccount(input: { cli: string; executab
   } catch {
     return {};
   }
-  const cwd = emptyCwd();
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), input.timeoutMs ?? ACCOUNT_READ_TIMEOUT_MS);
   timer.unref?.();
@@ -94,7 +93,7 @@ export async function readClaudeInitializeAccount(input: { cli: string; executab
     const q = sdk.query({
       prompt: neverYields(abort.signal),
       options: {
-        cwd,
+        cwd: emptyCwd(),
         env: input.env,
         abortController: abort,
         persistSession: false,

@@ -307,7 +307,24 @@ it("makes no temporary folder for an instance that never runs a turn", async () 
     const temp = join(scratch, "temp");
     mkdirSync(temp);
     vi.stubEnv("TMPDIR", temp);
+    vi.stubEnv("TEMP", temp);
+    vi.stubEnv("TMP", temp);
+    expect(tmpdir()).toBe(temp);
     await create();
+    expect(readdirSync(temp)).toEqual([]);
+  });
+
+  it("refuses memory upkeep once disposed, before it writes any tool configuration", async () => {
+    const temp = join(scratch, "temp");
+    mkdirSync(temp);
+    vi.stubEnv("TMPDIR", temp);
+    vi.stubEnv("TEMP", temp);
+    vi.stubEnv("TMP", temp);
+    expect(tmpdir()).toBe(temp);
+    const { instance: disposed } = await create();
+    await disposed.dispose();
+    instance = undefined;
+    await expect(disposed.generateMemoryText!("summarize the fixture")).rejects.toThrow(/shutting down/);
     expect(readdirSync(temp)).toEqual([]);
   });
 

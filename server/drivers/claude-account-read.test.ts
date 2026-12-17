@@ -10,13 +10,15 @@ const dir = mkdtempSync(join(tmpdir(), "omb-claude-account-read-"));
 afterAll(() => removeTempDir(dir));
 
 /** A CLI that answers `auth status --json` and records every other start (the initialize read) and exits. */
-function fakeCli(): { cli: string; starts: () => string[] } {
+function fakeCli(): { cli: string; starts: () => string[]; cwds: () => string[] } {
   const log = join(dir, `starts-${Math.random().toString(36).slice(2)}`);
+  const cwdLog = `${log}.cwd`;
   const cli = join(dir, `claude-${Math.random().toString(36).slice(2)}`);
   writeFileSync(log, "");
-  writeFileSync(cli, `#!/bin/sh\nif [ "$1" = auth ]; then echo auth >> '${log}'; echo '{"loggedIn":true,"email":"a@example.com","authMethod":"claude.ai"}'; exit 0; fi\necho other >> '${log}'\nexit 1\n`);
+  writeFileSync(cwdLog, "");
+  writeFileSync(cli, `#!/bin/sh\nif [ "$1" = auth ]; then echo auth >> '${log}'; echo '{"loggedIn":true,"email":"a@example.com","authMethod":"claude.ai"}'; exit 0; fi\necho other >> '${log}'\npwd >> '${cwdLog}'\nexit 1\n`);
   chmodSync(cli, 0o755);
-  return { cli, starts: () => readFileSync(log, "utf8").split("\n").filter(Boolean) };
+  return { cli, starts: () => readFileSync(log, "utf8").split("\n").filter(Boolean), cwds: () => readFileSync(cwdLog, "utf8").split("\n").filter(Boolean) };
 }
 
 describe.skipIf(process.platform === "win32")("reading the Claude account", () => {
@@ -39,12 +41,13 @@ describe.skipIf(process.platform === "win32")("reading the Claude account", () =
     mkdirSync(temp);
     vi.stubEnv("TMPDIR", temp);
     try {
-      const { cli } = fakeCli();
+      const { cli, cwds } = fakeCli();
       await readClaudeAccount({ cli, executable: cli, env: { ...process.env }, small: false });
       await readClaudeAccount({ cli, executable: cli, env: { ...process.env }, small: false });
       await readClaudeAccountModels({ cli, executable: cli, env: { ...process.env } });
       expect(readdirSync(temp)).toEqual(["omb-claude-empty"]);
       expect(readdirSync(join(temp, "omb-claude-empty"))).toEqual([]);
+      expect(cwds()).toEqual(Array(3).fill(join(temp, "omb-claude-empty")));
     } finally {
       vi.unstubAllEnvs();
     }
