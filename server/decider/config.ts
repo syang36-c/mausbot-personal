@@ -107,3 +107,10 @@ export interface DeciderConfig {
   /** Job budgets in milliseconds. Absent fields use the effective provider's default. */
   timeouts?: { roomRoutingMs?: number; turnEffortMs?: number };
 }
+
+export function deciderChoices(patch: DeciderConfig, current?: DeciderConfig): DeciderConfig {
+  const next = { ...patch };
+  if (patch.openrouterModel !== undefined && !Object.hasOwn(patch, "openrouterApi")) next.openrouterApi = "chat";
+  if (patch.enabled === true && current?.provider === "off" && patch.provider === undefined) next.provider = undefined;
+  return next;
+}

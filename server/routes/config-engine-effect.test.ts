@@ -226,6 +226,32 @@ describe("saving config and the engines' status", () => {
     expect(fixture.cfg.imageGen).toEqual({ complexity: "high" });
   });
 
+  it.each(["decisions", undefined] as const)("undoes a decision model together with its %s API choice", async (openrouterApi) => {
+    const fixture = routes();
+    const original = { openrouterModel: "vendor/old", openrouterApi };
+    await fixture.save({ decider: original });
+    const entry = setting("ai.routing", fixture);
+    const change = { openrouterModel: "vendor/new" };
+    const before = entry.current(change);
+    await entry.write(change);
+    expect(fixture.cfg.decider?.openrouterApi).toBe("chat");
+    await entry.write(before);
+    expect(loadConfig().decider).toEqual(original);
+    expect(fixture.cfg.decider).toEqual(original);
+  });
+
+  it("restores an off provider after undoing decision activation", async () => {
+    const fixture = routes();
+    await fixture.save({ decider: { provider: "off" } });
+    fixture.cfg.decider!.key = "synthetic-desktop-key";
+    const entry = setting("ai.routing", fixture);
+    const before = entry.current({ enabled: true });
+    await entry.write({ enabled: true });
+    expect(fixture.cfg.decider?.provider).toBeUndefined();
+    await entry.write(before);
+    expect(loadConfig().decider).toEqual({ provider: "off" });
+  });
+
   it("undoes routing fields without restoring credentials or unrelated decisions", async () => {
     const fixture = routes();
     fixture.cfg.decider = { customKey: "synthetic-desktop-key", jobs: { roomRouting: true } };

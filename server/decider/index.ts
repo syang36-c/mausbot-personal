@@ -1,3 +1,4 @@
+import { deciderChoices } from "./config.ts";
 import { userError, type UserError } from "../user-errors.ts";
 import { MAX_DECIDER_TIMEOUT_MS, MIN_DECIDER_TIMEOUT_MS } from "../../shared/decider-timeouts.ts";
 // Never throws into a turn: every failure comes back as { ok: false, reason }. The included relay
@@ -163,7 +164,6 @@ export function deciderSavePatch(
   );
   const fallbackHere = fallback.included === true || fallback.shared === true;
   if (patch.timeouts) next.timeouts = { ...current?.timeouts, ...patch.timeouts };
-  if (patch.openrouterModel !== undefined && patch.openrouterApi === undefined) next.openrouterApi = "chat";
   if (next.workersAiToken && !after("workersAiAccountId")) return { ok: false, ...userError("serverError.decider.accountRequired") };
   if (next.customKey && !customEndpoint(after("customBaseUrl"), CUSTOM_DEFAULT_API)) return { ok: false, ...userError("serverError.decider.baseUrlRequired") };
   if (saving) {
@@ -174,11 +174,10 @@ export function deciderSavePatch(
   } else if (patch.jobs) {
     next.jobs = { ...current?.jobs, ...patch.jobs };
   }
-  if (next.enabled === true && current?.provider === "off" && patch.provider === undefined) next.provider = undefined;
   if (next.enabled === true && !saving && !ownAfter && !fallbackHere) {
     return { ok: false, ...userError("serverError.decider.keyRequired") };
   }
-  return { ok: true, patch: next };
+  return { ok: true, patch: deciderChoices(next, current) };
 }
 
 export interface DeciderKeyCheck { key: string; provider: DeciderProvider; model?: string; api?: OpenRouterApi | CustomApi; accountId?: string }

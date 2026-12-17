@@ -15,7 +15,7 @@ import { shareLearnedSkillsMode } from "../skill-share.ts";
 import { skillAuthoringEnabled, skillReviewEnabled, CONFIG_PATCH_FIELDS as F, MAX_THREAD_EVENT_LOG_BYTES, MIN_THREAD_EVENT_LOG_BYTES } from "../config.ts";
 import { DEFAULT_MAX_TURN_TOOL_CALLS, MAX_MAX_TURN_TOOL_CALLS, maxTurnToolCalls, MIN_MAX_TURN_TOOL_CALLS, TEAMMATE_SKILLS_MODES, teammateSkillsMode } from "../config-switches.ts";
 import { newBotDefaultsSchema, newBotTemplate } from "../new-bot-defaults.ts";
-import { deciderConfigSchema } from "../decider/config.ts";
+import { deciderChoices, deciderConfigSchema } from "../decider/config.ts";
 import { display, withoutKeys, type RegistryDeps, type SettingEntry, type Where, type WritableSpec } from "./registry.ts";
 
 /** Security: what a bot or card reads of a section never carries a key, token, secret or password field.
@@ -76,7 +76,10 @@ export function configEntries(deps: Pick<RegistryDeps, "lendingScope" | "cfg" | 
       // Security: a custom endpoint's address is where its key goes, so only the person sets it.
       value: nonEmpty(withoutKeys(deciderConfigSchema.omit({ key: true, openrouterKey: true, workersAiToken: true, customKey: true, customBaseUrl: true }).strict())),
       allowed: `{"enabled"?,"provider"?:"jev"|"openrouter"|"custom"|"off","openrouterModel"?,"openrouterApi"?:"chat"|"decisions","customModel"?,"customApi"?:"systemone"|"decisions"|"chat","jobs"?:{"roomRouting"?,"inboxTriage"?},"timeouts"?:{"roomRoutingMs"?,"turnEffortMs"?},"workersAiAccountId"?, addresses?}. Each timeout is a whole number from ${MIN_DECIDER_TIMEOUT_MS} to ${MAX_DECIDER_TIMEOUT_MS} milliseconds.`,
-      current: (change) => previousFields({ ...cfg().decider }, change),
+      current: (change) => {
+        const current = cfg().decider;
+        return previousFields({ ...current }, change && deciderChoices(change, current));
+      },
       patch: (decider) => ({ decider }),
       says: (decider) => `Decision and extraction: ${fields(decider)}. Decisions send conversation text to the chosen provider, off this computer`,
     }),
