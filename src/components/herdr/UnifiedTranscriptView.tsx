@@ -2,7 +2,7 @@ import {
   useCallback, useEffect, useId, useMemo, useRef, useState,
   type FormEvent, type KeyboardEvent,
 } from "react";
-import { AlertCircle, ArrowUp, ChevronRight, Plus, Square, X } from "lucide-react";
+import { AlertCircle, ArrowUp, ChevronRight, Square } from "lucide-react";
 import { ChatMarkdown } from "@/components/ChatMarkdown";
 import { JumpToLatestButton } from "@/components/JumpToLatestButton";
 import { CopyButton, MESSAGE_ROW, messageActionClass } from "@/components/MessageActions";
@@ -11,7 +11,6 @@ import {
   bubbleJoins, joinedCorners, SIMPLE_BUBBLE_MAX, SIMPLE_BUBBLE_TEXT,
   SIMPLE_STACKED, SIMPLE_USER_BUBBLE, type BubbleJoin, type TranscriptSlot,
 } from "@/components/chat-bubble";
-import { SIMPLE_CONTROL } from "@/components/composer-simple";
 import { ELEVATED_CARD, ELEVATED_COMPOSER } from "@/components/elevated";
 import { cn } from "@/lib/cn";
 import { cleanHarnessStepText, formatAgentDisplay } from "@/lib/external-agents-store";
@@ -451,7 +450,7 @@ export interface UnifiedTranscriptViewProps {
   error?: string | null;
   busyAction?: string | null;
   bubbleColor?: MausColor;
-  onSendMessage: (text: string, options?: { force?: boolean; attachments?: File[] }) => Promise<void> | void;
+  onSendMessage: (text: string, options?: { force?: boolean }) => Promise<void> | void;
   onSendKeys?: (keys: string[]) => Promise<void> | void;
   onInterrupt?: () => Promise<void> | void;
   onSwitchToTerminal?: () => void;
@@ -470,12 +469,10 @@ export function UnifiedTranscriptView({
   const ownBubbleStyle = useMemo(() => (colorBubbles ? userBubbleStyle(bubbleColor) : undefined), [colorBubbles, bubbleColor]);
 
   const [draft, setDraft] = useState("");
-  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const stickToBottomRef = useRef(true);
 
   const blocks = useMemo(() => buildUnifiedTranscriptBlocks(steps.slice(-200)), [steps]);
@@ -541,22 +538,18 @@ export function UnifiedTranscriptView({
 
   const submitDraft = async () => {
     const trimmed = draft.trim();
-    const attachmentNames = attachedFiles.map((f) => (f as File & { path?: string }).path || f.name);
-    const combined = [trimmed, ...attachmentNames.map((n) => `[${n}]`)].filter(Boolean).join("\n");
-    if (!combined || busyAction || !agent.canSend) return;
+    if (!trimmed || busyAction || !agent.canSend) return;
 
     stickToBottomRef.current = true;
     setShowJumpToLatest(false);
     try {
-      await onSendMessage(combined, {
+      await onSendMessage(trimmed, {
         force: agent.attention === "blocked" || agent.attention === "working",
-        ...(attachedFiles.length > 0 ? { attachments: attachedFiles } : {}),
       });
     } catch {
       return; // the draft stays to send again; the caller shows the error through `error`
     }
     setDraft("");
-    setAttachedFiles([]);
     if (textareaRef.current) textareaRef.current.style.height = "auto";
   };
 
@@ -569,7 +562,7 @@ export function UnifiedTranscriptView({
   };
 
   const contextSuffix = [display.placeLabel, display.folder].filter(Boolean).join(" · ");
-  const hasDraft = Boolean(draft.trim() || attachedFiles.length > 0);
+  const hasDraft = Boolean(draft.trim());
   const pillContent = (
     <>
       <AgentBrandIcon program={agent.program} source={agent.source} size={14} />
@@ -650,31 +643,6 @@ export function UnifiedTranscriptView({
         <div className="relative shrink-0 bg-app px-5 pt-2 pb-4 max-md:px-3">
           {showJumpToLatest && <JumpToLatestButton onClick={jumpToLatest} className="-top-10 bottom-auto" />}
           <form onSubmit={handleFormSubmit} data-look="composer" className={cn("mx-auto flex w-full max-w-(--chat-column-max) flex-col gap-2 rounded-[18px] px-3.5 pt-3 pb-2.5", ELEVATED_COMPOSER)}>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                const picked = e.target.files ? Array.from(e.target.files) : [];
-                if (picked.length > 0) setAttachedFiles((prev) => [...prev, ...picked]);
-                e.target.value = "";
-              }}
-            />
-
-            {attachedFiles.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {attachedFiles.map((file, i) => (
-                  <span key={`${file.name}-${i}`} className="ui-chip gap-1.5 bg-inset text-ink-secondary">
-                    <span className="max-w-40 truncate">{file.name}</span>
-                    <button type="button" aria-label={t("common.delete")} onClick={() => setAttachedFiles((prev) => prev.filter((_, idx) => idx !== i))} className="rounded-full p-0.5 text-ink-tertiary hover:text-ink">
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-
             <textarea
               ref={textareaRef}
               rows={1}
@@ -690,17 +658,6 @@ export function UnifiedTranscriptView({
 
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={!agent.canSend}
-                  onClick={() => fileInputRef.current?.click()}
-                  aria-label={t("common.add")}
-                  title={t("common.add")}
-                  className={cn("inline-flex shrink-0 items-center justify-center transition-colors duration-[120ms] disabled:opacity-40 motion-reduce:transition-none", SIMPLE_CONTROL)}
-                >
-                  <Plus size={16} aria-hidden="true" />
-                </button>
-
                 {onSwitchToTerminal ? (
                   <button
                     type="button"

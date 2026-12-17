@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { saveHerdrLayout } from "./herdr-layout";
 import { t } from "@/lib/i18n";
 import { listenExternalAgentEvents, livePhase } from "@/lib/live-events";
 import { api } from "@/state/api";
 import {
   cleanExternalAgentSpace, cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
-  extractExternalAgentFolder, humanizeExternalProgram, isLiveExternalAgent,
+  externalAgentMachineName, extractExternalAgentFolder, humanizeExternalProgram, isLiveExternalAgent,
   type ExternalAgentAttention, type ExternalAgentMachineInfo, type ExternalAgentRecord,
   type ExternalAgentProject, type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
   type ExternalDesktopProvidersConfig,
@@ -139,7 +140,6 @@ export function formatAgentDisplay(agent: ExternalAgentRecord, advanced: boolean
   };
 }
 
-
 export function normalizeWorkspaceMachineBucket(machine: string | undefined): string {
   const raw = String(machine ?? "").trim().toLowerCase();
   if (!raw || raw === "local" || raw === "win32") return "win32";
@@ -174,7 +174,7 @@ export function resolveSpaceForAgent(
   }
 
   // Pass 3: Exact Space name / rawName match on the same machine (Herdr terminals only)
-  const agentBucket = normalizeWorkspaceMachineBucket(agent.machine);
+  const agentBucket = normalizeWorkspaceMachineBucket(externalAgentMachineName(agent));
   if (agent.source === "herdr" && agent.space) {
     const byName = spaces.find(
       (s) =>
@@ -647,12 +647,8 @@ export async function refreshWorkspaceSpaces(): Promise<void> {
     api<{ machines?: ExternalAgentMachineInfo[] }>("/api/external-agents/machines", { background: true }).catch(() => null),
   ])
     .then(([spacesRes, machinesRes]) => {
-      let changed = false;
-      let nextSpaces = snapshot.spaces;
-      let nextMachines = snapshot.machines;
-      if (spacesRes && Array.isArray(spacesRes.spaces)) { nextSpaces = spacesRes.spaces; changed = true; }
-      if (machinesRes && Array.isArray(machinesRes.machines)) { nextMachines = machinesRes.machines; changed = true; }
-      if (changed) {
+      if (spacesRes?.spaces || machinesRes?.machines) {
+        const nextSpaces = spacesRes?.spaces ?? snapshot.spaces, nextMachines = machinesRes?.machines ?? snapshot.machines;
         snapshot = { ...snapshot, spaces: nextSpaces, machines: nextMachines, available: snapshot.available || nextSpaces.length > 0 };
         notify();
       }
@@ -672,30 +668,30 @@ function scheduleWorkspaceSpacesRefresh(): void {
 }
 
 export function upsertWorkspaceSpace(space: HerdrSpace): void {
-  const idx = snapshot.spaces.findIndex((s) => s.id === space.id);
-  const nextSpaces =
-    idx === -1
-      ? [...snapshot.spaces, space]
-      : snapshot.spaces.map((item, i) => (i === idx ? space : item));
-  snapshot = { ...snapshot, spaces: nextSpaces, available: true };
+  const spaces = [...snapshot.spaces];
+  const idx = spaces.findIndex(s => s.id === space.id);
+  spaces[idx < 0 ? spaces.length : idx] = space;
+  snapshot = { ...snapshot, spaces, available: true };
   notify();
 }
 
-/** Shows the new tabs at once and saves them; throws when the server refuses, leaving the optimistic layout. */
-export async function saveWorkspaceSpaceTabs(space: HerdrSpace, tabs: HerdrTab[], activeTabId?: string): Promise<void> {
-  upsertWorkspaceSpace({ ...space, tabs, activeTabId: activeTabId ?? space.activeTabId });
-  const res = await api<{ space?: HerdrSpace }>(`/api/external-agents/spaces/${encodeURIComponent(space.id)}`, {
-    method: "PUT",
-    body: JSON.stringify({ tabs, ...(activeTabId ? { activeTabId } : {}) }),
-    background: true,
-  });
-  if (res?.space) upsertWorkspaceSpace(res.space);
+export async function saveWorkspaceSpaceTabs(space: HerdrSpace, tabs: HerdrTab[], activeTabId?: string) {
+  const optimistic = { ...space, tabs, activeTabId: activeTabId ?? space.activeTabId };
+  upsertWorkspaceSpace(optimistic);
+  try {
+    const saved = await saveHerdrLayout(space, tabs, activeTabId);
+    if (saved && snapshot.spaces.includes(optimistic)) upsertWorkspaceSpace(saved);
+    return saved;
+  } catch (error) {
+    await refreshWorkspaceSpaces();
+    throw error;
+  }
 }
 
 /** A herdr terminal can go to another Space on its own machine: each machine keeps its own Spaces. */
 export function canMoveAgentToSpace(agent: ExternalAgentRecord, target: HerdrSpace, spaces: readonly HerdrSpace[]): boolean {
   return agent.source === "herdr" && Boolean(agent.terminalId)
-    && normalizeWorkspaceMachineBucket(agent.machine) === normalizeWorkspaceMachineBucket(target.machine)
+    && normalizeWorkspaceMachineBucket(externalAgentMachineName(agent)) === normalizeWorkspaceMachineBucket(target.machine)
     && resolveSpaceForAgent(agent, spaces)?.id !== target.id;
 }
 
@@ -709,6 +705,9 @@ export async function moveAgentToSpace(agent: ExternalAgentRecord, target: Herdr
     ?? { kind: "leaf", id: `pane-${Date.now().toString(36)}`, terminalId: agent.terminalId, agentId: agent.id, viewMode: "terminal" };
   const tab: HerdrTab = { id: `tab-${Date.now().toString(36)}`, title: agent.title || agent.program, named: false, root: leaf };
   await saveWorkspaceSpaceTabs(target, [...target.tabs, tab], tab.id);
+  await api(`/api/external-agents/${encodeURIComponent(agent.id)}/label`, {
+    method: "POST", body: JSON.stringify({ space: target.id, tab: tab.id }),
+  });
   if (source && detached) {
     const activeTabId = detached.tabs.some((t) => t.id === source.activeTabId) ? source.activeTabId : detached.tabs[0]?.id;
     await saveWorkspaceSpaceTabs(source, detached.tabs, activeTabId);
@@ -840,6 +839,7 @@ function attachSharedSubscription() {
   void fetchDesktopProviders();
   void fetchSnapshot();
   unsubEvents = listenExternalAgentEvents((event) => {
+    if (event.docsChanged) scheduleWorkspaceSpacesRefresh();
     if (Array.isArray(event.agents)) {
       snapshot = { ...snapshot, agents: event.agents.filter((a) => !isExternalAgentTombstoned(a.id)), available: true, loading: false };
       notify();

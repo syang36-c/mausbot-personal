@@ -195,6 +195,7 @@ describe("UnifiedTranscriptView", () => {
     expect(html).toContain("blockquote");
     expect(html).toContain('data-testid="blocked-decision-card"');
     expect(html).toContain('data-look="composer"');
+    expect(html).not.toContain('type="file"');
     expect(html).toContain("Antigravity");
     expect(html).toContain("分子计算");
   });
@@ -302,7 +303,7 @@ describe("HerdrSideInspector, HerdrRichPreview, HerdrDocumentViewer, and HerdrWo
     const headerHtml = renderWithStore(
       createElement(HerdrWorkspaceHeader, {
         activeSpace: space,
-        syntheticTabId: null,
+        syntheticTab: null,
         agentsById: new Map(),
         agentsByTerminal: new Map(),
         visibleDocs: [],

@@ -140,6 +140,7 @@ export async function attachHerdrPtyWebSocket(
   let stream: RawDuplexStream | null = null;
   let streamChannel: number | null = null;
   const queuedClientFrames: Array<{ msg?: HerdrPtyClientMessage; rawBytes?: Buffer }> = [];
+  let pendingBytes = 0;
   const decoder = new StringDecoder("utf8");
 
   const forwardClientItem = (item: { msg?: HerdrPtyClientMessage; rawBytes?: Buffer }) => {
@@ -388,19 +389,17 @@ export async function attachHerdrPtyWebSocket(
         if (streamChannel !== null && ch === streamChannel) {
           if (kind === FRAME_DATA) {
             if (len > 0) {
+              pendingBytes += len;
               const text = decoder.write(payload);
-              if (text) sendWsJson(ws, { type: "data", data: text });
-              const sendCredit = () => {
-                if (disposed || !stream) return;
+              if (!text || ws.readyState !== WS_OPEN) continue;
+              const sent = pendingBytes;
+              pendingBytes = 0;
+              ws.send(JSON.stringify({ type: "data", data: text }), (error) => {
+                if (error || disposed || !stream || ws.readyState !== WS_OPEN) return;
                 const credit = Buffer.alloc(4);
-                credit.writeUInt32LE(len >>> 0, 0);
+                credit.writeUInt32LE(sent, 0);
                 stream.write(encodeFrame(ch, FRAME_CREDIT, credit));
-              };
-              if (ws.bufferedAmount > 512_000) {
-                setTimeout(sendCredit, 25).unref?.();
-              } else {
-                sendCredit();
-              }
+              });
             }
           } else if (kind === FRAME_CLOSE) {
             const tail = decoder.end();

@@ -40,7 +40,7 @@ export function WorkspaceDocTabPills({
               {hasDocDraft(doc.id) && <span role="img" aria-label={t("externalAgents.doc.unsaved")} title={t("externalAgents.doc.unsaved")} className="size-1.5 shrink-0 rounded-full bg-ink-secondary" />}
             </button>
             <button
-              type="button" onClick={() => onCloseDoc(doc.id)} title={t("externalAgents.pane.close")} aria-label={t("externalAgents.pane.close")}
+              type="button" onClick={() => onCloseDoc(doc.id)} title={t("externalAgents.doc.close")} aria-label={t("externalAgents.doc.close")}
               className="flex size-4 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
             >
               <X size={11} aria-hidden="true" />
@@ -54,7 +54,8 @@ export function WorkspaceDocTabPills({
 
 export interface HerdrWorkspaceHeaderProps {
   activeSpace: HerdrSpace | null;
-  syntheticTabId: string | null;
+  syntheticTab: HerdrTab | null;
+  zoomedPaneByTab?: Readonly<Record<string, string>>;
   agentsById: ReadonlyMap<string, ExternalAgentRecord>;
   agentsByTerminal: ReadonlyMap<string, ExternalAgentRecord>;
   visibleDocs: readonly WorkspaceDocItem[];
@@ -67,7 +68,7 @@ export interface HerdrWorkspaceHeaderProps {
   adopting: boolean;
   adoptedFlash: boolean;
   onOpenDrawer?: () => void;
-  onSelectTerminalTab: (tab: HerdrTab, leadAgent?: ExternalAgentRecord) => void;
+  onSelectTerminalTab: (leadAgent?: ExternalAgentRecord) => void;
   onCloseTerminalTab: (tab: HerdrTab) => void;
   onSelectDoc: (docId: string) => void;
   onCloseDoc: (docId: string) => void;
@@ -81,12 +82,12 @@ export interface HerdrWorkspaceHeaderProps {
 }
 
 export function HerdrWorkspaceHeader({
-  activeSpace, syntheticTabId, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
+  activeSpace, syntheticTab, zoomedPaneByTab, agentsById, agentsByTerminal, visibleDocs, activeDocId, splitDocBeside,
   spawningPane, effectiveCwd, inspectorMode, hasActiveAgent, adopting, adoptedFlash, onOpenDrawer,
   onSelectTerminalTab, onCloseTerminalTab, onSelectDoc, onCloseDoc, onAddTab, onToggleInspector,
   onAdopt, onRenameSpace, onDeleteSpace, onRevealSpace,
 }: HerdrWorkspaceHeaderProps) {
-  const [spaceMenu, setSpaceMenu] = useState<{ x: number; y: number } | null>(null);
+  const [spaceMenu, setSpaceMenu] = useState<{ x: number; y: number; tabId?: string } | null>(null);
   const [renamingSpace, setRenamingSpace] = useState(false);
   const [spaceNameDraft, setSpaceNameDraft] = useState("");
   const hasSpaceActions = Boolean(activeSpace && (onRenameSpace || onDeleteSpace || onRevealSpace));
@@ -102,18 +103,18 @@ export function HerdrWorkspaceHeader({
     return () => { window.removeEventListener("mousedown", close); window.removeEventListener("keydown", onKey); };
   }, [spaceMenu]);
 
-  const openSpaceMenuAt = (clientX: number, clientY: number) => {
-    if (!hasSpaceActions) return;
+  const menuTab = activeSpace?.tabs.find(tab => tab.id === spaceMenu?.tabId);
+  const openMenuAt = (clientX: number, clientY: number, tabId?: string) => {
     const maxW = typeof window !== "undefined" ? window.innerWidth - 220 : 1000;
     const maxH = typeof window !== "undefined" ? window.innerHeight - 160 : 700;
-    setSpaceMenu({ x: Math.max(8, Math.min(clientX, maxW)), y: Math.max(8, Math.min(clientY, maxH)) });
+    setSpaceMenu({ tabId, x: Math.max(8, Math.min(clientX, maxW)), y: Math.max(8, Math.min(clientY, maxH)) });
   };
 
   const handleSpaceContextMenu = (e: ReactMouseEvent<HTMLElement>) => {
     if (!hasSpaceActions) return;
     e.preventDefault();
     e.stopPropagation();
-    openSpaceMenuAt(e.clientX, e.clientY);
+    openMenuAt(e.clientX, e.clientY);
   };
 
   const submitSpaceRename = async (e: FormEvent) => {
@@ -150,7 +151,7 @@ export function HerdrWorkspaceHeader({
             {hasSpaceActions && !renamingSpace && (
               <button
                 type="button" aria-label={t("externalAgents.spaceMenu.more")} title={t("externalAgents.spaceMenu.more")}
-                onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openSpaceMenuAt(r.left, r.bottom + 4); }}
+                onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMenuAt(r.left, r.bottom + 4); }}
                 className="flex size-5 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover/space:opacity-100 group-focus-within/space:opacity-100 focus-visible:opacity-100 touch:opacity-100"
               >
                 <MoreHorizontal size={13} aria-hidden="true" />
@@ -160,13 +161,14 @@ export function HerdrWorkspaceHeader({
         )}
 
         <div role="tablist" aria-label={activeSpace?.name ?? t("externalAgents.mode.workspace")} className="flex items-center gap-1">
-          {activeSpace?.tabs.map((tab) => {
-            const isTabActive = syntheticTabId === tab.id && (!activeDocId || splitDocBeside);
+          {(activeSpace?.tabs ?? (visibleDocs.length && syntheticTab ? [syntheticTab] : [])).map((tab) => {
+            const isTabActive = syntheticTab?.id === tab.id && (!activeDocId || splitDocBeside);
             const leaves = collectHerdrLeafPanes(tab.root);
             const tabAgents = leaves
               .map((leaf) => (leaf.agentId ? agentsById.get(leaf.agentId) : undefined) ?? (leaf.terminalId ? agentsByTerminal.get(leaf.terminalId) : undefined))
               .filter((a): a is ExternalAgentRecord => Boolean(a));
-            const leadAgent = tabAgents[0];
+            const zoomed = leaves.find(leaf => leaf.id === zoomedPaneByTab?.[tab.id]);
+            const leadAgent = agentsById.get(zoomed?.agentId ?? "") ?? agentsByTerminal.get(zoomed?.terminalId ?? "") ?? tabAgents[0];
             const tabStatus = aggregateAgentsStatus(tabAgents);
             const tabTitle = leadAgent?.title || tab.title || "Terminal";
             return (
@@ -177,18 +179,22 @@ export function HerdrWorkspaceHeader({
                   isTabActive ? "border-edge bg-app font-medium text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
                 )}
               >
-                <button type="button" role="tab" aria-selected={isTabActive} onClick={() => onSelectTerminalTab(tab, leadAgent)} className="flex min-w-0 items-center gap-1.5 outline-none">
+                <button type="button" role="tab" aria-selected={isTabActive} onClick={() => onSelectTerminalTab(leadAgent)} className="flex min-w-0 items-center gap-1.5 outline-none">
                   <AgentBrandIcon program={leadAgent?.program} source={leadAgent?.source ?? "herdr"} size={13} className="shrink-0" />
                   <span dir="auto" className="max-w-[150px] truncate">{tabTitle}</span>
                   {leaves.length > 1 && <span className="rounded bg-raised px-1 text-[10px] text-ink-tertiary tabular-nums">{leaves.length}</span>}
                   {tabAgents.length > 0 && <AgentStatusRing attention={tabStatus.attention} unreadDone={tabStatus.unreadDone} size={12} className="shrink-0" />}
                 </button>
-                <button
-                  type="button" onClick={() => onCloseTerminalTab(tab)} title={t("externalAgents.pane.close")} aria-label={t("externalAgents.pane.close")}
-                  className="flex size-4 items-center justify-center rounded text-ink-tertiary opacity-0 transition-opacity hover:bg-raised hover:text-ink group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 touch:opacity-100"
-                >
-                  <X size={11} aria-hidden="true" />
-                </button>
+                {leaves.length > 1 && (
+                  <button
+                    type="button" aria-haspopup="menu" aria-expanded={menuTab === tab}
+                    aria-label={t("files.more", { name: tabTitle })}
+                    onClick={e => { const r = e.currentTarget.getBoundingClientRect(); openMenuAt(r.left, r.bottom + 4, tab.id); }}
+                    className="flex size-5 items-center justify-center rounded text-ink-tertiary hover:bg-raised hover:text-ink"
+                  >
+                    <MoreHorizontal size={13} aria-hidden="true" />
+                  </button>
+                )}
               </div>
             );
           })}
@@ -251,7 +257,14 @@ export function HerdrWorkspaceHeader({
           role="menu" style={{ left: `${spaceMenu.x}px`, top: `${spaceMenu.y}px` }} onMouseDown={(e) => e.stopPropagation()}
           className="fixed z-[95] min-w-[208px] rounded-xl border border-hairline bg-menu p-1.5 text-[13px] leading-[18px] text-ink shadow-lg"
         >
-          {onRenameSpace && (
+          {menuTab && menuTab.root.kind === "split" && (
+            <button type="button" role="menuitem" onClick={() => { setSpaceMenu(null); onCloseTerminalTab(menuTab); }}
+              className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-danger hover:bg-danger/10">
+              <Trash2 size={14} aria-hidden="true" />
+              {t("externalAgents.pane.endAll", { count: collectHerdrLeafPanes(menuTab.root).length })}
+            </button>
+          )}
+          {!spaceMenu.tabId && onRenameSpace && (
             <button
               type="button" role="menuitem"
               onClick={() => { setSpaceMenu(null); setSpaceNameDraft(activeSpace.name); setRenamingSpace(true); }}
@@ -261,13 +274,13 @@ export function HerdrWorkspaceHeader({
               <span>{t("externalAgents.spaceMenu.rename")}</span>
             </button>
           )}
-          {onRevealSpace && (
+          {!spaceMenu.tabId && onRevealSpace && (
             <button type="button" role="menuitem" onClick={() => { setSpaceMenu(null); void onRevealSpace(activeSpace); }} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
               <FolderOpen size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
               <span>{t("externalAgents.spaceMenu.reveal")}</span>
             </button>
           )}
-          {onDeleteSpace && (
+          {!spaceMenu.tabId && onDeleteSpace && (
             <>
               {(onRenameSpace || onRevealSpace) && <div role="separator" className="my-1 border-t border-hairline/60" />}
               <button type="button" role="menuitem" onClick={() => { setSpaceMenu(null); void onDeleteSpace(activeSpace); }} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-ink hover:bg-danger/10 hover:text-danger">

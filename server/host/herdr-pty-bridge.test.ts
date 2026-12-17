@@ -8,11 +8,12 @@ import type { HerdrPtyServerMessage } from "../../shared/herdr-workspace-types.t
 
 class FakeWebSocket extends EventEmitter {
   readyState = 1;
-  bufferedAmount = 0;
+  readonly writes: Array<(error?: Error) => void> = [];
   readonly sent: HerdrPtyServerMessage[] = [];
   closed = false;
 
-  send(payload: string): void {
+  send(payload: string, done?: (error?: Error) => void): void {
+    if (done) this.writes.push(done);
     this.sent.push(JSON.parse(payload) as HerdrPtyServerMessage);
   }
 
@@ -111,15 +112,21 @@ describe("herdr-pty-bridge", () => {
     expect(ws.sent[0]).toEqual({ type: "ready", terminal: "wsl/t36", cols: 110, rows: 32 });
 
     // Split a 6-byte UTF-8 Chinese string ("中文") mid-character across two DATA frames on channel 5
+    const beforeData = clientToCore.length;
     const utf8Bytes = Buffer.from("中文\r\n", "utf8");
     serverOut.write(encodeFrame(5, 0, utf8Bytes.subarray(0, 2)));
     serverOut.write(encodeFrame(5, 0, utf8Bytes.subarray(2)));
+
+    expect(clientToCore).toHaveLength(beforeData);
+    ws.writes.shift()!();
+    serverOut.write(encodeFrame(5, 0, Buffer.from("!")));
+    ws.writes.shift()!(new Error("disconnected"));
 
     const dataText = ws.sent
       .filter((m): m is Extract<HerdrPtyServerMessage, { type: "data" }> => m.type === "data")
       .map((m) => m.data)
       .join("");
-    expect(dataText).toBe("中文\r\n");
+    expect(dataText).toBe("中文\r\n!");
 
     // Verify client input, resize, focus, and ping
     ws.clientSendJson({ type: "input", data: "ls -la\r" });

@@ -30,6 +30,26 @@ function makeAgent(overrides: Partial<ExternalAgentRecord> = {}): ExternalAgentR
 }
 
 describe("external-agent-watches", () => {
+  it("waits through a transport error and settles on confirmed removal", async () => {
+    vi.useFakeTimers();
+    const readDetail = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(null);
+    const onSettled = vi.fn();
+    const manager = createExternalAgentWatchManager({
+      host: { list: vi.fn(), readDetail, subscribe: () => () => {} },
+      onSettled, pollMs: 100, graceMs: 0,
+    });
+    try {
+      manager.armWatch({ agentId: "herdr:wsl:t1", botId: "b", threadId: "thread", taskText: "task" });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(onSettled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(onSettled).toHaveBeenCalledOnce();
+    } finally {
+      manager.close();
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps zero poll timers when idle, respects grace debounce, and settles once working -> done", async () => {
     vi.useFakeTimers();
     try {

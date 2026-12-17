@@ -727,7 +727,7 @@ describe("createExternalAgentsHost integration", () => {
     const spawnedExplorerCalls: Array<{ cmd: string; args: readonly string[]; opts: unknown }> = [];
     const { createHerdrWorkspaceHost } = await import("../host/herdr-workspace.ts");
     const workspace = createHerdrWorkspaceHost({
-      herdrClient: herdr,
+      herdrClient: herdr, rpcCall: vi.fn(),
       spawnExplorerImpl: ((cmd: string, args: readonly string[], opts: unknown) => {
         spawnedExplorerCalls.push({ cmd, args, opts });
         return { unref: () => {} };

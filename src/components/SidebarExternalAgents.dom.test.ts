@@ -18,6 +18,7 @@ vi.mock("@/state/store-select", async (importOriginal) => ({
   useStoreDispatch: () => vi.fn(),
   useStoreSelector: (select: (state: unknown) => unknown) => select({ activeView: "chat" }),
 }));
+import { SpawnExternalAgentDialog } from "./herdr/SpawnExternalAgentDialog";
 import { SidebarExternalAgents } from "./SidebarExternalAgents";
 
 const agent: ExternalAgentRecord = {
@@ -174,4 +175,15 @@ describe("a space's agent row", () => {
     expect(document.body.textContent).toContain("关闭正在工作的智能体？");
     expect(fixture.api.mock.calls.some(([path]) => String(path).endsWith("/close"))).toBe(false);
   });
+});
+
+it("starts Windows Antigravity in the selected Herdr space", async () => {
+  const target = { ...space, id: "a", machine: "win32", cwd: "C:/repo" };
+  await act(async () => root.render(createElement(SpawnExternalAgentDialog, {
+    machines: [], spaces: [target], presets: { machine: target.machine, space: target.name, cwd: target.cwd, program: "agy" },
+    onClose: vi.fn(), onCompleted: vi.fn(),
+  })));
+  await act(async () => { document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  const [, init] = fixture.api.mock.calls.find(([path]) => path.endsWith("/spawn"))!;
+  expect(JSON.parse(init.body)).toMatchObject({ source: "herdr", program: "agy", space: target.id, cwd: target.cwd });
 });

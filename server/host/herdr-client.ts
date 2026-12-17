@@ -6,11 +6,8 @@ const remoteHomeCache = new Map<string, string>();
  * notification feed, so live watching uses a dedicated subscriber connection while
  * imperative commands lazily share a separate request/response connection.
  */
-import { spawn } from "node:child_process";
-import { createConnection } from "node:net";
+import { defaultOpenTransport, HerdrRpcError, JsonRpcLineSession } from "./herdr-rpc.ts";
 import { basename } from "node:path";
-import type { Readable } from "node:stream";
-
 import type {
   ExternalAgentAttention, ExternalAgentCloseResult, ExternalAgentDetail, ExternalAgentInterruptResult,
   ExternalAgentKeysResult, ExternalAgentLabelRequest, ExternalAgentMachine, ExternalAgentMachineInfo,
@@ -22,7 +19,7 @@ import {
   createHerdrFramedSizer, discoverHerdrEndpoint, ensureHerdrDaemon, resizeHerdrTerminal, type HerdrEndpoint, type HerdrHostKind,
 } from "./herdr-daemon.ts";
 
-export { createHerdrFramedSizer, discoverHerdrEndpoint, ensureHerdrDaemon, resizeHerdrTerminal };
+export { HerdrRpcError, createHerdrFramedSizer, discoverHerdrEndpoint, ensureHerdrDaemon, resizeHerdrTerminal };
 export type { HerdrEndpoint, HerdrHostKind };
 
 export interface HerdrTransport {
@@ -63,6 +60,9 @@ export interface HerdrClientDeps {
 
 export interface HerdrClient {
   start(): Promise<void>; stop(): Promise<void>; close(): Promise<void>;
+  rpcCall<T>(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<T>;
+  readonly wslMachineName: string;
+  resolveTerminalAddress(id: string): string;
   isConnected(): boolean; endpoint(): HerdrEndpoint | null;
   getAgents(options?: HerdrListOptions): ExternalAgentRecord[];
   listAgents(options?: HerdrListOptions): Promise<ExternalAgentRecord[]>;
@@ -82,15 +82,6 @@ export interface HerdrClient {
   listMachines(): Promise<ExternalAgentMachineInfo[]>;
   manageMachine(request: ExternalAgentMachineManageRequest): Promise<ExternalAgentMachineManageResult>;
   subscribe(listener: (event: HerdrChangeEvent) => void): () => void;
-}
-
-export class HerdrRpcError extends Error {
-  readonly code: number; readonly kind: string; readonly hint?: string;
-  constructor(message: string, options: { code?: number; kind?: string; hint?: string } = {}) {
-    super(options.hint ? `${message} (${options.hint})` : message);
-    this.name = "HerdrRpcError"; this.code = options.code ?? -32000;
-    this.kind = options.kind ?? "rpc_error"; this.hint = options.hint;
-  }
 }
 
 const SHELL_NAMES = new Set(["zsh", "bash", "fish", "sh", "dash", "nu", "pwsh", "powershell", "cmd", "elvish", "xonsh", "tcsh", "csh", "ksh", "ion"]);
@@ -309,8 +300,8 @@ export class HerdrEventReducer {
       return { terminalsChanged: true, docsChanged: false, changedAddress: address };
     }
     if (kind === "removed") {
-      const existed = this.remove(address);
-      return { terminalsChanged: existed, docsChanged: false, ...(existed ? { removedAddress: address } : {}) };
+      this.remove(address);
+      return { terminalsChanged: true, docsChanged: false, removedAddress: address };
     }
     const current = this.terminals.get(address);
     if (!current) return { terminalsChanged: false, docsChanged: false };
@@ -322,8 +313,13 @@ export class HerdrEventReducer {
         current.exit_code = (data.exit_code as number | null | undefined) ?? null;
         current.signal = (data.signal as number | null | undefined) ?? null;
         current.finished_ms = kind === "lost" ? null : ((data.finished_ms as number | null | undefined) ?? null);
-        current.state = kind === "lost" ? "live" : "finished";
-        if (kind === "lost") current.pid = null;
+        current.state = kind;
+        if (kind === "lost") {
+          current.pid = null;
+          current.status = { state: "error" };
+          delete current.records;
+          current.reported = false;
+        }
         delete current.foreground;
         break;
       case "status":
@@ -371,136 +367,6 @@ export class HerdrEventReducer {
   }
 }
 
-function wireLineStream(readable: Readable, writeRaw: (t: string) => void, disposeRaw: () => void) {
-  const lineListeners: Array<(line: string) => void> = [];
-  const closeListeners: Array<(error?: Error) => void> = [];
-  let buffer = "";
-  let closed = false;
-  readable.on("data", (chunk: Buffer) => {
-    buffer += chunk.toString("utf8");
-    for (let nl = buffer.indexOf("\n"); nl !== -1; nl = buffer.indexOf("\n")) {
-      const line = buffer.slice(0, nl).replace(/\r$/, "");
-      buffer = buffer.slice(nl + 1);
-      if (line.length > 0) for (const cb of lineListeners) cb(line);
-    }
-  });
-  return {
-    transport: {
-      writeLine(line: string) { if (!closed) writeRaw(line.endsWith("\n") ? line : `${line}\n`); },
-      onLine(cb: (line: string) => void) { lineListeners.push(cb); },
-      onClose(cb: (err?: Error) => void) { closeListeners.push(cb); },
-      close() { closed = true; disposeRaw(); },
-    } satisfies HerdrTransport,
-    emitClose(err?: Error) {
-      if (closed) return;
-      closed = true;
-      for (const cb of closeListeners) cb(err);
-    },
-  };
-}
-
-function defaultOpenTransport(endpoint: HerdrEndpoint): Promise<HerdrTransport> {
-  if (endpoint.kind === "socket") {
-    return new Promise((resolve, reject) => {
-      const socket = createConnection(endpoint.path);
-      let settled = false;
-      const { transport, emitClose } = wireLineStream(socket, (s) => socket.write(s), () => socket.destroy());
-      socket.once("connect", () => { settled = true; resolve(transport); });
-      socket.on("error", (err) => { if (!settled) { settled = true; reject(err); } else emitClose(err); });
-      socket.on("close", () => emitClose());
-    });
-  }
-  return new Promise((resolve, reject) => {
-    let child: ReturnType<typeof spawn>;
-    try { child = spawn(endpoint.command, endpoint.args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true }); }
-    catch (err) { reject(err); return; }
-    let stderrBuf = "";
-    let spawned = false;
-    child.stderr?.on("data", (chunk: Buffer) => { if (stderrBuf.length < 16_384) stderrBuf += chunk.toString("utf8"); });
-    const { transport, emitClose } = wireLineStream(
-      child.stdout!,
-      (s) => { if (child.stdin && !child.stdin.destroyed) child.stdin.write(s); },
-      () => { try { child.stdin?.end(); child.kill(); } catch { /* exited */ } },
-    );
-    child.once("error", (err) => { if (!spawned) reject(err); else emitClose(err); });
-    child.once("spawn", () => { spawned = true; resolve(transport); });
-    child.once("close", (code) => emitClose(code && code !== 0 ? new Error(stderrBuf.trim() || `hc connect exited with code ${code}`) : undefined));
-  });
-}
-
-class JsonRpcLineSession {
-  private readonly transport: HerdrTransport;
-  private nextId = 1;
-  private closed = false;
-  private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
-  private notificationHandler: ((msg: Record<string, unknown>) => void) | null = null;
-  private closeHandler: ((error?: Error) => void) | null = null;
-
-  constructor(transport: HerdrTransport) {
-    this.transport = transport;
-    this.transport.onLine((line) => this.handleLine(line));
-    this.transport.onClose((err) => this.handleClose(err));
-  }
-  isClosed(): boolean { return this.closed; }
-  onNotification(handler: (msg: Record<string, unknown>) => void): void { this.notificationHandler = handler; }
-  onClose(handler: (error?: Error) => void): void { this.closeHandler = handler; }
-
-  call<T = unknown>(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<T> {
-    if (this.closed) return Promise.reject(new HerdrRpcError(`${method}: connection closed`, { kind: "unavailable" }));
-    const id = this.nextId++;
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new HerdrRpcError(`${method}: timed out after ${timeoutMs}ms`, { kind: "timeout" }));
-      }, timeoutMs);
-      timer.unref?.();
-      this.pending.set(id, { resolve: (v) => resolve(v as T), reject, timer });
-      this.transport.writeLine(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
-    });
-  }
-
-  close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    this.rejectAll(new HerdrRpcError("herdr connection closed", { kind: "unavailable" }));
-    this.transport.close();
-  }
-
-  private handleLine(line: string): void {
-    let parsed: Record<string, unknown>;
-    try { parsed = JSON.parse(line) as Record<string, unknown>; } catch { return; }
-    if (typeof parsed.id === "number") {
-      const entry = this.pending.get(parsed.id);
-      if (!entry) return;
-      this.pending.delete(parsed.id);
-      clearTimeout(entry.timer);
-      if (parsed.error && typeof parsed.error === "object") {
-        const errObj = parsed.error as Record<string, unknown>;
-        const dataObj = errObj.data && typeof errObj.data === "object" ? (errObj.data as Record<string, unknown>) : {};
-        entry.reject(new HerdrRpcError(typeof errObj.message === "string" ? errObj.message : "herdr-core RPC failed", {
-          code: typeof errObj.code === "number" ? errObj.code : -32000,
-          kind: typeof dataObj.kind === "string" ? dataObj.kind : "rpc_error",
-          hint: typeof dataObj.hint === "string" ? dataObj.hint : undefined,
-        }));
-      } else entry.resolve(parsed.result);
-      return;
-    }
-    this.notificationHandler?.(parsed);
-  }
-
-  private handleClose(error?: Error): void {
-    if (this.closed) return;
-    this.closed = true;
-    this.rejectAll(error ?? new HerdrRpcError("lost connection to herdr-core", { kind: "unavailable" }));
-    this.closeHandler?.(error);
-  }
-
-  private rejectAll(error: Error): void {
-    for (const [, entry] of this.pending) { clearTimeout(entry.timer); entry.reject(error); }
-    this.pending.clear();
-  }
-}
-
 export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   const callTimeoutMs = deps.callTimeoutMs ?? 10_000;
   const reconnectInitialMs = deps.reconnectInitialMs ?? 500;
@@ -518,20 +384,22 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   let activeEndpoint: HerdrEndpoint | null = null, subSession: JsonRpcLineSession | null = null;
   let rpcSession: JsonRpcLineSession | null = null, rpcConnecting: Promise<JsonRpcLineSession> | null = null;
   let wslMachineName: string | null = null, running = false, connected = false;
+  let startup: Promise<void> | undefined;
+  let generation = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null, reconnectDelay = reconnectInitialMs;
 
   const resolveEndpoint = (): HerdrEndpoint | null =>
     deps.endpoint !== undefined ? deps.endpoint : discoverHerdrEndpoint({ platform: deps.platform, env: deps.env, resourcesPath: deps.resourcesPath, exists: deps.exists, readDir: deps.readDir });
 
   function machineOfAddress(address: string): { machine: ExternalAgentMachine; machinePrefix: string | null; localTerminalId: string } {
-    const hostKind = activeEndpoint?.hostKind ?? "wsl-local";
+    const hostKind = activeEndpoint?.hostKind;
     if (address.includes("/")) {
       const slash = address.indexOf("/");
       const prefix = address.slice(0, slash);
       const localTerminalId = address.slice(slash + 1);
-      return { machine: prefix === (wslMachineName ?? "wsl") || prefix.toLowerCase().startsWith("wsl") ? "wsl" : "win32", machinePrefix: prefix, localTerminalId };
+      return { machine: prefix === (wslMachineName ?? "wsl") ? "wsl" : "win32", machinePrefix: prefix, localTerminalId };
     }
-    return { machine: hostKind === "win32-bridge" ? "win32" : "wsl", machinePrefix: null, localTerminalId: address };
+    return { machine: hostKind === "wsl-local" ? "wsl" : "win32", machinePrefix: null, localTerminalId: address };
   }
 
   const agentIdFor = (machine: ExternalAgentMachine, localId: string) => `herdr:${machine}:${localId}`;
@@ -542,20 +410,23 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
 
   function resolveTerminalAddress(idOrTerminal: string): string {
     const trimmed = idOrTerminal.trim();
-    const hostKind = activeEndpoint?.hostKind ?? "wsl-local";
+    const hostKind = activeEndpoint?.hostKind;
     const wslPrefix = wslMachineName ?? "wsl";
     if (trimmed.startsWith("herdr:")) {
       const parts = trimmed.split(":");
       if (parts.length >= 3) {
         const localId = parts.slice(2).join(":");
-        return parts[1] === "wsl" && hostKind === "win32-bridge" ? `${wslPrefix}/${localId}` : localId;
+        return parts[1] === "wsl" && hostKind !== "wsl-local" ? `${wslPrefix}/${localId}` : localId;
       }
     }
     if (hostKind === "wsl-local" && trimmed.startsWith(`${wslPrefix}/`)) return trimmed.slice(wslPrefix.length + 1);
-    if (hostKind === "win32-bridge" && !trimmed.includes("/") && !reducer.getTerminal(trimmed) && reducer.getTerminal(`${wslPrefix}/${trimmed}`)) {
-      return `${wslPrefix}/${trimmed}`;
-    }
     return trimmed;
+  }
+
+  function inputAddress(id: string) {
+    const address = resolveTerminalAddress(id);
+    if (reducer.getTerminal(address)?.state === "lost") throw new HerdrRpcError("Terminal process lost", { kind: "unavailable" });
+    return address;
   }
 
   function toExternalAgentRecord(terminal: HerdrTerminal, allTerminals: ReadonlyArray<HerdrTerminal>): ExternalAgentRecord {
@@ -604,9 +475,9 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       id: idFromAddress(terminal.address), source: "herdr", machine, program, title, attention,
       ...(blockedKind ? { blockedKind } : {}), ...(statusMessage ? { statusMessage } : {}),
       ...(cwd ? { cwd } : {}), ...(workspace ? { workspace } : {}), ...(typeof pid === "number" ? { pid } : {}),
-      terminalId: activeEndpoint?.hostKind === "wsl-local" ? localTerminalId : canonicalTerminalId,
-      ...(terminal.labels?.["herdr.space"] ? { space: qualifyWithMachine(terminal.labels["herdr.space"], machinePrefix) } : {}),
-      ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix) } : {}),
+      terminalId: canonicalTerminalId,
+      ...(terminal.labels?.["herdr.space"] ? { space: qualifyWithMachine(terminal.labels["herdr.space"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
+      ...(terminal.labels?.["herdr.tab"] ? { tab: qualifyWithMachine(terminal.labels["herdr.tab"], machinePrefix ?? (machine === "wsl" ? "wsl" : null)) } : {}),
       ...(typeof terminal.cols === "number" && terminal.cols > 0 ? { cols: terminal.cols } : {}),
       ...(typeof terminal.rows === "number" && terminal.rows > 0 ? { rows: terminal.rows } : {}),
       ...(typeof terminal.keep === "boolean" ? { keep: terminal.keep } : {}),
@@ -622,7 +493,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     const includeShells = options.includeShells ?? true;
     const records: ExternalAgentRecord[] = [];
     for (const terminal of terminals) {
-      if (!includeFinished && terminal.state !== "live") continue;
+      if (!includeFinished && terminal.state === "finished") continue;
       const projected = toExternalAgentRecord(terminal, terminals);
       if (!includeShells && projected.program === "shell" && !terminal.reported) continue;
       records.push(projected);
@@ -644,22 +515,29 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   }
 
   async function ensureRpcSession(): Promise<JsonRpcLineSession> {
-    if (rpcSession && !rpcSession.isClosed()) return rpcSession;
     if (rpcConnecting) return rpcConnecting;
-    if (autoEnsureDaemon) {
-      try { await ensureHerdrDaemon({ platform: deps.platform, env: deps.env, resourcesPath: deps.resourcesPath }); } catch { /* best-effort */ }
-    }
-    const endpoint = activeEndpoint ?? resolveEndpoint();
-    if (!endpoint) throw new HerdrRpcError("herdr-core is not installed or running", { kind: "unavailable" });
-    activeEndpoint = endpoint;
+    if (rpcSession && !rpcSession.isClosed()) return rpcSession;
+    const epoch = generation;
     rpcConnecting = (async () => {
+      if (autoEnsureDaemon) {
+        await ensureHerdrDaemon({ platform: deps.platform, env: deps.env, resourcesPath: deps.resourcesPath }).catch(() => {});
+      }
+      const endpoint = activeEndpoint ?? resolveEndpoint();
+      if (!endpoint || epoch !== generation) throw new HerdrRpcError("herdr-core unavailable", { kind: "unavailable" });
+      activeEndpoint = endpoint;
       const session = new JsonRpcLineSession(await openTransport(endpoint));
-      session.onClose(() => { if (rpcSession === session) rpcSession = null; });
-      await session.call<HerdrHelloResult>("hello", { generation: 1 }, callTimeoutMs);
-      rpcSession = session;
-      return session;
+      try {
+        if (epoch !== generation) throw new HerdrRpcError("herdr stopped", { kind: "unavailable" });
+        rpcSession = session;
+        session.onClose(() => { if (rpcSession === session) rpcSession = null; });
+        await session.call<HerdrHelloResult>("hello", { generation: 1 }, callTimeoutMs);
+        return session;
+      } catch (error) {
+        session.close();
+        throw error;
+      }
     })();
-    try { return await rpcConnecting; } finally { rpcConnecting = null; }
+    try { return await rpcConnecting; } finally { if (epoch === generation) rpcConnecting = null; }
   }
 
   const rpcCall = async <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs = callTimeoutMs): Promise<T> =>
@@ -674,23 +552,27 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   }
 
   async function connectSubscriber(): Promise<void> {
+    const epoch = generation;
     if (autoEnsureDaemon) {
       try { await ensureHerdrDaemon({ platform: deps.platform, env: deps.env, resourcesPath: deps.resourcesPath }); } catch { /* best-effort */ }
     }
+    if (epoch !== generation) return;
     const endpoint = resolveEndpoint();
     activeEndpoint = endpoint;
     if (!endpoint) { connected = false; scheduleReconnect(); return; }
     let session: JsonRpcLineSession | null = null;
     try {
       const transport = await openTransport(endpoint);
-      if (!running) { transport.close(); return; }
+      if (epoch !== generation) { transport.close(); return; }
       session = new JsonRpcLineSession(transport);
       subSession = session;
       session.onClose(() => { if (subSession === session) { subSession = null; connected = false; scheduleReconnect(); } });
-      session.onNotification((msg) => {
+      const pending: Record<string, unknown>[] = [];
+      session.onNotification(msg => pending.push(msg));
+      const apply = (msg: Record<string, unknown>) => {
         const outcome = reducer.applyNotification(msg);
         if (outcome.terminalsChanged || outcome.docsChanged) emitChange(outcome);
-      });
+      };
 
       const hello = await session.call<HerdrHelloResult>("hello", { generation: 1 }, callTimeoutMs);
       let machines = hello.methods?.includes("machine.list")
@@ -715,11 +597,14 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
         } catch { /* optional */ }
       }
       reducer.reset(await session.call<{ seq: number; terminals: HerdrTerminal[] }>("events.subscribe", {}, callTimeoutMs));
+      session.onNotification(apply);
+      for (const message of pending) apply(message);
       connected = true;
       reconnectDelay = reconnectInitialMs;
       emitChange({});
     } catch {
       session?.close();
+      if (epoch !== generation) return;
       if (subSession === session) subSession = null;
       connected = false;
       scheduleReconnect();
@@ -740,30 +625,31 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
   }
 
   async function stop(): Promise<void> {
+    generation++; startup = undefined; rpcConnecting = null;
     running = false; connected = false;
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     sizer.close(); subSession?.close(); subSession = null; rpcSession?.close(); rpcSession = null;
   }
 
   return {
-    async start(): Promise<void> { if (!running) { running = true; await connectSubscriber(); } },
+    start() { running = true; return startup ??= connectSubscriber(); },
     stop, close: stop, isConnected: () => connected,
+    get wslMachineName() { return wslMachineName ?? "wsl"; },
+    resolveTerminalAddress, rpcCall,
     endpoint: () => activeEndpoint ?? resolveEndpoint(),
     getAgents: (options) => filterAndProject(reducer.allTerminals(), options),
 
     async listAgents(options?: HerdrListOptions): Promise<ExternalAgentRecord[]> {
       if (connected && !options?.includeFinished) return filterAndProject(reducer.allTerminals(), options);
-      try {
-        const res = await rpcCall<{ terminals?: HerdrTerminal[]; machines?: HerdrMachineView[] }>("terminal.list", { all: Boolean(options?.includeFinished) });
-        if (res.machines) {
-          const wslEntry = res.machines.find((m) => m.name.toLowerCase() === "wsl" || (m.via && m.target.toLowerCase().includes("wsl.exe")));
-          if (wslEntry) wslMachineName = wslEntry.name;
-          reducer.setTopology(null, res.machines);
-        }
-        const list = res.terminals ?? [];
-        for (const t of list) reducer.upsert(t);
-        return filterAndProject(list, options);
-      } catch { return []; }
+      const res = await rpcCall<{ terminals?: HerdrTerminal[]; machines?: HerdrMachineView[] }>("terminal.list", { all: Boolean(options?.includeFinished) });
+      if (res.machines) {
+        const wslEntry = res.machines.find((m) => m.name.toLowerCase() === "wsl" || (m.via && m.target.toLowerCase().includes("wsl.exe")));
+        if (wslEntry) wslMachineName = wslEntry.name;
+        reducer.setTopology(null, res.machines);
+      }
+      const list = res.terminals ?? [];
+      for (const t of list) reducer.upsert(t);
+      return filterAndProject(list, options);
     },
 
     getAgent(idOrTerminal: string): ExternalAgentRecord | null {
@@ -776,17 +662,26 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     },
     async getDetail(idOrTerminal: string, options?: { lines?: number }): Promise<ExternalAgentDetail | null> {
       const address = resolveTerminalAddress(idOrTerminal);
-      let agent = this.getAgent(address);
+      const cached = reducer.getTerminal(address);
+      let agent = cached && toExternalAgentRecord(cached, reducer.allTerminals());
       if (!agent) {
         try { agent = toExternalAgentRecord(reducer.upsert(await rpcCall<HerdrTerminal>("terminal.get", { terminal: address })), reducer.allTerminals()); }
-        catch { return null; }
+        catch (err) {
+          if (err instanceof HerdrRpcError && err.kind === "not_found") return null;
+          throw err;
+        }
       }
       try { const screen = await this.readScreen(address, options); return { agent, screenText: screen.text, screenComplete: screen.complete }; }
-      catch { return agent.attention === "finished" ? { agent } : null; }
+      catch (err) {
+        if (!(err instanceof HerdrRpcError && err.kind === "not_found")) return { agent };
+        reducer.remove(address);
+        emitChange({ removedAddress: address });
+        return null;
+      }
     },
     async send(idOrTerminal: string, optionsOrText: HerdrSendOptions | string): Promise<ExternalAgentSendResult> {
       const options = typeof optionsOrText === "string" ? { text: optionsOrText } : optionsOrText;
-      const terminal = resolveTerminalAddress(idOrTerminal);
+      const terminal = inputAddress(idOrTerminal);
       const cached = reducer.getTerminal(terminal);
       if (cached && !options.force && deriveHerdrAttention(cached, reducer.seenTurnOf(terminal)).attention === "blocked") {
         throw new HerdrRpcError(`Terminal ${terminal} is blocked waiting for user input; pass force: true or use sendKeys`, { kind: "blocked" });
@@ -800,11 +695,11 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       return { ok: true, turn: res.turn, started: res.started ?? null, status: res.status ?? null };
     },
     async sendKeys(idOrTerminal: string, keys: string[]): Promise<ExternalAgentKeysResult> {
-      const res = await rpcCall<{ turn: number; status?: string | null }>("terminal.keys", { terminal: resolveTerminalAddress(idOrTerminal), keys });
+      const res = await rpcCall<{ turn: number; status?: string | null }>("terminal.keys", { terminal: inputAddress(idOrTerminal), keys });
       return { ok: true, turn: res.turn, status: res.status ?? null };
     },
     async interrupt(idOrTerminal: string, timeoutSec = 10): Promise<ExternalAgentInterruptResult> {
-      const res = await rpcCall<{ key: string; outcome: string }>("terminal.interrupt", { terminal: resolveTerminalAddress(idOrTerminal), timeout: timeoutSec }, Math.max(callTimeoutMs, (timeoutSec + 5) * 1000));
+      const res = await rpcCall<{ key: string; outcome: string }>("terminal.interrupt", { terminal: inputAddress(idOrTerminal), timeout: timeoutSec }, Math.max(callTimeoutMs, (timeoutSec + 5) * 1000));
       return { ok: true, key: res.key, outcome: res.outcome };
     },
 
@@ -898,8 +793,9 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       if (!current) {
         try { current = reducer.upsert(await rpcCall<HerdrTerminal>("terminal.get", { terminal })); }
         catch (err) {
-          if (err instanceof HerdrRpcError && err.kind === "not_found") { reducer.remove(terminal); return { ok: true, removed: terminal }; }
-          throw err;
+          if (!(err instanceof HerdrRpcError && err.kind === "not_found")) throw err;
+          emitChange({ removedAddress: terminal });
+          return { ok: true, removed: terminal };
         }
       }
       if (current.state !== "finished") {
@@ -926,10 +822,12 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       for (const term of res.terminals ?? []) {
         if (term.state !== "finished") continue;
         sizer.detach(term.address);
-        try { await rpcCall<{ removed: string }>("terminal.rm", { terminal: term.address }); reducer.remove(term.address); removed.push(term.address); }
-        catch (err) { if (err instanceof HerdrRpcError && err.kind === "not_found") reducer.remove(term.address); }
+        try { await rpcCall<{ removed: string }>("terminal.rm", { terminal: term.address }); }
+        catch (err) { if (!(err instanceof HerdrRpcError && err.kind === "not_found")) continue; }
+        reducer.remove(term.address);
+        removed.push(term.address);
       }
-      if (removed.length > 0) emitChange({});
+      for (const removedAddress of removed) emitChange({ removedAddress });
       return { ok: true, removed };
     },
 

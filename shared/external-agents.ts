@@ -337,6 +337,7 @@ export interface ExternalAgentPasteImageResult {
 }
 
 export interface ExternalAgentUpdatedEvent {
+  docsChanged?: boolean;
   type: "external_agent.updated";
   agents?: ExternalAgentRecord[];
   agent?: ExternalAgentRecord;
@@ -427,6 +428,11 @@ export function cleanExternalAgentTitle(agent: Pick<ExternalAgentRecord, "title"
   if (folder && folder.toLowerCase() !== progLower && folder.toLowerCase() !== rawProgLower) return progLabel + " · " + folder;
   return progLabel;
 }
+export function externalAgentMachineName(agent: ExternalAgentRecord): string {
+  const { source, terminalId, machine } = agent;
+  return source === "herdr" && terminalId?.includes("/") ? terminalId.slice(0, terminalId.indexOf("/")) : machine;
+}
+
 export function isLiveExternalAgent(agent: Pick<ExternalAgentRecord, "source" | "attention">): boolean {
   if (agent.source === "herdr") return agent.attention !== "finished";
   return agent.attention === "working" || agent.attention === "blocked";

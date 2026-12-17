@@ -91,6 +91,8 @@ function normalizeProvidersConfig(raw: unknown): ExternalDesktopProvidersConfig 
 }
 
 function matchesBinding(agent: ExternalAgentRecord, binding: ExternalAgentTargetBinding): boolean {
+  if (binding.targetKind === "herdr" && (agent.source !== "herdr" || agent.machine !== binding.machine ||
+    (binding.program && agent.program !== binding.program) || (binding.sessionId && agent.sessionId !== binding.sessionId))) return false;
   return Boolean(
     (binding.agentId && agent.id === binding.agentId) ||
     (binding.terminalId && agent.terminalId && agent.terminalId === binding.terminalId) ||
@@ -123,7 +125,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const providersFile = join(dataDir, "external-providers.json");
   const seenFile = join(dataDir, "seen-external-agents.json");
   const herdr = deps.herdr ?? createHerdrClient();
-  const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr });
+  const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr, rpcCall: herdr.rpcCall });
   const agy = deps.agy ?? createAgyDesktopAdapter();
   const sessions = deps.sessions ?? createClaudeCodexSessionsAdapter();
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
@@ -131,7 +133,8 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const previouslyWorkingIds = new Set<string>();
   const correlationCache = new Map<string, CorrelationCacheEntry>();
   const agySignatureCache = new Map<string, string>();
-  let started = false;
+  let started: Promise<void> | undefined;
+  let layoutCleanup = Promise.resolve();
   let closed = false;
   let unsubHerdr: (() => void) | null = null;
   let agyPollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -389,13 +392,14 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   };
 
   const ensureStarted = async () => {
-    if (started || !enabled) return;
-    started = true;
+    if (!enabled || started) return started;
     closed = false;
-    await herdr.start().catch(() => {});
     unsubHerdr = herdr.subscribe((change) => {
+      if (change.docsChanged) emit({ type: "external_agent.updated", docsChanged: true, at: new Date().toISOString() });
       if (change.removedId) {
         correlationCache.delete(change.removedId);
+        const address = herdr.resolveTerminalAddress(change.removedId);
+        layoutCleanup = layoutCleanup.then(() => workspace.removeTerminal(address)).catch(error => console.warn("herdr layout", error));
         emit({
           type: "external_agent.updated",
           removedId: change.removedId,
@@ -404,6 +408,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         return;
       }
       if (change.changed) {
+        if (!change.changed.canSend) correlationCache.delete(change.changed.id);
         void enrichHerdrSummary(change.changed).then((enriched) => {
           emit({
             type: "external_agent.updated",
@@ -414,7 +419,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       }
     });
 
-    scheduleNextPoll();
+    started = herdr.start();
+    await started;
+    if (!closed) scheduleNextPoll();
   };
 
   const collectStandaloneAgents = async (
@@ -538,7 +545,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       return detail ? { ...detail, agent: withAdoptionAndSeen(detail.agent) } : null;
     }
 
-    const herdrDetail = await herdr.getDetail(id, { lines: 160 }).catch(() => null);
+    const herdrDetail = await herdr.getDetail(id, { lines: 160 });
     if (!herdrDetail) return null;
     let agent = withAdoptionAndSeen(herdrDetail.agent);
     let steps = herdrDetail.steps;
@@ -586,13 +593,13 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const resolveAgent = async (binding: ExternalAgentTargetBinding): Promise<ExternalAgentRecord | null> => {
     if (!enabled) return null;
     await ensureStarted();
+    if (binding.targetKind === "herdr" && (binding.agentId || binding.terminalId)) {
+      const detail = await readDetail(binding.agentId || binding.terminalId!);
+      return detail?.agent.canSend && matchesBinding(detail.agent, binding) ? detail.agent : null;
+    }
     if (binding.agentId) {
       const direct = await readDetail(binding.agentId);
       if (direct) return direct.agent;
-    }
-    if (binding.targetKind === "herdr" && binding.terminalId) {
-      const match = herdr.getAgent(binding.terminalId);
-      if (match) return enrichHerdrSummary(match);
     }
     if (binding.targetKind === "agy-desktop" && binding.sessionId) {
       const conv = await agy.getConversation(binding.sessionId).catch(() => null);
@@ -845,6 +852,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
 
   return {
     start: ensureStarted,
+    ptyAddress: async id => { await ensureStarted(); return herdr.resolveTerminalAddress(id); },
     close: async () => {
       closed = true;
       if (agyPollTimer) clearTimeout(agyPollTimer);
@@ -852,8 +860,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       if (seenFlushTimer) saveSeenStoreNow();
       unsubHerdr?.();
       unsubHerdr = null;
+      await layoutCleanup;
       await Promise.all([herdr.close().catch(() => {}), agy.close().catch(() => {})]);
-      started = false;
+      started = undefined;
     },
     list,
     readDetail,
@@ -880,7 +889,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     listTemplates,
     listMachines,
     manageMachine,
-    listSpaces: async () => { if (!enabled) return { spaces: [], versions: {} }; await ensureStarted(); return workspace.listSpaces(); },
+    listSpaces: async () => { if (!enabled) return { spaces: [], versions: {} }; await ensureStarted(); await layoutCleanup; return workspace.listSpaces(); },
     createSpace: async (req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const sp = await workspace.createSpace(req); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return sp; },
     updateSpace: async (id, req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); return workspace.updateSpace(id, req); },
     deleteSpace: async (id, opts) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const out = await workspace.deleteSpace(id, opts); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return out; },

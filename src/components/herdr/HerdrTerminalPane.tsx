@@ -17,7 +17,7 @@ import { shortenAgentHomePath } from "@/lib/external-agents-store";
 import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
-import type { ExternalAgentPasteImageResult, ExternalAgentRecord } from "../../../shared/external-agents";
+import { externalAgentMachineName, type ExternalAgentPasteImageResult, type ExternalAgentRecord } from "../../../shared/external-agents";
 import { findTerminalFileLinks, openFileReferenceOnClick, useWorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 import { buildSkinXtermTheme, terminalDisplayColors } from "./xterm-skin-theme";
 
@@ -243,8 +243,9 @@ export function HerdrTerminalPane({
 
   const callbacksRef = useRef({ onSplitRight, onSplitDown, onToggleZoom, onClosePane });
   callbacksRef.current = { onSplitRight, onSplitDown, onToggleZoom, onClosePane };
-  const agentContextRef = useRef({ cwd: agent.cwd, machine: agent.machine, program: agent.program, onOpenInWorkbench });
-  agentContextRef.current = { cwd: agent.cwd, machine: agent.machine, program: agent.program, onOpenInWorkbench };
+  const agentContext = { cwd: agent.cwd, machine: externalAgentMachineName(agent), program: agent.program, onOpenInWorkbench };
+  const agentContextRef = useRef(agentContext);
+  agentContextRef.current = agentContext;
 
   const flashToast = useCallback((next: TerminalToastState) => {
     setToastState(next);

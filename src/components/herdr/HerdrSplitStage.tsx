@@ -49,7 +49,7 @@ export interface HerdrSplitStageProps {
   /** Absent outside a space, where a pane's view mode is not kept. */
   onToggleViewMode?: (paneId: string, mode: "terminal" | "chat") => void;
   onCommitSplitRatio: (splitId: string, ratio: number) => void;
-  onSendMessage: (agentId: string, text: string, options?: { force?: boolean; attachments?: File[] }) => Promise<void> | void;
+  onSendMessage: (agentId: string, text: string, options?: { force?: boolean }) => Promise<void> | void;
   onSendKeys: (agentId: string, keys: string[]) => Promise<void> | void;
   onInterrupt: (agentId: string) => Promise<void> | void;
   /** The last send, keys or stop that failed, shown in that agent's conversation view. */
@@ -112,7 +112,7 @@ function LeafPaneView({
   onClose: () => void;
   onMinimize: (() => void) | undefined;
   onToggleViewMode: ((mode: "terminal" | "chat") => void) | undefined;
-  onSendMessage: (text: string, options?: { force?: boolean; attachments?: File[] }) => Promise<void> | void;
+  onSendMessage: (text: string, options?: { force?: boolean }) => Promise<void> | void;
   onSendKeys: (keys: string[]) => Promise<void> | void;
   onInterrupt: () => Promise<void> | void;
 }) {

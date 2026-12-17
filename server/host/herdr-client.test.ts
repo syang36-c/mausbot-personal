@@ -2,9 +2,11 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import * as daemon from "./herdr-daemon.ts";
+import { describe, expect, it, vi } from "vitest";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { createClaudeCodexSessionsAdapter } from "./adapters/claude-codex-sessions.ts";
+import { createHerdrWorkspaceHost } from "./herdr-workspace.ts";
 import { createExternalAgentsHost } from "./external-agents-host.ts";
 
 import {
@@ -40,8 +42,11 @@ class FakeHerdrCore {
     },
   ];
   remoteFiles = new Map<string, string>();
+  afterSnapshot?: () => void;
   seq = 10;
   failConnectCount = 0;
+  failMethod?: string;
+  failKind = "timeout";
 
   connect = (_endpoint: HerdrEndpoint): HerdrTransport => {
     if (this.failConnectCount > 0) {
@@ -83,6 +88,7 @@ class FakeHerdrCore {
       );
     };
 
+    if (req.method === this.failMethod) return fail(this.failKind, this.failKind === "timeout" ? "timed out" : this.failKind);
     switch (req.method) {
       case "hello":
         reply({
@@ -132,6 +138,9 @@ class FakeHerdrCore {
         reply({ removed: removed!.name });
         return;
       }
+      case "doc.get":
+        reply({ value: null, version: 0 });
+        return;
       case "templates.list":
         reply({
           templates: this.templates.map((name) => ({ name, description: `${name} role`, command: name })),
@@ -140,6 +149,7 @@ class FakeHerdrCore {
       case "events.subscribe":
         pipe.subscribed = true;
         reply({ seq: this.seq, terminals: structuredClone(this.terminals) });
+        this.afterSnapshot?.();
         return;
       case "terminal.list": {
         const includeAll = Boolean(req.params.all);
@@ -427,7 +437,205 @@ describe("classifyHerdrProgram, deriveHerdrAttention, buildSpawnArgv & HerdrEven
   });
 });
 
+function bridge(fake: FakeHerdrCore, openTransport = fake.connect) {
+  return createHerdrClient({
+    endpoint: { kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" },
+    openTransport,
+  });
+}
+
 describe("createHerdrClient", () => {
+  it("broadcasts layout changes without a terminal update", async () => {
+    const fake = new FakeHerdrCore();
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-doc-"));
+    const onBroadcast = vi.fn();
+    const host = createExternalAgentsHost({ herdr: bridge(fake), dataDir, onBroadcast, pollMs: 0 });
+    try {
+      await host.start();
+      fake.pushNotification({ method: "event", params: { seq: 11, type: "doc" } });
+      expect(onBroadcast).toHaveBeenCalledWith(expect.objectContaining({ docsChanged: true }));
+    } finally {
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
+  it("uses the discovered WSL name for the PTY and for space documents", async () => {
+    const fake = new FakeHerdrCore();
+    fake.machines[0]!.name = "ubuntu";
+    const herdr = bridge(fake);
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-name-"));
+    const host = createExternalAgentsHost({ herdr, dataDir, pollMs: 0 });
+    const writes: Record<string, unknown>[] = [];
+    const workspace = createHerdrWorkspaceHost({
+      herdrClient: herdr,
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.set") writes.push(params);
+        return { version: 1, code: 1 } as T;
+      },
+    });
+    try {
+      await host.start();
+      const space = await workspace.createSpace({ machine: "wsl", cwd: "/repo" });
+      expect.soft(writes[0]?.on).toBe("ubuntu");
+      expect.soft(JSON.stringify(writes[0]?.value)).toContain('"terminal":"t99"');
+      expect.soft(space.tabs[0]?.root).toMatchObject({ terminalId: "ubuntu/t99", agentId: "herdr:wsl:t99" });
+      expect(await host.ptyAddress!("herdr:wsl:t99")).toBe("ubuntu/t99");
+    } finally {
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
+  it("keeps the known task when a screen read times out and distinguishes a failed lookup", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "t1", state: "live", status: { state: "working" } }];
+    const client = bridge(fake);
+    await client.start();
+    fake.failMethod = "terminal.read";
+    expect.soft(await client.getDetail("t1")).toMatchObject({ agent: { attention: "working" } });
+    fake.failMethod = "terminal.get";
+    await expect(client.getDetail("t2")).rejects.toThrow("timed out");
+    fake.failMethod = undefined;
+    expect(await client.getDetail("t2")).toBeNull();
+    await client.close();
+  });
+
+  it("disables lost tasks and never resolves their bindings to a restarted shell", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "wsl/t2", state: "live", status: { app: "codex", state: "working" } }];
+    const herdr = bridge(fake);
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-lost-"));
+    const sessions = createClaudeCodexSessionsAdapter({ wslHomeDir: dataDir, winHomeDir: dataDir });
+    const host = createExternalAgentsHost({ herdr, sessions, dataDir, pollMs: 0 });
+    const binding = { targetKind: "herdr", machine: "wsl", agentId: "herdr:wsl:t2", terminalId: "wsl/t2", program: "codex" } as const;
+    try {
+      await host.start();
+      expect(await host.resolveAgent(binding)).toMatchObject({ program: "codex" });
+      expect.soft(await host.resolveAgent({ ...binding, sessionId: "previous" })).toBeNull();
+      fake.pushNotification({ method: "event", params: { seq: 11, type: "lost", terminal: "wsl/t2" } });
+      expect.soft(herdr.getAgent(binding.agentId)).toMatchObject({ attention: "error", canSend: false, canKeys: false });
+      await expect.soft(herdr.send(binding.agentId, "secret")).rejects.toThrow();
+      fake.pushNotification({ method: "event", params: { seq: 12, type: "restarted", terminal: "wsl/t2", data: { address: "wsl/t2", state: "live", argv: ["bash"] } } });
+      expect(await host.resolveAgent(binding)).toBeNull();
+      expect(herdr.getAgent(binding.agentId)).toMatchObject({ program: "shell", canSend: true });
+    } finally {
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
+  it("waits for machine discovery before closing during startup", async () => {
+    const fake = new FakeHerdrCore();
+    fake.machines[0]!.name = "ubuntu";
+    fake.terminals = ["t1", "ubuntu/t1"].map(address => ({ address, state: "live" }));
+    const herdr = bridge(fake);
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-start-"));
+    const host = createExternalAgentsHost({ herdr, dataDir, pollMs: 0 });
+    try {
+      await Promise.all([host.start(), host.closeAgent("herdr:wsl:t1")]);
+      expect(fake.terminals.map(t => t.address)).toEqual(["t1"]);
+    } finally {
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
+  it("shares the command connection through daemon checks and closes all pipes", async () => {
+    const fake = new FakeHerdrCore();
+    const ensure = vi.spyOn(daemon, "ensureHerdrDaemon").mockResolvedValue({ ok: true, started: false });
+    const client = createHerdrClient({
+      endpoint: { kind: "command", command: "fake", args: [], hostKind: "win32-bridge" },
+      autoEnsureDaemon: true, openTransport: fake.connect,
+    });
+    try {
+      await client.start();
+      await Promise.all([client.listMachines(), client.listMachines()]);
+      expect(fake.connections).toHaveLength(2);
+    } finally {
+      ensure.mockRestore();
+      await client.stop();
+    }
+    expect(fake.connections.every(c => c.closed)).toBe(true);
+  });
+
+  it("disposes failed and stopped command handshakes", async () => {
+    const fake = new FakeHerdrCore();
+    const failed = new FakePipe((line, pipe) => pipe.deliver(JSON.stringify({ id: JSON.parse(line).id, error: { message: "failed" } })));
+    const client = bridge(fake, () => failed);
+    await expect(client.listMachines()).rejects.toThrow("failed");
+    expect.soft(failed.closed).toBe(true);
+    const pending = bridge(fake);
+    const result = pending.listMachines();
+    await pending.stop();
+    await expect(result).rejects.toThrow();
+    expect(fake.connections.every(c => c.closed)).toBe(true);
+  });
+
+  it("applies a deletion delivered alongside the subscription snapshot", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "t1", state: "live" }];
+    fake.afterSnapshot = () => fake.pushNotification({ method: "event", params: { seq: 11, type: "removed", terminal: "t1" } });
+    const client = bridge(fake);
+    await client.start();
+    expect(await client.listAgents()).toEqual([]);
+    await client.close();
+  });
+
+  it("clears panes removed during startup or already gone when closed before listing spaces", async () => {
+    const fake = new FakeHerdrCore();
+    fake.machines = [];
+    fake.terminals = [{ address: "t1", state: "live" }];
+    fake.afterSnapshot = () => fake.pushNotification({ method: "event", params: { seq: 11, type: "removed", terminal: "t1" } });
+    const herdr = bridge(fake);
+    const tabs = ["t1", "t2"].map(terminal => ({ id: terminal, root: { type: "block", content: { terminal } } }));
+    let value: unknown = { spaces: [{ id: "a", tabs }] };
+    const workspace = createHerdrWorkspaceHost({
+      herdrClient: herdr,
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.get") return { value, version: 1 } as T;
+        if (method !== "doc.set") throw new Error(method);
+        await new Promise(resolve => setImmediate(resolve));
+        value = params.value;
+        return { version: 2 } as T;
+      },
+    });
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-removed-"));
+    const host = createExternalAgentsHost({ herdr, workspace, dataDir, pollMs: 0 });
+    try {
+      expect.soft((await host.listSpaces()).spaces[0]?.tabs.map(t => t.id)).toEqual(["t2"]);
+      await host.closeAgent("herdr:win32:t2");
+      expect((await host.listSpaces()).spaces[0]?.tabs).toEqual([]);
+    } finally {
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
+  it("reports a finished terminal removed by another client while pruning", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "t3", state: "finished" }];
+    const client = bridge(fake);
+    await client.start();
+    const listener = vi.fn();
+    client.subscribe(listener);
+    fake.failMethod = "terminal.rm";
+    fake.failKind = "not_found";
+    await client.pruneFinished();
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ removedId: "herdr:win32:t3" }));
+    await client.close();
+  });
+
+  it("never redirects a missing Windows terminal to its WSL namesake", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "wsl/t1", state: "live" }];
+    const client = bridge(fake);
+    await client.start();
+    expect.soft(await client.getDetail("herdr:win32:t1")).toBeNull();
+    await client.closeAgent("t1");
+    expect(fake.terminals.map(t => t.address)).toEqual(["wsl/t1"]);
+    await client.close();
+  });
   it.each(["claude-code", "codex"])("marks a completed %s turn seen and broadcasts idle without reading the attached terminal", async (app) => {
     const fake = new FakeHerdrCore();
     fake.terminals = [{ address: "wsl/t2", state: "live", turn: 3, status: { app, state: "done" } }];

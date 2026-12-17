@@ -46,3 +46,26 @@ describe("a folder made after it was first opened", () => {
     expect(row("todo/new-plan")).toBeDefined();
   });
 });
+
+it("distinguishes zero matches from no changes and keeps the filter after refresh", async () => {
+  let count = 6;
+  const fetchChangesImpl = async () => ({
+    changes: Array.from({ length: count }, (_, i) => ({ group: "workingTree", status: "M", path: `file${i}.ts` })),
+  });
+  await act(async () => root.render(createElement(HerdrSideInspector, { mode: "changes", cwd: "/repo", fetchChangesImpl })));
+  const filter = host.querySelector("input")!;
+  const change = (value: string) => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(filter, value);
+    filter.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  change("absent");
+  expect.soft(host.textContent).toContain("No matching files");
+  count = 5;
+  await click(refreshButton());
+  expect(host.querySelector("input")).toBe(filter);
+  change("");
+  expect(host.textContent).toContain("file1.ts");
+  count = 0;
+  await click(refreshButton());
+  expect(host.textContent).toContain("No changes");
+});

@@ -2,11 +2,13 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { EditorView } from "codemirror";
+import { runScopeHandlers } from "@codemirror/view";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock("@/state/api", async (load) => ({ ...(await load<typeof import("@/state/api")>()), api: apiMock }));
 
+import { openFileReferencePreview, UniversalFilePreviewHost, closeUniversalFilePreview } from "./UniversalFilePreview";
 import { ApiError } from "@/state/api";
 import { discardDocDraft, hasDocDraft, HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
 
@@ -92,4 +94,64 @@ it("reads the file again when it is opened after its unsaved edit was discarded"
 it("wraps a long line in the editor instead of scrolling it sideways", async () => {
   await show(() => "长".repeat(500));
   expect(editor().lineWrapping).toBe(true);
+});
+
+it("keeps other files and disk reloads out of undo history", async () => {
+  await show(() => "A");
+  type(" edited");
+  doc = { ...doc, id: "file:B", path: "B.txt" };
+  let disk = "B";
+  await show(() => disk);
+  act(() => { runScopeHandlers(editor(), new KeyboardEvent("keydown", { key: "z", ctrlKey: true }), "editor"); });
+  expect(editor().state.doc.toString()).toBe("B");
+  disk = "updated";
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  act(() => { runScopeHandlers(editor(), new KeyboardEvent("keydown", { key: "z", ctrlKey: true }), "editor"); });
+  expect(editor().state.doc.toString()).toBe("updated");
+  expect(hasDocDraft(doc.id)).toBe(false);
+});
+
+it("keeps typing during a save when switching away and back", async () => {
+  await show(() => "base");
+  type(" first");
+  let finish!: () => void;
+  apiMock.mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
+  act(() => saveButton()!.click());
+  type(" second");
+  await act(async () => finish());
+  expect(hasDocDraft(doc.id)).toBe(true);
+  act(() => root.render(null));
+  await show(() => "base first");
+  expect(editor().state.doc.toString()).toBe("base first second");
+});
+
+it("previews the unsaved text in a table", async () => {
+  doc = { ...doc, path: "items.csv" };
+  await act(async () => root.render(createElement(HerdrDocumentViewer, {
+    doc, onClose: () => {}, initialContent: "name,qty\npears,2", defaultMarkdownView: "source",
+  })));
+  await vi.waitFor(() => expect(host.querySelector(".cm-editor")).not.toBeNull());
+  type("\napples,3");
+  act(() => host.querySelector<HTMLButtonElement>('[aria-label="Document view mode"] button')!.click());
+  expect(host.textContent).toContain("apples");
+});
+
+it("pins only files in the current folder using the file tree identity", async () => {
+  const onOpenInWorkbench = vi.fn();
+  const ctx = { cwd: "/repo", machine: "wsl", onOpenInWorkbench };
+  const preview = async (cwd: string, machine = "wsl") => {
+    apiMock.mockResolvedValueOnce({ found: true, path: "README.md", cwd, machine, absolutePath: cwd + "/README.md" });
+    await act(async () => openFileReferencePreview("README.md", ctx));
+    return document.querySelector<HTMLButtonElement>('[data-testid="herdr-doc-pin-workbench"]');
+  };
+  act(() => root.render(createElement(UniversalFilePreviewHost)));
+  try {
+    const pin = await preview("/repo");
+    act(() => pin!.click());
+    expect.soft(onOpenInWorkbench).toHaveBeenCalledWith(expect.objectContaining({ id: "file:wsl:/repo:README.md" }));
+    expect.soft(await preview("/other")).toBeNull();
+    expect(await preview("/repo", "remote")).toBeNull();
+  } finally {
+    act(() => closeUniversalFilePreview());
+  }
 });

@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -49,11 +52,67 @@ describe("shared split-tree helpers", () => {
 });
 
 describe("createHerdrWorkspaceHost", () => {
+  it("cleans up only an uncommitted launch and reuses its verified worktree on retry", async () => {
+    const closeAgent = vi.fn(async () => ({ ok: true }));
+    const worktree = "/home/test/.herdr/worktrees/repo/feature";
+    let adds = 0, attempts = 0;
+    let doc: unknown = { spaces: [] };
+    const host = createHerdrWorkspaceHost({
+      herdrClient: { wslMachineName: "wsl",
+        endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }),
+        listAgents: vi.fn(), listMachines: vi.fn(), closeAgent,
+        spawn: async () => ({ ok: true, terminalId: "wsl/t" + ++attempts }),
+      },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.get") return { value: doc, version: 1 } as T;
+        if (method === "doc.set") {
+          if (attempts === 2) doc = params.value;
+          throw new Error("write failed");
+        }
+        const args = params.argv as string[];
+        if (args.includes("add") && ++adds > 1) throw new Error("duplicate worktree");
+        const out = args[0] === "sh" ? "/home/test" : args.includes("--git-common-dir") ? "/repo/.git"
+          : args.includes("--show-toplevel") ? "/repo" : args.includes("list") && adds
+            ? `worktree ${worktree}\0HEAD abc\0branch refs/heads/feature\0\0` : "";
+        return { code: 0, stdout: b64(out) } as T;
+      },
+    });
+    const request = { cwd: "/repo", branch: "feature", program: "codex", task: "task" };
+    await expect(host.createWorktreeSpace(request)).rejects.toThrow("write failed");
+    expect.soft(closeAgent).toHaveBeenCalledWith("wsl/t1");
+    expect(await host.createWorktreeSpace(request)).toMatchObject({ ok: true, worktreePath: worktree });
+    expect(closeAgent).toHaveBeenCalledOnce();
+    expect(adds).toBe(1);
+  });
+
+  it("reads remote paths on the selected machine without overwriting local files", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "herdr-remote-"));
+    const path = "src.ts";
+    const host = createHerdrWorkspaceHost({
+      herdrClient: { wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), closeAgent: vi.fn() },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        expect(method).toBe("file.read");
+        expect(params).toMatchObject({ on: "gpu-box", cwd, path });
+        return { text: "remote" } as T;
+      },
+    });
+    try {
+      await writeFile(join(cwd, path), "local");
+      const file = { machine: "gpu-box", cwd, path };
+      expect.soft((await host.readFileContent(file)).content).toBe("remote");
+      expect.soft((await host.readFileContent({ ...file, path: join(cwd, path) })).content).toBe("remote");
+      await expect.soft(host.writeFileContent({ ...file, base: "local", content: "oops" })).rejects.toMatchObject({ status: 400 });
+      expect(await readFile(join(cwd, path), "utf8")).toBe("local");
+    } finally {
+      await rm(cwd, { recursive: true });
+    }
+  });
+
   it("keeps a machine's last spaces through a failed read, and drops them once the machine is gone", async () => {
     const wslDoc = { version: 7, value: { spaces: [{ id: "sp1", name: "wiki", folder: "", tabs: [] }] } };
     let failDoc = false, failMachines = false, wslState = "connected";
     const host = createHerdrWorkspaceHost({
-      herdrClient: {
+      herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
         listAgents: async () => [],
         listMachines: async () => {
@@ -165,7 +224,7 @@ describe("createHerdrWorkspaceHost", () => {
     ];
 
     const host = createHerdrWorkspaceHost({
-      herdrClient: {
+      herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
         listAgents: async () => agents,
         listMachines: async () => [
@@ -253,7 +312,7 @@ describe("createHerdrWorkspaceHost", () => {
 
   it("lists directories with git badges, reads files capped at maxBytes, and computes git changes & diffs", async () => {
     const host = createHerdrWorkspaceHost({
-      herdrClient: {
+      herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
         listAgents: async () => [],
         listMachines: async () => [],
@@ -287,6 +346,7 @@ describe("createHerdrWorkspaceHost", () => {
               return { code: target === "README.md" ? 0 : 1, stdout: "", stderr: "" } as T;
             }
             if (argv.includes("diff")) {
+              if (argv.includes("--cached") && argv.at(-1) === "gone.txt") return { code: 0, stdout: b64("--- a/gone.txt\n+++ /dev/null\n-old\n") } as T;
               return { code: 0, stdout: b64("--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n-old\n+new1\n+new2\n"), stderr: "" } as T;
             }
           }
@@ -321,6 +381,9 @@ describe("createHerdrWorkspaceHost", () => {
       { path: "src/new.ts", group: "workingTree", status: "U" },
     ]);
 
+    const deleted = await host.getGitDiff({ machine: "wsl", cwd: "/repo", path: "gone.txt", group: "index" });
+    expect(deleted).toMatchObject({ additions: 0, deletions: 1 });
+
     const trackedDiff = await host.getGitDiff({ machine: "wsl", cwd: "/repo", path: "README.md" });
     expect(trackedDiff).toMatchObject({ additions: 2, deletions: 1, binary: false });
 
@@ -334,7 +397,7 @@ describe("createHerdrWorkspaceHost", () => {
     const seenFileReads: Array<{ path: string; cwd?: string }> = [];
 
     const host = createHerdrWorkspaceHost({
-      herdrClient: {
+      herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
         listAgents: async () => [],
         listMachines: async () => [],

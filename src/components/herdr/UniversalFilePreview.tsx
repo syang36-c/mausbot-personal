@@ -299,15 +299,16 @@ export async function openFileReferencePreview(rawRef: string, ctx?: WorkspaceFi
     return;
   }
 
+  const inWorkspace = ctx?.cwd === res.cwd && ctx.machine === res.machine && res.path !== res.absolutePath;
   const doc: WorkspaceDocItem = {
-    id: `universal:${res.machine}:${res.absolutePath}`,
+    id: inWorkspace ? `file:${res.machine}:${res.cwd}:${res.path}` : `universal:${res.machine}:${res.absolutePath}`,
     kind: "file",
     path: res.path || res.absolutePath,
     title: res.title || res.absolutePath.split(/[\\/]/).pop() || trimmed,
     cwd: res.cwd || "",
     machine: res.machine,
   };
-  setPreviewState({ doc, resolvedPath: res.hostPath || res.absolutePath, onOpenInWorkbench: ctx?.onOpenInWorkbench });
+  setPreviewState({ doc, resolvedPath: res.hostPath || res.absolutePath, onOpenInWorkbench: inWorkspace ? ctx.onOpenInWorkbench : undefined });
 }
 
 export async function revealFileReferenceInExplorer(rawRef: string, ctx?: WorkspaceFileContextValue): Promise<void> {
