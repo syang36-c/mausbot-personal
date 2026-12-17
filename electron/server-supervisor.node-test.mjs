@@ -201,11 +201,31 @@ test("a first start's retry ends once a server got ready some other way", async 
   assert.equal(f.supervisor.startLater(async () => true), false, "nothing to start");
 });
 
-test("main wires the always-on home: lending's own test, the first start's retry and the error page's line", () => {
-  assert.match(MAIN_SOURCE, /installAlwaysOnHome\(\{[^}]*lending: \(\) => computerSharing\?\.lendingSomewhere\(\) === true/);
-  assert.match(MAIN_SOURCE, /keepTrying: \(\) => alwaysOnHome\.on\(\)/);
+test("a background retry that discovers a recovery choice hands it to the window", async t => {
+  let needsPerson = false;
+  const f = fixture(t, { keepTrying: () => !needsPerson, longRetryMs: 500 });
+  f.supervisor.startLater(async () => { needsPerson = true; return false; });
+  await f.tick(500);
+  await settle();
+  assert.deepEqual(f.events, [["exhausted"]]);
+});
+
+test("desktop retries an ordinary first start but waits for a recovery choice", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let needsPerson = false, starts = 0;
+  const start = MAIN_SOURCE.indexOf("const serverSupervisor =");
+  const supervisor = vm.runInNewContext(MAIN_SOURCE.slice(start, MAIN_SOURCE.indexOf("\n});", start) + 4) + "\nserverSupervisor", {
+    createServerSupervisor, stopUtilityServer() {}, slog() {}, alwaysOnHome: { on: () => false },
+    registryRecovery: { stopFor: () => ({ needsPerson }) }, runningDataDir: "/fixture",
+  });
+  const restart = async () => { starts++; return true; };
+  assert.equal(supervisor.startLater(restart), true);
+  t.mock.timers.tick(300_000);
+  await settle();
+  assert.equal(starts, 1);
+  needsPerson = true;
+  assert.equal(supervisor.startLater(restart), false);
   assert.match(MAIN_SOURCE, /if \(!serverReady && !desktopShutdownStarted\) serverSupervisor\.startLater\(startServerPackaged\);/);
-  assert.match(MAIN_SOURCE, /buildErrorPage\(\{ allPortsOccupied: serverStartConflictOnly, logDir: LOG_DIR, keepTrying: alwaysOnHome\.on\(\),/);
 });
 
 test("only a stable ready uptime resets the recovery budget", async (t) => {

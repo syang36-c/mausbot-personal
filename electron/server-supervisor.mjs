@@ -1,6 +1,3 @@
-// Owns one child, including while its health probe is pending; recovery retries the established port. `keepTrying()`:
-// the computer is an always-on home, so a spent budget, or a start that had to stop (`abort`), waits `longRetryMs` and
-// starts over instead of giving up; a child that is still owned then is waited out, never given a sibling.
 export function createServerSupervisor({
   restart,
   stop,
@@ -40,7 +37,7 @@ export function createServerSupervisor({
     } else if (keepTrying()) {
       attempts = 0;
       delay = longRetryMs;
-      log(`server recovery: always-on home, trying again in ${delay}ms`);
+      log(`server recovery: trying again in ${delay}ms`);
     } else {
       onExhausted();
       return;
@@ -82,18 +79,17 @@ export function createServerSupervisor({
     });
   }
 
-  /** A first start that never got ready (every port taken after a power cut, say), on an always-on home: `start()`, true
-   * once it is ready, again after each long wait while `keepTrying()`; not while an earlier child is still owned. */
   function startLater(start) {
     if (stopped || paused || timer || readySince !== null || !keepTrying()) return false;
-    log(`server start: always-on home, trying again in ${longRetryMs}ms`);
+    log(`server start: trying again in ${longRetryMs}ms`);
     timer = setTimeout(async () => {
       timer = null;
-      if (stopped || paused || readySince !== null) return;
+      if (stopped || paused || readySince !== null || !keepTrying()) return;
       if (current === null) {
         let started = false;
         try { started = await start(); } catch (error) { log(`server start failed: ${error?.message ?? error}`); }
         if (started || stopped || paused) return;
+        if (!keepTrying()) return onExhausted();
       }
       startLater(start);
     }, longRetryMs);

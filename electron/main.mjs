@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildErrorPage, showBootFailure } from "./error-pages.mjs";
+import { buildErrorPage } from "./error-pages.mjs";
 import { createRegistryRecovery } from "./registry-recovery.mjs";
 import { startCua, stopCua, registerCuaIpc, requestComputerUse, setCuaStateListener, grantLocalComputer } from "./cua.mjs";
 import { createAndroidDeviceController } from "./android-device.mjs";
@@ -297,11 +297,10 @@ const desktopLaunchId = randomUUID();
 const companionMutationToken = randomBytes(32).toString("base64url"); launchRecord.setLaunchId(desktopLaunchId);
 const serverSupervisor = createServerSupervisor({
   restart: () => startServerOn(SERVER_PORT),
-  stop: stopUtilityServer, keepTrying: () => alwaysOnHome.on(),
+  stop: stopUtilityServer, keepTrying: () => !registryRecovery.stopFor(runningDataDir)?.needsPerson,
   onReady(proc) {
     serverProc = proc;
     serverReady = true;
-    serverStartConflictOnly = false;
     slog(`server ready pid=${proc.pid} port=${SERVER_PORT}`); launchRecord.serverReady();
     void readCloudOfferBrand();
     syncManagedComposioCredentials(); includedX.serverStarted(); includedPages.serverStarted(); phoneLinkFact.serverStarted(); linkCommandsFact.serverStarted(); phonePushAccess.serverStarted(); try { placesTogether.scopeChanged(); void botLink?.serverChanged(); } catch {} railChanged(); void systemProxy.refresh();
@@ -326,11 +325,9 @@ const serverSupervisor = createServerSupervisor({
     routineWake.stop();
   },
   onExhausted() {
-    slog("server recovery paused after repeated failures; quit and reopen to retry");
-    dialog.showErrorBox(
-      nativeT("native.dialog.serverStopped.title"),
-      nativeT("native.dialog.serverStopped.body", { log: path.join(LOG_DIR, "server.log") }),
-    );
+    for (const win of appWindows()) {
+      if (!activeRemote(environmentsState) && registryRecovery.show(win, runningDataDir)) serverUnavailableWindows.add(win);
+    }
   },
   log: slog,
 });
@@ -781,8 +778,6 @@ async function gatherDiagnostics() {
   });
 }
 
-let serverStartConflictOnly = false;
-
 function syncPhoneSecretKey(proc) {
   const message = phoneSecretPrivateKeyMessage(phoneSecretIdentity);
   if (!message) return;
@@ -1183,7 +1178,6 @@ async function startServerOn(port, dataDir = runningDataDir ?? startupEnvironmen
 }
 
 async function startServerPackaged() {
-  let everyPortForeignOwned = true;
   await bootHeadStart.take("proxy");
   for (let attempt = 0; attempt < 2; attempt++) {
     for (const port of DESKTOP_PORTS) {
@@ -1194,11 +1188,9 @@ async function startServerPackaged() {
         if (serverSupervisor.ready(started.proc)) return true;
       }
       if (started.abort) return false;
-      if (started.reason !== "foreign-owner") everyPortForeignOwned = false;
     }
     await new Promise((r) => setTimeout(r, 2500));
   }
-  serverStartConflictOnly = everyPortForeignOwned;
   return false;
 }
 
@@ -1219,7 +1211,7 @@ function syncManagedComposioCredentials() {
   }
 }
 
-const bootErrorPage = () => buildErrorPage({ allPortsOccupied: serverStartConflictOnly, logDir: LOG_DIR, keepTrying: alwaysOnHome.on(), restore: restoreStarts.failureText(runningDataDir ?? desktopDataDir()) }, nativeText);
+const bootErrorPage = () => buildErrorPage({ restore: restoreStarts.failureText(runningDataDir ?? desktopDataDir()) }, nativeText);
 const registryRecovery = createRegistryRecovery({
   text: nativeText, logDir: LOG_DIR, log: slog, fallbackPage: bootErrorPage,
   serverDown: () => !serverReady && !serverProc, restart: startServerPackaged, quit: () => app.quit(),
@@ -1931,7 +1923,7 @@ function createWindow({ deferNavigation = false } = {}) {
   if (!serverReady && (desktopRemoteAccess || (app.isPackaged && !remote))) serverUnavailableWindows.add(win);
   restorePage.watch(win, page); if (deferNavigation) { restorePage.coverIfWaiting(win, page); return win; } if (!serverReady && !remote && !desktopRemoteAccess && restorePage.coverIfWaiting(win, page)) return win; // a window made while a restore installs shows that, never a blank page
   if (desktopRemoteAccess) {
-    page.loadURL(serverReady ? `http://127.0.0.1:${SERVER_PORT}` : buildErrorPage({ allPortsOccupied: serverStartConflictOnly, logDir: LOG_DIR, restore: restoreStarts.failureText(runningDataDir ?? desktopDataDir()) }, nativeText));
+    page.loadURL(serverReady ? `http://127.0.0.1:${SERVER_PORT}` : buildErrorPage({ retry: false }, nativeText));
   } else if (remote) {
     void (remote.ssh ? sshServers.openAtLaunch(win, remote) : page.loadURL(remote.origin)).catch(() => {});
   } else if (app.isPackaged) {
@@ -2726,7 +2718,7 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
     }
   } else if (app.isPackaged) {
     const booted = await startServerPackaged();
-    if (!booted && !desktopShutdownStarted && !registryRecovery.stopFor(bootDataDir) && bootDataDir !== desktopDataDir()) {
+    if (!booted && !desktopShutdownStarted && !serverSupervisor.current() && !registryRecovery.stopFor(bootDataDir) && bootDataDir !== desktopDataDir()) {
       slog(`boot environment ${bootDataDir} did not start; falling back to the default data dir`);
       persistEnvironments({ ...environmentsState, activeId: LOCAL_ID });
       try {
@@ -2748,9 +2740,9 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
         app.quit();
         return;
       }
-      if (showBootFailure(dialog, nativeT, { retried: await startServerPackaged(), folder: bootDataDir })) app.quit();
+      if (await startServerPackaged()) dialog.showErrorBox(nativeT("native.boot.unhealthy.title"), nativeT("native.boot.unhealthy.body", { folder: bootDataDir }));
     }
-    if (!serverReady && !desktopShutdownStarted) serverSupervisor.startLater(startServerPackaged); // an always-on home keeps trying
+    if (!serverReady && !desktopShutdownStarted) serverSupervisor.startLater(startServerPackaged);
   }
   if (desktopShutdownStarted) return;
   if (app.isPackaged && !desktopRemoteAccess) { void ensureManagedDesktop().start().then(() => companyBackupSchedule.start()).catch(() => {}); void managedDesktop.whenRestored().then(() => tailnetShare.recheck()); }
