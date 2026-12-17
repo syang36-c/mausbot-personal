@@ -13,14 +13,13 @@ import type {
 } from "../../../shared/external-agents.ts";
 import { windowsToWslPath, wslToWindowsPath } from "../../harness/wsl-launch.ts";
 import { cleanHarnessStepText } from "./agy-desktop.ts";
-import { wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
+import { detectWindowsHomeOnWsl, wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
 
 const execFileAsync = promisify(execFileCb);
 
 export const CLAUDE_STANDALONE_PREFIX = "claude-standalone:";
 export const CODEX_STANDALONE_PREFIX = "codex-standalone:";
 
-const SYSTEM_WIN_USERS = new Set(["All Users", "Default", "Default User", "Public"]);
 const HEADER_SNIFF_BYTES = 65_536;
 const TAIL_SNIFF_BYTES = 16_384;
 const PID_CACHE_TTL_MS = 4_000;
@@ -95,22 +94,6 @@ export function parsePsPidComm(stdout: string): Map<number, string> {
 }
 
 const normalizePath = (p?: string) => (p ? windowsToWslPath(p).replace(/\/+$/, "") || "/" : undefined);
-
-function detectWindowsHomeOnWsl(): string {
-  try {
-    if (existsSync("/mnt/c/Users")) {
-      let fallback = "";
-      for (const entry of readdirSync("/mnt/c/Users", { withFileTypes: true })) {
-        if (!entry.isDirectory() || SYSTEM_WIN_USERS.has(entry.name) || /^(?:CodexSandbox|TEMP|UMFD-|WDAGUtilityAccount)/i.test(entry.name)) continue;
-        const candidate = posix.join("/mnt/c/Users", entry.name);
-        if (existsSync(posix.join(candidate, ".codex", "session_index.jsonl")) || existsSync(posix.join(candidate, ".gemini", "antigravity", "daemon"))) return candidate;
-        if (!fallback && (existsSync(posix.join(candidate, ".codex")) || existsSync(posix.join(candidate, ".gemini")))) fallback = candidate;
-      }
-      if (fallback) return fallback;
-    }
-  } catch { /* ignore */ }
-  return "/mnt/c/Users/admin";
-}
 
 function findNvmBin(wslHome: string, binName: string): string | undefined {
   if (!wslHome) return undefined;
