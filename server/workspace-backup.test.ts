@@ -172,9 +172,9 @@ describe("encrypted full workspace backups", () => {
     expect(readFileSync(join(target, "note.txt"), "utf8")).toBe("old");
   });
 
-  it("carries the default knowledge base and steward without replacing a destination library", async () => {
+  it("carries the default knowledge base and steward into a computer without one", async () => {
     const source = directory(), target = directory(), home = directory(), next = directory();
-    const library = join(home, "kb"), existing = join(next, "kb");
+    const library = join(home, "kb");
     vi.stubEnv("HOME", home);
     vi.stubEnv("USERPROFILE", home);
     try {
@@ -189,8 +189,6 @@ describe("encrypted full workspace backups", () => {
       const backup = await createWorkspaceBackup(source, { password: PASSWORD });
       vi.stubEnv("HOME", next);
       vi.stubEnv("USERPROFILE", next);
-      initKb(existing);
-      writeFileSync(join(existing, "wiki/only.md"), "keep me");
       const staged = await stageWorkspaceBackup(target, backup.path, { password: PASSWORD });
       const files = readJson(join(target, ".backups", staged.id, "staged", "manifest.json")).entries.map((e: { path: string }) => e.path);
       expect(files).toContainEqual(expect.stringMatching(/wiki\/only.md$/));
@@ -198,7 +196,7 @@ describe("encrypted full workspace backups", () => {
       commitPendingWorkspaceRestore(target, staged.id);
       expect(applyPendingWorkspaceRestore(target).restored).toBe(true);
       const { kb } = readJson(join(target, "config.json"));
-      expect(kb).toMatchObject({ stewardBotId: "curator", deepSearch: true });
+      expect(kb).toEqual({ root: join(target, "kb-library"), stewardBotId: "curator", deepSearch: true });
       const store = createKbStore(kb.root);
       expect(store.ready()).toBe(true);
       expect(readFileSync(join(kb.root, ".githooks/post-commit"), "utf8")).not.toContain("custom local script");
@@ -206,11 +204,44 @@ describe("encrypted full workspace backups", () => {
       expect(store.readDoc("index.md").text).toBe("目录");
       expect(store.readDoc("log.md").text).toBe("日志");
       expect(store.openRaw("raw/original.pdf").bytes.toString()).toBe("source");
-      expect(readFileSync(join(existing, "wiki/only.md"), "utf8")).toBe("keep me");
       const again = await createWorkspaceBackup(target, { password: PASSWORD });
       expect(again.summary.warnings.join(" ")).not.toContain(kb.root);
       const restored = await stageWorkspaceBackup(directory(), again.path, { password: PASSWORD });
       expect(restored.summary.files).toBe(backup.summary.files);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("keeps the knowledge base a computer already uses and names the one left in the backup", async () => {
+    const source = directory(), home = directory(), next = directory();
+    const restore = async (target: string, path: string) => {
+      const { id } = await stageWorkspaceBackup(target, path, { password: PASSWORD });
+      commitPendingWorkspaceRestore(target, id);
+      return applyPendingWorkspaceRestore(target);
+    };
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    try {
+      initKb(join(home, "kb"));
+      json(join(source, "config.json"), { kb: { stewardBotId: "curator", deepSearch: true } });
+      writeFileSync(join(home, "kb", "wiki/only.md"), "from the backup");
+      const backup = await createWorkspaceBackup(source, { password: PASSWORD });
+      vi.stubEnv("HOME", next);
+      vi.stubEnv("USERPROFILE", next);
+      const existing = join(next, "kb"), atHome = directory();
+      initKb(existing);
+      writeFileSync(join(existing, "wiki/only.md"), "keep me");
+      const result = await restore(atHome, backup.path);
+      expect(readJson(join(atHome, "config.json")).kb).toEqual({ stewardBotId: "curator", deepSearch: true });
+      expect(existsSync(join(atHome, "kb-library"))).toBe(false);
+      expect(readFileSync(join(existing, "wiki/only.md"), "utf8")).toBe("keep me");
+      expect(result.summary!.warnings.join(" ")).toContain(existing);
+      const inData = directory(), own = join(inData, "kb-library");
+      initKb(own);
+      writeFileSync(join(own, "wiki/only.md"), "written after the backup");
+      json(join(inData, "config.json"), { kb: { root: own } });
+      await restore(inData, backup.path);
+      expect(readJson(join(inData, "config.json")).kb).toEqual({ root: own, stewardBotId: "curator", deepSearch: true });
+      expect(createKbStore(own).readDoc("wiki/only.md").text).toBe("written after the backup");
     } finally { vi.unstubAllEnvs(); }
   });
 
