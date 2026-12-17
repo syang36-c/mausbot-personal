@@ -49,7 +49,7 @@ const keyed = z.object({ key: z.string().optional() }).catch({});
 const imageKeysOnly = z.object({ key: z.string().optional(), geminiKey: z.string().optional(), customApiKey: z.string().optional() }).catch({});
 
 /** Every key `imageProviderKey` reads (importing it here would loop back through config.ts). */
-function storedImageKeys(disk: Record<string, unknown>): string[] {
+export function storedImageKeys(disk: Record<string, unknown>): string[] {
   const image = imageKeysOnly.parse(disk.imageGen ?? {});
   const connections = ["xai", "openrouter", "openai", "modelgo"].map((section) => keyed.parse(disk[section] ?? {}).key);
   const speech = z.object({ geminiKey: z.string().optional() }).catch({}).parse(disk.tts ?? {}).geminiKey;
@@ -59,8 +59,8 @@ function storedImageKeys(disk: Record<string, unknown>): string[] {
 
 /** `saveConfig` around a save: a model equal to a key, before or after it, is refused when typed and dropped when stored, since
  * reads hide such a model only while that key stays configured. */
-export function keepKeysOutOfImageModels(disk: Record<string, unknown>, patch: z.output<typeof imageGenPatchSchema> | undefined): () => void {
-  const before = storedImageKeys(disk);
+export function keepKeysOutOfImageModels(disk: Record<string, unknown>, patch: z.output<typeof imageGenPatchSchema> | undefined, effectiveKeys: string[] = []): () => void {
+  const before = [...storedImageKeys(disk), ...effectiveKeys];
   return () => {
     const keys = new Set([...before, ...storedImageKeys(disk)]);
     const isKey = (model: unknown) => typeof model === "string" && keys.has(model.trim());

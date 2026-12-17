@@ -121,10 +121,10 @@ describe("saving config and the engines' status", () => {
       drainQueuedSends: () => {},
     } as unknown as ConfigRouteDeps;
     const route = createConfigRoutes(deps);
-    const save = async (body: Record<string, unknown>) => {
+    const save = async (body: Record<string, unknown>, query = "") => {
       const replies: number[] = [];
       await route({
-        req: {}, res: {}, url: new URL("http://host/api/config"), path: "/api/config", method: "PUT", auth,
+        req: {}, res: {}, url: new URL("http://host/api/config" + query), path: "/api/config", method: "PUT", auth,
         json: (_res: unknown, status: number, payload: unknown) => { sent.push(payload); replies.push(status); },
         readBody: async () => body,
       } as unknown as Parameters<typeof route>[0]);
@@ -230,6 +230,29 @@ describe("saving config and the engines' status", () => {
     expect(JSON.parse(readFileSync(DATA_DIR + "/config.json", "utf8")).openaiCompat).toEqual({ model: "local" });
     await entry.write(before);
     expect(loadConfig().openaiCompat?.model).toBeUndefined();
+  });
+
+  it.each(["gateway-old", "gateway-new"])("rejects the desktop credential %s as an image model", async (model) => {
+    vi.stubEnv("OMB_CUSTOM_IMAGE_KEY", "gateway-old");
+    const { cfg, save } = routes();
+    Object.assign(cfg, loadConfig());
+    const imageGen = { primary: { provider: "custom", model }, ...(model === "gateway-new" ? { customApiKey: model } : {}) };
+    await expect(save({ imageGen }, "?secretStorage=external")).rejects.toMatchObject({ status: 400 });
+    expect(loadConfig().imageGen).not.toHaveProperty("primary");
+  });
+
+  it("scrubs all stored image models when rotating a desktop credential", async () => {
+    vi.stubEnv("OMB_CUSTOM_IMAGE_KEY", "gateway-old");
+    const { cfg, save, sent } = routes();
+    const slot = { provider: "custom", model: "gateway-old" };
+    mkdirSync(DATA_DIR, { recursive: true });
+    const path = DATA_DIR + "/config.json";
+    writeFileSync(path, JSON.stringify({ imageGen: { primary: slot, fallback: slot, customModel: slot.model } }));
+    Object.assign(cfg, loadConfig());
+    expect(await save({ imageGen: { customApiKey: "gateway-new" } }, "?secretStorage=external")).toEqual([200]);
+    expect(readFileSync(path, "utf8")).not.toContain("gateway-");
+    expect(loadConfig().imageGen?.customApiKey).toBe("gateway-new");
+    expect(JSON.stringify([sent, avatarImageStatus(loadConfig())])).not.toContain("gateway-old");
   });
 
   it.each(["imageGen", "openai"])("removes retired %s keys from image models before replying and broadcasting", async (provider) => {

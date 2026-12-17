@@ -842,7 +842,7 @@ export function clearSharedInstanceUrl(disk: Record<string, unknown>, checkedPat
 
 export function saveConfig(
   patch: Partial<Omit<AppConfig, keyof SaveSectionOverrides>> & SaveSectionOverrides,
-  options: { replaceInstances?: boolean } = {},
+  options: { replaceInstances?: boolean; imageKeys?: string[] } = {},
 ): void {
   const p = join(DATA_DIR, "config.json");
   const read = readConfigFile(p);
@@ -850,7 +850,7 @@ export function saveConfig(
   const disk: JsonObject = read.state === "ok" ? read.value : {};
   const checkedPatch = appConfigSchema.partial().extend({ ...botDefaultsPatch, threads: threadsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional() }).parse(patch);
   const before = configSaveListeners.size ? structuredClone(disk) : disk;
-  const keepImageModels = keepKeysOutOfImageModels(disk, checkedPatch.imageGen);
+  const keepImageModels = keepKeysOutOfImageModels(disk, checkedPatch.imageGen, options.imageKeys);
   const storedProfiles = storedBrowserProfilesSchema.safeParse(disk.browserProfiles);
   if (storedProfiles.success) disk.browserProfiles = storedProfiles.data;
   for (const key of MERGED_SECTIONS) {
