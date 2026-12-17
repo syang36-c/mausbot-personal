@@ -33,7 +33,7 @@ export interface ProxyOptions {
   mutationToken?: () => string | null;
   authenticate: (
     token: string | undefined,
-  ) => { id?: string; cloudDesktopAccess: boolean; browserControlAccess: boolean } | null;
+  ) => { id?: string; cloudDesktopAccess: boolean; browserControlAccess: boolean; routes?: "local" | "any" } | null;
   /** Pairing is handled here and never forwarded: the harness has no such route. */
   redeem: (
     code: string,
@@ -395,6 +395,16 @@ export function createProxyHandler(options: ProxyOptions) {
   const webSessionTarget = (req: IncomingMessage): WebSessionTarget =>
     ({ harnessPort: options.harnessPort, headersTimeoutMs: proxyHeadersTimeoutMs(req.url ?? "", options.headersTimeoutMs) });
   const viewers = new CompanionViewerRelay({ checkControl: harnessControlCheck(options) });
+  const remote = new Map<string, Set<ServerResponse | Duplex>>();
+  const trackRemote = (id: string, connection: ServerResponse | Duplex) => {
+    const open = remote.get(id) ?? new Set();
+    open.add(connection);
+    remote.set(id, open);
+    connection.once("close", () => {
+      open.delete(connection);
+      if (!open.size) remote.delete(id);
+    });
+  };
   const capabilityStreams = new Map<string, Set<() => void>>();
   /** Each device's open `/api/events` streams, for the events the sidecar itself sends. */
   const eventStreams = new Map<string, Set<(event: string) => void>>();
@@ -421,6 +431,10 @@ export function createProxyHandler(options: ProxyOptions) {
     const e2e = e2eContextOf(req.socket);
     const webPeer = webSessionPeer(e2e, req);
     if (webPeer) return forwardWebSession(webSessionTarget(req), webPeer, req, res);
+    if (!e2e && listener === "origin") {
+      if (device?.routes === "local") return sendJson(res, 403, { error: "local network only" });
+      if (device?.id) trackRemote(device.id, res);
+    }
     const e2eDenial = e2e ? e2eRefusal(e2e, method, path, device?.id) : null;
     if (e2eDenial) return sendJson(res, 401, { error: e2eDenial });
     const browserRequest = isBrowserControlAccess(method, path);
@@ -829,6 +843,13 @@ export function createProxyHandler(options: ProxyOptions) {
     const e2e = e2eContextOf(req.socket);
     const webPeer = webSessionPeer(e2e, req);
     if (webPeer) return forwardWebSessionUpgrade(webSessionTarget(req), webPeer, req, socket, head);
+    if (!e2e) {
+      if (device?.routes === "local") {
+        socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
+      if (device?.id) trackRemote(device.id, socket);
+    }
     if (e2e && e2eRefusal(e2e, req.method ?? "GET", (req.url ?? "/").split("?")[0], device?.id)) {
       socket.destroy();
       return;
@@ -844,6 +865,9 @@ export function createProxyHandler(options: ProxyOptions) {
     const event = `data: ${JSON.stringify({ kind: "companion.endpoints", ...endpointsFor(deviceId) })}\n\n`;
     for (const push of open) push(event);
     return open.size;
+  };
+  handle.disconnectRemote = (deviceId: string): void => {
+    for (const connection of remote.get(deviceId) ?? []) connection.destroy();
   };
   handle.disconnectDevice = (deviceId: string): void => {
     viewers.closeDevice(deviceId);

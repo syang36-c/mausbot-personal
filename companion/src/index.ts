@@ -308,6 +308,7 @@ const control = createControlServer({
       proxy.sendEndpoints(deviceId);
       return;
     }
+    proxy.disconnectRemote(deviceId);
     const held = e2e.holdAdmission(deviceId, ADMISSION_SETTLE_MS);
     proxy.sendEndpoints(deviceId);
     void held.then(() => e2e.closeDevice(deviceId, CLOSE.normal, "relay"));

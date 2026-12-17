@@ -32,7 +32,7 @@ async function companion(saveProviderKey?: ProxyOptions["saveProviderKey"], list
   }));
   const proxy = createProxyHandler({
     harnessPort,
-    authenticate: (token) => (token === TOKEN ? { id: "phone-1", cloudDesktopAccess: false, browserControlAccess: false } : null),
+    authenticate: (token) => (token === TOKEN ? { id: "phone-1", routes: listener === "lan" ? "local" : "any", cloudDesktopAccess: false, browserControlAccess: false } : null),
     redeem: () => ({ error: "not used here", code: "pairing_code_wrong" }),
     serverName: () => "Test computer",
     saveProviderKey,
