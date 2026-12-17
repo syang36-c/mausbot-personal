@@ -14,6 +14,7 @@ vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => true, setAdvance
 
 const { ChatView } = await import("./ChatView");
 const { GroupView } = await import("./GroupView");
+const { SkillsFinderPage } = await import("./skills-finder/SkillsFinderPage");
 const { DesktopCapabilitiesProvider, WindowDragStrip, captionChrome, windowFramed } = await import("./DesktopCapabilities");
 
 const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
@@ -59,6 +60,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("caption chrome", () => {
+  it("keeps every skill toolbar control clickable in the macOS drag region", () => {
+    fixture.chrome = "mac-inset";
+    const header = dom(createElement(SkillsFinderPage, {})).querySelector("header")!;
+    expect(region(header)).toBe("drag");
+    expect(header.querySelector("input")).toBeTruthy();
+    expect(header.querySelector("[data-finder-add]")).toBeTruthy();
+    for (const control of header.querySelectorAll(CONTROLS)) {
+      expect(cutOut(control, header), control.outerHTML.slice(0, 120)).toBe(true);
+    }
+  });
+
   it.each<[Chrome, boolean]>([["mac-inset", true], ["win-caption", true], ["native", false]])(
     "%s headers drag: %s",
     (chrome, drags) => {
