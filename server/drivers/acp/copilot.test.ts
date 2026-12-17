@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -301,6 +301,14 @@ describe("GitHub Copilot ACP driver", () => {
     expect(copilotServerNames(["agents", "browser", "computer", "data"])).toEqual(["agents", "maus_browser", "maus_computer", "data"]);
     expect(copilotServerNames(["browser", "maus_browser", "Computer"])).toEqual(["maus_browser_2", "maus_browser", "maus_Computer"]);
     expect(copilotServerNames(["agents", "my_browser", "computers"])).toEqual(["agents", "my_browser", "computers"]);
+  });
+
+it("makes no temporary folder for an instance that never runs a turn", async () => {
+    const temp = join(scratch, "temp");
+    mkdirSync(temp);
+    vi.stubEnv("TMPDIR", temp);
+    await create();
+    expect(readdirSync(temp)).toEqual([]);
   });
 
   it("isolates native MCP configuration by thread and refreshes scoped tools and credentials on resume", async () => {

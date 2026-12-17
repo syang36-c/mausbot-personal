@@ -9,7 +9,7 @@
 // else (a Cloud home, a Team Cloud, a phone or a remote browser) uses the relay that runs the unmodified
 // `claude auth login` on this server and writes the code the person pastes to its standard input (claude-login-auth.ts).
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -70,6 +70,14 @@ export function claudeAccountFromInitialize(account: InitializeAccount | undefin
 
 const ACCOUNT_READ_TIMEOUT_MS = 20_000;
 
+/** The empty folder the account reads start the CLI in. It is kept: Windows cannot remove a folder that a process which
+ * has not exited yet still runs in, and `close()` does not wait for the CLI to exit. */
+function emptyCwd(): string {
+  const dir = join(tmpdir(), "omb-claude-empty");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 /** Starts the CLI in an empty folder, reads its `initialize` answer and stops it. */
 export async function readClaudeInitializeAccount(input: { cli: string; executable: string; env: NodeJS.ProcessEnv; timeoutMs?: number }): Promise<ClaudeAccountRead> {
   let sdk: Awaited<ReturnType<typeof loadClaudeSdk>>;
@@ -78,7 +86,7 @@ export async function readClaudeInitializeAccount(input: { cli: string; executab
   } catch {
     return {};
   }
-  const cwd = mkdtempSync(join(tmpdir(), "omb-claude-account-"));
+  const cwd = emptyCwd();
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), input.timeoutMs ?? ACCOUNT_READ_TIMEOUT_MS);
   timer.unref?.();
@@ -110,7 +118,6 @@ export async function readClaudeInitializeAccount(input: { cli: string; executab
   } finally {
     clearTimeout(timer);
     abort.abort();
-    try { rmSync(cwd, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); } catch {}
   }
 }
 
@@ -123,16 +130,14 @@ export async function readClaudeAccountModels(input: { cli: string; executable: 
   } catch {
     return null;
   }
-  let cwd: string | undefined;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), input.timeoutMs ?? ACCOUNT_READ_TIMEOUT_MS);
   timer.unref?.();
   try {
-    cwd = mkdtempSync(join(tmpdir(), "omb-claude-models-"));
     const q = sdk.query({
       prompt: neverYields(abort.signal),
       options: {
-        cwd,
+        cwd: emptyCwd(),
         env: input.env,
         abortController: abort,
         persistSession: false,
@@ -156,7 +161,6 @@ export async function readClaudeAccountModels(input: { cli: string; executable: 
   } finally {
     clearTimeout(timer);
     abort.abort();
-    if (cwd !== undefined) try { rmSync(cwd, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); } catch {}
   }
 }
 

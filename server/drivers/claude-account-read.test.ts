@@ -1,10 +1,10 @@
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { removeTempDir } from "../testing/cleanup.ts";
-import { readClaudeAccount } from "./claude-sign-in.ts";
+import { readClaudeAccount, readClaudeAccountModels } from "./claude-sign-in.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "omb-claude-account-read-"));
 afterAll(() => removeTempDir(dir));
@@ -32,5 +32,21 @@ describe.skipIf(process.platform === "win32")("reading the Claude account", () =
     const read = await readClaudeAccount({ cli, executable: cli, env: { ...process.env }, small: false });
     expect(read.authenticated).toBe(true);
     expect(starts()).toContain("other");
+  });
+
+  it("starts every account and model read in one kept empty folder, so no read leaves a folder of its own behind", async () => {
+    const temp = join(dir, `temp-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(temp);
+    vi.stubEnv("TMPDIR", temp);
+    try {
+      const { cli } = fakeCli();
+      await readClaudeAccount({ cli, executable: cli, env: { ...process.env }, small: false });
+      await readClaudeAccount({ cli, executable: cli, env: { ...process.env }, small: false });
+      await readClaudeAccountModels({ cli, executable: cli, env: { ...process.env } });
+      expect(readdirSync(temp)).toEqual(["omb-claude-empty"]);
+      expect(readdirSync(join(temp, "omb-claude-empty"))).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

@@ -192,14 +192,15 @@ export const ClineAgentDriver = {
   async create(input: Parameters<ReturnType<typeof createAcpDriver>["create"]>[0]) {
     // Cline 3.0.70 records ACP mcpServers without connecting them; its native settings override connects
     // the scoped stdio servers instead, without rewriting the user's MCP file.
-    const directory = mkdtempSync(join(tmpdir(), "omb-cline-mcp-"));
+    let directory: string | undefined;
     const cleanup = () => {
-      try { rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+      if (directory !== undefined) try { rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
     };
     try {
       const driver = createAcpDriver({
         ...CLINE_SUPPORT,
         applyTurnEnv(env, { threadId, mcpServers }) {
+          directory ??= mkdtempSync(join(tmpdir(), "omb-cline-mcp-"));
           const path = join(directory, `${createHash("sha256").update(threadId).digest("hex")}.json`);
           const mcp = Object.fromEntries(mcpServers.flatMap((server) => "command" in server ? [server] : []).map(({ name, command, args, env: serverEnv }) => [name, {
             transport: { type: "stdio", command, args, env: Object.fromEntries(serverEnv.map(({ name, value }) => [name, value])) },

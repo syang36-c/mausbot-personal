@@ -5,7 +5,8 @@
 // Auto (the stored id stays `auto`; the picker may show Copilot Fusion and an autoTier instead). Its own
 // `allow_all` option stays at its `off` default: the ACP broker answers every permission request.
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdtempSync } from "node:fs";
+import { readFile, realpath, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -247,12 +248,13 @@ export const CopilotAgentDriver = {
   /** Creates an instance with thread-isolated launcher config files, removed when the instance is disposed. */
   async create(input: Parameters<ReturnType<typeof createAcpDriver>["create"]>[0]) {
     // Copilot CLI 1.0.105 rejects stdio servers from ACP clients; --additional-mcp-config accepts them from its launcher.
-    const directory = await mkdtemp(join(tmpdir(), "omb-copilot-mcp-"));
-    const cleanup = () => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    let directory: string | undefined;
+    const cleanup = async () => { if (directory !== undefined) await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); };
     try {
       const instance = await createAcpDriver({
         ...SUPPORT,
         applyTurnEnv(env, { threadId, mcpServers }) {
+          directory ??= mkdtempSync(join(tmpdir(), "omb-copilot-mcp-"));
           const path = join(directory, `${createHash("sha256").update(threadId).digest("hex")}.json`);
           const names = copilotServerNames(mcpServers.map((server) => server.name));
           const servers = Object.fromEntries(mcpServers.map((server, index) => [names[index], "command" in server

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,6 +94,14 @@ describe("Cline ACP driver", () => {
     const calls = JSON.parse(readFileSync(join(scratch, "launch.json.config.json"), "utf8"));
     expect(calls).toContainEqual({ method: "session/set_model", params: { sessionId: expect.any(String), modelId: "fixture-model" } });
     expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+it("makes no temporary folder for an instance that never runs a turn", async () => {
+    const temp = join(scratch, "temp");
+    mkdirSync(temp);
+    vi.stubEnv("TMPDIR", temp);
+    await create();
+    expect(readdirSync(temp)).toEqual([]);
   });
 
   it("isolates native MCP settings by thread, removes revoked tools and leaves the user's settings intact", async () => {
