@@ -1556,10 +1556,6 @@ describe("routine receipt retention", () => {
     expect(plain.routinesFocus).toEqual({ section: "logs", view: undefined, botId: undefined, routineId: undefined, runStatus: undefined, nonce: 2 });
   });
 
-  it("leaves the bulk-seen sweep to the server's emitted receipts", () => {
-    expect(reducer(initialState, { type: "markAllRoutineRunsSeen" })).toBe(initialState);
-  });
-
   it("distinguishes a failed load from an empty schedule and recovers on hydration", () => {
     expect(initialState.routinesLoadState).toBe("loading");
     const failed = reducer(initialState, { type: "routinesLoadFailed" });

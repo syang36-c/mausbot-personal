@@ -16,7 +16,6 @@ import { CloudTimeZoneSync } from "@/components/CloudTimeZone";
 import { cloudSignInDue, noEnginesDue, spotlightsQuiet, workedEarlier, type WelcomeViewer } from "@/lib/onboarding";
 import { LiveCallHost } from "@/components/LiveCallHost";
 import { ThreadRefsProvider } from "@/components/ThreadRefs";
-import { useAutomationsSeenOnLeave } from "@/lib/use-automations-seen";
 import { useAppLoadSignal } from "@/lib/app-load";
 import { cloudAccountBridge } from "@/lib/cloud-add-web";
 import { parseComputerHelp } from "@/lib/computer-control";
@@ -384,7 +383,6 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
 
   useEffect(() => preloadScreens(), []);
 
-  useAutomationsSeenOnLeave(activeView, dispatch);
   useEffect(() => {
     if (activeView === "routines" && previousViewRef.current !== "routines") {
       calendarOriginRef.current = previousViewRef.current === "team-map" || previousViewRef.current === "web-panel" ? previousViewRef.current : "chat";

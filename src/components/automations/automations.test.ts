@@ -265,6 +265,14 @@ describe("the Automations list switch", () => {
     expect(row("unnamed").querySelector("button")!.textContent).toContain("sends you a summary of your inbox");
   });
 
+  it("leaves unopened automation problems unread when leaving the page", () => {
+    fixture.state.routineRuns = [{ id: "hidden", routineId: webhook.id, status: "failed", createdAt: now, scheduledFor: now }];
+    fixture.state.routinesFocus = { routineId: routine.id, section: "logs" };
+    mountPage();
+    flushSync(() => root!.render(null));
+    expect(fixture.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: expect.stringMatching(/Seen$/) }));
+  });
+
   it("explains an old unread failure on its automation and acknowledges it only when the panel opens", () => {
     fixture.state.routines = [routine];
     fixture.state.routineRuns = [
