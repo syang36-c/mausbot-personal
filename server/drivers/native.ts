@@ -92,7 +92,7 @@ export function flushNativeLog(threadId: string): void {
   const file = join(NATIVE_DIR, `${threadId}.ndjson`);
   try {
     appendFileSync(file, lines.join(""), { mode: 0o600 });
-    capThreadLog(file, currentThreadLogCap());
+    void capThreadLog(file, currentThreadLogCap());
   } catch {}
 }
 

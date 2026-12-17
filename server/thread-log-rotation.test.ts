@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ensureDirs, EVENTS_DIR, NATIVE_DIR } from "./config.ts";
 import type { RuntimeEvent } from "./contracts.ts";
@@ -39,29 +39,29 @@ describe("thread log rotation", () => {
   });
   afterEach(() => bindThreadLogCapProvider(() => null));
 
-  it("is off until a cap is configured", () => {
+  it("is off until a cap is configured", async () => {
     writeLines(EVENTS_DIR, 50);
     const file = join(EVENTS_DIR, `${THREAD}.ndjson`);
     const before = readFileSync(file, "utf8");
     expect(currentThreadLogCap()).toBeNull();
-    capThreadLog(file, null);
-    capThreadLog(join(EVENTS_DIR, "missing.ndjson"), 100);
+    await capThreadLog(file, null);
+    await capThreadLog(join(EVENTS_DIR, "missing.ndjson"), 100);
     expect(readFileSync(file, "utf8")).toBe(before);
   });
 
-  it("leaves a log at or under the cap untouched", () => {
+  it("leaves a log at or under the cap untouched", async () => {
     writeLines(EVENTS_DIR, 3);
     const file = join(EVENTS_DIR, `${THREAD}.ndjson`);
     const before = readFileSync(file, "utf8");
-    capThreadLog(file, before.length);
+    await capThreadLog(file, before.length);
     expect(readFileSync(file, "utf8")).toBe(before);
   });
 
-  it("trims an over-cap log to the newest half on line boundaries", () => {
+  it("trims an over-cap log to the newest half on line boundaries", async () => {
     writeLines(EVENTS_DIR, 80);
     const file = join(EVENTS_DIR, `${THREAD}.ndjson`);
     const original = linesOf(EVENTS_DIR);
-    capThreadLog(file, 2000);
+    await capThreadLog(file, 2000);
     const kept = linesOf(EVENTS_DIR);
     expect(statSync(file).size).toBeLessThanOrEqual(2000);
     expect(kept.length).toBeGreaterThan(0);
@@ -69,10 +69,10 @@ describe("thread log rotation", () => {
     expect(original.slice(-kept.length)).toEqual(kept);
   });
 
-  it("keeps the inspector tail working across a mid-turn rotation", () => {
+  it("keeps the inspector tail working across a mid-turn rotation", async () => {
     writeLines(EVENTS_DIR, 120);
     const file = join(EVENTS_DIR, `${THREAD}.ndjson`);
-    capThreadLog(file, 2000);
+    await capThreadLog(file, 2000);
     appendFileSync(file, log(1000) + log(1001));
     const linesNow = linesOf(EVENTS_DIR);
     const page = readThreadEvents({ eventsDir: EVENTS_DIR, nativeDir: NATIVE_DIR, threadId: THREAD, limit: 5 });
@@ -82,10 +82,39 @@ describe("thread log rotation", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("leaves one file, so delete and retention cleanup cannot orphan a fragment", () => {
+  it("trims a large log without holding up the server", async () => {
+    writeLines(EVENTS_DIR, 4000);
+    const file = join(EVENTS_DIR, `${THREAD}.ndjson`);
+    let ranMeanwhile = false;
+    setImmediate(() => { ranMeanwhile = true; });
+    await capThreadLog(file, 100_000);
+    expect(ranMeanwhile).toBe(true);
+    expect(statSync(file).size).toBeLessThanOrEqual(100_000);
+  });
+
+  it("keeps every line appended while the tail is being copied", async () => {
+    const big = JSON.stringify({ pad: "x".repeat(1000) }) + "\n";
+    const file = join(EVENTS_DIR, `${THREAD}.ndjson`);
+    writeFileSync(file, big.repeat(8000));
+    let done = false;
+    let appended = 0;
+    const appendWhileTrimming = () => {
+      if (done) return;
+      appendFileSync(file, log(appended++));
+      setImmediate(appendWhileTrimming);
+    };
+    setImmediate(appendWhileTrimming);
+    await capThreadLog(file, 4 * 1024 * 1024);
+    done = true;
+    const ids = linesOf(EVENTS_DIR).filter((line) => line.includes("eventId")).map((line) => JSON.parse(line).eventId);
+    expect(appended).toBeGreaterThan(1);
+    expect(ids).toEqual(Array.from({ length: appended }, (_, i) => `ev-${i}`));
+  });
+
+  it("leaves one file, so delete and retention cleanup cannot orphan a fragment", async () => {
     writeLines(EVENTS_DIR, 40);
     const file = join(EVENTS_DIR, `${THREAD}.ndjson`);
-    capThreadLog(file, 500);
+    await capThreadLog(file, 500);
     expect(readdirSync(EVENTS_DIR)).toEqual([`${THREAD}.ndjson`]);
     unlinkSync(file);
     expect(readdirSync(EVENTS_DIR)).toEqual([]);
@@ -105,15 +134,15 @@ describe("thread log rotation", () => {
     expect(readFileSync(file, "utf8")).not.toContain('"eventId":"ev-0"');
   });
 
-  it("the native tee caps its log after appending", () => {
+  it("the native tee caps its log after appending", async () => {
     bindThreadLogCapProvider(() => 400);
     for (let i = 0; i < 12; i++) {
       appendNative(THREAD, { dir: "in", source: "test", msg: { i } });
       flushNativeLog(THREAD);
     }
     const file = join(NATIVE_DIR, `${THREAD}.ndjson`);
+    await vi.waitFor(() => expect(statSync(file).size).toBeLessThanOrEqual(400));
     const lines = linesOf(NATIVE_DIR);
-    expect(statSync(file).size).toBeLessThanOrEqual(400);
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.length).toBeLessThan(12);
     expect(lines.at(-1)).toContain('"i":11');
