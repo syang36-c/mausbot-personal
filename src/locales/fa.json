@@ -1825,6 +1825,7 @@
   "devices.route.turnOff": "خاموش کردن",
   "devices.route.setUp": "راه‌اندازی",
   "devices.reach.https": "از طریق آدرس وب {app} آن",
+  "devices.reach.httpsAt": "از طریق {address}",
   "devices.reach.relay": "از هر جا از طریق {app}",
   "devices.reach.line": "دسترسی به این کامپیوتر {ways}.",
   "devices.reach.none": "هنوز هیچ راه ورودی روشن نیست.",

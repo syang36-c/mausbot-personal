@@ -11213,6 +11213,7 @@
   "devices.pair.pickOne": "Scegli almeno un modo per entrare.",
   "devices.pair.done": "Fatto",
   "devices.reach.https": "al suo indirizzo web {app}",
+  "devices.reach.httpsAt": "all'indirizzo {address}",
   "devices.reach.relay": "ovunque tramite {app}",
   "devices.reach.line": "Raggiunge questo computer {ways}.",
   "devices.reach.none": "Nessun modo per entrare è ancora attivo.",

@@ -342,13 +342,14 @@ export function OpenCodeRow({ c, state }: { c: PhoneSetupController; state: Comp
   );
 }
 
-/** "Reaches this computer on the same Wi-Fi and anywhere through MausBot." */
-export function reachLine(state: Pick<CompanionState, "routes">): string {
+/** "Reaches this computer on the same Wi-Fi and anywhere through MausBot.", with an HTTPS address the code carries named. */
+export function reachLine(state: Pick<CompanionState, "routes" | "endpoints">): string {
   const on = (route: CompanionRoute) => state.routes?.[route]?.on === true;
+  const hosted = state.endpoints?.find((endpoint) => endpoint.kind === "hosted");
   const ways = [
     on("wifi") && t("devices.reach.sameWifi"),
     on("tailscale") && t("devices.reach.privateNetwork"),
-    on("https") && t("devices.reach.https", { app: productName() }),
+    hosted ? t("devices.reach.httpsAt", { address: endpointHost(hosted.url) }) : on("https") && t("devices.reach.https", { app: productName() }),
     on("relay") && t("devices.reach.relay", { app: productName() }),
   ].filter((way): way is string => Boolean(way));
   if (ways.length === 0) return t("devices.reach.none");

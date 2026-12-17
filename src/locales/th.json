@@ -11264,6 +11264,7 @@
   "devices.pair.pickOne": "เลือกช่องทางเชื่อมต่ออย่างน้อยหนึ่งช่องทาง",
   "devices.pair.done": "เสร็จ",
   "devices.reach.https": "ที่อยู่เว็บ {app}",
+  "devices.reach.httpsAt": "ที่ {address}",
   "devices.reach.relay": "จากทุกที่ผ่าน {app}",
   "devices.reach.line": "เข้าถึงคอมพิวเตอร์นี้ได้ {ways}",
   "devices.reach.none": "ยังไม่มีช่องทางเชื่อมต่อที่เปิดอยู่",

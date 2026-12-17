@@ -3447,6 +3447,7 @@
   "devices.pair.pickOne": "Choisissez au moins un moyen d'accès.",
   "devices.pair.done": "Terminé",
   "devices.reach.https": "à son adresse web {app}",
+  "devices.reach.httpsAt": "à l'adresse {address}",
   "devices.reach.relay": "partout via {app}",
   "devices.reach.line": "Joint cet ordinateur {ways}.",
   "devices.reach.none": "Aucun moyen d'accès n'est encore activé.",

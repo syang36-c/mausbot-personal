@@ -12261,6 +12261,7 @@
   "devices.pair.pickOne": "Pick at least one way in.",
   "devices.pair.done": "Done",
   "devices.reach.https": "at its {app} web address",
+  "devices.reach.httpsAt": "at {address}",
   "devices.reach.relay": "anywhere through {app}",
   "devices.reach.line": "Reaches this computer {ways}.",
   "devices.reach.none": "No way in is on yet.",

@@ -11546,6 +11546,7 @@
   "devices.pair.pickOne": "接続方法を 1 つ以上選んでください。",
   "devices.pair.done": "完了",
   "devices.reach.https": "{app} の Web アドレスで",
+  "devices.reach.httpsAt": "{address} で",
   "devices.reach.relay": "{app} 経由でどこからでも",
   "devices.reach.line": "このコンピューターに接続できます: {ways}。",
   "devices.reach.none": "まだ接続方法がオンになっていません。",
