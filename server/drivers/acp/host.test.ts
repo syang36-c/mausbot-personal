@@ -18,7 +18,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
 function hostWith(key: string | null) {
   const { child, written, say } = fakeChild();
   const refused: any[] = [];
-  const host = new AcpHost(child, key, { source: "test.acp", logMessage: (msg) => msg, unrouted: (msg) => refused.push(msg) });
+  const host = new AcpHost(child, key, { env: {}, source: "test.acp", logMessage: (msg) => msg, unrouted: (msg) => refused.push(msg) });
   const heard = new Map<string, any[]>();
   const link = (threadId: string, sessionId: string | null) => {
     const linked = host.link(threadId, `/work/${threadId}`);
@@ -34,7 +34,7 @@ function hostWith(key: string | null) {
 describe("an ACP process's exit", () => {
   it("hands each listening thread the code and signal, with the last stderr lines kept masked", async () => {
     const { child } = fakeChild();
-    const host = new AcpHost(child, null, { source: "test.acp", logMessage: (msg) => msg, unrouted: () => {} });
+    const host = new AcpHost(child, null, { env: {}, source: "test.acp", logMessage: (msg) => msg, unrouted: () => {} });
     const exits: Array<[number | null, NodeJS.Signals | null, string]> = [];
     const linked = host.link("a", "/work/a");
     linked.inbound = { request: () => {}, notification: () => {}, error: () => {}, busy: () => false, exit: (code, signal) => exits.push([code, signal, host.stderrTail.text]) };

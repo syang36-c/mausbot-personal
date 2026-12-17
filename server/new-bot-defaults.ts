@@ -135,6 +135,7 @@ export function removeMissingBrowserProfile(defaults: NewBotDefaults, profiles: 
 }
 
 export function newBotTemplate({ newBotDefaults, defaultModelSelection }: { newBotDefaults?: NewBotDefaults; defaultModelSelection?: NewBotDefaults["profile"]["modelSelection"] }): NewBotDefaults | undefined {
+  if (defaultModelSelection?.instanceId === "" && defaultModelSelection.model === "") defaultModelSelection = undefined;
   if (!newBotDefaults && !defaultModelSelection) return undefined;
   return newBotDefaultsSchema.parse({ ...newBotDefaults, profile: { ...newBotDefaults?.profile, modelSelection: defaultModelSelection } });
 }

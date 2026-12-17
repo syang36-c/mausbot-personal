@@ -25,6 +25,7 @@ import { DATA_DIR, stripControlPlaneEnv } from "./config.ts";
 import { standaloneEnginesRoot } from "./engine-roots.ts";
 import type { StandaloneAsset, StandaloneRelease } from "./contracts.ts";
 import { findCliCandidates, registerFallbackPathDir, resetPathCache } from "./env-path.ts";
+import { isNewerVersion } from "./update-check.ts";
 import { extractZip, safeArchivePath } from "./zip-archive.ts";
 
 export const STANDALONE_DOWNLOAD_TIMEOUT_MS = 20 * 60_000;
@@ -256,22 +257,28 @@ function sweepLeftovers(engineDir: string): void {
   }
 }
 
+function currentRecord(engineDir: string, release: StandaloneRelease): InstallRecord | null {
+  const pointer = readJsonFile(join(engineDir, CURRENT)) as Partial<CurrentPointer> | null;
+  if (!pointer || typeof pointer.version !== "string" || !usableVersionName(pointer.version)) return null;
+  const record = readRecord(join(engineDir, pointer.version));
+  if (
+    !record || record.engine !== release.engine || record.version !== pointer.version || record.sha256 !== pointer.sha256
+    || record.executable !== pointer.executable
+    || record.executableSha256 !== pointer.executableSha256
+  ) return null;
+  return record;
+}
+
 /** The current version when its record, pointer and bin/ program agree with the code: the program the pin names, hashing
  * to the pinned value, or for an earlier version to one the code lists. The data folder never vouches for itself. */
 function verifiedCurrent(engineDir: string, release: StandaloneRelease): StandaloneInstalled | null {
   const key = standalonePlatformKey();
   const asset = standaloneAssetFor(release, key);
   if (!asset) return null;
-  const pointer = readJsonFile(join(engineDir, CURRENT)) as Partial<CurrentPointer> | null;
-  if (!pointer || typeof pointer.version !== "string" || !usableVersionName(pointer.version)) return null;
-  const record = readRecord(join(engineDir, pointer.version));
-  if (
-    !record || record.engine !== release.engine || record.version !== pointer.version || record.sha256 !== pointer.sha256
-    || record.executable !== asset.executable || pointer.executable !== asset.executable
-    || record.executableSha256 !== pointer.executableSha256
-  ) return null;
+  const record = currentRecord(engineDir, release);
+  if (!record || record.executable !== asset.executable) return null;
   const earlier = (release.previousPrograms as Record<string, readonly string[] | undefined> | undefined)?.[key] ?? [];
-  const expected = pointer.version === release.version ? asset.executableSha256 : earlier.includes(record.executableSha256) ? record.executableSha256 : null;
+  const expected = record.version === release.version ? asset.executableSha256 : earlier.includes(record.executableSha256) ? record.executableSha256 : null;
   if (!expected || record.executableSha256 !== expected) return null;
   const binDir = join(engineDir, BIN);
   const name = programName(asset.executable);
@@ -280,16 +287,16 @@ function verifiedCurrent(engineDir: string, release: StandaloneRelease): Standal
   if (readdirSync(binDir).some((entry) => entry !== name && !entry.startsWith(OLD_PREFIX))) return null;
   // A Windows launcher has no bin/ entry at all (see activate): the version folder itself is the PATH folder.
   const isWinLauncher = release.launcher && process.platform === "win32";
-  const versionPath = isWinLauncher ? join(engineDir, pointer.version) : binDir;
+  const versionPath = isWinLauncher ? join(engineDir, record.version) : binDir;
   const executablePath = isWinLauncher ? executableIn(versionPath, asset.executable) : join(binDir, name);
-  const program = release.launcher && !isWinLauncher ? launcherTarget(executablePath, pointer.version, asset.executable) : executablePath;
+  const program = release.launcher && !isWinLauncher ? launcherTarget(executablePath, record.version, asset.executable) : executablePath;
   if (!program || !realFile(program)) return null;
   try {
     if (hashFileSync(program) !== expected) return null;
   } catch {
     return null;
   }
-  return { version: pointer.version, executablePath, binDir: versionPath };
+  return { version: record.version, executablePath, binDir: versionPath };
 }
 
 /** bin/'s entry for a launcher is a link to exactly this version's program, written relative to bin/: anything else is
@@ -334,9 +341,11 @@ export function standaloneCurrentVersion(release: StandaloneRelease, baseDir = D
   return verifiedCurrent(dir, release)?.version ?? null;
 }
 
-export function standaloneNeedsRepair(release: StandaloneRelease, baseDir: string): boolean {
+export function standaloneRepairStatus(release: StandaloneRelease, baseDir: string): "absent" | "newer" | "repair" {
   const dir = standaloneEngineDir(release.engine, baseDir);
-  return realDirectory(standaloneRoot(baseDir)) && realDirectory(dir) && realFile(join(dir, CURRENT));
+  if (!realDirectory(standaloneRoot(baseDir)) || !realDirectory(dir) || !realFile(join(dir, CURRENT))) return "absent";
+  const record = currentRecord(dir, release);
+  return record && isNewerVersion(record.version, release.version) ? "newer" : "repair";
 }
 
 function resolvesInside(folder: string, cli: string, path?: string): boolean {

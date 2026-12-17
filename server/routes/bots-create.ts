@@ -160,7 +160,8 @@ export function createBotCreateRoutes(deps: BotCreateRouteDeps): RouteHandler {
       const { id: _id, threadId: _threadId, ...rest } = body;
       body = rest;
       const requestedSection = typeof body.section === "string" ? body.section.trim() : "";
-      const effectiveDefaults = mergeBotCreationDefaults(newBotTemplate(cfg), requestedSection ? deps.departmentDefaults?.(requestedSection) : undefined);
+      const workspaceDefaults = newBotTemplate({ newBotDefaults: cfg.newBotDefaults });
+      const effectiveDefaults = mergeBotCreationDefaults(workspaceDefaults, requestedSection ? deps.departmentDefaults?.(requestedSection) : undefined);
       const template = resolveBotCreationDefaults(effectiveDefaults, body);
       const settings = template.profile;
       if (body.preset !== undefined && (typeof body.preset !== "string" || !/^[\w-]{1,64}$/.test(body.preset))) {

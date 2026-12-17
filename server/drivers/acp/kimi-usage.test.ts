@@ -132,7 +132,7 @@ describe("Kimi turns", () => {
     instance = undefined;
   });
 
-  const run = async (environment: Record<string, string>, answered?: (instance: ProviderInstance, recorder: ReturnType<typeof recordEvents>) => Promise<void>) => {
+  const run = async (environment: Record<string, string>, answered?: (instance: ProviderInstance, recorder: ReturnType<typeof recordEvents>) => Promise<void>, model?: string) => {
     const kimiHome = join(root, "kimi-home");
     mkdirSync(join(kimiHome, "credentials"), { recursive: true });
     writeFileSync(join(kimiHome, "credentials", "kimi-code.json"), JSON.stringify({ access_token: "fake", refresh_token: "fake" }));
@@ -149,7 +149,7 @@ describe("Kimi turns", () => {
       config: { cli: FAKE_CLI, fullAuto: false },
     });
     const recorder = recordEvents(instance.adapter);
-    await instance.adapter.sendTurn({ threadId: "t-kimi-usage", text: "hi" });
+    await instance.adapter.sendTurn({ threadId: "t-kimi-usage", text: "hi", model });
     await answered?.(instance, recorder);
     await recorder.until((event) => event.type === "turn.completed");
     const completedAt = recorder.events.findIndex((event) => event.type === "turn.completed");
@@ -157,6 +157,11 @@ describe("Kimi turns", () => {
     recorder.stop();
     return { usage, completedAt, events: recorder.events };
   };
+
+  it("reads usage from the injected local model home the CLI wrote to", async () => {
+    const { usage } = await run({ FAKE_ACP_MODELS: "omlx/qwen3-4b-instruct" }, undefined, "omlx::qwen3-4b-instruct");
+    expect(usage.at(-1)).toMatchObject({ input: 26000, output: 150, cachedInput: 24800 });
+  });
 
   it("reports the tokens in Kimi's session log last, after the usage_update that came with the turn", async () => {
     const { usage, events, completedAt } = await run({});

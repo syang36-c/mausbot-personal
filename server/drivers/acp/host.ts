@@ -69,6 +69,7 @@ interface Pending {
 }
 
 export interface AcpHostOptions {
+  env: NodeJS.ProcessEnv;
   /** Native-protocol log label. */
   source: string;
   /** What the native log keeps of a message (images and tool payloads bounded). */

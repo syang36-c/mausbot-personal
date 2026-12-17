@@ -4,7 +4,7 @@ import { cloudPlanLabel, usd } from "@/lib/cloud-plan";
 import { activeLocale, t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 
-/** The plan's own shapes, for the prompts that word them (upgrade-card.ts, cloud-popup.ts). */
+/** The plan's own shapes, for the prompts that word them (upgrade-card.ts). */
 export type { CloudOfferPlan, CloudPlanAllowances, CloudRoom, CloudUsage };
 
 export const NEAR_LIMIT_PERCENT = 80;

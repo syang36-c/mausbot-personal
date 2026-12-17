@@ -45,7 +45,6 @@ export const MODELGO_CARD_CAMPAIGN = "2026-12";
  * notice to act on, ahead of the sponsor's card, so one launch shows one of them. Only closing or using it counts it as seen;
  * nothing else does, the sponsor's card included. Counted on adplug_offer. */
 export const ADPLUG_CARD_NOTICE = "adplug-offer-2026-12";
-export const CLOUD_OFFER_NOTICE = "cloud-offer-2026-12";
 /** Update MausBot on your phone: once per phone with an older app after this computer's secure link ended. */
 export const PHONE_UPDATE_NOTICE = "phone-app-update";
 /** A card from the project's announcements file (src/lib/announcements.ts keeps which ones each person saw, and allows one a

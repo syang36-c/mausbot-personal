@@ -14,12 +14,11 @@ import { botCreated } from "./product-events";
 
 export interface BotDefaultsAnswer { defaults: NewBotDefaults; modelSelection: ModelSelection; suggestedName: string }
 
-/** The saved New bot defaults, with the workspace's default AI when they name none; `named` also gives the bot a name. */
-export function startingTemplate(answer: BotDefaultsAnswer, named: boolean): NewBotDefaults {
+export function startingTemplate(answer: BotDefaultsAnswer, creating: boolean): NewBotDefaults {
   const template = structuredClone(answer.defaults);
   const selection = template.profile.modelSelection;
-  if (!selection || (selection.instanceId === "" && selection.model === "")) template.profile.modelSelection = answer.modelSelection;
-  if (named) template.profile.name = template.profile.name?.trim() || answer.suggestedName;
+  if (creating || !selection || (selection.instanceId === "" && selection.model === "")) template.profile.modelSelection = answer.modelSelection;
+  if (creating) template.profile.name = template.profile.name?.trim() || answer.suggestedName;
   return template;
 }
 

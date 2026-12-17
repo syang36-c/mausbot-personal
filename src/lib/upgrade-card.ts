@@ -108,14 +108,14 @@ const marked = (record: OnboardingStatus | undefined, kind: UpgradeCardKind, mar
   return times.length ? Math.max(...times) : null;
 };
 
-const DATED = /^(upc-[a-z]+-[sx]|cloud-popup-s)(\d+)$/;
+const DATED = /^(upc-[a-z]+-[sx])(\d+)$/;
 /** A prompt's mark dated after `now` as one dated `now`; any other entry as it is. */
 const clamped = (hint: string, now: number): string => {
   const found = DATED.exec(hint);
   return found && Number(found[2]) > now ? `${found[1]}${now}` : hint;
 };
 
-/** The record with every prompt's mark that is dated after now (the card's, and the Cloud popup's) dated now instead, so the
+/** The record with every prompt's mark that is dated after now dated now instead, so the
  * rest it started ends when its rule says; null when none is. */
 export function futureMarksPatch(record: OnboardingStatus | undefined, now: number): { onboarding: { hintsSeen: string[] } } | null {
   const before = record?.hintsSeen ?? [], after = before.map((hint) => clamped(hint, now));

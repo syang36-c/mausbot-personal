@@ -15,7 +15,7 @@ import { engineGate, type EngineGate } from "./engine-gate.ts";
 import { acpHandshake } from "./engine-handshake.ts";
 import { enginesBinDir, enginesPrefix, npmCopyVersion, npmLatestVersion, npmModulesIn, npmPackageOf, npmRunning } from "./engine-install.ts";
 import { EngineInUse, npmCommandNames, removeNpmCopy, sweepNpmLeftovers, updateNpmEngineStaged, type StagedNpmUpdate } from "./engine-npm-update.ts";
-import { installStandaloneEngine, standaloneAssetFor, standaloneCurrentVersion, standaloneEngineDir, standaloneNeedsRepair, type StandaloneInstallOptions } from "./engine-standalone.ts";
+import { installStandaloneEngine, standaloneAssetFor, standaloneCurrentVersion, standaloneEngineDir, standaloneRepairStatus, type StandaloneInstallOptions } from "./engine-standalone.ts";
 import { ENGINE_VERSIONS, LATEST, type EngineVersionPin } from "./engine-versions.ts";
 import { imageCopyTooOld, orderImageEngines, runningImageVersion } from "./image-engines.ts";
 import { liveCliCommands } from "./procs.ts";
@@ -276,7 +276,11 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
       .filter((pkg): pkg is string => Boolean(pkg))
       .map((pkg) => ({ pkg, version: steps.npmVersion(pkg, baseDir) }))
       .filter((copy): copy is { pkg: string; version: string } => copy.version !== null);
-    if (current === null && npmCopies.length === 0 && !standaloneNeedsRepair(release, baseDir)) return { kind: "absent" };
+    if (current === null) {
+      const status = standaloneRepairStatus(release, baseDir);
+      if (status === "newer") return { kind: "current" };
+      if (status === "absent" && !npmCopies.length) return { kind: "absent" };
+    }
     const from = current ?? npmCopies[0]?.version ?? "none";
     let outcome: Outcome = { kind: "current" };
     if (current === null || isNewerVersion(release.version, current)) {
@@ -437,9 +441,7 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
     return running;
   };
 
-  const installedVersion = (plan: EnginePlan): string | null => {
-    const standalone = plan.standalone ? steps.standaloneVersion(plan.standalone, baseDir) : null;
-    if (standalone) return standalone;
+  const installedNpmVersion = (plan: EnginePlan): string | null => {
     for (const pkg of [plan.npm, ...(plan.pin.formerNpm ?? [])]) {
       const version = pkg ? steps.npmVersion(pkg, baseDir) : null;
       if (version) return version;
@@ -464,12 +466,14 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
   async function engines({ fresh = false } = {}): Promise<EngineUpdateRow[]> {
     const rows: EngineUpdateRow[] = [];
     for (const plan of options.plans) {
-      const copy = installedVersion(plan);
+      const standalone = plan.standalone ? steps.standaloneVersion(plan.standalone, baseDir) : null;
+      const repair = !standalone && plan.standalone && standaloneRepairStatus(plan.standalone, baseDir) === "repair";
+      const copy = standalone ?? installedNpmVersion(plan);
       const managed = !copy && plan.managed?.versions ? await plan.managed.versions().catch(() => null) : null;
-      const current = copy ?? managed?.current;
+      const current = copy ?? managed?.current ?? (repair ? "?" : null);
       if (!current) continue;
       const latest = managed ? managed.latest : await newest(plan, fresh);
-      const behind = latest !== null && isNewerVersion(latest, current);
+      const behind = repair || (latest !== null && isNewerVersion(latest, current));
       const last = lastOutcome.get(plan.driverKind);
       const row: EngineUpdateRow = { driverKind: plan.driverKind, name: plan.name, current, latest, state: behind ? "behind" : "current" };
       if (managed && latest === null) row.state = "failed";

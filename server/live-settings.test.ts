@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { AppConfig } from "./config.ts";
+import { loadConfig, type AppConfig } from "./config.ts";
 import { nestedKeyStatus } from "./key-hint.ts";
 import { LIVE_NEEDS_AZURE, LIVE_NEEDS_ELEVENLABS, LIVE_NEEDS_FISH, LIVE_NEEDS_GEMINI, LIVE_NEEDS_KEY } from "./live-call.ts";
 import { fishKeyFromLiveKey, LIVE_KEY_NEEDS_ENDPOINT, liveConfigSchema, liveConfigWithEnv, liveKeyTarget, liveSavePatch, usableLiveKey, type LiveConfig } from "./live-config.ts";
 import { fishKeyPrint } from "./live-fish.ts";
-import { LIVE_IDLE_MINUTES_DEFAULT, liveCallEndpoint, liveCallKey, liveCallSettings, liveSettingsFor, liveSettingsForClient, liveSetupProblem } from "./live-settings.ts";
+import { LIVE_IDLE_MINUTES_DEFAULT, liveCallEndpoint, liveCallKey, liveCallSettings, liveSettingsFor, liveSettingsForClient, liveSetupProblem, saveLiveSettings } from "./live-settings.ts";
 
 describe("live settings", () => {
   it("defaults to a 5 minute idle hang-up and reading typed replies, with no key", () => {
@@ -29,6 +29,28 @@ describe("live settings", () => {
     const current = liveConfigSchema.parse({ provider: "codex" });
     const stored = { ...current, ...liveSavePatch(current, { provider: "gemini" }) };
     expect(liveCallEndpoint({ live: liveConfigWithEnv(stored, {}) })?.provider).toBe("gemini");
+  });
+
+  it.each(["azure", "custom"] as const)("retains only the original %s key across saved Codex calls", (provider) => {
+    const field = provider === "azure" ? "azureEndpoint" : "customEndpoint";
+    const original = { provider, [field]: "https://example.openai.azure.com" };
+    vi.stubEnv("OMB_OPENAI_LIVE_KEY", undefined);
+    try {
+      saveLiveSettings(loadConfig(), { ...original, key: "test-live" });
+      saveLiveSettings(loadConfig(), { provider: "codex" });
+      expect(liveCallKey(loadConfig())).toBeNull();
+      saveLiveSettings(loadConfig(), { provider });
+      expect(liveCallKey(loadConfig())?.key).toBe("test-live");
+      saveLiveSettings(loadConfig(), { provider: "codex" });
+      saveLiveSettings(loadConfig(), { provider, [field]: "https://elsewhere.openai.azure.com" });
+      expect(liveCallKey(loadConfig())).toBeNull();
+      saveLiveSettings(loadConfig(), { ...original, key: "test-live" });
+      saveLiveSettings(loadConfig(), { provider: "codex", key: "" });
+      saveLiveSettings(loadConfig(), { provider });
+      expect(liveCallKey(loadConfig())).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("uses Codex without forwarding the saved key and keeps the prior service readable", () => {

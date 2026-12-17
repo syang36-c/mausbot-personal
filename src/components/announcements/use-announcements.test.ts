@@ -57,6 +57,16 @@ it("someone who used the app before has the dot for Teams alone, and opening Ann
   expect(found.unread, "the place's record keeps it for their other devices").toBe(false);
 });
 
+it("excludes sponsors from the list and unread count while keeping product news", async () => {
+  const card = { title: "Update", body: "News", primary: { label: "Open", action: { open: "new_bot" } }, ends: "2027-01-01T00:00:00Z" };
+  f.cards = [{ ...card, kind: "sponsor", id: "paid-partner", starts: "2026-11-18T00:00:00Z" }, { ...card, kind: "product", id: "product-news" }];
+  f.state = { ...f.state, config: config([TEAMS_NOTICE]) };
+  await mount();
+  expect(found.items.map(item => item.id)).toContain("product-news");
+  expect(found.items.map(item => item.id)).not.toContain("paid-partner");
+  expect(found.unread).toBe(false);
+});
+
 it("no dot once the Teams popup was seen, nor before the session is known", async () => {
   f.state = { ...f.state, config: config([TEAMS_NOTICE]) };
   await mount();

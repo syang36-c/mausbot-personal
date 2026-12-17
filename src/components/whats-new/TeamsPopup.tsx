@@ -52,7 +52,7 @@ export function TeamsPopup({ action, onStep, onStart, onDone }: {
   action: TeamsAction;
   onStep: (step: TeamsStep) => void;
   /** Start a team in the app's own Add a Cloud (action.inApp). */
-  onStart: () => void;
+  onStart?: () => void;
   onDone: () => void;
 }) {
   const end = (step: TeamsStep) => { onStep(step); onDone(); };
@@ -83,7 +83,7 @@ export function TeamsPopup({ action, onStep, onStart, onDone }: {
 
   const main = action.kind === "invite"
     ? <LinkButton url={action.url} label={t("teamsNew.invite")} className={cn(PRIMARY, "ui-button-lg gap-1.5")} onOpened={() => end("invite")} />
-    : action.kind === "got-it"
+    : action.kind === "got-it" || !onStart
       ? <button type="button" className={cn(PRIMARY, "ui-button-lg")} onClick={() => end("got_it")}>{t("teamsNew.gotIt")}</button>
       : action.inApp
         ? <button type="button" className={cn(PRIMARY, "ui-button-lg")} onClick={() => { onStart(); end("start_team"); }}>{t("teamsNew.start")}</button>
@@ -103,11 +103,11 @@ export function TeamsPopup({ action, onStep, onStart, onDone }: {
               <span className="[text-wrap:pretty]">{t(text)}</span>
             </li>)}
           </ul>
-          <p data-teams-price className="mt-3 text-[13px] leading-[18px] text-ink-secondary">{t("teamsNew.price")}</p>
+          {onStart && <p data-teams-price className="mt-3 text-[13px] leading-[18px] text-ink-secondary">{t("teamsNew.price")}</p>}
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <div data-primary="">{main}</div>
-            <LinkButton url={TEAM_PLANS_URL} label={t("teamsNew.seePlans")} className={cn(QUIET, "ui-button-lg gap-1.5")} onOpened={() => end("see_team_plans")} />
-            {action.kind !== "got-it" && <NotNowButton onClick={() => end("not_now")} />}
+            {onStart && <LinkButton url={TEAM_PLANS_URL} label={t("teamsNew.seePlans")} className={cn(QUIET, "ui-button-lg gap-1.5")} onOpened={() => end("see_team_plans")} />}
+            {action.kind !== "got-it" && onStart && <NotNowButton onClick={() => end("not_now")} />}
           </div>
         </div>
       </div>

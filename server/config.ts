@@ -368,6 +368,7 @@ const resetText = optionalText.nullable().transform((value) => value ?? undefine
 const { xai, groq, meta, anthropic, openaiCompat } = appConfigSchema.shape;
 const appConfigPatchSchema = appConfigSchema.omit({ instances: true, mcpServers: true, cliStartup: true, customDomain: true, usageCaps: true })
   .extend({
+    tts: ttsConfigSchema.extend({ baseUrl: ttsConfigSchema.shape.baseUrl.nullable().transform((value) => value ?? undefined).optional() }).optional(),
     ...botDefaultsPatch, xai: xai.unwrap().extend({ url: resetText }).optional(), groq: groq.unwrap().extend({ url: resetText }).optional(), meta: meta.unwrap().extend({ url: resetText }).optional(),
     anthropic: anthropic.unwrap().extend({ url: resetText }).optional(), openaiCompat: openaiCompat.unwrap().extend({ url: resetText, model: resetText }).optional(),
     features: featureConfigSchema.omit({ phonePush: true }).extend({
@@ -822,6 +823,23 @@ export function onConfigSaved(listener: (before: JsonObject, after: JsonObject) 
 /** Secrets are never echoed back; callers report configured-or-not only. */
 export const MERGED_SECTIONS = ["xai", "anthropic", "mistral", "minimax", "cerebras", "treg", "postiz", "groq", "greenference", "modelgo", "meta", "deepseek", "openai", "openrouter", "openaiCompat", "composio", "box", "opencodeGo", "tts", "decider", "imageGen", "videoGen", "live", "profile", "rooms", "mcp", "threads", "burst", "threadTitles", "context", "memory", "kb", "localVm", "vpsIdle", "features", "budgets", "billing", "decisions", "loopGuard", "onboarding", "browserEngine", "safetyFloor"] as const;
 type SaveSectionOverrides = Pick<ConfigPatch, "newBotDefaults" | "defaultModelSelection" | "threads" | "imageGen" | "videoGen" | "browserEngine">;
+export function clearSharedInstanceUrl(disk: Record<string, unknown>, checkedPatch: Pick<AppConfig, "openaiCompat" | "instances">): void {
+  if (checkedPatch.openaiCompat?.url !== undefined && checkedPatch.instances?.openaiCompat === undefined) {
+    const instances = jsonObjectSchema.safeParse(disk.instances);
+    const entry = jsonObjectSchema.safeParse(instances.success ? instances.data.openaiCompat : undefined);
+    const config = jsonObjectSchema.safeParse(entry.success ? entry.data.config : undefined);
+    const environment = jsonObjectSchema.safeParse(entry.success ? entry.data.environment : undefined);
+    if (entry.success && entry.data.driver === "openai-compat" && config.success
+      && !config.data.key
+      && (!config.data.apiKeyEnv || config.data.apiKeyEnv === "OPENAI_COMPAT_API_KEY")
+      && !(environment.success && Object.hasOwn(environment.data, "OPENAI_COMPAT_API_KEY"))) {
+      const nextConfig = { ...config.data };
+      delete nextConfig.url;
+      (disk.instances as JsonObject).openaiCompat = { ...entry.data, config: nextConfig };
+    }
+  }
+}
+
 export function saveConfig(
   patch: Partial<Omit<AppConfig, keyof SaveSectionOverrides>> & SaveSectionOverrides,
   options: { replaceInstances?: boolean } = {},
@@ -908,20 +926,7 @@ export function saveConfig(
     }
     disk.instances = diskInstances;
   }
-  if (checkedPatch.openaiCompat?.url !== undefined && checkedPatch.instances?.openaiCompat === undefined) {
-    const instances = jsonObjectSchema.safeParse(disk.instances);
-    const entry = jsonObjectSchema.safeParse(instances.success ? instances.data.openaiCompat : undefined);
-    const config = jsonObjectSchema.safeParse(entry.success ? entry.data.config : undefined);
-    const environment = jsonObjectSchema.safeParse(entry.success ? entry.data.environment : undefined);
-    if (entry.success && entry.data.driver === "openai-compat" && config.success
-      && !config.data.key
-      && (!config.data.apiKeyEnv || config.data.apiKeyEnv === "OPENAI_COMPAT_API_KEY")
-      && !(environment.success && Object.hasOwn(environment.data, "OPENAI_COMPAT_API_KEY"))) {
-      const nextConfig = { ...config.data };
-      delete nextConfig.url;
-      (disk.instances as JsonObject).openaiCompat = { ...entry.data, config: nextConfig };
-    }
-  }
+  clearSharedInstanceUrl(disk, checkedPatch);
   mkdirSync(DATA_DIR, { recursive: true });
   writeChangedConfig(p, read.state === "ok" ? read.text : undefined, JSON.stringify(disk, null, 2));
   storedConfig.forget();

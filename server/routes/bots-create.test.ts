@@ -20,7 +20,7 @@ beforeEach(() => {
   rmSync(DATA_DIR, { recursive: true, force: true });
 });
 
-function fixture(options: { newBotComputer?: BotCreateRouteDeps["newBotComputer"]; cfg?: Partial<AppConfig> } = {}) {
+function fixture(options: { departmentDefaults?: BotCreateRouteDeps["departmentDefaults"]; newBotComputer?: BotCreateRouteDeps["newBotComputer"]; cfg?: Partial<AppConfig> } = {}) {
   const store = new Store(() => sonnet);
   const asked: ModelSelection[] = [];
   const deps = {
@@ -39,6 +39,7 @@ function fixture(options: { newBotComputer?: BotCreateRouteDeps["newBotComputer"
     routines: () => null,
     storedAvatarExists: () => false,
     defaultSelection: async () => sonnet,
+    departmentDefaults: options.departmentDefaults,
     checkedModelSelection: (raw: unknown) => ({ ok: true, selection: raw as ModelSelection }),
     cloudOwnerSession: () => false,
     wireBot: (record: BotRecord) => record as unknown as WireBot,
@@ -70,6 +71,21 @@ function fixture(options: { newBotComputer?: BotCreateRouteDeps["newBotComputer"
 }
 
 describe("where a new bot works", () => {
+  it("ignores a removed model still named inside the workspace template", async () => {
+    const newBotDefaults = { profile: { modelSelection: { instanceId: "removed", model: "gone" } }, memory: {}, skills: [], routines: [] };
+    const fx = fixture({ cfg: { newBotDefaults, defaultModelSelection: sonnet } });
+    expect((await fx.create({ name: "Default" })).modelSelection).toEqual(sonnet);
+  });
+
+  it("uses the checked workspace model unless the department or request chose one", async () => {
+    const department = { instanceId: "codex", model: "team" };
+    const explicit = { instanceId: "other", model: "chosen" };
+    const fx = fixture({ cfg: { defaultModelSelection: { ...sonnet, effort: "high" } }, departmentDefaults: () => ({ modelSelection: department }) });
+    expect((await fx.create({ name: "Default" })).modelSelection).toEqual(sonnet);
+    expect((await fx.create({ name: "Team", section: "Sales" })).modelSelection).toEqual(department);
+    expect((await fx.create({ name: "Own", section: "Sales", settings: { modelSelection: explicit } })).modelSelection).toEqual(explicit);
+  });
+
   it("is This computer on the desktop app when nothing names a place, asked for the bot's own model", async () => {
     const fx = fixture({ newBotComputer: () => "local" });
     expect((await fx.create({ name: "Ada" })).computer).toBe("local");

@@ -22,14 +22,14 @@ const { track } = await import("@/lib/analytics");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const NOW = Date.parse("2026-11-18T10:00:00Z");
-const browser: HistoryFacts = { branded: false, organization: false, cloudSale: false, cloudCards: false, remote: false, team: false, canSave: true, sponsors: true, modelgo: true };
-const desktop: HistoryFacts = { ...browser, cloudSale: true, cloudCards: true };
+const browser: HistoryFacts = { branded: false, organization: false, cloudCards: false, remote: false, team: false, canSave: true };
+const desktop: HistoryFacts = { ...browser, cloudCards: true };
 const card: AnnouncementCard = { id: "phone-app-2026-11", kind: "product", title: { en: "MausBot on your phone", "pt-br": "MausBot no seu celular" }, body: "Chat with your bots anywhere.",
   primary: { label: "Open", action: { open: "my_cloud" } }, starts: "2026-11-20T00:00:00Z", ends: "2027-01-01T00:00:00Z" } as AnnouncementCard;
 const markRead = vi.fn();
 const found = (facts: HistoryFacts, extra: Partial<Announcements> = {}): Announcements => ({
   items: announcementHistory({ facts, cards: [card], feedUpdatedAt: null, now: NOW }), unread: false, markRead,
-  person: { record: undefined, desktopSeen: [] }, writer: { team: false, saved: vi.fn() }, viewer: { hosted: false, canSave: true }, account: null, cloudBridge: false, branded: false, organization: false, ...extra,
+  person: { record: undefined, desktopSeen: [] }, writer: { team: false, saved: vi.fn() }, viewer: { hosted: false, canSave: true }, branded: false, organization: false, ...extra,
 });
 
 let host: HTMLDivElement, root: Root | null = null;
@@ -53,8 +53,7 @@ describe("Announcements", () => {
     f.found = found(desktop);
     await open();
     expect(document.querySelector("h1")?.textContent).toBe("Announcements");
-    expect(rows().map(row => row.dataset.announcementItem)).toEqual([card.id, TEAMS_NOTICE, "modelgo-offer-2026-11", "grok-move-2026-11", "whats-new-2026-11",
-      "product-hunt-launch-2026-10", "cloud-trial-intro-v1"]);
+    expect(rows().map(row => row.dataset.announcementItem)).toEqual([card.id, TEAMS_NOTICE, "grok-move-2026-11", "product-hunt-launch-2026-10"]);
     const teams = rows()[1]!;
     expect(teams.querySelector("time")?.getAttribute("datetime")).toBe("2026-11-17T00:00:00.000Z");
     expect(teams.textContent).toContain("Nov 17, 2026");
@@ -63,43 +62,14 @@ describe("Announcements", () => {
     const hunt = rows().find(row => row.dataset.announcementItem === "product-hunt-launch-2026-10")!;
     expect(hunt.querySelector("[data-announcement-ended]")?.textContent).toBe("Ended");
     expect(hunt.querySelector("button"), "no button to an offer that is over").toBeNull();
-    expect(rows().find(row => row.dataset.announcementItem === "whats-new-2026-11")?.textContent, "the earlier What's new reopens only when it has something for this account")
-      .not.toContain("Show again");
   });
 
   it("each button does what its own notice did", async () => {
     f.found = found(desktop);
     await open();
     const row = (id: string) => rows().find(each => each.dataset.announcementItem === id)!;
-    await click([...row("modelgo-offer-2026-11").querySelectorAll("button")].find(button => button.textContent === "Get a ModelGo key"));
-    expect(window.open).toHaveBeenCalledWith(expect.stringContaining("modelgo"), "_blank", "noopener,noreferrer");
-    await click(row("cloud-trial-intro-v1").querySelector("button"));
-    expect(f.dispatch).toHaveBeenCalledWith({ type: "openCloudAdd", source: "app_card" });
     await click(row(card.id).querySelector("button"));
     expect(f.dispatch).toHaveBeenCalledWith({ type: "toggleAppSettings", open: true, section: "cloudAccount" });
-  });
-
-  it("the Cloud intro's button says Start free trial only while a plan for one person has a trial; otherwise, or unknown, Compare plans", async () => {
-    const button = () => rows().find(row => row.dataset.announcementItem === "cloud-trial-intro-v1")!.querySelector("button")!.textContent;
-    const team = { tier: "team", label: "Team", amount: 4000, trialDays: 3 };
-    const plans = [{ tier: "pro", label: "Pro", amount: 4900 }];
-    const withOffer = async (offer: unknown) => {
-      if (root) { await act(async () => root?.unmount()); root = null; }
-      (window as { ogb?: unknown }).ogb = { cloudAccount: { offer: vi.fn(async () => offer) } };
-      f.found = found(desktop, { cloudBridge: true });
-      await open();
-    };
-    f.found = found(desktop);
-    await open();
-    expect(button(), "no offer read").toBe("Compare plans");
-    await withOffer({ plans: [...plans, team], recommended: "pro" });
-    expect(button(), "only Team has a trial").toBe("Compare plans");
-    await withOffer(null);
-    expect(button(), "the Admin out of reach").toBe("Compare plans");
-    await withOffer({ plans: [{ ...plans[0], trialDays: 7 }, team], recommended: "pro" });
-    expect(button()).toBe("Start free trial");
-    await click(rows().find(row => row.dataset.announcementItem === "cloud-trial-intro-v1")!.querySelector("button"));
-    expect(f.dispatch).toHaveBeenCalledWith({ type: "openCloudAdd", source: "app_card" });
   });
 
   it("opening it clears the red dot; with no dot there is nothing to write", async () => {
@@ -117,9 +87,10 @@ describe("Announcements", () => {
     await open();
     await click(rows().find(row => row.dataset.announcementItem === TEAMS_NOTICE)?.querySelector("button"));
     const popup = document.querySelector("[data-teams-popup]");
-    expect(popup?.getAttribute("data-teams-popup")).toBe("start");
+    expect(popup?.querySelector("[data-teams-price]")).toBeNull();
+    expect(popup?.textContent).not.toMatch(/Start a team|See Team plans/);
     expect(track).toHaveBeenCalledWith("whats_new", { action: "seen", slide: "teams", audience: "no_team", campaign: TEAMS_NOTICE });
-    await click([...popup!.querySelectorAll("button")].find(button => button.textContent === "Not now"));
+    await click([...popup!.querySelectorAll("button")].find(button => button.textContent === "Got it"));
     expect(document.querySelector("[data-teams-popup]")).toBeNull();
     expect(f.remembered).toHaveBeenCalledWith(TEAMS_NOTICE, undefined, expect.objectContaining({ team: false }));
 
@@ -130,7 +101,7 @@ describe("Announcements", () => {
 
   it("on a Team Cloud: its admin's popup invites, a member's only tells; a member's list is Teams alone", async () => {
     f.state = { config: { team: { id: "team-acme", name: "Acme", cloudPage: "https://admin.openmausbot.com/cloud" } } };
-    f.found = found({ ...browser, team: true, canSave: false, sponsors: false }, { viewer: { hosted: true, canSave: false, teamRole: "member" } });
+    f.found = found({ ...browser, team: true, canSave: false }, { viewer: { hosted: true, canSave: false, teamRole: "member" } });
     await open();
     expect(rows().map(row => row.dataset.announcementItem)).toEqual([card.id, TEAMS_NOTICE]);
     await click(rows()[1]!.querySelector("button"));

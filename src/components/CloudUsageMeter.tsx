@@ -20,7 +20,7 @@ import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-se
 
 export type { CloudPlanBridge };
 const TEAM_TIERS: readonly string[] = ["team", "business"];
-export type UpgradeSource = "app_usage" | "app_settings" | "app_room" | import("@/lib/upgrade-card").UpgradeCardSource | "upgrade_popup";
+export type UpgradeSource = "app_usage" | "app_settings" | "app_room" | import("@/lib/upgrade-card").UpgradeCardSource;
 
 export function usageBridge(cloudHome: boolean): CloudPlanBridge | undefined {
   if (window.ogb?.remoteClient?.active === true) return undefined;

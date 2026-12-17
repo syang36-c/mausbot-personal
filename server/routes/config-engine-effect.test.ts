@@ -1,8 +1,11 @@
-import { readFileSync, rmSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
+import { avatarImageStatus } from "../avatar-image.ts";
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createAppSettings } from "../app-settings/host.ts";
+import { Store } from "../store.ts";
 import { createSettingsRegistry, type RegistryDeps } from "../app-settings/registry.ts";
-import { CONFIG_PATCH_FIELDS, ownerLendingEnabled, parseConfigPatch, DATA_DIR, loadConfig, saveConfig } from "../config.ts";
+import { CONFIG_PATCH_FIELDS, ownerLendingEnabled, parseConfigPatch, DATA_DIR, instanceConfigs, loadConfig, saveConfig } from "../config.ts";
 import { describeDecider } from "../decider/index.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { patchMayChangeEngineStatus } from "./config-engine-effect.ts";
@@ -55,7 +58,11 @@ describe("which config patches can change an engine's status", () => {
 });
 
 describe("saving config and the engines' status", () => {
-  beforeEach(() => { rmSync(DATA_DIR, { recursive: true, force: true }); });
+  beforeEach(() => {
+    rmSync(DATA_DIR, { recursive: true, force: true });
+    for (const key of ["OMB_OPENAI_IMAGE_KEY", "OMB_OPENAI_API_KEY", "OPENAI_COMPAT_URL", "OPENAI_COMPAT_API_KEY"]) vi.stubEnv(key, undefined);
+    return () => { vi.unstubAllEnvs(); };
+  });
 
   const auth = { kind: "owner", via: "loopback", scopes: ["admin", "client"] } as unknown as RequestAuth;
 
@@ -66,6 +73,7 @@ describe("saving config and the engines' status", () => {
       let value = false;
       return { get: () => value, set: (next: boolean) => { value = next; } };
     };
+    const sent: unknown[] = [];
     const deps = {
       store: { bots: [{ id: "uses-default" }, { id: "pinned", vpsAlias: "alpha-vps" }], patchBot: () => null, clearVoiceSelections: () => {} },
       cfg: {},
@@ -104,12 +112,12 @@ describe("saving config and the engines' status", () => {
       checkedModelSelection: (selection: unknown) => ({ ok: true, selection }),
       policyModelRefusal: () => undefined,
       browserSessionSpec: () => ({ command: "", env: {} }),
-      configStatus: () => ({}),
+      configStatus: () => ({ imageGen: avatarImageStatus(deps.cfg) }),
       configForAccess: (status: unknown) => status,
       resyncOpenCodeProviderKeys: () => {},
       revokeEngineCapabilities: () => {},
       reloadProviders: async () => {},
-      broadcast: () => { broadcasts += 1; },
+      broadcast: (payload: unknown) => { sent.push(payload); broadcasts += 1; },
       drainQueuedSends: () => {},
     } as unknown as ConfigRouteDeps;
     const route = createConfigRoutes(deps);
@@ -117,12 +125,12 @@ describe("saving config and the engines' status", () => {
       const replies: number[] = [];
       await route({
         req: {}, res: {}, url: new URL("http://host/api/config"), path: "/api/config", method: "PUT", auth,
-        json: (_res: unknown, status: number) => { replies.push(status); },
+        json: (_res: unknown, status: number, payload: unknown) => { sent.push(payload); replies.push(status); },
         readBody: async () => body,
       } as unknown as Parameters<typeof route>[0]);
       return replies;
     };
-    return { save, localDeadlines, vpsDeadlines, switchedBots, forgotten: () => forgotten, broadcasts: () => broadcasts, cfg: deps.cfg };
+    return { save, sent, localDeadlines, vpsDeadlines, switchedBots, forgotten: () => forgotten, broadcasts: () => broadcasts, cfg: deps.cfg };
   }
 
   function setting(id: string, { cfg, save }: Pick<ReturnType<typeof routes>, "cfg" | "save">) {
@@ -200,6 +208,19 @@ describe("saving config and the engines' status", () => {
     expect(loadConfig().defaultModelSelection).toEqual(chosen);
   });
 
+  it.each([false, true])("updates the running workspace URL while respecting independent credentials (%s)", async (independent) => {
+    const { cfg, save } = routes();
+    const old = "https://old.example.test/v1", url = "https://new.example.test/v1";
+    const entry = { driver: "openai-compat", config: { url: old, model: "running", ...(independent ? { key: "private" } : {}) } };
+    saveConfig({ openaiCompat: { url: old, key: "shared" }, instances: { openaiCompat: entry } });
+    Object.assign(cfg, loadConfig());
+    saveConfig({ instances: { openaiCompat: { ...entry, config: { ...entry.config, model: "pending" } } } });
+    expect(await save({ openaiCompat: { url } })).toEqual([200]);
+    const active = instanceConfigs(cfg).openaiCompat;
+    expect(active.config).toMatchObject({ url: independent ? old : url, model: "running" });
+    expect(active.environment?.OPENAI_COMPAT_API_KEY).toBe(independent ? undefined : "shared");
+  });
+
   it("writes only the model and never a desktop credential", async () => {
     const fixture = routes();
     fixture.cfg.openaiCompat = { key: "synthetic-desktop-key" };
@@ -209,6 +230,34 @@ describe("saving config and the engines' status", () => {
     expect(JSON.parse(readFileSync(DATA_DIR + "/config.json", "utf8")).openaiCompat).toEqual({ model: "local" });
     await entry.write(before);
     expect(loadConfig().openaiCompat?.model).toBeUndefined();
+  });
+
+  it.each(["imageGen", "openai"])("removes retired %s keys from image models before replying and broadcasting", async (provider) => {
+    const fixture = routes();
+    const slot = { provider: "custom", model: "gateway-old" };
+    const models = { primary: slot, fallback: slot, customModel: slot.model };
+    const data = { imageGen: models, [provider]: { ...provider === "imageGen" ? models : {}, key: slot.model } };
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(`${DATA_DIR}/config.json`, JSON.stringify(data));
+    Object.assign(fixture.cfg, loadConfig());
+    expect(await fixture.save({ [provider]: { key: "gateway-new" } })).toEqual([200]);
+    expect(fixture.sent).toHaveLength(2);
+    expect(JSON.stringify(fixture.sent)).not.toContain(slot.model);
+    expect(JSON.stringify(fixture.cfg.imageGen)).not.toContain(slot.model);
+  });
+
+  it.each([["primary", "old"], ["fallback", undefined]] as const)("undoes the custom model remembered from the %s slot", async (slot, customModel) => {
+    const fixture = routes();
+    const original = { primary: { provider: "custom" }, ...(customModel ? { customModel } : {}) };
+    expect(await fixture.save({ imageGen: original })).toEqual([200]);
+    const entry = setting("ai.images", fixture);
+    const change = { [slot]: { provider: "custom", model: "new" } };
+    const before = entry.current(change);
+    await entry.write(change);
+    expect(fixture.cfg.imageGen?.customModel).toBe("new");
+    await entry.write(before);
+    expect(loadConfig().imageGen).toEqual(original);
+    expect(fixture.cfg.imageGen).toEqual(original);
   });
 
   it("undoes only the image limit after removing a desktop key", async () => {
@@ -239,6 +288,21 @@ describe("saving config and the engines' status", () => {
     expect(fixture.cfg.decider).toEqual(original);
   });
 
+  it.each([["tts", "baseUrl"], ["decider", "baseUrl"], ["decider", "openrouterBaseUrl"], ["decider", "workersAiBaseUrl"]] as const)(
+    "removes the first %s.%s override on Undo", async (section, field) => {
+      const fixture = routes();
+      const entry = setting(section === "tts" ? "voice.baseUrl" : "ai.routing", fixture);
+      const url = "https://example.test/v1";
+      const change = section === "tts" ? url : { [field]: url };
+      const before = entry.current(change);
+      await entry.write(change);
+      expect(fixture.cfg[section]).toHaveProperty(field, url);
+      await entry.write(before);
+      expect(fixture.cfg[section]).not.toHaveProperty(field);
+      expect(loadConfig()[section]).not.toHaveProperty(field);
+    },
+  );
+
   it("restores an off provider after undoing decision activation", async () => {
     const fixture = routes();
     await fixture.save({ decider: { provider: "off" } });
@@ -251,17 +315,30 @@ describe("saving config and the engines' status", () => {
     expect(loadConfig().decider).toEqual({ provider: "off" });
   });
 
-  it("undoes routing fields without restoring credentials or unrelated decisions", async () => {
+  it.each(["roomRouting", "turnEffort", "openrouterApi"])("checks only the routing card's affected fields after changing %s", async (field) => {
     const fixture = routes();
     fixture.cfg.decider = { customKey: "synthetic-desktop-key", jobs: { roomRouting: true } };
-    const entry = setting("ai.routing", fixture);
-    const change = { customModel: "m", jobs: { turnEffort: true } };
-    const before = entry.current(change);
-    expect(before).toEqual({ customModel: null, jobs: { turnEffort: null } });
-    await entry.write(change);
-    await fixture.save({ decider: { jobs: { roomRouting: false } } });
-    await entry.write(before);
-    expect(loadConfig().decider).toEqual({ jobs: { roomRouting: false } });
+    const store = new Store(() => ({ instanceId: "test", model: "model" }));
+    const bot = store.createBot({ name: "Test" });
+    const turn = { botId: bot.id, threadId: bot.threadId, generation: "one" };
+    const host = createAppSettings({
+      store, dataDir: DATA_DIR, entries: [setting("ai.routing", fixture)],
+      turnOwner: () => "owner", guestDriven: () => false, language: () => "en", connectorThread: () => null,
+      requestCredential: async () => { throw new Error("unexpected credential request"); },
+    });
+    const value = { openrouterModel: "vendor/model", jobs: { turnEffort: true } };
+    expect((await host.handle({ action: "set", id: "ai.routing", value }, turn)).status).toBe(200);
+    const requestId = store.messagesFor(turn.threadId).at(-1)!.card!.requestId!;
+    const change = field === "openrouterApi" ? { openrouterApi: "decisions" } : { jobs: { [field]: false } };
+    expect(await fixture.save({ decider: change })).toEqual([200]);
+    const result = await host.undo({ threadId: turn.threadId, requestId });
+    if (field === "roomRouting") {
+      expect(result).toEqual({ claimed: true, state: "undone" });
+      expect(loadConfig().decider).toEqual({ jobs: { roomRouting: false } });
+    } else {
+      expect(result).toMatchObject({ state: "invalid", status: 409, stale: true });
+      expect(loadConfig().decider).toMatchObject(change);
+    }
   });
 
   it("removes a deleted browser from the running template without reloading other defaults", async () => {

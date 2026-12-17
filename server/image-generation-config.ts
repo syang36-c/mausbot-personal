@@ -33,7 +33,7 @@ export const imageGenPatchSchema = imageGenConfigSchema.extend({
   maxPerTurn: imageGenConfigSchema.shape.maxPerTurn.nullable(),
   complexity: imageGenConfigSchema.shape.complexity.nullable(),
   customUrl: imageGenConfigSchema.shape.customUrl.nullable(),
-  primary: savedImageSlotSchema.nullable().optional(), fallback: savedImageSlotSchema.nullable().optional(), customModel: savedModelIdSchema.optional(),
+  primary: savedImageSlotSchema.nullable().optional(), fallback: savedImageSlotSchema.nullable().optional(), customModel: savedModelIdSchema.nullish(),
   provider: imageGenConfigSchema.shape.provider.unwrap().nullable().optional(),
 })
   .transform(({ provider, customModel, ...patch }) => {

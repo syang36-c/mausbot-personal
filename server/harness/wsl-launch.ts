@@ -292,12 +292,14 @@ export function wslLaunchEnv(env: NodeJS.ProcessEnv, base: NodeJS.ProcessEnv = p
 
 /** A spawn of `cli` that goes through wsl.exe, made to start its program directly with what the app set for it. */
 export function wslSpawn<T extends { command: string; args: string[]; env?: NodeJS.ProcessEnv }>(
-  resolved: T, cli: string, env: NodeJS.ProcessEnv | undefined, platform: NodeJS.Platform = process.platform,
+  resolved: T, cli: string, env: NodeJS.ProcessEnv | undefined, platform: NodeJS.Platform = process.platform, privateHome?: string,
 ): T {
   if (!launchesThroughWsl(cli, platform)) return resolved;
   const full = { ...(env ?? process.env), ...resolved.env };
   const directory = full.CLAUDE_CONFIG_DIR !== process.env.CLAUDE_CONFIG_DIR ? full.CLAUDE_CONFIG_DIR : undefined;
-  return { ...resolved, args: wslExecArgs(resolved.args, directory), env: { ...resolved.env, WSLENV: wslLaunchEnv(full) } };
+  const names = wslLaunchEnv(full);
+  const WSLENV = privateHome ? names.split(":").map((entry) => entry.split("/")[0] === privateHome ? `${privateHome}/p` : entry).join(":") : names;
+  return { ...resolved, args: wslExecArgs(resolved.args, directory), env: { ...resolved.env, WSLENV } };
 }
 
 /** A Windows tool server (an MCP stdio entry) as an engine inside WSL starts it: the program by its WSL path, which WSL
