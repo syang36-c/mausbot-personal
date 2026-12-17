@@ -97,6 +97,7 @@ export interface SimpleMenu {
 export interface SimpleMenuInput {
   instances: readonly InstanceInfo[];
   listed: readonly InstanceInfo[];
+  instanceId?: string;
   selection: ModelSelection;
   bot: { name: string; selection: ModelSelection; follows?: boolean };
   query: string;
@@ -193,7 +194,8 @@ function currentRow(input: SimpleMenuInput, repeated: Set<string>): MenuCurrent 
 }
 
 export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
-  const { listed, selection, bot, expanded, probing, expandVariants = false } = input;
+  const { instanceId, selection, bot, expanded, probing, expandVariants = false } = input;
+  const listed = instanceId ? input.listed.filter((instance) => instance.instanceId === instanceId) : input.listed;
   const models = new Map(listed.map((instance) => [instance.instanceId, listedModels(instance, expandVariants)]));
   const { subscription, api, custom } = splitEngineRail(listed);
   const ordered = [...subscription, ...api, ...custom];
@@ -205,8 +207,9 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
     || options.length > (input.paged ? PAGED_SEARCH_AFTER : SIMPLE_SEARCH_AFTER)
     || pickable.some(takesTypedModels);
   const query = search ? input.query.trim() : "";
+  const filtered = Boolean(query || instanceId);
   const ais = ordered.map((instance): MenuAi => {
-    const ai = { instance, label: heading(instance, listed).label, current: instance === current };
+    const ai = { instance, label: heading(instance, input.listed).label, current: instance === current };
     if (instance.policy) return { ...ai, meta: t("policy.managedBy", { organization: instance.policy.organizationName }) };
     if (needsCli(instance)) return { ...ai, meta: t("model.setupRequired") };
     const { signedOut, all } = models.get(instance.instanceId)!;
@@ -236,7 +239,7 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
       };
     };
     const mixed = own.length > 0 && own.length < all.length;
-    if (!query) {
+    if (!filtered) {
       for (const option of splitFavorites(all, instance.instanceId).favorites) {
         if (currentSelection && choiceIsSelected(option, currentSelection)) continue;
         if (botSelection && choiceIsSelected(option, botSelection)) continue;
@@ -246,7 +249,7 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
         pinned.push({ instance, row: rowWithProvider });
       }
     }
-    if (query) {
+    if (filtered) {
       const rows = favoritesFirst(query.toLowerCase() === label.toLowerCase() ? all : filterCustomModels(all, query), instance.instanceId).map(row);
       return rows.length === 0 ? null
         : { kind: "models", rows, total: all.length, toggle: null, localFrom: localFrom(rows, mixed), signInForOwn: false, probing: false };
@@ -278,9 +281,9 @@ export function simpleModelMenu(input: SimpleMenuInput): SimpleMenu {
     (rank.get(favoriteKey(a.instance.instanceId, a.row.option.id)) ?? 0) - (rank.get(favoriteKey(b.instance.instanceId, b.row.option.id)) ?? 0));
 
   return {
-    current: query ? null : currentRow(input, repeated),
+    current: filtered ? null : currentRow(input, repeated),
     ais,
-    follow: !query && bot.follows === false,
+    follow: !filtered && bot.follows === false,
     favorites,
     groups,
     search,

@@ -230,7 +230,7 @@ export function ModelPicker({
   // Only an owner or admin may change the bot's own model; anyone else's pick stays the conversation's, as the server allows.
   const setsDefault = setsBotModel && ownerOrAdmin === true;
   const [fullView, setFullView] = useState(false);
-  const [page, setPage] = useState<SimplePage>("main");
+  const [{ page, instanceId }, setPage] = useState<{ page: SimplePage; instanceId?: string }>({ page: "main" });
   const [pendingSwitch, setPendingSwitch] = useState<{ botId: string; threadId: string;
     selection: ModelSelection; updateBotDefault: boolean; name: string; orChatAlone?: ChatAlone } | null>(null);
   const [placement, setPlacement] = useState<PickerPlacement | null>(null);
@@ -422,7 +422,7 @@ export function ModelPicker({
     const initial = pickerInstances.find((instance) => instance.instanceId === selection.instanceId) ?? pickerInstances[0];
     setRailId(initial?.instanceId ?? null);
     setFullView(false);
-    setPage("main");
+    setPage({ page: "main" });
     setExpanded(new Set());
     setPlacement(null);
     openFor(initial);
@@ -441,9 +441,10 @@ export function ModelPicker({
     resetList();
     setFullView(false);
   };
-  const goPage = (next: SimplePage, keyboard = press.last.current === "keyboard") => {
-    focusOnPlace.current = next === "model" ? "" : !keyboard ? MENU_ITSELF : next === "ai" ? '[data-simple-ai][aria-pressed="true"]' : `[data-simple-go="${page}"]`;
-    setQuery(""); setPage(next);
+  const goPage = (next: SimplePage, keyboard = press.last.current === "keyboard", instanceId?: string) => {
+    focusOnPlace.current = instanceId ? "[data-simple-provider] [data-menu-row][aria-pressed]:not(:disabled)"
+      : next === "model" ? "" : !keyboard ? MENU_ITSELF : next === "ai" ? '[data-simple-ai][aria-pressed="true"]' : `[data-simple-go="${page}"]`;
+    setQuery(""); setPage({ page: next, instanceId });
   };
 
   const profile = (state.profile?.id === bot.id ? state.profile : undefined) ?? bot;
@@ -664,6 +665,7 @@ export function ModelPicker({
   const simpleMenu = simpleView ? simpleModelMenu({
     instances,
     listed: simpleInstances,
+    instanceId,
     selection,
     bot: { name: profile.name, selection: profile.modelSelection, follows },
     query,
