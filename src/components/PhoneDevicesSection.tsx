@@ -280,11 +280,11 @@ export function PairPhoneSteps({ c, state, ask = null, codeView }: { c: PhoneSet
   const signingIn = useRef(false);
   useEffect(() => {
     if (step === "consent") return;
-    if (step === "sign-in" && signedIn) { setRelayPicked(true); setStep("consent"); return; }
-    if (c.phase === "sign-in") signingIn.current = true;
-    else if (signingIn.current) {
+    if (c.phase === "sign-in" || (step === "sign-in" && c.phase === "verifying")) signingIn.current = true;
+    if (signingIn.current && c.phase === "intro") {
       signingIn.current = false;
-      if (step === "sign-in" || c.phase === "intro") setStep("consent");
+      if (step === "sign-in") setRelayPicked(signedIn);
+      setStep("consent");
     }
   }, [step, signedIn, c.phase]);
   const opened = useRef(false);

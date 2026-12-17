@@ -566,8 +566,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
         setAccount(next);
         setCodeState("");
         setCodeSent(false);
-        if (signInOnly) dispatchFlow({ type: "reset" });
-        else await openPairing("automatic", next, generation);
+        if (!signInOnly) await openPairing("automatic", next, generation);
       })
       .catch((cause: unknown) => {
         if (!mounted.current || setupGeneration.current !== generation) return;
@@ -598,9 +597,8 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
       .then(async (next) => {
         if (!mounted.current || setupGeneration.current !== generation) return;
         setAccount(next);
-        if (flow.signInOnly) {
-          if (next.status === "ready") dispatchFlow({ type: "reset" });
-        } else if (flow.active) await openPairing("automatic", next, generation);
+        if (flow.signInOnly) return;
+        if (flow.active) await openPairing("automatic", next, generation);
         else {
           await load();
           if (mounted.current && setupGeneration.current === generation) setProvisioning(false);
@@ -709,9 +707,12 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
   }, [flow, state]);
 
   useEffect(() => {
+    if (flow.signInOnly) {
+      if (account?.status === "ready") dispatchFlow({ type: "reset" });
+      return;
+    }
     if (
       !flow.active ||
-      flow.signInOnly ||
       flow.localFallback ||
       flow.tailscaleFallback ||
       flow.pairingAttempted ||

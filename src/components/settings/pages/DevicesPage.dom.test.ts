@@ -1517,13 +1517,13 @@ describe("Add a phone's ways in", () => {
     expect($("[data-pair-panel=phone]")?.textContent).toContain("Scan it from inside the MausBot app, not the camera.");
   });
 
-  it("signing in for Anywhere only signs in: nothing turns on and no code opens until Turn on, which turns on what is ticked", async () => {
+  async function verifyAnywhere(verify: () => Promise<Record<string, unknown>>) {
     account = { available: true, status: "signed-out" };
     companion = { ...companion, enabled: false, routes: { wifi: off, relay: off, tailscale: off, https: off } };
     await render();
     const remote = (window as unknown as { ogb: { companionAccount: Record<string, unknown> } }).ogb.companionAccount;
     remote.requestCode = vi.fn(async () => account);
-    remote.verifyCode = vi.fn(async () => { account = { available: true, status: "ready", email: "ada@example.com" }; return account; });
+    remote.verifyCode = vi.fn(async () => { account = await verify(); return account; });
     await click("[data-add-group=phones]");
     await click("[data-pair-sign-in]");
     await type("input[autocomplete=email]", "ada@example.com");
@@ -1531,6 +1531,12 @@ describe("Add a phone's ways in", () => {
     await type("input[autocomplete=one-time-code]", "12345678");
     await click("[data-add-card] button.bg-accent");
     expect(remote.verifyCode).toHaveBeenCalledOnce();
+  }
+
+  const ready = { available: true, status: "ready" as const, email: "ada@example.com" };
+
+  it("signing in for Anywhere only signs in: nothing turns on and no code opens until Turn on, which turns on what is ticked", async () => {
+    await verifyAnywhere(async () => ready);
     expect(bridge.start, "nothing turned on by signing in").not.toHaveBeenCalled();
     expect(bridge.pairing, "no code opened by signing in").not.toHaveBeenCalled();
     expect($<HTMLInputElement>("[data-route-card=relay] input[type=checkbox]")?.checked, "back at the choice, Anywhere added").toBe(true);
@@ -1538,12 +1544,33 @@ describe("Add a phone's ways in", () => {
     expect(bridge.setRoute.mock.calls).toEqual([["wifi", true], ["relay", true]]);
   });
 
+  it("waits through a connecting poll and selects Anywhere only once verification succeeds", async () => {
+    const verification = Promise.withResolvers<typeof ready>();
+    await verifyAnywhere(() => verification.promise);
+    account = { available: true, status: "connecting" };
+    await wait(1050);
+    expect($("[data-pair-turn-on]")).toBeNull();
+    expect($("[data-add-card]")?.textContent).toContain("Creating secure remote access");
+    await act(async () => verification.resolve(ready));
+    await settle();
+    expect($<HTMLInputElement>("[data-route-card=relay] input")?.checked).toBe(true);
+    await click("[data-pair-turn-on]");
+    expect(bridge.setRoute.mock.calls).toEqual([["wifi", true], ["relay", true]]);
+  });
+
+  it("keeps the sign-in error and retry visible when verification returns an error state", async () => {
+    await verifyAnywhere(async () => ({ available: true, status: "error", message: "Address unavailable" }));
+    expect($("[data-add-card]")?.textContent).toContain("Address unavailable");
+    expect($("[data-add-card] button.bg-accent")?.textContent).toBe("Try secure access again");
+    expect($("[data-pair-turn-on]")).toBeNull();
+    expect(bridge.start).not.toHaveBeenCalled();
+  });
+
   it("retries an Anywhere sign-in without enabling a route or opening a code before consent", async () => {
     account = { available: true, status: "error", message: "Address unavailable" };
     companion = { ...companion, enabled: false, devices: [], connectedDeviceIds: [], routes: { wifi: off, relay: off, tailscale: off, https: off } };
     const remote = window.ogb!.companionAccount!;
     remote.retry = vi.fn(async () => {
-      const ready = { available: true, status: "ready" as const, email: "ada@example.com" };
       account = ready;
       return ready;
     });
