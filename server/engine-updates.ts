@@ -441,9 +441,7 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
     return running;
   };
 
-  const installedVersion = (plan: EnginePlan): string | null => {
-    const standalone = plan.standalone ? steps.standaloneVersion(plan.standalone, baseDir) : null;
-    if (standalone) return standalone;
+  const installedNpmVersion = (plan: EnginePlan): string | null => {
     for (const pkg of [plan.npm, ...(plan.pin.formerNpm ?? [])]) {
       const version = pkg ? steps.npmVersion(pkg, baseDir) : null;
       if (version) return version;
@@ -468,12 +466,14 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
   async function engines({ fresh = false } = {}): Promise<EngineUpdateRow[]> {
     const rows: EngineUpdateRow[] = [];
     for (const plan of options.plans) {
-      const copy = installedVersion(plan);
+      const standalone = plan.standalone ? steps.standaloneVersion(plan.standalone, baseDir) : null;
+      const repair = !standalone && plan.standalone && standaloneRepairStatus(plan.standalone, baseDir) === "repair";
+      const copy = standalone ?? installedNpmVersion(plan);
       const managed = !copy && plan.managed?.versions ? await plan.managed.versions().catch(() => null) : null;
-      const current = copy ?? managed?.current;
+      const current = copy ?? managed?.current ?? (repair ? "?" : null);
       if (!current) continue;
       const latest = managed ? managed.latest : await newest(plan, fresh);
-      const behind = latest !== null && isNewerVersion(latest, current);
+      const behind = repair || (latest !== null && isNewerVersion(latest, current));
       const last = lastOutcome.get(plan.driverKind);
       const row: EngineUpdateRow = { driverKind: plan.driverKind, name: plan.name, current, latest, state: behind ? "behind" : "current" };
       if (managed && latest === null) row.state = "failed";

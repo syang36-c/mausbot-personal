@@ -326,6 +326,22 @@ describe.skipIf(process.platform === "win32")("updating the app's engine copies"
     expect(removeNpm).not.toHaveBeenCalled();
   });
 
+  it("reports waiting and offline repairs even with no npm fallback", async () => {
+    const release = { version: "2.2.5", engine: "fake-engine", assets: {} } as StandaloneRelease;
+    const dir = standaloneEngineDir(release.engine, base);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "current.json"), JSON.stringify({ version: release.version }));
+    const installStandalone = vi.fn(async () => { throw new Error("offline\nmore details"); });
+    const engines = updater([plan({}, { standalone: release })], { steps: { npmVersion: () => null, installStandalone } });
+    turn = true;
+    await engines.check();
+    expect(await engines.engines()).toMatchObject([{ state: "waiting", latest: release.version }]);
+    turn = false;
+    await engines.check({ force: true });
+    expect(installStandalone).toHaveBeenCalledOnce();
+    expect(await engines.engines()).toMatchObject([{ state: "failed", reason: "offline" }]);
+  });
+
   it("repairs a broken standalone before removing the working npm copy", async () => {
     const release = { version: "2.2.5", engine: "fake-engine", assets: {} } as StandaloneRelease;
     const dir = standaloneEngineDir(release.engine, base);
