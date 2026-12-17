@@ -1,7 +1,7 @@
 import { humanize, toolkitName } from "../../shared/activity";
 import type { OutboundCall } from "../../shared/outbound";
 import { t } from "@/lib/i18n";
-import type { OptionCardData } from "@/state/store";
+import type { InstanceInfo, OptionCardData } from "@/state/store";
 import { noticeText } from "./activity-text";
 
 export function approvalDetailText(card: Pick<OptionCardData, "subtitle" | "summaryCode" | "summaryParams">): string {
@@ -122,4 +122,21 @@ export function grantLabel(entry: string): string {
     if (action) return `${toolkitName(tool.split("_")[0]!)} · ${humanize(action)}`;
   }
   return entry;
+}
+
+export function grantRows(entries: readonly string[], instances: readonly InstanceInfo[]) {
+  const rows = entries.map((entry) => {
+    const parts = entry.startsWith("provider-tool:") ? entry.split(":") : [];
+    const engine = instances.find((instance) => instance.instanceId === parts[1])?.displayName || parts[1];
+    return { entry, label: grantLabel(entry), engine, fingerprint: parts.at(-1) };
+  });
+  for (const detail of ["engine", "fingerprint", "entry"] as const) {
+    const counts = new Map<string, number>();
+    for (const { label } of rows) counts.set(label, (counts.get(label) ?? 0) + 1);
+    if (counts.size === rows.length) break;
+    for (const row of rows) {
+      if (counts.get(row.label)! > 1 && row[detail]) row.label += ` · ${row[detail]}`;
+    }
+  }
+  return rows;
 }

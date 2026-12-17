@@ -1073,6 +1073,17 @@ describe("the Bot settings page", () => {
     expect(patch).toHaveBeenLastCalledWith({ alwaysAllow: [grant] });
   });
 
+  it("removes only the selected engine grant when two engines allow the same tool", () => {
+    fixture.storeState = { ...fixture.storeState, instances: [engine({ displayName: "Claude" }), engine({ instanceId: "b", displayName: "Codex" })] };
+    const claude = "provider-tool:claude:linear:save_issue:0123456789abcdef";
+    const codex = "provider-tool:b:linear:save_issue:0123456789abcdef";
+    const rendered = opened(makeBot({ alwaysAllow: [claude, codex] }), "access");
+    expect(rendered.html).toContain(">Linear · Save issue · Claude<");
+    expect(rendered.html).toContain('aria-label="Remove Linear · Save issue · Codex from always allowed"');
+    click(find(rendered, "data-panel-action", "always-allow:Linear · Save issue · Codex"));
+    expect(patch).toHaveBeenLastCalledWith({ alwaysAllow: [claude] });
+  });
+
   it("chooses the reply style from two pills, the hint in each one's tooltip", () => {
     const style = segment(opened(makeBot(), "voice"), "data-reply-style");
     expect(style.options.map((option) => [option.value, option.label])).toEqual([["default", "Default"], ["conversational", "Conversational"]]);

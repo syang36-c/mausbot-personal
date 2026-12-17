@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { AppWindow, Archive, AudioLines, Bell, CircleCheck, ExternalLink, FileText, LockKeyhole, Monitor, Plug, ShieldCheck, Slack, Sparkles, Trash2 } from "lucide-react";
 
-import { grantLabel } from "@/lib/approval-summary";
+import { grantRows } from "@/lib/approval-summary";
 import { cn } from "@/lib/cn";
 import { shownApprovalMode, simpleApprovalName } from "@/lib/approval-mode-options";
 import { t } from "@/lib/i18n";
@@ -230,12 +230,12 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
               {alwaysAllow.length > 0 && (
                 <div data-panel-row="always-allow" className="flex min-w-0 flex-col gap-1 px-1">
                   <span className="text-[13px] text-ink-secondary">{t("botAccess.always.title")}</span>
-                  {alwaysAllow.map((entry) => (
+                  {grantRows(alwaysAllow, state.instances).map(({ entry, label }) => (
                     <div key={entry} className="flex min-w-0 items-center gap-2">
-                      <span className="min-w-0 flex-1 break-words text-[13px] text-ink">{grantLabel(entry)}</span>
+                      <span className="min-w-0 flex-1 break-words text-[13px] text-ink">{label}</span>
                       <TrashButton
-                        data-panel-action={`always-allow:${grantLabel(entry)}`}
-                        label={t("botAccess.always.remove", { entry: grantLabel(entry) })}
+                        data-panel-action={`always-allow:${label}`}
+                        label={t("botAccess.always.remove", { entry: label })}
                         onClick={() => patch({ alwaysAllow: alwaysAllow.filter((key) => key !== entry) })}
                       />
                     </div>
