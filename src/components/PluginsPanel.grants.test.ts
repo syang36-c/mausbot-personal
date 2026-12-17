@@ -135,9 +135,12 @@ describe("after connecting an app", () => {
   it.each([true, false])("offers the project key inside Apps only to administrators (admin %s)", async (admin) => {
     fixture.needsKey = true;
     fixture.admin = admin;
-    fixture.state.config = { composio: { mode: "self" } };
+    fixture.state.config = { composio: { mode: "unavailable", configured: false } };
     await open();
     expect(Boolean(host.querySelector('[data-key-row="composio"] [data-key-input]'))).toBe(admin);
+    expect(Boolean(host.querySelector("[data-composio-sign-in-start]"))).toBe(admin);
+    expect(button(host, "Open Apps")).toBeUndefined();
+    expect(host.querySelector("[data-composio-users-connect]")).toBeNull();
     expect(host.textContent).not.toContain("Open settings");
   });
 
