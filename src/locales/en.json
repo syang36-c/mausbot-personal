@@ -2832,7 +2832,6 @@
   "inbox.headline.unreadOne": "1 unread",
   "inbox.headline.unreadMany": "{count} unread",
   "inbox.headline.unreadHint": "Nothing needs an answer. These are new since you last looked.",
-  "inbox.headline.hint": "Open one to answer it in that bot's chat.",
   "inbox.headline.noneHint": "Nothing is waiting for you right now.",
   "inbox.markedRead": "Marked as read",
   "inbox.earlier.show": "Show earlier",

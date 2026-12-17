@@ -8974,7 +8974,6 @@
   "inbox.headline.one": "1 item precisa de você",
   "inbox.headline.many": "{count} itens precisam de você",
   "inbox.headline.none": "Tudo em dia",
-  "inbox.headline.hint": "Abra um item para responder na conversa do bot.",
   "inbox.headline.noneHint": "Nada está esperando por você no momento.",
   "inbox.markedRead": "Marcado como lido",
   "inbox.earlier.show": "Mostrar anteriores",

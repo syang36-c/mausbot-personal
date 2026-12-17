@@ -14469,7 +14469,6 @@
   "inbox.headline.unreadOne": "1 則未讀",
   "inbox.headline.unreadMany": "{count} 則未讀",
   "inbox.headline.unreadHint": "沒有需要回覆的項目。這些是自你上次檢視後的新訊息。",
-  "inbox.headline.hint": "開啟其中一項，在該機器人的對話中回覆。",
   "inbox.headline.noneHint": "目前沒有等待你處理的事項。",
   "inbox.earlier.show": "顯示先前項目",
   "inbox.earlier.hide": "隱藏先前項目",
