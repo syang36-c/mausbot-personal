@@ -1,4 +1,4 @@
-import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -72,6 +72,18 @@ describe("appendedJsonl", () => {
     expect((await reader.read(file)).lines).toEqual(["a", "b"]);
     appendFileSync(file, "c\n");
     expect((await reader.read(file)).lines).toEqual(["a", "bc"]);
+  });
+
+  it.each(["old\n", "old\npartial"])("discards the prefix after rewriting %j without growth", async (text) => {
+    const file = join(dir, "rewrite.jsonl");
+    writeFileSync(file, text);
+    const reader = appendedJsonl(parse);
+    await reader.read(file);
+    writeFileSync(file, "new\n");
+    utimesSync(file, 1, 1);
+    await reader.read(file);
+    appendFileSync(file, "two\n");
+    expect((await reader.read(file)).lines).toEqual(["new", "two"]);
   });
 
   it("parses a file again from its start once it shrank", async () => {

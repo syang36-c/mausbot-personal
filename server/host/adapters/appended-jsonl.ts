@@ -11,8 +11,8 @@ export function appendedJsonl<T>(parse: (text: string, previous?: JsonlParse<T>)
     const info = await stat(path);
     let entry = entries.get(path);
     entries.delete(path);
-    if (entry && (entry.ino !== info.ino || info.size < entry.offset)) entry = undefined;
-    if (!entry || entry.size !== info.size || entry.mtimeMs !== info.mtimeMs) {
+    if (!entry || entry.ino !== info.ino || entry.size !== info.size || entry.mtimeMs !== info.mtimeMs) {
+      if (entry && (entry.ino !== info.ino || info.size <= entry.size)) entry = undefined;
       const from = entry?.offset ?? 0;
       const text = Buffer.allocUnsafe(info.size - from);
       const handle = await open(path, "r");
