@@ -79,8 +79,8 @@ describe("shortcuts", () => {
   };
   const search = () => host.querySelector<HTMLInputElement>('[placeholder="Search skills"]')!;
 
-  const openMenu = () => {
-    act(() => { row(SKILL.id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
+  const openMenu = (id = SKILL.id) => {
+    act(() => { row(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
     return document.querySelector<HTMLElement>("[data-finder-context-menu]")!;
   };
 
@@ -262,6 +262,23 @@ describe("shortcuts", () => {
     expect(removals()).toEqual([]);
   });
 
+  const deleteFromMenu = async (id: string) => {
+    const remove = [...openMenu(id).querySelectorAll("button")].find((b) => b.textContent?.includes("Delete from shared library"))!;
+    act(() => remove.click());
+    await settle();
+  };
+
+  it("deletes only the right-clicked skill when both visible skills are selected", async () => {
+    skills.push({ ...SKILL, id: "ws:tagger", name: "tagger" });
+    act(() => root.render(createElement(SkillsFinderPage, {})));
+    await settle();
+    await press("a", { ctrlKey: true });
+    expect(host.querySelectorAll("[data-finder-row]")).toHaveLength(2);
+    expect(host.textContent).toContain("2 selected");
+    await deleteFromMenu("ws:tagger");
+    expect(removals()).toEqual(["DELETE /api/workspace-skills/item/ws%3Atagger"]);
+  });
+
   it("clears filtered selections and only deletes the right-clicked workspace skill", async () => {
     skills.push({ ...SKILL, id: "ws:tagger", name: "tagger" });
     act(() => root.render(createElement(SkillsFinderPage, {})));
@@ -273,9 +290,7 @@ describe("shortcuts", () => {
     fill(search(), "changelog");
     expect(host.querySelector('[data-finder-row="ws:tagger"]')).toBeNull();
     expect.soft(host.textContent).not.toContain("2 selected");
-    const remove = [...openMenu().querySelectorAll("button")].find((b) => b.textContent?.includes("Delete from shared library"))!;
-    act(() => remove.click());
-    await settle();
+    await deleteFromMenu(SKILL.id);
     expect(removals()).toEqual([expect.stringContaining("changelog")]);
   });
 
