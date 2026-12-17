@@ -25,6 +25,15 @@ const PEOPLE = {
 };
 
 describe("the pages", () => {
+  it("finds voice preferences on This app in Simple and General in Advanced", () => {
+    for (const advanced of [false, true]) {
+      for (const key of ["voice.playbackRate", "voice.callPause", "voice.everyReply"] as const) {
+        expect(first(t(key), fullContext({ advanced }))).toMatchObject({ page: advanced ? "general" : "app", anchor: "voice-preferences" });
+      }
+    }
+    expect(find(t("voice.playbackRate"), PEOPLE["a team member"])).toEqual([]);
+  });
+
   it("finds the actual chat, backup and cleanup controls by their Chinese titles", () => {
     setLocale("zh");
     const simple = fullContext({ advanced: false });

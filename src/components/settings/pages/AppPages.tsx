@@ -22,6 +22,10 @@ import { PointAndAskRow } from "../../PointAndAskRow";
 import { PinnedPanelsSettings } from "../../PinnedPanelsSettings";
 import { RemoteComputerSection } from "../../RemoteComputerSection";
 import { SettingRow, SettingsGroup, SettingsLinkRow, SettingsRows, Switch } from "../../SettingsPrimitives";
+import { VoiceCallPauseSetting } from "../../VoiceCallPauseSetting";
+import { VoiceEveryReplySetting } from "../../VoiceEveryReplySetting";
+import { VoicePlaybackRateSetting } from "../../VoicePlaybackRateSetting";
+import { VoiceHearingSetting } from "../../VoiceHearingSetting";
 import { SkinPicker } from "../../SkinPicker";
 import { TalkShortcutRow } from "../../TalkShortcutRow";
 import { skinName, useSkinChoice, ThemeRow } from "../../ThemeRow";
@@ -69,6 +73,7 @@ export function AppPage() {
         </SettingsRows>
       </SettingsGroup>
     )}
+    {!ctx.advanced && <VoicePreferences />}
     {/* Your computers, in Simple too: where a server is added, and where "Let its bots use this computer" is switched. */}
     {ctx.desktop && (window.ogb?.environments
       ? <ConnectedWorkspacesSettings label={t("settings.app.computers")} description={t("settings.app.computersLine")} />
@@ -128,6 +133,19 @@ function PlacesFromHere() {
   </>;
 }
 
+function VoicePreferences() {
+  const { ctx, place } = useSettingsShell();
+  if (ctx.client || (ctx.team && !ctx.admin)) return null;
+  return <SettingsGroup label={t("keys.section.voice")} description={t("settings.scope.for", { place: place.name })} block="voice-preferences">
+    <SettingsRows selectWidth={208}>
+      <VoicePlaybackRateSetting />
+      <VoiceCallPauseSetting />
+      <VoiceEveryReplySetting />
+      <VoiceHearingSetting />
+    </SettingsRows>
+  </SettingsGroup>;
+}
+
 export function GeneralPage() {
   const { ctx, place, go } = useSettingsShell();
   return <>
@@ -140,6 +158,7 @@ export function GeneralPage() {
         <PointAndAskRow />
       </SettingsRows>
     </SettingsGroup></AdvancedPagePart>
+    <AdvancedPagePart anchor="voice-preferences"><VoicePreferences /></AdvancedPagePart>
     <AdvancedPagePart anchor="notifications"><SettingsGroup label={t("notifications.title")} block="notifications"
       footnote={ctx.team && !ctx.client && <>{t("settings.general.awayEmails")}{" "}<button type="button" className="cursor-pointer text-accent-text hover:underline" onClick={() => go("bots", "about-you")}>{`${place.name} › ${t("settings.page.bots")}`}</button></>}>
       <SettingsRows><NotificationRows simple advanced /></SettingsRows>

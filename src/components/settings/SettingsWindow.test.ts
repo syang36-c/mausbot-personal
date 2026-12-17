@@ -103,6 +103,18 @@ describe("the Settings window", () => {
     for (const page of ["bots", "desktops", "data", "general"]) expect(advanced).toContain(page);
   });
 
+  it("shows voice controls together with general preferences outside the key catalog", () => {
+    for (const advanced of [false, true]) {
+      fixture.advanced = advanced;
+      const html = render(advanced ? "general" : "app");
+      for (const name of ["playback-rate", "call-pause", "every-reply"]) expect(html.includes(`data-voice-${name}`), name).toBe(true);
+      expect(render("connections").includes("data-voice-playback-rate")).toBe(false);
+    }
+    fixture.admin = false;
+    fixture.config = { team: { name: "Company" } };
+    expect(render("general").includes("data-voice-playback-rate")).toBe(false);
+  });
+
   it("keeps the rows a Simple person needs: language and notifications on This app", () => {
     fixture.advanced = false;
     const app = render("app");
