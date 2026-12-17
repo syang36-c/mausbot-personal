@@ -7632,7 +7632,6 @@
   "team.sharedHeader": "共用 · {team} 中的所有人都能看到",
   "team.sharedHeaderPeople": "共享 · 只有新增的人和管理員可見",
   "liveConnection.reconnecting": "正在重新連線… 連線恢復後就會顯示新的回覆。",
-  "liveConnection.help": "仍然無法連線。請檢查你的網路連線、登入狀態，以及這個網站的廣告或追蹤器封鎖程式，然後重試。",
   "liveConnection.retry": "再試一次",
   "liveConnection.offline": "你目前離線。恢復連線後就會顯示新的回覆。",
   "team.ownHelperHeader": "自己的助手 · 其他成員看不到",

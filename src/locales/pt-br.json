@@ -8544,7 +8544,6 @@
   "team.sharedHeader": "Compartilhada · todos em {team} podem ver",
   "team.sharedHeaderPeople": "Compartilhada · só as pessoas adicionadas e os administradores podem ver",
   "liveConnection.reconnecting": "Reconectando… As novas respostas aparecem quando a conexão voltar.",
-  "liveConnection.help": "Ainda não foi possível conectar. Verifique sua conexão, o login e qualquer bloqueador de anúncios ou rastreadores neste site, depois tente novamente.",
   "liveConnection.retry": "Tentar novamente",
   "liveConnection.offline": "Você está offline. As novas respostas aparecem quando a conexão voltar.",
   "team.ownHelperHeader": "Ajudante pessoal · os outros membros não podem ver",

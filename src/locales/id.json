@@ -8658,7 +8658,6 @@
   "team.sharedHeader": "Dibagikan · semua orang di {team} dapat melihat",
   "team.sharedHeaderPeople": "Dibagikan · hanya orang yang ditambahkan dan admin yang dapat melihat",
   "liveConnection.reconnecting": "Menghubungkan kembali… Balasan baru akan muncul setelah koneksi pulih.",
-  "liveConnection.help": "Masih tidak dapat terhubung. Periksa koneksi, status masuk, dan pemblokir iklan atau pelacak untuk situs ini, lalu coba lagi.",
   "liveConnection.retry": "Coba lagi",
   "liveConnection.offline": "Anda sedang offline. Balasan baru akan muncul setelah Anda kembali online.",
   "team.ownHelperHeader": "Asisten pribadi · anggota lain tidak dapat melihatnya",

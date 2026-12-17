@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readChatSnapshot } from "./chat-snapshot";
-import { chatSnapshotPath, firstChatSnapshotPath, startFirstSnapshot } from "./first-snapshot";
+import { chatSnapshotPath, FIRST_SNAPSHOT_DEADLINE_MS, firstChatSnapshotPath, startFirstSnapshot } from "./first-snapshot";
 import type { AppState, BotAnnouncement } from "./store";
 
 const bot = (id: string): BotAnnouncement => ({
@@ -102,6 +102,33 @@ describe("a store opened with a started snapshot", () => {
       expect(snapshotReads()).toBe(2);
       expect(store.seen().bots.map((shown) => shown.id)).toEqual(["a", "b"]);
     } finally { store.unmount(); }
+  });
+
+  it("opens the live events without it when it never answers, so their Try again has a stream to reach", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+      requests.push(path);
+      if (snapshotReads() === 1 && path.startsWith("/api/bots?")) {
+        return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+      }
+      return Promise.resolve(new Response(JSON.stringify(path.startsWith("/api/bots?") ? { bots: [bot("a")], groups: [] } : {}), { status: 200 }));
+    });
+    startFirstSnapshot();
+    const { StoreProvider } = await import("./store");
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      flushSync(() => root.render(createElement(StoreProvider, null)));
+      await vi.advanceTimersByTimeAsync(FIRST_SNAPSHOT_DEADLINE_MS - 1);
+      expect(FixtureEventSource.opened).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(FixtureEventSource.opened).toHaveLength(1);
+      expect(new URL(FixtureEventSource.opened[0]!.url, "http://page").searchParams.has("since")).toBe(false);
+    } finally {
+      root.unmount();
+      vi.useRealTimers();
+    }
   });
 
   it("waits for hello and reads a new snapshot when the started one has no cursor", async () => {

@@ -59,7 +59,8 @@ it.each([true, false])("offers help and a retry after a prolonged connection fai
   await act(async () => { await vi.advanceTimersByTimeAsync(CONNECTION_HELP_AFTER_MS - 1); });
   expect(container.querySelector("button")).toBeNull();
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  expect(container.textContent).toContain(t("liveConnection.help"));
+  expect(container.textContent).toContain(t("liveConnection.stillDown"));
+  expect(container.textContent).not.toMatch(/blocker|sign-in/i);
   const retry = container.querySelector("button")!;
   expect(retry.textContent).toBe(t("liveConnection.retry"));
   const sent = vi.spyOn(window, "dispatchEvent");

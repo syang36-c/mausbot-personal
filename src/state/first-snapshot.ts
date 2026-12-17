@@ -16,20 +16,27 @@ export function chatSnapshotPath(open: ReadonlyArray<string | null | undefined>)
 /** The snapshot a fresh store asks for first: nothing selected yet, the last conversation to resume. */
 export const firstChatSnapshotPath = () => chatSnapshotPath([readLastConversation()]);
 
+/** How long the first snapshot may take before the store goes on without it, short of when the connection strip
+ * offers Try again (CONNECTION_HELP_AFTER_MS), which needs the live events open to reach. */
+export const FIRST_SNAPSHOT_DEADLINE_MS = 15_000;
+
 type Body = Record<string, unknown>;
 let started: { path: string; body: Promise<Body | null> } | null = null;
 
-/** Asks for the first snapshot while the app's scripts are still loading. An answer that isn't a 200 with a JSON object
- * is dropped, and the store reads the snapshot again itself. */
+/** Asks for the first snapshot while the app's scripts are still loading. An answer that isn't a 200 with a JSON object,
+ * or that takes longer than FIRST_SNAPSHOT_DEADLINE_MS, is dropped, and the store reads the snapshot again itself. */
 export function startFirstSnapshot(): void {
   const path = firstChatSnapshotPath();
-  const body = serverFetch(path, { headers: { "content-type": "application/json" } })
+  const late = new AbortController();
+  const deadline = setTimeout(() => late.abort(), FIRST_SNAPSHOT_DEADLINE_MS);
+  const body = serverFetch(path, { headers: { "content-type": "application/json" }, signal: late.signal })
     .then(async (res) => {
       if (!res.ok) return null;
       const parsed: unknown = await res.json();
       return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Body : null;
     })
-    .catch(() => null);
+    .catch(() => null)
+    .finally(() => clearTimeout(deadline));
   started = { path, body };
 }
 

@@ -8436,7 +8436,6 @@
   "team.sharedHeader": "共有 · {team} の全員が閲覧できます",
   "team.sharedHeaderPeople": "共有 · 追加された人と管理者だけが閲覧できます",
   "liveConnection.reconnecting": "再接続中… 接続が戻ると、新しい返信が表示されます。",
-  "liveConnection.help": "まだ接続できません。接続状況、サインイン、このサイトに対する広告ブロッカーやトラッカーブロッカーを確認してから、もう一度お試しください。",
   "liveConnection.retry": "もう一度試す",
   "liveConnection.offline": "オフラインです。オンラインに戻ると、新しい返信が表示されます。",
   "team.ownHelperHeader": "自分専用のアシスタント · ほかのメンバーには見えません",

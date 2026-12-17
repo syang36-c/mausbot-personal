@@ -8223,7 +8223,6 @@
   "team.sharedHeader": "Condiviso · tutti in {team} possono vedere",
   "team.sharedHeaderPeople": "Condiviso · possono vedere solo le persone aggiunte e gli admin",
   "liveConnection.reconnecting": "Ricollegamento… Le nuove risposte appaiono una volta che il collegamento è tornato.",
-  "liveConnection.help": "Ancora impossibile connettersi. Controlla la connessione, l'accesso ed eventuali blocchi pubblicità o tracker per questo sito, poi riprova.",
   "liveConnection.retry": "Prova ancora",
   "liveConnection.offline": "Sei offline. Le nuove risposte appaiono una volta tornato online.",
   "team.ownHelperHeader": "Helper personale · gli altri membri non possono vederlo",
