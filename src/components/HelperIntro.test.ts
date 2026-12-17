@@ -49,6 +49,7 @@ const { HelperIntro } = await import("./HelperIntro");
 const { followupLine, INTRO_TIMING, introLines, whoConnectsAi } = await import("./SimpleHelperIntro");
 const { setTeamPeople } = await import("@/state/team-people");
 const { chipAction, setupAction } = await import("./HelperSetup");
+const { takePairOnOpen } = await import("@/lib/phone-pairing");
 const { SIMPLE_BOT_BUBBLE } = await import("./chat-bubble");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -242,6 +243,7 @@ describe("in the chat (Simple mode)", () => {
   it("opens the app's own flow for each chip", () => {
     expect(chipAction("apps")).toEqual({ type: "togglePlugins", open: true, surface: "apps" });
     expect(chipAction("phone")).toMatchObject({ type: "toggleAppSettings", section: "phone", phonePairing: true });
+    expect(takePairOnOpen(), "Connect your phone opens Add a phone, as the menu's does").toBe(true);
     expect(chipAction("cloud")).toEqual({ type: "openCloudAdd", source: "app_onboarding" });
   });
 
@@ -368,6 +370,7 @@ describe("in Advanced mode", () => {
     expect(setupAction("bots")).toEqual({ type: "newBot" });
     expect(setupAction("apps")).toEqual({ type: "togglePlugins", open: true, surface: "apps" });
     expect(setupAction("phone")).toMatchObject({ type: "toggleAppSettings", section: "phone", phonePairing: true });
+    expect(takePairOnOpen(), "Connect your phone opens Add a phone, as the menu's does").toBe(true);
     expect(setupAction("cloud")).toEqual({ type: "openCloudAdd", source: "app_onboarding" });
   });
 });

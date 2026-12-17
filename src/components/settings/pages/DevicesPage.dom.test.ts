@@ -570,6 +570,16 @@ describe("Add a device, in the page", () => {
     }
   });
 
+  it("Add a phone asked for by name shows no choice of device kind", async () => {
+    await render();
+    await click("[data-add-group=phones]");
+    expect($("[data-add-panel]")?.getAttribute("data-add-step")).toBe("phone");
+    expect($("[data-add-mode-cards]")).toBeNull();
+    await click("[data-add-back]");
+    await click("[data-add-device]");
+    expect($("[data-add-mode-cards]"), "Add a device still offers every kind").not.toBeNull();
+  });
+
   it("steps back one level on Escape, to the choice just left and then to the list, never closing Settings", async () => {
     await render();
     await click("[data-add-device]");

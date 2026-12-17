@@ -6,7 +6,7 @@ import { promotionsEnabled } from "@/lib/feature-flags";
 import { INTRO_CHIPS, setupSteps, type IntroChip, type SetupStep } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
 import { aiWorks } from "@/lib/onboarding";
-import { phonePairingSettingsAction } from "@/lib/phone-pairing";
+import { phonePairNowAction } from "@/lib/phone-pairing";
 import type { LocaleKey } from "@/locales";
 import type { Action } from "@/state/store";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select";
@@ -29,7 +29,7 @@ export function setupAction(step: SetupStep): Action {
     case "ai": return { type: "toggleAppSettings", open: true, section: "engines" };
     case "bots": return { type: "newBot" };
     case "apps": return { type: "togglePlugins", open: true, surface: "apps" };
-    case "phone": return phonePairingSettingsAction();
+    case "phone": return phonePairNowAction();
     case "cloud": return { type: "openCloudAdd", source: "app_onboarding" };
   }
 }
@@ -88,7 +88,7 @@ export function chipAction(chip: Exclude<IntroChip, "ai">): Action {
   switch (chip) {
     case "apps": return { type: "togglePlugins", open: true, surface: "apps" };
     case "import": return { type: "toggleAppSettings", open: true, section: "import" };
-    case "phone": return phonePairingSettingsAction();
+    case "phone": return phonePairNowAction();
     case "notify": return { type: "toggleAppSettings", open: true, section: "notifications" };
     case "cloud": return { type: "openCloudAdd", source: "app_onboarding" };
   }
