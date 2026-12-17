@@ -146,6 +146,22 @@ describe("saving config and the engines' status", () => {
     return entry;
   }
 
+  function card(id: string, fixture: ReturnType<typeof routes>) {
+    const store = new Store(() => ({ instanceId: "test", model: "model" }));
+    const bot = store.createBot({ name: "Test" });
+    const turn = { botId: bot.id, threadId: bot.threadId, generation: "one" };
+    const host = createAppSettings({
+      store, dataDir: DATA_DIR, entries: [setting(id, fixture)],
+      turnOwner: () => "owner", guestDriven: () => false, language: () => "en", connectorThread: () => null,
+      requestCredential: async () => { throw new Error("unexpected credential request"); },
+    });
+    return async (value: unknown) => {
+      expect((await host.handle({ action: "set", id, value }, turn)).status).toBe(200);
+      const requestId = store.messagesFor(turn.threadId).at(-1)!.card!.requestId!;
+      return () => host.undo({ threadId: turn.threadId, requestId });
+    };
+  }
+
   it("refuses enabling unavailable Windows command checks and replay", () => {
     expect(() => parseConfigPatch({ safetyFloor: { enabled: true } }, "win32")).toThrow("Windows");
     expect(() => parseConfigPatch({ features: { savedSteps: true } }, "win32")).toThrow("macOS");
@@ -269,6 +285,33 @@ describe("saving config and the engines' status", () => {
     expect(JSON.stringify(fixture.cfg.imageGen)).not.toContain(slot.model);
   });
 
+  it("treats hidden image models as unset in settings, snapshots and conflict checks", () => {
+    const fixture = routes();
+    const slot = { provider: "custom" as const, model: "gateway-old" };
+    fixture.cfg.imageGen = { primary: slot, fallback: slot, customModel: slot.model, customApiKey: slot.model };
+    const entry = setting("ai.images", fixture);
+    const change = { primary: { provider: "custom", model: "first" }, fallback: null };
+    const before = entry.current(change);
+    expect(entry.read()).not.toContain(slot.model);
+    expect(before).toEqual({ primary: { provider: "custom" }, fallback: { provider: "custom" }, customModel: null });
+    expect(entry.undoTag!(before)).not.toContain(slot.model);
+    expect(fixture.cfg.imageGen.primary?.model).toBe(slot.model);
+  });
+
+  it("never restores a hidden remembered image key on undo after rotation", async () => {
+    vi.stubEnv("OMB_CUSTOM_IMAGE_KEY", undefined);
+    const fixture = routes();
+    mkdirSync(DATA_DIR, { recursive: true });
+    const path = DATA_DIR + "/config.json";
+    writeFileSync(path, JSON.stringify({ imageGen: { primary: { provider: "custom" }, customModel: "gateway-old", customApiKey: "gateway-old" } }));
+    Object.assign(fixture.cfg, loadConfig());
+    const undo = await card("ai.images", fixture)({ primary: { provider: "custom", model: "normal" } });
+    await fixture.save({ imageGen: { customApiKey: "gateway-new" } });
+    expect(await undo()).toMatchObject({ state: "undone" });
+    expect(readFileSync(path, "utf8")).not.toContain("gateway-old");
+    expect(JSON.stringify(fixture.sent)).not.toContain("gateway-old");
+  });
+
   it.each([["primary", "old"], ["fallback", undefined]] as const)("undoes the custom model remembered from the %s slot", async (slot, customModel) => {
     const fixture = routes();
     const original = { primary: { provider: "custom" }, ...(customModel ? { customModel } : {}) };
@@ -341,20 +384,11 @@ describe("saving config and the engines' status", () => {
   it.each(["roomRouting", "turnEffort", "openrouterApi"])("checks only the routing card's affected fields after changing %s", async (field) => {
     const fixture = routes();
     fixture.cfg.decider = { customKey: "synthetic-desktop-key", jobs: { roomRouting: true } };
-    const store = new Store(() => ({ instanceId: "test", model: "model" }));
-    const bot = store.createBot({ name: "Test" });
-    const turn = { botId: bot.id, threadId: bot.threadId, generation: "one" };
-    const host = createAppSettings({
-      store, dataDir: DATA_DIR, entries: [setting("ai.routing", fixture)],
-      turnOwner: () => "owner", guestDriven: () => false, language: () => "en", connectorThread: () => null,
-      requestCredential: async () => { throw new Error("unexpected credential request"); },
-    });
     const value = { openrouterModel: "vendor/model", jobs: { turnEffort: true } };
-    expect((await host.handle({ action: "set", id: "ai.routing", value }, turn)).status).toBe(200);
-    const requestId = store.messagesFor(turn.threadId).at(-1)!.card!.requestId!;
+    const undo = await card("ai.routing", fixture)(value);
     const change = field === "openrouterApi" ? { openrouterApi: "decisions" } : { jobs: { [field]: false } };
     expect(await fixture.save({ decider: change })).toEqual([200]);
-    const result = await host.undo({ threadId: turn.threadId, requestId });
+    const result = await undo();
     if (field === "roomRouting") {
       expect(result).toEqual({ claimed: true, state: "undone" });
       expect(loadConfig().decider).toEqual({ jobs: { roomRouting: false } });

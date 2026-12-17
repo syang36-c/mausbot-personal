@@ -57,6 +57,21 @@ export function storedImageKeys(disk: Record<string, unknown>): string[] {
     .map((key) => key?.trim() ?? "").filter(Boolean);
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+export function imageModelsWithoutKeys(image: Record<string, unknown>, isKey: (model: unknown) => boolean) {
+  const next = { ...image };
+  for (const name of ["primary", "fallback"]) {
+    const slot = next[name];
+    if (isRecord(slot) && isKey(slot.model)) {
+      const { model: _dropped, ...kept } = slot;
+      next[name] = kept;
+    }
+  }
+  if (isKey(next.customModel)) delete next.customModel;
+  return next;
+}
+
 /** `saveConfig` around a save: a model equal to a key, before or after it, is refused when typed and dropped when stored, since
  * reads hide such a model only while that key stays configured. */
 export function keepKeysOutOfImageModels(disk: Record<string, unknown>, patch: z.output<typeof imageGenPatchSchema> | undefined, effectiveKeys: string[] = []): () => void {
@@ -67,18 +82,7 @@ export function keepKeysOutOfImageModels(disk: Record<string, unknown>, patch: z
     if ([patch?.primary?.model, patch?.fallback?.model, patch && "customModel" in patch ? patch.customModel : undefined].some(isKey)) {
       throw Object.assign(new Error("This is an API key, not a model ID: paste the key in the key field instead"), { status: 400 });
     }
-    const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-    if (!isRecord(disk.imageGen)) return;
-    const next = { ...disk.imageGen };
-    for (const name of ["primary", "fallback"]) {
-      const slot = next[name];
-      if (isRecord(slot) && isKey(slot.model)) {
-        const { model: _dropped, ...kept } = slot;
-        next[name] = kept;
-      }
-    }
-    if (isKey(next.customModel)) delete next.customModel;
-    disk.imageGen = next;
+    if (isRecord(disk.imageGen)) disk.imageGen = imageModelsWithoutKeys(disk.imageGen, isKey);
   };
 }
 
