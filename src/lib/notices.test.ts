@@ -17,29 +17,19 @@ afterEach(() => vi.unstubAllGlobals());
 
 const record = (hintsSeen: string[] = []): OnboardingStatus => ({ ...EMPTY_ONBOARDING, completedAt: "2026-09-01", version: 1, hintsSeen });
 const facts = (intro: boolean | null, trial: boolean | null, cloud: boolean | null, star: boolean | null, launch: boolean | null = false, popup: boolean | null = false,
-  consent: boolean | null = false, simple: boolean | null = false, two: boolean | null = false, grok: boolean | null = false,
+  consent: boolean | null = false, simple: boolean | null = false, two: boolean | null = false,
   phone: boolean | null = false, announcement: boolean | null = false, teams: boolean | null = false, together: boolean | null = false): NoticeFacts =>
-  ({ [TOGETHER_NOTICE]: together, [TEAMS_NOTICE]: teams, [GROK_MOVE_NOTICE]: grok, [PHONE_UPDATE_NOTICE]: phone, [WHATS_NEW_NOTICE]: popup, [SIMPLE_MODE_NOTICE]: simple, [UPDATES_CONSENT_NOTICE]: consent, [TWO_PLACES_NOTICE]: two, [PRODUCT_HUNT_NOTICE]: launch, [CLOUD_INTRO]: intro, [CLOUD_TRIAL_NOTICE]: trial, [CLOUD_NOTICE]: cloud,
+  ({ [TOGETHER_NOTICE]: together, [TEAMS_NOTICE]: teams, [PHONE_UPDATE_NOTICE]: phone, [WHATS_NEW_NOTICE]: popup, [SIMPLE_MODE_NOTICE]: simple, [UPDATES_CONSENT_NOTICE]: consent, [TWO_PLACES_NOTICE]: two, [PRODUCT_HUNT_NOTICE]: launch, [CLOUD_INTRO]: intro, [CLOUD_TRIAL_NOTICE]: trial, [CLOUD_NOTICE]: cloud,
     [ADPLUG_CARD_NOTICE]: false, [MODELGO_CARD_NOTICE]: false, [ANNOUNCEMENT_NOTICE]: announcement, [STAR_NOTICE]: star, [TEAM_NEWS_NOTICE]: false });
 const none = () => false;
 const DAY = 86_400_000, NOON = new Date(2026, 9, 9, 12).getTime();
-
-it("the Move from Grok Bot popup goes ahead of everything, and holds the queue while it waits", () => {
-  const all = (grok: boolean | null) => facts(true, true, true, true, true, true, true, true, true, grok);
-  expect(nextNotice(all(true), none)).toBe(GROK_MOVE_NOTICE);
-  expect(nextNotice(all(null), none)).toBeNull();
-  expect(nextNotice(all(false), none)).toBe(WHATS_NEW_NOTICE);
-  expect(nextNotice(all(true), none, WHATS_NEW_NOTICE), "not in a launch another notice took").toBe(WHATS_NEW_NOTICE);
-  expect(nextNotice(all(true), none, GROK_MOVE_NOTICE), "a reload of the launch it took").toBe(GROK_MOVE_NOTICE);
-  expect(GROK_MOVE_NOTICE).toBe("grok-move-2026-11");
-});
 
 it("is one queue: What's new first, then the Simple mode popup, the product-updates question, the launch card, the card after the update, the trial's notice, the My Cloud card, the star", () => {
   expect(nextNotice(facts(true, true, true, true, true, true, true, true), none)).toBe(WHATS_NEW_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, null, true, true), none), "nothing shows while What's new waits").toBeNull();
   expect(nextNotice(facts(true, true, true, true, true, true, true, true), id => id === WHATS_NEW_NOTICE)).toBe(SIMPLE_MODE_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, false, true, null), none), "nothing shows while the Simple mode popup waits").toBeNull();
-  expect(NOTICES).toEqual([TEAMS_NOTICE, GROK_MOVE_NOTICE, PHONE_UPDATE_NOTICE, WHATS_NEW_NOTICE, TEAM_NEWS_NOTICE, SIMPLE_MODE_NOTICE, UPDATES_CONSENT_NOTICE, TWO_PLACES_NOTICE, PRODUCT_HUNT_NOTICE, CLOUD_INTRO, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, TOGETHER_NOTICE, ADPLUG_CARD_NOTICE, MODELGO_CARD_NOTICE, ANNOUNCEMENT_NOTICE, STAR_NOTICE]);
+  expect(NOTICES).toEqual([TEAMS_NOTICE, PHONE_UPDATE_NOTICE, WHATS_NEW_NOTICE, TEAM_NEWS_NOTICE, SIMPLE_MODE_NOTICE, UPDATES_CONSENT_NOTICE, TWO_PLACES_NOTICE, PRODUCT_HUNT_NOTICE, CLOUD_INTRO, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, TOGETHER_NOTICE, ADPLUG_CARD_NOTICE, MODELGO_CARD_NOTICE, ANNOUNCEMENT_NOTICE, STAR_NOTICE]);
   expect(nextNotice(facts(true, true, true, true, true, false, false, false, true), none), "bots in two places come before any promotion").toBe(TWO_PLACES_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, false, true, false, true), none), "after the product-updates question").toBe(UPDATES_CONSENT_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, false, false, false, null), none), "nothing lower shows while main hasn't answered").toBeNull();
@@ -74,15 +64,15 @@ it("keeps proactive cloud offers out of the launch queue", () => {
 });
 
 it("the Teams What's new goes ahead of every notice, holds the queue while it waits, and the rest keep their order after it", () => {
-  const all = (teams: boolean | null) => facts(true, true, true, true, true, true, true, true, true, true, true, true, teams);
+  const all = (teams: boolean | null) => facts(true, true, true, true, true, true, true, true, true, true, true, teams);
   expect(TEAMS_NOTICE).toBe("teams-2026-11b");
   expect(nextNotice(all(true), none)).toBe(TEAMS_NOTICE);
   expect(nextNotice(all(null), none), "nothing shows while it waits").toBeNull();
-  expect(nextNotice(all(false), none)).toBe(GROK_MOVE_NOTICE);
-  expect(nextNotice(all(true), id => id === TEAMS_NOTICE), "seen: the queue as before").toBe(GROK_MOVE_NOTICE);
+  expect(nextNotice(all(false), none)).toBe(PHONE_UPDATE_NOTICE);
+  expect(nextNotice(all(true), id => id === TEAMS_NOTICE), "seen: the queue as before").toBe(PHONE_UPDATE_NOTICE);
   expect(nextNotice(all(true), id => id === TEAMS_NOTICE, TEAMS_NOTICE), "closed this launch: only the followers may come").toBe(UPDATES_CONSENT_NOTICE);
   expect(nextNotice(all(true), none, TEAMS_NOTICE, true), "closed in this page, before it is saved").toBe(UPDATES_CONSENT_NOTICE);
-  expect(nextNotice(all(true), none, GROK_MOVE_NOTICE), "a launch another notice took keeps it for the next").toBe(GROK_MOVE_NOTICE);
+  expect(nextNotice(all(true), none, PHONE_UPDATE_NOTICE), "a launch another notice took keeps it for the next").toBe(PHONE_UPDATE_NOTICE);
 });
 
 it("one notice a launch: What's new goes first and the launch card waits for a later launch; only the product-updates question may follow", () => {
@@ -188,36 +178,30 @@ it("someone has used the app before when a conversation from before this launch 
   expect(usedBefore([{}, { tasks: [task(launch + 5, 2), task(launch - 9, 2)] }], launch)).toBe(true);
 });
 
-it("What's new comes after the Grok Bot popup and the phone update, so a What's new that waits never holds those back", () => {
-  const due = (popup: boolean | null, grok: boolean | null = false, phone: boolean | null = false) => facts(true, true, true, true, true, popup, true, true, true, grok, phone);
-  expect(nextNotice(due(null, true), none), "the move popup goes first").toBe(GROK_MOVE_NOTICE);
-  expect(nextNotice(due(null, false, true), none), "so does the phone update").toBe(PHONE_UPDATE_NOTICE);
+it("What's new comes after the phone update, so a What's new that waits never holds it back", () => {
+  const due = (popup: boolean | null, phone: boolean | null = false) => facts(true, true, true, true, true, popup, true, true, true, phone);
+  expect(nextNotice(due(null, true), none), "the phone update goes first").toBe(PHONE_UPDATE_NOTICE);
   expect(nextNotice(due(null), none), "then it holds everything lower").toBeNull();
   expect(nextNotice(due(true), none)).toBe(WHATS_NEW_NOTICE);
   expect(nextNotice(due(true), id => id === WHATS_NEW_NOTICE, WHATS_NEW_NOTICE, true), "closed: only a follower may come").toBe(UPDATES_CONSENT_NOTICE);
   expect(FOLLOWERS.includes(WHATS_NEW_NOTICE), "it never follows another launch's notice").toBe(false);
 });
 
-it("a new install's first launch: What's new waits for the first reply, then is the launch's one notice, unless the move popup took the launch", () => {
-  const first = (popup: boolean | null, grok: boolean | null = false) => facts(false, false, false, false, false, popup, false, false, false, grok);
+it("a new install's first launch: What's new waits for the first reply, then is the launch's one notice", () => {
+  const first = (popup: boolean | null) => facts(false, false, false, false, false, popup);
   expect(nextNotice(first(null), none), "before the first reply").toBeNull();
   expect(nextNotice(first(true), none)).toBe(WHATS_NEW_NOTICE);
-  expect(nextNotice(first(true, true), none), "the move popup still goes first").toBe(GROK_MOVE_NOTICE);
-  const grokSeen = (id: NoticeId) => id === GROK_MOVE_NOTICE;
-  expect(nextNotice(first(true, true), grokSeen, GROK_MOVE_NOTICE, true), "after it: a later launch").toBeNull();
-  expect(nextNotice(first(true), grokSeen), "which it opens").toBe(WHATS_NEW_NOTICE);
   expect(nextNotice(first(true), id => id === WHATS_NEW_NOTICE), "seen: never again").toBeNull();
   expect(MODELGO_OFFER_NOTICE, "the sponsor's card it took the place of").toBe("modelgo-offer-2026-11");
   expect(NOTICES as readonly string[]).not.toContain(MODELGO_OFFER_NOTICE);
 });
 
-it("Update MausBot on your phone goes right after the Grok Bot popup, ahead of every promotion, and holds an announcement card", () => {
-  const all = (phone: boolean | null, grok: boolean | null = false) => facts(true, true, true, true, true, true, true, true, true, grok, phone);
+it("Update MausBot on your phone goes ahead of every promotion, and holds an announcement card", () => {
+  const all = (phone: boolean | null) => facts(true, true, true, true, true, true, true, true, true, phone);
   expect(nextNotice(all(true), none)).toBe(PHONE_UPDATE_NOTICE);
-  expect(nextNotice(all(true, true), none), "the Grok Bot popup still goes first").toBe(GROK_MOVE_NOTICE);
   expect(nextNotice(all(null), none), "nothing lower while it is unknown").toBeNull();
   expect(nextNotice(all(false), none)).toBe(WHATS_NEW_NOTICE);
-  const card = facts(false, false, false, true, false, false, false, false, false, false, true, true);
+  const card = facts(false, false, false, true, false, false, false, false, false, true, true);
   expect(nextNotice(card, none), "ahead of the card and the star").toBe(PHONE_UPDATE_NOTICE);
   expect(nextNotice(card, none, WHATS_NEW_NOTICE, true), "left for a later launch, it still holds the card back").toBeNull();
   expect(nextNotice(card, none, PHONE_UPDATE_NOTICE, true), "closed in its own launch: the card follows").toBe(ANNOUNCEMENT_NOTICE);
@@ -235,13 +219,13 @@ it("an Update MausBot on your phone dismissal is kept per phone, in short hints,
 
 it("only the product-updates question and an announcement card follow a launch's notice; the card never goes ahead of a notice to act on", () => {
   expect([...FOLLOWERS]).toEqual([UPDATES_CONSENT_NOTICE, ANNOUNCEMENT_NOTICE]);
-  expect([...MUST_ACT]).toEqual([GROK_MOVE_NOTICE, PHONE_UPDATE_NOTICE, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE]);
+  expect([...MUST_ACT]).toEqual([PHONE_UPDATE_NOTICE, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE]);
 });
 
 it("a card from the announcements file comes after every notice someone must act on and every built-in offer, before the star", () => {
-  const remote = ({ consent = false, trial = false, cloud = false, card = true, popup = false, grok = false, phone = false }: { consent?: boolean | null;
-    trial?: boolean | null; cloud?: boolean | null; card?: boolean | null; popup?: boolean | null; grok?: boolean | null; phone?: boolean | null }) =>
-    facts(false, trial, cloud, true, false, popup, consent, false, false, grok, phone, card);
+  const remote = ({ consent = false, trial = false, cloud = false, card = true, popup = false, phone = false }: { consent?: boolean | null;
+    trial?: boolean | null; cloud?: boolean | null; card?: boolean | null; popup?: boolean | null; phone?: boolean | null }) =>
+    facts(false, trial, cloud, true, false, popup, consent, false, false, phone, card);
   expect(nextNotice(remote({}), none)).toBe(ANNOUNCEMENT_NOTICE);
   for (const [first, id] of [[{ phone: true }, PHONE_UPDATE_NOTICE], [{ consent: true }, UPDATES_CONSENT_NOTICE], [{ trial: true }, CLOUD_TRIAL_NOTICE], [{ cloud: true }, CLOUD_NOTICE],
     [{ popup: true }, WHATS_NEW_NOTICE]] as const) expect(nextNotice(remote(first), none), id).toBe(id);
@@ -252,9 +236,9 @@ it("a card from the announcements file comes after every notice someone must act
 });
 
 it("a card from the announcements file follows the launch's notice in the same launch, after the question, never ahead of a notice to act on", () => {
-  const remote = (extra: Partial<Record<"popup" | "consent" | "trial" | "cloud" | "grok" | "phone" | "card", boolean | null>> = {}) => {
-    const { popup = true, consent = false, trial = false, cloud = false, grok = false, phone = false, card = true } = extra;
-    return facts(false, trial, cloud, true, false, popup, consent, false, false, grok, phone, card);
+  const remote = (extra: Partial<Record<"popup" | "consent" | "trial" | "cloud" | "phone" | "card", boolean | null>> = {}) => {
+    const { popup = true, consent = false, trial = false, cloud = false, phone = false, card = true } = extra;
+    return facts(false, trial, cloud, true, false, popup, consent, false, false, phone, card);
   };
   const popupSeen = (id: NoticeId) => id === WHATS_NEW_NOTICE;
   expect(nextNotice(remote(), none), "What's new goes first").toBe(WHATS_NEW_NOTICE);
@@ -263,7 +247,7 @@ it("a card from the announcements file follows the launch's notice in the same l
   expect(nextNotice(remote({ popup: false }), none, WHATS_NEW_NOTICE), "and after a reload").toBe(ANNOUNCEMENT_NOTICE);
   expect(nextNotice(remote({ consent: true }), popupSeen, WHATS_NEW_NOTICE, true), "the product-updates question first").toBe(UPDATES_CONSENT_NOTICE);
   expect(nextNotice(remote({ consent: null }), popupSeen, WHATS_NEW_NOTICE, true), "which holds it while unanswered").toBeNull();
-  for (const [name, held] of [["grok", remote({ grok: true })], ["phone", remote({ phone: true })], ["trial", remote({ trial: true })], ["cloud", remote({ cloud: true })], ["trial unknown", remote({ trial: null })]] as const)
+  for (const [name, held] of [["phone", remote({ phone: true })], ["trial", remote({ trial: true })], ["cloud", remote({ cloud: true })], ["trial unknown", remote({ trial: null })]] as const)
     expect(nextNotice(held, popupSeen, WHATS_NEW_NOTICE, true), `${name}: held for that notice's launch`).toBeNull();
   expect(nextNotice(remote({ popup: false, trial: true }), none, CLOUD_TRIAL_NOTICE, true), "and follows it there").toBe(ANNOUNCEMENT_NOTICE);
   expect(nextNotice(remote({ card: false }), popupSeen, WHATS_NEW_NOTICE, true), "none due (one a launch, a sponsor a week): nothing").toBeNull();
@@ -289,7 +273,7 @@ it("the sponsor's card once more: a new id of its own, after What's new and ever
   expect(MUST_ACT.includes(MODELGO_CARD_NOTICE)).toBe(false);
   const only = (more: Partial<NoticeFacts>): NoticeFacts => ({ ...facts(false, false, false, false), [MODELGO_CARD_NOTICE]: true, ...more });
   expect(nextNotice(only({}), none)).toBe(MODELGO_CARD_NOTICE);
-  for (const id of [TEAMS_NOTICE, GROK_MOVE_NOTICE, PHONE_UPDATE_NOTICE, WHATS_NEW_NOTICE, UPDATES_CONSENT_NOTICE, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, TOGETHER_NOTICE] as const)
+  for (const id of [TEAMS_NOTICE, PHONE_UPDATE_NOTICE, WHATS_NEW_NOTICE, UPDATES_CONSENT_NOTICE, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, TOGETHER_NOTICE] as const)
     expect(nextNotice(only({ [id]: true }), none), `${id} goes first`).toBe(id);
   for (const id of [ANNOUNCEMENT_NOTICE, STAR_NOTICE] as const) expect(nextNotice(only({ [id]: true }), none), `ahead of ${id}`).toBe(MODELGO_CARD_NOTICE);
   expect(nextNotice(only({ [STAR_NOTICE]: true, [MODELGO_CARD_NOTICE]: null }), none), "the star waits while it is undecided").toBeNull();
@@ -311,7 +295,7 @@ it("the partner's card: an id of its own, after What's new and every notice to a
   expect(MUST_ACT.includes(ADPLUG_CARD_NOTICE)).toBe(false);
   const only = (more: Partial<NoticeFacts>): NoticeFacts => ({ ...facts(false, false, false, false), [ADPLUG_CARD_NOTICE]: true, ...more });
   expect(nextNotice(only({}), none)).toBe(ADPLUG_CARD_NOTICE);
-  for (const id of [TEAMS_NOTICE, GROK_MOVE_NOTICE, PHONE_UPDATE_NOTICE, WHATS_NEW_NOTICE, UPDATES_CONSENT_NOTICE, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, TOGETHER_NOTICE] as const)
+  for (const id of [TEAMS_NOTICE, PHONE_UPDATE_NOTICE, WHATS_NEW_NOTICE, UPDATES_CONSENT_NOTICE, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, TOGETHER_NOTICE] as const)
     expect(nextNotice(only({ [id]: true }), none), `${id} goes first`).toBe(id);
   for (const id of [MODELGO_CARD_NOTICE, ANNOUNCEMENT_NOTICE, STAR_NOTICE] as const) expect(nextNotice(only({ [id]: true }), none), `ahead of ${id}`).toBe(ADPLUG_CARD_NOTICE);
   expect(nextNotice(only({ [MODELGO_CARD_NOTICE]: true }), id => id === ADPLUG_CARD_NOTICE, ADPLUG_CARD_NOTICE, true), "closed: the sponsor's card waits for a later launch").toBeNull();

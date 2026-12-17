@@ -5556,6 +5556,7 @@
   "devices.pair.pickOne": "En az bir yol seçin.",
   "devices.pair.done": "Bitti",
   "devices.reach.https": "{app} web adresinden",
+  "devices.reach.httpsAt": "{address} adresinden",
   "devices.reach.relay": "{app} üzerinden her yerden",
   "devices.reach.line": "Bu bilgisayara ulaşır: {ways}.",
   "devices.reach.none": "Henüz açık bir yol yok.",

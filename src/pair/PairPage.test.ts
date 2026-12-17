@@ -68,10 +68,10 @@ it("a code that no longer works falls back to the form, with the reason", async 
   expect(replaced).toEqual([]);
 });
 
-it("a browser keeps the code in the form for the person to confirm", () => {
+it("a browser keeps the code for the person to confirm with Connect", () => {
   vi.stubGlobal("window", {});
   const html = render(code);
-  expect(html).toContain(`value="${code}"`); expect(html).toContain(">Connect</button>");
+  expect(html).toContain(">Connect</button>");
   f.effects[0]?.(); expect(f.pair).not.toHaveBeenCalled();
 });
 
@@ -133,12 +133,21 @@ it("asks for the code first, with email sign-in as a link below, and says how to
   vi.stubGlobal("navigator", { userAgent: androidChrome, maxTouchPoints: 5 });
   vi.stubGlobal("location", { replace: () => {}, protocol: "http:", hostname: "203.0.113.9", origin: "http://203.0.113.9:8799" });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ environmentId: "e", label: "hetzner-1", platform: "linux", version: "1", capabilities: { emailSignIn: true } }) }));
-  const html = render(code);
+  const html = render(null);
   expect(html).toContain(en["pair.notEncrypted"].replace("'", "&#x27;"));
-  expect(html).toContain(en["pair.fromLink"]);
-  expect(html).toContain("openmausbot://pair?address=http%3A%2F%2F203.0.113.9%3A8799&amp;code=ABCD-EFGH-JK23");
+  expect(html).toContain("openmausbot://pair?address=http%3A%2F%2F203.0.113.9%3A8799");
   expect(html).toContain("npx openmausbot pair");
   expect(html.indexOf("<form")).toBeLessThan(html.indexOf(en["pair.code"]));
+});
+
+it("a browser opened from a link with its code asks only to connect: no code or name to check, no help for having no code", async () => {
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("navigator", { userAgent: androidChrome, maxTouchPoints: 5 });
+  vi.stubGlobal("location", { replace: () => {}, protocol: "http:", hostname: "203.0.113.9", origin: "http://203.0.113.9:8799" });
+  const html = render(code);
+  expect(html).toContain(en["pair.notEncrypted"].replace("'", "&#x27;"));
+  expect(html).toContain(">Connect</button>");
+  for (const gone of ["<input", en["pair.code"], en["pair.deviceLabel"], en["pair.intro.code"], "openmausbot://pair", "npx openmausbot pair", en["pair.invitedByEmail"]]) expect(html).not.toContain(gone);
 });
 
 it("a team's Cloud whose session ended offers the way back through MausBot Cloud, as the signed-in session told this browser, and only to an https page", () => {

@@ -16,7 +16,6 @@ import {
   Loader2,
   Mail,
   QrCode,
-  ShieldCheck,
   Smartphone,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -69,6 +68,7 @@ import { ConnectionDetail } from "./ConnectionDetail";
 import { FirewallNotes } from "./HostFirewallNote";
 import { PhonePairingQr } from "./PhonePairingQr";
 import { PhoneSetupSignInRoutes } from "./PhoneSetupSignInRoutes";
+import { ValuePoints } from "./PhoneValuePoints";
 import { productName } from "../lib/brand";
 
 import type { CompanionBridge, CompanionState } from "../lib/companion-types";
@@ -149,6 +149,7 @@ export interface PhoneSetupController {
   setCode: (code: string) => void;
   changeEmail: () => void;
   start: () => void;
+  signIn: () => void;
   useLocal: () => void;
   useTailscale: () => void;
   refreshTailscale: () => void;
@@ -479,6 +480,16 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
     }
   }, [account, openPairing, state]);
 
+  const signIn = useCallback(() => {
+    const baseline = phoneSetupBaseline(state?.devices ?? null);
+    if (!baseline) return;
+    ++setupGeneration.current;
+    dispatchFlow({ type: "sign-in", deviceIds: baseline });
+    setError(null);
+    setAccountError(null);
+    setSetupTimedOut(false);
+  }, [state]);
+
   const useLocal = useCallback(() => {
     const baseline = phoneSetupBaseline(state?.devices ?? null);
     if (!baseline) return;
@@ -541,8 +552,9 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
     const normalized = email.trim().toLowerCase();
     if (!remote || code.length !== 8) return;
     const generation = setupGeneration.current;
+    const signInOnly = flow.signInOnly;
     setAccountBusy(true);
-    setProvisioning(true);
+    setProvisioning(!signInOnly);
     setSetupTimedOut(false);
     setAccountError(null);
     void mutateCompanionBridgeState(
@@ -554,7 +566,8 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
         setAccount(next);
         setCodeState("");
         setCodeSent(false);
-        await openPairing("automatic", next, generation);
+        if (signInOnly) dispatchFlow({ type: "reset" });
+        else await openPairing("automatic", next, generation);
       })
       .catch((cause: unknown) => {
         if (!mounted.current || setupGeneration.current !== generation) return;
@@ -566,7 +579,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
       .finally(() => {
         if (mounted.current && setupGeneration.current === generation) setAccountBusy(false);
       });
-  }, [code, email, openPairing]);
+  }, [code, email, flow.signInOnly, openPairing]);
 
   const retryAccount = useCallback(() => {
     const remote = companionAccountBridge();
@@ -696,6 +709,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
   useEffect(() => {
     if (
       !flow.active ||
+      flow.signInOnly ||
       flow.localFallback ||
       flow.tailscaleFallback ||
       flow.pairingAttempted ||
@@ -710,7 +724,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
     ) {
       void openPairing("automatic");
     }
-  }, [account, flow.active, flow.localFallback, flow.pairingAttempted, flow.tailscaleFallback, openPairing, provisioning, setupTimedOut, state]);
+  }, [account, flow.active, flow.localFallback, flow.pairingAttempted, flow.signInOnly, flow.tailscaleFallback, openPairing, provisioning, setupTimedOut, state]);
 
   const shouldPoll = flow.active || Boolean(state?.pairing);
   useEffect(() => {
@@ -808,6 +822,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
       setAccountError(null);
     },
     start,
+    signIn,
     useLocal,
     useTailscale,
     refreshTailscale,
@@ -832,25 +847,6 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
     act,
     accountAct,
   };
-}
-
-function ValuePoints() {
-  const points: Array<{ Icon: typeof Smartphone; title: string; detail: string }> = [
-    { Icon: Smartphone, title: t("phone.value.chats"), detail: t("phone.value.chatsDetail") },
-    { Icon: Check, title: t("phone.value.approvals"), detail: t("phone.value.approvalsDetail") },
-    { Icon: ShieldCheck, title: t("phone.value.private"), detail: t("phone.value.privateDetail") },
-  ];
-  return (
-    <div className="mt-5 grid w-full gap-2 sm:grid-cols-3">
-      {points.map(({ Icon, title, detail }) => (
-        <div key={title} className="rounded-xl bg-inset px-3 py-3 text-left">
-          <Icon size={16} className="text-accent" />
-          <div className="mt-2 text-[13px] font-medium text-ink">{title}</div>
-          <div className="mt-0.5 text-[12px] leading-relaxed text-ink-secondary">{detail}</div>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupController }) {
@@ -1042,8 +1038,7 @@ export function PhoneSetupFlowView({ controller }: { controller: PhoneSetupContr
       {!c.pairingExpired && c.pairingLink && (
         <>
           <div className="mt-4 rounded-2xl bg-white p-3.5" aria-label={t("phone.code.qrAria")}><QRCodeSVG value={c.pairingLink} size={180} level="M" bgColor="#ffffff" fgColor="#111111" /></div>
-          <p className="mt-3 text-[13px] text-ink-secondary">{t("phone.code.installAndScan", { app: productName() })}</p>
-          <p className="mt-1 text-[12px] text-ink-tertiary">{t("phone.code.notCamera", { app: productName() })}</p>
+          <p className="mt-3 text-[13px] text-ink-secondary">{t("phone.code.notCamera", { app: productName() })}</p>
         </>
       )}
       {!c.pairingExpired && manualCodeMode === "direct" && c.state?.pairing && (

@@ -11,7 +11,7 @@ import { cloudNoticeKind, cloudPlanView, cloudTrialNotice, cloudTrialView } from
 import { jobRoutine, useCloudIntent } from "@/lib/cloud-intent";
 import { CLOUD_INTENT_GIVEN, cloudSetupStage } from "@/lib/cloud-setup";
 import { cornerPopupWaits, firstChatQuiet, firstReplyPending } from "@/lib/corner-popup";
-import { ADPLUG_CARD_NOTICE, ANNOUNCEMENT_NOTICE, CLOUD_INTRO, CLOUD_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, dismissNotices, GROK_MOVE_NOTICE, launchNotice, markLaunchNotice, MODELGO_CARD_NOTICE, nextNotice, noticeSeen, PHONE_UPDATE_NOTICE, phoneUpdateHint, PRODUCT_HUNT_NOTICE, TOGETHER_NOTICE, SIMPLE_MODE_NOTICE, STAR_NOTICE, TEAMS_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, TEAM_NEWS_NOTICE, WHATS_NEW_COVERS, WHATS_NEW_NOTICE } from "@/lib/notices";
+import { ADPLUG_CARD_NOTICE, ANNOUNCEMENT_NOTICE, CLOUD_INTRO, CLOUD_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, dismissNotices, launchNotice, markLaunchNotice, MODELGO_CARD_NOTICE, nextNotice, noticeSeen, PHONE_UPDATE_NOTICE, phoneUpdateHint, PRODUCT_HUNT_NOTICE, TOGETHER_NOTICE, SIMPLE_MODE_NOTICE, STAR_NOTICE, TEAMS_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, TEAM_NEWS_NOTICE, WHATS_NEW_COVERS, WHATS_NEW_NOTICE } from "@/lib/notices";
 import { rememberNoticeSeen } from "@/lib/announcement-history";
 import { reportTeams, teamsAction } from "@/lib/teams-whats-new";
 import { useTwoPlaces } from "@/lib/two-places";
@@ -32,8 +32,6 @@ import { engineReady } from "./EngineLibrary";
 import { CLOUD_NOTICE_CARD, cloudNoticeStep, CloudNoticeCard } from "./CloudNotice";
 import { useMoveQuiet } from "./CloudSendStrip";
 import { CloudTrialNoticeCard, useCloudPlanSnapshot } from "./CloudTrialNotice";
-import { GrokMovePopup, reportGrokMovePopup, type GrokMovePopupAction } from "./GrokMovePopup";
-import { GrokMoveDialog } from "./lazy-screens";
 import { openKeySettings } from "./keys/key-focus";
 import { useDesktopNotices, useOtherDialogOpen } from "./notice-dialogs";
 import { localDesktopPage } from "./onboarding/welcome-viewer";
@@ -50,8 +48,6 @@ import { teamNewsSlides } from "@/lib/team-news";
 import { WhatsNewPopup } from "./whats-new/WhatsNewPopup";
 
 const trialKey = (trial: { state: string; endsAt: number }) => `${trial.state}:${trial.endsAt}`;
-/** A first run lands in its Chief's chat, whose first messages arrive one at a time; the Grok Bot popup follows them. */
-const FIRST_MESSAGES_MS = 6_000;
 
 export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { quiet?: boolean; viewer?: WelcomeViewer | null; now?: () => number }) {
   const {
@@ -87,9 +83,6 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   const [busy, setBusy] = useState(false);
   const [simpleShown, setSimpleShown] = useState(false);
   const [announcementShown, setAnnouncementShown] = useState<string | null>(null);
-  const [grokShown, setGrokShown] = useState(false);
-  const [grokOpen, setGrokOpen] = useState(false);
-  const [grokLanded, setGrokLanded] = useState(false);
   const consentHere = (local || viewer?.cloudHome === true) && brandStatus().source !== "file";
   const consent = useUpdatesConsent(consentHere ? updatesConsentBridge() : undefined);
   const [consentDone, setConsentDone] = useState(false);
@@ -174,19 +167,6 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   const consentWaits = welcomeFinishedThisLaunch() || firstChat;
   const mausBotFirst = mausBot.due;
   const consentNow = consentWaits === true || consentFact === false ? false : consentWaits === null || mausBotFirst ? null : consentFact;
-  // The Grok Bot popup: once for everyone who can add a bot, the one thing a first chat may be interrupted by. Nothing reads
-  // this computer for it: GrokMoveDialog does that, once opened.
-  const grokDue = !remote && viewer?.canSave !== false && !config?.team && brandStatus().source !== "file" && organization !== true && moving !== true
-    && launchDialogShown() !== "mausbot" && !noticeSeen(record, GROK_MOVE_NOTICE) && !desktopState?.seen.includes(GROK_MOVE_NOTICE);
-  const grokBlocked = useOtherDialogOpen(grokDue) || liveCall;
-  const grokLanding = welcomeFinishedThisLaunch() && !grokLanded;
-  useEffect(() => {
-    if (!grokDue || !grokLanding || waits) return;
-    const timer = setTimeout(() => setGrokLanded(true), FIRST_MESSAGES_MS);
-    return () => clearTimeout(timer);
-  }, [grokDue, grokLanding, waits]);
-  const grokNow = !grokDue ? false
-    : !viewer || (desktop && !desktopState) || organization === null || firstChat === null || mausBotFirst || moving === null || grokLanding || grokBlocked ? null : true;
   // What's new: once some bot has answered, the launch a new install's welcome finished in included. Never in the launch
   // MausBot's card took, over a first run's own screens or another dialog, during a live call or a move.
   const whatsNewNow = !whatsNewOwed || moving || firstChat === true || launchDialogShown() === "mausbot" ? false
@@ -227,11 +207,10 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   // After a closed popup only the product-updates question and an announcement card may follow in this launch (nextNotice's
   // FOLLOWERS); nothing else does.
   const notice = waits ? null
-    : firstChatQuietNow ? (grokNow === true && (launch === null || launch === GROK_MOVE_NOTICE) ? GROK_MOVE_NOTICE : null)
+    : firstChatQuietNow ? null
     : nextNotice({
     [TEAMS_NOTICE]: teamsNow,
     [TEAM_NEWS_NOTICE]: teamNewsNow,
-    [GROK_MOVE_NOTICE]: grokNow,
     [PHONE_UPDATE_NOTICE]: phoneNow,
     [PRODUCT_HUNT_NOTICE]: false,
     [CLOUD_INTRO]: false,
@@ -255,7 +234,7 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
     if (!shownKey || !notice) return;
     markLaunchNotice(notice);
     // The popups and the question own this launch: MausBot's first-launch card waits for a later one.
-    if (shownKey === TEAMS_NOTICE || shownKey === TEAM_NEWS_NOTICE || shownKey === GROK_MOVE_NOTICE || shownKey === SIMPLE_MODE_NOTICE || shownKey === WHATS_NEW_NOTICE || shownKey === UPDATES_CONSENT_NOTICE) markLaunchDialog("notices");
+    if (shownKey === TEAMS_NOTICE || shownKey === TEAM_NEWS_NOTICE || shownKey === SIMPLE_MODE_NOTICE || shownKey === WHATS_NEW_NOTICE || shownKey === UPDATES_CONSENT_NOTICE) markLaunchDialog("notices");
     if (notice === CLOUD_TRIAL_NOTICE && trialOpen !== shownKey) {
       setTrialOpen(shownKey);
       void planBridge?.noticeSeen?.().catch(() => {});
@@ -269,9 +248,6 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
       reportAnnouncement(announcement, "shown");
     } else if (shownKey === TOGETHER_NOTICE) {
       setTogetherOpen(true);
-    } else if (shownKey === GROK_MOVE_NOTICE && !grokShown) {
-      setGrokShown(true);
-      reportGrokMovePopup("shown");
     }
   }, [shownKey]);
 
@@ -281,17 +257,7 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
       .then(config => dispatch({ type: "configStatus", config })).catch(() => {});
   };
   const close = () => { setClosed(true); setTrialOpen(null); setFailed(false); };
-  if (grokOpen) return <GrokMoveDialog onClose={() => setGrokOpen(false)} />;
   if (!notice) return null;
-
-  if (notice === GROK_MOVE_NOTICE) {
-    const done = (action: GrokMovePopupAction) => {
-      reportGrokMovePopup(action); close(); save(GROK_MOVE_NOTICE);
-      void desktop?.seen(GROK_MOVE_NOTICE).catch(() => {});
-      if (action === "start") setGrokOpen(true);
-    };
-    return <GrokMovePopup onDone={done} />;
-  }
 
   const writer = { team, desktop, saved: (config: ConfigStatus) => dispatch({ type: "configStatus", config }) };
   if (notice === TEAM_NEWS_NOTICE) {

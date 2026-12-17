@@ -220,6 +220,12 @@ describe("route words", () => {
     expect(reachLine({ routes: routes({ tailscale: true, relay: true }) })).toBe("Reaches this computer on your private network and anywhere through MausBot.");
     expect(reachLine({ routes: routes({ wifi: true }) })).toBe("Reaches this computer on the same Wi-Fi.");
   });
+
+  it("names an HTTPS address the code carries, even with only Wi-Fi switched on", () => {
+    const endpoints = [{ url: "http://192.168.1.5:8810", kind: "lan" as const, priority: 0 }, { url: "https://phone.example.test", kind: "hosted" as const, priority: 100 }];
+    expect(reachLine({ routes: routes({ wifi: true }), endpoints })).toBe("Reaches this computer on the same Wi-Fi and at phone.example.test.");
+    expect(reachLine({ routes: routes({ wifi: true }), endpoints: endpoints.slice(0, 1) })).toBe("Reaches this computer on the same Wi-Fi.");
+  });
 });
 
 describe("open pairing codes", () => {

@@ -11,10 +11,12 @@ export interface PhoneSetupFlowState {
   baselineDeviceIds: string[];
   pairingAttempted: boolean;
   pairedDeviceName: string | null;
+  signInOnly: boolean;
 }
 
 export type PhoneSetupEvent =
   | { type: "start"; deviceIds: string[] }
+  | { type: "sign-in"; deviceIds: string[] }
   | { type: "resume"; deviceIds: string[] }
   | { type: "use-local" }
   | { type: "use-tailscale" }
@@ -29,6 +31,7 @@ export const initialPhoneSetupFlowState: PhoneSetupFlowState = {
   baselineDeviceIds: [],
   pairingAttempted: false,
   pairedDeviceName: null,
+  signInOnly: false,
 };
 
 /** User intent lives here so a refresh cannot turn a secure setup into local-only pairing. */
@@ -39,6 +42,7 @@ export function phoneSetupReducer(
   switch (event.type) {
     case "start":
     case "resume":
+    case "sign-in":
       return {
         active: true,
         localFallback: false,
@@ -46,10 +50,12 @@ export function phoneSetupReducer(
         baselineDeviceIds: [...event.deviceIds],
         pairingAttempted: false,
         pairedDeviceName: null,
+        signInOnly: event.type === "sign-in",
       };
     case "use-local":
       return {
         ...state,
+        signInOnly: false,
         active: true,
         localFallback: true,
         tailscaleFallback: false,
@@ -58,6 +64,7 @@ export function phoneSetupReducer(
     case "use-tailscale":
       return {
         ...state,
+        signInOnly: false,
         active: true,
         localFallback: false,
         tailscaleFallback: true,

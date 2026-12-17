@@ -5,7 +5,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setWelcomingBot, stageIntro } from "@/lib/default-bot";
+import { pickFreeAi, setWelcomingBot, stageIntro } from "@/lib/default-bot";
 import { setLocale, t } from "@/lib/i18n";
 import type { Bot, InstanceInfo, Message } from "@/state/store";
 import type { HelperFollowupFacts } from "../../shared/helper-followup";
@@ -13,7 +13,7 @@ import type { HelperFollowupFacts } from "../../shared/helper-followup";
 const f = vi.hoisted(() => ({
   state: {} as Record<string, unknown>, dispatch: vi.fn(), advanced: false, local: false, reduced: false,
   services: {} as Record<string, { connected: boolean }>, phones: [] as unknown[], found: null as unknown, detect: vi.fn(),
-  followups: [] as unknown[], saves: true, bots: 0, routines: 0,
+  followups: [] as unknown[], saves: true, bots: 0, routines: 0, tested: null as unknown,
 }));
 vi.mock("@/state/store", () => ({
   useStore: () => ({ state: f.state, dispatch: f.dispatch }),
@@ -37,7 +37,7 @@ vi.mock("./onboarding/ConnectAi", async () => {
   const { createElement: h } = await import("react");
   return { ConnectAiDialog: ({ onClose }: { onClose: () => void }) => h("div", { "data-connect-ai": "", onClick: onClose }) };
 });
-vi.mock("./onboarding/welcome-ai", () => ({ useWelcomeAi: () => null }));
+vi.mock("./onboarding/welcome-ai", () => ({ useWelcomeAi: () => f.tested }));
 const analytics = vi.hoisted(() => ({ track: vi.fn() }));
 vi.mock("@/lib/analytics", () => analytics);
 vi.mock("@/lib/setup-import", () => ({
@@ -49,6 +49,7 @@ const { HelperIntro } = await import("./HelperIntro");
 const { followupLine, INTRO_TIMING, introLines, whoConnectsAi } = await import("./SimpleHelperIntro");
 const { setTeamPeople } = await import("@/state/team-people");
 const { chipAction, setupAction } = await import("./HelperSetup");
+const { takePairOnOpen } = await import("@/lib/phone-pairing");
 const { SIMPLE_BOT_BUBBLE } = await import("./chat-bubble");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -88,8 +89,10 @@ beforeEach(() => {
   f.saves = true;
   f.bots = 0;
   f.routines = 0;
+  f.tested = null;
   f.state = { bots: [maus()], instances: [claude(true)], config: { profile: { name: "" } } };
   stageIntro(null);
+  pickFreeAi(false);
   setWelcomingBot(null);
   host = document.createElement("div");
   document.body.append(host);
@@ -184,12 +187,37 @@ describe("in the chat (Simple mode)", () => {
     expect(f.dispatch).not.toHaveBeenCalled();
   });
 
+  it("keeps Connect an AI until an AI works: closing its dialog leaves the chip, and an AI that answers closes the dialog", async () => {
+    f.state = { ...f.state, instances: [claude(false)] };
+    await show();
+    await act(async () => { host.querySelector<HTMLElement>('[data-helper-step="ai"]')!.click(); });
+    await act(async () => { host.querySelector<HTMLElement>("[data-connect-ai]")!.click(); });
+    expect(host.querySelector("[data-connect-ai]")).toBeNull();
+    expect(chips()[0], "closed without an AI: still the first thing to do").toBe("ai");
+    await act(async () => { host.querySelector<HTMLElement>('[data-helper-step="ai"]')!.click(); });
+    expect(host.querySelector("[data-connect-ai]")).not.toBeNull();
+    f.tested = { instance: claude(true), state: "passed", retry: () => {} };
+    f.state = { ...f.state, instances: [claude(true)] };
+    await show();
+    expect(host.querySelector("[data-connect-ai]"), "back to the chat").toBeNull();
+    expect(chips()).not.toContain("ai");
+  });
+
   it("never counts OpenCode's free model as the person's own AI", async () => {
     f.state = { ...f.state, instances: [{ instanceId: "opencodeGo", driverKind: "opencodeGo", displayName: "OpenCode",
       snapshot: { state: "available", authenticated: true, freeFallback: true }, models: { default: "m", options: [] } }] };
     await show();
     expect(lines()[3]).toContain("free backup model");
     expect(chips()[0]).toBe("ai");
+  });
+
+  it("counts OpenCode's free model as the person's own AI once they picked it on the first screen", async () => {
+    f.state = { ...f.state, instances: [{ instanceId: "opencodeGo", driverKind: "opencodeGo", displayName: "OpenCode",
+      snapshot: { state: "available", authenticated: true, freeFallback: true }, models: { default: "m", options: [] } }] };
+    pickFreeAi(true);
+    await show();
+    expect(lines()[3]).not.toContain("free backup model");
+    expect(chips()).not.toContain("ai");
   });
 
   it("offers to bring in skills this computer has, looking only from its own window", async () => {
@@ -217,6 +245,7 @@ describe("in the chat (Simple mode)", () => {
   it("opens the app's own flow for each chip", () => {
     expect(chipAction("apps")).toEqual({ type: "togglePlugins", open: true, surface: "apps" });
     expect(chipAction("phone")).toMatchObject({ type: "toggleAppSettings", section: "phone", phonePairing: true });
+    expect(takePairOnOpen(), "Connect your phone opens Add a phone, as the menu's does").toBe(true);
   });
 
   it("says nothing while the Chief step still introduces MausBot", async () => {
@@ -329,5 +358,6 @@ describe("in Advanced mode", () => {
     expect(setupAction("bots")).toEqual({ type: "newBot" });
     expect(setupAction("apps")).toEqual({ type: "togglePlugins", open: true, surface: "apps" });
     expect(setupAction("phone")).toMatchObject({ type: "toggleAppSettings", section: "phone", phonePairing: true });
+    expect(takePairOnOpen(), "Connect your phone opens Add a phone, as the menu's does").toBe(true);
   });
 });

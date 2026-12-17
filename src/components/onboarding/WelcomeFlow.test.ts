@@ -4,7 +4,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { introStaged, stageIntro } from "@/lib/default-bot";
+import { freeAiPicked, introStaged, pickFreeAi, stageIntro } from "@/lib/default-bot";
 import { setLocale } from "@/lib/i18n";
 import { WHATS_NEW_COVERS, WHATS_NEW_NOTICE } from "@/lib/notices";
 import { EMPTY_ONBOARDING, MET_CHIEF_HINT, WELCOME_VERSION } from "@/lib/onboarding";
@@ -69,6 +69,7 @@ beforeEach(() => {
   });
   f.state = { instances: [claude(true)], config: { onboarding: EMPTY_ONBOARDING, profile: { name: "" } }, bots: [maus], groups: [], hydrated: true, cloudAdd: null };
   stageIntro(null);
+  pickFreeAi(false);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -155,6 +156,15 @@ describe("What's new", () => {
 });
 
 describe("with no AI working yet", () => {
+  it("Set up ChatGPT opens Connect an AI on ChatGPT's own setup, the other AIs left under it", async () => {
+    const codex = { ...claude(false), instanceId: "codex", driverKind: "codex", displayName: "Codex" } as InstanceInfo;
+    f.state = { ...f.state, instances: [claude(false), codex] };
+    await show();
+    const chatgpt = [...host.querySelectorAll<HTMLButtonElement>("[data-sign-in]")].find((node) => node.textContent?.includes("ChatGPT"))!;
+    await act(async () => { chatgpt.click(); });
+    expect([...host.querySelectorAll("[data-connect-ai] [data-ai-recommended]")].map((node) => node.getAttribute("data-ai-recommended"))).toEqual(["codex"]);
+  });
+
   it("shows one screen with the sign-ins and nothing that looks like it works but doesn't", async () => {
     f.state = { ...f.state, instances: [signIn()] };
     await show();
@@ -199,6 +209,30 @@ describe("with no AI working yet", () => {
     expect(host.querySelector("[data-connect-ai] [data-ai-silent]")).not.toBeNull();
   });
 
+  it("keeps the AI under test in its own place, waiting under its own name, and checks it again from there when it got no answer", async () => {
+    const chatgpt = { instanceId: "chatgpt", driverKind: "codex", displayName: "ChatGPT plan", install: { docsUrl: "https://example.test" },
+      snapshot: { state: "available", authenticated: true }, authentication: { method: "browser-pkce" }, models: { default: "m", options: [] } } as InstanceInfo;
+    let answer = (_value: unknown) => {};
+    f.api.mockImplementation(async (path: string, init?: { body?: string }) => {
+      if (path.endsWith("/check")) { f.checks.push(path); return new Promise((resolve) => { answer = resolve; }); }
+      return path === "/api/instances" ? { instances: f.state.instances } : JSON.parse(init?.body ?? "{}");
+    });
+    f.state = { ...f.state, instances: [signIn(), { ...chatgpt, snapshot: { state: "available", authenticated: false } }] };
+    await show();
+    f.state = { ...f.state, instances: [signIn(), chatgpt] };
+    await show();
+    await act(async () => {});
+    const pills = () => [...host.querySelectorAll("[data-first-ais] button")].map((node) => node.textContent);
+    expect(pills()).toEqual(["Sign in with Claude", "Waiting for ChatGPT…"]);
+    await act(async () => answer({ ok: false, error: "Your ChatGPT plan has run out." }));
+    expect(host.querySelector("[role=alert]")?.textContent).toContain("run out");
+    expect(pills()).toEqual(["Sign in with Claude", "Connect ChatGPT"]);
+    await press("Connect ChatGPT");
+    await act(async () => {});
+    expect(f.checks).toEqual(["/api/instances/chatgpt/check", "/api/instances/chatgpt/check"]);
+    expect(pills()).toEqual(["Sign in with Claude", "Waiting for ChatGPT…"]);
+  });
+
   it("offers Claude, ChatGPT and OpenCode as equal pills, Claude first and the one Enter presses", async () => {
     const plan = { instanceId: "chatgpt", driverKind: "codex", displayName: "ChatGPT plan", install: { docsUrl: "https://example.test" },
       snapshot: { state: "available", authenticated: false }, authentication: { method: "browser-pkce" }, models: { default: "m", options: [] } } as InstanceInfo;
@@ -225,13 +259,17 @@ describe("with no AI working yet", () => {
     expect(f.onDone).toHaveBeenCalledExactlyOnceWith("maus");
   });
 
-  it("uses an OpenCode that already works only once its pill is pressed", async () => {
+  it("leads with an OpenCode that already works, free and with no account, and uses it only once its pill is pressed", async () => {
     f.state = { ...f.state, instances: [freeOpenCode, claude(false)] };
     await show();
     expect(f.onDone).not.toHaveBeenCalled();
-    await press("Connect OpenCode");
+    expect([...host.querySelectorAll("[data-primary]")].map((node) => node.textContent)).toEqual(["Start free with OpenCode, no account needed"]);
+    expect([...host.querySelectorAll("[data-first-ais] button")].map((node) => node.textContent)[0]).toBe("Start free with OpenCode, no account needed");
+    expect(freeAiPicked()).toBe(false);
+    await press("Start free with OpenCode, no account needed");
     await act(async () => {});
     expect(f.onDone).toHaveBeenCalledExactlyOnceWith("maus");
+    expect(freeAiPicked(), "the first chat counts it as the person's own AI").toBe(true);
   });
 
   it("Escape sets up later, and Enter presses the first pill, never past an AI still to connect", async () => {

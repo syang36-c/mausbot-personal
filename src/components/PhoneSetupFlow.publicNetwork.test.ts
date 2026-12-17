@@ -42,6 +42,7 @@ const controller = (over: Partial<PhoneSetupController>): PhoneSetupController =
   setCode: noop,
   changeEmail: noop,
   start: noop,
+  signIn: noop,
   useLocal: noop,
   useTailscale: noop,
   refreshTailscale: noop,
@@ -84,12 +85,12 @@ describe("the pairing code", () => {
   const qrCodes = (html: string) => html.match(/fill="#111111"/g)?.length ?? 0;
   const e2e = { ...state, e2e: { enabled: true, relay: "off" as const, node: null, descriptor: null } };
 
-  it("is the only code on screen and says to scan it inside the app", () => {
+  it("is the only code on screen and says only to scan it inside the app, the install hint having come before it", () => {
     for (const over of [{}, { state: e2e }]) {
       const html = render(over);
       expect(qrCodes(html)).toBe(1);
-      expect(html).toContain("Install MausBot on your phone from the App Store or Google Play, then scan this code in the app.");
-      expect(html).toContain("Scan it from inside the MausBot app, not the camera.");
+      expect(html).not.toContain("App Store");
+      expect(html.match(/Scan it from inside the MausBot app, not the camera\./g)).toHaveLength(1);
     }
   });
 

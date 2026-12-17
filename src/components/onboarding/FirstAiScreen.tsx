@@ -3,7 +3,7 @@ import { BotAvatar, MausAvatar } from "@/components/Avatar";
 import { engineReady } from "@/components/EngineLibrary";
 import { brand, productName } from "@/lib/brand";
 import { ConnectAiPlaceContext, useConnectAiSteps } from "@/lib/connect-ai-events";
-import { DEFAULT_BOT_NAME, myDefaultBot, useViewerEmail } from "@/lib/default-bot";
+import { DEFAULT_BOT_NAME, myDefaultBot, pickFreeAi, useViewerEmail } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
 import { aiChoices, aiWorks, firstAis, type FirstAiKind } from "@/lib/onboarding";
 import type { InstanceInfo } from "@/state/store";
@@ -36,13 +36,21 @@ export function FirstAiScreen({ onConnected, onLater }: {
     if (!state.instances.length || tested?.state === "testing") return;
     step("opened", { aiReady: ready, ...(tested ? { driverKind: tested.instance.driverKind } : {}), ...(tested?.state === "failed" ? { reason: tested.reason ?? "other" } : {}) });
   }, [state.instances.length, ready, tested, step]);
+  const freeAnswered = ready && Boolean(tested && freeFallback(tested.instance));
   useEffect(() => {
-    if (ready) onConnected();
-  }, [ready, onConnected]);
+    if (!ready) return;
+    pickFreeAi(freeAnswered);
+    onConnected();
+  }, [ready, freeAnswered, onConnected]);
   const works = (instance: InstanceInfo) => aiRuns(instance) && !freeFallback(instance);
   // Picked and installed, still listing its models: its pill waits until its test message.
   const settling = (instance: InstanceInfo | undefined) => Boolean(instance && instance.instanceId === chosen && engineReady(instance) && !aiRuns(instance));
-  const first = firstAis(state.instances, works).filter(({ instance }) => !works(instance) && (instance.install || engineReady(instance)));
+  const testing = tested?.state === "testing" ? tested.instance.instanceId : null;
+  // The AI under test keeps its place until it answers, and one that got no answer is checked again from there.
+  const retrying = tested?.state === "failed" ? tested : null;
+  const underTest = testing ?? retrying?.instance.instanceId;
+  const first = firstAis(state.instances, works)
+    .filter(({ instance }) => (!works(instance) || instance.instanceId === underTest) && (instance.install || engineReady(instance)));
   const { recommended } = aiChoices(state.instances.filter((instance) => instance.install && !engineReady(instance)));
   const choice = (kind: FirstAiKind) => first.find((entry) => entry.kind === kind)?.instance;
   const lead = first.length ? undefined : recommended;
@@ -51,12 +59,12 @@ export function FirstAiScreen({ onConnected, onLater }: {
     chatgpt: useSignInPill(choice("chatgpt"), "meet"),
     opencode: useSignInPill(choice("opencode"), "meet"),
   };
-  const shown = first.length ? first : [{ kind: "claude" as const, instance: lead }];
-  const [dialog, setDialog] = useState(false);
+  // OpenCode's free model already answers here: it leads, needing no account.
+  const free = first.find(({ instance }) => freeFallback(instance) && aiRuns(instance));
+  const shown = free ? [free, ...first.filter((entry) => entry !== free)] : first.length ? first : [{ kind: "claude" as const, instance: lead }];
+  const [dialog, setDialog] = useState<{ service?: string } | null>(null);
 
   const logo = brand().logo;
-  const testing = tested?.state === "testing" ? tested.instance.instanceId : null;
-  const waitsFor = shown.some(({ instance }) => instance?.instanceId === testing) ? testing : shown[0]?.instance?.instanceId;
   const failure = shown.map(({ kind }) => pills[kind].error).find(Boolean)
     ?? (tested?.state === "failed" ? tested.error ?? t("onboarding.engines.noAnswer", { name: tested.instance.displayName }) : null);
   return (
@@ -80,17 +88,18 @@ export function FirstAiScreen({ onConnected, onLater }: {
             <SignInPill key={kind} pill={pills[kind]} instance={instance} quiet={index > 0}
               name={kind === "chatgpt" ? t("cloudSignIn.codex") : undefined}
               setUp={kind === "chatgpt" && instance?.snapshot.state !== "available"}
-              waiting={(testing !== null && instance?.instanceId === waitsFor) || settling(instance)}
-              onDialog={() => setDialog(true)} onPick={instance && (() => setChosen(instance.instanceId))} />
+              waiting={(testing !== null && instance?.instanceId === testing) || settling(instance)}
+              onDialog={() => setDialog({ service: instance?.instanceId })}
+              onPick={instance && (() => (retrying?.instance.instanceId === instance.instanceId ? retrying.retry() : setChosen(instance.instanceId)))} />
           ))}
         </div>
         <p className="mt-3 text-[13px] leading-[18px] text-ink-secondary">
-          <button type="button" onClick={() => setDialog(true)} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.otherWays")}</button>
+          <button type="button" onClick={() => setDialog({})} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.otherWays")}</button>
           <span aria-hidden="true"> · </span>
           <button type="button" data-welcome-later="" onClick={() => { step("later"); onLater(); }} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.setupLater")}</button>
         </p>
         {failure && <p role="alert" className="mt-2 max-w-[420px] text-[13px] leading-[18px] text-danger">{failure}</p>}
-        {dialog && <ConnectAiDialog tested={tested} onChoose={setChosen} onClose={() => setDialog(false)} />}
+        {dialog && <ConnectAiDialog tested={tested} service={dialog.service} onChoose={setChosen} onClose={() => setDialog(null)} />}
       </div>
     </ConnectAiPlaceContext.Provider>
   );

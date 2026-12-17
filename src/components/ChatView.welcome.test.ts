@@ -98,8 +98,13 @@ describe("a new conversation's welcome", () => {
     expect(log()).toContain("What would you like me to do?");
 
     await draw(profile({ description: "", messages: [{ ...greeting, setupOffer: true }], activeLeafId: "g1" }));
+    expect(welcome(), "a person's blank bot opens on the welcome, with no starting-point card").not.toBeNull();
+    expect(document.querySelector("[data-setup-card]")).toBeNull();
+    mode.advanced = true;
+    await draw(profile({ description: "", messages: [{ ...greeting, setupOffer: true }], activeLeafId: "g1" }));
     expect(welcome()).toBeNull();
-    expect(document.querySelector("[data-setup-card]")).not.toBeNull();
+    expect(document.querySelector("[data-setup-card]"), "Advanced mode keeps its card").not.toBeNull();
+    mode.advanced = false;
     await draw(profile({ messages: [{ ...greeting, setupOffer: true }], activeLeafId: "g1" }));
     expect(welcome()).not.toBeNull();
 

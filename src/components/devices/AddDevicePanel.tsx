@@ -267,7 +267,7 @@ export function AddDevicePanel(props: AddDeviceProps) {
         <p className={BODY}>{lede}</p>
       </div>
 
-      <ModeCards options={modeOptions} selected={kind} compact={kind !== null} onChoose={choose} />
+      {!start && <ModeCards options={modeOptions} selected={kind} compact={kind !== null} onChoose={choose} />}
 
       {kind && (
         <div data-add-card="" className={CARD}>

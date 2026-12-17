@@ -14,6 +14,7 @@ import { plainSignIn } from "@/lib/onboarding";
 import { claudeSignInOffered, watchTerminalSignIn, claudeWayFor, type ClaudeSignInWay } from "@/lib/claude-sign-in";
 import { engineSignedIn } from "@/lib/product-events";
 import { api, ApiError, type InstanceInfo } from "@/state/store";
+import { freeFallback } from "../../../shared/ai-ranking";
 import { deviceSignInLink, isDeviceSignInCode } from "../../../shared/device-sign-in";
 
 const POLL_MS = 2_000;
@@ -76,6 +77,7 @@ export function useSignInPill(instance: InstanceInfo | undefined, place: Connect
     setSlot({ kind: "start" });
   };
 
+  const [installed, setInstalled] = useState(false);
   const install = async () => {
     setSlot({ kind: "busy" });
     setError(null);
@@ -83,7 +85,7 @@ export function useSignInPill(instance: InstanceInfo | undefined, place: Connect
       await api(`${base}/install`, { method: "POST" });
       try { await refreshInstances(); } catch {}
       try { await refreshModels(id); } catch {}
-      if (live.current) setSlot({ kind: "start" });
+      if (live.current) { setSlot({ kind: "start" }); setInstalled(true); }
     } catch (cause) { fail(cause); }
   };
 
@@ -115,6 +117,14 @@ export function useSignInPill(instance: InstanceInfo | undefined, place: Connect
       }
     } catch (cause) { fail(cause); }
   };
+
+  const startNow = useRef(start);
+  startNow.current = start;
+  useEffect(() => {
+    if (!installed) return;
+    setInstalled(false);
+    if (instance && pillWay(instance, way) === "sign-in") void startNow.current();
+  }, [installed, instance, way]);
 
   const submit = async (code: string) => {
     if (slot.kind !== "paste" || !code.trim()) return;
@@ -233,9 +243,11 @@ export function SignInPill({ pill, instance, name = instance?.displayName ?? "",
   const look = quiet ? QUIET_PILL : PILL;
   if (waiting || slot.kind === "busy" || slot.kind === "waiting" || slot.kind === "terminal") {
     const link = slot.kind === "waiting" ? slot.link : null;
+    const reopen = slot.kind === "terminal" && !waiting;
     return (
-      <button type="button" data-sign-in="waiting" className={look} aria-disabled={!link}
-        onClick={() => link && void openExternalLink(link).catch(() => {})}>
+      <button type="button" data-sign-in="waiting" className={look} aria-disabled={!link && !reopen}
+        title={reopen ? t("claudeSignIn.terminal.start") : undefined}
+        onClick={() => { if (link) void openExternalLink(link).catch(() => {}); else if (reopen) void start(); }}>
         <LoaderCircle size={14} aria-hidden="true" className="shrink-0 animate-spin" />
         {slot.kind === "terminal" && !waiting ? t("claudeSignIn.terminal.waiting") : t("onboarding.meet.waiting", { name })}
       </button>
@@ -244,7 +256,8 @@ export function SignInPill({ pill, instance, name = instance?.displayName ?? "",
   if (slot.kind === "paste") return <PasteSlot name={name} onSubmit={(code) => void submit(code)} />;
   if (slot.kind === "code") return <CodeSlot code={slot.code} />;
   const action = instance && engineReady(instance) ? "use" : pillWay(instance, way);
-  const label = setUp && (action === "install" || action === "dialog") ? t("onboarding.meet.setUp", { name })
+  const label = action === "use" && freeFallback(instance!) ? t("onboarding.meet.startFree", { name })
+    : setUp && (action === "install" || action === "dialog") ? t("onboarding.meet.setUp", { name })
     : action === "install" ? t("onboarding.meet.install", { name })
     : action === "sign-in" ? t("onboarding.meet.signIn", { name })
     : instance ? t("onboarding.meet.connectNamed", { name }) : t("onboarding.meet.connectAi");

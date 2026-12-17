@@ -570,6 +570,16 @@ describe("Add a device, in the page", () => {
     }
   });
 
+  it("Add a phone asked for by name shows no choice of device kind", async () => {
+    await render();
+    await click("[data-add-group=phones]");
+    expect($("[data-add-panel]")?.getAttribute("data-add-step")).toBe("phone");
+    expect($("[data-add-mode-cards]")).toBeNull();
+    await click("[data-add-back]");
+    await click("[data-add-device]");
+    expect($("[data-add-mode-cards]"), "Add a device still offers every kind").not.toBeNull();
+  });
+
   it("steps back one level on Escape, to the choice just left and then to the list, never closing Settings", async () => {
     await render();
     await click("[data-add-device]");
@@ -683,7 +693,7 @@ describe("Add a device, in the page", () => {
     expect($("[data-host-firewall]")).toBeNull();
   });
 
-  it("says when ufw likely drops the phone on Wi-Fi and gives the command, only for a Wi-Fi-only code", async () => {
+  it("says when ufw or Windows' Public network likely drops the phone on Wi-Fi, only for a Wi-Fi-only code", async () => {
     const relayed = { v: 1 as const, k: "k", h: "h", r: ["relay1.openmausbot.com"] };
     const hosted = [{ url: "https://c-ada.example.com", kind: "hosted" as const, priority: 0 }];
     const cases = [
@@ -693,7 +703,6 @@ describe("Add a device, in the page", () => {
     ];
     const base = companion;
     for (const { name, shows, over } of cases) {
-      // Windows' Public-network note stays out of this card, as before.
       companion = { ...base, port: 8810, lan: "192.168.1.5", hosts: ["192.168.1.5"], hostFirewall: "ufw", publicNetwork: "Wi-Fi", ...over };
       bridge.pairing.mockImplementation(async (open: boolean) => {
         companion = { ...companion, pairing: open ? { code: "482913", token: `omb_pair_${"a".repeat(43)}`, expiresAt: NOW + 600_000 } : null };
@@ -708,11 +717,11 @@ describe("Add a device, in the page", () => {
       if (shows) {
         expect(note?.textContent, name).toContain("This computer's firewall (ufw) may block your phone on Wi-Fi.");
         expect(note?.querySelector("code")?.textContent, name).toBe("sudo ufw allow 8810/tcp");
-        expect($("[data-pair-reach]")?.nextElementSibling, name).toBe(note);
+        expect($("[data-add-panel]")?.textContent, name).toContain("Wi-Fi network set to Public");
       } else {
         expect(note, name).toBeNull();
+        expect(document.body.textContent, name).not.toContain("set to Public");
       }
-      expect(document.body.textContent, name).not.toContain("set to Public");
       // oxlint-disable-next-line eslint/no-await-in-loop -- one page per case.
       await act(async () => root.unmount());
       root = createRoot(host);
@@ -1442,21 +1451,94 @@ describe("the top of the page", () => {
 });
 
 describe("Add a phone's ways in", () => {
-  it("lets the person pick both ways, turns on each one picked, then shows the code", async () => {
+  it("always pairs on this Wi-Fi first, with Anywhere an extra the person adds, turned on with it, then shows the code", async () => {
     companion = { ...companion, routes: { wifi: off, relay: off, tailscale: off, https: off } };
     await render();
     await click("[data-add-group=phones]");
     const box = (route: string) => $<HTMLInputElement>(`[data-route-card=${route}] input[type=checkbox]`)!;
-    expect(box("relay").checked, "signed in: Anywhere is picked").toBe(true);
-    expect(box("wifi").checked).toBe(false);
+    expect(box("wifi").checked && box("wifi").disabled, "the Wi-Fi a first code needs, not a choice").toBe(true);
+    expect(box("relay").checked, "signed in: Anywhere waits to be added").toBe(false);
+    expect($<HTMLButtonElement>("[data-pair-turn-on]")?.disabled).toBe(false);
     await act(async () => box("relay").click());
-    expect($<HTMLButtonElement>("[data-pair-turn-on]")?.disabled, "at least one way").toBe(true);
-    await act(async () => box("wifi").click());
-    await act(async () => box("relay").click());
-    expect(box("wifi").checked && box("relay").checked).toBe(true);
     await click("[data-pair-turn-on]");
     expect(bridge.setRoute.mock.calls).toEqual([["wifi", true], ["relay", true]]);
     expect($("[data-pair-turn-on]")).toBeNull();
+  });
+
+  it("asks to turn Wi-Fi on when only Anywhere is on, never going to a code it can't make", async () => {
+    companion = { ...companion, routes: { wifi: off, relay: { on: true, since: NOW }, tailscale: off, https: off } };
+    await render();
+    await click("[data-add-group=phones]");
+    expect($("[data-pair-turn-on]")).not.toBeNull();
+    expect(bridge.pairing).not.toHaveBeenCalled();
+    await click("[data-pair-turn-on]");
+    expect(bridge.setRoute.mock.calls).toEqual([["wifi", true]]);
+  });
+
+  it("with no relay to offer, the one step is to turn on Wi-Fi and show the code, nothing to untick", async () => {
+    account = { available: false, status: "unavailable" };
+    companion = { ...companion, routes: { wifi: off, relay: off, tailscale: off, https: off } };
+    await render();
+    await click("[data-add-group=phones]");
+    expect(document.querySelectorAll("[data-route-card]")).toHaveLength(1);
+    expect($<HTMLInputElement>("[data-route-card=wifi] input[type=checkbox]")?.disabled).toBe(true);
+    expect($<HTMLButtonElement>("[data-pair-turn-on]")?.disabled).toBe(false);
+  });
+
+  it("says to install the app before the code starts its clock, and the code only to scan it in the app", async () => {
+    companion = { ...companion, lan: "192.168.1.5", hosts: ["192.168.1.5"], routes: { wifi: off, relay: off, tailscale: off, https: off } };
+    bridge.pairing.mockImplementation(async (open: boolean) => {
+      companion = { ...companion, pairing: open ? { code: "482913", token: `omb_pair_${"a".repeat(43)}`, expiresAt: NOW + 600_000 } : null };
+      return companion;
+    });
+    bridge.setRoute.mockImplementation(async (route: string, on: boolean) => {
+      companion = { ...companion, routes: { ...companion.routes!, [route]: on ? { on: true, since: NOW } : off } };
+      return companion;
+    });
+    await render();
+    await click("[data-add-group=phones]");
+    expect($("[data-add-card]")?.textContent).toContain("Install MausBot on your phone from the App Store or Google Play, then pair it here.");
+    await click("[data-pair-turn-on]");
+    await settle();
+    expect($("[data-pair-qr]")).not.toBeNull();
+    expect($("[data-pair-panel=phone]")?.textContent).not.toContain("App Store");
+    expect($("[data-pair-panel=phone]")?.textContent).toContain("Scan it from inside the MausBot app, not the camera.");
+  });
+
+  it("signing in for Anywhere only signs in: nothing turns on and no code opens until Turn on, which turns on what is ticked", async () => {
+    account = { available: true, status: "signed-out" };
+    companion = { ...companion, enabled: false, routes: { wifi: off, relay: off, tailscale: off, https: off } };
+    await render();
+    const remote = (window as unknown as { ogb: { companionAccount: Record<string, unknown> } }).ogb.companionAccount;
+    remote.requestCode = vi.fn(async () => account);
+    remote.verifyCode = vi.fn(async () => { account = { available: true, status: "ready", email: "ada@example.com" }; return account; });
+    await click("[data-add-group=phones]");
+    await click("[data-pair-sign-in]");
+    await type("input[autocomplete=email]", "ada@example.com");
+    await click("[data-add-card] button.bg-accent");
+    await type("input[autocomplete=one-time-code]", "12345678");
+    await click("[data-add-card] button.bg-accent");
+    expect(remote.verifyCode).toHaveBeenCalledOnce();
+    expect(bridge.start, "nothing turned on by signing in").not.toHaveBeenCalled();
+    expect(bridge.pairing, "no code opened by signing in").not.toHaveBeenCalled();
+    expect($<HTMLInputElement>("[data-route-card=relay] input[type=checkbox]")?.checked, "back at the choice, Anywhere added").toBe(true);
+    await click("[data-pair-turn-on]");
+    expect(bridge.setRoute.mock.calls).toEqual([["wifi", true], ["relay", true]]);
+  });
+
+  it("Pair on this Wi-Fi instead, from the sign-in, comes back to the choice, where Wi-Fi turns on first", async () => {
+    account = { available: true, status: "signed-out" };
+    companion = { ...companion, enabled: false, routes: { wifi: off, relay: off, tailscale: off, https: off } };
+    await render();
+    await click("[data-add-group=phones]");
+    await click("[data-pair-sign-in]");
+    const instead = [...document.querySelectorAll("button")].find((button) => button.textContent?.includes("Pair on this Wi-Fi instead"))!;
+    await act(async () => instead.click());
+    await settle();
+    expect(bridge.start, "nothing starts before Turn on").not.toHaveBeenCalled();
+    expect(bridge.pairing).not.toHaveBeenCalled();
+    await click("[data-pair-turn-on]");
+    expect(bridge.setRoute.mock.calls).toEqual([["wifi", true]]);
   });
 
   it("draws the ways as plain rows in the step's card, not cards of their own", async () => {

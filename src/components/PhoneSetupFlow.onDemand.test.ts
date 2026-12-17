@@ -168,7 +168,7 @@ describe("pairing on a computer that holds no HTTPS address yet", () => {
     expect(fake.bridge.companionAccount.prepare).toHaveBeenCalledTimes(2);
   });
 
-  it("says when to try again when no address is free, and offers Wi-Fi", async () => {
+  it("says when to try again when no address is free, and offers Wi-Fi, which goes back to where Wi-Fi is turned on", async () => {
     const fake = desktop();
     await startPairing(fake);
     await vi.waitFor(() => expect(fake.bridge.companionAccount.prepare).toHaveBeenCalledOnce());
@@ -185,8 +185,8 @@ describe("pairing on a computer that holds no HTTPS address yet", () => {
     expect(fake.bridge.companion.pairing).not.toHaveBeenCalled();
 
     flushSync(() => button("Pair on this Wi-Fi instead")!.click());
-    await vi.waitFor(() => expect(host.querySelector('[aria-label="Device pairing QR code"]')).not.toBeNull());
-    expect(fake.bridge.companion.pairing).toHaveBeenCalledWith(true);
+    await vi.waitFor(() => expect(host.querySelector("[data-phone-pairing-action]")).not.toBeNull());
+    expect(fake.bridge.companion.pairing).not.toHaveBeenCalled();
     expect(fake.bridge.companionAccount.prepare).toHaveBeenCalledOnce();
   });
 

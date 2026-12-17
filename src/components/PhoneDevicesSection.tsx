@@ -218,14 +218,14 @@ function RouteRow({ c, state, route, blocked, onSignIn }: { c: PhoneSetupControl
 
 export type PairStep = "consent" | "sign-in" | "pairing";
 type PairRoute = "wifi" | "relay";
-const PAIR_ROUTES: readonly PairRoute[] = ["wifi", "relay"];
 
 /** A short line keeps compound words such as "End-to-end" whole: its hyphens never break a line. */
 const keepWhole = (text: string) => text.replace(/(\p{L})-(?=\p{L})/gu, "$1\u2011");
 
-/** One way in to pick, as a checkbox row: the name, a line, and what it still needs. Rows after the first part with a hairline. */
+/** One way in, as a checkbox row: the name, a line, and what it still needs. With no onChoose it is the way every first
+ * code needs, ticked for good. Rows after the first part with a hairline. */
 function RouteCard({ route, chosen, disabled, onChoose, needs, action, hint }: {
-  route: PairRoute; chosen: boolean; disabled?: boolean; onChoose: (on: boolean) => void; needs?: ReactNode;
+  route: PairRoute; chosen: boolean; disabled?: boolean; onChoose?: (on: boolean) => void; needs?: ReactNode;
   /** under the needs line, at the text's edge: Sign in */
   action?: ReactNode;
   /** a note for this way only, under its line (the local network permission) */
@@ -234,9 +234,9 @@ function RouteCard({ route, chosen, disabled, onChoose, needs, action, hint }: {
   return (
     <div data-route-card={route} data-chosen={chosen ? "" : undefined}
       className="flex flex-col gap-1 py-3 [&+&]:shadow-[inset_0_0.5px_0_var(--settings-edge)]">
-      <label className={cn("flex items-start gap-3", disabled ? "cursor-default" : "cursor-pointer")}>
-        <input type="checkbox" name="pair-route" value={route} checked={chosen} disabled={disabled} onChange={(event) => onChoose(event.target.checked)}
-          className="mt-0.5 size-4 shrink-0 accent-[var(--color-ink)] disabled:opacity-40" />
+      <label className={cn("flex items-start gap-3", disabled || !onChoose ? "cursor-default" : "cursor-pointer")}>
+        <input type="checkbox" name="pair-route" value={route} checked={chosen} disabled={disabled || !onChoose} onChange={(event) => onChoose?.(event.target.checked)}
+          className={cn("mt-0.5 size-4 shrink-0 accent-[var(--color-ink)]", disabled && "opacity-40")} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className={cn("text-[14px] leading-5", disabled ? "text-ink-secondary" : "text-ink")}>{t(ROUTE_TEXT[route].name, { app: productName() })}</span>
           {/* One measure for the card's text: the line wraps like the hint under it (no early "pretty" wrap). */}
@@ -250,9 +250,10 @@ function RouteCard({ route, chosen, disabled, onChoose, needs, action, hint }: {
   );
 }
 
-/** Where Add a phone starts: at the code when a way in is already on (or the HTTPS address was asked for), else at the choice. */
+/** Where Add a phone starts: at the code when a way that gives the phone an address is on (or the HTTPS address was asked
+ * for), else at the choice. Anywhere alone gives none: a first code needs this Wi-Fi. */
 export const firstPairStep = (state: CompanionState, secureAddress: boolean): PairStep =>
-  (["wifi", "relay"] as const).some((route) => state.routes?.[route]?.on) || state.routes?.tailscale?.on === true || secureAddress ? "pairing" : "consent";
+  state.routes?.wifi?.on === true || state.routes?.tailscale?.on === true || secureAddress ? "pairing" : "consent";
 
 /** What a control outside the steps asked them to start with: the free web address (HTTPS Set up) or the sign-in Anywhere needs. */
 export type PairAsk = "https" | "sign-in" | null;
@@ -264,28 +265,25 @@ export type PairAsk = "https" | "sign-in" | null;
 export function PairPhoneSteps({ c, state, ask = null, codeView }: { c: PhoneSetupController; state: CompanionState; ask?: PairAsk; codeView: ReactNode }) {
   const signedIn = c.account?.status === "ready";
   const relayAvailable = c.account?.available !== false;
-  const [picked, setPicked] = useState<ReadonlySet<PairRoute>>(() => new Set([signedIn && relayAvailable ? "relay" : "wifi"]));
-  const pick = (route: PairRoute, on: boolean) => setPicked((now) => {
-    const next = new Set(now);
-    if (on) next.add(route); else next.delete(route);
-    return next;
-  });
-  const ways = PAIR_ROUTES.filter((route) => picked.has(route) && (route !== "relay" || (signedIn && relayAvailable)));
+  const [relayPicked, setRelayPicked] = useState(false);
+  const ways: PairRoute[] = relayPicked && signedIn && relayAvailable ? ["wifi", "relay"] : ["wifi"];
   const [step, setStep] = useState<PairStep>(() => (ask === "sign-in" && !signedIn ? "sign-in" : firstPairStep(state, ask === "https")));
-  const { start } = c;
-  const startAsked = useRef(ask === "https" || (ask === "sign-in" && !signedIn));
+  const { start, signIn } = c;
+  const startAsked = useRef(ask === "https" ? start : ask === "sign-in" && !signedIn ? signIn : null);
   useEffect(() => {
-    if (!startAsked.current) return;
-    startAsked.current = false;
-    start();
-  }, [start]);
-  // Back from the sign-in: with it, Anywhere is chosen; cancelled, the same screen as before.
+    const asked = startAsked.current;
+    startAsked.current = null;
+    asked?.();
+  }, []);
   const signingIn = useRef(false);
   useEffect(() => {
-    if (step !== "sign-in") return;
-    if (signedIn) { setPicked((now) => new Set([...now, "relay"])); setStep("consent"); return; }
+    if (step === "consent") return;
+    if (step === "sign-in" && signedIn) { setRelayPicked(true); setStep("consent"); return; }
     if (c.phase === "sign-in") signingIn.current = true;
-    else if (signingIn.current) { signingIn.current = false; setStep("consent"); }
+    else if (signingIn.current) {
+      signingIn.current = false;
+      if (step === "sign-in" || c.phase === "intro") setStep("consent");
+    }
   }, [step, signedIn, c.phase]);
   const opened = useRef(false);
   opened.current = step !== "consent";
@@ -302,27 +300,28 @@ export function PairPhoneSteps({ c, state, ask = null, codeView }: { c: PhoneSet
     setStep("pairing");
     c.useLocal();
   };
-  const localHint = picked.has("wifi") && !state.routes?.wifi?.on && typeof window !== "undefined" && window.ogb?.platform === "darwin";
+  const localHint = !state.routes?.wifi?.on && typeof window !== "undefined" && window.ogb?.platform === "darwin";
   if (step === "sign-in") return <PhoneSetupFlowView controller={c} />;
   if (step === "pairing") return <>{codeView}</>;
   return <>
+    <p className="text-[13px] leading-[18px] text-ink">{t("phone.pair.rowLine", { app: productName() })}</p>
     <p className="text-[13px] leading-[18px] text-ink-secondary">{t("phone.pair.howReach")}</p>
     <div role="group" aria-label={t("phone.pair.howReach")} className="-my-3 flex flex-col">
-      <RouteCard route="wifi" chosen={picked.has("wifi")} onChoose={(on) => pick("wifi", on)}
+      <RouteCard route="wifi" chosen
         hint={localHint ? <span data-local-network-hint="">{t("phone.pair.localNetworkHint", { app: productName() })}</span> : undefined} />
       {relayAvailable && (
-        <RouteCard route="relay" chosen={signedIn && picked.has("relay")} disabled={!signedIn} onChoose={(on) => pick("relay", on)}
+        <RouteCard route="relay" chosen={signedIn && relayPicked} disabled={!signedIn} onChoose={setRelayPicked}
           needs={signedIn ? undefined : t("phone.pair.needsSignIn", { app: productName() })}
           action={!signedIn && (
             <button type="button" className="ui-button ui-button-md mt-1 rounded-full" data-pair-sign-in=""
-              onClick={() => { setStep("sign-in"); c.start(); }}>{t("phone.pair.signIn")}</button>
+              onClick={() => { setStep("sign-in"); c.signIn(); }}>{t("phone.pair.signIn")}</button>
           )} />
       )}
     </div>
     <p className="text-[12px] leading-4 text-ink-secondary">{t("phone.pair.footHere")}</p>
     {c.error && <p role="alert" className="text-[12px] leading-4 text-danger">{c.error}</p>}
     <div className="flex gap-2">
-      <button type="button" disabled={c.busy || ways.length === 0} onClick={() => void begin()} className="ui-button ui-button-primary" data-pair-turn-on="">{t("phone.pair.turnOnShow")}</button>
+      <button type="button" disabled={c.busy} onClick={() => void begin()} className="ui-button ui-button-primary" data-pair-turn-on="">{t("phone.pair.turnOnShow")}</button>
     </div>
   </>;
 }
@@ -343,13 +342,14 @@ export function OpenCodeRow({ c, state }: { c: PhoneSetupController; state: Comp
   );
 }
 
-/** "Reaches this computer on the same Wi-Fi and anywhere through MausBot." */
-export function reachLine(state: Pick<CompanionState, "routes">): string {
+/** "Reaches this computer on the same Wi-Fi and anywhere through MausBot.", with an HTTPS address the code carries named. */
+export function reachLine(state: Pick<CompanionState, "routes" | "endpoints">): string {
   const on = (route: CompanionRoute) => state.routes?.[route]?.on === true;
+  const hosted = state.endpoints?.find((endpoint) => endpoint.kind === "hosted");
   const ways = [
     on("wifi") && t("devices.reach.sameWifi"),
     on("tailscale") && t("devices.reach.privateNetwork"),
-    on("https") && t("devices.reach.https", { app: productName() }),
+    hosted ? t("devices.reach.httpsAt", { address: endpointHost(hosted.url) }) : on("https") && t("devices.reach.https", { app: productName() }),
     on("relay") && t("devices.reach.relay", { app: productName() }),
   ].filter((way): way is string => Boolean(way));
   if (ways.length === 0) return t("devices.reach.none");
