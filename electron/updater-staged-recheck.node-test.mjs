@@ -143,7 +143,7 @@ test("a failed replacement download drops the staged update, and a later check d
     await h.coordinator.check();
     await settle();
     // no "ready" card for a file that no longer exists
-    assert.equal(h.getState().status, needsPerson ? "error" : "idle");
+    assert.equal(h.getState().status, needsPerson ? "error" : "available");
     if (needsPerson) assert.match(h.getState().message, /disk space/);
 
     h.updater.downloadUpdate = async () => {

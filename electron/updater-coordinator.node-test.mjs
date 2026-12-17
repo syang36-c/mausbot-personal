@@ -93,7 +93,7 @@ test("a download that throws at once is as quiet as one that fails later, unless
     throw Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
   };
   await found(quiet);
-  assert.equal(quiet.getState().status, "idle");
+  assert.equal(quiet.getState().status, "available");
   assert.equal(errorStates(quiet.states).length, 0);
 
   const shown = harness();
@@ -412,7 +412,8 @@ test("a download the hourly check started fails quietly, and the next check trie
   await h.coordinator.check();
   assert.equal(h.getState().status, "downloading");
   await breakTransfer();
-  assert.equal(h.getState().status, "idle");
+  assert.equal(h.getState().status, "available");
+  assert.equal(h.getState().version, "2.0.0");
   assert.equal(errorStates(h.states).length, 0, "nobody asked, so nothing failed in front of them");
 
   await h.coordinator.check();
@@ -423,8 +424,14 @@ test("a download the hourly check started fails quietly, and the next check trie
   transfer.reject(new Error("ETIMEDOUT"));
   await settle();
   assert.equal(downloads, 3);
-  assert.equal(h.getState().status, "idle");
-  assert.equal(errorStates(h.states).length, 0);
+  assert.equal(h.getState().status, "error");
+  assert.equal(h.getState().messageCode, "network");
+  assert.equal(errorStates(h.states).length, 1);
+  await downloadInto(h);
+  assert.equal(h.getState().status, "downloaded");
+  h.updater.checkForUpdates = async () => { throw new Error("offline"); };
+  await h.coordinator.check();
+  assert.equal(h.getState().status, "downloaded");
 });
 
 test("a failure only the person can fix is shown, and the hourly check stops downloading it again", async () => {

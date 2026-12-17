@@ -49,7 +49,7 @@ export function UpdatesRow({ title = t("settings.updates.title") }: { title?: st
                 ? t("settings.updates.handedOff")
                 : s.status === "error"
                   ? t("settings.updates.failed", { message: friendlyError(updaterMessage(s)) })
-                  : t("settings.updates.latest");
+                  : s.status === "available" ? t("update.card.title") : t("settings.updates.latest");
   return (
     <SettingRow title={title} subtitle={label}>
       <button

@@ -62,6 +62,7 @@ export function createUpdaterCoordinator(
   // Hourly checks fail quietly one at a time (offline laptop, a feed still uploading), but a feed that stays
   // unreachable must not leave the app on an old version with no sign of it.
   let quietFailures = 0;
+  let available = false;
 
   const routeError = (manual, error) => {
     if (recoveryRequired) return;
@@ -70,9 +71,7 @@ export function createUpdaterCoordinator(
     const shown = manual || needsPerson;
     actionOwnsState = needsPerson || (manual && !checking);
     if (error instanceof Error) routedErrors.add(error);
-    // A failed replacement cannot fall back to the staged update: electron-updater empties its pending cache before
-    // downloading a newer file (DownloadedUpdateHelper), so the old one is gone. It is handled like any other failure;
-    // a quiet one goes idle and the next hourly check downloads the newest release again.
+    // electron-updater empties its pending cache before downloading a newer file (DownloadedUpdateHelper).
     if (downloadOperation?.replacing) downloadedFiles = null;
     if (!checking) staged = null;
     if (downloadOperation) {
@@ -103,7 +102,7 @@ export function createUpdaterCoordinator(
         setState({ status: "error", ...updateWords("native.update.checkFailed", { error: updateErrorMessage(error) }), ...said(error) });
         return;
       }
-      setState({ status: "idle" });
+      setState({ status: available ? "available" : "idle" });
       return;
     }
     setState({ status: "error", message: updateErrorMessage(error), ...said(error) });
@@ -123,7 +122,6 @@ export function createUpdaterCoordinator(
     if (checkOwnsState() && (checkOperation?.manual || quietFailures < QUIET_FAILURES_BEFORE_NOTICE)) setState({ status: "checking" });
   });
   updater.on("update-available", (info) => {
-    quietFailures = 0;
     if (checkOperation?.recheck && !downloadOperation && !installOperation && !recoveryRequired && staged && isNewerVersion(info?.version, staged.version)) {
       download(Boolean(checkOperation.manual), {
         version: info?.version,
@@ -143,8 +141,10 @@ export function createUpdaterCoordinator(
     }
   });
   updater.on("update-not-available", () => {
+    if (!checkOwnsState()) return;
     quietFailures = 0;
-    if (checkOwnsState()) setState({ status: "idle" });
+    available = false;
+    setState({ status: "idle" });
   });
   // macOS native staging (quitAndInstall) reports failure only through this event; quitAndInstall returns void.
   updater.on("error", (error) => {
@@ -175,6 +175,8 @@ export function createUpdaterCoordinator(
       return;
     }
     if (nativeStaging) return;
+    quietFailures = 0;
+    available = false;
     actionOwnsState = true;
     staged = { version: info?.version, patch: { status: "downloaded", version: info?.version, message: undefined } };
     setState({ status: "downloaded", version: info?.version });
@@ -217,6 +219,7 @@ export function createUpdaterCoordinator(
 
     const operation = { downloadedInfo: null, failed: false, manual, replacing, timer: null };
     downloadOperation = operation;
+    available = true;
       // Own the state before the request: the first progress event can be seconds away, and no percent reads as "starting".
     setState({ status: "downloading", ...starting });
     try {
@@ -226,6 +229,8 @@ export function createUpdaterCoordinator(
             downloadedFiles = Array.isArray(result) ? result.filter((file) => typeof file === "string") : null;
           }
           if (!operation.failed && operation.downloadedInfo) {
+            quietFailures = 0;
+            available = false;
             nativeReady = nativeStaging;
             actionOwnsState = true;
             const version = operation.downloadedInfo?.version;
