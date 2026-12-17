@@ -122,10 +122,12 @@ export function replyAttachmentGroup(text: string, attachments: readonly Message
   }
   const delivered: Record<string, string> = {};
   const inline = new Set<string>();
+  const uniqueNames = new Map<string, boolean>();
+  for (const link of links) uniqueNames.set(link.name, !uniqueNames.has(link.name));
   for (const link of links) {
     const path = fileIdentity(link.path);
     const copy = byPath.get(path);
-    if (!copy) continue;
+    if (!copy || !uniqueNames.get(link.name)) continue;
     delivered[path] = copy;
     inline.add(copy);
   }
