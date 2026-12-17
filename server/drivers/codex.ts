@@ -415,6 +415,16 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
       }
       const retryScale = Number(process.env.FAKE_CODEX_RETRY_SCALE ?? "1"), ownScreen = new Set<string>();
       let announced = false;
+      const launchFailed = (error: unknown) => {
+        authBridge?.close();
+        const owner = active.get(threadId);
+        if (owner && owner.turnId !== turnId) return;
+        if (!owner) emit({ ...base(threadId, turnId), type: "turn.started" });
+        active.delete(threadId);
+        const failure = describeSpawnFailure(error instanceof Error ? error : new Error(String(error)), config.cli, turn.cwd ?? homedir());
+        emit({ ...base(threadId, turnId), type: "runtime.error", ...failure, unsent: true });
+        emit({ ...base(threadId, turnId), type: "turn.completed", ok: false, stopReason: "spawn_error", cost: null, unsent: true });
+      };
       const waitForLaunchSlot = async (attempt: number) => {
         const waiting: Turn = { stop: async () => { stopRequested = true; stopSignal.abort(); return true; }, turnId, asks: new Map() };
         active.set(threadId, waiting);
@@ -563,13 +573,8 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
       let mcpFailed = false, keepable: { configDigest: string; cwd: string; identity: CodexIdentityInputs; provider: string | null; model: string | null; carried: { initialized: any; approvalParams: CodexApprovalParams; rolloutPath: unknown } } | null = null;
       const state = {
         settled: false,
-        lastError: "",
-        lastErrorSetup: false,
-        retryError: "",
-        authRecovery: false,
-        lastText: "",
-        sawStreamDelta: false,
-        streamed: false,
+        lastError: "", lastErrorSetup: false, retryError: "", authRecovery: false,
+        lastText: "", sawStreamDelta: false, streamed: false,
         // codex reports token usage as a running total for the app-server process.
         usage: undefined as { input: number; output: number; cachedInput?: number } | undefined,
         usageBaseline: undefined as { input: number; output: number; cachedInput: number } | undefined,
@@ -697,7 +702,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
           return settle(false, failedStop);
         }
         await interruptibleDelay(Math.max(1, Math.round(delayMs * retryScale)), stopSignal.signal).promise;
-        if (!stopRequested) { try { turnConfigArgs = codexTurnConfigArgs(turn, childEnv()); } catch (error) { emit({ ...base(threadId, turnId), type: "runtime.error", message: error instanceof Error ? error.message : String(error) }); return settle(false, "rpc_error"); } void launchAttempt(attempt).catch(() => authBridge?.close()); }
+        if (!stopRequested) { try { turnConfigArgs = codexTurnConfigArgs(turn, childEnv()); } catch (error) { emit({ ...base(threadId, turnId), type: "runtime.error", message: error instanceof Error ? error.message : String(error) }); return settle(false, "rpc_error"); } void launchAttempt(attempt).catch(launchFailed); }
         else await settle(false, "interrupted");
       };
 
@@ -1139,14 +1144,8 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
       };
       const close = (code: number | null, signal: NodeJS.Signals | null) => {
         if (abandoned) return;
-        if (state.settled) {
-          void stop();
-          return;
-        }
-        if (stopRequested) {
-          void settle(false, "interrupted");
-          return;
-        }
+        if (state.settled) return void stop();
+        if (stopRequested) return void settle(false, "interrupted");
         const recentStderr = connection.stderrSinceOutput.trim();
         const hadStreamedOutput = codexTurnId !== null || state.sawStreamDelta;
         // A signal exit (OOM, kill -9) is terminal whatever the stderr says; classifyError cannot see it.
@@ -1378,7 +1377,7 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
       }
     };
 
-    void launchAttempt(0).catch(() => authBridge?.close());
+    void launchAttempt(0).catch(launchFailed);
     return { turnId };
   };
 
