@@ -14498,6 +14498,7 @@
   "composer.queued.roomSteerTurn": "執行中的回合在接收你的訊息前已變更或結束。它已留在佇列中並將於下一輪執行。",
   "attach.copyPath": "複製完整路徑",
   "attach.pathCopied": "已複製路徑",
+  "attach.pathUnresolved": "無法確定 {path} 的完整路徑",
   "model.simple.ai": "AI",
   "model.simple.modelsOf": "{name} 模型",
   "model.simple.connectMore": "連接更多 AI 帳號",

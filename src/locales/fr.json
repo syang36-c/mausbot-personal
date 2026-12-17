@@ -1150,6 +1150,7 @@
   "attach.openOriginal": "Ouvrir l'original",
   "attach.copyPath": "Copier le chemin complet",
   "attach.pathCopied": "Chemin copié",
+  "attach.pathUnresolved": "Impossible de trouver le chemin complet de {path}",
   "attach.close": "Fermer l'aperçu de l'image",
   "attach.previous": "Image précédente",
   "attach.next": "Image suivante",

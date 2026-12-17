@@ -13782,6 +13782,7 @@
   "botSettings.vault.openAll": "查看全部保险库条目",
   "attach.copyPath": "复制完整路径",
   "attach.pathCopied": "已复制路径",
+  "attach.pathUnresolved": "无法确定 {path} 的完整路径",
   "fileLink.hint": "单击预览 · Ctrl+单击用默认程序打开 · 右键更多",
   "fileLink.pin": "固定到工作区标签",
   "fileLink.locating": "正在定位文件…",

@@ -13,6 +13,7 @@ vi.mock("@/state/api", () => ({
   },
 }));
 import * as clipboard from "@/lib/copy-text";
+import * as stateApi from "@/state/api";
 import { setLocale } from "@/lib/i18n";
 import { ChatMarkdown } from "../ChatMarkdown";
 import { findTerminalFileLinks, InlineFileCodeChip, UniversalFilePreviewHost, pathCandidateExists, WorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
@@ -26,18 +27,50 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); setLocale("en"); });
 
+async function copyPathItem() {
+  await act(async () => root.render(createElement("div", null,
+    createElement(InlineFileCodeChip, null, "notes.md"), createElement(UniversalFilePreviewHost))));
+  await act(async () => { container.querySelector("code")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
+  const buttons = document.querySelectorAll<HTMLButtonElement>('[data-testid="universal-file-context-menu"] button');
+  return buttons[buttons.length - 1]!;
+}
+
+it.each([
+  ["missing file", { found: false, absolutePath: "/p/notes.md" }],
+  ["request failure", null],
+  ["relative result", { found: true, absolutePath: "notes.md" }],
+] as const)("leaves the clipboard alone and explains an unresolved full path on %s", async (_reason, response) => {
+  const api = vi.spyOn(stateApi, "api");
+  if (response) api.mockResolvedValueOnce(response);
+  else api.mockRejectedValueOnce(new Error("offline"));
+  const writeText = vi.fn();
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const copy = vi.spyOn(clipboard, "copyText");
+  const item = await copyPathItem();
+  await act(async () => item.click());
+  expect.soft(await copy.mock.calls[0]![0]).toBe("");
+  expect.soft(writeText).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="status"]')?.textContent).toBe("Could not find the full path for notes.md");
+});
+
+it("copies the resolved host path when available", async () => {
+  const hostPath = "C:\\project\\notes.md";
+  vi.spyOn(stateApi, "api").mockResolvedValueOnce({ found: true, absolutePath: "/p/notes.md", hostPath });
+  const copy = vi.spyOn(clipboard, "copyText").mockResolvedValue("copied");
+  const item = await copyPathItem();
+  await act(async () => item.click());
+  expect(await copy.mock.calls[0]![0]).toBe(hostPath);
+});
+
 it("reports the clipboard result in the file menu language", async () => {
   const copy = vi.spyOn(clipboard, "copyText").mockResolvedValueOnce("failed").mockResolvedValueOnce("copied");
   sent.existing.add("notes.md");
   for (const [locale, label, feedback] of [["en", "Copy full path", "Could not copy"], ["zh", "复制完整路径", "已复制路径"]]) {
     setLocale(locale);
-    await act(async () => root.render(createElement("div", null,
-      createElement(InlineFileCodeChip, null, "notes.md"), createElement(UniversalFilePreviewHost))));
-    await act(async () => { container.querySelector("code")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
-    const button = document.querySelectorAll<HTMLButtonElement>('[data-testid="universal-file-context-menu"] button');
-    const item = button[button.length - 1]!;
+    const item = await copyPathItem();
     expect.soft(item.textContent).toBe(label);
     await act(async () => item.click());
+    expect(await copy.mock.lastCall![0]).toBe("/p/notes.md");
     expect.soft(document.querySelector('[role="status"]')?.textContent).toBe(feedback);
   }
   expect(copy).toHaveBeenCalledTimes(2);
