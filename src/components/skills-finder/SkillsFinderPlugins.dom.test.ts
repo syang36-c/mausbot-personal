@@ -66,6 +66,23 @@ describe("shortcuts", () => {
     return document.querySelector<HTMLElement>("[data-finder-context-menu]")!;
   };
 
+  it("leaves Ctrl+N to the app and shows Windows shortcuts on the skill menu", async () => {
+    vi.stubGlobal("navigator", { userAgent: "Windows" });
+    const newBot = vi.fn((event: KeyboardEvent) => event.preventDefault());
+    window.addEventListener("keydown", newBot, { once: true });
+    act(() => root.render(createElement(SkillsFinderPage, {})));
+    await settle();
+    const event = new KeyboardEvent("keydown", { key: "n", ctrlKey: true, cancelable: true });
+    act(() => { window.dispatchEvent(event); });
+    expect(newBot).toHaveBeenCalledOnce();
+    expect.soft(document.body.textContent).not.toContain("New skill");
+    const menu = openMenu();
+    expect(menu.textContent).toContain("Ctrl+C");
+    act(() => host.querySelector<HTMLButtonElement>("[data-finder-add]")!.click());
+    expect(menu.textContent).toContain("New skill…");
+    expect(menu.textContent).not.toContain("⌘N");
+  });
+
   it("keeps shared skill and plugin removal out of a bot", async () => {
     skills = [{ ...SKILL, files: ["SKILL.md", "notes.md"] }];
     act(() => root.render(createElement(SkillsFinderPage, { initialBotId: "scout" })));

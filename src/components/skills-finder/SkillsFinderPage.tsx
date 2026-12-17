@@ -712,7 +712,6 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
     visibleSkills,
     activeSkill,
     hasUndo: Boolean(undoEntry),
-    onNewSkill: () => { setPromptError(""); setPrompt({ kind: "new-skill" }); },
     onUp: goUp,
     onBack: goBack,
     onForward: goForward,
