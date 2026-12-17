@@ -331,6 +331,19 @@ test("a machine's engines update before its server restarts, once its chats end 
   assert.ok(lastEngineCall < serverPost);
 });
 
+test("a locked engine without chats is pressed once and reported as in use", async () => {
+  const w = world({ "vps.example.com": { engines: { answer: () => ({ running: false, activeTurns: 0, engines: [codexRow("waiting")] }) } } });
+  const { run, finished } = runner(w, null, { waitMs: 60_000 });
+  run.start({ servers: [], withApp: false, engines: [{ id: "vps", origin: "https://vps.example.com" }] });
+  const end = await finished();
+  assert.equal(w.servers["vps.example.com"].calls.filter((call) => call.method === "POST").length, 1);
+  assert.equal(end.rows["engines:vps"].failure.why, "engine");
+});
+
+test("a failed release check is included even without a latest version", () => {
+  assert.equal(enginesPlan({ engines: [{ ...codexRow("failed"), latest: null }] }).length, 1);
+});
+
 test("a machine whose engine stays in use is never restarted: its engines and its server fail after the wait", async () => {
   const w = world({ "vps.example.com": { engines: { answer: () => ({ running: false, activeTurns: 1, engines: [codexRow("waiting")] }) } } });
   const { run, finished } = runner(w, null, { waitMs: 60_000 });
@@ -356,7 +369,7 @@ test("a machine that keeps saying its engine pass is running is given up on afte
   const { run, finished } = runner(w, null, { waitMs: 60_000 });
   run.start({ servers: [{ id: "vps", origin: "https://vps.example.com", latest: "0.1.175" }], withApp: false, engines: [{ id: "vps", origin: "https://vps.example.com" }] });
   const end = await finished();
-  assert.equal(end.rows["engines:vps"].failure.why, "chats");
+  assert.equal(end.rows["engines:vps"].failure.why, "engine");
   assert.equal(end.rows.vps.failure.why, "engines");
   assert.equal(serverPosted(w.servers["vps.example.com"]), false);
 });
