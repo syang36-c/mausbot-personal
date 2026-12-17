@@ -5,6 +5,7 @@ import type { CliUpdateRow, CliUpdatesAnswer } from "../../shared/cli-update";
 import { unlessRefused } from "@/lib/admin-scope";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { plainErrorLine } from "@/lib/plain-error";
 import { api, type InstanceInfo } from "@/state/store";
 import { useStoreActions } from "@/state/store-select";
 import { CommandRow, EngineUpdateNotice } from "./EngineSetup";
@@ -90,7 +91,8 @@ export function cliUpdateStatus(row: CliUpdateRow): string | null {
   return null;
 }
 
-/** The card's update line: the Update button, its quiet progress, the result, or the command to run instead. */
+/** The card's update line: the Update button (again after a failure), its quiet progress, the result, or the command
+ * for a copy the app can't update itself. */
 export function CliUpdateLine({ row, start, className }: { row: CliUpdateRow; start(): void; className?: string }) {
   const box = cn("rounded-xl border border-hairline/50 px-3 py-2.5", className);
   if (row.state === "waiting" || row.state === "updating") {
@@ -107,19 +109,19 @@ export function CliUpdateLine({ row, start, className }: { row: CliUpdateRow; st
       <span className="min-w-0">{t("engines.updatedTo", { version: row.version ?? row.latest })}</span>
     </div>;
   }
-  if (row.state === "failed" || row.manual) {
-    return <div data-cli-update={row.key} data-state={row.state === "failed" ? "failed" : "manual"} className={box}>
-      <p role={row.state === "failed" ? "alert" : undefined} className="text-[12px] leading-relaxed text-ink-secondary" title={row.reason}>
-        {row.state === "failed" ? t("engineSetup.cliUpdate.failed", { name: row.name })
-          : `${t("engineSetup.cliUpdate.versions", { latest: row.latest, current: row.current })} ${t("engineSetup.cliUpdate.manual", { name: row.name })}`}
+  if (row.manual) {
+    return <div data-cli-update={row.key} data-state="manual" className={box}>
+      <p className="text-[12px] leading-relaxed text-ink-secondary">
+        {`${t("engineSetup.cliUpdate.versions", { latest: row.latest, current: row.current })} ${t("engineSetup.cliUpdate.manual", { name: row.name })}`}
       </p>
       <CommandRow command={row.command} actionLabel={t("engineSetup.openUpdate")} compact />
     </div>;
   }
-  return <div data-cli-update={row.key} data-state="available" className={cn(box, "flex items-center gap-3")}>
+  const failed = row.state === "failed";
+  return <div data-cli-update={row.key} data-state={failed ? "failed" : "available"} className={cn(box, "flex items-center gap-3")}>
     <span className="flex min-w-0 flex-1 flex-col">
-      <span className="text-[13px] font-medium text-ink">{t("engineSetup.cliUpdate.available")}</span>
-      <span className="text-[12px] text-ink-secondary">{t("engineSetup.cliUpdate.versions", { latest: row.latest, current: row.current })}</span>
+      <span role={failed ? "alert" : undefined} className="text-[13px] font-medium text-ink">{failed ? t("engineSetup.cliUpdate.didntUpdate", { name: row.name }) : t("engineSetup.cliUpdate.available")}</span>
+      <span className="break-words text-[12px] text-ink-secondary">{failed && row.reason ? plainErrorLine(row.reason) ?? row.reason : t("engineSetup.cliUpdate.versions", { latest: row.latest, current: row.current })}</span>
     </span>
     <button type="button" onClick={start} className="ui-button ui-button-sm shrink-0" title={row.command}
       aria-label={t("engineSetup.cliUpdate.updateAria", { name: row.name, version: row.latest })}>

@@ -413,7 +413,7 @@ describe("Simple-mode sidebar layout", () => {
         : tree.find((node) => node.type === "button" && nodes(node.props.children).concat(node).some((part) => Children.toArray(part.props.children).includes(label))));
     };
     (openMenu()("New bot")!.props.onNewBot as () => void)();
-    expect(fixture.dispatch.mock.calls.map(([action]) => action)).toEqual([{ type: "newBot" }]);
+    expect(fixture.dispatch.mock.calls.map(([action]) => action)).toEqual([{ type: "newBot", onError: expect.any(Function) }]);
     fixture.dispatch.mockClear();
     fixture.values = [];
     fixture.advanced = true;
@@ -421,7 +421,7 @@ describe("Simple-mode sidebar layout", () => {
     expect(item("Add department")).toBeDefined();
     expect(item("Templates")).toBeDefined();
     (item("New bot")!.props.onNewBot as () => void)();
-    expect(fixture.dispatch.mock.calls.map(([action]) => action)).toEqual([{ type: "newBot" }]);
+    expect(fixture.dispatch.mock.calls.map(([action]) => action)).toEqual([{ type: "newBot", onError: expect.any(Function) }]);
   });
 });
 

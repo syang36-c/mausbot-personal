@@ -611,7 +611,7 @@ function Shell({ viewer }: { viewer: WelcomeViewer | null }) {
       {!remoteClient && !forkPanel && inspectorOpen && bot && !isPlaceId(bot.id) && <InspectorPanel key={bot.threadId} bot={bot} />}
       {!remoteClient && activityOpen && bot && !isPlaceId(bot.id) && <ActivityPanel key={`activity:${bot.id}`} bot={bot} />}
       {inboxShown && <InboxPanel overlay={sidePanels.wide && !twoSidePanelsFit} />}
-      {notificationTray && notificationsOpen && <NotificationsPanel />}
+      {notificationTray && <NotificationsPanel />}
       {notificationTray && !framed && !immersiveStage && <NotificationRail />}
       </div>
       </div>

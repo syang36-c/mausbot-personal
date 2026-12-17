@@ -216,15 +216,26 @@ describe("route words", () => {
   it("reads a route's state and the reach line in plain words", () => {
     expect(routeStateText(off, 0)).toBe("Off");
     expect(routeStateText({ on: true, since: NOV_7 }, 0)).toBe("On · waiting for a paired device");
-    expect(reachLine({ routes: routes() })).toBe("No way in is on yet.");
-    expect(reachLine({ routes: routes({ tailscale: true, relay: true }) })).toBe("Reaches this computer on your private network and anywhere through MausBot.");
-    expect(reachLine({ routes: routes({ wifi: true }) })).toBe("Reaches this computer on the same Wi-Fi.");
+    const lan = [{ url: "http://192.168.1.23:8810", kind: "lan" as const, priority: 0 }];
+    const relayUp = { enabled: true, relay: "connected" as const, node: null, descriptor: null };
+    expect(reachLine(state())).toBe("No way in is on yet.");
+    expect(reachLine(state({ routes: routes({ tailscale: true, relay: true }), e2e: relayUp }))).toBe("Reaches this computer on your private network and anywhere through MausBot.");
+    expect(reachLine(state({ routes: routes({ wifi: true }), endpoints: lan }))).toBe("Reaches this computer on the same Wi-Fi.");
+  });
+
+  it("promises anywhere only once the relay is connected, and the same Wi-Fi only with an address on it", () => {
+    const lan = [{ url: "http://192.168.1.23:8810", kind: "lan" as const, priority: 0 }];
+    const connecting = { enabled: true, relay: "connecting" as const, node: null, descriptor: null };
+    expect(reachLine(state({ routes: routes({ wifi: true, relay: true }), endpoints: lan, e2e: connecting })))
+      .toBe("Reaches this computer on the same Wi-Fi. Anywhere through MausBot works once it's connected.");
+    expect(reachLine(state({ routes: routes({ wifi: true, relay: true }), endpoints: [], e2e: connecting })))
+      .toBe("Anywhere through MausBot works once it's connected.");
   });
 
   it("names an HTTPS address the code carries, even with only Wi-Fi switched on", () => {
     const endpoints = [{ url: "http://192.168.1.5:8810", kind: "lan" as const, priority: 0 }, { url: "https://phone.example.test", kind: "hosted" as const, priority: 100 }];
-    expect(reachLine({ routes: routes({ wifi: true }), endpoints })).toBe("Reaches this computer on the same Wi-Fi and at phone.example.test.");
-    expect(reachLine({ routes: routes({ wifi: true }), endpoints: endpoints.slice(0, 1) })).toBe("Reaches this computer on the same Wi-Fi.");
+    expect(reachLine(state({ routes: routes({ wifi: true }), endpoints }))).toBe("Reaches this computer on the same Wi-Fi and at phone.example.test.");
+    expect(reachLine(state({ routes: routes({ wifi: true }), endpoints: endpoints.slice(0, 1) }))).toBe("Reaches this computer on the same Wi-Fi.");
   });
 });
 

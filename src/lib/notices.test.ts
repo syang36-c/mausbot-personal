@@ -24,12 +24,18 @@ const facts = (intro: boolean | null, trial: boolean | null, cloud: boolean | nu
 const none = () => false;
 const DAY = 86_400_000, NOON = new Date(2026, 9, 9, 12).getTime();
 
+it("a phone that lost its link is told first, ahead of every product intro, and nothing asks unprompted about moving from Grok Bot", () => {
+  expect(NOTICES[0]).toBe(PHONE_UPDATE_NOTICE);
+  expect(NOTICES as readonly string[]).not.toContain(GROK_MOVE_NOTICE);
+  expect(nextNotice(facts(true, true, true, true, true, true, true, true, true, true, true, true), none)).toBe(PHONE_UPDATE_NOTICE);
+});
+
 it("is one queue: What's new first, then the Simple mode popup, the product-updates question, the launch card, the card after the update, the trial's notice, the My Cloud card, the star", () => {
   expect(nextNotice(facts(true, true, true, true, true, true, true, true), none)).toBe(WHATS_NEW_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, null, true, true), none), "nothing shows while What's new waits").toBeNull();
   expect(nextNotice(facts(true, true, true, true, true, true, true, true), id => id === WHATS_NEW_NOTICE)).toBe(SIMPLE_MODE_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, false, true, null), none), "nothing shows while the Simple mode popup waits").toBeNull();
-  expect(NOTICES).toEqual([TEAMS_NOTICE, PHONE_UPDATE_NOTICE, WHATS_NEW_NOTICE, TEAM_NEWS_NOTICE, SIMPLE_MODE_NOTICE, UPDATES_CONSENT_NOTICE, TWO_PLACES_NOTICE, PRODUCT_HUNT_NOTICE, CLOUD_INTRO, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, TOGETHER_NOTICE, ADPLUG_CARD_NOTICE, MODELGO_CARD_NOTICE, ANNOUNCEMENT_NOTICE, STAR_NOTICE]);
+  expect(NOTICES).toEqual([PHONE_UPDATE_NOTICE, TEAMS_NOTICE, WHATS_NEW_NOTICE, TEAM_NEWS_NOTICE, SIMPLE_MODE_NOTICE, UPDATES_CONSENT_NOTICE, TWO_PLACES_NOTICE, PRODUCT_HUNT_NOTICE, CLOUD_INTRO, CLOUD_TRIAL_NOTICE, CLOUD_NOTICE, TOGETHER_NOTICE, ADPLUG_CARD_NOTICE, MODELGO_CARD_NOTICE, ANNOUNCEMENT_NOTICE, STAR_NOTICE]);
   expect(nextNotice(facts(true, true, true, true, true, false, false, false, true), none), "bots in two places come before any promotion").toBe(TWO_PLACES_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, false, true, false, true), none), "after the product-updates question").toBe(UPDATES_CONSENT_NOTICE);
   expect(nextNotice(facts(true, true, true, true, true, false, false, false, null), none), "nothing lower shows while main hasn't answered").toBeNull();
@@ -54,7 +60,7 @@ it("is one queue: What's new first, then the Simple mode popup, the product-upda
   expect(nextNotice(facts(false, false, false, false), none)).toBeNull();
 });
 
-it("the Grok Bot move is one the desktop keeps for its every page, as What's new is; a retired card's id stays for Clouds on an older version", () => {
+it("the desktop keeps these for its every page, as What's new; a retired card's id stays for Clouds on an older version", () => {
   expect(DESKTOP_NOTICES).toEqual([EARLIER_WHATS_NEW_NOTICE, "boat-credit-2026-11", GROK_MOVE_NOTICE, MODELGO_OFFER_NOTICE, TEAMS_NOTICE, OLDER_WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE, MODELGO_CARD_NOTICE,
     CLOUD_OFFER_NOTICE, WHATS_NEW_NOTICE, ADPLUG_CARD_NOTICE]);
 });
@@ -63,16 +69,16 @@ it("keeps proactive cloud offers out of the launch queue", () => {
   expect(NOTICES).not.toContain(CLOUD_OFFER_NOTICE);
 });
 
-it("the Teams What's new goes ahead of every notice, holds the queue while it waits, and the rest keep their order after it", () => {
-  const all = (teams: boolean | null) => facts(true, true, true, true, true, true, true, true, true, true, true, teams);
+it("the Teams What's new goes ahead of every notice but a phone's, holds the queue while it waits, and the rest keep their order after it", () => {
+  const all = (teams: boolean | null) => facts(true, true, true, true, true, true, true, true, true, false, true, teams);
   expect(TEAMS_NOTICE).toBe("teams-2026-11b");
   expect(nextNotice(all(true), none)).toBe(TEAMS_NOTICE);
   expect(nextNotice(all(null), none), "nothing shows while it waits").toBeNull();
-  expect(nextNotice(all(false), none)).toBe(PHONE_UPDATE_NOTICE);
-  expect(nextNotice(all(true), id => id === TEAMS_NOTICE), "seen: the queue as before").toBe(PHONE_UPDATE_NOTICE);
+  expect(nextNotice(all(false), none)).toBe(WHATS_NEW_NOTICE);
+  expect(nextNotice(all(true), id => id === TEAMS_NOTICE), "seen: the queue as before").toBe(WHATS_NEW_NOTICE);
   expect(nextNotice(all(true), id => id === TEAMS_NOTICE, TEAMS_NOTICE), "closed this launch: only the followers may come").toBe(UPDATES_CONSENT_NOTICE);
   expect(nextNotice(all(true), none, TEAMS_NOTICE, true), "closed in this page, before it is saved").toBe(UPDATES_CONSENT_NOTICE);
-  expect(nextNotice(all(true), none, PHONE_UPDATE_NOTICE), "a launch another notice took keeps it for the next").toBe(PHONE_UPDATE_NOTICE);
+  expect(nextNotice(all(true), none, WHATS_NEW_NOTICE), "a launch another notice took keeps it for the next").toBe(WHATS_NEW_NOTICE);
 });
 
 it("one notice a launch: What's new goes first and the launch card waits for a later launch; only the product-updates question may follow", () => {

@@ -533,6 +533,8 @@ export interface AppState {
   notificationsOpen: boolean;
   notificationsPinned: boolean;
   notifications: NotificationLogEntry[];
+  /** The server's notification list has arrived at least once; until then an empty `notifications` says nothing. */
+  notificationsLoaded: boolean;
   appSettingsOpen: boolean;
   appSettingsSection: AppSettingsSection;
   appSettingsCloudLink: number;
@@ -635,7 +637,8 @@ export type Action =
       threadId?: string;
       mode?: "chat" | "goal"; mentions?: string[]; pointed?: import("../../shared/app-frame/point").PointedElement[];
       followUp?: import("../../shared/follow-up").FollowUp;
-      onError?: () => void;
+      /** The send failed; `reason` is set when the caller is the one to say why. */
+      onError?: (reason?: string) => void;
     }
   | {
       type: "patchGroup";
@@ -668,7 +671,7 @@ export type Action =
       replyToId?: string;
       threadId?: string;
       dataContext?: import("../../shared/data-context").DataContext; pointed?: Array<import("../../shared/file-comment").PointedItem | import("../../shared/browser-pick").BrowserPick | import("../../shared/screen-pick").ScreenPick | import("../../shared/demonstration").DemonstrationPick>; openPage?: import("../lib/open-page").OpenPage; mode?: "chat" | "goal";
-      followUp?: import("../../shared/follow-up").FollowUp; mentions?: string[]; apps?: string[]; onError?: () => void;
+      followUp?: import("../../shared/follow-up").FollowUp; mentions?: string[]; apps?: string[]; /** The send failed; `reason` is set when the caller is the one to say why. */ onError?: (reason?: string) => void;
     }
   | { type: "pendingQueued"; threadId: string; queueId: string; text: string; reason?: SteerQueueReason }
   | { type: "consumePendingQueued"; threadId: string; queueId: string }
@@ -877,7 +880,9 @@ function reduceApp(state: AppState, action: Action): AppState {
       }
     }
   }
-  if (isNotificationFeedAction(action)) return { ...state, notifications: reduceNotificationFeed(state.notifications, action) };
+  if (isNotificationFeedAction(action)) {
+    return { ...state, notifications: reduceNotificationFeed(state.notifications, action), ...(action.type === "notificationsHydrated" ? { notificationsLoaded: true } : {}) };
+  }
   switch (action.type) {
     case "hydrate": {
       const placed = keptPlaceBots(state.bots), selectedId = hydratedSelectedId(state.selectedId, [...action.bots, ...placed], action.groups, action.resumeId); // a bot open in place is My Cloud's
@@ -1829,6 +1834,7 @@ export const initialState: AppState = {
   notificationsOpen: false,
   notificationsPinned: false,
   notifications: [],
+  notificationsLoaded: false,
   appSettingsOpen: false,
   appSettingsSection: "overview",
   appSettingsCloudLink: 0,
@@ -2070,6 +2076,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let creatingBot = false;
     let noticeTimer: ReturnType<typeof setTimeout> | undefined;
     const showError = (e: unknown) => { if (isBotLimitRefusal(e)) return; if (isNoAiRefusal(e)) wrapped({ type: "notice", notice: { kind: "note", botName: null, text: e.message } }); else rawDispatch({ type: "error", message: e instanceof Error ? e.message : String(e) }); };
+    const failSend = (e: unknown, onError?: (reason?: string) => void) => {
+      if (!onError || isBotLimitRefusal(e) || isNoAiRefusal(e)) { showError(e); onError?.(); } else onError(e instanceof Error ? e.message : String(e));
+    };
     const showSavedState = (owner: SavedOwner) => (error: unknown) => {
       showError(error);
       void api<SavedSnapshot>("/api/bots?messages=0").then((snapshot) => {
@@ -2337,8 +2346,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               if (threadId) {
                 rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId });
               }
-              showError(error);
-              action.onError?.();
+              failSend(error, action.onError);
             });
           break;
         }
@@ -2595,8 +2603,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               if (threadId) {
                 rawDispatch({ type: "optimisticMessageRemoved", threadId, sendId });
               }
-              showError(error);
-              action.onError?.();
+              failSend(error, action.onError);
             });
           break;
         }

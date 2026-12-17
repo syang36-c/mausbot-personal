@@ -19,7 +19,7 @@ export function FeedComposer({ group, members, onPending, onStarted }: {
     turnStartedAt: null, pinnedMessageId: undefined, queue: [] }), [group]);
   const send = useCallback((action: Parameters<NonNullable<Parameters<typeof RoomComposer>[0]["onSendGroup"]>>[0]) => {
     onPending(action.text);
-    const failed = () => { action.onError?.(); onPending(null); };
+    const failed = (reason?: string) => { action.onError?.(reason); onPending(null); };
     void startFeedThread({ ...action, onError: failed }, dispatch).then((threadId) => { if (threadId) onStarted(threadId); });
   }, [dispatch, onPending, onStarted]);
   useEffect(() => {

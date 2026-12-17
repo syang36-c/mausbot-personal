@@ -157,7 +157,7 @@ export function FailedTurnRow({ tool, engine, onRetry, botId, threadId, messageA
   const credit = trialCreditKind(failedTurnCause(tool.name) ?? "");
   if (credit) return <TrialCreditFailedRow kind={credit} onRetry={onRetry} />;
   const { cause, notice } = failedTurnNotice(tool);
-  if (tool.partial) return <PartlyDoneRow cause={notice ?? cause} onRetry={onRetry} />;
+  if (tool.partial) return <PartlyDoneRow cause={notice ?? cause} />;
   if (past) return past;
   if (botId && isPlaceId(botId) && tool.setup) return <PlacedSignInRow tool={tool} botId={botId} text={notice ?? cause} quiet={quiet} />;
   const cloud = cloudSignInRow(tool);
@@ -166,7 +166,7 @@ export function FailedTurnRow({ tool, engine, onRetry, botId, threadId, messageA
   return (
     <ErrorRow
       message={notice ?? cause}
-      headline={signedOut ? t("chat.error.signedOut", { name: signedOut.displayName }) : notice ?? plainErrorLine(cause)}
+      headline={signedOut ? t("chat.error.signedOut", { name: signedOut.displayName }) : fix.headline ?? notice ?? plainErrorLine(cause)}
       onRetry={onRetry} quiet={quiet} calm={usageLimitRow(tool)}
       action={resume ?? fix.action} control={fix.control}
       setupInstance={tool.setup ? engine : undefined}

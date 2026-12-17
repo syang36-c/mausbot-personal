@@ -1024,6 +1024,10 @@ describe("Update MausBot on your phone", () => {
     press("Not now"); await flush();
     expect(await settle(), "What's new is no follower").toBe("");
     expect(await relaunch(), "the next launch").toContain(WHATS_NEW);
+    session.clear(); f.state.config.onboarding.hintsSeen = withTourFinished(undefined); storage.delete("phone-app-update:0f8c2a41");
+    const first = await launch();
+    expect(first, "it goes first").toContain(TITLE);
+    expect(launchNotice()).toBe("phone-app-update");
   });
 
   it("waits while it can't tell yet, and over a live call", async () => {

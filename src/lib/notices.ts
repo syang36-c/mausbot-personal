@@ -58,8 +58,8 @@ export const ANNOUNCEMENT_NOTICE = "announcement";
  * come after it there. The rest wait for later launches, in this order.
  */
 export const NOTICES = [
-  TEAMS_NOTICE,
   PHONE_UPDATE_NOTICE,
+  TEAMS_NOTICE,
   WHATS_NEW_NOTICE,
   TEAM_NEWS_NOTICE,
   SIMPLE_MODE_NOTICE,

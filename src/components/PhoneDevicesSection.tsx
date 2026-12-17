@@ -20,6 +20,7 @@ import { SettingRow, SettingsGroup, SettingsLinkRow, SettingsRows, Switch } from
 import { DialogTitle } from "./settings/SettingsDialog";
 export { DialogTitle };
 import { productName } from "../lib/brand";
+import { hasWifiAddress, relayConnected } from "../lib/remote-access-diagnosis";
 
 export {
   companionAccountActionError,
@@ -342,18 +343,20 @@ export function OpenCodeRow({ c, state }: { c: PhoneSetupController; state: Comp
   );
 }
 
-/** "Reaches this computer on the same Wi-Fi and anywhere through MausBot.", with an HTTPS address the code carries named. */
-export function reachLine(state: Pick<CompanionState, "routes" | "endpoints">): string {
+/** "Reaches this computer on the same Wi-Fi and anywhere through MausBot.": only the ways that work now, with an HTTPS address the code carries named. */
+export function reachLine(state: CompanionState): string {
   const on = (route: CompanionRoute) => state.routes?.[route]?.on === true;
   const hosted = state.endpoints?.find((endpoint) => endpoint.kind === "hosted");
   const ways = [
-    on("wifi") && t("devices.reach.sameWifi"),
+    on("wifi") && hasWifiAddress(state) && t("devices.reach.sameWifi"),
     on("tailscale") && t("devices.reach.privateNetwork"),
     hosted ? t("devices.reach.httpsAt", { address: endpointHost(hosted.url) }) : on("https") && t("devices.reach.https", { app: productName() }),
-    on("relay") && t("devices.reach.relay", { app: productName() }),
+    on("relay") && relayConnected(state) && t("devices.reach.relay", { app: productName() }),
   ].filter((way): way is string => Boolean(way));
-  if (ways.length === 0) return t("devices.reach.none");
-  return t("devices.reach.line", { ways: new Intl.ListFormat(undefined, { type: "conjunction" }).format(ways) });
+  const relayLater = on("relay") && !relayConnected(state) ? t("devices.reach.relayConnecting", { app: productName() }) : null;
+  if (ways.length === 0) return relayLater ?? t("devices.reach.none");
+  const line = t("devices.reach.line", { ways: new Intl.ListFormat(undefined, { type: "conjunction" }).format(ways) });
+  return relayLater ? `${line} ${relayLater}` : line;
 }
 
 /** How a phone reaches this computer: nothing paired and no way on reads as one closed row. The private network is the

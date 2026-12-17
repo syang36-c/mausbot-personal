@@ -9,6 +9,7 @@ import { BotCreationDraft } from "./bot-creation-draft";
 import { isBotLimitRefusal, showCreatedPaused } from "./bot-limit";
 import { createConfiguredBot } from "./create-configured-bot";
 import { t } from "./i18n";
+import { plainErrorLine } from "./plain-error";
 import { botCreated } from "./product-events";
 
 export interface BotDefaultsAnswer { defaults: NewBotDefaults; modelSelection: ModelSelection; suggestedName: string }
@@ -113,7 +114,8 @@ const defaultsTemplate = async (request: typeof api) => startingTemplate(await r
 
 const failed = (action: Extract<Action, { type: "newBot" }>, dispatch: (action: Action) => void, cause: unknown) => {
   if (isBotLimitRefusal(cause)) return;
-  const message = t("newBot.failed", { error: cause instanceof Error ? cause.message : String(cause) });
+  const raw = cause instanceof Error ? cause.message : String(cause);
+  const message = t("newBot.failed", { error: plainErrorLine(raw) ?? raw });
   if (action.onError) action.onError(message);
   else dispatch({ type: "error", message });
 };

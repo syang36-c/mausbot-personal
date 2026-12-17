@@ -213,6 +213,12 @@ describe("New bot", () => {
     expect(onError).toHaveBeenCalledWith("Couldn't make a new bot: offline");
   });
 
+  it("says a failure the network caused in plain words, not the browser's", async () => {
+    const onError = vi.fn();
+    await newBot(server({}, { on: "POST", error: "Failed to fetch" }).request, { onError });
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/^Couldn't make a new bot: Couldn't reach /));
+  });
+
   it("starts a bot whose defaults say Auto on this computer on Ask, and says so", async () => {
     const { calls, request } = server({ defaults: { profile: { approvalMode: "auto", computer: "local" }, memory: {}, skills: [], routines: [] } });
     const sent = await newBot(request);

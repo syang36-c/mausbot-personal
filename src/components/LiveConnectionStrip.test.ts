@@ -15,6 +15,7 @@ import { markCloudAsleep, resetCloudPowerForTests } from "@/lib/cloud-power";
 let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
+  vi.stubGlobal("location", { hostname: "mausbot.example" });
   vi.useFakeTimers();
   session.noteRefusedRequest.mockClear();
   container = document.createElement("div");
@@ -23,6 +24,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   resetCloudPowerForTests();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -45,12 +47,20 @@ it("says the device is offline at once", () => {
   expect(container.textContent).toBe("");
 });
 
+it("says nothing about the device's network on a page served from this computer, whose server it still reaches", () => {
+  vi.stubGlobal("location", { hostname: "127.0.0.1" });
+  draw(true);
+  act(() => { window.dispatchEvent(new Event("offline")); });
+  expect(container.textContent).toBe("");
+});
+
 it.each([true, false])("offers help and a retry after a prolonged connection failure (hydrated: %s)", async (hydrated) => {
   draw(false, hydrated);
   await act(async () => { await vi.advanceTimersByTimeAsync(CONNECTION_HELP_AFTER_MS - 1); });
   expect(container.querySelector("button")).toBeNull();
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  expect(container.textContent).toContain(t("liveConnection.help"));
+  expect(container.textContent).toContain(t("liveConnection.stillDown"));
+  expect(container.textContent).not.toMatch(/blocker|sign-in/i);
   const retry = container.querySelector("button")!;
   expect(retry.textContent).toBe(t("liveConnection.retry"));
   const sent = vi.spyOn(window, "dispatchEvent");

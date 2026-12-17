@@ -59,6 +59,12 @@ describe("a failed turn one setting fixes", () => {
     expect(show(failedTurnTool(CREDITS))).not.toContain("data-failed-turn-fix");
   });
 
+  it("on the phone, offers Switch model in Retry's place when the AI's account is out of credits, and keeps Retry for a rate limit", () => {
+    fixture.phone = true;
+    expect(buttons(show(failedTurnTool(CREDITS)))).toEqual(["Switch model"]);
+    expect(buttons(show(failedTurnTool("Groq hit a rate limit (HTTP 429). Wait a minute, then run it again.")))).toEqual([" Retry"]);
+  });
+
   it("opens Spending for an admin in Advanced mode, and says the way in plain words to anyone else", () => {
     expect(buttons(show(failedTurnTool(SPEND)))).toEqual(["Open Spending"]);
     fixture.advanced = false;
@@ -75,11 +81,11 @@ describe("a failed turn one setting fixes", () => {
     "Stream ended without turnEnded — connection likely dropped mid-stream",
     "Error: RetriableError: Stream ended without turnEnded — connection likely dropped mid-stream",
     "Internal error: Stream ended without turnEnded — connection likely dropped mid-stream (session/prompt)",
-  ])("guides the person to continue in the same chat, beside Retry, after %s", (cause) => {
+  ])("says the reply was cut off and to send only what remains, with no Retry that resends the whole message, after %s", (cause) => {
     const html = show(failedTurnTool(cause));
-    expect(html).toContain("Check what already ran, then send a follow-up in this chat with only the work that remains.");
-    expect(html).toContain(cause);
-    expect(buttons(html).some((label) => label.includes("Retry"))).toBe(true);
+    expect(html).toMatch(/<span[^>]*>The reply was cut off partway\. Check what already ran, then send a follow-up in this chat with only the work that remains\.<\/span>/);
+    expect(html).toMatch(/<details[\s\S]*Details[\s\S]*Stream ended without turnEnded/);
+    expect(buttons(html)).toEqual([]);
   });
 
   it("adds nothing to a failure no setting fixes, or for a bot it does not know", () => {

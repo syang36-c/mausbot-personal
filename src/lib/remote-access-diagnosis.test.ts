@@ -123,6 +123,17 @@ describe("the remote access diagnosis", () => {
     expect(results(facts)).toEqual({ computer: "ok", account: "failed", relay: "ok", route: "ok" });
   });
 
+  it("suggests the same Wi-Fi only when that way is on and has an address", () => {
+    const unavailable = { relayToken: { state: "failed" as const, code: "unavailable" as const }, e2e: { enabled: true, relay: "off" as const, node: null, descriptor: null } };
+    const useWifi = "Same Wi-Fi still works: pair on this Wi-Fi for now.";
+    expect(diagnoseRemoteAccess({ account: signedIn, companion: companion(unavailable) }).next).toEqual([useWifi]);
+    const relayOnly = { ...unavailable, routes: { wifi: route(false), relay: route(true), tailscale: route(false), https: route(false) } };
+    expect(diagnoseRemoteAccess({ account: signedIn, companion: companion(relayOnly) }).next).not.toContain(useWifi);
+    expect(diagnoseRemoteAccess({ account: signedIn, companion: companion({ ...unavailable, endpoints: [] }) }).next).not.toContain(useWifi);
+    const httpsOnly = diagnoseRemoteAccess({ account: { available: true, status: "error", problem: "address" }, companion: companion({ endpoints: [], routes: { wifi: route(false), relay: route(false), tailscale: route(false), https: route(true) } }) });
+    expect(httpsOnly.next).not.toContain(useWifi);
+  });
+
   it("names the phone's way in when Wi-Fi has no address, nothing is on, or only a failing HTTPS address is", () => {
     const routes = (wifi: boolean, relay: boolean, https = false) => ({ wifi: route(wifi), relay: route(relay), tailscale: route(false), https: route(https) });
     const noAddress = { endpoints: [], routes: routes(true, false) };

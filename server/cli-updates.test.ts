@@ -83,7 +83,7 @@ describe("cliInstallOf", () => {
     expect(cliInstallOf(GEMINI, "/opt/homebrew/bin/gemini", "/opt/homebrew/Cellar/gemini-cli/0.66.0/libexec/lib/node_modules/@google/gemini-cli/dist/index.js", false, facts()))
       .toEqual({ kind: "manual", command: "brew upgrade gemini-cli" });
     expect(cliInstallOf(CLAUDE, "/opt/homebrew/bin/claude", "/opt/homebrew/Cellar/claude-code/2.1.290/libexec/lib/node_modules/@anthropic-ai/claude-code/cli.js", false, facts()))
-      .toMatchObject({ kind: "self", command: "claude update", fallback: "brew upgrade claude-code" });
+      .toEqual({ kind: "self", program: "/opt/homebrew/bin/claude", args: ["update"], command: "claude update" });
     expect(cliInstallOf({ ...GEMINI, driverKind: "copilotAgent", npm: "@github/copilot" }, "/usr/local/bin/copilot", "/usr/local/Caskroom/copilot-cli/1.0.100/copilot", false, facts()))
       .toEqual({ kind: "brew", program: "/usr/local/bin/brew", name: "copilot-cli", command: "brew upgrade --cask copilot-cli" });
   });
@@ -118,7 +118,7 @@ describe("cliInstallOf", () => {
 
   it("still runs a custom path's own update when a package manager owns that copy", () => {
     expect(cliInstallOf(CLAUDE, "/opt/homebrew/bin/claude", "/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js", true, facts()))
-      .toMatchObject({ kind: "self", program: "/opt/homebrew/bin/claude", command: "/opt/homebrew/bin/claude update", fallback: "npm install -g @anthropic-ai/claude-code@latest" });
+      .toMatchObject({ kind: "self", program: "/opt/homebrew/bin/claude", command: "/opt/homebrew/bin/claude update" });
   });
 });
 
@@ -325,7 +325,7 @@ describe("createCliUpdates", () => {
     expect((await updates.rows())[0]).toMatchObject({ state: "available" });
   });
 
-  it("keeps the finished row while the AI's status is read again, and offers the package manager's command when the app's own update fails", async () => {
+  it("keeps the finished row while the AI's status is read again, failed with its reason, so its Update can run again", async () => {
     let version: string | null = "2.1.290";
     const { updates } = harness({
       instances: () => [{ instanceId: "claude", driverKind: "claudeAgent", cli: "claude", version }],
@@ -339,7 +339,7 @@ describe("createCliUpdates", () => {
     expect(row).toMatchObject({ command: "claude update" });
     await updates.start(row!.key);
     await updates.settled();
-    expect(await updates.rows()).toEqual([expect.objectContaining({ state: "failed", reason: "Error: not permitted", command: "npm install -g @anthropic-ai/claude-code@latest" })]);
+    expect(await updates.rows()).toEqual([expect.objectContaining({ state: "failed", reason: "Error: not permitted", command: "claude update" })]);
   });
 
   it("stops offering a release the update could not reach", async () => {

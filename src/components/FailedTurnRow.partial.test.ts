@@ -31,13 +31,13 @@ beforeEach(() => setLocale("en"));
 afterEach(() => setLocale("en"));
 
 describe("a turn whose reply came back but a step failed", () => {
-  it("reads as partly done, not as a broken turn, with the cause under Details and Retry kept", () => {
+  it("reads as partly done, not as a broken turn, with the cause under Details and no Retry that would redo the steps that ran", () => {
     const html = show(failedTurnTool(cause, { terminal: true, partial: true }));
     expect(html).toContain("Partly done. The reply came back, but a step didn&#x27;t work");
     expect(html).toContain("warning");
     expect(html).not.toMatch(/danger|lucide-triangle-alert|lucide-alert-triangle/);
     expect(html).toMatch(/<details[\s\S]*Details[\s\S]*Stopped because the tool call/);
-    expect(html).toContain("Retry");
+    expect(html).not.toContain("Retry");
   });
 
   it("is still the red failure row when the turn did not finish", () => {

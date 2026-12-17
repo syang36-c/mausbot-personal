@@ -5,6 +5,7 @@ import { cloudWorkLine, useCloudWork, useNow } from "@/lib/cloud-work";
 import { t } from "@/lib/i18n";
 import { retryLiveEvents } from "@/lib/live-events";
 import { noteRefusedRequest } from "@/lib/session-ended";
+import { servedFromThisComputer } from "@/lib/websocket-events";
 
 export const RECONNECTING_AFTER_MS = 4_000;
 export const CONNECTION_HELP_AFTER_MS = 20_000;
@@ -15,11 +16,11 @@ export const CONNECTION_HELP_AFTER_MS = 20_000;
 export function LiveConnectionStrip({ connected, hydrated }: { connected: boolean; hydrated: boolean }) {
   const [late, setLate] = useState(false);
   const [help, setHelp] = useState(false);
-  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false);
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine !== false || servedFromThisComputer());
   const [asleep, setAsleep] = useState(cloudAsleep);
   useEffect(() => onCloudPower(setAsleep), []);
   useEffect(() => {
-    const on = () => setOnline(true), off = () => setOnline(false);
+    const on = () => setOnline(true), off = () => setOnline(servedFromThisComputer());
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     return () => {
@@ -53,7 +54,7 @@ export function LiveConnectionStrip({ connected, hydrated }: { connected: boolea
   }
   return <div role="status" data-live-connection={notice} className="flex flex-wrap items-center justify-center gap-2 border-b border-hairline/40 bg-panel px-3 py-1.5 text-[13px] text-ink-secondary">
     {notice === "offline" ? <CloudOff size={14} className="shrink-0" aria-hidden="true" /> : <Loader2 size={14} className="shrink-0 animate-spin" aria-hidden="true" />}
-    <span>{t(notice === "offline" ? "liveConnection.offline" : help ? "liveConnection.help" : "liveConnection.reconnecting")}</span>
+    <span>{t(notice === "offline" ? "liveConnection.offline" : help ? "liveConnection.stillDown" : "liveConnection.reconnecting")}</span>
     {notice === "reconnecting" && help && <button type="button" onClick={retryLiveEvents} className="shrink-0 rounded px-2 py-1 text-ink underline underline-offset-2 hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2">
       {t("liveConnection.retry")}
     </button>}

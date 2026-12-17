@@ -98,6 +98,19 @@ describe("channel draft delivery mode", () => {
     expect(restoredRequestText(draftId) ?? changedView).toBe(changedView);
   });
 
+  it("says beside its draft why a send went back into the message box, until the person edits it", () => {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: memoryStorage() });
+    const draftId = "bot:unsent-reason:task";
+    const sent = { draftId, revision: draftRevision(draftId), sendId: "unsent-reason-send", threadId: "task", text: "Hello", requestText: "Hello", attachments: [] };
+    expect(recoverFailedComposerSend(sent, false, "Failed to fetch")).toBe("restored");
+    expect(failedComposerSends(draftId)).toMatchObject([{ text: "Hello", reason: "Failed to fetch", inBox: true }]);
+    markDraftEdited(draftId);
+    expect(failedComposerSends(draftId)).toEqual([]);
+    expect(recoverFailedComposerSend({ ...sent, revision: -1 }, false, "Failed to fetch")).toBe("outbox");
+    expect(failedComposerSends(draftId)).toMatchObject([{ text: "Hello", reason: "Failed to fetch" }]);
+    expect(failedComposerSends(draftId)[0]?.inBox).toBeUndefined();
+  });
+
   it("keeps a failed outbox send's original request when a newer draft exists", () => {
     const draftId = "bot:data-outbox:task";
     const revision = draftRevision(draftId);

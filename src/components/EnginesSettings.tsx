@@ -204,6 +204,7 @@ function CustomPicker({ instance, cliDefault, onClose, onSaved }: {
 /** The executable behind an engine: its path, Claude's self-update, and a reset to the default. */
 function EngineAdvanced({ instance, accountName }: { instance: InstanceInfo; accountName?: string }) {
   const { refreshInstances } = useStoreActions();
+  const cardOffersUpdate = useCliUpdate(instance) !== null;
   const showInstances = useShowInstances();
   const [open, setOpen] = useState(false);
   const cliMotion = useMenuMotion(open);
@@ -281,7 +282,7 @@ function EngineAdvanced({ instance, accountName }: { instance: InstanceInfo; acc
             </span>
           )}
           <span className="flex-1" />
-          {instance.driverKind === "claudeAgent" && (
+          {instance.driverKind === "claudeAgent" && !cardOffersUpdate && (
             <button
               onClick={updateClaude}
               disabled={switching || updating}

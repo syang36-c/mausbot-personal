@@ -43,6 +43,7 @@ vi.mock("@/state/store", async (importOriginal) => {
 
 import { Sidebar } from "./Sidebar";
 import { NewBotItems } from "./LivesOn";
+import { NoticeToast } from "./NoticeCard";
 const drawSidebar = (Sidebar as unknown as { type: (props: import("react").ComponentProps<typeof Sidebar>) => import("react").ReactNode }).type;
 
 type Props = { children?: ReactNode; onClick?: () => void; role?: string; className?: string; [key: string]: unknown };
@@ -94,7 +95,14 @@ describe("the sidebar's + menu", () => {
   it("makes the new bot where the person is, as before", () => {
     fixture.dispatch.mockClear();
     (openPlusMenu(true).find((node) => node.type === NewBotItems)!.props.onNewBot as () => void)();
-    expect(fixture.dispatch.mock.calls).toEqual([[{ type: "newBot" }]]);
+    expect(fixture.dispatch.mock.calls).toEqual([[{ type: "newBot", onError: expect.any(Function) }]]);
+  });
+
+  it("says a failed new bot from the sidebar, which every page shows, not from a chat's own error line", () => {
+    fixture.dispatch.mockClear();
+    (openPlusMenu(true).find((node) => node.type === NewBotItems)!.props.onNewBot as () => void)();
+    (fixture.dispatch.mock.calls[0]![0] as { onError: (message: string) => void }).onError("Couldn't make a new bot: offline");
+    expect(render().find((node) => node.type === NoticeToast)?.props.text).toBe("Couldn't make a new bot: offline");
   });
 
   it("offers neither to someone without the admin scope anywhere else, who keeps New group chat", () => {

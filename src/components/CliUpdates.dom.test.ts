@@ -114,15 +114,18 @@ it("shows Update available on the card, and Update runs in the background until 
   expect(status()).toBeNull();
 });
 
-it("turns a failed update into a line with the command to copy", async () => {
+it("keeps Update on a failed update, with its short reason and no command, so pressing it again tries again", async () => {
   await mount();
   await act(async () => { host.querySelector<HTMLButtonElement>("[data-cli-update] button")!.click(); });
   answer = [{ ...row, state: "failed", reason: "npm ERR! permission denied" }];
   await tick(CLI_UPDATE_POLL_MS);
   expect(line()?.dataset.state).toBe("failed");
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Couldn't update Claude Code. Run this instead:");
-  expect(line()?.querySelector("code")?.textContent).toBe("claude update");
-  expect(host.querySelector('[aria-label="Copy command"]')).not.toBeNull();
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Couldn't update Claude Code.");
+  expect(line()?.textContent).toContain("npm ERR! permission denied");
+  expect(line()?.querySelector("code")).toBeNull();
+  calls.length = 0;
+  await act(async () => { host.querySelector<HTMLButtonElement>("[data-cli-update] button")!.click(); });
+  expect(calls).toContainEqual({ path: "/api/updates/clis/claudeAgent-abc", method: "POST" });
 });
 
 it("only shows the command for a copy it can't update itself", async () => {
