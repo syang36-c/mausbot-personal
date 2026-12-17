@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  AlertCircle, ChevronRight, ChevronsDownUp, Copy, Eye, EyeOff, FolderOpen, GitBranch, Plus, RefreshCw, Search, X,
+  AlertCircle, AppWindow, ChevronRight, ChevronsDownUp, Copy, Eye, EyeOff, FolderOpen, GitBranch, Plus, RefreshCw, Search, X,
 } from "lucide-react";
 import { FileIcon } from "@/components/herdr/FileIcon";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
+import { openFileReferenceInDefaultApp } from "./UniversalFilePreview";
 import type { ExternalAgentMachine } from "../../../shared/external-agents";
 import type {
   HerdrDirectoryResponse, HerdrFileEntry, HerdrGitChange, HerdrGitChangeGroup, HerdrGitChangeStatus, HerdrGitStatusResponse,
@@ -279,6 +280,11 @@ export function HerdrSideInspector({
     }).catch((err: unknown) => (mode === "files" ? setTreeError : setGitError)(err instanceof Error ? err.message : t("files.failed")));
   };
 
+  const openInDefaultApp = (relPath: string) => {
+    setCtxMenu(null);
+    void openFileReferenceInDefaultApp(relPath, { cwd: rootPath, machine: machineParam });
+  };
+
   const loadDir = useCallback(async (dirPath: string) => {
     if (!rootPath) return;
     const query = buildFsTreeSearchParams(rootPath, dirPath, machineParam);
@@ -359,11 +365,6 @@ export function HerdrSideInspector({
       const from = files.indexOf(pickAnchor.current), to = files.indexOf(path);
       if (from >= 0 && to >= 0) { setPicked(files.slice(Math.min(from, to), Math.max(from, to) + 1)); return true; }
     }
-    if (e.ctrlKey || e.metaKey) {
-      pickAnchor.current = path;
-      setPicked((prev) => prev.includes(path) ? prev.filter((p) => p !== path) : shownFiles("").filter((p) => p === path || prev.includes(p)));
-      return true;
-    }
     pickAnchor.current = path;
     setPicked([path]);
     return false;
@@ -382,7 +383,7 @@ export function HerdrSideInspector({
             mark={entry.gitStatus ? (entry.isDir ? "•" : entry.gitStatus) : undefined} strike={entry.gitStatus === "D"}
             selected={!entry.isDir && activeFilePath === entry.path} picked={entry.isDir ? undefined : picked.includes(entry.path)} title={entry.path}
             onClick={(e) => {
-              if (e.ctrlKey || e.metaKey) e.preventDefault();
+              if (e.ctrlKey || e.metaKey) { e.preventDefault(); openInDefaultApp(entry.path); return; }
               if (entry.isDir) void toggleDirectory(entry);
               else if (!pickFile(e, entry.path)) onOpenFile?.(entry);
             }}
@@ -408,7 +409,7 @@ export function HerdrSideInspector({
           selected={activeDiffKey === `${change.group}:${change.path}`}
           title={change.originalPath ? `${change.originalPath} → ${change.path}` : change.path}
           onClick={(e) => {
-            if (e.ctrlKey || e.metaKey) e.preventDefault();
+            if ((e.ctrlKey || e.metaKey) && change.status !== "D") { e.preventDefault(); openInDefaultApp(change.path); return; }
             onOpenDiff?.(change);
           }}
           onContextMenu={(e) => openItemContextMenu(e, change.path, { change })}
@@ -595,7 +596,8 @@ export function HerdrSideInspector({
                 className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover"
               >
                 <Eye size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
-                <span>预览文件</span>
+                <span className="flex-1">{ctxMenu.change ? "查看更改" : "预览文件"}</span>
+                <span className="font-mono text-[11px] text-ink-tertiary">单击</span>
               </button>
               <div role="separator" className="my-1 border-t border-hairline/60" />
             </>
@@ -615,6 +617,13 @@ export function HerdrSideInspector({
           {!ctxMenu.paths && canRevealOnHostClient() && (
             <>
               <div role="separator" className="my-1 border-t border-hairline/60" />
+              {ctxMenu.change?.status !== "D" && (
+                <button type="button" role="menuitem" onClick={() => openInDefaultApp(ctxMenu.relPath)} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
+                  <AppWindow size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
+                  <span className="flex-1">用默认程序打开</span>
+                  <span className="font-mono text-[11px] text-ink-tertiary">Ctrl+单击</span>
+                </button>
+              )}
               <button type="button" role="menuitem" onClick={() => void handleRevealInExplorer(ctxMenu.relPath)} className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-start hover:bg-menu-hover">
                 <FolderOpen size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
                 <span>在文件资源管理器中打开</span>
