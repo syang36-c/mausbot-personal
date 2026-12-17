@@ -285,6 +285,50 @@ describe("the Advanced composer in a bot chat", () => {
     expect(field.value).toBe("other draft");
   });
 
+  const editQueuedImage = () => {
+    fixture.queued = { [bot.threadId]: [queuedImage] };
+    render({ bot: working });
+    type("other draft");
+    const field = container.querySelector("textarea")!;
+    click(container.querySelector('[aria-label="Edit queued message 1 of 1"]'));
+    const editor = [...container.querySelectorAll("textarea")].find((input) => input !== field)!;
+    flushSync(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(editor, "Updated");
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return { field, editor, edited: queuedImage.text.replace("Check this", "Updated") };
+  };
+  const drain = () => {
+    fixture.queued = { [bot.threadId]: [] };
+    render({ bot: working });
+  };
+
+  it("puts an open edit back in the composer when its queued message sends first", async () => {
+    const { field, edited } = editQueuedImage();
+    drain();
+    await settle();
+    expect(field.value).toBe(`${edited}\n\nother draft`);
+  });
+
+  it("puts a submitted edit back in the composer when the queued message cannot be removed", async () => {
+    const { field, editor, edited } = editQueuedImage();
+    flushSync(() => editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    const cancel = fixture.dispatch.mock.calls.find(([action]) => action.type === "cancelQueued")![0];
+    flushSync(() => cancel.onError());
+    drain();
+    await settle();
+    expect(field.value).toBe(`${edited}\n\nother draft`);
+    expect(fixture.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "send" }));
+  });
+
+  it("leaves the composer alone when an edit is cancelled or its message sends unchanged", async () => {
+    const { field } = editQueuedImage();
+    click([...container.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!);
+    drain();
+    await settle();
+    expect(field.value).toBe("other draft");
+  });
+
   it("leaves a newly queued image alone on empty Enter", () => {
     workingWithoutImageSteering();
     render({ bot: working });

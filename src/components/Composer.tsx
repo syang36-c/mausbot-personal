@@ -27,6 +27,7 @@ import {
   changeDraftAttachmentPending,
   forgetFailedComposerSend,
   markDraftEdited,
+  prependComposerDraft,
   recoverFailedComposerSend,
   rememberFailedComposerSend,
   restoredSendId,
@@ -47,7 +48,7 @@ import { PointedChips } from "./app/PointedChips"; import { SetupRequestChip, se
 import { requeueFileComments, takePointedChips, useFileComments } from "@/lib/pointed-chips";
 import { picturesForSend, takeAllPointed, usePickPictureIntake } from "@/lib/browser-picks";
 import { openPageFor } from "@/lib/open-page";
-import { type CitationAttachment } from "@/lib/citations";
+import { splitTranscriptCitations, type CitationAttachment } from "@/lib/citations";
 import { ComposerAdvancedTools } from "./ComposerAdvancedTools";
 import { approvalModeFor } from "../../shared/approval-mode";
 import { useOnCall } from "@/lib/call";
@@ -444,6 +445,11 @@ export function Composer({
     else if (bot) dispatch({ type: "steerQueued", botId: bot.id, threadId, queueId: queueHeadId, onError: settle, onSettled: settle });
   };
   useEffect(() => setSteering(false), [threadId, queueHeadId]);
+  const restoreQueuedEdit = (text: string) => {
+    const cited = splitTranscriptCitations(text);
+    if (cited.display) prependComposerDraft(draftId, cited.display);
+    appendDraftAttachments(draftId, cited.citations);
+  };
   const editQueued = (queueId: string, text: string) => {
     const onCancelled = () => {
       const sendId = randomUuid();
@@ -453,8 +459,9 @@ export function Composer({
       if (group) (onSendGroup ?? dispatch)({ type: "sendGroup", groupId: group.id, ...send });
       else if (bot) dispatch({ type: "send", botId: bot.id, ...send, ...appsField(text, appChoices, bots) });
     };
-    if (group) dispatch({ type: "cancelGroupQueued", groupId: group.id, threadId, queueId, onCancelled });
-    else if (bot) dispatch({ type: "cancelQueued", botId: bot.id, threadId, queueId, onCancelled });
+    const onError = () => restoreQueuedEdit(text);
+    if (group) dispatch({ type: "cancelGroupQueued", groupId: group.id, threadId, queueId, onCancelled, onError });
+    else if (bot) dispatch({ type: "cancelQueued", botId: bot.id, threadId, queueId, onCancelled, onError });
   };
   useEffect(() => {
     if (!busy || pendingCount === 0) {
@@ -744,6 +751,7 @@ export function Composer({
             else if (bot) dispatch({ type: "cancelQueued", botId: bot.id, threadId, queueId });
           }}
           onEdit={locked ? undefined : editQueued}
+          onEditUnsent={restoreQueuedEdit}
         /><FollowConversationSide bot={bot} group={group} />
         <div className="relative">
           {/* Plain canvas from the composer's middle down, so the transcript wraps the corners of its top half. The
