@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addHeldSecretScrubber } from "../../redact.ts";
-import { acpMissingSession, acpRpcError, retryTransient, transientEntityNotFoundBackoff } from "./rpc-error.ts";
+import { acpLoadRefused, acpMissingSession, acpRpcError, retryTransient, transientEntityNotFoundBackoff } from "./rpc-error.ts";
 
 describe("acpMissingSession", () => {
   const cursor = "a09518ea-61e5-4534-8575-afbdb784a4b5";
@@ -51,6 +51,23 @@ describe("acpMissingSession", () => {
       data: { details: `Session "${cursor}" not found (session/load)` },
     }, "session/load");
     expect(acpMissingSession(error, cursor)).toBe(false);
+  });
+});
+
+describe("acpLoadRefused", () => {
+  const cursor = "saved-session";
+  const load = (code: number, message: string) => acpRpcError({ code, message }, "session/load");
+
+  it("keeps the saved session for an access refusal or invalidParams that do not name it", () => {
+    expect(acpLoadRefused(load(-32603, "Access denied by policy"), cursor)).toBe(true);
+    expect(acpLoadRefused(load(-32602, "Invalid params"), cursor)).toBe(true);
+  });
+
+  it("lets any other load failure start a fresh session", () => {
+    expect(acpLoadRefused(load(-32602, `Invalid params: Session "${cursor}" not found`), cursor)).toBe(false);
+    expect(acpLoadRefused(load(-32002, "Resource not found"), cursor)).toBe(false);
+    expect(acpLoadRefused(load(-32603, `Session not found: ${cursor}`), cursor)).toBe(false);
+    expect(acpLoadRefused(new Error("ACP request session/load timed out"), cursor)).toBe(false);
   });
 });
 
