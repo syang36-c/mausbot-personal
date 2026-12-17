@@ -171,7 +171,7 @@ import {
   persistableInstanceConfigs,
   type AppConfig,
   vpsResources, vpsSshAlias,
-  DATA_DIR, EVENTS_DIR,
+  DATA_DIR, EVENTS_DIR, NATIVE_DIR,
   onConfigSaved,
   CLAUDE_API_INSTANCE,
   openCodeProviderKeys,
@@ -473,7 +473,8 @@ import { OutboundRequestService } from "./outbound-requests.ts";
 import { selfHostedAppOwner, appToolForGrant, createOutboundHold, outboundFrame, OUTBOUND_HOLD_MS, type OutboundHoldAnswer } from "./outbound-hold.ts";
 import { isScriptThread } from "./routine-script-thread.ts";
 import { connectorAccessDecision, describeConnectorScopes } from "../shared/connector-scopes.ts";
-import { bindThreadLogCapProvider, threadLogCapOrDefault } from "./thread-log-rotation.ts";
+import { bindThreadLogCapProvider, clearInterruptedTrims, threadLogCapOrDefault } from "./thread-log-rotation.ts";
+import { drainNativeLogs } from "./drivers/native.ts";
 import { listenWebhookIngress, type WebhookIngress } from "./webhook-ingress.ts"; import { createBotApiHost } from "./bot-api-host.ts"; import { BotApiManager } from "./bot-api.ts"; import { BOT_API_PARTS, BOT_API_REFUSAL, BOT_API_TOOLS, botApiRouteRefused } from "./bot-api-fence.ts";
 import { addressFor } from "./webhook-address.ts";
 import { assertModelVariantSupported, memberTurnSelection } from "./member-turn.ts";
@@ -663,6 +664,7 @@ dataFormatAtStart("check", DATA_DIR, serverVersion()); ensureDirs(); roomFeedSin
 const dataDirLease = acquireDataDirLeaseForProcess(DATA_DIR); void startEngineRecords(DATA_DIR); const cacheSweeper = createCacheSweepHost(DATA_DIR); // stops what an earlier server left; the cache cap (cache-sweep/), off unless OMB_CACHE_SWEEP
 const releaseDataDirLeaseAtExit = releaseOnceAtExit(dataDirLease);
 process.once("exit", releaseDataDirLeaseAtExit);
+clearInterruptedTrims(NATIVE_DIR, EVENTS_DIR);
 // Restore before constructing any long-lived config, Store, session or provider objects.
 let workspaceRestore: WorkspaceRestoreResult = { restored: false };
 let restoredAtStart: string | undefined;
@@ -14653,7 +14655,7 @@ const gracefulShutdown = createGracefulShutdown({
       process.exit(restartRequested && exitCode === 0 ? RESTART_EXIT_CODE : exitCode);
     };
     // Streamed text and lines queued after the cleanup flush reach disk before exit; the deadline already elapsed, so the wait is short.
-    void bus.flushWithin(1_000).then((done) => {
+    void Promise.all([bus.flushWithin(1_000), drainNativeLogs()]).then(([done]) => {
       if (!done) console.error("bus: the canonical event log did not finish writing at exit; the newest thread history may be incomplete.");
       finish(code);
     }, (error: unknown) => {

@@ -1,6 +1,7 @@
 // Opt-in size cap for per-thread NDJSON logs: keep the newest half, cut on a line boundary, same filename.
-import { closeSync, fstatSync, openSync, readSync, renameSync, writeSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readdirSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { open, rm, stat, type FileHandle } from "node:fs/promises";
+import { join } from "node:path";
 
 /** Where no limit is set, each conversation's event log is still trimmed (to its newest half) past this: one runaway
  * conversation, or hundreds of long ones across many bots, cannot fill the disk. Transcripts are never trimmed. */
@@ -25,6 +26,16 @@ export function currentThreadLogCap(): number | null {
 
 const CHUNK_BYTES = 1024 * 1024;
 const trimming = new Set<string>();
+
+export function clearInterruptedTrims(...dirs: string[]): void {
+  for (const dir of dirs) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".ndjson.trim")) continue;
+      try { unlinkSync(join(dir, entry.name)); }
+      catch (error) { console.warn("Could not remove interrupted log copy", error); }
+    }
+  }
+}
 
 /** Trims `file` to its newest half once it is over `maxBytes`; a file already being trimmed is left to that trim. */
 export async function capThreadLog(file: string, maxBytes: number | null): Promise<void> {
