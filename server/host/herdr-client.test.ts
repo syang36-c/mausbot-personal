@@ -2,7 +2,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import * as daemon from "./herdr-daemon.ts";
+import { describe, expect, it, vi } from "vitest";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { createClaudeCodexSessionsAdapter } from "./adapters/claude-codex-sessions.ts";
 import { createExternalAgentsHost } from "./external-agents-host.ts";
@@ -40,6 +41,7 @@ class FakeHerdrCore {
     },
   ];
   remoteFiles = new Map<string, string>();
+  afterSnapshot?: () => void;
   seq = 10;
   failConnectCount = 0;
 
@@ -140,6 +142,7 @@ class FakeHerdrCore {
       case "events.subscribe":
         pipe.subscribed = true;
         reply({ seq: this.seq, terminals: structuredClone(this.terminals) });
+        this.afterSnapshot?.();
         return;
       case "terminal.list": {
         const includeAll = Boolean(req.params.all);
@@ -435,6 +438,63 @@ function bridge(fake: FakeHerdrCore, openTransport = fake.connect) {
 }
 
 describe("createHerdrClient", () => {
+  it("waits for machine discovery before closing during startup", async () => {
+    const fake = new FakeHerdrCore();
+    fake.machines[0]!.name = "ubuntu";
+    fake.terminals = ["t1", "ubuntu/t1"].map(address => ({ address, state: "live" }));
+    const herdr = bridge(fake);
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-start-"));
+    const host = createExternalAgentsHost({ herdr, dataDir, pollMs: 0 });
+    try {
+      await Promise.all([host.start(), host.closeAgent("herdr:wsl:t1")]);
+      expect(fake.terminals.map(t => t.address)).toEqual(["t1"]);
+    } finally {
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
+  it("shares the command connection through daemon checks and closes all pipes", async () => {
+    const fake = new FakeHerdrCore();
+    const ensure = vi.spyOn(daemon, "ensureHerdrDaemon").mockResolvedValue({ ok: true, started: false });
+    const client = createHerdrClient({
+      endpoint: { kind: "command", command: "fake", args: [], hostKind: "win32-bridge" },
+      autoEnsureDaemon: true, openTransport: fake.connect,
+    });
+    try {
+      await client.start();
+      await Promise.all([client.listMachines(), client.listMachines()]);
+      expect(fake.connections).toHaveLength(2);
+    } finally {
+      ensure.mockRestore();
+      await client.stop();
+    }
+    expect(fake.connections.every(c => c.closed)).toBe(true);
+  });
+
+  it("disposes failed and stopped command handshakes", async () => {
+    const fake = new FakeHerdrCore();
+    const failed = new FakePipe((line, pipe) => pipe.deliver(JSON.stringify({ id: JSON.parse(line).id, error: { message: "failed" } })));
+    const client = bridge(fake, () => failed);
+    await expect(client.listMachines()).rejects.toThrow("failed");
+    expect.soft(failed.closed).toBe(true);
+    const pending = bridge(fake);
+    const result = pending.listMachines();
+    await pending.stop();
+    await expect(result).rejects.toThrow();
+    expect(fake.connections.every(c => c.closed)).toBe(true);
+  });
+
+  it("applies a deletion delivered alongside the subscription snapshot", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "t1", state: "live" }];
+    fake.afterSnapshot = () => fake.pushNotification({ method: "event", params: { seq: 11, type: "removed", terminal: "t1" } });
+    const client = bridge(fake);
+    await client.start();
+    expect(await client.listAgents()).toEqual([]);
+    await client.close();
+  });
+
   it("never redirects a missing Windows terminal to its WSL namesake", async () => {
     const fake = new FakeHerdrCore();
     fake.terminals = [{ address: "wsl/t1", state: "live" }];

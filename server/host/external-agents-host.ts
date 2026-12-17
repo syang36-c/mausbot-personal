@@ -131,7 +131,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const previouslyWorkingIds = new Set<string>();
   const correlationCache = new Map<string, CorrelationCacheEntry>();
   const agySignatureCache = new Map<string, string>();
-  let started = false;
+  let started: Promise<void> | undefined;
   let closed = false;
   let unsubHerdr: (() => void) | null = null;
   let agyPollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -389,10 +389,11 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   };
 
   const ensureStarted = async () => {
-    if (started || !enabled) return;
-    started = true;
+    if (!enabled || started) return started;
     closed = false;
-    await herdr.start().catch(() => {});
+    started = herdr.start();
+    await started;
+    if (closed) return;
     unsubHerdr = herdr.subscribe((change) => {
       if (change.removedId) {
         correlationCache.delete(change.removedId);
@@ -853,7 +854,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       unsubHerdr?.();
       unsubHerdr = null;
       await Promise.all([herdr.close().catch(() => {}), agy.close().catch(() => {})]);
-      started = false;
+      started = undefined;
     },
     list,
     readDetail,
