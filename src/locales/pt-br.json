@@ -3761,7 +3761,6 @@
   "model.section.default": "Modelo padrão",
   "model.section.starting": "Modelo inicial para o novo bot e suas conversas.",
   "model.section.threads": "Para grupos e todas as conversas que usam o modelo do bot. Uma conversa mantém seu próprio modelo somente quando você escolhe um nela.",
-  "model.section.newThreads": "Novas conversas começam em {model}, o último modelo escolhido em uma conversa. Escolher um modelo aqui também muda isso.",
   "model.section.installationDefault": "Um novo bot começa com o modelo padrão desta instalação, a menos que você escolha outro aqui. Para trocar automaticamente quando esse modelo atingir o limite de uso, adicione modelos de reserva abaixo.",
   "model.section.effort": "Esforço",
   "model.section.startingReasoning": "Variante inicial de raciocínio para o novo bot.",

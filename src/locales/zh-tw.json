@@ -13706,7 +13706,6 @@
   "composer.mention.everyoneRoom": "通知這個房間裡的所有人",
   "composer.mention.noMatch": "這裡沒有人叫「{name}」",
   "task.archivedGroup": "已封存",
-  "model.section.newThreads": "新的對話會使用 {model}，也就是上次在對話中選用的模型。在這裡選擇模型也會改變它。",
   "model.imageRoute.title": "圖片模型",
   "model.imageRoute.help": "含有圖片的回合會使用這個模型；純文字回合仍使用預設模型。",
   "model.imageRoute.same": "與預設模型相同",

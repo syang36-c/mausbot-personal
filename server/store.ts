@@ -1322,7 +1322,7 @@ export class Store {
         if (at < 0) throw new Error("A setup target no longer exists");
         const previous = nextBots[at];
         next = { ...previous, ...reshowWhenMoved(previous, operation.fields) };
-        if (operation.fields.modelSelection) { next.tasks = this.withDefaultModel(previous, operation.fields.modelSelection); delete next.newThreadModel; }
+        if (operation.fields.modelSelection) next.tasks = this.withDefaultModel(previous, operation.fields.modelSelection);
         nextBots[at] = next;
       }
       if (operation.fields.chiefOfStaff === false) delete next.managedSections; if (!Array.isArray(next.mcpServers)) delete next.mcpServers; // Undo's "every enabled server"
@@ -1372,7 +1372,7 @@ export class Store {
   applyModelDefault(id: string, modelSelection: ModelSelection): BotRecord | null {
     const previous = this.own(id);
     if (!previous) return null;
-    const next: BotRecord = { ...previous, modelSelection: structuredClone(modelSelection), newThreadModel: undefined, tasks: this.withDefaultModel(previous, modelSelection) };
+    const next: BotRecord = { ...previous, modelSelection: structuredClone(modelSelection), tasks: this.withDefaultModel(previous, modelSelection) };
     this.saveBots(this.bots.map((candidate) => candidate.id === id ? next : candidate));
     this.bots = this.bots.map((candidate) => candidate.id === id ? next : candidate);
     this.emit({ type: "bot", botId: id });
@@ -1428,7 +1428,7 @@ export class Store {
   /** A bot's saved main thread, after saving the one `keep` names for it: no save of its own, it goes with the bot's next one. */ keepMainThread(id: string, keep: (chosen?: string) => string | undefined): string | undefined { const saved = (record?: BotRecord | null) => (record?.mainThreadKept?.id && record.mainThreadKept.under === record.mainThreadChoice ? record.mainThreadKept.id : record?.mainThreadChoice), bot = this.own(id); if (bot?.mainThreadKept && bot.mainThreadKept.under !== bot.mainThreadChoice) { delete bot.mainThreadKept; saveRegistryFor("bots.json", "a main thread saved under an older choice", () => this.saveBotThread(id, undefined, "pass")); } const next = bot && keep(saved(bot)); if (!bot || !next) return saved(this.bot(id)); this.registry.changedInPlace({ kind: "bot", id }); bot.mainThreadKept = { id: next, under: bot.mainThreadChoice }; return next; }
   patchBot(id: string, patch: Partial<BotRecord>): BotRecord | null {
     const bot = this.own(id);
-    if (!bot) return null; patch = reshowWhenMoved(bot, patch); if (patch.modelSelection) patch = { ...patch, newThreadModel: undefined };
+    if (!bot) return null; patch = reshowWhenMoved(bot, patch);
     if (patch.connectorTools !== undefined) {
       const parsed = parseConnectorTools(patch.connectorTools);
       if (!parsed.ok) throw new Error(parsed.error);
@@ -1645,7 +1645,7 @@ export class Store {
     for (const bot of this.bots) {
       let dirty = false;
       const selected = ids.get(bot.modelSelection.instanceId);
-      if (selected) { bot.modelSelection = { ...bot.modelSelection, instanceId: selected }; dirty = true; } const startsOn = bot.newThreadModel && ids.get(bot.newThreadModel.instanceId); if (startsOn) { bot.newThreadModel = { ...bot.newThreadModel!, instanceId: startsOn }; dirty = true; }
+      if (selected) { bot.modelSelection = { ...bot.modelSelection, instanceId: selected }; dirty = true; }
       if (touches(bot.resumeCursors)) { bot.resumeCursors = rename(bot.resumeCursors); dirty = true; }
       for (const task of bot.tasks ?? []) {
         const taskSelected = task.modelSelection && ids.get(task.modelSelection.instanceId);
@@ -1691,7 +1691,7 @@ export class Store {
         const kept = bot.fallback.filter(candidate => !retired(candidate));
         patch.fallback = kept.length ? kept : undefined;
       }
-      if (touches(bot.resumeCursors)) patch.resumeCursors = without(bot.resumeCursors); if (retired(bot.newThreadModel)) patch.newThreadModel = undefined;
+      if (touches(bot.resumeCursors)) patch.resumeCursors = without(bot.resumeCursors);
       const computer = patch.computer ?? bot.computer;
       const cloudAfterMove = (pin: TaskRecord["surface"], pinSource: TaskRecord["surfaceSource"]): Pick<ComputerEngineMove, "cloud" | "noComputer"> => {
         const place = pin ?? bot.computer;
@@ -2019,9 +2019,9 @@ export class Store {
     return stale.length;
   }
 
-  /** One write: never publish a new provider before its approval downgrade. `picked`: an owner's pick, which new threads start on. */
+  /** One write: never publish a new provider before its approval downgrade. */
   switchTaskModel(botId: string, threadId: string, selection: ModelSelection,
-    updateBotDefault: boolean, resetApprovalToAsk: boolean, taskPatch: TaskPatch = {}, picked = false): TaskRecord | null {
+    updateBotDefault: boolean, resetApprovalToAsk: boolean, taskPatch: TaskPatch = {}): TaskRecord | null {
     const bot = this.own(botId), task = this.taskByThread(botId, threadId);
     if (!bot || !task) return null;
     const approval = resetApprovalToAsk ? structuredClone(ASK_NOW) : {};
@@ -2030,8 +2030,7 @@ export class Store {
       ...(typeof taskPatch.title === "string" ? { title: taskPatch.title.trim().slice(0, 80) || UNTITLED_THREAD, titleMode: taskPatch.titleMode ?? "manual" } : {}) });
     const others = updateBotDefault ? this.withDefaultModel(bot, selection)! : bot.tasks!;
     const nextTasks = bot.tasks!.map((candidate, index) => candidate === task ? nextTask : others[index]!);
-    const botPatch = updateBotDefault ? { modelSelection: structuredClone(selection), newThreadModel: undefined, ...approval }
-      : picked ? { newThreadModel: sameModelSelection(selection, bot.modelSelection) ? undefined : structuredClone(selection) } : {};
+    const botPatch = updateBotDefault ? { modelSelection: structuredClone(selection), ...approval } : {};
     this.saveBots(this.bots.map((candidate) => candidate === bot ? { ...bot, ...botPatch, tasks: nextTasks } : candidate)); if (taskPatch.title !== undefined) this.taskTitleChanges.set(task, Symbol());
     bot.tasks!.forEach((candidate, index) => Object.assign(candidate, nextTasks[index]));
     Object.assign(bot, botPatch);

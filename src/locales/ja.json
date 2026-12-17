@@ -3756,7 +3756,6 @@
   "model.section.default": "既定のモデル",
   "model.section.starting": "新しいボットとそのスレッドの開始時のモデルです。",
   "model.section.threads": "グループと、このボットのモデルを使用するすべてのスレッドに適用されます。スレッドが独自のモデルを持つのは、そのスレッドで選択した場合のみです。",
-  "model.section.newThreads": "新しいスレッドは、スレッドで最後に選んだモデルである {model} で始まります。ここでモデルを選ぶと、それも変わります。",
   "model.section.installationDefault": "ここで別のモデルを選ばない限り、新しいボットはこのインストール環境の既定のモデルで始まります。このモデルが利用上限に達したときに自動で切り替えるには、下でバックアップモデルを追加してください。",
   "model.section.effort": "推論の強度",
   "model.section.startingReasoning": "新しいボットの開始時の推論バリアントです。",

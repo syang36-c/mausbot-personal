@@ -48,7 +48,7 @@ export function hidesSignInForOwn(instance: InstanceInfo, selectedInstanceId: st
     && !keptWithoutCustomModels(instance, selectedInstanceId, used);
 }
 
-type EngineUse = Pick<Bot, "modelSelection" | "newThreadModel" | "imageModelSelection" | "tasks" | "fallback">;
+type EngineUse = Pick<Bot, "modelSelection" | "imageModelSelection" | "tasks" | "fallback">;
 type RoutineUse = Pick<Routine, "enabled" | "modelSelection">;
 
 interface EngineUses {
@@ -71,7 +71,6 @@ export function usedInstanceIds({ bots, routines = [], config, departmentMeta }:
   };
   for (const bot of bots) {
     add(bot.modelSelection);
-    add(bot.newThreadModel);
     add(bot.imageModelSelection);
     for (const task of bot.tasks ?? []) add(task.modelSelection);
     for (const backup of bot.fallback ?? []) add(backup);

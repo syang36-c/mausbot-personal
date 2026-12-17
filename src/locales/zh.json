@@ -13425,7 +13425,6 @@
   "composer.command.newDesc": "开始新对话",
   "attach.openOutsideFile": "打开这个文件",
   "attach.saveOutsideFile": "保存这个文件",
-  "model.section.newThreads": "新对话会使用 {model}，即上次在对话中选择的模型。在这里选择模型也会更改它。",
   "settings.profiles.myChromeConfigured": "这个配置文件使用服务器配置中设定的 Chrome。请在那个 Chrome 中登录和退出网站。",
   "botAccess.keepDesktop.title": "让这个机器人的桌面始终运行",
   "botAccess.keepDesktop.description": "它的本地 VM 空闲时也不会停止，因此会一直占用这台电脑的内存。它仍计入每个机器人的桌面数量上限。",

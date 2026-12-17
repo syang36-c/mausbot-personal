@@ -53,7 +53,7 @@ export function newChatBot(bot: Bot, open: NewChat | null | undefined): Bot {
   if (open?.botId !== bot.id) return bot;
   const pending = open.pending ? [open.pending.failed ? { ...open.pending.message, id: unsentMessageId(open.pending.message) } : open.pending.message] : [];
   let shown: Bot = {
-    ...bot, modelSelection: bot.newThreadModel ?? bot.modelSelection, threadId: newChatThreadId(bot.id), messages: pending, activeLeafId: pending[0]?.id ?? null, hasMore: false, busy: false, activity: undefined,
+    ...bot, threadId: newChatThreadId(bot.id), messages: pending, activeLeafId: pending[0]?.id ?? null, hasMore: false, busy: false, activity: undefined,
     turnStartedAt: null, waitingForTeammates: false, pinnedMessageId: undefined, awaitingThreadSnapshot: false, switchingTo: undefined,
   };
   for (const held of open.held) {

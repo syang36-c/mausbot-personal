@@ -12649,7 +12649,6 @@
   "chat.goals.loadFailed": "Impossibile caricare gli obiettivi precedenti.",
   "chat.goals.empty": "Nessun obiettivo in questa conversazione.",
   "composer.command.newDesc": "Avvia una nuova conversazione",
-  "model.section.newThreads": "Le nuove conversazioni partono con {model}, l'ultimo modello scelto in una conversazione. Sceglierne uno qui cambia anche quello.",
   "settings.profiles.myChromeConfigured": "Questo profilo usa il Chrome impostato nella configurazione del server. Accedi ed esci dai siti in quel Chrome.",
   "botAccess.keepDesktop.title": "Tieni sempre attivo il desktop di questo bot",
   "botAccess.keepDesktop.description": "La VM locale non si ferma quando è inattiva, quindi continua a usare la memoria di questo computer. Conta comunque nel limite di desktop per bot.",

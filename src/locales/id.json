@@ -3858,7 +3858,6 @@
   "model.section.default": "Model bawaan",
   "model.section.starting": "Model awal untuk bot baru dan percakapannya.",
   "model.section.threads": "Untuk grup dan setiap percakapan yang menggunakan model bot. Percakapan hanya memakai modelnya sendiri jika Anda memilihnya di percakapan tersebut.",
-  "model.section.newThreads": "Percakapan baru dimulai dengan {model}, model yang terakhir dipilih di sebuah percakapan. Memilih model di sini juga mengubahnya.",
   "model.section.installationDefault": "Bot baru dimulai dengan model bawaan instalasi ini kecuali Anda memilih model lain di sini. Untuk beralih otomatis saat model ini mencapai batas penggunaan, tambahkan model cadangan di bawah.",
   "model.section.effort": "Upaya",
   "model.section.startingReasoning": "Varian penalaran awal untuk bot baru.",

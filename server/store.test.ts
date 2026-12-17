@@ -673,34 +673,17 @@ describe("Store", () => {
     expect(reloaded.taskByThread(bot.id, picked.threadId)).toMatchObject({ modelSelection: opus, approvalMode: "full" });
   });
 
-  it("remembers an owner's thread pick for new threads in the same save, until the bot's model is picked or its engine goes", () => {
+  it("keeps thread model and effort picks out of the next chat after restart", () => {
     const store = new Store(selection);
     const bot = store.createBot();
     const first = store.activeTask(bot.id)!;
-    const follower = store.createTask(bot.id)!;
-    const opus = { instanceId: "claude", model: "claude-opus-5" };
-    const save = vi.spyOn(store as unknown as { saveBots(bots: BotRecord[]): void }, "saveBots");
-    store.switchTaskModel(bot.id, first.threadId, opus, false, false, {}, true);
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(bot).toMatchObject({ modelSelection: selection(), newThreadModel: opus });
-    expect(follower.modelSelection).toBeUndefined();
-    expect(new Store(selection).bot(bot.id)?.newThreadModel).toEqual(opus);
-    store.switchTaskModel(bot.id, follower.threadId, { ...opus, model: "claude-haiku-4-5" }, false, false);
-    expect(bot.newThreadModel).toEqual(opus);
-    store.switchTaskModel(bot.id, follower.threadId, selection(), false, false, {}, true);
-    expect(bot.newThreadModel).toBeUndefined();
-    store.switchTaskModel(bot.id, first.threadId, opus, false, false, {}, true);
-    store.patchBot(bot.id, { modelSelection: { ...opus, model: "claude-haiku-4-5" } });
-    expect(bot.newThreadModel).toBeUndefined();
-    store.switchTaskModel(bot.id, first.threadId, opus, false, false, {}, true);
-    store.switchTaskModel(bot.id, first.threadId, opus, true, false, {}, true);
-    expect(store.bot(bot.id)).toMatchObject({ modelSelection: opus });
-    expect(store.bot(bot.id)?.newThreadModel).toBeUndefined();
-    store.switchTaskModel(bot.id, follower.threadId, { instanceId: "spare", model: "claude-opus-5" }, false, false, {}, true);
-    store.renameInstances(new Map([["spare", "spare-2"]]));
-    expect(store.bot(bot.id)?.newThreadModel).toEqual({ instanceId: "spare-2", model: "claude-opus-5" });
-    store.retireInstances(new Set(["spare-2"]), opus, { canWorkOnCloud: false, keepCloud: () => false });
-    expect(store.bot(bot.id)?.newThreadModel).toBeUndefined();
+    const opus: ModelSelection = { instanceId: "claude", model: "claude-opus-5", effort: "high" };
+    store.switchTaskModel(bot.id, first.threadId, opus, false, false);
+    const reopened = new Store(selection);
+    expect(reopened.bot(bot.id)).not.toHaveProperty("newThreadModel");
+    expect(reopened.projectBotForTask(bot.id, first.threadId)?.modelSelection).toEqual(opus);
+    const next = reopened.createTask(bot.id)!;
+    expect(reopened.projectBotForTask(bot.id, next.threadId)?.modelSelection).toEqual(selection());
   });
 
   it("drops an image route whose engine is retired", () => {

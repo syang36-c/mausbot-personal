@@ -36,7 +36,6 @@ async function serve(store: Store): Promise<string> {
     phoneSecretSubmissions: { hasBot: () => false, hasThread: () => false },
     threadStarters: new Map(),
     actorKey: () => "owner",
-    newThreadStart: () => ({}),
     checkedModelSelection: () => ({ ok: true }),
     sharedWorkspaceFullAccessEnabled: () => false,
     wireTask: (task: unknown) => task,

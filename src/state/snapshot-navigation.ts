@@ -6,7 +6,7 @@ export function switchedBot(previous: Bot, snapshot: Bot): Bot {
   return {
     ...previous, ...snapshot,
     computer: snapshot.computer, toolScope: snapshot.toolScope, managedSections: snapshot.managedSections,
-    vpsAlias: snapshot.vpsAlias, liveVoice: snapshot.liveVoice, liveOverride: snapshot.liveOverride, newThreadModel: snapshot.newThreadModel,
+    vpsAlias: snapshot.vpsAlias, liveVoice: snapshot.liveVoice, liveOverride: snapshot.liveOverride,
     messages: snapshot.messages ?? [], hasMore: snapshot.hasMore,
     awaitingThreadSnapshot: false, switchingTo: undefined,
   };
