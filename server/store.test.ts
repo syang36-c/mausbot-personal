@@ -1891,6 +1891,22 @@ describe("Store", () => {
     expect(reread.find((message) => message.id === typedAgain.id)).not.toHaveProperty("automated");
   });
 
+  it.each(["edit", "switch"])("keeps the previous branch after a failed %s", (operation) => {
+    const store = new Store(selection);
+    const { threadId } = store.createBot({}, { seedMessages: false });
+    const first = store.appendMessage(threadId, { role: "user", kind: "text", text: "original" });
+    const current = store.branchMessage(threadId, first.id, "current")!;
+    const write = vi.spyOn(mdb, operation === "edit" ? "appendMessage" : "setActiveLeaf")
+      .mockImplementationOnce(() => { throw new Error("disk full"); });
+    try {
+      expect(() => operation === "edit" ? store.branchMessage(threadId, first.id, "lost") : store.setActiveLeaf(threadId, first.id)).toThrow("disk full");
+    } finally { write.mockRestore(); }
+    const next = store.appendMessage(threadId, { role: "user", kind: "text", text: "next" });
+    expect(next.parentId).toBe(current.id);
+    expect(store.messagesFor(threadId).map((m) => m.text)).toEqual(["original", "current", "next"]);
+    expect(new Store(selection).activePath(threadId).map((m) => m.text)).toEqual(["current", "next"]);
+  });
+
   it("setActiveLeaf switches branches and descends to the newest leaf", () => {
     const store = new Store(selection);
     const bot = store.createBot();
