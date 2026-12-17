@@ -38,6 +38,7 @@ import { getSnippetFileName, parseFenceInfo } from "@/lib/code-block";
 import { markdownImageName, markdownImageOpenUrl } from "@/lib/markdown-image";
 import { BotEditorStore, initialState, StoreProvider } from "@/state/store";
 import { setLocale } from "@/lib/i18n";
+import { replyAttachmentGroup } from "./AttachmentGallery";
 import { ThreadRefsContext } from "./ThreadRefs";
 import * as AttachmentPreview from "./AttachmentPreview";
 import * as OutsideWorkspaceProbe from "./outside-workspace-probe";
@@ -880,6 +881,21 @@ describe("ChatMarkdown attachments", () => {
       expect(save).toHaveBeenCalledWith("/store/delivered-report.zip", "report.zip", message);
       expect(html).not.toContain("/store/delivered-report.zip");
       expect(html).not.toContain("/work/report.zip");
+    } finally {
+      save.mockRestore();
+    }
+  });
+
+  it("opens the delivered copy from a Windows link to the file the engine attached", () => {
+    const save = vi.spyOn(AttachmentPreview, "useLocalFileSave");
+    const message = { threadId: "thread-1", messageId: "message-1" };
+    try {
+      const text = "[report.pdf](file:///C:/Users/admin/out/report.pdf)";
+      const { delivered, originals } = replyAttachmentGroup(text, [
+        { kind: "file", path: "/store/report.pdf", name: "report.pdf", source: "C:\\Users\\admin\\out\\report.pdf" },
+      ]);
+      renderToStaticMarkup(createElement(ChatMarkdown, { text, message, delivered, originals }));
+      expect(save).toHaveBeenCalledWith("/store/report.pdf", "report.pdf", message);
     } finally {
       save.mockRestore();
     }

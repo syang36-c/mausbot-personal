@@ -8,6 +8,7 @@ import { Check, Download, Eye, FolderOpen, LoaderCircle, RotateCcw, WrapText } f
 import { useCopyFeedback } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
+import { deliveredPathKey } from "@/lib/delivered-path";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { remarkMentions, sameMentionPerson, type MentionPeer, type MentionPerson } from "@/lib/mentions";
 import { createMarkdownRenderCache } from "@/lib/markdown-render-cache";
@@ -726,7 +727,7 @@ function MarkdownLink({ href, children, ...rest }: { href?: string; children?: R
   const localPath = localFilePath(href);
   if (localPath) {
     const path = /^file:\/\//i.test(href) ? localPath : decodedLinkPath(localPath);
-    const copy = delivered && Object.hasOwn(delivered, path) ? delivered[path] : undefined;
+    const key = deliveredPathKey(path), copy = delivered && Object.hasOwn(delivered, key) ? delivered[key] : undefined;
     const shownPath = copy ?? path;
     const original = copy && originals && Object.hasOwn(originals, copy) ? originals[copy] : undefined;
     const shownName = copy ? fileName(localPath) : fileName(shownPath);
