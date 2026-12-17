@@ -13677,7 +13677,6 @@
   "inbox.reply.inThread": "在 {thread} 中回覆",
   "inbox.reply.privately": "私下回覆 {name}",
   "inbox.reply.cantPost": "你無法在這個對話中發言，因此只有 {name} 看得到你的回答。",
-  "chat.error.streamDroppedContinue": "請先確認哪些工作已經執行，再在這個聊天中傳送後續訊息，只交代剩下的工作。",
   "chat.appTask": "來自 {source} 的任務",
   "chat.handoffRefused": "無法聯絡 {name}",
   "chat.handoffRefusedHint": "{name} 與不同的人共用，因此沒有送出任何內容。",

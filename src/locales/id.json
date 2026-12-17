@@ -2900,7 +2900,6 @@
   "chat.notice.signInHint": "Buka pengaturan AI untuk masuk kembali",
   "chat.error.pastUsageLimit": "Pemberitahuan batas penggunaan sebelumnya (waktu reset telah lewat; periksa penggunaan saat ini)",
   "chat.error.details": "Detail",
-  "chat.error.streamDroppedContinue": "Periksa apa yang sudah dijalankan, lalu kirim pesan lanjutan di percakapan ini hanya dengan pekerjaan yang tersisa.",
   "chat.error.partial": "Selesai sebagian. Balasan sudah diterima, tetapi ada langkah yang gagal. Periksa langkah tersebut sebelum mengandalkan hasilnya.",
   "chat.error.partialPreview": "Selesai sebagian: ada langkah yang gagal",
   "chat.error.requestTooLarge": "Pesan ini terlalu besar untuk {model}. Mulai percakapan baru atau pilih model dengan kapasitas lebih besar.",

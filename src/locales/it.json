@@ -12647,7 +12647,6 @@
   "settings.usageIndicator.aria": "Utilizzo accanto al modello",
   "settings.usageIndicator.bars": "Barre",
   "settings.usageIndicator.ring": "Anello",
-  "chat.error.streamDroppedContinue": "Controlla cosa è già stato eseguito, poi invia in questa chat un messaggio con solo il lavoro che resta.",
   "chat.goals.title": "Obiettivi",
   "chat.goals.dismiss": "Chiudi scheda obiettivo",
   "chat.goals.dismissGoal": "Chiudi scheda obiettivo per {goal}",
