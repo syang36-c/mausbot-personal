@@ -245,7 +245,7 @@ export function HerdrSideInspector({
   const [loadingTree, setLoadingTree] = useState(false);
   const [treeError, setTreeError] = useState<string | null>(null);
   const [gitStatus, setGitStatus] = useState<HerdrGitStatusResponse>({ isRepo: true, changes: [] });
-  const [loadingGit, setLoadingGit] = useState(true);
+  const [loadingGit, setLoadingGit] = useState(mode === "changes");
   const [gitError, setGitError] = useState<string | null>(null);
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   const [worktreeBranch, setWorktreeBranch] = useState("");
