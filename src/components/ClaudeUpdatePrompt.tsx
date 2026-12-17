@@ -34,7 +34,7 @@ export function ClaudeUpdatePrompt({
         await Promise.resolve(refreshInstances()).catch(() => {});
       })
       .catch((error: unknown) =>
-        setPhase(error instanceof ApiError && error.status === 409
+        setPhase(error instanceof ApiError && error.status === 409 && error.body?.code === "busy"
           ? { kind: "busy" }
           : { kind: "failed", error: error instanceof Error ? error.message : String(error) }),
       );

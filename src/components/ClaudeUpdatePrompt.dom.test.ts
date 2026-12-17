@@ -40,10 +40,17 @@ describe("the Claude update a failed turn offers", () => {
   });
 
   it("says to wait while Claude is busy, with only Try updating again", async () => {
-    answer(409, { error: "wait for running Claude tasks to finish before updating" });
+    answer(409, { error: "wait for running Claude tasks to finish before updating", code: "busy" });
     await press("Update Claude for me");
     expect(host.textContent).toContain("Claude is still working. Try updating again once it finishes.");
     expect(labels()).toEqual(["Try updating again"]);
+  });
+
+  it("gives any other refusal its own words, not Claude is still working", async () => {
+    answer(409, { error: "Another AI app is updating. Try again when it finishes." });
+    await press("Update Claude for me");
+    expect(host.textContent).not.toContain("Claude is still working");
+    expect(host.querySelector("details")?.textContent).toContain("Another AI app is updating. Try again when it finishes.");
   });
 
   it("keeps a failure's own words under Details, with only Try updating again and no command", async () => {
