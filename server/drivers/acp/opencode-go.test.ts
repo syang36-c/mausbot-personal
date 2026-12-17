@@ -425,13 +425,15 @@ describe("OpenCode catalog", () => {
       const { instance, recorder, calls, steps, ask } = await start("opencode-background-stop", { FAKE_ACP_WAKE_MS: "1500" });
       const threadId = "t-opencode-background-stop";
       try {
-        const { turnId } = await instance.adapter.sendTurn({ threadId, text: "build it STOP_ME", model: "opencode/big-pickle" });
+        const replaceResumeCursor = vi.fn(() => expect(calls().some((call) => call.method === "session/delete")).toBe(false));
+        const { turnId } = await instance.adapter.sendTurn({ threadId, text: "build it STOP_ME", model: "opencode/big-pickle", replaceResumeCursor });
         await until(() => JSON.stringify(recorder.events).includes("build started"));
         const startedAt = Date.now();
         await instance.adapter.interruptTurn(threadId);
         expect(await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({ stopReason: "cancelled" });
         const session = promptedSession(calls)!;
         await until(() => calls().some((call) => call.method === "session/delete" && call.sessionId === session));
+        expect(replaceResumeCursor).toHaveBeenCalledWith(session, `${session}-fork`);
         expect(calls().some((call) => call.method === "session/fork" && call.sessionId === session)).toBe(true);
         await pause(Math.max(0, 1_800 - (Date.now() - startedAt)));
         expect(steps()).toBe(0);

@@ -3,6 +3,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { rmSync } from "node:fs";
 
+import { redactSecretsInText } from "../redact.ts";
 import { killCliTree } from "../procs.ts";
 import { appendNative } from "./native.ts";
 import { decodePiFrame, PiRpcChunks, piLineReader, piNativeLogMessage } from "./pi-rpc.ts";
@@ -28,11 +29,22 @@ export interface PiEvent {
   willRetry?: boolean;
   agentInvoked?: boolean;
   status?: string;
-  error?: { message?: string };
+  error?: string | { message?: string };
   id?: string;
   method?: string;
   options?: unknown[];
   title?: string;
+}
+
+export function piRefusalMessage(error: PiEvent["error"]): string | undefined {
+  const raw = typeof error === "string" ? error : error?.message;
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  const reason = redactSecretsInText(raw).trim();
+  if (/\bcompaction in progress\b/i.test(reason)) return "Pi is compacting the conversation. Wait for it to finish and try again.";
+  if (/\b(?:context (?:window )?(?:is )?full|context_length_exceeded|(?:prompt|input) (?:is )?too long)\b/i.test(reason)) {
+    return "Pi's context is full. Shorten the message or start a new conversation.";
+  }
+  return reason;
 }
 
 /** What the turn that owns a process hears from it. */
@@ -170,7 +182,7 @@ export class PiProcess {
         this.waiters.delete(key);
         clearTimeout(waiter.timer);
         if (event.success) waiter.resolve(event.data);
-        else waiter.reject(new PiRpcRefusalError(`pi ${event.command} failed`));
+        else waiter.reject(new PiRpcRefusalError(piRefusalMessage(event.error) ?? `pi ${event.command} failed`));
       }
     }
     if (this.link) {

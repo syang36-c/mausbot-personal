@@ -77,9 +77,9 @@ export function transientEntityNotFoundBackoff(error: unknown, message: string):
 
 /** The provider rejected this resume id. A bare invalidParams (a bad model or config) is not this. */
 export function acpMissingSession(error: unknown, cursor: string): boolean {
-  const record = error && typeof error === "object" ? error as { data?: unknown } : undefined;
+  const record = error && typeof error === "object" ? error as { code?: unknown; data?: unknown } : undefined;
   const data = record?.data;
-  if (data && typeof data === "object" && !Array.isArray(data)) {
+  if (record?.code === -32602 && data && typeof data === "object" && !Array.isArray(data)) {
     const fields = data as Record<string, unknown>;
     if (fields.sessionId === cursor && Object.keys(fields).length === 1) return true;
   }

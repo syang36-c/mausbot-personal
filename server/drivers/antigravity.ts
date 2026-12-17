@@ -343,14 +343,8 @@ const support: AcpSupport = {
   // Before a native turn only a refusal the CLI gave recently stops it: otherwise the turn's own session/new is the
   // question, and its refusal ends the turn as a sign-in request.
   isAuthenticated: async (env, config, instanceId) => {
-    let runtime: AntigravityRuntime;
-    let profile: AntigravityProfile;
-    try {
-      runtime = await resolveAntigravityRuntime(config.cli, env);
-      profile = await prepareAntigravityProfile({ instanceId, runtime, baseEnv: env });
-    } catch {
-      return false;
-    }
+    const runtime = await resolveAntigravityRuntime(config.cli, env);
+    const profile = await prepareAntigravityProfile({ instanceId, runtime, baseEnv: env });
     return runtime.harnessPath === null ? nativeSignIn.known(instanceId, nativeRuntimeKey(runtime)) !== "out" : antigravityProfileAuthenticated(profile);
   },
   snapshot: async (env, config, instanceId): Promise<ProviderSnapshot> => {

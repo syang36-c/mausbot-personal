@@ -55,9 +55,12 @@ describe("runtimes an earlier server left running on Windows", () => {
       row(4, `${release}\\localharness_external.exe`, "2026-11-21T08:00:00.0000000Z"),
       row(5, "C:\\Users\\a\\Zed\\agy\\agy_acp_server.exe", null),
       row(6, `${release}\\other.exe`, null),
+      row(8, `${release}\\agy.exe`, null),
+      row(9, `${release}\\agy.exe`, "2026-11-21T07:59:00.0000000Z"),
+      row(10, "C:\\Users\\a\\bin\\agy.exe", null),
       row(7, `${dataDir}\\tools\\antigravity-acp-copy\\agy_acp_server.exe`, null),
     ];
-    expect(orphanedRuntimeProcesses(rows, `${dataDir}\\tools\\antigravity-acp`).map(({ pid }) => pid)).toEqual([1, 2]);
+    expect(orphanedRuntimeProcesses(rows, `${dataDir}\\tools\\antigravity-acp`).map(({ pid }) => pid)).toEqual([1, 2, 8]);
   });
 
   it("stops each orphan once with the start time it was listed with", async () => {

@@ -2670,6 +2670,7 @@ describe("ACP turns (fake CLI)", () => {
   it.each([
     [-32000, "authentication required", "auth_required"],
     [-32602, "Invalid params", "rpc_error"],
+    [-32603, "Access denied by policy", "rpc_error"],
   ])("does not replace native history after a resume refusal (%s)", async (code, message, stopReason) => {
     process.env.FAKE_ACP_LOAD_ERROR = JSON.stringify({ code, message });
     const rpcFile = join(scratch, "refused-load.json");
@@ -2688,7 +2689,7 @@ describe("ACP turns (fake CLI)", () => {
     expect(methods).not.toContain("session/prompt");
     const retry = await instance.adapter.sendTurn(turn);
     expect(await recorder.until((e) => e.type === "turn.completed" && e.turnId === retry.turnId)).toMatchObject({ ok: false, stopReason });
-    expect(Number(readFileSync(countFile, "utf8"))).toBe(1);
+    expect(Number(readFileSync(countFile, "utf8"))).toBe(code === -32603 ? 2 : 1);
   });
 
   it("applyTurnEnv sees the picker model after resolveTurnModel", async () => {

@@ -261,6 +261,31 @@ describe("CodexDriver turns (fake app-server)", () => {
     expect(codexUserError(busy, "plan")).toBe(codexThreadBusyHelp());
   });
 
+  it.each([0, 1])("finishes an unsent turn once when spawn throws after %i retries", async (retries) => {
+    process.env.FAKE_CODEX_TRANSIENTS = String(retries);
+    process.env.FAKE_CODEX_STATE = join(fx.scratch, "failed-launch");
+    process.env.FAKE_CODEX_RETRY_SCALE = "0.001";
+    await fx.create();
+    const real = procs.spawnCli;
+    let attempts = 0;
+    vi.spyOn(procs, "spawnCli").mockImplementation((...args) => {
+      if (args[3] === "bot" && attempts++ === retries) throw new Error("launch arguments too long");
+      return real(...args);
+    });
+    const threadId = "failed-spawn";
+    const { turnId } = await fx.instance.adapter.sendTurn({ threadId, text: "hi" });
+    await expect.poll(() => attempts, { timeout: 10000 }).toBe(retries + 1);
+    expect(fx.recorder.events.filter((e) => e.type === "turn.started")).toHaveLength(1);
+    expect(fx.recorder.events.find((e) => e.type === "runtime.error")).toMatchObject({
+      turnId, unsent: true, message: expect.stringContaining("launch arguments too long"),
+    });
+    expect(fx.recorder.events.filter((e) => e.type === "turn.completed")).toEqual([
+      expect.objectContaining({ turnId, ok: false, stopReason: "spawn_error", unsent: true }),
+    ]);
+    expect(fx.instance.adapter.hasSession(threadId)).toBe(false);
+    expect(codexProcess.codexLaunchesStarting()).toBe(0);
+  });
+
   it("auto-retries a transient turn/start failure, then completes with one final message", async () => {
     process.env.FAKE_CODEX_TRANSIENTS = "2";
     process.env.FAKE_CODEX_STATE = join(fx.scratch, "codex-launches");

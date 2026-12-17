@@ -74,6 +74,14 @@ async function turn(instance: ProviderInstance, threadId: string, cwd: string) {
 }
 
 describe.skipIf(WINDOWS)("signing in to the native Antigravity CLI", () => {
+  it("reports a missing custom executable as setup trouble before asking for sign-in", async () => {
+    const dir = folder();
+    const instance = await create("antigravity-absent", nativeFixture(dir), {}, join(dir, "missing-cli"));
+    const { done, events } = await turn(instance, "missing", dir);
+    expect(done).toMatchObject({ ok: false, stopReason: "setup_required", unsent: true });
+    expect(events.find((event) => event.type === "runtime.error")).toMatchObject({ setup: true, message: expect.stringContaining("executable") });
+  });
+
   it("gets a link from the sign-in button and ends signed in, with a session started for the turn and no authenticate sent", async () => {
     const fixture = nativeFixture(folder());
     const instance = await create("antigravity-native-loop", fixture);

@@ -10,6 +10,16 @@ import { askAnswers, dumpedPid, fakeAsks, useClaudeTurns } from "../testing/clau
 describe("ClaudeDriver turns (fake CLI)", () => {
   const fx = useClaudeTurns();
 
+  it("rejects a send still preparing when the instance is disposed", async () => {
+    await fx.create();
+    const pending = fx.instance.adapter.sendTurn({ threadId: "disposed", text: "hello" });
+    const shutdown = fx.instance.dispose();
+    await expect(pending).rejects.toThrow(/shutting down/);
+    await shutdown;
+    expect(fx.instance.adapter.hasSession("disposed")).toBe(false);
+    expect(fx.recorder.events).toHaveLength(0);
+  });
+
   it("mounts the user's connected apps and claims the capability that gates them", async () => {
     await fx.create();
     const dump = join(fx.scratch, "dump.json");
@@ -543,6 +553,8 @@ describe("ClaudeDriver turns (fake CLI)", () => {
   });
 
   it("holds on the CLI's own queued_turn_count after a fold seam the steer had already missed", async () => {
+    process.env.FAKE_CLAUDE_STEER_GRACE_SCALE = "0.05";
+    const initGate = join(fx.scratch, "count-init.gate");
     const finishGate = join(fx.scratch, "count-first.gate");
     const continuationGate = join(fx.scratch, "count-continuation.gate");
     const received = join(fx.scratch, "count-received");
@@ -552,14 +564,20 @@ describe("ClaudeDriver turns (fake CLI)", () => {
       FAKE_CLAUDE_SLOW_TAIL_TOOL: "1",
       FAKE_CLAUDE_STEER_RECEIVED: received,
       FAKE_CLAUDE_QUEUED_TURN_COUNT: "count",
+      FAKE_CLAUDE_LATE_STEER_INIT_GATE: initGate,
     });
     const threadId = "t-late-steer-count";
+    const nativeLog = join(NATIVE_DIR, `${threadId}.ndjson`);
     const { turnId } = await fx.instance.adapter.sendTurn({ threadId, text: "first" });
     await fx.recorder.until((e) => e.type === "item.completed" && e.itemType === "tool");
     await expect(fx.instance.adapter.steer!(threadId, "and also this")).resolves.toBe("steered");
     await expect.poll(() => existsSync(received)).toBe(true);
     writeFileSync(continuationGate, "finish");
     writeFileSync(finishGate, "finish");
+    await expect.poll(() => existsSync(nativeLog) && readFileSync(nativeLog, "utf8").includes('"hold"')).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(fx.instance.adapter.hasSession(threadId)).toBe(true);
+    writeFileSync(initGate, "start");
     const answered = await fx.recorder.until(
       (e) => e.type === "item.completed" && e.itemType === "assistant_text" && (e as { text: string }).text === "reply to: and also this",
     );
@@ -741,9 +759,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     expect(fx.recorder.events.filter((e) => e.type === "turn.completed")).toHaveLength(1);
   });
 
-  it("closes a steered continuation that announces itself and then stays silent", async () => {
-    // Only the silence bound is scaled down (30 s → 600 ms); the 2 s grace before `init` stays, so a slow
-    // worker cannot lapse the hold before the driver reads the init frame.
+  it.each(["before", "after"])("fails a silent queued continuation %s its init", async (when) => {
     process.env.FAKE_CLAUDE_STEER_SILENCE_SCALE = "0.02";
     const finishGate = join(fx.scratch, "silent-first.gate");
     const continuationGate = join(fx.scratch, "silent-continuation.gate");
@@ -752,6 +768,8 @@ describe("ClaudeDriver turns (fake CLI)", () => {
       FAKE_CLAUDE_SLOW_FINISH_GATE: finishGate,
       FAKE_CLAUDE_LATE_STEER_GATE: continuationGate,
       FAKE_CLAUDE_LATE_STEER_SILENT: "1",
+      FAKE_CLAUDE_QUEUED_TURN_COUNT: "count",
+      ...(when === "before" ? { FAKE_CLAUDE_LATE_STEER_INIT_GATE: join(fx.scratch, "never") } : {}),
       FAKE_CLAUDE_STEER_RECEIVED: received,
     });
     const threadId = "t-silent-continuation";
@@ -760,9 +778,9 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     await expect(fx.instance.adapter.steer!(threadId, "and also this")).resolves.toBe("steered");
     await expect.poll(() => existsSync(received)).toBe(true);
     writeFileSync(finishGate, "finish");
-    await fx.recorder.until(() => fx.recorder.events.filter((e) => e.type === "session.started").length === 2);
     const done = await fx.recorder.until((e) => e.type === "turn.completed");
-    expect(done).toMatchObject({ turnId, ok: true, stopReason: "end_turn" });
+    expect(fx.recorder.events.filter((e) => e.type === "session.started")).toHaveLength(when === "before" ? 1 : 2);
+    expect(done).toMatchObject({ turnId, ok: false });
     expect(fx.recorder.events.filter((e) => e.type === "turn.completed")).toHaveLength(1);
     expect(fx.recorder.events.some((e) => e.type === "runtime.error" && e.message.includes("steered"))).toBe(true);
     await expect(fx.instance.adapter.steer!(threadId, "late")).resolves.toBe("refused");

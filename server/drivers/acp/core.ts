@@ -393,8 +393,17 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
       };
       const sessionIdle = sessionIdlePolicy("ACP", process.env, undefined, support.coldStartCost);
 
-      const backgroundEnds = new Map<string, Promise<void>>(), endBackground = (threadId: string, session: AcpSession) => support.backgroundWork && !backgroundEnds.has(threadId) && session.child.exitCode === null
-        && backgroundEnds.set(threadId, support.backgroundWork.end(session, (m, p, t) => session.host.request(null, m, p, t)).then(async (ended) => { if (ended === false) await endUncancelled(threadId, session); }).finally(() => backgroundEnds.delete(threadId)));
+      const backgroundEnds = new Map<string, Promise<boolean>>();
+      const endBackground = async (threadId: string, session: AcpSession, unanswered = false) => {
+        const pending = backgroundEnds.get(threadId);
+        if (pending) return pending;
+        if (!support.backgroundWork || session.dead) return unanswered ? endUncancelled(threadId, session) : true;
+        const ending = support.backgroundWork.end(session, (m, p, t) => session.host.request(null, m, p, t))
+          .then((ended) => ended === false || (unanswered && !ended) ? endUncancelled(threadId, session, ended === false) : true)
+          .finally(() => backgroundEnds.delete(threadId));
+        backgroundEnds.set(threadId, ending);
+        return ending;
+      };
       const closeSession = (threadId: string, why: string) => {
         const session = sessions.get(threadId);
         if (!session || session.closing) return;
@@ -420,10 +429,10 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
       };
       // A session that ignores session/cancel goes on working, and EOF on stdin does not stop it either. Only a confirmed
       // session/close or the end of its process stops it, and ending a shared process ends the other sessions' turns too.
-      const endUncancelled = async (threadId: string, session: AcpSession): Promise<boolean> => {
+      const endUncancelled = async (threadId: string, session: AcpSession, force = false): Promise<boolean> => {
         const { host } = session;
         closeSession(threadId, "cancel-timeout");
-        if (host.links.size && await session.closeConfirmed) return true;
+        if (!force && host.links.size && await session.closeConfirmed) return true;
         for (const link of host.links) {
           const other = sessions.get(link.threadId);
           if (other?.host !== host) continue;
@@ -434,7 +443,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             settle(link.threadId, other, false, "exit_before_result");
           }
         }
-        if (await killCliTree(host.child)) return true;
+        if (await killCliTree(host.child).catch(() => false)) return true;
         if (session.current) emit({ ...base(threadId, session.current.turnId), type: "runtime.error",
           ...noticeFailure("chat.notice.acpStopFailed", { provider: support.displayName }) });
         return false;
@@ -486,7 +495,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
       const startQuietWatch = (threadId: string, session: AcpSession, current: AcpTurn) => startAcpQuietWatch({ support, session, current, stuckAfterMs: ACP_STUCK_AFTER_MS,
         notice: (message, text) => emit({ ...base(threadId, current.turnId), type: "runtime.notice", message, text }) });
 
-      const settle = (threadId: string, session: AcpSession, ok: boolean, stopReason: string | null) => {
+      const settle = async (threadId: string, session: AcpSession, ok: boolean, stopReason: string | null) => {
         const current = session.current;
         if (!current || current.state.settled) return;
         current.state.settled = true;
@@ -495,9 +504,13 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         if (current.interruptTimer) clearTimeout(current.interruptTimer);
         for (const finish of current.asks.values()) finish("cancel", "system");
         session.acp.failAll(new Error("turn settled"));
-      // Detach before the final events: a listener may start the next turn synchronously.
+        if (current.state.stopped && !current.state.cancelling && support.backgroundWork && session.sessionId) {
+          current.state.cancelling = true;
+          if (!await endBackground(threadId, session)) { ok = false; stopReason = "stop_failed"; }
+        }
+        // Detach before the final events: a listener may start the next turn synchronously.
         session.current = null; session.settledAt = Date.now();
-        active.delete(threadId); if (current.state.stopped) endBackground(threadId, session);
+        active.delete(threadId);
         const end = endTurn(current, ok, stopReason, support.displayName, support.signInLost && (() => support.signInLost!(session.env)));
         const unsent = !current.state.promptSent ? { unsent: true as const } : {};
         if (end.error) emit({ ...base(threadId, current.turnId), type: "runtime.error", ...end.error, ...unsent });
@@ -692,6 +705,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           session.commands = advertisedCommands(p.update) ?? session.commands;
           const updatedModeId = currentModeUpdateId(p.update); if (updatedModeId && (!p.sessionId || p.sessionId === session.sessionId)) { session.modeVersion += 1; session.sessionConfigResult = withSessionMode(session.sessionConfigResult, updatedModeId); return; }
           const current = session.current;
+          if (current?.state.cancelling) return;
           if (p.update?.sessionUpdate === "config_option_update" && (support.modelVariants || (!current && support.selectModel))) {
             return receiveConfigOptionUpdate(session, p.sessionId, p.update);
           }
@@ -782,13 +796,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         };
 
         const session: AcpSession = {
-          child: host.child,
-          host,
-          acp,
-          launch,
-          env,
-          cwd,
-          contractKey,
+          child: host.child, host, acp, launch, env, cwd, contractKey,
           sessionKey: null,
           get sessionId() { return acp.sessionId; },
           set sessionId(id: string | null) { acp.sessionId = id; },
@@ -806,7 +814,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         acp.inbound = {
           request: (msg) => {
             const current = session.current;
-            if (!current) refuse(msg, send);
+            if (!current || current.state.cancelling) refuse(msg, send);
             else handleServerRequest(msg, current);
           },
           notification: handleNotification,
@@ -868,19 +876,20 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         clock.waited("models", modelsWaitedMs);
         const cwd = turn.cwd ?? turnConfig.workspace ?? homedir();
         const env = childEnv(turnConfig);
-        if (
-          support.requireAuthenticationBeforeSpawn
-          && !skipSubscriptionAuthForLocalInject(turn.model)
-        ) {
-          const authenticated = await support.isAuthenticated(env, turnConfig, instanceId, instanceEnvNames(input.environment, env));
+        const setupFailure = (error: unknown, stopReason: "setup_required" | "auth_required" = "setup_required") => {
           requireAvailable();
-          if (!authenticated) {
-            if (retry) { retry.fail(support.loginNote, "auth_required", { setup: true, unsent: true }); return { turnId }; }
-            emit({ ...base(threadId, turnId), type: "turn.started" });
-            emit({ ...base(threadId, turnId), type: "runtime.error", message: support.loginNote, setup: true, unsent: true });
-            emit({ ...base(threadId, turnId), type: "turn.completed", ok: false, stopReason: "auth_required", cost: null, unsent: true });
-            return { turnId };
-          }
+          if (retry) { retry.fail(error, stopReason, { setup: true, unsent: true }); return { turnId }; }
+          emit({ ...base(threadId, turnId), type: "turn.started" });
+          emit({ ...base(threadId, turnId), type: "runtime.error", message: error instanceof Error ? error.message : String(error), setup: true, unsent: true });
+          emit({ ...base(threadId, turnId), type: "turn.completed", ok: false, stopReason, cost: null, unsent: true });
+          return { turnId };
+        };
+        if (support.requireAuthenticationBeforeSpawn && !skipSubscriptionAuthForLocalInject(turn.model)) {
+          let authenticated;
+          try { authenticated = await support.isAuthenticated(env, turnConfig, instanceId, instanceEnvNames(input.environment, env)); }
+          catch (error) { return setupFailure(error); }
+          if (!authenticated) return setupFailure(support.loginNote, "auth_required");
+          requireAvailable();
         }
         const resolvedModel = support.resolveTurnModel?.(turn.model, env, catalog.models);
         const toolLimitKey = JSON.stringify([instanceId, resolvedModel ?? null]);
@@ -901,12 +910,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             ? await support.resolveCommand(env, turnConfig, instanceId)
             : { command: turnConfig.cli };
         } catch (error) {
-          requireAvailable();
-          if (retry) { retry.fail(error, "setup_required", { setup: true, unsent: true }); return { turnId }; }
-          emit({ ...base(threadId, turnId), type: "turn.started" });
-          emit({ ...base(threadId, turnId), type: "runtime.error", message: error instanceof Error ? error.message : String(error), setup: true, unsent: true });
-          emit({ ...base(threadId, turnId), type: "turn.completed", ok: false, stopReason: "setup_required", cost: null, unsent: true });
-          return { turnId };
+          return setupFailure(error);
         }
 
         requireAvailable();
@@ -962,15 +966,8 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           sessions.set(threadId, session);
         }
       // `session` rebinds when the establishment retry respawns the child: never capture its connection.
-        const request = (
-          method: string,
-          params: unknown,
-          timeoutMs?: number,
-          receive?: (result: any) => void,
-          idleMs?: number,
-          idleMessage?: string | (() => string),
-        ): Promise<any> =>
-          timed(clock, method, signIn.refused(session.host) ?? session.acp.request(method, params, timeoutMs, receive, idleMs, idleMessage));
+        const request = (...args: Parameters<AcpSession["acp"]["request"]>) =>
+          timed(clock, args[0], signIn.refused(session.host) ?? session.acp.request(...args));
 
         const state: AcpTurn["state"] = { settled: false, promptSent: false, text: "", textMessageId: null, producedItem: false, repliedText: false, startupActivity: false, stopped: false, toolsSinceShown: false, thoughtSinceTool: false, usagePeak: null, usageLast: null, usageCompacted: false, failedChunk: null, cancelling: false };
         let acknowledge = () => {};
@@ -1026,18 +1023,21 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           }),
         };
 
+        const cancelPrompt = () => session.acp.send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: session.sessionId, ...(support.cancelMeta ? { _meta: support.cancelMeta } : {}) } });
         const interrupt = () => {
+          if (state.cancelling || state.settled) return;
           state.stopped = true;
           if (session.sessionId) {
-            session.acp.send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: session.sessionId, ...(support.cancelMeta ? { _meta: support.cancelMeta } : {}) } });
+            cancelPrompt();
             if (current.interruptTimer) clearTimeout(current.interruptTimer);
             current.interruptTimer = setTimeout(() => {
               state.cancelling = true;
-              void endUncancelled(threadId, session).then((ended) => settle(threadId, session, ended, ended ? "cancelled" : "stop_failed"));
+              void endBackground(threadId, session, true).then((ended) => settle(threadId, session, ended, ended ? "cancelled" : "stop_failed"));
             }, 5_000);
             current.interruptTimer.unref?.();
           } else {
             closeSession(threadId, "stop");
+            settle(threadId, session, true, "cancelled");
           }
         };
         const owner = { stop: () => { state.stopped = true; closeSession(threadId, "stop"); }, interrupt, turnId, asks };
@@ -1072,23 +1072,14 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               }
               if (state.settled || session.closing) throw new Error("session closed");
               if (!session.initResult) {
-                session.initResult = await session.host.once("initialize", () => request(
-                  "initialize",
-                  {
-                    protocolVersion: 1, ...(support.initializeMeta ? { _meta: support.initializeMeta } : {}),
-                    clientInfo: ACP_CLIENT_INFO,
-                    clientCapabilities: {
-                      fs: {
-                        readTextFile: support.clientFileSystem === true,
-                        writeTextFile: support.clientFileSystem === true,
-                      },
-                      terminal: false,
-                      ...(support.clientCapabilitiesMeta ? { _meta: support.clientCapabilitiesMeta } : {}),
-                    },
-                  },
-                  INIT_TIMEOUT,
-                ));
+                const files = support.clientFileSystem === true;
+                session.initResult = await session.host.once("initialize", () => request("initialize", {
+                  protocolVersion: 1, ...(support.initializeMeta ? { _meta: support.initializeMeta } : {}), clientInfo: ACP_CLIENT_INFO,
+                  clientCapabilities: { fs: { readTextFile: files, writeTextFile: files }, terminal: false,
+                    ...(support.clientCapabilitiesMeta ? { _meta: support.clientCapabilitiesMeta } : {}) },
+                }, INIT_TIMEOUT));
               }
+              if (session.closing) throw new Error("session closed");
               if (!skipSubscriptionAuthForLocalInject(turn.model) && !session.authenticated && !support.skipsAuthenticate?.(instanceId)) {
                 const methods = Array.isArray(session.initResult?.authMethods) ? session.initResult.authMethods : [];
                 const methodId = support.pickAuthMethod(methods, spawnEnv), skip = methodId && support.skipAuthenticateWhenAuthenticated === true && await support.isAuthenticated(spawnEnv, turnConfig, instanceId, instanceEnvNames(input.environment, spawnEnv));
@@ -1105,6 +1096,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                   throw new Error(support.loginNote);
                 }
               }
+              if (session.closing) throw new Error("session closed");
               const images = turn.images ?? [];
               const accepts = session.initResult?.agentCapabilities?.promptCapabilities?.image === true ||
                 support.acceptsUnadvertisedImages?.(session.initResult) === true;
@@ -1148,13 +1140,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                     },
                   });
                 } catch (error) {
-                  const classification = support.classifyError?.(error);
-                  // OpenCode sends invalidParams with only the rejected sessionId. Cursor puts the id in the
-                  // message: Invalid params: Session "<id>" not found (session/load). Other invalidParams must not
-                  // erase history.
-                  const missingSession = acpMissingSession(error, cursor);
-                  if (classification === "invalid_credentials" || classification === "inactive_subscription"
-                      || ((error as any)?.code === -32602 && !missingSession)) throw error;
+                  if (!acpMissingSession(error, cursor)) throw error;
                 }
               }
               if (loaded) break;
@@ -1187,6 +1173,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               break;
             }
             const sessionId = session.sessionId;
+            session.replaceResumeCursor = turn.replaceResumeCursor;
             if (sessionId === null) throw new Error("session/new returned no sessionId"); bearers.opened(threadId, sessionId, mcpServers);
             let selectedModel: string | null = null;
             let sessionStarted = false;
@@ -1316,6 +1303,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             // Recorded tokens land last before the turn settles: a later context-only usage_update would zero them.
             const final = answers.at(-1), reason = final?.stopReason, reported = await promptOutcome?.(final), recorded = await promptTokens?.(final); if (recorded && !state.settled) emit({ ...base(threadId, turnId), type: "thread.token-usage.updated", ...recorded, ...(state.usageLast === null ? {} : { contextTokens: undefined }) }); if (reported) throw reported;
             if (failure && reason === "end_turn") { flushAssistantText(); throw new Error(failure); }
+            if (state.cancelling) return;
             if (reason === "end_turn") settle(threadId, session, true, null);
             else if (reason === "cancelled" || state.stopped) settle(threadId, session, true, "cancelled");
             else {
@@ -1329,6 +1317,11 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           } catch (raw) { const e = signIn.asked(raw) ?? support.reportedFailure?.(raw) ?? raw;
             if (pendingSplitReceipt && state.promptSent && state.usageCompacted) deletePromptSplitReceipt(DRIVER_KIND, pendingSplitReceipt.key);
             if (!state.settled && !state.cancelling) {
+              if ((e as any)?.acpPromptStall === true) {
+                state.cancelling = true;
+                cancelPrompt();
+                if (!await endBackground(threadId, session, true)) return settle(threadId, session, false, "stop_failed");
+              }
               const untouched = retryOf === undefined && !state.producedItem && !state.text && !current.runningTools.size && !asks.size && !state.stopped && !session.closing;
               if (untouched && standIn && !state.promptSent && modelRefused(e)) { // the saved list was stale: read it, then once more
                 return void retryTurn({ ...turn, startupRecovery: undefined }, startup.done(), "stale-models");

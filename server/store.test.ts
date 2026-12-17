@@ -468,6 +468,15 @@ describe("Store", () => {
     expect(reloaded.taskByThread(bot.id, autoMismatch.threadId)!.surface).toBeUndefined();
   });
 
+  it("persists a fork before deletion and ignores late replacements of the same cursor", () => {
+    const store = new Store(selection);
+    const bot = store.createBot({}, { seedMessages: false });
+    store.setResumeCursor(bot.id, "opencode", "original", bot.threadId);
+    store.setResumeCursor(bot.id, "opencode", "fork", bot.threadId, "original");
+    store.setResumeCursor(bot.id, "opencode", "late", bot.threadId, "original");
+    expect(new Store(selection).taskByThread(bot.id, bot.threadId)?.resumeCursors).toEqual({ opencode: "fork" });
+  });
+
   it("leaves bots.json alone when a save changes nothing, and writes the next real change", () => {
     const file = join(DATA_DIR, "bots.json");
     const store = new Store(selection);

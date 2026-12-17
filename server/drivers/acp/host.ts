@@ -108,7 +108,9 @@ export class AcpLink implements AcpConnection {
 
   request(method: string, params: unknown, timeoutMs?: number, receive?: (result: any) => void, idleMs?: number,
     idleMessage?: string | (() => string)): Promise<any> {
-    return this.host.request(this, method, params, timeoutMs, receive, idleMs, idleMessage);
+    const shared = this.host.key !== null && (method === "initialize" || method === "authenticate");
+    if (this.closed && !shared) return Promise.reject(new Error("session closed"));
+    return this.host.request(shared ? null : this, method, params, timeoutMs, receive, idleMs, idleMessage);
   }
 
   touch(): void { this.host.touch(this); }
@@ -191,10 +193,12 @@ export class AcpHost {
     });
     child.on("error", (error) => {
       this.dead = true;
+      this.failAll(null, error);
       for (const link of this.#listening()) link.inbound?.error(error);
     });
     child.on("close", (code, signal) => {
       this.dead = true;
+      this.failAll(null, new Error("process exited"));
       watch([partial]);
       this.stderrTail.flush();
       for (const link of this.#listening()) link.inbound?.exit(code, signal);
@@ -258,6 +262,7 @@ export class AcpHost {
 
   request(link: AcpLink | null, method: string, params: unknown, timeoutMs?: number, receive?: (result: any) => void,
     idleMs?: number, idleMessage?: string | (() => string)): Promise<any> {
+    if (this.dead) return Promise.reject(new Error("process exited"));
     return new Promise<any>((resolve, reject) => {
       const id = this.#nextId++;
       if (method === "_x.ai/mcp/list") this.#privateResponses.add(id);
@@ -315,7 +320,7 @@ export class AcpHost {
     for (const pending of this.#pending.values()) if (pending.link === link) pending.armIdle();
   }
 
-  failAll(link: AcpLink, error: Error): void {
+  failAll(link: AcpLink | null, error: Error): void {
     for (const [id, pending] of this.#pending) {
       if (pending.link !== link) continue;
       this.#pending.delete(id);

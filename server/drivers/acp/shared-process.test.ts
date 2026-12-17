@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,8 @@ import { engineHomes } from "../../engine-homes/engine-homes.ts";
 import * as procs from "../../procs.ts";
 import { removeTempDir } from "../../testing/cleanup.ts";
 import { recordEvents, type EventRecorder } from "../../testing/events.ts";
+import { openCodeBackgroundWork } from "./opencode-background.ts";
+import { AcpHost } from "./host.ts";
 import { createAcpDriver, type AcpSupport } from "./core.ts";
 
 const FAKE_CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "testing", "fake-acp-cli.ts");
@@ -92,6 +94,28 @@ afterEach(async () => {
 });
 
 describe("ACP threads sharing one agent process", () => {
+  it.each(["initialize", "authenticate"])("keeps the shared %s request alive when its first thread stops", async (method) => {
+    const f = await fixture({ pickAuthMethod: () => "cached_token", authFailure: "fail" });
+    const write = AcpHost.prototype.write;
+    let hold!: (send: () => void) => void;
+    const held = new Promise<() => void>((resolve) => { hold = resolve; });
+    vi.spyOn(AcpHost.prototype, "write").mockImplementation(function (this: AcpHost, msg, thread) {
+      const send = () => write.call(this, msg, thread);
+      if ((msg as { method?: string }).method === method) hold(send);
+      else send();
+    });
+    const a = f.run("thread-a");
+    const release = await held;
+    const b = f.run("thread-b");
+    await f.recorder.until((event) => event.type === "turn.started" && event.threadId === "thread-b");
+    await f.instance.adapter.interruptTurn("thread-a");
+    expect((await a).done).toMatchObject({ stopReason: "cancelled" });
+    release();
+    expect((await b).done).toMatchObject({ ok: true });
+    expect(f.spawned).toHaveLength(1);
+    expect(f.methods().filter((name) => name === "session/prompt")).toHaveLength(1);
+  });
+
   it("runs threads with the same spawn contract as separate sessions of one process, each on its own thread", async () => {
     const f = await fixture();
     const [a, b] = await Promise.all([f.run("thread-a"), f.run("thread-b")]);
@@ -236,6 +260,22 @@ describe("ACP threads sharing one agent process", () => {
     expect(f.spawned).toHaveLength(2);
   });
 
+  it.each([true, false])("confirms termination before suggesting a retry after a stall, kill succeeds %s", async (stops) => {
+    vi.stubEnv("OPENMAUS_ACP_PROMPT_IDLE_TIMEOUT_MS", "200");
+    const f = await fixture({}, { FAKE_ACP_HANG_ON: "HANG", FAKE_ACP_IGNORE_CANCEL: "1", FAKE_ACP_SESSION_CLOSE: "error" });
+    await f.run("thread-b");
+    if (!stops) vi.spyOn(procs, "killCliTree").mockResolvedValueOnce(false);
+    const { events, done } = await f.run("thread-a", { text: "HANG" });
+    expect(done).toMatchObject({ ok: false, stopReason: stops ? "rpc_error" : "stop_failed" });
+    expect(f.methods()).toContain("session/cancel");
+    const errors = events.filter((event) => event.type === "runtime.error");
+    expect(errors).toHaveLength(1);
+    if (stops) {
+      expect(f.spawned[0].exitCode !== null || f.spawned[0].signalCode !== null).toBe(true);
+      expect(errors[0].message).toContain("Send the message again");
+    } else expect(errors[0].message).toContain("could not be ended");
+  });
+
   it("retires a process whose session stalled: later threads start a new one", async () => {
     const f = await fixture({}, { FAKE_ACP_HANG_ON: "HANG" });
     const previous = process.env.OPENMAUS_ACP_PROMPT_IDLE_TIMEOUT_MS;
@@ -292,6 +332,24 @@ describe("ACP threads sharing one agent process", () => {
       const { turnId } = await next!;
       expect(await f.recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId)).toMatchObject({ ok: true });
       expect(f.spawned).toHaveLength(2);
+    });
+
+    it.each(["session/fork", "session/delete"])("ends OpenCode before reporting Stop if %s fails despite close support", async (method) => {
+      const dir = mkdtempSync(join(tmpdir(), "omb-fork-error-"));
+      scratches.push(dir);
+      const error = join(dir, "error.json");
+      writeFileSync(error, JSON.stringify({ code: -32603, message: "agent busy" }));
+      const f = await fixture({ backgroundWork: openCodeBackgroundWork() }, {
+        FAKE_ACP_MODE: "background-wake", FAKE_ACP_WAKE_MS: "60000", FAKE_ACP_RPC_FAILURE_METHOD: method,
+        FAKE_ACP_RPC_FAILURE_FILE: error,
+      });
+      const stopped = f.run("thread-a", { text: "build it STOP_ME" });
+      await promptsSent(f, 1);
+      await f.run("thread-b");
+      await f.instance.adapter.interruptTurn("thread-a");
+      expect((await stopped).done).toMatchObject({ ok: true, stopReason: "cancelled" });
+      expect(f.spawned[0].exitCode !== null || f.spawned[0].signalCode !== null).toBe(true);
+      expect(f.methods()).toContain(method + ".error");
     });
 
     it("ends the shared process before Stop settles when the last session leaves while another awaits session/close", async () => {

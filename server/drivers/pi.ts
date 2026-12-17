@@ -30,7 +30,7 @@ import { withOwnPiAgentDir } from "./pi-agent-dir.ts";
 import { piModelId } from "./pi-model-id.ts";
 import { applyPiLocalCatalog, fetchPiModels, PI_DRIVER_KIND, PI_EFFORT_LEVELS, PI_NEGOTIATE_FRAME, piEnvironment, updatePiModelCatalog } from "./pi-models.ts";
 import { planPiLaunch, piScopeReadyPath, type PiLaunch } from "./pi-launch.ts";
-import { PiProcess, PiRpcRefusalError, type PiEvent, type PiTurnLink } from "./pi-process.ts";
+import { PiProcess, piRefusalMessage, PiRpcRefusalError, type PiEvent, type PiTurnLink } from "./pi-process.ts";
 import { piTurnMessage } from "./pi-prompt.ts";
 import { readPiPromptImages } from "./pi-rpc.ts";
 import { piMessageUsage, PiRunUsage, type TurnUsage } from "./pi-usage.ts";
@@ -137,11 +137,15 @@ export const PiDriver: ProviderDriver<PiConfig> = {
     const warm = piWarmProcesses(instanceId);
     /** Processes being started ahead of a message, until they are kept or given up. */
     const spares = new Map<string, Promise<boolean>>();
+    const starting = new Set<PiProcess>();
     let disposing = false;
 
     const stopAll = async () => {
       const results = await Promise.allSettled([...active.values()].map(({ stop }) => Promise.resolve().then(stop)));
+      const stopped = await Promise.all([...starting].map((proc) => proc.end()));
+      await Promise.all(spares.values());
       await warm.closeAll("stopAll");
+      if (stopped.includes(false)) throw new Error("Pi process termination could not be confirmed");
       const failure = results.find((result) => result.status === "rejected");
       if (failure) throw failure.reason;
     };
@@ -210,16 +214,17 @@ export const PiDriver: ProviderDriver<PiConfig> = {
       if (!launch.sessionPath && typeof turn.resumeCursor === "string" && !turn.sessionReset && turn.recoveryText?.trim()) turn = { ...turn, text: turn.recoveryText };
       await spares.get(threadId);
       const kept = turn.sessionReset ? (await warm.close(threadId, "context reset"), null) : await warm.take(threadId, launch.contract, launch.sessionPath);
-      if (active.has(threadId)) {
-        if (kept) void kept.end();
+      if (disposing || active.has(threadId)) {
+        if (kept) await kept.end();
+        if (disposing) throw new Error("Pi is shutting down");
         throw new Error("a turn is already running on this thread");
       }
       // spawn can throw synchronously; it leaves no credential file behind.
       let proc = kept ?? launch.spawn();
       let assistantText = "";
-      let compactionObserved = false;
+      let pendingReceipt: ReturnType<typeof piTurnMessage>["pending"] = null;
       // Steers correlate by a unique id, so concurrent steers never share or overwrite a waiter.
-      let steerSeq = 0, promptAccepted = false, promptAnswered = false, stopRequested = false, cleanEnd = false, relaunched = false;
+      let steerSeq = 0, promptAnswered = false, stopRequested = false, cleanEnd = false, relaunched = false;
       const send = (obj: Record<string, unknown>) => proc.send(obj);
 
       const flushAssistantText = () => {
@@ -293,7 +298,7 @@ export const PiDriver: ProviderDriver<PiConfig> = {
       // pi queues a steer into the running agent without aborting the step, answers success only after session.steer()
       // accepted it and echoes each frame's id. Before this turn's prompt is accepted a steer would start its own run.
       const steerActiveTurn = async (text: string): Promise<SteerOutcome> => {
-        if (!promptAccepted || settled || !proc.alive) return "refused";
+        if (!promptAnswered || settled || !proc.alive) return "refused";
         let ack: Promise<unknown>;
         try {
           const id = `steer:${++steerSeq}`;
@@ -418,7 +423,7 @@ export const PiDriver: ProviderDriver<PiConfig> = {
             if (agentEndTimer) clearTimeout(agentEndTimer);
             agentEndTimer = null;
             if (proc.sessionFile) { // pi compaction (manual or automatic) can absorb the turn that carried the standing prompt
-              compactionObserved = true;
+              pendingReceipt = null;
               deletePromptSplitReceipt("pi", JSON.stringify([threadId, proc.sessionFile]));
             }
             if (evt.type.endsWith("compaction_end") && typeof (evt as { result?: { summary?: unknown } }).result?.summary === "string" && /\S/.test((evt as { result: { summary: string } }).result.summary) && !(evt as { aborted?: boolean }).aborted && !(evt as { errorMessage?: string }).errorMessage) { flushAssistantText(); emit({ ...base(threadId, turnId), type: "context.compacted" }); }
@@ -461,6 +466,10 @@ export const PiDriver: ProviderDriver<PiConfig> = {
           }
           case "turn_start":
           case "agent_start": {
+            if (promptAnswered && pendingReceipt) {
+              try { writePromptSplitReceipt("pi", pendingReceipt.key, pendingReceipt.receipt); } catch {}
+              pendingReceipt = null;
+            }
             if (agentEndTimer) clearTimeout(agentEndTimer);
             agentEndTimer = null;
             return;
@@ -479,7 +488,8 @@ export const PiDriver: ProviderDriver<PiConfig> = {
             // agentInvoked false: omp failed the prompt before the agent ran, so no turn_end or agent_end follows.
             if (evt.agentInvoked !== false || !promptAnswered) return;
             endStopReason = evt.status;
-            endErrorMessage = evt.error?.message;
+            pendingReceipt = null;
+            endErrorMessage = piRefusalMessage(evt.error);
             finishRun();
             return;
           case "agent_settled": {
@@ -506,11 +516,7 @@ export const PiDriver: ProviderDriver<PiConfig> = {
           if (!reused) void next.end();
           return;
         }
-        if (reused && !next.alive && !relaunched) {
-          relaunched = true;
-          void next.end();
-          return begin(launch.spawn(), false);
-        }
+        if (reused && !next.alive) return restart(next);
         next.turns += 1;
         next.attach(link);
         if (!reused) {
@@ -545,26 +551,32 @@ export const PiDriver: ProviderDriver<PiConfig> = {
           }
         }
 
-        const { message, pending: pendingReceipt } = piTurnMessage(turn, next.sessionFile, next.roster);
+        const { message, pending } = piTurnMessage(turn, next.sessionFile, next.roster);
+        pendingReceipt = pending;
         next.roster = turn.systemRoster ?? "";
         try {
           // pi answers the prompt only after preflight accepts it, and rejects it while a compaction runs.
-          const accepted = next.request("prompt", { type: "prompt", message, ...(images.length ? { images } : {}) }, 120_000).then(() => { promptAccepted = true; });
-          void accepted.then(
-            () => {
-              if (!pendingReceipt || compactionObserved) return;
-              try {
-                writePromptSplitReceipt("pi", pendingReceipt.key, pendingReceipt.receipt);
-              } catch {}
-            },
-            (err: Error) => {
-              if (settled || next !== proc) return;
-              emit({ ...base(threadId, turnId), type: "runtime.error", message: String(err?.message ?? err).slice(0, 2_000) });
-              settle(false);
-            },
-          );
+          void next.request("prompt", { type: "prompt", message, ...(images.length ? { images } : {}) }, 120_000).catch((err: Error) => {
+            if (settled || next !== proc || (relaunched && next === kept)) return;
+            emit({ ...base(threadId, turnId), type: "runtime.error", message: String(err?.message ?? err).slice(0, 2_000) });
+            settle(false);
+          });
         } catch (err) {
           emit({ ...base(threadId, turnId), type: "runtime.error", message: String((err as Error)?.message ?? err).slice(0, 2_000) });
+          settle(false);
+        }
+      };
+
+      const restart = async (ended: PiProcess): Promise<void> => {
+        relaunched = true;
+        ended.detach();
+        appendNative(threadId, { dir: "out", source: "pi.session", msg: { relaunch: "kept process exited" } });
+        try {
+          if (!await ended.end()) throw new Error("Pi process termination could not be confirmed");
+          if (!settled && !disposing) await begin(launch.spawn(), false);
+        } catch (error) {
+          if (settled) return;
+          emit({ ...base(threadId, turnId), type: "runtime.error", message: String((error as Error).message) });
           settle(false);
         }
       };
@@ -582,14 +594,7 @@ export const PiDriver: ProviderDriver<PiConfig> = {
           // A kept process that exited as this turn reached it: the turn starts a new one, once.
           if (ended.turns > 1 || ended.spare) {
             if (!promptAnswered && !stopRequested && !relaunched) {
-              relaunched = true;
-              ended.detach();
-              appendNative(threadId, { dir: "out", source: "pi.session", msg: { relaunch: "kept process exited" } });
-              void (async () => begin(launch.spawn(), false))().catch((error: Error) => {
-                if (settled) return;
-                emit({ ...base(threadId, turnId), type: "runtime.error", message: error.message });
-                settle(false);
-              });
+              void restart(ended);
               return;
             }
           } else if (!promptAnswered) {
@@ -614,17 +619,20 @@ export const PiDriver: ProviderDriver<PiConfig> = {
       if (disposing || active.has(threadId) || warm.peek(threadId) || turn.toolScope !== undefined || mounted.some((name) => OWN_LISTED_BY_HARNESS.has(name))) return false;
       const launch = launchFor(turn, undefined);
       const proc = launch.spawn();
+      starting.add(proc);
       proc.spare = { at: Date.now(), ms: waitMs };
       proc.attach({ frame: () => {}, error: () => {}, close: () => {} });
       try {
         // Bounded: a turn on this conversation waits for its start.
         await openSession(proc, launch, PRESTART_OPEN_MS);
       } catch {
-        void proc.end();
+        await proc.end();
         return false;
+      } finally {
+        starting.delete(proc);
       }
       if (disposing || active.has(threadId) || !warm.keep(threadId, proc)) {
-        void proc.end();
+        await proc.end();
         return false;
       }
       return true;

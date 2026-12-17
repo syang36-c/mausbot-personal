@@ -483,7 +483,7 @@ function handle(cmd: any) {
     case "prompt":
       if (mode === "prompt-reject") {
         // pi rejects a prompt submitted while a compaction runs.
-        send({ type: "response", command: "prompt", success: false, error: "fake pi: compaction in progress" });
+        send({ type: "response", command: "prompt", success: false, error: process.env.FAKE_PI_PROMPT_ERROR ?? "fake pi: compaction in progress" });
         return;
       }
       if (currentSessionFile) {
@@ -500,7 +500,7 @@ function handle(cmd: any) {
       }
       send({ type: "response", command: "prompt", success: true });
       if (mode === "omp-start-fail") {
-        const error = "System prompt changed repeatedly during before_agent_start; original input was not delivered.";
+        const error = process.env.FAKE_PI_PROMPT_ERROR ?? "System prompt changed repeatedly during before_agent_start; original input was not delivered.";
         send({ type: "response", command: "prompt", success: false, error });
         send({ type: "prompt_result", agentInvoked: false, status: "error", error: { message: error, retryable: false }, sessionSettled: true });
         return;

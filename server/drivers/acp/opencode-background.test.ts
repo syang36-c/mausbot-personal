@@ -37,7 +37,7 @@ describe("OpenCode background work", () => {
     expect(work.resumeCursor("s1", null)).toBe("s1-f-f");
   });
 
-  it("does nothing when the agent cannot fork and delete, and keeps the session when the delete fails", async () => {
+  it("does nothing when the agent cannot fork and delete, and preserves the fork when deletion times out", async () => {
     const work = openCodeBackgroundWork();
     const calls: string[] = [];
     await work.end({ sessionId: "s1", cwd: "/w", initResult: { agentCapabilities: { sessionCapabilities: { close: {} } } } },
@@ -45,12 +45,13 @@ describe("OpenCode background work", () => {
     expect(calls).toEqual([]);
 
     calls.length = 0;
-    await work.end({ sessionId: "s2", cwd: "/w", initResult: capable }, async (method: string, params: any) => {
+    const ended = await work.end({ sessionId: "s2", cwd: "/w", initResult: capable }, async (method: string, params: any) => {
       calls.push(`${method} ${params.sessionId}`);
-      if (method === "session/delete" && params.sessionId === "s2") throw new Error("busy");
+      if (method === "session/delete" && params.sessionId === "s2") throw new Error("session/delete timed out");
       return method === "session/fork" ? { sessionId: "s2-f" } : {};
     });
-    expect(calls).toEqual(["session/fork s2", "session/delete s2", "session/delete s2-f"]);
-    expect(work.resumeCursor("s2", null)).toBe("s2");
+    expect(calls).toEqual(["session/fork s2", "session/delete s2", "session/close s2-f"]);
+    expect(work.resumeCursor("s2", null)).toBe("s2-f");
+    expect(ended).toBe(false);
   });
 });

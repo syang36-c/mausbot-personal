@@ -37,17 +37,16 @@ export function openCodeBackgroundWork(): AcpBackgroundWork {
       let fork: unknown;
       try {
         fork = (await request("session/fork", { sessionId, cwd: session.cwd, mcpServers: [] }, WAIT_MS))?.sessionId;
+        if (typeof fork !== "string" || !fork || fork === sessionId) return false;
+        session.replaceResumeCursor?.(sessionId, fork);
       } catch {
-        return;
-      }
-      if (typeof fork !== "string" || !fork) return;
-      if (!await quietly("session/delete", { sessionId })) {
-        await quietly("session/delete", { sessionId: fork });
-        return;
+        return false;
       }
       forkedTo.set(sessionId, fork);
+      const deleted = await quietly("session/delete", { sessionId });
       // The fork was opened without the bot's MCP servers: the next turn loads it with them.
       await quietly("session/close", { sessionId: fork });
+      return deleted;
     },
   };
 }

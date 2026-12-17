@@ -1251,6 +1251,7 @@ function handle(msg: any) {
       else result(msg.id, {});
       break;
     case "session/delete": {
+      if (failRpc(msg)) break;
       endWokenStep(msg.params?.sessionId);
       const job = backgroundJobs.get(String(msg.params?.sessionId))?.job;
       if (job) clearTimeout(job);
@@ -1260,6 +1261,7 @@ function handle(msg: any) {
       break;
     }
     case "session/fork":
+      if (failRpc(msg)) break;
       result(msg.id, { sessionId: `${msg.params?.sessionId}-fork` });
       break;
     case "session/load": {
