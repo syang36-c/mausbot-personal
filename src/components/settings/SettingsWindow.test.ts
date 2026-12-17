@@ -103,6 +103,12 @@ describe("the Settings window", () => {
     for (const page of ["bots", "desktops", "data", "general"]) expect(advanced).toContain(page);
   });
 
+  it("keeps application keys out of the normal AI list and reachable by direct key links", () => {
+    fixture.advanced = true;
+    expect(render("ai").includes("Apps and tools")).toBe(false);
+    expect(render("connections").includes("Apps and tools")).toBe(true);
+  });
+
   it("shows voice controls together with general preferences outside the key catalog", () => {
     for (const advanced of [false, true]) {
       fixture.advanced = advanced;

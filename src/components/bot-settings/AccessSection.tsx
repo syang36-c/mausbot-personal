@@ -36,7 +36,7 @@ import {
   type ConnectorVerb,
 } from "@/lib/connector-grants";
 import { inputCls } from "./field";
-import { openKeySettings } from "../keys/key-focus";
+import { KeyRow } from "../keys/KeyRow";
 import type { ConnectorScope, ConnectorScopes } from "../../../shared/connector-scopes";
 import type { ConnectorAccount } from "@/lib/connector-status";
 import type { useBotSettingsDerived } from "./useBotSettingsDerived";
@@ -485,23 +485,19 @@ function ConnectorToolsGrants({
 /** Research through treg (the X tools and the general research tools): on for every bot whenever this server holds a
  * treg key or a Cloud plan's research credential, and switchable off per bot. */
 function ResearchCard({ bot, patch }: { bot: Bot; patch: (patch: { xResearch: boolean }) => void }) {
-  const state = useStoreSelector((s) => ({ config: s.config }), sameFields), dispatch = useStoreDispatch();
+  const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
+  const canEditKey = useOwnerOrAdmin() !== false && !globalThis.window?.ogb?.remoteClient?.active;
   const connecting = xResearchAction(useCloudPlan()?.view ?? null) === "connecting" && state.config?.xResearch?.unavailable !== true;
   const ownKey = state.config?.treg?.configured === true, included = state.config?.xResearch?.included === true;
   const available = ownKey || included;
   const on = bot.xResearch !== false;
-  const line = !available ? t(connecting ? "research.connecting" : "research.addKey")
+  const line = !available ? t(connecting ? "research.connecting" : "keys.purpose.treg")
     : !on ? t("research.off") : t(ownKey ? "research.ownOn" : "research.planOn");
   return (
     <div className="flex items-center justify-between gap-4 rounded-xl bg-card p-4" data-testid="access-x-research">
       <div>
         <div className="text-[15px] font-medium text-ink">{t("research.title")}</div>
-        <div className="mt-0.5 text-[13px] text-ink-secondary">{line}</div>
-        {!available && !connecting && (
-          <button type="button" className="ui-button mt-2" onClick={() => dispatch(openKeySettings("treg"))}>
-            {t("research.openKeys")}
-          </button>
-        )}
+        {!available && !connecting && canEditKey ? <KeyRow id="treg" /> : <div className="mt-0.5 text-[13px] text-ink-secondary">{line}</div>}
       </div>
       <Switch
         checked={available && on}

@@ -34,6 +34,7 @@ const render = async () => {
 };
 
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   setLocale("en");
   vi.stubGlobal("ogb", { remoteClient: { active: false } });
   on = false;
@@ -58,10 +59,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("Settings → Import & export: MausBot MCP", () => {
+describe("Apps: task links", () => {
   it("is off until turned on, then shows the link, its Copy and where to paste it, and turns off", async () => {
     await render();
-    expect(shown()).toContain("MausBot MCP");
+    expect(shown()).toContain("Receive tasks from other apps");
     expect(shown()).toContain("Lets your agents, like Claude Code, Codex, Cursor or Grok Bot, hand tasks to MausBot.");
     expect(host.querySelector('input[aria-label="Your MCP link"]')).toBeNull();
     await act(async () => button("Get the link")!.click());
@@ -148,12 +149,10 @@ describe("Settings → Import & export: MausBot MCP", () => {
     ["a browser", () => vi.stubGlobal("ogb", undefined)],
     ["a team's Cloud", () => { f.state = { ...f.state, config: { cloudHome: true, team: { name: "Acme" } } }; }],
     ["another computer it drives", () => vi.stubGlobal("ogb", { remoteClient: { active: true } })],
-  ])("on %s, keeps the row and says where to get the link, without asking this server", async (_where, place) => {
+  ])("on %s, hides task setup without asking this server", async (_where, place) => {
     place();
     await render();
     expect(f.api).not.toHaveBeenCalled();
-    expect(shown()).toContain("MausBot MCP");
-    expect(shown()).toContain("Your link comes from the MausBot desktop app on your computer. Open Settings for This computer there, then Import & export.");
-    expect(host.querySelector("[data-settings-inert]")).not.toBeNull();
+    expect(host.innerHTML).toBe("");
   });
 });

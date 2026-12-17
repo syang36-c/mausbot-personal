@@ -8,6 +8,7 @@ import type { Bot, InstanceInfo } from "@/state/store";
 const fixture = vi.hoisted(() => ({
   state: { pluginsSurface: "apps", bots: [] as unknown[], instances: [] as unknown[], config: null as unknown },
   dispatch: vi.fn(),
+  needsKey: false,
   admin: true as boolean | null,
   services: {} as Record<string, unknown>,
   after: undefined as unknown,
@@ -17,8 +18,10 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock("@/state/store", () => ({
   api: vi.fn(async (path: string, init?: RequestInit) => {
+    if (path.startsWith("/api/setup-import/grok/connector")) return { available: true, arrived: [], handoffs: [] };
     if (path === "/api/connectors/catalog") {
       const cards = ["apollo", ...fixture.extraCards].map((slug) => ({ slug, label: slug[0]!.toUpperCase() + slug.slice(1), blurb: "leads", logo: null, domain: null }));
+      if (fixture.needsKey) return { cards, source: "curated", configured: false, mode: "unavailable", setup: "needs-setup" };
       return { cards, source: "api", configured: true, mode: "self-hosted" };
     }
     if (path.endsWith("/authorize")) return { url: "https://auth.example.com/connect" };
@@ -104,6 +107,7 @@ beforeEach(() => {
   root = createRoot(host);
   fixture.state = { pluginsSurface: "apps", bots: [], instances: [claude], config: null };
   fixture.dispatch.mockReset();
+  fixture.needsKey = false;
   fixture.admin = true;
   fixture.services = {};
   fixture.after = active;
@@ -118,6 +122,25 @@ afterEach(async () => {
 });
 
 describe("after connecting an app", () => {
+  it("shows incoming tasks under Apps on the local desktop", async () => {
+    vi.stubGlobal("ogb", { remoteClient: { active: false } });
+    try {
+      await open();
+      expect(host.querySelector("[data-grok-connector-on]")).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([true, false])("offers the project key inside Apps only to administrators (admin %s)", async (admin) => {
+    fixture.needsKey = true;
+    fixture.admin = admin;
+    fixture.state.config = { composio: { mode: "self" } };
+    await open();
+    expect(Boolean(host.querySelector('[data-key-row="composio"] [data-key-input]'))).toBe(admin);
+    expect(host.textContent).not.toContain("Open settings");
+  });
+
   it("is already on for untouched bots, so it writes nothing and says so without asking", async () => {
     fixture.state.bots = [bot("scout"), bot("ada")];
     await open();

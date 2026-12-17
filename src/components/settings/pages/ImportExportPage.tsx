@@ -7,7 +7,6 @@ import { AdminOnly } from "../../AdminOnly";
 import { CloudKeepHere } from "../../CloudKeepHere";
 import { CloudCopySettings } from "../../CopyToMyCloud";
 import { CompanyBackupSettings } from "../../CompanyBackupSettings";
-import { GrokConnectorPart } from "../../GrokConnector";
 import { ImportSettings } from "../../ImportSettings";
 import { SettingsGroup, SettingsRows } from "../../SettingsPrimitives";
 import { WorkspaceBackupSettings } from "../../WorkspaceBackupSettings";
@@ -38,7 +37,6 @@ export function ImportExportPage() {
   const roster = useBusyRoster();
   return <AdminOnly>
     <WorkspaceBackupSettings place={place} roster={roster} layout={({ importRow, exportRow }) => <>
-      <GrokConnectorPart />
       <SettingsGroup label={t("settings.data.bringIn")} block="bring-in">
         <ImportSettings>{importRow}</ImportSettings>
       </SettingsGroup>

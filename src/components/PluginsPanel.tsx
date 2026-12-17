@@ -44,6 +44,11 @@ import { GITHUB_CARD_CATEGORIES, GITHUB_CARD_SEARCH, GithubAppCard } from "./git
 import { useGithubConnected, useGithubShown } from "@/lib/github-sign-in";
 import { mergeCompleteConnectorStatus, mergeCurrentConnectorStatus, onlyLatestConnectorResponses } from "@/lib/connector-status-merge";
 import { openBotSettings } from "./bot-panel/panel-link";
+import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
+import { GrokConnectorPart } from "./GrokConnector";
+import { KeyRow } from "./keys/KeyRow";
+import { ComposioSignIn } from "./keys/ComposioSignIn";
+import { ComposioUsers } from "./keys/ComposioUsers";
 import { openKeySettings } from "./keys/key-focus";
 import { lacksAdminScope } from "@/lib/admin-scope";
 import { SavedKeysReset } from "./SavedKeysReset";
@@ -98,7 +103,7 @@ export function connectorSetupNotice(state: {
 }): { key: LocaleKey; tone: "info" | "warning" } | null {
   if (state.configured || state.stale) return null;
   if (state.setup === "needs-setup") {
-    return { key: state.remoteClient ? "connectors.setupNeededRemote" : "connectors.setupNeeded", tone: "info" };
+    return { key: state.remoteClient ? "connectors.setupNeededRemote" : "connectors.setupTitle", tone: "info" };
   }
   return { key: "connectors.notConfigured", tone: "warning" };
 }
@@ -129,6 +134,8 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
   const teamName = useStoreSelector((state) => state.config?.team?.name ?? null);
   const forYou = useStoreSelector((state) => Boolean(state.config?.composio?.personal && !state.config.composio.personal.held && !state.config.composio.personal.choose));
   const dispatch = useStoreDispatch();
+  const admin = useOwnerOrAdmin() === true;
+  const hasProjectKey = useStoreSelector((state) => state.config?.composio?.configured);
   const remoteClient = window.ogb?.remoteClient?.active === true;
   const dialogRef = useRef<HTMLDivElement>(null);
   const [cards, setCards] = useState<ToolkitCard[] | null>(() => appCatalogMemory()?.cards ?? null);
@@ -277,7 +284,7 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
       alive = false;
       stop();
     };
-  }, [loadConnectionInventory]);
+  }, [loadConnectionInventory, hasProjectKey]);
 
   useEffect(() => {
     const returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -662,35 +669,15 @@ export function PluginsPanel({ paged = false }: { paged?: boolean } = {}) {
             <SavedKeysReset notice />
           )}
           <ComposioDashboardBanner active={configured && mode === "self-hosted" && !remoteClient && filter !== "mcp"} onSwitched={() => loadConnectionInventory(true)} nameOf={appName} />
-          {setupNotice?.tone === "info" && filter !== "mcp" && connectedHosted.length === 0 ? (
-            <section data-apps-setup="" aria-labelledby="apps-setup-title" className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl bg-control/50 px-4 py-3.5">
-              <div className="min-w-0 flex-1 basis-64">
-                <h3 id="apps-setup-title" className="text-[14px] font-semibold text-ink">{t("connectors.setupTitle")}</h3>
-                <p className="mt-0.5 text-[13px] text-ink-secondary">{t(setupNotice.key)}</p>
-              </div>
-              {!remoteClient && <button type="button" className="ui-button ui-button-primary shrink-0 rounded-full" onClick={() => { close(); dispatch(openKeySettings("composio")); }}>{t("connectors.openSettings")}</button>}
-            </section>
-          ) : setupNotice && filter !== "mcp" && (
-            <div
-              className={cn(
-                "mb-3 rounded-xl px-4 py-3 text-[13px]",
-                setupNotice.tone === "warning" ? "bg-warning/10 text-warning" : "bg-control/50 text-ink-secondary",
-              )}
-            >
+          {admin && filter === "all" && !searching && <GrokConnectorPart />}
+          {cards && setupNotice && filter !== "mcp" && (
+            <section data-apps-setup="" className={cn("mb-3 rounded-xl px-4 py-3 text-[13px]",
+              setupNotice.tone === "warning" ? "bg-warning/10 text-warning" : "bg-control/50 text-ink-secondary")}>
               {connectedHosted.length > 0
                 ? t("hostedMcp.otherAppsSetup", { services: new Intl.ListFormat(activeLocale(), { style: "long", type: "conjunction" }).format(connectedHosted.map((app) => app.label)) })
-                : t(setupNotice.key, { name: "COMPOSIO_API_KEY", file: window.ogb?.platform === "win32" ? "%USERPROFILE%\\.openmausbot\\.env" : "~/.openmausbot/.env" })}{" "}
-              <button
-                className={cn(
-                  "font-medium underline underline-offset-2",
-                  setupNotice.tone === "info" && "text-ink",
-                  remoteClient && "hidden",
-                )}
-                onClick={() => { close(); dispatch(openKeySettings("composio")); }}
-              >
-                {t("connectors.openSettings")}
-              </button>
-            </div>
+                : t(setupNotice.key)}
+              {admin && !remoteClient && <KeyRow id="composio" via="apps"><ComposioSignIn /><ComposioUsers /></KeyRow>}
+            </section>
           )}
           {configured && !remoteClient && source === "curated" && mode === "self-hosted" && filter !== "mcp" && (
             <div data-apps-featured className="mb-3 text-[12px] text-ink-secondary">{t("connectors.featuredUnread")}</div>

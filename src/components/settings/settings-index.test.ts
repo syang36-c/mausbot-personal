@@ -25,6 +25,16 @@ const PEOPLE = {
 };
 
 describe("the pages", () => {
+  it("takes connector searches to Apps and offers task links only where they work", () => {
+    const phone = fullContext({ desktop: false, here: false });
+    expect(first("connector", phone)).toMatchObject({ id: "apps", jump: "apps" });
+    expect(find("mcp", phone).some(({ entry }) => entry.id === "mausbot-mcp")).toBe(false);
+    for (const ctx of [fullContext(), PEOPLE["My Cloud in a browser (owner)"]]) {
+      expect(first("mcp", ctx)).toMatchObject({ id: "mausbot-mcp", jump: "apps" });
+    }
+    expect(find("mcp", PEOPLE["a team admin"]).some(({ entry }) => entry.id === "mausbot-mcp")).toBe(false);
+  });
+
   it("finds voice preferences on This app in Simple and General in Advanced", () => {
     for (const advanced of [false, true]) {
       for (const key of ["voice.playbackRate", "voice.callPause", "voice.everyReply"] as const) {

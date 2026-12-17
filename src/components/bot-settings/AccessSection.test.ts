@@ -330,15 +330,13 @@ describe("Research (treg) card", () => {
     return { derived, card: nodes(rendered) };
   };
 
-  it("with neither a treg key nor a plan, asks for a treg key, opens API keys, and offers no switch", () => {
+  it("with neither a treg key nor a plan, asks for a treg key inline and disables the switch", () => {
     fixture.config = { xResearch: { included: false }, treg: { configured: false } } as Partial<ConfigStatus>;
     const html = render(makeBot());
-    expect(html).toContain("Add your treg key in Settings → AI → Other services to let bots research X, companies, people and more.");
+    expect(html.includes('data-key-row="treg"')).toBe(true);
+    expect(html).toContain("data-key-input");
     expect(html).toMatch(new RegExp(`${SWITCH}[^>]* disabled=""`));
     expect(html).toMatch(new RegExp(`${SWITCH}[^>]*aria-checked="false"`));
-    const open = capture(makeBot()).card.find((node) => node.type === "button" && typeof node.props.onClick === "function")!;
-    (open.props.onClick as () => void)();
-    expect(fixture.dispatch).toHaveBeenCalledWith({ type: "toggleAppSettings", open: true, section: "connections" });
   });
 
   it("is on by default for every bot with the person's own treg key, and says it bills their treg balance", () => {

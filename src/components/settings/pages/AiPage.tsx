@@ -23,7 +23,7 @@ export function AiPage() {
   const [services, setServices] = useState(ctx.advanced || asksForKeys);
   useEffect(() => { if (asksForKeys) setServices(true); }, [asksForKeys]);
   const shown = ctx.advanced || services;
-  const count = KEY_SECTIONS.filter((section) => section.id !== "ai").length;
+  const count = KEY_SECTIONS.filter((section) => section.id !== "ai" && section.id !== "apps").length;
   const member = useOwnerOrAdmin() === false;
   return <>
     {member && <OwnSignInSettings />}
@@ -40,7 +40,7 @@ export function AiPage() {
       )}
       {shown && (
         <SettingsGroup label={ctx.advanced ? t("settings.ai.otherServices") : undefined} description={t("settings.ai.otherServicesLine")} block="ai-keys">
-          <KeysPage bare exclude={anchor === "ai-keys" ? [] : ["ai"]} />
+          <KeysPage bare exclude={asksForKeys ? [] : ["ai", "apps"]} />
         </SettingsGroup>
       )}
       <AdvancedSection anchor="backup-model"><SettingsGroup label={t("settings.ai.backupModel")} block="backup-model"><AutomaticRecoverySettings /></SettingsGroup><SettingsGroup label={t("settings.continueAfterLimit.group")} block="continue-after-limit"><ContinueAfterLimitSetting /></SettingsGroup></AdvancedSection>
