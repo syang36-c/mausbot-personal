@@ -542,7 +542,7 @@ export function composeMessage(text: string, attachments: readonly (Attachment |
     } else if (a.kind === "image") {
       parts.push(`<attached-image path="${escapeAttribute(a.path)}" name="${escapeAttribute(a.name)}" />`);
     } else {
-      parts.push(`<attached-file path="${escapeAttribute(a.path)}" name="${escapeAttribute(a.name)}"${a.local ? ' local="true"' : ""} />`);
+      parts.push(`<attached-file path="${escapeAttribute(a.path)}" name="${escapeAttribute(a.name)}"${"local" in a && a.local ? ' local="true"' : ""} />`);
     }
   });
   return parts.filter(Boolean).join("\n\n");

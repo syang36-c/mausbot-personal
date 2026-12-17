@@ -96,7 +96,7 @@ describe("external-agents routes", () => {
     appendFileSync(path, "tail");
     const { base, host } = await startFixture();
     const { createHerdrWorkspaceHost } = await import("../host/herdr-workspace.ts");
-    host.readRawFile = createHerdrWorkspaceHost({ herdrClient: { endpoint: vi.fn(), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), closeAgent: vi.fn() } }).readRawFile;
+    host.readRawFile = createHerdrWorkspaceHost({ herdrClient: { endpoint: vi.fn(), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), closeAgent: vi.fn(), wslMachineName: "wsl" }, rpcCall: vi.fn() }).readRawFile;
     const url = base + "/api/external-agents/fs/raw?" + new URLSearchParams({ cwd, path });
     const tail = await fetch(url, { headers: { Range: "bytes=-4" } });
     expect(tail.status).toBe(206);
