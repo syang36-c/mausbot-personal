@@ -413,7 +413,7 @@ export function spawnCli(
   const homed = owner === "bot" || opts.engineHome ? engineHomes.forSpawn(opts.env ?? process.env) : null;
   const base = homed?.env ?? opts.env;
   const env = privateHome ? { ...base, [privateHome.name]: privateHome.path } : base;
-  const resolved = wslSpawn(resolveCli(cli, args), cli, env);
+  const resolved = wslSpawn(resolveCli(cli, args), cli, env, process.platform, privateHome?.name);
   assertSafeCliArgv(resolved);
   const options: CliSpawnOptions = resolved.env
     ? { ...opts, env: { ...(env ?? process.env), ...resolved.env } }

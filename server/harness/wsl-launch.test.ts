@@ -182,6 +182,15 @@ describe("starting an engine inside WSL", () => {
     }
   });
 
+  it("translates the injected home for a selected WSL distribution", () => {
+    const resolved = { command: "wsl.exe", args: ["-d", "Work", "--", "qwen"], env: {} as NodeJS.ProcessEnv };
+    const env = { QWEN_HOME: "C:\\Private Models\\qwen", WSLENV: "QWEN_HOME:KEEP/u" };
+    const spawned = wslSpawn(resolved, "wsl.exe -d Work -- qwen", env, "win32", "QWEN_HOME");
+    expect(spawned.args.slice(0, 3)).toEqual(["-d", "Work", "--exec"]);
+    expect(spawned.env.WSLENV).toBe("QWEN_HOME/p:KEEP/u");
+    expect(wslSpawn(resolved, "wsl.exe -d Work -- qwen", { QWEN_HOME: env.QWEN_HOME }, "win32", "QWEN_HOME").env.WSLENV).toBe("QWEN_HOME/p");
+  });
+
   it("changes only a launch through wsl.exe on Windows", () => {
     const resolved: { command: string; args: string[]; env?: NodeJS.ProcessEnv } = { command: "C:\\Windows\\System32\\wsl.exe", args: ["-d", "Ubuntu", "--", "/bin/claude", "-p"] };
     const env = { ...process.env, OMB_COMMS_TOKEN: "t" };
