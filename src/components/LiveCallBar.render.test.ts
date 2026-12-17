@@ -183,8 +183,18 @@ describe("LiveCallSettings", () => {
     expect(withLive({ ...base, geminiVoice: "Kore" })).toMatch(/<option value="Kore" selected="">/);
   });
 
+  it("offers the bot’s OpenAI voice when the default service is Codex", () => {
+    const live = { provider: "codex", configured: true, voice: "juniper", readTypedReplies: true, idleMinutes: 5 };
+    const value = { state: { ...initialState, config: { live } as AppState["config"] }, dispatch: vi.fn(), flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} };
+    const bot = { id: "atlas", name: "Atlas", liveOverride: { provider: "openai" as const } };
+    const html = renderToStaticMarkup(createElement(BotEditorStore, { value, children: createElement(LiveCallSettings, { bot, onClose: vi.fn() }) }));
+    expect(html).toContain("Voice for Atlas");
+    expect(html).toContain("Marin (default)");
+    expect(html).not.toContain("Default voice");
+  });
+
   it("offers the bot on the call a voice of its own beside the default for every other bot", () => {
-    const withBot = (liveVoice?: string) => render(createElement(LiveCallSettings, { bot: { id: "atlas", name: "Atlas", liveVoice }, onClose: vi.fn() }));
+    const withBot = (liveVoice?: string) => renderOnCloud(createElement(LiveCallSettings, { bot: { id: "atlas", name: "Atlas", liveVoice }, onClose: vi.fn() }));
     const unset = withBot();
     expect(unset).toContain("Voice for Atlas");
     expect(unset).toContain("Default voice");

@@ -1141,8 +1141,6 @@
   "voice.liveCall.title": "Suara panggilan langsung",
   "voice.liveCall.help": "Panggilan langsung menggunakan suaranya sendiri, terpisah dari suara bacaan di atas.",
   "voice.liveCall.workspaceProvider": "Gunakan layanan panggilan bawaan",
-  "voice.liveCall.fishAgentId": "ID agen Fish Audio",
-  "voice.liveCall.fishAgentHelp": "Biarkan kosong untuk menggunakan agen bawaan. Agen Fish Live 3 kustom harus mengizinkan penggantian system prompt dan memiliki alat klien delegate.",
   "voice.notifications.title": "Notifikasi",
   "voice.notifications.help": "Dapatkan notifikasi saat agen ini selesai atau memerlukan masukan",
   "voice.notifications.label": "Notifikasi agen",

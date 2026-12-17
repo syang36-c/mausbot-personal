@@ -3507,8 +3507,6 @@
   "voice.usesYours": "Цей бот говорить вашим голосом {provider}. Виберіть інший вище, щоб дати йому власний.",
   "voice.usesOwn": "Цей бот говорить власним голосом.",
   "voice.liveCall.workspaceProvider": "Служба дзвінків за замовчуванням",
-  "voice.liveCall.fishAgentId": "ID агента Fish Audio",
-  "voice.liveCall.fishAgentHelp": "Залиште порожнім, щоб використати агента за замовчуванням. Власний агент Fish Live 3 має дозволяти заміну системного промпту й мати клієнтський інструмент delegate.",
   "voice.fish.modelDrama": "Drama 3",
   "server.voice.noNoteNoVoice": "Без голосової нотатки до цієї відповіді: цей бот ще не має налаштованого голосу.",
   "server.video.firstClipCost": "Кліпи коштують грошей на вашому ключі {provider}: кожен оплачується там. Боти витрачають на кліпи не більше {cap} на день.",

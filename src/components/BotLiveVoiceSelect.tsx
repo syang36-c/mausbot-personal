@@ -1,7 +1,14 @@
 import { botCallVoice, GEMINI_LIVE_VOICE_OPTIONS, LIVE_VOICE_OPTIONS } from "../../shared/live-call";
 import { t } from "@/lib/i18n";
+import type { LiveSettings } from "../../shared/wire";
 import type { Bot } from "@/state/store";
 import { Select } from "./Select";
+
+export function botVoiceProvider(bot: Pick<Bot, "liveOverride">, live?: LiveSettings) {
+  if (bot.liveOverride) return bot.liveOverride.provider === "openai" ? "openai" : null;
+  if (!live?.configured || live.provider === "codex" || live.provider === "fish" || live.provider === "elevenlabs") return null;
+  return live.provider ?? "openai";
+}
 
 /** The bot's own Live call voice. Empty follows the app's default call voice; a saved voice of the other provider's kind shows as the default. */
 export function BotLiveVoiceSelect({ bot, gemini, onChange }: {

@@ -142,7 +142,7 @@ const { requestAiSwitch, resetAiSwitch } = await import("@/lib/ai-switch");
 const { LibraryTab } = await import("./bot-panel/LibraryTab");
 const { BotKeeps } = await import("./bot-panel/Keeps");
 const { ApprovalChip } = await import("./ComposerPlusMenu");
-const { callMode, setCallMode } = await import("@/lib/call-mode");
+const { setCallMode } = await import("@/lib/call-mode");
 const { CloudBackendPicker } = await import("./CloudBackendPicker");
 const { CloudPreference } = await import("./bot-settings/AccessSection");
 const { ComputerCard, WherePage } = await import("./bot-panel/ComputerTab");
@@ -979,7 +979,7 @@ describe("the Bot settings page", () => {
       const rendered = settingsPage(makeBot({ checkWork: {}, approvalMode: "ask" }));
       const value = (row: string) => find(rendered, "data-panel-row", row).props.value;
       expect(value("model")).toBe("Claude Opus 5.5");
-      expect(value("voice")).toBe("Live");
+      expect(value("voice")).toBeUndefined();
       expect(value("access")).toBe("Ask for approval");
       expect(value("check-work")).toBe("On");
       expect(value("where")).toBe("Let it choose");
@@ -1006,9 +1006,9 @@ describe("the Bot settings page", () => {
       expect(onPopup, row).toHaveBeenLastCalledWith(popup);
     }
     const popups: Array<[SettingPopupId, string, string[]]> = [
-      ["instructions", "Instructions", ["Job"]],
+      ["instructions", "Instructions", ["Reply style", "Job"]],
       ["model", "Model", ["Reasoning", "Backup AIs"]],
-      ["voice", "Voice", ["Call mode", "Reply style"]],
+      ["voice", "Voice", []],
       ["memory", "What it remembers", []],
       ["skills", "Skills", []],
       ["folder", "Working folder", []],
@@ -1071,7 +1071,7 @@ describe("the Bot settings page", () => {
   });
 
   it("chooses the reply style from two pills, the hint in each one's tooltip", () => {
-    const style = segment(opened(makeBot(), "voice"), "data-reply-style");
+    const style = segment(opened(makeBot(), "soul", "data-panel-edit"), "data-reply-style");
     expect(style.options.map((option) => [option.value, option.label])).toEqual([["default", "Default"], ["conversational", "Conversational"]]);
     expect(style.value).toBe("default");
     style.onChange("conversational");
@@ -1232,18 +1232,12 @@ describe("the Bot settings page", () => {
     expect(fixture.dispatch).toHaveBeenLastCalledWith({ type: "updateTask", botId: "scout", threadId: "thread-scout", patch: { approvalMode: "ask" } });
   });
 
-  it("chooses the call mode, Take turns or Live", () => {
-    setCallMode("turns");
-    try {
-      const rendered = opened(makeBot(), "voice");
-      expect(find(rendered, "data-panel-row", "voice").props.value).toBe("Take turns");
-      const calls = segment(rendered, "data-call-mode");
-      expect(calls.options.map((option) => [option.value, option.label])).toEqual([["turns", "Take turns"], ["live", "Live"]]);
-      calls.onChange("live");
-      expect(callMode()).toBe("live");
-    } finally {
-      setCallMode("turns");
-    }
+  it("shows bot voices without the device call mode or reply style", () => {
+    fixture.storeState = { ...fixture.storeState, config: { live: { configured: true, voice: "marin" } } };
+    const { html } = opened(makeBot(), "voice");
+    expect(html).toContain("Voice for Scout");
+    expect(html).not.toContain("data-call-mode");
+    expect(html).not.toContain("data-reply-style");
   });
 
   it("values the Apps row with the apps switched on, or None yet", () => {

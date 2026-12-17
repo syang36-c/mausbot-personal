@@ -1065,8 +1065,6 @@
   "voice.liveCall.title": "Live 通話の音声",
   "voice.liveCall.help": "Live 通話では、上の読み上げ用の音声とは別の音声を使います。",
   "voice.liveCall.workspaceProvider": "デフォルトの通話サービスを使う",
-  "voice.liveCall.fishAgentId": "Fish Audio エージェント ID",
-  "voice.liveCall.fishAgentHelp": "空欄にするとデフォルトのエージェントを使います。独自の Fish Live 3 エージェントは、システムプロンプトの上書きを許可し、クライアントツール delegate を備えている必要があります。",
   "voice.notifications.title": "通知",
   "voice.notifications.help": "このエージェントが完了したとき、または入力が必要なときに通知します",
   "voice.notifications.label": "エージェントの通知",

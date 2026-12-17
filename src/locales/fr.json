@@ -3084,8 +3084,6 @@
   "voice.usesYours": "Ce bot parle avec votre voix {provider}. Choisissez-en une autre ci-dessus pour lui donner la sienne.",
   "voice.usesOwn": "Ce bot parle avec sa propre voix.",
   "voice.liveCall.workspaceProvider": "Utiliser le service d'appel par défaut",
-  "voice.liveCall.fishAgentId": "ID de l'agent Fish Audio",
-  "voice.liveCall.fishAgentHelp": "Laissez vide pour utiliser l'agent par défaut. Un agent Fish Live 3 personnalisé doit autoriser le remplacement du prompt système et disposer de l'outil client delegate.",
   "voice.fish.modelDrama": "Drama 3",
   "server.voice.noNoteNoVoice": "Pas de note vocale pour cette réponse : ce bot n’a pas encore de voix configurée.",
   "server.video.firstClipCost": "Les clips coûtent de l’argent sur ta clé {provider} : chacun y est facturé. Les bots dépensent au plus {cap} par jour en clips.",

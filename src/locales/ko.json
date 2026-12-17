@@ -788,8 +788,6 @@
   "voice.usesYours": "이 봇은 내 {provider} 목소리로 말해요. 전용 목소리를 주려면 위에서 다른 목소리를 고르세요.",
   "voice.usesOwn": "이 봇은 전용 목소리로 말해요.",
   "voice.liveCall.workspaceProvider": "기본 통화 서비스 사용",
-  "voice.liveCall.fishAgentId": "Fish Audio 에이전트 ID",
-  "voice.liveCall.fishAgentHelp": "비워 두면 기본 에이전트를 사용합니다. 직접 만든 Fish Live 3 에이전트는 시스템 프롬프트 덮어쓰기를 허용하고 delegate 클라이언트 도구를 갖춰야 합니다.",
   "voice.notifications.title": "알림",
   "voice.notifications.help": "이 에이전트가 작업을 마치거나 입력이 필요할 때 알림 받기",
   "voice.notifications.label": "에이전트 알림",

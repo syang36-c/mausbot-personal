@@ -982,8 +982,6 @@
   "voice.usesYours": "這個機器人用你的 {provider} 聲音說話。在上方另選一個，就能給它專屬聲音。",
   "voice.usesOwn": "這個機器人用自己的聲音說話。",
   "voice.liveCall.workspaceProvider": "使用預設通話服務",
-  "voice.liveCall.fishAgentId": "Fish Audio 代理程式 ID",
-  "voice.liveCall.fishAgentHelp": "留空即使用預設代理程式。自訂的 Fish Live 3 代理程式必須允許覆寫系統提示詞，並具備 delegate 用戶端工具。",
   "voice.notifications.title": "通知",
   "voice.notifications.help": "在這個代理完成或需要輸入時通知你",
   "voice.notifications.label": "代理通知",

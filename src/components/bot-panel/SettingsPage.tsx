@@ -6,9 +6,6 @@ import { simpleApprovalName } from "@/lib/approval-mode-options";
 import { t } from "@/lib/i18n";
 import { modelLabel } from "@/lib/model-label";
 import { mcpServersForBot, useMcpServers } from "@/lib/mcp-servers";
-import { CALL_MODES, callModeHint, effectiveCallMode, setCallMode, useCallMode, type CallMode } from "@/lib/call-mode";
-import { callCapabilityHelp } from "@/lib/call-capability";
-import { listensHere, missingListenKey, speechBridge } from "@/lib/speech";
 import { requestNotificationPermission } from "@/lib/notify";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { isPlaceId, openPlacedBotThere, placedWords } from "@/lib/place-chat";
@@ -19,7 +16,7 @@ import { REPLY_STYLES, type ReplyStyle } from "../../../shared/reply-style";
 import { botConfirmProps } from "../ArchivedBotsPanel";
 import { ApprovalChip, simpleApprovalLabel } from "../ComposerPlusMenu";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { useDesktopCapabilities } from "../DesktopCapabilities";
+import { BotVoices } from "../bot-settings/VoiceSection";
 import { DefaultBotHideNavRow } from "../DefaultBotControls";
 import { Layer } from "../Layer";
 import { offersReasoning } from "../model-picker-reasoning";
@@ -60,11 +57,9 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
   onPopup?: (popup: SettingPopupId | null) => void;
 }) {
   const state = useStoreSelector((s) => ({ config: s.config, instances: s.instances, modelVariantSessions: s.modelVariantSessions }), sameFields), dispatch = useStoreDispatch(), { flushBotPatches } = useStoreActions();
-  const { capabilities, ready } = useDesktopCapabilities();
   const apps = useBotApps(bot);
   const { servers: allServers } = useMcpServers(!isPlaceId(bot.id));
   const approval = useThreadApproval(currentTaskBot(bot));
-  const storedCallMode = useCallMode();
   const slackUrl = useSlackManagementUrl(bot.id);
   const choosesVisibility = useChoosesVisibility();
   const ownerOrAdmin = useOwnerOrAdmin();
@@ -99,16 +94,6 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
     dispatch({ type: "updateBot", botId: bot.id, patch: { approvalMode: mode, applyToAllThreads: true } });
   };
   const accessValue = [...new Set([actsLabel(displayedMode), ...(approval.choice ? [simpleApprovalLabel(approval.choice)] : [])])].join(" · ");
-
-  const turnsCanRun = !ready || capabilities.dictation.available;
-  const callMode = effectiveCallMode(storedCallMode, { turnsCanRun, canLive: true });
-  const turnsHelp = !ready || listensHere(capabilities, state.config) ? null : callCapabilityHelp(capabilities, Boolean(speechBridge(state.config)?.speechStart), missingListenKey(capabilities, state.config));
-  const callOptions: SegmentOption<CallMode>[] = CALL_MODES.map((entry) => ({
-    value: entry.id,
-    label: t(entry.label),
-    disabled: entry.id === "turns" && !turnsCanRun,
-    tooltip: entry.id === "turns" && turnsHelp ? `${turnsHelp.label}. ${turnsHelp.reason}` : entry.id === "live" ? t("call.mode.liveHint") : callModeHint("turns", { config: state.config }),
-  }));
 
   const replyStyle = bot.replyStyle ?? "default";
   const replyOptions: SegmentOption<ReplyStyle>[] = REPLY_STYLES.map((style) => ({
@@ -175,6 +160,9 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
           body: <>
             <SoulField bot={bot} onPatch={patch} simple={{ label: t("botSettings.simple.instructions"), placeholder: t("botSettings.simple.instructionsPlaceholder", { name }) }} />
             <SoulChanges bot={bot} />
+            <PopupSection title={t("botSettings.replyStyle.title")}>
+              <Segmented attr="data-reply-style" label={t("botSettings.replyStyle.title")} value={replyStyle} onChange={(style) => patch({ replyStyle: style })} options={replyOptions} />
+            </PopupSection>
             <PopupSection title={t("botSettings.simple.job")}>{jobField}</PopupSection>
             <div className="flex justify-end">
               <button type="button" data-panel-done="soul" onClick={finishInstructions} className={buttonCls}>{t("botSettings.simple.done")}</button>
@@ -194,12 +182,7 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
         return {
           title: t("botPanel.page.voice"),
           body: <>
-            {!placed && <PopupSection title={t("call.mode.menu")}>
-              <Segmented attr="data-call-mode" label={t("call.mode.menu")} value={callMode} onChange={setCallMode} options={callOptions} />
-            </PopupSection>}
-            <PopupSection title={t("botSettings.replyStyle.title")}>
-              <Segmented attr="data-reply-style" label={t("botSettings.replyStyle.title")} value={replyStyle} onChange={(style) => patch({ replyStyle: style })} options={replyOptions} />
-            </PopupSection>
+            {!placed && <BotVoices bot={bot} derived={derived} />}
             <Card>
               <SwitchRow data-panel-row="notifications" icon={Bell} title={t("voice.notifications.title")} color={bot.color} checked={bot.notifications} onChange={toggleNotifications} />
             </Card>
@@ -290,7 +273,7 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
           onClick={() => open("instructions")}
         />
         <NavRow data-panel-row="model" icon={Sparkles} title={t("model.simple.model")} value={modelLabel(instance, selection.model)} onClick={() => open("model")} />
-        <NavRow data-panel-row="voice" icon={AudioLines} title={t("botPanel.page.voice")} value={placed ? replyOptions.find((option) => option.value === replyStyle)?.label : callOptions.find((option) => option.value === callMode)?.label} onClick={() => open("voice")} />
+        <NavRow data-panel-row="voice" icon={AudioLines} title={t("botPanel.page.voice")} onClick={() => open("voice")} />
       </SettingsGroup>
 
       <SettingsGroup label={t("botPanel.group.uses")} anchor="computer">

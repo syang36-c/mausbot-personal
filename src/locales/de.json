@@ -3375,8 +3375,6 @@
   "voice.liveCall.title": "Stimme für Live-Anrufe",
   "voice.liveCall.help": "Live-Anrufe nutzen eigene Stimmen, getrennt von der Vorlesestimme oben.",
   "voice.liveCall.workspaceProvider": "Standard-Anrufdienst verwenden",
-  "voice.liveCall.fishAgentId": "Fish-Audio-Agent-ID",
-  "voice.liveCall.fishAgentHelp": "Leer lassen, um den Standard-Agenten zu verwenden. Ein eigener Fish-Live-3-Agent muss das Überschreiben des Systemprompts erlauben und das Client-Tool „delegate“ haben.",
   "voice.fish.modelDrama": "Drama 3",
   "server.voice.noNoteNoVoice": "Keine Sprachnachricht zu dieser Antwort: Für diesen Bot ist noch keine Stimme eingerichtet.",
   "server.video.firstClipCost": "Clips kosten Geld auf deinem {provider}-Schlüssel: Jeder wird dort abgerechnet. Bots geben höchstens {cap} pro Tag für Clips aus.",

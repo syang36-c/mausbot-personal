@@ -5350,8 +5350,6 @@
   "voice.usesYours": "Bot này nói bằng giọng {provider} của bạn. Chọn giọng khác ở trên để bot có giọng riêng.",
   "voice.usesOwn": "Bot này nói bằng giọng riêng.",
   "voice.liveCall.workspaceProvider": "Dùng dịch vụ gọi mặc định",
-  "voice.liveCall.fishAgentId": "ID tác nhân Fish Audio",
-  "voice.liveCall.fishAgentHelp": "Để trống để dùng tác nhân mặc định. Tác nhân Fish Live 3 tùy chỉnh phải cho phép ghi đè lời nhắc hệ thống và có công cụ máy khách delegate.",
   "server.voice.noNoteNoVoice": "Không có ghi chú thoại cho câu trả lời này: bot này chưa được thiết lập giọng nói.",
   "server.video.firstClipCost": "Clip tốn tiền trên khóa {provider} của bạn: mỗi clip được tính phí ở đó. Bot chi tối đa {cap} mỗi ngày cho clip.",
   "server.voice.noNoteFailed": "Không có ghi chú thoại cho câu trả lời này: không tạo được giọng nói ({reason}).",

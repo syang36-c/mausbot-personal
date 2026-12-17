@@ -4,20 +4,19 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { type Bot } from "@/state/store";
 import { Select } from "../Select";
-import { BotLiveVoiceSelect } from "../BotLiveVoiceSelect";
+import { BotLiveVoiceSelect, botVoiceProvider } from "../BotLiveVoiceSelect";
 import { Switch } from "../SettingsPrimitives";
 import { VoiceSettings } from "../VoiceSettings";
 import type { useBotSettingsDerived } from "./useBotSettingsDerived";
 import { useBotEditor } from "./BotEditorContext";
 import { sameFields, useStoreSelector } from "@/state/store-select";
 
-export function VoiceSection({
-  bot,
-  derived,
-}: {
+type VoiceProps = {
   bot: Bot;
   derived: ReturnType<typeof useBotSettingsDerived>;
-}) {
+};
+
+export function BotVoices({ bot, derived }: VoiceProps) {
   const { patch } = derived;
   const { draft } = useBotEditor();
   const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
@@ -26,15 +25,13 @@ export function VoiceSection({
   const override = bot.liveOverride;
   // Simple mode still shows a choice already made, so it can be undone there.
   const canChooseService = useOwnerOrAdmin() === true && (advanced || override !== undefined);
-  const provider = override?.provider ?? live?.provider;
-  const liveVoicePicker = (override || live?.configured) && provider !== "fish" && provider !== "elevenlabs";
-  const fishAgentId = override?.provider === "fish" ? override.fishAgentId ?? "" : "";
+  const provider = botVoiceProvider(bot, live);
 
   return (
-    <div className="flex flex-col gap-4">
+    <>
       <VoiceSettings bot={bot} onPatch={patch} workspaceConfigurationLocked />
 
-      {!draft && (canChooseService || liveVoicePicker) && (
+      {!draft && (canChooseService || provider) && (
         <div data-live-call-voice className="flex flex-col gap-2 rounded-xl bg-card p-4 text-[13px]">
           <div>
             <div className="text-[15px] font-medium text-ink">{t("voice.liveCall.title")}</div>
@@ -51,24 +48,20 @@ export function VoiceSection({
               <option value="fish">{t("call.live.provider.fish")}</option>
             </Select>
           </label>}
-          {canChooseService && override?.provider === "fish" && <label className="flex flex-col gap-1 text-ink-secondary">
-            {t("voice.liveCall.fishAgentId")}
-            <input key={`${bot.id}:${fishAgentId}`} defaultValue={fishAgentId} type="text" maxLength={128} pattern="[A-Za-z0-9_\-]{1,128}"
-              className="rounded-lg border border-hairline bg-inset px-3 py-2 text-ink invalid:border-danger"
-              onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur(); }}
-              onBlur={(event) => {
-                const id = event.currentTarget.value.trim();
-                event.currentTarget.value = id;
-                if (!event.currentTarget.reportValidity() || id === fishAgentId) return;
-                patch({ liveOverride: id ? { provider: "fish", fishAgentId: id } : { provider: "fish" } });
-              }} />
-            <span className="text-[12px] text-ink-tertiary">{t("voice.liveCall.fishAgentHelp")}</span>
-          </label>}
-          {liveVoicePicker && <BotLiveVoiceSelect bot={bot} gemini={provider === "gemini"} onChange={(liveVoice) => patch({ liveVoice })} />}
-          <div className="text-[12px] text-ink-tertiary">{t("call.live.voiceNext")}</div>
+          {provider && <BotLiveVoiceSelect bot={bot} gemini={provider === "gemini"} onChange={(liveVoice) => patch({ liveVoice })} />}
+          {provider && <div className="text-[12px] text-ink-tertiary">{t("call.live.voiceNext")}</div>}
         </div>
       )}
+    </>
+  );
+}
 
+export function VoiceSection({ bot, derived }: VoiceProps) {
+  const { patch } = derived;
+  const { draft } = useBotEditor();
+  return (
+    <div className="flex flex-col gap-4">
+      <BotVoices bot={bot} derived={derived} />
       <div className="flex items-center justify-between gap-4 rounded-xl bg-card p-4">
         <div>
           <div className="text-[15px] font-medium text-ink">{t("voice.notifications.title")}</div>

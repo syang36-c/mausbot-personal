@@ -745,8 +745,6 @@
   "voice.usesYours": "Ten bot mówi Twoim głosem {provider}. Wybierz powyżej inny, żeby dać mu własny.",
   "voice.usesOwn": "Ten bot mówi własnym głosem.",
   "voice.liveCall.workspaceProvider": "Użyj domyślnej usługi rozmów",
-  "voice.liveCall.fishAgentId": "ID agenta Fish Audio",
-  "voice.liveCall.fishAgentHelp": "Zostaw puste, aby użyć domyślnego agenta. Własny agent Fish Live 3 musi zezwalać na zastępowanie promptu systemowego i mieć narzędzie klienta delegate.",
   "voice.notifications.title": "Powiadomienia",
   "voice.notifications.help": "Otrzymuj powiadomienia, gdy ten agent zakończy pracę lub potrzebuje danych",
   "voice.notifications.label": "Powiadomienia agenta",

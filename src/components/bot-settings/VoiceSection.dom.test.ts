@@ -87,7 +87,16 @@ describe("a bot's Live call voice in its voice settings", () => {
     expect(card()).toBeNull();
   });
 
-  it("lets an admin choose a Fish agent, a GPT-Live voice, or the workspace service", () => {
+  it("hides fixed Codex voices even with the service menu open", () => {
+    const live = { ...openAiLive, provider: "codex" } as const;
+    render(live);
+    expect(card()).toBeNull();
+    admin = true;
+    render(live);
+    expect(card()?.querySelectorAll("select")).toHaveLength(1);
+  });
+
+  it("lets an admin choose default Fish, a GPT-Live voice, or the workspace service", () => {
     admin = true;
     render(openAiLive);
     expect(picker()?.value).toBe("");
@@ -96,11 +105,8 @@ describe("a bot's Live call voice in its voice settings", () => {
     expect(patch).toHaveBeenLastCalledWith({ liveOverride: { provider: "fish" } });
 
     render(openAiLive, { ...atlas, liveOverride: { provider: "fish" } });
-    const agent = card()?.querySelector("input");
-    expect(agent).toBeDefined();
-    agent!.value = " fish-atlas ";
-    flushSync(() => agent!.dispatchEvent(new Event("focusout", { bubbles: true })));
-    expect(patch).toHaveBeenLastCalledWith({ liveOverride: { provider: "fish", fishAgentId: "fish-atlas" } });
+    expect(card()?.querySelector("input")).toBeNull();
+    expect(card()?.textContent).not.toContain("delegate");
 
     render({ ...openAiLive, provider: "fish" }, { ...atlas, liveOverride: { provider: "openai" }, liveVoice: "cedar" });
     expect(picker()?.value).toBe("openai");
@@ -118,7 +124,7 @@ describe("a bot's Live call voice in its voice settings", () => {
     expect(card()?.textContent).not.toContain("Use the default call service");
     render(openAiLive, { ...atlas, liveOverride: { provider: "fish", fishAgentId: "fish-atlas" } });
     expect(picker()?.value).toBe("fish");
-    expect(card()?.querySelector("input")?.value).toBe("fish-atlas");
+    expect(card()?.querySelector("input")).toBeNull();
   });
 
   it("is not on a bot being created, whose defaults keep no call voice", () => {

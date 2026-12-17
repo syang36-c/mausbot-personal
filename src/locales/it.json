@@ -1072,8 +1072,6 @@
   "voice.liveCall.title": "Voce della chiamata Live",
   "voice.liveCall.help": "Le chiamate Live usano le proprie voci, separate da quella per la lettura ad alta voce qui sopra.",
   "voice.liveCall.workspaceProvider": "Usa il servizio di chiamata predefinito",
-  "voice.liveCall.fishAgentId": "ID dell'agente Fish Audio",
-  "voice.liveCall.fishAgentHelp": "Lascia vuoto per usare l'agente predefinito. Un agente Fish Live 3 personalizzato deve consentire la modifica del prompt di sistema e avere lo strumento client delegate.",
   "voice.notifications.title": "Notifiche",
   "voice.notifications.help": "Ricevi un avviso quando questo agente finisce o ha bisogno di te",
   "voice.notifications.label": "Notifiche dell’agente",

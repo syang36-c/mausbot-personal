@@ -1089,8 +1089,6 @@
   "voice.liveCall.title": "实时通话语音",
   "voice.liveCall.help": "实时通话使用自己的语音，与上方的朗读语音分开。",
   "voice.liveCall.workspaceProvider": "使用默认通话服务",
-  "voice.liveCall.fishAgentId": "Fish Audio 智能体 ID",
-  "voice.liveCall.fishAgentHelp": "留空则使用默认智能体。自定义的 Fish Live 3 智能体必须允许覆盖系统提示词，并具有 delegate 客户端工具。",
   "voice.notifications.title": "通知",
   "voice.notifications.help": "当这个机器人完成任务或需要你输入时通知你",
   "voice.notifications.label": "机器人通知",
