@@ -199,6 +199,30 @@ describe("with no AI working yet", () => {
     expect(host.querySelector("[data-connect-ai] [data-ai-silent]")).not.toBeNull();
   });
 
+  it("keeps the AI under test in its own place, waiting under its own name, and checks it again from there when it got no answer", async () => {
+    const chatgpt = { instanceId: "chatgpt", driverKind: "codex", displayName: "ChatGPT plan", install: { docsUrl: "https://example.test" },
+      snapshot: { state: "available", authenticated: true }, authentication: { method: "browser-pkce" }, models: { default: "m", options: [] } } as InstanceInfo;
+    let answer = (_value: unknown) => {};
+    f.api.mockImplementation(async (path: string, init?: { body?: string }) => {
+      if (path.endsWith("/check")) { f.checks.push(path); return new Promise((resolve) => { answer = resolve; }); }
+      return path === "/api/instances" ? { instances: f.state.instances } : JSON.parse(init?.body ?? "{}");
+    });
+    f.state = { ...f.state, instances: [signIn(), { ...chatgpt, snapshot: { state: "available", authenticated: false } }] };
+    await show();
+    f.state = { ...f.state, instances: [signIn(), chatgpt] };
+    await show();
+    await act(async () => {});
+    const pills = () => [...host.querySelectorAll("[data-first-ais] button")].map((node) => node.textContent);
+    expect(pills()).toEqual(["Sign in with Claude", "Waiting for ChatGPT…"]);
+    await act(async () => answer({ ok: false, error: "Your ChatGPT plan has run out." }));
+    expect(host.querySelector("[role=alert]")?.textContent).toContain("run out");
+    expect(pills()).toEqual(["Sign in with Claude", "Connect ChatGPT"]);
+    await press("Connect ChatGPT");
+    await act(async () => {});
+    expect(f.checks).toEqual(["/api/instances/chatgpt/check", "/api/instances/chatgpt/check"]);
+    expect(pills()).toEqual(["Sign in with Claude", "Waiting for ChatGPT…"]);
+  });
+
   it("offers Claude, ChatGPT and OpenCode as equal pills, Claude first and the one Enter presses", async () => {
     const plan = { instanceId: "chatgpt", driverKind: "codex", displayName: "ChatGPT plan", install: { docsUrl: "https://example.test" },
       snapshot: { state: "available", authenticated: false }, authentication: { method: "browser-pkce" }, models: { default: "m", options: [] } } as InstanceInfo;

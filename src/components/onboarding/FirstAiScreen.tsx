@@ -42,7 +42,12 @@ export function FirstAiScreen({ onConnected, onLater }: {
   const works = (instance: InstanceInfo) => aiRuns(instance) && !freeFallback(instance);
   // Picked and installed, still listing its models: its pill waits until its test message.
   const settling = (instance: InstanceInfo | undefined) => Boolean(instance && instance.instanceId === chosen && engineReady(instance) && !aiRuns(instance));
-  const first = firstAis(state.instances, works).filter(({ instance }) => !works(instance) && (instance.install || engineReady(instance)));
+  const testing = tested?.state === "testing" ? tested.instance.instanceId : null;
+  // The AI under test keeps its place until it answers, and one that got no answer is checked again from there.
+  const retrying = tested?.state === "failed" ? tested : null;
+  const underTest = testing ?? retrying?.instance.instanceId;
+  const first = firstAis(state.instances, works)
+    .filter(({ instance }) => (!works(instance) || instance.instanceId === underTest) && (instance.install || engineReady(instance)));
   const { recommended } = aiChoices(state.instances.filter((instance) => instance.install && !engineReady(instance)));
   const choice = (kind: FirstAiKind) => first.find((entry) => entry.kind === kind)?.instance;
   const lead = first.length ? undefined : recommended;
@@ -55,8 +60,6 @@ export function FirstAiScreen({ onConnected, onLater }: {
   const [dialog, setDialog] = useState(false);
 
   const logo = brand().logo;
-  const testing = tested?.state === "testing" ? tested.instance.instanceId : null;
-  const waitsFor = shown.some(({ instance }) => instance?.instanceId === testing) ? testing : shown[0]?.instance?.instanceId;
   const failure = shown.map(({ kind }) => pills[kind].error).find(Boolean)
     ?? (tested?.state === "failed" ? tested.error ?? t("onboarding.engines.noAnswer", { name: tested.instance.displayName }) : null);
   return (
@@ -80,8 +83,9 @@ export function FirstAiScreen({ onConnected, onLater }: {
             <SignInPill key={kind} pill={pills[kind]} instance={instance} quiet={index > 0}
               name={kind === "chatgpt" ? t("cloudSignIn.codex") : undefined}
               setUp={kind === "chatgpt" && instance?.snapshot.state !== "available"}
-              waiting={(testing !== null && instance?.instanceId === waitsFor) || settling(instance)}
-              onDialog={() => setDialog(true)} onPick={instance && (() => setChosen(instance.instanceId))} />
+              waiting={(testing !== null && instance?.instanceId === testing) || settling(instance)}
+              onDialog={() => setDialog(true)}
+              onPick={instance && (() => (retrying?.instance.instanceId === instance.instanceId ? retrying.retry() : setChosen(instance.instanceId)))} />
           ))}
         </div>
         <p className="mt-3 text-[13px] leading-[18px] text-ink-secondary">
