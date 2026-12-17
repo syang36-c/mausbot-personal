@@ -8,7 +8,7 @@ import { quickCheck, REGISTRY_DB_VERSION, registryDbPath } from "./registry-db.t
 import { acceptHash, drainSliced, FLIPPED_PRAGMAS, FLIPPED_VERSION, getMetaJson, getMetaWord, setMeta, writeRecordsFile } from "./registry-flipped-io.ts";
 import { checkFlippedFiles } from "./registry-flipped-load.ts";
 import { bumpGeneration, loadErrorOf } from "./registry-flipped-open.ts";
-import { FLIP_UNBLOCK_CLEAN_STARTS, readRegistryHistory, recordPromoteFailure, recordRegistryFlip } from "./registry-history.ts";
+import { FLIP_UNBLOCK_CLEAN_STARTS, FLIP_UNBLOCK_DAYS_MS, readRegistryHistory, recordPromoteFailure, recordRegistryFlip } from "./registry-history.ts";
 import { loadCompareSliced } from "./registry-load-compare.ts";
 import type { FileTexts, RowFile } from "./registry-rows.ts";
 import type { RegistryFolderState } from "./registry-state.ts";
@@ -17,9 +17,10 @@ export function promoteVerifiedRows(dataDir: string, version: string, state: Reg
   if (state.db.kind !== "ok" || state.db.version !== REGISTRY_DB_VERSION || state.db.layout !== "json" || !state.files.allInline) return false;
   const history = readRegistryHistory(dataDir);
   const recent = history.starts.slice(-FLIP_UNBLOCK_CLEAN_STARTS);
-  if (history.flipBlocked || recent.length < FLIP_UNBLOCK_CLEAN_STARTS || recent.some((start) => start?.loadCompare?.result !== "clean")) return false;
-
   const at = Date.now();
+  if (history.flipBlocked || recent.length < FLIP_UNBLOCK_CLEAN_STARTS || recent.some((start) => start?.loadCompare?.result !== "clean")) return false;
+  if (history.cleanSince === null || at - history.cleanSince < FLIP_UNBLOCK_DAYS_MS) return false;
+
   const pathOf = (file: RowFile) => join(dataDir, `${file}.json`);
   const files = new Map<RowFile, string>();
   const loaded: Partial<Record<RowFile, FileTexts>> = {};

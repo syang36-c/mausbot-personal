@@ -74,6 +74,10 @@ describe("a real Store on a hand-flipped folder", () => {
         activeThreadRows()!.startNow();
         expect(threadRowsHealth()?.history.lastLoadCompare).toBe("clean");
       }
+      restart();
+      expect(folderState(DATA_DIR).flipped, "clean comparisons within one day do not switch").toBe(false);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 7 * 24 * 60 * 60 * 1000);
       closeThreadRows();
       const original = botsFile();
       const copy = join(DATA_DIR, "bots.before-rows.json");
@@ -116,6 +120,7 @@ describe("a real Store on a hand-flipped folder", () => {
       expect(again.taskByThread(bot.id, other.threadId)?.resumeCursors.claude).toBe("changed");
       expect(again.group(group.id)?.threadId).toBe(group.threadId);
     } finally {
+      vi.useRealTimers();
       if (was === undefined) delete process.env.OMB_THREAD_ROWS;
       else process.env.OMB_THREAD_ROWS = was;
       closeThreadRows();

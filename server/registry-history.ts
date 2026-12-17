@@ -62,6 +62,7 @@ export interface RegistryHistory {
   flipBlockedReason: FlipBlockedReason | null;
   flipBlockedAt: number | null;
   cleanStartsSinceWrong: number;
+  cleanSince: number | null;
   starts: StartRecord[];
   verifyDays: DayVerifySummary[];
   lastWrong: WrongRecord | null;
@@ -103,6 +104,7 @@ export function emptyRegistryHistory(): RegistryHistory {
     flipBlockedReason: null,
     flipBlockedAt: null,
     cleanStartsSinceWrong: 0,
+    cleanSince: null,
     starts: [],
     verifyDays: [],
     lastWrong: null,
@@ -126,6 +128,7 @@ export function readRegistryHistory(dataDir: string): RegistryHistory {
       flipBlockedReason: raw.flipBlockedReason === "load_compare" || raw.flipBlockedReason === "verifier" || raw.flipBlockedReason === "promote" ? raw.flipBlockedReason : null,
       flipBlockedAt: typeof raw.flipBlockedAt === "number" ? raw.flipBlockedAt : null,
       cleanStartsSinceWrong: typeof raw.cleanStartsSinceWrong === "number" && raw.cleanStartsSinceWrong >= 0 ? raw.cleanStartsSinceWrong : 0,
+      cleanSince: typeof raw.cleanSince === "number" ? raw.cleanSince : null,
       starts: Array.isArray(raw.starts) ? raw.starts.slice(-MAX_START_RECORDS) : [],
       verifyDays: Array.isArray(raw.verifyDays) ? raw.verifyDays.slice(-VERIFY_DAYS_RETENTION) : [],
       lastWrong: raw.lastWrong && typeof raw.lastWrong === "object" ? raw.lastWrong : null,
@@ -178,6 +181,7 @@ export function recordRegistryStart(
   if (history.starts.length > MAX_START_RECORDS) {
     history.starts = history.starts.slice(-MAX_START_RECORDS);
   }
+  history.cleanSince = entry.result === "clean" ? history.cleanSince ?? now : null;
 
   if (entry.result === "wrong") {
     history.flipBlocked = true;
