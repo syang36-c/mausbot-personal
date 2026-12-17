@@ -6735,6 +6735,8 @@
   "backup.serverRestarting": "O backup está pronto para ser restaurado. O {app} está reiniciando para concluir. Esta página continua sozinha em um ou dois minutos.",
   "backup.serverRestartSlow": "Isso está demorando mais do que o normal. Se esta página não continuar em mais alguns minutos, recarregue-a.",
   "backup.recovering": "Restaurando os rascunhos e preferências salvos neste navegador…",
+  "backup.restoredNotice.kbKept": "Seu espaço de trabalho foi restaurado, exceto a base de conhecimento do backup: este computador já tem a própria base em {path}, e ela continua em uso.",
+  "backup.restoredNotice.kbNoGit": "Seu espaço de trabalho foi restaurado, exceto a base de conhecimento do backup: ela precisa do Git, e o Git não está instalado neste computador. Instale o Git e restaure o backup de novo para recuperá-la.",
   "backup.skipDrafts": "Continuar sem restaurar rascunhos",
   "backup.skipDraftsHint": "Mantém os rascunhos e preferências atuais deste navegador. Isso não desfaz a restauração da instalação.",
   "backup.serverBusy": "Já há uma operação de backup da instalação em andamento.",

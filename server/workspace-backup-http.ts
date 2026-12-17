@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
-import { WORKSPACE_BUSY_CODE, type WorkspaceBackupExportStatus, type WorkspaceBackupPreviewStatus, type WorkspaceBusyReason } from "../shared/workspace-backup.ts";
+import { WORKSPACE_BUSY_CODE, type WorkspaceBackupExportStatus, type WorkspaceBackupPreviewStatus, type WorkspaceBusyReason, type WorkspaceRestoreNotice } from "../shared/workspace-backup.ts";
 import { WORKSPACE_BACKUP_CLIENT_KEYS } from "../shared/workspace-backup-client.ts";
 import {
   createWorkspaceBackup, commitPendingWorkspaceRestore,
@@ -47,7 +47,7 @@ const failure = (message: string, status = 400) => Object.assign(new Error(messa
 /** `writing`: a part is being written into its file; `opening`: the check is reading its file. While either goes on the
  * file is not taken away under it: `gone` says to remove it when that ends, and `stop` ends a part's writing. */
 type Artifact = { owner: string; kind: "download" | "uploading" | "upload" | "staged"; path?: string; expires: number; summary?: WorkspaceBackupSummary; keepUntilExpiry?: boolean; received?: number; total?: number; writing?: boolean; opening?: boolean; gone?: boolean; stop?: AbortController; active?: number };
-type RestoreResult = { id?: string; restored?: boolean; safetyCopyPath?: string; clientState?: Record<string, string> };
+type RestoreResult = { id?: string; restored?: boolean; safetyCopyPath?: string; clientState?: Record<string, string>; notices?: WorkspaceRestoreNotice[] };
 type ExportJob =
   | Exclude<WorkspaceBackupExportStatus, { state: "ready" }>
   | { state: "ready"; id: string; filename: string; expiresAt: number };
@@ -297,7 +297,7 @@ export function createWorkspaceBackupRoutes(options: {
         const body = z.object({ restoreId: z.string().uuid() }).parse(await options.readBody(req));
         check(req, auth);
         if (!options.restored.restored || body.restoreId !== options.restored.id) throw failure("This restore has not completed. Restart OpenMausBot first.", 409);
-        json(res, 200, { clientState: options.restored.clientState ?? {} });
+        json(res, 200, { clientState: options.restored.clientState ?? {}, notices: options.restored.notices ?? [] });
         return true;
       }
       if (method === "POST" && path === `${PREFIX}/export`) {

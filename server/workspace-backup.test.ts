@@ -234,7 +234,8 @@ describe("encrypted full workspace backups", () => {
       expect(readJson(join(atHome, "config.json")).kb).toEqual({ stewardBotId: "curator", deepSearch: true });
       expect(existsSync(join(atHome, "kb-library"))).toBe(false);
       expect(readFileSync(join(existing, "wiki/only.md"), "utf8")).toBe("keep me");
-      expect(result.summary!.warnings.join(" ")).toContain(existing);
+      expect(result.notices).toEqual([{ kind: "kbKept", path: existing }]);
+      expect(readLastWorkspaceRestore(atHome)!.notices).toEqual([{ kind: "kbKept", path: existing }]);
       const inData = directory(), own = join(inData, "kb-library");
       initKb(own);
       writeFileSync(join(own, "wiki/only.md"), "written after the backup");
@@ -262,7 +263,7 @@ describe("encrypted full workspace backups", () => {
       expect(readFileSync(join(target, "note.txt"), "utf8")).toBe("restored");
       expect(existsSync(join(target, "kb-library"))).toBe(false);
       expect(readJson(join(target, "config.json"))).not.toHaveProperty("kb");
-      expect(result.summary!.warnings.join(" ")).toContain("Git");
+      expect(result.notices).toEqual([{ kind: "kbNoGit" }]);
     } finally { vi.unstubAllEnvs(); }
   });
 

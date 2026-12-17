@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { parseStoredConfig } from "./config.ts";
 import { kbRoot } from "./kb-config.ts";
 import { initKb, managedKb } from "./kb-init.ts";
+import type { WorkspaceRestoreNotice } from "../shared/workspace-backup.ts";
 
 export const KB_FOLDER = "kb-library";
 export const kbContent = (name: string) => ["wiki", "raw", "index.md", "log.md", "practice.md"].includes(name);
@@ -27,15 +28,15 @@ const hasGit = () => {
 };
 
 // Only content is portable. Never run Git with a repository, hooks or remotes supplied by the archive.
-export function restoreKb(prepared: string, dataDir: string, config: Record<string, unknown>): string[] {
+export function restoreKb(prepared: string, dataDir: string, config: Record<string, unknown>): WorkspaceRestoreNotice[] {
   const folder = join(prepared, KB_FOLDER);
   if (!existsSync(folder)) return [];
   if (readdirSync(folder).some((name) => !kbContent(name))) throw new Error("Unexpected file in knowledge base backup.");
   const inUse = resolve(kbRoot(config as Parameters<typeof kbRoot>[0]));
-  const skipped = managedKb(inUse) ? `this computer keeps the one at ${inUse}` : hasGit() ? "" : "Git was not found on this computer";
+  const skipped: WorkspaceRestoreNotice | null = managedKb(inUse) ? { kind: "kbKept", path: inUse } : hasGit() ? null : { kind: "kbNoGit" };
   if (skipped) {
     rmSync(folder, { recursive: true, force: true });
-    return [`Knowledge base in the backup not restored: ${skipped}`];
+    return [skipped];
   }
   initKb(folder);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8", windowsHide: true });

@@ -21,7 +21,7 @@ import { omittedAsTeamPrivate, routinesWithoutTeamPrivate, stripTeamPrivate, TEA
 import { flushLaterSaves } from "./save-batch.ts"; import { materializedRegistryRecords, readRegistryFolder, type RegistryPart } from "./registry-folder.ts";
 import { KB_FOLDER, backupKbRoot, kbContent, kbStaysInPlace, restoreKb } from "./workspace-backup-kb.ts";
 import { databaseCounts, DATA_TABLES, foldLegacySidecars, LEGACY_SIDECARS, LIVE_DATABASE_SIDECARS, SNAPSHOT_DATABASES, snapshotDatabases, tooLargeError } from "./workspace-backup-databases.ts";
-import type { WorkspaceBackupClientState, WorkspaceBackupPrivateMetadata, WorkspaceBackupSummary, WorkspaceLeftBehind } from "../shared/workspace-backup.ts";
+import type { WorkspaceBackupClientState, WorkspaceBackupPrivateMetadata, WorkspaceBackupSummary, WorkspaceLeftBehind, WorkspaceRestoreNotice } from "../shared/workspace-backup.ts";
 
 export type { WorkspaceBackupSummary, WorkspaceBackupPrivateMetadata } from "../shared/workspace-backup.ts";
 export const MAX_WORKSPACE_BACKUP_FILES = 100_000;
@@ -100,6 +100,7 @@ export interface WorkspaceRestoreResult {
   safetyCopyPath?: string;
   summary?: WorkspaceBackupSummary;
   leftBehind?: WorkspaceLeftBehind;
+  notices?: WorkspaceRestoreNotice[];
   clientState?: WorkspaceBackupClientState;
 }
 /** `pathsRewritten`: the source data folder was rewritten in text too, by the restore or by repairMovedWorkspacePaths. */
@@ -725,7 +726,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest, preflig
   const newConfig = join(prepared, "config.json");
   if (existsSync(oldConfig) || existsSync(newConfig) || existsSync(join(prepared, KB_FOLDER))) {
     const restored = restoredWorkspaceConfig(existsSync(newConfig) ? privateJson(newConfig) : {}, existsSync(oldConfig) ? privateJson(oldConfig) : {});
-    writeJson(join(job, "restore-warnings.json"), restoreKb(prepared, dataDir, restored));
+    writeJson(join(job, "restore-notices.json"), restoreKb(prepared, dataDir, restored));
     writeJson(newConfig, restored);
   }
   const browserHomes = ["vm-home"];
@@ -867,8 +868,8 @@ export function readLastWorkspaceRestore(dataDir: string): LastWorkspaceRestore 
 function finishRestore(dataDir: string, id: string, consumePending = true): LastWorkspaceRestore {
   const root = backupRoot(dataDir);
   const { summary, clientState } = readStagedWorkspaceBackup(dataDir, id);
-  const warnings = join(jobPath(dataDir, id), "restore-warnings.json");
-  if (existsSync(warnings)) summary.warnings.push(...privateJson(warnings) as string[]);
+  const noticesFile = join(jobPath(dataDir, id), "restore-notices.json");
+  const notices = existsSync(noticesFile) ? privateJson(noticesFile) as WorkspaceRestoreNotice[] : [];
   const draftAttachments = clientState["omb-draft-attachments"];
   if (draftAttachments) {
     try {
@@ -880,7 +881,7 @@ function finishRestore(dataDir: string, id: string, consumePending = true): Last
   }
   const leftBehind = join(jobPath(dataDir, id), "left-behind.json");
   const result: LastWorkspaceRestore = { restored: true, id, safetyCopyPath: join(root, `safety-${id}`), summary, clientState, pathsRewritten: true,
-    ...(existsSync(leftBehind) ? { leftBehind: privateJson(leftBehind) as WorkspaceLeftBehind } : {}) };
+    ...(existsSync(leftBehind) ? { leftBehind: privateJson(leftBehind) as WorkspaceLeftBehind } : {}), ...(notices.length ? { notices } : {}) };
   writeJson(join(root, "last-restore.json"), result);
   if (consumePending) {
     rmSync(join(root, "pending-restore.json"), { force: true });

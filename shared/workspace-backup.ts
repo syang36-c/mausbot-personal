@@ -27,6 +27,10 @@ export interface WorkspaceLeftBehind {
 
 export type WorkspaceBackupClientState = Record<string, string>;
 
+/** What a restore left out, said once to the person after the restart that applied it: the backup's knowledge base,
+ * because this computer keeps its own at `path` (`kbKept`) or has no Git (`kbNoGit`). */
+export type WorkspaceRestoreNotice = { kind: "kbKept"; path: string } | { kind: "kbNoGit" };
+
 /** What keeps the workspace from being quiet enough to back up or restore, by id: never a word anyone said. A turn's
  * `waitingOnPerson` says a card in it waits for an answer. `unseen` counts bots and groups the asker may not see. */
 export type WorkspaceBusyReason =

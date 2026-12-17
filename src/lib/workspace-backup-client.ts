@@ -1,6 +1,9 @@
 import { WORKSPACE_BACKUP_CLIENT_KEYS, type WorkspaceBackupClientState } from "../../shared/workspace-backup-client";
+import type { WorkspaceRestoreNotice } from "../../shared/workspace-backup";
+import { t } from "@/lib/i18n";
 
 export const WORKSPACE_RESTORE_MARKER = "omb-pending-workspace-restore";
+export const WORKSPACE_RESTORE_NOTICES = "omb-workspace-restore-notices";
 
 export function collectWorkspaceClientState(storage: Pick<Storage, "getItem"> = localStorage): WorkspaceBackupClientState {
   const result: WorkspaceBackupClientState = {};
@@ -30,4 +33,13 @@ export function applyWorkspaceClientState(value: unknown, storage: Pick<Storage,
     }
     throw error;
   }
+}
+
+export function takeWorkspaceRestoreNotice(storage: Pick<Storage, "getItem" | "removeItem"> = localStorage): string | null {
+  const saved = storage.getItem(WORKSPACE_RESTORE_NOTICES);
+  if (saved === null) return null;
+  storage.removeItem(WORKSPACE_RESTORE_NOTICES);
+  return (JSON.parse(saved) as WorkspaceRestoreNotice[])
+    .map((notice) => notice.kind === "kbKept" ? t("backup.restoredNotice.kbKept", { path: notice.path }) : t("backup.restoredNotice.kbNoGit"))
+    .join(" ");
 }

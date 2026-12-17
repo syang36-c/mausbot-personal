@@ -4783,6 +4783,8 @@
   "backup.restartAction": "Reiniciar y restaurar",
   "backup.restartFailed": "No se pudo reiniciar {app}. Cierra la app por completo y vuelve a abrirla para terminar la restauración.",
   "backup.recovering": "Restaurando los borradores y preferencias guardados de este navegador…",
+  "backup.restoredNotice.kbKept": "Tu espacio de trabajo se restauró, salvo la base de conocimiento de la copia: este equipo ya tiene la suya en {path}, y esa sigue en uso.",
+  "backup.restoredNotice.kbNoGit": "Tu espacio de trabajo se restauró, salvo la base de conocimiento de la copia: necesita Git, y Git no está instalado en este equipo. Instala Git y vuelve a restaurar la copia para recuperarla.",
   "backup.skipDrafts": "Continuar sin restaurar los borradores",
   "backup.skipDraftsHint": "Conserva los borradores y preferencias actuales de este navegador. Esto no deshace la restauración de la instalación.",
   "backup.serverBusy": "Ya hay una operación de copia de seguridad de la instalación en curso.",

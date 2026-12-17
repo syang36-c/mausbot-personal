@@ -276,6 +276,14 @@ describe("Settings full backups", () => {
     expect(storage.has("omb-pending-workspace-restore")).toBe(false); expect(window.location.reload).toHaveBeenCalledOnce();
   });
 
+  it("keeps what the restore left out for the app to say after the reload", async () => {
+    storage.set("omb-pending-workspace-restore", "stage-id");
+    fixture.api.mockResolvedValueOnce({ busy: false, lastRestoreId: "stage-id" }).mockResolvedValueOnce({ clientState: {}, notices: [{ kind: "kbNoGit" }] });
+    render(true); fixture.effects[0](); await flush();
+    expect(JSON.parse(storage.get("omb-workspace-restore-notices")!)).toEqual([{ kind: "kbNoGit" }]);
+    expect(window.location.reload).toHaveBeenCalledOnce();
+  });
+
   it("on a server that restarts itself, waits instead of asking to quit, then carries on once the restore is installed", async () => {
     storage.set("omb-pending-workspace-restore", "stage-id");
     fixture.api.mockResolvedValueOnce({ busy: true, pendingRestore: true, restarts: true });

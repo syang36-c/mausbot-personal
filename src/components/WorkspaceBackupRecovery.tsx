@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { api } from "@/state/store";
 import { t } from "@/lib/i18n";
-import { applyWorkspaceClientState, WORKSPACE_RESTORE_MARKER } from "@/lib/workspace-backup-client";
+import { applyWorkspaceClientState, WORKSPACE_RESTORE_MARKER, WORKSPACE_RESTORE_NOTICES } from "@/lib/workspace-backup-client";
 import type { WorkspaceBusyReason } from "../../shared/workspace-backup";
 
 /** `reasons`: what keeps the workspace from being quiet enough for a backup; absent from an older server. */
@@ -85,6 +85,7 @@ export function WorkspaceBackupRecovery({ children }: { children: ReactNode }) {
       const result = await api("/api/workspace-backup/client-state", { method: "POST", body: JSON.stringify({ restoreId }) });
       if (!alive) return;
       applyWorkspaceClientState(result.clientState);
+      if (result.notices?.length) localStorage.setItem(WORKSPACE_RESTORE_NOTICES, JSON.stringify(result.notices));
       localStorage.removeItem(WORKSPACE_RESTORE_MARKER);
       window.location.reload();
     })().catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : String(cause)); });

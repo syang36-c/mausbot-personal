@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyWorkspaceClientState, collectWorkspaceClientState } from "./workspace-backup-client";
+import { applyWorkspaceClientState, collectWorkspaceClientState, takeWorkspaceRestoreNotice, WORKSPACE_RESTORE_NOTICES } from "./workspace-backup-client";
 import { SEND_KEY_KEY } from "./send-key";
 
 function memory(values: Record<string, string>) {
@@ -63,5 +63,15 @@ describe("full-backup browser state", () => {
     storage.setItem = (key, value) => { if (value === "too large") throw new Error("quota"); original(key, value); };
     expect(() => applyWorkspaceClientState({ "omb-drafts": "too large" }, storage)).toThrow("quota");
     expect(Object.fromEntries(storage.entries)).toEqual({ "omb-drafts": "old", "omb-skin": "daylight", "auth-token": "keep" });
+  });
+});
+
+describe("what a restore left out", () => {
+  it("is said once, in plain words, after the restart that applied it", () => {
+    const storage = memory({ [WORKSPACE_RESTORE_NOTICES]: JSON.stringify([{ kind: "kbKept", path: "/home/ada/kb" }, { kind: "kbNoGit" }]) });
+    const text = takeWorkspaceRestoreNotice(storage);
+    expect(text).toContain("/home/ada/kb");
+    expect(text).toContain("Git");
+    expect(takeWorkspaceRestoreNotice(storage)).toBeNull();
   });
 });
