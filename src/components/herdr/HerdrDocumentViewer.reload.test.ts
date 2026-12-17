@@ -41,3 +41,23 @@ it("reads a file again when it is reopened or the window comes back, as another 
   await act(async () => { window.dispatchEvent(new Event("focus")); });
   expect(host.textContent).toContain("KEY=saved-again");
 });
+
+it("reads a shown diff again only when the window comes back, not on a timer, while a shown file keeps being read", async () => {
+  vi.useFakeTimers();
+  try {
+    const diff: WorkspaceDocItem = { id: "diff:/repo/a.ts", kind: "diff", path: "a.ts", title: "a.ts", cwd: "/repo", group: "workingTree" };
+    const fetchDiffImpl = vi.fn(async () => "@@ -1 +1 @@\n-a\n+b\n");
+    const fetchFileImpl = vi.fn(async () => "KEY=");
+    await act(async () => { root.render(createElement(HerdrDocumentViewer, { doc: diff, onClose: () => {}, fetchDiffImpl, fetchFileImpl })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(fetchDiffImpl).toHaveBeenCalledTimes(1);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(fetchDiffImpl).toHaveBeenCalledTimes(2);
+
+    await act(async () => { root.render(createElement(HerdrDocumentViewer, { doc, onClose: () => {}, fetchDiffImpl, fetchFileImpl })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(fetchFileImpl.mock.calls.length).toBeGreaterThan(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
