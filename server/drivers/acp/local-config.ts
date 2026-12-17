@@ -7,7 +7,7 @@ import { DATA_DIR } from "../../config.ts";
 import { engineHomes } from "../../engine-homes/engine-homes.ts";
 import { spawnCli, type CliOwner, type CliSpawnOptions } from "../../procs.ts";
 
-type LocalConfig = { home: "GROK_HOME" | "KIMI_CODE_HOME" | "FACTORY_HOME_OVERRIDE" | "HERMES_HOME" | "QWEN_HOME"; file: string; text: string };
+type LocalConfig = { home: "GROK_HOME" | "KIMI_CODE_HOME" | "FACTORY_HOME_OVERRIDE" | "HERMES_HOME" | "QWEN_HOME"; sourceHome: string; file: string; text: string };
 
 export const localConfigs = new WeakMap<NodeJS.ProcessEnv, LocalConfig>();
 const writers = new Map<string, symbol>();
@@ -17,7 +17,7 @@ export function spawnAcp(cli: string, args: string[], opts: CliSpawnOptions, own
   if (!config) return { child: spawnCli(cli, args, opts, owner), env: opts.env ?? process.env };
   const root = join(DATA_DIR, session ? "local-model-homes" : "tmp");
   mkdirSync(root, { recursive: true, mode: 0o700 });
-  const scope = [session?.instanceId, session?.threadId, engineHomes.scope(), config.home, opts.env?.[config.home] ?? opts.env?.HOME];
+  const scope = [session?.instanceId, session?.threadId, engineHomes.scope(), config.home, config.sourceHome];
   const home = session ? join(root, createHash("sha256").update(JSON.stringify(scope)).digest("hex")) : mkdtempSync(join(root, "local-model-"));
   const path = join(home, config.file);
   const writer = Symbol();

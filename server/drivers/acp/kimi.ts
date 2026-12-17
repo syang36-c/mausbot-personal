@@ -480,7 +480,7 @@ export function ensureKimiInjectAlias(
     const prefix = text && !text.endsWith("\n") ? `${text}\n\n` : text ? `${text}\n` : "";
     text = `${prefix}${blocks.join("\n")}`;
   }
-  localConfigs.set(env, { home: "KIMI_CODE_HOME", file: "config.toml", text });
+  localConfigs.set(env, { home: "KIMI_CODE_HOME", sourceHome: dataRoot, file: "config.toml", text });
   return alias;
 }
 

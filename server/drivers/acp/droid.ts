@@ -57,8 +57,8 @@ export function ensureDroidInjectModel(
   if (!host) return modelId;
 
   const id = droidInjectId(inject.host, inject.model);
-  const dir = join(env.FACTORY_HOME_OVERRIDE || userHome(env), ".factory");
-  const path = join(dir, "settings.json");
+  const sourceHome = env.FACTORY_HOME_OVERRIDE || userHome(env);
+  const path = join(sourceHome, ".factory", "settings.json");
   let settings: FactorySettings & Record<string, unknown> = {};
   try {
     settings = JSON.parse(readFileSync(path, "utf8")) as FactorySettings & Record<string, unknown>;
@@ -81,7 +81,7 @@ export function ensureDroidInjectModel(
     });
   }
   settings.customModels = custom;
-  localConfigs.set(env, { home: "FACTORY_HOME_OVERRIDE", file: ".factory/settings.json", text: JSON.stringify(settings) });
+  localConfigs.set(env, { home: "FACTORY_HOME_OVERRIDE", sourceHome, file: ".factory/settings.json", text: JSON.stringify(settings) });
   return match?.id ?? id;
 }
 

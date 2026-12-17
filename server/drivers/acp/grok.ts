@@ -196,7 +196,8 @@ export function ensureGrokInjectSlug(
   const host = localHost(inject.host);
   if (!host) return modelId;
 
-  const path = join(grokHome(env), "config.toml");
+  const sourceHome = grokHome(env);
+  const path = join(sourceHome, "config.toml");
   let text = "";
   try {
     text = readFileSync(path, "utf8");
@@ -250,7 +251,7 @@ export function ensureGrokInjectSlug(
     "",
   ].join("\n");
   const next = text && !text.endsWith("\n") ? `${text}\n\n${block}` : `${text}${text ? "\n" : ""}${block}`;
-  localConfigs.set(env, { home: "GROK_HOME", file: "config.toml", text: next });
+  localConfigs.set(env, { home: "GROK_HOME", sourceHome, file: "config.toml", text: next });
   return slug;
 }
 
