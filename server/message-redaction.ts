@@ -67,6 +67,7 @@ export function redactBotAuthored<T extends Omit<WireMessage, "id" | "at"> & { a
       card.outboundRequest = { ...card.outboundRequest, calls };
     }
     if (card.reviewCommand) card.reviewCommand = clean(card.reviewCommand);
+    if (card.reviewReason) card.reviewReason = clean(card.reviewReason);
     if (card.commandAllowlist && (
       clean(card.commandAllowlist.command) !== card.commandAllowlist.command ||
       clean(card.commandAllowlist.cwd) !== card.commandAllowlist.cwd

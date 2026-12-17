@@ -661,6 +661,8 @@ export interface OptionCardData extends WaitCardField, ComputerAskField, AccessR
   sessionRules?: string;
   /** Redacted command for review, independent of permission to remember it. */
   reviewCommand?: string;
+  /** Redacted execution reason shown separately from the command. */
+  reviewReason?: string;
   /** Exact native command offered for an owner/admin to remember. */
   commandAllowlist?: CommandAllowlistCandidate;
   /** Local actions never share remembered grants with cloud/tool approvals. */
