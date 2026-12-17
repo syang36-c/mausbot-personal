@@ -1,6 +1,6 @@
 // Lays the knowledge base skeleton down. Only missing files are written, so a file the owner edited is never touched.
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,6 +49,32 @@ const HOOK = ".githooks/post-commit";
 const defaultGit: KbGit = (args, cwd, env) =>
   execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8", windowsHide: true, env: { ...process.env, ...env } });
 
+function configureBackup(dir: string, git: KbGit) {
+  const hooks = ".git/kb-hooks";
+  const folder = join(dir, hooks);
+  if (lstatSync(join(dir, ".git"), { throwIfNoEntry: false })?.isDirectory()) {
+    mkdirSync(folder, { recursive: true });
+    if (!lstatSync(folder).isDirectory()) throw new Error("Invalid backup hook directory");
+    writeFileAtomic(join(folder, "post-commit"), readFileSync(new URL("./kb-template/post-commit", import.meta.url)), { mode: 0o755 });
+  }
+  git(["config", "core.hooksPath", hooks], dir);
+  git(["config", "user.name", "kb-user"], dir);
+  git(["config", "user.email", "kb@local"], dir);
+  // Commits are made unattended, by the app and by the steward's plain git: a signing key that asks for a passphrase
+  // would stop every one of them.
+  git(["config", "commit.gpgsign", "false"], dir);
+}
+
+export function restoreKbBackup(dir: string) {
+  const hook = join(dir, HOOK);
+  if (!lstatSync(join(dir, ".git")).isDirectory() || !lstatSync(join(dir, ".githooks"), { throwIfNoEntry: false })?.isDirectory()
+    || !lstatSync(hook, { throwIfNoEntry: false })?.isFile() || !existsSync(join(dir, "wiki")) || !existsSync(join(dir, "index.md"))) return;
+  if (!readFileSync(hook).equals(readFileSync(new URL("./kb-template/post-commit", import.meta.url)))) return;
+  if (!defaultGit(["config", "--local", "--name-only", "--list"], dir).split("\n").includes("core.hookspath")) {
+    configureBackup(dir, defaultGit);
+  }
+}
+
 export function initKb(
   root?: string,
   options: { git?: KbGit; config?: Pick<AppConfig, "kb"> } = {},
@@ -70,13 +96,7 @@ export function initKb(
   if (!existsSync(join(dir, ".git"))) git(["init"], dir);
   // No ref means no commit yet: a new repository, or one whose first commit never happened.
   const fresh = !git(["for-each-ref", "--count=1"], dir).trim();
-  // Set on every call: a clone restored from the backup has the files but not these.
-  git(["config", "core.hooksPath", ".githooks"], dir);
-  git(["config", "user.name", "kb-user"], dir);
-  git(["config", "user.email", "kb@local"], dir);
-  // Commits are made unattended, by the app and by the steward's plain git: a signing key that asks for a passphrase
-  // would stop every one of them.
-  git(["config", "commit.gpgsign", "false"], dir);
+  configureBackup(dir, git);
   // Only the skeleton: files the owner already keeps here are theirs to commit.
   const paths = fresh ? Object.keys(SKELETON) : created;
   if (paths.length === 0) return { created };

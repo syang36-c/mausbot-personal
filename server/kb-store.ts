@@ -9,6 +9,7 @@ import { validWirePath, windowsProblem } from "../electron/cloud-sync-rules.mjs"
 import { encodeText, fileText, type FileText } from "./editable-text.ts";
 import { writeFileAtomic } from "./atomic.ts";
 import { mimeTypeForPath } from "./host/herdr-fs-resolve.ts";
+import { restoreKbBackup } from "./kb-init.ts";
 import { FRONT_MATTER } from "./kb-index.ts";
 import { KB_USER, commitKb, kbGit, type KbGitRun } from "./kb-git.ts";
 
@@ -91,10 +92,16 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     return join(root, ...rel.split("/"));
   }
 
+  let checkedBackup = false;
   const ready = () => {
     try {
       // A base without its own repository would commit into whatever repository encloses it.
-      return statSync(root).isDirectory() && existsSync(join(root, ".git"));
+      if (!statSync(root).isDirectory() || !existsSync(join(root, ".git"))) return false;
+      if (!checkedBackup) {
+        restoreKbBackup(root);
+        checkedBackup = true;
+      }
+      return true;
     } catch {
       return false;
     }

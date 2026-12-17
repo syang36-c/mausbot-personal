@@ -27,6 +27,23 @@ const put = (root: string, rel: string, text = "x") => {
 };
 
 describe("kb store reading", () => {
+  it("restores trusted backup hooks on a clone without enabling repository hooks", () => {
+    const source = tmp(), clone = tmp();
+    initKb(source);
+    execFileSync("git", ["clone", "-q", source, clone]);
+    const hook = join(clone, ".githooks/post-commit");
+    const trusted = readFileSync(hook);
+    writeFileSync(hook, "exit 1");
+    expect(createKbStore(clone).ready()).toBe(true);
+    const config = () => execFileSync("git", ["config", "--local", "--list"], { cwd: clone, encoding: "utf8" });
+    expect(config()).not.toContain("core.hookspath");
+    writeFileSync(hook, trusted);
+    expect(createKbStore(clone).ready()).toBe(true);
+    expect(config()).toContain("core.hookspath=.git/kb-hooks");
+    expect(readFileSync(join(clone, ".git/kb-hooks/post-commit"))).toEqual(trusted);
+    expect(config()).toContain("user.name=kb-user");
+  });
+
   it("lists one level, folders first, hiding dot entries", () => {
     const root = tmp();
     mkdirSync(join(root, "raw"));

@@ -59,7 +59,7 @@ describe("initKb", () => {
     expect(readFileSync(join(root, "CLAUDE.md"))).toEqual(readFileSync(join(root, "AGENTS.md")));
     expect(readFileSync(join(root, ".gitattributes"), "utf8")).toBe("* text=auto eol=lf\nraw/** -text\n");
     expect(calls).toContainEqual(["init"]);
-    expect(calls).toContainEqual(["config", "core.hooksPath", ".githooks"]);
+    expect(calls).toContainEqual(["config", "core.hooksPath", ".git/kb-hooks"]);
     expect(calls).toContainEqual(["config", "user.name", "kb-user"]);
     expect(calls).toContainEqual(["config", "user.email", "kb@local"]);
     expect(calls).toContainEqual(["update-index", "--add", "--chmod=+x", ".githooks/post-commit"]);
@@ -162,7 +162,7 @@ describe("initKb", () => {
     expect(real(half, "rev-list", "--count", "HEAD")).toBe("1\n");
     real(root, "config", "--unset", "core.hooksPath");
     initKb(root);
-    expect(real(root, "config", "core.hooksPath")).toBe(".githooks\n");
+    expect(real(root, "config", "core.hooksPath")).toBe(".git/kb-hooks\n");
   });
 
   it("writes rules with every section and the fixed phrases", () => {
