@@ -231,7 +231,7 @@ describe("reading a line in the inbox", () => {
     const headline = () => document.querySelector("[data-inbox-headline]")?.textContent;
     expect(headline()).toBe("3 things need you");
     expect(document.querySelector("[data-inbox-tab-chip]"), "the headline is the panel's title").toBeNull();
-    expect(document.querySelector("[data-inbox-panel]")!.textContent).toContain("Open one to answer it in that bot's chat.");
+    expect(document.querySelector("[data-inbox-panel]")!.textContent).not.toContain("Open one to answer it in that bot's chat.");
     expect([...document.querySelectorAll<HTMLElement>("[data-inbox-pulse]")].map((card) => card.dataset.inboxGroup)).toEqual(["for-you"]);
     expect(document.querySelector('[data-inbox-group="for-you"] h3')?.className, "the group's name is for screen readers").toBe("sr-only");
 
@@ -241,7 +241,7 @@ describe("reading a line in the inbox", () => {
     expect(headline()).toBe("All clear");
     expect(document.querySelector("[data-inbox-caught-up]"), "all clear is said once").toBeNull();
     await act(async () => { shown(inboxView([])); });
-    expect(document.querySelector("[data-inbox-panel]")!.textContent).toBe("All clearNothing is waiting for you right now.");
+    expect(document.querySelector("[data-inbox-panel]")!.textContent).toBe("All clear");
     expect(document.querySelector("[data-inbox-pulse]")).toBeNull();
   });
 });

@@ -2485,8 +2485,6 @@
   "sidebar.people.yourInbox": "กล่องข้อความของคุณ: ทุกอย่างที่ส่งถึงคุณ",
   "sidebar.people.yourInboxWaiting": "กล่องข้อความของคุณ: มี {count} รายการที่รอคุณอยู่",
   "inbox.panel.title": "กล่องข้อความ",
-  "inbox.empty": "ยังไม่มีรายการถึงคุณ",
-  "inbox.emptyHint": "เมื่อบอทต้องการให้คุณอนุมัติ มีคำถาม หรือทำงานเสร็จ รายการจะแสดงที่นี่",
   "inbox.row.count": "กล่องข้อความ มี {count} รายการรออยู่",
   "inbox.workingFor": "{name} กำลังทำงานให้ {other}",
   "inbox.askedBy": "{name} ได้รับคำขอจาก {who}",

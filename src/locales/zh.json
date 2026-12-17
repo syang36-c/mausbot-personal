@@ -2500,8 +2500,6 @@
   "sidebar.people.yourInbox": "你的收件箱：发给你的一切都在这里",
   "sidebar.people.yourInboxWaiting": "你的收件箱：待你处理，{count}",
   "inbox.panel.title": "收件箱",
-  "inbox.empty": "还没有给你的内容。",
-  "inbox.emptyHint": "当机器人需要你的批准、有问题要问或完成了某件事时，就会显示在这里。",
   "inbox.row.count": "收件箱，{count} 项待处理",
   "inbox.workingFor": "{name}，为 {other} 工作",
   "inbox.askedBy": "{name}，由 {who} 提问",
@@ -13792,5 +13790,10 @@
   "fileLink.opened": "已用默认应用打开 {name}",
   "fileLink.executable": "已在文件夹中选中 {name}。可执行文件不会自动运行。",
   "fileLink.openFailed": "无法打开 {name}",
-  "task.archiveAria": "归档对话“{title}”"
+  "task.archiveAria": "归档对话“{title}”",
+  "inbox.headline.one": "1 项待处理",
+  "inbox.headline.many": "{count} 项待处理",
+  "inbox.headline.none": "暂无待你处理的事项。",
+  "inbox.headline.unreadOne": "1 条未读",
+  "inbox.headline.unreadMany": "{count} 条未读"
 }

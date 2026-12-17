@@ -142,7 +142,6 @@ export const InboxPanel = memo(function InboxPanel({ overlay = false }: { overla
   const tabs = !reading && showMyWorkTabs;
   const tabCount = (value: number, which: string) => value > 0 && <span data-inbox-view-count={which} className="tabular-nums text-ink-tertiary">{value}</span>;
   const headline = <h2 className="text-[24px] font-medium leading-7 text-ink">{count === 0 ? threads.unread === 0 ? t("inbox.headline.none") : threads.unread === 1 ? t("inbox.headline.unreadOne") : t("inbox.headline.unreadMany", { count: threads.unread }) : count === 1 ? t("inbox.headline.one") : t("inbox.headline.many", { count })}</h2>;
-  const hint = <p className="mt-1 text-[13px] leading-[18px] text-ink-secondary">{t(count ? "inbox.headline.hint" : threads.unread ? "inbox.headline.unreadHint" : "inbox.headline.noneHint")}</p>;
   const headlineLeads = simpleDesk && !reading;
   const markAll = (className?: string) => view?.rows.some((row) => row.unread) && (
     <button type="button" data-inbox-mark-all onClick={markAllInboxRead} disabled={markingAll}
@@ -249,7 +248,6 @@ export const InboxPanel = memo(function InboxPanel({ overlay = false }: { overla
           </div>
         ) : simpleDesk ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-            {hint}
             <div data-inbox-list className="mt-3 flex flex-col gap-2 empty:hidden">
               {(listed.length > FILTERS_ABOVE_ROWS || searching) && search("")}
               {rows.length === 0 && searching && <p className="py-6 text-center text-[13px] text-ink-secondary">{t("inbox.noMatch")}</p>}
@@ -283,7 +281,7 @@ export const InboxPanel = memo(function InboxPanel({ overlay = false }: { overla
         ) : (
           <>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div data-inbox-headline className="px-4 pb-2 pt-1">{headline}{hint}</div>
+              {(count > 0 || threads.unread > 0) && <div data-inbox-headline className="px-4 pb-2 pt-1">{headline}</div>}
               {/* The conversations each bot and room pinned, at the top of the list. */}
               <PinnedThreads rows={shownPinned} faces={faces} now={now} current={openThread} onOpen={jump} onUnpin={(row) => dispatch(attentionUnpinAction(row))} />
               {(listed.length > 0 || anyThreads) && search("mx-[13px] my-2.5")}
@@ -291,15 +289,7 @@ export const InboxPanel = memo(function InboxPanel({ overlay = false }: { overla
                 {rows.length === 0
                   ? searching
                     ? !shownPinned.length && !threads.any && <p className="px-4 py-8 text-center text-[13px] text-ink-secondary">{t("inbox.noMatch")}</p>
-                    // With conversations listed below, an empty inbox is one quiet line, not the whole empty state.
-                    : anyThreads ? <p data-inbox-empty="compact" className="px-3 py-2 text-[13px] text-ink-tertiary">{t("inbox.emptyCompact")}</p>
-                    : (
-                      <div data-inbox-empty className="mx-auto flex max-w-[16rem] flex-col items-center px-4 py-10 text-center">
-                        <Inbox size={22} aria-hidden="true" className="text-ink-tertiary" />
-                        <p className="mt-3 text-[14px] font-medium text-ink">{t("inbox.empty")}</p>
-                        <p className="mt-1 text-[13px] leading-[18px] text-ink-tertiary">{t("inbox.emptyHint")}</p>
-                      </div>
-                    )
+                    : count === 0 && threads.unread === 0 && <p data-inbox-empty="compact" className="px-3 py-2 text-[13px] text-ink-tertiary">{t("inbox.emptyCompact")}</p>
                   : <InboxGroups groups={groups} now={now} current={held} onOpen={open} onAction={act} moreForYou={fixes > 0} />}
               </div>
               {threads.owners.length > 0 && <ThreadFilterBar owners={threads.owners} filter={filter} onChange={setFilter} />}

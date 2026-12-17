@@ -2484,8 +2484,6 @@
   "sidebar.people.yourInbox": "La tua posta in arrivo: tutto ciò che ti viene inviato",
   "sidebar.people.yourInboxWaiting": "La tua posta in arrivo: in attesa di te, {count}",
   "inbox.panel.title": "Posta in arrivo",
-  "inbox.empty": "Ancora niente per te.",
-  "inbox.emptyHint": "Quando un bot ha bisogno del tuo OK, ha una domanda o termina qualcosa, compare qui.",
   "inbox.row.count": "Posta in arrivo, {count} in attesa",
   "inbox.workingFor": "{name}, al lavoro per {other}",
   "inbox.askedBy": "{name}, chiesto da {who}",

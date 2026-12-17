@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ExternalLink, MoreHorizontal, UserRound, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MoreHorizontal, UserRound, X } from "lucide-react";
 import type { InboxRow, InboxView } from "../../../shared/inbox";
 import { t } from "@/lib/i18n";
 import { readInboxLine } from "@/state/inbox";
@@ -51,7 +51,6 @@ export function InboxReading({ view, row, now, position, onStep }: {
   const words = ownWords(row);
   const said = context.filter((message) => message.text?.trim() !== words?.trim());
   const menu: SidebarMenuItem[] = [
-    ...(row.origin || view.threadId ? [{ key: "open", label: t("inbox.action.openInChat"), icon: <ExternalLink size={16} />, onSelect: () => openInChat(row) }] : []),
     ...(row.tab === "info" || wordsAsk(row) ? [{ key: "done", label: t("common.done"), icon: <Check size={16} />, onSelect: () => run(row, "done") }] : []),
     ...(askOf(row) === "question" ? [{ key: "close", label: t("inbox.action.closeQuestion"), icon: <X size={16} />, onSelect: () => answer(row, closeResponse(row)) }] : []),
   ];
@@ -77,7 +76,7 @@ export function InboxReading({ view, row, now, position, onStep }: {
         )}
       </header>
       <nav aria-label={t("inbox.breadcrumb")} className="flex min-w-0 items-center gap-1 border-b border-hairline/40 px-3.5 pb-2 text-[12px] text-ink-tertiary">
-        <button type="button" data-inbox-action="open" onClick={() => openInChat(row)} title={t("inbox.action.openInChat")}
+        <button type="button" data-inbox-action="open" onClick={() => openInChat(row)}
           className="min-w-0 max-w-[45%] shrink-0 truncate rounded hover:text-ink hover:underline">{place}</button>
         <ChevronRight size={12} aria-hidden="true" className="shrink-0 rtl:rotate-180" />
         <span className="min-w-0 truncate font-medium text-ink-secondary">{headline}</span>

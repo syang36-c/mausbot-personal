@@ -1391,7 +1391,6 @@
   "sidebar.people.yourInbox": "Hộp thư của bạn: mọi thứ gửi cho bạn",
   "sidebar.people.yourInboxWaiting": "Hộp thư của bạn: đang chờ bạn, {count}",
   "inbox.panel.title": "Hộp thư",
-  "inbox.empty": "Chưa có gì cho bạn.",
   "inbox.waitsOnYou": "Đang chờ bạn",
   "inbox.card.summary": "{needs} cần bạn · {info} để bạn biết",
   "inbox.card.forInfo": "{count} để bạn biết",

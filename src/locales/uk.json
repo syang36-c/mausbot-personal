@@ -889,7 +889,6 @@
   "sidebar.people.yourInbox": "Ваші вхідні: усе, що вам надіслали",
   "sidebar.people.yourInboxWaiting": "Ваші вхідні: чекає на вас, {count}",
   "inbox.panel.title": "Вхідні",
-  "inbox.empty": "Поки що для вас нічого немає.",
   "inbox.waitsOnYou": "Чекає на вас",
   "inbox.card.summary": "Чекають на вас: {needs} · до відома: {info}",
   "inbox.card.forInfo": "До відома: {count}",
