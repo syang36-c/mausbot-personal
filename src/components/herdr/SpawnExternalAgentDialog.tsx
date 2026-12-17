@@ -188,6 +188,7 @@ export function SpawnExternalAgentDialog({
       const created = (await api("/api/external-agents/spawn", {
         method: "POST",
         body: JSON.stringify({
+          source: "herdr",
           ...(spawnMachine === "wsl" || spawnMachine === "win32"
             ? { machine: spawnMachine }
             : { machine: "wsl", on: spawnMachine }),
