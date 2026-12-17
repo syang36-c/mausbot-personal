@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "@/lib/i18n";
+import { clearWorkspaceSelection, selectExternalAgent } from "@/lib/external-agents-store";
 import type { AppSettingsSection } from "@/state/store";
 
 const fx = vi.hoisted(() => ({
@@ -82,6 +83,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   flushSync(() => root.unmount());
+  clearWorkspaceSelection();
   host.remove();
   vi.unstubAllGlobals();
 });
@@ -103,6 +105,24 @@ it.each([false, true])("focuses the scheduled report switch after search with pe
 });
 
 describe("an Advanced setting found from Simple", () => {
+  it("hides memory for a selected bot on a paired desktop", () => {
+    vi.stubGlobal("ogb", { remoteClient: { active: true } });
+    fx.botId = "pepper";
+    flushSync(() => root.render(createElement(SettingsModal)));
+    search("memory");
+    expect(hit("bot-memory")).toBeNull();
+  });
+
+  it("hides the previous bot’s memory while an external session is selected", () => {
+    fx.botId = "pepper";
+    selectExternalAgent("session");
+    flushSync(() => root.render(createElement(SettingsModal)));
+    search("memory");
+    expect(hit("bot-memory")).toBeNull();
+    flushSync(() => clearWorkspaceSelection());
+    expect(hit("bot-memory")).not.toBeNull();
+  });
+
   it("opens the selected bot’s memory from search", () => {
     fx.botId = "pepper";
     flushSync(() => root.render(createElement(SettingsModal)));

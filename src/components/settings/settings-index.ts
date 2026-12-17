@@ -297,7 +297,7 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     topFor: ["mcp", "mausbot mcp", "claude code", "agent"], synonyms: ["agents", "codex", "cursor", "chatgpt", "grok bot", "mcp link", "mcp server", "hand off", "tasks from"] },
   { id: "apps", page: "overview", labelKey: "settings.search.apps", jump: "apps", topFor: ["connector", "connectors"], synonyms: ["apps", "gmail", "slack", "calendar", "notion", "connect app", "integrations"] },
   { id: "bot-settings", page: "overview", labelKey: "settings.search.bot", jump: "bot", when: (ctx) => Boolean(ctx.botId), synonyms: ["approvals", "safety", "routines", "bot's notifications"] },
-  { id: "bot-memory", page: "overview", labelKey: "botSettings.sections.memory", jump: "bot", when: (ctx) => Boolean(ctx.botId), synonyms: ["memory"] },
+  { id: "bot-memory", page: "overview", labelKey: "botSettings.sections.memory", jump: "bot", when: (ctx) => !ctx.client && Boolean(ctx.botId), synonyms: ["memory"] },
   { id: "shortcuts", page: "app", labelKey: "sidebar.menu.shortcuts", jump: "shortcuts", synonyms: ["keyboard shortcuts", "hotkeys", "cheat sheet"] },
 ];
 
