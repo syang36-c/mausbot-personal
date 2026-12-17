@@ -285,8 +285,7 @@ function askSummary(ask: Ask): string {
  * after the last model call (about 60 ms on 2.1.282). */
 export const STEERED_CONTINUATION_GRACE_MS = 2_000;
 
-/** How long a steered continuation may stay silent after its `init` (2.1.282 sends `status` within
- * milliseconds) before the turn closes on the held result. */
+/** Claude Code 2.1.282 sends init and status within milliseconds of a queued result. */
 export const STEERED_CONTINUATION_SILENCE_MS = 30_000;
 
 /** How long a new CLI may take to start up (a loaded machine takes minutes). */
@@ -1136,6 +1135,19 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       };
       const ownScreenToolIds = new Set<string>(), ownScreen = ownScreenMounts(Object.keys(mcpServers).filter((name) => !botOwned.has(name))); // OpenMausBot's own computer/browser calls: their screenshots stay out of the chat
       const unshownTools = new Set<string>();
+      const watchContinuation = (held: NonNullable<Session["turn"]>) => {
+        if (held.continuationGrace) clearTimeout(held.continuationGrace);
+        held.continuationGrace = null;
+        if (held.continuationSilence) clearTimeout(held.continuationSilence);
+        held.continuationSilence = setTimeout(() => {
+          if (session.turn !== held || held.settled || held.stopRequested || session.closing) return;
+          held.explained = true;
+          emit({ ...base(threadId, held.turnId), type: "runtime.error", message: "Claude went silent while starting a steered message." });
+          closeSession(threadId, "steered message timed out");
+          stopSession(session);
+        }, STEERED_CONTINUATION_SILENCE_MS * steerSilenceScale());
+        held.continuationSilence.unref?.();
+      };
       const handleMessage = (o: any) => {
         if (session.closing || session.spare) return;
         // A replayed input message carries its images again: keep their bytes out of the log.
@@ -1147,7 +1159,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
         }
         authRecovery.frame(threadId, o, session.costs.total);
         if (session.turn) readRefusalFrame(session.turn.refusalRead ??= {}, o, session.costs.total);
-        if (session.turn?.continuationSilence && !(o.type === "system" && o.subtype === "init") && !(o.type === "user" && o.isReplay === true)) {
+        if (session.turn?.continuationSilence && !session.turn.awaitingInit && !(o.type === "system" && o.subtype === "init") && !(o.type === "user" && o.isReplay === true)) {
           clearTimeout(session.turn.continuationSilence);
           session.turn.continuationSilence = null;
         }
@@ -1178,19 +1190,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
               if (typeof o.session_id === "string") session.sessionId = o.session_id;
               if (session.sessionId && (sessionId === null || knowsRecordedPrompt)) recordedPrompts.set(threadId, { session: session.sessionId, prompt: recordedPrompt });
               const held = session.turn;
-              if (held?.continuationGrace) {
-                clearTimeout(held.continuationGrace);
-                held.continuationGrace = null;
-                if (held.continuationSilence) clearTimeout(held.continuationSilence);
-                held.continuationSilence = setTimeout(() => {
-                  if (session.turn !== held || held.settled || !held.deferred) return;
-                  if (held.stopRequested || session.closing) return;
-                  held.continuationSilence = null;
-                  emit({ ...base(threadId, held.turnId), type: "runtime.error", message: "Claude began a steered message but went silent; the turn was closed." });
-                  settleResult(held.deferred);
-                }, STEERED_CONTINUATION_SILENCE_MS * steerSilenceScale());
-                held.continuationSilence.unref?.();
-              }
+              if (held?.continuationGrace || held?.continuationSilence) watchContinuation(held);
               const currentRetry = retryState.get(threadId) ?? retry;
               const failedMcp = failedCustomMcp(o.mcp_servers, session.turn?.input.integrations?.custom); if (failedMcp.mcpFailed?.length) session.customMcpFailed = true;
               emit({ ...base(threadId, currentTurnId()), type: "session.started", sessionId: o.session_id, model: o.model, ...(currentRetry.rebuilt ? { rebuilt: true } : {}), ...failedMcp, ...(firstInit && !spare ? { startup: claudeStartup(spawnedAt, clockDir) } : {}) });
@@ -1356,7 +1356,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
                 }, STEERED_CONTINUATION_GRACE_MS * steerGraceScale());
                 t.continuationGrace.unref?.();
               };
-              t.armGrace();
+              if (queuedTurns > 0) { t.awaitingInit = true; watchContinuation(t); }
+              else t.armGrace();
               appendNative(threadId, { dir: "out", source: "claude.session", msg: { hold: `result: a steered message is still queued (queued_turn_count ${o.queued_turn_count ?? "absent"})` } });
               break;
             }
@@ -1411,7 +1412,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
           if (session.turn.continuationGrace) {
             settleResult(held);
           } else {
-            emit({ ...base(threadId, currentTurnId()), type: "runtime.error", message: `claude exited ${code ?? signal} before result${session.stderr ? `: ${session.stderr.trim().slice(-300)}` : ""}` });
+            if (!session.turn.explained) emit({ ...base(threadId, currentTurnId()), type: "runtime.error", message: `claude exited ${code ?? signal} before result${session.stderr ? `: ${session.stderr.trim().slice(-300)}` : ""}` });
             settleResult({ ...held, ok: false, stopReason: "exit_before_result" });
           }
         } else if (session.turn && !session.turn.settled) {
