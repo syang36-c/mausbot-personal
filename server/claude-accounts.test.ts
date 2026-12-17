@@ -11,6 +11,11 @@ import type { RuntimeEvent } from "./contracts.ts";
 afterEach(() => vi.unstubAllEnvs());
 
 describe("named Claude accounts", () => {
+  it("uses the assigned Claude directory inside WSL during terminal sign-in", () => {
+    const command = claudeSignInCommand("wsl.exe -d Ubuntu --exec claude", "D:\\My Accounts\\a", "win32");
+    expect(command).toContain("'env' 'CLAUDE_CONFIG_DIR=/mnt/d/My Accounts/a' 'claude' 'auth' 'login'");
+  });
+
   it("creates independent ids/directories without duplicating credentials or losing the default fleet", () => {
     const cfg = { instances: { claude: { driver: "claudeAgent", environment: { ANTHROPIC_AUTH_TOKEN: "fixture-secret" }, config: { cli: "claude-wrapper" } }, ghost: { driver: "future" } } };
     const first = newClaudeAccount(cfg, { displayName: "Work" });

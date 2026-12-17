@@ -173,6 +173,15 @@ describe("starting an engine inside WSL", () => {
     expect(wslLaunchEnv(env, { PATH: "C:\\bin", SAME: "1" })).toBe("NO_PROXY/u:OMB_HOOK_URL/u:OMB_MCP_TOKEN_DATA");
   });
 
+  it("sets a separate Claude home after the WSL login shell for all account calls", () => {
+    const cli = "wsl.exe -d Ubuntu --exec claude";
+    for (const args of [["auth", "login"], ["auth", "logout"], ["-p"]]) {
+      const command = wslSpawn({ command: "wsl.exe", args: ["-d", "Ubuntu", "--exec", "claude", ...args] }, cli,
+        { CLAUDE_CONFIG_DIR: "C:\\Accounts\\Work" }, "win32");
+      expect(command.args.slice(7)).toEqual(["env", "CLAUDE_CONFIG_DIR=/mnt/c/Accounts/Work", "claude", ...args]);
+    }
+  });
+
   it("changes only a launch through wsl.exe on Windows", () => {
     const resolved: { command: string; args: string[]; env?: NodeJS.ProcessEnv } = { command: "C:\\Windows\\System32\\wsl.exe", args: ["-d", "Ubuntu", "--", "/bin/claude", "-p"] };
     const env = { ...process.env, OMB_COMMS_TOKEN: "t" };

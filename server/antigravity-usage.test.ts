@@ -114,10 +114,10 @@ describe("reading the quota through execCli", () => {
     expect(existsSync(join(profile, "usage-home"))).toBe(false);
   });
 
-  it("runs the CLI inside WSL as it is, with its own home", async () => {
+  it("uses the added WSL account home for quota", async () => {
     const { cli, env, profile } = await read("antigravity-2", { executablePath: "wsl.exe -d Ubuntu --exec agy", harnessPath: null, wsl: true, version: "1.5.30" });
-    expect([cli, env.HOME]).toEqual(["wsl.exe -d Ubuntu --exec agy", "/the/home"]);
-    expect(existsSync(join(profile, "usage-home"))).toBe(false);
+    expect([cli, env.HOME]).toEqual(["wsl.exe -d Ubuntu --exec agy", join(profile, "usage-home")]);
+    expect(env.WSLENV).toContain("HOME/up");
   });
 
   it("gives another native account a usage-home", async () => {

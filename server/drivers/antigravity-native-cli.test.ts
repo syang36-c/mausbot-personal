@@ -335,9 +335,16 @@ describe("starting the native CLI", () => {
     expect(pair.environment.ANTIGRAVITY_HARNESS_PATH).toBe("/r/localharness_external");
   });
 
+  it("isolates added WSL accounts in their own file token store", async () => {
+    const runtime = { executablePath: "wsl.exe -d Ubuntu --exec agy", harnessPath: null, source: "override", version: "1.5.25", wsl: true } as const;
+    const profile = await prepareAntigravityProfile({ instanceId: "second", baseDir: folder(), runtime, baseEnv: {}, platform: "win32" });
+    expect(profile.environment.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe("1");
+    expect(antigravityLaunchArgs(runtime, "C:\\Accounts\\Work")).toEqual(["acp", "--gemini-dir", "/mnt/c/Accounts/Work", "--app-data-dir", "antigravity-acp"]);
+  });
+
   it("starts the person's CLI inside WSL in its own home there, with none of the profile's settings", async () => {
     const runtime = { executablePath: "wsl.exe -d Ubuntu-24.04 --exec agy", harnessPath: null, source: "override", version: "1.5.25", wsl: true } as const;
-    const profile = await prepareAntigravityProfile({ instanceId: "wsl", baseDir: folder(), runtime, baseEnv: { PATH: "/bin", GOOGLE_API_KEY: "foreign" }, platform: "win32" });
+    const profile = await prepareAntigravityProfile({ instanceId: "antigravity", baseDir: folder(), runtime, baseEnv: { PATH: "/bin", GOOGLE_API_KEY: "foreign" }, platform: "win32" });
     expect(antigravityLaunchArgs(runtime, profile.directory)).toEqual(["acp"]);
     expect(profile.environment).toEqual({ PATH: "/bin" });
     expect(profile.tempDirectory).toBeUndefined();
