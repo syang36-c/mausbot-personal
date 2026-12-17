@@ -68,7 +68,9 @@ export function liveSavePatch(current: LiveConfig | undefined, patch: LiveConfig
     if (!target) throw Object.assign(new Error({ ...current, ...asked }.provider === "custom" ? LIVE_KEY_NEEDS_CUSTOM_ENDPOINT : LIVE_KEY_NEEDS_ENDPOINT), { status: 400 });
     return { ...asked, keyFor: target };
   }
-  return asked.key !== undefined || target !== liveKeyTarget(current) ? { ...asked, key: "", keyFor: NOWHERE } : asked;
+  if (asked.key === undefined && (asked.provider ?? current?.provider) === "codex") return asked;
+  const previous = current?.provider === "codex" ? current.keyFor ?? "openai" : liveKeyTarget(current);
+  return asked.key !== undefined || target !== previous ? { ...asked, key: "", keyFor: NOWHERE } : asked;
 }
 
 export function liveConfigWithEnv(live: LiveConfig | undefined, env: NodeJS.ProcessEnv = process.env): LiveConfig {
