@@ -570,12 +570,6 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       if (threadId && ((!store.botByThread(threadId) && !store.groupByThread(threadId)) || !visible.thread(threadId))) {
         return json(res, 404, { error: "no such conversation" });
       }
-      const activePaths = new Map<string, Set<string>>();
-      const onActivePath = (threadId: string, messageId: string) => {
-        let ids = activePaths.get(threadId);
-        if (!ids) activePaths.set(threadId, (ids = new Set(store.activePath(threadId).map((m) => m.id))));
-        return ids.has(messageId);
-      };
       const found = await searchMessagesAsync(q, visible.everything ? limit : Math.min(limit * 10, 1_000), threadId);
       // A scan may outlive a revocation or audience edit: authorize again after the await.
       if (HOSTED_WORKSPACE && auth.kind === "session") {
@@ -598,14 +592,13 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
           const bot = store.botByThread(hit.threadId);
           const group = bot ? undefined : store.groupByThread(hit.threadId);
           if (!bot && !group) return null;
-          const active = onActivePath(hit.threadId, hit.messageId);
           if (bot) {
             const task = store.taskByThread(bot.id, hit.threadId);
-            return { ...hit, botId: bot.id, name: bot.name, task: task?.title, onActivePath: active };
+            return { ...hit, botId: bot.id, name: bot.name, task: task?.title };
           }
           if (group) {
             const task = store.groupTaskByThread(group.id, hit.threadId);
-            return { ...hit, groupId: group.id, name: group.name, task: task?.title, onActivePath: active };
+            return { ...hit, groupId: group.id, name: group.name, task: task?.title };
           }
           return null;
         })

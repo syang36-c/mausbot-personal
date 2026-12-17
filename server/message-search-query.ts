@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { branchPath } from "../shared/conversation-branch.ts";
+
 export interface SearchHit {
   threadId: string;
   messageId: string;
@@ -9,7 +11,25 @@ export interface SearchHit {
   snippet: string;
   matchStart: number;
   matchLength: number;
+  /** The message is on its conversation's current branch. */
+  onActivePath: boolean;
   from?: string;
+}
+
+/** The ids on a conversation's current branch, read from ids and parents alone. A row stored without a parentId chains
+ * onto the row before it; with no stored leaf, the newest row is the leaf. */
+function activePathIds(database: DatabaseSync, threadId: string): Set<string> {
+  const rows = database.prepare(
+    "SELECT id, json_type(json, '$.parentId') AS parent_type, json_extract(json, '$.parentId') AS parent_id FROM messages WHERE thread_id = ? ORDER BY rowid",
+  ).all(threadId) as Array<{ id: string; parent_type: string | null; parent_id: string | null }>;
+  let previous: string | null = null;
+  const chain = rows.map((row) => {
+    const message = { id: row.id, parentId: row.parent_type === null ? previous : row.parent_type === "text" ? row.parent_id : null };
+    previous = row.id;
+    return message;
+  });
+  const stored = (database.prepare("SELECT active_leaf_id FROM thread_state WHERE thread_id = ?").get(threadId) as { active_leaf_id: string | null } | undefined)?.active_leaf_id;
+  return new Set(branchPath(chain, stored || previous).map((message) => message.id));
 }
 
 function matchSpan(text: string, needle: string): { start: number; length: number } | null {
@@ -59,6 +79,12 @@ export function searchMessagesInDatabase(database: DatabaseSync, query: string, 
     tool_name: string | null;
     from_name: string | null;
   }>;
+  const paths = new Map<string, Set<string>>();
+  const onActivePath = (thread: string, id: string): boolean => {
+    let ids = paths.get(thread);
+    if (!ids) paths.set(thread, (ids = activePathIds(database, thread)));
+    return ids.has(id);
+  };
   return rows.map((row) => {
     const haystack = row.kind === "activity" ? (row.tool_name ?? "") : (row.text ?? "");
     const hit = matchSpan(haystack, needle) ?? { start: 0, length: 0 };
@@ -80,6 +106,7 @@ export function searchMessagesInDatabase(database: DatabaseSync, query: string, 
       snippet,
       matchStart: match?.start ?? head.length,
       matchLength: match?.length ?? 0,
+      onActivePath: onActivePath(row.thread_id, row.id),
       ...(row.from_name ? { from: row.from_name } : {}),
     };
   });
