@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
 import nativeText from "./native-text.cjs";
 import { createStartupScreen, startupScreenHtml } from "./startup-screen.mjs";
 import { createLendingIndicator } from "./lending-indicator.mjs";
@@ -243,7 +245,7 @@ test("the startup screen says how the workspace came up, once", async t => {
   assert.equal(ways.at(-1), "hidden");
 });
 
-test("on Linux the lending indicator borrows the one tray icon and hands Open and Quit back", () => {
+for (const platform of ["win32", "linux"]) test(`on ${platform} sharing keeps one tray with Open and Quit`, () => {
   const made = [], opened = [];
   class Tray extends EventEmitter {
     constructor() { super(); made.push(this); }
@@ -258,12 +260,18 @@ test("on Linux the lending indicator borrows the one tray icon and hands Open an
   const tray = createSystemTray({ ...fakes, Tray, getWindow: () => win, onQuit: () => {} });
   const labels = () => made[0].menu.filter(item => item.label).map(item => item.label);
   const openQuit = labels();
-  const lending = createLendingIndicator({ ...fakes, Tray: tray.Borrowed,
-    onPause: () => {}, onResume: () => {}, onActivity: () => {}, device: "PC" });
+  const source = readFileSync(new URL("./main.mjs", import.meta.url), "utf8");
+  const start = source.indexOf("let lendingTray = null;");
+  const lending = vm.runInNewContext(source.slice(start, source.indexOf("\n}", start) + 2) + "\nlendingIndicator()", {
+    ...fakes, Tray, APP_ICON: iconPath, Notification: null, nativeT: nativeText.englishText.t,
+    desktopTray: platform === "win32" ? tray : null, linuxTray: platform === "linux" ? tray : null,
+    process: { platform }, createLendingIndicator,
+  });
   win.on("show", () => opened.push("show"));
 
   lending.update({ clouds: ["My Cloud"], using: [], paused: false });
   assert.equal(made.length, 1, "no second tray icon");
+  for (const label of openQuit) assert.equal(labels().filter(item => item === label).length, 1, label);
   assert.match(made[0].tooltip, /^OpenMausBot: My Cloud/);
   assert.ok(labels().includes("Pause"));
   tray.relabel();

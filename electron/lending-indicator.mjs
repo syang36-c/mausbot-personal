@@ -48,7 +48,7 @@ export function indicatorText({ clouds, using, bots = [], paused, pauseError, sc
 /** How long lending has to stay broken before a notification says so: a blip is no news. */
 const NOTICE_AFTER_MS = 10 * 60_000;
 
-export function createLendingIndicator({ Tray, Menu, nativeImage, iconPath, onPause, onResume, onActivity, onTerminal, onStartScreen = () => {}, onQuit = null, device = deviceWord(), t = nativeText.englishText.t, Notification = null, setTimer = setTimeout, clearTimer = clearTimeout }) {
+export function createLendingIndicator({ Tray, Menu, nativeImage, iconPath, onPause, onResume, onActivity, onTerminal, onStartScreen = () => {}, onOpen, onQuit = null, device = deviceWord(), t = nativeText.englishText.t, Notification = null, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let tray = null;
   let shown = null;
   const dot = dotIcons(nativeImage);
@@ -83,6 +83,7 @@ export function createLendingIndicator({ Tray, Menu, nativeImage, iconPath, onPa
     // Electron shows a tray title beside the icon on macOS only.
     tray.setTitle?.(title);
     tray.setContextMenu(Menu.buildFromTemplate([
+      ...onOpen ? [{ label: t("native.tray.open"), click: onOpen }, { type: "separator" }] : [],
       // A bot's line opens the activity, so it shows in full colour rather than greyed out.
       ...acting.map(bot => { const icon = dot(bot.color); return { label: bot.label, ...icon ? { icon } : {}, click: () => onActivity() }; }),
       ...line ? [{ label: line, enabled: false }] : [],
