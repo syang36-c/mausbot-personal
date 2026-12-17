@@ -244,11 +244,10 @@ function sendLine({ cloudName = "My Cloud", waiting }) {
 }
 
 /** The switcher's extra options once the person has My Cloud: the places line, the send line, and the Cloud's status
- * beside its name where menus show no sublabels. Bot names come from this computer's own server; when it does not
- * answer at once the line is left out, never guessed. `home`: the bots moved and home is My Cloud, which the line says
+ * beside its name where menus show no sublabels. Bot names come from `localBots`, main's authenticated read of this computer's
+ * own server; when it does not answer at once the line is left out, never guessed. `home`: the bots moved and home is My Cloud, which the line says
  * only then, whichever place the window shows. `send`: what waits (main's last comparison) and its actions. */
-async function placesMenuOptions({ cloud, home = false, homeOrigin = null, platform, port, send = null, text = englishText,
-  localBots = () => fetch(`http://127.0.0.1:${port}/api/bots`, { signal: AbortSignal.timeout(700) }).then((response) => response.json()) }) {
+async function placesMenuOptions({ cloud, home = false, homeOrigin = null, platform, send = null, text = englishText, localBots }) {
   const foldSublabels = platform !== "darwin";
   if (homeOrigin) return { foldSublabels, homeOrigin };
   if (!cloud) return { foldSublabels };
