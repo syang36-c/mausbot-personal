@@ -2478,7 +2478,6 @@
   "newBot.sections": "Bot-Einstellungen",
   "newBot.saveDefaults": "Standard speichern",
   "newBot.create": "Bot erstellen",
-  "newBot.startingRole": "Rollenvorlage",
   "newBot.presetKeeps": "Modell, Arbeitsort, Freigabestufe und verbundene Apps bleiben so, wie sie hier eingestellt sind.",
   "newBot.customSettings": "Eigene Einstellungen",
   "newBot.randomName": "Zufälliger Name",

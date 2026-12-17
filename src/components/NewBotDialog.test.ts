@@ -51,11 +51,6 @@ function output(element: Node): Node[] {
   return nodes(tree);
 }
 const named = (name: string) => (node: Node) => typeof node.type === "function" && node.type.name === name;
-function chooseStartingRole(dialog: Node[], value: string) {
-  const role = output(dialog.find(named("DraftSection"))!).find(named("StartingRole"))!;
-  const select = output(role).find(node => node.type === Select)!;
-  (select.props as unknown as { onChange: (event: { target: { value: string } }) => void }).onChange({ target: { value } });
-}
 function render(defaultsMode = false, onCreated?: () => void | Promise<void>, readyBotId?: string) {
   let tree: ReactNode = null;
   function Capture() {
@@ -128,7 +123,7 @@ describe("bot draft dialog", () => {
   it("opens immediately with all sections and no creation request", () => {
     const result = render();
     expect(result.html).toContain('role="dialog"');
-    for (const section of ["Identity", "Soul", "Skills", "Memory", "Routines", "Access", "Model", "Permissions", "Voice &amp; alerts"]) {
+    for (const section of ["Identity", "Instructions", "Skills", "Memory", "Routines", "Access", "Model", "Permissions", "Voice &amp; alerts"]) {
       expect(result.html).toContain(section);
     }
     fixture.advanced = false;
@@ -206,19 +201,22 @@ describe("bot draft dialog", () => {
     expect(fixture.api).not.toHaveBeenCalled();
   });
 
-  it.each([
-    [["research"], { source: "template", template: "research" }],
-    [["coder", ""], { source: "blank" }],
-    [[], { source: "blank" }],
-  ])("reports the starting role chosen in the dialog (%j) once the bot is created", async (choices, props) => {
+  it("keeps built-in roles in the gallery even for a template draft", () => {
+    vi.stubGlobal("window", {});
+    fixture.ready = true;
+    const section = render(false, undefined, "inbox").nodes.find(named("DraftSection"))!;
+    const inputs = output(section).flatMap(node => "draft" in node.props ? output(node) : []);
+    expect(inputs.some(node => node.type === Select)).toBe(false);
+  });
+
+  it("reports the template selected in the gallery", async () => {
     vi.stubGlobal("window", {});
     fixture.ready = true;
     fixture.create.mockResolvedValue({ bot: { id: "created", name: "Fixture" }, warnings: [] });
-    const dialog = render().nodes;
-    for (const value of choices) chooseStartingRole(dialog, value);
+    const dialog = render(false, undefined, "research").nodes;
     dialog.filter(node => node.type === "button").at(-1)!.props.onClick!();
     await vi.waitFor(() => expect(fixture.close).toHaveBeenCalledOnce());
-    expect(fixture.track.mock.calls).toEqual([["bot_created", props]]);
+    expect(fixture.track.mock.calls).toEqual([["bot_created", { source: "template", template: "research" }]]);
   });
 
   it("on a team's Cloud, opens the creator's own private chat with the new bot, never the team's shared main chat", async () => {
@@ -271,8 +269,7 @@ describe("bot draft dialog", () => {
     vi.stubGlobal("window", {});
     fixture.ready = true;
     fixture.create.mockResolvedValue({ bot: { id: "created", name: "Fixture" }, warnings: [] });
-    const dialog = render().nodes;
-    chooseStartingRole(dialog, "coder");
+    const dialog = render(false, undefined, "coder").nodes;
     (dialog.find(named("DraftSection"))!.props as unknown as { draft: BotCreationDraft }).draft.choosePreset({ id: "My secret preset", skills: [], notes: [] });
     dialog.filter(node => node.type === "button").at(-1)!.props.onClick!();
     await vi.waitFor(() => expect(fixture.close).toHaveBeenCalledOnce());

@@ -16,6 +16,12 @@ describe("bot settings search", () => {
     setLocale("en");
   });
 
+  it("finds only the instructions editor by its English and Chinese names", () => {
+    expect(found("instructions")).toEqual(["soul"]);
+    setLocale("zh");
+    expect(found("指示")).toEqual(["soul"]);
+  });
+
   it("finds Access by a connected app's name, and only when that app is connected", () => {
     expect(found("github", ["GitHub", "github"])).toContain("access");
     expect(found("github")).not.toContain("access");

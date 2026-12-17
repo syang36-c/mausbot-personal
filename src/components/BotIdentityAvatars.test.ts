@@ -43,7 +43,6 @@ vi.mock("react-dom", async (original) => ({ ...await original<object>(), createP
 import { GroupView, RoomToolChip } from "./GroupView";
 import { RunRow } from "./UsageSection";
 import { TeamMapPage } from "./TeamMapPage";
-import { BotInstructionsDialog } from "./BotInstructionsDialog";
 const render = (component: Parameters<typeof renderToStaticMarkup>[0]) => {
   vi.stubGlobal("window", { ogb: undefined });
   vi.stubGlobal("document", { body: {} });
@@ -83,10 +82,5 @@ describe("uploaded bot identity portraits", () => {
     expect(html).toContain('<img src="/api/attachments/fixture-0.png"');
     expect(html).toContain('<img src="/api/attachments/fixture-1.png"');
     expect(html).toContain("Plan the launch");
-  });
-  it("renders the instructions portrait without losing dialog semantics", () => {
-    const html = render(createElement(BotInstructionsDialog, { bot: avatarBots[0]!, onClose: vi.fn() }));
-    expect(html).toContain('<img src="/api/attachments/fixture-0.png"');
-    expect(html).toContain('role="dialog"');
   });
 });

@@ -4,8 +4,7 @@ import { api, BotEditorStore, useStore, type Bot, type InstanceInfo, type ModelS
 import { sameFields, useStoreSelector } from "@/state/store-select";
 import { BotCreationDraft, EMPTY_BOT_DEFAULTS } from "@/lib/bot-creation-draft";
 import { createConfiguredBot, preparedBotTemplate } from "@/lib/create-configured-bot";
-import { BOT_ROLES, roleProfilePatch } from "@/lib/bot-roles";
-import { checkerTemplate, readyBot, readyBotCopy, readyBotTemplate } from "@/lib/ready-bots";
+import { checkerTemplate, readyBot, readyBotTemplate } from "@/lib/ready-bots";
 import { modelName } from "@/lib/simple-model-menu";
 import { chosenPreset, presetDraftPatch, presetGroups, presetPictureFile, presetSummaryLines, type BotPreset } from "@/lib/bot-presets";
 import { cn } from "@/lib/cn";
@@ -38,7 +37,7 @@ import { Select } from "./Select";
 const SECTIONS = ["Identity", "Soul", "Skills", "Memory", "Routines", "Access", "Model", "Permissions", "Voice & alerts"] as const;
 type Section = typeof SECTIONS[number];
 const SECTION_KEYS: Record<Section, LocaleKey> = {
-  Identity: "botSettings.sections.identity", Soul: "botSettings.sections.soul", Skills: "botSettings.sections.skills",
+  Identity: "botSettings.sections.identity", Soul: "botSettings.simple.instructions", Skills: "botSettings.sections.skills",
   Memory: "botSettings.sections.memory", Routines: "botSettings.sections.routines", Access: "botSettings.sections.access",
   Model: "botSettings.sections.model", Permissions: "botSettings.sections.permissions", "Voice & alerts": "botSettings.sections.voice",
 };
@@ -92,7 +91,6 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
         const template = ready ? readyBotTemplate(defaults, ready) : defaults;
         const start = ready?.checker ? checkerTemplate(template, result.checkerModelSelection) : template;
         const next = new BotCreationDraft(start, () => render(value => value + 1));
-        if (ready) next.role = ready.id;
         if (ready?.checker && start.profile.modelSelection) setCheckerModel({ other: result.checkerModelSelection ?? null, start: start.profile.modelSelection });
         setDraft(next);
         setReady(true);
@@ -136,7 +134,7 @@ function NewBotEditor({ defaultsMode = false, onClose, onCreated, readyBotId }: 
       else {
         const { bot, warnings, paused } = await createConfiguredBot(draft, undefined, undefined, undefined, visibility?.ok ? visibility.visibility : undefined,
           team ? reportsToFor(chosenOwner, draft.bot.section, parent.state.bots, team) ?? undefined : undefined);
-        announceNewBot(parent.dispatch, bot, warnings, { showThreads, source: draft.preset ? "preset" : draft.role ? "template" : "blank", role: draft.role, paused });
+        announceNewBot(parent.dispatch, bot, warnings, { showThreads, source: draft.preset ? "preset" : readyBotId ? "template" : "blank", role: readyBotId, paused });
         try { await onCreated?.(bot); }
         catch (cause) { parent.dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) }); }
       }
@@ -263,7 +261,7 @@ function DraftSection({ active, draft, defaultsMode, owner }: { active: Section;
   const initialOrgSoulRef = useRef<string>(bot.soul ?? "");
   const inheritedSoulRef = useRef<string | null>(bot.soul?.trim() ? (bot.soul ?? "") : null);
   if (active === "Identity") return <div className="space-y-4">
-    <StartingRole draft={draft} defaultsMode={defaultsMode} />
+    {!defaultsMode && <ImportedPresets draft={draft} />}
     <IdentitySection bot={bot} patch={derived.patch} activeState={derived.activeState} mascotMotion={null}
       namePlaceholder={defaultsMode ? t("newBot.randomName") : undefined} />
     <label className="block text-[13px] text-ink-secondary">{t("newBot.team")}
@@ -307,31 +305,24 @@ function DraftSection({ active, draft, defaultsMode, owner }: { active: Section;
   return <VoiceSection bot={bot} derived={derived} />;
 }
 
-function StartingRole({ draft, defaultsMode }: { draft: BotCreationDraft; defaultsMode: boolean }) {
+function ImportedPresets({ draft }: { draft: BotCreationDraft }) {
   const [presets, setPresets] = useState<BotPreset[]>([]);
   const [loads, setLoads] = useState(0);
   const [error, setError] = useState("");
   const presetPicture = useRef(false);
   useEffect(() => {
-    if (defaultsMode) return;
     let cancelled = false;
     void api<{ presets: BotPreset[] }>("/api/bot-presets")
       .then(result => { if (!cancelled) setPresets(result.presets); })
       .catch(() => { if (!cancelled) setPresets([]); });
     return () => { cancelled = true; };
-  }, [defaultsMode, loads]);
+  }, [loads]);
+  if (!presets.length) return null;
   const chosen = draft.preset ? presets.find(preset => preset.id === draft.preset!.id) : undefined;
   const choose = async (value: string) => {
     setError("");
-    const preset = value.startsWith("preset:") ? presets.find(candidate => candidate.id === value.slice("preset:".length)) : undefined;
-    if (!preset) {
-      draft.choosePreset(undefined);
-      const role = BOT_ROLES.find(role => role.id === value);
-      draft.chooseRole(role?.id);
-      const look = role && readyBot(role.id)?.look;
-      if (role) draft.patch({ ...roleProfilePatch(role), ...look });
-      return;
-    }
+    const preset = presets.find(candidate => candidate.id === value);
+    if (!preset) return draft.choosePreset(undefined);
     draft.patch(presetDraftPatch(preset));
     draft.choosePreset(chosenPreset(preset));
     const picture = presetPictureFile(preset);
@@ -357,15 +348,13 @@ function StartingRole({ draft, defaultsMode }: { draft: BotCreationDraft; defaul
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   };
-  const roles = BOT_ROLES.map(role => <option key={role.id} value={role.id}>{readyBotCopy(readyBot(role.id)!).title}</option>);
   return <div>
-    <label className="block text-[13px] text-ink-secondary">{t("newBot.startingRole")}
-      <Select size="lg" className="mt-1.5 w-full" value={draft.preset ? `preset:${draft.preset.id}` : draft.role ?? ""} onChange={event => void choose(event.target.value)}>
+    <label className="block text-[13px] text-ink-secondary">{t("newBot.presetsImported")}
+      <Select size="lg" className="mt-1.5 w-full" value={draft.preset?.id ?? ""} onChange={event => void choose(event.target.value)}>
         <option value="">{t("newBot.customSettings")}</option>
         {presetGroups(presets).map(group => <optgroup key={group.label} label={group.label}>
-          {group.presets.map(preset => <option key={preset.id} value={`preset:${preset.id}`}>{preset.name}</option>)}
+          {group.presets.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
         </optgroup>)}
-        {presets.length ? <optgroup label={t("newBot.builtInRoles")}>{roles}</optgroup> : roles}
       </Select>
     </label>
     {chosen && <div className="mt-2 space-y-1 rounded-lg bg-card px-3 py-2.5 text-[13px] text-ink-secondary" data-new-bot-preset>

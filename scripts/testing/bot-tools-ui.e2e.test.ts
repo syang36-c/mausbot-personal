@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { resolveAgentBrowserBinary } from "../../server/browser-engine.ts";
 import { waitForExit } from "../../server/testing/cleanup.ts";
-import { BOT_ROLES } from "../../src/lib/bot-roles.ts";
+import { readyBot } from "../../src/lib/ready-bots.ts";
 import { runControlOmb } from "../control-omb.ts";
 import { UI_TOOLS_DIR } from "./control-omb-ui.ts";
 
@@ -87,7 +87,7 @@ describe("bot setup and tools in the real renderer", () => {
       await click("Templates");
       await expect.poll(snapshot, { timeout: 20_000 }).toContain(`Add ${name}, ${title}`);
       await click(`Add ${name}, ${title}`);
-      await expect.poll(snapshot, { timeout: 10_000 }).toContain("Starting role");
+      await expect.poll(snapshot, { timeout: 10_000 }).toContain("Create bot");
     };
     const dialogCount = () => evaluate("document.querySelectorAll('[role=dialog]').length");
     const original = await bots();
@@ -226,7 +226,7 @@ describe("bot setup and tools in the real renderer", () => {
       };
       return true;
     })()`);
-    const ops = BOT_ROLES.find((role) => role.id === "ops")!;
+    const ops = readyBot("ops")!;
     await reviewReadyBot(ops.name, ops.title);
     await click("Create bot");
     await expect.poll(snapshot, { timeout: 10_000 }).toContain("Fixture preset rejected");

@@ -71,7 +71,7 @@ export function SoulField({
     }
   };
   const canMigrate = bot.description.length > 400 && !(bot.soul ?? "").trim();
-  const label = simple ? simple.label : t("botIdentity.soul.label");
+  const label = simple ? simple.label : t("botSettings.simple.instructions");
   const editor = (className: string, attrs: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
     <textarea
       {...attrs}

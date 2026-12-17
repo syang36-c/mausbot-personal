@@ -1803,13 +1803,20 @@ describe("the bot settings dialog", () => {
     expect(ofType(dialog(makeBot()), BotPanel)!.props.linkedSection).toBeNull();
   });
 
+  it("edits the blurb inline without presenting it as instructions", async () => {
+    const { IdentitySection } = await import("./bot-settings/IdentitySection");
+    const rendered = capture(() => IdentitySection({ bot: makeBot(), patch, parts: ["blurb"], activeState: "idle", mascotMotion: null }));
+    expect(rendered.html).toContain("<textarea");
+    expect(rendered.html).not.toContain("View full");
+  });
+
   it("leaves Advanced mode on the full accordion", () => {
     fixture.advanced = true;
     const rendered = dialog(makeBot());
     expect(ofType(rendered, BotPanel)).toBeUndefined();
     expect(rendered.html).not.toContain('id="bot-panel"');
     expect(rendered.html).toContain("Search settings");
-    for (const label of ["Overview", "Identity", "Soul", "Skills", "Memory", "Routines", "Access", "Model", "Permissions", "Voice &amp; alerts", "History", "Usage"]) {
+    for (const label of ["Overview", "Identity", "Instructions", "Skills", "Memory", "Routines", "Access", "Model", "Permissions", "Voice &amp; alerts", "History", "Usage"]) {
       expect(rendered.html).toContain(`>${label}</span>`);
     }
     // The accordion keeps the Memory and Access sections, where the memory, upkeep, browser and record-steps switches live.

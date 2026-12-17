@@ -59,7 +59,7 @@ describe("the standing instructions editor opened large", () => {
     const large = panel.querySelector("textarea")!;
     expect(large.value).toBe("# Rules\nBe brief.");
     expect(document.activeElement).toBe(large);
-    expect(document.getElementById(large.getAttribute("aria-labelledby")!)!.textContent).toBe("Standing instructions (SOUL.md)");
+    expect(document.getElementById(large.getAttribute("aria-labelledby")!)!.textContent).toBe("Instructions");
     expect(panel.getAttribute("aria-labelledby")).toBe(large.getAttribute("aria-labelledby"));
     expect(document.getElementById(large.getAttribute("aria-describedby")!)!.textContent).toBe("17 / 24,000 bytes");
 
