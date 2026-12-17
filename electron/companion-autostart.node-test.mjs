@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { autoStartCompanion, COMPANION_AUTOSTART_RETRY_DELAYS_MS, startCompanionWithRetries } from "./companion-autostart.mjs";
+import { autoStartCompanion, COMPANION_AUTOSTART_RETRY_DELAYS_MS, companionCrashRecovery, startCompanionWithRetries } from "./companion-autostart.mjs";
 
 const up = { enabled: true };
 const timedOut = { enabled: false, error: "the companion did not come up in time" };
@@ -136,8 +136,8 @@ test("a recovered server and an unexpected phone exit both restart the paired ph
   const starts = [];
   const context = vm.createContext({
     setCompanionLifecycleListener: listener => { context.exit = listener; },
-    slog() {}, syncCompanionKeepAwake() {}, companionLaunchGeneration: 0, managedCompanionConnector: null,
-    ownerCompanionGateway: { close: async () => {} }, recoverCompanion: () => starts.push("start"),
+    slog() {}, companionWake: { sync() {} }, companionLaunchGeneration: 0, managedCompanionConnector: null,
+    ownerCompanionGateway: { close: async () => {} }, companionCrashed: () => starts.push("start"),
   });
   const start = source.indexOf("setCompanionLifecycleListener((");
   vm.runInContext(source.slice(start, source.indexOf("\n});", start) + 4), context);
@@ -147,4 +147,23 @@ test("a recovered server and an unexpected phone exit both restart the paired ph
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(starts.length, 1);
   assert.match(source.slice(source.indexOf("  onReady(proc)"), source.indexOf("  onUnavailable()")), /recoverCompanion/);
+  assert.match(source, /const companionCrashed = companionCrashRecovery\(\{ recover: \(\) => recoverCompanion\?\.\(\)/);
+});
+
+test("a phone link that keeps crashing is restarted after a short wait, and left stopped at its third crash in ten minutes", async () => {
+  let clock = 0, recovered = 0;
+  const slept = [], lines = [];
+  const crashed = companionCrashRecovery({ recover: () => { recovered++; }, log: (line) => lines.push(line), now: () => clock, sleep: async (ms) => { slept.push(ms); } });
+  await crashed();
+  clock += 60_000;
+  await crashed();
+  assert.equal(recovered, 2);
+  assert.deepEqual(slept, [COMPANION_AUTOSTART_RETRY_DELAYS_MS[0], COMPANION_AUTOSTART_RETRY_DELAYS_MS[0]]);
+  clock += 60_000;
+  await crashed();
+  assert.equal(recovered, 2);
+  assert.deepEqual(lines, ["companion exited unexpectedly 3 times in 10 minutes; it is no longer restarted by itself"]);
+  clock += 10 * 60_000;
+  await crashed();
+  assert.equal(recovered, 3);
 });

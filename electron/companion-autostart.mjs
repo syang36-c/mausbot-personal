@@ -29,6 +29,17 @@ export async function startCompanionWithRetries({
   return state;
 }
 
+export function companionCrashRecovery({ recover, log = () => {}, now = Date.now, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+  let exits = [];
+  return async () => {
+    const at = now();
+    exits = [...exits.filter((exit) => at - exit < 10 * 60_000), at];
+    if (exits.length >= 3) return log(`companion exited unexpectedly ${exits.length} times in 10 minutes; it is no longer restarted by itself`);
+    await sleep(COMPANION_AUTOSTART_RETRY_DELAYS_MS[0]);
+    return recover();
+  };
+}
+
 /**
  * The start at launch: waits for `restored` (a saved organisation policy may turn remote access off), then starts with
  * retries. Never rejects: a refusal, or a policy that could not be restored, is logged as a skipped auto-start.
