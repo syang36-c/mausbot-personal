@@ -133,6 +133,7 @@ const fileSchema = z.object({
   pollerId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
   cursor: z.number().int().nonnegative(),
   triggers: z.array(storedSchema),
+  releasePending: z.array(z.string()).default([]),
   attempts: z.array(attemptSchema).default([]),
   deleted: z.array(z.object({ at: z.number(), trigger: storedSchema })).default([]),
 });
@@ -222,7 +223,7 @@ export class AppTriggerManager {
   private loop: Promise<void> | null = null;
   private runVersion = 0;
   /** A deleted automation's service copy could not be removed yet; reconciliation removes it. */
-  private releasePending = false;
+  private releasePending = new Set<string>();
 
   constructor(options: AppTriggerManagerOptions) {
     this.options = options;
@@ -234,6 +235,7 @@ export class AppTriggerManager {
       this.pollerId = parsed.data.pollerId;
       this.cursor = parsed.data.cursor;
       this.triggers = parsed.data.triggers;
+      this.releasePending = new Set(parsed.data.releasePending);
       this.attemptLog = parsed.data.attempts.slice(-MAX_ATTEMPTS);
       this.deleted = parsed.data.deleted.filter((entry) => entry.at >= this.now() - RESTORE_WINDOW_MS);
     } catch (error) {
@@ -415,12 +417,13 @@ export class AppTriggerManager {
       this.deleted = [...this.deleted.filter((entry) => entry.at >= this.now() - RESTORE_WINDOW_MS && entry.trigger.id !== id),
         { at: this.now(), trigger: structuredClone(trigger) }].slice(-MAX_DELETED);
       this.options.runs.cancelQueued(id, "The automation was deleted before this event's run started");
+      const remoteId = trigger.remote.triggerId;
+      if (remoteId && !this.bound(remoteId).length) this.releasePending.add(remoteId);
       this.save();
       try {
-        await this.release(trigger.remote.triggerId);
+        await this.release(remoteId);
       } catch (error) {
         this.log(`could not remove ${trigger.remote.triggerId ?? id} from the connected-apps service yet: ${String(error)}`);
-        this.releasePending = true;
         this.nextReconcileAt = this.now();
       }
     });
@@ -587,7 +590,7 @@ export class AppTriggerManager {
     while (!this.stopped && version === this.runVersion) {
       const signal = this.abort.signal;
       try {
-        if (this.options.service().available && this.now() >= this.nextReconcileAt && (this.triggers.length > 0 || this.releasePending)) {
+        if (this.options.service().available && this.now() >= this.nextReconcileAt && (this.triggers.length > 0 || this.releasePending.size > 0)) {
           this.nextReconcileAt = this.now() + (this.pollable() ? RECONCILE_ACTIVE_MS : RECONCILE_IDLE_MS);
           await this.reconcile().catch((error) => {
             this.nextReconcileAt = this.now() + Math.min(RECONCILE_ACTIVE_MS, 30_000 * 2 ** Math.min(failures, 5));
@@ -657,7 +660,7 @@ export class AppTriggerManager {
         this.log(`could not remove ${triggerId}: ${String(error)}`);
       });
     }
-    if (removed && inventory.unbound !== null) this.releasePending = false;
+    if (removed && inventory.unbound !== null) this.releasePending.clear();
     this.save();
     for (const trigger of changed) this.emitTrigger(trigger);
     this.options.emit?.({ kind: "app-trigger.service", service: this.service() });
@@ -755,10 +758,11 @@ export class AppTriggerManager {
       return;
     }
     if (this.serviceOutOfReach()) {
-      this.releasePending = true;
+      this.releasePending.add(triggerId);
       return;
     }
     await this.options.broker.remove(triggerId);
+    if (this.releasePending.delete(triggerId)) this.save();
   }
 
   /** A new or restored automation is not in this.triggers yet when its binding is configured. */
@@ -846,9 +850,14 @@ export class AppTriggerManager {
     if (this.options.sleep) return this.options.sleep(ms, signal);
     return new Promise((resolve) => {
       if (signal.aborted) return resolve();
-      const timer = setTimeout(resolve, ms);
+      const finish = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, ms);
       timer.unref?.();
-      signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+      signal.addEventListener("abort", finish);
     });
   }
 
@@ -860,7 +869,7 @@ export class AppTriggerManager {
     if (this.unreadable) return;
     mkdirSync(dirname(this.file), { recursive: true });
     writeFileAtomic(this.file, JSON.stringify({
-      version: 1, pollerId: this.pollerId, cursor: overrides.cursor ?? this.cursor, triggers: this.triggers, attempts: this.attemptLog, deleted: this.deleted,
+      version: 1, pollerId: this.pollerId, cursor: overrides.cursor ?? this.cursor, triggers: this.triggers, attempts: this.attemptLog, deleted: this.deleted, releasePending: [...this.releasePending],
     } satisfies z.input<typeof fileSchema>, null, 2), { mode: 0o600 });
   }
 }

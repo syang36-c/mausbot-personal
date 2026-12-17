@@ -1,10 +1,11 @@
+import { getEventListeners } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { AppTriggerBroker, BrokerInventory } from "./app-trigger-broker.ts";
-import { AppTriggerManager } from "./app-triggers.ts";
+import { AppTriggerManager, type AppTriggerManagerOptions } from "./app-triggers.ts";
 
 // tsconfig.server.json targets ES2023: Promise.withResolvers is ES2024.
 function withResolvers<T>() {
@@ -30,13 +31,14 @@ async function harness(overrides: Partial<AppTriggerBroker>) {
     create: async () => ({ triggerId: "remote" }), setEnabled: async () => {}, remove: async () => {},
     inventory: async () => inventory, poll: async () => ({ events: [], cursor: 0 }), ...overrides,
   };
-  const manager = new AppTriggerManager({
+  const options: AppTriggerManagerOptions = {
     file: join(dir, "triggers.json"), broker, service: () => ({ available: true }),
     connectedApps: async () => ({ slack: { connected: true, accounts: [{ id: "account", status: "ACTIVE" }] } }), botState: () => "ready",
     runs: { enqueue, merge: () => null, receipt: () => null, pending: () => 0, cancelQueued: () => {} },
-  });
+  };
+  const manager = new AppTriggerManager(options);
   await manager.create({ botId: "bot", name: "Watch", prompt: "Summarize", app: "slack", event: "SLACK_CHANNEL_MESSAGE_RECEIVED" });
-  return { manager, enqueue };
+  return { manager, enqueue, reopen: () => new AppTriggerManager(options) };
 }
 
 it("retires an old loop when restarted during reconciliation and keeps the replacement joinable", async () => {
@@ -110,4 +112,27 @@ it("keeps start idempotent and lets wake replace only the current wait", async (
     expect(signals[1]!.aborted).toBe(false);
   } finally { await manager.stop(); }
   expect(signals[1]!.aborted).toBe(true);
+});
+
+it("releases the last offline deletion after restart", async () => {
+  const remove = vi.fn(async (_id: string) => {}).mockRejectedValueOnce(new Error("offline"));
+  const { manager, reopen } = await harness({ remove });
+  await manager.remove(manager.list()[0]!.id);
+  const restarted = reopen();
+  restarted.start();
+  try {
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
+    expect(remove).toHaveBeenLastCalledWith("remote");
+  } finally { await restarted.stop(); }
+});
+
+it("drops expired idle wait listeners", async () => {
+  const { manager } = await harness({});
+  await manager.remove(manager.list()[0]!.id);
+  vi.useFakeTimers();
+  try {
+    manager.start();
+    await vi.advanceTimersByTimeAsync(15 * 30_000);
+    expect(getEventListeners(manager["abort"].signal, "abort")).toHaveLength(1);
+  } finally { await manager.stop(); vi.useRealTimers(); }
 });
