@@ -235,7 +235,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
   }, [location, selectedIds, snapshot.skills]);
 
   const breadcrumbs = useMemo(
-    () => breadcrumbsForLocation(location, snapshot, visibleBots, { root: t("skillsFinder.title"), allBots: t("skillsFinder.allBots") }),
+    () => breadcrumbsForLocation(location, snapshot, visibleBots, { root: t("sidebar.nav.skills"), allBots: t("skillsFinder.allBots") }),
     [location, snapshot, visibleBots],
   );
 
@@ -756,7 +756,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
     : folders.length + visibleSkills.length;
 
   return (
-    <ToolPage label={t("skillsFinder.title")}>
+    <ToolPage label={t("sidebar.nav.skills")}>
       <div className="flex min-h-0 flex-1 flex-col antialiased" style={{ fontFamily: FINDER_FONT }}>
         <FinderToolbar
           canBack={historyIndex > 0}

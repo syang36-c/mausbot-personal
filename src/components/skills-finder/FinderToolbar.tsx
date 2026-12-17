@@ -55,7 +55,7 @@ export function FinderToolbar({
   onRefresh: () => void;
   onOpenAddMenu: (e: MouseEvent<HTMLButtonElement>) => void;
 }) {
-  const currentTitle = breadcrumbs[breadcrumbs.length - 1]?.label ?? t("skillsFinder.title");
+  const location = breadcrumbs.length > 1 ? breadcrumbs.at(-1)?.label : undefined;
 
   return (
     <ToolPageHeader backLabel={t("automations.back")} onBack={onBackToChat}>
@@ -95,8 +95,9 @@ export function FinderToolbar({
         </button>
 
         <h1 className="truncate ps-1 text-[15px] font-semibold tracking-[-0.015em] text-ink">
-          {currentTitle}
+          {t("sidebar.nav.skills")}
         </h1>
+        {location && <span className="hidden truncate text-[13px] text-ink-secondary md:block">{location}</span>}
       </div>
 
       <div className="max-w-[50%] md:hidden">

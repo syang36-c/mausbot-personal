@@ -3,6 +3,7 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { setLocale } from "@/lib/i18n";
 import type { PluginReview, WorkspaceSkillItem } from "../../../shared/workspace-skills";
 import type { FinderInspector as Inspector } from "./FinderInspector";
 
@@ -48,6 +49,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  setLocale("en");
   vi.unstubAllGlobals();
 });
 
@@ -65,6 +67,15 @@ describe("shortcuts", () => {
     act(() => { row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
     return document.querySelector<HTMLElement>("[data-finder-context-menu]")!;
   };
+
+  it("shows the Chinese command name as the page heading with a localized search field", async () => {
+    setLocale("zh-CN");
+    act(() => root.render(createElement(SkillsFinderPage, {})));
+    await settle();
+    expect(host.querySelector("h1")!.textContent).toBe("技能管理");
+    expect(host.querySelector('[placeholder="搜索技能"]')).toBeTruthy();
+    expect(host.textContent).toContain("所有机器人");
+  });
 
   it("reserves the drawer inset and wraps search below the narrow toolbar", async () => {
     act(() => root.render(createElement(SkillsFinderPage, {})));

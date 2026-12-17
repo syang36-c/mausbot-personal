@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setLocale } from "@/lib/i18n";
 import type { Bot } from "@/state/store";
 
 vi.mock("@/state/store", async (importOriginal) => {
@@ -46,6 +47,7 @@ afterEach(() => {
   flushSync(() => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
+  setLocale("en");
   delete document.documentElement.dataset.skin;
 });
 
@@ -66,6 +68,15 @@ function type(input: HTMLInputElement, value: string) {
 
 const command = () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((button) => button.textContent === "Toggle light/dark");
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+it("finds skill management by Chinese name and English keyword", () => {
+  setLocale("zh-CN");
+  const input = open("daylight");
+  for (const term of ["技能", "skills"]) {
+    type(input, term);
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain("技能管理");
+  }
+});
 
 it("lists the command under Commands and wears Daylight from Midnight, saving the choice Settings reads", async () => {
   open("midnight");
