@@ -32,7 +32,7 @@ describe("private local model configuration", () => {
         console.log(home);
         console.log(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "new");
         fs.writeFileSync(file, "resumed")`;
-      const child = spawnAcp(process.execPath, ["-e", script], { env, box: false }, "bot", { instanceId, threadId });
+      const { child } = spawnAcp(process.execPath, ["-e", script], { env, box: false }, "bot", { instanceId, threadId });
       let output = "";
       child.stdout.on("data", (chunk) => { output += chunk; });
       expect((await once(child, "close"))[0]).toBe(0);
@@ -55,7 +55,7 @@ describe("private local model configuration", () => {
       localConfigs.set(env, { home: key, file, text: "test-token" });
       const script = `const home = process.env.${key}; console.log(home);
         console.log(require('node:fs').readFileSync(require('node:path').join(home, '${file}'), 'utf8'))`;
-      const child = engineHomes.within("thread", () => spawnAcp(process.execPath, ["-e", script], { env, box: false }, "bot", { instanceId: "test", threadId: "thread" }));
+      const { child } = engineHomes.within("thread", () => spawnAcp(process.execPath, ["-e", script], { env, box: false }, "bot", { instanceId: "test", threadId: "thread" }));
       let output = "";
       child.stdout.on("data", (chunk) => { output += chunk; });
       expect((await once(child, "close"))[0]).toBe(0);
@@ -74,7 +74,7 @@ describe("private local model configuration", () => {
       writeFileSync(path, original, { mode: 0o644 });
       const env = { ...process.env, [key]: root };
       inject("omlx::qwen3-4b-instruct", env);
-      const child = spawnAcp(process.execPath, ["-e", `console.log(process.env.${key});process.stdin.resume()`], { env, stdio: ["pipe", "pipe", "pipe"] });
+      const { child } = spawnAcp(process.execPath, ["-e", `console.log(process.env.${key});process.stdin.resume()`], { env, stdio: ["pipe", "pipe", "pipe"] });
       const [data] = await once(child.stdout, "data");
       const home = String(data).trim();
       try {

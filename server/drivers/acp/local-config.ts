@@ -14,7 +14,7 @@ const writers = new Map<string, symbol>();
 
 export function spawnAcp(cli: string, args: string[], opts: CliSpawnOptions, owner?: CliOwner, session?: { instanceId: string; threadId: string }) {
   const config = opts.env && localConfigs.get(opts.env);
-  if (!config) return spawnCli(cli, args, opts, owner);
+  if (!config) return { child: spawnCli(cli, args, opts, owner), env: opts.env ?? process.env };
   const root = join(DATA_DIR, session ? "local-model-homes" : "tmp");
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const scope = [session?.instanceId, session?.threadId, engineHomes.scope(), config.home, opts.env?.[config.home] ?? opts.env?.HOME];
@@ -44,7 +44,7 @@ export function spawnAcp(cli: string, args: string[], opts: CliSpawnOptions, own
     const box = typeof opts.box === "object" ? { ...opts.box, rw: [...opts.box.rw ?? [], home] } : opts.box;
     const child = spawnCli(cli, args, { ...opts, box, privateHome: { name: config.home, path: home } }, owner);
     child.once("close", cleanup);
-    return child;
+    return { child, env: { ...opts.env, [config.home]: home } };
   } catch (error) {
     cleanup();
     throw error;

@@ -376,11 +376,11 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
       const active = new Map<string, AcpTurnOwner>();
       const sessions = new Map<string, AcpSession>();
     // Retain every closing Qwen child until its tree is gone: closing drops the pool entry, not its native writer lease.
-      const retiring = new Map<string, Set<ReturnType<typeof spawnAcp>>>();
+      const retiring = new Map<string, Set<AcpHost["child"]>>();
       // Other agents get 5 s to leave on their own after EOF, as before, then their tree is stopped; no turn waits for them,
       // dispose does.
-      const leaving = new Set<ReturnType<typeof spawnAcp>>();
-      const retireChild = async (threadId: string, child: ReturnType<typeof spawnAcp>): Promise<boolean> => {
+      const leaving = new Set<AcpHost["child"]>();
+      const retireChild = async (threadId: string, child: AcpHost["child"]): Promise<boolean> => {
         let children = retiring.get(threadId);
         if (!children) retiring.set(threadId, children = new Set());
         children.add(child);
@@ -542,8 +542,8 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         hostKey: string | null): AcpHost => {
         const running = sharedHost(hostKey, threadId, cwd);
         if (running) return running;
-        const child = spawnAcp(launch.command, argv, { cwd, env, stdio: ["pipe", "pipe", "pipe"], box: { allowEnv: spawnAllowEnv(input.environment, env, support.credentialEnv), botThreads: hostKey !== null, ro: launch.ro, rw: launch.rw, engine: DRIVER_KIND } }, "bot", { instanceId, threadId });
-        const host = new AcpHost(child, hostKey, { source: SOURCE, logMessage: nativeLogMessage, unrouted: refuse, promptCompletion: support.promptCompletion });
+        const { child, env: hostEnv } = spawnAcp(launch.command, argv, { cwd, env, stdio: ["pipe", "pipe", "pipe"], box: { allowEnv: spawnAllowEnv(input.environment, env, support.credentialEnv), botThreads: hostKey !== null, ro: launch.ro, rw: launch.rw, engine: DRIVER_KIND } }, "bot", { instanceId, threadId });
+        const host = new AcpHost(child, hostKey, { env: hostEnv, source: SOURCE, logMessage: nativeLogMessage, unrouted: refuse, promptCompletion: support.promptCompletion });
         hosts.add(host); signIn.watch(host); if (support.stderrFailure) watchStderrFailure(host, support.stderrFailure);
         child.once("close", () => hosts.delete(host));
         child.once("error", () => hosts.delete(host));
@@ -554,13 +554,14 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         threadId: string,
         launch: { command: string; args?: string[]; ro?: readonly string[]; rw?: readonly string[] },
         argv: string[],
-        env: Record<string, string | undefined>,
+        launchEnv: Record<string, string | undefined>,
         cwd: string,
         contractKey: string,
         hostKey: string | null,
       ): AcpSession => {
         const commandCwd = permissionLaunchCwd(cwd);
-        const host = hostFor(threadId, launch, argv, env, cwd, hostKey);
+        const host = hostFor(threadId, launch, argv, launchEnv, cwd, hostKey);
+        const { env } = host.options;
         const acp = host.link(threadId, cwd); const toolCalls = new Map<string, Record<string, any>>();
         const send = (obj: unknown) => acp.send(obj); const nodeVersion = support.minNodeVersion ? readNodeVersion(env) : undefined;
 
@@ -1415,7 +1416,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           const spawnEnv = launch.env ?? env;
           return await runAcpOneShot({
             displayName: support.displayName,
-            spawn: (...args) => { const child = spawnAcp(...args); support.processStarted?.(child, instanceId); return child; }, kill: killCliTree, box: { allowEnv: spawnAllowEnv(input.environment, spawnEnv, support.credentialEnv), ro: launch.ro, rw: launch.rw, engine: DRIVER_KIND },
+            spawn: (...args) => { const { child } = spawnAcp(...args); support.processStarted?.(child, instanceId); return child; }, kill: killCliTree, box: { allowEnv: spawnAllowEnv(input.environment, spawnEnv, support.credentialEnv), ro: launch.ro, rw: launch.rw, engine: DRIVER_KIND },
             command: launch.command,
             argv: [...(launch.args ?? []), ...support.spawnArgs(turnConfig, turn)],
             env: spawnEnv,
