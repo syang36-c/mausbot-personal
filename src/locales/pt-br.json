@@ -14460,5 +14460,6 @@
   "automations.sendRoom": "Enviar agora para “{room}”",
   "team.moveFrom": "Mover de {name}",
   "alwaysOn.preventingSleep": "Impedindo a suspensão agora",
-  "model.effort.follow": "Seguir o modelo"
+  "model.effort.follow": "Seguir o modelo",
+  "devices.reach.relayConnecting": "De qualquer lugar pelo {app} funciona assim que ele se conectar."
 }

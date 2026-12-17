@@ -7034,5 +7034,11 @@
   "model.effort.follow": "Modele uy",
   "engineSetup.cliUpdate.showCommand": "Komutu göster",
   "research.keyScope": "Bu sunucuda araştırma özelliği açık olan tüm botlar bu anahtarı kullanabilir. Çağrı ücretleri treg bakiyenizden düşülür.",
-  "research.saveForServer": "Bu sunucu için kaydet"
+  "research.saveForServer": "Bu sunucu için kaydet",
+  "voice.callPause": "Konuşma bittikten sonra bekleme",
+  "settings.usageIndicator.title": "Kullanım",
+  "botSettings.sections.memory": "Bellek",
+  "keys.section.voice": "Ses ve aramalar",
+  "settings.simple.deviceNotifications": "Yalnızca uygulama açıkken. Sorular, onaylar ve uyarılar her zaman gösterilir.",
+  "devices.reach.relayConnecting": "{app} üzerinden her yerden erişim, bağlantı kurulunca çalışır."
 }

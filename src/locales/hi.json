@@ -4846,5 +4846,17 @@
   "backup.restoredNotice.kbNoGit": "आपका वर्कस्पेस बहाल हो गया, बस बैकअप वाला नॉलेज बेस नहीं: उसे Git चाहिए, और इस कंप्यूटर पर Git इंस्टॉल नहीं है। Git इंस्टॉल करें, फिर उसे वापस लाने के लिए बैकअप दोबारा बहाल करें।",
   "research.keyScope": "इस सर्वर पर जिन बॉट के लिए शोध चालू है, वे सभी इस कुंजी का इस्तेमाल कर सकते हैं। कॉल का शुल्क आपके treg बैलेंस से काटा जाता है।",
   "research.saveForServer": "इस सर्वर के लिए सेव करें",
-  "backup.restoredNotice.title": "वर्कस्पेस बहाल हो गया"
+  "backup.restoredNotice.title": "वर्कस्पेस बहाल हो गया",
+  "settings.recovery.enable": "बैकअप मॉडल का उपयोग करें",
+  "settings.threadCleanup.title": "इवेंट लॉग की सफ़ाई",
+  "voice.callPause": "बोलना बंद करने के बाद प्रतीक्षा",
+  "settings.chatWidth.title": "चैट की चौड़ाई",
+  "settings.font.title": "इंटरफ़ेस फ़ॉन्ट",
+  "settings.usageIndicator.title": "उपयोग",
+  "botSettings.sections.memory": "मेमोरी",
+  "keys.section.voice": "आवाज़ और कॉल",
+  "settings.simple.deviceNotifications": "केवल तब, जब ऐप खुला हो। सवाल, मंज़ूरियाँ और चेतावनियाँ हमेशा दिखती हैं।",
+  "settings.deviceNotifications.subtitle": "जब यह ऐप खुला हो और कोई बॉट काम पूरा करे, तो यहाँ सूचना दिखाएँ। मंज़ूरियाँ, सवाल और चेतावनियाँ हमेशा दिखती हैं।",
+  "update.card.title": "अपडेट उपलब्ध है",
+  "devices.reach.relayConnecting": "{app} के ज़रिए कहीं से भी पहुँच, उसके कनेक्ट होते ही काम करेगी।"
 }

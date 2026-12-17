@@ -2744,5 +2744,21 @@
   "backup.restoredNotice.kbNoGit": "فضای کاری شما بازیابی شد، به‌جز پایگاه دانش موجود در نسخهٔ پشتیبان: این پایگاه به Git نیاز دارد و Git روی این رایانه نصب نیست. Git را نصب کنید و سپس نسخهٔ پشتیبان را دوباره بازیابی کنید تا برگردد.",
   "research.keyScope": "همهٔ ربات‌های این سرور که قابلیت تحقیق در آن‌ها فعال است می‌توانند از این کلید استفاده کنند. هزینهٔ درخواست‌ها از موجودی treg شما کسر می‌شود.",
   "research.saveForServer": "ذخیره برای این سرور",
-  "backup.restoredNotice.title": "فضای کاری بازیابی شد"
+  "backup.restoredNotice.title": "فضای کاری بازیابی شد",
+  "settings.recovery.enable": "استفاده از مدل پشتیبان",
+  "settings.threadCleanup.title": "پاک‌سازی گزارش رویدادها",
+  "voice.callPause": "مکث پس از پایان صحبت",
+  "settings.chatWidth.title": "عرض گفتگو",
+  "settings.font.title": "قلم رابط کاربری",
+  "settings.usageIndicator.title": "میزان مصرف",
+  "botSettings.sections.memory": "حافظه",
+  "keys.section.voice": "صدا و تماس‌ها",
+  "settings.simple.deviceNotifications": "فقط وقتی برنامه باز است. پرسش‌ها، تأییدها و هشدارها همیشه نشان داده می‌شوند.",
+  "settings.deviceNotifications.subtitle": "وقتی این برنامه باز است، هر وقت یک بات کارش را تمام کند، اینجا اعلانی نشان می‌دهد. تأییدها، پرسش‌ها و هشدارها همیشه نشان داده می‌شوند.",
+  "update.card.title": "به‌روزرسانی موجود است",
+  "devices.reach.relayConnecting": "دسترسی از هر جا از طریق {app} پس از وصل شدن آن کار می‌کند.",
+  "voice.playbackRate": "سرعت پخش",
+  "remote.serverPairing.create": "ساخت کد جفت‌سازی",
+  "update.restart.waiting": "وقتی کار بات‌هایتان تمام شود، دوباره راه‌اندازی می‌شود.",
+  "devices.route.turnOn": "روشن کن"
 }

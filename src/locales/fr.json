@@ -4990,5 +4990,17 @@
   "backup.restoredNotice.kbNoGit": "Votre espace de travail a été restauré, sauf la base de connaissances de la sauvegarde : elle a besoin de Git, et Git n’est pas installé sur cet ordinateur. Installez Git, puis restaurez à nouveau la sauvegarde pour la récupérer.",
   "research.keyScope": "Tous les bots de ce serveur dont la recherche est activée peuvent utiliser cette clé. Les appels sont déduits de votre solde treg.",
   "research.saveForServer": "Enregistrer pour ce serveur",
-  "backup.restoredNotice.title": "Espace de travail restauré"
+  "backup.restoredNotice.title": "Espace de travail restauré",
+  "settings.recovery.enable": "Utiliser un modèle de secours",
+  "settings.threadCleanup.title": "Nettoyage du journal des événements",
+  "voice.callPause": "Attente après la fin de la parole",
+  "settings.chatWidth.title": "Largeur du chat",
+  "settings.font.title": "Police de l'interface",
+  "settings.usageIndicator.title": "Utilisation",
+  "botSettings.sections.memory": "Mémoire",
+  "keys.section.voice": "Voix et appels",
+  "settings.simple.deviceNotifications": "Uniquement quand l'app est ouverte. Les questions, approbations et avertissements s'affichent toujours.",
+  "settings.deviceNotifications.subtitle": "Affiche ici une notification quand un bot a terminé, tant que cette app est ouverte. Les approbations, questions et avertissements s'affichent toujours.",
+  "update.card.title": "Mise à jour disponible",
+  "devices.reach.relayConnecting": "Partout via {app} fonctionne dès que la connexion est établie."
 }
