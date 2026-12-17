@@ -101,7 +101,8 @@ export function jsonErrorMessage(text: string): string {
 export function applySavedConfig(cfg: AppConfig, patch: object): void {
   const live = cfg as Record<string, unknown>;
   const saved = loadConfig() as Record<string, unknown>;
-  for (const [key, change] of Object.entries(patch)) {
+  const changed = "newBotDefaults" in patch ? { ...patch, defaultModelSelection: saved.defaultModelSelection ?? null } : patch;
+  for (const [key, change] of Object.entries(changed)) {
     if (change === undefined) continue;
     if (MERGED_SECTIONS.some((section) => section === key) && change && typeof change === "object") {
       const section = { ...live[key] as Record<string, unknown> };

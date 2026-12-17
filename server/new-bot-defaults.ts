@@ -126,6 +126,11 @@ export const newBotDefaultsSchema = z.object({
   "Bot defaults must fit within 900 KB");
 
 export type NewBotDefaults = z.infer<typeof newBotDefaultsSchema>;
+export function newBotTemplate({ newBotDefaults, defaultModelSelection }: { newBotDefaults?: NewBotDefaults; defaultModelSelection?: NewBotDefaults["profile"]["modelSelection"] }): NewBotDefaults | undefined {
+  if (!newBotDefaults && !defaultModelSelection) return undefined;
+  return newBotDefaultsSchema.parse({ ...newBotDefaults, profile: { ...newBotDefaults?.profile, modelSelection: defaultModelSelection } });
+}
+
 export type BotDefaultsProfile = NewBotDefaults["profile"];
 export type BotRoutineTemplate = NewBotDefaults["routines"][number];
 export type BotSkillTemplate = NewBotDefaults["skills"][number];

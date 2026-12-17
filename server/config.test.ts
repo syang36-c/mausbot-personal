@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { newBotTemplate } from "./new-bot-defaults.ts";
 import { botThreadLimitText, maxConcurrentBotThreads, maxConcurrentChildThreads } from "./bot-thread-limits.ts";
 import type { JsonValue } from "./schema.ts";
 import { imageSlots } from "./image-generation.ts";
@@ -357,7 +358,7 @@ describe("configuration boundaries", () => {
     { instanceId: "opencodeGo", model: "model", variant: "low", effort: "high" },
   ])("rejects an invalid default model selection: %j", (defaultModelSelection) => {
     expect(() => parseStoredConfig({ defaultModelSelection })).toThrow("defaultModelSelection");
-    expect(() => parseConfigPatch({ defaultModelSelection })).toThrow("defaultModelSelection");
+    if (defaultModelSelection !== null) expect(() => parseConfigPatch({ defaultModelSelection })).toThrow("defaultModelSelection");
   });
 
 
@@ -1969,6 +1970,14 @@ describe("credential env preference", () => {
     expect(loadConfig().instances).toEqual(existing.instances);
   });
 
+  it("stores a template model once and uses the same choice for new bots", () => {
+    const modelSelection = { instanceId: "codex", model: "valid" };
+    saveConfig({ newBotDefaults: { profile: { modelSelection }, memory: {}, skills: [], routines: [] } });
+    const stored = JSON.parse(readFileSync(join(DATA_DIR, "config.json"), "utf8"));
+    expect(stored.defaultModelSelection).toEqual(modelSelection);
+    expect(stored.newBotDefaults.profile).not.toHaveProperty("modelSelection");
+  });
+
   it("rejects oversized default model changes before writing the template", () => {
     saveConfig({ newBotDefaults: { profile: { modelSelection: { instanceId: "codex", model: "valid" } }, memory: {}, skills: [], routines: [] } });
     const path = join(DATA_DIR, "config.json");
@@ -1976,7 +1985,7 @@ describe("credential env preference", () => {
     for (const selection of [{ instanceId: "x".repeat(201), model: "valid" }, { instanceId: "codex", model: "x".repeat(501) }]) {
       expect(() => saveConfig({ defaultModelSelection: selection })).toThrow();
       expect(readFileSync(path, "utf8")).toBe(before);
-      expect(loadConfig().newBotDefaults?.profile.modelSelection?.model).toBe("valid");
+      expect(newBotTemplate(loadConfig())?.profile.modelSelection?.model).toBe("valid");
     }
   });
 
@@ -1990,7 +1999,7 @@ describe("credential env preference", () => {
     const before = readFileSync(path, "utf8");
     expect(() => saveConfig({ defaultModelSelection: { instanceId: "codex", model: "m".repeat(500) } })).toThrow("900 KB");
     expect(readFileSync(path, "utf8")).toBe(before);
-    expect(loadConfig().newBotDefaults).toEqual(defaults);
+    expect(newBotTemplate(loadConfig())).toEqual(defaults);
   });
 
   it("replaces instance membership and known settings while preserving retained extension fields", () => {

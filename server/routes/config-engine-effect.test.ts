@@ -102,7 +102,7 @@ describe("saving config and the engines' status", () => {
       managedBoatOwners: () => [],
       providerOperationConflict: () => null,
       perBotLocalVmCountForModeChange: async () => 0,
-      checkedModelSelection: () => ({ ok: false, status: 400, error: "no engines here" }),
+      checkedModelSelection: (selection: unknown) => ({ ok: true, selection }),
       policyModelRefusal: () => undefined,
       browserSessionSpec: () => ({ command: "", env: {} }),
       configStatus: () => ({}),
@@ -137,6 +137,34 @@ describe("saving config and the engines' status", () => {
     if (entry?.tier !== "safe") throw new Error(id);
     return entry;
   }
+
+  it("returns first-time model and template choices to automatic on Undo", async () => {
+    const fixture = routes();
+    for (const [id, change] of [["bots.defaultModel", { instanceId: "codex", model: "chosen" }], ["bots.newBotTemplate", { profile: { name: "New" } }]] as const) {
+      const entry = setting(id, fixture);
+      const before = entry.current(change);
+      expect(before).toBeNull();
+      await entry.write(change);
+      await entry.write(before);
+      expect(fixture.cfg.defaultModelSelection).toBeUndefined();
+      expect(fixture.cfg.newBotDefaults).toBeUndefined();
+      expect(loadConfig().defaultModelSelection).toBeUndefined();
+    }
+  });
+
+  it("clears the effective default immediately when replacing a template without a model", async () => {
+    const fixture = routes();
+    const chosen = { instanceId: "codex", model: "chosen" };
+    await setting("bots.defaultModel", fixture).write(chosen);
+    const template = setting("bots.newBotTemplate", fixture);
+    const before = template.current({});
+    await template.write({ profile: {} });
+    expect(fixture.cfg.defaultModelSelection).toBeUndefined();
+    expect(loadConfig().defaultModelSelection).toBeUndefined();
+    await template.write(before);
+    expect(fixture.cfg.defaultModelSelection).toEqual(chosen);
+    expect(loadConfig().defaultModelSelection).toEqual(chosen);
+  });
 
   it("writes only the model and never a desktop credential", async () => {
     const fixture = routes();

@@ -15,7 +15,7 @@ import { MAX_MCP_SERVERS_TOTAL, mcpServerNameError } from "../mcp-registry.ts";
 import { journalMemoryWrite } from "../memory-journal.ts";
 import type { DepartmentBotDefaults } from "../../shared/departments.ts";
 import { mergeBotCreationDefaults } from "../department-defaults.ts";
-import { resolveBotCreationDefaults } from "../new-bot-defaults.ts";
+import { newBotTemplate, resolveBotCreationDefaults } from "../new-bot-defaults.ts";
 import { PRESET_UNAVAILABLE_MESSAGE, applyPresetToBot, presetOffered, type OrgInstallStatus, type PresetStore } from "../presets.ts";
 import { adminOnlyBotSetting, memberBotCreateViolation, type RequestAuth } from "../request-auth.ts";
 import type { RoutineManager } from "../routines.ts";
@@ -160,7 +160,7 @@ export function createBotCreateRoutes(deps: BotCreateRouteDeps): RouteHandler {
       const { id: _id, threadId: _threadId, ...rest } = body;
       body = rest;
       const requestedSection = typeof body.section === "string" ? body.section.trim() : "";
-      const effectiveDefaults = mergeBotCreationDefaults(cfg.newBotDefaults, requestedSection ? deps.departmentDefaults?.(requestedSection) : undefined);
+      const effectiveDefaults = mergeBotCreationDefaults(newBotTemplate(cfg), requestedSection ? deps.departmentDefaults?.(requestedSection) : undefined);
       const template = resolveBotCreationDefaults(effectiveDefaults, body);
       const settings = template.profile;
       if (body.preset !== undefined && (typeof body.preset !== "string" || !/^[\w-]{1,64}$/.test(body.preset))) {

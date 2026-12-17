@@ -71,7 +71,7 @@ export const deciderConfigSchema = z.object({
   timeouts: z.object({ roomRoutingMs: optionalTimeout, turnEffortMs: optionalTimeout }).optional(),
 });
 
-const reset = <T extends z.ZodType>(field: T) => field.nullable().transform((value) => value ?? undefined);
+const reset = <T extends z.ZodType>(field: T) => field.nullable().transform((value) => value ?? undefined).optional();
 const choice = deciderConfigSchema.shape;
 export const deciderPatchSchema = deciderConfigSchema.extend({
   enabled: reset(choice.enabled), provider: reset(choice.provider),

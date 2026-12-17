@@ -12,6 +12,7 @@ import { botsTowardLimit } from "../../shared/bot-limit.ts";
 import { parseSocks5Proxy } from "../browser/egress/policy.ts";
 import { CONFIG_PATCH_FIELDS as F, MAX_THREAD_EVENT_LOG_BYTES, MIN_THREAD_EVENT_LOG_BYTES } from "../config.ts";
 import { DEFAULT_MAX_TURN_TOOL_CALLS, MAX_MAX_TURN_TOOL_CALLS, maxTurnToolCalls, MIN_MAX_TURN_TOOL_CALLS, TEAMMATE_SKILLS_MODES, teammateSkillsMode } from "../config-switches.ts";
+import { newBotDefaultsSchema, newBotTemplate } from "../new-bot-defaults.ts";
 import { deciderConfigSchema } from "../decider/config.ts";
 import { display, withoutKeys, type RegistryDeps, type SettingEntry, type Where, type WritableSpec } from "./registry.ts";
 
@@ -110,8 +111,8 @@ export function configEntries(deps: Pick<RegistryDeps, "cfg" | "saveConfig" | "b
     }),
     section({
       id: "bots.newBotTemplate", label: "New-bot template", help: "Everything a new bot starts with (profile, model, approval level, skills), as the new-bot dialog saves it. get shows the current template.", where: "new-bots",
-      synonyms: ["new bots", "defaults", "template", "preset"], value: withoutKeys(F.newBotDefaults.unwrap()), allowed: "the whole template object, as get shows it",
-      current: () => cfg().newBotDefaults, patch: (newBotDefaults) => ({ newBotDefaults }),
+      synonyms: ["new bots", "defaults", "template", "preset"], value: withoutKeys(newBotDefaultsSchema), allowed: "the whole template object, as get shows it",
+      current: () => newBotTemplate(cfg()) ?? null, patch: (newBotDefaults) => ({ newBotDefaults }),
       says: (template) => `Replace the template every new bot starts from with: ${display(visible(template)).slice(0, 400)}`,
     }),
     section({
