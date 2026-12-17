@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { revokeChangedMcpGrants } from "./bot-box/broker-mcp.ts";
 import { loadConfig, MERGED_SECTIONS, parseStoredConfig, type AppConfig } from "./config.ts";
+import { keepKeysOutOfImageModels } from "./image-generation-config.ts";
 import { removeMissingBrowserProfile } from "./new-bot-defaults.ts";
 import { parseJson } from "./schema.ts";
 
@@ -101,6 +102,7 @@ export function jsonErrorMessage(text: string): string {
 
 export function applySavedConfig(cfg: AppConfig, patch: object): void {
   const live = cfg as Record<string, unknown>;
+  const keepImageModels = keepKeysOutOfImageModels(live, undefined);
   const saved = loadConfig() as Record<string, unknown>;
   const changed = "newBotDefaults" in patch ? { ...patch, defaultModelSelection: saved.defaultModelSelection ?? null } : patch;
   for (const [key, change] of Object.entries(changed)) {
@@ -116,6 +118,7 @@ export function applySavedConfig(cfg: AppConfig, patch: object): void {
     } else if (Object.hasOwn(saved, key)) live[key] = saved[key];
     else delete live[key];
   }
+  keepImageModels();
   if ("browserProfiles" in patch && cfg.newBotDefaults && cfg.browserProfiles) removeMissingBrowserProfile(cfg.newBotDefaults, cfg.browserProfiles);
 }
 

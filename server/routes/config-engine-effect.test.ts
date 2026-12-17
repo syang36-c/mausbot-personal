@@ -1,4 +1,5 @@
-import { readFileSync, rmSync } from "node:fs";
+import { avatarImageStatus } from "../avatar-image.ts";
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createSettingsRegistry, type RegistryDeps } from "../app-settings/registry.ts";
@@ -66,6 +67,7 @@ describe("saving config and the engines' status", () => {
       let value = false;
       return { get: () => value, set: (next: boolean) => { value = next; } };
     };
+    const sent: unknown[] = [];
     const deps = {
       store: { bots: [{ id: "uses-default" }, { id: "pinned", vpsAlias: "alpha-vps" }], patchBot: () => null, clearVoiceSelections: () => {} },
       cfg: {},
@@ -104,12 +106,12 @@ describe("saving config and the engines' status", () => {
       checkedModelSelection: (selection: unknown) => ({ ok: true, selection }),
       policyModelRefusal: () => undefined,
       browserSessionSpec: () => ({ command: "", env: {} }),
-      configStatus: () => ({}),
+      configStatus: () => ({ imageGen: avatarImageStatus(deps.cfg) }),
       configForAccess: (status: unknown) => status,
       resyncOpenCodeProviderKeys: () => {},
       revokeEngineCapabilities: () => {},
       reloadProviders: async () => {},
-      broadcast: () => { broadcasts += 1; },
+      broadcast: (payload: unknown) => { sent.push(payload); broadcasts += 1; },
       drainQueuedSends: () => {},
     } as unknown as ConfigRouteDeps;
     const route = createConfigRoutes(deps);
@@ -117,12 +119,12 @@ describe("saving config and the engines' status", () => {
       const replies: number[] = [];
       await route({
         req: {}, res: {}, url: new URL("http://host/api/config"), path: "/api/config", method: "PUT", auth,
-        json: (_res: unknown, status: number) => { replies.push(status); },
+        json: (_res: unknown, status: number, payload: unknown) => { sent.push(payload); replies.push(status); },
         readBody: async () => body,
       } as unknown as Parameters<typeof route>[0]);
       return replies;
     };
-    return { save, localDeadlines, vpsDeadlines, switchedBots, forgotten: () => forgotten, broadcasts: () => broadcasts, cfg: deps.cfg };
+    return { save, sent, localDeadlines, vpsDeadlines, switchedBots, forgotten: () => forgotten, broadcasts: () => broadcasts, cfg: deps.cfg };
   }
 
   function setting(id: string, { cfg, save }: Pick<ReturnType<typeof routes>, "cfg" | "save">) {
@@ -209,6 +211,20 @@ describe("saving config and the engines' status", () => {
     expect(JSON.parse(readFileSync(DATA_DIR + "/config.json", "utf8")).openaiCompat).toEqual({ model: "local" });
     await entry.write(before);
     expect(loadConfig().openaiCompat?.model).toBeUndefined();
+  });
+
+  it.each(["imageGen", "openai"])("removes retired %s keys from image models before replying and broadcasting", async (provider) => {
+    const fixture = routes();
+    const slot = { provider: "custom", model: "gateway-old" };
+    const models = { primary: slot, fallback: slot, customModel: slot.model };
+    const data = { imageGen: models, [provider]: { ...provider === "imageGen" ? models : {}, key: slot.model } };
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(`${DATA_DIR}/config.json`, JSON.stringify(data));
+    Object.assign(fixture.cfg, loadConfig());
+    expect(await fixture.save({ [provider]: { key: "gateway-new" } })).toEqual([200]);
+    expect(fixture.sent).toHaveLength(2);
+    expect(JSON.stringify(fixture.sent)).not.toContain(slot.model);
+    expect(JSON.stringify(fixture.cfg.imageGen)).not.toContain(slot.model);
   });
 
   it("undoes only the image limit after removing a desktop key", async () => {
