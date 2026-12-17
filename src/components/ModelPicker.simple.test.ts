@@ -488,13 +488,23 @@ describe("the model picker in Simple mode", () => {
     expect(atDefault).not.toContain("Reasoning effort per message");
   });
 
-  it("mentions effort per message only for an enabled helper with its own credentials", () => {
-    for (const [configured, enabled, included, expected] of [[true, true, false, true], [false, true, false, false], [true, false, false, false], [true, true, true, false]]) {
-      fixture.values = [];
-      fixture.config = { decider: { configured, enabled, included, jobs: { turnEffort: true } } };
-      const html = region(menu(open(bot()).html), "data-simple-effort-band");
-      expect(html.includes("Reasoning effort per message")).toBe(expected);
-    }
+  it.each([
+    { included: false, turnEffortReady: true },
+    { included: true, turnEffortReady: true },
+    { included: true, turnEffortReady: false },
+    { included: false, turnEffortReady: false },
+    { included: false, turnEffortReady: undefined },
+  ])("shows effort per message for included=$included only when the server reports ready=$turnEffortReady", ({ included, turnEffortReady }) => {
+    fixture.config = { decider: { configured: true, enabled: true, included, jobs: { turnEffort: true }, turnEffortReady } };
+    expect(menu(open(bot()).html).includes("Reasoning effort per message")).toBe(turnEffortReady === true);
+  });
+
+  it("hides effort per message for a fixed level or a model without effort levels", () => {
+    fixture.config = { decider: { turnEffortReady: true } };
+    expect(menu(open(bot("high")).html)).not.toContain("Reasoning effort per message");
+    fixture.values = [];
+    fixture.instances = [cursor];
+    expect(menu(open(bot(undefined, "cursor", "auto")).html)).not.toContain("Reasoning effort per message");
   });
 
   it("offers ultra and its tooltip hint only on models whose effortLevels include ultra", () => {

@@ -534,8 +534,8 @@ export function ModelPicker({
     const { effort: _effort, ...model } = selection;
     dispatch({ type: "setModel", botId: bot.id, threadId, selection: effort ? { ...model, effort } : model });
   };
-  const decider = useStoreSelector((s) => s.config?.decider);
-  const perMessage = Boolean(decider?.enabled && decider.configured && !decider.included && decider.jobs.turnEffort && selection.variant === undefined);
+  const turnEffortReady = useStoreSelector((s) => s.config?.decider?.turnEffortReady);
+  const perMessage = turnEffortReady === true && selection.variant === undefined;
   const thinking: SimpleThinking | null = contained ? null
     : variantChoices(state, selection, threadId ?? bot.threadId) ? {
       variants: (

@@ -110,6 +110,7 @@ function decisionTimeoutMs(cfg: AppConfig, seam: DeciderSeam, provider: DeciderP
 export function describeDecider(cfg: AppConfig) {
   const account = deciderAccount(cfg);
   const provider = account?.provider ?? draftProvider(cfg);
+  const turnEffort = deciderJobOn(cfg, "turnEffort");
   const jevChosen = cfg.decider?.provider === "jev" && provider === "openrouter" && account?.keySource === "shared";
   const openrouterChosen = cfg.decider?.provider === "openrouter" && provider === "gemini";
   return {
@@ -127,7 +128,8 @@ export function describeDecider(cfg: AppConfig) {
     ...(account?.included ? { included: true as const } : {}),
     enabled: deciderEnabled(cfg),
     // turnEffort is listed only when switched on.
-    jobs: { roomRouting: deciderJobOn(cfg, "roomRouting"), ...(deciderJobOn(cfg, "turnEffort") ? { turnEffort: true as const } : {}) },
+    jobs: { roomRouting: deciderJobOn(cfg, "roomRouting"), ...(turnEffort ? { turnEffort: true as const } : {}) },
+    ...(turnEffort ? { turnEffortReady: deciderReady(cfg, "turnEffort") } : {}),
     timeouts: {
       roomRoutingMs: decisionTimeoutMs(cfg, "roomRouting", account?.provider),
       turnEffortMs: decisionTimeoutMs(cfg, "turnEffort", deciderAccount(cfg, "turnEffort")?.provider),

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { ProviderInstance } from "../contracts.ts";
-import { createDecider, deciderAccount } from "./index.ts";
+import { createDecider, deciderAccount, describeDecider } from "./index.ts";
 import type { Decider } from "./index.ts";
 import {
   autoEffortEligible, decideTurnEffort, effortAsVariant, priorTurnUsedTools, resolveTurnEffort, turnEffortLevels, turnEffortMessage,
@@ -100,6 +100,20 @@ describe("automatic turn effort", () => {
     try {
       expect(deciderAccount({}, "turnEffort")).toBeNull();
       expect(turnEffortLevels({}, { model: "m" }, instance())).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it.each([false, true])("reports turn effort availability with Cloud included and a personal OpenRouter key present: %s", (hasKey) => {
+    vi.stubEnv("OMB_CLOUD_DECIDER_URL", "https://cloud.example.test/api/cloud/services/decider");
+    vi.stubEnv("OMB_CLOUD_DECIDER_TOKEN", "included-token");
+    try {
+      const cfg = { decider: { jobs: { turnEffort: true } }, ...(hasKey ? { openrouter: { key: "personal-key" } } : {}) };
+      const status = describeDecider(cfg);
+      expect(turnEffortLevels(cfg, { model: "m" }, instance())).toEqual(hasKey ? ["low", "medium", "high", "max"] : undefined);
+      expect(status).toMatchObject({ included: true, turnEffortReady: hasKey });
+      expect(JSON.stringify(status)).not.toContain("personal-key");
     } finally {
       vi.unstubAllEnvs();
     }
