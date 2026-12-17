@@ -13,6 +13,30 @@ export function portableSettings(config: AppConfig): Record<string, unknown> {
   };
 }
 
+/** The config.json fields whose secret the desktop app keeps in this computer's sealed credential store. */
+export const SEALED_CREDENTIALS = [
+  ["openai", "key"], ["anthropic", "key"], ["openrouter", "key"], ["mistral", "key"], ["minimax", "key"],
+  ["cerebras", "key"], ["groq", "key"], ["greenference", "key"], ["modelgo", "key"], ["meta", "key"],
+  ["deepseek", "key"], ["openaiCompat", "key"], ["xai", "key"], ["box", "token"], ["tts", "key"],
+  ["tts", "fishKey"], ["tts", "geminiKey"], ["tts", "cartesiaKey"], ["decider", "key"],
+  ["decider", "openrouterKey"], ["decider", "workersAiToken"], ["decider", "customKey"], ["imageGen", "key"],
+  ["imageGen", "customApiKey"], ["imageGen", "geminiKey"], ["live", "key"], ["treg", "key"], ["postiz", "key"],
+  ["opencodeGo", "apiKey"],
+] as const;
+
+/** A dated copy of this computer's settings put back over the readable current ones. Security: a section whose key this
+ * computer keeps sealed (empty or absent in the file) stays as it is, so a restored address never receives that key. */
+export function restoreOnThisComputer(copy: Record<string, unknown>, current: Record<string, unknown>): Record<string, unknown> {
+  const restored = { ...copy };
+  for (const [section, field] of SEALED_CREDENTIALS) {
+    const home = current[section];
+    if (!home || typeof home !== "object" || Array.isArray(home)) continue;
+    const secret = (home as Record<string, unknown>)[field];
+    if (!(typeof secret === "string" && secret.trim())) restored[section] = home;
+  }
+  return restored;
+}
+
 // Computer sharing opens routes and a desktop connector here: a restore never turns it on or off.
 const DESTINATION_FEATURES = ["sharedComputers"] as const;
 

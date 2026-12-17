@@ -14,9 +14,10 @@ and the last ten are kept. A save never replaces a file it could not read: it
 fails and says so, so a settings file that cannot be read is never overwritten.
 
 backups   list the dated copies, oldest first
-restore   restore portable settings by name or "latest". Keep this machine’s
-          connections and a copy of the replaced file. Stop the server if it is
-          running, so nothing it holds in memory is written over the copy.
+restore   put a copy back, by name or "latest". A connection whose key this
+          computer keeps sealed stays as it is; the file it replaces is kept,
+          so the restore can be undone. Stop the server if it is running, so
+          nothing it holds in memory is written over the copy.
 
 --data-dir DIR  the OpenMausBot data folder (default ~/.openmausbot)
 --dry-run        say what a restore would do, and change nothing
