@@ -95,6 +95,8 @@ export interface ExternalAgentsRouteHost {
   subscribe(listener: (event: ExternalAgentUpdatedEvent) => void): () => void;
 }
 
+const SCREEN_STEPS = 200;
+
 const PTY_STREAM_RE = /^\/api\/external-agents\/([^/]+)\/pty-stream$/;
 
 const sendSchema = z.object({
@@ -479,7 +481,7 @@ export function createExternalAgentsRoutes(
         if (action === "screen" && method === "GET") {
           const detail = await host.readDetail(agentId);
           if (!detail) return json(res, 404, { error: "External agent not found." });
-          return json(res, 200, detail);
+          return json(res, 200, { ...detail, ...(detail.steps ? { steps: detail.steps.slice(-SCREEN_STEPS) } : {}) });
         }
         if (action === "send" && method === "POST") {
           const parsed = sendSchema.safeParse((await readBody(req)) ?? {});

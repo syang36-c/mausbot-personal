@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Check, FolderTree, GitBranch, Menu, MessageSquarePlus, MessageSquareText, Network, RefreshCw, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { AgentBrandIcon, AgentStatusRing, SpaceBadge } from "@/components/herdr/AgentBrandIcon";
@@ -268,7 +268,7 @@ export function ExternalAgentCenterView({
     }
     return null;
   }, [activeTab, activeAgent, chatTerminals]);
-  const detailAgentIds = useMemo(() => {
+  const detailIdsKey = useMemo(() => {
     const ids = new Set<string>();
     if (!syntheticTab && activeAgent?.id) ids.add(activeAgent.id);
     if (syntheticTab) {
@@ -280,29 +280,30 @@ export function ExternalAgentCenterView({
         }
       }
     }
-    return [...ids];
+    return [...ids].sort().join("\n");
   }, [syntheticTab, activeAgent, agentsById, agentsByTerminal]);
-  const fetchAgentDetail = useCallback(async (targetId: string) => {
-    try {
-      const d = await api<ExternalAgentDetail>(
-        `/api/external-agents/${encodeURIComponent(targetId)}/screen`,
-        { background: true },
-      );
-      if (d) {
-        if (d.agent) upsertExternalAgentSnapshot(d.agent);
-        setDetailsById((prev) => ({ ...prev, [targetId]: d }));
-      }
-    } catch {
-      // ignore transient poll failures
-    }
+  const detailAgentIds = useMemo(() => (detailIdsKey ? detailIdsKey.split("\n") : []), [detailIdsKey]);
+  const detailReads = useRef(new Map<string, Promise<void>>());
+  const fetchAgentDetail = useCallback((targetId: string): Promise<void> => {
+    const running = detailReads.current.get(targetId);
+    if (running) return running;
+    const read = api<ExternalAgentDetail>(`/api/external-agents/${encodeURIComponent(targetId)}/screen`, { background: true })
+      .then((d) => {
+        if (d?.agent) upsertExternalAgentSnapshot(d.agent);
+        if (d) setDetailsById((prev) => ({ ...prev, [targetId]: d }));
+      }, () => {})
+      .finally(() => detailReads.current.delete(targetId));
+    detailReads.current.set(targetId, read);
+    return read;
   }, []);
+  const detailsRead = useRef(new Set<string>());
   const detailPollMs = useMemo(
     () => resolveDetailScreenPollMs(detailAgentIds.map((id) => agentsById.get(id)).filter((a): a is ExternalAgentRecord => Boolean(a))),
     [detailAgentIds, agentsById],
   );
   useEffect(() => {
-    if (detailAgentIds.length === 0) return;
-    for (const id of detailAgentIds) void fetchAgentDetail(id);
+    for (const id of detailsRead.current) if (!detailAgentIds.includes(id)) detailsRead.current.delete(id);
+    for (const id of detailAgentIds) if (!detailsRead.current.has(id)) { detailsRead.current.add(id); void fetchAgentDetail(id); }
   }, [detailAgentIds, fetchAgentDetail]);
   useEffect(() => {
     if (detailAgentIds.length === 0) return;
