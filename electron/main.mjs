@@ -561,7 +561,7 @@ function publicManagedCompanionState() {
 
 function decorateDesktopCompanionState(state) {
   syncCompanionKeepAwake(!desktopShutdownStarted && reachableForKeepAwake(state, tailnetShare.state()), state.keepAwake === true);
-  return { ...state, managedConnection: publicManagedCompanionState(), tailnetShare: tailnetShare.state(), relayToken: companionE2E?.relayToken ?? null };
+  return { ...state, ownerHttpsUrl: ownerCompanionUrl, managedConnection: publicManagedCompanionState(), tailnetShare: tailnetShare.state(), relayToken: companionE2E?.relayToken ?? null };
 }
 
 async function desktopCompanionState() {
@@ -569,14 +569,13 @@ async function desktopCompanionState() {
 }
 
 const ownerCompanionUrl = ownerCompanionAddress();
-const ownerCompanionGateway = createOwnerCompanionGateway();
+const ownerCompanionGateway = createOwnerCompanionGateway({ address: ownerCompanionUrl, publish: reconcileCompanionAdvertisement });
 
-function companionLaunchOptions(hostedUrl = ownerCompanionUrl) {
+function companionLaunchOptions() {
   return {
     resourcesPath: process.resourcesPath,
     harnessPort: SERVER_PORT,
     mutationToken: companionMutationToken,
-    hostedUrl,
     // Only an embedded server receives the private half; a dev server must not advertise the public key.
     secretPublicKey: app.isPackaged && serverProc ? phoneSecretIdentity?.publicKey ?? null : null,
     log: slog,
@@ -629,7 +628,7 @@ function reconcileCompanionAdvertisement(
 }
 
 async function startManagedCompanionConnection({ waitForVerification = true } = {}) {
-  if (companionAccountCleanupPending(secureCredentials)) {
+  if (ownerCompanionUrl || companionAccountCleanupPending(secureCredentials)) {
     return publicManagedCompanionState();
   }
   const access = companionRouteOn("https") ? managedCompanionTunnelAccess(secureCredentials) : null;
@@ -656,12 +655,12 @@ async function startDesktopCompanion({ waitForHosted = true, remember = true, ro
     companionDesiredThisLaunch = false;
     return desktopCompanionState();
   }
-  if (ownerCompanionUrl) {
-    await ownerCompanionGateway.open(companionOriginTarget()).catch((error) => slog(`owner companion address unavailable: ${error.message}`));
-  }
   if (remember) for (const route of routes.filter((name) => ["wifi", "relay"].includes(name))) await rememberCompanionRoute(route, true);
   phoneLinkRoutes.touched();
-  await startCheckedManagedConnection({ check: () => (companionRouteOn("https") && managedCompanionTunnelAccess(secureCredentials) ? companionAccountService?.checkStoredAddress() : null), start: startManagedCompanionConnection, wait: waitForHosted && routes.length > 0 && !companionRouteOn("relay"), desired: () => companionDesiredThisLaunch });
+  if (ownerCompanionUrl) {
+    await ownerCompanionGateway.sync(companionOriginTarget(), companionRouteOn("https"))
+      .catch((error) => slog(`owner companion address unavailable: ${error.message}`));
+  } else await startCheckedManagedConnection({ check: () => (companionRouteOn("https") && managedCompanionTunnelAccess(secureCredentials) ? companionAccountService?.checkStoredAddress() : null), start: startManagedCompanionConnection, wait: waitForHosted && routes.length > 0 && !companionRouteOn("relay"), desired: () => companionDesiredThisLaunch });
   return desktopCompanionState();
 }
 
@@ -676,7 +675,7 @@ async function stopDesktopCompanion({ remember = true } = {}) {
   return desktopCompanionState();
 }
 
-const tailnetShare = createTailnetShare({ check: checkTailscale, allowed: () => remotePolicyAllows({ managed: app.isPackaged && !desktopRemoteAccess, client: managedDesktop }), markerFile: () => path.join(app.getPath("userData"), "tailnet-serve.marker"), httpsPorts: DEFAULT_HTTPS_SERVE_PORTS, log: slog }); const phoneLinkRoutes = createPhoneLinkRoutes({ shareChanged: () => tailnetShare.apply(companionSettings().routes.tailscale), rememberRoute: rememberCompanionRoute, routeOn: companionRouteOn, tailscaleRoute: () => companionSettings().routes.tailscale, dismissNotice: dismissCompanionNotice, state: () => desktopCompanionState(), running: companionRunning, log: slog, changed: (route, on) => (route !== "https" ? companionE2E?.reconcile() : on ? startManagedCompanionConnection({ waitForVerification: false }) : stopManagedCompanionEndpointLocally()),
+const tailnetShare = createTailnetShare({ check: checkTailscale, allowed: () => remotePolicyAllows({ managed: app.isPackaged && !desktopRemoteAccess, client: managedDesktop }), markerFile: () => path.join(app.getPath("userData"), "tailnet-serve.marker"), httpsPorts: DEFAULT_HTTPS_SERVE_PORTS, log: slog }); const phoneLinkRoutes = createPhoneLinkRoutes({ shareChanged: () => tailnetShare.apply(companionSettings().routes.tailscale), rememberRoute: rememberCompanionRoute, routeOn: companionRouteOn, tailscaleRoute: () => companionSettings().routes.tailscale, dismissNotice: dismissCompanionNotice, state: () => desktopCompanionState(), running: companionRunning, log: slog, changed: (route, on) => (route !== "https" ? companionE2E?.reconcile() : ownerCompanionUrl ? ownerCompanionGateway.sync(companionOriginTarget(), on) : on ? startManagedCompanionConnection({ waitForVerification: false }) : stopManagedCompanionEndpointLocally()),
   wake: () => (!companionRunning() && companionStartsAtLaunch({ remoteClient: Boolean(desktopRemoteAccess), serverReady }) ? startDesktopCompanion({ waitForHosted: false, remember: false }) : null), sleep: () => stopDesktopCompanion({ remember: false }) });
 setCompanionMigrationFacts(() => ({ managedAddress: Boolean(managedCompanionTunnelAccess(secureCredentials)) }));
 
@@ -693,7 +692,7 @@ setCompanionLifecycleListener(({ expected, pid }) => {
 /** Stops advertising the hosted route but keeps the retry credentials until remote cleanup is scheduled. */
 async function stopManagedCompanionEndpointLocally() {
   await managedCompanionConnector?.stop();
-  if (companionDesiredThisLaunch) await reconcileCompanionAdvertisement(null);
+  if (!ownerCompanionUrl && companionDesiredThisLaunch) await reconcileCompanionAdvertisement(null);
   return publicManagedCompanionState();
 }
 

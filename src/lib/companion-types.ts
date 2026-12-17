@@ -51,6 +51,7 @@ export interface CompanionState {
   lan?: string | null;
   hosts?: string[];
   endpoints?: CompanionEndpoint[];
+  ownerHttpsUrl?: string | null;
   secretPublicKey?: string;
   discovery?: { advertising: boolean; name: string };
   /** Windows has that network down as Public, where its firewall drops a phone's connection. */

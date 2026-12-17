@@ -223,6 +223,8 @@ export function companionPairingRoutePinAvailable(
   source: Pick<CompanionPairingRouteSource, "endpoints" | "routes" | "tailnetName">,
   pin: CompanionPairingRoutePin,
 ): boolean {
+  if (pin.route.endpoints?.some((endpoint) => endpoint.kind === "hosted" &&
+    !source.endpoints?.some((current) => current.kind === "hosted" && current.url === endpoint.url))) return false;
   if (!pin.protectedEndpoint) return true;
   const endpointLive = qrEndpoints(source.endpoints).some(
     (endpoint) => endpoint.kind === pin.protectedEndpoint?.kind
