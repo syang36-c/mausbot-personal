@@ -5466,5 +5466,7 @@
   "task.archiveAria": "{title} archivieren",
   "settings.chatTextSize.title": "Schriftgröße im Chat",
   "settings.chatTextSize.aria": "Schriftgröße im Chat",
-  "task.archived": "Archiviert"
+  "task.archived": "Archiviert",
+  "research.keyScope": "Alle Bots auf diesem Server mit aktivierter Recherche können diesen Schlüssel verwenden. Die Kosten für Aufrufe werden von deinem treg-Guthaben abgezogen.",
+  "research.saveForServer": "Für diesen Server speichern"
 }

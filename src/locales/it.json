@@ -4339,6 +4339,8 @@
   "keys.treg.working": "treg funziona ✓",
   "keys.treg.balance": "Saldo: {balance}.",
   "research.title": "Ricerca (treg)",
+  "research.keyScope": "Tutti i bot di questo server con la ricerca attiva possono usare questa chiave. Il costo delle richieste viene scalato dal tuo saldo treg.",
+  "research.saveForServer": "Salva per questo server",
   "research.ownOn": "Questo bot può cercare su X e consultare aziende, persone e altro con la tua chiave treg. Le chiamate vengono addebitate sul tuo saldo treg.",
   "research.planOn": "Incluso nel tuo piano MausBot Cloud: questo bot può cercare su X e consultare aziende, persone e altro entro la quota mensile del piano.",
   "research.off": "Disattivata per questo bot. Attivala per fargli cercare su X e consultare aziende, persone e altro.",

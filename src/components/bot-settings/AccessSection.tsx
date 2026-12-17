@@ -502,7 +502,10 @@ function ResearchCard({ bot, patch }: { bot: Bot; patch: (patch: { xResearch: bo
     <div className="flex items-center justify-between gap-4 rounded-xl bg-card p-4" data-testid="access-x-research">
       <div>
         <div className="text-[15px] font-medium text-ink">{t("research.title")}</div>
-        {!available && !connecting && canEditKey ? <KeyRow id="treg" /> : <div className="mt-0.5 text-[13px] text-ink-secondary">{line}</div>}
+        {!available && !connecting && canEditKey ? <>
+          <p className="mt-0.5 text-[13px] text-ink-secondary">{t("research.keyScope")}</p>
+          <KeyRow id="treg" confirmSaveLabel={t("research.saveForServer")} />
+        </> : <div className="mt-0.5 text-[13px] text-ink-secondary">{line}</div>}
       </div>
       <Switch
         checked={available && on}

@@ -4574,6 +4574,8 @@
   "keys.treg.working": "treg berfungsi ✓",
   "keys.treg.balance": "Saldo: {balance}.",
   "research.title": "Riset (treg)",
+  "research.keyScope": "Semua bot di server ini yang mengaktifkan riset dapat menggunakan kunci ini. Biaya panggilan dipotong dari saldo treg Anda.",
+  "research.saveForServer": "Simpan untuk server ini",
   "research.ownOn": "Bot ini dapat mencari di X serta mencari info perusahaan, orang, dan lainnya melalui kunci treg Anda. Panggilan ditagihkan ke saldo treg Anda.",
   "research.planOn": "Termasuk dalam paket MausBot Cloud Anda: bot ini dapat mencari di X serta mencari info perusahaan, orang, dan lainnya dalam kuota bulanan paket.",
   "research.off": "Nonaktif untuk bot ini. Aktifkan agar bot dapat mencari di X serta mencari info perusahaan, orang, dan lainnya.",

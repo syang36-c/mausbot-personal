@@ -2753,5 +2753,7 @@
   "settings.chatTextSize.title": "اندازهٔ متن گفت‌وگو",
   "settings.chatTextSize.aria": "اندازهٔ متن گفت‌وگو",
   "task.archived": "بایگانی شد",
-  "task.archiveAria": "بایگانی {title}"
+  "task.archiveAria": "بایگانی {title}",
+  "research.keyScope": "همهٔ ربات‌های این سرور که قابلیت تحقیق در آن‌ها فعال است می‌توانند از این کلید استفاده کنند. هزینهٔ درخواست‌ها از موجودی treg شما کسر می‌شود.",
+  "research.saveForServer": "ذخیره برای این سرور"
 }

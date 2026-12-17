@@ -4855,5 +4855,7 @@
   "task.archiveAria": "{title} को संग्रहित करें",
   "settings.chatTextSize.title": "चैट के टेक्स्ट का आकार",
   "settings.chatTextSize.aria": "चैट के टेक्स्ट का आकार",
-  "task.archived": "संग्रहित"
+  "task.archived": "संग्रहित",
+  "research.keyScope": "इस सर्वर पर जिन बॉट के लिए शोध चालू है, वे सभी इस कुंजी का इस्तेमाल कर सकते हैं। कॉल का शुल्क आपके treg बैलेंस से काटा जाता है।",
+  "research.saveForServer": "इस सर्वर के लिए सेव करें"
 }

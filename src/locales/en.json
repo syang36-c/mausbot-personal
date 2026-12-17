@@ -4795,6 +4795,8 @@
   "keys.treg.working": "treg is working ✓",
   "keys.treg.balance": "Balance: {balance}.",
   "research.title": "Research (treg)",
+  "research.keyScope": "Every bot on this server with research enabled can use this key. Calls are billed to your treg balance.",
+  "research.saveForServer": "Save for this server",
   "research.ownOn": "This bot can search X and look up companies, people and more through your treg key. Calls are billed to your treg balance.",
   "research.planOn": "Included with your MausBot Cloud plan: this bot can search X and look up companies, people and more within the plan's monthly allowance.",
   "research.off": "Off for this bot. Turn it on to let it search X and look up companies, people and more.",

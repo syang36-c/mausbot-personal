@@ -4999,5 +4999,7 @@
   "task.archiveAria": "Archiver {title}",
   "settings.chatTextSize.title": "Taille du texte du chat",
   "settings.chatTextSize.aria": "Taille du texte du chat",
-  "task.archived": "Archivé"
+  "task.archived": "Archivé",
+  "research.keyScope": "Tous les bots de ce serveur dont la recherche est activée peuvent utiliser cette clé. Les appels sont déduits de votre solde treg.",
+  "research.saveForServer": "Enregistrer pour ce serveur"
 }

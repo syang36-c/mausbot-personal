@@ -3873,6 +3873,8 @@
   "keys.treg.working": "treg 運作正常 ✓",
   "keys.treg.balance": "餘額：{balance}。",
   "research.title": "研究（treg）",
+  "research.keyScope": "這台伺服器上所有啟用研究功能的機器人都能使用這把金鑰。呼叫費用會從你的 treg 餘額扣除。",
+  "research.saveForServer": "儲存至這台伺服器",
   "research.ownOn": "這個機器人可以透過你的 treg 金鑰搜尋 X，並查詢公司、人物等資訊。呼叫費用會從你的 treg 餘額扣除。",
   "research.planOn": "已包含在你的 MausBot Cloud 方案中：這個機器人可以在方案的每月額度內搜尋 X，並查詢公司、人物等資訊。",
   "research.off": "這個機器人已關閉此功能。開啟後即可讓它搜尋 X，並查詢公司、人物等資訊。",

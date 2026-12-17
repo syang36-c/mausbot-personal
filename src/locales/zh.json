@@ -4400,6 +4400,8 @@
   "keys.treg.working": "treg 工作正常 ✓",
   "keys.treg.balance": "余额：{balance}。",
   "research.title": "调研（treg）",
+  "research.keyScope": "此服务器上所有启用了调研的机器人都能使用此密钥。调用费用从你的 treg 余额中扣除。",
+  "research.saveForServer": "保存到此服务器",
   "research.ownOn": "这个机器人可以通过你的 treg 密钥搜索 X，并查询公司、人物等信息。调用费用计入你的 treg 余额。",
   "research.planOn": "已包含在你的 MausBot Cloud 方案中：这个机器人可以在方案每月额度内搜索 X，并查询公司、人物等信息。",
   "research.off": "此机器人已关闭。开启后它就能搜索 X，并查询公司、人物等信息。",

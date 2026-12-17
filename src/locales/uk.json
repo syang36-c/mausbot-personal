@@ -5272,5 +5272,7 @@
   "team.manageIntroNoDepartment": "Збережіть зміни складу відділу.",
   "sidebar.newThreadIn": "Нова тема в «{name}»",
   "room.responder.autoOff": "Зараз відповідає {name}",
-  "model.effort.follow": "Як у моделі"
+  "model.effort.follow": "Як у моделі",
+  "research.keyScope": "Усі боти на цьому сервері з увімкненим пошуком можуть використовувати цей ключ. Вартість запитів списується з вашого балансу treg.",
+  "research.saveForServer": "Зберегти для цього сервера"
 }
