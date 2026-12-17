@@ -199,13 +199,13 @@ function RoomContext({ group, members, detailed }: { group: Group; members: read
   );
 }
 
-export function ComposerContextMenu({ bot, group, members, className, handle }: { bot?: Bot; group?: Group; members?: readonly Bot[]; className?: string; handle?: Ref<{ open: () => void }> }) {
+export function ComposerContextMenu({ bot, group, members, className, handle, fromPlus = false }: { fromPlus?: boolean; bot?: Bot; group?: Group; members?: readonly Bot[]; className?: string; handle?: Ref<{ open: () => void }> }) {
   const [open, setOpen] = useState(false);
   useImperativeHandle(handle, () => ({ open: () => setOpen(true) }), []);
   const root = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const close = () => { setOpen(false); trigger.current?.focus(); };
+  const close = () => { setOpen(false); (fromPlus ? root.current?.parentElement?.querySelector("[data-composer-plus]")?.closest("button") : trigger.current)?.focus(); };
   const advanced = useAdvancedMode();
   usePopoverDismiss(open, root, close);
   useEffect(() => {
@@ -219,15 +219,15 @@ export function ComposerContextMenu({ bot, group, members, className, handle }: 
     : contextReading(breakdown?.tokens, breakdown?.window) ?? contextReading(context?.tokens, context?.window);
   const name = fullest?.percent === undefined ? t("contextMenu.title") : t("contextMenu.button", { percent: fullest.percent });
   return (
-    <span ref={root} data-composer-context className="relative flex shrink-0">
-      <button ref={trigger} type="button" aria-label={name} title={name} aria-haspopup="dialog" aria-expanded={open}
+    <span ref={root} data-composer-context className={fromPlus ? "absolute start-0 bottom-full" : "relative flex shrink-0"}>
+      {!fromPlus && <button ref={trigger} type="button" aria-label={name} title={name} aria-haspopup="dialog" aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         className={cn("flex shrink-0 items-center justify-center rounded-full", className, fullest && TONE_INK[fullest.tone], open && "bg-ink/[0.09] text-ink")}>
         <ContextGauge percent={fullest?.percent} />
-      </button>
+      </button>}
       {open && (
         <div ref={panel} role="dialog" tabIndex={-1} aria-label={t("contextMenu.title")} data-context-panel
-          className={cn("animate-menu-in absolute bottom-full end-0 z-50 mb-2 max-h-[min(28rem,calc(100dvh-8rem))] w-72 min-w-0 max-w-[calc(100vw-1.5rem)] outline-none", PANEL_WRAP, MENU_SHEET)}>
+          className={cn(fromPlus ? "start-0" : "end-0", "animate-menu-in absolute bottom-full z-50 mb-2 max-h-[min(28rem,calc(100dvh-8rem))] w-72 min-w-0 max-w-[calc(100vw-1.5rem)] outline-none", PANEL_WRAP, MENU_SHEET)}>
           {group ? <RoomContext group={group} members={members ?? []} detailed={advanced} /> : bot && <ChatContext bot={bot} reading={fullest ?? null} breakdown={breakdown} detailed={advanced} onDone={close} />}
         </div>
       )}

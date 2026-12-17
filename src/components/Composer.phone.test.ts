@@ -109,6 +109,18 @@ describe("the phone composer", () => {
     expect(backdrop).not.toContain("top-1/2");
   });
 
+  it("keeps Stop and Send while typing and opens context from the plus menu", () => {
+    restoreComposerDraft(`bot:${bot.id}:${bot.threadId}`, { text: "继续核对", attachments: [] });
+    render({ bot: { ...bot, busy: true } });
+    expect(container.querySelector('[data-composer-end="stop"]')).not.toBeNull();
+    expect(container.querySelector("[data-composer-send]")).not.toBeNull();
+    expect(fixture.call).toBeNull();
+    expect(container.querySelector("[data-composer-context] button")).toBeNull();
+    openPlus();
+    click(item("context"));
+    expect(container.querySelector("[data-context-panel]")).not.toBeNull();
+  });
+
   it("moves Advanced mode's row of buttons into the +", () => {
     fixture.advanced = true;
     render({ bot });

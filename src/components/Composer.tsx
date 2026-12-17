@@ -6,7 +6,7 @@ import { ComposerForkError, useComposerFork } from "./ComposerFork"; import { Si
 import { isNewChatThread, newChatThreadId } from "@/state/new-chat"; import { useSideQuestion } from "@/state/side-question";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
-import { Mic, Square } from "lucide-react";
+import { Gauge, Mic, Square } from "lucide-react";
 import { sameFields, useStoreDispatch, useStoreSelector } from "@/state/store-select"; import { useStoreRef } from "@/state/store-ref"; import { sameDrawnBots } from "@/lib/drawn-bots";
 import { visibleMessages, currentTaskBot, type Action, type Bot, type Group, type InstanceInfo, type Message } from "@/state/store";
 import { cn } from "@/lib/cn"; import { useComposerFocusHandlers } from "@/lib/composer-focus"; import { tapHaptic } from "@/lib/haptics";
@@ -512,7 +512,8 @@ export function Composer({
   const mayAct = useMayAct(), mayStop = !sharedChat || mayAct(profile?.tasks?.find((task) => task.threadId === threadId)?.askedBy);
   const stoppable = (busy || Boolean(!group && bot?.waitingForTeammates)) && mayStop;
   const stopInSlot = simpleDock && stoppable && !locked && !sendable && !calling;
-  const callShown = singleRow || !sendable || busy || Boolean(!group && bot?.waitingForTeammates) || calling;
+  const callShown = !sendable || calling || (advanced && (singleRow || busy || Boolean(!group && bot?.waitingForTeammates)));
+  const contextItems = advanced ? [] : [{ key: "context", label: t("contextMenu.title"), icon: <Gauge size={16} />, onSelect: () => contextMenu.current?.open() }];
   const slot = slotColors(bot?.color, Boolean(group));
   // A bot at work: Enter does the chosen follow-up and Ctrl/⌘ with it the other one. A room joins in when its speaking engine can steer,
   // without the send menu: a room's turn has no restart.
@@ -764,9 +765,10 @@ export function Composer({
             className={cn("pointer-events-none absolute -left-4 -right-4 bg-app", singleRow ? "top-0" : "top-1/2", simpleDock ? "-bottom-4" : "-bottom-3")}
           />
         <div ref={shellRef} data-tour="composer" data-look="composer" data-multiline={multiline ? "" : undefined} className={cn("@container/composer relative z-[1]", singleRow ? "flex items-end gap-2" : simpleDock ? cn(SIMPLE_COMPOSER, multiline ? "rounded-[18px]" : "rounded-[22px]") : cn("rounded-[18px] px-2 pb-2 pt-2.5", ELEVATED_COMPOSER))}>
+        {!advanced && !locked && <ComposerContextMenu fromPlus bot={bot} group={group} members={members} handle={contextMenu} />}
         {singleRow && !locked && (
           <div className="flex shrink-0 items-center">
-            <PhonePlus
+            <PhonePlus extraItems={contextItems}
               onAttach={() => fileInput.current?.click()}
               goal={goal}
               approval={approvalChoice && modeBot && { name: modeBot.name, choice: approvalChoice }}
@@ -791,7 +793,7 @@ export function Composer({
           />
           {!locked && simpleDock && (
             <div className="flex items-center gap-1 shrink-0">
-              <ComposerPlusMenu onAttach={() => fileInput.current?.click()} goal={goal} showAndTellBotId={showAndTellBotId} />
+              <ComposerPlusMenu extraItems={contextItems} onAttach={() => fileInput.current?.click()} goal={goal} showAndTellBotId={showAndTellBotId} />
               {/* Simple mode shows a mode's chip only while it is on, so a choice made in the + menu or the bot panel stays in view. */}
               {goal?.on && <GoalToggle {...goal} />}
               {approvalChoice && profile && bot && approvalModeFor(bot) !== approvalModeFor(profile) && <ApprovalChip choice={approvalChoice} />}
@@ -927,7 +929,7 @@ export function Composer({
             <Square size={simpleDock ? 10 : 14} className="fill-current" />
           </button>
         )}
-        {!locked && <ComposerContextMenu bot={bot} group={group} members={members} handle={contextMenu} className={cn(simpleDock ? "size-7" : "size-8", advanced || singleRow ? "text-ink-secondary hover:bg-raised hover:text-ink" : SIMPLE_CONTROL)} />}
+        {advanced && !locked && <ComposerContextMenu bot={bot} group={group} members={members} handle={contextMenu} className="size-8 text-ink-secondary hover:bg-raised hover:text-ink" />}
         {micShown && (
           <button
             onClick={toggleMic} data-composer-end="mic"
