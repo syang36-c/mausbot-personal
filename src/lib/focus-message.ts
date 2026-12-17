@@ -15,8 +15,9 @@ export async function loadThroughMessage(
   generation: number,
   dispatch: React.Dispatch<Action>,
   signal?: AbortSignal,
+  leaf: string | null = null,
 ): Promise<void> {
-  const page = await messagesThrough(owner, messageId, signal);
+  const page = await messagesThrough(owner, messageId, signal, leaf);
   if (page === owner) return;
   dispatch({ type: "olderMessages", threadId: owner.threadId, generation, before: owner.messages[0]!.id,
     messages: page.messages.slice(0, -owner.messages.length), hasMore: Boolean(page.hasMore) });
@@ -52,6 +53,10 @@ async function openHit(
   const switchAlone = bot && bot.threadId !== hit.threadId && !threadsShown ? bot : undefined;
   const throughHit = `messages=${MESSAGE_PAGE_SIZE}&through=${encodeURIComponent(hit.messageId)}`;
   if (!switchAlone) dispatch({ type: "select", id: ownerId });
+  const branch = bot && !hit.onActivePath ? await api<{ activeLeafId: string }>(`/api/bots/${bot.id}/active-branch`, {
+    method: "POST", signal, body: JSON.stringify({ messageId: hit.messageId, threadId: hit.threadId }),
+  }) : undefined;
+  signal.throwIfAborted();
   if (bot && bot.threadId !== hit.threadId && !switchAlone) {
     const result = await api(`/api/bots/${bot.id}/tasks/${hit.threadId}?${throughHit}`, { method: "POST", signal });
     if (result?.bot) dispatch({ type: "taskSwitched", bot: await messagesThrough(result.bot, hit.messageId, signal) });
@@ -61,18 +66,9 @@ async function openHit(
     if (result?.group) dispatch({ type: "groupPatched", group: await messagesThrough(result.group, hit.messageId, signal) });
   }
   const open = bot?.threadId === hit.threadId ? bot : group?.threadId === hit.threadId ? group : undefined;
-  if (open) await loadThroughMessage(open, hit.messageId, state.transcriptGeneration[hit.threadId] ?? 0, dispatch, signal);
+  if (open) await loadThroughMessage(open, hit.messageId, state.transcriptGeneration[hit.threadId] ?? 0, dispatch, signal, branch?.activeLeafId ?? bot?.activeLeafId);
   signal.throwIfAborted();
-  if (bot && !hit.onActivePath) {
-    const branch = await api(`/api/bots/${bot.id}/active-branch`, {
-      method: "POST",
-      body: JSON.stringify({ messageId: hit.messageId, threadId: hit.threadId }),
-    });
-    if (branch?.activeLeafId) {
-      dispatch({ type: "threadActive", threadId: hit.threadId, activeLeafId: branch.activeLeafId });
-    }
-  }
-  signal.throwIfAborted();
+  if (branch) dispatch({ type: "threadActive", threadId: hit.threadId, activeLeafId: branch.activeLeafId });
   if (switchAlone) dispatch({ type: "switchTask", botId: switchAlone.id, threadId: hit.threadId, through: hit.messageId, signal });
   dispatch({
     type: "focusMessage",
