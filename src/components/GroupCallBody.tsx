@@ -78,7 +78,7 @@ export default function GroupCall({ group, members }: { group: Group; members: B
     skill: boolean;
     submitted: boolean;
   } | null>(null);
-  const askedQuestion = useRef<{ requestId: string; member?: Bot } | null>(null);
+  const askedQuestion = useRef<{ requestId: string; member?: Bot; submitted: boolean } | null>(null);
   const phaseRef = useRef<Phase>(initialPhase);
   const alive = useRef(true);
   const sayGeneration = useRef(0);
@@ -265,16 +265,24 @@ export default function GroupCall({ group, members }: { group: Group; members: B
 
       const openQuestion = askedQuestion.current;
       if (openQuestion) {
-        askedQuestion.current = null;
+        if (openQuestion.submitted) return;
+        openQuestion.submitted = true;
         allowBargeIn.current = false;
+        move("working");
+        hush();
+        setHeard("");
         dispatch({
           type: "decideRequest",
           threadId: group.threadId,
           requestId: openQuestion.requestId,
           behavior: "answer",
           message: said,
+          onError: (error) => {
+            if (!alive.current || currentCall() !== group.id || askedQuestion.current !== openQuestion || !openQuestion.submitted) return;
+            openQuestion.submitted = false;
+            enqueueSpeech(error.trim().slice(0, 240) || t("serverError.chat.invalidForm"), openQuestion.member, true);
+          },
         });
-        move("working");
         return;
       }
 
@@ -331,7 +339,7 @@ export default function GroupCall({ group, members }: { group: Group; members: B
       return;
     }
     // Voice queue and microphone stay closed until this exact decision settles or its request errors.
-    if (askedApproval.current?.submitted) return;
+    if (askedApproval.current?.submitted || askedQuestion.current?.submitted) return;
 
     if (approval && askedApproval.current?.requestId !== approval.requestId) {
       const member = members.find((candidate) => candidate.id === approval.message.from?.botId);
@@ -352,7 +360,7 @@ export default function GroupCall({ group, members }: { group: Group; members: B
 
     if (question?.card?.requestId && askedQuestion.current?.requestId !== question.card.requestId) {
       const member = members.find((candidate) => candidate.id === question.from?.botId);
-      askedQuestion.current = { requestId: question.card.requestId, member };
+      askedQuestion.current = { requestId: question.card.requestId, member, submitted: false };
       spokenIds.current.add(question.id);
       const name = member?.name ?? question.from?.name ?? "A group member";
       const detail = question.card.subtitle.trim();
