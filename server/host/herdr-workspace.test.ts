@@ -313,6 +313,7 @@ describe("createHerdrWorkspaceHost", () => {
               return { code: target === "README.md" ? 0 : 1, stdout: "", stderr: "" } as T;
             }
             if (argv.includes("diff")) {
+              if (argv.includes("--cached") && argv.at(-1) === "gone.txt") return { code: 0, stdout: b64("--- a/gone.txt\n+++ /dev/null\n-old\n") } as T;
               return { code: 0, stdout: b64("--- a/README.md\n+++ b/README.md\n@@ -1 +1,2 @@\n-old\n+new1\n+new2\n"), stderr: "" } as T;
             }
           }
@@ -346,6 +347,9 @@ describe("createHerdrWorkspaceHost", () => {
       { path: "notes.txt", group: "workingTree", status: "U" },
       { path: "src/new.ts", group: "workingTree", status: "U" },
     ]);
+
+    const deleted = await host.getGitDiff({ machine: "wsl", cwd: "/repo", path: "gone.txt", group: "index" });
+    expect(deleted).toMatchObject({ additions: 0, deletions: 1 });
 
     const trackedDiff = await host.getGitDiff({ machine: "wsl", cwd: "/repo", path: "README.md" });
     expect(trackedDiff).toMatchObject({ additions: 2, deletions: 1, binary: false });

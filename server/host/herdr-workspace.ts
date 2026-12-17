@@ -705,8 +705,8 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const topRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--show-toplevel"], resolvedCwd, 8);
       if (topRes.code !== 0) throw new Error("Not a git repository.");
       const root = topRes.stdout.trim(), filePath = stripCwdPrefix(options.path, resolvedCwd, root, isWinTarget);
-      const trackedRes = await execCmd(machine, "git", [...GIT_READ_FLAGS, "ls-files", "--error-unmatch", "--", filePath], root, 6);
-      if (trackedRes.code !== 0) {
+      const trackedRes = options.group !== "index" && await execCmd(machine, "git", [...GIT_READ_FLAGS, "ls-files", "--error-unmatch", "--", filePath], root, 6);
+      if (trackedRes && trackedRes.code !== 0) {
         const preview = await this.readFileContent({ machine, cwd: root, path: filePath, maxBytes: MAX_PREVIEW_BYTES });
         if (preview.binary) return { path: filePath, diff: "Binary file · no text diff", additions: 0, deletions: 0, binary: true, truncated: false };
         const lines = preview.content.replace(/\n$/, "").split("\n");
