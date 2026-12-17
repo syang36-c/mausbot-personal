@@ -117,7 +117,6 @@ export async function startRig(relayUrl: (signingPublicKey: Buffer) => Promise<s
       OMB_CONTROL_TOKEN: controlToken,
       OMB_COMPANION_DIR: dir,
       OMB_COMPANION_NAME: "Test Mac",
-      OMB_COMPANION_E2E: "1",
       OMB_COMPANION_BONJOUR: "0",
       OMB_COMPANION_RELAY_URL: url,
     },

@@ -12,8 +12,7 @@ import { createControlServer, hostCandidates, initialControlToken } from "./cont
 import { createConnectedDeviceTracker } from "./connected-devices.ts";
 import { DeviceRegistry } from "./devices.ts";
 import { companionEndpointCandidates, extraCompanionUrls, hostedCompanionUrl } from "./endpoints.ts";
-import { tailnetName, tailscaleAddress } from "./listener.ts";
-import { acceptsConnection, anyDirectRoute, directRoutes, directRoutesFromEnv, routedAddresses, setDirectRoutes } from "./direct-routes.ts";
+import { acceptsConnection, anyDirectRoute, directRoutes, directRoutesFromEnv, setDirectRoutes } from "./direct-routes.ts";
 import {
   advertisableAddresses,
   clampBytes,
@@ -361,8 +360,7 @@ async function main(): Promise<void> {
   }
 
   await controlReady;
-  // Standing alone, end-to-end is opt-in and keeps its own key; the desktop app sends its key over its port.
-  if (!parentPort && process.env.OMB_COMPANION_E2E === "1") {
+  if (!parentPort) {
     const key = standaloneTransportKey();
     e2e.setKey(key);
     console.log(`e2e: on, transport key ${b64u(key.publicKey).slice(0, 8)}…`);
@@ -386,15 +384,11 @@ async function main(): Promise<void> {
   nameTimer = setInterval(() => void refreshMachineName().then((changed) => (changed && !stopping ? watcher.check() : undefined)), 30_000);
   nameTimer.unref?.();
 
-  const addresses = routedAddresses();
-  const tailscale = tailscaleAddress(addresses);
-  const reach = tailnetName() ?? tailscale ?? addresses[0];
   const on = Object.entries(directRoutes()).filter(([name, value]) => name !== "tailnetName" && value).map(([name]) => name);
   console.log(directListening
     ? `companion  http://0.0.0.0:${COMPANION_PORT} (${on.join(", ")})  →  harness 127.0.0.1:${HARNESS_PORT}`
     : `companion  no direct way in is on  →  harness 127.0.0.1:${HARNESS_PORT}`);
   if (!parentPort) console.log(`pair here  http://127.0.0.1:${CONTROL_PORT}/#token=${controlToken}`);
-  if (reach && directListening) console.log(`on your phone, enter  ${reach}:${COMPANION_PORT}`);
 }
 
 const shutdown = async (signal: string): Promise<void> => {

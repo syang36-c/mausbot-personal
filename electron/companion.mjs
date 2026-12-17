@@ -200,6 +200,7 @@ async function start({ resourcesPath, harnessPort, mutationToken, hostedUrl = nu
   }
   log?.(`companion fork ${resolved.entry}`);
 
+  const e2e = await e2eHooks.initialMessage();
   let allocatedOrigin;
   try {
     allocatedOrigin = createCompanionOriginEndpoint();
@@ -252,9 +253,8 @@ async function start({ resourcesPath, harnessPort, mutationToken, hostedUrl = nu
   child.once("spawn", () => {
     // Never expose this capability in argv, environment, logs or the renderer.
     try {
+      child.postMessage(e2e);
       child.postMessage({ type: "openmausbot:companion-mutation-token", token: mutationToken, controlToken });
-      const e2e = e2eHooks.initialMessage();
-      if (e2e) child.postMessage(e2e);
     } catch {
       log?.("companion authorization could not be initialized");
       child.kill();
@@ -307,6 +307,7 @@ async function start({ resourcesPath, harnessPort, mutationToken, hostedUrl = nu
         lastError = `port ${CONTROL_PORT} is already serving another companion — stop it and try again`;
         return companionState();
       }
+      if (!state.e2e?.descriptor) throw new Error("encrypted connection not ready");
       if (!Number.isSafeInteger(child.pid) || child.pid <= 0) {
         throw new Error("child pid unavailable");
       }

@@ -99,6 +99,14 @@ describe("a phone's PUT /api/config", () => {
   });
 });
 
+it("refuses pairing and legacy bearer requests on plain Wi-Fi", async () => {
+  const { harness, send, closeE2E } = await companion(undefined, "lan");
+  expect((await send("POST", "/api/pair", '{"code":"123456"}', "")).status).toBe(426);
+  expect((await send("GET", "/api/threads", "")).status).toBe(426);
+  expect(harness).toEqual([]);
+  closeE2E();
+});
+
 describe("a provider key on the plain LAN listener", () => {
   const key = JSON.stringify({ mistral: { key: "k1" } });
 
@@ -112,22 +120,20 @@ describe("a provider key on the plain LAN listener", () => {
       ["POST", "/api/instances/openai-compat"], ["POST", "/api/instances/claude-endpoint"], ["POST", "/api/instances/codex-endpoint"],
       ["PATCH", "/api/instances/claude-0b6c/claude-endpoint"], ["PATCH", "/api/instances/codex-endpoint-0b6c/codex-endpoint"]]) {
       const reply = await send(method, path, key);
-      expect(reply.status, `${method} ${path}`).toBe(403);
+      expect(reply.status, `${method} ${path}`).toBe(426);
       expect(JSON.stringify(reply.body)).not.toContain("k1");
     }
     expect(patches).toEqual([]);
     expect(harness).toEqual([]);
-    // Unpaired is still unpaired.
-    expect((await send("PUT", "/api/config", key, "not-paired")).status).toBe(401);
-    // Everything else on the plain listener is untouched.
-    expect((await send("GET", "/api/config", "")).status).toBe(200);
+    expect((await send("PUT", "/api/config", key, "not-paired")).status).toBe(426);
+    expect((await send("GET", "/api/config", "")).status).toBe(426);
     closeE2E();
   });
 
   it("is refused by the standalone companion too, which would forward it", async () => {
     const { harness, send, closeE2E } = await companion(undefined, "lan");
-    expect((await send("PUT", "/api/config", key)).status).toBe(403);
-    expect((await send("POST", "/api/keys/test", key)).status).toBe(403);
+    expect((await send("PUT", "/api/config", key)).status).toBe(426);
+    expect((await send("POST", "/api/keys/test", key)).status).toBe(426);
     expect(harness).toEqual([]);
     closeE2E();
   });
@@ -159,13 +165,12 @@ describe("a Vault secret or password on the plain LAN listener", () => {
     const { harness, send, closeE2E } = await companion(undefined, "lan");
     for (const [method, path] of writes) {
       const reply = await send(method, path, secret);
-      expect(reply.status, `${method} ${path}`).toBe(403);
+      expect(reply.status, `${method} ${path}`).toBe(426);
       expect(JSON.stringify(reply.body)).not.toContain("v1");
     }
     expect(harness).toEqual([]);
-    // Reading the list and deleting an item carry no value, so they still work on the plain listener.
-    expect((await send("GET", "/api/vault", "")).status).toBe(200);
-    expect((await send("DELETE", "/api/logins/9e8d7c6b-5a49-4382-a716-f5e4d3c2b1a0", "")).status).toBe(200);
+    expect((await send("GET", "/api/vault", "")).status).toBe(426);
+    expect((await send("DELETE", "/api/logins/9e8d7c6b-5a49-4382-a716-f5e4d3c2b1a0", "")).status).toBe(426);
     closeE2E();
   });
 

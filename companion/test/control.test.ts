@@ -39,6 +39,7 @@ beforeAll(async () => {
     devices,
     controlToken: () => controlToken,
     companionPort: 8810,
+    e2e: () => ({ enabled: true, descriptor: { v: 1, k: "A".repeat(87) }, node: null, relay: "off" }),
     secretPublicKey: () => "BIPBQ12_dWnF1DZLsTZO3Vg0NGjds5-jp9h3jhjr2To7bJelczS0LM82rfXV68PmSJhz2ePosj3fL974XckCpDU",
     hostedUrl: () => hostedUrl,
     extraUrls: () => extraUrls,
@@ -236,6 +237,15 @@ describe("hostCandidates", () => {
     // A cached MagicDNS name is dialable only while a tailnet address exists.
     expect(hostCandidates(["192.168.1.42"], "stale.tail1234.ts.net")[0]).toBe("192.168.1.42");
     expect(hostCandidates(["100.121.5.6", "192.168.1.42"], null)[0]).toBe("192.168.1.42");
+  });
+
+  it("gives the standalone pairing page an encrypted invite without a relay", async () => {
+    const { body } = await ask("POST", "/pairing");
+    await ask("DELETE", "/pairing");
+    const link = new URL(body.pairingLink);
+    expect(link.searchParams.get("token")).toBe(body.pairing.token);
+    expect(link.searchParams.has("code")).toBe(false);
+    expect(link.searchParams.has("e2e")).toBe(true);
   });
 
   it("is what /state hands the pairing panel", async () => {

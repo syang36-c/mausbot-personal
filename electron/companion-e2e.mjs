@@ -22,9 +22,6 @@ export function relayNeed(state) {
   return Boolean(state.pairing) || state.devices.some((device) => device?.routes !== "local");
 }
 
-/** The end-to-end connection for the desktop app: the transport key, the relay token, and what the sidecar is told.
- * The key is made the first time the control plane admits this computer to the relay, and from then on the encrypted
- * connection stays on, signed in or not, so phones that pinned it never lose Wi-Fi and Tailscale. */
 export function createCompanionE2E({
   readCredentials,
   updateCredentials,
@@ -40,11 +37,6 @@ export function createCompanionE2E({
   let lastState = null;
   let interval = null;
 
-  const sync = () => {
-    if (!identity && !tokens.grant) return;
-    post(companionE2EMessage(identity, tokens.grant));
-  };
-
   async function ensureIdentity() {
     if (identity) return identity;
     const existing = readE2EIdentity(readCredentials());
@@ -59,8 +51,7 @@ export function createCompanionE2E({
   const tokens = createRelayTokenService({
     fetchGrant: () => fetchGrant(deviceCounts(lastState)),
     onGrant: (grant) => {
-      if (!grant) return sync();
-      void ensureIdentity().then(sync, (error) => log(`e2e: connection key unavailable: ${error?.message ?? error}`));
+      if (identity) post(companionE2EMessage(identity, grant));
     },
     log,
     wakeAfterSignInFailure: true,
@@ -85,8 +76,7 @@ export function createCompanionE2E({
     get relayToken() {
       return tokens.status;
     },
-    /** For a new sidecar: null while the encrypted connection is off. */
-    message: () => (identity ? companionE2EMessage(identity, tokens.grant) : null),
+    message: async () => companionE2EMessage(await ensureIdentity(), tokens.grant),
     start() {
       interval ??= setTimer(() => void reconcile(), RECHECK_MS);
       interval.unref?.();
@@ -99,9 +89,6 @@ export function createCompanionE2E({
     },
     /** A pairing window opened or a device changed: the relay may be needed now. */
     reconcile,
-    /** A person is about to pair, or this computer just got a new installation credential: with Anywhere on, ask for
-     * the relay token now instead of once a code is open, so the encrypted connection (and its key, the first time)
-     * is on before the code shows. The 30 s recheck stops the token again while nothing needs the relay. */
     async prime() {
       lastState = await companionState().catch(() => null);
       onState(lastState);
@@ -109,8 +96,6 @@ export function createCompanionE2E({
       if (tokens.running) return tokens.refreshNow();
       tokens.start();
     },
-    /** A fresh sidecar knows nothing yet. */
-    spawned: sync,
     /** The sidecar's relay refused the token (4401). */
     tokenRejected: () => void tokens.refreshNow(),
     /** The computer woke: the sidecar redials now, and the token may have lapsed while asleep. */

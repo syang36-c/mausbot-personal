@@ -33,7 +33,7 @@ export interface ProxyOptions {
   mutationToken?: () => string | null;
   authenticate: (
     token: string | undefined,
-  ) => { id?: string; cloudDesktopAccess: boolean; browserControlAccess: boolean; e2eAt?: number } | null;
+  ) => { id?: string; cloudDesktopAccess: boolean; browserControlAccess: boolean } | null;
   /** Pairing is handled here and never forwarded: the harness has no such route. */
   redeem: (
     code: string,
@@ -64,20 +64,10 @@ export interface ProxyOptions {
   saveProviderKey?: (patch: unknown) => Promise<{ status: number; body: unknown }>;
 }
 
-/** Which listener a request reached. Only `lan` (port 8810, plain HTTP) refuses a device that has gone end-to-end;
- * requests arriving through an encrypted stream are recognised by their socket, whatever this says. */
 export type ProxyListener = "lan" | "origin";
 
-/** §11 rule 4 of the wire spec: a phone that has used the encrypted connection never goes back to plain HTTP. */
 const UPDATE_APP = { error: "update_app" } as const;
-
 const PAIRING_SESSION_PATHS = new Set(["POST /api/pair", "GET /api/health"]);
-
-/** Requests whose body carries a provider key or an engine server's token. */
-const KEY_CARRYING = /^(?:PUT \/api\/config|POST \/api\/keys\/test|POST \/api\/instances\/(?:openai-compat|claude-endpoint|codex-endpoint)|PATCH \/api\/instances\/[\w.-]+\/(?:claude|codex)-endpoint)$/;
-
-/** Requests whose body can carry a Vault secret's value or a login's password. */
-const VAULT_VALUE_CARRYING = /^(?:POST \/api\/vault\/secrets|PATCH \/api\/vault\/secrets\/[^/]+|POST \/api\/logins|PATCH \/api\/logins\/[^/]+)$/;
 
 const RELEASE_VERSION = /^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9A-Za-z.-]{1,64})?(\+[0-9A-Za-z.-]{1,64})?$/;
 
@@ -413,7 +403,7 @@ export function createProxyHandler(options: ProxyOptions) {
     const descriptor = options.e2eDescriptor?.(deviceId) ?? null;
     return { ...endpointSnapshot(options), ...(version ? { version } : {}), ...(descriptor ? { e2e: descriptor } : {}) };
   };
-  const handle = function handle(req: IncomingMessage, res: ServerResponse, listener: ProxyListener = "lan"): void {
+  const handle = function handle(req: IncomingMessage, res: ServerResponse, listener: ProxyListener = "origin"): void {
     const target = requestTarget(req.url);
     if (!target) return sendJson(res, 400, { error: "invalid request target" });
     const path = (req.url ?? "/").split("?")[0];
@@ -425,12 +415,12 @@ export function createProxyHandler(options: ProxyOptions) {
       return sendJson(res, 403, { error: "forbidden: cross-origin request" });
     }
 
+    if (listener === "lan" && (method !== "GET" || path !== "/api/health")) return sendJson(res, 426, UPDATE_APP);
     const token = bearerToken(req.headers.authorization);
     const device = options.authenticate(token);
     const e2e = e2eContextOf(req.socket);
     const webPeer = webSessionPeer(e2e, req);
     if (webPeer) return forwardWebSession(webSessionTarget(req), webPeer, req, res);
-    if (!e2e && listener === "lan" && device?.e2eAt && path !== "/api/health") return sendJson(res, 426, UPDATE_APP);
     const e2eDenial = e2e ? e2eRefusal(e2e, method, path, device?.id) : null;
     if (e2eDenial) return sendJson(res, 401, { error: e2eDenial });
     const browserRequest = isBrowserControlAccess(method, path);
@@ -455,15 +445,6 @@ export function createProxyHandler(options: ProxyOptions) {
       authenticated: Boolean(device),
     });
     if (denial) return sendJson(res, denial.status, { error: denial.error });
-
-    // A provider key never crosses the LAN in the clear: on the plain listener it must arrive inside an encrypted session.
-    if (!e2e && listener === "lan" && KEY_CARRYING.test(`${method} ${path}`)) {
-      return sendJson(res, 403, { error: "API keys can only be sent over an encrypted connection. Update the app and try again." });
-    }
-    // Nor does a Vault secret or password.
-    if (!e2e && listener === "lan" && VAULT_VALUE_CARRYING.test(`${method} ${path}`)) {
-      return sendJson(res, 403, { error: "Passwords and secrets can only be sent over an encrypted connection. Update the app and try again." });
-    }
 
     // Pairing grants the ordinary companion surface, not a computer's browser
     // session; the owner enables this per device, off by default.
@@ -834,9 +815,13 @@ export function createProxyHandler(options: ProxyOptions) {
     req.pipe(upstream);
   };
 
-  handle.upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer, listener: ProxyListener = "lan"): void => {
+  handle.upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer, listener: ProxyListener = "origin"): void => {
     if (req.headers.origin) {
       socket.destroy();
+      return;
+    }
+    if (listener === "lan") {
+      socket.end("HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
       return;
     }
     const token = bearerToken(req.headers.authorization);
@@ -844,10 +829,6 @@ export function createProxyHandler(options: ProxyOptions) {
     const e2e = e2eContextOf(req.socket);
     const webPeer = webSessionPeer(e2e, req);
     if (webPeer) return forwardWebSessionUpgrade(webSessionTarget(req), webPeer, req, socket, head);
-    if (!e2e && listener === "lan" && device?.e2eAt) {
-      socket.end("HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-      return;
-    }
     if (e2e && e2eRefusal(e2e, req.method ?? "GET", (req.url ?? "/").split("?")[0], device?.id)) {
       socket.destroy();
       return;
