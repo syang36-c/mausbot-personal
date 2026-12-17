@@ -57,7 +57,6 @@ it.each(["visibilitychange", "focus"] as const)("follows a permission changed in
   await resume(event);
   expect(toggle().disabled).toBe(true);
   expect(toggle().getAttribute("aria-checked")).toBe("false");
-  expect(container.textContent).toContain("Notifications are blocked for this site");
   permission = "granted";
   await resume(event);
   expect(toggle().disabled).toBe(false);
@@ -66,23 +65,12 @@ it.each(["visibilitychange", "focus"] as const)("follows a permission changed in
   expect(fixture.setFinishedNotifications).not.toHaveBeenCalled();
 });
 
-it("asks the browser only from the switch, and turns finished notices on once allowed", async () => {
+it("leaves permission requests to the Allow button", async () => {
   permission = "default";
-  fixture.optedIn = false;
   await mount();
-  expect(toggle().getAttribute("aria-checked")).toBe("false");
-  expect(requestPermission).not.toHaveBeenCalled();
-  await act(async () => toggle().click());
-  expect(requestPermission).toHaveBeenCalledOnce();
-  expect(fixture.setFinishedNotifications).toHaveBeenCalledWith(true);
-
-  requestPermission.mockResolvedValueOnce("denied");
-  fixture.setFinishedNotifications.mockClear();
-  permission = "default";
-  await resume("focus");
-  await act(async () => toggle().click());
-  expect(fixture.setFinishedNotifications).not.toHaveBeenCalled();
   expect(toggle().disabled).toBe(true);
+  await act(async () => toggle().click());
+  expect(requestPermission).not.toHaveBeenCalled();
 });
 
 it("keeps a muted device muted when permission is granted elsewhere, and toggles without asking once allowed", async () => {
@@ -121,15 +109,4 @@ it("turns scheduled report notices on and off by themselves, only once the brows
   await resume("focus");
   expect(toggle().disabled).toBe(true);
   expect(requestPermission).not.toHaveBeenCalled();
-});
-
-it("lets the report switch be used as soon as the device switch gets the browser's permission", async () => {
-  permission = "default";
-  await act(async () => root!.render(createElement(StrictMode, null, createElement("div", null, createElement(DeviceNotificationsRow), createElement(ReportNotificationsRow)))));
-  const [device, report] = container.querySelectorAll<HTMLButtonElement>('[role="switch"]');
-  expect(report.disabled).toBe(true);
-  await act(async () => device.click());
-  expect(requestPermission).toHaveBeenCalledOnce();
-  expect(report.disabled).toBe(false);
-  expect(report.getAttribute("aria-checked")).toBe("true");
 });

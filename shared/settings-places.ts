@@ -102,7 +102,7 @@ export const SETTINGS_PLACES = [
   {"id":"send-key","path":"Settings → General → Send messages with","words":["enter","return","shift+enter","new line","keyboard"],"advanced":true},
   {"id":"talk","path":"Settings → General → Talk shortcut","words":["voice","microphone","mic","dictation","talk"],"advanced":true,"only":"the desktop app"},
   {"id":"notifications","path":"Settings → General → Notifications","words":["notifications","notify","alerts","sounds","通知","mute","silent","chime","test notification","allow notifications","提醒","声音","静音"],"advanced":true,"simplePath":"Settings → This app → Notifications"},
-  {"id":"report-notifications","path":"Settings → General → Notifications → Scheduled report notifications","words":["scheduled","routine report"],"advanced":true},
+  {"id":"report-notifications","path":"Settings → General → Notifications → Scheduled report notifications","words":["scheduled","routine report"],"advanced":true,"simplePath":"Settings → This app → Scheduled report notifications"},
   {"id":"notification-feed","path":"Settings → General → Notifications → Notification feed","words":["feed","bell","notification history"],"advanced":true},
   {"id":"startup","path":"Settings → General → Startup","words":["开机","开机启动","自启动","open at login","startup","launch","启动","登录时打开"],"advanced":true,"only":"the desktop app"},
   {"id":"light-dark","path":"Settings → Appearance → Light or dark","words":["dark mode","night mode","light mode","深色模式","暗黑模式","暗色模式","夜间模式","浅色模式","dark","light","system","深色","暗黑","暗色","夜间","浅色","主题"]},

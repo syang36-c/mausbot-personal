@@ -78,23 +78,16 @@ async function mount(advanced = false) {
 const button = (name: string) => [...container.querySelectorAll("button")].find((each) => each.textContent === name);
 const click = async (name: string) => { await act(async () => button(name)!.click()); };
 
-it("in a browser, asks only from a click, then says notifications are on and turns finished notices on", async () => {
+it("asks only from Allow and then shows both independent choices", async () => {
   await mount();
   expect(container.textContent).toContain("Notifications aren't on yet");
   expect(requestPermission).not.toHaveBeenCalled();
+  expect(container.querySelector<HTMLButtonElement>('[aria-label="Notify me when a reply is ready"]')?.disabled).toBe(true);
   await click("Allow notifications");
   expect(requestPermission).toHaveBeenCalledOnce();
   expect(prefs.setFinishedNotifications).toHaveBeenCalledWith(true);
-  expect(container.textContent).toContain("Notifications are on");
-  expect(button("Send a test")).toBeDefined();
-});
-
-it("in a browser, a test shows a banner and says where to look if it didn't appear", async () => {
-  permission = "granted";
-  await mount();
-  await click("Send a test");
-  expect(shown).toEqual([{ title: "MausBot can notify you", options: expect.objectContaining({ tag: "openmausbot:test", silent: false }) }]);
-  expect(container.textContent).toContain("Test sent. Didn't see it?");
+  expect(container.textContent).not.toContain("Notifications are on");
+  expect(button("Send a test")).toBeUndefined();
 });
 
 it("in a browser that blocks the site, says so with no button that can't help", async () => {
@@ -123,10 +116,10 @@ it("in the desktop app, reads what macOS said without showing anything, and open
   await click("Open System Settings");
   bridge.test.mockResolvedValueOnce({ state: "on", settings: true, tested: "shown" });
   await click("Send a test");
-  expect(container.textContent).toContain("Notifications are on");
+  expect(container.textContent).not.toContain("Notifications are on");
 });
 
-it("in the desktop app, a test the system showed turns the row on, and one it refused turns it blocked, with its words", async () => {
+it("in the desktop app, a successful system test removes the permission prompt", async () => {
   const bridge = desktopBridge({ state: "unasked", settings: true }, { state: "on", settings: true, tested: "shown" });
   permission = "granted";
   await mount();
@@ -135,14 +128,8 @@ it("in the desktop app, a test the system showed turns the row on, and one it re
   await click("Send a test");
   expect(bridge.test).toHaveBeenCalledWith({ title: "MausBot can notify you", body: expect.any(String), silent: false });
   expect(prefs.setFinishedNotifications, "a test never turns a switch the person set").not.toHaveBeenCalled();
-  expect(container.textContent).toContain("Notifications are on");
-  expect(container.textContent).toContain("Test sent.");
-
-  bridge.test.mockResolvedValueOnce({ state: "blocked", settings: true, tested: "failed", detail: "Notifications are not allowed for this application" });
-  await click("Send a test");
-  expect(container.textContent).toContain("macOS isn't showing MausBot's notifications");
-  expect(container.querySelector("[data-notification-detail]")?.textContent).toBe("Notifications are not allowed for this application");
-  expect(button("Open System Settings")).toBeDefined();
+  expect(container.textContent).not.toContain("Notifications are on");
+  expect(button("Send a test")).toBeUndefined();
 });
 
 it("on macOS, a first refusal says to answer macOS's question", async () => {
@@ -154,12 +141,14 @@ it("on macOS, a first refusal says to answer macOS's question", async () => {
   expect(button("Open System Settings")).toBeUndefined();
 });
 
-it("Simple keeps the status, finished notices and sounds; Advanced adds scheduled reports and the feed", async () => {
+it("Simple shows reply and report switches together and Advanced adds the feed", async () => {
   permission = "granted";
   await mount();
   const titles = () => [...container.querySelectorAll('[data-setting-row], [role="group"]')].map((row) => row.textContent ?? "");
-  expect(titles().some((row) => row.includes("Scheduled report notifications"))).toBe(false);
+  expect(titles().some((row) => row.includes("Scheduled report notifications"))).toBe(true);
   expect(titles().some((row) => row.includes("Notification feed"))).toBe(false);
+  expect(container.textContent).toContain("Notify me when a reply is ready");
+  expect(container.textContent).not.toContain("Notifications are on");
   expect(container.textContent).toContain("Notification sounds");
   expect(container.querySelector('[data-settings-block="notification-status"]')).not.toBeNull();
   await act(async () => root!.unmount());
