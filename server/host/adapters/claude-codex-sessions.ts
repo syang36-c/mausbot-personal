@@ -615,7 +615,10 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     const key = `${root}::${threadId}`;
     const hit = rolloutPathCache.get(key);
     if (hit) {
-      try { await statAsync(hit); return hit; } catch { rolloutPathCache.delete(key); }
+      try { await statAsync(hit); return hit; } catch {
+        rolloutPathCache.delete(key);
+        codexHeaderCache.delete(hit);
+      }
     }
     const sessionsDir = join(root, "sessions");
     const suffix = `-${threadId}.jsonl`;
@@ -650,16 +653,16 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
   async function readCodexHeaderByPath(filePath: string): Promise<{ cwd?: string; mtimeMs?: number; tokensUsed?: number; isGuardian?: boolean }> {
     let fh;
     try {
-      fh = await openFile(filePath, "r");
-      const stat = await fh.stat();
+      const stat = await statAsync(filePath);
       const hdrHit = codexHeaderCache.get(filePath);
-      if (hdrHit && hdrHit.size === stat.size && hdrHit.mtimeMs === stat.mtimeMs) {
+      if (hdrHit?.cwd && hdrHit.size === stat.size && hdrHit.mtimeMs === stat.mtimeMs) {
         return { cwd: hdrHit.cwd, mtimeMs: stat.mtimeMs, tokensUsed: codexRollouts.peek(filePath)?.value.tokensUsed, isGuardian: hdrHit.isGuardian };
       }
       const len = Math.min(stat.size, HEADER_SNIFF_BYTES);
       let cwd: string | undefined;
       let isGuardian = false;
       if (len > 0) {
+        fh = await openFile(filePath, "r");
         const buf = Buffer.allocUnsafe(len);
         const { bytesRead } = await fh.read(buf, 0, len, 0);
         const firstLine = buf.subarray(0, bytesRead).toString("utf8").split(/\r?\n/)[0]?.trim();
@@ -882,7 +885,8 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
       const root = await codexRootFor(input.machine);
       if (!root) return null;
       for (const candidate of await codexTerminalCandidates(root)) {
-        const match = await (candidate.probe ??= probeCodexSession(root, candidate.item));
+        candidate.probe ??= probeCodexSession(root, candidate.item).finally(() => { candidate.probe = undefined; });
+        const match = await candidate.probe;
         if (!match || (targetCwd && normalizePath(match.cwd) !== targetCwd)) continue;
         const rollout = input.steps ? await readCodexByPath(match.rolloutPath) : { ...(await readCodexTokensByPath(match.rolloutPath)), cwd: match.cwd, steps: [] };
         return { program: "codex", sessionId: candidate.item.id, cwd: rollout.cwd ?? input.cwd, title: candidate.item.thread_name, tokensUsed: rollout.tokensUsed, steps: rollout.steps };
@@ -893,7 +897,9 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
 
   async function probeCodexSession(root: string, item: CodexIndexItem) {
     const rolloutPath = await findCodexRollout(root, item.id, item.updated_at);
-    if (rolloutPath) return { rolloutPath, cwd: (await readCodexHeaderByPath(rolloutPath)).cwd };
+    if (!rolloutPath) return;
+    const { cwd } = await readCodexHeaderByPath(rolloutPath);
+    if (cwd) return { rolloutPath, cwd };
   }
 
   async function codexTerminalCandidates(root: string): Promise<CodexTerminalCandidate[]> {

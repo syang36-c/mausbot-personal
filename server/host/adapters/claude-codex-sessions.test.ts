@@ -423,6 +423,27 @@ describe("createClaudeCodexSessionsAdapter", () => {
     expect(await adapter.correlateTerminal({ machine: "wsl", cwd: "/work/a", program: "codex" })).toMatchObject({ program: "codex", title: "s0" });
   });
 
+  it("rechecks missing, incomplete and removed sessions without an index change", async () => {
+    const wslCodexDir = makeTempDir("omb-codex-refresh-");
+    const day = join(wslCodexDir, "sessions", "2026", "12", "07");
+    mkdirSync(day, { recursive: true });
+    const index = join(wslCodexDir, "session_index.jsonl");
+    writeFileSync(index, ["latest", "older"].map((id, i) => JSON.stringify({ id, updated_at: `2026-12-07T0${2 - i}:00:00Z` })).join("\n"));
+    const latest = join(day, "rollout-latest.jsonl");
+    const header = JSON.stringify({ type: "session_meta", payload: { cwd: "/work" } }) + "\n";
+    writeFileSync(join(day, "rollout-older.jsonl"), header);
+    const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir: "", wslCodexDir });
+    const match = () => adapter.correlateTerminal({ machine: "wsl", cwd: "/work", program: "codex" });
+    expect((await match())?.sessionId).toBe("older");
+    writeFileSync(latest, '{"type":"session_meta"');
+    expect((await match())?.sessionId).toBe("older");
+    writeFileSync(latest, header);
+    expect((await match())?.sessionId).toBe("latest");
+    rmSync(latest);
+    expect((await match())?.sessionId).toBe("older");
+    expect(reads.files.filter((path) => path === index)).toHaveLength(1);
+  });
+
   it("names a terminal's session and its cost from the end of the transcript, and reads every step only when asked", async () => {
     const root = makeTempDir("omb-cc-correlate-");
     const wslClaudeDir = join(root, "wsl-claude");
