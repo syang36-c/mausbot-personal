@@ -159,6 +159,14 @@ describe("the HTTPS address row", () => {
     }
   });
 
+  it("lets the owner turn their own HTTPS address on without an account", () => {
+    f.bridge = current;
+    f.state = state({ routes: routes({ wifi: true }), ownerHttpsUrl: "https://phone.example.net" });
+    const html = page(true);
+    expect(html).toContain("phone.example.net");
+    expect(html).toMatch(/data-route-row="https"[\s\S]*?>Turn on</);
+  });
+
   it("stays while the account still holds an address, with Set up when the route is off", () => {
     expect(showHttpsAddressRow({ routes: routes() }, held, current)).toBe(true);
     f.bridge = current;

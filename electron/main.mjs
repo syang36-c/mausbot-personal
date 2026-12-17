@@ -468,7 +468,7 @@ const syncCompanionKeepAwake = createCompanionKeepAwake(keepAwakeBlocker);
 
 const routineWake = createRoutineWakeHold({
   fetchStatus: () => (serverReady && !desktopShutdownStarted
-    ? fetch(`http://127.0.0.1:${SERVER_PORT}/api/routines/wake`, { signal: AbortSignal.timeout(5_000), redirect: "error", credentials: "omit" })
+    ? localServerRequest("/api/routines/wake", { signal: AbortSignal.timeout(5_000) })
       .then((response) => (response.ok ? response.json() : null))
     : Promise.resolve(null)),
   isOnBattery: () => {
@@ -561,7 +561,7 @@ function publicManagedCompanionState() {
 
 function decorateDesktopCompanionState(state) {
   syncCompanionKeepAwake(!desktopShutdownStarted && reachableForKeepAwake(state, tailnetShare.state()), state.keepAwake === true);
-  return { ...state, managedConnection: publicManagedCompanionState(), tailnetShare: tailnetShare.state(), relayToken: companionE2E?.relayToken ?? null };
+  return { ...state, ownerHttpsUrl: ownerCompanionUrl, managedConnection: publicManagedCompanionState(), tailnetShare: tailnetShare.state(), relayToken: companionE2E?.relayToken ?? null };
 }
 
 async function desktopCompanionState() {
@@ -569,14 +569,13 @@ async function desktopCompanionState() {
 }
 
 const ownerCompanionUrl = ownerCompanionAddress();
-const ownerCompanionGateway = createOwnerCompanionGateway();
+const ownerCompanionGateway = createOwnerCompanionGateway({ address: ownerCompanionUrl, publish: reconcileCompanionAdvertisement });
 
-function companionLaunchOptions(hostedUrl = ownerCompanionUrl) {
+function companionLaunchOptions() {
   return {
     resourcesPath: process.resourcesPath,
     harnessPort: SERVER_PORT,
     mutationToken: companionMutationToken,
-    hostedUrl,
     // Only an embedded server receives the private half; a dev server must not advertise the public key.
     secretPublicKey: app.isPackaged && serverProc ? phoneSecretIdentity?.publicKey ?? null : null,
     log: slog,
@@ -629,7 +628,7 @@ function reconcileCompanionAdvertisement(
 }
 
 async function startManagedCompanionConnection({ waitForVerification = true } = {}) {
-  if (companionAccountCleanupPending(secureCredentials)) {
+  if (ownerCompanionUrl || companionAccountCleanupPending(secureCredentials)) {
     return publicManagedCompanionState();
   }
   const access = companionRouteOn("https") ? managedCompanionTunnelAccess(secureCredentials) : null;
@@ -656,12 +655,12 @@ async function startDesktopCompanion({ waitForHosted = true, remember = true, ro
     companionDesiredThisLaunch = false;
     return desktopCompanionState();
   }
-  if (ownerCompanionUrl) {
-    await ownerCompanionGateway.open(companionOriginTarget()).catch((error) => slog(`owner companion address unavailable: ${error.message}`));
-  }
   if (remember) for (const route of routes.filter((name) => ["wifi", "relay"].includes(name))) await rememberCompanionRoute(route, true);
   phoneLinkRoutes.touched();
-  await startCheckedManagedConnection({ check: () => (companionRouteOn("https") && managedCompanionTunnelAccess(secureCredentials) ? companionAccountService?.checkStoredAddress() : null), start: startManagedCompanionConnection, wait: waitForHosted && routes.length > 0 && !companionRouteOn("relay"), desired: () => companionDesiredThisLaunch });
+  if (ownerCompanionUrl) {
+    await ownerCompanionGateway.sync(companionOriginTarget(), companionRouteOn("https"))
+      .catch((error) => slog(`owner companion address unavailable: ${error.message}`));
+  } else await startCheckedManagedConnection({ check: () => (companionRouteOn("https") && managedCompanionTunnelAccess(secureCredentials) ? companionAccountService?.checkStoredAddress() : null), start: startManagedCompanionConnection, wait: waitForHosted && routes.length > 0 && !companionRouteOn("relay"), desired: () => companionDesiredThisLaunch });
   return desktopCompanionState();
 }
 
@@ -676,7 +675,7 @@ async function stopDesktopCompanion({ remember = true } = {}) {
   return desktopCompanionState();
 }
 
-const tailnetShare = createTailnetShare({ check: checkTailscale, allowed: () => remotePolicyAllows({ managed: app.isPackaged && !desktopRemoteAccess, client: managedDesktop }), markerFile: () => path.join(app.getPath("userData"), "tailnet-serve.marker"), httpsPorts: DEFAULT_HTTPS_SERVE_PORTS, log: slog }); const phoneLinkRoutes = createPhoneLinkRoutes({ shareChanged: () => tailnetShare.apply(companionSettings().routes.tailscale), rememberRoute: rememberCompanionRoute, routeOn: companionRouteOn, tailscaleRoute: () => companionSettings().routes.tailscale, dismissNotice: dismissCompanionNotice, state: () => desktopCompanionState(), running: companionRunning, log: slog, changed: (route, on) => (route !== "https" ? companionE2E?.reconcile() : on ? startManagedCompanionConnection({ waitForVerification: false }) : stopManagedCompanionEndpointLocally()),
+const tailnetShare = createTailnetShare({ check: checkTailscale, allowed: () => remotePolicyAllows({ managed: app.isPackaged && !desktopRemoteAccess, client: managedDesktop }), markerFile: () => path.join(app.getPath("userData"), "tailnet-serve.marker"), httpsPorts: DEFAULT_HTTPS_SERVE_PORTS, log: slog }); const phoneLinkRoutes = createPhoneLinkRoutes({ shareChanged: () => tailnetShare.apply(companionSettings().routes.tailscale), rememberRoute: rememberCompanionRoute, routeOn: companionRouteOn, tailscaleRoute: () => companionSettings().routes.tailscale, dismissNotice: dismissCompanionNotice, state: () => desktopCompanionState(), running: companionRunning, log: slog, changed: (route, on) => (route !== "https" ? companionE2E?.reconcile() : ownerCompanionUrl ? ownerCompanionGateway.sync(companionOriginTarget(), on) : on ? startManagedCompanionConnection({ waitForVerification: false }) : stopManagedCompanionEndpointLocally()),
   wake: () => (!companionRunning() && companionStartsAtLaunch({ remoteClient: Boolean(desktopRemoteAccess), serverReady }) ? startDesktopCompanion({ waitForHosted: false, remember: false }) : null), sleep: () => stopDesktopCompanion({ remember: false }) });
 setCompanionMigrationFacts(() => ({ managedAddress: Boolean(managedCompanionTunnelAccess(secureCredentials)) }));
 
@@ -693,7 +692,7 @@ setCompanionLifecycleListener(({ expected, pid }) => {
 /** Stops advertising the hosted route but keeps the retry credentials until remote cleanup is scheduled. */
 async function stopManagedCompanionEndpointLocally() {
   await managedCompanionConnector?.stop();
-  if (companionDesiredThisLaunch) await reconcileCompanionAdvertisement(null);
+  if (!ownerCompanionUrl && companionDesiredThisLaunch) await reconcileCompanionAdvertisement(null);
   return publicManagedCompanionState();
 }
 
@@ -753,12 +752,12 @@ function ensureCompanionAccountService() {
 
 // Everything the bug-report bundle needs: config is booleans only and the log is redacted, since it is pasted into public issues.
 async function gatherDiagnostics() {
-  const serverStatus = await fetch(`http://127.0.0.1:${SERVER_PORT}/api/config`, {
+  const serverStatus = await localServerRequest("/api/config", {
     signal: AbortSignal.timeout(3_000),
   })
     .then((res) => (res.ok ? res.json() : null))
     .catch(() => null);
-  const performance = await fetch(`http://127.0.0.1:${SERVER_PORT}/api/diagnostics/performance`, { signal: AbortSignal.timeout(3_000) }).then((res) => (res.ok ? res.json() : null)).then((body) => (typeof body?.text === "string" ? body.text : "")).catch(() => "");
+  const performance = await localServerRequest("/api/diagnostics/performance", { signal: AbortSignal.timeout(3_000) }).then((res) => (res.ok ? res.json() : null)).then((body) => (typeof body?.text === "string" ? body.text : "")).catch(() => "");
   const log = readSafeLogTail(path.join(LOG_DIR, "server.log"));
   const desktopLog = readSafeLogTail(DESKTOP_CRASH_LOG);
   const updaterLog = readSafeLogTail(path.join(LOG_DIR, "updater.log"));
@@ -1305,7 +1304,7 @@ let computerSharing;
 let sharedComputersAllowed = false;
 
 async function refreshSharedComputersAllowed() {
-  sharedComputersAllowed = await fetch(`http://127.0.0.1:${SERVER_PORT}/api/config`, { signal: AbortSignal.timeout(3_000) })
+  sharedComputersAllowed = await localServerRequest("/api/config", { signal: AbortSignal.timeout(3_000) })
     .then((res) => (res.ok ? res.json() : null))
     .then((status) => status?.features?.sharedComputers === true)
     .catch(() => false);
@@ -1778,19 +1777,25 @@ async function forgetEnvironment(id, purge = false, confirmed = false) {
       slog(`forget environment: purge skipped for ${env.dataDir}`);
     }
   }
-  persistEnvironments(withoutEnvironment(environmentsState, id)); if (env.kind !== "local") void ownHome?.kick().catch((error) => slog(`own home: ${error?.message ?? error}`));
-  if (wasActive) navigateMainWindow(activeOrigin());
-  if (!env.origin) return { ok: true }; await Promise.race([sharingController().goodbyesDone(), new Promise((done) => setTimeout(done, 10_000).unref())]); // lending's goodbye lands before this logout ends its session
-  try {
-    // Revoke the session on the server while the cookie is still here.
-    const response = await session.defaultSession.fetch(`${env.origin}/api/auth/logout`, { method: "POST", credentials: "include", headers: { origin: env.origin }, signal: AbortSignal.timeout(5_000) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  } catch (error) {
-    slog(`forget server: logout skipped (${error?.message ?? error})`);
-    await dialog.showMessageBox({ type: "warning", message: nativeT("native.dialog.forgotten.title"), detail: nativeT("native.dialog.forgotten.detail") });
+  let logoutFailed = false;
+  if (env.origin) {
+    await Promise.race([sharingController().goodbyesDone(), new Promise((done) => setTimeout(done, 10_000).unref())]);
+    try {
+      const response = await session.defaultSession.fetch(`${env.origin}/api/auth/logout`, { method: "POST", credentials: "include", headers: { origin: env.origin }, redirect: "error", signal: AbortSignal.timeout(5_000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    } catch (error) {
+      logoutFailed = true;
+      slog(`forget server: logout skipped (${error?.message ?? error})`);
+    }
+    // Cookies share a host across ports. Remove only the session name this origin issued.
+    if (env.sessionCookie) await session.defaultSession.cookies.remove(env.origin, env.sessionCookie);
   }
+  persistEnvironments(withoutEnvironment(environmentsState, id));
+  if (env.kind !== "local") void ownHome?.kick().catch((error) => slog(`own home: ${error?.message ?? error}`));
+  if (wasActive) navigateMainWindow(activeOrigin());
+  if (!env.origin) return { ok: true };
+  if (logoutFailed) await dialog.showMessageBox({ type: "warning", message: nativeT("native.dialog.forgotten.title"), detail: nativeT("native.dialog.forgotten.detail") });
   try {
-    // Not cookies: Chromium's cookie storage is host-wide, not port-scoped, so other saved servers would sign out.
     await session.defaultSession.clearStorageData({ origin: env.origin, storages: ["localstorage", "indexdb", "serviceworkers", "cachestorage"] });
   } catch (error) {
     slog(`forget server: storage clear failed: ${error?.message ?? error}`);
@@ -2131,7 +2136,7 @@ ipcMain.handle("companion:browser-control", localOnly("companion:browser-control
   companionBrowserControlAccess(deviceId, Boolean(allowed)).then(() => desktopCompanionState()),
 ));
 ipcMain.handle("companion:revoke", localOnly("companion:revoke", (_event, deviceId) =>
-  companionRevoke(deviceId).then(() => desktopCompanionState()),
+  companionRevoke(deviceId, localServerRequest).then(() => desktopCompanionState()),
 ));
 ipcMain.handle("companion:pairing-renew", localOnly("companion:pairing-renew", () => companionPairingRenew().then(decorateDesktopCompanionState)));
 ipcMain.handle("companion:routes", localOnly("companion:routes", (_event, deviceId, routes) =>
@@ -2611,6 +2616,13 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
       return;
     }
   }
+  session.defaultSession.webRequest.onResponseStarted({ urls: ["https://*/api/*", "http://*/api/*"] }, (details) => {
+    const next = environmentsModule.withSessionCookie(environmentsState, details);
+    if (next !== environmentsState) {
+      try { persistEnvironments(next); }
+      catch { slog("could not save the server session cookie name"); }
+    }
+  });
   installServerSessions({ app, defaultSession: session.defaultSession, serverPort: () => SERVER_PORT,
     ownerToken: () => (app.isPackaged && serverReady ? desktopMutationToken : null) });
   if (app.isPackaged) app.setAsDefaultProtocolClient("openmausbot");

@@ -28,7 +28,7 @@ export function createDesktopCompanionE2E({ appVersion, readCredentials, updateC
     log,
     onState,
   });
-  setCompanionE2EHooks({ initialMessage: () => e2e.message(), tokenRejected: e2e.tokenRejected, changed: () => void e2e.reconcile() });
+  setCompanionE2EHooks({ initialMessage: e2e.message, tokenRejected: e2e.tokenRejected, changed: () => void e2e.reconcile() });
   powerMonitor?.on("resume", () => e2e.resumed());
   return e2e;
 }

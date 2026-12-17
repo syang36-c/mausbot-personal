@@ -11,7 +11,6 @@ export interface AccessSession {
   person?: string;
   token?: true;
   deviceKind?: SessionDeviceKind;
-  reach?: "lan";
   audience?: "own" | "guest";
   pairedAgainAt?: number;
 }
@@ -22,14 +21,13 @@ export interface AccessPairing {
   createdAt: number;
   expiresAt: number;
   scopes: string[];
-  reach?: "lan";
   audience?: "own" | "guest";
 }
 
 /** One row of who can use this computer: a device signed in, or a link no one has used yet. */
 export type AccessRow =
-  | { type: "session"; id: string; name: string; kind: "own" | "guest"; lastUsed: number; pairedAgainAt?: number; chatOnly: boolean; homeNetwork: boolean }
-  | { type: "link"; id: string; kind: "own" | "guest"; expiresAt: number; chatOnly: boolean; homeNetwork: boolean };
+  | { type: "session"; id: string; name: string; kind: "own" | "guest"; lastUsed: number; pairedAgainAt?: number; chatOnly: boolean }
+  | { type: "link"; id: string; kind: "own" | "guest"; expiresAt: number; chatOnly: boolean };
 
 /** A paired again device reads so for a day; after that it is like any other. */
 export const PAIRED_AGAIN_SHOWN_MS = 24 * 3_600_000;
@@ -46,11 +44,11 @@ export function accessRows(sessions: readonly AccessSession[], pairings: readonl
       type: "session", id: session.id, name: session.person ? `${session.person} · ${session.label}` : session.label,
       kind: session.audience ?? "own", lastUsed: session.lastSeenAt,
       ...(session.pairedAgainAt && now - session.pairedAgainAt < PAIRED_AGAIN_SHOWN_MS ? { pairedAgainAt: session.pairedAgainAt } : {}),
-      chatOnly: !session.scopes.includes("admin"), homeNetwork: session.reach === "lan",
+      chatOnly: !session.scopes.includes("admin"),
     }));
   const links = pairings
     .filter((pairing) => pairing.audience && pairing.expiresAt > now)
     .sort((a, b) => b.createdAt - a.createdAt)
-    .map((pairing): AccessRow => ({ type: "link", id: pairing.id, kind: pairing.audience!, expiresAt: pairing.expiresAt, chatOnly: !pairing.scopes.includes("admin"), homeNetwork: pairing.reach === "lan" }));
+    .map((pairing): AccessRow => ({ type: "link", id: pairing.id, kind: pairing.audience!, expiresAt: pairing.expiresAt, chatOnly: !pairing.scopes.includes("admin") }));
   return [...devices, ...links];
 }

@@ -29,7 +29,7 @@ upstream hardened its loopback gate.
 
 | | |
 |---|---|
-| **Pairing** | A high-entropy QR credential plus a six-digit manual fallback, valid two minutes and single-use. Redeeming either returns a device token stored only as a SHA-256 digest. A phone re-pairing may send the token it already holds (`replacesToken`): that device is replaced, not added to, and the new one starts with a fresh pairing's grants. At 20 devices a new pairing is refused with `pairing_device_limit`. |
+| **Pairing** | A high-entropy QR or pasted link credential, valid two minutes and single-use. Redeeming it returns a device token stored only as a SHA-256 digest. A phone re-pairing may send the token it already holds (`replacesToken`): that device is replaced, not added to, and the new one starts with a fresh pairing's grants. At 20 devices a new pairing is refused with `pairing_device_limit`. |
 | **Authorisation** | Every request needs that token. Computer access — the cloud desktop, and seeing or taking control of the Local VM — is a separate per-device capability, off by default. A rebinding page cannot obtain either. |
 | **The allowlist** | Default deny, per method and path (`src/routes.ts`). Bot PATCH accepts only reading state, pins, colour, mascot and avatar image or framing fields; the harness rejects other fields before applying any change. A new bot may carry only its name, profile, look and model; asking for anything else (approval level, computer, folder, Chief of Staff, peers, tools, department, preset) is refused and no bot is made. General room PATCH stays closed, and approval grants use narrow verbs. A new harness route stays closed to devices until it is explicitly listed. |
 | **Scrubbing** | `resumeCursors` — the harness's own provider session ids — never reach a device, whether or not the harness still sends them. |
@@ -38,32 +38,7 @@ upstream hardened its loopback gate.
 
 ## Transport security
 
-The optional hosted route uses certificate-validated HTTPS. Direct routes use
-plain HTTP, and the device token travels in a header on every request. Where a
-direct route is safe depends on how the phone reaches the computer:
-
-- **Over hosted HTTPS** — the recommended remote route — TLS encrypts and
-  authenticates the connection through the outbound desktop connector.
-
-- **Over a tailnet** — the recommended direct route away from home — every
-  packet is inside WireGuard before it touches a network, so
-  the connection is encrypted and authenticated end to end despite the `http`
-  in the URL.
-- **Over a LAN** it is cleartext on that network. Trust it as far as you trust
-  everyone on the wifi: fine at home, not fine on a café or conference network.
-  Pair over the tailnet there instead.
-
-The phone never submits credential envelopes over LAN or Bonjour HTTP. That
-operation requires hosted HTTPS or Tailscale so its reusable device token is
-protected as well as the HPKE-encrypted value. Ordinary local chat and approval
-traffic keep the documented trusted-network behavior above.
-
-Turning on TLS is not a drop-in improvement. A certificate for a LAN address
-is one nothing can validate, so it would have to be pinned at pairing and
-re-pinned whenever the sidecar regenerated it — real machinery, whose benefit
-on the tailnet path is zero. Pinned TLS is what this would need before it could
-claim to protect the LAN path; until then the LAN path is documented as
-trusted-network-only rather than described as something it is not.
+The desktop app and standalone companion both use the end-to-end encrypted connection for direct pairing and authenticated requests. The pairing link carries the computer's public key even when no relay is configured. Plain HTTP only serves the health check and the upgrade to the encrypted transport. Older phones can still use the HTTPS tunnel when allowed.
 
 ## What it deliberately does not do
 
@@ -93,17 +68,13 @@ It prints where to point the phone, and where you pair:
 ```text
 companion  http://0.0.0.0:8810  →  harness 127.0.0.1:8799
 pair here  http://127.0.0.1:8811/#token=…
-on the device, enter  macbook.tail1234.ts.net:8810
 ```
 
 Open the pairing page from that exact link: the token after `#token=` is new
 each time the sidecar starts, and every control request needs it, so a web
 page that some other browser tab (or a bot's browser) opens on port 8811
 cannot pair a device or change one. The token stays in the address fragment,
-which never leaves the page. Click **Start pairing**, and type the six digits into
-the phone. The normal desktop panel also turns that short-lived code and the
-dialable address into a QR handoff, so the mobile app can fill both in without
-putting the long-lived device token in the QR. Stopping the process is the off
+which never leaves the page. Click **Start pairing** and paste the link into the phone app, or scan the desktop panel's QR code. Stopping the process is the off
 switch — running it *is* the opt-in, so there is no toggle to forget.
 
 That is the standalone way to run it, and it is what to reach for when the
@@ -123,7 +94,6 @@ it is switched on, so the opt-in is never implicit.
 | `OMB_CONTROL_TOKEN` | random | that token (43 base64url characters), for a script that starts the sidecar; the desktop app ignores it |
 | `OMB_COMPANION_DIR` | `~/.openmausbot-companion` | paired devices live here |
 | `OMB_COMPANION_NAME` | your name, from the harness | what the phone calls this computer |
-| `OMB_COMPANION_E2E` | off | `1` turns on the end-to-end encrypted connection when standing alone (the desktop app turns it on itself); the transport key is kept in `e2e-key.json` beside the devices |
 | `OMB_COMPANION_ROUTES` | `wifi` | the direct ways in, a comma list of `wifi` (this computer's LAN addresses and Bonjour) and `tailscale` (its tailnet address); empty for neither, when only the relay or an HTTPS address reaches it. A connection is answered only when both ends are private (loopback, RFC 1918, link-local, fd00::/8, or a tailnet peer on Tailscale's own interface) and it arrived on a way in that is on. The desktop app sets it from Settings → Remote access |
 | `OMB_COMPANION_TAILNET_NAME` | none | this computer's MagicDNS name, offered while `tailscale` is listed. The sidecar never runs Tailscale to learn it: the desktop app asks Tailscale once, when the person turns Tailscale on |
 | `OMB_COMPANION_BONJOUR` | on | `0` keeps a test rig off the network's Bonjour |

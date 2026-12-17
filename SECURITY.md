@@ -13,9 +13,7 @@ You'll get a response as soon as possible, normally within a few days.
 
 ## Scope notes for researchers
 
-- The harness server binds **127.0.0.1 only**. Packaged builds allow anonymous loopback reads, but
-  public mutations require either the desktop's private per-launch capability or a paired session;
-  built-in agent integrations use narrower per-turn capabilities. Anything that makes it reachable
+- The harness server binds **127.0.0.1 only**. Packaged builds require the desktop's private per-launch capability or a paired session for private reads and writes. Health checks and sign-in remain public. Built-in agent integrations use narrower per-turn capabilities. Anything that makes it reachable
   from off-machine without a paired session, lets one bot reuse another turn's capability, or lets
   a local *unprivileged other user* drive it is a vulnerability. On a hosted or shared workspace
   (service loopback trust, see `docs/self-hosting.md`) a session-less loopback caller — which

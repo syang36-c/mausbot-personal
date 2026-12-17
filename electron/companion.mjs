@@ -188,7 +188,7 @@ export function stopCompanion() {
   return serialize(() => stop());
 }
 
-async function start({ resourcesPath, harnessPort, mutationToken, hostedUrl = null, secretPublicKey = null, log }) {
+async function start({ resourcesPath, harnessPort, mutationToken, secretPublicKey = null, log }) {
   if (proc) return companionState();
   lastError = null;
   const resolved = entryPoint(resourcesPath);
@@ -200,6 +200,7 @@ async function start({ resourcesPath, harnessPort, mutationToken, hostedUrl = nu
   }
   log?.(`companion fork ${resolved.entry}`);
 
+  const e2e = await e2eHooks.initialMessage();
   let allocatedOrigin;
   try {
     allocatedOrigin = createCompanionOriginEndpoint();
@@ -225,7 +226,6 @@ async function start({ resourcesPath, harnessPort, mutationToken, hostedUrl = nu
   const direct = directRoutesOn(settings);
   childEnvironment.OMB_COMPANION_ROUTES = Object.keys(direct).filter((route) => direct[route]).join(",");
   if (direct.tailscale && settings.routes.tailscale.name) childEnvironment.OMB_COMPANION_TAILNET_NAME = settings.routes.tailscale.name;
-  if (hostedUrl) childEnvironment.OMB_COMPANION_HOSTED_URL = hostedUrl;
   childEnvironment.OMB_COMPANION_INTERNAL_ORIGIN = allocatedOrigin.socketPath;
   if (/^[A-Za-z0-9_-]{87}$/.test(String(secretPublicKey ?? ""))) {
     childEnvironment.OMB_PHONE_SECRET_PUBLIC_KEY = secretPublicKey;
@@ -252,9 +252,8 @@ async function start({ resourcesPath, harnessPort, mutationToken, hostedUrl = nu
   child.once("spawn", () => {
     // Never expose this capability in argv, environment, logs or the renderer.
     try {
+      child.postMessage(e2e);
       child.postMessage({ type: "openmausbot:companion-mutation-token", token: mutationToken, controlToken });
-      const e2e = e2eHooks.initialMessage();
-      if (e2e) child.postMessage(e2e);
     } catch {
       log?.("companion authorization could not be initialized");
       child.kill();
@@ -307,13 +306,14 @@ async function start({ resourcesPath, harnessPort, mutationToken, hostedUrl = nu
         lastError = `port ${CONTROL_PORT} is already serving another companion — stop it and try again`;
         return companionState();
       }
+      if (!state.e2e?.descriptor) throw new Error("encrypted connection not ready");
       if (!Number.isSafeInteger(child.pid) || child.pid <= 0) {
         throw new Error("child pid unavailable");
       }
       const target = { pid: child.pid, socketPath: allocatedOrigin.socketPath };
       if (!(await companionOriginHealth(target))) throw new Error("private origin not ready");
       proc = child;
-      advertisedHostedUrl = hostedUrl;
+      advertisedHostedUrl = null;
       originTarget = Object.freeze(target);
       return companionState();
     } catch {
@@ -443,7 +443,7 @@ async function controlPortServed() {
   }
 }
 
-export async function companionRevoke(deviceId) {
+export async function companionRevoke(deviceId, localRequest) {
   // the id came from the renderer, so it does not get to shape a path
   if (!/^[\w-]{1,64}$/.test(String(deviceId ?? ""))) return companionState();
   // Asleep, nothing listens: the phone leaves the store the sidecar loads when it starts. In the transition queue, so
@@ -453,6 +453,11 @@ export async function companionRevoke(deviceId) {
     // A companion this app did not start keeps its phones in memory and would save the removed one back.
     if (await controlPortServed()) throw new Error(`port ${CONTROL_PORT} is already serving another companion — stop it and try again`);
     removePairedDeviceAtRest(deviceId);
+    const response = await localRequest("/api/live/device-revoked", {
+      method: "POST", signal: AbortSignal.timeout(4_000),
+      headers: { "x-openmausbot-companion": "1", "x-openmausbot-companion-device": deviceId },
+    });
+    if (!response.ok) throw new Error("Could not revoke phone notifications.");
     return true;
   });
   if (removedAtRest) return companionState();

@@ -31,14 +31,20 @@ async function fixture() {
   const wss = new WebSocketServer({ server: viewer });
   wss.on("connection", (socket) => socket.on("message", (data) => socket.send(data)));
   const viewerPort = await listen(viewer);
-  const harness = createServer((_req, res) => {
+  const harness = createServer((req, res) => {
+    if (req.url === "/api/events") {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("data: {}\n\n");
+      return;
+    }
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ joinUrl: `http://127.0.0.1:${viewerPort}/vnc.html` }));
   });
+  const phone = { id: "phone", cloudDesktopAccess: true, browserControlAccess: false, routes: "any" as "any" | "local" };
   const proxy = createProxyHandler({
     harnessPort: await listen(harness),
     authenticate: (token) => token === "fixture-phone"
-      ? { id: "phone", cloudDesktopAccess: true, browserControlAccess: false } : null,
+      ? phone : null,
     redeem: () => ({ error: "not pairing", code: "pairing_code_wrong" }),
     serverName: () => "Fixture",
   });
@@ -68,8 +74,28 @@ async function fixture() {
     await once(socket, "open");
     return socket;
   };
-  return { join, get, open };
+  return { join, get, open, phone, proxy, base };
 }
+
+it("cuts off HTTPS events and viewer sockets when a phone becomes local only", async () => {
+  const f = await fixture();
+  const path = await f.join(0);
+  const socket = await f.open(path);
+  const stream = await fetch(`${f.base}/api/events`, { headers });
+  expect(stream.status).toBe(200);
+  const reader = stream.body!.getReader();
+  await reader.read();
+  f.phone.routes = "local";
+  expect((await f.get(path)).status).toBe(403);
+  await expect(f.open(path)).rejects.toThrow(/403/);
+  const closed = once(socket, "close", { signal: AbortSignal.timeout(3000) });
+  f.proxy.disconnectRemote("phone");
+  await closed;
+  await expect(reader.read()).rejects.toThrow();
+  expect((await f.get("/api/companion/endpoints")).status).toBe(403);
+  f.phone.routes = "any";
+  expect((await f.get("/api/companion/endpoints")).status).toBe(200);
+});
 
 it("keeps the oldest viewer and its socket usable when reading at capacity", async () => {
   const f = await fixture();

@@ -12,8 +12,7 @@ import { createControlServer, hostCandidates, initialControlToken } from "./cont
 import { createConnectedDeviceTracker } from "./connected-devices.ts";
 import { DeviceRegistry } from "./devices.ts";
 import { companionEndpointCandidates, extraCompanionUrls, hostedCompanionUrl } from "./endpoints.ts";
-import { tailnetName, tailscaleAddress } from "./listener.ts";
-import { acceptsConnection, anyDirectRoute, directRoutes, directRoutesFromEnv, routedAddresses, setDirectRoutes } from "./direct-routes.ts";
+import { acceptsConnection, anyDirectRoute, directRoutes, directRoutesFromEnv, setDirectRoutes } from "./direct-routes.ts";
 import {
   advertisableAddresses,
   clampBytes,
@@ -23,7 +22,7 @@ import {
   type ServiceInfo,
 } from "./mdns.ts";
 import { notifyDeviceRevoked } from "./harness-notice.ts";
-import { createProxyHandler } from "./proxy.ts";
+import { companionIdentityHeaders, createProxyHandler } from "./proxy.ts";
 import { parseE2EMessage, parseRelayConfig, relayBaseUrlOverride, standaloneTransportKey, type RelayConfig } from "./e2e/config.ts";
 import { b64u } from "./e2e/credentials.ts";
 import { handleDirectUpgrade, isE2EUpgrade } from "./e2e/direct.ts";
@@ -95,6 +94,7 @@ const CONTROL_PORT = num(process.env.OMB_CONTROL_PORT, 8811);
 const SERVICE_TYPE = "_openmausbot._tcp";
 let hostedUrl = hostedCompanionUrl(process.env.OMB_COMPANION_HOSTED_URL);
 const extraUrls = extraCompanionUrls(process.env.OMB_COMPANION_EXTRA_URL);
+const advertisedExtras = () => !parentPort || hostedUrl ? extraUrls : [];
 directRoutesFromEnv(process.env);
 const PRIVATE_ORIGIN = companionOriginSocket(process.env.OMB_COMPANION_INTERNAL_ORIGIN);
 const SECRET_PUBLIC_KEY = normalizedPhoneSecretPublicKey(
@@ -125,7 +125,8 @@ async function refreshMachineName(): Promise<boolean> {
   if (fixedName) return false;
   try {
     const res = await fetch(`http://127.0.0.1:${HARNESS_PORT}/api/config`, {
-      signal: AbortSignal.timeout(3000),
+      headers: companionIdentityHeaders("companion", mutationToken ?? undefined),
+      redirect: "error", signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) return false;
     const next = machineNameFromConfig(await res.json());
@@ -179,7 +180,7 @@ const proxy = createProxyHandler({
     serverName: machineName,
     version: process.env.OMB_APP_VERSION,
     hosts: () => hostCandidates(),
-    endpoints: () => companionEndpointCandidates(COMPANION_PORT, undefined, undefined, hostedUrl, undefined, extraUrls),
+    endpoints: () => companionEndpointCandidates(COMPANION_PORT, undefined, undefined, hostedUrl, undefined, advertisedExtras()),
     connected: connectedDevices.open,
     e2eDescriptor: (deviceId) => e2e.descriptor(deviceId),
     e2ePaired: (context, deviceId) => e2e.paired(context, deviceId),
@@ -282,7 +283,7 @@ const control = createControlServer({
   companionPort: COMPANION_PORT,
   secretPublicKey: () => SECRET_PUBLIC_KEY,
   hostedUrl: () => hostedUrl,
-  extraUrls: () => extraUrls,
+  extraUrls: advertisedExtras,
   setHostedUrl: (next) => {
     hostedUrl = next;
   },
@@ -308,6 +309,7 @@ const control = createControlServer({
       proxy.sendEndpoints(deviceId);
       return;
     }
+    proxy.disconnectRemote(deviceId);
     const held = e2e.holdAdmission(deviceId, ADMISSION_SETTLE_MS);
     proxy.sendEndpoints(deviceId);
     void held.then(() => e2e.closeDevice(deviceId, CLOSE.normal, "relay"));
@@ -361,8 +363,7 @@ async function main(): Promise<void> {
   }
 
   await controlReady;
-  // Standing alone, end-to-end is opt-in and keeps its own key; the desktop app sends its key over its port.
-  if (!parentPort && process.env.OMB_COMPANION_E2E === "1") {
+  if (!parentPort) {
     const key = standaloneTransportKey();
     e2e.setKey(key);
     console.log(`e2e: on, transport key ${b64u(key.publicKey).slice(0, 8)}…`);
@@ -386,15 +387,11 @@ async function main(): Promise<void> {
   nameTimer = setInterval(() => void refreshMachineName().then((changed) => (changed && !stopping ? watcher.check() : undefined)), 30_000);
   nameTimer.unref?.();
 
-  const addresses = routedAddresses();
-  const tailscale = tailscaleAddress(addresses);
-  const reach = tailnetName() ?? tailscale ?? addresses[0];
   const on = Object.entries(directRoutes()).filter(([name, value]) => name !== "tailnetName" && value).map(([name]) => name);
   console.log(directListening
     ? `companion  http://0.0.0.0:${COMPANION_PORT} (${on.join(", ")})  →  harness 127.0.0.1:${HARNESS_PORT}`
     : `companion  no direct way in is on  →  harness 127.0.0.1:${HARNESS_PORT}`);
   if (!parentPort) console.log(`pair here  http://127.0.0.1:${CONTROL_PORT}/#token=${controlToken}`);
-  if (reach && directListening) console.log(`on your phone, enter  ${reach}:${COMPANION_PORT}`);
 }
 
 const shutdown = async (signal: string): Promise<void> => {

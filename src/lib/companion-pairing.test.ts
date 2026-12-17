@@ -344,6 +344,16 @@ describe("companionPairingRoute", () => {
     expect(companionPairingRoutePinAvailable({ ...source, tailnetName: "other.tail9999.ts.net" }, pin!)).toBe(false);
   });
 
+  it("retires a Wi-Fi QR when its HTTPS address is switched off", () => {
+    const source = { port: 8810, endpoints: [
+      { url: "https://phone.example.net", kind: "hosted" as const, priority: 0 },
+      { url: "http://192.168.1.42:8810", kind: "lan" as const, priority: 200 },
+    ] };
+    const pin = companionPairingRoutePin(source, "local")!;
+    expect(companionPairingRoutePinAvailable(source, pin)).toBe(true);
+    expect(companionPairingRoutePinAvailable({ endpoints: source.endpoints.slice(1) }, pin)).toBe(false);
+  });
+
   it("refuses explicit local pairing when no LAN or Bonjour route exists", () => {
     expect(companionPairingRoute({
       port: 8810,

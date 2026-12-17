@@ -221,19 +221,19 @@ const ogb = {
 const sessions: Array<Record<string, unknown>> = full ? [
   { id: "s-mini", label: "Studio Mac mini", scopes: ["admin", "client"], createdAt: now - 9e8, lastSeenAt: now - 2 * MIN, expiresAt: now + 9e8, audience: "own", pairedAgainAt: now - 2 * MIN },
   { id: "s-air", label: "Ada’s MacBook Air", scopes: ["admin", "client"], createdAt: now - 9e8, lastSeenAt: now - 3 * 60 * MIN, expiresAt: now + 9e8 },
-  { id: "s-chrome", label: "Chrome on Windows", scopes: ["client"], createdAt: now - 9e8, lastSeenAt: now - 26 * 60 * MIN, expiresAt: now + 9e8, audience: "guest", reach: "lan" },
+  { id: "s-chrome", label: "Chrome on Windows", scopes: ["client"], createdAt: now - 9e8, lastSeenAt: now - 26 * 60 * MIN, expiresAt: now + 9e8, audience: "guest" },
   ...(place === "cloud" ? [{ id: "s-phone", label: "Safari on iPhone", scopes: ["admin", "client"], createdAt: now - 9e8, lastSeenAt: now - MIN, expiresAt: now + 9e8 }] : []),
 ] : [];
 let pairingsOpen = 0;
 const shareParam = params.get("share");
 const shareAddresses = {
-  port: 8799, lanAllowed: shareParam !== "none", lanOn: false, lanError: null,
+  port: 8799,
   addresses: shareParam === "none" ? [] : [
-    ...(ready && tailscale !== "unshared" ? [{ kind: "tailnet", origin: "http://ada-macbook.tail4c2e.ts.net:8799", open: true }] : []),
-    { kind: "lan", origin: "http://192.168.1.23:8799", open: false },
+    ...(ready && tailscale !== "unshared" ? [{ kind: "tailnet", origin: "http://ada-macbook.tail4c2e.ts.net:8799" }] : []),
+    { kind: "https", origin: "https://maus.example.com" },
   ],
 };
-const openLinks: Array<Record<string, unknown>> = params.get("shareLink") === "1" ? [{ id: "p-link", createdAt: now, expiresAt: now + 10 * MIN, scopes: ["admin", "client"], audience: "own", reach: "lan" }] : [];
+const openLinks: Array<Record<string, unknown>> = params.get("shareLink") === "1" ? [{ id: "p-link", createdAt: now, expiresAt: now + 10 * MIN, scopes: ["admin", "client"], audience: "own" }] : [];
 const BOTS = [
   { id: "b1", name: "Scout", color: "green" }, { id: "b2", name: "Writer", color: "purple" }, { id: "b3", name: "Builder", color: "orange" },
   { id: "b4", name: "Ledger", color: "blue" }, { id: "b5", name: "Helper", color: "pink" },
@@ -283,10 +283,9 @@ globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   if (path === "/api/share/addresses") return Response.json(shareAddresses);
   if (path === "/api/share/link" && init?.method === "POST") {
     const body = JSON.parse(String(init.body ?? "{}")) as { address: string; audience: string };
-    const lan = body.address.includes("192.168.");
-    const link = { id: `p-${openLinks.length + 2}`, createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, scopes: body.audience === "own" ? ["admin", "client"] : ["client"], audience: body.audience, ...(lan ? { reach: "lan" } : {}) };
+    const link = { id: `p-${openLinks.length + 2}`, createdAt: Date.now(), expiresAt: Date.now() + 10 * MIN, scopes: body.audience === "own" ? ["admin", "client"] : ["client"], audience: body.audience };
     openLinks.push(link);
-    return Response.json({ id: link.id, code: "7KQ2-M9XD-H4TP", expiresAt: link.expiresAt, link: `${body.address}/pair#code=7KQ2-M9XD-H4TP`, ...(lan ? { lanOpen: true, lanError: null } : {}) });
+    return Response.json({ id: link.id, code: "7KQ2-M9XD-H4TP", expiresAt: link.expiresAt, link: `${body.address}/pair#code=7KQ2-M9XD-H4TP` });
   }
   if (path.startsWith("/api/auth/sessions/") && init?.method === "DELETE") { sessions.splice(sessions.findIndex((one) => path.endsWith(`/${one.id}`)), 1); return Response.json({ ok: true }); }
   if (path === "/api/auth/sessions") return Response.json({ sessions, current: null });

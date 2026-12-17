@@ -370,8 +370,9 @@ export function ReachSection({ c, state, simple, moreWaysAsked, managedBy, onPai
   const hosted = state.endpoints?.find((endpoint) => endpoint.kind === "hosted");
   const anyRoute = companionRoutesOn(state);
   const httpsPeek = simple && moreWaysAsked && !httpsOn;
-  const httpsShown = (!simple || httpsOn || httpsPeek) && showHttpsAddressRow(state, c.account, companionBridge());
-  if (!(showRoutes || state.devices.length > 0 || anyRoute || moreWaysAsked)) {
+  const ownerUrl = state.ownerHttpsUrl;
+  const httpsShown = ownerUrl || (!simple || httpsOn || httpsPeek) && showHttpsAddressRow(state, c.account, companionBridge());
+  if (!(showRoutes || state.devices.length > 0 || anyRoute || ownerUrl || moreWaysAsked)) {
     return (
       <SettingsGroup label={t("phone.reach.title")} block="reach">
         <SettingsRows>
@@ -393,8 +394,8 @@ export function ReachSection({ c, state, simple, moreWaysAsked, managedBy, onPai
         </SettingRow>
         <RemoteAccessCheckRow account={c.account} state={state} />
         <div data-settings-block="more-ways" className="contents">
-          {httpsShown && <SettingRow title={t("devices.route.https")} tag={httpsPeek ? t("settings.advancedSetting") : undefined} subtitle={t("devices.route.httpsDetail", { app: productName() })}
-            message={(httpsOn && hosted) || c.account?.status === "ready" || accountActionError ? <>
+          {httpsShown && <SettingRow title={t("devices.route.https")} tag={httpsPeek ? t("settings.advancedSetting") : undefined} subtitle={ownerUrl ? endpointHost(ownerUrl) : t("devices.route.httpsDetail", { app: productName() })}
+            message={!ownerUrl && ((httpsOn && hosted) || c.account?.status === "ready" || accountActionError) ? <>
               {httpsOn && hosted ? t("devices.route.httpsOn", { address: endpointHost(hosted.url) }) : null}
               {c.account?.status === "ready" && <span className="block">{t("devices.route.httpsAccount", { app: productName() })}</span>}
               {accountActionError && <span className="block text-danger">{accountActionError}</span>}
@@ -402,6 +403,8 @@ export function ReachSection({ c, state, simple, moreWaysAsked, managedBy, onPai
             <span data-route-row="https" className="contents">
               {httpsOn ? (
                 <button type="button" className="ui-button" disabled={c.busy} onClick={() => void c.act((companion) => setRoute(companion, "https", false))}>{t("devices.route.turnOff")}</button>
+              ) : ownerUrl ? (
+                <button type="button" className="ui-button" disabled={c.busy || Boolean(managedBy)} onClick={() => void c.act((companion) => setRoute(companion, "https", true))}>{t("devices.route.turnOn")}</button>
               ) : (
                 <button type="button" className="ui-button" disabled={c.busy || c.accountBusy || Boolean(managedBy)} onClick={() => onPair("https")}>{t("devices.route.setUp")}</button>
               )}

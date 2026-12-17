@@ -5,6 +5,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type Server, type ServerResponse } from "node:http";
 
+import { phonePairingLink } from "../../shared/pairing-link.ts";
 import type { DeviceRegistry, DeviceRoutes } from "./devices.ts";
 import type { E2EDescriptor } from "./e2e/descriptor.ts";
 import type { LiveRoute } from "./e2e/registry.ts";
@@ -211,6 +212,8 @@ export function companionState(options: Omit<ControlOptions, "controlToken">) {
   const firewall = pairing && lead ? (options.hostFirewall ?? hostFirewall)(options.companionPort) : null;
   const secretPublicKey = options.secretPublicKey?.() ?? null;
   const routes = directRoutes();
+  const hosts = hostCandidates(addresses, name);
+  const e2e = options.e2e?.() ?? { enabled: false, relay: "off", node: null, descriptor: null };
   return {
     // Lets a parent tell this sidecar from an unrelated process on the control port.
     pid: process.pid,
@@ -224,7 +227,10 @@ export function companionState(options: Omit<ControlOptions, "controlToken">) {
     ...(publicNetwork ? { publicNetwork } : {}),
     // ufw is on, its rules are readable, and none lets the device port in.
     ...(firewall ? { hostFirewall: firewall } : {}),
-    hosts: hostCandidates(addresses, name),
+    hosts,
+    pairingLink: pairing && e2e.descriptor && hosts.length
+      ? phonePairingLink({ address: hosts[0], port: options.companionPort, hosts, token: pairing.token, e2e: e2e.descriptor, secretPublicKey: secretPublicKey ?? undefined })
+      : null,
     endpoints: companionEndpointCandidates(
       options.companionPort,
       addresses,
@@ -236,7 +242,7 @@ export function companionState(options: Omit<ControlOptions, "controlToken">) {
     ...(secretPublicKey ? { secretPublicKey } : {}),
     pairing: pairing ? { code: pairing.code, token: pairing.token, expiresAt: pairing.expiresAt } : null,
     devices: options.devices.list().map((device) => ({ ...device, route: options.liveRoutes?.()[device.id] ?? null })),
-    e2e: options.e2e?.() ?? { enabled: false, relay: "off", node: null, descriptor: null },
+    e2e,
     // An empty list from an unreadable file must not read as "nothing paired".
     ...(options.devices.devicesUnreadable() ? { devicesUnreadable: true } : {}),
     connectedDeviceIds: options.connectedDeviceIds?.() ?? [],
@@ -462,7 +468,7 @@ function render(s) {
   el("where").innerHTML =
     "<h2>Where to connect</h2>" +
     (reach
-      ? "<p>Enter <code>" + esc(reach) + ":" + s.port + "</code> on your phone." +
+      ? "<p>Address <code>" + esc(reach) + ":" + s.port + "</code>." +
         (s.tailnetName ? " That works from any network." : "") + "</p>"
       : "<p class=dim>No network address yet.</p>") +
     (s.tailnetName && s.lan ? "<p class=dim>On this network only: <code>" + esc(s.lan) + ":" + s.port + "</code></p>" : "") +
@@ -477,10 +483,10 @@ function render(s) {
       : "");
 
   el("pair").innerHTML = s.pairing
-    ? "<h2>Pair a phone</h2><div class=code>" + esc(s.pairing.code) + "</div>" +
-      "<p class=dim>Expires in <span id=left></span>s. Enter it on your phone.</p>" +
+    ? "<h2>Pair a phone</h2>" + (s.pairingLink ? "<p>Paste this link into the phone app.</p><code style='overflow-wrap:anywhere'>" + esc(s.pairingLink) + "</code>" : "No network address yet.") +
+      "<p class=dim>Expires in <span id=left></span>s.</p>" +
       "<button id=cancel>Cancel</button>"
-    : "<h2>Pair a phone</h2><p class=dim>The code lasts two minutes.</p><button id=start>Start pairing</button>";
+    : "<h2>Pair a phone</h2><p class=dim>The link lasts two minutes.</p><button id=start>Start pairing</button>";
 
   el("devices").innerHTML =
     "<h2>Paired devices</h2>" +

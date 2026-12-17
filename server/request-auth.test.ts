@@ -397,7 +397,7 @@ describe("resolveRequestAuth", () => {
       sessions, cookieName, streamPath: "/api/events", url: new URL("/api/phones/self/jobs", "http://localhost"),
       loopbackMutationToken: "desktop-secret", companionMutationToken: "relay-secret",
     });
-    expect(plain.auth).toEqual({ kind: "loopback", scopes: ["admin", "client"] });
+    expect(plain.auth).toBeNull();
     for (const [method, path] of [
       ["POST", "/api/bots/b/browser/live"], ["GET", "/api/bots/b/browser/action"],
       ["POST", "/api/bots/b/browser/restart"],
@@ -486,7 +486,23 @@ describe("resolveRequestAuth", () => {
     expect(sessions.list()).toEqual([]);
   });
 
-  it("requires the packaged desktop capability for public loopback mutations", () => {
+  it("keeps packaged desktop messages, attachments and event streams private on loopback", () => {
+    const token = pairedToken(["admin", "client"]);
+    const check = (path: string, headers = {}, method = "GET") => resolveRequestAuth(
+      request({ host: "127.0.0.1:8799", ...headers }, method),
+      { sessions, cookieName, streamPath: "/api/events", url: new URL(path, "http://localhost"), loopbackMutationToken: "owner-token" },
+    );
+    for (const path of ["/api/threads/t/messages", "/api/attachments/upload.png", "/api/events", "/api/config"]) {
+      expect(check(path).auth, path).toBeNull();
+      expect(check(path, {}, "HEAD").auth, path).toBeNull();
+      expect(check(path, { "x-openmausbot-desktop-owner": "owner-token" }).auth?.kind).toBe("loopback");
+      expect(check(path, { authorization: `Bearer ${token}` }).auth?.kind).toBe("session");
+    }
+    expect(check("/api/health").auth?.kind).toBe("loopback");
+    expect(check("/api/internal/agents").auth?.kind).toBe("loopback");
+  });
+
+  it("requires the packaged desktop capability for loopback reads and mutations", () => {
     const options = (path: string) => ({
       sessions,
       cookieName,
@@ -514,7 +530,7 @@ describe("resolveRequestAuth", () => {
     expect(resolveRequestAuth(
       request({ host: "127.0.0.1:8799" }, "GET"),
       options("/api/bots"),
-    ).auth?.kind).toBe("loopback");
+    ).auth).toBeNull();
     const connectorRefresh = resolveRequestAuth(
       request({ host: "127.0.0.1:8799" }, "GET"),
       options("/api/bots/bot-1/connector-cards/card-1/status?threadId=thread-1"),
@@ -530,7 +546,7 @@ describe("resolveRequestAuth", () => {
     }
     for (const path of ["/api/webhooks", "/api/local-computer/instances", "/api/bots/bot-1/local-computer/screenshot", "/api/usb-phones",
       "/api/bots/bot-1/mcp-servers", "/api/mcp/servers/linear/sign-in/00000000-0000-0000-0000-000000000000"]) {
-      expect(resolveRequestAuth(request({ host: "127.0.0.1:8799" }, "GET"), options(path)).auth?.kind, path).toBe("loopback");
+      expect(resolveRequestAuth(request({ host: "127.0.0.1:8799" }, "GET"), options(path)).auth, path).toBeNull();
     }
     expect(resolveRequestAuth(
       request({ host: "127.0.0.1:8799" }, "POST"),
@@ -956,7 +972,7 @@ describe("loopback trust: owner on one person's machine, service on a shared wor
     expect(main).toEqual({ kind: "loopback", scopes: ["admin", "client"], desktopMain: true, desktopViewer: true });
     const page = check("PUT", "/api/cloud-send/kind", { ...desktop, headers: { "x-openmausbot-desktop-owner": "owner-token", origin: "http://127.0.0.1:8799", "sec-fetch-site": "same-origin", "sec-fetch-dest": "empty" } }).auth;
     expect(page).toEqual({ kind: "loopback", scopes: ["admin", "client"], desktopViewer: true });
-    expect(check("GET", "/api/cloud-send", desktop).auth, "a program here without the capability").toEqual({ kind: "loopback", scopes: ["admin", "client"] });
+    expect(check("GET", "/api/cloud-send", desktop).auth, "a program here without the capability").toBeNull();
     expect(check("PUT", "/api/cloud-send/kind", desktop).auth, "and it may not write").toBeNull();
     expect(check("GET", "/api/cloud-send", { headers: { "x-openmausbot-desktop-owner": "owner-token" } }).auth, "no desktop on this server").toEqual({ kind: "loopback", scopes: ["admin", "client"] });
     const place = { desktopManaged: true, managed: false };
@@ -1150,7 +1166,7 @@ describe("a browser on this machine is not the owner", () => {
     // Before the desktop app has sent its capability, nothing a browser sends matches.
     expect(check({ ...ownUi, "x-openmausbot-desktop-owner": "" }, "/api/bots", "GET", { desktopToken: "" }).auth).toBeNull();
     // The app's main process and the companion send no Sec-Fetch-*.
-    expect(check({ host: "127.0.0.1:8799" }, "/api/bots", "GET", desktop).auth?.kind).toBe("loopback");
+    expect(check({ host: "127.0.0.1:8799", ...owner }, "/api/bots", "GET", desktop).auth?.kind).toBe("loopback");
     const relay = { host: "127.0.0.1:8799", "x-openmausbot-companion": "1", "x-openmausbot-companion-device": "phone-1", "x-openmausbot-companion-auth": "relay-secret" };
     expect(check(relay, "/api/bots/b/messages", "POST", desktop).auth?.kind).toBe("loopback");
   });
@@ -1285,8 +1301,7 @@ describe("a browser on this machine is not the owner", () => {
     expect(signedIn({ ...remote, authorization: "Bearer omb_sess_not-a-session" })).toBe(false);
     expect(signedIn({ host: "maus.example.test", cookie: `${cookieName}=${paired.token}` })).toBe(true);
     expect(signedIn({ host: "maus.example.test", origin: "https://evil.example", cookie: `${cookieName}=${paired.token}` })).toBe(false);
-    // This machine: a program, the desktop app's own page, but no other browser page and no LAN or proxied caller.
-    expect(signedIn({ host: "127.0.0.1:8799" })).toBe(true);
+    expect(signedIn({ host: "127.0.0.1:8799" })).toBe(false);
     expect(signedIn({ ...ownUi, "x-openmausbot-desktop-owner": "owner-token" })).toBe(true);
     expect(signedIn(page)).toBe(false);
     expect(signedIn(ownUi)).toBe(false);

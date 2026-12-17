@@ -192,7 +192,24 @@ describe("the desktop's end-to-end connection", () => {
     expect(relayNeed({ enabled: true, ...relay, error: "x" })).toBeNull();
   });
 
-  it("makes the key on the first relay token, tells the sidecar, and keeps it on after the token goes", async () => {
+  it("starts the first Wi-Fi pairing with a persisted key without a relay grant", async () => {
+    let document = {};
+    const fetchGrant = vi.fn();
+    const e2e = createCompanionE2E({
+      readCredentials: () => document,
+      updateCredentials: async (derive) => { document = derive(document); },
+      companionState: async () => ({ enabled: true, routes: { wifi: { on: true } } }),
+      fetchGrant,
+      post: vi.fn(),
+    });
+    const message = await e2e.message();
+    expect(message).toMatchObject({ transportKey: expect.any(String), relay: null });
+    expect(message.transportKey).toBe(readE2EIdentity(document).privateKey);
+    expect(await e2e.message()).toEqual(message);
+    expect(fetchGrant).not.toHaveBeenCalled();
+  });
+
+  it("sends the same key when the relay token arrives and when it goes", async () => {
     let document = {};
     const posted = [];
     let answer = grant();
@@ -208,7 +225,7 @@ describe("the desktop's end-to-end connection", () => {
       clearTimer: () => {},
     });
     expect(e2e.enabled).toBe(false);
-    expect(e2e.message()).toBeNull();
+    await e2e.message();
     await e2e.start();
     await new Promise((resolve) => setImmediate(resolve));
     expect(e2e.enabled).toBe(true);
@@ -240,6 +257,7 @@ describe("the desktop's end-to-end connection", () => {
       setTimer: () => 1,
       clearTimer: () => {},
     });
+    await e2e.message();
     await e2e.start();
     expect(fetchGrant).not.toHaveBeenCalled();
 
@@ -252,9 +270,7 @@ describe("the desktop's end-to-end connection", () => {
     await e2e.prime();
     await new Promise((resolve) => setImmediate(resolve));
     expect(fetchGrant).toHaveBeenCalledTimes(1);
-    expect(e2e.enabled).toBe(false);
-
-    // The account service stored a new credential: asked again at once, and the key is made.
+    expect(e2e.enabled).toBe(true);
     answer = grant();
     await e2e.prime();
     await new Promise((resolve) => setImmediate(resolve));

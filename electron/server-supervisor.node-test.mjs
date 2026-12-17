@@ -394,6 +394,30 @@ test("forgetting a local environment with files kept or purged removes it and an
   assert.equal(purged.calls.dialogs.length, 0);
 });
 
+test("forgetting an offline server clears only its own cookie and still warns about remote logout", async () => {
+  const origin = "https://box.example:9450";
+  const sessionCookie = "omb_session_8799_0123456789ab";
+  const remote = { id: "r1", kind: "remote", name: "Office", origin, sessionCookie };
+  const other = { ...remote, id: "r2", origin: "https://box.example:9451", sessionCookie: "omb_session_8799_abcdef123456" };
+  const { calls, context } = runForget({ environments: [remote, other], activeId: "r1" });
+  const removed = [];
+  context.session.defaultSession.fetch = async () => { throw new Error("offline"); };
+  context.session.defaultSession.cookies = { remove: async (url, name) => removed.push([url, name]) };
+  assert.deepEqual(plain(await context.forgetEnvironment("r1", false, true)), { ok: true });
+  assert.deepEqual(removed, [[origin, sessionCookie]]);
+  assert.deepEqual(plain(calls.persisted.at(-1).environments), [other]);
+  assert.equal(calls.dialogs.length, 1);
+  assert.equal(calls.dialogs[0].type, "warning");
+});
+
+test("a failed local cookie removal keeps the server listed for retry", async () => {
+  const remote = { id: "r1", kind: "remote", name: "Office", origin: "https://box.example", sessionCookie: "omb_session_8799_0123456789ab" };
+  const { calls, context } = runForget({ environments: [remote], activeId: "r1" });
+  context.session.defaultSession.cookies = { remove: async () => { throw new Error("cookie store busy"); } };
+  await assert.rejects(context.forgetEnvironment("r1", false, true), /cookie store busy/);
+  assert.deepEqual(calls.persisted, []);
+});
+
 test("forgetting a remote environment keeps its sign-out confirmation and answers {ok:true}", async () => {
   const remote = { id: "r1", kind: "remote", name: "Office", origin: "https://box.example", missing: false };
   const { calls, context, order } = runForget({ environments: [remote], activeId: "r1" });
