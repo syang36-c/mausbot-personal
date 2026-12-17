@@ -2611,6 +2611,7 @@
   "sidebar.people.yourInbox": "Kotak masuk Anda: semua yang dikirim kepada Anda",
   "sidebar.people.yourInboxWaiting": "Kotak masuk Anda: {count} menunggu Anda",
   "inbox.panel.title": "Kotak masuk",
+  "inbox.emptyCompact": "Belum ada apa pun untuk Anda.",
   "inbox.row.count": "Kotak masuk, {count} menunggu",
   "inbox.workingFor": "{name}, bekerja untuk {other}",
   "inbox.askedBy": "{name}, diminta oleh {who}",

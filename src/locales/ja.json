@@ -2518,6 +2518,7 @@
   "sidebar.people.yourInbox": "あなたの受信トレイ：あなた宛てのものがすべて届きます",
   "sidebar.people.yourInboxWaiting": "あなたの受信トレイ：あなたの対応待ち、{count} 件",
   "inbox.panel.title": "受信トレイ",
+  "inbox.emptyCompact": "あなた宛てのものはまだありません。",
   "inbox.row.count": "受信トレイ、{count} 件が対応待ち",
   "inbox.workingFor": "{name}（{other} のために作業中）",
   "inbox.askedBy": "{name}（{who} からの依頼）",

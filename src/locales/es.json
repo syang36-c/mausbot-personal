@@ -1692,6 +1692,7 @@
   "sidebar.people.yourInbox": "Tu bandeja de entrada: todo lo que te envían",
   "sidebar.people.yourInboxWaiting": "Tu bandeja de entrada: te esperan, {count}",
   "inbox.panel.title": "Bandeja de entrada",
+  "inbox.emptyCompact": "Aún nada para ti.",
   "inbox.waitsOnYou": "Te espera",
   "inbox.card.summary": "{needs} te necesitan · {info} para tu información",
   "inbox.card.forInfo": "{count} para tu información",

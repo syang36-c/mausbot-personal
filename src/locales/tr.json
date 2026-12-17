@@ -1392,6 +1392,7 @@
   "sidebar.people.yourInbox": "Gelen kutun: sana gönderilen her şey",
   "sidebar.people.yourInboxWaiting": "Gelen kutun: seni bekliyor, {count}",
   "inbox.panel.title": "Gelen kutusu",
+  "inbox.emptyCompact": "Henüz sizin için bir şey yok.",
   "inbox.waitsOnYou": "Sizi bekliyor",
   "inbox.card.summary": "{needs} seni bekliyor · {info} bilginize",
   "inbox.card.forInfo": "{count} bilginize",

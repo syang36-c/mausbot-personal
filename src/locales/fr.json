@@ -777,6 +777,7 @@
   "sidebar.people.yourInbox": "Votre boîte de réception : tout ce qu'on vous envoie",
   "sidebar.people.yourInboxWaiting": "Votre boîte de réception : en attente de vous, {count}",
   "inbox.panel.title": "Boîte de réception",
+  "inbox.emptyCompact": "Rien pour vous pour l'instant.",
   "inbox.waitsOnYou": "Vous attend",
   "inbox.card.summary": "{needs} vous attendent · {info} pour info",
   "inbox.card.forInfo": "{count} pour info",

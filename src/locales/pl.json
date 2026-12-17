@@ -6468,6 +6468,7 @@
   "sidebar.people.yourInbox": "Twoja skrzynka: wszystko, co do ciebie trafia",
   "sidebar.people.yourInboxWaiting": "Twoja skrzynka: czeka na ciebie, {count}",
   "inbox.panel.title": "Skrzynka",
+  "inbox.emptyCompact": "Na razie nic dla ciebie.",
   "inbox.waitsOnYou": "Czeka na ciebie",
   "inbox.card.summary": "{needs} czeka na ciebie · {info} do wiadomości",
   "inbox.card.forInfo": "{count} do wiadomości",
