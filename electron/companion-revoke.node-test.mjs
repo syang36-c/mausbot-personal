@@ -13,7 +13,7 @@ function revokeWith({ running, removeAtRest = () => true, control = async () => 
   const calls = [];
   const context = vm.createContext({
     proc: running ? {} : null,
-    CONTROL_PORT: 8811,
+    CONTROL_PORT: 8811, AbortSignal,
     controlPortServed: async () => { calls.push(["port probe"]); return portServed; },
     serialize: (work) => { calls.push(["serialize"]); return Promise.resolve().then(work); },
     removePairedDeviceAtRest: (id) => { calls.push(["at rest", id]); return removeAtRest(id); },
@@ -27,8 +27,16 @@ function revokeWith({ running, removeAtRest = () => true, control = async () => 
 
 test("Remove with the phone link asleep takes the phone out of the store it loads at start", async () => {
   const { revoke, calls } = revokeWith({ running: false });
-  await revoke("phone-1");
-  assert.deepEqual(calls, [["serialize"], ["port probe"], ["at rest", "phone-1"]]);
+  await revoke("phone-1", async (path, { method, headers }) => {
+    calls.push([method, path, headers["x-openmausbot-companion"], headers["x-openmausbot-companion-device"]]);
+    return { ok: true };
+  });
+  assert.deepEqual(calls, [["serialize"], ["port probe"], ["at rest", "phone-1"], ["POST", "/api/live/device-revoked", "1", "phone-1"]]);
+});
+
+test("an unconfirmed push revocation is reported when removing a sleeping phone", async () => {
+  const { revoke } = revokeWith({ running: false });
+  await assert.rejects(revoke("phone-1", async () => ({ ok: false })), /notification/);
 });
 
 test("asleep, a companion this app did not start keeps the phone: the removal is refused, the store untouched", async () => {

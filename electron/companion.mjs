@@ -443,7 +443,7 @@ async function controlPortServed() {
   }
 }
 
-export async function companionRevoke(deviceId) {
+export async function companionRevoke(deviceId, localRequest) {
   // the id came from the renderer, so it does not get to shape a path
   if (!/^[\w-]{1,64}$/.test(String(deviceId ?? ""))) return companionState();
   // Asleep, nothing listens: the phone leaves the store the sidecar loads when it starts. In the transition queue, so
@@ -453,6 +453,11 @@ export async function companionRevoke(deviceId) {
     // A companion this app did not start keeps its phones in memory and would save the removed one back.
     if (await controlPortServed()) throw new Error(`port ${CONTROL_PORT} is already serving another companion — stop it and try again`);
     removePairedDeviceAtRest(deviceId);
+    const response = await localRequest("/api/live/device-revoked", {
+      method: "POST", signal: AbortSignal.timeout(4_000),
+      headers: { "x-openmausbot-companion": "1", "x-openmausbot-companion-device": deviceId },
+    });
+    if (!response.ok) throw new Error("Could not revoke phone notifications.");
     return true;
   });
   if (removedAtRest) return companionState();
