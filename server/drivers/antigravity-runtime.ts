@@ -18,7 +18,7 @@ import { execFile } from "node:child_process";
 
 import { DATA_DIR, PROVIDER_CREDENTIAL_ENV, WORKSPACE_CREDENTIAL_ENV, stripControlPlaneEnv } from "../config.ts";
 import { execCli, liveCliCommands, outsideBoxOptions } from "../procs.ts";
-import { launchesThroughWsl } from "../harness/wsl-launch.ts";
+import { launchesThroughWsl, wslCliFinder } from "../harness/wsl-launch.ts";
 import { antigravityRuntimesRoot } from "../engine-roots.ts";
 import { augmentedPath } from "../env-path.ts";
 import {
@@ -246,6 +246,8 @@ async function externalRuntime(candidate: string, source: "override" | "path", e
   return version === null ? null : { executablePath, harnessPath: null, source, version };
 }
 
+const findWslAgy = process.platform === "win32" ? wslCliFinder(["agy"]) : null;
+
 /** The Antigravity CLI the person installed on this machine themselves, found on PATH: the first compiled program under
  * its name that reports a version, preferring one that serves ACP (1.5.0 or later). A program the server may not run
  * outside the bot box is passed over. */
@@ -258,7 +260,8 @@ export async function foundAntigravityCli(env: NodeJS.ProcessEnv = { ...process.
       older ??= found;
     }
   }
-  return older;
+  const wsl = await findWslAgy?.("agy");
+  return wsl ? wslAntigravityRuntime(wsl, env).catch(() => older) : older;
 }
 
 /** The person's own Antigravity CLI at `path`, with the version it reports; null for anything else there. */
@@ -441,7 +444,7 @@ export async function antigravityCliUpdate(options: {
   const now = options.now ?? Date.now();
   if (channelAnswer === undefined || now - channelAnswer.at >= UPDATE_CHECK_INTERVAL_MS || now < channelAnswer.at) {
     const latest = await (options.latest ?? latestAntigravityCliRelease)();
-    if (!latest) return null;
+    if (!latest) throw new Error("Could not check the Antigravity release channel.");
     channelAnswer = { at: now, version: latest.version };
   }
   if (!active) return from;
@@ -454,7 +457,7 @@ export async function antigravityCliVersions(options: Parameters<typeof antigrav
   const active = await activeAntigravityCli(runtimeRoot(options.baseDir));
   const current = active?.version ?? (await antigravityClassicVersion(options.baseDir));
   if (!current) return null;
-  await antigravityCliUpdate(options).catch(() => null);
+  try { await antigravityCliUpdate(options); } catch { return { current, latest: null }; }
   return { current, latest: channelAnswer?.version ?? null };
 }
 

@@ -262,7 +262,7 @@ describe("a Codex Live call", () => {
     expect(codexLiveCallRefusal(authFor(LOCAL), { othersOnLoopback: false }, false)).toBe(LIVE_CODEX_UNAVAILABLE);
     expect(codexLiveCallRefusal(authFor(LOCAL), { othersOnLoopback: true }, true)).toBe(LIVE_CODEX_REFUSAL);
     expect(codexLiveCallRefusal(authFor(LOCAL), { othersOnLoopback: true }, false), "a refused caller is not told whether Codex is set up").toBe(LIVE_CODEX_REFUSAL);
-    expect(liveScopeRefusal({ live: { useCodex: true } }, "POST", LIVE)).toBe(LIVE_CODEX_REFUSAL);
+    expect(liveScopeRefusal({ live: { provider: "codex" } }, "POST", LIVE)).toBe(LIVE_CODEX_REFUSAL);
   });
 
   it("is held to Azure's rule: a session marked a team User, a service shell and an unknown caller are refused", () => {

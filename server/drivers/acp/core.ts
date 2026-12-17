@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { answerClientFileRequest } from "./client-file-request.ts"; import { loadUntilReplayQuiet } from "./load-replay.ts";
 import { createHash } from "node:crypto";
-
+import { localConfigs, spawnAcp } from "./local-config.ts";
 import { PROVIDER_CREDENTIAL_ENV, stripControlPlaneEnv, stripCredentialEnv, WORKSPACE_CREDENTIAL_ENV } from "../../config.ts";
 import { openStartupModelCatalog, startupRefreshNow } from "../../startup-model-catalog.ts";
 import { acpModelCatalog, type CatalogContext } from "./model-catalog.ts";
@@ -20,7 +20,7 @@ import { DeviceAuthController, deviceAuthInstanceSurface, type DeviceSignIn } fr
 import { AcpBrowserAuth, acpBrowserAuthInstanceSurface, type AcpBrowserSignInSpec } from "./browser-auth.ts";
 import { commitPromptSplitReceipt, deletePromptSplitReceipt, type PendingPromptSplitReceipt } from "../prompt-split.ts";
 import { liveSessionKey, sessionSystem, turnPrompt } from "./session-system.ts";
-import { boxAudienceKey, describeSpawnFailure, killCliTree, sharedBoxScope, spawnCli } from "../../procs.ts"; import { stopEngineTree, stopEngineTrees } from "../../engine-stop.ts";
+import { boxAudienceKey, describeSpawnFailure, killCliTree, sharedBoxScope } from "../../procs.ts"; import { stopEngineTree, stopEngineTrees } from "../../engine-stop.ts";
 import { applyOneShotEnv, oneShotTurnModel, runAcpOneShot } from "./background-text.ts"; import type { AcpBackgroundWork } from "./background-work.ts";
 import { acpCapabilities } from "./capabilities.ts"; import { ACP_MEDIA_MAX_BYTES, readAcpMediaLinks } from "./media-links.ts";
 import { acpNativeLogMessage } from "./tool-log.ts";
@@ -376,11 +376,11 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
       const active = new Map<string, AcpTurnOwner>();
       const sessions = new Map<string, AcpSession>();
     // Retain every closing Qwen child until its tree is gone: closing drops the pool entry, not its native writer lease.
-      const retiring = new Map<string, Set<ReturnType<typeof spawnCli>>>();
+      const retiring = new Map<string, Set<ReturnType<typeof spawnAcp>>>();
       // Other agents get 5 s to leave on their own after EOF, as before, then their tree is stopped; no turn waits for them,
       // dispose does.
-      const leaving = new Set<ReturnType<typeof spawnCli>>();
-      const retireChild = async (threadId: string, child: ReturnType<typeof spawnCli>): Promise<boolean> => {
+      const leaving = new Set<ReturnType<typeof spawnAcp>>();
+      const retireChild = async (threadId: string, child: ReturnType<typeof spawnAcp>): Promise<boolean> => {
         let children = retiring.get(threadId);
         if (!children) retiring.set(threadId, children = new Set());
         children.add(child);
@@ -542,7 +542,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         hostKey: string | null): AcpHost => {
         const running = sharedHost(hostKey, threadId, cwd);
         if (running) return running;
-        const child = spawnCli(launch.command, argv, { cwd, env, stdio: ["pipe", "pipe", "pipe"], box: { allowEnv: spawnAllowEnv(input.environment, env, support.credentialEnv), botThreads: hostKey !== null, ro: launch.ro, rw: launch.rw, engine: DRIVER_KIND } }, "bot");
+        const child = spawnAcp(launch.command, argv, { cwd, env, stdio: ["pipe", "pipe", "pipe"], box: { allowEnv: spawnAllowEnv(input.environment, env, support.credentialEnv), botThreads: hostKey !== null, ro: launch.ro, rw: launch.rw, engine: DRIVER_KIND } }, "bot");
         const host = new AcpHost(child, hostKey, { source: SOURCE, logMessage: nativeLogMessage, unrouted: refuse, promptCompletion: support.promptCompletion });
         hosts.add(host); signIn.watch(host); if (support.stderrFailure) watchStderrFailure(host, support.stderrFailure);
         child.once("close", () => hosts.delete(host));
@@ -917,7 +917,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         const spawnArgs = support.spawnArgs(turnConfig, cliTurn);
         const spawnEnv = launch.env ?? env;
       // The child env is part of the spawn contract, hashed so secrets never sit in the key.
-        const envFingerprint = createHash("sha256").update(JSON.stringify(spawnEnv)).digest("hex").slice(0, 16);
+        const envFingerprint = createHash("sha256").update(JSON.stringify([spawnEnv, localConfigs.get(spawnEnv)])).digest("hex").slice(0, 16);
         const inheritedScopeFingerprint = narrowsNativeTools(turn.toolScope) && support.toolScopeCacheKey
           ? createHash("sha256").update(support.toolScopeCacheKey({ config: turnConfig, env, cwd })).digest("hex") : null;
         const processContract = [launch.command, launch.args ?? [], support.spawnContractArgs?.(turnConfig, cliTurn) ?? spawnArgs,
@@ -1413,7 +1413,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           const spawnEnv = launch.env ?? env;
           return await runAcpOneShot({
             displayName: support.displayName,
-            spawn: (...args) => { const child = spawnCli(...args); support.processStarted?.(child, instanceId); return child; }, kill: killCliTree, box: { allowEnv: spawnAllowEnv(input.environment, spawnEnv, support.credentialEnv), ro: launch.ro, rw: launch.rw, engine: DRIVER_KIND },
+            spawn: (...args) => { const child = spawnAcp(...args); support.processStarted?.(child, instanceId); return child; }, kill: killCliTree, box: { allowEnv: spawnAllowEnv(input.environment, spawnEnv, support.credentialEnv), ro: launch.ro, rw: launch.rw, engine: DRIVER_KIND },
             command: launch.command,
             argv: [...(launch.args ?? []), ...support.spawnArgs(turnConfig, turn)],
             env: spawnEnv,

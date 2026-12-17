@@ -6,7 +6,6 @@ import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { CloudRoomCard } from "./CloudRoomCard";
 import { CloudUsageCard } from "./CloudUsageMeter";
 import { useAutomationsNeedYou } from "./SidebarFooterNav";
-import { useAnnouncements } from "./announcements/use-announcements";
 import { useSessionState, useSidebarTools, type ArchivedBots } from "./SidebarProfileMenu";
 import { SidebarPopoverMenu, type SidebarMenuItem } from "./SidebarPopoverMenu";
 import { UpdateIndicator } from "./UpdateIndicator";
@@ -16,7 +15,7 @@ export function SidebarPhoneBar({ query, onQuery, archived }: { query: string; o
   const pluginsOpen = useStoreSelector((state) => state.pluginsOpen);
   const dispatch = useStoreDispatch();
   const automationsNeedYou = useAutomationsNeedYou();
-  const tools = useSidebarTools({ automationsNeedYou, archived }, useAnnouncements(), useSessionState());
+  const tools = useSidebarTools({ automationsNeedYou, archived }, useSessionState());
   const items: SidebarMenuItem[] = [
     ...tools,
     {

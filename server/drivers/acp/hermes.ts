@@ -1,15 +1,16 @@
 // Hermes Agent (Nous Research's `hermes acp`), custom-only. ACP ignores `hermes -m` (cmd_acp does not
 // forward it), and OPENAI_API_KEY makes provider:auto resolve to OpenRouter without its key ("HTTP 401:
 // Missing Authentication header"), so injects write providers.<host> and set_model `custom:<host>:<model>`.
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { parse as parseYaml } from "yaml";
+import { parse as parseYaml, stringify } from "yaml";
 
 import type { ModelCatalog } from "../../contracts.ts";
 import { findCliCandidates, harnessHome, resolveCliSpawn, splitCliString, whichWin } from "../../env-path.ts";
 import { killCliTree, resolveCli, spawnCli } from "../../procs.ts";
 import { decodeInjectId, hostApiKey, INJECT_SEP, localHost, mergeLocalInject } from "../local-inject.ts";
+import { localConfigs } from "./local-config.ts";
 import { createAcpDriver, type AcpSupport } from "./core.ts";
 import { hermesPermissionRequest } from "./hermes-mcp-trust.ts";
 import { selectAdvertisedMode } from "./session-modes.ts";
@@ -31,36 +32,6 @@ export function bindHermesScreenshotCompat(
   env[HERMES_OPENMAUS_SCREENSHOT_COMPAT_MODEL] = inject.model;
 }
 
-function quoteYaml(value: string): string {
-  if (/^[\w./:+-]+$/.test(value)) return value;
-  return JSON.stringify(value);
-}
-
-function upsertHermesProvider(text: string, hostId: string, baseUrl: string, apiKey: string): string {
-  const block = [`  ${hostId}:`, `    base_url: ${quoteYaml(baseUrl)}`, `    api_key: ${quoteYaml(apiKey)}`];
-  const lines = text.split("\n");
-  const header = lines.findIndex((line) => /^providers:[ \t\r]*$/.test(line));
-  if (header < 0) {
-    const prefix = text && !text.endsWith("\n") ? `${text}\n` : text;
-    return `${prefix}\nproviders:\n${block.join("\n")}\n`;
-  }
-
-  let providersEnd = header + 1;
-  while (providersEnd < lines.length && !/^[^\s#]/.test(lines[providersEnd]!)) providersEnd++;
-  const providers = lines.slice(header + 1, providersEnd);
-  const host = providers.findIndex((line) => line.trimEnd() === block[0]);
-  const providerBlock = lines[header]!.endsWith("\r") ? block.map((line) => `${line}\r`) : block;
-  if (host < 0) {
-    lines.splice(header + 1, 0, ...providerBlock);
-  } else {
-    let end = host + 1;
-    while (end < providers.length && !/^ {2}[^\s#]/.test(providers[end]!)) end++;
-    while (end > host + 1 && /^\s*(?:#|$)/.test(providers[end - 1]!)) end--;
-    lines.splice(header + 1 + host, end - host, ...providerBlock);
-  }
-  return lines.join("\n");
-}
-
 export function ensureHermesInjectProvider(
   modelId: string,
   env: Record<string, string | undefined> = process.env,
@@ -72,27 +43,18 @@ export function ensureHermesInjectProvider(
 
   const matched = hermesMatchingCustomProvider(env, host);
   const reused = matched !== null ? hermesCustomModelId(matched, inject.model, hermesProviderNames(env)) : null;
-  if (reused) return reused;
+  if (reused && !host.apiKeyEnv) return reused;
 
-  const dir = env.HERMES_HOME || harnessHome("hermes", env);
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, "config.yaml");
-  let text = "";
-  try {
-    text = readFileSync(path, "utf8");
-  } catch {
-    text = "";
-  }
-  const next = upsertHermesProvider(text, inject.host, host.baseUrl, hostApiKey(host, env));
-  // The provider entry carries its api key, so this file is the server user's alone: the mode applies only when
-  // the write creates it, so an existing file is chmodded too.
-  if (next !== text) {
-    writeFileSync(path, next, { mode: 0o600 });
-    try {
-      chmodSync(path, 0o600);
-    } catch {}
-  }
-  return hermesAcpModelId(modelId, env) ?? modelId;
+  const path = join(env.HERMES_HOME || harnessHome("hermes", env), "config.yaml");
+  const config = existsSync(path) ? yamlMap(parseYaml(readFileSync(path, "utf8"))) : {};
+  const providers = yamlMap(config.providers);
+  const same = Object.keys(providers).find((id) => id !== "custom" && yamlMap(providers[id]).base_url === host.baseUrl);
+  let name = same ?? inject.host;
+  while (!same && Object.hasOwn(providers, name)) name = `openmausbot-${name}`;
+  const entry = yamlMap(providers[name]);
+  providers[name] = { ...entry, base_url: host.baseUrl, api_key: host.apiKeyEnv ? hostApiKey(host, env) : entry.api_key ?? hostApiKey(host, env) };
+  localConfigs.set(env, { home: "HERMES_HOME", file: "config.yaml", text: stringify({ ...config, providers }) });
+  return `custom:${name}:${inject.model}`;
 }
 
 /** `custom:<model>` for bare custom; `custom:<name>:<model>` when Hermes' provider is `custom:<name>`.

@@ -50,37 +50,36 @@ describe("MausBot's identity is its mark, never its name", () => {
 });
 
 describe("what MausBot offers to set up", () => {
-  const fresh = { aiReady: false, ownBots: 0, onCloud: false, team: false, remote: false, promotions: true };
+  const fresh = { aiReady: false, ownBots: 0, team: false };
 
-  it("in Advanced mode, as on a new install before: an AI, bots, apps, the phone and the Cloud", () => {
-    expect(setupSteps(fresh)).toEqual(["ai", "bots", "apps", "phone", "cloud"]);
-    expect(setupSteps({ ...fresh, aiReady: true, onCloud: true })).toEqual(["bots", "apps", "phone"]);
+  it("in Advanced mode, as on a new install before: an AI, bots, apps, the phone", () => {
+    expect(setupSteps(fresh)).toEqual(["ai", "bots", "apps", "phone"]);
+    expect(setupSteps({ ...fresh, aiReady: true })).toEqual(["bots", "apps", "phone"]);
     expect(setupSteps({ ...fresh, ownBots: 3 })).toEqual(["ai"]);
     expect(setupSteps({ ...fresh, team: true })).toEqual([]);
   });
 
-  it("in Simple mode, chips for only what its look around found missing, in order: AI, apps, skills, phone, Cloud", () => {
-    expect(introChips(fresh)).toEqual(["ai", "apps", "phone", "cloud"]);
-    expect(introChips({ ...fresh, aiReady: true, importFound: true })).toEqual(["apps", "import", "phone", "cloud"]);
-    expect(introChips({ ...fresh, aiReady: true, appsConnected: true, phonePaired: true })).toEqual(["cloud"]);
-    expect(introChips({ ...fresh, aiReady: true, remote: true })).toEqual(["apps", "phone"]);
-    expect(introChips({ ...fresh, aiReady: true, onCloud: true, importFound: false })).toEqual(["apps", "phone"]);
+  it("in Simple mode, chips for only what its look around found missing, in order: AI, apps, skills, phone", () => {
+    expect(introChips(fresh)).toEqual(["ai", "apps", "phone"]);
+    expect(introChips({ ...fresh, aiReady: true, importFound: true })).toEqual(["apps", "import", "phone"]);
+    expect(introChips({ ...fresh, aiReady: true, appsConnected: true, phonePaired: true })).toEqual([]);
+    expect(introChips({ ...fresh, aiReady: true })).toEqual(["apps", "phone"]);
     expect(INTRO_CHIPS).toBe(3);
   });
 
-  it("offers to turn notifications on only where they are known to be off, after the phone and before the Cloud", () => {
-    expect(introChips({ ...fresh, aiReady: true, notificationsOff: true })).toEqual(["apps", "phone", "notify", "cloud"]);
-    expect(introChips({ ...fresh, aiReady: true, appsConnected: true, phonePaired: true, notificationsOff: true })).toEqual(["notify", "cloud"]);
+  it("offers to turn notifications on only where they are known to be off, after the phone", () => {
+    expect(introChips({ ...fresh, aiReady: true, notificationsOff: true })).toEqual(["apps", "phone", "notify"]);
+    expect(introChips({ ...fresh, aiReady: true, appsConnected: true, phonePaired: true, notificationsOff: true })).toEqual(["notify"]);
     expect(introChips({ ...fresh, aiReady: true, notificationsOff: false })).not.toContain("notify");
     expect(introChips({ ...fresh, aiReady: true })).not.toContain("notify");
     expect(introChips({ ...fresh, aiReady: true, ownBots: 2, notificationsOff: true })).toEqual([]);
     expect(introChips({ ...fresh, team: true, notificationsOff: true })).toEqual([]);
   });
 
-  it("offers the Cloud only while Promotional messages are on; nothing else changes", () => {
-    expect(setupSteps({ ...fresh, promotions: false })).toEqual(["ai", "bots", "apps", "phone"]);
-    expect(introChips({ ...fresh, promotions: false })).toEqual(["ai", "apps", "phone"]);
-    expect(introChips({ ...fresh, aiReady: true, appsConnected: true, phonePaired: true, notificationsOff: true, promotions: false })).toEqual(["notify"]);
+  it("leaves promotions out of every onboarding mode", () => {
+    expect(setupSteps({ ...fresh })).toEqual(["ai", "bots", "apps", "phone"]);
+    expect(introChips({ ...fresh })).toEqual(["ai", "apps", "phone"]);
+    expect(introChips({ ...fresh, aiReady: true, appsConnected: true, phonePaired: true, notificationsOff: true })).toEqual(["notify"]);
   });
 
   it("never offers a bot (the sidebar's + adds one), nor nags a person who is set up or a Team Cloud member", () => {

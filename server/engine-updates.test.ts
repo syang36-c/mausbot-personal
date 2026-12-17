@@ -10,7 +10,7 @@ import { BUILT_IN_DRIVERS } from "./drivers/builtIn.ts";
 import { enginesBinDir, enginesPrefix, installNpmEngine, npmCopyVersion, npmModulesIn, npmPackageOf } from "./engine-install.ts";
 import { acpHandshake } from "./engine-handshake.ts";
 import { EngineInUse, updateNpmEngineStaged } from "./engine-npm-update.ts";
-import { installStandaloneEngine, resetStandaloneStateForTests, standaloneCurrentVersion, standalonePlatformKey } from "./engine-standalone.ts";
+import { installStandaloneEngine, resetStandaloneStateForTests, standaloneCurrentVersion, standaloneEngineDir, standalonePlatformKey } from "./engine-standalone.ts";
 import { createEngineUpdater, ENGINE_UPDATE_BUSY_RETRY_MS, ENGINE_UPDATE_EVERY_MS, ENGINE_UPDATE_START_DELAY_MS, enginePlans, type EnginePlan, type EngineUpdaterOptions } from "./engine-updates.ts";
 import { ENGINE_VERSIONS, LATEST } from "./engine-versions.ts";
 import { resetPathCacheForTests } from "./env-path.ts";
@@ -304,6 +304,27 @@ describe.skipIf(process.platform === "win32")("updating the app's engine copies"
     expect(engines.dueAt()).toBeLessThanOrEqual(Date.now() + ENGINE_UPDATE_BUSY_RETRY_MS);
     await updater([plan()]).check();
     expect(npmCopyVersion("fake-engine", base)).toBe("2.2.5");
+  });
+
+  it("repairs a broken standalone before removing the working npm copy", async () => {
+    const release = { version: "2.2.5", engine: "fake-engine", assets: {} } as StandaloneRelease;
+    const dir = standaloneEngineDir(release.engine, base);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "current.json"), JSON.stringify({ version: release.version }));
+    const removeNpm = vi.fn(async () => {});
+    const installStandalone = vi.fn(async () => { throw new Error("offline"); });
+    const engines = updater([plan({}, { standalone: release })], { steps: { npmVersion: () => "1.19.4", installStandalone, removeNpm } });
+    await engines.check();
+    expect(removeNpm).not.toHaveBeenCalled();
+    expect(installStandalone).toHaveBeenCalledOnce();
+    expect(await engines.engines()).toMatchObject([{ current: "1.19.4", state: "failed" }]);
+  });
+
+  it("already current pinned engines do not wait for an idle process", async () => {
+    live = [[join(enginesBinDir(base), "fakebin")]];
+    const engines = updater([plan()], { now: () => 1, steps: { npmVersion: () => "2.2.5" } });
+    await engines.check();
+    expect(engines.dueAt()).toBe(1 + ENGINE_UPDATE_EVERY_MS);
   });
 
   it("moves an old npm copy to the app's own build, removing the npm copy only once the build is in place", async () => {

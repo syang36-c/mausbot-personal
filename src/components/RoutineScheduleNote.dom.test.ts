@@ -22,7 +22,7 @@ async function render({ config = {} as Record<string, unknown>, organization = f
     desktopNotices: { state: async () => ({ seen: [], cloud: true }) },
     organization: { state: async () => (organization ? { status: "connected", organization: { id: "o", name: "Acme" } } : { status: "signed-out" }), onState: () => () => {} },
   };
-  const state = { ...initialState, connected: true, hydrated: true as const, config: { features: { promotions: true }, ...config } as never };
+  const state = { ...initialState, connected: true, hydrated: true as const, config: { features: {}, ...config } as never };
   await act(async () => root.render(createElement(BotEditorStore, {
     value: { state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} } as never,
     children: createElement(RoutineScheduleNote),
@@ -40,15 +40,14 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); host.remove(); delete (window as unknown as { ogb?: unknown }).ogb; });
 
 describe("the routine's schedule note on this computer", () => {
-  it("someone who may buy: where it runs, then Add a Cloud", async () => {
+  it("explains local schedules without an offer", async () => {
     await render();
-    expect(note()!.textContent).toBe(`${INFO} To run routines 24/7, add a Cloud.`);
-    await act(async () => note()!.querySelector<HTMLElement>("button")!.click());
-    expect(dispatch).toHaveBeenCalledWith({ type: "openCloudAdd", source: "app_routines" });
+    expect(note()!.textContent).toBe(INFO);
+    expect(note()!.querySelector("button")).toBeNull();
   });
 
-  it("Promotional messages off, a Team Cloud's page or an organization's desktop: where it runs, and no offer", async () => {
-    for (const setup of [{ config: { features: { promotions: false } } }, { config: { team: { id: "t" } } }, { organization: true }]) {
+  it("A Team Cloud's page or an organization's desktop: where it runs, and no offer", async () => {
+    for (const setup of [{ config: { team: { id: "t" } } }, { organization: true }]) {
       await render(setup);
       expect(note()!.textContent, JSON.stringify(setup)).toBe(INFO);
       expect(note()!.querySelector("button"), JSON.stringify(setup)).toBeNull();

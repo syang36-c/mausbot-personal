@@ -1,8 +1,8 @@
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createSettingsRegistry, type RegistryDeps } from "../app-settings/registry.ts";
-import { CONFIG_PATCH_FIELDS, DATA_DIR, loadConfig } from "../config.ts";
+import { CONFIG_PATCH_FIELDS, ownerLendingEnabled, parseConfigPatch, DATA_DIR, loadConfig, saveConfig } from "../config.ts";
 import { describeDecider } from "../decider/index.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { patchMayChangeEngineStatus } from "./config-engine-effect.ts";
@@ -43,7 +43,7 @@ describe("which config patches can change an engine's status", () => {
   });
 
   it("is every engine-facing feature flag", () => {
-    for (const flag of ["browser", "claudeUserMcp", "claudeUserSkills", "acpPlanLines", "agentsToolBridge", "skillsLibrary", "sharedComputers"]) {
+    for (const flag of ["browser", "claudeUserMcp", "claudeUserSkills", "acpPlanLines", "skillsLibrary", "sharedComputers"]) {
       expect(patchMayChangeEngineStatus({ features: { [flag]: true } }), flag).toBe(true);
     }
   });
@@ -70,6 +70,7 @@ describe("saving config and the engines' status", () => {
     const deps = {
       store: { bots: [{ id: "uses-default" }, { id: "pinned", vpsAlias: "alpha-vps" }], patchBot: () => null, clearVoiceSelections: () => {} },
       cfg: {},
+      liveCodexRefusal: () => "Codex is unavailable",
       registry: { get: () => undefined, forgetSnapshots: () => { forgotten += 1; } },
       sessions: { revalidateEmailSessions: () => {} },
       browserCleanup: { hasPendingProfile: () => false, prepare: () => { throw new Error("no profile is removed here"); }, abort: () => {}, commit: () => { throw new Error("no profile is removed here"); }, ensure: async () => true },
@@ -84,7 +85,7 @@ describe("saving config and the engines' status", () => {
       hostedModels: false,
       cloudHome: false,
       composioProjectShared: () => false,
-      lendingEnabled: () => true,
+      featuresChanged: () => {},
       providerConfigs: () => ({}),
       localVmIdleMs: () => (deps.cfg.localVm?.idleTimeoutMinutes ?? 480) * 60_000,
       localVmIdles: new Map([["private", { setIdleMs: (ms: number) => localDeadlines.push(ms) }]]),
@@ -101,7 +102,7 @@ describe("saving config and the engines' status", () => {
       managedBoatOwners: () => [],
       providerOperationConflict: () => null,
       perBotLocalVmCountForModeChange: async () => 0,
-      checkedModelSelection: () => ({ ok: false, status: 400, error: "no engines here" }),
+      checkedModelSelection: (selection: unknown) => ({ ok: true, selection }),
       policyModelRefusal: () => undefined,
       browserSessionSpec: () => ({ command: "", env: {} }),
       configStatus: () => ({}),
@@ -124,6 +125,186 @@ describe("saving config and the engines' status", () => {
     };
     return { save, localDeadlines, vpsDeadlines, switchedBots, forgotten: () => forgotten, broadcasts: () => broadcasts, cfg: deps.cfg };
   }
+
+  function setting(id: string, { cfg, save }: Pick<ReturnType<typeof routes>, "cfg" | "save">) {
+    const entry = createSettingsRegistry({
+      cfg: () => cfg,
+      lendingScope: () => cfg.features?.sharedComputers ? "everyone" : ownerLendingEnabled(cfg) ? "owner only" : "off",
+      saveConfig: async (patch) => {
+        expect(await save(JSON.parse(JSON.stringify(patch)))).toEqual([200]);
+        return null;
+      },
+    } as RegistryDeps).find((candidate) => candidate.id === id);
+    if (entry?.tier !== "safe") throw new Error(id);
+    return entry;
+  }
+
+  it("refuses enabling unavailable Windows command checks and replay", () => {
+    expect(() => parseConfigPatch({ safetyFloor: { enabled: true } }, "win32")).toThrow("Windows");
+    expect(() => parseConfigPatch({ features: { savedSteps: true } }, "win32")).toThrow("macOS");
+    expect(parseConfigPatch({ features: { savedSteps: true } }, "darwin").features?.savedSteps).toBe(true);
+    expect(parseConfigPatch({ safetyFloor: { enabled: false } }, "win32").safetyFloor?.enabled).toBe(false);
+  });
+
+  it.runIf(process.platform !== "darwin")("omits saved steps where replay is unavailable", () => {
+    expect(createSettingsRegistry({ cfg: () => ({}) } as RegistryDeps).some((entry) => entry.id === "desktops.savedSteps")).toBe(false);
+  });
+
+  it("restores owner-only lending when undoing shared computers", async () => {
+    const fixture = routes();
+    const entry = setting("computer.sharing", fixture);
+    expect(entry.read()).toContain("owner");
+    const before = entry.current(true);
+    await entry.write(true);
+    await entry.write(before);
+    expect(fixture.cfg.features).not.toHaveProperty("sharedComputers");
+    expect(ownerLendingEnabled(loadConfig())).toBe(true);
+  });
+
+  it("reports ask and restores the implicit sharing mode on Undo", async () => {
+    const fixture = routes();
+    await fixture.save({ features: { skillsLibrary: true } });
+    const entry = setting("bots.shareLearnedSkills", fixture);
+    expect(entry.read()).toBe("ask");
+    const before = entry.current("auto");
+    await entry.write("auto");
+    await entry.write(before);
+    expect(fixture.cfg.features).not.toHaveProperty("shareLearnedSkills");
+    expect(entry.read()).toBe("ask");
+  });
+
+  it("returns first-time model and template choices to automatic on Undo", async () => {
+    const fixture = routes();
+    for (const [id, change] of [["bots.defaultModel", { instanceId: "codex", model: "chosen" }], ["bots.newBotTemplate", { profile: { name: "New" } }]] as const) {
+      const entry = setting(id, fixture);
+      const before = entry.current(change);
+      expect(before).toBeNull();
+      await entry.write(change);
+      await entry.write(before);
+      expect(fixture.cfg.defaultModelSelection).toBeUndefined();
+      expect(fixture.cfg.newBotDefaults).toBeUndefined();
+      expect(loadConfig().defaultModelSelection).toBeUndefined();
+    }
+  });
+
+  it("clears the effective default immediately when replacing a template without a model", async () => {
+    const fixture = routes();
+    const chosen = { instanceId: "codex", model: "chosen" };
+    await setting("bots.defaultModel", fixture).write(chosen);
+    const template = setting("bots.newBotTemplate", fixture);
+    const before = template.current({});
+    await template.write({ profile: {} });
+    expect(fixture.cfg.defaultModelSelection).toBeUndefined();
+    expect(loadConfig().defaultModelSelection).toBeUndefined();
+    await template.write(before);
+    expect(fixture.cfg.defaultModelSelection).toEqual(chosen);
+    expect(loadConfig().defaultModelSelection).toEqual(chosen);
+  });
+
+  it("writes only the model and never a desktop credential", async () => {
+    const fixture = routes();
+    fixture.cfg.openaiCompat = { key: "synthetic-desktop-key" };
+    const entry = setting("providers.openaiCompat.model", fixture);
+    const before = entry.current("local");
+    await entry.write("local");
+    expect(JSON.parse(readFileSync(DATA_DIR + "/config.json", "utf8")).openaiCompat).toEqual({ model: "local" });
+    await entry.write(before);
+    expect(loadConfig().openaiCompat?.model).toBeUndefined();
+  });
+
+  it("undoes only the image limit after removing a desktop key", async () => {
+    const fixture = routes();
+    fixture.cfg.imageGen = { key: "synthetic-desktop-key", complexity: "high" };
+    const entry = setting("ai.images", fixture);
+    const change = { maxPerTurn: 8 };
+    const before = entry.current(change);
+    await entry.write(change);
+    delete fixture.cfg.imageGen?.key;
+    await entry.write(before);
+    expect(before).toEqual({ maxPerTurn: null });
+    expect(loadConfig().imageGen).not.toHaveProperty("key");
+    expect(fixture.cfg.imageGen).toEqual({ complexity: "high" });
+  });
+
+  it.each(["decisions", undefined] as const)("undoes a decision model together with its %s API choice", async (openrouterApi) => {
+    const fixture = routes();
+    const original = { openrouterModel: "vendor/old", openrouterApi };
+    await fixture.save({ decider: original });
+    const entry = setting("ai.routing", fixture);
+    const change = { openrouterModel: "vendor/new" };
+    const before = entry.current(change);
+    await entry.write(change);
+    expect(fixture.cfg.decider?.openrouterApi).toBe("chat");
+    await entry.write(before);
+    expect(loadConfig().decider).toEqual(original);
+    expect(fixture.cfg.decider).toEqual(original);
+  });
+
+  it("restores an off provider after undoing decision activation", async () => {
+    const fixture = routes();
+    await fixture.save({ decider: { provider: "off" } });
+    fixture.cfg.decider!.key = "synthetic-desktop-key";
+    const entry = setting("ai.routing", fixture);
+    const before = entry.current({ enabled: true });
+    await entry.write({ enabled: true });
+    expect(fixture.cfg.decider?.provider).toBeUndefined();
+    await entry.write(before);
+    expect(loadConfig().decider).toEqual({ provider: "off" });
+  });
+
+  it("undoes routing fields without restoring credentials or unrelated decisions", async () => {
+    const fixture = routes();
+    fixture.cfg.decider = { customKey: "synthetic-desktop-key", jobs: { roomRouting: true } };
+    const entry = setting("ai.routing", fixture);
+    const change = { customModel: "m", jobs: { turnEffort: true } };
+    const before = entry.current(change);
+    expect(before).toEqual({ customModel: null, jobs: { turnEffort: null } });
+    await entry.write(change);
+    await fixture.save({ decider: { jobs: { roomRouting: false } } });
+    await entry.write(before);
+    expect(loadConfig().decider).toEqual({ jobs: { roomRouting: false } });
+  });
+
+  it("removes a deleted browser from the running template without reloading other defaults", async () => {
+    const { cfg, save } = routes();
+    const template = { profile: { name: "Current", browserProfile: "client" }, memory: {}, skills: [], routines: [] };
+    await save({ newBotDefaults: template });
+    saveConfig({ newBotDefaults: { ...template, profile: { ...template.profile, name: "Pending" } } });
+    expect(await save({ browserProfiles: [] })).toEqual([200]);
+    expect(loadConfig().newBotDefaults?.profile).toEqual({ name: "Pending" });
+    expect(cfg.newBotDefaults?.profile).toEqual({ name: "Current" });
+  });
+
+  it("keeps unrelated file edits pending when saving a language or a neighboring flag", async () => {
+    const { cfg, save } = routes();
+    cfg.features = { browser: true };
+    saveConfig({ features: { browser: false }, localVm: { idleTimeoutMinutes: 25 } });
+    expect(await save({ language: "de" })).toEqual([200]);
+    expect(await save({ features: { threadTabs: true } })).toEqual([200]);
+    expect(cfg.localVm).toBeUndefined();
+    expect(cfg.features).toEqual({ browser: true, threadTabs: true });
+    expect(loadConfig().features).toMatchObject({ browser: false, threadTabs: true });
+  });
+
+  it("checks Codex availability before changing the live provider", async () => {
+    expect(await routes().save({ live: { provider: "codex" } })).toEqual([403]);
+  });
+
+  it("leaves usage caps to their dedicated endpoint", async () => {
+    const { save } = routes();
+    saveConfig({ usageCaps: { server: { monthlyTokens: 2000 }, stops: "everything" } });
+    expect(await save({ usageCaps: { server: { dailyTokens: 5000 } } })).toEqual([400]);
+    expect(loadConfig().usageCaps).toEqual({ server: { monthlyTokens: 2000 }, stops: "everything" });
+  });
+
+  it.each(["agentsToolBridge", "llmThreadTitles", "phonePush"])("does not accept the inactive %s switch", async (name) => {
+    expect(await routes().save({ features: { [name]: true } })).toEqual([400]);
+  });
+
+  it("persists the validated swarm parallelism", async () => {
+    expect(await routes().save({ burst: { maxParallel: 2 } })).toEqual([200]);
+    expect(loadConfig().burst?.maxParallel).toBe(2);
+  });
 
   it("re-arms only timers belonging to the changed idle setting", async () => {
     const { save, localDeadlines, vpsDeadlines } = routes();
@@ -153,14 +334,7 @@ describe("saving config and the engines' status", () => {
     const { cfg, save } = routes();
     const roomTimeout = { roomRoutingMs: 2_500 };
     expect(await save({ decider: { timeouts: roomTimeout } })).toEqual([200]);
-    const entry = createSettingsRegistry({
-      cfg: () => cfg,
-      saveConfig: async (patch) => {
-        expect(await save(JSON.parse(JSON.stringify(patch)))).toEqual([200]);
-        return null;
-      },
-    } as RegistryDeps).find((setting) => setting.id === "ai.routing");
-    if (entry?.tier !== "safe") throw new Error("ai.routing is not writable");
+    const entry = setting("ai.routing", { cfg, save });
 
     const change = entry.value.parse({ timeouts: { turnEffortMs: 1_000 } });
     const before = entry.current(change);

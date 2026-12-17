@@ -12,13 +12,13 @@ import { imageGenConfigSchema, imageGenPatchSchema, imageGenWithEnv, keepKeysOut
 import { botAvatarUrlSchema } from "../shared/bot-avatar.ts";
 import { isValidSshAlias, normalizeVpsConfig, storedVpsServersSchema, vpsConfigSchema, vpsIdleConfigSchema, vpsServersSchema, type VpsConfig, type VpsServer } from "./vps-config.ts";
 import { configSaveRefusal, readConfigFile, writeChangedConfig } from "./config-backup.ts";
-import { defaultBotThreads, MAX_CONCURRENT_BOT_THREADS } from "./bot-thread-limits.ts";
+import { MAX_CONCURRENT_BOT_THREADS } from "./bot-thread-limits.ts";
 import { anthropicKeyEnv } from "./anthropic-key-env.ts";
 import { withoutComputerEngine } from "./computer-engine-removal.ts";
-import { newBotDefaultsSchema, type NewBotDefaults } from "./new-bot-defaults.ts";
+import { botDefaultModelSchema as defaultModelSelectionSchema, newBotDefaultsSchema, newBotTemplate, removeMissingBrowserProfile, type NewBotDefaults } from "./new-bot-defaults.ts";
 import { replaySettings } from "./replay-settings.ts";
 import { EFFORT_LEVELS, type EffortLevel } from "../shared/wire.ts";
-import { isModelVariant, type InstanceConfigMap, type McpServerSpec, type ModelSelection } from "./contracts.ts";
+import { type InstanceConfigMap, type McpServerSpec, type ModelSelection } from "./contracts.ts";
 import { API_KEY_FLEET, DEFAULT_FLEET, OPENAI_API_INSTANCE, OPENROUTER_API_INSTANCE, CLAUDE_API_INSTANCE, PRODUCT_FLEET_ADDITIONS, withChatGptPlanDefaults } from "./instance-fleets.ts";
 export { CLAUDE_API_INSTANCE, OPENAI_API_INSTANCE, OPENROUTER_API_INSTANCE, XAI_API_INSTANCE } from "./instance-fleets.ts";
 import { DEFAULT_WINDOW_MINUTES, MAX_WINDOW_MINUTES } from "./cache-keepwarm.ts";
@@ -32,7 +32,7 @@ import { parseJson, schemaIssue, type JsonObject, type JsonValue } from "./schem
 import { forgetRecoveredConfigWarning, parseStoredConfigWith, readStoredConfig } from "./stored-config.ts";
 import { deciderConfigSchema, deciderPatchSchema, type DeciderConfig } from "./decider/config.ts";
 import { applyOpenAiCompatHeaderDefaults, openAiCompatConfigHeadersSchema, type OpenAICompatCustomHeadersConfig } from "./drivers/openai-compat-headers.ts";
-import { fishKeyFromLiveKey, liveConfigSchema, liveConfigWithEnv, liveSettingEnv, type LiveConfig } from "./live-config.ts";
+import { fishKeyFromLiveKey, liveConfigSchema, liveConfigWithEnv, type LiveConfig } from "./live-config.ts";
 import { ttsConfigSchema, type TtsConfig } from "./tts/config.ts";
 export { FISH_TTS_MODELS, type FishTtsModel } from "./tts/config.ts";
 import { browserEngineConfigSchema, browserEnginePatchSchema, browserProfileSchema, isValidCdpTarget, legacyBrowserProfileSchema, type BrowserEngineConfig, type BrowserProfile } from "./browser/config.ts";
@@ -197,8 +197,6 @@ const featureConfigSchema = z.object({
   sharedComputers: z.boolean().optional(),
   claudeUserMcp: z.boolean().optional(), // Claude bots also load this machine's Claude Code MCP servers. Off unless true: tools cost tokens.
   claudeUserSkills: z.boolean().optional(), // Claude bots also load the skills in ~/.claude/skills, in place. Off unless true.
-  /** Retired: generated thread titles are always on. Still accepted so older config files load. */
-  llmThreadTitles: z.boolean().optional(),
   /** A new bot's setup card offers answers its engine writes for it, when there is something to go on. On unless false. */
   smartSetupChoices: z.boolean().optional(),
   /** Recall matching passages from the bot's memory into each turn. On unless false. */
@@ -211,7 +209,7 @@ const featureConfigSchema = z.object({
   /** Room jobs to several members run side by side, each in a thread of its own. On unless false. */
   parallelRoomJobs: z.boolean().optional(),
   acpPlanLines: z.boolean().optional(), // An ACP agent's plan as activity lines. Off unless true.
-}).extend({ agentsToolBridge: z.boolean().optional(), continueAfterLimit: z.boolean().optional(), savedSteps: z.boolean().optional(), usbPhoneTakeover: z.boolean().optional(), cloudComputerAutoReplace: z.boolean().optional(), phonePush: z.boolean().optional(), skillBurger: z.boolean().optional(), threadTabs: z.boolean().optional(), suggestedReplies: z.boolean().optional(), promotions: z.boolean().optional(), pointAndAsk: z.boolean().optional() }); // pointAndAsk: hold ⌃⌥ over anything on this Mac to ask about it, off unless true; continueAfterLimit: a conversation whose turn, or whose teammate's hand-off, stopped on a usage limit continues by itself once that limit resets, off unless true; suggestedReplies: a faded next-line suggestion in an empty composer after a bot replies, written by the bot's own engine's smallest model, on unless false; skillBurger: Skill Burgers in chat, the side menu and the bot panel, and the tools that run them, on unless false; threadTabs: a bot's threads as tabs above its chat, off unless true; cloudComputerAutoReplace: set a dead or silent cloud computer aside (kept seven days with its files) and give its bot a new one by itself, on unless false (OMB_CLOUD_COMPUTER_AUTO_REPLACE wins); agentsToolBridge: the find_tool / use_tool bridge, off unless true; savedSteps: repeat a computer task from its saved steps, on unless false; usbPhoneTakeover: watch and take over the bots' USB phone, off unless true; phonePush: wake a paired phone whose app is closed through the hosted push relay, on unless false (OMB_PHONE_PUSH=0 or 1 wins)
+}).extend({ continueAfterLimit: z.boolean().optional(), savedSteps: z.boolean().optional(), usbPhoneTakeover: z.boolean().optional(), cloudComputerAutoReplace: z.boolean().optional(), phonePush: z.boolean().optional(), skillBurger: z.boolean().optional(), threadTabs: z.boolean().optional(), suggestedReplies: z.boolean().optional(), pointAndAsk: z.boolean().optional() }); // pointAndAsk: hold ⌃⌥ over anything on this Mac to ask about it, off unless true; continueAfterLimit: a conversation whose turn, or whose teammate's hand-off, stopped on a usage limit continues by itself once that limit resets, off unless true; suggestedReplies: a faded next-line suggestion in an empty composer after a bot replies, written by the bot's own engine's smallest model, on unless false; skillBurger: Skill Burgers in chat, the side menu and the bot panel, and the tools that run them, on unless false; threadTabs: a bot's threads as tabs above its chat, off unless true; cloudComputerAutoReplace: set a dead or silent cloud computer aside (kept seven days with its files) and give its bot a new one by itself, on unless false (OMB_CLOUD_COMPUTER_AUTO_REPLACE wins); savedSteps: repeat a computer task from its saved steps, on unless false; usbPhoneTakeover: watch and take over the bots' USB phone, off unless true; phonePush: wake a paired phone whose app is closed through the hosted push relay, on unless false (OMB_PHONE_PUSH=0 also disables)
 const onboardingConfigSchema = z.object({
   completedAt: z.string().trim().max(40).optional(),
   version: z.number().int().min(0).max(1000).optional(),
@@ -234,13 +232,6 @@ const instanceConfigSchema = z.object({
   config: z.json().optional(),
 });
 const instanceConfigMapSchema = z.record(z.string(), instanceConfigSchema);
-const defaultModelSelectionSchema = z.object({
-  instanceId: z.string().trim().min(1).max(200),
-  model: z.string().trim().min(1).max(500),
-  effort: z.enum(EFFORT_LEVELS).optional(),
-  variant: z.string().refine(isModelVariant, "invalid model variant").optional(),
-}).refine((selection) => selection.variant === undefined || selection.effort === undefined,
-  "choose either a model variant or an effort level");
 const automaticRecoverySchema = z.object({
   enabled: z.boolean(),
   backup: defaultModelSelectionSchema.optional(),
@@ -252,8 +243,8 @@ const cacheKeepWarmSchema = z.object({
   windowMinutes: z.number().int().min(15).max(MAX_WINDOW_MINUTES).optional(),
 }).strict();
 const threadsConfigSchema = z.object({
-  maxConcurrentPerBot: z.number().int().min(1).max(MAX_CONCURRENT_BOT_THREADS),
-  /** Byte cap for each thread's events/ and native/ log; absent means unbounded. */
+  maxConcurrentPerBot: z.number().int().min(1).max(MAX_CONCURRENT_BOT_THREADS).optional(),
+  /** Byte cap for each thread's events/ and native/ log; absent uses automatic rotation. */
   eventLogMaxBytes: z.number().int().min(MIN_THREAD_EVENT_LOG_BYTES).max(MAX_THREAD_EVENT_LOG_BYTES).optional(),
   /** Days a closed or archived thread's event logs survive; absent keeps them forever. */
   eventLogRetentionDays: z.number().int().min(1).max(3650).optional(),
@@ -266,7 +257,6 @@ const newBotsPatchSchema = z.object({
   effort: newBotsConfigSchema.shape.effort.nullable(),
 }).strict();
 const threadsPatchSchema = threadsConfigSchema.extend({
-  maxConcurrentPerBot: threadsConfigSchema.shape.maxConcurrentPerBot.optional(),
   eventLogMaxBytes: threadsConfigSchema.shape.eventLogMaxBytes.nullable(),
   eventLogRetentionDays: threadsConfigSchema.shape.eventLogRetentionDays.nullable(),
 });
@@ -384,8 +374,18 @@ const storedAppConfigSchema = appConfigSchema.extend(helperStoredShape).extend({
       .optional(),
   }).optional(),
 });
-const appConfigPatchSchema = appConfigSchema.omit({ instances: true, mcpServers: true, cliStartup: true, customDomain: true })
-  .extend({ threads: threadsPatchSchema.optional(), newBots: newBotsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional(), decider: deciderPatchSchema.optional(), ...configSwitchesPatchShape }); export const CONFIG_PATCH_FIELDS = appConfigPatchSchema.shape;
+const botDefaultsPatch = { defaultModelSelection: defaultModelSelectionSchema.nullish(), newBotDefaults: newBotDefaultsSchema.nullish() };
+const resetText = optionalText.nullable().transform((value) => value ?? undefined).optional();
+const { xai, groq, meta, anthropic, openaiCompat } = appConfigSchema.shape;
+const appConfigPatchSchema = appConfigSchema.omit({ instances: true, mcpServers: true, cliStartup: true, customDomain: true, usageCaps: true })
+  .extend({
+    ...botDefaultsPatch, xai: xai.unwrap().extend({ url: resetText }).optional(), groq: groq.unwrap().extend({ url: resetText }).optional(), meta: meta.unwrap().extend({ url: resetText }).optional(),
+    anthropic: anthropic.unwrap().extend({ url: resetText }).optional(), openaiCompat: openaiCompat.unwrap().extend({ url: resetText, model: resetText }).optional(),
+    features: featureConfigSchema.omit({ phonePush: true }).extend({
+      sharedComputers: z.boolean().nullable().transform((value) => value ?? undefined).optional(),
+      shareLearnedSkills: featureConfigSchema.shape.shareLearnedSkills.nullable().transform((value) => value ?? undefined).optional(),
+      skillReviewSteps: featureConfigSchema.shape.skillReviewSteps.nullable().transform((value) => value ?? undefined).optional(),
+    }).optional(), threads: threadsPatchSchema.optional(), newBots: newBotsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional(), decider: deciderPatchSchema.optional(), ...configSwitchesPatchShape }); export const CONFIG_PATCH_FIELDS = appConfigPatchSchema.shape;
 const jsonObjectSchema = z.record(z.string(), z.json());
 
 export interface AppConfig extends HelperConfig, Pick<z.output<typeof appConfigSchema>, "rooms" | "mcp" | "threadTitles" | "memory" | "kb" | "features" | "onboarding" | "teammateSkills" | "maxTurnToolCalls"> {
@@ -436,7 +436,7 @@ export interface AppConfig extends HelperConfig, Pick<z.output<typeof appConfigS
   videoGen?: VideoGenerationConfig;
   live?: LiveConfig;
   profile?: { name?: string; email?: string; aboutMe?: string; avatarUrl?: string }; everyBotRules?: string;
-  threads?: { maxConcurrentPerBot: number; eventLogMaxBytes?: number; eventLogRetentionDays?: number }; burst?: { maxParallel?: number };
+  threads?: { maxConcurrentPerBot?: number; eventLogMaxBytes?: number; eventLogRetentionDays?: number }; burst?: { maxParallel?: number };
   context?: { rebuildBytes?: number; compactAt?: number; autoCompact?: boolean; roomCompactAt?: number; roomSessions?: boolean; replayToolHistory?: boolean };
   vpsIdle?: z.infer<typeof vpsIdleConfigSchema>; localVm?: { mode?: "shared" | "per-bot" | "pool"; maxInstances?: number; idleTimeoutMinutes?: number; preserveInstalledApps?: boolean; memoryGb?: number; cpus?: number };
   browserProfiles?: BrowserProfile[];
@@ -523,11 +523,13 @@ export function loadBrowserProfileIdAliases(): ReadonlyMap<string, string> {
   }
 }
 
-export function parseConfigPatch(value: JsonValue): ConfigPatch {
+export function parseConfigPatch(value: JsonValue, platform = process.platform): ConfigPatch {
   const parsed = appConfigPatchSchema.safeParse(value);
   if (!parsed.success) {
     throw Object.assign(new Error(schemaIssue(parsed.error, "Invalid configuration")), { status: 400 });
   }
+  if (platform === "win32" && parsed.data.safetyFloor?.enabled) throw Object.assign(new Error("Command checks are unavailable on Windows."), { status: 400 });
+  if (platform !== "darwin" && parsed.data.features?.savedSteps) throw Object.assign(new Error("Saved steps require macOS."), { status: 400 });
   return parsed.data;
 }
 
@@ -733,7 +735,7 @@ export function cacheUntilConfigChanges<T>(derive: (config: AppConfig) => T): ()
 }
 
 /** Keeps process.env in step with a saved credential ("" drops the var), because loadConfig() prefers env. */
-export function syncCredentialEnv(patch: Partial<Omit<AppConfig, "threads" | "newBots" | "imageGen" | "videoGen" | "browserEngine">> & { imageGen?: ImageGenCredentialPatch }): void {
+export function syncCredentialEnv(patch: Partial<Omit<AppConfig, "newBotDefaults" | "defaultModelSelection" | "threads" | "newBots" | "imageGen" | "videoGen" | "browserEngine">> & { imageGen?: ImageGenCredentialPatch }): void {
   const secrets: Array<[value: string | undefined, name: string]> = [
     [patch.xai?.key, "XAI_API_KEY"],
     [patch.mistral?.key, "MISTRAL_API_KEY"], [patch.minimax?.key, "OMB_MINIMAX_API_KEY"],
@@ -765,15 +767,12 @@ export function syncCredentialEnv(patch: Partial<Omit<AppConfig, "threads" | "ne
     if (value) process.env[name] = value;
     else delete process.env[name];
   }
-  const settings: Array<[value: string | undefined, name: string]> = [
-    [patch.openaiCompat?.url, "OPENAI_COMPAT_URL"],
-    [patch.anthropic?.url, "OMB_ANTHROPIC_API_URL"],
-    [patch.openaiCompat?.model, "OPENAI_COMPAT_MODEL"],
-    [patch.openaiCompat?.provider, "OPENAI_COMPAT_PROVIDER"],
-    ...liveSettingEnv(patch.live),
-  ];
-  for (const [value, name] of settings) {
-    if (value === undefined) continue;
+  for (const [section, field, name] of [
+    [patch.openaiCompat, "url", "OPENAI_COMPAT_URL"], [patch.anthropic, "url", "OMB_ANTHROPIC_API_URL"],
+    [patch.openaiCompat, "model", "OPENAI_COMPAT_MODEL"], [patch.openaiCompat, "provider", "OPENAI_COMPAT_PROVIDER"],
+  ] as const) {
+    if (!section || !Object.hasOwn(section, field)) continue;
+    const value = (section as Record<string, string>)[field];
     if (value) process.env[name] = value;
     else delete process.env[name];
   }
@@ -837,7 +836,8 @@ export function onConfigSaved(listener: (before: JsonObject, after: JsonObject) 
 }
 
 /** Secrets are never echoed back; callers report configured-or-not only. */
-type SaveSectionOverrides = Pick<ConfigPatch, "threads" | "newBots" | "imageGen" | "videoGen" | "browserEngine">;
+export const MERGED_SECTIONS = ["xai", "anthropic", "mistral", "minimax", "cerebras", "treg", "postiz", "groq", "greenference", "modelgo", "meta", "deepseek", "openai", "openrouter", "openaiCompat", "composio", "box", "opencodeGo", "tts", "decider", "imageGen", "videoGen", "live", "profile", "rooms", "mcp", "threads", "burst", "threadTitles", "context", "memory", "kb", "localVm", "vpsIdle", "features", "budgets", "billing", "decisions", "loopGuard", "onboarding", "browserEngine", "newBots", "safetyFloor"] as const;
+type SaveSectionOverrides = Pick<ConfigPatch, "newBotDefaults" | "defaultModelSelection" | "threads" | "newBots" | "imageGen" | "videoGen" | "browserEngine">;
 export function saveConfig(
   patch: Partial<Omit<AppConfig, keyof SaveSectionOverrides>> & SaveSectionOverrides,
   options: { replaceInstances?: boolean } = {},
@@ -846,17 +846,16 @@ export function saveConfig(
   const read = readConfigFile(p);
   if (read.state === "unreadable" || read.state === "invalid") throw configSaveRefusal(read, p);
   const disk: JsonObject = read.state === "ok" ? read.value : {};
-  const checkedPatch = appConfigSchema.partial().extend({ threads: threadsPatchSchema.optional(), newBots: newBotsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional() }).parse(patch);
+  const checkedPatch = appConfigSchema.partial().extend({ ...botDefaultsPatch, threads: threadsPatchSchema.optional(), newBots: newBotsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional() }).parse(patch);
   const before = configSaveListeners.size ? structuredClone(disk) : disk;
   const keepImageModels = keepKeysOutOfImageModels(disk, checkedPatch.imageGen);
   const storedProfiles = storedBrowserProfilesSchema.safeParse(disk.browserProfiles);
   if (storedProfiles.success) disk.browserProfiles = storedProfiles.data;
-  for (const key of ["xai", "anthropic", "mistral", "minimax", "cerebras", "treg", "postiz", "groq", "greenference", "modelgo", "meta", "deepseek", "openai", "openrouter", "openaiCompat", "composio", "box", "opencodeGo", "tts", "decider", "imageGen", "videoGen", "live", "profile", "rooms", "mcp", "threads", "threadTitles", "context", "memory", "kb", "localVm", "vpsIdle", "features", "budgets", "billing", "decisions", "loopGuard", "onboarding", "browserEngine", "newBots", "safetyFloor"] as const) {
+  for (const key of MERGED_SECTIONS) {
     const section = checkedPatch[key];
     if (!section) continue;
     const current = jsonObjectSchema.safeParse(disk[key]);
     const merged: JsonObject = current.success ? { ...current.data } : {};
-    if (key === "threads" && !current.success) merged.maxConcurrentPerBot = defaultBotThreads();
     Object.assign(merged, section, key === "browserEngine" && checkedPatch.browserEngine?.egress ? { egress: { ...jsonObjectSchema.safeParse(merged.egress).data, ...checkedPatch.browserEngine.egress } } : {}); // a partial egress patch keeps the stored allow-list
     for (const [sectionKey, sectionValue] of Object.entries(section as Record<string, unknown>)) {
       if (sectionValue === null && key !== "threadTitles") delete merged[sectionKey];
@@ -865,30 +864,25 @@ export function saveConfig(
   }
   keepImageModels();
   if (checkedPatch.vps !== undefined) disk.vps = normalizeVpsConfig(checkedPatch.vps, disk.vps);
-  // vpsServers is kept even when empty: the running config is updated by Object.assign, which cannot drop a key.
   for (const key of ["language", "computerName", "everyBotRules", "vpsServers", "teammateSkills", "maxTurnToolCalls"] as const) if (checkedPatch[key] === null) delete disk[key]; else if (checkedPatch[key] !== undefined) disk[key] = checkedPatch[key] as JsonValue;
   if (checkedPatch.customDomain !== undefined) disk.customDomain = checkedPatch.customDomain;
   if (checkedPatch.signIn !== undefined) disk.signIn = checkedPatch.signIn;
   // Replace the section so clearing a backup cannot revive the old selection.
   if (checkedPatch.automaticRecovery !== undefined) disk.automaticRecovery = checkedPatch.automaticRecovery;
   if (checkedPatch.cacheKeepWarm !== undefined) disk.cacheKeepWarm = checkedPatch.cacheKeepWarm; if (checkedPatch.usageCaps !== undefined) disk.usageCaps = checkedPatch.usageCaps;
-  if (checkedPatch.defaultModelSelection !== undefined) {
-    disk.defaultModelSelection = checkedPatch.defaultModelSelection;
-    if (disk.newBotDefaults) {
-      const previousDefaults = newBotDefaultsSchema.parse(disk.newBotDefaults);
-      disk.newBotDefaults = newBotDefaultsSchema.parse({
-        ...previousDefaults,
-        profile: { ...previousDefaults.profile, modelSelection: checkedPatch.defaultModelSelection },
-      });
-    }
+  const template = checkedPatch.newBotDefaults;
+  const selection = template !== undefined ? template?.profile.modelSelection ?? null : checkedPatch.defaultModelSelection;
+  if (template !== undefined) {
+    if (template) {
+      delete template.profile.modelSelection;
+      disk.newBotDefaults = template;
+    } else delete disk.newBotDefaults;
   }
-  if (checkedPatch.newBotDefaults !== undefined) {
-    disk.newBotDefaults = checkedPatch.newBotDefaults;
-    if (checkedPatch.newBotDefaults.profile.modelSelection) {
-      disk.defaultModelSelection = checkedPatch.newBotDefaults.profile.modelSelection;
-    } else {
-      delete disk.defaultModelSelection;
-    }
+  if (selection !== undefined) {
+    if (selection) {
+      if (disk.newBotDefaults) newBotTemplate({ newBotDefaults: newBotDefaultsSchema.parse(disk.newBotDefaults), defaultModelSelection: selection });
+      disk.defaultModelSelection = selection;
+    } else delete disk.defaultModelSelection;
   }
   if (checkedPatch.cliStartup !== undefined) disk.cliStartup = checkedPatch.cliStartup;
   if (checkedPatch.mcpServers !== undefined) {
@@ -911,11 +905,7 @@ export function saveConfig(
     disk.browserProfiles = nextProfiles;
     if (disk.newBotDefaults) {
       const defaults = newBotDefaultsSchema.parse(disk.newBotDefaults);
-      const profileId = defaults.profile.browserProfile;
-      if (profileId && profileId !== "guest" && !nextProfiles.some(profile => profile.id === profileId)) {
-        delete defaults.profile.browserProfile;
-        disk.newBotDefaults = defaults;
-      }
+      if (removeMissingBrowserProfile(defaults, nextProfiles)) disk.newBotDefaults = defaults;
     }
   }
   if (checkedPatch.instances) {

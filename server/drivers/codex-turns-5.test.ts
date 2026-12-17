@@ -683,7 +683,20 @@ describe("CodexDriver turns (fake app-server)", () => {
       state: "available",
       authenticated: true,
       account: { method: "api-key" },
+      billing: "metered",
     });
+  });
+
+  it("retains the last confirmed account through login status errors", async () => {
+    await fx.create({ mode: "login-error" });
+    expect(await fx.instance.snapshot()).not.toHaveProperty("authenticated");
+    process.env.FAKE_CODEX_MODE = "api-key-configured";
+    const signedIn = await fx.instance.snapshot();
+    expect(signedIn.authenticated).toBe(true);
+    process.env.FAKE_CODEX_MODE = "login-error";
+    expect(await fx.instance.snapshot()).toEqual(signedIn);
+    process.env.FAKE_CODEX_MODE = "logged-out";
+    expect(await fx.instance.snapshot()).toMatchObject({ authenticated: false });
   });
 
   it("does not mark a ChatGPT login as an API key", async () => {

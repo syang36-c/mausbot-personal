@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { builtInBrowserEnabled, parseSkillReviewSteps, promotionsEnabled, roomMemoryCaptureEnabled, savedStepsEnabled, shareLearnedSkillsMode, sharedComputersEnabled, showToolCallsEnabled, skillAuthoringEnabled, skillReviewEnabled, skillReviewSteps, skillReviewUnavailableEngines, suggestedRepliesEnabled, usbPhoneTakeoverEnabled } from "./feature-flags";
+import { builtInBrowserEnabled, parseSkillReviewSteps, roomMemoryCaptureEnabled, savedStepsEnabled, shareLearnedSkillsMode, sharedComputersEnabled, showToolCallsEnabled, skillAuthoringEnabled, skillReviewEnabled, skillReviewSteps, skillReviewUnavailableEngines, suggestedRepliesEnabled, usbPhoneTakeoverEnabled } from "./feature-flags";
 
 describe("experimental feature flags", () => {
-  it("keeps promotions off until explicitly enabled", () => {
-    expect(promotionsEnabled(null)).toBe(false);
-    expect(promotionsEnabled({})).toBe(false);
-    expect(promotionsEnabled({ features: { promotions: true } })).toBe(true);
-  });
-
   it("keeps skill authoring on by default, before and after the config arrives", () => {
     expect(skillAuthoringEnabled(null)).toBe(true);
     expect(skillAuthoringEnabled({})).toBe(true);

@@ -55,9 +55,8 @@ export async function readAntigravityUsage(instanceId: string, cli: string | und
   const args = antigravityUsageArgs(runtime.version);
   if (!args) return null;
   const profile = await prepareAntigravityProfile({ instanceId, runtime, baseEnv: env });
-  // The default account and the CLI inside WSL keep their own home: pointing HOME elsewhere would read another sign-in.
-  const shared = runtime.wsl === true || profile.directory === antigravityCliHome();
-  const home = shared ? null : await antigravityUsageHome(profile.directory);
+  const home = profile.directory === antigravityCliHome() ? null : await antigravityUsageHome(profile.directory);
+  if (home && runtime.wsl) profile.environment.WSLENV = [profile.environment.WSLENV, "HOME/up"].filter(Boolean).join(":");
   const track = await antigravityCliProcessGate(instanceId);
   const stdout = await new Promise<string>((resolve, reject) => {
     const child = execCli(runtime.executablePath, args, {

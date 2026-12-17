@@ -131,8 +131,8 @@ export function serverPlan(survey, now = Date.now()) {
 
 /** The engines Update all updates on a machine: each one behind its newest, or that failed or waited last time. */
 export function enginesPlan(answer) {
-  return (answer?.engines ?? []).filter((row) => row.state !== "current" && row.state !== "updated" && row.latest)
-    .map(({ driverKind, name, current, latest }) => ({ driverKind, name, current, latest }));
+  return (answer?.engines ?? []).filter((row) => row.state !== "current" && row.state !== "updated" && (row.latest || row.state === "failed"))
+    .map(({ driverKind, name, current, latest }) => ({ driverKind, name, current, latest: latest ?? "?" }));
 }
 
 /** One look at this computer's own server: only its engines, as the app itself updates through its own updater. */
@@ -243,6 +243,7 @@ export function createUpdateAll({ fetch: fetchImpl, app = null, onChange = () =>
     const server = serverClient(origin, fetchImpl, timeoutMs);
     const until = now() + waitMs;
     let answer = await server.engines({ press: true });
+    let hadChats = false;
     for (;;) {
       if (!answer) {
         fail(key, { why: "unreachable" });
@@ -262,11 +263,14 @@ export function createUpdateAll({ fetch: fetchImpl, app = null, onChange = () =>
         if (rows[key]?.phase !== "engines-waiting" || rows[key].turns !== answer.activeTurns) set(key, { phase: "engines-waiting", turns: answer.activeTurns });
       }
       if (now() >= until) {
-        fail(key, { why: "chats" });
+        const busy = answer.engines.find((row) => row.state === "waiting" || row.state === "updating");
+        fail(key, answer.activeTurns ? { why: "chats" } : { why: "engine", engine: busy?.name, reason: "Still in use" });
         return false;
       }
       await sleep(pollMs);
-      answer = await server.engines({ press: !answer.running && answer.activeTurns === 0 });
+      const press = hadChats && !answer.running && answer.activeTurns === 0;
+      hadChats = answer.activeTurns > 0;
+      answer = await server.engines({ press });
     }
   }
 

@@ -255,7 +255,7 @@ export const WSL_LOGIN_LAUNCH = `exec 3>&1 1>&2; exec bash -lic 'cd -- "$0" || e
  * WSL's shell (`--`, or a bare command) a `\` or a quote in an argument is the shell's to read, and C:\Users arrives as
  * C:Users; with `--exec` each argument arrives as given. An argument that is a Windows path becomes the WSL path the
  * program can open. wsl.exe's own commands (`--version`, `--list`) are left as they are. */
-export function wslExecArgs(args: readonly string[]): string[] {
+export function wslExecArgs(args: readonly string[], claudeDirectory?: string): string[] {
   const options: string[] = [];
   let i = 0;
   while (WSL_VALUE_OPTIONS.has(args[i] ?? "") || args[i] === "--system") {
@@ -265,7 +265,8 @@ export function wslExecArgs(args: readonly string[]): string[] {
   if (args[i] === "--" || args[i] === "-e" || args[i] === "--exec") i++;
   const [program, ...rest] = args.slice(i);
   if (program === undefined || (program.startsWith("-") && i === options.length)) return [...args];
-  return [...options, "--exec", "sh", "-c", WSL_LOGIN_LAUNCH, "sh", program, ...rest.map((arg) => (WINDOWS_PATH.test(arg) ? windowsToWslPath(arg) : arg))];
+  const account = claudeDirectory ? ["env", `CLAUDE_CONFIG_DIR=${wslWindowsProgram(claudeDirectory)}`] : [];
+  return [...options, "--exec", "sh", "-c", WSL_LOGIN_LAUNCH, "sh", ...account, program, ...rest.map((arg) => (WINDOWS_PATH.test(arg) ? windowsToWslPath(arg) : arg))];
 }
 
 /** Never handed into WSL: Windows' own settings, and the homes where an engine keeps its sign-in. An engine inside WSL
@@ -295,7 +296,8 @@ export function wslSpawn<T extends { command: string; args: string[]; env?: Node
 ): T {
   if (!launchesThroughWsl(cli, platform)) return resolved;
   const full = { ...(env ?? process.env), ...resolved.env };
-  return { ...resolved, args: wslExecArgs(resolved.args), env: { ...resolved.env, WSLENV: wslLaunchEnv(full) } };
+  const directory = full.CLAUDE_CONFIG_DIR !== process.env.CLAUDE_CONFIG_DIR ? full.CLAUDE_CONFIG_DIR : undefined;
+  return { ...resolved, args: wslExecArgs(resolved.args, directory), env: { ...resolved.env, WSLENV: wslLaunchEnv(full) } };
 }
 
 /** A Windows tool server (an MCP stdio entry) as an engine inside WSL starts it: the program by its WSL path, which WSL

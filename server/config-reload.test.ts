@@ -74,13 +74,16 @@ describe("reloadConfig", () => {
     write({
       everyBotRules: "Be kind.",
       signIn: { admins: ["boss@example.test"] },
-      features: { browser: false },
+      features: { browser: false, threadTabs: true },
       instances: { claude: { driver: "claude", enabled: true } },
     });
-    expect(reload(cfg)).toEqual({ ok: true, applied: ["everyBotRules"], restart: ["features", "instances", "signIn"] });
+    const previous: unknown[] = [];
+    expect(reloadConfig({ cfg, read: () => readFileSync(FILE, "utf8"), load: loadConfig, engines: (config) => engineLaunches(instanceConfigs(config)),
+      featuresChanged: (features) => previous.push(features) })).toEqual({ ok: true, applied: ["everyBotRules", "features"], restart: ["instances", "signIn"] });
+    expect(previous).toEqual([before.features]);
     expect(cfg.signIn).toEqual(before.signIn);
     expect(cfg.instances).toEqual(before.instances);
-    expect(cfg.features).toEqual(before.features);
+    expect(cfg.features).toMatchObject({ browser: false, threadTabs: true });
     expect(cfg.everyBotRules).toBe("Be kind.");
   });
 

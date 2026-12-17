@@ -341,7 +341,7 @@ describe("Settings → Features", () => {
   });
 
   it("offers no Promotional messages switch: this build has no Cloud offers to promote", () => {
-    fixture.config = { features: { promotions: true } };
+    fixture.config = { features: {} };
     expect(render("features")).not.toContain("Promotional messages");
     expect(featureSwitches()).not.toHaveProperty("promotions");
   });

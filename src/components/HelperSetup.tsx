@@ -1,8 +1,6 @@
 import { useState } from "react";
-import { AppWindow, Bell, Bot as BotIcon, Cloud, Download, Mail, Smartphone, Sparkles, type LucideIcon } from "lucide-react";
+import { AppWindow, Bell, Bot as BotIcon, Download, Mail, Smartphone, Sparkles, type LucideIcon } from "lucide-react";
 
-import { track } from "@/lib/analytics";
-import { promotionsEnabled } from "@/lib/feature-flags";
 import { INTRO_CHIPS, setupSteps, type IntroChip, type SetupStep } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
 import { phonePairingSettingsAction } from "@/lib/phone-pairing";
@@ -19,7 +17,6 @@ const STEPS: Record<SetupStep, { label: LocaleKey; icon: LucideIcon }> = {
   bots: { label: "helperIntro.step.bots", icon: BotIcon },
   apps: { label: "helperIntro.step.apps", icon: AppWindow },
   phone: { label: "helperIntro.step.phone", icon: Smartphone },
-  cloud: { label: "helperIntro.step.cloud", icon: Cloud },
 };
 
 /** Each step opens the app's own flow for it. */
@@ -29,27 +26,21 @@ export function setupAction(step: SetupStep): Action {
     case "bots": return { type: "newBot" };
     case "apps": return { type: "togglePlugins", open: true, surface: "apps" };
     case "phone": return phonePairingSettingsAction();
-    case "cloud": return { type: "openCloudAdd", source: "app_onboarding" };
   }
 }
 
 /** What is left to set up, under MausBot's intro on a new install (Advanced mode). */
 export function HelperSetup() {
-  const { aiReady, ownBots, onCloud, team, promotions } = useStoreSelector((s) => ({
+  const { aiReady, ownBots, team } = useStoreSelector((s) => ({
     aiReady: s.instances.some(engineReady),
     ownBots: s.bots.filter((bot) => !bot.hidden && !bot.defaultBot).length,
-    onCloud: s.config?.cloudHome === true,
     team: Boolean(s.config?.team),
-    promotions: promotionsEnabled(s.config),
   }), sameFields);
   const dispatch = useStoreDispatch();
   const steps = setupSteps({
     aiReady,
     ownBots,
-    onCloud,
     team,
-    promotions,
-    remote: typeof window !== "undefined" && window.ogb?.remoteClient?.active === true,
   });
   if (!steps.length) return null;
   return (
@@ -60,7 +51,6 @@ export function HelperSetup() {
           const { label, icon: Icon } = STEPS[step];
           return (
             <button key={step} type="button" data-helper-step={step} onClick={() => {
-              if (step === "cloud") track("onboarding_cloud", { action: "open" });
               dispatch(setupAction(step));
             }}
               className="inline-flex items-center gap-1.5 rounded-full bg-accent/10 px-3 py-1.5 text-[13px] font-medium text-ink hover:bg-accent/20">
@@ -79,7 +69,6 @@ const CHIPS: Record<IntroChip, { label: LocaleKey; icon: LucideIcon }> = {
   import: { label: "helperIntro.chip.skills", icon: Download },
   phone: { label: "helperIntro.chip.phone", icon: Smartphone },
   notify: { label: "helperIntro.chip.notify", icon: Bell },
-  cloud: { label: "helperIntro.chip.cloud", icon: Cloud },
 };
 
 /** Each chip opens the app's own flow for it; Connect an AI opens its dialog in place (IntroChips). */
@@ -89,7 +78,6 @@ export function chipAction(chip: Exclude<IntroChip, "ai">): Action {
     case "import": return { type: "toggleAppSettings", open: true, section: "import" };
     case "phone": return phonePairingSettingsAction();
     case "notify": return { type: "toggleAppSettings", open: true, section: "notifications" };
-    case "cloud": return { type: "openCloudAdd", source: "app_onboarding" };
   }
 }
 
@@ -111,7 +99,6 @@ export function IntroChips({ chips }: { chips: readonly IntroChip[] }) {
   const tap = (chip: IntroChip) => {
     setTapped((now) => new Set([...now, chip]));
     if (chip === "ai") return setConnecting(true);
-    if (chip === "cloud") track("onboarding_cloud", { action: "open" });
     dispatch(chipAction(chip));
   };
   return (

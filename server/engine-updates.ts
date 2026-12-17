@@ -15,7 +15,7 @@ import { engineGate, type EngineGate } from "./engine-gate.ts";
 import { acpHandshake } from "./engine-handshake.ts";
 import { enginesBinDir, enginesPrefix, npmCopyVersion, npmLatestVersion, npmModulesIn, npmPackageOf, npmRunning } from "./engine-install.ts";
 import { EngineInUse, npmCommandNames, removeNpmCopy, sweepNpmLeftovers, updateNpmEngineStaged, type StagedNpmUpdate } from "./engine-npm-update.ts";
-import { installStandaloneEngine, standaloneAssetFor, standaloneCurrentVersion, standaloneEngineDir, type StandaloneInstallOptions } from "./engine-standalone.ts";
+import { installStandaloneEngine, standaloneAssetFor, standaloneCurrentVersion, standaloneEngineDir, standaloneNeedsRepair, type StandaloneInstallOptions } from "./engine-standalone.ts";
 import { ENGINE_VERSIONS, LATEST, type EngineVersionPin } from "./engine-versions.ts";
 import { imageCopyTooOld, orderImageEngines, runningImageVersion } from "./image-engines.ts";
 import { liveCliCommands } from "./procs.ts";
@@ -276,8 +276,8 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
       .filter((pkg): pkg is string => Boolean(pkg))
       .map((pkg) => ({ pkg, version: steps.npmVersion(pkg, baseDir) }))
       .filter((copy): copy is { pkg: string; version: string } => copy.version !== null);
-    if (current === null && npmCopies.length === 0) return { kind: "absent" };
-    const from = current ?? npmCopies[0]!.version;
+    if (current === null && npmCopies.length === 0 && !standaloneNeedsRepair(release, baseDir)) return { kind: "absent" };
+    const from = current ?? npmCopies[0]?.version ?? "none";
     let outcome: Outcome = { kind: "current" };
     if (current === null || isNewerVersion(release.version, current)) {
       if (engineBusy(plan)) return { kind: "busy" };
@@ -310,7 +310,6 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
     // one than the image carries, or a saved CLI path runs this copy.
     const image = steps.imageVersion(pkg, baseDir);
     if (image !== null && !isNewerVersion(current, image) && !imageCopyTooOld(plan.pin, image) && !configuredInto(pkg)) return { kind: "current" };
-    if (engineBusy(plan)) return { kind: "busy" };
     let target = plan.pin.target;
     if (target === LATEST) {
       try {
@@ -320,6 +319,7 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
       }
     }
     if (!isNewerVersion(target, current)) return { kind: "current" };
+    if (engineBusy(plan)) return { kind: "busy" };
     const aborted = { busy: false };
     const switching: { open?: () => void } = {};
     try {
@@ -472,7 +472,8 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
       const behind = latest !== null && isNewerVersion(latest, current);
       const last = lastOutcome.get(plan.driverKind);
       const row: EngineUpdateRow = { driverKind: plan.driverKind, name: plan.name, current, latest, state: behind ? "behind" : "current" };
-      if (running && behind) row.state = "updating";
+      if (managed && latest === null) row.state = "failed";
+      else if (running && behind) row.state = "updating";
       else if (last?.kind === "updated" && !behind) row.state = "updated";
       else if ((last?.kind === "busy" || last?.kind === "waiting") && behind) row.state = "waiting";
       else if (last?.kind === "failed" && (behind || latest === null)) Object.assign(row, { state: "failed", reason: last.reason.split("\n")[0] });

@@ -1,7 +1,6 @@
 // Live calls' settings in config.json: schema, type and environment overrides, kept out of server/config.ts.
 import { z } from "zod";
 import { liveHistoryLimitError, parseGeminiLiveModel } from "../shared/live-call.ts";
-import type { LiveProvider } from "../shared/wire.ts";
 
 export const LIVE_KEY_NEEDS_ENDPOINT = "Save the Azure endpoint first: a Live key works only with the endpoint it was saved for.";
 export const LIVE_KEY_NEEDS_CUSTOM_ENDPOINT = "Save the custom endpoint first: a Live key works only with the endpoint it was saved for.";
@@ -13,8 +12,7 @@ export const LIVE_STANDBY_IDLE_SECONDS_MAX = 60;
 export const liveConfigSchema = z.object({
   key: z.string().optional(),
   keyFor: z.string().max(300).optional(),
-  provider: z.enum(["openai", "azure", "fish", "gemini", "elevenlabs", "custom"]).optional(),
-  useCodex: z.boolean().optional(),
+  provider: z.enum(["openai", "azure", "fish", "gemini", "elevenlabs", "custom", "codex"]).optional(),
   azureEndpoint: z.string().trim().max(300).optional(),
   azureDeployment: z.string().trim().max(64).optional(),
   customEndpoint: z.string().trim().max(300).optional(),
@@ -37,37 +35,7 @@ export const liveConfigSchema = z.object({
   historyTotalChars: z.number().int().min(500).max(60_000).optional(),
 });
 
-export interface LiveConfig {
-  key?: string;
-  keyFor?: string;
-  provider?: Exclude<LiveProvider, "codex">;
-  /** Use the local CLI for Live calls. Older releases still read the saved service and its key. */
-  useCodex?: boolean;
-  azureEndpoint?: string;
-  azureDeployment?: string;
-  customEndpoint?: string;
-  customModel?: string;
-  fishAgentId?: string;
-  fishAgentFor?: string;
-  fishAgentLanguage?: string;
-  elevenlabsAgentId?: string;
-  elevenlabsAgentFor?: string;
-  voice?: string;
-  geminiVoice?: string;
-  geminiModel?: string;
-  readTypedReplies?: boolean;
-  freeTalk?: boolean;
-  idleMinutes?: number;
-  standby?: boolean;
-  standbyIdleSeconds?: number;
-  historyMessages?: number;
-  historyMessageChars?: number;
-  historyTotalChars?: number;
-}
-
-export function liveProvider(live: LiveConfig | undefined): LiveProvider | undefined {
-  return live?.useCodex ? "codex" : live?.provider;
-}
+export type LiveConfig = z.infer<typeof liveConfigSchema>;
 
 /** Where a key saved now may go: "openai", "azure:<host>" or "custom:<host>"; null while Azure or a custom endpoint is chosen
  * with no endpoint to tie it to. Fish Audio, Gemini and ElevenLabs calls never use this key, so with any of them chosen it stays OpenAI's. */
@@ -112,11 +80,8 @@ export function liveConfigWithEnv(live: LiveConfig | undefined, env: NodeJS.Proc
     next.key = envKey;
   }
   const provider = env.OMB_LIVE_PROVIDER?.trim().toLowerCase();
-  if (provider === "codex") next.useCodex = true;
-  if (provider === "openai" || provider === "azure" || provider === "fish" || provider === "gemini" || provider === "elevenlabs" || provider === "custom") {
-    next.provider = provider;
-    if (next.useCodex) next.useCodex = false;
-  }
+  const selected = liveConfigSchema.shape.provider.safeParse(provider);
+  if (selected.success && selected.data) next.provider = selected.data;
   if (env.OMB_AZURE_OPENAI_LIVE_ENDPOINT !== undefined) next.azureEndpoint = env.OMB_AZURE_OPENAI_LIVE_ENDPOINT.trim();
   if (env.OMB_AZURE_OPENAI_LIVE_DEPLOYMENT !== undefined) next.azureDeployment = env.OMB_AZURE_OPENAI_LIVE_DEPLOYMENT.trim();
   if (env.OMB_CUSTOM_LIVE_ENDPOINT !== undefined) next.customEndpoint = env.OMB_CUSTOM_LIVE_ENDPOINT.trim();
@@ -126,22 +91,9 @@ export function liveConfigWithEnv(live: LiveConfig | undefined, env: NodeJS.Proc
     delete next.fishAgentFor;
     delete next.fishAgentLanguage;
   }
-  // Set together in the environment, the key and the Azure (or custom) endpoint are the operator's own pairing. A `keyFor` from the
-  // file stands: saves mirror settings into the environment, so they must not be able to pair a forgotten key.
   const envEndpoint = provider === "azure" ? env.OMB_AZURE_OPENAI_LIVE_ENDPOINT : provider === "custom" ? env.OMB_CUSTOM_LIVE_ENDPOINT : undefined;
   if (envKey?.trim() && envEndpoint?.trim() && next.keyFor === undefined) next.keyFor = liveKeyTarget(next) ?? NOWHERE;
   return next;
-}
-
-/** The non-secret Live settings a settings patch mirrors into the environment. */
-export function liveSettingEnv(live: LiveConfig | undefined): Array<[value: string | undefined, name: string]> {
-  return [
-    [liveProvider(live), "OMB_LIVE_PROVIDER"],
-    [live?.azureEndpoint, "OMB_AZURE_OPENAI_LIVE_ENDPOINT"],
-    [live?.azureDeployment, "OMB_AZURE_OPENAI_LIVE_DEPLOYMENT"],
-    [live?.customEndpoint, "OMB_CUSTOM_LIVE_ENDPOINT"],
-    [live?.customModel, "OMB_CUSTOM_LIVE_MODEL"],
-  ];
 }
 
 /** A Fish Audio key saved as the Live key (`keyFor: "fish"`) is the Fish Audio key while none is saved; it is never used as a Live key. */

@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { localConfigs } from "./acp/local-config.ts";
 import { DroidAgentDriver, droidInjectId, ensureDroidInjectModel } from "./acp/droid.ts";
 import { ensureGrokInjectSlug } from "./acp/grok.ts";
 import { HermesAgentDriver, ensureHermesInjectProvider, hermesAcpModelId } from "./acp/hermes.ts";
@@ -212,10 +213,11 @@ describe("Grok / Kimi / Droid / OpenCode writers × live ids", () => {
     "Grok writes a reusable slug for %s",
     (model) => {
       const home = scratchHome("omb-grok-mx-");
+      const env: NodeJS.ProcessEnv = { HOME: home, UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret" };
       mkdirSync(join(home, ".grok"), { recursive: true });
-      const slug = ensureGrokInjectSlug(encodeInjectId("omlx", model), { HOME: home });
+      const slug = ensureGrokInjectSlug(encodeInjectId("omlx", model), env);
       expect(slug).not.toContain("::");
-      const text = readFileSync(join(home, ".grok", "config.toml"), "utf8");
+      const text = localConfigs.get(env)!.text;
       expect(text).toContain(`model = "${model}"`);
       expect(text).toContain(`base_url = "http://127.0.0.1:8080/v1"`);
     },
@@ -223,25 +225,24 @@ describe("Grok / Kimi / Droid / OpenCode writers × live ids", () => {
 
   it("Kimi keeps the API id in model= and sanitizes slashes only in the alias", () => {
     const home = scratchHome("omb-kimi-mx-");
+    const env: NodeJS.ProcessEnv = { HOME: home, UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret" };
     mkdirSync(join(home, ".kimi-code"), { recursive: true });
-    const alias = ensureKimiInjectAlias("omlx::qwen/qwen3-coder-next", { HOME: home });
+    const alias = ensureKimiInjectAlias("omlx::qwen/qwen3-coder-next", env);
     expect(alias).toBe("omlx/qwen-qwen3-coder-next");
-    const text = readFileSync(join(home, ".kimi-code", "config.toml"), "utf8");
+    const text = localConfigs.get(env)!.text;
     expect(text).toContain(`model = "qwen/qwen3-coder-next"`);
     expect(text).toContain(`type = "openai_legacy"`);
   });
 
   it.each(UNIQUE_HOSTS)("Droid BYOK row for $id uses generic-chat-completion-api", (host) => {
     const home = scratchHome("omb-droid-mx-");
+    const env: NodeJS.ProcessEnv = { HOME: home, UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret" };
     mkdirSync(join(home, ".factory"), { recursive: true });
     writeFileSync(join(home, ".factory", "settings.json"), "{}");
-    const id = ensureDroidInjectModel(encodeInjectId(host.id, "gemma-4-31b-it-bf16"), {
-      HOME: home,
-      UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret",
-    });
+    const id = ensureDroidInjectModel(encodeInjectId(host.id, "gemma-4-31b-it-bf16"), env);
     expect(id).toBe(droidInjectId(host.id, "gemma-4-31b-it-bf16"));
     expect(id.startsWith("custom:openmausbot-")).toBe(true);
-    const settings = JSON.parse(readFileSync(join(home, ".factory", "settings.json"), "utf8")) as {
+    const settings = JSON.parse(localConfigs.get(env)!.text) as {
       customModels: Array<{ provider: string; baseUrl: string; apiKey: string; model: string }>;
     };
     expect(settings.customModels[0]).toMatchObject({
@@ -254,9 +255,10 @@ describe("Grok / Kimi / Droid / OpenCode writers × live ids", () => {
 
   it.each(["omlx", "ollama", "lmstudio"] as const)("OpenCode provider/%s model key keeps slashes", (hostId) => {
     const home = scratchHome("omb-oc-mx-");
-    const native = ensureOpenCodeInjectModel(encodeInjectId(hostId, "qwen/qwen3-coder-next"), { HOME: home });
+    const env: NodeJS.ProcessEnv = { HOME: home, UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret" };
+    const native = ensureOpenCodeInjectModel(encodeInjectId(hostId, "qwen/qwen3-coder-next"), env);
     expect(native).toBe(`${hostId}/qwen/qwen3-coder-next`);
-    const config = JSON.parse(readFileSync(join(home, ".config", "opencode", "opencode.json"), "utf8")) as {
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!) as {
       provider: Record<string, { options: { baseURL: string }; models: Record<string, unknown> }>;
     };
     expect(config.provider[hostId].options.baseURL).toBe(localHost(hostId)!.baseUrl);
@@ -265,15 +267,13 @@ describe("Grok / Kimi / Droid / OpenCode writers × live ids", () => {
 });
 
 describe("Qwen writer × hosts", () => {
-  it.each(UNIQUE_HOSTS)("stores $id credentials in settings.env, not in the model row", (host) => {
+  it.each(UNIQUE_HOSTS)("passes $id credentials to Qwen in the child environment", (host) => {
     const home = scratchHome("omb-qwen-mx-");
+    const env: NodeJS.ProcessEnv = { HOME: home, UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret" };
     mkdirSync(join(home, ".qwen"), { recursive: true });
-    const native = ensureQwenInjectModel(encodeInjectId(host.id, "gemma-4-31b-it-bf16"), {
-      HOME: home,
-      UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret",
-    });
+    const native = ensureQwenInjectModel(encodeInjectId(host.id, "gemma-4-31b-it-bf16"), env);
     expect(native).toBe("gemma-4-31b-it-bf16");
-    const settings = JSON.parse(readFileSync(join(home, ".qwen", "settings.json"), "utf8")) as {
+    const settings = JSON.parse(localConfigs.get(env)!.text) as {
       env: Record<string, string>;
       modelProviders: { openai: Array<{ id: string; baseUrl: string; envKey: string; apiKey?: string }> };
     };
@@ -281,7 +281,7 @@ describe("Qwen writer × hosts", () => {
     expect(row.id).toBe("gemma-4-31b-it-bf16");
     expect(row.baseUrl).toBe(host.baseUrl);
     expect(row.apiKey).toBeUndefined();
-    expect(settings.env[row.envKey]).toBe(hostApiKey(host, { UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret" }));
+    expect(env[row.envKey]).toBe(hostApiKey(host, { UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret" }));
   });
 
   it("leaves official Qwen slugs untouched", () => {
@@ -296,17 +296,15 @@ describe("Hermes writer — OpenRouter 401 class", () => {
 
   it.each(UNIQUE_HOSTS)("writes providers.$id without flipping model.provider away from auto", (host) => {
     const home = scratchHome("omb-hermes-mx-");
+    const env: NodeJS.ProcessEnv = { HOME: home, UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret" };
     mkdirSync(join(home, ".hermes"), { recursive: true });
     writeFileSync(
       join(home, ".hermes", "config.yaml"),
       "model:\n  default: anthropic/claude-opus-4.6\n  provider: auto\n  base_url: https://openrouter.ai/api/v1\n",
     );
-    const native = ensureHermesInjectProvider(encodeInjectId(host.id, "gemma-4-31b-it-bf16"), {
-      HOME: home,
-      UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret",
-    });
+    const native = ensureHermesInjectProvider(encodeInjectId(host.id, "gemma-4-31b-it-bf16"), env);
     expect(native).toBe(`custom:${host.id}:gemma-4-31b-it-bf16`);
-    const text = readFileSync(join(home, ".hermes", "config.yaml"), "utf8");
+    const text = localConfigs.get(env)!.text;
     expect(text).toContain("provider: auto");
     expect(text).toContain("https://openrouter.ai/api/v1");
     expect(text).toContain("anthropic/claude-opus-4.6");
@@ -326,10 +324,11 @@ describe("Hermes writer — OpenRouter 401 class", () => {
 
   it("upserts the same host once when two models share oMLX", () => {
     const home = scratchHome("omb-hermes-two-");
+    const env: NodeJS.ProcessEnv = { HOME: home, UNSLOTH_STUDIO_AUTH_TOKEN: "unsloth-secret" };
     mkdirSync(join(home, ".hermes"), { recursive: true });
-    ensureHermesInjectProvider("omlx::gemma-4-31b-it-bf16", { HOME: home });
-    ensureHermesInjectProvider("omlx::GLM-5.2-fp8", { HOME: home });
-    const text = readFileSync(join(home, ".hermes", "config.yaml"), "utf8");
+    ensureHermesInjectProvider("omlx::gemma-4-31b-it-bf16", env);
+    ensureHermesInjectProvider("omlx::GLM-5.2-fp8", env);
+    const text = localConfigs.get(env)!.text;
     expect(text.match(/^  omlx:$/gm)?.length).toBe(1);
   });
 });
@@ -523,7 +522,7 @@ describe("Qwen / Hermes ACP turns", () => {
       });
       const yaml = readFileSync(join(home, ".hermes", "config.yaml"), "utf8");
       expect(yaml).toContain("provider: auto");
-      expect(yaml).toContain("  omlx:");
+      expect(yaml).not.toContain("  omlx:");
     } finally {
       await instance.dispose();
     }

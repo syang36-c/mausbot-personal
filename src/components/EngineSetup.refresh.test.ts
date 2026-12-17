@@ -3,7 +3,7 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BotEditorStore, initialState, type InstanceInfo, type useStore } from "@/state/store";
-import { EngineSetup } from "./EngineSetup";
+import { EngineSetup, EngineUpdateNotice } from "./EngineSetup";
 import { RefreshEngines } from "./EngineLibrary";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -89,4 +89,15 @@ it("says plainly when the engine now runs the copy the app installed", async () 
   await act(async () => button("Install OpenCode here").click());
   expect(host.textContent).toContain("Another copy of OpenCode on this computer doesn't start, so OpenCode now uses the copy MausBot installed.");
   expect(host.textContent).toContain("Installation verified");
+});
+
+it("updates the selected Claude CLI instead of installing a second copy", async () => {
+  const request = vi.fn().mockResolvedValue(Response.json({ version: "2.1.302" }));
+  vi.stubGlobal("fetch", request);
+  const instance = { ...engine, instanceId: "claude-work", driverKind: "claudeAgent", displayName: "Claude", snapshot: { state: "available" as const } };
+  mount(createElement(EngineUpdateNotice, { instance, update: { title: "Update", message: "Old CLI", command: "claude update" } }));
+  await act(async () => host.querySelector("button")!.click());
+  expect(String(request.mock.calls[0][0])).toContain("/api/instances/claude-work/claude-update");
+  expect(refresh).toHaveBeenCalled();
+  expect(refreshModels).toHaveBeenCalledWith("claude-work");
 });

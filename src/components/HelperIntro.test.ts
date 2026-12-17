@@ -88,7 +88,7 @@ beforeEach(() => {
   f.saves = true;
   f.bots = 0;
   f.routines = 0;
-  f.state = { bots: [maus()], instances: [claude(true)], config: { profile: { name: "" }, features: { promotions: true } } };
+  f.state = { bots: [maus()], instances: [claude(true)], config: { profile: { name: "" } } };
   stageIntro(null);
   setWelcomingBot(null);
   host = document.createElement("div");
@@ -144,8 +144,8 @@ describe("in the chat (Simple mode)", () => {
     const first = host.querySelector<HTMLElement>('[data-helper-line="0"]')!;
     expect(first.dataset.chatBubble, "the chat's own Simple bubble").toBe("simple");
     expect(first.className).toContain(SIMPLE_BOT_BUBBLE);
-    expect(chips()).toEqual(["apps", "phone", "cloud"]);
-    expect([...host.querySelectorAll("[data-helper-step]")].map((node) => node.textContent)).toEqual(["Connect email & calendar", "Connect your phone", "Run bots 24/7"]);
+    expect(chips()).toEqual(["apps", "phone"]);
+    expect([...host.querySelectorAll("[data-helper-step]")].map((node) => node.textContent)).toEqual(["Connect email & calendar", "Connect your phone"]);
     expect(f.followups, "only a first run asks for a follow-up").toEqual([]);
   });
 
@@ -173,7 +173,7 @@ describe("in the chat (Simple mode)", () => {
     expect(chips()).toEqual(["ai", "apps", "phone"]);
     await act(async () => { host.querySelector<HTMLElement>('[data-helper-step="phone"]')!.click(); });
     expect(f.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "toggleAppSettings", section: "phone" }));
-    expect(chips()).toEqual(["ai", "apps", "cloud"]);
+    expect(chips()).toEqual(["ai", "apps"]);
   });
 
   it("opens the Connect an AI dialog in place from its chip, not Settings", async () => {
@@ -208,15 +208,7 @@ describe("in the chat (Simple mode)", () => {
     expect(f.detect).not.toHaveBeenCalled();
   });
 
-  it("counts Run bots 24/7 as the first run's Cloud moment, then opens Add a Cloud", async () => {
-    await show();
-    await act(async () => { host.querySelector<HTMLElement>('[data-helper-step="cloud"]')!.click(); });
-    expect(analytics.track).toHaveBeenCalledWith("onboarding_cloud", { action: "open" });
-    expect(f.dispatch).toHaveBeenCalledWith({ type: "openCloudAdd", source: "app_onboarding" });
-  });
-
-  it("offers no Cloud chip with Promotional messages off; the other chips stay", async () => {
-    f.state = { ...f.state, config: { profile: { name: "" }, features: { promotions: false } } };
+  it("keeps setup chips without advertising a Cloud", async () => {
     await show();
     expect(chips()).toEqual(["apps", "phone"]);
     expect(host.textContent).not.toContain("Run bots 24/7");
@@ -225,7 +217,6 @@ describe("in the chat (Simple mode)", () => {
   it("opens the app's own flow for each chip", () => {
     expect(chipAction("apps")).toEqual({ type: "togglePlugins", open: true, surface: "apps" });
     expect(chipAction("phone")).toMatchObject({ type: "toggleAppSettings", section: "phone", phonePairing: true });
-    expect(chipAction("cloud")).toEqual({ type: "openCloudAdd", source: "app_onboarding" });
   });
 
   it("says nothing while the Chief step still introduces MausBot", async () => {
@@ -259,7 +250,7 @@ describe("as a first run lands in the chat", () => {
     expect(host.querySelector("[data-helper-typing]")).toBeNull();
     expect(chips()).toEqual([]);
     await tick(INTRO_TIMING.chips);
-    expect(chips()).toEqual(["apps", "phone", "cloud"]);
+    expect(chips()).toEqual(["apps", "phone"]);
     await show();
     expect(f.followups, "never asked twice").toHaveLength(1);
   });
@@ -309,7 +300,7 @@ describe("as a first run lands in the chat", () => {
     await show();
     expect(f.followups).toHaveLength(1);
     expect(lines()).toHaveLength(4);
-    expect(chips()).toEqual(["apps", "phone", "cloud"]);
+    expect(chips()).toEqual(["apps", "phone"]);
   });
 });
 
@@ -321,22 +312,9 @@ describe("in Advanced mode", () => {
     expect(host.textContent).toContain(t("helperIntro.title", { name: "MausBot" }));
     expect(host.textContent).toContain(t("helperIntro.chief"));
     expect(host.querySelector('[data-helper-ask="helperIntro.ask.overview"]')).not.toBeNull();
-    expect(chips()).toEqual(["bots", "apps", "phone", "cloud"]);
-    expect(host.querySelector('[data-helper-step="cloud"]')?.textContent).toBe("Run your bots 24/7 with MausBot Cloud");
+    expect(chips()).toEqual(["bots", "apps", "phone"]);
     expect(host.querySelector("[data-helper-line]"), "no Simple bubbles").toBeNull();
     expect(f.followups).toEqual([]);
-  });
-
-  it("offers no Cloud step with Promotional messages off, and counts the step it does offer as open", async () => {
-    f.state = { ...f.state, config: { profile: { name: "" }, features: { promotions: false } } };
-    await show();
-    expect(chips()).toEqual(["bots", "apps", "phone"]);
-    await act(async () => root.unmount());
-    root = createRoot(host);
-    f.state = { ...f.state, config: { profile: { name: "" }, features: { promotions: true } } };
-    await show();
-    await act(async () => { host.querySelector<HTMLElement>('[data-helper-step="cloud"]')!.click(); });
-    expect(analytics.track).toHaveBeenCalledWith("onboarding_cloud", { action: "open" });
   });
 
   it("drops the asks and setup once they were answered or dismissed, keeping what it said", async () => {
@@ -351,6 +329,5 @@ describe("in Advanced mode", () => {
     expect(setupAction("bots")).toEqual({ type: "newBot" });
     expect(setupAction("apps")).toEqual({ type: "togglePlugins", open: true, surface: "apps" });
     expect(setupAction("phone")).toMatchObject({ type: "toggleAppSettings", section: "phone", phonePairing: true });
-    expect(setupAction("cloud")).toEqual({ type: "openCloudAdd", source: "app_onboarding" });
   });
 });

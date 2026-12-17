@@ -1,6 +1,6 @@
 // OpenCode over ACP; Zen, Go, OpenRouter and local providers are models it discovers, not separate drivers.
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 
@@ -457,58 +457,26 @@ export function ensureOpenCodeInjectModel(
   const host = localHost(inject.host);
   if (!host) return modelId;
 
-  const native = `${inject.host}/${inject.model}`;
+  const config = env.OPENCODE_CONFIG_CONTENT ? JSON.parse(env.OPENCODE_CONFIG_CONTENT) : {};
   const dir = opencodeConfigDir(env);
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, "opencode.json");
-  let config: Record<string, unknown> = { $schema: "https://opencode.ai/config.json" };
-  if (existsSync(path)) {
-    try {
-      config = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-    } catch {}
+  const providers: Record<string, { options?: { baseURL?: string; apiKey?: string } }> = {};
+  for (const file of [join(dir, "config.json"), join(dir, "opencode.json"), join(dir, "opencode.jsonc"), env.OPENCODE_CONFIG]) {
+    const text = file && readText(file);
+    if (text) Object.assign(providers, (parseJsonc(text) as { provider?: object } | undefined)?.provider);
   }
-  const providers =
-    config.provider && typeof config.provider === "object" && !Array.isArray(config.provider)
-      ? { ...(config.provider as Record<string, unknown>) }
-      : {};
-  const previous = providers[inject.host];
-  const existing =
-    previous && typeof previous === "object" && !Array.isArray(previous)
-      ? { ...(previous as Record<string, unknown>) }
-      : {
-          npm: "@ai-sdk/openai-compatible",
-          name: host.label,
-          options: {},
-          models: {},
-        };
-  const options =
-    existing.options && typeof existing.options === "object" && !Array.isArray(existing.options)
-      ? { ...(existing.options as Record<string, unknown>) }
-      : {};
-  options.baseURL = host.baseUrl;
-  if (!options.apiKey) options.apiKey = hostApiKey(host, env);
-  const models =
-    existing.models && typeof existing.models === "object" && !Array.isArray(existing.models)
-      ? { ...(existing.models as Record<string, unknown>) }
-      : {};
-  if (!models[inject.model]) {
-    models[inject.model] = { name: `${inject.model} (${host.label})` };
-  }
-  providers[inject.host] = {
-    ...existing,
-    npm: existing.npm || "@ai-sdk/openai-compatible",
-    name: existing.name || host.label,
-    options,
-    models,
+  Object.assign(providers, config.provider);
+  const same = Object.keys(providers).find((id) => providers[id]?.options?.baseURL === host.baseUrl);
+  let id = same ?? inject.host;
+  while (!same && Object.hasOwn(providers, id)) id = `openmausbot-${id}`;
+  const existing = config.provider?.[id];
+  const apiKey = !host.apiKeyEnv && same ? providers[id]?.options?.apiKey : undefined;
+  const provider = {
+    npm: "@ai-sdk/openai-compatible", name: host.label, ...existing,
+    options: { ...existing?.options, baseURL: host.baseUrl, apiKey: apiKey ?? hostApiKey(host, env) },
+    models: { [inject.model]: { name: `${inject.model} (${host.label})` }, ...existing?.models },
   };
-  config.provider = providers;
-  // The provider entry carries its apiKey, so this file is the server user's alone: the mode applies only when
-  // the write creates it, so an existing file is chmodded too.
-  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-  try {
-    chmodSync(path, 0o600);
-  } catch {}
-  return native;
+  env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ ...config, provider: { ...config.provider, [id]: provider } });
+  return `${id}/${inject.model}`;
 }
 
 /** OpenCode 1.18 appends every process's log to one file under its xdg data folder. */

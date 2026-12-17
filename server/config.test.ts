@@ -5,8 +5,9 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { botThreadLimitText, defaultBotThreads, maxConcurrentBotThreads, maxConcurrentChildThreads } from "./bot-thread-limits.ts";
 import { listConfigBackups } from "./config-backup.ts";
+import { newBotTemplate } from "./new-bot-defaults.ts";
+import { botThreadLimitText, maxConcurrentBotThreads, maxConcurrentChildThreads } from "./bot-thread-limits.ts";
 import type { JsonValue } from "./schema.ts";
 import { imageSlots } from "./image-generation.ts";
 
@@ -59,10 +60,9 @@ const reloaded = (patch: object, cfg: AppConfig = {}) =>
   changedInstanceIds(engineLaunches(instanceConfigs(cfg), {}), engineLaunches(instanceConfigs({ ...cfg, ...patch } as AppConfig), {}));
 
 describe("configuration boundaries", () => {
-  it("keeps the optional promotions preference in stored config and patches", () => {
-    expect(parseStoredConfig({ features: { promotions: false } }).features).toEqual({ promotions: false });
-    expect(parseConfigPatch({ features: { promotions: true } }).features).toEqual({ promotions: true });
-    expect(() => parseConfigPatch({ features: { promotions: "off" } })).toThrow();
+  it("drops obsolete promotional switches from stored and incoming settings", () => {
+    expect(parseStoredConfig({ features: { promotions: true } }).features).toEqual({});
+    expect(parseConfigPatch({ features: { promotions: true } }).features).toEqual({});
   });
   it("loads and takes a retired features.teamBoard without keeping it: the Team Board has no switch", () => {
     expect(parseStoredConfig({ features: { teamBoard: true, threadTabs: true } }).features).toEqual({ threadTabs: true });
@@ -359,7 +359,7 @@ describe("configuration boundaries", () => {
     { instanceId: "opencodeGo", model: "model", variant: "low", effort: "high" },
   ])("rejects an invalid default model selection: %j", (defaultModelSelection) => {
     expect(() => parseStoredConfig({ defaultModelSelection })).toThrow("defaultModelSelection");
-    expect(() => parseConfigPatch({ defaultModelSelection })).toThrow("defaultModelSelection");
+    if (defaultModelSelection !== null) expect(() => parseConfigPatch({ defaultModelSelection })).toThrow("defaultModelSelection");
   });
 
 
@@ -1026,15 +1026,15 @@ describe("saving the newer sections", () => {
     }
   });
 
-  it("seeds what this machine holds when the first threads save is an event-log knob, so an older version can still read the file", () => {
+  it("keeps concurrency automatic after saving log retention", () => {
     const path = join(DATA_DIR, "config.json");
     mkdirSync(DATA_DIR, { recursive: true });
     writeFileSync(path, JSON.stringify({}));
     try {
       saveConfig({ threads: { eventLogRetentionDays: 30 } });
       const disk = JSON.parse(readFileSync(path, "utf8"));
-      expect(disk.threads).toEqual({ maxConcurrentPerBot: defaultBotThreads(), eventLogRetentionDays: 30 });
-      expect(parseStoredConfig(disk).threads).toEqual({ maxConcurrentPerBot: defaultBotThreads(), eventLogRetentionDays: 30 });
+      expect(disk.threads).toEqual({ eventLogRetentionDays: 30 });
+      expect(parseStoredConfig(disk).threads).toEqual({ eventLogRetentionDays: 30 });
     } finally {
       rmSync(path, { force: true });
     }
@@ -1971,6 +1971,14 @@ describe("credential env preference", () => {
     expect(loadConfig().instances).toEqual(existing.instances);
   });
 
+  it("stores a template model once and uses the same choice for new bots", () => {
+    const modelSelection = { instanceId: "codex", model: "valid" };
+    saveConfig({ newBotDefaults: { profile: { modelSelection }, memory: {}, skills: [], routines: [] } });
+    const stored = JSON.parse(readFileSync(join(DATA_DIR, "config.json"), "utf8"));
+    expect(stored.defaultModelSelection).toEqual(modelSelection);
+    expect(stored.newBotDefaults.profile).not.toHaveProperty("modelSelection");
+  });
+
   it("rejects oversized default model changes before writing the template", () => {
     saveConfig({ newBotDefaults: { profile: { modelSelection: { instanceId: "codex", model: "valid" } }, memory: {}, skills: [], routines: [] } });
     const path = join(DATA_DIR, "config.json");
@@ -1978,7 +1986,7 @@ describe("credential env preference", () => {
     for (const selection of [{ instanceId: "x".repeat(201), model: "valid" }, { instanceId: "codex", model: "x".repeat(501) }]) {
       expect(() => saveConfig({ defaultModelSelection: selection })).toThrow();
       expect(readFileSync(path, "utf8")).toBe(before);
-      expect(loadConfig().newBotDefaults?.profile.modelSelection?.model).toBe("valid");
+      expect(newBotTemplate(loadConfig())?.profile.modelSelection?.model).toBe("valid");
     }
   });
 
@@ -1992,7 +2000,7 @@ describe("credential env preference", () => {
     const before = readFileSync(path, "utf8");
     expect(() => saveConfig({ defaultModelSelection: { instanceId: "codex", model: "m".repeat(500) } })).toThrow("900 KB");
     expect(readFileSync(path, "utf8")).toBe(before);
-    expect(loadConfig().newBotDefaults).toEqual(defaults);
+    expect(newBotTemplate(loadConfig())).toEqual(defaults);
   });
 
   it("replaces instance membership and known settings while preserving retained extension fields", () => {
@@ -2470,18 +2478,15 @@ describe("loadConfig with an unusable config.json", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("drops only the section with the failing field, and keeps every other setting", () => {
+  it("loads a log cap without requiring a concurrency override", () => {
     writeFileSync(path, JSON.stringify({
       instances: { claude: { driver: "claudeAgent", displayName: "Claude (work)" } },
       threads: { eventLogMaxBytes: 1_000_000 },
     }));
     const config = loadConfig();
     expect(config.instances).toEqual({ claude: { driver: "claudeAgent", displayName: "Claude (work)" } });
-    expect(config.threads).toBeUndefined();
-    expect(warn).toHaveBeenCalledTimes(1);
-    const message = String(warn.mock.calls[0]?.[0]);
-    expect(message).toContain(path);
-    expect(message).toContain("threads (needed for threads.maxConcurrentPerBot)");
+    expect(config.threads).toEqual({ eventLogMaxBytes: 1_000_000 });
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("drops one invalid value and keeps the rest of its section", () => {

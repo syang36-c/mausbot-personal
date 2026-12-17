@@ -8,15 +8,15 @@ vi.mock("@/state/store", async (importOriginal) => {
   return { ...original, useStore: () => ({ state: { ...original.initialState, config: storeFixture.config }, dispatch: vi.fn() }) };
 });
 
-import { ShareLearnedSkillsSettings } from "./ShareLearnedSkillsSettings";
+import { LearnedSkillsSettings, ShareLearnedSkillsSettings } from "./ShareLearnedSkillsSettings";
 
 const buttonsDisabled = () => [...renderToStaticMarkup(createElement(ShareLearnedSkillsSettings)).matchAll(/<button[^>]*role="radio"[^>]*>/g)]
   .map(([button]) => button.includes('disabled=""'));
 
 describe("share learned skills", () => {
-  it("cannot be changed, by mouse or keyboard, while skill authoring is off", () => {
+  it("hides both dependent controls while skill authoring is off", () => {
     storeFixture.config = { features: { skillsLibrary: true, skillAuthoring: false } };
-    expect(buttonsDisabled()).toEqual([true, true, true]);
+    expect(renderToStaticMarkup(createElement(LearnedSkillsSettings))).toBe("");
   });
 
   it("can be changed while skill authoring is on", () => {

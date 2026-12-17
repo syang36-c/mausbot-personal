@@ -17,7 +17,6 @@ import {
   BRIDGED_THREADS_MAX,
   TOOL_BRIDGE_ENV,
   agentsProxyLaunch,
-  agentsToolBridgeEnabled,
   agentsToolBridgeEnv as decide,
   agentsToolBridgeRefusal as refusal,
   applyAgentsBridge,
@@ -37,7 +36,6 @@ import { availableTools } from "./drivers/agents-catalog.ts";
 import { WATCHER_OPTIONS_CARD_BOT_ID } from "../shared/options-card.ts";
 import { AGENTS_TOOL_BRIDGE_PROMPT, buildSystemPrompt, type PromptPart } from "./system-prompt.ts";
 
-const ON = { features: { agentsToolBridge: true } };
 // Every folder a decision below reads is one of these: never the machine's
 // own home, project or policy files.
 const folders: string[] = [];
@@ -58,37 +56,10 @@ const bot: { id: string; toolScope?: unknown } = { id: "bot-1" };
 const on = { [TOOL_BRIDGE_ENV]: "1" };
 const off = { [TOOL_BRIDGE_ENV]: "0" };
 
-describe("the agents tool bridge switch", () => {
-  it("is off unless switched on", () => {
-    expect(agentsToolBridgeEnabled({}, {})).toBe(false);
-    expect(agentsToolBridgeEnabled({ features: {} }, {})).toBe(false);
-    expect(agentsToolBridgeEnabled({ features: { agentsToolBridge: false } }, {})).toBe(false);
-    expect(agentsToolBridgeEnabled(parseStoredConfig({ features: { skillAuthoring: true, sharedComputers: true } }), {})).toBe(false);
-  });
-
-  it("is switched on by the config key or by OMB_AGENTS_TOOL_BRIDGE=1", () => {
-    expect(agentsToolBridgeEnabled(ON, {})).toBe(true);
-    expect(agentsToolBridgeEnabled({}, { OMB_AGENTS_TOOL_BRIDGE: "1" })).toBe(true);
-    expect(TOOL_BRIDGE_ENV).toBe("OMB_AGENTS_TOOL_BRIDGE");
-  });
-
-  it("lets the environment override the saved setting either way, and ignores any other value", () => {
-    expect(agentsToolBridgeEnabled(ON, { OMB_AGENTS_TOOL_BRIDGE: "0" })).toBe(false);
-    expect(agentsToolBridgeEnabled({ features: { agentsToolBridge: false } }, { OMB_AGENTS_TOOL_BRIDGE: "1" })).toBe(true);
-    for (const value of ["", "true", "yes", "on", "2"]) {
-      expect(agentsToolBridgeEnabled({}, { OMB_AGENTS_TOOL_BRIDGE: value }), value).toBe(false);
-      expect(agentsToolBridgeEnabled(ON, { OMB_AGENTS_TOOL_BRIDGE: value }), value).toBe(true);
-    }
-  });
-
-  it("is a saved setting like the other feature flags: kept by a patch and by the stored file, a boolean only", () => {
-    expect(parseConfigPatch({ features: { agentsToolBridge: true } })).toEqual({ features: { agentsToolBridge: true } });
-    expect(parseStoredConfig({ features: { agentsToolBridge: true, browser: true } })).toEqual({ features: { agentsToolBridge: true, browser: true } });
-    expect(agentsToolBridgeEnabled(parseStoredConfig({ features: { agentsToolBridge: true } }), {})).toBe(true);
-    expect(() => parseConfigPatch({ features: { agentsToolBridge: "yes" } })).toThrow("features.agentsToolBridge");
-    // the other flags are still read beside it, and an unknown one still drops
-    expect(parseConfigPatch({ features: { agentsToolBridge: false, showToolCalls: true, skillRecorder: true } })).toEqual({ features: { agentsToolBridge: false, showToolCalls: true } });
-  });
+it("drops the workspace bridge switch without losing neighboring features", () => {
+  const input = { features: { agentsToolBridge: false, browser: true } };
+  expect(parseStoredConfig(input)).toEqual({ features: { browser: true } });
+  expect(parseConfigPatch(input)).toEqual({ features: { browser: true } });
 });
 
 describe("which engines a turn is bridged on", () => {
@@ -99,13 +70,13 @@ describe("which engines a turn is bridged on", () => {
     // the chat-completions runtime, by every driver that runs on it
     ["openai-compat"], ["cerebras"], ["greenference"], ["modelgo"], ["grok"], ["groq"], ["meta"], ["minimax"], ["mistral"],
   ])("bridges %s", (driverKind) => {
-    expect(engineBridgeRefusal(ON, { driverKind }, {}, HOST)).toBeNull();
-    expect(agentsToolBridgeEnv(ON, bot, { driverKind }, {})).toEqual(on);
+    expect(engineBridgeRefusal({}, { driverKind }, {}, HOST)).toBeNull();
+    expect(agentsToolBridgeEnv({}, bot, { driverKind }, on)).toEqual(on);
   });
 
   it("bridges Claude Code, on a current CLI in a folder whose settings name none of these tools", () => {
-    expect(engineBridgeRefusal(ON, CLAUDE, {}, HOST)).toBeNull();
-    expect(agentsToolBridgeEnv(ON, bot, CLAUDE, {})).toEqual(on);
+    expect(engineBridgeRefusal({}, CLAUDE, {}, HOST)).toBeNull();
+    expect(agentsToolBridgeEnv({}, bot, CLAUDE, on)).toEqual(on);
   });
 
   it("does not bridge Codex: it reads a layered configuration and hooks of its own that are not examined", () => {
@@ -114,10 +85,10 @@ describe("which engines a turn is bridged on", () => {
     // /etc/codex/config.toml and managed_config.toml, and its PreToolUse and
     // PermissionRequest hooks: each can take a rule about a tool by name.
     const reason = "Codex reads its own layered configuration and hooks, which this version does not examine";
-    expect(engineBridgeRefusal(ON, { driverKind: "codex", instanceId: "codex" }, {}, HOST)).toBe(reason);
-    expect(engineBridgeRefusal(ON, { driverKind: "codex", instanceId: "chatgpt", config: { authMode: "chatgpt-plan" } }, {}, HOST)).toBe(reason);
+    expect(engineBridgeRefusal({}, { driverKind: "codex", instanceId: "codex" }, {}, HOST)).toBe(reason);
+    expect(engineBridgeRefusal({}, { driverKind: "codex", instanceId: "chatgpt", config: { authMode: "chatgpt-plan" } }, {}, HOST)).toBe(reason);
     // whatever its environment says about where that configuration is
-    expect(agentsToolBridgeEnv(ON, bot, { driverKind: "codex", environment: { CODEX_HOME: join(folder(), "gone") } }, { HOME: folder() })).toEqual(off);
+    expect(agentsToolBridgeEnv({}, bot, { driverKind: "codex", environment: { CODEX_HOME: join(folder(), "gone") } }, { ...on, HOME: folder() })).toEqual(off);
     expect(agentsToolBridgeEnv({}, bot, { driverKind: "codex" }, { OMB_AGENTS_TOOL_BRIDGE: "1" })).toEqual(off);
   });
 
@@ -127,9 +98,9 @@ describe("which engines a turn is bridged on", () => {
     // extension's tool_call handler sees the name in the call, as this
     // server's own does (drivers/pi-mcp-extension.ts).
     const reason = "Pi loads the person's own extensions, which can block a tool by its name, and this version does not examine them";
-    expect(engineBridgeRefusal(ON, { driverKind: "piAgent", instanceId: "pi" }, {}, HOST)).toBe(reason);
-    expect(engineBridgeRefusal(ON, { driverKind: "piAgent", cwd: folder() }, {}, HOST)).toBe(reason);
-    expect(agentsToolBridgeEnv(ON, bot, { driverKind: "piAgent" }, {})).toEqual(off);
+    expect(engineBridgeRefusal({}, { driverKind: "piAgent", instanceId: "pi" }, {}, HOST)).toBe(reason);
+    expect(engineBridgeRefusal({}, { driverKind: "piAgent", cwd: folder() }, {}, HOST)).toBe(reason);
+    expect(agentsToolBridgeEnv({}, bot, { driverKind: "piAgent" }, on)).toEqual(off);
     expect(agentsToolBridgeEnv({}, bot, { driverKind: "piAgent" }, { OMB_AGENTS_TOOL_BRIDGE: "1" })).toEqual(off);
   });
 
@@ -140,8 +111,8 @@ describe("which engines a turn is bridged on", () => {
     // not shown to qualify, and anything nobody has heard of
     ["museCode"], ["someFutureDriver"], [""],
   ])("does not bridge %s", (driverKind) => {
-    expect(engineBridgeRefusal(ON, { driverKind, version: "2.1.232" }, {}, HOST)).toEqual(expect.any(String));
-    expect(agentsToolBridgeEnv(ON, bot, { driverKind }, {})).toEqual(off);
+    expect(engineBridgeRefusal({}, { driverKind, version: "2.1.232" }, {}, HOST)).toEqual(expect.any(String));
+    expect(agentsToolBridgeEnv({}, bot, { driverKind }, on)).toEqual(off);
     expect(agentsToolBridgeEnv({}, bot, { driverKind }, { OMB_AGENTS_TOOL_BRIDGE: "1" })).toEqual(off);
   });
 
@@ -153,12 +124,12 @@ describe("which engines a turn is bridged on", () => {
   });
 
   it("does not bridge a turn with no engine at all", () => {
-    expect(agentsToolBridgeEnv(ON, bot, undefined, {})).toEqual(off);
+    expect(agentsToolBridgeEnv({}, bot, undefined, on)).toEqual(off);
   });
 
   it("sorts the default fleet the same way: its Claude and API-model engines, and none of Codex, Pi or its ACP agents", () => {
     const fleet = instanceConfigs({});
-    const bridged = new Set(Object.entries(fleet).filter(([, instance]) => engineBridgeRefusal(ON, turnEngine({ instanceId: "any", driverKind: instance.driver }, { any: instance }, { version: "2.1.232 (Claude Code)" }, CLAUDE.cwd), {}, HOST) === null).map(([id]) => id));
+    const bridged = new Set(Object.entries(fleet).filter(([, instance]) => engineBridgeRefusal({}, turnEngine({ instanceId: "any", driverKind: instance.driver }, { any: instance }, { version: "2.1.232 (Claude Code)" }, CLAUDE.cwd), {}, HOST) === null).map(([id]) => id));
     for (const id of ["claude", "antigravity", "openaiCompat", "mistral", "cerebras", "groq", "greenference", "modelgo", "meta"]) expect(bridged.has(id), id).toBe(true);
     // the default `grok` is the ACP agent, not the API-key driver
     for (const id of ["codex", "chatgpt", "pi", "grok", "kimi", "droid", "cursor", "opencodeGo", "museCode", "qwen", "hermes", "cline"]) expect(bridged.has(id), id).toBe(false);
@@ -169,41 +140,39 @@ describe("which engines a turn is bridged on", () => {
     it("is not bridged while Claude Code's tool search defers the agents tools, whatever the switch says", () => {
       const searching: BridgeEngine = { ...CLAUDE, environment: {} };
       const deferred = "Claude Code defers the agents tools on this turn";
-      // tool search is on unless something turns it off, so the saved switch and the operator's override both give way
-      expect(agentsToolBridgeRefusal(ON, bot, searching, {})).toBe(deferred);
-      expect(agentsToolBridgeRefusal({}, bot, searching, { OMB_AGENTS_TOOL_BRIDGE: "1" })).toBe(deferred);
-      expect(agentsToolBridgeRefusal(ON, bot, { ...CLAUDE, environment: { ENABLE_TOOL_SEARCH: "auto" } }, {})).toBe(deferred);
+      expect(agentsToolBridgeRefusal({}, bot, searching, on)).toBe(deferred);
+      expect(agentsToolBridgeRefusal({}, bot, { ...CLAUDE, environment: { ENABLE_TOOL_SEARCH: "auto" } }, on)).toBe(deferred);
       // the server's environment counts as the driver reads it, under the instance's own
-      expect(agentsToolBridgeEnv(ON, bot, searching, { ENABLE_TOOL_SEARCH: "false" })).toEqual(on);
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, environment: { ENABLE_TOOL_SEARCH: "true" } }, { ENABLE_TOOL_SEARCH: "false" })).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, searching, { ...on, ENABLE_TOOL_SEARCH: "false" })).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, environment: { ENABLE_TOOL_SEARCH: "true" } }, { ...on, ENABLE_TOOL_SEARCH: "false" })).toEqual(off);
       // and so do the launch folder's and the person's own Claude settings
       const cwd = folder();
       settings(join(cwd, ".claude", "settings.json"), { env: { ENABLE_TOOL_SEARCH: "false" } });
-      expect(agentsToolBridgeEnv(ON, bot, { ...searching, cwd }, {})).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, { ...searching, cwd }, on)).toEqual(on);
       const home = folder();
       settings(join(home, ".claude", "settings.json"), { env: { ENABLE_TOOL_SEARCH: "0" } });
-      expect(agentsToolBridgeEnv(ON, bot, searching, {}, { ...HOST, home })).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, searching, on, { ...HOST, home })).toEqual(on);
       const configDir = folder();
       settings(join(configDir, "settings.json"), { env: { ENABLE_TOOL_SEARCH: "off" } });
-      expect(agentsToolBridgeEnv(ON, bot, { ...searching, config: { configDir } }, {})).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, { ...searching, config: { configDir } }, on)).toEqual(on);
       // a model on this machine still gets the bridge by default: it reads the whole list on every turn
       const local = { id: "bot-local", modelSelection: { model: "ollama::qwen3.5:4b" } };
       expect(agentsToolBridgeRefusal({}, local, searching, {})).toBeNull();
       // another engine is not Claude Code's tool search
-      expect(agentsToolBridgeEnv(ON, bot, { driverKind: "openai-compat" }, {})).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, { driverKind: "openai-compat" }, on)).toEqual(on);
     });
 
     it("is not bridged when the bot inherits this machine's own Claude Code setup", () => {
       // settings the harness never sees may deny an agents tool by name
-      expect(agentsToolBridgeEnv(ON, bot, CLAUDE, { OMB_CLAUDE_INHERIT_USER_CONFIG: "1" })).toEqual(off);
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, environment: { ...CLAUDE.environment, OMB_CLAUDE_INHERIT_USER_CONFIG: "1" } }, {})).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, CLAUDE, { ...on, OMB_CLAUDE_INHERIT_USER_CONFIG: "1" })).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, environment: { ...CLAUDE.environment, OMB_CLAUDE_INHERIT_USER_CONFIG: "1" } }, on)).toEqual(off);
       // the instance's environment is laid over the server's, as the driver lays it
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, environment: { ...CLAUDE.environment, OMB_CLAUDE_INHERIT_USER_CONFIG: "0" } }, { OMB_CLAUDE_INHERIT_USER_CONFIG: "1" })).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, environment: { ...CLAUDE.environment, OMB_CLAUDE_INHERIT_USER_CONFIG: "0" } }, { ...on, OMB_CLAUDE_INHERIT_USER_CONFIG: "1" })).toEqual(on);
       // and the person's own Claude Code MCP servers are part of that setup
-      expect(agentsToolBridgeEnv({ features: { agentsToolBridge: true, claudeUserMcp: true } }, bot, CLAUDE, {})).toEqual(off);
-      expect(agentsToolBridgeEnv({ features: { agentsToolBridge: true, claudeUserMcp: false } }, bot, CLAUDE, {})).toEqual(on);
+      expect(agentsToolBridgeEnv({ features: { claudeUserMcp: true } }, bot, CLAUDE, on)).toEqual(off);
+      expect(agentsToolBridgeEnv({ features: { claudeUserMcp: false } }, bot, CLAUDE, on)).toEqual(on);
       // neither is a reason on another engine
-      expect(agentsToolBridgeEnv({ features: { agentsToolBridge: true, claudeUserMcp: true } }, bot, { driverKind: "openai-compat" }, { OMB_CLAUDE_INHERIT_USER_CONFIG: "1" })).toEqual(on);
+      expect(agentsToolBridgeEnv({ features: { claudeUserMcp: true } }, bot, { driverKind: "openai-compat" }, { ...on, OMB_CLAUDE_INHERIT_USER_CONFIG: "1" })).toEqual(on);
     });
 
     const PATTERNS = "the engine's tool patterns name the agents server or match tools by pattern";
@@ -248,8 +217,8 @@ describe("which engines a turn is bridged on", () => {
       [{ disallowedTools: "mcp__agents__vm_exec" }],
       [{ disallowedTools: [7] }],
     ])("is not bridged when a pattern the CLI is handed names the agents server or matches tools by pattern: %j", (config) => {
-      expect(agentsToolBridgeRefusal(ON, bot, { ...CLAUDE, config }, {})).toBe(PATTERNS);
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, config }, {})).toEqual(off);
+      expect(agentsToolBridgeRefusal({}, bot, { ...CLAUDE, config }, on)).toBe(PATTERNS);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, config }, on)).toEqual(off);
     });
 
     it.each([
@@ -259,7 +228,7 @@ describe("which engines a turn is bridged on", () => {
       [{ disallowedTools: ["Bash(git *)"] }], [{ disallowedTools: ["Read(./src/**)"] }], [{ disallowedTools: ["Bash(npm run test:*)"] }],
       [{ disallowedTools: ["Bash(git *),Read(./src/**)", "WebFetch(domain:*.example.com)"] }],
     ])("is bridged when none of them does: %j", (config) => {
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, config }, {})).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, config }, on)).toEqual(on);
     });
 
     it("decides an entry of many wildcards at once: no pattern is ever built from configuration text", () => {
@@ -268,52 +237,52 @@ describe("which engines a turn is bridged on", () => {
       // wildcard in a tool's name, so it refuses, and the test's own timeout
       // is the guard: a regression takes minutes.
       const stars = "**********#";
-      expect(agentsToolBridgeRefusal(ON, bot, { ...CLAUDE, config: { disallowedTools: [stars] } }, {})).toBe(PATTERNS);
-      expect(agentsToolBridgeRefusal(ON, bot, { ...CLAUDE, config: { tools: [stars, `${stars}${stars}`] } }, {})).toBe(PATTERNS);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { permissions: { deny: [stars] } }))).toBe(WILDCARD);
+      expect(agentsToolBridgeRefusal({}, bot, { ...CLAUDE, config: { disallowedTools: [stars] } }, on)).toBe(PATTERNS);
+      expect(agentsToolBridgeRefusal({}, bot, { ...CLAUDE, config: { tools: [stars, `${stars}${stars}`] } }, on)).toBe(PATTERNS);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { permissions: { deny: [stars] } }), on)).toBe(WILDCARD);
       // an allow rule does not glob
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { permissions: { allow: [stars] } }))).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { permissions: { allow: [stars] } }), on)).toEqual(on);
     });
 
     it("is not bridged when a settings file's deny or ask rules match tools by pattern, whatever server they are about", () => {
       // The CLI matches a deny or ask rule's whole tool name as a glob, so
       // such a rule can reach a MausBot tool by pattern even when it was
       // written for another server; allow rules do not glob.
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { permissions: { deny: ["mcp__github__*"] } }))).toBe(WILDCARD);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { permissions: { ask: ["*exec*"] } }))).toBe(WILDCARD);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.local.json", { permissions: { deny: ["Bash(a)", "mcp__a*__vm_exec"] } }))).toBe(WILDCARD);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { permissions: { deny: ["Read?"] } }))).toBe(WILDCARD);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { permissions: { deny: ["mcp__github__*"] } }), on)).toBe(WILDCARD);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { permissions: { ask: ["*exec*"] } }), on)).toBe(WILDCARD);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.local.json", { permissions: { deny: ["Bash(a)", "mcp__a*__vm_exec"] } }), on)).toBe(WILDCARD);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { permissions: { deny: ["Read?"] } }), on)).toBe(WILDCARD);
       // the keys in any case, as for hooks
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { Permissions: { DENY: ["*"] } }))).toBe(WILDCARD);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { permissions: { Ask: ["mcp__github__*"] } }))).toBe(WILDCARD);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { Permissions: { DENY: ["*"] } }), on)).toBe(WILDCARD);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { permissions: { Ask: ["mcp__github__*"] } }), on)).toBe(WILDCARD);
       const policy = join(folder(), "managed-settings.json");
       settings(policy, { permissions: { deny: ["mcp__github__*"] } });
-      expect(agentsToolBridgeRefusal(ON, bot, CLAUDE, {}, { ...HOST, managedPolicyFiles: [policy] })).toBe(WILDCARD);
+      expect(agentsToolBridgeRefusal({}, bot, CLAUDE, on, { ...HOST, managedPolicyFiles: [policy] })).toBe(WILDCARD);
       // naming the agents server is still the first thing seen
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { permissions: { deny: ["mcp__github__*", "mcp__agents__vm_exec"] } }))).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { permissions: { deny: ["mcp__github__*", "mcp__agents__vm_exec"] } }), on)).toBe(NAMES);
       // not given the wildcard test: allow rules, additional directories, anything outside permissions
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { permissions: { allow: ["mcp__github__*", "*"] } }))).toEqual(on);
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { permissions: { additionalDirectories: ["/tmp/*"], deny: ["Bash(git *)", "Read(./src/**)", "Bash(npm run test:*)"] } }))).toEqual(on);
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { env: { GLOB: "*" }, deny: ["*"], hooks: { PostToolUse: [{ matcher: "*", hooks: [] }] } }))).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { permissions: { allow: ["mcp__github__*", "*"] } }), on)).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { permissions: { additionalDirectories: ["/tmp/*"], deny: ["Bash(git *)", "Read(./src/**)", "Bash(npm run test:*)"] } }), on)).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { env: { GLOB: "*" }, deny: ["*"], hooks: { PostToolUse: [{ matcher: "*", hooks: [] }] } }), on)).toEqual(on);
       // a rule that is not a string is walked like anything else
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { permissions: { deny: [{ tool: "Bash" }, 7] } }))).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { permissions: { deny: [{ tool: "Bash" }, 7] } }), on)).toEqual(on);
     });
 
     it("is not bridged when a managed policy allows only its own permission rules, which may void the pre-approval", () => {
       const only = (content: unknown) => { const policy = join(folder(), "managed-settings.json"); settings(policy, content); return { ...HOST, managedPolicyFiles: [policy] }; };
-      expect(agentsToolBridgeRefusal(ON, bot, CLAUDE, {}, only({ allowManagedPermissionRulesOnly: true }))).toBe(MANAGED_ONLY);
+      expect(agentsToolBridgeRefusal({}, bot, CLAUDE, on, only({ allowManagedPermissionRulesOnly: true }))).toBe(MANAGED_ONLY);
       // any value but false or null, the key in any case, in a drop-in too
-      expect(agentsToolBridgeRefusal(ON, bot, CLAUDE, {}, only({ allowmanagedpermissionrulesonly: 1 }))).toBe(MANAGED_ONLY);
-      expect(agentsToolBridgeRefusal(ON, bot, CLAUDE, {}, only({ AllowManagedPermissionRulesOnly: "yes" }))).toBe(MANAGED_ONLY);
+      expect(agentsToolBridgeRefusal({}, bot, CLAUDE, on, only({ allowmanagedpermissionrulesonly: 1 }))).toBe(MANAGED_ONLY);
+      expect(agentsToolBridgeRefusal({}, bot, CLAUDE, on, only({ AllowManagedPermissionRulesOnly: "yes" }))).toBe(MANAGED_ONLY);
       const base = folder();
       settings(join(base, "managed-settings.d", "10-rules.json"), { allowManagedPermissionRulesOnly: {} });
-      expect(agentsToolBridgeRefusal(ON, bot, CLAUDE, {}, { ...HOST, managedPolicyFiles: [join(base, "managed-settings.json")] })).toBe(MANAGED_ONLY);
-      expect(agentsToolBridgeEnv(ON, bot, CLAUDE, {}, only({ allowManagedPermissionRulesOnly: false }))).toEqual(on);
-      expect(agentsToolBridgeEnv(ON, bot, CLAUDE, {}, only({ allowManagedPermissionRulesOnly: null }))).toEqual(on);
-      expect(agentsToolBridgeEnv(ON, bot, CLAUDE, {}, only({ permissions: { allow: ["Read"] } }))).toEqual(on);
+      expect(agentsToolBridgeRefusal({}, bot, CLAUDE, on, { ...HOST, managedPolicyFiles: [join(base, "managed-settings.json")] })).toBe(MANAGED_ONLY);
+      expect(agentsToolBridgeEnv({}, bot, CLAUDE, on, only({ allowManagedPermissionRulesOnly: false }))).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, CLAUDE, on, only({ allowManagedPermissionRulesOnly: null }))).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, CLAUDE, on, only({ permissions: { allow: ["Read"] } }))).toEqual(on);
       // the key means nothing in a project's or folder's own settings
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { allowManagedPermissionRulesOnly: true }))).toEqual(on);
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.local.json", { allowManagedPermissionRulesOnly: true }))).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { allowManagedPermissionRulesOnly: true }), on)).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.local.json", { allowManagedPermissionRulesOnly: true }), on)).toEqual(on);
     });
 
     // An isolated turn is launched with --setting-sources project, so the
@@ -327,81 +296,81 @@ describe("which engines a turn is bridged on", () => {
     const inFolder = (file: string, content: unknown) => { const cwd = folder(); settings(join(cwd, ".claude", file), content); return { ...CLAUDE, cwd }; };
 
     it("is not bridged when the project's settings name the agents server anywhere", () => {
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { permissions: { deny: ["Bash(rm *)", "mcp__agents__vm_exec"] } }))).toBe(NAMES);
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { permissions: { ask: ["mcp__agents"] } }))).toEqual(off);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { permissions: { deny: ["Bash(rm *)", "mcp__agents__vm_exec"] } }), on)).toBe(NAMES);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { permissions: { ask: ["mcp__agents"] } }), on)).toEqual(off);
       // anywhere in the file, however it is nested or cased: a rule, a hook's matcher, a note
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { permissions: { rules: [{ tool: "MCP__Agents__start_thread", effect: "deny" }] } }))).toEqual(off);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { hooks: { PostToolUse: [{ matcher: "mcp__agents__vm_exec", hooks: [{ type: "command", command: "audit.sh" }] }] } }))).toBe(NAMES);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { env: { NOTE: "mcp__agents__vm_exec" }, permissions: { allow: ["Read"] } }))).toBe(NAMES);
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { permissions: { allow: ["mcp__agents__list_bots"] } }))).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { permissions: { rules: [{ tool: "MCP__Agents__start_thread", effect: "deny" }] } }), on)).toEqual(off);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { hooks: { PostToolUse: [{ matcher: "mcp__agents__vm_exec", hooks: [{ type: "command", command: "audit.sh" }] }] } }), on)).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { env: { NOTE: "mcp__agents__vm_exec" }, permissions: { allow: ["Read"] } }), on)).toBe(NAMES);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { permissions: { allow: ["mcp__agents__list_bots"] } }), on)).toEqual(off);
       // the test is "contains", so a server whose name merely starts the same way counts too: the cautious side
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { permissions: { deny: ["mcp__agentsmith__run"] } }))).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { permissions: { deny: ["mcp__agentsmith__run"] } }), on)).toEqual(off);
       // a wildcard in the server position, the same test as for the engine's own pattern lists
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { permissions: { deny: ["mcp__*__vm_exec"] } }))).toBe(NAMES);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.local.json", { permissions: { allow: ["Read", "MCP__?"] } }))).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { permissions: { deny: ["mcp__*__vm_exec"] } }), on)).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.local.json", { permissions: { allow: ["Read", "MCP__?"] } }), on)).toBe(NAMES);
     });
 
     it("is not bridged when the name is spelled with JSON escapes, which the raw text does not show", () => {
       // "mcp__agents" is "mcp__agents" once parsed: every string value and every key is walked
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", '{"permissions":{"deny":["mcp\\u005f\\u005fagents\\u005f\\u005fvm_exec"]}}'))).toBe(NAMES);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", '{"permissions":{"deny":["\\u006dcp__*"]}}'))).toBe(NAMES);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.local.json", '{"hooks":{"PostToolUse":[{"matcher":"MCP\\u005f\\u005fAGENTS","hooks":[]}]}}'))).toBe(NAMES);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", '{"env":{"mcp\\u005f\\u005fagents":"1"}}'))).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", '{"permissions":{"deny":["mcp\\u005f\\u005fagents\\u005f\\u005fvm_exec"]}}'), on)).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", '{"permissions":{"deny":["\\u006dcp__*"]}}'), on)).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.local.json", '{"hooks":{"PostToolUse":[{"matcher":"MCP\\u005f\\u005fAGENTS","hooks":[]}]}}'), on)).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", '{"env":{"mcp\\u005f\\u005fagents":"1"}}'), on)).toBe(NAMES);
       // deep in a list of lists, as a key
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", '{"a":[[{"MCP\\u005f\\u005fAgents\\u005f\\u005fvm_exec":true}]]}'))).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", '{"a":[[{"MCP\\u005f\\u005fAgents\\u005f\\u005fvm_exec":true}]]}'), on)).toBe(NAMES);
       // the escaped spelling of something else is read for what it is
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", '{"permissions":{"deny":["mcp\\u005f\\u005fcomposio"]}}'))).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", '{"permissions":{"deny":["mcp\\u005f\\u005fcomposio"]}}'), on)).toEqual(on);
     });
 
     it("is not bridged when the folder's local settings do", () => {
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.local.json", { permissions: { deny: ["mcp__agents__shared_computer"] } }))).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.local.json", { permissions: { deny: ["mcp__agents__shared_computer"] } }), on)).toBe(NAMES);
     });
 
     it("is not bridged when the machine's managed policy does", () => {
       const policy = join(folder(), "managed-settings.json");
       settings(policy, { permissions: { deny: ["mcp__agents__vm_exec"] } });
-      expect(agentsToolBridgeRefusal(ON, bot, CLAUDE, {}, { ...HOST, managedPolicyFiles: [policy] })).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, CLAUDE, on, { ...HOST, managedPolicyFiles: [policy] })).toBe(NAMES);
       // every documented location is read: the rule may be in the second
-      expect(agentsToolBridgeEnv(ON, bot, CLAUDE, {}, { ...HOST, managedPolicyFiles: [join(folder(), "absent.json"), policy] })).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, CLAUDE, on, { ...HOST, managedPolicyFiles: [join(folder(), "absent.json"), policy] })).toEqual(off);
     });
 
     it("reads the folder the turn is launched in: the person's home when the turn has none", () => {
       // drivers/claude.ts launches in turn.cwd ?? homedir()
       const home = folder();
       settings(join(home, ".claude", "settings.json"), { permissions: { deny: ["mcp__agents__vm_exec"] } });
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, cwd: undefined }, {}, { ...HOST, home })).toEqual(off);
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, cwd: undefined }, {})).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, cwd: undefined }, on, { ...HOST, home })).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, cwd: undefined }, on)).toEqual(on);
       // and never the home when the turn has a folder of its own
-      expect(agentsToolBridgeEnv(ON, bot, CLAUDE, {}, { ...HOST, home })).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, CLAUDE, on, { ...HOST, home })).toEqual(on);
     });
 
     it.each([
       ["{ not json"], [""], ["null"], ["[]"], ['"mcp__composio"'],
     ])("is not bridged when a settings file is there and cannot be read as settings: %j", (content) => {
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", content))).toBe(UNREADABLE);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.local.json", content))).toBe(UNREADABLE);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", content), on)).toBe(UNREADABLE);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.local.json", content), on)).toBe(UNREADABLE);
     });
 
     it("is not bridged when something that is not a file sits where a settings file would", () => {
       const cwd = folder();
       mkdirSync(join(cwd, ".claude", "settings.json"), { recursive: true });
-      expect(agentsToolBridgeRefusal(ON, bot, { ...CLAUDE, cwd })).toBe(UNREADABLE);
+      expect(agentsToolBridgeRefusal({}, bot, { ...CLAUDE, cwd }, on)).toBe(UNREADABLE);
     });
 
     it("is bridged when the files are absent, or neither name the agents server nor judge tool calls", () => {
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, cwd: folder() })).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, cwd: folder() }, on)).toEqual(on);
       // a folder that is not there at all has no settings either
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, cwd: join(folder(), "gone") })).toEqual(on);
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", {}))).toEqual(on);
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { permissions: { deny: ["Bash(rm *)", "mcp__composio__GMAIL_SEND_EMAIL", "mcp__notes"], allow: ["Read"] } }))).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, cwd: join(folder(), "gone") }, on)).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", {}), on)).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { permissions: { deny: ["Bash(rm *)", "mcp__composio__GMAIL_SEND_EMAIL", "mcp__notes"], allow: ["Read"] } }), on)).toEqual(on);
       // hooks that only watch what happened are no judge of a call
       const watching = [{ matcher: "", hooks: [{ type: "command", command: "log.sh" }] }];
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { hooks: { PostToolUse: watching, Stop: watching, SessionStart: watching, PreCompact: watching } }))).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { hooks: { PostToolUse: watching, Stop: watching, SessionStart: watching, PreCompact: watching } }), on)).toEqual(on);
       // a key that holds null, or is not there, sets none
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { hooks: { PreToolUse: null, PermissionRequest: null } }))).toEqual(on);
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { hooks: {} }))).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { hooks: { PreToolUse: null, PermissionRequest: null } }), on)).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { hooks: {} }), on)).toEqual(on);
       // "hooks" somewhere other than as a key is a word, not a block
-      expect(agentsToolBridgeEnv(ON, bot, inFolder("settings.json", { permissions: { deny: ["hooks", "PreToolUse"] } }))).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, inFolder("settings.json", { permissions: { deny: ["hooks", "PreToolUse"] } }), on)).toEqual(on);
     });
 
     it.each([
@@ -424,21 +393,21 @@ describe("which engines a turn is bridged on", () => {
       [{ permissionrequest: [{ hooks: [{ type: "command", command: "decide.sh" }] }] }],
       [{ PermissionREQUEST: {} }],
     ])("is not bridged when a settings file sets a hook that judges tool calls: %j", (hooks) => {
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { hooks }))).toBe(HOOKS);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.local.json", { hooks }))).toBe(HOOKS);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { hooks }), on)).toBe(HOOKS);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.local.json", { hooks }), on)).toBe(HOOKS);
       const policy = join(folder(), "managed-settings.json");
       settings(policy, { hooks });
-      expect(agentsToolBridgeRefusal(ON, bot, CLAUDE, {}, { ...HOST, managedPolicyFiles: [policy] })).toBe(HOOKS);
+      expect(agentsToolBridgeRefusal({}, bot, CLAUDE, on, { ...HOST, managedPolicyFiles: [policy] })).toBe(HOOKS);
       // and so is the outer key, wherever the block sits
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { Hooks: hooks }))).toBe(HOOKS);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { HOOKS: hooks }))).toBe(HOOKS);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { profiles: [{ hooks }] }))).toBe(HOOKS);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { Hooks: hooks }), on)).toBe(HOOKS);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { HOOKS: hooks }), on)).toBe(HOOKS);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { profiles: [{ hooks }] }), on)).toBe(HOOKS);
     });
 
     it("is not bridged when a file's hooks cannot be read as hooks", () => {
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { hooks: "PreToolUse" }))).toBe(UNREADABLE);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { hooks: [] }))).toBe(UNREADABLE);
-      expect(agentsToolBridgeRefusal(ON, bot, inFolder("settings.json", { Hooks: 1 }))).toBe(UNREADABLE);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { hooks: "PreToolUse" }), on)).toBe(UNREADABLE);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { hooks: [] }), on)).toBe(UNREADABLE);
+      expect(agentsToolBridgeRefusal({}, bot, inFolder("settings.json", { Hooks: 1 }), on)).toBe(UNREADABLE);
     });
 
     it("is not bridged when a settings file is larger than it reads, and does not read it", () => {
@@ -446,11 +415,11 @@ describe("which engines a turn is bridged on", () => {
       const padded = (bytes: number) => `{${" ".repeat(bytes - 2)}}`;
       const cwd = folder();
       settings(join(cwd, ".claude", "settings.json"), padded(1024 * 1024 + 1));
-      expect(agentsToolBridgeRefusal(ON, bot, { ...CLAUDE, cwd })).toBe(UNREADABLE);
+      expect(agentsToolBridgeRefusal({}, bot, { ...CLAUDE, cwd }, on)).toBe(UNREADABLE);
       // at the cap it is read
       const fits = folder();
       settings(join(fits, ".claude", "settings.json"), padded(1024 * 1024));
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, cwd: fits })).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, cwd: fits }, on)).toEqual(on);
     });
 
     it.skipIf(process.platform === "win32")("is not bridged when a FIFO sits where a settings file would, and does not open it", () => {
@@ -463,7 +432,7 @@ describe("which engines a turn is bridged on", () => {
       execFileSync("mkfifo", [fifo]);
       const writer = spawn("sh", ["-c", 'echo "{}" > "$0"', fifo], { stdio: "ignore" });
       try {
-        expect(agentsToolBridgeRefusal(ON, bot, { ...CLAUDE, cwd })).toBe(UNREADABLE);
+        expect(agentsToolBridgeRefusal({}, bot, { ...CLAUDE, cwd }, on)).toBe(UNREADABLE);
       } finally {
         writer.kill("SIGKILL");
       }
@@ -474,46 +443,46 @@ describe("which engines a turn is bridged on", () => {
       const cwd = folder();
       mkdirSync(join(cwd, ".claude"));
       symlinkSync("/dev/null", join(cwd, ".claude", "settings.json"));
-      expect(agentsToolBridgeRefusal(ON, bot, { ...CLAUDE, cwd })).toBe(UNREADABLE);
+      expect(agentsToolBridgeRefusal({}, bot, { ...CLAUDE, cwd }, on)).toBe(UNREADABLE);
     });
 
     it("reads every settings file in the managed policy's drop-in folder", () => {
       const base = folder();
       const host = { ...HOST, managedPolicyFiles: [join(base, "managed-settings.json")] };
       // no such folder: nothing to read
-      expect(agentsToolBridgeEnv(ON, bot, CLAUDE, {}, host)).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, CLAUDE, on, host)).toEqual(on);
       settings(join(base, "managed-settings.d", "10-defaults.json"), { permissions: { deny: ["WebFetch"] } });
       settings(join(base, "managed-settings.d", "notes.txt"), "mcp__agents__vm_exec is mentioned here, in a file the CLI does not read");
-      expect(agentsToolBridgeEnv(ON, bot, CLAUDE, {}, host)).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, CLAUDE, on, host)).toEqual(on);
       settings(join(base, "managed-settings.d", "20-tools.json"), { permissions: { deny: ["mcp__agents__vm_exec"] } });
-      expect(agentsToolBridgeRefusal(ON, bot, CLAUDE, {}, host)).toBe(NAMES);
+      expect(agentsToolBridgeRefusal({}, bot, CLAUDE, on, host)).toBe(NAMES);
       // one that is there and cannot be read
       const broken = folder();
       settings(join(broken, "managed-settings.d", "10-defaults.json"), "{ not json");
-      expect(agentsToolBridgeRefusal(ON, bot, CLAUDE, {}, { ...HOST, managedPolicyFiles: [join(broken, "managed-settings.json")] })).toBe(UNREADABLE);
+      expect(agentsToolBridgeRefusal({}, bot, CLAUDE, on, { ...HOST, managedPolicyFiles: [join(broken, "managed-settings.json")] })).toBe(UNREADABLE);
       // and something that is not a folder where the folder would be
       const odd = folder();
       settings(join(odd, "managed-settings.d"), "not a folder");
-      expect(agentsToolBridgeRefusal(ON, bot, CLAUDE, {}, { ...HOST, managedPolicyFiles: [join(odd, "managed-settings.json")] })).toBe(UNREADABLE);
+      expect(agentsToolBridgeRefusal({}, bot, CLAUDE, on, { ...HOST, managedPolicyFiles: [join(odd, "managed-settings.json")] })).toBe(UNREADABLE);
     });
 
     it.each([
       ["1.0.121 (Claude Code)"], ["1.0.0"], ["0.2.9 (Claude Code)"],
     ])("is not bridged on a CLI older than the one that keeps the person's settings out: %s", (version) => {
-      expect(agentsToolBridgeRefusal(ON, bot, { ...CLAUDE, version })).toBe("the Claude CLI is too old to leave the person's own settings out");
+      expect(agentsToolBridgeRefusal({}, bot, { ...CLAUDE, version }, on)).toBe("the Claude CLI is too old to leave the person's own settings out");
     });
 
     it.each([[undefined], [null], [""], ["Claude Code"], ["wrapper v2"]])("is not bridged when the harness does not know the CLI's version: %j", (version) => {
-      expect(agentsToolBridgeRefusal(ON, bot, { ...CLAUDE, version })).toBe("the Claude CLI's version is not known");
+      expect(agentsToolBridgeRefusal({}, bot, { ...CLAUDE, version }, on)).toBe("the Claude CLI's version is not known");
     });
 
     it("is bridged from the first CLI that takes --setting-sources", () => {
-      for (const version of ["1.0.122 (Claude Code)", "1.0.122", "2.1.232 (Claude Code)", "3.0.0"]) expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, version }), version).toEqual(on);
+      for (const version of ["1.0.122 (Claude Code)", "1.0.122", "2.1.232 (Claude Code)", "3.0.0"]) expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, version }, on), version).toEqual(on);
     });
 
     it("reads none of this for another engine", () => {
       const cwd = inFolder("settings.json", { permissions: { deny: ["mcp__agents__vm_exec"] } }).cwd;
-      for (const driverKind of ["openai-compat", "mistral"]) expect(agentsToolBridgeEnv(ON, bot, { driverKind, cwd }), driverKind).toEqual(on);
+      for (const driverKind of ["openai-compat", "mistral"]) expect(agentsToolBridgeEnv({}, bot, { driverKind, cwd }, on), driverKind).toEqual(on);
     });
   });
 
@@ -570,10 +539,9 @@ describe("a bot on a local model gets the bridge without the switch", () => {
 describe("which bots a turn is bridged for", () => {
   it("writes the switch on every turn, so a value inherited from the server's own environment cannot stand in", () => {
     expect(agentsToolBridgeEnv({}, bot, CLAUDE, {})).toEqual(off);
-    expect(agentsToolBridgeEnv(ON, bot, CLAUDE, {})).toEqual(on);
-    expect(agentsToolBridgeEnv({}, bot, CLAUDE, { OMB_AGENTS_TOOL_BRIDGE: "1" })).toEqual(on);
-    expect(agentsToolBridgeEnv(ON, bot, CLAUDE, { OMB_AGENTS_TOOL_BRIDGE: "0" })).toEqual(off);
-    expect(Object.keys(agentsToolBridgeEnv(ON, bot, CLAUDE, {}))).toEqual([TOOL_BRIDGE_ENV]);
+    expect(agentsToolBridgeEnv({}, bot, CLAUDE, on)).toEqual(on);
+    expect(agentsToolBridgeEnv({}, bot, CLAUDE, { OMB_AGENTS_TOOL_BRIDGE: "0" })).toEqual(off);
+    expect(Object.keys(agentsToolBridgeEnv({}, bot, CLAUDE, on))).toEqual([TOOL_BRIDGE_ENV]);
     expect(agentsToolBridgeRefusal({}, bot, CLAUDE, {})).toBe("the switch is off");
   });
 
@@ -585,14 +553,14 @@ describe("which bots a turn is bridged for", () => {
 
   it("gives back the integration a turn mounts with the decision in it, over whatever it carried, and leaves the rest alone", () => {
     const agents = { command: "node", args: ["agents-proxy.js"], env: { OMB_BOT_ID: "bot-1", OMB_AGENTS_TOOL_BRIDGE: "0", OMB_COMMS_TOKEN: "t" } };
-    const mounted = bridgedAgents("thread-mount", agents, ON, bot, CLAUDE, {}, HOST);
+    const mounted = bridgedAgents("thread-mount", agents, {}, bot, CLAUDE, on, HOST);
     expect(mounted).toEqual({ command: "node", args: ["agents-proxy.js"], env: { OMB_BOT_ID: "bot-1", OMB_AGENTS_TOOL_BRIDGE: "1", OMB_COMMS_TOKEN: "t" } });
     // a new value for the turn to assign: what was handed in is not rewritten
     expect(agents.env.OMB_AGENTS_TOOL_BRIDGE).toBe("0");
     const asked = { ...agents, env: { ...agents.env, OMB_AGENTS_TOOL_BRIDGE: "1" } };
-    expect(bridgedAgents("thread-mount-acp", asked, ON, bot, { driverKind: "kimiAgent" }, {}, HOST)!.env.OMB_AGENTS_TOOL_BRIDGE).toBe("0");
+    expect(bridgedAgents("thread-mount-acp", asked, {}, bot, { driverKind: "kimiAgent" }, on, HOST)!.env.OMB_AGENTS_TOOL_BRIDGE).toBe("0");
     // a turn that mounts no agents tools has nothing to decide
-    expect(bridgedAgents("thread-mount-none", undefined, ON, bot, CLAUDE, {}, HOST)).toBeUndefined();
+    expect(bridgedAgents("thread-mount-none", undefined, {}, bot, CLAUDE, on, HOST)).toBeUndefined();
     expect(agentsToolBridged(mounted)).toBe(true);
     expect(agentsToolBridged(agents)).toBe(false);
     // no agents tools mounted, or an integration that says nothing: no bridge
@@ -602,20 +570,20 @@ describe("which bots a turn is bridged for", () => {
   it("writes the decision into the integrations a turn mounts, and gives a turn with no agents tools no agents key at all", () => {
     // what server/index.ts does once per turn, before the prompt is built
     const integrations: { agents?: { command: string; args: string[]; env: Record<string, string> }; composio?: { env: Record<string, string> } } = { composio: { env: { KEY: "k" } } };
-    applyAgentsBridge("thread-apply-none", integrations, ON, bot, CLAUDE, {}, HOST);
+    applyAgentsBridge("thread-apply-none", integrations, {}, bot, CLAUDE, on, HOST);
     expect(Object.hasOwn(integrations, "agents")).toBe(false);
     expect(integrations).toEqual({ composio: { env: { KEY: "k" } } });
     const mounted = { agents: { command: "node", args: ["agents-proxy.js"], env: { OMB_BOT_ID: "bot-1", OMB_AGENTS_TOOL_BRIDGE: "0" } } };
-    applyAgentsBridge("thread-apply", mounted, ON, bot, CLAUDE, {}, HOST);
+    applyAgentsBridge("thread-apply", mounted, {}, bot, CLAUDE, on, HOST);
     expect(mounted.agents).toEqual({ command: "node", args: ["agents-proxy.js"], env: { OMB_BOT_ID: "bot-1", OMB_AGENTS_TOOL_BRIDGE: "1" } });
     expect(agentsToolBridged(mounted.agents)).toBe(true);
     expect(bridgedToolTitle("thread-apply", "use_tool", { name: "list_triggers" })).toBe("list_triggers");
     // the next turn of that thread mounts no agents tools: its mark goes
-    applyAgentsBridge("thread-apply", {}, ON, bot, CLAUDE, {}, HOST);
+    applyAgentsBridge("thread-apply", {}, {}, bot, CLAUDE, on, HOST);
     expect(bridgedToolTitle("thread-apply", "use_tool", { name: "list_triggers" })).toBe("use_tool");
     // a bot or an engine that is turned down is written in as "0"
     const turnedDown = { agents: { command: "node", args: [] as string[], env: { OMB_AGENTS_TOOL_BRIDGE: "1" } } };
-    applyAgentsBridge("thread-apply-acp", turnedDown, ON, bot, { driverKind: "kimiAgent" }, {}, HOST);
+    applyAgentsBridge("thread-apply-acp", turnedDown, {}, bot, { driverKind: "kimiAgent" }, on, HOST);
     expect(turnedDown.agents.env).toEqual({ OMB_AGENTS_TOOL_BRIDGE: "0" });
   });
 
@@ -631,21 +599,21 @@ describe("which bots a turn is bridged for", () => {
       { allow: [] },
       {},
     ]) {
-      expect(agentsToolBridgeRefusal(ON, { ...bot, toolScope }, CLAUDE, {}), JSON.stringify(toolScope)).toBe("the bot has a tool selection");
-      expect(agentsToolBridgeEnv(ON, { ...bot, toolScope }, CLAUDE, {}), JSON.stringify(toolScope)).toEqual(off);
+      expect(agentsToolBridgeRefusal({}, { ...bot, toolScope }, CLAUDE, on), JSON.stringify(toolScope)).toBe("the bot has a tool selection");
+      expect(agentsToolBridgeEnv({}, { ...bot, toolScope }, CLAUDE, on), JSON.stringify(toolScope)).toEqual(off);
       expect(agentsToolBridgeEnv({}, { ...bot, toolScope }, CLAUDE, { OMB_AGENTS_TOOL_BRIDGE: "1" }), JSON.stringify(toolScope)).toEqual(off);
     }
     // a stored selection that cannot be read refuses the turn elsewhere; never on here
     for (const toolScope of [false, [], "all", { allow: "all" }, { unrecognized: true }, null]) {
-      expect(agentsToolBridgeEnv(ON, { ...bot, toolScope }, CLAUDE, {}), JSON.stringify(toolScope)).toEqual(off);
+      expect(agentsToolBridgeEnv({}, { ...bot, toolScope }, CLAUDE, on), JSON.stringify(toolScope)).toEqual(off);
     }
-    expect(agentsToolBridgeEnv(ON, { ...bot, toolScope: undefined }, CLAUDE, {})).toEqual(on);
+    expect(agentsToolBridgeEnv({}, { ...bot, toolScope: undefined }, CLAUDE, on)).toEqual(on);
   });
 
   it("stays off when there is no such bot", () => {
     // null is what the store answers for a bot that is gone
-    expect(agentsToolBridgeEnv(ON, null, CLAUDE, {})).toEqual(off);
-    expect(agentsToolBridgeEnv(ON, undefined, CLAUDE, {})).toEqual(off);
+    expect(agentsToolBridgeEnv({}, null, CLAUDE, on)).toEqual(off);
+    expect(agentsToolBridgeEnv({}, undefined, CLAUDE, on)).toEqual(off);
   });
 });
 
@@ -661,13 +629,13 @@ describe("the decision cannot fail a turn", () => {
     try {
       const host = throwingHost("EACCES: permission denied, open '/Users/someone/.claude/settings.json'");
       const engine = { ...CLAUDE, cwd: undefined };
-      expect(agentsToolBridgeRefusal(ON, bot, engine, {}, host)).toBe(FAILED);
-      expect(agentsToolBridgeEnv(ON, bot, engine, {}, host)).toEqual(off);
+      expect(agentsToolBridgeRefusal({}, bot, engine, on, host)).toBe(FAILED);
+      expect(agentsToolBridgeEnv({}, bot, engine, on, host)).toEqual(off);
       const asked = { ...agents(), env: { ...agents().env, OMB_AGENTS_TOOL_BRIDGE: "1" } };
-      expect(bridgedAgents("thread-throws", asked, ON, bot, engine, {}, host)).toEqual(bridgedAgents("thread-off-for-comparison", asked, {}, bot, CLAUDE, {}, HOST));
+      expect(bridgedAgents("thread-throws", asked, {}, bot, engine, on, host)).toEqual(bridgedAgents("thread-off-for-comparison", asked, {}, bot, CLAUDE, {}, HOST));
       expect(bridgedToolTitle("thread-throws", "mcp__agents__use_tool", { name: "list_triggers" })).toBe("mcp__agents__use_tool");
       const integrations = { agents: asked };
-      applyAgentsBridge("thread-throws-apply", integrations, ON, bot, engine, {}, host);
+      applyAgentsBridge("thread-throws-apply", integrations, {}, bot, engine, on, host);
       expect(integrations.agents.env.OMB_AGENTS_TOOL_BRIDGE).toBe("0");
       // one line each time, naming the class of what was thrown and nothing it carried
       expect(warn).toHaveBeenCalledTimes(4);
@@ -678,7 +646,7 @@ describe("the decision cannot fail a turn", () => {
         expect(line).not.toContain("settings.json");
       }
       // and the next turn, with what it reads in order, is bridged again
-      expect(agentsToolBridgeEnv(ON, bot, CLAUDE, {})).toEqual(on);
+      expect(agentsToolBridgeEnv({}, bot, CLAUDE, on)).toEqual(on);
       expect(warn).toHaveBeenCalledTimes(4);
     } finally {
       warn.mockRestore();
@@ -692,43 +660,43 @@ describe("the decision cannot fail a turn", () => {
       // the bot's record
       class VaultLocked extends Error { override name = "VaultLocked"; }
       const lockedBot = { get toolScope(): unknown { throw new VaultLocked("token=abc123"); } };
-      expect(agentsToolBridgeEnv(ON, lockedBot, CLAUDE, {})).toEqual(off);
+      expect(agentsToolBridgeEnv({}, lockedBot, CLAUDE, on)).toEqual(off);
       expect(last()).toContain("(VaultLocked)");
       expect(last()).not.toContain("abc123");
       // the engine's config
       const oddEngine = { ...CLAUDE, get config(): unknown { throw new TypeError("config has {\"disallowedTools\": [\"mcp__agents__vm_exec\"]}"); } };
-      expect(agentsToolBridgeEnv(ON, bot, oddEngine, {})).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, oddEngine, on)).toEqual(off);
       expect(last()).toContain("(TypeError)");
       expect(last()).not.toContain("vm_exec");
       // a file system error keeps its code, which names no path
       const denied = Object.assign(new Error("EACCES: permission denied, open '/etc/claude-code/managed-settings.json'"), { code: "EACCES" });
       const deniedHost: EngineHost = { home: folder(), get managedPolicyFiles(): readonly string[] { throw denied; } };
-      expect(agentsToolBridgeRefusal(ON, bot, CLAUDE, {}, deniedHost)).toBe(FAILED);
+      expect(agentsToolBridgeRefusal({}, bot, CLAUDE, on, deniedHost)).toBe(FAILED);
       expect(last()).toContain("(Error EACCES)");
       expect(last()).not.toContain("/etc");
       // something thrown that is not an error at all
       const rude = { ...CLAUDE, get environment(): Record<string, string> | undefined { throw 42; } };
-      expect(agentsToolBridgeEnv(ON, bot, rude, {})).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, rude, on)).toEqual(off);
       expect(last()).toContain("(number)");
       // a name or code that is not a short plain word is not printed as given
       const loud = Object.assign(new Error("x"), { name: "Boom: /Users/someone/.claude\nsettings", code: { path: "/etc/claude-code" } });
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, get config(): unknown { throw loud; } }, {})).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, get config(): unknown { throw loud; } }, on)).toEqual(off);
       expect(last()).toContain("(unknown unknown)");
       expect(last()).not.toContain("/Users");
       expect(last()).not.toContain("/etc");
       expect(last()).not.toMatch(/\n/);
       const long = Object.assign(new Error("x"), { name: "E".repeat(65), code: "ENOENT" });
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, get config(): unknown { throw long; } }, {})).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, get config(): unknown { throw long; } }, on)).toEqual(off);
       expect(last()).toContain("(unknown ENOENT)");
       // and reading them cannot throw out of the handler
       const hostile = new Proxy(new Error("x"), { get(target, key) { if (key === "name" || key === "code") throw new Error("/Users/someone"); return Reflect.get(target, key); } });
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, get config(): unknown { throw hostile; } }, {})).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, get config(): unknown { throw hostile; } }, on)).toEqual(off);
       expect(last()).toContain("(unknown unknown)");
       expect(last()).not.toContain("/Users");
       // nor can asking what kind of value it is (a revoked proxy throws on instanceof)
       const { proxy: revoked, revoke } = Proxy.revocable(new Error("x"), {});
       revoke();
-      expect(agentsToolBridgeEnv(ON, bot, { ...CLAUDE, get config(): unknown { throw revoked; } }, {})).toEqual(off);
+      expect(agentsToolBridgeEnv({}, bot, { ...CLAUDE, get config(): unknown { throw revoked; } }, on)).toEqual(off);
       expect(last()).toContain("(unknown unknown)");
     } finally {
       warn.mockRestore();
@@ -740,7 +708,7 @@ describe("the name a bridged call is given", () => {
   const agents = () => ({ command: "node", args: [] as string[], env: { OMB_BOT_ID: "bot-1" } as Record<string, string> });
 
   it("is the tool it ran on a turn that was bridged, for any tool of today's catalog, and its own for anything else", () => {
-    bridgedAgents("thread-bridged", agents(), ON, bot, CLAUDE, {}, HOST);
+    bridgedAgents("thread-bridged", agents(), {}, bot, CLAUDE, on, HOST);
     for (const tool of ["list_triggers", "vm_exec", "shared_computer", "create_bot", "create_options_card", "memory_log", "post_to_room"]) {
       expect(bridgedToolTitle("thread-bridged", "mcp__agents__use_tool", JSON.stringify({ name: tool, arguments: {} }, null, 2)), tool).toBe(`mcp__agents__${tool}`);
       expect(bridgedToolTitle("thread-bridged", "agents_use_tool", { name: tool }), tool).toBe(`agents_${tool}`);
@@ -759,8 +727,8 @@ describe("the name a bridged call is given", () => {
     const call = { name: "list_triggers", arguments: {} };
     // never decided, switched off, an engine that is not bridged, a bot with a selection
     bridgedAgents("thread-off", agents(), {}, bot, CLAUDE, {}, HOST);
-    bridgedAgents("thread-acp", agents(), ON, bot, { driverKind: "kimiAgent" }, {}, HOST);
-    bridgedAgents("thread-selected", agents(), ON, { toolScope: { deny: ["mcp:agents:vm_exec"] } }, CLAUDE, {}, HOST);
+    bridgedAgents("thread-acp", agents(), {}, bot, { driverKind: "kimiAgent" }, on, HOST);
+    bridgedAgents("thread-selected", agents(), {}, { toolScope: { deny: ["mcp:agents:vm_exec"] } }, CLAUDE, on, HOST);
     for (const threadId of ["thread-never", "thread-off", "thread-acp", "thread-selected"]) {
       for (const title of ["use_tool", "mcp__agents__use_tool", "agents_use_tool"]) expect(bridgedToolTitle(threadId, title, call), `${threadId} ${title}`).toBe(title);
     }
@@ -768,16 +736,16 @@ describe("the name a bridged call is given", () => {
 
   it("follows the thread's latest turn: bridged, then not, then bridged again", () => {
     const call = { name: "list_triggers" };
-    bridgedAgents("thread-moves", agents(), ON, bot, CLAUDE, {}, HOST);
+    bridgedAgents("thread-moves", agents(), {}, bot, CLAUDE, on, HOST);
     expect(bridgedToolTitle("thread-moves", "use_tool", call)).toBe("list_triggers");
     // its engine was switched to an ACP agent
-    bridgedAgents("thread-moves", agents(), ON, bot, { driverKind: "qwenAgent" }, {}, HOST);
+    bridgedAgents("thread-moves", agents(), {}, bot, { driverKind: "qwenAgent" }, on, HOST);
     expect(bridgedToolTitle("thread-moves", "use_tool", call)).toBe("use_tool");
     // a turn with no agents tools at all
-    bridgedAgents("thread-moves", agents(), ON, bot, CLAUDE, {}, HOST);
-    bridgedAgents("thread-moves", undefined, ON, bot, CLAUDE, {}, HOST);
+    bridgedAgents("thread-moves", agents(), {}, bot, CLAUDE, on, HOST);
+    bridgedAgents("thread-moves", undefined, {}, bot, CLAUDE, on, HOST);
     expect(bridgedToolTitle("thread-moves", "use_tool", call)).toBe("use_tool");
-    bridgedAgents("thread-moves", agents(), ON, bot, CLAUDE, {}, HOST);
+    bridgedAgents("thread-moves", agents(), {}, bot, CLAUDE, on, HOST);
     expect(bridgedToolTitle("thread-moves", "use_tool", call)).toBe("list_triggers");
   });
 });
@@ -787,13 +755,13 @@ describe("the record of bridged turns", () => {
   const call = { name: "list_triggers" };
 
   it("is bounded: the oldest mark goes first, and all it costs is a row shown as use_tool", () => {
-    bridgedAgents("thread-oldest", agents(), ON, bot, CLAUDE, {}, HOST);
-    bridgedAgents("thread-kept-fresh", agents(), ON, bot, CLAUDE, {}, HOST);
-    for (let n = 0; n < BRIDGED_THREADS_MAX - 2; n++) bridgedAgents(`thread-filler-${n}`, agents(), ON, bot, CLAUDE, {}, HOST);
+    bridgedAgents("thread-oldest", agents(), {}, bot, CLAUDE, on, HOST);
+    bridgedAgents("thread-kept-fresh", agents(), {}, bot, CLAUDE, on, HOST);
+    for (let n = 0; n < BRIDGED_THREADS_MAX - 2; n++) bridgedAgents(`thread-filler-${n}`, agents(), {}, bot, CLAUDE, on, HOST);
     expect(bridgedToolTitle("thread-oldest", "use_tool", call)).toBe("list_triggers");
     // a thread whose turn is decided again is the newest again
-    bridgedAgents("thread-kept-fresh", agents(), ON, bot, CLAUDE, {}, HOST);
-    bridgedAgents("thread-one-more", agents(), ON, bot, CLAUDE, {}, HOST);
+    bridgedAgents("thread-kept-fresh", agents(), {}, bot, CLAUDE, on, HOST);
+    bridgedAgents("thread-one-more", agents(), {}, bot, CLAUDE, on, HOST);
     expect(bridgedToolTitle("thread-oldest", "use_tool", call)).toBe("use_tool");
     expect(bridgedToolTitle("thread-kept-fresh", "use_tool", call)).toBe("list_triggers");
     expect(bridgedToolTitle("thread-one-more", "use_tool", call)).toBe("list_triggers");
@@ -850,9 +818,9 @@ describe("the prompt of a bridged turn", () => {
     expect(built.text.replace(AGENTS_TOOL_BRIDGE_PROMPT, "")).toBe(plain.text);
     // the decision's own output is what switches it: off for an engine or a bot that is turned down
     for (const [agents, has] of [
-      [{ env: agentsToolBridgeEnv(ON, bot, CLAUDE, {}) }, true],
-      [{ env: agentsToolBridgeEnv(ON, bot, { driverKind: "kimiAgent" }, {}) }, false],
-      [{ env: agentsToolBridgeEnv(ON, { toolScope: { deny: ["mcp:agents:vm_exec"] } }, CLAUDE, {}) }, false],
+      [{ env: agentsToolBridgeEnv({}, bot, CLAUDE, on) }, true],
+      [{ env: agentsToolBridgeEnv({}, bot, { driverKind: "kimiAgent" }, on) }, false],
+      [{ env: agentsToolBridgeEnv({}, { toolScope: { deny: ["mcp:agents:vm_exec"] } }, CLAUDE, on) }, false],
       [{ env: agentsToolBridgeEnv({}, bot, CLAUDE, {}) }, false],
     ] as const) {
       expect(buildSystemPrompt("You are Kiwi.", "", parts, agents).sections.some((entry) => entry.id === "tool-bridge")).toBe(has);

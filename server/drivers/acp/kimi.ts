@@ -1,13 +1,13 @@
 // Kimi Code 2.5.3 ignores the global -m option when opening an ACP session;
 // its model config option selects both subscription and configured API providers.
-import { mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
+import { readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { writeFileAtomic } from "../../atomic.ts";
 import type { ModelCatalog } from "../../contracts.ts";
 import type { DeviceSignIn, DeviceSignInState } from "../device-auth.ts";
 import { decodeInjectId, hostApiKey, LOCAL_HOSTS, localHost, mergeLocalInject } from "../local-inject.ts";
+import { localConfigs } from "./local-config.ts";
 import { createAcpDriver, type AcpSupport } from "./core.ts";
 import { classifyKimiError, describeKimiAccountError, kimiSignInExpired } from "./kimi-expired.ts";
 import { watchKimiPromptTokens } from "./kimi-usage.ts";
@@ -434,9 +434,7 @@ export function ensureKimiInjectAlias(
   const host = localHost(inject.host);
   if (!host) return modelId;
 
-  const alias = `${inject.host}/${inject.model.replace(/\//g, "-")}`;
   const dataRoot = kimiDataRoot(env);
-  mkdirSync(dataRoot, { recursive: true });
   const path = join(dataRoot, "config.toml");
   let text = "";
   try {
@@ -444,9 +442,12 @@ export function ensureKimiInjectAlias(
   } catch {
     text = "";
   }
-  const original = text;
-
-  const providerHeading = `[providers.${inject.host}]`;
+  let provider = inject.host;
+  if (host.apiKeyEnv) {
+    while (hasTomlTable(text, `[providers.${provider}]`)) provider = `openmausbot-${provider}`;
+  }
+  const alias = `${provider}/${inject.model.replace(/\//g, "-")}`;
+  const providerHeading = `[providers.${provider}]`;
   const modelHeading = `[models.${quoteTomlKey(alias)}]`;
   const blocks: string[] = [];
   if (!hasTomlTable(text, providerHeading)) {
@@ -467,7 +468,7 @@ export function ensureKimiInjectAlias(
     blocks.push(
       [
         modelHeading,
-        `provider = ${quoteToml(inject.host)}`,
+        `provider = ${quoteToml(provider)}`,
         `model = ${quoteToml(inject.model)}`,
         `protocol = "openai"`,
         `max_context_size = 262144`,
@@ -477,10 +478,9 @@ export function ensureKimiInjectAlias(
   }
   if (blocks.length) {
     const prefix = text && !text.endsWith("\n") ? `${text}\n\n` : text ? `${text}\n` : "";
-    writeFileAtomic(path, `${prefix}${blocks.join("\n")}`, { mode: 0o600 });
-  } else if (text !== original) {
-    writeFileAtomic(path, text, { mode: 0o600 });
+    text = `${prefix}${blocks.join("\n")}`;
   }
+  localConfigs.set(env, { home: "KIMI_CODE_HOME", file: "config.toml", text });
   return alias;
 }
 

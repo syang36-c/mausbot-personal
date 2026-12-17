@@ -9,6 +9,7 @@ import type { InstanceConfig, InstanceConfigMap } from "./contracts.ts";
 import { addEndpointSchema } from "./openai-compat-endpoints.ts";
 import { customHeadersPatchSchema } from "./drivers/openai-compat-headers.ts";
 import { CLAUDE_ACCOUNT_ENV_KEYS, resolveClaudeConfigDir } from "./drivers/claude.ts";
+import { launchesThroughWsl, wslExecArgs } from "./harness/wsl-launch.ts";
 import { resolveCli } from "./procs.ts";
 
 const displayName = z.string().trim().min(1).max(80).refine((value) => !/\p{Cc}/u.test(value), "Name cannot contain control characters");
@@ -95,6 +96,10 @@ export function newClaudeAccount(cfg: AppConfig, body: z.infer<typeof createClau
 export function claudeSignInCommand(cli: string, directory: string, platform: NodeJS.Platform = process.platform): string {
   const resolved = resolveCli(cli, ["auth", "login"]);
   if (platform === "win32") {
+    if (launchesThroughWsl(cli, platform)) {
+      resolved.args = wslExecArgs(resolved.args, directory);
+      directory = "";
+    }
     const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
     const keys = [...CLAUDE_ACCOUNT_ENV_KEYS, "CLAUDE_CONFIG_DIR"];
     return `& { $ombKeys = ${keys.map(quote).join(",")}; $ombSaved = @{}; foreach ($k in $ombKeys) { $ombSaved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process'); [Environment]::SetEnvironmentVariable($k, $null, 'Process') }; try { ${directory ? `$env:CLAUDE_CONFIG_DIR = ${quote(directory)}; ` : ""}& ${[resolved.command, ...resolved.args].map(quote).join(" ")} } finally { foreach ($k in $ombKeys) { [Environment]::SetEnvironmentVariable($k, $ombSaved[$k], 'Process') } } }`;

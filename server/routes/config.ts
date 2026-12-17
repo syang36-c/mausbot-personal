@@ -1,3 +1,4 @@
+import { liveKeyPatchSchema } from "../live-settings.ts";
 import { liveSavePatch } from "../live-config.ts";
 import { DISPLAY_NAME_MAX } from "../host/person-names.ts";
 import { ABOUT_ME_MAX, normalizeAboutMe } from "../people-about.ts";
@@ -22,14 +23,12 @@ import { personalKeysHeld } from "../composio-session.ts";
 import {
   browserProfilePartitionTarget,
   browserProfileReplacementConflict,
-  builtInBrowserEnabled,
   changedInstanceIds,
   engineLaunches,
   isValidSshAlias,
-  loadConfig,
   localVmMode,
   mergeOpenCodeProviderKeys,
-  saveConfig,
+  loadConfig, saveConfig,
   syncCredentialEnv,
   vpsSshAlias,
   type AppConfig,
@@ -45,8 +44,7 @@ import { forgetKey } from "../key-rejections.ts";
 import type { ComputerIdleTimer } from "../computer-idle.ts";
 import { isPhoneKeyPatch, PROVIDER_KEY_KINDS } from "../provider-key-check.ts";
 import type { SessionRegistry } from "../sessions.ts";
-import type { SharedComputerControl } from "../shared-computer-control.ts";
-import type { SharedComputers } from "../shared-computers.ts";
+import { applySavedConfig } from "../config-reload.ts";
 import { parseSkillMd } from "../skills.ts";
 import type { BotRecord, Store } from "../store.ts";
 import * as tts from "../tts/index.ts";
@@ -73,6 +71,7 @@ export type ConfigStatus = Record<string, unknown>;
 export interface ConfigRouteDeps {
   store: Pick<Store, "bots" | "patchBot" | "clearVoiceSelections">;
   cfg: AppConfig;
+  liveCodexRefusal(auth: RequestAuth): string | null;
   registry: Pick<ProviderRegistry, "get" | "forgetSnapshots">;
   sessions: Pick<SessionRegistry, "revalidateEmailSessions">;
   browserCleanup: Pick<BrowserCleanupCoordinator, "hasPendingProfile" | "prepare" | "abort" | "commit" | "ensure">;
@@ -83,8 +82,7 @@ export interface ConfigRouteDeps {
   /** After browserEngine.engine changed: closes the viewers and the browsers the other engine ran. */
   browserEngineSwitched(): void;
   decider: Pick<Decider, "testKey">;
-  sharedComputers: Pick<SharedComputers, "close">;
-  sharedComputerControl: Pick<SharedComputerControl, "close">;
+  featuresChanged(before: AppConfig["features"]): void;
   hostedModels: boolean;
   cloudHome: boolean;
   /** A Team Cloud shares one browser egress policy across every member. */
@@ -92,7 +90,6 @@ export interface ConfigRouteDeps {
   /** Security: a Team Cloud, or any server more than one person signs in to, never takes over another Composio user, since
    * every member's bots would then get that person's apps. */
   composioProjectShared: () => boolean;
-  lendingEnabled(): boolean;
   providerConfigs(): InstanceConfigMap;
   vpsIdleMs(): number;
   vpsIdles: ConfigRouteDeps["localVmIdles"];
@@ -152,7 +149,7 @@ function vpsEnvironmentFilter(): string | null {
 export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
   const {
     store, cfg, registry, sessions, browserCleanup, browserLive, browserRuntime, usedBrowserSessions, decider,
-    closeBrowser, browserEngineSwitched, sharedComputers, sharedComputerControl, hostedModels, cloudHome: CLOUD_HOME, composioProjectShared, lendingEnabled, providerConfigs,
+    closeBrowser, browserEngineSwitched, hostedModels, cloudHome: CLOUD_HOME, composioProjectShared, providerConfigs,
     vpsIdleMs, vpsIdles, localVmIdleMs, localVmIdles, localVmActiveThreads, localVmLifecycleBusy, localVmImageBusy, localVmModeChangeBusy, localVmModeChanging,
     providerConfigBusy, computerProviderConfigTransitions, managedBoatOwners, providerOperationConflict,
     perBotLocalVmCountForModeChange, checkedModelSelection, policyModelRefusal, browserSessionSpec, configStatus,
@@ -171,6 +168,16 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
       }
       if (hostedModels && ["instances", "anthropic", "openai", "openrouter", "openaiCompat", "xai", "mistral", "minimax", "cerebras", "groq", "greenference", "modelgo", "meta", "opencodeGo"].some(key => Object.hasOwn(body, key))) return json(res, 403, { error: HOSTED_PROVIDER_SETTINGS_ERROR });
       const patch = parseConfigPatchForPerson(body);
+      if (patch.live) {
+        const live = liveKeyPatchSchema.safeParse(patch.live);
+        if (!live.success) return json(res, 400, { error: "Those Live settings are not valid." });
+        if (live.data.provider === "codex") {
+          const refusal = deps.liveCodexRefusal(auth);
+          if (refusal) return json(res, 403, { error: refusal });
+        }
+        patch.live = liveSavePatch(cfg.live, live.data);
+      }
+      if (patch.features && !Object.keys(patch.features).length) delete patch.features;
       if (deps.cloudTeam && patch.browserEngine?.egress?.proxy !== undefined && !(auth.kind === "session" && auth.session.teamRole === "owner")) {
         return json(res, 403, { error: "Only the Team Cloud owner can configure the browser proxy." });
       }
@@ -276,7 +283,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
           return json(res, 409, { error: "Browser profiles changed in another window. Review the refreshed list and try again." });
         }
       }
-      const disablingBuiltInBrowser = patch.features?.browser === false && builtInBrowserEnabled(cfg);
+      const previousFeatures = cfg.features;
       const switchingBrowserEngine = patch.browserEngine?.engine !== undefined && patch.browserEngine.engine !== browserEngineKind(cfg);
       const removedBrowserProfileIds = patch.browserProfiles === undefined
         ? []
@@ -661,7 +668,6 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         // Every check on the rest of the patch has passed, so the profile goes first. A failure after it leaves the
         // profile saved and the settings beside it unsaved: a member's own two fields, never a setting of this server's.
         saveOwnProfile?.();
-        if (patch.live) patch.live = liveSavePatch(cfg.live, patch.live);
         // Before the provider commit, so a failed write never leaves a foreign voice id to speak.
         if (changingVoiceProvider) store.clearVoiceSelections();
         if (externalSecretStorage) {
@@ -698,18 +704,13 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
           if (persisted.treg?.key !== undefined) persisted.treg.key = "";
           if (persisted.postiz?.key !== undefined) persisted.postiz.key = "";
           saveConfig(persisted);
-          configWriteCommitted = true;
-          savedVpsNotice = vpsNotice;
-          syncCredentialEnv(patch);
-          Object.assign(cfg, loadConfig());
         } else {
           saveConfig(patch);
-          configWriteCommitted = true;
-          savedVpsNotice = vpsNotice;
-          // loadConfig prefers env over the file for credentials, so the env must follow the save.
-          syncCredentialEnv(patch);
-          Object.assign(cfg, loadConfig());
         }
+        configWriteCommitted = true;
+        savedVpsNotice = vpsNotice;
+        syncCredentialEnv(patch);
+        applySavedConfig(cfg, patch);
       } catch (error) {
         if (configWriteCommitted) {
           for (const request of browserCleanupRequests) {
@@ -725,11 +726,9 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         // The key was set last, so it is the one used from now on. Never awaited: the packaged app saves this key and the
         // sign-in through one queue, and this request is inside that queue's turn.
         void boatSignIn()?.preferKey().catch(() => undefined);
-        Object.assign(cfg, loadConfig());
+        cfg.box = loadConfig().box;
       }
       for (const key of resetKeys) if (key) forgetKey(key);
-      // null took the key out of the file; Object.assign above cannot take it out of the running config.
-      for (const key of ["teammateSkills", "maxTurnToolCalls"] as const) if (patch[key] === null) delete cfg[key];
       localVmModeChanged?.();
       postiz?.configSaved(patch);
       // A saved key reaches an engine through the environment its status read uses, often with no reload.
@@ -750,11 +749,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         sessions.revalidateEmailSessions();
         resyncOpenCodeProviderKeys();
       }
-      if (!lendingEnabled()) {
-        sharedComputers.close();
-        sharedComputerControl.close();
-      }
-      if (disablingBuiltInBrowser) browserLive.closeAll();
+      if (patch.features) deps.featuresChanged(previousFeatures);
       if (switchingBrowserEngine) browserEngineSwitched();
       for (const request of browserCleanupRequests) {
         if (request.kind === "profile") browserLive.closeForSession(browserSessionId("", request.partitionId));
@@ -790,12 +785,6 @@ export function createConfigRoutes(deps: ConfigRouteDeps): RouteHandler {
         ensure: (request) => browserCleanup.ensure(request),
         mandatory: async () => {
           let mandatoryError: unknown = null;
-          if (disablingBuiltInBrowser) {
-            try {
-            } catch (error) {
-              mandatoryError = error;
-            }
-          }
           if (changedEngines.size > 0) {
             try {
               await reloadProviders(enginesBefore);

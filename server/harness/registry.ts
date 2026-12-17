@@ -81,14 +81,7 @@ type InstallStandalone = (release: StandaloneRelease, options: { baseDir?: strin
 /** Installed; `useCli` when the copy this engine's CLI finds does not start and it should run the app's own copy instead. */
 export type InstallResult = true | { useCli: string };
 
-/** The engines that run from inside WSL, each with its CLI's name and whether WSL's copy wins over a Windows one. Claude
- * and Codex run the WSL copy (and its sign-in) when installed only there. Antigravity's Windows copy is the app's own,
- * signed in apart from the person's terminal, so the person's own CLI inside WSL wins. */
-const WSL_ENGINES: ReadonlyMap<InstanceId, { cli: string; preferred: boolean }> = new Map([
-  ["claude", { cli: "claude", preferred: false }],
-  ["codex", { cli: "codex", preferred: false }],
-  ["antigravity", { cli: "agy", preferred: true }],
-]);
+const WSL_ENGINES = new Map<InstanceId, string>([["claude", "claude"], ["codex", "codex"]]);
 
 function cliDefaultOf(driver: AnyProviderDriver | undefined): string | undefined {
   if (!driver) return undefined;
@@ -201,7 +194,7 @@ export class ProviderRegistry {
       pressed?: () => boolean; small?: () => boolean; cliPresent?: (cli: string) => boolean; turnsProve?: boolean; log?: (line: string) => void;
       findWslCli?: WslCliFinder | null } = {},
   ) {
-    this.findWslCli = options.findWslCli !== undefined ? options.findWslCli : process.platform === "win32" ? wslCliFinder([...WSL_ENGINES.values()].map((engine) => engine.cli)) : null;
+    this.findWslCli = options.findWslCli !== undefined ? options.findWslCli : process.platform === "win32" ? wslCliFinder([...WSL_ENGINES.values()]) : null;
     this.pressed = options.pressed ?? (() => false);
     this.small = options.small ?? (() => false);
     this.turnsProve = options.turnsProve === true;
@@ -590,18 +583,15 @@ export class ProviderRegistry {
 
   private readonly findWslCli: WslCliFinder | null;
 
-  /** On Windows, an engine whose WSL copy wins (WSL_ENGINES), or Claude or Codex not installed on Windows but installed
-   * inside WSL: the engine runs the WSL copy, as Set CLI would, found by itself. A WSL command that stopped working (one
-   * naming a path that has since moved) is looked up again. A CLI the person set to anything but WSL is theirs. */
   private healFromWsl(instanceId: InstanceId, snapshot: ProviderSnapshot): void {
     const engine = WSL_ENGINES.get(instanceId);
     const saved = this.cliByInstance.get(instanceId);
-    if (!engine || (snapshot.state !== "unavailable" && !engine.preferred) || !this.findWslCli || !this.cliHealer || this.healing.has(instanceId)) return;
+    if (!engine || snapshot.state !== "unavailable" || !this.findWslCli || !this.cliHealer || this.healing.has(instanceId)) return;
     // The finder is there only on Windows, where a WSL command is read as one.
     const own = cliDefaultOf(this.driversByKind.get(this.byId.get(instanceId)?.live?.driverKind ?? ""));
     if (saved !== undefined && saved !== own && !launchesThroughWsl(saved, "win32")) return;
     this.healing.add(instanceId);
-    void this.findWslCli(engine.cli)
+    void this.findWslCli(engine)
       .then((found) => (found && found !== saved ? this.cliHealer!(instanceId, found) : undefined))
       .catch(() => {})
       .finally(() => this.healing.delete(instanceId));

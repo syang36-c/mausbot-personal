@@ -75,13 +75,8 @@ const TITLES: Record<PushKind, ServerLineKey> = {
   done: "server.notify.done",
 };
 
-/** On for every desktop, Cloud home (My Cloud and Team Cloud) and server unless switched off: OMB_PHONE_PUSH=0 or 1 wins
- * over `features.phonePush` in config.json, and `features.phonePush: false` turns it off. Both are an operator's kill
- * switch; there is no setting for it. */
 export function phonePushEnabled(cfg: { features?: { phonePush?: boolean } }, env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env[PHONE_PUSH_ENV] === "1") return true;
-  if (env[PHONE_PUSH_ENV] === "0") return false;
-  return cfg.features?.phonePush !== false;
+  return env[PHONE_PUSH_ENV] !== "0" && cfg.features?.phonePush !== false;
 }
 
 const kindsSchema = z.array(z.enum(PUSH_KINDS)).max(PUSH_KINDS.length);

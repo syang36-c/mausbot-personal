@@ -66,12 +66,7 @@ export function restoreChatGptPlanSignIn(deps: {
     return { moved, saved: false };
   }
   deps.cfg.instances = { ...deps.cfg.instances, ...instances };
-  if (defaultModelSelection) {
-    deps.cfg.defaultModelSelection = defaultModelSelection;
-    if (deps.cfg.newBotDefaults?.profile.modelSelection?.instanceId === "chatgpt") {
-      deps.cfg.newBotDefaults = { ...deps.cfg.newBotDefaults, profile: { ...deps.cfg.newBotDefaults.profile, modelSelection: defaultModelSelection } };
-    }
-  }
+  if (defaultModelSelection) deps.cfg.defaultModelSelection = defaultModelSelection;
   if (automaticRecovery) deps.cfg.automaticRecovery = automaticRecovery;
   deps.log?.(`chatgpt plan: restored its own sign-in${moved ? `; moved ${moved} bot(s) to the Codex account they ran on` : ""}`);
   return { moved, saved: true };

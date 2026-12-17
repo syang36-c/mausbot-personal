@@ -53,6 +53,7 @@ function fixture(options: { owner?: boolean; ownerRefusal?: TurnOwnerRefusal; gu
   const credentialCards: Record<string, unknown>[] = [];
   const pictureFiles: { taken: string[]; discarded: string[] } = { taken: [], discarded: [] };
   const entries = createSettingsRegistry({
+    lendingScope: () => "owner only",
     cfg: () => cfg,
     saveConfig: async (patch) => {
       if (patch.anthropic && typeof patch.anthropic === "object" && (patch.anthropic as { url?: string }).url === "https://refused.example") return "the provider refused it";
@@ -110,6 +111,19 @@ function fixture(options: { owner?: boolean; ownerRefusal?: TurnOwnerRefusal; gu
 }
 
 describe("reads", () => {
+  it("withdraws dependent skill controls as soon as authoring or the library is disabled", async () => {
+    const { host, turn, cfg, set } = fixture();
+    cfg.features = { skillsLibrary: true };
+    const get = (id: string) => host.handle({ action: "get", id }, turn);
+    expect((await get("bots.shareLearnedSkills")).status).toBe(200);
+    cfg.features.skillsLibrary = false;
+    expect((await get("bots.shareLearnedSkills")).status).toBe(404);
+    cfg.features.skillAuthoring = false;
+    expect((await set("bots.skillReview", JSON.stringify({ enabled: true }))).status).toBe(404);
+    expect((await get("bots.skillReview")).status).toBe(404);
+    expect((await host.handle({ action: "find", query: "skill review" }, turn)).body.text).not.toContain("bots.skillReview");
+  });
+
   it("find lists matches with tier, value and where; get adds help and allowed values", async () => {
     const { host, turn } = fixture();
     const found = await host.handle({ action: "find", query: "dark mode" }, turn);
@@ -620,7 +634,7 @@ describe("a provider address whose key is saved", () => {
     const cleared = await fx.set("providers.anthropic.url", "");
 
     expect(cleared.status).toBe(200);
-    expect(fx.saved).toEqual([{ anthropic: { key: "sk-ant-saved", url: "" } }]);
+    expect(fx.saved).toEqual([{ anthropic: { url: "" } }]);
   });
 });
 

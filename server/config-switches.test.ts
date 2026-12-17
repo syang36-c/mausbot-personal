@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DATA_DIR, loadConfig, parseConfigPatch, parseStoredConfig, saveConfig } from "./config.ts";
 import { maxTurnToolCalls, teammateSkillsMode } from "./config-switches.ts";
-import { liveMaxTurnToolCalls, liveTeammateSkillsMode } from "./config-switches-live.ts";
+import { bindConfigSwitches, liveMaxTurnToolCalls, liveTeammateSkillsMode } from "./config-switches-live.ts";
 
 const path = join(DATA_DIR, "config.json");
 afterEach(() => {
@@ -60,6 +60,7 @@ describe("in config.json", () => {
     expect(parseStoredConfig({ maxTurnToolCalls: 5000, teammateSkills: "sometimes", everyBotRules: "be brief" })).toMatchObject({ everyBotRules: "be brief" });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     write({ maxTurnToolCalls: 5000, teammateSkills: "sometimes", everyBotRules: "be brief" });
+    bindConfigSwitches(loadConfig());
     expect(loadConfig().everyBotRules).toBe("be brief");
     expect(liveMaxTurnToolCalls()).toBe(1000);
     expect(liveTeammateSkillsMode()).toBe("apply");
@@ -76,16 +77,22 @@ describe("in config.json", () => {
     for (const value of [5, 1001, 60.5, "60"]) expect(() => parseConfigPatch({ maxTurnToolCalls: value })).toThrow("maxTurnToolCalls");
   });
 
-  it("saves, reads back live, and null puts the default back", () => {
+  it("uses the running limits until reload and restores the defaults after clearing", () => {
     write({ everyBotRules: "be brief" });
+    const cfg = loadConfig();
+    bindConfigSwitches(cfg);
     expect(liveTeammateSkillsMode()).toBe("apply");
     expect(liveMaxTurnToolCalls()).toBe(200);
     saveConfig({ teammateSkills: "off", maxTurnToolCalls: 60 });
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ everyBotRules: "be brief", teammateSkills: "off", maxTurnToolCalls: 60 });
+    expect(liveTeammateSkillsMode()).toBe("apply");
+    expect(liveMaxTurnToolCalls()).toBe(200);
+    Object.assign(cfg, loadConfig());
     expect(liveTeammateSkillsMode()).toBe("off");
     expect(liveMaxTurnToolCalls()).toBe(60);
     saveConfig({ teammateSkills: null, maxTurnToolCalls: null } as never);
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ everyBotRules: "be brief" });
+    bindConfigSwitches(loadConfig());
     expect(liveTeammateSkillsMode()).toBe("apply");
     expect(liveMaxTurnToolCalls()).toBe(200);
   });

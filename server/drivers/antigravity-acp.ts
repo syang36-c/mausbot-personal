@@ -37,7 +37,7 @@ import { DATA_DIR, stripWorkspaceCredentialEnv } from "../config.ts";
 import { writeFileAtomic } from "../atomic.ts";
 import { ANTIGRAVITY_CLI_TOOL_BUDGET } from "../tool-list-budget.ts";
 import { killCliTree, spawnCli } from "../procs.ts";
-import { engineFolder } from "../harness/wsl-launch.ts";
+import { engineFolder, wslWindowsProgram } from "../harness/wsl-launch.ts";
 import { BOX_SSH_CONNECTION } from "../bot-box/env.ts";
 import type { BoxRelay } from "../bot-box/relay.ts";
 import { ACP_CLIENT_INFO } from "./acp/driver-hooks.ts";
@@ -275,8 +275,7 @@ export async function prepareAntigravityProfile(input: {
   const directory = resolve(input.profileDirectory ?? antigravityProfileDirectory(input.instanceId, input.baseDir));
   const acpDirectory = join(directory, antigravityAppDataDir(directory));
   // The CLI's own home keeps the permissions and settings the person gave it.
-  // The CLI inside WSL keeps its own home there: this folder only stages skills for it.
-  const shared = input.runtime.wsl === true || (input.runtime.harnessPath === null && directory === antigravityCliHome());
+  const shared = input.runtime.harnessPath === null && directory === antigravityCliHome();
   await mkdir(directory, { recursive: true, mode: 0o700 });
   ensureAntigravitySkillsDirectory(directory);
   if (!shared) {
@@ -300,8 +299,10 @@ export async function prepareAntigravityProfile(input: {
     if (!REMOVED_ENVIRONMENT_KEYS.has(key.toUpperCase())) environment[key] = value;
   }
   stripWorkspaceCredentialEnv(environment);
-  // Each variable set here would reach the CLI inside WSL (wslLaunchEnv) and point it away from its own home and sign-in.
-  if (input.runtime.wsl) return { directory, tokenPath: join(acpDirectory, "acp_token.json"), environment };
+  if (input.runtime.wsl) {
+    if (!shared) Object.assign(environment, { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1", AGY_ACP_FORCE_FILE_STORAGE: "1", SSH_CONNECTION: ANTIGRAVITY_SSH_CONNECTION });
+    return { directory, tokenPath: join(acpDirectory, "acp_token.json"), environment };
+  }
   const caBundle = (input.platform ?? process.platform) === "linux" ? linuxCaBundle(input.baseEnv ?? process.env) : undefined;
   const nativeCli = input.runtime.harnessPath === null;
   Object.assign(environment, {
@@ -830,8 +831,8 @@ export function antigravityCliToolBudget(initialized: unknown): number | undefin
 /** The agy CLI has no harness sibling and serves ACP through its `acp` subcommand. It joins `--app-data-dir` beneath
  * `--gemini-dir`, including when the value is absolute. */
 export function antigravityLaunchArgs(runtime: Pick<AntigravityRuntime, "harnessPath" | "wsl">, profileDirectory: string, platform: NodeJS.Platform = process.platform): string[] {
-  if (runtime.wsl) return ["acp"];
-  if (runtime.harnessPath === null) return ["acp", "--gemini-dir", profileDirectory, "--app-data-dir", antigravityAppDataDir(profileDirectory)];
+  if (runtime.wsl && profileDirectory === antigravityCliHome()) return ["acp"];
+  if (runtime.harnessPath === null) return ["acp", "--gemini-dir", runtime.wsl ? wslWindowsProgram(profileDirectory) : profileDirectory, "--app-data-dir", antigravityAppDataDir(profileDirectory)];
   return platform === "linux" ? ["--uid="] : [];
 }
 

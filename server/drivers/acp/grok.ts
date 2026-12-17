@@ -1,15 +1,15 @@
 // Grok Build: the official `grok` CLI over ACP stdio (`grok … agent stdio`) on the grok.com
 // subscription login (~/.grok/auth.json), not the xAI API key. Verified against grok 1.0.0.
-import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parse as parseYaml } from "yaml";
 
-import { writeFileAtomic } from "../../atomic.ts";
 import type { ModelCatalog, SendTurnInput } from "../../contracts.ts";
 import { harnessHome, splitCliString } from "../../env-path.ts";
 import type { DeviceSignIn, DeviceSignInState } from "../device-auth.ts";
 import { decodeInjectId, hostApiKey, localHost, mergeLocalInject } from "../local-inject.ts";
+import { localConfigs } from "./local-config.ts";
 import { createAcpDriver, type AcpSupport } from "./core.ts";
 import { LiveSwitchRefused } from "./driver-hooks.ts";
 import { grokLoginCheck } from "./grok-sign-in.ts";
@@ -236,7 +236,7 @@ export function ensureGrokInjectSlug(
     if (key === "base_url") current.baseUrl = value;
   }
   flush();
-  if (found) return found;
+  if (found && !host.apiKeyEnv) return found;
 
   const slug = suggestGrokSlug(inject.host, inject.model, taken);
   const heading = /[^a-z0-9_-]/i.test(slug) ? `[model."${slug}"]` : `[model.${slug}]`;
@@ -250,7 +250,7 @@ export function ensureGrokInjectSlug(
     "",
   ].join("\n");
   const next = text && !text.endsWith("\n") ? `${text}\n\n${block}` : `${text}${text ? "\n" : ""}${block}`;
-  writeFileAtomic(path, next, { mode: 0o600 });
+  localConfigs.set(env, { home: "GROK_HOME", file: "config.toml", text: next });
   return slug;
 }
 
@@ -390,34 +390,6 @@ export const GROK_STEER: AcpPromptSteer = {
 /** grok 1.0.89 (auto_wake, on by default): a background subagent or shell command that finishes after the turn wakes a turn
  * no `session/prompt` asked for; `session/close` ends it and `session/load` of the same id brings the history back. */
 const GROK_BACKGROUND = closeEndsBackgroundWork();
-
-/** Turns on Grok's mid-turn steering for a signed-in account, unless its config.toml already sets `follow_up_behavior`. */
-export function ensureGrokSteer(env: Record<string, string | undefined> = process.env): void {
-  if (!grokSignedIn(env)) return;
-  const path = join(grokHome(env), "config.toml");
-  let text = "";
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
-  }
-  const found = readGrokFollowUp(text);
-  if (found.present || found.unclear || (found.insertAt === undefined && found.uiElsewhere)) return;
-  const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const line = `follow_up_behavior = "steer"${eol}`;
-  const next = found.insertAt !== undefined
-    ? text.slice(0, found.insertAt) + (text.slice(0, found.insertAt).endsWith("\n") ? "" : eol) + line + text.slice(found.insertAt)
-    : `${text}${text && !text.endsWith("\n") ? eol : ""}${text ? eol : ""}[ui]${eol}${line}`;
-  // config.toml can hold `api_key` values (ensureGrokInjectSlug writes them), so the staged copy is private from its first byte.
-  const staged = `${path}.omb-${process.pid}.tmp`;
-  try {
-    writeFileSync(staged, next, { mode: 0o600, flag: "wx" });
-    renameSync(staged, path);
-  } catch {
-    rmSync(staged, { force: true });
-    // Grok then keeps queueing mid-turn messages, its default.
-  }
-}
 
 /** Grok's `ask_user_question` blocks its turn on this extension request (xai-org/grok-build ask_user_question/types.rs);
  * ACP's Rust SDK adds the `_` prefix on the wire. Answers are keyed by Grok's question text, one label per pick; own
@@ -641,7 +613,6 @@ export const GROK_SUPPORT: AcpSupport = {
     delete env.XAI_API_KEY;
   },
   applyTurnEnv: (env, { toolScope, noEngineImages }) => {
-    ensureGrokSteer(env);
     if (noEngineImages) Object.assign(env, GROK_MEDIA_TOOLS_OFF);
     if (toolScope !== undefined) {
       // These env switches outrank account defaults in the verified runtime.

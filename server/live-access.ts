@@ -2,7 +2,6 @@
 // limited; on the relayed providers the harness hears the call only through its client's own reports (FishRelay in live-fish.ts).
 import type { AppConfig } from "./config.ts";
 import type { RequestAuth } from "./request-auth.ts";
-import { liveProvider } from "./live-config.ts";
 
 export const LIVE_CODEX_REFUSAL = "Live calls here go through Codex ChatGPT Live, so only an admin or the owner of this server can start one. Ask an admin if you need a call.";
 export const LIVE_CODEX_UNAVAILABLE = "Codex Live calls need the Codex CLI signed in with ChatGPT in Settings → AI.";
@@ -48,7 +47,7 @@ export function codexLiveCallRefusal(auth: RequestAuth, place: LiveCallPlace, av
 /** The words for a session without the admin scope, which never reaches a Live route. Only the words: the request is refused either way. */
 export function liveScopeRefusal(cfg: Pick<AppConfig, "live">, method: string, path: string): string | null {
   if (method.toUpperCase() !== "POST" || path !== "/api/live/session") return null;
-  const provider = liveProvider(cfg.live);
+  const provider = cfg.live?.provider;
   return provider === "codex" ? LIVE_CODEX_REFUSAL : provider === "azure" ? LIVE_AZURE_REFUSAL : provider === "fish" ? LIVE_FISH_REFUSAL : provider === "gemini" ? LIVE_GEMINI_REFUSAL
     : provider === "elevenlabs" ? LIVE_ELEVENLABS_REFUSAL : provider === "custom" ? LIVE_CUSTOM_REFUSAL : null;
 }

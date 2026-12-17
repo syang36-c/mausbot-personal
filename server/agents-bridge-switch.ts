@@ -25,17 +25,7 @@ export const agentsProxyLaunch = () => ({ command: process.execPath, args: [SPAW
  * hand its MCP children this server's environment, where OMB_AGENTS_TOOL_BRIDGE=1 is the operator switch. */
 export const AGENTS_PROXY_ENV = { ...AGENTS_NODE_FLAG, [TOOL_BRIDGE_ENV]: "0" } as const;
 
-type BridgeConfig = { features?: { agentsToolBridge?: boolean; claudeUserMcp?: boolean } };
-
-/** The workspace switch: `{"features": {"agentsToolBridge": true}}` in ~/.openmausbot/config.json, or
- * OMB_AGENTS_TOOL_BRIDGE set to exactly "1" or "0", which wins over the saved setting. Either way a Claude turn whose tool
- * search is on is not bridged (agentsToolBridgeRefusal); ENABLE_TOOL_SEARCH=false in the instance's environment restores it. */
-export function agentsToolBridgeEnabled(cfg: BridgeConfig, env: NodeJS.ProcessEnv = process.env): boolean {
-  const override = env[TOOL_BRIDGE_ENV];
-  if (override === "1") return true;
-  if (override === "0") return false;
-  return cfg.features?.agentsToolBridge === true;
-}
+type BridgeConfig = { features?: { claudeUserMcp?: boolean } };
 
 /** A model on this machine or network reads the whole list on every turn, out of a small window and at laptop speed:
  * about 15,000 tokens before the person has said anything. A server marked local is treated the same. Antigravity is bridged by default for another reason:
@@ -301,7 +291,7 @@ export function agentsToolBridgeRefusal(
 ): string | null {
   try {
     const withoutSwitch = bridgedWithoutSwitch(bot, engine);
-    if (!agentsToolBridgeEnabled(cfg, env) && (env[TOOL_BRIDGE_ENV] === "0" || !withoutSwitch)) return "the switch is off";
+    if (env[TOOL_BRIDGE_ENV] === "0" || (!withoutSwitch && env[TOOL_BRIDGE_ENV] !== "1")) return "the switch is off";
     if (!withoutSwitch && claudeDefersAgentsTools(engine, env, host)) return "Claude Code defers the agents tools on this turn";
     // Security: selection gates match the name in the call, so any selection, even one that permits
     // everything or cannot be read, means no bridge.

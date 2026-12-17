@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import { revokeChangedMcpGrants } from "./bot-box/broker-mcp.ts";
-import { parseStoredConfig, type AppConfig } from "./config.ts";
+import { loadConfig, MERGED_SECTIONS, parseStoredConfig, type AppConfig } from "./config.ts";
+import { removeMissingBrowserProfile } from "./new-bot-defaults.ts";
 import { parseJson } from "./schema.ts";
 
 export type ConfigReloadResult =
@@ -22,8 +23,7 @@ export const RESTART_SECTIONS: ReadonlySet<string> = new Set([
   "cacheKeepWarm", "threads", "postiz", // their own timers and queues
   "customDomain", "cliStartup", // read when the server starts
 ]);
-/** features.* flags whose change closes something that is open (a viewer, a lent computer, a phone being watched). */
-const RESTART_FEATURES = ["browser", "sharedComputers", "usbPhoneTakeover"] as const;
+const CLOSING_FEATURES = ["browser", "sharedComputers", "usbPhoneTakeover"] as const;
 
 const NAME = "config.json";
 
@@ -99,7 +99,28 @@ export function jsonErrorMessage(text: string): string {
   return `${NAME} line ${line}, column ${column}: ${reason}`;
 }
 
+export function applySavedConfig(cfg: AppConfig, patch: object): void {
+  const live = cfg as Record<string, unknown>;
+  const saved = loadConfig() as Record<string, unknown>;
+  const changed = "newBotDefaults" in patch ? { ...patch, defaultModelSelection: saved.defaultModelSelection ?? null } : patch;
+  for (const [key, change] of Object.entries(changed)) {
+    if (change === undefined) continue;
+    if (MERGED_SECTIONS.some((section) => section === key) && change && typeof change === "object") {
+      const section = { ...live[key] as Record<string, unknown> };
+      const next = saved[key] as Record<string, unknown> | undefined;
+      for (const field of Object.keys(change)) {
+        if (next && Object.hasOwn(next, field)) section[field] = next[field];
+        else delete section[field];
+      }
+      live[key] = section;
+    } else if (Object.hasOwn(saved, key)) live[key] = saved[key];
+    else delete live[key];
+  }
+  if ("browserProfiles" in patch && cfg.newBotDefaults && cfg.browserProfiles) removeMissingBrowserProfile(cfg.newBotDefaults, cfg.browserProfiles);
+}
+
 export interface ConfigReloadDeps {
+  featuresChanged?(before: AppConfig["features"]): void;
   /** The live settings every request reads; changed in place. */
   cfg: AppConfig;
   /** config.json's text; throws ENOENT when there is none. */
@@ -110,7 +131,7 @@ export interface ConfigReloadDeps {
   engines(config: AppConfig): Record<string, unknown>;
 }
 
-export function reloadConfig({ cfg, read, load, engines }: ConfigReloadDeps): ConfigReloadResult {
+export function reloadConfig({ cfg, read, load, engines, featuresChanged }: ConfigReloadDeps): ConfigReloadResult {
   let text: string;
   try {
     text = read();
@@ -141,8 +162,29 @@ export function reloadConfig({ cfg, read, load, engines }: ConfigReloadDeps): Co
   const restart: string[] = [];
   for (const key of [...new Set([...Object.keys(live), ...Object.keys(next)])].sort()) {
     if (isDeepStrictEqual(live[key], next[key])) continue;
+    if (key === "features") {
+      const before = cfg.features;
+      const merged: Record<string, unknown> = { ...before };
+      const wanted = next.features as Record<string, unknown> | undefined;
+      for (const name of new Set([...Object.keys(merged), ...Object.keys(wanted ?? {})])) {
+        if (isDeepStrictEqual(merged[name], wanted?.[name])) continue;
+        if (!featuresChanged && CLOSING_FEATURES.some((flag) => flag === name)) {
+          restart.push("features." + name);
+          continue;
+        }
+        if (wanted && Object.hasOwn(wanted, name)) merged[name] = wanted[name];
+        else delete merged[name];
+      }
+      if (!isDeepStrictEqual(merged, before ?? {})) {
+        if (Object.keys(merged).length) cfg.features = merged;
+        else delete cfg.features;
+        featuresChanged?.(before);
+        applied.push(key);
+      }
+      continue;
+    }
     const trial = { ...live, [key]: next[key] } as AppConfig;
-    if (RESTART_SECTIONS.has(key) || heldFeature(key, live[key], next[key]) || !isDeepStrictEqual(engines(trial), enginesBefore)) {
+    if (RESTART_SECTIONS.has(key) || !isDeepStrictEqual(engines(trial), enginesBefore)) {
       restart.push(key);
       continue;
     }
@@ -156,12 +198,6 @@ export function reloadConfig({ cfg, read, load, engines }: ConfigReloadDeps): Co
 
 function readAgain(read: () => string): string | null {
   try { return read(); } catch { return null; }
-}
-
-function heldFeature(key: string, before: unknown, after: unknown): boolean {
-  if (key !== "features") return false;
-  const flag = (features: unknown, name: string) => (typeof features === "object" && features !== null ? (features as Record<string, unknown>)[name] : undefined);
-  return RESTART_FEATURES.some((name) => !isDeepStrictEqual(flag(before, name), flag(after, name)));
 }
 
 export function formatConfigReloadLog(result: ConfigReloadResult): string {
@@ -192,7 +228,7 @@ export function installConfigReloadSignal(deps: Omit<ConfigReloadDeps, "read"> &
   const log = deps.log ?? ((line: string) => console.log(line));
   const onHup = () => {
     try {
-      const result = reloadConfig({ cfg: deps.cfg, load: deps.load, engines: deps.engines, read: () => readFileSync(deps.file, "utf8") });
+      const result = reloadConfig({ ...deps, read: () => readFileSync(deps.file, "utf8") });
       if (result.ok && result.applied.length) deps.changed();
       log(formatConfigReloadLog(result));
     } catch (error) {

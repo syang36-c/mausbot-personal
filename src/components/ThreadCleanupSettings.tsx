@@ -12,7 +12,7 @@ const DEFAULT_RETENTION_DAYS = 30;
 const MIB = 1024 * 1024;
 const MIN_CAP_BYTES = 256 * 1024;
 const MAX_CAP_BYTES = 4 * 1024 * 1024 * 1024;
-const DEFAULT_CAP_MIB = 50;
+const DEFAULT_CAP_MIB = 256;
 
 function parseDays(value: string): number | null {
   const days = Number(value);
@@ -94,23 +94,6 @@ export function ThreadCleanupSettings() {
     void save({ eventLogRetentionDays: days }, "retention");
   };
 
-  const toggleCap = (enabled: boolean) => {
-    if (!enabled) {
-      setCapDraft(null);
-      setError("");
-      setErrorKnob(null);
-      void save({ eventLogMaxBytes: null }, "cap");
-      return;
-    }
-    const bytes = parseCapMib(capValue);
-    if (bytes === null) {
-      setError(t("settings.threadCleanup.invalidCap"));
-      setErrorKnob("cap");
-      return;
-    }
-    void save({ eventLogMaxBytes: bytes }, "cap");
-  };
-
   const commitRetention = () => {
     if (confirmedRetentionDays === null) return;
     const days = parseDays(retentionValue);
@@ -128,14 +111,14 @@ export function ThreadCleanupSettings() {
   };
 
   const commitCap = () => {
-    if (confirmedCapBytes === null) return;
+    if (capDraft === null) return;
     const bytes = parseCapMib(capValue);
     if (bytes === null) {
       setError(t("settings.threadCleanup.invalidCap"));
       setErrorKnob("cap");
       return;
     }
-    if (bytes === confirmedCapBytes) {
+    if (bytes === (confirmedCapBytes ?? DEFAULT_CAP_MIB * MIB)) {
       setCapDraft(null);
       setError("");
       return;
@@ -155,7 +138,7 @@ export function ThreadCleanupSettings() {
           step={retention ? 1 : 0.25}
           inputMode={retention ? "numeric" : "decimal"}
           value={retention ? retentionValue : capValue}
-          disabled={(retention ? confirmedRetentionDays : confirmedCapBytes) === null || pending !== null}
+          disabled={(retention && confirmedRetentionDays === null) || pending !== null}
           aria-invalid={errorKnob === knob}
           aria-label={t(retention ? "settings.threadCleanup.retention.enable" : "settings.threadCleanup.cap.enable")}
           onChange={(event) => {
@@ -183,10 +166,12 @@ export function ThreadCleanupSettings() {
           <Switch id="thread-log-retention-enabled" checked={confirmedRetentionDays !== null} disabled={pending !== null}
             aria-label={t("settings.threadCleanup.retention.title")} onClick={() => toggleRetention(confirmedRetentionDays === null)} />
         </SettingRow>
-        <SettingRow title={t("settings.threadCleanup.cap.title")} subtitle={confirmedCapBytes !== null ? <>{t("settings.threadCleanup.cap.short")}{field("cap")}</> : t("settings.threadCleanup.cap.plain")}
+        <SettingRow title={t("settings.threadCleanup.cap.title")} subtitle={<>{t("settings.threadCleanup.cap.short")}{field("cap")}</>}
           message={message("cap")}>
-          <Switch id="thread-log-cap-enabled" checked={confirmedCapBytes !== null} disabled={pending !== null}
-            aria-label={t("settings.threadCleanup.cap.title")} onClick={() => toggleCap(confirmedCapBytes === null)} />
+          <button type="button" className="text-sm text-muted-foreground enabled:hover:underline" disabled={pending !== null || confirmedCapBytes === null}
+            onClick={() => { setCapDraft(null); void save({ eventLogMaxBytes: null }, "cap"); }}>
+            {t("routines.accounts.automatic")} · {DEFAULT_CAP_MIB} {t("settings.threadCleanup.cap.unit")}
+          </button>
         </SettingRow>
       </SettingsRows>
     </SettingsGroup>

@@ -8,8 +8,8 @@ import { randomUUID } from "node:crypto";
 
 import { killCliTree, spawnCli } from "../procs.ts";
 import type { ProviderAuthenticationStart, ProviderAuthenticationStatus } from "../contracts.ts";
-import { STARTUP_TIMEOUT_MS, type AntigravityProfile } from "./antigravity-acp.ts";
-import { antigravityAppDataDir, antigravityProfileBox } from "./antigravity-profile-paths.ts";
+import { antigravityLaunchArgs, STARTUP_TIMEOUT_MS, type AntigravityProfile } from "./antigravity-acp.ts";
+import { antigravityProfileBox } from "./antigravity-profile-paths.ts";
 import type { AntigravityRuntime } from "./antigravity-runtime.ts";
 
 export const ANTIGRAVITY_LOGIN_REDIRECT = "https://antigravity.google/oauth-callback";
@@ -33,8 +33,9 @@ const INACTIVE = "This Google sign-in is no longer active. Start again.";
 const STILL_RUNNING = "The Antigravity sign-in in progress could not be stopped. Try again.";
 
 export function antigravityLoginArgs(profileDirectory: string, runtime: Pick<AntigravityRuntime, "wsl"> = {}): string[] {
-  if (runtime.wsl) return ["acp", "--login"];
-  return ["acp", "--login", "--gemini-dir", profileDirectory, "--app-data-dir", antigravityAppDataDir(profileDirectory)];
+  const args = antigravityLaunchArgs({ harnessPath: null, wsl: runtime.wsl }, profileDirectory);
+  args.splice(1, 0, "--login");
+  return args;
 }
 
 /** The authorization link in what the CLI printed, found by its shape and not its wording: the first address in full,
