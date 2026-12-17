@@ -12,7 +12,7 @@ vi.mock("@/state/api", async (load) => ({ ...await load<typeof import("@/state/a
 
 const agent: ExternalAgentRecord = {
   id: "herdr:wsl:t1", source: "herdr", machine: "wsl", program: "codex", title: "t1", terminalId: "wsl/t1",
-  attention: "idle", updatedAt: "", canSend: true, canKeys: true, canInterrupt: true,
+  attention: "idle", cwd: "/a", space: "one", tab: "first", updatedAt: "", canSend: true, canKeys: true, canInterrupt: true,
 };
 
 it("reads the spaces again when their layout changes, not when a terminal's status changes", async () => {
@@ -34,6 +34,18 @@ it("reads the spaces again when their layout changes, not when a terminal's stat
   await act(async () => publishExternalAgentEvent({ type: "external_agent.updated", docsChanged: true, at: "" }));
   await act(async () => vi.advanceTimersByTimeAsync(1_000).then(() => {}));
   expect(spaceReads()).toBe(before + 1);
+
+  let previous = agent;
+  for (const change of [{ cwd: "/b" }, { space: "two" }, { tab: "second" }]) {
+    const count = spaceReads();
+    previous = { ...previous, ...change };
+    await act(async () => {
+      publishExternalAgentEvent({ type: "external_agent.updated", agent: previous, at: "" });
+      publishExternalAgentEvent({ type: "external_agent.updated", agent: { ...previous, attention: "working" }, at: "" });
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(spaceReads()).toBe(count + 1);
+  }
 
   act(() => root.unmount());
   vi.useRealTimers();

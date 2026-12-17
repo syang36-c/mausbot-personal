@@ -711,10 +711,13 @@ function attachSharedSubscription() {
       const updated = event.agent;
       if (isExternalAgentTombstoned(updated.id)) return;
       const idx = snapshot.agents.findIndex((a) => a.id === updated.id);
+      const previous = snapshot.agents[idx];
+      if (!previous || previous.cwd !== updated.cwd || previous.space !== updated.space || previous.tab !== updated.tab) {
+        scheduleWorkspaceSpacesRefresh();
+      }
       const next = idx === -1 ? [updated, ...snapshot.agents] : snapshot.agents.map((item, i) => (i === idx ? updated : item));
       snapshot = { ...snapshot, agents: next, available: true, loading: false };
       notify();
-      if (idx === -1) scheduleWorkspaceSpacesRefresh();
     }
   });
   scheduleFallbackPoll();
