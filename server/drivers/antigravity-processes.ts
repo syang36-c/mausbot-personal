@@ -63,7 +63,7 @@ export interface RuntimeProcessRow {
   parentStarted: string | null;
 }
 
-const RUNTIME_IMAGES = new Set(["agy_acp_server.exe", "localharness_external.exe"]);
+const RUNTIME_IMAGES = new Set(["agy.exe", "agy_acp_server.exe", "localharness_external.exe"]);
 
 /** The runtime processes, from this app's own releases, whose parent is gone: a parent started after its child holds a
  * reused pid. A live parent (this server, or the runtime that started a harness) keeps its child. */

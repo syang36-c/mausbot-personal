@@ -868,19 +868,20 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         clock.waited("models", modelsWaitedMs);
         const cwd = turn.cwd ?? turnConfig.workspace ?? homedir();
         const env = childEnv(turnConfig);
-        if (
-          support.requireAuthenticationBeforeSpawn
-          && !skipSubscriptionAuthForLocalInject(turn.model)
-        ) {
-          const authenticated = await support.isAuthenticated(env, turnConfig, instanceId, instanceEnvNames(input.environment, env));
+        const setupFailure = (error: unknown, stopReason: "setup_required" | "auth_required" = "setup_required") => {
           requireAvailable();
-          if (!authenticated) {
-            if (retry) { retry.fail(support.loginNote, "auth_required", { setup: true, unsent: true }); return { turnId }; }
-            emit({ ...base(threadId, turnId), type: "turn.started" });
-            emit({ ...base(threadId, turnId), type: "runtime.error", message: support.loginNote, setup: true, unsent: true });
-            emit({ ...base(threadId, turnId), type: "turn.completed", ok: false, stopReason: "auth_required", cost: null, unsent: true });
-            return { turnId };
-          }
+          if (retry) { retry.fail(error, stopReason, { setup: true, unsent: true }); return { turnId }; }
+          emit({ ...base(threadId, turnId), type: "turn.started" });
+          emit({ ...base(threadId, turnId), type: "runtime.error", message: error instanceof Error ? error.message : String(error), setup: true, unsent: true });
+          emit({ ...base(threadId, turnId), type: "turn.completed", ok: false, stopReason, cost: null, unsent: true });
+          return { turnId };
+        };
+        if (support.requireAuthenticationBeforeSpawn && !skipSubscriptionAuthForLocalInject(turn.model)) {
+          let authenticated;
+          try { authenticated = await support.isAuthenticated(env, turnConfig, instanceId, instanceEnvNames(input.environment, env)); }
+          catch (error) { return setupFailure(error); }
+          if (!authenticated) return setupFailure(support.loginNote, "auth_required");
+          requireAvailable();
         }
         const resolvedModel = support.resolveTurnModel?.(turn.model, env, catalog.models);
         const toolLimitKey = JSON.stringify([instanceId, resolvedModel ?? null]);
@@ -901,12 +902,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             ? await support.resolveCommand(env, turnConfig, instanceId)
             : { command: turnConfig.cli };
         } catch (error) {
-          requireAvailable();
-          if (retry) { retry.fail(error, "setup_required", { setup: true, unsent: true }); return { turnId }; }
-          emit({ ...base(threadId, turnId), type: "turn.started" });
-          emit({ ...base(threadId, turnId), type: "runtime.error", message: error instanceof Error ? error.message : String(error), setup: true, unsent: true });
-          emit({ ...base(threadId, turnId), type: "turn.completed", ok: false, stopReason: "setup_required", cost: null, unsent: true });
-          return { turnId };
+          return setupFailure(error);
         }
 
         requireAvailable();
