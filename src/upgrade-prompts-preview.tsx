@@ -1,13 +1,10 @@
 // Dev-only gallery of the upgrade prompts, served at /upgrade-prompts-preview.html; not in the packaged app.
-// ?state=wait|memory|cpu|hours|disk|upgraded|declined|cloud|upgrade&layout=desktop|phone&skin=midnight|daylight&lang=de
+// ?state=wait|memory|cpu|hours|disk|upgraded|declined&layout=desktop|phone&skin=midnight|daylight&lang=de
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowUp, Bot, CalendarClock, ChevronLeft, Info, LayoutGrid, MessageSquare, Plus, Search, Settings, TriangleAlert } from "lucide-react";
 import { InitialsAvatar } from "@/components/Avatar";
-import { CloudOfferPopup } from "@/components/CloudOfferPopup";
-import { CloudUpgradePopupView } from "@/components/CloudUpgradePopup";
 import { UpgradeCardView } from "@/components/UpgradeCard";
-import { upgradePopupView } from "@/lib/cloud-popup";
 import { loadLocale, t } from "@/lib/i18n";
 import { SKIN_IDS, type SkinId } from "@/lib/skins";
 import { upgradeCardView, type UpgradeCardKind } from "@/lib/upgrade-card";
@@ -81,24 +78,14 @@ function Sidebar() {
   </aside>;
 }
 
-function Popup({ state }: { state: string }) {
-  if (state === "cloud") return <CloudOfferPopup view={{ price: t("cloudOffer.price", { price: "$15" }), credit: false }} onBuy={noop} onDismiss={noop} onNever={noop} />;
-  const view = upgradePopupView(USAGE, PLANS, null);
-  return view ? <CloudUpgradePopupView view={view} upgrade={IDLE} done={false} onDismiss={noop} onNever={noop} /> : null;
-}
-
 function Preview() {
   const params = new URLSearchParams(location.search);
   const skin = (SKIN_IDS as readonly string[]).includes(params.get("skin") ?? "") ? params.get("skin") as SkinId : "midnight";
   document.documentElement.dataset.skin = skin;
   const state = params.get("state") ?? "memory", phone = params.get("layout") === "phone" || (params.get("layout") !== "desktop" && window.innerWidth < 768);
-  const popup = state === "cloud" || state === "upgrade";
   return <div className="flex h-screen overflow-hidden bg-app text-ink">
-    {/* A picture is taken of the popup at rest, not partway through its entrance. */}
-    <style>{".animate-pop-in, .ui-scrim { animation: none !important; }"}</style>
     {!phone && <Sidebar />}
-    <Chat state={popup ? "none" : state} phone={phone} />
-    {popup && <Popup state={state} />}
+    <Chat state={state} phone={phone} />
   </div>;
 }
 

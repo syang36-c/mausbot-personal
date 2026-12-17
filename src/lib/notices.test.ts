@@ -3,7 +3,7 @@ import { EMPTY_ONBOARDING, type OnboardingStatus } from "@/lib/onboarding";
 import { withTourReset } from "@/lib/guided-tour";
 import { DESKTOP_NOTICES } from "../../electron/desktop-prefs.mjs";
 import { TEAM_PERSONAL_HINTS } from "../../shared/cloud-hints";
-import { ADPLUG_CARD_NOTICE, ANNOUNCEMENT_NOTICE, CLOUD_INTRO, CLOUD_OFFER_NOTICE, CLOUD_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, dismissNotices, EARLIER_WHATS_NEW_NOTICE, FOLLOWERS, GROK_MOVE_NOTICE, introShown, introStage, launchNotice, localDay, markLaunchNotice, MODELGO_CARD_CAMPAIGN, MODELGO_CARD_NOTICE, MODELGO_OFFER_NOTICE, MUST_ACT, OLDER_WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE,
+import { ADPLUG_CARD_NOTICE, ANNOUNCEMENT_NOTICE, CLOUD_INTRO, CLOUD_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, dismissNotices, EARLIER_WHATS_NEW_NOTICE, FOLLOWERS, GROK_MOVE_NOTICE, introShown, introStage, launchNotice, localDay, markLaunchNotice, MODELGO_CARD_CAMPAIGN, MODELGO_CARD_NOTICE, MODELGO_OFFER_NOTICE, MUST_ACT, OLDER_WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE,
   nextNotice, noticeSeen, NOTICES, OLD_PRO_DISMISSALS, PHONE_UPDATE_NOTICE, phoneUpdateHint, PRODUCT_HUNT_NOTICE, SIMPLE_MODE_NOTICE, STAR_NOTICE, TEAMS_NOTICE, TOGETHER_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, WHATS_NEW_NOTICE, type NoticeFacts,
   type NoticeId, TEAM_NEWS_NOTICE } from "./notices";
 
@@ -62,11 +62,11 @@ it("is one queue: What's new first, then the Simple mode popup, the product-upda
 
 it("the desktop keeps these for its every page, as What's new; a retired card's id stays for Clouds on an older version", () => {
   expect(DESKTOP_NOTICES).toEqual([EARLIER_WHATS_NEW_NOTICE, "boat-credit-2026-11", GROK_MOVE_NOTICE, MODELGO_OFFER_NOTICE, TEAMS_NOTICE, OLDER_WHATS_NEW_NOTICE, PREVIOUS_WHATS_NEW_NOTICE, MODELGO_CARD_NOTICE,
-    CLOUD_OFFER_NOTICE, WHATS_NEW_NOTICE, ADPLUG_CARD_NOTICE]);
+    WHATS_NEW_NOTICE, ADPLUG_CARD_NOTICE]);
 });
 
 it("keeps proactive cloud offers out of the launch queue", () => {
-  expect(NOTICES).not.toContain(CLOUD_OFFER_NOTICE);
+  expect(NOTICES).not.toContain("cloud-offer-2026-12");
 });
 
 it("the Teams What's new goes ahead of every notice but a phone's, holds the queue while it waits, and the rest keep their order after it", () => {

@@ -189,8 +189,8 @@ describe("how often", () => {
   it("a mark dated after now, from a clock that was ahead, counts as made now: it never rests a card for longer than its rule", () => {
     const ahead = record([`upc-memory-x${NOW + 365 * DAY}`, `upc-wait-s${NOW + 365 * DAY}`]);
     expect(upgradeCardRest(ahead, "memory", NOW), "read as made now").toBe("hidden");
-    const repaired = record(futureMarksPatch(record(["met-chief", ...ahead.hintsSeen, `cloud-popup-s${NOW + 30 * DAY}`, `upc-disk-s${NOW - DAY}`]), NOW)!.onboarding.hintsSeen);
-    expect(repaired.hintsSeen, "and saved as made now, the popup's with them").toEqual(["met-chief", `upc-memory-x${NOW}`, `upc-wait-s${NOW}`, `cloud-popup-s${NOW}`, `upc-disk-s${NOW - DAY}`]);
+    const repaired = record(futureMarksPatch(record(["met-chief", ...ahead.hintsSeen, `upc-disk-s${NOW - DAY}`]), NOW)!.onboarding.hintsSeen);
+    expect(repaired.hintsSeen, "and saved as made now").toEqual(["met-chief", `upc-memory-x${NOW}`, `upc-wait-s${NOW}`, `upc-disk-s${NOW - DAY}`]);
     expect(upgradeCardRest(repaired, "memory", NOW + 7 * DAY), "a week on, not a year").toBeNull();
     expect(upgradeCardRest(repaired, "wait", NOW + DAY)).toBeNull();
     expect(futureMarksPatch(repaired, NOW), "nothing left to put right").toBeNull();
