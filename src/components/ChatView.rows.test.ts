@@ -131,9 +131,9 @@ beforeAll(async () => {
   await settle();
 });
 afterAll(() => {
-  localStorage.removeItem("omb-advanced-chat-tools");
   root.unmount();
   vi.unstubAllGlobals();
+  localStorage.removeItem("omb-advanced-chat-tools");
   vi.useRealTimers();
 });
 
