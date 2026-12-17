@@ -10,7 +10,6 @@ import { departmentNames } from "./bot-sections";
 const EMPTY_SECTIONS: string[] = [];
 const sameSectionNames = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
-/** "Move to context": the sidebar sections in use, a field for a new one, and "remove from context". */
 export function SectionPicker({
   current,
   anchor,
@@ -116,10 +115,10 @@ export function SectionPicker({
           <div role="separator" className={MENU_ITEM_SEPARATOR} />
           <button
             onClick={() => assign("")}
-            className={cn(MENU_ITEM, "text-danger hover:bg-menu-hover")}
+            className={cn(MENU_ITEM, "text-ink hover:bg-menu-hover")}
           >
             <FolderMinus size={16} />
-            {t("sidebar.section.removeFromContext")}
+            {t("sidebar.section.removeFromDepartment")}
           </button>
         </>
       )}

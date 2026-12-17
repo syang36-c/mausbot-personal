@@ -86,7 +86,7 @@ export function TeamMenuItems({ onGroupChat, onAddBots, onManagePeople, onRename
     <>
       {onAddBots && <button type="button" role="menuitem" autoFocus data-team-bots className={item} onClick={onAddBots}><Users size={16} /><Label>{t("team.addBots")}</Label></button>}
       {onManagePeople && <button type="button" role="menuitem" autoFocus={!onAddBots} data-team-people className={item} onClick={onManagePeople}><UserPlus size={16} /><Label>{t("team.people.menu")}</Label></button>}
-      {onGroupChat && <button type="button" role="menuitem" data-team-group-chat className={item} onClick={onGroupChat}><MessagesSquare size={16} /><Label>{t("sidebar.newChannel.title")}</Label></button>}
+      {onGroupChat && <button type="button" role="menuitem" data-team-group-chat className={item} onClick={onGroupChat}><MessagesSquare size={16} /><Label>{t("team.openDepartmentChat")}</Label></button>}
       {onRename && <button type="button" role="menuitem" data-team-rename className={item} onClick={onRename}><TextCursorInput size={16} /><Label>{t("team.rename")}</Label></button>}
       {/* Whoever may rename the department may colour it; `department` is absent for one the server does not have. */}
       {onRename && department !== undefined && <DepartmentColorMenu name={department} onDone={onRead ?? (() => {})} />}
