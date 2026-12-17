@@ -72,12 +72,11 @@ describe("the sidecar's end-to-end connection, through the real relay", () => {
 
   it("refuses another device's token inside a session", async () => {
     const pairing = await rig.control("POST", "/pairing");
-    const other = await fetch(`http://127.0.0.1:${rig.companionPort}/api/pair`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ credential: pairing.token, deviceName: "Other" }),
-    });
-    const otherToken = ((await other.json()) as { token: string }).token;
+    const pairingSession = await rig.direct(pairing, pairing.token!);
+    const other = await http(pairingSession, "POST", "/api/pair", { body: JSON.stringify({ credential: pairing.token, deviceName: "Other" }), headers: { "content-type": "application/json" } });
+    expect(other.status).toBe(201);
+    const otherToken = (json(other) as { token: string }).token;
+    pairingSession.shutdown();
     const session = await rig.direct(pairing, deviceToken);
     expect((await http(session, "GET", "/api/health", { token: otherToken })).status).toBe(401);
     session.shutdown();
@@ -89,19 +88,17 @@ describe("the sidecar's end-to-end connection, through the real relay", () => {
     const count = (await state()).devices.length;
     const oldSession = await rig.direct(await state(), before.token);
     const pairing = await rig.control("POST", "/pairing");
-    const res = await fetch(`http://127.0.0.1:${rig.companionPort}/api/pair`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ credential: pairing.token, deviceName: "Test Phone", replacesToken: before.token }),
-    });
+    const pairingSession = await rig.direct(pairing, pairing.token!);
+    const res = await http(pairingSession, "POST", "/api/pair", { body: JSON.stringify({ credential: pairing.token, deviceName: "Test Phone", replacesToken: before.token }), headers: { "content-type": "application/json" } });
     expect(res.status).toBe(201);
-    const after = (await res.json()) as { token: string; device: { id: string } };
+    const after = json(res) as { token: string; device: { id: string } };
+    pairingSession.shutdown();
     expect(await oldSession.closed).toBe(4001);
     const devices = (await state()).devices.map((device) => device.id);
     expect(devices).toHaveLength(count);
     expect(devices).toContain(after.device.id);
     expect(devices).not.toContain(before.id);
-    expect((await fetch(`http://127.0.0.1:${rig.companionPort}/api/bots`, { headers: { authorization: `Bearer ${before.token}` } })).status).toBe(401);
+    await expect(rig.direct(await state(), before.token)).rejects.toThrow();
     const fresh = await rig.direct(await state(), after.token);
     expect(json(await http(fresh, "GET", "/api/health", { token: after.token }))).toEqual({ app: "openmausbot" });
     fresh.shutdown();
