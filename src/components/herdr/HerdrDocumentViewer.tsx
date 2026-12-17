@@ -114,7 +114,11 @@ export interface HerdrDocumentViewerProps {
   className?: string;
 }
 
-export function HerdrDocumentViewer({
+export function HerdrDocumentViewer(props: HerdrDocumentViewerProps) {
+  return <DocumentView key={props.doc.id} {...props} />;
+}
+
+function DocumentView({
   doc,
   splitBeside = false,
   onToggleSplitBeside,
@@ -264,8 +268,8 @@ export function HerdrDocumentViewer({
 
   const handleEdit = useCallback((text: string) => {
     setSaveError(null);
-    setDraft(doc.id, text === editorText ? null : text);
-  }, [doc.id, editorText, setDraft]);
+    setDraft(doc.id, !saving && text === editorText ? null : text);
+  }, [doc.id, editorText, setDraft, saving]);
 
   const saveDraft = useCallback(async () => {
     const text = draftRef.current;
@@ -283,7 +287,7 @@ export function HerdrDocumentViewer({
       rememberDocPayload(id, next);
       if (shownDocId.current === id) setPayload(next);
       // Typing after Save was pressed is a new edit, kept as the draft.
-      if (draftRef.current === text) setDraft(id, null); else writeDocDraft(id, null);
+      if (docDrafts.get(id) === text) setDraft(id, null);
     } catch (err) {
       if (shownDocId.current !== id) return;
       setSaveError(err instanceof ApiError && err.status === 409
@@ -599,7 +603,7 @@ export function HerdrDocumentViewer({
             kind={previewKind}
             title={doc.title || doc.path}
             rawUrl={rawUrl}
-            content={content}
+            content={draft ?? content}
             byteSize={payload?.size}
           />
         ) : editable ? (

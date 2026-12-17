@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { EditorView, minimalSetup } from "codemirror";
-import { Annotation, Compartment } from "@codemirror/state";
+import { Annotation, Compartment, Transaction } from "@codemirror/state";
 import { keymap, lineNumbers } from "@codemirror/view";
 import { useColorScheme, type ColorScheme } from "@/lib/color-scheme";
 
@@ -50,7 +50,7 @@ export function HerdrTextEditor({ value, label, onChange, onSave }: {
   useEffect(() => {
     const editor = view.current;
     if (editor && editor.state.doc.toString() !== value) {
-      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value }, annotations: fromFile.of(true) });
+      editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value }, annotations: [fromFile.of(true), Transaction.addToHistory.of(false)] });
     }
   }, [value]);
   return <div ref={host} dir="ltr" data-testid="herdr-doc-editor" className="min-h-0 w-full flex-1 overflow-hidden" />;
