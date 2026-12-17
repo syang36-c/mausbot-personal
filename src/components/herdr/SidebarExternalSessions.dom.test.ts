@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
+import { getSelectedExternalAgentId, clearWorkspaceSelection } from "@/lib/external-agents-store";
 import { setLocale } from "@/lib/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,6 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  clearWorkspaceSelection();
   document.body.innerHTML = "";
 });
 
@@ -49,6 +51,23 @@ async function openRename(shown: string) {
   await act(async () => { rename.click(); });
   return host.querySelector<HTMLInputElement>("input")!;
 }
+
+it("opens the chosen project session after folding and expanding its folder", async () => {
+  const onOpened = vi.fn();
+  const agent = terminal("排查同步");
+  await act(async () => root.render(createElement(SidebarExternalSessions, {
+    density: "comfortable", query: "", mode: "sessions", agentsOverride: [agent], onOpened,
+  })));
+  const folder = host.querySelector<HTMLButtonElement>("section button[aria-expanded]")!;
+  expect(folder.textContent).toContain("StoraGent");
+  await act(async () => folder.click());
+  expect(host.textContent).not.toContain(agent.title);
+  await act(async () => folder.click());
+  const row = [...host.querySelectorAll("section button")].find((button) => button.textContent?.includes(agent.title)) as HTMLButtonElement;
+  await act(async () => row.click());
+  expect(getSelectedExternalAgentId()).toBe(agent.id);
+  expect(onOpened).toHaveBeenCalledOnce();
+});
 
 describe("renaming a project's terminal", () => {
   it.each([

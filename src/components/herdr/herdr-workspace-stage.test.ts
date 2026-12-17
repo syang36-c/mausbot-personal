@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { findSpawnTargetSpace } from "./SpawnExternalAgentDialog";
 import {
   agentRevealed,
@@ -9,18 +9,9 @@ import {
   isInWorkspaceSpace,
   closeAgentAtelier,
   getAgentAtelierOpen,
-  getBotsSubFilter,
   openAgentAtelier,
   toggleAgentAtelier,
-  getExternalDockOpen,
-  getExternalDockOverlayOpen,
-  getExternalDockTab,
-  openExternalDock,
-  resetExternalDockForTests,
   selectExternalAgent,
-  setExternalDockOpen,
-  setExternalDockTab,
-  toggleExternalDock,
   getSelectedExternalAgentId,
   getAgentToReveal,
   getSelectedWorkspaceSpaceId,
@@ -35,7 +26,6 @@ import {
   resolveSpaceForAgent,
   revealWorkspaceAgent,
   selectWorkspaceSpace,
-  setBotsSubFilter,
   setSidebarWorkspaceMode,
   upsertExternalAgentSnapshot,
   upsertWorkspaceSpace,
@@ -73,23 +63,16 @@ function makeAgent(overrides: Partial<ExternalAgentRecord> & Pick<ExternalAgentR
   };
 }
 
-describe("F-Pattern workspace mode, Bots sub-filter, and project dialog store", () => {
+describe("Workspace mode and project dialog store", () => {
   beforeEach(() => {
     clearWorkspaceSelection();
     clearExternalAgentTombstonesForTests();
     setSidebarWorkspaceMode("bots");
-    setBotsSubFilter("bots");
     closeNewProjectSessionDialog();
   });
 
-  it("switches cleanly between bots, agy, and cli sub-filters and workspace mode", () => {
+  it("switches between bots and workspace mode", () => {
     expect(getSidebarWorkspaceMode()).toBe("bots");
-    expect(getBotsSubFilter()).toBe("bots");
-    setBotsSubFilter("agy");
-    expect(getBotsSubFilter()).toBe("agy");
-    setBotsSubFilter("cli");
-    expect(getBotsSubFilter()).toBe("cli");
-
     selectWorkspaceSpace("wsl:OpenMontage", "herdr:wsl/t3f");
     expect(getSidebarWorkspaceMode()).toBe("workspace");
     expect(getSelectedWorkspaceSpaceId()).toBe("wsl:OpenMontage");
@@ -315,50 +298,24 @@ describe("minimized panes dock", () => {
   });
 });
 
-describe("Wave 4 ExternalSessionsSideDock store, 48rem column alignment, and non-Herdr selection", () => {
+it("restores the projects sidebar without consulting a separate dock preference", async () => {
+  const getItem = vi.fn((key: string) => key === "omb.sidebar.workspaceMode" ? "sessions" : null);
+  vi.stubGlobal("localStorage", { getItem });
+  vi.resetModules();
+  try {
+    const store = await import("@/lib/external-agents-store");
+    expect(store.getSidebarWorkspaceMode()).toBe("sessions");
+    expect(getItem).not.toHaveBeenCalledWith("omb.externalDock.open");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+describe("Sidebar session selection", () => {
   beforeEach(() => {
     clearWorkspaceSelection();
     setSidebarWorkspaceMode("bots");
-    resetExternalDockForTests();
-  });
-
-  it("defaults ExternalDockOpen to true, persists to localStorage, and opens requested tab cleanly", () => {
-    const storage = new Map<string, string>();
-    const prevStorage = globalThis.localStorage;
-    Object.defineProperty(globalThis, "localStorage", {
-      configurable: true,
-      value: {
-        getItem: (k: string) => storage.get(k) ?? null,
-        setItem: (k: string, v: string) => { storage.set(k, v); },
-      },
-    });
-    try {
-      resetExternalDockForTests();
-      expect(getExternalDockOpen()).toBe(true);
-      expect(getExternalDockOverlayOpen()).toBe(false);
-      expect(getExternalDockTab()).toBe("agy");
-
-      toggleExternalDock();
-      expect(getExternalDockOpen()).toBe(false);
-      expect(storage.get("omb.externalDock.open")).toBe("false");
-
-      openExternalDock("running");
-      expect(getExternalDockOpen()).toBe(true);
-      expect(getExternalDockOverlayOpen()).toBe(true);
-      expect(getExternalDockTab()).toBe("running");
-      expect(getSidebarWorkspaceMode()).toBe("sessions");
-      expect(storage.get("omb.externalDock.open")).toBe("true");
-      expect(storage.get("omb.sidebar.workspaceMode")).toBe("sessions");
-
-      setExternalDockTab("cli");
-      expect(getExternalDockTab()).toBe("cli");
-
-      setExternalDockOpen(false);
-      resetExternalDockForTests();
-      expect(getExternalDockOpen()).toBe(false);
-    } finally {
-      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: prevStorage });
-    }
+    closeAgentAtelier();
   });
 
   it("keeps [机器人] mode active when selecting AGY/CLI sessions while clearing any stale Space stage", () => {
@@ -388,7 +345,7 @@ describe("Wave 4 ExternalSessionsSideDock store, 48rem column alignment, and non
 
 describe("Wave 5 Agent Atelier store state and auto-exit on selection", () => {
   beforeEach(() => {
-    resetExternalDockForTests();
+    closeAgentAtelier();
     clearWorkspaceSelection();
   });
 

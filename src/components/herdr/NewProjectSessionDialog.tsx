@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Bot as BotIcon, FolderGit2, FolderOpen, Sparkles, Terminal, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { AgentBrandIcon } from "@/components/herdr/AgentBrandIcon";
-import { groupSessionsIntoProjects } from "@/components/herdr/ExternalSessionsSideDock";
 import { Select } from "@/components/Select";
 import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { BotCreationDraft } from "@/lib/bot-creation-draft";
@@ -13,14 +12,13 @@ import {
   closeNewProjectSessionDialog,
   isProjectTabAgent,
   selectWorkspaceSpace,
-  setBotsSubFilter,
   setSidebarWorkspaceMode,
   useExternalAgentsStore,
   useProjectSessionDialogRequest,
 } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
-import { addSessionProject, useSavedSessionProjects } from "@/lib/session-projects";
+import { addSessionProject, groupSessionsIntoProjects, useSavedSessionProjects } from "@/lib/session-projects";
 import {
   announceNewBot,
   freeName,
@@ -207,7 +205,6 @@ export function NewProjectSessionDialog({
         const created = await createConfiguredBot(draft, api);
         clearWorkspaceSelection();
         setSidebarWorkspaceMode("bots");
-        setBotsSubFilter("bots");
         dispatch({ type: "showChat" });
         announceNewBot(dispatch, created.bot, created.warnings, {
           showThreads,

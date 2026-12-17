@@ -4,7 +4,6 @@ import { Bot as BotIcon, Check, ChevronsDownUp, ChevronsUpDown, EyeOff, Folder, 
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { AgentBrandIcon, AgentStatusRing } from "@/components/herdr/AgentBrandIcon";
 import { canRevealOnHostClient } from "@/components/herdr/HerdrSideInspector";
-import { groupSessionsIntoProjects } from "@/components/herdr/ExternalSessionsSideDock";
 import { rowSelectedSurface } from "@/components/SidebarRowMarkers";
 import { SIMPLE_ROW_FOCUS } from "@/components/SidebarSimpleTop";
 import { cn } from "@/lib/cn";
@@ -24,7 +23,7 @@ import {
   type SidebarWorkspaceMode,
 } from "@/lib/external-agents-store";
 import { canPickProjectFolder, pickProjectFolder } from "@/lib/pick-project-folder";
-import { addSessionProject, folderLeafName, hideSessionProject, useSavedSessionProjects } from "@/lib/session-projects";
+import { addSessionProject, groupSessionsIntoProjects, folderLeafName, hideSessionProject, useSavedSessionProjects } from "@/lib/session-projects";
 import type { SidebarDensity } from "@/lib/sidebar-preferences";
 import { t } from "@/lib/i18n";
 import { closeInbox } from "@/state/inbox";
