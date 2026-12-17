@@ -467,7 +467,9 @@ export function createEngineUpdater(options: EngineUpdaterOptions): EngineUpdate
     const rows: EngineUpdateRow[] = [];
     for (const plan of options.plans) {
       const standalone = plan.standalone ? steps.standaloneVersion(plan.standalone, baseDir) : null;
-      const repair = !standalone && plan.standalone && standaloneRepairStatus(plan.standalone, baseDir) === "repair";
+      const status = !standalone && plan.standalone && standaloneRepairStatus(plan.standalone, baseDir);
+      if (status === "newer") continue;
+      const repair = status === "repair";
       const copy = standalone ?? installedNpmVersion(plan);
       const managed = !copy && plan.managed?.versions ? await plan.managed.versions().catch(() => null) : null;
       const current = copy ?? managed?.current ?? (repair ? "?" : null);

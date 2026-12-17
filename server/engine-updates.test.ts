@@ -320,7 +320,9 @@ describe.skipIf(process.platform === "win32")("updating the app's engine copies"
     writeFileSync(join(dir, "current.json"), JSON.stringify(record));
     const removeNpm = vi.fn(async () => {});
     const installStandalone = vi.fn(async () => { throw new Error("unexpected downgrade"); });
-    await updater([plan({}, { standalone: release })], { steps: { npmVersion: () => npm, installStandalone, removeNpm } }).check();
+    const engines = updater([plan({}, { standalone: release })], { steps: { npmVersion: () => npm, installStandalone, removeNpm } });
+    await engines.check({ force: true });
+    expect(await engines.engines({ fresh: true })).toEqual([]);
     expect(standaloneCurrentVersion(release, base)).toBeNull();
     expect(installStandalone).not.toHaveBeenCalled();
     expect(removeNpm).not.toHaveBeenCalled();
