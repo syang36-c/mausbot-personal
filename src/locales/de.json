@@ -1451,6 +1451,7 @@
   "attach.loadImage": "Bild laden",
   "attach.oldImage": "Dieser ältere Bildverweis ist nicht mehr verfügbar",
   "attach.legacyFile": "{name} — nicht verfügbarer Alt-Anhang",
+  "attach.localOnly": "Nur auf dem Computer",
   "attach.unavailable": "Nicht verfügbar",
   "task.chip": "Thread",
   "task.newShort": "Neuer Thread",

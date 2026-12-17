@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, statSync, symlinkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { parseFileReferenceInput, resolveWorkspaceFileReference, revealHostPathInExplorer, writeDirectHostFileContent } from "./herdr-fs-resolve.ts";
+import { afterAll, describe, expect, it } from "vitest";
+import { readDirectHostFileContent, parseFileReferenceInput, resolveWorkspaceFileReference, revealHostPathInExplorer, writeDirectHostFileContent } from "./herdr-fs-resolve.ts";
 
 describe("parseFileReferenceInput", () => {
   it("reads the file out of a line range and a pytest node id", () => {
@@ -14,7 +14,45 @@ describe("parseFileReferenceInput", () => {
 
 describe("writeDirectHostFileContent", () => {
   const dir = mkdtempSync(join(tmpdir(), "omb-write-"));
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("serializes saves through aliases and preserves permissions", async () => {
+    const file = join(dir, "a.txt"), alias = join(dir, "link.txt");
+    writeFileSync(file, "same", { mode: 0o600 });
+    symlinkSync(file, alias);
+    const results = await Promise.allSettled([writeDirectHostFileContent(file, "desktop", "same"), writeDirectHostFileContent(alias, "phone", "same")]);
+    expect(results.filter((r) => r.status === "rejected")).toMatchObject([{ reason: { status: 409 } }]);
+    expect(["desktop", "phone"]).toContain(readFileSync(alias, "utf8"));
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it.skipIf(process.platform === "win32")("keeps shared write permissions when replacing a file", async () => {
+    const path = join(dir, "shared.txt");
+    writeFileSync(path, "old");
+    chmodSync(path, 0o666);
+    await writeDirectHostFileContent(path, "new", "old");
+    expect(statSync(path).mode & 0o777).toBe(0o666);
+  });
+
+  it("round trips Chinese text and byte order marks", async () => {
+    const path = join(dir, "cn.txt");
+    for (const [before, after] of [["d6d0cec4", "d6d0cec431"], ["efbbbfE4B8ADE69687", "efbbbfE4B8ADE6968731"], ["feff4e2d6587", "feff4e2d65870031"]]) {
+      writeFileSync(path, Buffer.from(before!, "hex"));
+      const doc = await readDirectHostFileContent(path, { path, absolutePath: path, relativePath: path, maxBytes: 100 });
+      expect(doc?.content).toBe("中文");
+      await writeDirectHostFileContent(path, "中文1", "中文");
+      expect(readFileSync(path)).toEqual(Buffer.from(after!, "hex"));
+    }
+  });
+
+  it("previews malformed text without allowing a lossy save", async () => {
+    const path = join(dir, "bad.txt");
+    writeFileSync(path, Buffer.from([0xff]));
+    const doc = await readDirectHostFileContent(path, { path, absolutePath: path, relativePath: path, maxBytes: 100 });
+    expect(doc).toMatchObject({ readOnly: true });
+    await expect(writeDirectHostFileContent(path, "x", doc!.content)).rejects.toMatchObject({ status: 403 });
+    expect(readFileSync(path)).toEqual(Buffer.from([0xff]));
+  });
 
   it("saves over the text the editor opened, and leaves a file someone else changed since", async () => {
     const file = join(dir, ".env");

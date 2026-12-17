@@ -13,6 +13,7 @@ export type PasteAttachment = {
 };
 
 export type FileAttachment = {
+  local?: true;
   kind: "file";
   id: string;
   path: string;
@@ -541,7 +542,7 @@ export function composeMessage(text: string, attachments: Attachment[]): string 
     } else if (a.kind === "image") {
       parts.push(`<attached-image path="${escapeAttribute(a.path)}" name="${escapeAttribute(a.name)}" />`);
     } else {
-      parts.push(`<attached-file path="${escapeAttribute(a.path)}" name="${escapeAttribute(a.name)}" />`);
+      parts.push(`<attached-file path="${escapeAttribute(a.path)}" name="${escapeAttribute(a.name)}"${a.local ? ' local="true"' : ""} />`);
     }
   });
   return parts.filter(Boolean).join("\n\n");
@@ -560,6 +561,7 @@ export function escapeAttribute(value: string): string {
 }
 
 export type TranscriptFileAttachment = {
+  local?: true;
   path: string;
   name: string;
   private?: boolean;
@@ -709,7 +711,7 @@ function transcriptBlockStarting(line: string): TranscriptBlock | null {
 }
 
 const TRANSCRIPT_ATTACHMENT_TAG =
-  /^<attached-(image|file)[\t ]+path="([^"\r\n]*)"(?:[\t ]+name="([^"\r\n]*)")?[\t ]*\/>[\t ]*$/;
+  /^<attached-(image|file)[\t ]+path="([^"\r\n]*)"(?:[\t ]+name="([^"\r\n]*)")?([\t ]+local="true")?[\t ]*\/>[\t ]*$/;
 
 export function splitTranscriptAttachments(
   text: string,
@@ -759,7 +761,7 @@ export function splitTranscriptAttachments(
           const attachment = {
             path,
             name: transcriptFileName(path, match[3]),
-            ...(isPrivateAttachmentPath(path) ? { private: true } : {}),
+            ...(kind === "file" && match[4] ? { local: true as const } : isPrivateAttachmentPath(path) ? { private: true } : {}),
           };
           if (kind === "image") images.push(attachment);
           else files.push(attachment);
@@ -785,6 +787,7 @@ export function splitTranscriptAttachments(
 /** A file uploaded for a message and taken off it before sending: the server keeps it only while a message uses it. */
 export function discardUnsentUpload(attachment: Attachment): void {
   if ((attachment.kind !== "image" && attachment.kind !== "file") || !attachment.path) return;
+  if (attachment.kind === "file" && attachment.local) return;
   const name = attachmentBasename(attachment.path);
   if (!/^[A-Za-z0-9-]+\.[A-Za-z0-9]{1,10}$/.test(name)) return;
   void serverFetch(`/api/attachments/${encodeURIComponent(name)}`, { method: "DELETE" }).catch(() => undefined);
@@ -880,7 +883,7 @@ export async function intakeFiles<T extends DroppedFile & { type: string }>(
         path = _opts.localPath(file);
       } catch {
       }
-      if (path) inPlace.set(file, fileAttachment(file.name, path, file.size));
+      if (path) inPlace.set(file, { ...fileAttachment(file.name, path, file.size), local: true });
     }
   }
   const leftOut = [...overflow].filter((file) => !inPlace.has(file)).map((file) => file.name);

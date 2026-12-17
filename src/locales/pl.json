@@ -2608,6 +2608,7 @@
   "attach.loadImage": "Wczytaj obraz",
   "attach.oldImage": "Ten starszy odnośnik do obrazu nie jest już dostępny",
   "attach.legacyFile": "{name} — niedostępny starszy załącznik",
+  "attach.localOnly": "Tylko na komputerze",
   "attach.unavailable": "Niedostępne",
   "task.chip": "Wątek",
   "task.newShort": "Nowy wątek",

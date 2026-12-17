@@ -2640,6 +2640,7 @@
   "attach.loadImage": "Загрузить изображение",
   "attach.oldImage": "Эта старая ссылка на изображение больше недоступна",
   "attach.legacyFile": "{name} — недоступное устаревшее вложение",
+  "attach.localOnly": "Только на компьютере",
   "attach.unavailable": "Недоступно",
   "task.chip": "Ветка",
   "task.newShort": "Новая ветка",

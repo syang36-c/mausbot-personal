@@ -1,4 +1,4 @@
-import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -90,26 +90,64 @@ function markdownOf(title: string, messages: readonly Rec[], botName: string): s
   return lines.join("\n");
 }
 
-/** Removes only the files the earlier export's manifest names inside the folder; anything else is left alone. */
-function removeEarlierExport(out: string): void {
-  let manifest: Rec;
-  try {
-    manifest = JSON.parse(readFileSync(join(out, "manifest.json"), "utf8")) as Rec;
-  } catch {
-    return;
+function checkedPath(root: string, path: string, replaced?: Set<string>) {
+  const parts = relative(root, path).split(sep);
+  if (parts[0] === ".." || isAbsolute(parts[0]!)) throw new Error("Invalid export path");
+  let at = root;
+  for (const part of parts) {
+    const dir = lstatSync(at, { throwIfNoEntry: false });
+    if (dir?.isFile() && replaced?.has(at)) return;
+    if (dir && !dir.isDirectory()) throw new Error(`Not an export directory: ${at}`);
+    at = join(at, part);
   }
-  const listed = [manifest.transcripts, manifest.files, manifest.screens].flatMap((entries) => Array.isArray(entries) ? entries as Rec[] : [])
-    .map((entry) => entry?.file).filter((file): file is string => typeof file === "string");
-  const written = [...listed, ...listed.filter((file) => /^transcripts[\\/].*\.json$/.test(file)).map((file) => file.replace(/\.json$/, ".md")), "job.json", "manifest.json"];
-  for (const file of written) {
-    const target = resolve(out, file);
-    const inside = relative(out, target);
-    if (!inside || inside.startsWith("..") || isAbsolute(inside)) continue;
-    try { rmSync(target, { force: true }); } catch { continue; }
-    for (let folder = dirname(target); relative(out, folder) && !relative(out, folder).startsWith(".."); folder = dirname(folder)) {
+  return lstatSync(at, { throwIfNoEntry: false });
+}
+
+function previousFiles(out: string): Set<string> {
+  const manifest = join(out, "manifest.json");
+  const files = new Set<string>();
+  if (!checkedPath(out, manifest)?.isFile()) return files;
+  const prior = JSON.parse(readFileSync(manifest, "utf8"));
+  for (const group of ["transcripts", "files", "screens"]) {
+    for (const entry of prior[group] ?? []) {
+      if (typeof entry?.file !== "string" || !entry.file.startsWith(group + "/") || entry.file.split(/[\\/]/).includes("..")) continue;
+      const target = resolve(out, entry.file);
+      if (checkedPath(out, target)?.isFile()) files.add(target);
+      if (group === "transcripts" && target.endsWith(".json")) {
+        const md = target.slice(0, -5) + ".md";
+        if (checkedPath(out, md)?.isFile()) files.add(md);
+      }
+    }
+  }
+  files.add(manifest);
+  files.add(join(out, "job.json"));
+  return files;
+}
+
+function publishExport(stage: string, out: string, previous: Set<string>) {
+  if (!existsSync(out)) return renameSync(stage, out);
+  const files = readdirSync(stage, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => {
+    const source = join(entry.parentPath, entry.name);
+    const target = join(out, relative(stage, source));
+    const stat = checkedPath(out, target, previous);
+    if (stat && !(previous.has(target) && stat.isFile())) throw new Error(`File already exists: ${target}`);
+    previous.delete(target);
+    return { source, target };
+  });
+  const manifest = join(out, "manifest.json");
+  for (const file of previous) {
+    if (!checkedPath(out, file)?.isFile()) continue;
+    rmSync(file);
+    for (let folder = dirname(file); folder !== out; folder = dirname(folder)) {
       try { rmdirSync(folder); } catch { break; }
     }
   }
+  for (const { source, target } of files) {
+    if (target === manifest) continue;
+    mkdirSync(dirname(target), { recursive: true });
+    renameSync(source, target);
+  }
+  renameSync(join(stage, "manifest.json"), manifest);
 }
 
 const OVER_LIMIT = Symbol("over the byte limit");
@@ -139,14 +177,27 @@ const refusal = async (response: Response | null): Promise<string> =>
   response ? String(((await response.json().catch(() => ({}))) as Rec).error ?? `HTTP ${response.status}`) : "the server did not answer";
 
 export async function exportJob(client: HeadlessClient, options: ExportOptions, output: Output): Promise<Rec> {
-  const out = exportFolder(options.out, options.force === true);
+  const destination = exportFolder(options.out, options.force === true);
+  mkdirSync(dirname(destination), { recursive: true });
+  const out = mkdtempSync(join(dirname(destination), ".export-"));
+  try {
+    const previous = previousFiles(destination);
+    const manifest = await writeExport(client, options, out, destination, previous);
+    publishExport(out, destination, previous);
+    output.progress({ event: "exported", out: destination, transcripts: manifest.transcripts.length, files: manifest.files.length, screens: manifest.screens.length, skipped: manifest.skipped.length });
+    return manifest;
+  } finally {
+    rmSync(out, { force: true, recursive: true });
+  }
+}
+
+async function writeExport(client: HeadlessClient, options: ExportOptions, out: string, destination: string, previous: Set<string>) {
   const maxFiles = options.maxFiles ?? 200;
   const maxScreens = options.maxScreens ?? 100;
   const maxBytes = options.maxBytes ?? 500_000_000;
   const job = await readJob(client, options.threadId, { since: String(options.since ?? 0), full: "1" });
   const nodes: Rec[] = (job.nodes ?? []).filter((node: Rec) => !options.root || node.rootId === options.root);
   if (options.root && !nodes.length) throw usageError(`no job with root ${options.root} in this conversation`, "openmausbot export TARGET without --root writes all of it");
-  if (options.force) removeEarlierExport(out);
   for (const dir of ["transcripts", "files", "screens"]) mkdirSync(join(out, dir), { recursive: true });
 
   const threads = new Map<string, string>([[options.threadId, "conversation"]]);
@@ -207,15 +258,27 @@ export async function exportJob(client: HeadlessClient, options: ExportOptions, 
   };
 
   for (const [threadId, label] of threads) {
-    const name = `${slug(label)}-${threadId.slice(0, 8)}`;
+    const name = `${slug(label)}-${safeName(threadId.slice(0, 8))}`;
+    for (const kind of ["files", "screens"]) {
+      const dir = join(destination, kind, name);
+      if (!checkedPath(destination, dir)?.isDirectory()) continue;
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const file = join(dir, entry.name);
+        if (previous.has(file)) continue;
+        if (entry.isDirectory() && readdirSync(file).every((child) => previous.has(join(file, child)))) continue;
+        taken.add(join(out, kind, name, entry.name));
+      }
+    }
     let transcript: Rec;
     try {
       transcript = await client.json(`/api/threads/${enc(threadId)}/export?format=json`);
+      if (!Array.isArray(transcript.messages)) throw new Error("Invalid conversation export");
     } catch (error) {
+      if (threadId === options.threadId) throw error;
       skipped.push({ threadId, reason: `transcript not readable: ${error instanceof Error ? error.message : String(error)}` });
       continue;
     }
-    const all: Rec[] = Array.isArray(transcript.messages) ? transcript.messages : [];
+    const all: Rec[] = transcript.messages;
     const kept = all.slice(-TRANSCRIPT_MESSAGES).map((message) => typeof message.text === "string" && message.text.length > MESSAGE_TEXT_MAX
       ? { ...message, text: `${message.text.slice(0, MESSAGE_TEXT_MAX)}…` } : message);
     const redacted = redactDeep({ name: transcript.name, threadId, label, ...(all.length > kept.length ? { truncated: all.length - kept.length } : {}), messages: kept });
@@ -244,18 +307,17 @@ export async function exportJob(client: HeadlessClient, options: ExportOptions, 
       if (!response?.ok) { skipped.push({ ...about, reason: await refusal(response) }); continue; }
       const type = response.headers.get("content-type") ?? "image/png";
       const ext = type.includes("jpeg") ? ".jpg" : type.includes("webp") ? ".webp" : ".png";
-      await keep(response, join(out, "screens", name), `${String(screens.length + 1).padStart(3, "0")}-${message.id}${ext}`, about, screens);
+      await keep(response, join(out, "screens", name), `${String(screens.length + 1).padStart(3, "0")}-${safeName(message.id)}${ext}`, about, screens);
     }
   }
 
   writeFileSync(join(out, "job.json"), `${JSON.stringify(redactDeep({ ...job, nodes }), null, 2)}\n`, { mode: 0o600 });
   const manifest = {
-    ok: true, out, exportedAt: new Date().toISOString(), server: client.baseUrl, threadId: options.threadId,
+    ok: true, out: destination, exportedAt: new Date().toISOString(), server: client.baseUrl, threadId: options.threadId,
     state: job.state, reason: job.reason, ...(options.root ? { root: options.root } : {}),
     transcripts, files, screens, skipped, bytes,
   };
   writeFileSync(join(out, "manifest.json"), `${JSON.stringify(redactDeep(manifest), null, 2)}\n`, { mode: 0o600 });
-  output.progress({ event: "exported", out, transcripts: transcripts.length, files: files.length, screens: screens.length, skipped: skipped.length });
   return manifest;
 }
 

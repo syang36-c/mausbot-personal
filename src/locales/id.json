@@ -3729,6 +3729,7 @@
   "attach.loadImage": "Muat gambar",
   "attach.oldImage": "Referensi gambar lama ini sudah tidak tersedia",
   "attach.legacyFile": "{name} (lampiran lama tidak tersedia)",
+  "attach.localOnly": "Hanya di komputer",
   "attach.unavailable": "Tidak tersedia",
   "task.chip": "Percakapan",
   "task.newShort": "Percakapan baru",

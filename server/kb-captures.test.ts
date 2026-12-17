@@ -25,6 +25,21 @@ const ids = (run: { mock: { calls: unknown[][] } }) => run.mock.calls.map((c) =>
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("capture queue", () => {
+  it("reuses active file captures only within this base and retries a failure", async () => {
+    const t = setup(), q = t.make();
+    const file = { file: "raw/inbox/a.pdf", source: "page" } as const;
+    const first = q.enqueue(file);
+    expect(q.enqueue(file).id).toBe(first.id);
+    q.start();
+    expect(q.enqueue(file).id).toBe(first.id);
+    t.base.root = "/other";
+    expect(q.enqueue(file).id).not.toBe(first.id);
+    t.base.root = "/kb";
+    t.pending[0]!.settle({ ok: false, reason: "error", error: "failed" });
+    await flush();
+    expect(q.enqueue(file).id).not.toBe(first.id);
+  });
+
   it("runs one capture at a time and starts the next when one ends", async () => {
     const t = setup();
     const q = t.make();

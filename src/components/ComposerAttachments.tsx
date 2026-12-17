@@ -1,3 +1,4 @@
+import { LocalFileReference } from "./OutsideWorkspacePreview";
 import { useEffect, useRef, useState } from "react";
 import { ClipboardPaste, File as FileIcon, Image as ImageIcon, LoaderCircle, MessageSquareText, X } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -260,7 +261,7 @@ export function ComposerAttachments({
                   <FileTypeIcon name={a.name} size={16} className="text-ink-secondary" />
                   <div className="min-w-0">
                     <div className="truncate text-[12px] text-ink">{a.name}</div>
-                    <div className="text-[11px] text-ink-tertiary">{sizeText(a.size)}</div>
+                    {a.local ? <LocalFileReference path={a.path} /> : <div className="text-[11px] text-ink-tertiary">{sizeText(a.size)}</div>}
                   </div>
                 </div>
               </Chip>

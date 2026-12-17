@@ -1,6 +1,6 @@
 import "../testing/scrub-ambient-omb-env.ts";
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -29,6 +29,7 @@ const REPORTS: Record<string, Record<string, string>> = {
   "project-b/report/": { "index.html": '<!doctype html><link rel="stylesheet" href="style.css"><p>Second report</p>', "style.css": "body { color: blue; }\n" },
 };
 
+let unavailable = false;
 const messages: Record<string, unknown[]> = {
   [LEAD]: [
     { id: "u1", role: "user", kind: "text", text: `Rehearse it. The key is ${KEY}` },
@@ -53,6 +54,7 @@ function answer(req: IncomingMessage, res: ServerResponse, raw: string) {
     ] });
   }
   const exported = /^\/api\/threads\/([\w-]+)\/export$/.exec(url.pathname);
+  if (unavailable && exported?.[1] === LEAD) return send(403, { error: "denied" });
   if (exported && url.searchParams.get("format") === "json") return send(200, { name: "Rehearsal", threadId: exported[1], messages: messages[exported[1]!] ?? [] });
   const image = /^\/api\/threads\/([\w-]+)\/messages\/(s\d)\/image$/.exec(url.pathname);
   if (image) {
@@ -163,6 +165,28 @@ function checkReportFiles(out: string, result: { files: Array<{ link: string; en
 }
 
 describe("export", () => {
+  it("keeps the last good export when the conversation becomes unreadable", async () => {
+    const out = join(dir, "failed");
+    const args = ["export", "--thread", LEAD, "--out", out, "--json"];
+    expect((await run(args)).code).toBe(0);
+    const old = readFileSync(join(out, "manifest.json"));
+    unavailable = true;
+    try { expect((await run([...args, "--force"])).code).not.toBe(0); } finally { unavailable = false; }
+    expect(readFileSync(join(out, "manifest.json"))).toEqual(old);
+    expect(existsSync(join(out, "files/conversation-lead-thr/report.md"))).toBe(true);
+  });
+
+  it("never follows a linked export folder to clean or write", async () => {
+    const out = join(dir, "linked"), outside = join(dir, "outside");
+    mkdirSync(out);
+    mkdirSync(outside);
+    symlinkSync(outside, join(out, "files"), "junction");
+    writeFileSync(join(outside, "private.txt"), "private");
+    writeFileSync(join(out, "manifest.json"), JSON.stringify({ files: [{ file: "files/private.txt" }] }));
+    expect((await run(["export", "--thread", LEAD, "--out", out, "--force", "--json"])).code).not.toBe(0);
+    expect(readdirSync(outside)).toEqual(["private.txt"]);
+  });
+
   it.each(["```js\nconst answer = 42;", "~~~js\nconst answer = 42;"])("exports a follow-up after an unfinished code block: %s", async (text) => {
     const previous = messages[LEAD]!;
     messages[LEAD] = [

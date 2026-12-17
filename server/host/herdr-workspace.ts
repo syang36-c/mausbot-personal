@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createConnection } from "node:net";
 import { spawn as spawnChild } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join as winJoin } from "node:path";
@@ -67,7 +67,7 @@ export interface HerdrWorkspaceHost {
   listDirectory(options: { machine?: string; cwd: string; path?: string; includeHidden?: boolean }): Promise<HerdrDirectoryResponse>;
   resolveFile(request: HerdrResolveFileRequest): Promise<HerdrResolveFileResponse>;
   readFileContent(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
-  readRawFile(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrRawFileResponse>;
+  readRawFile(options: { machine?: string; cwd?: string; path: string }): Promise<HerdrRawFileResponse>;
   writeFileContent(options: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
   revealInExplorer(options: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext(options: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
@@ -588,7 +588,6 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     },
 
     async readRawFile(options): Promise<HerdrRawFileResponse> {
-      const maxBytes = options.maxBytes ?? 30 * 1024 * 1024;
       const target = await resolveNormalizedTarget({
         path: options.path,
         cwd: options.cwd,
@@ -598,19 +597,29 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       if (!target.absolutePath) throw new Error("File path is required.");
       const fileName = target.absolutePath.split(/[\\/]/).pop() || "file";
       const mimeType = mimeTypeForPath(fileName);
-      if (target.hostFsPath) {
-        const info = await stat(target.hostFsPath).catch(() => null);
-        if (info) {
-          if (info.isDirectory()) throw Object.assign(new Error("Cannot stream a directory."), { status: 400 });
-          const buf = await readFile(target.hostFsPath);
-          const slice = buf.byteLength > maxBytes ? buf.subarray(0, maxBytes) : buf;
-          return { buffer: slice, mimeType, size: info.size, fileName };
-        }
+      const local = target.hostFsPath;
+      const info = local && await stat(local).catch(() => null);
+      if (local && info) {
+        if (!info.isFile()) throw Object.assign(new Error("Cannot stream this file."), { status: 400 });
+        return { mimeType, size: info.size, fileName, stream: (start, end) => createReadStream(local, { start, end }) };
       }
-      const b64Res = await execCmd(target.machine, "sh", ["-c", 'head -c "$2" "$1" | base64', "sh", target.absolutePath, String(maxBytes)], target.resolvedCwd || "/", 20);
-      if (b64Res.code !== 0) throw new Error(b64Res.stderr.trim() || "Failed to read raw file.");
-      const buf = Buffer.from(b64Res.stdout.replace(/\s+/g, ""), "base64");
-      return { buffer: buf, mimeType, size: buf.byteLength, fileName };
+      const cwd = target.resolvedCwd || "/";
+      const result = await execCmd(target.machine, "stat", ["-Lc", "%s", "--", target.absolutePath], cwd);
+      const size = Number(result.stdout.trim());
+      if (result.code || !result.stdout.trim() || !Number.isSafeInteger(size) || size < 0) throw new Error("Cannot read file size.");
+      return {
+        mimeType, size, fileName,
+        async *stream(start, end) {
+          while (start <= end) {
+            const count = Math.min(512 * 1024, end - start + 1);
+            const chunk = await execCmd(target.machine, "sh", ["-c", 'tail -c "+$2" "$1" | head -c "$3" | base64', "sh", target.absolutePath, String(start + 1), String(count)], cwd);
+            const bytes = Buffer.from(chunk.stdout, "base64");
+            if (chunk.code || bytes.length !== count) throw new Error("Failed to read raw file.");
+            yield bytes;
+            start += count;
+          }
+        },
+      };
     },
 
     async writeFileContent(options): Promise<{ ok: true; size: number }> {

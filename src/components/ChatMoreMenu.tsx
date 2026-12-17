@@ -59,10 +59,11 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
   const hasMessages = messages.length > 0;
   const contextAction = useContextAction();
   const atFreshStart = messages.at(-1)?.compaction?.fresh === true;
-  const transcript = () => conversationTranscript({ threadId: bot.threadId, hasMore: bot.hasMore, activeLeafId: bot.activeLeafId, title: bot.name, messages, botName: bot.name, isGroup: false });
   const side = useConversationSide(profile);
   const threads = showThreads ? [] : mainThreadFirst(orderedThreadList((side ? tasksOfSide(profile, side) : profile.tasks ?? []).filter((task) => !task.routineRunId)), profile.mainThreadId);
   const openTask = profile.tasks?.find((task) => task.threadId === bot.threadId);
+  const title = openTask?.title.trim() || bot.name;
+  const transcript = () => conversationTranscript({ threadId: bot.threadId, hasMore: bot.hasMore, activeLeafId: bot.activeLeafId, title, messages, botName: bot.name, isGroup: false });
   const sharing = shareChoices(profile, openTask, Boolean(useTeamName()));
   const ownerOrAdmin = useOwnerOrAdmin();
   const canSetMain = ownerOrAdmin === true && !remoteClient && openTask !== undefined
@@ -194,7 +195,7 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
       disabled: !hasMessages,
       onSelect: () => {
         const content = transcript();
-        const save = (markdown: string) => downloadMarkdownTranscript(slugifyTranscriptFilename(bot.name), markdown);
+        const save = (markdown: string) => downloadMarkdownTranscript(slugifyTranscriptFilename(title), markdown);
         if (typeof content === "string") save(content);
         else void content.then(save).catch((cause) => dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) }));
       },

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,6 +27,34 @@ const put = (root: string, rel: string, text = "x") => {
 };
 
 describe("kb store reading", () => {
+  it("skips oversized pages in the index and refuses binary originals as text", () => {
+    const root = tmp(), store = createKbStore(root);
+    put(root, "raw/a.xlsx", "PK");
+    put(root, "wiki/big.md");
+    put(root, "wiki/ok.md");
+    truncateSync(join(root, "wiki/big.md"), 30 * 1024 * 1024 + 1);
+    expect(() => store.readDoc("raw/a.xlsx")).toThrowError(expect.objectContaining({ status: 415 }));
+    expect(() => store.readDoc("wiki/big.md")).toThrowError(expect.objectContaining({ status: 413 }));
+    expect(createKbIndex(store).pages().map((p) => p.path)).toEqual(["wiki/ok.md"]);
+  });
+
+  it("restores trusted backup hooks on a clone without enabling repository hooks", () => {
+    const source = tmp(), clone = tmp();
+    initKb(source);
+    execFileSync("git", ["clone", "-q", source, clone]);
+    const hook = join(clone, ".githooks/post-commit");
+    const trusted = readFileSync(hook);
+    writeFileSync(hook, "exit 1");
+    expect(createKbStore(clone).ready()).toBe(true);
+    const config = () => execFileSync("git", ["config", "--local", "--list"], { cwd: clone, encoding: "utf8" });
+    expect(config()).not.toContain("core.hookspath");
+    writeFileSync(hook, trusted);
+    expect(createKbStore(clone).ready()).toBe(true);
+    expect(config()).toContain("core.hookspath=.git/kb-hooks");
+    expect(readFileSync(join(clone, ".git/kb-hooks/post-commit"))).toEqual(trusted);
+    expect(config()).toContain("user.name=kb-user");
+  });
+
   it("lists one level, folders first, hiding dot entries", () => {
     const root = tmp();
     mkdirSync(join(root, "raw"));
@@ -111,6 +139,19 @@ describe("kb store saving", () => {
     const count = () => Number(git(root, "rev-list", "--count", "HEAD").trim());
     return { root, store, calls, count };
   }
+
+  it("round trips Chinese pages and hashes the encoded bytes", async () => {
+    const { root, store } = fixture();
+    const path = "wiki/a.md";
+    writeFileSync(join(root, path), Buffer.from("d6d0cec4", "hex"));
+    const doc = store.readDoc(path);
+    expect(doc.text).toBe("中文");
+    const saved = await store.saveDoc(path, "中文1", { expectedHash: doc.hash });
+    expect(readFileSync(join(root, path)).toString("hex")).toBe("d6d0cec431");
+    expect(saved.hash).toBe(store.readDoc(path).hash);
+    writeFileSync(join(root, path), Buffer.from([0xff]));
+    await expect(store.saveDoc(path, "oops", { expectedHash: store.readDoc(path).hash })).rejects.toMatchObject({ code: "read-only" });
+  });
 
   it("saves when the hash matches and commits that path as kb-user", async () => {
     const { root, store, calls, count } = fixture();

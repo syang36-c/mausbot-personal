@@ -3554,6 +3554,7 @@
   "attach.loadImage": "โหลดรูปภาพ",
   "attach.oldImage": "ไม่มีรูปอ้างอิงรุ่นเก่านี้แล้ว",
   "attach.legacyFile": "{name} (ไฟล์แนบรุ่นเก่าที่ใช้ไม่ได้)",
+  "attach.localOnly": "เฉพาะในคอมพิวเตอร์",
   "attach.unavailable": "ใช้ไม่ได้",
   "task.chip": "เธรด",
   "task.newShort": "เธรดใหม่",

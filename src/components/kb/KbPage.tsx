@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, FileText, Folder, Inbox, Loader2, Menu, Mess
 import { cn } from "@/lib/cn";
 import { ChatNotice } from "@/components/ChatErrorBanner";
 import { t } from "@/lib/i18n";
+import { isKbText } from "../../../shared/kb-files";
 import { createKb, fetchKbDoc, fetchKbPages, fetchKbStatus, fetchKbTree, kbRawUrl, setKbPractice, type KbDoc, type KbEntry, type KbPage as KbPageInfo, type KbStatus } from "@/lib/kb";
 import { docTitle, type KbTarget } from "@/lib/kb-markdown";
 import { backlinks, visiblePages } from "@/lib/kb-pages";
@@ -125,7 +126,12 @@ export function KbPage() {
   const openFile = (path: string) => {
     if (isPdf(path)) { setPdf({ path, page: 1 }); setTab("doc"); setNavOpen(false); }
     else if (IMAGE.test(path)) { setImage(path); setTab("doc"); setNavOpen(false); }
-    else openPath(path);
+    else if (path.startsWith("raw/") && !isKbText(path)) {
+      const link = document.createElement("a");
+      link.href = kbRawUrl(path);
+      link.download = path.split("/").pop()!;
+      link.click();
+    } else openPath(path);
   };
   // The same function on every render, for the table that is kept mounted and skips renders while its pages are the same.
   const opener = useRef(openFile);
@@ -369,7 +375,7 @@ export function KbPage() {
                           <button type="button" data-kb-linked-from onClick={() => backlinksEnd.current?.scrollIntoView?.()} className="hover:text-ink">{linked.length === 1 ? t("kb.doc.linkedFromOne") : t("kb.doc.linkedFrom", { count: linked.length })}</button>
                         </>
                       )}
-                      {editable(doc.path) && (
+                      {!doc.readOnly && editable(doc.path) && (
                         <>
                           <span aria-hidden="true">·</span>
                           <button type="button" data-kb-edit onClick={() => setEditing(doc.path)} className="hover:text-ink">

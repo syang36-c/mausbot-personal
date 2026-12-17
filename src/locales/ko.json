@@ -2800,6 +2800,7 @@
   "attach.loadImage": "이미지 불러오기",
   "attach.oldImage": "이 오래된 이미지 참조는 더 이상 쓸 수 없어요",
   "attach.legacyFile": "{name} — 쓸 수 없는 이전 첨부 파일",
+  "attach.localOnly": "컴퓨터에만 있음",
   "attach.unavailable": "사용 불가",
   "task.chip": "스레드",
   "task.newShort": "새 스레드",

@@ -104,9 +104,10 @@ export function createKbCaptures(deps: KbCapturesDeps) {
   return {
     enqueue(input: KbCaptureInput): KbCapture {
       const id = input.id ?? randomUUID();
-      const known = items.find((c) => c.id === id);
+      const root = deps.root();
+      const known = items.find((c) => c.id === id || (input.file && c.root === root && c.file === input.file && (c.state === "queued" || c.state === "running")));
       if (known) return { ...known };
-      const capture: KbCapture = { id, root: deps.root(), title: titleOf(input), source: input.source, state: "queued", at: now() };
+      const capture: KbCapture = { id, root, title: titleOf(input), source: input.source, state: "queued", at: now() };
       if (input.url) capture.url = input.url;
       if (input.file) capture.file = input.file;
       items.push(capture);

@@ -1205,6 +1205,7 @@
   "attach.loadImage": "Charger l’image",
   "attach.oldImage": "Cette ancienne référence d’image n’est plus disponible",
   "attach.legacyFile": "{name} — pièce jointe héritée indisponible",
+  "attach.localOnly": "Uniquement sur l’ordinateur",
   "attach.unavailable": "Indisponible",
   "task.chip": "Fil",
   "task.newShort": "Nouveau fil",

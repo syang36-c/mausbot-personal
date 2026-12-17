@@ -3947,6 +3947,7 @@
   "attach.loadImage": "Load image",
   "attach.oldImage": "This older image reference is no longer available",
   "attach.legacyFile": "{name} (unavailable legacy attachment)",
+  "attach.localOnly": "Only on the computer",
   "attach.unavailable": "Unavailable",
   "task.chip": "Thread",
   "task.newShort": "New thread",

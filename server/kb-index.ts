@@ -6,6 +6,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { parse as parseYaml } from "yaml";
 
+import { KB_MAX_BYTES } from "../shared/kb-files.ts";
 import { WIKILINK } from "../shared/kb-wikilink.ts";
 import type { KbStore } from "./kb-store.ts";
 
@@ -124,7 +125,7 @@ export function linksIn(path: string, text: string, pages: readonly KbPage[]): s
 
 /** Every Markdown file under `dir`, at any depth. */
 export function listPages(store: KbStore, dir: string): { path: string; mtimeMs: number }[] {
-  return store.listTree(dir).flatMap((entry) => (entry.kind === "dir" ? listPages(store, entry.path) : entry.name.endsWith(".md") ? [entry] : []));
+  return store.listTree(dir).flatMap((entry) => (entry.kind === "dir" ? listPages(store, entry.path) : entry.size <= KB_MAX_BYTES && entry.name.endsWith(".md") ? [entry] : []));
 }
 
 export function createKbIndex(store: KbStore) {

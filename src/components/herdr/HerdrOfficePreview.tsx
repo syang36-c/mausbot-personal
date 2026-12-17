@@ -34,7 +34,10 @@ export default function HerdrOfficePreview({ kind, title, rawUrl }: { kind: Offi
     return () => abort.abort();
   }, [rawUrl]);
   if (file?.url !== rawUrl) return <OfficeLoading />;
-  if ("failed" in file) return <OfficeFailed reason={file.failed} />;
+  if ("failed" in file) return <>
+    <OfficeFailed reason={file.failed} />
+    {file.failed === "size" && <a className="self-center underline" href={rawUrl} download={title}>{t("code.saveAsFile")}</a>}
+  </>;
   if (kind === "word") return <WordViewer data={file.data} name={title} fill />;
   if (kind === "sheet") return <SpreadsheetViewer data={file.data} name={title} />;
   return <SlidesViewer data={file.data} />;

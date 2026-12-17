@@ -5,7 +5,8 @@ import { OutsideWorkspacePreview, canOpenOutsideWorkspace, refusedAsOutsideWorks
 import { RichTable, TableDialog } from "./RichTable";
 import { useFileBesideChat } from "@/lib/file-preview";
 import { TABLE_FILE_MAX_BYTES, tableDelimiter, type TextTable } from "@/lib/table-helpers";
-import { t } from "@/lib/i18n";
+import { guessTextEncoding } from "../../shared/text-encoding";
+import { activeLocale, t } from "@/lib/i18n";
 
 /** The whole body. A preview limit, not a download limit: chunked responses are bounded too. */
 export async function readResponseBytes(response: Response, signal: AbortSignal, maxBytes: number): Promise<Uint8Array> {
@@ -29,16 +30,12 @@ export async function readResponseBytes(response: Response, signal: AbortSignal,
   return new Uint8Array(await new Blob(parts as BlobPart[]).arrayBuffer());
 }
 
-/** Text that is not UTF-8 is refused, unless `fallback` names a single-byte encoding to read it in instead; a NUL
- * byte (UTF-16, binary) is refused even then, since such an encoding would only show it as garbage. */
-export async function readTableResponse(response: Response, signal: AbortSignal, maxBytes = TABLE_FILE_MAX_BYTES, fallback?: string): Promise<string> {
+export async function readTableResponse(response: Response, signal: AbortSignal, maxBytes = TABLE_FILE_MAX_BYTES, language?: string): Promise<string> {
   const bytes = await readResponseBytes(response, signal, maxBytes);
-  // NUL is valid UTF-8, so UTF-16 without a byte order mark would pass the UTF-8 check: look for it first.
-  if (fallback && bytes.includes(0)) throw new Error("encoding");
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch (error) {
-    if (!fallback) throw error;
-    return new TextDecoder(fallback).decode(bytes);
-  }
+  if (!language) return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const found = guessTextEncoding(bytes, language);
+  if (!found || found.text.includes("\0")) throw new Error("encoding");
+  return found.text;
 }
 
 export function TableFileButton({ path, shownPath, name, message }: { path: string; shownPath?: string; name: string; message: MessageAttachmentContext }) {
@@ -79,7 +76,7 @@ export function TableFileContent({ path, shownPath = path, name, message, delimi
     void (async () => {
       try {
         const response = await requestMessageFile(path, message, controller.signal, allowOutside ? { allowOutsideWorkspace: true } : undefined);
-        const text = await readTableResponse(response, controller.signal);
+        const text = await readTableResponse(response, controller.signal, TABLE_FILE_MAX_BYTES, activeLocale());
         controller.signal.throwIfAborted();
         worker = new Worker(new URL("../lib/table-file.worker.ts", import.meta.url), { type: "module" });
         worker.onmessage = (event: MessageEvent<{ table?: TextTable; error?: string }>) => {

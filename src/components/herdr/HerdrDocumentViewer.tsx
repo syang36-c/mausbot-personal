@@ -38,6 +38,7 @@ interface CachedDocPayload {
   text: string;
   binary: boolean;
   truncated: boolean;
+  readOnly?: boolean;
   size?: number;
   mimeType?: string;
   additions?: number;
@@ -175,7 +176,7 @@ export function HerdrDocumentViewer({
     const show = (next: CachedDocPayload) => {
       rememberDocPayload(id, next);
       if (shownDocId.current !== id) return;
-      setPayload((prev) => (prev && prev.text === next.text && prev.binary === next.binary && prev.truncated === next.truncated ? prev : next));
+      setPayload((prev) => (prev && prev.text === next.text && prev.binary === next.binary && prev.truncated === next.truncated && prev.readOnly === next.readOnly ? prev : next));
     };
     try {
       const query = new URLSearchParams({
@@ -195,6 +196,7 @@ export function HerdrDocumentViewer({
               text: String(res?.content ?? res?.text ?? ""),
               binary: Boolean(res?.binary),
               truncated: Boolean(res?.truncated),
+              readOnly: res?.readOnly,
               ...(typeof res?.size === "number" ? { size: res.size } : {}),
               ...(typeof res?.mimeType === "string" ? { mimeType: res.mimeType } : {}),
             };
@@ -257,7 +259,7 @@ export function HerdrDocumentViewer({
   const isUnhandledBinary = Boolean(payload?.binary) && !mediaPreview;
   // The editor holds lines joined by \n; a file written with \r\n is saved with \r\n again.
   const editorText = useMemo(() => content.replace(/\r\n/g, "\n"), [content]);
-  const editable = doc.kind === "file" && Boolean(payload) && !payload?.binary && !payload?.truncated && !mediaPreview
+  const editable = doc.kind === "file" && Boolean(payload) && !payload?.binary && !payload?.truncated && !payload?.readOnly && !mediaPreview
     && !(canToggleSource && viewMode === "rendered");
   const dirty = draft !== null;
   const isZhUi = activeLocale().toLowerCase().startsWith("zh");

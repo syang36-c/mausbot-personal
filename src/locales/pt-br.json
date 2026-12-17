@@ -3628,6 +3628,7 @@
   "attach.loadImage": "Carregar imagem",
   "attach.oldImage": "Esta referência antiga a uma imagem não está mais disponível",
   "attach.legacyFile": "{name} (anexo antigo indisponível)",
+  "attach.localOnly": "Somente no computador",
   "attach.unavailable": "Indisponível",
   "task.chip": "Conversa",
   "task.newShort": "Nova conversa",

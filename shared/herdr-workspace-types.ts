@@ -132,13 +132,14 @@ export interface HerdrFileContentResponse {
   absolutePath?: string;
   mimeType?: string;
   content: string;
+  readOnly?: boolean;
   size: number;
   binary: boolean;
   truncated: boolean;
 }
 
 export interface HerdrRawFileResponse {
-  buffer: Uint8Array;
+  stream(start: number, end: number): AsyncIterable<Uint8Array>;
   mimeType: string;
   size: number;
   fileName: string;

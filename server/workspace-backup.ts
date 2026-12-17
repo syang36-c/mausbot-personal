@@ -19,6 +19,7 @@ import { cjkSearchText } from "./cjk-search.ts";
 import { setAsideRegistryCopy, setAsideRequestFor, threadRowsFile, LINK_STATE_FILES, linkStateFile, browserProfileFolder, bytecodeCache, carriedTwice, dataEngineSpillPath, dataRelativePath, dataRelativePaths, examplePaths, ephemeralWorkspaceTokenPath, excludedWorkspaceAuthPath, installedDependencyFolder, legacyMailboxCredentialPath, managedTaskSkillLink, pathUnder, portableWorkspaceConfig, redownloadedOrgLibraryPath, restoredWorkspaceConfig, topLevelLinksOut, type FollowedTopLevelLink } from "./workspace-backup-policy.ts";
 import { omittedAsTeamPrivate, routinesWithoutTeamPrivate, stripTeamPrivate, TEAM_PRIVATE_NOTE, teamPrivateAttachments, teamPrivateThreads, withoutTeamPrivate } from "./workspace-backup-team-private.ts";
 import { flushLaterSaves } from "./save-batch.ts"; import { materializedRegistryRecords, readRegistryFolder, type RegistryPart } from "./registry-folder.ts";
+import { KB_FOLDER, backupKbRoot, kbContent, restoreKb } from "./workspace-backup-kb.ts";
 import { databaseCounts, DATA_TABLES, foldLegacySidecars, LEGACY_SIDECARS, LIVE_DATABASE_SIDECARS, SNAPSHOT_DATABASES, snapshotDatabases, tooLargeError } from "./workspace-backup-databases.ts";
 import type { WorkspaceBackupClientState, WorkspaceBackupPrivateMetadata, WorkspaceBackupSummary, WorkspaceLeftBehind } from "../shared/workspace-backup.ts";
 
@@ -317,8 +318,12 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
       stripTeamPrivate({ messages: join(snapshot, SNAPSHOT_DATABASES["messages.db"]!), runtime: join(snapshot, SNAPSHOT_DATABASES["runtime.db"]!) }, privacy);
       warnings.push(TEAM_PRIVATE_NOTE);
     }
+    const config = join(root, "config.json");
+    const library = backupKbRoot(root, existsSync(config) ? privateJson(config) : {}, warnings);
     const walk = (directory: string, prefix = "", chain: string[] = [root]) => {
-      for (const name of readdirSync(directory).sort()) {
+      const names = readdirSync(directory);
+      if (!prefix && library && !names.includes(KB_FOLDER)) names.push(KB_FOLDER);
+      for (const name of names.sort()) {
         if (!prefix && (excluded(name) || LEGACY_SIDECARS.has(name))) continue;
         const path = prefix ? `${prefix}/${name}` : name;
         if (excludedWorkspaceAuthPath(path) || ephemeralWorkspaceTokenPath(path) || redownloadedOrgLibraryPath(path) || dataEngineSpillPath(path)) continue;
@@ -326,7 +331,8 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
         // Reject noncanonical spellings: a case-sensitive host must not export auth paths active on Windows/Mac.
         if (forbiddenArchivePath(path)) throw new Error("A workspace filename conflicts with a protected authentication or runtime path.");
         if (!validRelative(path)) throw new Error(`Cannot back up a name that cannot be restored on every supported platform, such as one with ":" or "\\", a trailing dot or space, or a Windows device name like CON or AUX; rename it first: ${path}`);
-        let source = join(directory, name);
+        if ((path === KB_FOLDER && !library) || (prefix === KB_FOLDER && !kbContent(name))) continue;
+        let source = path === KB_FOLDER && library ? library : join(directory, name);
         let stat = lstatSync(source);
         if (installedDependencyFolder(source, name, stat)) {
           skippedDependencies++;
@@ -336,6 +342,7 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
         if (prefix && browserProfileFolder(source, stat)) { leftProfiles.push(path); continue; }
         // A link a bot made in a conversation's folder, or in Team files (which a bot may be let to write), is never
         // followed or carried, and never stops the backup.
+        if (stat.isSymbolicLink() && path.startsWith(KB_FOLDER + "/")) { leftLinks.push(path); continue; }
         if (stat.isSymbolicLink() && path.startsWith("team-files/")) {
           skippedWorkLinks++;
           continue;
@@ -390,7 +397,11 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
           const part: RegistryPart | null = path === "bots.json" ? "bots" : path === "groups.json" ? "rooms" : null; const inline = part ? (options.inlineRegistry?.[part] ?? (privacy && part === "bots" ? readRegistryFolder(root, { read: rosterText, at: { bots: source } }).records("bots") : materializedRegistryRecords(root, part, { read: rosterText, at: { [part]: source } }))) : undefined;
           if (inline !== undefined || path === "config.json" || path === "webhooks.json" || (privacy && path === "routines.json")) {
             if (inline !== undefined) writeJson(destination, privacy && part === "bots" ? withoutTeamPrivate(inline, privacy) : inline, MAX_WORKSPACE_BACKUP_BYTES);
-            else if (path === "config.json") writeJson(destination, portableWorkspaceConfig(privateJson(source)));
+            else if (path === "config.json") {
+              const portable = portableWorkspaceConfig(privateJson(source));
+              if (!library) delete portable.kb;
+              writeJson(destination, portable);
+            }
             else if (path === "routines.json") writeJson(destination, routinesWithoutTeamPrivate(privateJson(source), options.inlineRegistry?.bots ?? readRegistryFolder(root, { read: rosterText }).records("bots"), privacy!));
             else {
               const value = privateJson(source); if (!record(value)) throw new Error("Invalid webhook definitions in workspace backup.");
@@ -747,8 +758,10 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest, preflig
   // Never install source connection settings.
   const oldConfig = join(dataDir, "config.json");
   const newConfig = join(prepared, "config.json");
-  if (existsSync(oldConfig) || existsSync(newConfig)) {
-    writeJson(newConfig, restoredWorkspaceConfig(existsSync(newConfig) ? privateJson(newConfig) : {}, existsSync(oldConfig) ? privateJson(oldConfig) : {}));
+  if (existsSync(oldConfig) || existsSync(newConfig) || existsSync(join(prepared, KB_FOLDER))) {
+    const restored = restoredWorkspaceConfig(existsSync(newConfig) ? privateJson(newConfig) : {}, existsSync(oldConfig) ? privateJson(oldConfig) : {});
+    restoreKb(prepared, dataDir, restored);
+    writeJson(newConfig, restored);
   }
   const browserHomes = ["vm-home"];
   const vmHomes = join(dataDir, "vm-homes");

@@ -3569,6 +3569,7 @@
   "attach.loadImage": "加载图片",
   "attach.oldImage": "这个旧的图片引用已不可用",
   "attach.legacyFile": "{name} —— 无法使用的旧附件",
+  "attach.localOnly": "仅在电脑上",
   "attach.unavailable": "不可用",
   "task.chip": "对话",
   "task.newShort": "新建对话",

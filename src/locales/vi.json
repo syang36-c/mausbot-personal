@@ -2127,6 +2127,7 @@
   "attach.loadImage": "Tải hình ảnh",
   "attach.oldImage": "Ảnh cũ này không còn khả dụng",
   "attach.legacyFile": "{name} — tệp đính kèm cũ không khả dụng",
+  "attach.localOnly": "Chỉ trên máy tính",
   "attach.unavailable": "Không khả dụng",
   "task.chip": "Luồng",
   "task.newShort": "Luồng mới",

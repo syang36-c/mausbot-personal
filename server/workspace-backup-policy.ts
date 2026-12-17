@@ -9,8 +9,16 @@ function backupConfig(value: unknown) {
   return parseStoredConfig(value as Parameters<typeof parseStoredConfig>[0]);
 }
 
-export const portableWorkspaceConfig = (value: unknown) => portableSettings(backupConfig(value));
-export const restoredWorkspaceConfig = (portable: unknown, destination: unknown) => restoreSettings(backupConfig(portable), destination);
+const kbRules = ({ kb }: ReturnType<typeof backupConfig>) => kb && { kb: { stewardBotId: kb.stewardBotId, deepSearch: kb.deepSearch } };
+
+export const portableWorkspaceConfig = (value: unknown): Record<string, unknown> => {
+  const config = backupConfig(value);
+  return { ...portableSettings(config), ...kbRules(config) };
+};
+export const restoredWorkspaceConfig = (portable: unknown, destination: unknown): Record<string, unknown> => {
+  const config = backupConfig(portable);
+  return { ...restoreSettings(config, destination), ...kbRules(config) };
+};
 
 /** A mailbox store or key as a backup made before their exclusion can carry them: read, never installed. */
 export function legacyMailboxCredentialPath(path: string): boolean {

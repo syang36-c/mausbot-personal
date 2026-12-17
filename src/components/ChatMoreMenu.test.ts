@@ -7,6 +7,7 @@ import type { SidebarMenuItem } from "./SidebarPopoverMenu";
 const fixture = vi.hoisted(() => {
   vi.stubGlobal("window", {});
   return {
+    download: vi.fn(),
     advanced: false,
     threadsChosen: true,
     menus: [] as { ariaLabel: string; items: SidebarMenuItem[]; placement?: string; openOnHover?: boolean; trigger: string }[],
@@ -19,6 +20,10 @@ const fixture = vi.hoisted(() => {
     ownerOrAdmin: null as boolean | null,
   };
 });
+vi.mock("@/lib/export-transcript", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/export-transcript")>(),
+  downloadMarkdownTranscript: fixture.download,
+}));
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
   return { ...original, useStore: () => ({ state: { ...original.initialState, inspectorOpen: fixture.inspectorOpen, ...(fixture.team ? { config: { ...original.initialState.config, team: { id: "acme", name: "Acme" } } } : {}) }, dispatch: fixture.dispatch }) };
@@ -154,6 +159,11 @@ describe("ChatMoreMenu, the round ⋯ for the bot panel", () => {
     const menu = menuOf(createElement(ChatMoreMenu, { bot }));
     menu.items.find((item) => item.key === "new-thread")!.onSelect();
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "newTask", botId: "pepper" });
+  });
+
+  it("names the download after the open task", () => {
+    menuOf(createElement(ChatMoreMenu, { bot })).items.find((item) => item.key === "download")!.onSelect!();
+    expect(fixture.download).toHaveBeenCalledWith(expect.stringMatching(/^trip-plan-transcript-/), expect.stringContaining("Trip plan"));
   });
 
   it("lists the bot's main thread first, then newest first, without routine runs, marks the open one and opens another", () => {

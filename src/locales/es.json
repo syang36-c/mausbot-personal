@@ -2439,6 +2439,7 @@
   "attach.loadImage": "Cargar la imagen",
   "attach.oldImage": "Esta referencia antigua de imagen ya no está disponible",
   "attach.legacyFile": "{name}: adjunto antiguo no disponible",
+  "attach.localOnly": "Solo en el ordenador",
   "attach.unavailable": "No disponible",
   "task.chip": "Hilo",
   "task.newShort": "Nuevo hilo",

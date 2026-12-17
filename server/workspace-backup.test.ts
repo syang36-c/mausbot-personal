@@ -6,6 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import { createServer as createNetServer } from "node:net";
 import { gzipSync } from "node:zlib";
 import { Header } from "tar";
+import { initKb } from "./kb-init.ts";
+import { createKbStore } from "./kb-store.ts";
 import { browserProfilesRoot } from "./browser-engine.ts";
 import { openRuntimeStore } from "./runtime/store.ts";
 import type { Assignment } from "./runtime/types.ts";
@@ -168,6 +170,57 @@ describe("encrypted full workspace backups", () => {
     writeFileSync(join(job, "staged", "data", "note.txt"), "bad");
     expect(() => applyPendingWorkspaceRestore(target)).toThrow(/checksum/);
     expect(readFileSync(join(target, "note.txt"), "utf8")).toBe("old");
+  });
+
+  it("carries the default knowledge base and steward without replacing a destination library", async () => {
+    const source = directory(), target = directory(), home = directory(), next = directory();
+    const library = join(home, "kb"), existing = join(next, "kb");
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    try {
+      initKb(library);
+      json(join(source, "config.json"), { kb: { stewardBotId: "curator", deepSearch: true } });
+      writeFileSync(join(library, "wiki/only.md"), "唯一的笔记");
+      writeFileSync(join(library, "raw/original.pdf"), "source");
+      writeFileSync(join(library, "index.md"), "目录");
+      writeFileSync(join(library, "log.md"), "日志");
+      writeFileSync(join(library, ".git/private"), "secret");
+      writeFileSync(join(library, ".githooks/post-commit"), "custom local script");
+      const backup = await createWorkspaceBackup(source, { password: PASSWORD });
+      vi.stubEnv("HOME", next);
+      vi.stubEnv("USERPROFILE", next);
+      initKb(existing);
+      writeFileSync(join(existing, "wiki/only.md"), "keep me");
+      const staged = await stageWorkspaceBackup(target, backup.path, { password: PASSWORD });
+      const files = readJson(join(target, ".backups", staged.id, "staged", "manifest.json")).entries.map((e: { path: string }) => e.path);
+      expect(files).toContainEqual(expect.stringMatching(/wiki\/only.md$/));
+      expect(files.some((file: string) => file.includes("/.git/"))).toBe(false);
+      commitPendingWorkspaceRestore(target, staged.id);
+      expect(applyPendingWorkspaceRestore(target).restored).toBe(true);
+      const { kb } = readJson(join(target, "config.json"));
+      expect(kb).toMatchObject({ stewardBotId: "curator", deepSearch: true });
+      const store = createKbStore(kb.root);
+      expect(store.ready()).toBe(true);
+      expect(readFileSync(join(kb.root, ".githooks/post-commit"), "utf8")).not.toContain("custom local script");
+      expect(store.readDoc("wiki/only.md").text).toBe("唯一的笔记");
+      expect(store.readDoc("index.md").text).toBe("目录");
+      expect(store.readDoc("log.md").text).toBe("日志");
+      expect(store.openRaw("raw/original.pdf").bytes.toString()).toBe("source");
+      expect(readFileSync(join(existing, "wiki/only.md"), "utf8")).toBe("keep me");
+      const again = await createWorkspaceBackup(target, { password: PASSWORD });
+      expect(again.summary.warnings.join(" ")).not.toContain(kb.root);
+      const restored = await stageWorkspaceBackup(directory(), again.path, { password: PASSWORD });
+      expect(restored.summary.files).toBe(backup.summary.files);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("names an omitted external knowledge base in the export summary", async () => {
+    const source = directory(), external = directory();
+    initKb(join(source, "kb-library"));
+    json(join(source, "config.json"), { kb: { root: external } });
+    const backup = await createWorkspaceBackup(source, { password: PASSWORD });
+    expect(backup.summary.warnings.join(" ")).toContain(external);
+    expect(backup.summary.warnings.join(" ")).toContain(join(source, "kb-library"));
   });
 
   it("leaves waits out of backups and Cloud sends", () => expect(omittedFromWorkspaceBackup("waits.json")).toBe(true));

@@ -88,10 +88,9 @@ export function formatTranscriptMarkdown(options: ExportTranscriptOptions): stri
     for (const attachment of [...(userContent?.images ?? []), ...(userContent?.files ?? [])]) {
       messageLines.push(`📎 _Attachment:_ ${inlineCode(attachment.name)}`);
     }
-    if (message.attachments && message.attachments.length > 0) {
-      for (const att of message.attachments) {
-        messageLines.push(`📎 _Attachment:_ ${inlineCode(att.kind === "file" ? att.name : att.path)}`);
-      }
+    for (const [index, att] of (message.attachments ?? []).entries()) {
+      const name = att.kind === "audio" ? `Audio ${index + 1}` : att.name || `Image ${index + 1}`;
+      messageLines.push(`📎 _Attachment:_ ${inlineCode(name)}`);
     }
 
     if (message.card) {
@@ -138,8 +137,9 @@ export function slugifyTranscriptFilename(title: string, date = new Date()): str
     title
       .trim()
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .slice(0, 120)
+      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .slice(0, 75)
+      .replace(/[\uD800-\uDBFF]$/, "")
       .replace(/^-|-$/g, "") || "conversation";
 
   const year = date.getFullYear();

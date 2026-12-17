@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, truncateSync, appendFileSync, utimesSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -89,6 +89,25 @@ async function startFixture(authOverride?: RequestAuth, threadMachine?: (threadI
 }
 
 describe("external-agents routes", () => {
+  it("streams a workspace video through its last byte and rejects ranges past EOF", async () => {
+    const cwd = makeTempDir("video-"), path = join(cwd, "capture.mp4");
+    writeFileSync(path, "");
+    truncateSync(path, 31 * 1024 * 1024);
+    appendFileSync(path, "tail");
+    const { base, host } = await startFixture();
+    const { createHerdrWorkspaceHost } = await import("../host/herdr-workspace.ts");
+    host.readRawFile = createHerdrWorkspaceHost({ herdrClient: { endpoint: vi.fn(), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), closeAgent: vi.fn() } }).readRawFile;
+    const url = base + "/api/external-agents/fs/raw?" + new URLSearchParams({ cwd, path });
+    const tail = await fetch(url, { headers: { Range: "bytes=-4" } });
+    expect(tail.status).toBe(206);
+    expect(tail.headers.get("content-range")).toBe("bytes 32505856-32505859/32505860");
+    expect(await tail.text()).toBe("tail");
+    expect((await fetch(url, { headers: { Range: "bytes=32505860-" } })).status).toBe(416);
+    const full = await fetch(url);
+    expect(full.headers.get("content-length")).toBe("32505860");
+    await full.body?.cancel();
+  });
+
   it("fills a ~/ reference's machine and cwd from the thread's engine, and keeps what the request gave", async () => {
     const threadMachine = vi.fn(async (id: string) => (id === "t1" ? { machine: "wsl", cwd: "/home/u/bot" } : null));
     const { base, host } = await startFixture(undefined, threadMachine);

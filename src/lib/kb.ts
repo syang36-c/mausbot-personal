@@ -4,7 +4,7 @@ import type { WireKbCapture } from "../../shared/kb-capture";
 import { api } from "@/state/api";
 
 export type KbEntry = { name: string; path: string; kind: "dir" | "file"; size: number; mtimeMs: number };
-export type KbDoc = { path: string; text: string; hash: string; exists: boolean };
+export type KbDoc = { readOnly?: boolean; path: string; text: string; hash: string; exists: boolean };
 export type KbPage = {
   path: string;
   title: string;

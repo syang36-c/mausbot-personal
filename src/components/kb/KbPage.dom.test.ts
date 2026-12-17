@@ -88,7 +88,7 @@ beforeEach(() => {
     if (url.pathname === "/api/kb/status") return statusFailures-- > 0 ? reply({ error: "boom" }, 500) : reply({ ready, root: root_, pushFailed, deepSearch, steward: "steward-bot" });
     if (url.pathname === "/api/kb/tree") {
       const dir = url.searchParams.get("dir");
-      return reply({ entries: dir === "wiki" ? [entry("a.md", "file", "wiki")] : dir === "raw" ? [entry("r.pdf", "file", "raw"), entry("assets", "dir", "raw")] : dir === "raw/assets" ? [entry("x.png", "file", "raw/assets")] : [entry("wiki", "dir"), entry("raw", "dir"), entry("index.md", "file")] });
+      return reply({ entries: dir === "wiki" ? [entry("a.md", "file", "wiki")] : dir === "raw" ? [entry("data.xlsx", "file", "raw"), entry("r.pdf", "file", "raw"), entry("assets", "dir", "raw")] : dir === "raw/assets" ? [entry("x.png", "file", "raw/assets")] : [entry("wiki", "dir"), entry("raw", "dir"), entry("index.md", "file")] });
     }
     if (url.pathname === "/api/kb/recent") return reply({ changes: recent });
     if (url.pathname === "/api/kb/doc" && docFails) return reply({ error: "boom" }, 500);
@@ -155,6 +155,18 @@ it("fetches the folder, the backup state and the open page again on kb.changed, 
   expect(requested.filter((url) => url === "/api/kb/tree" || url === "/api/kb/tree?dir=wiki")).toHaveLength(4);
   expect(requested.filter((url) => url === "/api/kb/doc?path=wiki%2Fa.md")).toHaveLength(2);
   expect(requested.some((url) => url.includes("view=1"))).toBe(false);
+});
+
+it("downloads Office originals without fetching them as text", async () => {
+  await show();
+  await click(rowFor("raw"));
+  const clickLink = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    await click(rowFor("data.xlsx"));
+    expect(clickLink.mock.instances[0]).toMatchObject({ download: "data.xlsx" });
+    expect(clickLink.mock.instances[0]).toMatchObject({ href: expect.stringContaining("/api/kb/raw?path=raw%2Fdata.xlsx") });
+    expect(requested.some((url) => url.includes("data.xlsx"))).toBe(false);
+  } finally { clickLink.mockRestore(); }
 });
 
 it("opens a PDF or an image original without reading its text, and closes the PDF again", async () => {

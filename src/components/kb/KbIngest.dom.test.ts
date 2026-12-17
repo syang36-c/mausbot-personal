@@ -25,7 +25,7 @@ beforeEach(() => {
     requests.push({ url: input, init });
     const url = new URL(input, "http://x");
     if (url.pathname === "/api/kb/captures") return init?.method === "POST" ? reply({ capture: {} }, 202) : reply({ captures });
-    if (url.pathname === "/api/kb/inbox") return reply({ capture: {} }, 202);
+    if (url.pathname === "/api/kb/inbox") return url.searchParams.get("name") === "large.pdf" ? reply({ error: "size" }, 413) : reply({ capture: {} }, 202);
     return reply({}, 404);
   }));
   host = document.createElement("div");
@@ -40,7 +40,7 @@ afterEach(() => {
 
 const settle = () => act(async () => { for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); });
 let opened: Array<[string, string]>;
-const show = async () => { opened = []; await act(async () => root.render(createElement(KbIngest, { active: true, dropped: undefined, onBusy: () => {}, onOpenConversation: (bot, thread) => opened.push([bot, thread]), children: null }))); await settle(); };
+const show = async (dropped?: File[]) => { opened = []; await act(async () => root.render(createElement(KbIngest, { active: true, dropped, onBusy: () => {}, onOpenConversation: (bot, thread) => opened.push([bot, thread]), children: null }))); await settle(); };
 const hidden = (el: Element) => el.closest(".hidden, [hidden]") !== null;
 const toggle = () => host.querySelector<HTMLButtonElement>("[data-kb-failed-toggle]")!;
 const box = () => host.querySelector<HTMLInputElement>("input")!;
@@ -53,6 +53,13 @@ const type = async (text: string) => {
   await settle();
 };
 const posts = () => requests.filter((r) => r.init?.method === "POST");
+
+it("continues after a failed file and names just the failures", async () => {
+  await show(["a.txt", "large.pdf", "c.txt"].map((name) => new File(["x"], name)));
+  expect(posts().map(({ url }) => url.split("=")[1])).toEqual(["a.txt", "large.pdf", "c.txt"]);
+  expect(host.textContent).toContain("large.pdf");
+  expect(host.textContent).not.toContain("a.txt");
+});
 
 it("queues a pasted link, clears the box, and folds the failed capture away", async () => {
   captures = [

@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { Compartment } from "@codemirror/state";
+import { Compartment, Transaction } from "@codemirror/state";
 import { EditorView, minimalSetup } from "codemirror";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -29,11 +29,15 @@ const lf = (text: string) => text.replaceAll("\r\n", "\n");
 export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, onDropFiles }: { path: string; doc: KbDoc; pages: readonly KbPage[]; resume?: KbDraft; onSaved: (doc: KbDoc) => void; onDone: () => void; onLeave: (draft: KbDraft | null) => void; onDropFiles: (files: File[]) => void }) {
   const [state, dispatch] = useReducer(editReducer, null, () => ({ ...(resume ?? { text: lf(doc.text), hash: doc.hash, draft: lf(doc.text) }), savedDraft: null, conflict: null }));
   // What is unsaved when the editor goes, read at that moment; Done editing lets it go on purpose.
+  const pending = useRef(new Map<string, Promise<boolean>>());
   const left = useRef({ state, done: false, onLeave });
   left.current = { ...left.current, state, onLeave };
   useEffect(() => () => {
     const { state: last, done, onLeave: leave } = left.current;
-    if (!done) leave(last.draft !== last.text ? { text: last.text, hash: last.hash, draft: last.draft } : null);
+    if (done) return;
+    let draft = last.draft;
+    for (const mark of pending.current.keys()) draft = draft.replaceAll(mark, "");
+    leave(draft !== last.text ? { text: last.text, hash: last.hash, draft } : null);
   }, []);
   const done = () => { left.current.done = true; onDone(); };
   const previewDraft = useDeferredValue(state.draft);
@@ -53,13 +57,19 @@ export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, o
   dropFiles.current = onDropFiles;
 
   useEffect(() => {
+    const finished = new Set<string>();
     const editor = new EditorView({
       doc: state.draft,
       parent: host.current!,
       extensions: [
         minimalSetup, kbMarkdown, modeSlot.current.of(mode === "live" ? livePreview : []), EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": path, "aria-multiline": "true" }),
-        EditorView.updateListener.of((update) => { if (update.docChanged) dispatch({ type: "edit", draft: update.state.doc.toString() }); }),
+        EditorView.updateListener.of((update) => {
+          if (!update.docChanged) return;
+          let draft = update.state.doc.toString();
+          if (draft.includes("kb-uploading-")) for (const mark of finished) draft = draft.replaceAll(mark, "");
+          dispatch({ type: "edit", draft });
+        }),
         EditorView.domEventHandlers({
           paste: (event) => attach(event, images(event.clipboardData?.files)),
           // A file that is not an image is not text for the page: it is taken here and handed to the ingest.
@@ -82,12 +92,32 @@ export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, o
       const marks = files.map(() => `![…](kb-uploading-${++uploads})`);
       editor.dispatch(editor.state.replaceSelection(marks.join("\n")));
       files.forEach((file, i) => {
+        const mark = marks[i]!;
         const fill = (text: string) => {
           if (view.current !== editor) return;
-          const at = editor.state.doc.toString().indexOf(marks[i]!);
-          if (at >= 0) editor.dispatch({ changes: { from: at, to: at + marks[i]!.length, insert: text } });
+          const draft = editor.state.doc.toString();
+          if (!draft.includes(mark)) return;
+          const changes = [];
+          for (let at = draft.indexOf(mark); at >= 0; at = draft.indexOf(mark, at + mark.length)) {
+            changes.push({ from: at, to: at + mark.length });
+          }
+          const remove = editor.state.update({ changes, annotations: Transaction.addToHistory.of(false) });
+          if (!text) return editor.dispatch(remove);
+          const insert = changes.map(({ from }) => ({ from: remove.changes.mapPos(from), insert: text }));
+          editor.dispatch([remove, remove.state.update({ changes: insert, userEvent: "input.paste" })]);
         };
-        void uploadKbAsset(file).then(({ path: asset }) => fill(assetMarkdown(pathRef.current, asset)), (error) => { fill(""); setFailed(String(error?.message ?? error)); });
+        pending.current.set(mark, uploadKbAsset(file).then(({ path: asset }) => {
+          fill(assetMarkdown(pathRef.current, asset));
+          return true;
+        }, (error) => {
+          if (view.current !== editor || !editor.state.doc.toString().includes(mark)) return true;
+          fill("");
+          setFailed(String(error?.message ?? error));
+          return false;
+        }).finally(() => {
+          pending.current.delete(mark);
+          finished.add(mark);
+        }));
       });
       return true;
     };
@@ -109,7 +139,15 @@ export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, o
     setSaving(true);
     setFailed(null);
     try {
-      const saved = await saveKbDoc(path, state.draft, uncommitted ?? expectedHash);
+      const editor = view.current;
+      if (!editor) return;
+      for (;;) {
+        const draft = editor.state.doc.toString();
+        const uploads = [...pending.current].filter(([mark]) => draft.includes(mark));
+        if (!uploads.length) break;
+        if (!(await Promise.all(uploads.map(([, upload]) => upload))).every(Boolean) || view.current !== editor) return;
+      }
+      const saved = await saveKbDoc(path, editor.state.doc.toString(), uncommitted ?? expectedHash);
       setUncommitted(null);
       dispatch({ type: "saved", text: lf(saved.text), hash: saved.hash });
       onSaved(saved);
@@ -130,7 +168,7 @@ export function KbEditor({ path, doc, pages, resume, onSaved, onDone, onLeave, o
         {uncommitted !== null && <span className="text-[13px] text-ink-secondary">{t("kb.edit.uncommitted")}</span>}
         {failed && <span className="text-[13px] text-danger">{failed}</span>}
         <Segmented<Mode> label={t("kb.editor.mode")} value={mode} onChange={setMode} options={[{ value: "split", label: t("kb.editor.split") }, { value: "live", label: t("kb.editor.live") }]} />
-        <button type="button" data-kb-edit onClick={done} className="ms-auto text-[12px] text-ink-secondary hover:text-ink">{t("kb.edit.stop")}</button>
+        <button type="button" data-kb-edit disabled={saving || [...pending.current.keys()].some((mark) => state.draft.includes(mark))} onClick={done} className="ms-auto text-[12px] text-ink-secondary hover:text-ink">{t("kb.edit.stop")}</button>
       </div>
       {state.conflict && (
         <ConflictNotice botName="AI" busy={saving} onReload={() => dispatch({ type: "reloadFromConflict" })}

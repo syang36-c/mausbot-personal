@@ -238,6 +238,68 @@ const dropFiles = async (files: File[]) => {
 };
 const png = (name: string) => new File([new Uint8Array([1])], name, { type: "image/png" });
 
+it("waits for pasted images and saves the latest text once", async () => {
+  const upload = Promise.withResolvers<Response>();
+  vi.mocked(fetch).mockImplementationOnce(() => upload.promise);
+  await open();
+  await dropFiles([png("x.png")]);
+  await click("[data-kb-editor-save]");
+  expect(puts()).toEqual([]);
+  expect(host.querySelector<HTMLButtonElement>("[data-kb-edit]")!.disabled).toBe(true);
+  await act(async () => view().dispatch({ changes: { from: view().state.doc.length, insert: "1" } }));
+  const text = "![](../raw/assets/x.png)旧1";
+  answers = [doc(text, "h2")];
+  upload.resolve(reply({ path: "raw/assets/x.png" }));
+  await settle();
+  expect(puts()).toEqual([{ path: "wiki/a.md", text, expectedHash: "h1" }]);
+});
+
+const undo = () => act(async () => {
+  view().contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+});
+
+it("never saves a canceled image placeholder after undo", async () => {
+  const upload = Promise.withResolvers<Response>();
+  vi.mocked(fetch).mockImplementationOnce(() => upload.promise);
+  await open();
+  await dropFiles([png("x.png")]);
+  await act(async () => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: "new" }, userEvent: "input.paste" }));
+  upload.resolve(reply({ path: "raw/assets/x.png" }));
+  await settle();
+  await undo();
+  await click("[data-kb-editor-save]");
+  expect(view().state.doc.toString()).toBe("旧");
+  expect(puts()).toEqual([]);
+});
+
+it("undoing a pasted picture never restores a temporary upload link", async () => {
+  const upload = Promise.withResolvers<Response>();
+  vi.mocked(fetch).mockImplementationOnce(() => upload.promise);
+  await open();
+  await dropFiles([png("x.png")]);
+  await act(async () => view().dispatch({ changes: { from: view().state.doc.length, insert: "新" }, userEvent: "input.type" }));
+  upload.resolve(reply({ path: "raw/assets/x.png" }));
+  await settle();
+  expect(view().state.doc.toString()).toContain("raw/assets/x.png");
+  await undo();
+  expect(view().state.doc.toString()).toBe("旧新");
+  await undo();
+  expect(view().state.doc.toString()).toBe("旧");
+});
+
+it("keeps the draft on upload failure without saving a placeholder", async () => {
+  const upload = Promise.withResolvers<Response>();
+  vi.mocked(fetch).mockImplementationOnce(() => upload.promise);
+  await open();
+  await write("draft");
+  await dropFiles([png("x.png")]);
+  await click("[data-kb-editor-save]");
+  upload.resolve(reply({ error: "failed" }, 500));
+  await settle();
+  expect(puts()).toEqual([]);
+  expect(view().state.doc.toString()).toBe("draft");
+});
+
 it("puts each uploaded picture where it was dropped, not where the selection is when the upload answers", async () => {
   const uploads: (() => void)[] = [];
   vi.stubGlobal("fetch", vi.fn((input: string, init?: RequestInit) => {

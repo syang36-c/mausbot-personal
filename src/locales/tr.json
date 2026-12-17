@@ -2135,6 +2135,7 @@
   "attach.loadImage": "Resmi yükle",
   "attach.oldImage": "Bu eski resim referansı artık kullanılamıyor",
   "attach.legacyFile": "{name} — kullanılamayan eski ek",
+  "attach.localOnly": "Yalnızca bilgisayarda",
   "attach.unavailable": "Kullanılamıyor",
   "task.chip": "Konu",
   "task.newShort": "Yeni konu",
