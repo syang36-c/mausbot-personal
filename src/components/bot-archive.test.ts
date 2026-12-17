@@ -112,6 +112,20 @@ describe("archiving from the bot panel", () => {
     host.remove();
   });
 
+  it("steps down and archives a chief from the panel with an ordinary restore", async () => {
+    const chief = { ...scout, chiefOfStaff: true };
+    fixture.state = { ...fixture.state, bots: [chief, nova] };
+    fixture.api.mockResolvedValue({ bot: { ...scout, hidden: true, chiefOfStaff: false } });
+    flushSync(() => root.render(createElement(Probe, { of: chief })));
+    expect.soft(actions!.archiveBlocked).toBe(false);
+    const sidebar = vi.fn();
+    const stop = onArchiveNotice(sidebar);
+    await confirmArchive();
+    stop();
+    expect(fixture.api).toHaveBeenCalledWith("/api/bots/scout", { method: "PATCH", body: JSON.stringify({ hidden: true, chiefOfStaff: false }) });
+    expect(sidebar).toHaveBeenLastCalledWith(expect.objectContaining({ undoLabel: "Restore as a regular bot" }));
+  });
+
   it("ends with the sidebar's Archived notice and its Undo, as the sidebar's own archive does", async () => {
     fixture.api.mockResolvedValue({ bot: { ...scout, hidden: true } });
     const sidebar = vi.fn();

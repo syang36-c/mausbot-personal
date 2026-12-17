@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExternalAgentRecord } from "../../../shared/external-agents";
-import { groupSessionsIntoProjects } from "./ExternalSessionsSideDock";
+import { groupSessionsIntoProjects } from "@/lib/session-projects";
 
 const agent = (id: string, fields: Partial<ExternalAgentRecord>): ExternalAgentRecord => ({
   id, source: "herdr", machine: "wsl", program: "claude", title: id, attention: "idle",

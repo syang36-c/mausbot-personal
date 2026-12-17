@@ -1016,7 +1016,6 @@
   "sidebar.people.yourInbox": "Dein Posteingang: alles, was an dich geht",
   "sidebar.people.yourInboxWaiting": "Dein Posteingang: wartet auf dich, {count}",
   "inbox.panel.title": "Posteingang",
-  "inbox.empty": "Noch nichts für dich.",
   "inbox.waitsOnYou": "Wartet auf dich",
   "inbox.card.summary": "{needs} brauchen dich · {info} zur Info",
   "inbox.card.forInfo": "{count} zur Info",
@@ -1038,7 +1037,6 @@
   "sidebar.bot.duplicate": "Duplizieren",
   "sidebar.bot.archive": "Archivieren",
   "sidebar.bot.archiveAria": "{name} archivieren",
-  "sidebar.bot.archiveBlockedChief": "Wähle zuerst einen anderen Stabschef",
   "sidebar.bot.archiveBlockedLast": "Behalte mindestens einen aktiven Bot",
   "sidebar.bot.deleteCheckingTitle": "Dieser Bot und alle ihm gehörenden Desktops werden gelöscht",
   "sidebar.bot.deleteChecking": "Bot und sein Desktop werden gelöscht…",
@@ -4660,9 +4658,6 @@
   "botAccess.cloud.serverPickDefault": "Standardserver ({alias})",
   "botAccess.cloud.serverPickNone": "Kein Server gewählt",
   "botAccess.cloud.serverPickOther": "Anderer SSH-Alias …",
-  "sidebar.threads.hidden": "Thread ausgeblendet",
-  "sidebar.threads.hide": "{title} ausblenden",
-  "sidebar.threads.hideShort": "Ausblenden",
   "sidebar.threads.running": "+{count} laufen",
   "sidebar.threads.more": "{count} weitere",
   "botPanel.library.showAll": "Alle anzeigen",
@@ -5481,5 +5476,9 @@
   "inbox.settled.title": "Erledigt",
   "devicesPage.atelierLine": "Agent Atelier, Vollbild: {url}",
   "settings.app.updateFailedLine": "{version} · Suche nach Updates fehlgeschlagen",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "task.archiveAria": "{title} archivieren",
+  "settings.chatTextSize.title": "Schriftgröße im Chat",
+  "settings.chatTextSize.aria": "Schriftgröße im Chat",
+  "task.archived": "Archiviert"
 }

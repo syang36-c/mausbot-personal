@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SKINS, SKIN_IDS, DEFAULT_SKIN_CHOICE, PRIOR_INSTALL_SKIN, THEME_SKINS, resolveSkin } from "./skins";
+import { contrastRatio } from "./color-contrast";
 import en from "@/locales/en.json";
 
 const css = readFileSync(
@@ -15,6 +16,16 @@ const blocks = new Set(
 );
 
 describe("skins", () => {
+  it("keeps filled actions readable in both Midnight skins", () => {
+    for (const skin of ["midnight", "classic-midnight"]) {
+      const body = css.split(`[data-skin="${skin}"] {`)[1]!.split("}")[0]!;
+      const color = (name: string) => body.split(`--color-${name}:`)[1]!.split(";")[0]!.trim();
+      for (const fill of ["accent", "danger"]) {
+        expect.soft(contrastRatio(color(fill), color(`${fill}-ink`)), `${skin} ${fill}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it("gives every registered skin a stylesheet block", () => {
     for (const id of SKIN_IDS) expect(blocks).toContain(id);
   });

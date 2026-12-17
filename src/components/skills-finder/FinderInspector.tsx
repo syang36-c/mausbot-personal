@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n";
 import type { WorkspaceSkillItem } from "../../../shared/workspace-skills";
 import { Switch } from "../SettingsPrimitives";
 import { readSkillFileApi } from "./finder-api";
+import { skillRemovalKey } from "./finder-model";
 import { SkillFileTree } from "./SkillFileTree";
 
 const WIDTH_PREF_KEY = "omb-skills-finder-inspector-w";
@@ -95,6 +96,7 @@ export function FinderInspector({
     return () => { alive = false; };
   }, [skill.id, selectedFile]);
 
+  const removalKey = skillRemovalKey(skill, botContextId);
   const enabledHere = botContextId ? skill.enabled && !skill.botOff.includes(botContextId) : skill.enabled;
 
   const plugin = skill.plugin;
@@ -225,10 +227,12 @@ export function FinderInspector({
                 />
               )}
             </div>
-            <button type="button" disabled={busy} onClick={() => onRemovePlugin(plugin.name)} className="ui-button ui-button-sm self-start text-danger hover:bg-danger/10">
-              <Trash2 size={13} aria-hidden="true" />
-              {t("skillsFinder.plugin.remove")}
-            </button>
+            {!botContextId && (
+              <button type="button" disabled={busy} onClick={() => onRemovePlugin(plugin.name)} className="ui-button ui-button-sm self-start text-danger hover:bg-danger/10">
+                <Trash2 size={13} aria-hidden="true" />
+                {t("skillsFinder.plugin.remove")}
+              </button>
+            )}
           </div>
         )}
 
@@ -267,7 +271,7 @@ export function FinderInspector({
           <SkillFileTree
             files={skill.files}
             selectedFile={selectedFile}
-            editable={skill.editable}
+            editable={skill.editable && Boolean(removalKey)}
             onSelectFile={onSelectFile}
             onDeleteFile={(file) => void onDeleteFile(skill, file)}
           />
@@ -346,14 +350,14 @@ export function FinderInspector({
           <Copy size={13} aria-hidden="true" />
           {t("skillsFinder.duplicate")}
         </button>
-        {!skill.readOnly && (
+        {removalKey && (
           <button
             type="button"
             onClick={() => onRemove(skill)}
             className="ui-button ui-button-sm ms-auto text-danger hover:bg-danger/10"
           >
             <Trash2 size={13} aria-hidden="true" />
-            {t("skills.remove")}
+            {t(removalKey)}
           </button>
         )}
       </div>

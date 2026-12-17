@@ -194,17 +194,6 @@ const PAIRS = [
 ];
 
 const skins = parseSkins(css);
-// Midnight faithfully keeps two upstream contrast gaps, and Classic Midnight
-// (Midnight's colours from before the Simple mode pass) keeps them with it. They may improve,
-// but must not get worse; every other below-target pair is a regression.
-const BASELINE_FLOORS = new Map([
-  ["midnight|--color-accent-ink|--color-accent", 3.65],
-  ["midnight|--color-danger-ink|--color-danger", 3.10],
-  ["classic-midnight|--color-accent-ink|--color-accent", 3.65],
-  ["classic-midnight|--color-danger-ink|--color-danger", 3.10],
-]);
-const BASELINE_DRIFT = 0.01;
-
 let failed = false;
 for (const [id, tokens] of skins) {
   const problems = [];
@@ -225,7 +214,7 @@ for (const [id, tokens] of skins) {
     measured++;
     if (ratio < min) problems.push({ fg, bg, ratio, min });
   }
-  let skinFailed = missing.length > 0 || unmeasurable.length > 0;
+  const skinFailed = missing.length > 0 || unmeasurable.length > 0;
   if (missing.length) {
     console.log(`✗ ${id} — undefined token(s): ${[...new Set(missing)].join(", ")}`);
   }
@@ -237,17 +226,11 @@ for (const [id, tokens] of skins) {
     if (skinFailed) failed = true;
     continue;
   }
-  for (const { fg, bg, ratio } of problems) {
-    const floor = BASELINE_FLOORS.get(`${id.replace(/ \(phone\)$/, "")}|${fg}|${bg}`);
-    if (floor === undefined || ratio < floor - BASELINE_DRIFT) skinFailed = true;
-  }
-  console.log(`${skinFailed ? "✗" : "~"} ${id}${skinFailed ? "" : " (known upstream gaps)"}`);
+  failed = true;
+  console.log(`✗ ${id}`);
   for (const { fg, bg, ratio, min } of problems) {
-    const floor = BASELINE_FLOORS.get(`${id.replace(/ \(phone\)$/, "")}|${fg}|${bg}`);
-    const baseline = floor === undefined ? "" : `; baseline ${floor.toFixed(2)}:1`;
-    console.log(`    ${fg} on ${bg}: ${ratio.toFixed(2)}:1 (needs ${min}:1${baseline})`);
+    console.log(`    ${fg} on ${bg}: ${ratio.toFixed(2)}:1 (needs ${min}:1)`);
   }
-  if (skinFailed) failed = true;
 }
 
 // The window's frame is the sidebar's colour in every skin, so the top bar, the rail and the sidebar read as one field;

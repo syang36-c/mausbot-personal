@@ -241,7 +241,7 @@ describe("reading a line in the inbox", () => {
     expect(headline()).toBe("All clear");
     expect(document.querySelector("[data-inbox-caught-up]"), "all clear is said once").toBeNull();
     await act(async () => { shown(inboxView([])); });
-    expect(document.querySelector("[data-inbox-panel]")!.textContent).toBe("All clearNothing is waiting for you right now.");
+    expect(document.querySelector("[data-inbox-panel]")!.textContent).toBe("All clear");
     expect(document.querySelector("[data-inbox-pulse]")).toBeNull();
   });
 });

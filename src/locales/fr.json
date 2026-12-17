@@ -774,7 +774,6 @@
   "sidebar.people.yourInbox": "Votre boîte de réception : tout ce qu'on vous envoie",
   "sidebar.people.yourInboxWaiting": "Votre boîte de réception : en attente de vous, {count}",
   "inbox.panel.title": "Boîte de réception",
-  "inbox.empty": "Rien pour vous pour l'instant.",
   "inbox.waitsOnYou": "Vous attend",
   "inbox.card.summary": "{needs} vous attendent · {info} pour info",
   "inbox.card.forInfo": "{count} pour info",
@@ -796,7 +795,6 @@
   "sidebar.bot.duplicate": "Dupliquer",
   "sidebar.bot.archive": "Archiver",
   "sidebar.bot.archiveAria": "Archiver {name}",
-  "sidebar.bot.archiveBlockedChief": "Choisissez d'abord un autre chef de cabinet",
   "sidebar.bot.archiveBlockedLast": "Gardez au moins un bot actif",
   "sidebar.bot.deleteCheckingTitle": "Suppression de ce bot et de tout bureau qui lui appartient",
   "sidebar.bot.deleteChecking": "Suppression du bot et de son bureau…",
@@ -4214,9 +4212,6 @@
   "imageGen.higgsfield.help": "{app} crée des images avec le compte Higgsfield auquel vous vous connectez sous Plugins. Chaque image consomme des crédits de ce compte.",
   "imageGen.higgsfield.open": "Ouvrir Plugins",
   "inbox.settled.read": "Lu",
-  "sidebar.threads.hidden": "Fil masqué",
-  "sidebar.threads.hide": "Masquer {title}",
-  "sidebar.threads.hideShort": "Masquer",
   "sidebar.threads.running": "+{count} en cours",
   "sidebar.threads.more": "{count} de plus",
   "botPanel.library.showAll": "Tout afficher",
@@ -5011,5 +5006,9 @@
   "inbox.settled.title": "Terminé",
   "devicesPage.atelierLine": "Agent Atelier, plein écran : {url}",
   "settings.app.updateFailedLine": "{version} · Impossible de rechercher les mises à jour",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "task.archiveAria": "Archiver {title}",
+  "settings.chatTextSize.title": "Taille du texte du chat",
+  "settings.chatTextSize.aria": "Taille du texte du chat",
+  "task.archived": "Archivé"
 }

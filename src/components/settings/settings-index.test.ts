@@ -192,6 +192,14 @@ describe("search", () => {
   it.each(["wallpaper", "background"])("puts Sidebar picture first for “%s”", (query) => expect(first(query)?.id).toBe("sidebar-picture"));
   it.each(["cancel", "billing", "invoice", "subscription", "refund"])("puts Plan & billing first for “%s”", (query) => expect(first(query)?.page).toBe("plan"));
   it.each(["voice", "microphone", "dictation"])("puts the Talk shortcut first for “%s” on the desktop", (query) => expect(first(query)?.id).toBe("talk"));
+  it("finds chat text size by the row title in English and Chinese", () => {
+    const row = { page: "appearance", anchor: "chat", labelKey: "settings.chatTextSize.title" };
+    for (const term of ["Chat text size", "font size", "larger text"]) expect(first(term)).toMatchObject(row);
+    setLocale("zh-CN");
+    for (const term of ["字号", "聊天字号"]) expect(first(term)).toMatchObject(row);
+    expect([t("settings.chatTextSize.small"), t("settings.chatTextSize.medium"), t("settings.chatTextSize.large")]).toEqual(["小", "中", "大"]);
+  });
+
   it("puts All bots on You and your bots", () => expect(first("all bots")?.page).toBe("bots"));
   it.each([["日志", "help"], ["诊断", "help"], ["二维码", "pair"], ["扫码", "pair"], ["备份", "backup-export"], ["暗黑模式", "light-dark"], ["深色", "light-dark"], ["代理", "browser"]])(
     "finds “%s” in Chinese", (query, id) => expect(find(query).map((hit) => hit.entry.id)).toContain(id));

@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { aggregateAgentsStatus, type AggregatedWorkspaceStatus } from "./external-agents-store";
+import { extractExternalAgentFolder, type ExternalAgentProject, type ExternalAgentRecord } from "../../shared/external-agents";
 
 /** A folder the person added to the projects tab. */
 export interface SavedSessionProject {
@@ -81,4 +83,44 @@ export function useSavedSessionProjects(): SavedSessionProjects {
     current,
     () => EMPTY,
   );
+}
+
+interface ProjectSessionFolderGroup {
+  key: string; folderName: string; cwd?: string; machine?: string;
+  agents: ExternalAgentRecord[]; status: AggregatedWorkspaceStatus; latestUpdatedAt: string;
+}
+
+export function groupSessionsIntoProjects(
+  agents: readonly ExternalAgentRecord[],
+  agyProjects: readonly ExternalAgentProject[],
+  saved: SavedSessionProjects = { added: [], hidden: [] },
+): ProjectSessionFolderGroup[] {
+  const hidden = new Set(saved.hidden);
+  const buckets = new Map<string, { folderName: string; cwd?: string; machine?: string; agents: ExternalAgentRecord[] }>();
+  const bucket = (folderName: string, cwd: string | undefined, machine: string | undefined) => {
+    const key = cwd?.trim() ? sessionProjectKey(machine, cwd) : `${machine ?? ""}:name:${folderName.toLowerCase()}`;
+    if (hidden.has(key)) return null;
+    const found = buckets.get(key) ?? { folderName, agents: [] };
+    buckets.set(key, found);
+    found.cwd ??= cwd;
+    found.machine ??= machine;
+    return found;
+  };
+  for (const project of saved.added) bucket(project.name, project.cwd, project.machine);
+  for (const project of agyProjects) bucket(project.name, project.cwd, "win32");
+  const newestFirst = (a: ExternalAgentRecord, b: ExternalAgentRecord) => b.updatedAt.localeCompare(a.updatedAt);
+  for (const agent of agents) {
+    const project = agent.source === "agy-desktop" ? agyProjects.find((p) => p.id === agent.projectId) : undefined;
+    const folderName = agent.source === "agy-desktop" ? project?.name : extractExternalAgentFolder(agent.cwd, agent.workspace);
+    const found = folderName ? bucket(folderName, project ? project.cwd : agent.cwd?.trim() || undefined, project ? "win32" : agent.machine) : null;
+    found?.agents.push(agent);
+  }
+  const groups = [...buckets.entries()].map(([key, b]): ProjectSessionFolderGroup => {
+    const sorted = [...b.agents].sort(newestFirst);
+    return { key, folderName: b.folderName, cwd: b.cwd, machine: b.machine, agents: sorted, status: aggregateAgentsStatus(sorted), latestUpdatedAt: sorted[0]?.updatedAt ?? "" };
+  });
+  return [
+    ...groups.filter((g) => g.agents.length > 0).sort((a, b) => b.latestUpdatedAt.localeCompare(a.latestUpdatedAt)),
+    ...groups.filter((g) => g.agents.length === 0).sort((a, b) => a.folderName.localeCompare(b.folderName, undefined, { sensitivity: "base" })),
+  ];
 }

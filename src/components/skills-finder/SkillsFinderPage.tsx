@@ -35,6 +35,7 @@ import {
   scopeForLocation,
   scopeSummaryLabel,
   SKILL_DRAG_MIME,
+  skillRemovalKey,
   skillsForLocation,
   type FinderBaseLocation,
   type FinderFolderEntry,
@@ -104,7 +105,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [startEditingNew, setStartEditingNew] = useState(false);
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [selection, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [selectedFile, setSelectedFile] = useState("SKILL.md");
   const [clipboard, setClipboard] = useState<ClipboardState | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -219,6 +220,11 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
     return filterAndSortSkills(raw, query, sortKey, sortDir, formatScope);
   }, [location, snapshot, visibleBots, query, sortKey, sortDir, formatScope]);
 
+  const selectedIds = useMemo(() => {
+    const visible = new Set([...visibleSkills, ...folders].map((item) => item.id));
+    return new Set([...selection].filter((id) => visible.has(id)));
+  }, [selection, visibleSkills, folders]);
+
   const activeSkill = useMemo(() => {
     if (location.kind === "skill") return snapshot.skills.find((s) => s.id === location.skillId) ?? null;
     if (selectedIds.size === 1) {
@@ -229,7 +235,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
   }, [location, selectedIds, snapshot.skills]);
 
   const breadcrumbs = useMemo(
-    () => breadcrumbsForLocation(location, snapshot, visibleBots, { root: t("skillsFinder.title"), allBots: t("skillsFinder.allBots") }),
+    () => breadcrumbsForLocation(location, snapshot, visibleBots, { root: t("sidebar.nav.skills"), allBots: t("skillsFinder.allBots") }),
     [location, snapshot, visibleBots],
   );
 
@@ -553,28 +559,21 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
     }
   }, [location, refresh, notice]);
 
-  const handleRemove = useCallback(async (targets: readonly WorkspaceSkillItem[]) => {
-    const removable = targets.filter((s) => !s.readOnly);
-    if (!removable.length) return;
+  const handleRemove = async (skill: WorkspaceSkillItem) => {
+    if (!skillRemovalKey(skill, botContextId)) return;
     setBusy(true);
     try {
-      for (const skill of removable) {
-        await deleteSkillItemApi(skill.id);
-      }
-      if (location.kind === "skill" && removable.some((s) => s.id === location.skillId)) {
-        navigate(location.parent);
-      }
+      await deleteSkillItemApi(skill.id);
+      if (location.kind === "skill") navigate(location.parent);
       setSelectedIds(new Set());
       await refresh();
-      notice(removable.length === 1
-        ? t("skillsFinder.notice.removedOne", { name: removable[0]!.name })
-        : t("skillsFinder.notice.removedMany", { count: removable.length }));
+      notice(t("skillsFinder.notice.removedOne", { name: skill.name }));
     } catch (cause) {
       setStatusError(cause instanceof Error ? cause.message : t("skills.error.remove"));
     } finally {
       setBusy(false);
     }
-  }, [location, navigate, refresh, notice]);
+  };
 
   const handleRenameCommit = async (skill: WorkspaceSkillItem, nextName: string) => {
     setRenamingId(null);
@@ -711,10 +710,8 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
     searchRef,
     selectedIds,
     visibleSkills,
-    allSkills: snapshot.skills,
     activeSkill,
     hasUndo: Boolean(undoEntry),
-    onNewSkill: () => { setPromptError(""); setPrompt({ kind: "new-skill" }); },
     onUp: goUp,
     onBack: goBack,
     onForward: goForward,
@@ -725,7 +722,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
     onDuplicate: (skill) => { void handleDuplicate(skill); },
     onUndo: () => { void handleUndo(); },
     onToggleInspector: () => setInspectorOpen((v) => !v),
-    onRemove: (targets) => { void handleRemove(targets); },
+    onRemove: handleRemove,
   });
 
   const cutIds = useMemo(() => new Set(clipboard?.mode === "cut" ? clipboard.ids : []), [clipboard]);
@@ -759,7 +756,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
     : folders.length + visibleSkills.length;
 
   return (
-    <ToolPage label={t("skillsFinder.title")}>
+    <ToolPage label={t("sidebar.nav.skills")}>
       <div className="flex min-h-0 flex-1 flex-col antialiased" style={{ fontFamily: FINDER_FONT }}>
         <FinderToolbar
           canBack={historyIndex > 0}
@@ -779,7 +776,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
           onGoForward={goForward}
           onGoUp={goUp}
           onNarrowLocationChange={onNarrowLocationChange}
-          onQueryChange={setQuery}
+          onQueryChange={(value) => { setQuery(value); setSelectedIds(new Set()); setContextMenu(null); }}
           onViewChange={setView}
           onToggleInspector={() => setInspectorOpen((v) => !v)}
           onRefresh={() => void refresh()}
@@ -869,7 +866,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
               }}
               onDuplicate={(skill) => void handleDuplicate(skill)}
               onCopyToWorkspace={(skill) => void transferSkills([skill.id], { kind: "all-bots" }, "copy")}
-              onRemove={(skill) => void handleRemove([skill])}
+              onRemove={handleRemove}
               onTogglePlugin={(name, enabled) => void handleTogglePlugin(name, enabled)}
               onRemovePlugin={(name) => void handleRemovePlugin(name)}
               onReveal={revealFn ? (diskPath) => { void revealFn(diskPath); } : undefined}
@@ -910,6 +907,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
       {contextMenu && (
         <FinderContextMenu
           menu={contextMenu}
+          botContextId={botContextId}
           canPaste={Boolean(clipboard?.ids.length) && isWritableLocation(location)}
           canLinkLocal={snapshot.localAvailable}
           canReveal={Boolean(revealFn)}
@@ -935,12 +933,7 @@ export function SkillsFinderPage({ initialBotId }: { initialBotId?: string | nul
           onDuplicateSkill={(skill) => void handleDuplicate(skill)}
           onRenameSkill={(skill) => setRenamingId(skill.id)}
           onRevealSkill={(skill) => { if (skill.diskPath && revealFn) void revealFn(skill.diskPath); }}
-          onRemoveSkill={(skill) => {
-            const targets = selectedIds.has(skill.id)
-              ? snapshot.skills.filter((s) => selectedIds.has(s.id))
-              : [skill];
-            void handleRemove(targets);
-          }}
+          onRemoveSkill={handleRemove}
           onOpenFolder={(folder) => navigate(folder.location)}
         />
       )}

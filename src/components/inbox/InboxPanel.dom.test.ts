@@ -17,6 +17,7 @@ vi.mock("../../state/api", () => ({
   }),
 }));
 
+import { setLocale } from "@/lib/i18n";
 import { setAdvancedMode } from "@/lib/interface-mode";
 import { initialState, StoreContext, type AppState, type Bot } from "@/state/store";
 import { BOT_BUTTON, botButtonTone } from "@/lib/bot-button";
@@ -52,6 +53,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
   setAdvancedMode(false);
+  setLocale("en");
 });
 
 describe("the inbox panel", () => {
@@ -156,6 +158,20 @@ describe("the inbox panel", () => {
     expect(document.querySelector("[data-inbox-active]")?.textContent).toContain("Other request");
     expect(document.querySelector("[data-inbox-active]")?.textContent).not.toContain("Approval");
     expect(document.body.textContent).not.toContain("Open one to answer it");
+  });
+
+  it("says the phone inbox is empty once and lets a question be answered here", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+    setLocale("zh-CN");
+    shown(inboxView([]));
+    openInbox();
+    await mount(createElement(InboxPanel));
+    expect(document.querySelector("[data-inbox-panel]")!.textContent).toBe("收件箱暂无待你处理的事项。");
+    await act(async () => { shown(inboxView([questionRow])); });
+    expect(document.querySelector("[data-inbox-headline]")!.textContent).toBe("1 项待处理");
+    await click(`[data-inbox-row="${questionRow.id}"] button`);
+    expect(document.querySelector('[data-inbox-answer-kind="question"]')).not.toBeNull();
+    expect(document.querySelector('[data-inbox-reading] [title="在聊天中打开"]')).toBeNull();
   });
 
   it("is a sheet at phone width", async () => {

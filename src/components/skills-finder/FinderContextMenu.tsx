@@ -2,11 +2,12 @@ import { ClipboardPaste, Copy, CopyPlus, FilePlus2, FolderOpen, FolderPlus, Link
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
+import { isMacPlatform } from "@/lib/keyboard-shortcuts";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { WorkspaceSkillItem } from "../../../shared/workspace-skills";
 import { MENU_ROW, MENU_SEPARATOR, MENU_SHEET } from "../menu-recipe";
-import type { FinderFolderEntry } from "./finder-model";
+import { skillRemovalKey, type FinderFolderEntry } from "./finder-model";
 
 export type FinderMenuState =
   | { kind: "empty"; x: number; y: number }
@@ -15,6 +16,7 @@ export type FinderMenuState =
 
 export function FinderContextMenu({
   menu,
+  botContextId,
   canPaste,
   canLinkLocal,
   canReveal,
@@ -35,6 +37,7 @@ export function FinderContextMenu({
   onOpenFolder,
 }: {
   menu: FinderMenuState;
+  botContextId?: string;
   canPaste: boolean;
   canLinkLocal: boolean;
   canReveal: boolean;
@@ -71,6 +74,8 @@ export function FinderContextMenu({
     };
   }, [onClose]);
 
+  const mod = isMacPlatform() ? "⌘" : "Ctrl+";
+  const removalKey = menu.kind === "skill" && skillRemovalKey(menu.skill, botContextId);
   const left = Math.min(menu.x, typeof window !== "undefined" ? window.innerWidth - 236 : menu.x);
   const top = Math.min(menu.y, typeof window !== "undefined" ? window.innerHeight - 280 : menu.y);
 
@@ -102,8 +107,8 @@ export function FinderContextMenu({
     >
       {menu.kind === "empty" && (
         <>
-          {row(t("skillsFinder.action.newSkill"), <FilePlus2 size={14} aria-hidden="true" />, onNewSkill, { shortcut: "⌘N" })}
-          {canPaste && row(t("skillsFinder.action.paste"), <ClipboardPaste size={14} aria-hidden="true" />, () => onPasteHere(), { shortcut: "⌘V" })}
+          {row(t("skillsFinder.action.newSkill"), <FilePlus2 size={14} aria-hidden="true" />, onNewSkill)}
+          {canPaste && row(t("skillsFinder.action.paste"), <ClipboardPaste size={14} aria-hidden="true" />, () => onPasteHere(), { shortcut: `${mod}V` })}
           <div className={MENU_SEPARATOR} />
           {row(t("skillsFinder.action.pasteLink"), <Link2 size={14} aria-hidden="true" />, onPasteLink)}
           {onImportFolder && row(t("skillsFinder.action.importFolder"), <FolderOpen size={14} aria-hidden="true" />, onImportFolder)}
@@ -115,9 +120,9 @@ export function FinderContextMenu({
       {menu.kind === "folder" && (
         <>
           {row(t("skillsFinder.action.open"), <FolderOpen size={14} aria-hidden="true" />, () => onOpenFolder(menu.folder))}
-          {canPaste && row(t("skillsFinder.action.pasteHere"), <ClipboardPaste size={14} aria-hidden="true" />, () => onPasteHere(menu.folder), { shortcut: "⌘V" })}
+          {canPaste && row(t("skillsFinder.action.pasteHere"), <ClipboardPaste size={14} aria-hidden="true" />, () => onPasteHere(menu.folder), { shortcut: `${mod}V` })}
           <div className={MENU_SEPARATOR} />
-          {row(t("skillsFinder.action.newSkill"), <FilePlus2 size={14} aria-hidden="true" />, onNewSkill, { shortcut: "⌘N" })}
+          {row(t("skillsFinder.action.newSkill"), <FilePlus2 size={14} aria-hidden="true" />, onNewSkill)}
         </>
       )}
 
@@ -125,9 +130,9 @@ export function FinderContextMenu({
         <>
           {row(t("skillsFinder.action.open"), <FolderOpen size={14} aria-hidden="true" />, () => onOpenSkill(menu.skill))}
           <div className={MENU_SEPARATOR} />
-          {row(t("skillsFinder.action.copy"), <Copy size={14} aria-hidden="true" />, () => onCopySkill(menu.skill), { shortcut: "⌘C" })}
-          {!menu.skill.readOnly && row(t("skillsFinder.action.cut"), <Scissors size={14} aria-hidden="true" />, () => onCutSkill(menu.skill), { shortcut: "⌘X" })}
-          {row(t("skillsFinder.duplicate"), <CopyPlus size={14} aria-hidden="true" />, () => onDuplicateSkill(menu.skill), { shortcut: "⌘D" })}
+          {row(t("skillsFinder.action.copy"), <Copy size={14} aria-hidden="true" />, () => onCopySkill(menu.skill), { shortcut: `${mod}C` })}
+          {!menu.skill.readOnly && row(t("skillsFinder.action.cut"), <Scissors size={14} aria-hidden="true" />, () => onCutSkill(menu.skill), { shortcut: `${mod}X` })}
+          {row(t("skillsFinder.duplicate"), <CopyPlus size={14} aria-hidden="true" />, () => onDuplicateSkill(menu.skill), { shortcut: `${mod}D` })}
           {menu.skill.editable && row(t("skills.library.rename"), <Pencil size={14} aria-hidden="true" />, () => onRenameSkill(menu.skill))}
           {canReveal && menu.skill.diskPath && (
             <>
@@ -135,10 +140,10 @@ export function FinderContextMenu({
               {row(t("skillsFinder.reveal"), <FolderOpen size={14} aria-hidden="true" />, () => onRevealSkill(menu.skill))}
             </>
           )}
-          {!menu.skill.readOnly && (
+          {removalKey && (
             <>
               <div className={MENU_SEPARATOR} />
-              {row(t("skills.remove"), <Trash2 size={14} aria-hidden="true" />, () => onRemoveSkill(menu.skill), { shortcut: "⌫", danger: true })}
+              {row(t(removalKey), <Trash2 size={14} aria-hidden="true" />, () => onRemoveSkill(menu.skill), { shortcut: "⌫", danger: true })}
             </>
           )}
         </>

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { setLocale, t } from "@/lib/i18n";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,6 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  setLocale("en");
 });
 
 async function render(props: { botId?: string } = {}) {
@@ -389,6 +391,27 @@ describe("Settings → Vault: logins", () => {
     expect(host.innerHTML).not.toContain("fake-secret");
   });
 
+  it("closes only the Bitwarden server menu on Escape or Tab and preserves the form", async () => {
+    fixture.api.mockResolvedValueOnce({ logins: [], secrets: [], onePassword: OFF, bitwarden: OFF });
+    await render();
+    await click("Connect Bitwarden");
+    await type("bitwardenClientId", "user.example");
+    const trigger = document.querySelector<HTMLButtonElement>("[data-settings-dialog] [data-select-trigger]")!;
+    const press = (target: Element, key: string, isComposing = false) => act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing }));
+    });
+    for (const key of ["Escape", "Tab"]) {
+      await press(trigger, "ArrowDown");
+      await press(document.querySelector("[data-select-menu]")!, key);
+      expect(document.querySelector("[data-select-menu]")).toBeNull();
+      expect(document.querySelector<HTMLInputElement>('[name="bitwardenClientId"]')?.value).toBe("user.example");
+    }
+    await press(trigger, "Escape", true);
+    expect(trigger.isConnected).toBe(true);
+    await press(trigger, "Escape");
+    expect(trigger.isConnected).toBe(false);
+  });
+
   it("connects Bitwarden with its server, API key and master password, sent once and forgotten, with the setup to use in one line", async () => {
     const on = { connected: true, server: "vw.example.test", account: "bots@acme.test", items: 2 };
     const linked = { id: "bitwarden:i1", name: "Stripe", fields: [], source: "linked", provider: "bitwarden", bots: "all", readOnly: true };
@@ -653,11 +676,20 @@ describe("Bot settings → Vault", () => {
     expect(posts).toEqual([{ name: "PEPPER_KEY", value: "fake-one", bots: ["pepper"] }, { name: "SECOND_KEY", value: "fake-two", bots: ["pepper"] }]);
   });
 
+  it("distinguishes this bot’s credentials from the whole vault in Chinese", async () => {
+    setLocale("zh-CN");
+    fixture.api.mockResolvedValueOnce({ logins: [], secrets: [], onePassword: OFF });
+    await render({ botId: "pepper" });
+    expect(t("botSettings.sections.vault")).toBe("此机器人的保险库");
+    expect(host.textContent).toContain("此机器人还没有可用的凭据");
+    expect(host.querySelector("[data-vault-open-all]")!.textContent).toBe("查看全部保险库条目");
+  });
+
   it("says when this bot has nothing yet, and leaves password managers to the whole Vault it links to", async () => {
     fixture.api.mockResolvedValueOnce({ logins: [QUILL_LOGIN], secrets: [OTHER_SECRET], onePassword: OFF });
     await render({ botId: "pepper" });
     expect(shown()).toEqual([]);
-    expect(host.textContent).toContain("Nothing this bot can use yet.");
+    expect(host.textContent).toContain("This bot has no available credentials yet.");
     expect(host.querySelector("[data-onepassword]")).toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>("[data-vault-open-all] button")!.click());
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "toggleAppSettings", open: true, section: "vault" });

@@ -8,6 +8,7 @@ export interface ArchiveNotice {
   restoreBot?: { id: string; name: string };
   /** Undo for something other than a bot, such as a conversation archived from the composer. */
   undo?: () => void;
+  undoLabel?: string;
 }
 
 const listeners = new Set<(notice: ArchiveNotice | null) => void>();
@@ -26,11 +27,20 @@ export function announceArchiveNotice(notice: ArchiveNotice | null): boolean {
   return listeners.size > 0;
 }
 
-/** A Chief of Staff its delete dialog offers to archive instead, keeping its chats: never the place's own MausBot, and
- * never the last active bot. */
-export function archivableChief(bots: readonly Bot[], id: string): Bot | undefined {
+/** A confirmation may span live fleet updates; never authorize from its snapshot. */
+export function currentArchivableBot(bots: readonly Bot[], id: string): Bot | undefined {
   const active = bots.filter((candidate) => !candidate.hidden);
-  return active.length > 1 ? active.find((candidate) => candidate.id === id && candidate.chiefOfStaff && !candidate.defaultBot) : undefined;
+  if (active.length <= 1) return undefined;
+  return active.find((candidate) => candidate.id === id && !candidate.defaultBot);
+}
+
+export function archivableChief(bots: readonly Bot[], id: string): Bot | undefined {
+  const bot = currentArchivableBot(bots, id);
+  return bot?.chiefOfStaff ? bot : undefined;
+}
+
+export function archiveBotLabel(bot: Bot) {
+  return t(bot.chiefOfStaff ? "sidebar.confirm.archiveInstead" : "sidebar.bot.archive");
 }
 
 /**
@@ -62,6 +72,7 @@ export async function archiveBotWithNotice(bot: Bot, context: {
       error: false,
       text: t("sidebar.bot.archived", { name: bot.name }),
       restoreBot: { id: bot.id, name: bot.name },
+      undoLabel: bot.chiefOfStaff ? t("sidebar.bot.restoreRegular") : undefined,
     });
   } catch (cause) {
     notify({ error: true, text: cause instanceof Error ? cause.message : String(cause) });

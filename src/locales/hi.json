@@ -772,7 +772,6 @@
   "sidebar.people.yourInbox": "आपका इनबॉक्स: आपको भेजा गया सब कुछ",
   "sidebar.people.yourInboxWaiting": "आपका इनबॉक्स: आपके इंतज़ार में, {count}",
   "inbox.panel.title": "इनबॉक्स",
-  "inbox.empty": "अभी आपके लिए कुछ नहीं है।",
   "inbox.waitsOnYou": "आपके इंतज़ार में",
   "inbox.card.summary": "{needs} को आपकी ज़रूरत है · {info} आपकी जानकारी के लिए",
   "inbox.card.forInfo": "{count} आपकी जानकारी के लिए",
@@ -794,7 +793,6 @@
   "sidebar.bot.duplicate": "प्रतिलिपि बनाएँ",
   "sidebar.bot.archive": "संग्रहित करें",
   "sidebar.bot.archiveAria": "{name} को संग्रहित करें",
-  "sidebar.bot.archiveBlockedChief": "पहले कोई दूसरा चीफ़ ऑफ़ स्टाफ़ चुनें",
   "sidebar.bot.archiveBlockedLast": "कम से कम एक बॉट सक्रिय रखें",
   "sidebar.bot.deleteCheckingTitle": "इस बॉट और इसके किसी भी अपने डेस्कटॉप को हटाया जा रहा है",
   "sidebar.bot.deleteChecking": "बॉट और उसका डेस्कटॉप हटाया जा रहा है…",
@@ -4071,9 +4069,6 @@
   "imageGen.higgsfield.help": "{app} उस Higgsfield खाते से तस्वीरें बनाता है जिससे आप प्लगइन में साइन इन करते हैं। हर तस्वीर उस खाते के क्रेडिट खर्च करती है।",
   "imageGen.higgsfield.open": "प्लगइन खोलें",
   "inbox.settled.read": "पढ़ा गया",
-  "sidebar.threads.hidden": "थ्रेड छिपाया गया",
-  "sidebar.threads.hide": "{title} छिपाएँ",
-  "sidebar.threads.hideShort": "छिपाएँ",
   "sidebar.threads.running": "+{count} चल रहे",
   "sidebar.threads.more": "{count} और",
   "botPanel.library.showAll": "सभी दिखाएँ",
@@ -4868,5 +4863,9 @@
   "inbox.settled.title": "पूर्ण",
   "devicesPage.atelierLine": "Agent Atelier, पूरी स्क्रीन: {url}",
   "settings.app.updateFailedLine": "{version} · अपडेट जाँच नहीं पाए",
-  "sidebar.nav.agentAtelier": "Agent Atelier"
+  "sidebar.nav.agentAtelier": "Agent Atelier",
+  "task.archiveAria": "{title} को संग्रहित करें",
+  "settings.chatTextSize.title": "चैट के टेक्स्ट का आकार",
+  "settings.chatTextSize.aria": "चैट के टेक्स्ट का आकार",
+  "task.archived": "संग्रहित"
 }

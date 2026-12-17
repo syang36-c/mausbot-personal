@@ -15,7 +15,8 @@ vi.mock("@/lib/interface-mode", async (original) => ({
 
 import { ConfirmDialogCard } from "./ConfirmDialog";
 import { BotDeleteMenuItem } from "./BotMenuDelete";
-import { BotListItem, botConfirmCopy, botRowProps, currentArchivableBot } from "./Sidebar";
+import { BotListItem, botConfirmCopy, botRowProps } from "./Sidebar";
+import { currentArchivableBot } from "./bot-archive";
 import { endCall } from "@/lib/call";
 import { configureLiveMedia, resetLiveMedia, startLiveCall } from "@/lib/live-call-media";
 
@@ -413,7 +414,8 @@ describe("archive / delete confirmation", () => {
     const other = bot({ id: "other" });
     const renamed = bot({ name: "New name" });
     expect(currentArchivableBot([renamed, other], snapshot.id)).toBe(renamed);
-    expect(currentArchivableBot([bot({ chiefOfStaff: true }), other], snapshot.id)).toBeUndefined();
+    expect(currentArchivableBot([bot({ chiefOfStaff: true }), other], snapshot.id)?.chiefOfStaff).toBe(true);
+    expect(currentArchivableBot([bot({ defaultBot: {} }), other], snapshot.id)).toBeUndefined();
     expect(currentArchivableBot([bot({ hidden: true }), other], snapshot.id)).toBeUndefined();
     expect(currentArchivableBot([snapshot], snapshot.id)).toBeUndefined();
     expect(currentArchivableBot([other, bot({ id: "third" })], snapshot.id)).toBeUndefined();

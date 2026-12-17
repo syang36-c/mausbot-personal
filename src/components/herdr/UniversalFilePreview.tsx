@@ -1,11 +1,11 @@
 import {
-  createContext, useContext, useEffect, useState, useSyncExternalStore,
+  createContext, useContext, useEffect, useSyncExternalStore,
   type MouseEvent as ReactMouseEvent, type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { AppWindow, Copy, Eye, FileText, FolderOpen, Loader2 } from "lucide-react";
 import { copyText } from "@/lib/copy-text";
-import { activeLocale } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { api } from "@/state/api";
 import type { HerdrRevealResponse } from "../../../shared/herdr-workspace-types";
 import { HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
@@ -284,7 +284,7 @@ export async function openFileReferencePreview(rawRef: string, ctx?: WorkspaceFi
   setPreviewState({ resolving: false });
 
   if (!res || !res.found) {
-    flashPreviewToast(`未找到文件：${stripFileReferenceAnchor(trimmed)}`);
+    flashPreviewToast(t("fileLink.notFound", { path: stripFileReferenceAnchor(trimmed) }));
     return;
   }
   if (res.isDir) {
@@ -292,9 +292,9 @@ export async function openFileReferencePreview(rawRef: string, ctx?: WorkspaceFi
       await api("/api/external-agents/fs/reveal", {
         method: "POST", body: JSON.stringify({ machine: res.machine, cwd: res.cwd, path: res.path }),
       }).catch(() => {});
-      flashPreviewToast(`已在文件资源管理器中打开：${res.title || res.absolutePath}`);
+      flashPreviewToast(t("fileLink.revealed", { name: res.title || res.absolutePath }));
     } else {
-      flashPreviewToast(`目录路径：${res.absolutePath}`);
+      flashPreviewToast(res.absolutePath);
     }
     return;
   }
@@ -322,9 +322,9 @@ export async function revealFileReferenceInExplorer(rawRef: string, ctx?: Worksp
       ? { machine: res.machine, cwd: res.cwd, path: res.path }
       : { ...(ctx?.machine ? { machine: ctx.machine } : {}), cwd: ctx?.cwd ?? "", path: stripFileReferenceAnchor(trimmed) };
     await api("/api/external-agents/fs/reveal", { method: "POST", body: JSON.stringify(body) });
-    flashPreviewToast("已在文件资源管理器中打开");
+    flashPreviewToast(t("fileLink.revealed", { name: res?.title || trimmed }));
   } catch {
-    flashPreviewToast(`无法打开路径：${stripFileReferenceAnchor(trimmed)}`);
+    flashPreviewToast(t("fileLink.openFailed", { name: stripFileReferenceAnchor(trimmed) }));
   }
 }
 
@@ -335,7 +335,7 @@ export async function openFileReferenceInDefaultApp(rawRef: string, ctx?: Worksp
   if (!canRevealOnHostClient()) return openFileReferencePreview(trimmed, ctx);
   const res = await resolveWorkspaceFileReference(trimmed, ctx);
   if (!res?.found) {
-    flashPreviewToast(`未找到文件：${stripFileReferenceAnchor(trimmed)}`);
+    flashPreviewToast(t("fileLink.notFound", { path: stripFileReferenceAnchor(trimmed) }));
     return;
   }
   const name = res.title || res.absolutePath;
@@ -343,10 +343,9 @@ export async function openFileReferenceInDefaultApp(rawRef: string, ctx?: Worksp
     const out = await api<HerdrRevealResponse>("/api/external-agents/fs/reveal", {
       method: "POST", body: JSON.stringify({ machine: res.machine, cwd: res.cwd, path: res.path, open: true }),
     });
-    flashPreviewToast(res.isDir ? `已在文件资源管理器中打开：${name}`
-      : out.opened ? `已用默认程序打开：${name}` : `可执行文件不会直接运行，已在文件资源管理器中选中：${name}`);
+    flashPreviewToast(t(res.isDir ? "fileLink.revealed" : out.opened ? "fileLink.opened" : "fileLink.executable", { name }));
   } catch {
-    flashPreviewToast(`无法打开：${name}`);
+    flashPreviewToast(t("fileLink.openFailed", { name }));
   }
 }
 
@@ -376,11 +375,10 @@ export function InlineFileCodeChip({ children }: { children?: ReactNode }) {
     return <code dir="ltr" className="ui-code-chip break-words [unicode-bidi:isolate]">{children}</code>;
   }
 
-  const isZh = activeLocale().toLowerCase().startsWith("zh");
   return (
     <code
       dir="ltr" data-file-chip={text}
-      title={isZh ? "单击预览 · Ctrl+单击用默认程序打开 · 右键更多" : "Click to preview · Ctrl+Click to open in its app · Right-click for more"}
+      title={t("fileLink.hint")}
       onClick={(e: ReactMouseEvent<HTMLElement>) => {
         if (selectingText()) return;
         e.preventDefault(); e.stopPropagation(); void openFileReferenceOnClick(text, ctx, e);
@@ -414,7 +412,7 @@ export function WorkspaceLocalFileLink({ shownPath, legacyTitle, children }: { s
   return (
     <span dir="ltr" className="inline-flex flex-wrap items-center gap-1 [unicode-bidi:isolate]">
       <button
-        type="button" data-workspace-file-link={shownPath} title={`单击预览 · Ctrl+单击用默认程序打开：${shownPath}`}
+        type="button" data-workspace-file-link={shownPath} title={`${t("fileLink.hint")} · ${shownPath}`}
         onClick={(e) => { e.preventDefault(); void openFileReferenceOnClick(shownPath, ctx, e); }}
         onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openFileReferenceMenu(e.clientX, e.clientY, shownPath, ctx); }}
         className="inline-flex items-center gap-1 break-words text-start text-accent underline decoration-accent/40 hover:decoration-accent"
@@ -424,7 +422,7 @@ export function WorkspaceLocalFileLink({ shownPath, legacyTitle, children }: { s
       </button>
       {canRevealOnHostClient() && (
         <button
-          type="button" title="在文件资源管理器中打开" aria-label="在文件资源管理器中打开"
+          type="button" title={t("attach.showInFolder")} aria-label={t("attach.showInFolder")}
           onClick={(e) => { e.preventDefault(); e.stopPropagation(); void revealFileReferenceInExplorer(shownPath, ctx); }}
           className="inline-flex size-5 items-center justify-center rounded text-ink-tertiary transition-colors hover:bg-raised hover:text-ink"
         >
@@ -438,7 +436,6 @@ export function WorkspaceLocalFileLink({ shownPath, legacyTitle, children }: { s
 /** Singleton root overlay hosting the universal file preview modal, right-click file menu, and status toast. */
 export function UniversalFilePreviewHost() {
   const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  const [, setCopied] = useState(false);
 
   useEffect(() => {
     if (!snap.menu && !snap.doc) return;
@@ -482,7 +479,7 @@ export function UniversalFilePreviewHost() {
                     }}
                     className="me-1 rounded-md bg-card px-2 py-0.5 text-[12px] font-medium text-ink ring-1 ring-hairline transition-colors hover:bg-raised"
                   >
-                    固定到工作区标签
+                    {t("fileLink.pin")}
                   </button>
                 ) : undefined
               }
@@ -501,35 +498,35 @@ export function UniversalFilePreviewHost() {
         >
           <button type="button" role="menuitem" onClick={() => void openFileReferencePreview(snap.menu!.rawRef, snap.menu!.ctx)} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised">
             <Eye size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-            <span className="flex-1">预览文件</span>
-            <span className="font-mono text-[11px] text-ink-tertiary">单击</span>
+            <span className="flex-1">{t("externalAgents.doc.preview")}</span>
+            <span className="font-mono text-[11px] text-ink-tertiary">{t("trace.action.click")}</span>
           </button>
           {canReveal && (
             <button type="button" role="menuitem" onClick={() => void openFileReferenceInDefaultApp(snap.menu!.rawRef, snap.menu!.ctx)} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised">
               <AppWindow size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-              <span className="flex-1">用默认程序打开</span>
-              <span className="font-mono text-[11px] text-ink-tertiary">Ctrl+单击</span>
+              <span className="flex-1">{t("native.context.openInDefaultApp")}</span>
+              <span className="font-mono text-[11px] text-ink-tertiary">Ctrl+{t("trace.action.click")}</span>
             </button>
           )}
           {canReveal && (
             <button type="button" role="menuitem" onClick={() => void revealFileReferenceInExplorer(snap.menu!.rawRef, snap.menu!.ctx)} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised">
               <FolderOpen size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-              <span className="flex-1">在文件资源管理器中打开</span>
+              <span className="flex-1">{t("attach.showInFolder")}</span>
             </button>
           )}
           <button
             type="button" role="menuitem"
-            onClick={() => {
+            onClick={async () => {
               const target = stripFileReferenceAnchor(snap.menu!.rawRef);
               closeFileReferenceMenu();
-              void resolveWorkspaceFileReference(target, snap.menu!.ctx).then((res) => {
-                void copyText(res?.found ? (res.hostPath || res.absolutePath) : target).then(() => { setCopied(true); flashPreviewToast("已复制文件路径"); });
-              });
+              const path = resolveWorkspaceFileReference(target, snap.menu!.ctx).then((res) => res?.found ? res.hostPath || res.absolutePath : target);
+              const result = await copyText(path);
+              flashPreviewToast(t(result === "copied" ? "attach.pathCopied" : "common.copyFailed"));
             }}
             className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised"
           >
             <Copy size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-            <span className="flex-1">复制路径</span>
+            <span className="flex-1">{t("attach.copyPath")}</span>
           </button>
         </div>
       )}
@@ -537,7 +534,7 @@ export function UniversalFilePreviewHost() {
       {(snap.resolving || snap.toast) && (
         <div role="status" aria-live="polite" className="pointer-events-none fixed bottom-5 end-5 z-[115] inline-flex items-center gap-2 rounded-full border border-edge bg-card px-3.5 py-1.5 text-[13px] font-medium text-ink shadow-lg">
           {snap.resolving && <Loader2 size={13} className="animate-spin text-accent motion-reduce:animate-none" aria-hidden="true" />}
-          <span>{snap.resolving ? "正在定位文件…" : snap.toast}</span>
+          <span>{snap.resolving ? t("fileLink.locating") : snap.toast}</span>
         </div>
       )}
     </>,

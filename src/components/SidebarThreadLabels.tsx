@@ -104,12 +104,12 @@ export function SidebarThreadLabels({ bot, selected, drafting = false, rowThread
   const focusItem = (index: number) => { setFocusAt(index); items()[index]?.focus(); };
   const open = (threadId: string) => dispatch({ type: "switchTask", botId: bot.id, threadId });
   const openPanel = () => openBotSettings(dispatch, "overview", { botId: bot.id, page: "threads" });
-  const hideable = (row: LabelRow) => !row.main && !row.task.sharedChat && !isWorking(row.task);
-  const hide = (row: LabelRow) => {
-    if (!hideable(row)) return;
+  const archivable = (row: LabelRow) => !row.main && !row.task.sharedChat && !isWorking(row.task);
+  const archive = (row: LabelRow) => {
+    if (!archivable(row)) return;
     if (row.current) open(botOpensTo(bot, false));
     dispatch({ type: "updateTask", botId: bot.id, threadId: row.task.threadId, patch: { archivedAt: Date.now() } });
-    setToast({ text: t("sidebar.threads.hidden"), undo: () => dispatch({ type: "updateTask", botId: bot.id, threadId: row.task.threadId, patch: { archivedAt: null } }) });
+    setToast({ text: t("task.archived"), undo: () => dispatch({ type: "updateTask", botId: bot.id, threadId: row.task.threadId, patch: { archivedAt: null } }) });
   };
   const startRename = (row: LabelRow) => {
     if (row.task.sharedChat) return;
@@ -142,7 +142,7 @@ export function SidebarThreadLabels({ bot, selected, drafting = false, rowThread
     const row = rows[at];
     if (!row) return;
     if (event.key === "F2") { event.preventDefault(); startRename(row); }
-    else if (event.key === "Delete") { event.preventDefault(); hide(row); }
+    else if (event.key === "Delete") { event.preventDefault(); archive(row); }
   };
   const stop = Math.min(focusAt ?? Math.max(0, rows.findIndex((row) => row.current)), rows.length + Number(more > 0) + Number(runningMore > 0) - 1);
   const roving = (index: number) => (index === stop ? 0 : -1);
@@ -155,6 +155,7 @@ export function SidebarThreadLabels({ bot, selected, drafting = false, rowThread
       onKeyDown={onKey} className="mb-1 ms-11 me-1 flex flex-col gap-0.5">
       {(leaving?.rows ?? rows).map((row, index) => {
         const title = localizedTaskTitle(row.task.title);
+        const archiveLabel = t("task.archiveAria", { title });
         const gone = leaving?.gone.has(row.task.threadId) === true;
         return (
           <div key={row.task.threadId} role="treeitem" aria-hidden={gone || undefined} inert={gone || undefined} aria-level={1} aria-selected={row.current} aria-current={row.current ? "page" : undefined}
@@ -174,17 +175,17 @@ export function SidebarThreadLabels({ bot, selected, drafting = false, rowThread
                 }}
                 className="-ms-1.5 h-7 min-w-0 flex-1 rounded-md border border-focus bg-transparent px-1.5 text-[13px] text-ink outline-none" />
             ) : <>
-              <span className={cn("flex min-w-0 flex-1 items-center gap-1.5", hideable(row) && YIELDS)}>
+              <span className={cn("flex min-w-0 flex-1 items-center gap-1.5", archivable(row) && YIELDS)}>
                 <span dir="auto" className="min-w-0 truncate">{title}</span>
                 {row.pinned && <Pin size={10} role="img" aria-label={t("task.pinned")} className="shrink-0 text-ink-tertiary" />}
               </span>
               {row.task.threadId === bot.mainThreadId && <MainThreadMark threadTitle={title} />}
-              <span className={cn("flex shrink-0 items-center", hideable(row) && "transition-opacity duration-[120ms] group-hover/label:opacity-0 motion-reduce:transition-none")}>
+              <span className={cn("flex shrink-0 items-center", archivable(row) && "transition-opacity duration-[120ms] group-hover/label:opacity-0 motion-reduce:transition-none")}>
                 <StatusMark row={row} />
               </span>
-              {hideable(row) && (
-                <button type="button" tabIndex={-1} aria-label={t("sidebar.threads.hide", { title })} title={t("sidebar.threads.hideShort")}
-                  onClick={(event) => { event.stopPropagation(); hide(row); }}
+              {archivable(row) && (
+                <button type="button" tabIndex={-1} aria-label={archiveLabel} title={archiveLabel}
+                  onClick={(event) => { event.stopPropagation(); archive(row); }}
                   className="pointer-events-none absolute end-1 flex size-6 items-center justify-center rounded-md text-ink-tertiary opacity-0 hover:bg-ink/[0.06] hover:text-ink group-hover/label:pointer-events-auto group-hover/label:opacity-100 group-focus-within/label:opacity-100">
                   <X size={14} aria-hidden="true" />
                 </button>

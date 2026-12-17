@@ -12,8 +12,10 @@ vi.mock("@/state/api", () => ({
     return { ok: true, found: sent.existing.has(String(body.rawRef)), isDir: false, machine: "wsl", cwd: "/p", path: String(body.rawRef), absolutePath: `/p/${String(body.rawRef)}`, title: String(body.rawRef) };
   },
 }));
+import * as clipboard from "@/lib/copy-text";
+import { setLocale } from "@/lib/i18n";
 import { ChatMarkdown } from "../ChatMarkdown";
-import { findTerminalFileLinks, InlineFileCodeChip, pathCandidateExists, WorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
+import { findTerminalFileLinks, InlineFileCodeChip, UniversalFilePreviewHost, pathCandidateExists, WorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 
 let container: HTMLDivElement, root: Root;
 beforeEach(() => {
@@ -22,7 +24,24 @@ beforeEach(() => {
   sent.existing.clear();
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); setLocale("en"); });
+
+it("reports the clipboard result in the file menu language", async () => {
+  const copy = vi.spyOn(clipboard, "copyText").mockResolvedValueOnce("failed").mockResolvedValueOnce("copied");
+  sent.existing.add("notes.md");
+  for (const [locale, label, feedback] of [["en", "Copy full path", "Could not copy"], ["zh", "复制完整路径", "已复制路径"]]) {
+    setLocale(locale);
+    await act(async () => root.render(createElement("div", null,
+      createElement(InlineFileCodeChip, null, "notes.md"), createElement(UniversalFilePreviewHost))));
+    await act(async () => { container.querySelector("code")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
+    const button = document.querySelectorAll<HTMLButtonElement>('[data-testid="universal-file-context-menu"] button');
+    const item = button[button.length - 1]!;
+    expect.soft(item.textContent).toBe(label);
+    await act(async () => item.click());
+    expect.soft(document.querySelector('[role="status"]')?.textContent).toBe(feedback);
+  }
+  expect(copy).toHaveBeenCalledTimes(2);
+});
 
 it("sends the session's threadId when a ~/ link in chat is clicked plainly", async () => {
   await act(async () => root.render(createElement(WorkspaceFileContext, { value: { threadId: "t1" } },

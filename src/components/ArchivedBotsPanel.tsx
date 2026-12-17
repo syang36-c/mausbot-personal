@@ -8,7 +8,7 @@ import { api, openBot, type Bot } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 
 import { BotAvatar } from "./Avatar";
-import { archivableChief } from "./bot-archive";
+import { archivableChief, archiveBotLabel } from "./bot-archive";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 export type BotConfirmKind = "archive" | "delete";
@@ -24,7 +24,7 @@ export function botConfirmCopy(kind: BotConfirmKind, name: string, chief = false
       }
     : {
         title: t("sidebar.confirm.deleteTitle", { name }),
-        body: t(chief ? "sidebar.confirm.deleteChiefBody" : "sidebar.confirm.deleteBody", { name }),
+        body: chief ? t("sidebar.confirm.deleteChiefBody", { name, role: t("sidebar.bot.chiefOfStaff") }) : t("sidebar.confirm.deleteBody", { name }),
         confirmLabel: t("common.delete"),
         tone: "danger" as const,
       };
@@ -34,14 +34,13 @@ export function botConfirmCopy(kind: BotConfirmKind, name: string, chief = false
 export function botConfirmProps(confirm: { kind: BotConfirmKind; bot: Bot } | null, bots: readonly Bot[], act: {
   archive: (bot: Bot) => void;
   remove: (bot: Bot) => void;
-  archiveInstead: (chief: Bot) => void;
 }) {
   const chief = confirm?.kind === "delete" ? archivableChief(bots, confirm.bot.id) : undefined;
   return {
     open: confirm !== null,
     ...(confirm ? botConfirmCopy(confirm.kind, confirm.bot.name, Boolean(chief)) : botConfirmCopy("archive", "")),
     icon: confirm?.kind === "delete" ? <Trash2 size={18} /> : <Archive size={18} />,
-    alternative: chief ? { label: t("sidebar.confirm.archiveInstead"), onClick: () => act.archiveInstead(chief) } : undefined,
+    alternative: chief ? { label: archiveBotLabel(chief), onClick: () => act.archive(chief) } : undefined,
     onConfirm: () => {
       if (!confirm) return;
       if (confirm.kind === "archive") act.archive(confirm.bot);

@@ -298,7 +298,7 @@ export function VaultSettings({ botId }: { botId?: string } = {}) {
       </SettingsGroup>
       {botId && <SettingsRows>
         <div data-vault-open-all className="contents">
-          <SettingsLinkRow title={t("botSettings.vault.openAll")} subtitle={t("botSettings.vault.openAllHint")} onClick={() => dispatch({ type: "toggleAppSettings", open: true, section: "vault" })} />
+          <SettingsLinkRow title={t("botSettings.vault.openAll")} onClick={() => dispatch({ type: "toggleAppSettings", open: true, section: "vault" })} />
         </div>
       </SettingsRows>}
       {!member && !botId && <SettingsGroup label={t("settings.vault.elsewhere")} block="vault-more">
