@@ -24,6 +24,30 @@ test("main retires an unavailable window only after recovery navigation succeeds
   assert.doesNotMatch(source, /serverUnavailableWindows\.delete\(win\);\s*void pageOf\(win\)\.loadURL/);
 });
 
+test("a fallback port becomes the only local origin and rebuilds the waiting window with its visibility", () => {
+  const local = require("./local-origin.cjs");
+  const old = "http://127.0.0.1:45501", next = "http://127.0.0.1:45502";
+  for (const visible of [true, false]) {
+    local.setLocalOrigin(old);
+    const events = [];
+    const win = { isVisible: () => visible, isMinimized: () => false, destroy: () => events.push("destroy") };
+    const context = {
+      serverReady: false, SERVER_PORT: 45502, rendererOrigin: () => next, setLocalOrigin: local.setLocalOrigin,
+      mainWindow: win, mainWindowOrigin: old, startupScreen: null,
+      appWindows: () => [win], serverUnavailableWindows: new WeakSet([win]), activeRemote: () => null, environmentsState: {},
+      createWindow: ({ hidden }) => { events.push([local.getLocalOrigin(), hidden]); return {}; },
+      pageOf: () => ({ loadURL: async () => events.push("reuse") }),
+    };
+    const ready = MAIN_SOURCE.slice(MAIN_SOURCE.indexOf("  onReady(proc)"), MAIN_SOURCE.indexOf("  onUnavailable()"));
+    vm.runInNewContext(ready.slice(ready.indexOf("serverReady = true;"), ready.indexOf("slog("))
+      + ready.slice(ready.indexOf("for (const win"), ready.lastIndexOf("  },")), context);
+    assert.deepEqual(events, [[next, !visible], "destroy"]);
+    assert.equal(local.isLocalSender({ senderFrame: { url: old } }), false);
+    assert.equal(local.isLocalSender({ senderFrame: { url: next } }), true);
+  }
+  local.setLocalOrigin(null);
+});
+
 test("desktop shutdown lets the server flush and waits for exit even after a forced stop", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const utilityServerExits = new WeakMap();

@@ -157,6 +157,7 @@ let pendingChatLink = pendingOrganizationEntry ? null : chatLinkFromCommandLine(
 let organizationEntryReady = false;
 let mainWindow = null; installPlacePage({ window: () => mainWindow, BrowserWindow, webContents: electronWebContents, createView: pageViewWanted(app.commandLine) ? (options) => new WebContentsView(options) : null, quitting: () => desktopShutdownStarted, quit: () => app.quit(), placed: (win, page) => launchRecord.watchPage(win, page) }); const browserPanes = createBrowserPanes({ createView: (options) => new WebContentsView(options), createPopup: (options) => new BrowserWindow(options), createParking: () => new BrowserWindow({ show: false, width: 1280, height: 800, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } }), keepsRunning: () => process.platform === "darwin" || hiddenStart || alwaysOnHome.on(), quitting: () => desktopShutdownStarted, fromPartition: (name) => session.fromPartition(name), owner: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null), chromeVersion: process.versions.chrome, log: (line) => slog(line) });
 const serverUnavailableWindows = new WeakSet();
+let mainWindowOrigin = null;
 let unreadCount = 0;
 let unreadOverlayIcon;
 
@@ -301,6 +302,7 @@ const serverSupervisor = createServerSupervisor({
   onReady(proc) {
     serverProc = proc;
     serverReady = true;
+    setLocalOrigin(rendererOrigin());
     slog(`server ready pid=${proc.pid} port=${SERVER_PORT}`); launchRecord.serverReady();
     void readCloudOfferBrand();
     syncManagedComposioCredentials(); includedX.serverStarted(); includedPages.serverStarted(); phoneLinkFact.serverStarted(); linkCommandsFact.serverStarted(); phonePushAccess.serverStarted(); try { placesTogether.scopeChanged(); void botLink?.serverChanged(); } catch {} railChanged(); void systemProxy.refresh();
@@ -311,6 +313,12 @@ const serverSupervisor = createServerSupervisor({
     void recoverCompanion?.();
     for (const win of appWindows()) {
       if (!serverUnavailableWindows.has(win) || activeRemote(environmentsState)) continue;
+      if (win === mainWindow && mainWindowOrigin !== rendererOrigin()) {
+        const replacement = createWindow({ hidden: !win.isVisible() && !startupScreen });
+        if (win.isMinimized()) { replacement.showInactive(); replacement.minimize(); }
+        win.destroy();
+        continue;
+      }
       void pageOf(win).loadURL(`http://127.0.0.1:${SERVER_PORT}`).then(() => {
         serverUnavailableWindows.delete(win);
       }).catch((error) => {
@@ -320,6 +328,7 @@ const serverSupervisor = createServerSupervisor({
   },
   onUnavailable() {
     serverReady = false;
+    setLocalOrigin(null);
     serverProc = null;
     companyBackupSchedule?.reconcile();
     routineWake.stop();
@@ -1796,19 +1805,20 @@ function showContextMenu(win, params) {
 const mediaDownloads = createMediaDownloads({ dialog, shell, t: (...args) => nativeT(...args), log: slog,
   openDir: () => path.join(app.getPath("temp"), "openmausbot-open-media"), downloadsDir: () => app.getPath("downloads") });
 
-function createWindow({ deferNavigation = false } = {}) {
+function createWindow({ deferNavigation = false, hidden = false } = {}) {
   const waitsForSkinSync = process.platform === "win32";
   const primary = screen.getPrimaryDisplay();
   const displays = [primary, ...screen.getAllDisplays().filter((display) => display.id !== primary.id)];
   const restored = resolveWindowState(windowStateFile.read(), displays.map((display) => display.workArea));
+  mainWindowOrigin = rendererOrigin();
   const pagePreferences = { contextIsolation: true, preload: path.join(__dirname, "preload.cjs"),
-    additionalArguments: [...desktopCompanionRendererArguments(rendererOrigin(), desktopRemoteAccess),
+    additionalArguments: [...desktopCompanionRendererArguments(mainWindowOrigin, desktopRemoteAccess),
       ...(app.isPackaged && !desktopRemoteAccess ? ["--omb-company-desktop=1"] : []), `--omb-app-version=${app.getVersion()}`, ...(linuxSoftwareRendering ? [SOFTWARE_RENDERING_ARG] : [])] };
   const win = new BrowserWindow({
     ...restored.bounds,
     minWidth: MIN_BOUNDS.width,
     minHeight: MIN_BOUNDS.height,
-    show: !waitsForSkinSync && !startupScreen,
+    show: !hidden && !waitsForSkinSync && !startupScreen,
     icon: APP_ICON,
     backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
     autoHideMenuBar: process.platform !== "darwin",
@@ -1834,6 +1844,7 @@ function createWindow({ deferNavigation = false } = {}) {
   });
   attachUpdaterWindow(win);
   if (startupScreen) startupScreen.attach(win, { maximized: restored.maximized });
+  else if (hidden) win.setSkipTaskbar(true);
   else if (waitsForSkinSync) {
     const skinSyncFallback = setTimeout(() => {
       if (!win.isDestroyed() && !win.isVisible()) win.show();
@@ -1845,7 +1856,10 @@ function createWindow({ deferNavigation = false } = {}) {
   }
   windowStateFile.install(win);
   applyUnreadBadge(win);
-  if (restored.maximized && !startupScreen) win.maximize();
+  if (restored.maximized && !startupScreen) {
+    if (hidden) win.once("show", () => win.maximize());
+    else win.maximize();
+  }
   win.once("closed", () => {
     if (mainWindow === win) { mainWindow = null; browserPanes.windowClosed(win); }
   });
@@ -2761,7 +2775,7 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
   }).finally(() => { recovering = null; });
   void recoverCompanion();
   phoneLinkRoutes.start();
-  setLocalOrigin(rendererOrigin());
+  if (serverReady && (!app.isPackaged || desktopRemoteAccess)) setLocalOrigin(rendererOrigin());
   session.defaultSession.webRequest.onCompleted({ urls: ["https://*/api/*"] }, details => homeWindow.responded(details));
   appPermissions = appPermissionHandlers({
     rendererOrigin, systemMicrophone: () => nativeActions.appleMediaPermissions ? systemPreferences.getMediaAccessStatus?.("microphone") ?? "unknown" : "unsupported", askSystemMicrophone: () => askForMicrophone({ available: nativeActions.appleMediaPermissions, systemPreferences }),
