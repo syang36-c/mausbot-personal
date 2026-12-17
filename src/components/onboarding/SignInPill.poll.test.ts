@@ -39,7 +39,7 @@ vi.mock("@/components/ClaudeSignIn", async () => {
 });
 
 import { api } from "@/state/store";
-import { useSignInPill } from "./SignInPill";
+import { SignInPill, useSignInPill } from "./SignInPill";
 
 const instance = {
   instanceId: "kimi-1",
@@ -201,5 +201,24 @@ describe("the pill at the computer itself", () => {
     await settle();
     expect(probe.pill!.slot.kind).toBe("start");
     expect(calls().some(([path]) => path.includes("/auth/start") || path.includes("/auth/complete"))).toBe(false);
+  });
+
+  it("opens Terminal again from the waiting pill, for a window closed before the sign-in ended", async () => {
+    fixture.state = { claudeSignIn: "terminal" };
+    fixture.responses = [{ ok: true, body: { ok: true } }, { ok: true, body: { ok: true } }];
+    const shown = claude(false);
+    function Pill() {
+      probe.pill = useSignInPill(shown);
+      return createElement(SignInPill, { pill: probe.pill, instance: shown, waiting: false, onDialog: () => {} });
+    }
+    flushSync(() => root.render(createElement(Pill)));
+    await probe.pill!.start();
+    await settle();
+    const waiting = container.querySelector<HTMLButtonElement>("[data-sign-in=waiting]")!;
+    expect(waiting.getAttribute("aria-disabled")).toBe("false");
+    expect(waiting.title).toBe("Sign in with Terminal");
+    waiting.click();
+    await settle();
+    expect(calls().filter(([path, init]) => path === "/api/instances/claude/auth/terminal" && (init as { method?: string } | undefined)?.method === "POST")).toHaveLength(2);
   });
 });

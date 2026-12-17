@@ -234,9 +234,11 @@ export function SignInPill({ pill, instance, name = instance?.displayName ?? "",
   const look = quiet ? QUIET_PILL : PILL;
   if (waiting || slot.kind === "busy" || slot.kind === "waiting" || slot.kind === "terminal") {
     const link = slot.kind === "waiting" ? slot.link : null;
+    const reopen = slot.kind === "terminal" && !waiting;
     return (
-      <button type="button" data-sign-in="waiting" className={look} aria-disabled={!link}
-        onClick={() => link && void openExternalLink(link).catch(() => {})}>
+      <button type="button" data-sign-in="waiting" className={look} aria-disabled={!link && !reopen}
+        title={reopen ? t("claudeSignIn.terminal.start") : undefined}
+        onClick={() => { if (link) void openExternalLink(link).catch(() => {}); else if (reopen) void start(); }}>
         <LoaderCircle size={14} aria-hidden="true" className="shrink-0 animate-spin" />
         {slot.kind === "terminal" && !waiting ? t("claudeSignIn.terminal.waiting") : t("onboarding.meet.waiting", { name })}
       </button>
