@@ -19,6 +19,7 @@ import {
 import type { ModelSelection } from "./contracts.ts";
 import * as mdb from "./message-db.ts";
 import { hasTeamAuthority } from "./peer-roster.ts";
+import { JsonRegistry } from "./registry-store.ts";
 import { flushLaterSaves } from "./save-batch.ts";
 import { Store, toWireTask, type BotRecord, type Message } from "./store.ts";
 import type { TeamSetupRequest } from "../shared/team-setup.ts";
@@ -1918,13 +1919,22 @@ describe("Store", () => {
     expect(reloaded.activePath(bot.threadId).map((m) => m.text)).not.toContain("v1");
   });
 
-  it("tolerates a corrupt bots.json by starting empty", () => {
-    const store = new Store(selection);
-    store.createBot();
-    writeFileSync(join(DATA_DIR, "bots.json"), "{not json");
+  it("stops before seeding when the bot roster is busy", () => {
+    const bot = new Store(selection).createBot();
+    const read = vi.spyOn(JsonRegistry.prototype, "loadBots").mockImplementationOnce(() => {
+      throw Object.assign(new Error("locked"), { code: "EBUSY" });
+    });
+    try {
+      expect(() => new Store(selection).seedIfEmpty()).toThrow(expect.objectContaining({ reason: "busy" }));
+    } finally { read.mockRestore(); }
+    expect(new Store(selection).bot(bot.id)).toBeDefined();
+  });
 
-    const reloaded = new Store(selection);
-    expect(reloaded.bots).toEqual([]);
+  it.each([["bots.json", "{not json"], ["groups.json", "{}"]])("stops on an unreadable %s", (file, contents) => {
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(join(DATA_DIR, file), contents);
+    expect(() => new Store(selection)).toThrow(expect.objectContaining({ reason: "records_unreadable" }));
+    expect(readFileSync(join(DATA_DIR, file), "utf8")).toBe(contents);
   });
 
   it("busy is wiped even when bots.json says otherwise", () => {

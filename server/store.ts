@@ -282,10 +282,10 @@ export class Store {
     this.personName = personName;
     mkdirSync(DATA_DIR, { recursive: true });
     // An unreadable bots.json must never read as "every member was deleted".
-    const roster = rosterOrEmpty(() => this.registry.loadBots());
+    const roster = rosterOrEmpty("bots.json", () => this.registry.loadBots());
     const botsLoaded = roster.loaded;
     this.bots = roster.list;
-    this.groups = rosterOrEmpty(() => this.registry.loadGroups()).list;
+    this.groups = rosterOrEmpty("groups.json", () => this.registry.loadGroups()).list;
     this.rememberSections([...this.bots, ...this.groups].map((record) => record.section));
     // Before the grant recovery below sets a thread to Ask: that Ask is not the legacy default's.
     const legacyWork = repairLegacyWorkThreads(DATA_DIR, this.bots, botsLoaded || !existsSync(BOTS_FILE)); let botsMigrated = Boolean(legacyWork?.changed);
