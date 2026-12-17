@@ -28,7 +28,7 @@ async function harness(overrides: Partial<AppTriggerBroker>) {
     triggerTypes: async () => ({}),
     triggerType: async () => ({ slug: "SLACK_CHANNEL_MESSAGE_RECEIVED", toolkit: "slack", name: "Message", description: "", config: {}, payload: {} }),
     create: async () => ({ triggerId: "remote" }), setEnabled: async () => {}, remove: async () => {},
-    inventory: async () => inventory, poll: async () => ({ events: [], cursor: 0 }), testEvent: async () => {}, ...overrides,
+    inventory: async () => inventory, poll: async () => ({ events: [], cursor: 0 }), ...overrides,
   };
   const manager = new AppTriggerManager({
     file: join(dir, "triggers.json"), broker, service: () => ({ available: true }),

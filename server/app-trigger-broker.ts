@@ -81,7 +81,6 @@ export interface AppTriggerBroker {
   remove(triggerId: string): Promise<void>;
   inventory(): Promise<BrokerInventory>;
   poll(input: { after: number; waitS: number; poller: string; signal?: AbortSignal }): Promise<{ events: BrokerEvent[]; cursor: number }>;
-  testEvent(triggerId: string, data: Record<string, unknown>): Promise<void>;
 }
 
 async function errorText(response: Response): Promise<string> {
@@ -158,9 +157,6 @@ export function brokerClient(access: () => BrokerAccess | null, fetchImpl: typeo
         return parsed.success ? [parsed.data] : [];
       });
       return { events, cursor: body.cursor };
-    },
-    async testEvent(triggerId, data) {
-      await (await call("/v1/events/test", { method: "POST", body: JSON.stringify({ triggerId, data }) })).body?.cancel();
     },
   };
 }

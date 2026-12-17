@@ -22,7 +22,6 @@ function harness() {
     remove: async () => { exists = false; enabled = false; },
     inventory: async () => ({ triggers: [], unbound: [], limits: { plan: "desktop", eventsPerDay: 100 }, usage: { eventsToday: 0 } }),
     poll: async () => ({ events: [], cursor: 0 }),
-    testEvent: async () => {},
   };
   const options = {
     file: join(dir, "triggers.json"), broker, service: () => ({ available: true as const }),

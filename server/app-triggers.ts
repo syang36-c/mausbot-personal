@@ -63,8 +63,8 @@ export interface AppTriggerManagerOptions {
   /** The account ids of an app a bot may use, from its Access settings; undefined when it may use every account. */
   accountLimit?: (botId: string, app: string) => string[] | undefined;
   runs: {
-    enqueue(input: { webhookId: string; webhookName: string; prompt: string; botId: string; runOn: RoutineRunOn; deliveryId: string; receivedAt: number; eventSource: "app"; sameConversation?: boolean; resultsThreadId?: string }): { id: string };
-    merge(triggerId: string, eventId: string, sameConversation: boolean, merge: (prompt: string) => string | null, resultsThreadId?: string): { id: string } | null;
+    enqueue(input: { webhookId: string; webhookName: string; prompt: string; botId: string; runOn: RoutineRunOn; deliveryId: string; receivedAt: number; eventSource: "app"; byPerson?: true; sameConversation?: boolean; resultsThreadId?: string }): { id: string };
+    merge(triggerId: string, eventId: string, sameConversation: boolean, merge: (prompt: string, runOn: RoutineRunOn) => string | null, resultsThreadId?: string): { id: string } | null;
     receipt(triggerId: string, eventId: string): { id: string } | null;
     pending(triggerId: string): number;
     cancelQueued(triggerId: string, message: string): void;
@@ -454,27 +454,17 @@ export class AppTriggerManager {
     return trigger && !this.botMayUse(trigger.botId, trigger.app, trigger.accountId) ? QUEUED_RUN_REFUSED : null;
   }
 
-  /** A test event marked as one, sent through the service's real queue when the automation has its copy there. */
-  async runNow(id: string): Promise<{ via: "service" | "here"; runId?: string } | null> {
+  async runNow(id: string): Promise<{ runId: string } | null> {
     const trigger = this.triggers.find((candidate) => candidate.id === id);
     if (!trigger) return null;
     if (!this.botMayUse(trigger.botId, trigger.app, trigger.accountId)) throw new AppTriggerError(ACCOUNT_NOT_ALLOWED, 403);
     const data = { omb_test: true, note: "A test run started from OpenMausBot." };
-    if (trigger.remote.triggerId && trigger.remote.state === "active" && this.options.service().available) {
-      try {
-        await this.options.broker.testEvent(trigger.remote.triggerId, data);
-        this.wake();
-        return { via: "service" };
-      } catch (error) {
-        if (!(error instanceof BrokerError) || !error.transient) throw new AppTriggerError(error instanceof Error ? error.message : String(error), 502);
-      }
-    }
     const eventId = `test_${randomUUID()}`;
     const run = this.options.runs.enqueue({
       webhookId: trigger.id, webhookName: trigger.name, botId: trigger.botId, runOn: trigger.runOn, deliveryId: eventId, receivedAt: this.now(),
-      eventSource: "app", resultsThreadId: this.resultsThreadId(trigger), sameConversation: trigger.sameConversation, prompt: eventPrompt(trigger.prompt, eventBlock(trigger, { id: eventId, receivedAt: this.now(), test: true, data })),
+      eventSource: "app", byPerson: true, resultsThreadId: this.resultsThreadId(trigger), sameConversation: trigger.sameConversation, prompt: eventPrompt(trigger.prompt, eventBlock(trigger, { id: eventId, receivedAt: this.now(), test: true, data })),
     });
-    return { via: "here", runId: run.id };
+    return { runId: run.id };
   }
 
   start(): void {
@@ -569,7 +559,8 @@ export class AppTriggerManager {
       }
       const block = eventBlock(trigger, { id: event.id, receivedAt: event.receivedAt, test: event.kind === "test", data });
       const resultsThreadId = this.resultsThreadId(trigger);
-      const joined = this.options.runs.merge(trigger.id, event.id, trigger.sameConversation === true, (prompt) => mergeEventBlock(prompt, block), resultsThreadId);
+      const joined = this.options.runs.merge(trigger.id, event.id, trigger.sameConversation === true, (prompt, runOn) =>
+        runOn === trigger.runOn && prompt.startsWith(eventPrompt(trigger.prompt, "")) ? mergeEventBlock(prompt, block) : null, resultsThreadId);
       let runId = joined?.id;
       if (!runId) {
         if (this.options.runs.pending(trigger.id) >= DEFAULT_MAX_PENDING_RUNS) {

@@ -18,7 +18,7 @@ function harness() {
     create: async () => { binds++; return { triggerId: "copy" }; },
     setEnabled: async () => {}, remove: async () => {},
     inventory: async () => ({ triggers: [], unbound: [], limits: { plan: "desktop", eventsPerDay: 100 }, usage: { eventsToday: 0 } }),
-    poll: async () => ({ events: [], cursor: 0 }), testEvent: async () => {},
+    poll: async () => ({ events: [], cursor: 0 }),
   };
   const options = {
     file: join(dir, "triggers.json"), broker, service: () => ({ available: true as const }),
