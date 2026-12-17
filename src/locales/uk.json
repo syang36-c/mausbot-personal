@@ -3719,7 +3719,6 @@
   "devices.route.setUp": "Налаштувати",
   "devices.pair.pickOne": "Виберіть принаймні один спосіб.",
   "devices.pair.done": "Готово",
-  "devices.reach.https": "за його вебадресою {app}",
   "devices.reach.httpsAt": "за адресою {address}",
   "devices.reach.relay": "звідусіль через {app}",
   "devices.reach.line": "Під'єднується до цього комп'ютера {ways}.",

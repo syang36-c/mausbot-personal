@@ -3762,7 +3762,6 @@
   "devices.route.setUp": "Einrichten",
   "devices.pair.pickOne": "Wählen Sie mindestens einen Weg.",
   "devices.pair.done": "Fertig",
-  "devices.reach.https": "über seine {app}-Webadresse",
   "devices.reach.httpsAt": "über {address}",
   "devices.reach.relay": "überall über {app}",
   "devices.reach.line": "Erreicht diesen Computer {ways}.",

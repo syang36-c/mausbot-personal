@@ -78,7 +78,7 @@ export function PhonePairingQr({ c, signedIn }: { c: PhoneSetupController; signe
         </p>
       )}
       {/* With the relay or an HTTPS address in the QR the phone pairs through it whatever the firewall says. */}
-      {wifiOnlyCode(state) && <HostFirewallNote state={state} />}
+      {wifiOnlyCode({ e2e: state.e2e, endpoints: c.pairingEndpoints }) && <HostFirewallNote state={state} />}
       <p className="mt-4 flex items-start gap-1.5 px-2 text-left text-[12px] text-ink-tertiary">
         <Lock size={12} className="mt-0.5 shrink-0" />
         {t("phone.code.e2e.encrypted")}

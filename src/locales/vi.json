@@ -5542,7 +5542,6 @@
   "devices.route.setUp": "Thiết lập",
   "devices.pair.pickOne": "Hãy chọn ít nhất một cách.",
   "devices.pair.done": "Xong",
-  "devices.reach.https": "qua địa chỉ web {app}",
   "devices.reach.httpsAt": "qua {address}",
   "devices.reach.relay": "ở bất kỳ đâu qua {app}",
   "devices.reach.line": "Kết nối tới máy tính này {ways}.",

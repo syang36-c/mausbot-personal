@@ -6742,7 +6742,6 @@
   "devices.route.setUp": "Skonfiguruj",
   "devices.pair.pickOne": "Wybierz co najmniej jeden sposób.",
   "devices.pair.done": "Gotowe",
-  "devices.reach.https": "pod jego adresem internetowym {app}",
   "devices.reach.httpsAt": "pod adresem {address}",
   "devices.reach.relay": "wszędzie przez {app}",
   "devices.reach.line": "Łączy się z tym komputerem {ways}.",

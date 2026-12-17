@@ -7301,7 +7301,6 @@
   "devices.route.setUp": "설정",
   "devices.pair.pickOne": "연결 방법을 하나 이상 고르세요.",
   "devices.pair.done": "완료",
-  "devices.reach.https": "{app} 웹 주소로",
   "devices.reach.httpsAt": "{address} 주소로",
   "devices.reach.relay": "{app}을 통해 어디서나",
   "devices.reach.line": "이 컴퓨터에 연결: {ways}.",

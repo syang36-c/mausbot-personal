@@ -139,7 +139,7 @@ export interface PhoneSetupController {
   address: string | undefined;
   pairingPort: number;
   addressText: string | undefined;
-  hostedReady: boolean;
+  pairingEndpoints: CompanionState["endpoints"];
   localFallback: boolean;
   tailscaleFallback: boolean;
   tailscaleAvailable: boolean;
@@ -808,7 +808,7 @@ export function usePhoneSetupController(profileEmail = ""): PhoneSetupController
     address: pairingRoute?.address,
     pairingPort: pairingRoute?.port ?? state?.port ?? 8810,
     addressText: pairingRoute ? companionPairingAddressText(pairingRoute) : undefined,
-    hostedReady: Boolean(state?.endpoints?.some((endpoint) => endpoint.kind === "hosted")),
+    pairingEndpoints: pairingRoute?.endpoints,
     localFallback: flow.localFallback,
     tailscaleFallback: flow.tailscaleFallback,
     tailscaleAvailable: Boolean(state && companionPairingRoute(state, "tailscale")),

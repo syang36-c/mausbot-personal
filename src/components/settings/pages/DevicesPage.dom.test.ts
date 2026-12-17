@@ -741,6 +741,25 @@ describe("Add a device, in the page", () => {
     }
   });
 
+  it("keeps a Wi-Fi code's reach and Public warning when HTTPS comes online after the scan link was made", async () => {
+    const lan = { url: "http://192.168.1.5:8810", kind: "lan" as const, priority: 0 };
+    companion = { ...companion, endpoints: [lan], publicNetwork: "Wi-Fi" };
+    enablePhoneCode();
+    await render();
+    await click("[data-add-group=phones]");
+    const link = phoneQr();
+    expect(JSON.parse(Buffer.from(link.searchParams.get("endpoints")!, "base64url").toString())).toEqual([lan]);
+    expect($("[data-add-panel]")?.textContent).toContain("Wi-Fi network set to Public");
+    companion = { ...companion, routes: { ...companion.routes!, https: { on: true, since: NOW } },
+      endpoints: [lan, { url: "https://late.example.com", kind: "hosted", priority: 100 }] };
+    bridge.state.mockClear();
+    await wait(1050);
+    expect(bridge.state).toHaveBeenCalled();
+    expect(phoneQr().href).toBe(link.href);
+    expect($("[data-pair-reach]")?.textContent).toBe("Reaches this computer on the same Wi-Fi.");
+    expect($("[data-add-panel]")?.textContent).toContain("Wi-Fi network set to Public");
+  });
+
   it("asks for the private network first when sharing this computer comes before it, with the later steps shown but quiet", async () => {
     install("signed-out");
     await render();

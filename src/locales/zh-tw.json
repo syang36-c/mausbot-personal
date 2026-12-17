@@ -10190,7 +10190,6 @@
   "devices.route.setUp": "設定",
   "devices.pair.pickOne": "請至少選擇一種方式。",
   "devices.pair.done": "完成",
-  "devices.reach.https": "透過它的 {app} 網址",
   "devices.reach.httpsAt": "透過 {address}",
   "devices.reach.relay": "透過 {app} 隨處",
   "devices.reach.line": "可連到這台電腦：{ways}。",

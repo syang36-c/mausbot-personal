@@ -351,7 +351,7 @@ export function reachLine(state: CompanionState): string {
   const ways = [
     on("wifi") && hasWifiAddress(state) && t("devices.reach.sameWifi"),
     on("tailscale") && t("devices.reach.privateNetwork"),
-    hosted ? t("devices.reach.httpsAt", { address: endpointHost(hosted.url) }) : on("https") && t("devices.reach.https", { app: productName() }),
+    hosted && t("devices.reach.httpsAt", { address: endpointHost(hosted.url) }),
     on("relay") && relayConnected(state) && t("devices.reach.relay", { app: productName() }),
   ].filter((way): way is string => Boolean(way));
   const relayLater = on("relay") && !relayConnected(state) ? t("devices.reach.relayConnecting", { app: productName() }) : null;

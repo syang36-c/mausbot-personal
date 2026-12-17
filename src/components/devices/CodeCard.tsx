@@ -89,13 +89,14 @@ export function PhoneCodeInline({ c, started: asked = false }: { c: PhoneSetupCo
     </div>;
   }
   if (c.phase === "qr" && c.pairingLink && c.state) {
+    const codeState = { ...c.state, endpoints: c.pairingEndpoints };
     const code = c.state.e2e?.enabled ? null : pairing?.code ?? null;
     return <PhoneCodeCard link={c.pairingLink} code={code} expiresAt={pairing?.expiresAt ?? null} connected={null}
       noCode={<EncryptedNoCode />}>
       <CopyPhoneLink link={c.pairingLink} />
-      <p data-pair-reach="" className="text-[12px] leading-4 text-ink-secondary">{reachLine(c.state)}</p>
+      <p data-pair-reach="" className="text-[12px] leading-4 text-ink-secondary">{reachLine(codeState)}</p>
       {/* With the relay or an HTTPS address in the code the phone pairs through it whatever a firewall says. */}
-      {wifiOnlyCode(c.state) && <FirewallNotes state={c.state} className="" />}
+      {wifiOnlyCode(codeState) && <FirewallNotes state={codeState} className="" />}
     </PhoneCodeCard>;
   }
   return <PhoneSetupFlowView controller={c} />;

@@ -6058,7 +6058,6 @@
   "devices.route.setUp": "Configurar",
   "devices.pair.pickOne": "Elige al menos una forma de entrar.",
   "devices.pair.done": "Listo",
-  "devices.reach.https": "en su dirección web de {app}",
   "devices.reach.httpsAt": "en {address}",
   "devices.reach.relay": "desde cualquier lugar a través de {app}",
   "devices.reach.line": "Llega a esta computadora {ways}.",

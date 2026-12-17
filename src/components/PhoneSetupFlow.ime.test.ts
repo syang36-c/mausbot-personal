@@ -31,7 +31,7 @@ const controller = (over: Partial<PhoneSetupController>): PhoneSetupController =
   address: "192.168.1.34",
   pairingPort: 8810,
   addressText: "192.168.1.34:8810",
-  hostedReady: false,
+  pairingEndpoints: [],
   localFallback: true,
   tailscaleFallback: false,
   tailscaleAvailable: false,
