@@ -27,10 +27,8 @@ import { SidebarThreadLabels, ThreadFoldChevron, useFillOnLabel } from "./Sideba
 import { RoomMark, StackedMauses } from "./StackedMauses";
 import { LocalComputerAutoWarning } from "./LocalComputerAutoWarning";
 import { useDesktopCapabilities, windowFramed } from "./DesktopCapabilities";
-import { MIN_QUERY } from "@/lib/search-hit";
 import { useDepartmentManageCheck, useDepartmentOpenCheck } from "@/lib/use-department-lead"; import { departmentRoomShown, openDepartmentRoom, SidebarDepartmentDialogs, TeamHubDefaultRow, type DefaultGroupRowDraw } from "./DefaultGroupRow"; import { ImportDialog, ShareTemplateDialog, TeamDialog, TeamLibraryPanel, TeamSettingsDialog } from "./lazy-screens";
 import { SidebarNewChatPanel } from "./SidebarNewChatPanel";
-import { openCommandPalette } from "./CommandPalette";
 import { RenameTitle } from "./RenameTitle";
 import { BotProjectDialog, FolderActions, FolderIcon, navigateThreadMenu } from "./BotProjects";
 import { NewTaskFolderDialog } from "./NewTaskFolderDialog";
@@ -104,7 +102,7 @@ import { PinnedBotRoster, PinnedCircleThreadSection } from "./PinnedCircleThread
 import { archiveBotWithNotice, onArchiveNotice, type ArchiveNotice } from "./bot-archive";
 import { ArchivedBotsPanel, botConfirmProps, type BotConfirmKind } from "./ArchivedBotsPanel"; import { MovedBotRows } from "./MoveToTeam"; import { MovedToMyCloudRow } from "./MoveToMyCloud"; import { MovedToPlaceRows } from "./MoveToPlace"; import { RowMoveLine, RowMoveNoteOf } from "./MoveTo";
 import { NewRoomPanel, SearchResults } from "./lazy-views";
-import { SectionPicker } from "./SidebarSectionPicker"; import { SidebarAtelierTopPill, SidebarExternalAgents, SidebarExternalSessions, SidebarWorkspaceModeBar } from "./SidebarExternalAgents"; import { clearWorkspaceSelection, hasExternalSearchMatch, hasWorkspaceSelection, openNewProjectSessionDialog, useExternalAgentsStore, useHasWorkspaceSelection, useSidebarWorkspaceMode } from "@/lib/external-agents-store";
+import { SectionPicker } from "./SidebarSectionPicker"; import { SidebarAtelierTopPill, SidebarExternalAgents, SidebarExternalSessions, SidebarWorkspaceModeBar } from "./SidebarExternalAgents"; import { clearWorkspaceSelection, hasWorkspaceSelection, openNewProjectSessionDialog, useHasWorkspaceSelection, useSidebarWorkspaceMode } from "@/lib/external-agents-store";
 
 export { PinnedBotCircle, PinnedCircleThreadPanel, PinnedCircleThreadSection } from "./PinnedCircleThreads";
 export { ArchivedBotRow, ArchivedBotsPanel, archivedDeleteAllCopy, botConfirmCopy, type BotConfirmKind } from "./ArchivedBotsPanel";
@@ -779,15 +777,15 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
   const [archivedBotsOpen, setArchivedBotsOpen] = useState(false);
   const [teamFeedback, setTeamFeedback] = useState<ArchiveNotice | null>(null);
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   // Simple on a desktop is the focus layout: the rail of bot faces, and the whole sidebar pulled in from the window's edge or kept open.
   const storedDensity = useSidebarDensity(), pull = useEdgePull(), focus = !advanced && !phone;
-  const density = focus ? (pull.open.left || (pull.pinned.left && !collapseToIcons) ? "comfortable" : "icons") : collapseToIcons ? "icons" : storedDensity;
+  const density = focus ? (pull.open.left || (pull.pinned.left && !collapseToIcons) ? "comfortable" : "icons") : collapseToIcons ? (searchOpen ? "comfortable" : "icons") : storedDensity;
   const simple = !advanced && density !== "icons";
   const simpleDesk = simple && !phone;
   const rail = !advanced && density === "icons";
   const sidePanelOpen = state.computerOpen || state.inspectorOpen || besidePanel;
   const sizing = useSidebarWidth({ simple: !advanced, sidePanelOpen, sidebarRef });
-  const [searchOpen, setSearchOpen] = useState(false);
   const pinnedCircles = usePinnedCircles(), sidebarWorkspaceMode = useSidebarWorkspaceMode(), showNativeBots = sidebarWorkspaceMode === "bots" || Boolean(query.trim()); useHasWorkspaceSelection();
   const universalPins = useUniversalPins();
   const [pinnedCircleThreadsCollapsed, setPinnedCircleThreadsCollapsed] = useState(true);
@@ -867,8 +865,6 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
     : undefined;
 
   const q = query.trim().toLowerCase();
-  const external = useExternalAgentsStore();
-  const externalMatch = Boolean(q) && hasExternalSearchMatch(external.agents, external.spaces, q);
   const sections = useSidebarSections({ simple, rail, density, query: q, label: sectionLabel, sidebarRef, departments: useDepartmentOrder(state.sections, dispatch) });
   const botDrag = useSidebarBotDrag({ dispatch, announce: sections.announce, onNamed: sections.focusHeader, onRenamed: sections.renamed,
     onError: (text) => setTeamFeedback({ error: true, text }), onCancelled: () => sidebarRef.current?.focus() }), roomDrag = useSidebarRoomDrag({ dispatch, announce: sections.announce, enabled: (sections.interactive || density === "icons") && !phone && !q, groups: state.groups });
@@ -1067,7 +1063,10 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
         >
           {focus && <KeepOpen edge="left" />}{simpleDesk && <SidebarInboxButton className={SIMPLE_DESK_BUTTON} iconSize={16} running={inboxRunning} />}
           {density === "icons" && !phone && <SidebarAtelierTopPill compact style={windowNoDragStyle} />}
-          {density === "icons" && <SidebarIconsSearch onClick={openCommandPalette} />}
+          {density === "icons" && <SidebarIconsSearch onClick={() => {
+            setSearchOpen(true);
+            if (!collapseToIcons) setSidebarDensity("comfortable");
+          }} />}
           {advanced && inboxSupport === "no" && <SidebarActiveThreads entries={attention} icons={density === "icons"} phone={phone} dispatch={dispatch} />}
           {plusControl}
         </div>}
@@ -1075,13 +1074,15 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
 
       {density === "icons" && !rail && !placeList?.coversRail && <DesktopWorkspaceSwitcher compact cloudHome={state.config?.cloudHome === true} place={state.config?.team?.name} owner={cloudOwner} howTo={state.cloudHowTo} onMenuClosed={endHowTo} />}
       <OrganizationIdentity compact={density === "icons"} />
-      {phone ? null : simple ? lights && <div className="px-4 pb-2">{searchPill}</div> : <div className={cn("pt-0.5 pb-2", density === "icons" ? "hidden" : "px-3")}>
+      {phone || density === "icons" ? null : simple ? lights && <div className="px-4 pb-2">{searchPill}</div> : <div className="px-3 pt-0.5 pb-2">
         <div className={cn("flex h-8 items-center gap-2 rounded-full px-3 focus-within:ring-focus", ELEVATED_CONTROL)}>
           <Search size={15} className="shrink-0 text-ink-secondary" />
           <input
             value={query}
+            autoFocus={searchOpen}
+            onBlur={() => { if (!q || !collapseToIcons) setSearchOpen(false); }}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+            onKeyDown={(e) => { if (e.key === "Escape") { setQuery(""); setSearchOpen(false); } }}
             placeholder={t("sidebar.search")}
             aria-label={t("sidebar.searchAria")}
             className="w-full bg-transparent text-[13px] text-ink placeholder:text-ink-tertiary focus:outline-none"
@@ -1125,9 +1126,6 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
       <GlassScroller {...unpinDrop.props} data-unpin-drop={unpinDrop.over ? "" : undefined}
         className={cn("overscroll-y-none [scrollbar-width:none]", !rail && (simpleDesk ? "px-3" : "px-2"), unpinDrop.enabled && DROP_ZONE, unpinDrop.over && "bg-ink/[0.04]")}>
         <div className={cn("flex flex-col", simpleDesk ? cn("gap-0.5 pb-2", !tiles && "pt-2") : advanced ? "gap-0.5" : "gap-1 pb-2 pt-2")}>
-          {matchingBots.length === 0 && visibleGroups.length === 0 && !placed.length && !externalMatch && q && q.length < MIN_QUERY && (
-            <div className="px-3 py-6 text-center text-[13px] text-ink-secondary">{t("sidebar.noMatch", { query })}</div>
-          )}
           {titleMatches.map((bot) => <div key={bot.id}>
             <div className="truncate px-3 py-1 text-[12px] text-ink-secondary">{bot.name}</div>
             <BotThreadList {...botRow(bot)} />
@@ -1235,7 +1233,8 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
               </div>
             );
           })}
-          <SidebarExternalSessions density={density} query={query} mode={sidebarWorkspaceMode} onOpened={onOpened} /><SidebarExternalAgents density={density} query={query} mode={sidebarWorkspaceMode} onOpened={onOpened} />{showNativeBots && <>{placeList && <PlaceGroups list={placeList} simple={simple} dispatch={dispatch} row={botRow} Item={BotListItem} />}<OtherPlaceLine query={query} icons={density === "icons"} /><PlacedBotMenuHost /><MovedBotRows bots={state.bots} /><MovedToMyCloudRow bots={state.bots} /><MovedToPlaceRows bots={state.bots} /></>}{query.trim().length >= MIN_QUERY && <SearchResults query={query} onLanded={() => { setQuery(""); setSearchOpen(false); onOpened?.(); }} />}
+          <SidebarExternalSessions density={density} query={query} mode={sidebarWorkspaceMode} onOpened={onOpened} /><SidebarExternalAgents density={density} query={query} mode={sidebarWorkspaceMode} onOpened={onOpened} />{showNativeBots && <>{placeList && <PlaceGroups list={placeList} simple={simple} dispatch={dispatch} row={botRow} Item={BotListItem} />}<OtherPlaceLine query={query} icons={density === "icons"} /><PlacedBotMenuHost /><MovedBotRows bots={state.bots} /><MovedToMyCloudRow bots={state.bots} /><MovedToPlaceRows bots={state.bots} /></>}
+          {q && <SearchResults query={query} onLanded={() => { setQuery(""); setSearchOpen(false); onOpened?.(); }} />}
           {showNativeBots && showPinnedCircleThreads && (
             <PinnedCircleThreadSection
               bots={pinnedBots}

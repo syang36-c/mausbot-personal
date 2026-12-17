@@ -5,7 +5,7 @@ import { useStoreRef } from "@/state/store-ref";
 import { useStoreSelector } from "@/state/store-select";
 import { BotAvatar } from "./Avatar";
 import { cn } from "@/lib/cn";
-import { MIN_QUERY, type SearchHit } from "@/lib/search-hit";
+import type { SearchHit } from "@/lib/search-hit";
 import { landOnSearchHit } from "@/lib/focus-message";
 import { readAheadIntent } from "@/state/use-thread-prefetch";
 import { useShowThreads } from "@/lib/thread-preferences";
@@ -22,13 +22,9 @@ export function SearchResults({ query, onLanded }: { query: string; onLanded: ()
   const q = query.trim();
 
   useEffect(() => {
-    if (q.length < MIN_QUERY) {
-      setHits(null);
-      setError(null);
-      return;
-    }
     setHits(null);
     setError(null);
+    if (!q) return;
     let alive = true;
     const t = setTimeout(() => {
       api(`/api/search?q=${encodeURIComponent(q)}&limit=40`)
@@ -41,7 +37,7 @@ export function SearchResults({ query, onLanded }: { query: string; onLanded: ()
     };
   }, [q]);
 
-  if (q.length < MIN_QUERY) return null;
+  if (!q) return null;
 
   const land = async (hit: SearchHit) => {
     try {

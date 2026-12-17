@@ -94,3 +94,13 @@ it("opens the workshop from the only shortcut in the collapsed sidebar", async (
   act(() => buttons[0]!.click());
   expect(getAgentAtelierOpen()).toBe(true);
 });
+
+it.each([false, true])("expands and focuses sidebar search from the icon column, forced %s", async forced => {
+  const { setSidebarDensity } = await import("@/lib/sidebar-preferences");
+  if (!forced) setSidebarDensity("icons");
+  await render(forced);
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Search bots and messages"]')!.click());
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Search bots and messages"]')!;
+  expect(input.closest(".hidden")).toBeNull();
+  expect(document.activeElement).toBe(input);
+});

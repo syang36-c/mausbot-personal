@@ -151,3 +151,15 @@ it("lists visible members and rooms for a department name", async () => {
   expect(host.querySelector('[data-sidebar-bot-row="Hidden"]')).toBeNull();
   expect(host.querySelector('[data-sidebar-bot-row="Ada"]')).toBeNull();
 });
+
+it("searches messages for a single Han character after the debounce", async () => {
+  vi.useFakeTimers();
+  try {
+    await open();
+    await search("税");
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(fixture.api).toHaveBeenCalledWith("/api/search?q=%E7%A8%8E&limit=40");
+  } finally {
+    vi.useRealTimers();
+  }
+});

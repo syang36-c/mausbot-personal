@@ -241,13 +241,6 @@ export function filterWorkspaceSidebarAgents(
   });
 }
 
-/** Spaces and projects are apart: a terminal in a space is the space's, and every other conversation is a project's. */
-/** Whether the projects or spaces tab has something for a sidebar search; `q` is already lower case. */
-export function hasExternalSearchMatch(agents: readonly ExternalAgentRecord[], spaces: readonly HerdrSpace[], q: string): boolean {
-  return agents.some((a) => a.attention !== "finished" && `${a.title} ${a.cwd ?? ""} ${a.workspace ?? ""} ${a.program}`.toLowerCase().includes(q))
-    || spaces.some((s) => `${s.name} ${s.cwd}`.toLowerCase().includes(q));
-}
-
 /** What the projects tab lists: this computer's terminals in no space, and each desktop app's conversations once it is
  * connected here. */
 export function isProjectTabAgent(agent: ExternalAgentRecord, spaces: readonly HerdrSpace[], providers: ExternalDesktopProvidersConfig): boolean {
