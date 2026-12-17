@@ -72,12 +72,13 @@ function classicComputer() {
 }
 
 async function updaterFor(baseDir: string, served: Awaited<ReturnType<typeof channel>>, options: { wanted?: boolean; cliFirst?: boolean } = {}) {
+  let latestAsked = 0;
   const { antigravityManagedRuntime } = await import("./engine-updates-host.ts");
   const { createEngineUpdater } = await import("./engine-updates.ts");
   const lines: string[] = [];
   let changed = 0;
   const managed = antigravityManagedRuntime({
-    baseDir, fetchImpl: served.fetchImpl, cliRelease: served.asset, latest: async () => served.asset, validate: async () => {},
+    baseDir, fetchImpl: served.fetchImpl, cliRelease: served.asset, latest: async () => { latestAsked += 1; return served.asset; }, validate: async () => {},
     wanted: () => options.wanted === true, changed: () => { changed += 1; },
     ...(options.cliFirst === undefined ? {} : { cliFirst: options.cliFirst }),
   });
@@ -86,7 +87,7 @@ async function updaterFor(baseDir: string, served: Awaited<ReturnType<typeof cha
     baseDir, statePath: join(folder(), "state.json"), turnRunning: () => false, log: (line) => lines.push(line), liveCommands: () => [],
     steps: { sweep: async () => {}, npmVersion: () => null, standaloneVersion: () => null },
   });
-  return { updater, managed, lines, changed: () => changed };
+  return { updater, managed, lines, changed: () => changed, latestAsked: () => latestAsked };
 }
 
 describe.skipIf(WINDOWS)("the engine updater on a computer with no Antigravity runtime", () => {
@@ -130,6 +131,22 @@ describe.skipIf(WINDOWS)("the engine updater on a computer with no Antigravity r
     await expect(resolveAntigravityRuntime(undefined, { PATH: "" }, baseDir)).resolves.toMatchObject({ version: "1.5.8" });
   });
 
+  it("leaves an installed CLI nobody here uses as it is, asking the channel for nothing", async () => {
+    const baseDir = folder();
+    const first = await channel("1.5.8");
+    await (await updaterFor(baseDir, first, { cliFirst: false, wanted: true })).updater.check();
+    const newer = await channel("1.5.9");
+    const { updater, managed, lines, latestAsked } = await updaterFor(baseDir, newer, { cliFirst: false, wanted: false });
+    expect(await managed.older()).toBeNull();
+    expect(await managed.versions!()).toBeNull();
+    await updater.check();
+    expect(newer.asked).toEqual([]);
+    expect(latestAsked()).toBe(0);
+    expect(lines).toEqual([]);
+    const { resolveAntigravityRuntime } = await import("./drivers/antigravity-runtime.ts");
+    await expect(resolveAntigravityRuntime(undefined, { PATH: "" }, baseDir)).resolves.toMatchObject({ version: "1.5.8" });
+  });
+
   it("says Installing on the card while it runs, and lets the card's install wait for it instead of starting another", async () => {
     const baseDir = folder();
     const served = await channel();
@@ -154,7 +171,7 @@ describe.skipIf(!pinned || WINDOWS)("the engine updater on a computer with the C
   it("installs Google's CLI in its place, as an update from the Classic version, and leaves the Classic sign-in file unread", async () => {
     const { baseDir, pinnedDir, token } = classicComputer();
     const served = await channel();
-    const { updater, managed, lines } = await updaterFor(baseDir, served, { cliFirst: false, wanted: false });
+    const { updater, managed, lines } = await updaterFor(baseDir, served, { cliFirst: false, wanted: true });
     expect(await managed.older()).toEqual({ version: pinned!.version, channel: "native" });
     await updater.check();
     expect(served.asked).toEqual([served.asset.url]);
@@ -175,5 +192,15 @@ describe("whether Antigravity is in use on a server", () => {
     expect(antigravityInUse({ ...fleet, antigravity: { driver: "antigravityAgent", config: { cli: "antigravity" } } }, [])).toBe(true);
     expect(antigravityInUse({ ...fleet, "antigravity-work": { driver: "antigravityAgent" } }, [])).toBe(true);
     expect(antigravityInUse(fleet, [{ instanceId: "antigravity" }])).toBe(true);
+  });
+
+  it("does not count an account that launches Antigravity through WSL or names its own program, since none of them runs the CLI this app installs", async () => {
+    const { antigravityInUse } = await import("./engine-updates-host.ts");
+    const wsl = { driver: "antigravityAgent", config: { cli: "wsl.exe -d Ubuntu-24.04 --exec agy" } };
+    const own = { driver: "antigravityAgent", config: { cli: "/opt/google/agy_acp_server_custom" } };
+    expect(antigravityInUse({ antigravity: wsl }, [{ instanceId: "antigravity" }])).toBe(false);
+    expect(antigravityInUse({ antigravity: wsl, "antigravity-work": wsl }, [{ instanceId: "antigravity-work" }])).toBe(false);
+    expect(antigravityInUse({ antigravity: wsl, custom: own }, [{ instanceId: "custom" }])).toBe(false);
+    expect(antigravityInUse({ antigravity: wsl, "antigravity-work": { driver: "antigravityAgent", config: { cli: "agy" } } }, [])).toBe(true);
   });
 });
