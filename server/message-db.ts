@@ -14,7 +14,7 @@ import { ensureMemoryIndex } from "./message-db-memory-index.ts"; import { creat
 import { cjkSearchText, cjkTokenParts, ensureSearchIndex, ftsPhrase, hasCjk, withoutSearchMarks } from "./cjk-search.ts";
 import { attentionSelect } from "./message-db-attention.ts";
 import { ensureNotificationLog } from "./message-db-notification-schema.ts";
-import { ensureThreadPurges } from "./thread-purges.ts";
+import { ensureThreadPurges, pendingThreadPurges, queueThreadPurges } from "./thread-purges.ts";
 import { MessageSearchWorker } from "./message-search-worker.ts"; import { messageWritten } from "./message-writes.ts";
 import { searchMessagesInDatabase, type SearchHit } from "./message-search-query.ts";
 import type { Notification, NotificationLogEntry } from "../shared/notification.ts";
@@ -636,6 +636,10 @@ function newestAts(threadIds: readonly string[], where: string, at = "at", index
   return out;
 }
 
+export function resumeThreadPurges(owned: ReadonlySet<string>): void {
+  if (existsSync(DB_FILE())) deleteThreads(pendingThreadPurges(db(), owned));
+}
+
 export function deleteThread(threadId: string): void {
   deleteThreads([threadId]);
 }
@@ -643,8 +647,10 @@ export function deleteThread(threadId: string): void {
 /** One transaction: every listed thread goes, or none does; `beforeCommit` throwing keeps them all. */
 export function deleteThreads(threadIds: readonly string[], beforeCommit?: () => void): void {
   if (threadIds.length === 0 && !beforeCommit) return;
+  if (beforeCommit) writeFollowups((connection) => queueThreadPurges(connection, threadIds));
   writeFollowups((connection) => {
     const statements = [
+      preparedOn(connection, "DELETE FROM thread_purges WHERE thread_id = ?"),
       preparedOn(connection, "DELETE FROM chat_followups WHERE thread_id = ?"),
       preparedOn(connection, "DELETE FROM messages WHERE thread_id = ?"),
       preparedOn(connection, "DELETE FROM thread_state WHERE thread_id = ?"),

@@ -281,7 +281,6 @@ export class Store {
     this.initialLanguage = initialLanguage;
     this.personName = personName;
     mkdirSync(DATA_DIR, { recursive: true });
-    // An unreadable bots.json must never read as "every member was deleted".
     const roster = rosterOrEmpty("bots.json", () => this.registry.loadBots());
     const botsLoaded = roster.loaded;
     this.bots = roster.list;
@@ -518,6 +517,7 @@ export class Store {
       ...this.bots.flatMap((b) => [b.threadId, ...(b.tasks ?? []).map((task) => task.threadId)]),
       ...this.groups.flatMap((group) => [group.threadId, ...(group.tasks ?? []).map((task) => task.threadId)]),
     ]);
+    mdb.resumeThreadPurges(knownThreads);
     for (const threadId of knownThreads) {
       const legacyFile = messagesFile(threadId);
       if (existsSync(legacyFile)) mdb.readThread(threadId, legacyFile);
@@ -840,9 +840,8 @@ export class Store {
     return group;
   }
 
-  private deleteThreadRecord(threadId: string, dbAlreadyDeleted = false, botId?: string) {
+  private deleteThreadRecord(threadId: string, botId?: string) {
     this.threads.delete(threadId); discardNativeLog(threadId);
-    if (!dbAlreadyDeleted) mdb.deleteThread(threadId);
     for (const file of [
       messagesFile(threadId),
       `${messagesFile(threadId)}.imported`,
@@ -859,12 +858,14 @@ export class Store {
   deleteGroup(id: string): boolean {
     const group = this.group(id);
     if (!group) return false;
-    const remaining = this.groups.filter((g) => g.id !== id); this.threadsGoing([group.threadId, ...(group.tasks ?? []).map((task) => task.threadId)]);
-    saveRegistryFor("groups.json", group.dm ? "the chat deletion" : "the room deletion", () => this.registry.deleteOwner({ kind: "group", id }, () => this.saveGroups(remaining)));
-    this.groups = remaining;
-    for (const threadId of new Set([group.threadId, ...(group.tasks ?? []).map((task) => task.threadId)])) {
-      this.deleteThreadRecord(threadId);
-    }
+    const remaining = this.groups.filter((g) => g.id !== id);
+    const ids = [...new Set([group.threadId, ...(group.tasks ?? []).map((task) => task.threadId)])];
+    this.threadsGoing(ids);
+    mdb.deleteThreads(ids, () => {
+      saveRegistryFor("groups.json", group.dm ? "the chat deletion" : "the room deletion", () => this.registry.deleteOwner({ kind: "group", id }, () => this.saveGroups(remaining)));
+      this.groups = remaining;
+    });
+    for (const id of ids) this.deleteThreadRecord(id);
     this.emit({ type: "group.deleted", groupId: id });
     return true;
   }
@@ -1016,7 +1017,7 @@ export class Store {
       if (doomed.has(group.threadId)) mirrorActiveGroupTask(group, group.tasks[0]!);
       refreshGroupUnread(group);
     }));
-    for (const id of deleted) this.deleteThreadRecord(id, true);
+    for (const id of deleted) this.deleteThreadRecord(id);
     this.emit({ type: "group", groupId });
     return { group, deleted, missing };
   }
@@ -1382,7 +1383,7 @@ export class Store {
     const bot = this.own(id);
     if (!bot) return false;
     if (bot.defaultBot) throw Object.assign(new Error(defaultBotRefusal(bot.name)), { status: 409 });
-    let nextBots = this.bots.filter((b) => b.id !== id); this.threadsGoing([bot.threadId, ...(bot.tasks ?? []).map((t) => t.threadId)]);
+    let nextBots = this.bots.filter((b) => b.id !== id);
     if (setupRequest) {
       const chief = this.own(setupRequest.botId);
       if (!chief || chief.id === id || setupRequest.deletion?.botId !== id) throw new Error("The reviewed deletion no longer has a valid owner");
@@ -1391,9 +1392,12 @@ export class Store {
       ] } };
       nextBots = nextBots.map((candidate) => candidate.id === chief.id ? { ...candidate, lastTeamSetupReceipt } : candidate);
     }
-    // Persist removal before deleting data: a failed save must leave the bot recoverable.
-    this.registry.deleteOwner({ kind: "bot", id }, () => this.saveBots(nextBots));
-    this.bots = nextBots;
+    const ids = [...new Set([bot.threadId, ...(bot.tasks ?? []).map((t) => t.threadId)])];
+    this.threadsGoing(ids);
+    mdb.deleteThreads(ids, () => {
+      this.registry.deleteOwner({ kind: "bot", id }, () => this.saveBots(nextBots));
+      this.bots = nextBots;
+    });
     this.roomActivities.forget(id);
     const rooms = this.groups.filter((g) => !g.dm && g.memberIds.includes(id));
     for (const g of rooms) {
@@ -1404,9 +1408,7 @@ export class Store {
     if (rooms.length) {
       try { this.saveGroups(); } catch (error) { console.warn("store: room cleanup will retry on restart", error); }
     }
-    for (const threadId of new Set([bot.threadId, ...(bot.tasks ?? []).map((t) => t.threadId)])) {
-      this.deleteThreadRecord(threadId);
-    }
+    for (const threadId of ids) this.deleteThreadRecord(threadId);
     try {
       rmSync(workspaceDir(id), { recursive: true, force: true });
     } catch {}
@@ -2195,7 +2197,6 @@ export class Store {
     return result?.deleted.length ? result.bot : null;
   }
 
-  /** Transcript rows and bots.json commit together, so either failing leaves every task, log file and subscriber untouched. */
   deleteTasks(botId: string, threadIds: string[]): { bot: BotRecord; deleted: string[]; missing: string[] } | null {
     const bot = this.own(botId);
     if (!bot?.tasks) return null;
@@ -2213,7 +2214,7 @@ export class Store {
       bot.unread = bot.tasks.some(taskCountsAsBotUnread);
       this.refreshBotActivity(bot);
     }));
-    for (const id of deleted) this.deleteThreadRecord(id, true, botId);
+    for (const id of deleted) this.deleteThreadRecord(id, botId);
     this.emit({ type: "bot", botId });
     return { bot, deleted, missing };
   }
