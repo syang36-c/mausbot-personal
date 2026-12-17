@@ -32,6 +32,11 @@ const leaf = (id: string) => ({ kind: "leaf" as const, id, terminalId: "wsl/" + 
 const render = async (agentId = "right", spaceId: string | null = space.id) => {
   await act(async () => root.render(createElement(ExternalAgentCenterView, { agentId, spaceId })));
 };
+const button = (name: string) => [...document.querySelectorAll("button")].find(b => b.textContent === name || b.title === name)!;
+const click = async (name: string) => act(async () => button(name).click());
+const openDoc = async () => { await click("Files"); await act(async () => host.querySelector<HTMLButtonElement>('aside button[title="README.md"]')!.click()); };
+const viewer = () => host.querySelector('[data-testid="herdr-document-viewer"]');
+const inspector = () => host.querySelector('[data-testid="herdr-side-inspector"]');
 
 beforeEach(() => {
   host = document.body.appendChild(document.createElement("div"));
@@ -81,4 +86,42 @@ it("remembers chat mode without saving the layout through a refresh", async () =
   space = structuredClone(space);
   await render();
   expect(stage.tab.root).toMatchObject({ second: { viewMode: "chat" } });
+});
+
+it("waits until the terminal is visible before marking completion seen", async () => {
+  vi.useFakeTimers();
+  await render();
+  await openDoc();
+  agents = agents.map(a => a.id === "right" ? { ...a, attention: "done", unreadDone: true } : a);
+  await render();
+  await act(async () => vi.advanceTimersByTimeAsync(900).then(() => {}));
+  const seen = () => api.mock.calls.filter(([path]) => path.endsWith("/seen"));
+  expect(seen()).toHaveLength(0);
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await act(async () => host.querySelector<HTMLButtonElement>('[role="tab"]')!.click());
+  await act(async () => vi.advanceTimersByTimeAsync(900).then(() => {}));
+  expect(seen()).toHaveLength(0);
+  visibility.mockReturnValue("visible");
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await act(async () => vi.advanceTimersByTimeAsync(900).then(() => {}));
+  expect(seen()).toHaveLength(1);
+});
+
+it("gives the phone preview full width when choosing a file", async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList);
+  await render();
+  await openDoc();
+  expect(viewer()).not.toBeNull();
+  expect(inspector()).toBeNull();
+  expect(viewer()?.querySelector("button:has(.lucide-columns-2)")).toBeNull();
+});
+
+it("shares remaining space between the preview and terminal with the inspector open", async () => {
+  await render();
+  await openDoc();
+  await act(async () => viewer()!.querySelector<HTMLButtonElement>("button:has(.lucide-columns-2)")!.click());
+  expect(inspector()).not.toBeNull();
+  expect(viewer()?.parentElement?.classList.contains("shrink-0")).toBe(false);
+  expect(host.querySelector("#term")?.parentElement?.classList.contains("shrink-0")).toBe(false);
 });

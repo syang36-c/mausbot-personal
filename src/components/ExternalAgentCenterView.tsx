@@ -14,6 +14,8 @@ import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
 import { agentRevealed, clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToReveal, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
+import { usePageVisible } from "@/lib/page-visible";
+import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
@@ -115,7 +117,10 @@ export function ExternalAgentCenterView({
     setSwarmOpen(false);
   }, []);
   const { openDocs, setOpenDocs, activeDocId, setActiveDocId } = useStageDocs(spaceId ? `space:${spaceId}` : `ext:${agentId ?? ""}`);
-  const [splitDocBeside, setSplitDocBeside] = useState(false);
+  const phone = useMediaQuery(PHONE_LAYOUT);
+  const [split, setSplitDocBeside] = useState(false);
+  const splitDocBeside = !phone && split;
+  const toggleSplit = phone ? undefined : () => setSplitDocBeside(v => !v);
   const [detailsById, setDetailsById] = useState<Record<string, ExternalAgentDetail | undefined>>({});
   const [busyActionAgentId, setBusyActionAgentId] = useState<string | null>(null);
   const [adopting, setAdopting] = useState(false);
@@ -175,18 +180,20 @@ export function ExternalAgentCenterView({
     [visibleDocs, activeDocId],
   );
   const handleOpenWorkbenchDoc = useCallback((doc: WorkspaceDocItem) => {
+    if (phone) setInspectorMode(null);
     setOpenDocs((prev) => {
       const idx = prev.findIndex((d) => d.id === doc.id);
       return idx === -1 ? [...prev, doc] : prev.map((d, i) => (i === idx ? doc : d));
     });
     setActiveDocId(doc.id);
-  }, []);
+  }, [phone, setInspectorMode, setOpenDocs, setActiveDocId]);
   const workspaceFileCtx = useMemo(
     () => ({ enabled: true, cwd: effectiveCwd, machine: effectiveMachine, onOpenInWorkbench: handleOpenWorkbenchDoc }),
     [effectiveCwd, effectiveMachine, handleOpenWorkbenchDoc],
   );
+  const agentVisible = usePageVisible() && (!activeDoc || splitDocBeside) && !(phone && inspectorMode) && !swarmOpen;
   useEffect(() => {
-    if (!activeAgent || (!activeAgent.unreadDone && activeAgent.attention !== "done")) return;
+    if (!agentVisible || !activeAgent || (!activeAgent.unreadDone && activeAgent.attention !== "done")) return;
     const targetId = activeAgent.id;
     const targetTurn = activeAgent.turn;
     const timer = setTimeout(() => {
@@ -200,19 +207,15 @@ export function ExternalAgentCenterView({
       }).catch(() => {});
     }, 800);
     return () => clearTimeout(timer);
-  }, [activeAgent]);
+  }, [activeAgent, agentVisible]);
   const handleOpenFileDoc = useCallback(
     (entry: HerdrFileEntry) => {
       if (entry.isDir || !effectiveCwd) return;
       const id = `file:${effectiveMachine}:${effectiveCwd}:${entry.path}`;
-      setOpenDocs((prev) => {
-        const nextItem: WorkspaceDocItem = { id, kind: "file", path: entry.path, title: entry.name || entry.path.split(/[\\/]/).pop() || entry.path, cwd: effectiveCwd, machine: effectiveMachine, status: entry.gitStatus, };
-        const idx = prev.findIndex((d) => d.id === id);
-        return idx === -1 ? [...prev, nextItem] : prev.map((d, i) => (i === idx ? nextItem : d));
-      });
-      setActiveDocId(id);
+      handleOpenWorkbenchDoc({ id, kind: "file", path: entry.path, title: entry.name || entry.path.split(/[\/]/).pop() || entry.path,
+        cwd: effectiveCwd, machine: effectiveMachine, status: entry.gitStatus });
     },
-    [effectiveCwd, effectiveMachine],
+    [effectiveCwd, effectiveMachine, handleOpenWorkbenchDoc],
   );
   const handleOpenDiffDoc = useCallback(
     (change: HerdrGitChange) => {
@@ -220,23 +223,10 @@ export function ExternalAgentCenterView({
       const id = `diff:${change.group}:${effectiveMachine}:${effectiveCwd}:${change.path}`;
       const name = change.path.split(/[\\/]/).pop() || change.path;
       const title = change.group === "index" ? `${name} (索引)` : change.group === "workingTree" ? `${name} (工作树)` : name;
-      setOpenDocs((prev) => {
-        const nextItem: WorkspaceDocItem = {
-          id,
-          kind: "diff",
-          path: change.path,
-          title,
-          cwd: effectiveCwd,
-          machine: effectiveMachine,
-          status: change.status,
-          group: change.group,
-        };
-        const idx = prev.findIndex((d) => d.id === id);
-        return idx === -1 ? [...prev, nextItem] : prev.map((d, i) => (i === idx ? nextItem : d));
-      });
-      setActiveDocId(id);
+      handleOpenWorkbenchDoc({ id, kind: "diff", path: change.path, title, cwd: effectiveCwd, machine: effectiveMachine,
+        status: change.status, group: change.group });
     },
-    [effectiveCwd, effectiveMachine],
+    [effectiveCwd, effectiveMachine, handleOpenWorkbenchDoc],
   );
   const closeDoc = useCallback(
     (docId: string) => {
@@ -748,15 +738,11 @@ export function ExternalAgentCenterView({
           </div>
         )}
 
-        <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div
             className={cn(
               "flex min-h-0 min-w-0 overflow-hidden",
-              activeDoc && !splitDocBeside
-                ? "hidden"
-                : activeDoc && splitDocBeside
-                  ? "w-1/2 shrink-0"
-                  : "flex-1",
+              activeDoc && !splitDocBeside ? "hidden" : "flex-1",
             )}
           >
             {syntheticTab ? (
@@ -820,13 +806,13 @@ export function ExternalAgentCenterView({
             <div
               className={cn(
                 "flex min-h-0 min-w-0 flex-col overflow-hidden",
-                splitDocBeside ? "w-1/2 shrink-0 border-s border-edge" : "flex-1",
+                splitDocBeside ? "flex-1 border-s border-edge" : "flex-1",
               )}
             >
               <HerdrDocumentViewer
                 doc={activeDoc}
                 splitBeside={splitDocBeside}
-                onToggleSplitBeside={() => setSplitDocBeside((v) => !v)}
+                onToggleSplitBeside={toggleSplit}
                 onClose={() => handleCloseDoc(activeDoc.id)}
               />
             </div>
@@ -954,8 +940,8 @@ export function ExternalAgentCenterView({
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className={cn("flex min-h-0 min-w-0 overflow-hidden", (activeDoc && !splitDocBeside) || (swarmOpen && activeAgent.hasSwarm) ? "hidden" : activeDoc && splitDocBeside ? "w-1/2 shrink-0" : "flex-1")}>
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <div className={cn("flex min-h-0 min-w-0 overflow-hidden", (activeDoc && !splitDocBeside) || (swarmOpen && activeAgent.hasSwarm) ? "hidden" : "flex-1")}>
           <UnifiedTranscriptView
             agent={activeAgent} steps={agentDetail?.steps ?? []} screenText={agentDetail?.screenText}
             error={actionError?.agentId === activeAgent.id ? actionError.message : null}
@@ -969,8 +955,8 @@ export function ExternalAgentCenterView({
         </div>
 
         {activeDoc && !(swarmOpen && activeAgent.hasSwarm) && (
-          <div className={cn("flex min-h-0 min-w-0 flex-col overflow-hidden", splitDocBeside ? "w-1/2 shrink-0 border-s border-edge" : "flex-1")}>
-            <HerdrDocumentViewer doc={activeDoc} splitBeside={splitDocBeside} onToggleSplitBeside={() => setSplitDocBeside((v) => !v)} onClose={() => handleCloseDoc(activeDoc.id)} />
+          <div className={cn("flex min-h-0 min-w-0 flex-col overflow-hidden", splitDocBeside ? "flex-1 border-s border-edge" : "flex-1")}>
+            <HerdrDocumentViewer doc={activeDoc} splitBeside={splitDocBeside} onToggleSplitBeside={toggleSplit} onClose={() => handleCloseDoc(activeDoc.id)} />
           </div>
         )}
 

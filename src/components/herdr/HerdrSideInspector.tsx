@@ -441,7 +441,7 @@ export function HerdrSideInspector({
   return (
     <aside
       data-testid="herdr-side-inspector" aria-label={modeLabel}
-      className={cn("flex h-full w-80 shrink-0 flex-col border-s border-edge bg-panel text-ink animate-panel-beside-in motion-reduce:animate-none", className)}
+      className={cn("flex h-full w-80 shrink-0 flex-col max-md:absolute max-md:inset-0 max-md:z-10 max-md:w-full border-s border-edge bg-panel text-ink animate-panel-beside-in motion-reduce:animate-none", className)}
     >
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-hairline px-3">
         <div className="flex min-w-0 items-center gap-2">
