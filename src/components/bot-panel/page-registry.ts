@@ -47,7 +47,7 @@ export const PAGES: Record<PageId, PageMeta> = {
   memory: { title: "botPanel.memoryRow", home: "details" },
   skills: { title: "botSettings.simple.skills", home: "details" },
   browser: { title: "settings.sites.title", home: "details" },
-  folder: { title: "computer.files.folder", home: "details", intro: "botPanel.folder.intro" },
+  folder: { title: "botPanel.folder.title", home: "details" },
   android: { title: "botPanel.page.android", home: "details" },
   voice: { title: "botPanel.page.voice", home: "details" },
   blurb: { title: "botPanel.page.blurb", home: "details" },

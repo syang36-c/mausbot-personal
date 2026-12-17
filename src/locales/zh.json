@@ -4962,9 +4962,7 @@
   "botPanel.skills.browse": "浏览技能",
   "botPanel.skills.project": "在这个项目中",
   "botPanel.folder.private": "私有",
-  "botPanel.folder.intro": "{name} 存放和编辑文件的位置。",
   "botPanel.folder.own": "它自己的私有文件夹",
-  "botPanel.folder.ownHint": "不会碰到这台电脑上的任何内容",
   "botPanel.folder.pick": "由你选择的文件夹",
   "botPanel.folder.pickHint": "桌面、某个项目、下载",
   "botPanel.tryAsking": "试着这样问",
@@ -13642,5 +13640,6 @@
   "team.moveFrom": "从「{name}」移入",
   "team.manageIntroNoDepartment": "点击「保存」后，成员变更才会生效。",
   "alwaysOn.preventingSleep": "当前正在阻止休眠",
-  "voice.providerReset": "切换服务会重置所有机器人的朗读和轮流通话音色。实时通话音色不变。"
+  "voice.providerReset": "切换服务会重置所有机器人的朗读和轮流通话音色。实时通话音色不变。",
+  "botPanel.folder.title": "新对话的工作文件夹"
 }

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { AppWindow, Archive, AudioLines, Bell, CircleCheck, ExternalLink, FileText, LockKeyhole, Monitor, Plug, ShieldCheck, Slack, Sparkles, Trash2 } from "lucide-react";
 
 import { cn } from "@/lib/cn";
-import { simpleApprovalName } from "@/lib/approval-mode-options";
+import { shownApprovalMode, simpleApprovalName } from "@/lib/approval-mode-options";
 import { t } from "@/lib/i18n";
 import { modelLabel } from "@/lib/model-label";
 import { mcpServersForBot, useMcpServers } from "@/lib/mcp-servers";
@@ -10,7 +10,7 @@ import { requestNotificationPermission } from "@/lib/notify";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { isPlaceId, openPlacedBotThere, placedWords } from "@/lib/place-chat";
 import { currentTaskBot, type Bot } from "@/state/store";
-import type { ApprovalMode } from "../../../shared/approval-mode";
+import { approvalModeFor, type ApprovalMode } from "../../../shared/approval-mode";
 import { BOT_PROFILE_LIMITS } from "../../../shared/bot-profile";
 import { REPLY_STYLES, type ReplyStyle } from "../../../shared/reply-style";
 import { botConfirmProps } from "../ArchivedBotsPanel";
@@ -80,7 +80,7 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
   };
 
   // Antigravity's old Auto still executes as Ask: show that without changing the saved mode or granting Full.
-  const displayedMode: ApprovalMode = engine?.driverKind === "antigravityAgent" && approvalMode === "auto" ? "ask" : approvalMode;
+  const displayedMode: ApprovalMode = shownApprovalMode(engine?.driverKind ?? "", approvalMode);
   const actsLabel = (mode: ApprovalMode) => simpleApprovalName(mode, engine?.driverKind);
   const actsOptions: SegmentOption<ApprovalMode>[] = [
     { value: "ask", label: actsLabel("ask"), tooltip: t("botSettings.simple.askHint") },
@@ -93,7 +93,8 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
     if (mode === approvalMode || (mode !== "ask" && mode !== "full")) return;
     dispatch({ type: "updateBot", botId: bot.id, patch: { approvalMode: mode, applyToAllThreads: true } });
   };
-  const accessValue = [...new Set([actsLabel(displayedMode), ...(approval.choice ? [simpleApprovalLabel(approval.choice)] : [])])].join(" · ");
+  const exception = approval.choice && shownApprovalMode(approval.choice.driverKind, approvalModeFor(approval.choice)) !== displayedMode ? approval.choice : null;
+  const accessValue = exception ? `${actsLabel(displayedMode)} · ${simpleApprovalLabel(exception)}` : actsLabel(displayedMode);
 
   const replyStyle = bot.replyStyle ?? "default";
   const replyOptions: SegmentOption<ReplyStyle>[] = REPLY_STYLES.map((style) => ({
@@ -207,6 +208,7 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
           title: t("botPanel.access.title"),
           body: <>
             <PopupSection data-popup-section="approval" title={t("botSettings.simple.beforeActs", { name })}>
+              <p className="px-1 text-[13px] text-ink-secondary">{t("permissions.approval.helpHanded")}</p>
               {bot.busy && <p className="px-1 text-[13px] text-ink-secondary">{t("approvalMode.whileWorking")}</p>}
               <Segmented attr="data-approval-choice" label={t("botSettings.simple.beforeActs", { name })} value={displayedMode} onChange={chooseActs} options={actsOptions} />
               {alwaysAllow.length > 0 && (
@@ -225,9 +227,9 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
                 </div>
               )}
             </PopupSection>
-            {approval.choice && (
+            {exception && (
               <PopupSection data-popup-section="thread-approval" title={t("botPanel.thisConversation")}>
-                <div data-panel-row="thread-approval" className="flex"><ApprovalChip choice={approval.choice} /></div>
+                <div data-panel-row="thread-approval" className="flex"><ApprovalChip choice={exception} /></div>
               </PopupSection>
             )}
             {choosesVisibility && (

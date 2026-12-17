@@ -992,7 +992,7 @@ describe("the Bot settings page", () => {
 
   it("opens each row's controls in a pop-up named for it, that never repeats its title inside, and closes it", () => {
     fixture.storeState = { ...fixture.storeState, instances: [engine()] };
-    const bot = makeBot();
+    const bot = makeBot({ approvalMode: "ask" });
     const model = opened(bot, "model");
     expect(popupOf(model)!.title).toBe("Model");
     popupOf(model)!.onClose();
@@ -1011,10 +1011,10 @@ describe("the Bot settings page", () => {
       ["voice", "Voice", []],
       ["memory", "What it remembers", []],
       ["skills", "Skills", []],
-      ["folder", "Working folder", []],
+      ["folder", "Working folder for new conversations", []],
       ["where", "Where Scout works", []],
       ["apps", "Apps it can use", ["Signed-in sites"]],
-      ["access", "Access", ["Before Scout acts", "In this conversation"]],
+      ["access", "Access", ["Before Scout acts"]],
       ["check-work", "Check before done", []],
       ["connect", "Connect", []],
     ];
@@ -1216,17 +1216,20 @@ describe("the Bot settings page", () => {
     expect(settingsPage(makeBot()).html).not.toContain("The bot is working");
   });
 
-  it("holds the conversation's approval level, the composer's choice, beside the bot's own, and values Access with both", () => {
+  it("warns about replacing every approval and shows only a conversation exception", () => {
     expect(sectionTitles(opened(makeBot(), "access"))).toEqual(["Before Scout acts"]);
     fixture.storeState = { ...fixture.storeState, instances: [engine({ displayName: "Claude" })] };
     const bot = makeBot({ tasks: [{ threadId: "thread-scout", title: "Plan", createdAt: 1, approvalMode: "full" }] });
     expect(find(settingsPage(bot), "data-panel-row", "access").props.value).toBe("Ask for approval · Full access");
-    fixture.derived.approvalMode = "full";
-    expect(find(settingsPage(bot), "data-panel-row", "access").props.value).toBe("Full access");
     const rendered = opened(bot, "access");
+    expect(rendered.html).toContain("apply at once to every existing thread");
     expect(sectionTitles(rendered)).toEqual(["Before Scout acts", "In this conversation"]);
     expect(has(rendered, "data-panel-row", "thread-approval")).toBe(true);
     const choice = ofType(rendered, ApprovalChip)!.props.choice as Parameters<typeof ApprovalChip>[0]["choice"];
+    fixture.derived.approvalMode = "full";
+    const same = settingsPage(bot);
+    expect(find(same, "data-panel-row", "access").props.value).toBe("Full access");
+    expect(has(same, "data-panel-row", "thread-approval")).toBe(false);
     expect(choice).toMatchObject({ approvalMode: "full", providerName: "Claude", driverKind: "claudeAgent" });
     choice.onSelect("ask");
     expect(fixture.dispatch).toHaveBeenLastCalledWith({ type: "updateTask", botId: "scout", threadId: "thread-scout", patch: { approvalMode: "ask" } });
@@ -1676,6 +1679,14 @@ describe("the drill-in pages", () => {
     (offered.props.onAdded as () => void)();
     expect(fixture.skills.refresh).toHaveBeenCalled();
     expect(ofType(settingsPage(makeBot()), PackageProvenance)?.props.bot).toMatchObject({ id: "scout" });
+  });
+
+  it("shows the project still used by the current conversation after choosing private", () => {
+    const task = { threadId: "thread-scout", title: "Plan", createdAt: 1, cwd: "/project-a" };
+    const { html } = body("folder", makeBot({ tasks: [task] }));
+    expect(html).not.toContain("Nothing on this computer is touched");
+    expect(html).toContain("This task is pinned to /project-a");
+    expect(body("folder", makeBot({ tasks: [task], cwd: task.cwd })).html).not.toContain("pinned");
   });
 
   it("keeps the bot's own private folder, or a folder chosen with the native picker, saved through the bot route", async () => {

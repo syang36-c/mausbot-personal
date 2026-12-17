@@ -4354,9 +4354,7 @@
   "botPanel.skills.importPlaceholder": "貼上技能連結或 owner/repo",
   "botPanel.skills.browse": "瀏覽技能",
   "botPanel.folder.private": "私人",
-  "botPanel.folder.intro": "{name} 保存和編輯檔案的位置。",
   "botPanel.folder.own": "它自己的私人資料夾",
-  "botPanel.folder.ownHint": "不會動到這台電腦上的任何內容",
   "botPanel.folder.pick": "你選擇的資料夾",
   "botPanel.folder.pickHint": "桌面、專案、下載",
   "botPanel.tryAsking": "試著問問",
@@ -14650,5 +14648,6 @@
   "automations.sendRoom": "立即傳送到「{room}」",
   "team.moveFrom": "從「{name}」移入",
   "alwaysOn.preventingSleep": "目前正在阻止休眠",
-  "voice.providerReset": "切換服務會重設所有機器人的朗讀與輪流通話音色。即時通話音色不變。"
+  "voice.providerReset": "切換服務會重設所有機器人的朗讀與輪流通話音色。即時通話音色不變。",
+  "botPanel.folder.title": "新對話的工作資料夾"
 }

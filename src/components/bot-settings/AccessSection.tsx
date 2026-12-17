@@ -74,14 +74,22 @@ export function useWorkingFolder(bot: Pick<Bot, "id" | "cwd">) {
   return { draft, setDraft, error, saving, canPick, save, pick };
 }
 
-export function WorkingFolder({ bot }: { bot: Bot }) {
-  const { capabilities } = useDesktopCapabilities();
-  const home = capabilities.host.homeDir;
-  const { draft, setDraft, error, saving, canPick, save, pick } = useWorkingFolder(bot);
+export function PinnedFolderNote({ bot, home }: { bot: Bot; home?: string }) {
   const task = bot.tasks?.find((t) => t.threadId === bot.threadId);
   const pinned = task?.cwd;
   const pinnedElsewhere = pinned !== undefined && (pinned ?? undefined) !== bot.cwd && !isOwnThreadFolder(pinned, bot.id, bot.threadId);
 
+  return pinnedElsewhere ? (
+    <div className="mt-2 text-[12px] text-ink-secondary">
+      {t("botAccess.folder.pinned", { path: pinned ? shortPath(pinned, home) : t("botAccess.folder.home") })}
+    </div>
+  ) : null;
+}
+
+export function WorkingFolder({ bot }: { bot: Bot }) {
+  const { capabilities } = useDesktopCapabilities();
+  const home = capabilities.host.homeDir;
+  const { draft, setDraft, error, saving, canPick, save, pick } = useWorkingFolder(bot);
   return (
     <div className="rounded-xl bg-card p-4">
       <div className="text-[15px] font-medium text-ink">{t("botAccess.folder.title")}</div>
@@ -122,11 +130,7 @@ export function WorkingFolder({ bot }: { bot: Bot }) {
         </form>
       )}
       {error && <div className="mt-2 text-[12px] text-danger">{error}</div>}
-      {pinnedElsewhere && (
-        <div className="mt-2 text-[12px] text-ink-secondary">
-          {t("botAccess.folder.pinned", { path: pinned ? shortPath(pinned, home) : t("botAccess.folder.home") })}
-        </div>
-      )}
+      <PinnedFolderNote bot={bot} home={home} />
     </div>
   );
 }

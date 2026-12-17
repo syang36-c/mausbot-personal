@@ -13,7 +13,7 @@ import { useDesktopCapabilities } from "../DesktopCapabilities";
 import { connectAppFromBot } from "../AppGrantPrompt";
 import { ServiceIcon } from "../ServiceIcon";
 import { failureText, refusalText } from "../FilesView";
-import { useWorkingFolder } from "../bot-settings/AccessSection";
+import { PinnedFolderNote, useWorkingFolder } from "../bot-settings/AccessSection";
 import { useBotEditor } from "../bot-settings/BotEditorContext";
 import { OrgSkillsCard } from "../bot-settings/OrgSkillsCard";
 import { SavedWorkflowsCard } from "../skill-burger/SavedWorkflowsCard";
@@ -340,7 +340,7 @@ export function FolderPage({ bot }: PageContext) {
         <RadioRow
           data-panel-choice="private"
           title={t("botPanel.folder.own")}
-          hint={t(onCloud ? "botPanel.folder.ownHintCloud" : "botPanel.folder.ownHint")}
+          hint={onCloud ? t("botPanel.folder.ownHintCloud") : undefined}
           checked={!chosen}
           disabled={saving}
           onClick={() => {
@@ -400,6 +400,7 @@ export function FolderPage({ bot }: PageContext) {
           {error && <NoteRow tone="warn">{error}</NoteRow>}
         </Card>
       )}
+      <PinnedFolderNote bot={bot} home={home} />
     </>
   );
 }
