@@ -191,7 +191,7 @@ async function openApp(server: { url: string; port: number; dataDir: string; log
     await expect.poll(() => text("[role=dialog]")).toContain("Who should do it?");
     await select("Who should do it?", "Scout");
     await screenshot("new-box");
-    await click("Set it up");
+    await click("Ask Scout to set it up");
     await expect.poll(() => cardText(SCHEDULE), { timeout: 30_000 }).toContain("Next: today 9:00 AM");
     expect(await cardText(SCHEDULE)).toMatch(/^Set up: Every day at 9 AM, Scout sends you a summary of your inbox\nNext: (today|tomorrow) 9:00 AM/);
     await screenshot("chat-card");

@@ -76,7 +76,7 @@ describe("+ New", () => {
     const container = mount(createElement(NewAutomation, { initialText: "every morning at 9, send me a summary of my inbox", onClose, onSetUpYourself: vi.fn() }));
     expect(container.querySelector("textarea")!.getAttribute("placeholder")).toBe("e.g. every morning at 9, send me a summary of my inbox");
     expect(container.querySelector('select[aria-label="Who should do it?"]')).not.toBeNull();
-    flushSync(() => button(container, "Set it up").click());
+    flushSync(() => button(container, "Ask Scout to set it up").click());
     expect(fixture.dispatch).toHaveBeenNthCalledWith(1, { type: "select", id: "bot-a" });
     expect(fixture.dispatch).toHaveBeenNthCalledWith(2, { type: "send", botId: "bot-a", text: "every morning at 9, send me a summary of my inbox", threadId: "thread-a" });
     expect(onClose).toHaveBeenCalled();
@@ -86,26 +86,34 @@ describe("+ New", () => {
     fixture.state.bots = [botA];
     const container = mount(createElement(NewAutomation, { onClose: vi.fn(), onSetUpYourself: vi.fn() }));
     expect(container.querySelector("select")).toBeNull();
-    expect(button(container, "Set it up").hasAttribute("disabled")).toBe(true);
+    expect(button(container, "Ask Scout to set it up").hasAttribute("disabled")).toBe(true);
+  });
+
+  it("passes the full draft to the manual schedule editor", () => {
+    const onSetUpYourself = vi.fn();
+    const initialText = "Weekly review\nSend my report";
+    const container = mount(createElement(NewAutomation, { initialText, onClose: vi.fn(), onSetUpYourself }));
+    flushSync(() => button(container, "Set it up yourself").click());
+    flushSync(() => button(container, "Continue").click());
+    expect(onSetUpYourself).toHaveBeenCalledWith("schedule", botA.id, initialText);
   });
 
   it("lets a person set it up themselves: a schedule, or when another app sends something", () => {
     const onSetUpYourself = vi.fn();
     const container = mount(createElement(NewAutomation, { onClose: vi.fn(), onSetUpYourself }));
     flushSync(() => button(container, "Set it up yourself").click());
-    flushSync(() => button(container, "When another app sends something").click());
+    flushSync(() => button(container, "When an app sends a request").click());
     flushSync(() => button(container, "Continue").click());
-    expect(onSetUpYourself).toHaveBeenCalledWith("webhook", "bot-a");
+    expect(onSetUpYourself).toHaveBeenCalledWith("webhook", "bot-a", "");
   });
 
-  it("offers app events only where the server can watch apps, and says what to use instead", () => {
+  it("offers app events only where the server can watch apps", () => {
     applyAppTriggerSnapshot({ triggers: [], attempts: [], service: { available: false, reason: "self-hosted" } });
     try {
       const container = mount(createElement(NewAutomation, { onClose: vi.fn(), onSetUpYourself: vi.fn() }));
       flushSync(() => button(container, "Set it up yourself").click());
       const app = [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((radio) => radio.textContent?.startsWith("When something happens in an app"))!;
-      expect(app.disabled).toBe(true);
-      expect(app.textContent).toContain("Use a schedule that checks the app");
+      expect(app).toBeUndefined();
     } finally {
       applyAppTriggerSnapshot({ triggers: [], attempts: [], service: { available: true } });
     }
@@ -246,6 +254,17 @@ describe("the Automations list switch", () => {
     expect(row(id).dataset.automationStatus).toBe("working");
     const writes = fixture.api.mock.calls.filter(([, init]) => (init as { body?: string } | undefined)?.body);
     expect(writes.map(([calledPath, init]) => [calledPath, JSON.parse((init as { body: string }).body)])).toEqual([[path, body(false)], [path, body(true)]]);
+  });
+
+  it("uses the bot filter for new requests even when another chat was open", () => {
+    fixture.state.selectedId = botA.id;
+    fixture.state.routines = Array.from({ length: 9 }, (_, i) => ({ ...routine, botId: botB.id, id: String(i) }));
+    mountPage();
+    const picker = container.querySelector<HTMLSelectElement>('select[aria-label="All bots"]')!;
+    flushSync(() => { picker.value = botB.id; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+    flushSync(() => container.querySelector<HTMLButtonElement>("[data-automations-new]")!.click());
+    expect(container.querySelector<HTMLSelectElement>('[role="dialog"] select')?.value).toBe(botB.id);
+    expect(container.textContent).toContain("Ask Ledger to set it up");
   });
 
   it("says why beside the automation when turning it back on is refused, and keeps it off", async () => {

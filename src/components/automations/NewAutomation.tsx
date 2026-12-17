@@ -31,7 +31,7 @@ export function NewAutomation({ initialText = "", preferredBotId, onClose, onSet
   preferredBotId?: string;
   onClose: () => void;
   /** The bot this box would have asked, so the editor starts with it chosen. */
-  onSetUpYourself: (kind: SetUpKind, botId: string) => void;
+  onSetUpYourself: (kind: SetUpKind, botId: string, description: string) => void;
 }) {
   const state = useStoreSelector((s) => ({ bots: s.bots, selectedId: s.selectedId }), sameFields), dispatch = useStoreDispatch();
   const bots = state.bots.filter((bot) => !bot.hidden);
@@ -53,11 +53,11 @@ export function NewAutomation({ initialText = "", preferredBotId, onClose, onSet
     dispatch({ type: "send", botId: bot.id, text: request, threadId: bot.threadId });
     onClose();
   };
-  const choice = (value: SetUpKind, label: string, Icon: typeof CalendarClock, off?: string) => (
-    <button type="button" role="radio" aria-checked={kind === value} disabled={Boolean(off)} onClick={() => setKind(value)}
-      className={cn("flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left text-[14px] disabled:cursor-not-allowed disabled:opacity-60", kind === value ? "border-accent/70 bg-accent/10 text-ink" : "border-hairline/50 text-ink-secondary enabled:hover:bg-raised")}>
+  const choice = (value: SetUpKind, label: string, Icon: typeof CalendarClock) => (
+    <button type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)}
+      className={cn("flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left text-[14px]", kind === value ? "border-accent/70 bg-accent/10 text-ink" : "border-hairline/50 text-ink-secondary enabled:hover:bg-raised")}>
       <Icon size={16} className="shrink-0 text-accent" />
-      <span className="min-w-0">{label}{off && <span className="mt-0.5 block text-[12px] leading-snug text-ink-tertiary">{off}</span>}</span>
+      <span className="min-w-0">{label}</span>
     </button>
   );
 
@@ -72,12 +72,12 @@ export function NewAutomation({ initialText = "", preferredBotId, onClose, onSet
           <>
             <div role="radiogroup" aria-label={t("automations.newBox.when")} className="mt-4 space-y-2">
               {choice("schedule", t("automations.newBox.onSchedule"), CalendarClock)}
-              {choice("app", t("automations.newBox.whenAppEvent"), AppWindow, appEventsOff ? t("automations.newBox.appEventOff") : undefined)}
+              {!appEventsOff && choice("app", t("automations.newBox.whenAppEvent"), AppWindow)}
               {choice("webhook", t("automations.newBox.whenApp"), Share2)}
             </div>
             <div className="mt-5 flex items-center justify-between gap-2">
               <button type="button" onClick={() => setYourself(false)} className="rounded-lg px-2 py-1.5 text-[13px] text-ink-secondary hover:bg-raised hover:text-ink">{t("automations.newBox.back")}</button>
-              <button type="button" onClick={() => onSetUpYourself(kind, bot?.id ?? "")} className="rounded-xl bg-accent px-4 py-2 text-[13px] font-medium text-accent-ink hover:brightness-110">{t("automations.newBox.continue")}</button>
+              <button type="button" onClick={() => onSetUpYourself(kind, bot?.id ?? "", text)} className="rounded-xl bg-accent px-4 py-2 text-[13px] font-medium text-accent-ink hover:brightness-110">{t("automations.newBox.continue")}</button>
             </div>
           </>
         ) : (
@@ -96,7 +96,7 @@ export function NewAutomation({ initialText = "", preferredBotId, onClose, onSet
             )}
             <div className="mt-4 flex items-center justify-between gap-2">
               <button type="button" onClick={() => setYourself(true)} className="rounded-lg px-2 py-1.5 text-[13px] text-ink-secondary underline-offset-2 hover:text-ink hover:underline">{t("automations.newBox.yourself")}</button>
-              <button type="button" disabled={!text.trim() || !bot} onClick={send} className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-[13px] font-medium text-accent-ink hover:brightness-110 disabled:opacity-40"><Send size={14} />{t("automations.newBox.send")}</button>
+              <button type="button" disabled={!text.trim() || !bot} onClick={send} className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2 text-[13px] font-medium text-accent-ink hover:brightness-110 disabled:opacity-40"><Send size={14} />{bot ? t("automations.newBox.send", { bot: bot.name }) : t("automations.newBox.continue")}</button>
             </div>
           </>
         )}
