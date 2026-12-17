@@ -284,15 +284,23 @@ export function ExternalAgentCenterView({
   }, [syntheticTab, activeAgent, agentsById, agentsByTerminal]);
   const detailAgentIds = useMemo(() => (detailIdsKey ? detailIdsKey.split("\n") : []), [detailIdsKey]);
   const detailReads = useRef(new Map<string, Promise<void>>());
-  const fetchAgentDetail = useCallback((targetId: string): Promise<void> => {
+  const pendingDetails = useRef(new Set<string>());
+  const fetchAgentDetail = useCallback(function fetchDetail(targetId: string): Promise<void> {
     const running = detailReads.current.get(targetId);
-    if (running) return running;
+    if (running) {
+      pendingDetails.current.add(targetId);
+      return running;
+    }
     const read = api<ExternalAgentDetail>(`/api/external-agents/${encodeURIComponent(targetId)}/screen`, { background: true })
       .then((d) => {
+        if (pendingDetails.current.has(targetId)) return;
         if (d?.agent) upsertExternalAgentSnapshot(d.agent);
         if (d) setDetailsById((prev) => ({ ...prev, [targetId]: d }));
       }, () => {})
-      .finally(() => detailReads.current.delete(targetId));
+      .finally(() => {
+        detailReads.current.delete(targetId);
+        if (pendingDetails.current.delete(targetId)) return fetchDetail(targetId);
+      });
     detailReads.current.set(targetId, read);
     return read;
   }, []);

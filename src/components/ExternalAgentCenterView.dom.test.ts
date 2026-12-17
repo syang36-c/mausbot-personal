@@ -6,9 +6,10 @@ import type { HerdrSplitStageProps } from "./herdr/HerdrSplitStage";
 import type { HerdrSpace } from "../../shared/herdr-workspace-types";
 import type { ExternalAgentRecord } from "../../shared/external-agents";
 import { ExternalAgentCenterView } from "./ExternalAgentCenterView";
+import { publishExternalAgentEvent } from "@/lib/live-events";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { api, select, save } = vi.hoisted(() => ({ api: vi.fn(), select: vi.fn(), save: vi.fn(async () => {}) }));
+const { api, select, save, upsert } = vi.hoisted(() => ({ api: vi.fn(), select: vi.fn(), save: vi.fn(async () => {}), upsert: vi.fn() }));
 vi.mock("@/state/api", async load => ({ ...await load<typeof import("@/state/api")>(), api }));
 vi.mock("@/state/store-select", async load => ({
   ...await load<typeof import("@/state/store-select")>(), useStoreDispatch: () => vi.fn(),
@@ -17,7 +18,7 @@ vi.mock("@/state/store-select", async load => ({
 vi.mock("@/lib/external-agents-store", async load => ({
   ...await load<typeof import("@/lib/external-agents-store")>(),
   useExternalAgentsStore: () => ({ agents, spaces: [space], refresh: vi.fn() }),
-  selectWorkspaceSpace: select, saveWorkspaceSpaceTabs: save,
+  selectWorkspaceSpace: select, saveWorkspaceSpaceTabs: save, upsertExternalAgentSnapshot: upsert,
 }));
 vi.mock("./herdr/HerdrSplitStage", () => ({
   HerdrSplitStage: (props: HerdrSplitStageProps) => {
@@ -156,6 +157,27 @@ it("keeps standalone remote file trees and previews on the terminal machine", as
     const [url] = api.mock.calls.find(([url]) => url.includes(path))!;
     expect.soft(new URL(url, "http://localhost").searchParams.get("machine")).toBe("gpu-box");
   }
+});
+
+it("discards a stale screen and reads once more for updates during the request", async () => {
+  await render();
+  const first = Promise.withResolvers<unknown>();
+  const latest = Promise.withResolvers<unknown>();
+  const screen = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(latest.promise);
+  api.mockImplementation((path: string) => path.endsWith("/screen") ? screen(path) : Promise.resolve(null));
+  await act(async () => stage.onToggleViewMode!("right", "chat"));
+  const updated = { ...agents[1]!, attention: "blocked" as const };
+  await act(async () => {
+    for (const agent of [agents[2]!, updated, updated]) publishExternalAgentEvent({ type: "external_agent.updated", agent, at: "" });
+  });
+  expect(screen).toHaveBeenCalledTimes(1);
+  await act(async () => first.resolve({ agent: agents[1], screenText: "stale" }));
+  expect(upsert).not.toHaveBeenCalled();
+  expect(stage.detailsById.right).toBeUndefined();
+  expect(screen.mock.calls).toEqual([["/api/external-agents/right/screen"], ["/api/external-agents/right/screen"]]);
+  await act(async () => latest.resolve({ agent: updated, screenText: "reply" }));
+  expect(upsert).toHaveBeenCalledExactlyOnceWith(updated);
+  expect(stage.detailsById.right?.screenText).toBe("reply");
 });
 
 it("reads an open chat pane once, not again when an unrelated terminal changes", async () => {
