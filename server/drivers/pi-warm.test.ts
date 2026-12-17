@@ -1,16 +1,17 @@
 // A conversation's pi process kept between turns, discarded when its launch would change, and started ahead (prestart).
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ensureDirs, NATIVE_DIR } from "../config.ts";
 import type { ProviderInstance, SendTurnInput } from "../contracts.ts";
 import { recordEvents, type EventRecorder } from "../testing/events.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { warmEngineKeys } from "./session-idle.ts";
+import { PiProcess } from "./pi-process.ts";
 import { PiDriver } from "./pi.ts";
 
 const FAKE_CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "testing", "fake-pi-cli.ts");
@@ -123,6 +124,23 @@ describe("PiDriver kept processes (fake CLI)", () => {
     expect(second.done).toMatchObject({ ok: true });
     expect(second.cursor).toBe(first.cursor);
     expect(launches()).toHaveLength(2);
+  });
+
+  it("removes the private files of a kept process that exits before accepting a prompt", async (t) => {
+    const threadId = "relaunch-" + randomUUID();
+    const first = await turn({ threadId, text: "first", ...split });
+    const args = launches()[0]!.argv!;
+    const privateDir = dirname(args[args.indexOf("--append-system-prompt") + 1]!);
+    expect(existsSync(join(privateDir, "mcp.json"))).toBe(true);
+    t.onTestFinished(() => removeTempDir(privateDir));
+    const send = vi.spyOn(PiProcess.prototype, "send").mockImplementationOnce(function (this: PiProcess) {
+      this.child.kill("SIGKILL");
+    });
+    t.onTestFinished(() => send.mockRestore());
+    const second = await turn({ threadId, text: "second", resumeCursor: first.cursor, ...split });
+    expect(second.done).toMatchObject({ ok: true });
+    expect(launches()).toHaveLength(2);
+    expect(existsSync(privateDir)).toBe(false);
   });
 
   it("rejects a send waiting for prestart when disposed and ends the spare", async () => {

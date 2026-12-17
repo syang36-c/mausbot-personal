@@ -511,11 +511,7 @@ export const PiDriver: ProviderDriver<PiConfig> = {
           if (!reused) void next.end();
           return;
         }
-        if (reused && !next.alive && !relaunched) {
-          relaunched = true;
-          void next.end();
-          return begin(launch.spawn(), false);
-        }
+        if (reused && !next.alive) return restart(next);
         next.turns += 1;
         next.attach(link);
         if (!reused) {
@@ -563,13 +559,27 @@ export const PiDriver: ProviderDriver<PiConfig> = {
               } catch {}
             },
             (err: Error) => {
-              if (settled || next !== proc) return;
+              if (settled || next !== proc || (relaunched && next === kept)) return;
               emit({ ...base(threadId, turnId), type: "runtime.error", message: String(err?.message ?? err).slice(0, 2_000) });
               settle(false);
             },
           );
         } catch (err) {
           emit({ ...base(threadId, turnId), type: "runtime.error", message: String((err as Error)?.message ?? err).slice(0, 2_000) });
+          settle(false);
+        }
+      };
+
+      const restart = async (ended: PiProcess): Promise<void> => {
+        relaunched = true;
+        ended.detach();
+        appendNative(threadId, { dir: "out", source: "pi.session", msg: { relaunch: "kept process exited" } });
+        try {
+          if (!await ended.end()) throw new Error("Pi process termination could not be confirmed");
+          if (!settled && !disposing) await begin(launch.spawn(), false);
+        } catch (error) {
+          if (settled) return;
+          emit({ ...base(threadId, turnId), type: "runtime.error", message: String((error as Error).message) });
           settle(false);
         }
       };
@@ -587,14 +597,7 @@ export const PiDriver: ProviderDriver<PiConfig> = {
           // A kept process that exited as this turn reached it: the turn starts a new one, once.
           if (ended.turns > 1 || ended.spare) {
             if (!promptAnswered && !stopRequested && !relaunched) {
-              relaunched = true;
-              ended.detach();
-              appendNative(threadId, { dir: "out", source: "pi.session", msg: { relaunch: "kept process exited" } });
-              void (async () => begin(launch.spawn(), false))().catch((error: Error) => {
-                if (settled) return;
-                emit({ ...base(threadId, turnId), type: "runtime.error", message: error.message });
-                settle(false);
-              });
+              void restart(ended);
               return;
             }
           } else if (!promptAnswered) {
