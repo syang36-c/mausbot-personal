@@ -1,7 +1,17 @@
 import { mkdirSync, mkdtempSync, utimesSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+
+const reads = vi.hoisted(() => ({ files: [] as string[], opened: [] as string[] }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    readFile: ((path: string, ...rest: unknown[]) => { reads.files.push(String(path)); return (fs.readFile as unknown as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof fs.readFile,
+    open: ((path: string, ...rest: unknown[]) => { reads.opened.push(String(path)); return (fs.open as unknown as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof fs.open,
+  };
+});
 import { removeTempDir } from "../../testing/cleanup.ts";
 import {
   claudeProjectSlug,
@@ -351,6 +361,33 @@ describe("createClaudeCodexSessionsAdapter", () => {
 
     const codexSent = await adapter.sendMessage(`codex-standalone:win32:${winThreadId}`, "Add claim 12");
     expect(codexSent).toEqual({ ok: true, started: true, status: "queued" });
+  });
+
+  it("matches Codex terminals from one read of the session index and its sessions until the index changes", async () => {
+    const root = makeTempDir("omb-cc-codex-match-");
+    const wslCodexDir = join(root, "wsl-codex");
+    const dayDir = join(wslCodexDir, "sessions", "2026", "12", "07");
+    mkdirSync(dayDir, { recursive: true });
+    const now = Date.now();
+    const session = (i: number, cwd: string) => {
+      const id = `01a2aaaa-bbbb-7ccc-8ddd-${String(i).padStart(12, "0")}`;
+      writeFileSync(join(dayDir, `rollout-2026-12-07T10-00-00-${id}.jsonl`), JSON.stringify({ type: "session_meta", payload: { id, cwd } }) + "\n", "utf8");
+      return JSON.stringify({ id, thread_name: `s${i}`, updated_at: new Date(now - i * 1000).toISOString() }) + "\n";
+    };
+    const index = join(wslCodexDir, "session_index.jsonl");
+    writeFileSync(index, Array.from({ length: 30 }, (_, i) => session(i + 1, `/work/elsewhere-${i}`)).join(""), "utf8");
+    const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir: "", wslCodexDir });
+    const terminals = ["/work/a", "/work/b", "/work/c", "/work/d"];
+    reads.files.length = 0;
+    reads.opened.length = 0;
+    for (let round = 0; round < 2; round++) {
+      for (const match of await Promise.all(terminals.map((cwd) => adapter.correlateTerminal({ machine: "wsl", cwd, program: "codex" })))) expect(match).toBeNull();
+    }
+    expect(reads.files.filter((path) => path === index)).toHaveLength(1);
+    expect(reads.opened.filter((path) => path.startsWith(dayDir))).toHaveLength(25);
+
+    writeFileSync(index, session(0, "/work/a"), { flag: "a" });
+    expect(await adapter.correlateTerminal({ machine: "wsl", cwd: "/work/a", program: "codex" })).toMatchObject({ program: "codex", title: "s0" });
   });
 
   it("names a terminal's session and its cost from the end of the transcript, and reads every step only when asked", async () => {

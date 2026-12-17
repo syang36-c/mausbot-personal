@@ -301,6 +301,8 @@ export function parseCodexRolloutJsonl(raw: string): { steps: ExternalAgentStep[
   return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}), ...(cwd ? { cwd } : {}) };
 }
 
+interface CodexTerminalCandidate { item: CodexIndexItem; rolloutPath: string; cwd?: string }
+
 export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps = {}): ClaudeCodexSessionsAdapter {
   const platform = deps.platform ?? process.platform;
   const wslDistro = deps.wslDistro ?? process.env.WSL_DISTRO_NAME ?? process.env.OMB_WSL_DISTRO ?? "Ubuntu-24.04";
@@ -629,6 +631,7 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
     }));
   }
 
+  const codexCandidates = new Map<string, { size: number; mtimeMs: number; list: Promise<CodexTerminalCandidate[]> }>();
   const codexRootFor = async (machine: ExternalAgentMachine): Promise<string> => (machine === "win32" ? winCodexDir : await wslCodexDir());
 
   async function findCodexRollout(root: string, threadId: string, updatedAtHint?: string): Promise<string | undefined> {
@@ -909,18 +912,31 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
 
     if (prog.includes("codex")) {
       const root = await codexRootFor(input.machine);
-      if (root) {
-        for (const item of await readRecentCodexIndex(root, 25)) {
-          const rolloutPath = await findCodexRollout(root, item.id, item.updated_at);
-          if (!rolloutPath) continue;
-          const header = await readCodexHeaderByPath(rolloutPath);
-          if (targetCwd && normalizePath(header.cwd) !== targetCwd) continue;
-          const rollout = input.steps ? await readCodexByPath(rolloutPath) : { ...(await readCodexTokensByPath(rolloutPath)), cwd: header.cwd, steps: [] };
-          return { program: "codex", sessionId: item.id, cwd: rollout.cwd ?? input.cwd, title: item.thread_name, tokensUsed: rollout.tokensUsed, steps: rollout.steps };
-        }
+      const match = root ? (await codexTerminalCandidates(root)).find((candidate) => !targetCwd || normalizePath(candidate.cwd) === targetCwd) : undefined;
+      if (match) {
+        const rollout = input.steps ? await readCodexByPath(match.rolloutPath) : { ...(await readCodexTokensByPath(match.rolloutPath)), cwd: match.cwd, steps: [] };
+        return { program: "codex", sessionId: match.item.id, cwd: rollout.cwd ?? input.cwd, title: match.item.thread_name, tokensUsed: rollout.tokensUsed, steps: rollout.steps };
       }
     }
     return null;
+  }
+
+  /** The recent Codex sessions a terminal may be running, with each one's folder: read once per version of the index. */
+  async function codexTerminalCandidates(root: string): Promise<CodexTerminalCandidate[]> {
+    let index: { size: number; mtimeMs: number };
+    try { index = await statAsync(join(root, "session_index.jsonl")); } catch { return []; }
+    const hit = codexCandidates.get(root);
+    if (hit && hit.size === index.size && hit.mtimeMs === index.mtimeMs) return hit.list;
+    const list = (async () => {
+      const found: CodexTerminalCandidate[] = [];
+      for (const item of await readRecentCodexIndex(root, 25)) {
+        const rolloutPath = await findCodexRollout(root, item.id, item.updated_at);
+        if (rolloutPath) found.push({ item, rolloutPath, cwd: (await readCodexHeaderByPath(rolloutPath)).cwd });
+      }
+      return found;
+    })();
+    codexCandidates.set(root, { size: index.size, mtimeMs: index.mtimeMs, list });
+    return list;
   }
 
   async function sendMessage(
