@@ -191,6 +191,20 @@ describe("the inbox panel", () => {
     expect(document.querySelector('[data-inbox-panel="side"]')).toBeNull();
   });
 
+  it("takes the focus from the button that opened the phone sheet, closes on Escape and gives the focus back", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener() {}, removeEventListener() {} }));
+    const opener = document.body.appendChild(document.createElement("button"));
+    opener.focus();
+    openInbox();
+    await mount(createElement(InboxPanel));
+    const sheet = document.querySelector('[data-inbox-panel="sheet"]')!;
+    expect(sheet.contains(document.activeElement)).toBe(true);
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(currentInboxPanel().open).toBe(false);
+    await mount(createElement("div"));
+    expect(document.activeElement).toBe(opener);
+  });
+
   it("keeps pins visible and read and done work behind Show earlier in Simple mode on a desktop, without search or filters for a short list", async () => {
     const reporter = {
       id: "reporter", name: "Reporter", threadId: "rep-main", tasks: [
