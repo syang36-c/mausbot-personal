@@ -22,11 +22,11 @@ describe("ThreadCleanupSettings", () => {
 
   const switchOf = (markup: string, id: string) => markup.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`))![0];
 
-  it("keeps both knobs off by default, as switches, with no number to type until one is on", () => {
+  it("keeps retention off and rotates at 256 MiB by default", () => {
     fixture.threads = undefined;
     const markup = renderToStaticMarkup(createElement(ThreadCleanupSettings));
     expect(switchOf(markup, "thread-log-retention-enabled")).toContain('aria-checked="false"');
-    expect(switchOf(markup, "thread-log-cap-enabled")).toContain('aria-checked="false"');
+    expect(markup).toContain('value="256"');
     expect(markup).not.toContain('id="thread-log-retention-days"');
     expect(markup).not.toContain('type="checkbox"');
     expect(markup.match(/Threads stay\./g)).toHaveLength(2);
@@ -36,7 +36,6 @@ describe("ThreadCleanupSettings", () => {
     fixture.threads = { maxConcurrentPerBot: 3, eventLogRetentionDays: 14, eventLogMaxBytes: 52428800 };
     const markup = renderToStaticMarkup(createElement(ThreadCleanupSettings));
     expect(switchOf(markup, "thread-log-retention-enabled")).toContain('aria-checked="true"');
-    expect(switchOf(markup, "thread-log-cap-enabled")).toContain('aria-checked="true"');
     expect(markup).toContain('value="14"');
     expect(markup).toContain('value="50"');
   });
@@ -44,7 +43,6 @@ describe("ThreadCleanupSettings", () => {
   it("renders a sub-megabyte cap as a fractional MiB value", () => {
     fixture.threads = { maxConcurrentPerBot: 3, eventLogMaxBytes: 262144 };
     const markup = renderToStaticMarkup(createElement(ThreadCleanupSettings));
-    expect(switchOf(markup, "thread-log-cap-enabled")).toContain('aria-checked="true"');
     expect(markup).toContain('value="0.25"');
   });
 
