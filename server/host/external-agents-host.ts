@@ -125,7 +125,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const providersFile = join(dataDir, "external-providers.json");
   const seenFile = join(dataDir, "seen-external-agents.json");
   const herdr = deps.herdr ?? createHerdrClient();
-  const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr });
+  const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr, rpcCall: herdr.rpcCall });
   const agy = deps.agy ?? createAgyDesktopAdapter();
   const sessions = deps.sessions ?? createClaudeCodexSessionsAdapter();
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
@@ -399,6 +399,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     unsubHerdr = herdr.subscribe((change) => {
       if (change.removedId) {
         correlationCache.delete(change.removedId);
+        void workspace.removeTerminal(herdr.resolveTerminalAddress(change.removedId)).catch(error => console.warn("herdr layout", error));
         emit({
           type: "external_agent.updated",
           removedId: change.removedId,

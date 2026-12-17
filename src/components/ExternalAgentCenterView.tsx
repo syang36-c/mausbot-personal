@@ -19,7 +19,7 @@ import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import { isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSpawnResult } from "../../shared/external-agents";
-import { collectHerdrLeafPanes, herdrAgentsOutsideTabs, removeHerdrPane, restoreHerdrAgentPane, splitHerdrPane, updateHerdrSplitRatio, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
+import { collectHerdrLeafPanes, herdrSpaceTerminals, herdrAgentsOutsideTabs, removeHerdrPane, restoreHerdrAgentPane, splitHerdrPane, updateHerdrSplitRatio, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 /** The tab a space shows: the one holding the chosen agent, none for a chosen terminal kept out of every tab (minimized,
  * so it shows on its own), else the space's active tab. */
@@ -588,19 +588,12 @@ export function ExternalAgentCenterView({
   }, [reportError]);
   const deleteSpace = useCallback(
     async (space: HerdrSpace) => {
-      for (const tab of space.tabs) {
-        for (const leaf of collectHerdrLeafPanes(tab.root)) {
-          if (leaf.agentId) removeExternalAgentOptimistically(leaf.agentId);
-          if (leaf.terminalId) removeExternalAgentOptimistically(`herdr:${leaf.terminalId.replace(/\//g, ":")}`);
-        }
-      }
-      removeWorkspaceSpace(space.id);
       try {
         await api(`/api/external-agents/spaces/${encodeURIComponent(space.id)}?closeTerminals=true`, {
           method: "DELETE",
         });
+        removeWorkspaceSpace(space.id);
       } catch (err) {
-        upsertWorkspaceSpace(space);
         reportError(err);
       }
       await refresh();
@@ -609,7 +602,7 @@ export function ExternalAgentCenterView({
   );
   const handleDeleteSpace = useCallback(
     (space: HerdrSpace) => {
-      const count = space.tabs.reduce((n, tab) => n + collectHerdrLeafPanes(tab.root).length, 0);
+      const count = herdrSpaceTerminals(space.id, space.machine, spaces, agents).size;
       setConfirmRequest({
         title: t("externalAgents.spaceMenu.deleteTitle", { name: space.name }),
         body: t("externalAgents.spaceMenu.deleteBody", { count }),
@@ -617,7 +610,7 @@ export function ExternalAgentCenterView({
         run: () => void deleteSpace(space),
       });
     },
-    [deleteSpace],
+    [deleteSpace, spaces, agents],
   );
   /** Posts a send, keys or stop. A failure shows in the agent's conversation view; a failed send also rejects, so the composer keeps the draft. */
   const runAgentAction = useCallback(

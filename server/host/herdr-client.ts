@@ -60,6 +60,7 @@ export interface HerdrClientDeps {
 
 export interface HerdrClient {
   start(): Promise<void>; stop(): Promise<void>; close(): Promise<void>;
+  rpcCall<T>(method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<T>;
   readonly wslMachineName: string;
   resolveTerminalAddress(id: string): string;
   isConnected(): boolean; endpoint(): HerdrEndpoint | null;
@@ -299,8 +300,8 @@ export class HerdrEventReducer {
       return { terminalsChanged: true, docsChanged: false, changedAddress: address };
     }
     if (kind === "removed") {
-      const existed = this.remove(address);
-      return { terminalsChanged: existed, docsChanged: false, ...(existed ? { removedAddress: address } : {}) };
+      this.remove(address);
+      return { terminalsChanged: true, docsChanged: false, removedAddress: address };
     }
     const current = this.terminals.get(address);
     if (!current) return { terminalsChanged: false, docsChanged: false };
@@ -634,23 +635,21 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     start() { running = true; return startup ??= connectSubscriber(); },
     stop, close: stop, isConnected: () => connected,
     get wslMachineName() { return wslMachineName ?? "wsl"; },
-    resolveTerminalAddress,
+    resolveTerminalAddress, rpcCall,
     endpoint: () => activeEndpoint ?? resolveEndpoint(),
     getAgents: (options) => filterAndProject(reducer.allTerminals(), options),
 
     async listAgents(options?: HerdrListOptions): Promise<ExternalAgentRecord[]> {
       if (connected && !options?.includeFinished) return filterAndProject(reducer.allTerminals(), options);
-      try {
-        const res = await rpcCall<{ terminals?: HerdrTerminal[]; machines?: HerdrMachineView[] }>("terminal.list", { all: Boolean(options?.includeFinished) });
-        if (res.machines) {
-          const wslEntry = res.machines.find((m) => m.name.toLowerCase() === "wsl" || (m.via && m.target.toLowerCase().includes("wsl.exe")));
-          if (wslEntry) wslMachineName = wslEntry.name;
-          reducer.setTopology(null, res.machines);
-        }
-        const list = res.terminals ?? [];
-        for (const t of list) reducer.upsert(t);
-        return filterAndProject(list, options);
-      } catch { return []; }
+      const res = await rpcCall<{ terminals?: HerdrTerminal[]; machines?: HerdrMachineView[] }>("terminal.list", { all: Boolean(options?.includeFinished) });
+      if (res.machines) {
+        const wslEntry = res.machines.find((m) => m.name.toLowerCase() === "wsl" || (m.via && m.target.toLowerCase().includes("wsl.exe")));
+        if (wslEntry) wslMachineName = wslEntry.name;
+        reducer.setTopology(null, res.machines);
+      }
+      const list = res.terminals ?? [];
+      for (const t of list) reducer.upsert(t);
+      return filterAndProject(list, options);
     },
 
     getAgent(idOrTerminal: string): ExternalAgentRecord | null {
@@ -825,7 +824,7 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
         try { await rpcCall<{ removed: string }>("terminal.rm", { terminal: term.address }); reducer.remove(term.address); removed.push(term.address); }
         catch (err) { if (err instanceof HerdrRpcError && err.kind === "not_found") reducer.remove(term.address); }
       }
-      if (removed.length > 0) emitChange({});
+      for (const removedAddress of removed) emitChange({ removedAddress });
       return { ok: true, removed };
     },
 

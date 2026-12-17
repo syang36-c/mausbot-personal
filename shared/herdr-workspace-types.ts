@@ -307,6 +307,27 @@ export function detachHerdrAgentPane(
   return null;
 }
 
+export function herdrSpaceTerminals(
+  spaceId: string, machine: string,
+  spaces: readonly { id: string; tabs: { root: HerdrPaneNode }[] }[],
+  agents: readonly { source: string; terminalId?: string; space?: string }[],
+): Set<string> {
+  const owned = new Set<string>(), elsewhere = new Set<string>();
+  const onMachine = (id: string) => machine === "win32" ? !id.includes("/") : id.startsWith(`${machine}/`);
+  for (const { source, terminalId, space } of agents) {
+    if (source === "herdr" && space === spaceId && terminalId && onMachine(terminalId)) owned.add(terminalId);
+  }
+  for (const space of spaces) {
+    for (const tab of space.tabs) {
+      for (const { terminalId } of collectHerdrLeafPanes(tab.root)) {
+        if (terminalId && onMachine(terminalId)) (space.id === spaceId ? owned : elsewhere).add(terminalId);
+      }
+    }
+  }
+  for (const id of elsewhere) owned.delete(id);
+  return owned;
+}
+
 /** The agents no tab's pane holds, by id or by terminal: minimized ones, or ones started outside the layout. */
 export function herdrAgentsOutsideTabs<T extends { id: string; terminalId?: string }>(tabs: readonly HerdrTab[], agents: readonly T[]): T[] {
   const leaves = tabs.flatMap((tab) => collectHerdrLeafPanes(tab.root));

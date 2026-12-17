@@ -42,6 +42,9 @@ describe("moveAgentToSpace", () => {
     const [first, second] = puts();
     expect(first!.path).toBe("/api/external-agents/spaces/wsl%2FspB");
     expect(first!.tabs.map((t) => collectHerdrLeafPanes(t.root).map((l) => l.id))).toEqual([["p3"], ["p1"]]);
+    expect(vi.mocked(api).mock.calls).toContainEqual(["/api/external-agents/a1/label", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ space: to.id, tab: first!.tabs[1]!.id }),
+    })]);
     expect(second!.path).toBe("/api/external-agents/spaces/wsl%2FspA");
     expect(second!.tabs.map((t) => collectHerdrLeafPanes(t.root).map((l) => l.id))).toEqual([["p2"]]);
   });

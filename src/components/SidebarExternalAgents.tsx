@@ -61,7 +61,7 @@ import type {
   ExternalAgentSpawnResult,
 } from "../../shared/external-agents";
 import {
-  collectHerdrLeafPanes,
+  herdrSpaceTerminals,
   detachHerdrAgentPane,
   type HerdrLeafPane,
   type HerdrSpace,
@@ -387,17 +387,11 @@ export function SidebarExternalAgents({
 
   const handleDeleteSpace = async (space: HerdrSpace) => {
     setDeletingSpace(null);
-    for (const tab of space.tabs) {
-      for (const leaf of collectHerdrLeafPanes(tab.root)) {
-        if (leaf.agentId) removeExternalAgentOptimistically(leaf.agentId);
-        if (leaf.terminalId) removeExternalAgentOptimistically(`herdr:${leaf.terminalId.replace(/\//g, ":")}`);
-      }
-    }
-    removeWorkspaceSpace(space.id);
     try {
       await api(`/api/external-agents/spaces/${encodeURIComponent(space.id)}?closeTerminals=true`, {
         method: "DELETE",
       });
+      removeWorkspaceSpace(space.id);
     } catch (cause) {
       showError(cause);
     }
@@ -763,7 +757,7 @@ export function SidebarExternalAgents({
         tone="danger"
         title={t("externalAgents.spaceMenu.deleteTitle", { name: deletingSpace?.name ?? "" })}
         body={t("externalAgents.spaceMenu.deleteBody", {
-          count: deletingSpace ? deletingSpace.tabs.reduce((n, tab) => n + collectHerdrLeafPanes(tab.root).length, 0) : 0,
+          count: deletingSpace ? herdrSpaceTerminals(deletingSpace.id, deletingSpace.machine, spaces, agents).size : 0,
         })}
         confirmLabel={t("externalAgents.spaceMenu.delete")}
         onCancel={() => setDeletingSpace(null)}

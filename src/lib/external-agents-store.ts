@@ -139,7 +139,6 @@ export function formatAgentDisplay(agent: ExternalAgentRecord, advanced: boolean
   };
 }
 
-
 export function normalizeWorkspaceMachineBucket(machine: string | undefined): string {
   const raw = String(machine ?? "").trim().toLowerCase();
   if (!raw || raw === "local" || raw === "win32") return "win32";
@@ -672,12 +671,10 @@ function scheduleWorkspaceSpacesRefresh(): void {
 }
 
 export function upsertWorkspaceSpace(space: HerdrSpace): void {
-  const idx = snapshot.spaces.findIndex((s) => s.id === space.id);
-  const nextSpaces =
-    idx === -1
-      ? [...snapshot.spaces, space]
-      : snapshot.spaces.map((item, i) => (i === idx ? space : item));
-  snapshot = { ...snapshot, spaces: nextSpaces, available: true };
+  const spaces = [...snapshot.spaces];
+  const idx = spaces.findIndex(s => s.id === space.id);
+  spaces[idx < 0 ? spaces.length : idx] = space;
+  snapshot = { ...snapshot, spaces, available: true };
   notify();
 }
 
@@ -709,6 +706,9 @@ export async function moveAgentToSpace(agent: ExternalAgentRecord, target: Herdr
     ?? { kind: "leaf", id: `pane-${Date.now().toString(36)}`, terminalId: agent.terminalId, agentId: agent.id, viewMode: "terminal" };
   const tab: HerdrTab = { id: `tab-${Date.now().toString(36)}`, title: agent.title || agent.program, named: false, root: leaf };
   await saveWorkspaceSpaceTabs(target, [...target.tabs, tab], tab.id);
+  await api(`/api/external-agents/${encodeURIComponent(agent.id)}/label`, {
+    method: "POST", body: JSON.stringify({ space: target.id, tab: tab.id }),
+  });
   if (source && detached) {
     const activeTabId = detached.tabs.some((t) => t.id === source.activeTabId) ? source.activeTabId : detached.tabs[0]?.id;
     await saveWorkspaceSpaceTabs(source, detached.tabs, activeTabId);

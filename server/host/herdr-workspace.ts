@@ -3,8 +3,6 @@
  * Git worktree creation, remote/local directory explorer (`Files`), and Git status/diff (`Changes`).
  */
 import { randomBytes } from "node:crypto";
-import { spawn } from "node:child_process";
-import { createConnection } from "node:net";
 import { spawn as spawnChild } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, readdir, stat } from "node:fs/promises";
@@ -14,7 +12,7 @@ import { posix, win32 } from "node:path";
 
 import type { ExternalAgentRecord } from "../../shared/external-agents.ts";
 import {
-  collectHerdrLeafPanes, pickHerdrSpaceColor,
+  collectHerdrLeafPanes, herdrSpaceTerminals, pickHerdrSpaceColor,
   type HerdrCreateSpaceRequest, type HerdrCreateWorktreeRequest, type HerdrCreateWorktreeResult,
   type HerdrDirectoryResponse, type HerdrFileContentResponse, type HerdrFileEntry,
   type HerdrGitChangeGroup, type HerdrGitChangeStatus, type HerdrGitDiffResponse, type HerdrGitStatusResponse,
@@ -24,7 +22,7 @@ import {
 } from "../../shared/herdr-workspace-types.ts";
 import { parseGitPorcelainZ, treeStatusForChanges } from "./git-porcelain.ts";
 import type { HerdrClient } from "./herdr-client.ts";
-import { discoverHerdrEndpoint, ensureHerdrDaemon, type HerdrEndpoint } from "./herdr-daemon.ts";
+import { discoverHerdrEndpoint } from "./herdr-daemon.ts";
 import {
   mapWorkspacePathToHostFs,
   mimeTypeForPath,
@@ -52,7 +50,7 @@ interface GitPlaceCacheEntry {
 
 export interface HerdrWorkspaceHostDeps {
   herdrClient: Pick<HerdrClient, "listAgents" | "listMachines" | "spawn" | "closeAgent" | "endpoint" | "wslMachineName">;
-  rpcCall?: <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<T>;
+  rpcCall: <T = unknown>(method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<T>;
   spawnExplorerImpl?: typeof spawnChild;
   gitCacheTtlMs?: number;
   now?: () => number;
@@ -62,6 +60,7 @@ export interface HerdrWorkspaceHost {
   listSpaces(): Promise<HerdrWorkspaceSnapshot>;
   createSpace(request: HerdrCreateSpaceRequest): Promise<HerdrSpace>;
   updateSpace(spaceId: string, patch: HerdrUpdateSpaceRequest): Promise<HerdrSpace>;
+  removeTerminal(address: string): Promise<void>;
   deleteSpace(spaceId: string, options?: { closeTerminals?: boolean }): Promise<{ ok: boolean; removed: string }>;
   createWorktreeSpace(request: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult>;
   listDirectory(options: { machine?: string; cwd: string; path?: string; includeHidden?: boolean }): Promise<HerdrDirectoryResponse>;
@@ -84,38 +83,28 @@ const localId = (id: string, m: string) => (!id || m === "win32" ? id : (id.star
 const agentIdForTerminal = (m: string, localTerm: string, wslName: string) =>
   m === "win32" ? `herdr:win32:${localTerm}` : m === wslName ? `herdr:wsl:${localTerm}` : `herdr:win32:${m}/${localTerm}`;
 
-function createOneShotRpcCaller(resolveEndpoint: () => HerdrEndpoint | null) {
-  return async function rpcCall<T = unknown>(method: string, params: Record<string, unknown>, timeoutMs = 12_000): Promise<T> {
-    let endpoint = resolveEndpoint();
-    if (!endpoint) { await ensureHerdrDaemon(); endpoint = discoverHerdrEndpoint(); }
-    if (!endpoint) throw new Error("herdr-core endpoint is unavailable");
-    return new Promise<T>((resolveCall, rejectCall) => {
-      let settled = false, buf = "", dispose = () => {};
-      const finish = (err?: Error, val?: T) => { if (!settled) { settled = true; clearTimeout(timer); dispose(); if (err) rejectCall(err); else resolveCall(val as T); } };
-      const timer = setTimeout(() => finish(new Error(`herdr RPC ${method} timed out`)), timeoutMs);
-      timer.unref?.();
-      const handleData = (chunk: Buffer, writeLine: (s: string) => void) => {
-        buf += chunk.toString("utf8");
-        for (let nl = buf.indexOf("\n"); nl !== -1; nl = buf.indexOf("\n")) {
-          const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
-          if (!line) continue;
-          const msg = JSON.parse(line) as { id?: number; result?: unknown; error?: { message?: string; data?: { kind?: string } } };
-          if (msg.id === 1) writeLine(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method, params })}\n`);
-          else if (msg.id === 2) finish(msg.error ? Object.assign(new Error(msg.error.message || `${method} failed`), { kind: msg.error.data?.kind }) : undefined, msg.result as T);
-        }
-      };
-      if (endpoint.kind === "socket") {
-        const sock = createConnection(endpoint.path); dispose = () => sock.destroy();
-        sock.once("error", (e) => finish(e)); sock.on("data", (c: Buffer) => handleData(c, (s) => sock.write(s)));
-        sock.once("connect", () => sock.write('{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":1}}\n'));
-      } else {
-        const child = spawn(endpoint.command, endpoint.args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-        dispose = () => { try { child.stdin.end(); child.kill(); } catch {} };
-        child.once("error", (e) => finish(e)); child.stdout.on("data", (c: Buffer) => handleData(c, (s) => { if (!child.stdin.destroyed) child.stdin.write(s); }));
-        child.stdin.write('{"jsonrpc":"2.0","id":1,"method":"hello","params":{"generation":1}}\n');
-      }
+function removeTerminals(doc: RawHerdrDocument, terminals: Set<string>): boolean {
+  let changed = false;
+  function prune(node: RawDocNode): RawDocNode[] {
+    if (node.content?.terminal && terminals.has(node.content.terminal)) {
+      changed = true;
+      return [];
+    }
+    if (!node.children) return [node];
+    const children = node.children.flatMap(prune);
+    if (children.length === node.children.length) return [node];
+    if (children.length < 2) return children.map(child => ({ ...child, size: node.size }));
+    node.children = children;
+    return [node];
+  }
+  for (const space of doc.spaces ?? []) {
+    space.tabs = space.tabs?.filter(tab => {
+      if (!tab.root) return true;
+      [tab.root] = prune(tab.root);
+      return !!tab.root;
     });
-  };
+  }
+  return changed;
 }
 
 function parsePaneTree(raw: RawDocNode | undefined, machine: string, fallbackId: string, wslName: string): HerdrPaneNode {
@@ -200,7 +189,7 @@ function parseSkillFrontmatter(raw: string, fallbackName: string): HerdrProjectS
 }
 
 export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWorkspaceHost {
-  const rpcCall = deps.rpcCall ?? createOneShotRpcCaller(() => deps.herdrClient.endpoint() ?? discoverHerdrEndpoint());
+  const { rpcCall } = deps;
   const gitCacheTtlMs = deps.gitCacheTtlMs ?? 5_000;
   const now = deps.now ?? (() => Date.now());
   const gitCache = new Map<string, GitPlaceCacheEntry>();
@@ -263,11 +252,12 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     return { doc: { spaces: Array.isArray(doc.spaces) ? doc.spaces : [] }, version: typeof res.version === "number" ? res.version : 0 };
   }
 
-  async function mutateMachineDoc(machine: string, mutator: (doc: RawHerdrDocument) => RawHerdrDocument): Promise<{ doc: RawHerdrDocument; version: number }> {
+  async function mutateMachineDoc(machine: string, mutator: (doc: RawHerdrDocument) => RawHerdrDocument | null): Promise<{ doc: RawHerdrDocument; version: number }> {
     const on = machineToOn(machine);
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const current = await readMachineDoc(machine);
       const next = mutator(structuredClone(current.doc));
+      if (!next) return current;
       try {
         const written = await rpcCall<{ version: number }>("doc.set", { name: "herdr-app", ...(on ? { on } : {}), version: current.version, value: next }, 8_000);
         return { doc: next, version: written.version };
@@ -364,12 +354,13 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
           versions[machine] = version;
           const knownSpaceIds = new Set<string>();
           const hydrated = await Promise.all((doc.spaces ?? []).map(async (s) => { const sp = await hydrateSpace(s, machine, byTerminal); knownSpaceIds.add(sp.id); return sp; }));
+          const mounted = new Set(hydrated.flatMap(s => s.tabs.flatMap(t => collectHerdrLeafPanes(t.root).map(l => l.terminalId))));
           for (const agent of agents) {
             if (agent.source !== "herdr" || !agent.space || !agent.terminalId) continue;
             const agentMachine = agent.terminalId.includes("/") ? agent.terminalId.split("/")[0]! : "win32";
             if (agentMachine !== machine) continue;
             const qualifiedSpace = qualifyId(localId(agent.space, machine), machine);
-            if (knownSpaceIds.has(qualifiedSpace)) continue;
+            if (knownSpaceIds.has(qualifiedSpace) || mounted.has(agent.terminalId)) continue;
             knownSpaceIds.add(qualifiedSpace);
             const tabLocal = localId(agent.tab || `${qualifiedSpace}-tb0`, machine);
             hydrated.push(await hydrateSpace({ id: localId(qualifiedSpace, machine), name: "", folder: agent.cwd ?? "", tabs: [{ id: tabLocal, name: agent.title, root: { id: randomHexId("p"), type: "block", content: { terminal: localId(agent.terminalId, machine) } } }] }, machine, byTerminal));
@@ -439,25 +430,36 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       if (patch.activeTabId) hydrated.activeTabId = patch.activeTabId;
       return hydrated;
     },
-    async deleteSpace(spaceId: string, options?: { closeTerminals?: boolean }): Promise<{ ok: boolean; removed: string }> {
-      const machine = parseSpaceMachine(spaceId), targetLocalId = localId(spaceId, machine);
-      let removedRaw: RawDocSpace | undefined;
-      await mutateMachineDoc(machine, (doc) => ({ spaces: (doc.spaces ?? []).filter((s) => { if (s.id === targetLocalId) { removedRaw = s; return false; } return true; }) }));
+    async removeTerminal(address) {
+      const machine = parseSpaceMachine(address);
+      const removed = new Set([localId(address, machine)]);
+      await mutateMachineDoc(machine, doc => removeTerminals(doc, removed) ? doc : null);
+    },
+    async deleteSpace(spaceId, options) {
+      const machine = parseSpaceMachine(spaceId), target = localId(spaceId, machine);
+      const closed = new Set<string>();
+      let failure: unknown;
       if (options?.closeTerminals !== false) {
-        const terms = new Set<string>();
-        if (removedRaw) {
-          for (const tab of removedRaw.tabs ?? []) for (const leaf of collectHerdrLeafPanes(parsePaneTree(tab.root, machine, tab.id || "tb", deps.herdrClient.wslMachineName))) if (leaf.terminalId) terms.add(leaf.terminalId);
-        }
-        const allAgents = await deps.herdrClient.listAgents({ includeShells: true }).catch(() => []);
-        for (const a of allAgents) {
-          if (a.source === "herdr" && a.terminalId && (a.space === targetLocalId || a.space === spaceId)) {
-            terms.add(a.terminalId);
-          }
-        }
-        if (terms.size > 0) {
-          await Promise.allSettled([...terms].map((t) => deps.herdrClient.closeAgent(t)));
+        const [{ doc }, agents] = await Promise.all([readMachineDoc(machine), deps.herdrClient.listAgents({ includeShells: true })]);
+        const spaces = (doc.spaces ?? []).map(s => ({
+          id: qualifyId(s.id ?? "", machine),
+          tabs: (s.tabs ?? []).map(tab => ({ root: parsePaneTree(tab.root, machine, tab.id || "tb", deps.herdrClient.wslMachineName) })),
+        }));
+        const owned = herdrSpaceTerminals(spaceId, machine, spaces, agents);
+        for (const terminal of owned) {
+          try {
+            const result = await deps.herdrClient.closeAgent(terminal);
+            if (!result.ok) throw new Error(`Failed to close ${terminal}`);
+            closed.add(localId(terminal, machine));
+          } catch (error) { failure = error; }
         }
       }
+      await mutateMachineDoc(machine, doc => {
+        if (failure) return removeTerminals(doc, closed) ? doc : null;
+        doc.spaces = doc.spaces?.filter(s => s.id !== target);
+        return doc;
+      });
+      if (failure) throw failure;
       return { ok: true, removed: spaceId };
     },
     async createWorktreeSpace(request: HerdrCreateWorktreeRequest): Promise<HerdrCreateWorktreeResult> {
