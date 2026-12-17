@@ -99,8 +99,7 @@ export function cliVersionOf(output: string | null | undefined): string | null {
 export type CliInstall =
   /** A copy the app installed: engine-updates.ts updates it, to its tested version. */
   | { kind: "app" }
-  /** `fallback`: the package manager's own command, offered when the app's own update fails. */
-  | { kind: "self"; program: string; args: readonly string[]; command: string; fallback?: string }
+  | { kind: "self"; program: string; args: readonly string[]; command: string }
   | { kind: "npm"; program: string; prefix: string; pkg: string; command: string }
   /** Casks only: upgrading a formula also upgrades its outdated dependencies (node, say), which is the person's call. */
   | { kind: "brew"; program: string; name: string; command: string }
@@ -143,7 +142,7 @@ export function cliInstallOf(plan: CliPlan, found: string, real: string, custom:
   const owner = packageOwner(pkg, found, real, facts);
   if (plan.selfUpdate && (owner || !custom)) {
     const shown = custom ? quoted(found) : plan.cli;
-    return { kind: "self", program: found, args: plan.selfUpdate, command: `${shown} ${plan.selfUpdate.join(" ")}`, ...(owner ? { fallback: owner.command } : {}) };
+    return { kind: "self", program: found, args: plan.selfUpdate, command: `${shown} ${plan.selfUpdate.join(" ")}` };
   }
   if (owner?.kind === "formula") return { kind: "manual", command: owner.command };
   if (owner) return owner;
@@ -407,7 +406,7 @@ export function createCliUpdates(options: CliUpdatesOptions): CliUpdates {
     return {
       key: group.key, driverKind: group.plan.driverKind, name: group.plan.name, instanceIds: group.instanceIds,
       current: group.current, latest, state: shown?.state ?? "available",
-      command: shown?.state === "failed" && group.install.kind === "self" && group.install.fallback ? group.install.fallback : group.install.command,
+      command: group.install.command,
       ...(group.install.kind === "manual" ? { manual: true as const } : {}),
       ...(shown?.waitingFor ? { waitingFor: shown.waitingFor } : {}),
       ...(shown?.version ? { version: shown.version } : {}),

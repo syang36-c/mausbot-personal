@@ -13643,5 +13643,6 @@
   "automations.sendRoom": "立即发送到「{room}」",
   "team.moveFrom": "从「{name}」移入",
   "team.manageIntroNoDepartment": "点击「保存」后，成员变更才会生效。",
-  "alwaysOn.preventingSleep": "当前正在阻止休眠"
+  "alwaysOn.preventingSleep": "当前正在阻止休眠",
+  "engineSetup.cliUpdate.didntUpdate": "未能更新 {name}。"
 }

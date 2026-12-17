@@ -4376,7 +4376,7 @@
   "engineSetup.cliUpdate.updateAria": "Update {name} to {version}",
   "engineSetup.cliUpdate.updating": "Updating {name} to {version}…",
   "engineSetup.cliUpdate.manual": "Run this to update {name}:",
-  "engineSetup.cliUpdate.failed": "Couldn't update {name}. Run this instead:",
+  "engineSetup.cliUpdate.didntUpdate": "Couldn't update {name}.",
   "engineSetup.cliUpdate.waitingShort": "Waiting…",
   "engineSetup.cliUpdate.waitingFor": "Waiting for {bot} to finish…",
   "settings.experimental.title": "Early features",

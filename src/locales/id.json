@@ -4151,7 +4151,6 @@
   "engineSetup.cliUpdate.updateAria": "Perbarui {name} ke {version}",
   "engineSetup.cliUpdate.updating": "Memperbarui {name} ke {version}…",
   "engineSetup.cliUpdate.manual": "Jalankan ini untuk memperbarui {name}:",
-  "engineSetup.cliUpdate.failed": "{name} tidak dapat diperbarui. Jalankan ini sebagai gantinya:",
   "engineSetup.cliUpdate.waitingShort": "Menunggu…",
   "engineSetup.cliUpdate.waitingFor": "Menunggu {bot} selesai…",
   "settings.experimental.title": "Fitur awal",

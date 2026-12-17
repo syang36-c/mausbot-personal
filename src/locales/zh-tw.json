@@ -14484,7 +14484,6 @@
   "engineSetup.cliUpdate.updateAria": "將 {name} 更新至 {version}",
   "engineSetup.cliUpdate.updating": "正在將 {name} 更新至 {version}…",
   "engineSetup.cliUpdate.manual": "請執行以下指令來更新 {name}：",
-  "engineSetup.cliUpdate.failed": "無法更新 {name}。請改為執行以下指令：",
   "engineSetup.cliUpdate.waitingShort": "等待中…",
   "engineSetup.cliUpdate.waitingFor": "正在等待 {bot} 完成…",
   "decider.jobs.turnEffortWait": "當機器人的思考程度設為「自動」時，會依每則訊息決定適當的思考深度。此功能會使用你自己的金鑰，且可能延長回覆前的等待時間。使用 Claude 時，變更思考程度會重新啟動工作階段。",
