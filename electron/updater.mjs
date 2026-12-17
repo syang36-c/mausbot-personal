@@ -198,7 +198,9 @@ function setState(patch) {
   const { messageCode: _stale, messageKey: _key, messageParams: _params, ...kept } = state;
   if (patch.status === "error") downloadInterrupted = state.status === "downloading" || downloadInterrupted;
   else if (patch.status) downloadInterrupted = false;
+  const moved = patch.status && patch.status !== state.status;
   state = { ...(Object.hasOwn(patch, "message") ? kept : state), ...patch };
+  if (moved) delete state.restartForChats;
   holdDownloadSuspension(state.status === "downloading");
   if (quiet && patch.status === "error") { installFailed(quietRecord()); quiet.failed(); }
   for (const listener of stateListeners) {
@@ -277,6 +279,7 @@ export function appUpdater() {
     state: () => (updaterCoordinator ? view() : null),
     check: () => updaterCoordinator?.check(true) ?? Promise.resolve(),
     install: () => updaterCoordinator?.install(),
+    restartForChats: (value) => setState({ restartForChats: value }),
     onState: (listener) => {
       stateListeners.add(listener);
       return () => stateListeners.delete(listener);

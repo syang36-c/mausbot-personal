@@ -122,6 +122,21 @@ describe("the update card", () => {
     expect(install).toHaveBeenCalledOnce();
   });
 
+  it("says Restart waits for the bots, and gives it back with the reason when they did not finish", async () => {
+    await emit({ status: "downloaded", version: "0.2.0", installMode: "restart" });
+    await act(async () => button()!.click());
+    const primary = () => [...card()!.querySelectorAll("button")].at(-1)!;
+    await act(async () => primary().click());
+    await emit({ status: "downloaded", version: "0.2.0", installMode: "restart", restartForChats: "waiting" });
+    expect(primary().textContent).toBe("Waiting for bots…");
+    expect(primary().disabled).toBe(true);
+    expect(card()!.textContent).toContain("Will restart when your bots finish.");
+    await emit({ status: "downloaded", version: "0.2.0", installMode: "restart", restartForChats: "gave-up" });
+    expect(primary().textContent).toBe("Restart to update");
+    expect(primary().disabled).toBe(false);
+    expect(card()!.textContent).toContain("Bots were still working, so nothing restarted. Restart when they finish.");
+  });
+
   it("names the desktop app's version, not the version of a server page it shows", async () => {
     (window as unknown as { ogb: { app: unknown } }).ogb.app = { version: "9.8.7", ownPage: false };
     await emit({ status: "downloaded", version: "0.2.0", releaseNotes: NOTES, installMode: "restart" });

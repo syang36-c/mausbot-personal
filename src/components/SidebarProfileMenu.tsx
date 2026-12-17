@@ -181,7 +181,7 @@ export function useUpdateItem(): UpdateEntry | null {
   const [checkedAt, setCheckedAt] = useState(0);
   const status = state?.status ?? "idle";
 
-  useEffect(() => setPending(false), [status]);
+  useEffect(() => setPending(false), [status, state?.restartForChats]);
 
   const upToDate = Boolean(checkedAt) && (!state || state.status === "idle") && Date.now() - checkedAt < 3000;
   useEffect(() => {
@@ -193,18 +193,20 @@ export function useUpdateItem(): UpdateEntry | null {
   if (!updater || !state) return null;
 
   const phase = updatePhase(state, upToDate);
-  const label = updateLabel(phase, state);
+  const waitingForBots = state.restartForChats === "waiting";
+  const busy = pending || waitingForBots;
+  const label = waitingForBots ? t("update.restart.waiting") : updateLabel(phase, state);
   return {
     phase,
-    pending,
+    pending: busy,
     label,
     source: "desktop",
     installMode: state.installMode,
     item: {
       key: "update",
       label,
-      icon: <UpdateIcon phase={phase} pending={pending} />,
-      disabled: updateBusy(phase, pending) || state?.retryable === false,
+      icon: <UpdateIcon phase={phase} pending={busy} />,
+      disabled: updateBusy(phase, busy) || state?.retryable === false,
       keepOpen: true,
       attention: phase === "downloaded" || phase === "error",
       attentionTone: phase === "error" ? "danger" : "accent",

@@ -18,7 +18,13 @@ export function installUpdateAll({ ipcMain, guard, servers, fetch: fetchImpl, se
     }
   };
   let looked = new Map();
-  const run = createUpdateAll({ fetch: fetchImpl, app, onChange: (view) => send("update-all:state", view) });
+  let told;
+  const run = createUpdateAll({ fetch: fetchImpl, app, onChange: (view) => {
+    send("update-all:state", view);
+    const row = view.rows.app;
+    const restart = row?.phase === "turns" ? "waiting" : row?.failure?.why === "chats" ? "gave-up" : undefined;
+    if (restart !== told) app?.restartForChats((told = restart));
+  } });
   const savedServer = (id) => servers().find((entry) => entry.id === id && entry.origin);
 
   async function survey(fresh, here) {
@@ -67,7 +73,7 @@ export function installUpdateAll({ ipcMain, guard, servers, fetch: fetchImpl, se
   return () => {
     const state = app.state();
     if (state?.status !== "downloaded") return;
-    if (state.installMode === "handoff" || remoteClient()) return app.install();
+    if (state.installMode === "handoff" || remoteClient() || !localOrigin.getLocalOrigin()) return app.install();
     run.start({ servers: [], withApp: true, here: localOrigin.getLocalOrigin() });
   };
 }

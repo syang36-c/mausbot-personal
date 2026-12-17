@@ -10,6 +10,7 @@ import { cloudPageSenderAllowed } from "./cloud-home.mjs";
 import { otherOwnClouds, ownCloud } from "./cloud-list.mjs";
 import environments from "./environments.cjs";
 import localOriginModule from "./local-origin.cjs";
+import { UPDATE_ALL } from "./update-all-run.mjs";
 import { withPlacePage } from "./place-page-test-fixture.mjs";
 
 const LOCAL = "http://127.0.0.1:8799";
@@ -135,7 +136,7 @@ async function load(pageAllowed, serverPage = undefined, confirmRestart = undefi
     },
   });
   updater.registerUpdaterIpc({ pageAllowed, install, ...(serverPage ? { serverPage, confirmRestart } : {}) });
-  return { updater, autoUpdater, handlers: fixture.handlers, local };
+  return { updater, autoUpdater, handlers: fixture.handlers, local, origin };
 }
 
 const settle = async () => {
@@ -655,6 +656,34 @@ it("a desktop acting as a phone client restarts without putting its remote serve
   await vi.advanceTimersByTimeAsync(0);
   expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
   expect(local.calls).toEqual([]);
+});
+
+it("restarts into the update at once while this computer's server is down, as no chat can be answering there", async () => {
+  const { updater, autoUpdater, handlers, local, origin } = await load(() => true);
+  updater.startUpdater();
+  await handlers.get("update:check")({});
+  await settle();
+  origin.setLocalOrigin(null);
+  await handlers.get("update:install")({});
+  expect(autoUpdater.quitAndInstall).toHaveBeenCalledTimes(1);
+  expect(local.calls).toEqual([]);
+});
+
+it("says Restart waits for the bots, and gives Restart back with the reason when they never finish", async () => {
+  const { updater, autoUpdater, handlers, local } = await load(() => true);
+  updater.startUpdater();
+  await handlers.get("update:check")({});
+  await settle();
+  local.turns = 1;
+  await handlers.get("update:install")({});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(handlers.get("update:get-state")({})).toMatchObject({ status: "downloaded", restartForChats: "waiting" });
+  await vi.advanceTimersByTimeAsync(UPDATE_ALL.waitMs + UPDATE_ALL.pollMs);
+  expect(autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+  expect(handlers.get("update:get-state")({})).toMatchObject({ status: "downloaded", restartForChats: "gave-up" });
+  autoUpdater.emit("download-progress", { percent: 10 });
+  autoUpdater.emit("update-downloaded", { version: "2.1.0" });
+  expect(handlers.get("update:get-state")({}).restartForChats).toBeUndefined();
 });
 
 it("a server's page the window shows may ask for the app's own update: it learns only what was done, and nothing restarts unless the person says so", async () => {

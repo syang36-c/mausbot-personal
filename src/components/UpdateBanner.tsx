@@ -46,7 +46,7 @@ export function UpdateBanner({ sidebarIndicator = false }: UpdateBannerProps) {
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [pending, setPending] = useState<"install" | "check" | null>(null);
   const status = s?.status;
-  useEffect(() => setPending(null), [status]);
+  useEffect(() => setPending(null), [status, s?.restartForChats]);
 
   if (s?.updated && ["idle", "checking", "downloading", "preparing"].includes(s.status)) {
     return <UpdatedLine version={s.updated} onSeen={() => void window.ogb?.updater?.seen?.().catch(() => {})} />;
@@ -58,6 +58,7 @@ export function UpdateBanner({ sidebarIndicator = false }: UpdateBannerProps) {
   const updater = window.ogb!.updater!;
 
   const installing = s.status === "installing";
+  const waitingForBots = s.restartForChats === "waiting";
   // Ubuntu system packages can't be swapped under a running app: the command is copied and a terminal opens.
   const handoff = s.installMode === "handoff";
 
@@ -73,7 +74,9 @@ export function UpdateBanner({ sidebarIndicator = false }: UpdateBannerProps) {
           : t("update.banner.failed");
   const subtitle =
     s.status === "downloaded"
-      ? handoff
+      ? s.restartForChats
+        ? t(waitingForBots ? "update.restart.waiting" : "update.restart.gaveUp")
+        : handoff
         ? t("update.banner.copyCommand")
         : s.installsByItself
           ? t("update.card.idleNote", { app: productName() })
@@ -136,12 +139,12 @@ export function UpdateBanner({ sidebarIndicator = false }: UpdateBannerProps) {
                 setPending("install");
                 void updater.install();
               }}
-              disabled={pending !== null}
+              disabled={pending !== null || waitingForBots}
               className={primaryAction}
             >
-              {pending === "install" ? (
+              {pending === "install" || waitingForBots ? (
                 <>
-                  <Loader2 size={13} className="animate-spin" /> {t(handoff ? "settings.updates.opening" : "settings.updates.restartingShort")}
+                  <Loader2 size={13} className="animate-spin" /> {t(waitingForBots ? "update.restart.waitingShort" : handoff ? "settings.updates.opening" : "settings.updates.restartingShort")}
                 </>
               ) : handoff ? (
                 <>
