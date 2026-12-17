@@ -66,6 +66,15 @@ describe("shortcuts", () => {
     return document.querySelector<HTMLElement>("[data-finder-context-menu]")!;
   };
 
+  it("reserves the drawer inset and wraps search below the narrow toolbar", async () => {
+    act(() => root.render(createElement(SkillsFinderPage, {})));
+    await settle();
+    const header = host.querySelector("header")!;
+    expect(header.classList).toContain("pl-12");
+    expect(header.querySelector('[title="Forward"]')!.parentElement!.classList).toContain("hidden");
+    expect(header.querySelector("input")!.closest("label")!.classList).toContain("w-full");
+  });
+
   it("leaves Ctrl+N to the app and shows Windows shortcuts on the skill menu", async () => {
     vi.stubGlobal("navigator", { userAgent: "Windows" });
     const newBot = vi.fn((event: KeyboardEvent) => event.preventDefault());
