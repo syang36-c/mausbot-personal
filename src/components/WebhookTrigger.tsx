@@ -21,12 +21,12 @@ export function suggestedName(prompt: string, bot?: Bot) {
 
 const FIELD = "w-full rounded-xl border border-hairline/60 bg-panel px-3.5 py-2.5 text-[13px] text-ink outline-none placeholder:text-ink-tertiary focus:border-accent/70";
 
-export function WebhookEditor({ webhook, bots, initialBotId, onClose, onCredential }: { webhook?: WebhookTrigger; bots: Bot[]; initialBotId?: string; onClose: () => void; onCredential: (credential: WebhookCredential, webhookId: string) => void }) {
+export function WebhookEditor({ webhook, bots, initialBotId, initialDescription, onClose, onCredential }: { webhook?: WebhookTrigger; bots: Bot[]; initialBotId?: string; initialDescription?: string; onClose: () => void; onCredential: (credential: WebhookCredential, webhookId: string) => void }) {
   const state = useStoreSelector((s) => ({ config: s.config, instances: s.instances }), sameFields);
   const dispatch = useStoreDispatch();
   const [botId, setBotId] = useState(webhook?.botId ?? (initialBotId && bots.some((bot) => bot.id === initialBotId) ? initialBotId : bots[0]?.id) ?? "");
   const [name, setName] = useState(webhook?.name ?? "");
-  const [prompt, setPrompt] = useState(webhook?.prompt ?? "");
+  const [prompt, setPrompt] = useState(webhook?.prompt ?? initialDescription ?? "");
   const [runOn, setRunOn] = useState<RoutineRunOn>(webhook?.runOn ?? "maus");
   const [eventTypes, setEventTypes] = useState((webhook?.eventTypes ?? []).join(", "));
   const [maxPendingRuns, setMaxPendingRuns] = useState(webhook?.maxPendingRuns?.toString() ?? "");

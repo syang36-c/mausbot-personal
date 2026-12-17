@@ -69,17 +69,18 @@ afterEach(() => { root?.unmount(); root = null; document.body.innerHTML = ""; })
 describe("app events, set up by the person", () => {
   it("offers \"When something happens in an app\" under Set it up yourself", () => {
     const onSetUpYourself = vi.fn();
-    const container = mount(createElement(NewAutomation, { onClose: vi.fn(), onSetUpYourself }));
+    const container = mount(createElement(NewAutomation, { initialText: "List new orders", onClose: vi.fn(), onSetUpYourself }));
     flushSync(() => button(container, "Set it up yourself").click());
     flushSync(() => button(container, "When something happens in an app").click());
     flushSync(() => button(container, "Continue").click());
-    expect(onSetUpYourself).toHaveBeenCalledWith("app", "bot-a");
+    expect(onSetUpYourself).toHaveBeenCalledWith("app", "bot-a", "List new orders");
   });
 
   it("starts with the bot the New box chose, as the schedule and webhook editors do", async () => {
     const writer = { ...scout, id: "bot-b", name: "Writer", threadId: "thread-b" } as unknown as Bot;
     fixture.api.mockResolvedValue(catalog);
-    mount(createElement(AppEventEditor, { bots: [scout, writer], initialBotId: "bot-b", onClose: vi.fn() }));
+    const container = mount(createElement(AppEventEditor, { bots: [scout, writer], initialBotId: "bot-b", initialDescription: "List new orders", onClose: vi.fn() }));
+    await vi.waitFor(() => expect(container.querySelector("textarea")?.value).toBe("List new orders"));
     await vi.waitFor(() => expect(fixture.api).toHaveBeenCalledWith("/api/app-triggers/events?botId=bot-b"));
     expect(fixture.api).not.toHaveBeenCalledWith("/api/app-triggers/events?botId=bot-a");
   });

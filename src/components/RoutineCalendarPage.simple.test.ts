@@ -184,7 +184,7 @@ describe("Automations page", () => {
 
   it("starts Set it up yourself with the bot the New box would have asked, else the only bot, so Save is not dead", () => {
     click(buttons(page()).get("New"));
-    (page().find(named("NewAutomation"))!.props.onSetUpYourself as (kind: string, botId: string) => void)("schedule", bot.id);
+    (page().find(named("NewAutomation"))!.props.onSetUpYourself as (kind: string, botId: string, draft: string) => void)("schedule", bot.id, "Inbox digest\nList new orders");
     const editor = page().find(named("RoutineEditor"))!;
     expect(editor.props.initialBotId).toBe(bot.id);
     const chosen = (props: Record<string, unknown>) => (RoutineEditor(props as never) as ReactElement<{ seed: { botIds: string[] } }>).props.seed.botIds;
@@ -193,16 +193,23 @@ describe("Automations page", () => {
     expect(chosen({ ...editor.props, initialBotId: "other", bots: [bot, other] })).toEqual(["other"]);
     expect(chosen({ ...editor.props, initialBotId: undefined })).toEqual([bot.id]);
     expect(chosen({ ...editor.props, initialBotId: undefined, bots: [bot, other] })).toEqual([]);
+    fixture.values = [];
+    const props = (RoutineEditor(editor.props as never) as ReactElement<Parameters<typeof EventEditor>[0]>).props;
+    const tree = capture(() => EventEditor(props));
+    expect(tree.find((node) => node.props["aria-label"] === "Title")?.props.value).toBe("Inbox digest");
+    expect(tree.find((node) => node.type === "textarea")?.props.value).toBe("Inbox digest\nList new orders");
   });
 
   it("starts the webhook editor with the bot the New box would have asked too", async () => {
     const { WebhookEditor } = await import("./WebhookTrigger");
     click(buttons(page()).get("New"));
-    (page().find(named("NewAutomation"))!.props.onSetUpYourself as (kind: string, botId: string) => void)("webhook", bot.id);
-    expect(page().find(named("WebhookEditor"))!.props.initialBotId).toBe(bot.id);
+    (page().find(named("NewAutomation"))!.props.onSetUpYourself as (kind: string, botId: string, draft: string) => void)("webhook", bot.id, "List new orders");
+    const editor = page().find(named("WebhookEditor"))!;
+    expect(editor.props.initialBotId).toBe(bot.id);
     const other = { ...bot, id: "other", name: "Other" };
     fixture.values = [];
-    const tree = capture(() => WebhookEditor({ bots: [bot, other], initialBotId: "other", onClose: vi.fn(), onCredential: vi.fn() }));
+    const tree = capture(() => WebhookEditor({ bots: [bot, other], initialBotId: "other", initialDescription: editor.props.initialDescription as string, onClose: vi.fn(), onCredential: vi.fn() }));
+    expect(tree.find((node) => node.type === "textarea")?.props.value).toBe("List new orders");
     const picked = tree.filter((node) => node.type === "button" && String(node.props.className).includes("border-accent/70")).map((node) => textOf(node.props.children));
     expect(picked).toContain("Other");
     expect(picked).not.toContain(bot.name);
