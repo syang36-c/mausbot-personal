@@ -92,7 +92,7 @@ function normalizeProvidersConfig(raw: unknown): ExternalDesktopProvidersConfig 
 
 function matchesBinding(agent: ExternalAgentRecord, binding: ExternalAgentTargetBinding): boolean {
   if (binding.targetKind === "herdr" && (agent.source !== "herdr" || agent.machine !== binding.machine ||
-    (binding.program && agent.program !== binding.program) || (binding.sessionId && agent.sessionId !== binding.sessionId))) return false;
+    (binding.program && binding.program !== "shell" && agent.program !== binding.program))) return false;
   return Boolean(
     (binding.agentId && agent.id === binding.agentId) ||
     (binding.terminalId && agent.terminalId && agent.terminalId === binding.terminalId) ||
