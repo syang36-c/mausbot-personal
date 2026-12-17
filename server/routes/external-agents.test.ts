@@ -369,6 +369,17 @@ describe("createExternalAgentsHost integration", () => {
       cwd: "/home/yangshuo/project/OpenMausBot",
       path: "README.md",
     });
+    await fetch(`${local.base}/api/external-agents/fs/reveal`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ machine: "wsl", cwd: "/home/yangshuo/project/OpenMausBot", path: "film.mp4", open: true }),
+    });
+    expect(local.host.revealInExplorer).toHaveBeenLastCalledWith({
+      machine: "wsl",
+      cwd: "/home/yangshuo/project/OpenMausBot",
+      path: "film.mp4",
+      open: true,
+    });
 
     const ownerSession = {
       kind: "session",

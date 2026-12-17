@@ -3,10 +3,11 @@ import {
   type MouseEvent as ReactMouseEvent, type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Copy, Eye, FileText, FolderOpen, Loader2 } from "lucide-react";
+import { AppWindow, Copy, Eye, FileText, FolderOpen, Loader2 } from "lucide-react";
 import { copyText } from "@/lib/copy-text";
 import { activeLocale } from "@/lib/i18n";
 import { api } from "@/state/api";
+import type { HerdrRevealResponse } from "../../../shared/herdr-workspace-types";
 import { HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
 import { canRevealOnHostClient } from "./HerdrSideInspector";
 
@@ -326,13 +327,42 @@ export async function revealFileReferenceInExplorer(rawRef: string, ctx?: Worksp
   }
 }
 
+export async function openFileReferenceInDefaultApp(rawRef: string, ctx?: WorkspaceFileContextValue): Promise<void> {
+  setPreviewState({ menu: null });
+  const trimmed = rawRef.trim();
+  if (!trimmed) return;
+  if (!canRevealOnHostClient()) return openFileReferencePreview(trimmed, ctx);
+  const res = await resolveWorkspaceFileReference(trimmed, ctx);
+  if (!res?.found) {
+    flashPreviewToast(`未找到文件：${stripFileReferenceAnchor(trimmed)}`);
+    return;
+  }
+  const name = res.title || res.absolutePath;
+  try {
+    const out = await api<HerdrRevealResponse>("/api/external-agents/fs/reveal", {
+      method: "POST", body: JSON.stringify({ machine: res.machine, cwd: res.cwd, path: res.path, open: true }),
+    });
+    flashPreviewToast(res.isDir ? `已在文件资源管理器中打开：${name}`
+      : out.opened ? `已用默认程序打开：${name}` : `可执行文件不会直接运行，已在文件资源管理器中选中：${name}`);
+  } catch {
+    flashPreviewToast(`无法打开：${name}`);
+  }
+}
+
+/** A click on a file reference previews it in the app; Ctrl/Cmd+click opens it in its default program. */
+export function openFileReferenceOnClick(rawRef: string, ctx: WorkspaceFileContextValue | undefined, event: { ctrlKey: boolean; metaKey: boolean }): Promise<void> {
+  return event.ctrlKey || event.metaKey ? openFileReferenceInDefaultApp(rawRef, ctx) : openFileReferencePreview(rawRef, ctx);
+}
+
+const selectingText = () => Boolean(typeof window !== "undefined" && window.getSelection()?.toString());
+
 export function openFileReferenceMenu(clientX: number, clientY: number, rawRef: string, ctx?: WorkspaceFileContextValue): void {
   const maxW = typeof window !== "undefined" ? window.innerWidth - 236 : 1000;
   const maxH = typeof window !== "undefined" ? window.innerHeight - 160 : 700;
   setPreviewState({ menu: { x: Math.max(8, Math.min(clientX, maxW)), y: Math.max(8, Math.min(clientY, maxH)), rawRef: rawRef.trim(), ctx } });
 }
 
-/** Inline backtick `code` chip upgraded with VS Code-style `Ctrl+Click` preview and Right-Click file menu. */
+/** Inline backtick `code` chip that opens the file it names on click and offers the file menu on right-click. */
 export function InlineFileCodeChip({ children }: { children?: ReactNode }) {
   const ctx = useWorkspaceFileContext();
   const text = typeof children === "string"
@@ -349,9 +379,10 @@ export function InlineFileCodeChip({ children }: { children?: ReactNode }) {
   return (
     <code
       dir="ltr" data-file-chip={text}
-      title={isZh ? "按住 Ctrl 单击预览文件 · 右键打开菜单" : "Ctrl+Click to preview · Right-click for options"}
+      title={isZh ? "单击预览 · Ctrl+单击用默认程序打开 · 右键更多" : "Click to preview · Ctrl+Click to open in its app · Right-click for more"}
       onClick={(e: ReactMouseEvent<HTMLElement>) => {
-        if (e.ctrlKey || e.metaKey) { e.preventDefault(); e.stopPropagation(); void openFileReferencePreview(text, ctx); }
+        if (selectingText()) return;
+        e.preventDefault(); e.stopPropagation(); void openFileReferenceOnClick(text, ctx, e);
       }}
       onContextMenu={(e: ReactMouseEvent<HTMLElement>) => {
         e.preventDefault(); e.stopPropagation(); openFileReferenceMenu(e.clientX, e.clientY, text, ctx);
@@ -370,9 +401,9 @@ export function WorkspaceLocalFileLink({ shownPath, legacyTitle, children }: { s
     return (
       <span
         title={legacyTitle}
-        onClick={(e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); void openFileReferencePreview(shownPath, ctx); } }}
+        onClick={(e) => { if (selectingText()) return; e.preventDefault(); void openFileReferenceOnClick(shownPath, ctx, e); }}
         onContextMenu={(e) => { e.preventDefault(); openFileReferenceMenu(e.clientX, e.clientY, shownPath, ctx); }}
-        className="break-words text-ink-secondary"
+        className="cursor-pointer break-words text-ink-secondary"
       >
         {children}
       </span>
@@ -382,8 +413,8 @@ export function WorkspaceLocalFileLink({ shownPath, legacyTitle, children }: { s
   return (
     <span dir="ltr" className="inline-flex flex-wrap items-center gap-1 [unicode-bidi:isolate]">
       <button
-        type="button" data-workspace-file-link={shownPath} title={`预览文件：${shownPath}`}
-        onClick={(e) => { e.preventDefault(); void openFileReferencePreview(shownPath, ctx); }}
+        type="button" data-workspace-file-link={shownPath} title={`单击预览 · Ctrl+单击用默认程序打开：${shownPath}`}
+        onClick={(e) => { e.preventDefault(); void openFileReferenceOnClick(shownPath, ctx, e); }}
         onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openFileReferenceMenu(e.clientX, e.clientY, shownPath, ctx); }}
         className="inline-flex items-center gap-1 break-words text-start text-accent underline decoration-accent/40 hover:decoration-accent"
       >
@@ -470,8 +501,15 @@ export function UniversalFilePreviewHost() {
           <button type="button" role="menuitem" onClick={() => void openFileReferencePreview(snap.menu!.rawRef, snap.menu!.ctx)} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised">
             <Eye size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
             <span className="flex-1">预览文件</span>
-            <span className="font-mono text-[11px] text-ink-tertiary">Ctrl+单击</span>
+            <span className="font-mono text-[11px] text-ink-tertiary">单击</span>
           </button>
+          {canReveal && (
+            <button type="button" role="menuitem" onClick={() => void openFileReferenceInDefaultApp(snap.menu!.rawRef, snap.menu!.ctx)} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised">
+              <AppWindow size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+              <span className="flex-1">用默认程序打开</span>
+              <span className="font-mono text-[11px] text-ink-tertiary">Ctrl+单击</span>
+            </button>
+          )}
           {canReveal && (
             <button type="button" role="menuitem" onClick={() => void revealFileReferenceInExplorer(snap.menu!.rawRef, snap.menu!.ctx)} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-start hover:bg-raised">
               <FolderOpen size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />

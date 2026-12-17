@@ -391,21 +391,29 @@ export async function readDirectHostFileContent(
   }
 }
 
+/** Security invariant: a click opens a file in its default program only when that program does not run the file. */
+const RUNS_ON_OPEN = new Set([
+  ".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi", ".msp", ".scr",
+  ".hta", ".cpl", ".lnk", ".url", ".pif", ".jar", ".reg", ".application", ".appref-ms", ".msc", ".scf", ".inf", ".sct",
+]);
+
 export async function revealHostPathInExplorer(
   winOrHostPath: string,
-  spawnImpl: typeof spawn = spawn,
+  { spawnImpl = spawn, open = false, platform = process.platform }: { spawnImpl?: typeof spawn; open?: boolean; platform?: NodeJS.Platform } = {},
 ): Promise<HerdrRevealResponse> {
-  const normalized = process.platform === "win32" ? winOrHostPath.replace(/\//g, "\\") : winOrHostPath;
+  const normalized = platform === "win32" ? winOrHostPath.replace(/\//g, "\\") : winOrHostPath;
   let isDir = false;
   try {
     isDir = statSync(normalized).isDirectory();
   } catch { /* if stat fails, fall back to opening parent or path directly */ }
+  const opens = open && (isDir || !RUNS_ON_OPEN.has(win32.extname(normalized).toLowerCase()));
 
-  if (process.platform === "win32") {
+  if (platform === "win32") {
     // IMPORTANT: explorer.exe parses GetCommandLineW directly and ignores "/select,C:\..." if the whole token is quoted.
     // Passing `/select,"<path>"` with windowsVerbatimArguments: true selects the exact file on both C:\ and \\wsl.localhost\.
+    // explorer.exe "<file>" opens the file in its default program.
     const safePath = normalized.replace(/"/g, "");
-    const rawArg = isDir ? `"${safePath}"` : `/select,"${safePath}"`;
+    const rawArg = isDir || opens ? `"${safePath}"` : `/select,"${safePath}"`;
     const child = spawnImpl("explorer.exe", [rawArg], {
       detached: true,
       stdio: "ignore",
@@ -414,7 +422,7 @@ export async function revealHostPathInExplorer(
     });
     child.unref();
   }
-  return { ok: true, revealedPath: normalized };
+  return { ok: true, revealedPath: normalized, ...(open ? { opened: opens } : {}) };
 }
 
 async function searchInsideHostCwd(hostCwd: string, needleRel: string): Promise<{ relPath: string; isDir: boolean } | null> {

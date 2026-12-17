@@ -25,7 +25,7 @@ import { formatTime } from "@/state/store";
 import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
 import { extractBlockedPrompt, type ExternalAgentPromptOption } from "../../../shared/prompt-options";
 import { AgentBrandIcon, agentBrandLabel } from "./AgentBrandIcon";
-import { openFileReferenceMenu, openFileReferencePreview, useWorkspaceFileContext } from "./UniversalFilePreview";
+import { openFileReferenceMenu, openFileReferenceOnClick, useWorkspaceFileContext } from "./UniversalFilePreview";
 
 const USER_COLLAPSE_CHARS = 600;
 const USER_COLLAPSE_LINES = 8;
@@ -351,8 +351,8 @@ function ActivityDisclosure({
               type="button"
               dir="auto"
               data-step-file-path={item.filePath}
-              title={`点击预览文件 · 右键更多操作 (${item.filePath})`}
-              onClick={() => void openFileReferencePreview(item.filePath!, wsCtx)}
+              title={`单击预览 · Ctrl+单击用默认程序打开 · 右键更多 (${item.filePath})`}
+              onClick={(e) => void openFileReferenceOnClick(item.filePath!, wsCtx, e)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 e.stopPropagation();

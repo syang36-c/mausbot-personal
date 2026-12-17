@@ -69,7 +69,7 @@ export interface HerdrWorkspaceHost {
   readFileContent(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
   readRawFile(options: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrRawFileResponse>;
   writeFileContent(options: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
-  revealInExplorer(options: { machine?: string; cwd: string; path?: string }): Promise<HerdrRevealResponse>;
+  revealInExplorer(options: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext(options: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges(options: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
   /** `group` picks VS Code's diff: Staged Changes compare HEAD with the index, Changes the index with the working tree; none compares HEAD with the working tree. */
@@ -629,7 +629,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         resolveMachineCwd,
       });
       const winPath = target.hostFsPath ?? target.absolutePath;
-      return revealHostPathInExplorer(winPath, deps.spawnExplorerImpl);
+      return revealHostPathInExplorer(winPath, { spawnImpl: deps.spawnExplorerImpl, open: options.open });
     },
 
     async inspectProjectContext(options): Promise<HerdrProjectContextResponse> {

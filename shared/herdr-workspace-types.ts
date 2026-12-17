@@ -147,6 +147,8 @@ export interface HerdrRawFileResponse {
 export interface HerdrRevealResponse {
   ok: boolean;
   revealedPath: string;
+  /** Asked to open: true when the default program opened it, false when a file that would run was only selected. */
+  opened?: boolean;
 }
 
 export interface HerdrResolveFileRequest {

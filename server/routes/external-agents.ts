@@ -85,7 +85,7 @@ export interface ExternalAgentsRouteHost {
   readFileContent?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrFileContentResponse>;
   readRawFile?(opts: { machine?: string; cwd?: string; path: string; maxBytes?: number }): Promise<HerdrRawFileResponse>;
   writeFileContent?(opts: { machine?: string; cwd?: string; path: string; content: string; base: string }): Promise<{ ok: true; size: number }>;
-  revealInExplorer?(opts: { machine?: string; cwd: string; path?: string }): Promise<HerdrRevealResponse>;
+  revealInExplorer?(opts: { machine?: string; cwd: string; path?: string; open?: boolean }): Promise<HerdrRevealResponse>;
   inspectProjectContext?(opts: { machine?: string; cwd: string }): Promise<HerdrProjectContextResponse>;
   getGitChanges?(opts: { machine?: string; cwd: string }): Promise<HerdrGitStatusResponse>;
   getGitDiff?(opts: { machine?: string; cwd?: string; path: string; group?: HerdrGitChangeGroup }): Promise<HerdrGitDiffResponse>;
@@ -394,12 +394,13 @@ export function createExternalAgentsRoutes(
           return json(res, 403, { error: "Opening a host file manager is only available on the local desktop." });
         }
         if (!host.revealInExplorer) return json(res, 501, { error: "Explorer reveal unavailable." });
-        const body = ((await readBody(req)) ?? {}) as { machine?: string; cwd?: string; path?: string };
+        const body = ((await readBody(req)) ?? {}) as { machine?: string; cwd?: string; path?: string; open?: unknown };
         if (!body.cwd || typeof body.cwd !== "string") return json(res, 400, { error: "cwd is required." });
         return json(res, 200, await host.revealInExplorer({
           machine: typeof body.machine === "string" ? body.machine : undefined,
           cwd: body.cwd,
           path: typeof body.path === "string" ? body.path : undefined,
+          ...(body.open === true ? { open: true } : {}),
         }));
       }
       if (path === "/api/external-agents/project-context" && method === "GET") {

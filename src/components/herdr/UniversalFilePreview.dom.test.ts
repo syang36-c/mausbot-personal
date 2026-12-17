@@ -8,11 +8,12 @@ vi.mock("@/state/api", () => ({
   api: async (path: string, init: { body: string }) => {
     const body = JSON.parse(init.body) as Record<string, unknown>;
     sent.calls.push({ path, body });
-    return { ok: true, found: sent.existing.has(String(body.rawRef)) };
+    if (path.endsWith("/fs/reveal")) return { ok: true, revealedPath: String(body.path), opened: true };
+    return { ok: true, found: sent.existing.has(String(body.rawRef)), isDir: false, machine: "wsl", cwd: "/p", path: String(body.rawRef), absolutePath: `/p/${String(body.rawRef)}`, title: String(body.rawRef) };
   },
 }));
 import { ChatMarkdown } from "../ChatMarkdown";
-import { findTerminalFileLinks, pathCandidateExists, WorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
+import { findTerminalFileLinks, InlineFileCodeChip, pathCandidateExists, WorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 
 let container: HTMLDivElement, root: Root;
 beforeEach(() => {
@@ -55,4 +56,20 @@ it("links in a terminal only the paths the resolver finds", async () => {
   sent.existing.add("todo/2026-12-14/hku-cluster-3-table-v2.pptx");
   const reply = row("  - 新稿：todo/2026-12-14/hku-cluster-3-table-v2.pptx 渲染图：hku-cluster-3-table-v2-01/02/03.png");
   expect((await findTerminalFileLinks([reply], 0, 200, ctx)).map((l) => l.text)).toEqual(["todo/2026-12-14/hku-cluster-3-table-v2.pptx"]);
+});
+
+it("previews a file chip on click, and opens it in its default program on Ctrl+click", async () => {
+  sent.existing.add("film.mp4");
+  await act(async () => root.render(createElement(WorkspaceFileContext, { value: { cwd: "/p" } }, createElement(InlineFileCodeChip, null, "film.mp4"))));
+  const chip = container.querySelector("code")!;
+
+  await act(async () => chip.click());
+  expect(sent.calls.map((c) => c.path)).toEqual(["/api/external-agents/fs/resolve"]);
+
+  sent.calls = [];
+  await act(async () => chip.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })));
+  expect(sent.calls).toEqual([
+    { path: "/api/external-agents/fs/resolve", body: { rawRef: "film.mp4", cwd: "/p" } },
+    { path: "/api/external-agents/fs/reveal", body: { machine: "wsl", cwd: "/p", path: "film.mp4", open: true } },
+  ]);
 });

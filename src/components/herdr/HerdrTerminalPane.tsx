@@ -18,7 +18,7 @@ import { endHerdrPaneDrag, startHerdrPaneDrag } from "@/lib/herdr-pane-drag";
 import { activeLocale, t } from "@/lib/i18n";
 import { api } from "@/state/store";
 import type { ExternalAgentPasteImageResult, ExternalAgentRecord } from "../../../shared/external-agents";
-import { findTerminalFileLinks, openFileReferencePreview, useWorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
+import { findTerminalFileLinks, openFileReferenceOnClick, useWorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 import { buildSkinXtermTheme, terminalDisplayColors } from "./xterm-skin-theme";
 
 export interface HerdrTerminalPaneProps {
@@ -308,15 +308,9 @@ export function HerdrTerminalPane({
             range: { start: { x: m.start.x, y: base + m.start.row + 1 }, end: { x: m.end.x, y: base + m.end.row + 1 } },
             text: m.text,
             activate(event, text) {
-              if (event.ctrlKey || event.metaKey) {
-                event.preventDefault();
-                void openFileReferencePreview(text, {
-                  enabled: true,
-                  cwd: agentContextRef.current.cwd,
-                  machine: agentContextRef.current.machine,
-                  onOpenInWorkbench: agentContextRef.current.onOpenInWorkbench,
-                });
-              }
+              event.preventDefault();
+              const { cwd, machine, onOpenInWorkbench } = agentContextRef.current;
+              void openFileReferenceOnClick(text, { enabled: true, cwd, machine, onOpenInWorkbench }, event);
             },
           })));
         });
