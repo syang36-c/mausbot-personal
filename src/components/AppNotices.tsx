@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ArchiveRestore } from "lucide-react";
 import type { CloudAccountState } from "../../electron/cloud-account.mjs";
 import type { ConfigStatus } from "@/state/config-status";
 import { api } from "@/state/store";
@@ -11,7 +12,7 @@ import { cloudNoticeKind, cloudPlanView, cloudTrialNotice, cloudTrialView } from
 import { jobRoutine, useCloudIntent } from "@/lib/cloud-intent";
 import { CLOUD_INTENT_GIVEN, cloudSetupStage } from "@/lib/cloud-setup";
 import { cornerPopupWaits, firstChatQuiet, firstReplyPending } from "@/lib/corner-popup";
-import { ADPLUG_CARD_NOTICE, ANNOUNCEMENT_NOTICE, CLOUD_INTRO, CLOUD_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, dismissNotices, launchNotice, markLaunchNotice, MODELGO_CARD_NOTICE, nextNotice, noticeSeen, PHONE_UPDATE_NOTICE, phoneUpdateHint, PRODUCT_HUNT_NOTICE, TOGETHER_NOTICE, SIMPLE_MODE_NOTICE, STAR_NOTICE, TEAMS_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, TEAM_NEWS_NOTICE, WHATS_NEW_COVERS, WHATS_NEW_NOTICE } from "@/lib/notices";
+import { ADPLUG_CARD_NOTICE, ANNOUNCEMENT_NOTICE, CLOUD_INTRO, CLOUD_NOTICE, CLOUD_TRIAL_NOTICE, dismissNotice, dismissNotices, launchNotice, markLaunchNotice, MODELGO_CARD_NOTICE, nextNotice, noticeSeen, PHONE_UPDATE_NOTICE, phoneUpdateHint, PRODUCT_HUNT_NOTICE, RESTORE_NOTICE, TOGETHER_NOTICE, SIMPLE_MODE_NOTICE, STAR_NOTICE, TEAMS_NOTICE, TWO_PLACES_NOTICE, UPDATES_CONSENT_NOTICE, usedBefore, TEAM_NEWS_NOTICE, WHATS_NEW_COVERS, WHATS_NEW_NOTICE } from "@/lib/notices";
 import { rememberNoticeSeen } from "@/lib/announcement-history";
 import { reportTeams, teamsAction } from "@/lib/teams-whats-new";
 import { useTwoPlaces } from "@/lib/two-places";
@@ -26,10 +27,12 @@ import { cloudSignInDue, welcomeFinishedThisLaunch, type WelcomeViewer } from "@
 import { launchDialogShown, markLaunchDialog } from "@/lib/launch-dialogs";
 import { useUpdaterState } from "@/lib/updater";
 import { phonePairingSettingsAction } from "@/lib/phone-pairing";
-import { activeLocale } from "@/lib/i18n";
+import { activeLocale, t } from "@/lib/i18n";
+import { dismissWorkspaceRestoreNotice, workspaceRestoreNotice } from "@/lib/workspace-backup-client";
 import { AnnouncementCard, announcementPlaceAction } from "./AnnouncementCard";
 import { engineReady } from "./EngineLibrary";
 import { CLOUD_NOTICE_CARD, cloudNoticeStep, CloudNoticeCard } from "./CloudNotice";
+import { NoticeCard } from "./NoticeCard";
 import { useMoveQuiet } from "./CloudSendStrip";
 import { CloudTrialNoticeCard, useCloudPlanSnapshot } from "./CloudTrialNotice";
 import { openKeySettings } from "./keys/key-focus";
@@ -78,6 +81,7 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   const plan = useCloudPlanSnapshot(planBridge);
   const [organization, setOrganization] = useState<boolean | null>(window.ogb?.organization ? null : false);
   const [closed, setClosed] = useState(false);
+  const [restoreText, setRestoreText] = useState(() => workspaceRestoreNotice());
   const [trialOpen, setTrialOpen] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -209,6 +213,7 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   const notice = waits ? null
     : firstChatQuietNow ? null
     : nextNotice({
+    [RESTORE_NOTICE]: restoreText !== null,
     [TEAMS_NOTICE]: teamsNow,
     [TEAM_NEWS_NOTICE]: teamNewsNow,
     [PHONE_UPDATE_NOTICE]: phoneNow,
@@ -260,6 +265,12 @@ export function AppNotices({ quiet = false, viewer = null, now = Date.now }: { q
   if (!notice) return null;
 
   const writer = { team, desktop, saved: (config: ConfigStatus) => dispatch({ type: "configStatus", config }) };
+  if (notice === RESTORE_NOTICE && restoreText) {
+    const done = () => { dismissWorkspaceRestoreNotice(); setRestoreText(null); };
+    return <NoticeCard titleId="workspace-restore-title" notice="workspace-restore" icon={ArchiveRestore} title={t("backup.restoredNotice.title")} onDismiss={done}>
+      <p className="mt-1 text-[13px] leading-[18px] text-ink-secondary">{restoreText}</p>
+    </NoticeCard>;
+  }
   if (notice === TEAM_NEWS_NOTICE) {
     const done = () => { close(); rememberNoticeSeen(TEAM_NEWS_NOTICE, record, writer); };
     return <TeamNewsPopup slides={teamNewsSlides(teamAdmin)} onDone={done} />;

@@ -35,11 +35,14 @@ export function applyWorkspaceClientState(value: unknown, storage: Pick<Storage,
   }
 }
 
-export function takeWorkspaceRestoreNotice(storage: Pick<Storage, "getItem" | "removeItem"> = localStorage): string | null {
+export function workspaceRestoreNotice(storage: Pick<Storage, "getItem"> = localStorage): string | null {
   const saved = storage.getItem(WORKSPACE_RESTORE_NOTICES);
   if (saved === null) return null;
-  storage.removeItem(WORKSPACE_RESTORE_NOTICES);
   return (JSON.parse(saved) as WorkspaceRestoreNotice[])
     .map((notice) => notice.kind === "kbKept" ? t("backup.restoredNotice.kbKept", { path: notice.path }) : t("backup.restoredNotice.kbNoGit"))
     .join(" ");
+}
+
+export function dismissWorkspaceRestoreNotice(storage: Pick<Storage, "removeItem"> = localStorage): void {
+  storage.removeItem(WORKSPACE_RESTORE_NOTICES);
 }

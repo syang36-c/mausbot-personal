@@ -7280,6 +7280,7 @@
   "backup.recovering": "Restoring this browser’s saved drafts and preferences…",
   "backup.restoredNotice.kbKept": "Your workspace was restored, except the knowledge base from the backup: this computer already has its own knowledge base at {path}, and that one stays in use.",
   "backup.restoredNotice.kbNoGit": "Your workspace was restored, except the knowledge base from the backup: it needs Git, and Git isn’t installed on this computer. Install Git, then restore the backup again to bring it back.",
+  "backup.restoredNotice.title": "Workspace restored",
   "backup.skipDrafts": "Continue without restoring drafts",
   "backup.skipDraftsHint": "Keep this browser’s current drafts and preferences. This does not undo the installation restore.",
   "backup.serverBusy": "An installation backup operation is already running.",

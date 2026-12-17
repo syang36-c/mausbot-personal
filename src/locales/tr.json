@@ -4154,6 +4154,7 @@
   "backup.recovering": "Bu tarayıcının kayıtlı taslakları ve tercihleri geri yükleniyor…",
   "backup.restoredNotice.kbKept": "Çalışma alanınız geri yüklendi, yedekteki bilgi tabanı hariç: bu bilgisayarın {path} konumunda zaten kendi bilgi tabanı var ve o kullanılmaya devam ediyor.",
   "backup.restoredNotice.kbNoGit": "Çalışma alanınız geri yüklendi, yedekteki bilgi tabanı hariç: bilgi tabanı Git gerektiriyor ve bu bilgisayarda Git kurulu değil. Git’i kurun, ardından geri getirmek için yedeği yeniden geri yükleyin.",
+  "backup.restoredNotice.title": "Çalışma alanı geri yüklendi",
   "backup.skipDrafts": "Taslakları geri yüklemeden devam et",
   "backup.skipDraftsHint": "Bu tarayıcının mevcut taslaklarını ve tercihlerini koruyun. Bu işlem kurulumun geri yüklenmesini geri almaz.",
   "backup.serverBusy": "Bir kurulum yedekleme işlemi zaten çalışıyor.",

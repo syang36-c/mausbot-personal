@@ -5173,6 +5173,7 @@
   "backup.recovering": "Przywracanie zapisanych wersji roboczych i preferencji tej przeglądarki…",
   "backup.restoredNotice.kbKept": "Twój obszar roboczy został przywrócony, z wyjątkiem bazy wiedzy z kopii: ten komputer ma już własną bazę wiedzy w {path} i to ona pozostaje w użyciu.",
   "backup.restoredNotice.kbNoGit": "Twój obszar roboczy został przywrócony, z wyjątkiem bazy wiedzy z kopii: wymaga ona Gita, a Git nie jest zainstalowany na tym komputerze. Zainstaluj Gita, a potem przywróć kopię ponownie, aby ją odzyskać.",
+  "backup.restoredNotice.title": "Obszar roboczy przywrócony",
   "backup.skipDrafts": "Kontynuuj bez przywracania wersji roboczych",
   "backup.skipDraftsHint": "Zachowaj bieżące wersje robocze i preferencje tej przeglądarki. Nie cofa to przywrócenia instalacji.",
   "backup.serverBusy": "Operacja tworzenia kopii zapasowej instalacji już trwa.",

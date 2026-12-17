@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyWorkspaceClientState, collectWorkspaceClientState, takeWorkspaceRestoreNotice, WORKSPACE_RESTORE_NOTICES } from "./workspace-backup-client";
+import { applyWorkspaceClientState, collectWorkspaceClientState, dismissWorkspaceRestoreNotice, WORKSPACE_RESTORE_NOTICES, workspaceRestoreNotice } from "./workspace-backup-client";
 import { SEND_KEY_KEY } from "./send-key";
 
 function memory(values: Record<string, string>) {
@@ -67,11 +67,13 @@ describe("full-backup browser state", () => {
 });
 
 describe("what a restore left out", () => {
-  it("is said once, in plain words, after the restart that applied it", () => {
+  it("is said in plain words after the restart that applied it, and stays until the person dismisses it", () => {
     const storage = memory({ [WORKSPACE_RESTORE_NOTICES]: JSON.stringify([{ kind: "kbKept", path: "/home/ada/kb" }, { kind: "kbNoGit" }]) });
-    const text = takeWorkspaceRestoreNotice(storage);
+    const text = workspaceRestoreNotice(storage);
     expect(text).toContain("/home/ada/kb");
     expect(text).toContain("Git");
-    expect(takeWorkspaceRestoreNotice(storage)).toBeNull();
+    expect(workspaceRestoreNotice(storage)).toBe(text);
+    dismissWorkspaceRestoreNotice(storage);
+    expect(workspaceRestoreNotice(storage)).toBeNull();
   });
 });

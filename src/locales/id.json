@@ -7002,6 +7002,7 @@
   "backup.recovering": "Memulihkan draf dan preferensi tersimpan di browser ini…",
   "backup.restoredNotice.kbKept": "Ruang kerja Anda sudah dipulihkan, kecuali basis pengetahuan dari cadangan: komputer ini sudah punya basis pengetahuannya sendiri di {path}, dan itulah yang tetap dipakai.",
   "backup.restoredNotice.kbNoGit": "Ruang kerja Anda sudah dipulihkan, kecuali basis pengetahuan dari cadangan: basis itu memerlukan Git, dan Git belum terpasang di komputer ini. Pasang Git, lalu pulihkan cadangan lagi untuk mengembalikannya.",
+  "backup.restoredNotice.title": "Ruang kerja dipulihkan",
   "backup.skipDrafts": "Lanjutkan tanpa memulihkan draf",
   "backup.skipDraftsHint": "Pertahankan draf dan preferensi saat ini di browser ini. Ini tidak membatalkan pemulihan instalasi.",
   "backup.serverBusy": "Operasi pencadangan instalasi sudah berjalan.",

@@ -6300,6 +6300,7 @@
   "backup.recovering": "正在還原此瀏覽器已儲存的草稿與偏好設定…",
   "backup.restoredNotice.kbKept": "你的工作區已還原，但備份中的知識庫沒有還原：這台電腦已經在 {path} 有自己的知識庫，會繼續使用那一個。",
   "backup.restoredNotice.kbNoGit": "你的工作區已還原，但備份中的知識庫沒有還原：知識庫需要 Git，而這台電腦沒有安裝 Git。安裝 Git 後再還原一次備份，就能把它找回來。",
+  "backup.restoredNotice.title": "工作區已還原",
   "backup.skipDrafts": "繼續，但不還原草稿",
   "backup.skipDraftsHint": "保留此瀏覽器目前的草稿與偏好設定。這不會復原安裝實例的還原。",
   "backup.serverBusy": "已有安裝實例備份作業正在執行。",
