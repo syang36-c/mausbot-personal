@@ -73,8 +73,8 @@ function MenuModel({ instance, row, onPick }: { instance: InstanceInfo; row: Men
       data-org-blocked={row.blocked || undefined}
       disabled={row.blocked}
       aria-pressed={row.current}
-      aria-label={[modelOptionLabel(option), option.provider, row.detail, reason].filter(Boolean).join(" · ")}
-      title={[modelOptionLabel(option), option.provider, row.detail, reason].filter(Boolean).join(" · ")}
+      aria-label={[modelOptionLabel(option), row.route ?? option.provider, row.detail, reason].filter(Boolean).join(" · ")}
+      title={[modelOptionLabel(option), row.route ?? option.provider, row.detail, reason].filter(Boolean).join(" · ")}
       tabIndex={-1}
       onClick={() => onPick(instance, row.model ?? option.id, row.variant)}
       className={cn(SIMPLE_MENU_ROW, "peer/row pe-8")}
@@ -384,9 +384,12 @@ function AiPage(props: SimpleModelMenuProps) {
                 title={setUp ? t("model.simple.needsSetup", { name: ai.label })
                   : ai.instance.policy ? t(ai.instance.policy.team ? "policy.teamModelBlocked" : "policy.modelBlocked", { organization: ai.instance.policy.organizationName }) : undefined}
                 onClick={(event) => {
-                  if (ai.pick === undefined) props.onSetUp(ai.instance, event.detail === 0);
+                  if (setUp) props.onSetUp(ai.instance, event.detail === 0);
                   else if (ai.current) props.onPage("main", event.detail === 0);
-                  else props.onPick(ai.instance, ai.pick);
+                  else {
+                    props.onPage("model", event.detail === 0);
+                    props.onQuery(ai.label);
+                  }
                 }}
                 className={SIMPLE_MENU_ROW}>
                 <Gutter><InstanceProviderMark instance={ai.instance} size={14} subtle /></Gutter>
@@ -395,7 +398,7 @@ function AiPage(props: SimpleModelMenuProps) {
                   ? <span className={cn(SIMPLE_MENU_META, "max-w-[55%] shrink-0 text-warning")}>{ai.meta}</span>
                   : <UsageGauges engine={ai.instance.instanceId} />}
                 <span className="flex size-3.5 shrink-0 items-center justify-center">
-                  {ai.current ? <Check size={14} className="text-ink" aria-hidden="true" /> : setUp && <Forward />}
+                  {ai.current ? <Check size={14} className="text-ink" aria-hidden="true" /> : !ai.instance.policy && <Forward />}
                 </span>
               </button>
             );
@@ -425,13 +428,11 @@ function AiPage(props: SimpleModelMenuProps) {
 
 function ModelPage(props: SimpleModelMenuProps) {
   const { menu } = props;
-  const ai = menu.ais.find((entry) => entry.current);
-  const groups = menu.groups.filter((group) => group.instance === ai?.instance);
-  const results = menu.results === null ? null : groups.reduce((sum, group) => sum + (group.body.kind === "models" ? group.body.rows.length : 0), 0);
+  const ai = menu.ais.length === 1 ? menu.ais[0] : undefined;
   return (
     <>
       <PageHead title={ai ? t("model.simple.modelsOf", { name: ai.label }) : t("model.simple.model")} onPage={props.onPage} />
-      <SimpleModelList {...props} menu={{ ...menu, groups, favorites: [], results, empty: null }} headings={false} thinking={null} onResetVariant={undefined} onManage={undefined} />
+      <SimpleModelList {...props} headings={!ai} thinking={null} onResetVariant={undefined} onManage={undefined} />
     </>
   );
 }
