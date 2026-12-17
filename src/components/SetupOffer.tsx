@@ -9,6 +9,7 @@ import { Sparkles, X } from "lucide-react";
 
 import { currentReactor, useReactor } from "@/lib/cloud-guest";
 import { cn } from "@/lib/cn";
+import { useAdvancedMode } from "@/lib/interface-mode";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
 import { api, type Bot, type InstanceInfo, type Message } from "@/state/store";
@@ -23,9 +24,10 @@ function canSetUp(bot: Bot, threadId: string, instances: readonly InstanceInfo[]
   const selection = bot.tasks?.find((task) => task.threadId === threadId)?.modelSelection ?? bot.modelSelection;
   return instances.find((instance) => instance.instanceId === selection?.instanceId)?.capabilities?.agentsMcp === true;
 }
-/** Before anything is typed, an open offer draws its card for a team's bot and for a blank bot whose AI can set it up. */
-export function setupCardOpen(bot: Bot, threadId: string, instances: readonly InstanceInfo[], team: string | undefined): boolean {
-  return Boolean(team && teamsBot(bot)) || (blank(bot) && canSetUp(bot, threadId, instances));
+/** Before anything is typed, an open offer draws its card for a team's bot and, in Advanced mode, for a blank bot whose AI
+ * can set it up. */
+export function setupCardOpen(bot: Bot, threadId: string, instances: readonly InstanceInfo[], team: string | undefined, advanced: boolean): boolean {
+  return Boolean(team && teamsBot(bot)) || (advanced && blank(bot) && canSetUp(bot, threadId, instances));
 }
 const LETTERS = "ABCDEFGH";
 const FALLBACK_CHOICES: LocaleKey[] = [
@@ -47,6 +49,7 @@ export function SetupOffer({ botId, threadId, message, transcript }: { botId: st
     team: s.config?.team?.name,
   }), sameFields);
   const dispatch = useStoreDispatch();
+  const advanced = useAdvancedMode();
   const [busy, setBusy] = useState(false);
   const [closed, setClosed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +81,7 @@ export function SetupOffer({ botId, threadId, message, transcript }: { botId: st
   // The first line written here settles the card; it is the card's answer when it set the bot up.
   const first = transcript.find((line) => line.role === "user");
   // Written past, it is gone: a list of answers nobody can pick any more is only clutter above the conversation.
-  if (first ? !first.setupRequest : !(blank(bot) && capable)) return null;
+  if (first ? !first.setupRequest : !(advanced && blank(bot) && capable)) return null;
   const settled = first !== undefined;
   const answer = first?.setupRequest ? first : undefined;
   const pending = waiting && !settled;

@@ -2,9 +2,9 @@ import { Children, createElement, isValidElement, type ReactElement, type ReactN
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Message } from "@/state/store";
-import { SetupOffer, SetupRequestChip, setupRequestPlaceholder } from "./SetupOffer";
+import { SetupOffer, setupCardOpen, SetupRequestChip, setupRequestPlaceholder } from "./SetupOffer";
 
-const fixture = vi.hoisted(() => ({ values: [] as unknown[], index: 0, api: vi.fn(), focus: vi.fn(), dispatch: vi.fn(), bots: [] as unknown[], instances: [] as unknown[], reactor: "user", config: null as unknown, drafts: vi.fn() }));
+const fixture = vi.hoisted(() => ({ values: [] as unknown[], index: 0, api: vi.fn(), focus: vi.fn(), dispatch: vi.fn(), bots: [] as unknown[], instances: [] as unknown[], reactor: "user", config: null as unknown, drafts: vi.fn(), advanced: true }));
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
   useState: (initial: unknown) => {
@@ -15,6 +15,7 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("@/state/store", () => ({ api: fixture.api, useStore: () => ({ state: { bots: fixture.bots, instances: fixture.instances, config: fixture.config }, dispatch: fixture.dispatch }) }));
 vi.mock("@/lib/drafts", () => ({ appendComposerDraft: fixture.drafts }));
+vi.mock("@/lib/interface-mode", () => ({ useAdvancedMode: () => fixture.advanced }));
 vi.mock("@/lib/cloud-guest", () => ({ useReactor: () => fixture.reactor, currentReactor: () => fixture.reactor }));
 vi.mock("./AskCard", async (original) => ({ ...await original<typeof import("./AskCard")>(), returnFocusToComposer: fixture.focus }));
 
@@ -65,6 +66,7 @@ beforeEach(() => {
   fixture.reactor = "user";
   fixture.config = null;
   fixture.drafts.mockReset();
+  fixture.advanced = true;
 });
 
 describe("the setup card under a new bot's greeting", () => {
@@ -93,6 +95,13 @@ describe("the setup card under a new bot's greeting", () => {
     fixture.bots = [bot({ tasks: [{ threadId: "t1", title: "New thread", createdAt: 1, modelSelection: { instanceId: "plain", model: "m" } }] })];
     expect(renderOffer(offered).html).toBe("");
     expect(renderOffer({ ...offered, setupOffer: undefined } as Message).html).toBe("");
+  });
+
+  it("in Simple mode a person's new bot offers no starting point: what they type first is a plain message", () => {
+    fixture.advanced = false;
+    expect(renderOffer(offered).html).toBe("");
+    expect(setupCardOpen(bot(), "t1", fixture.instances as never, undefined, false)).toBe(false);
+    expect(setupCardOpen(bot(), "t1", fixture.instances as never, undefined, true), "Advanced mode keeps it").toBe(true);
   });
 
   it("sends a pick's words, once, and puts the cursor in the message box", async () => {

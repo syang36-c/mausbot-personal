@@ -2,6 +2,7 @@ import { CalendarClock, Mail, Monitor, Search, type LucideIcon } from "lucide-re
 import { useEffect, useRef, type MouseEvent, type RefObject } from "react";
 
 import { botButtonTone } from "@/lib/bot-button";
+import { useAdvancedMode } from "@/lib/interface-mode";
 import { startComposerDraft } from "@/lib/drafts";
 import { t } from "@/lib/i18n";
 import { isComputerPlace, type EffectivePlace } from "@/lib/place";
@@ -26,10 +27,11 @@ function seededGreeting(message: Message, bot: Bot): boolean {
  * greeting. A greeting whose setup card is on screen stays a transcript, since the card is answered there. */
 export function useChatWelcome(bot: Bot, messages: readonly Message[], on: boolean): boolean {
   const state = useStoreSelector((s) => ({ queued: s.pendingQueued[bot.threadId], instances: s.instances, team: s.config?.team?.name }), sameFields);
+  const advanced = useAdvancedMode();
   if (!on || bot.busy || bot.waitingForTeammates || bot.hasMore || state.queued?.length) return false;
   const only = messages[0];
   if (!only) return true;
-  return messages.length === 1 && seededGreeting(only, bot) && !(only.setupOffer && setupCardOpen(bot, bot.threadId, state.instances, state.team));
+  return messages.length === 1 && seededGreeting(only, bot) && !(only.setupOffer && setupCardOpen(bot, bot.threadId, state.instances, state.team, advanced));
 }
 
 const answeredCalls = new Set<string>();
