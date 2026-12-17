@@ -18,7 +18,7 @@ export function ShareLearnedSkillsSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   if (!skillsLibraryEnabled(state.config)) return null;
-  const authoring = skillAuthoringEnabled(state.config);
+  if (!skillAuthoringEnabled(state.config)) return null;
   const mode = shareLearnedSkillsMode(state.config);
 
   const choose = async (next: (typeof MODES)[number]["value"]) => {
@@ -41,9 +41,9 @@ export function ShareLearnedSkillsSettings() {
   return (
     <div data-testid="share-learned-skills-settings" className="contents">
       <SettingRow title={t("settings.experimental.shareSkills")} tag={t("settings.early.tag")}
-        subtitle={authoring ? <MoreText short={t("settings.experimental.shareSkillsShort")} long={t("settings.experimental.shareSkillsDetail")} /> : t("settings.experimental.shareSkillsNeedsAuthoring")}
+        subtitle={<MoreText short={t("settings.experimental.shareSkillsShort")} long={t("settings.experimental.shareSkillsDetail")} />}
         message={error ? <span role="alert" className="text-danger">{error}</span> : undefined}>
-        <Segmented value={mode} label={t("settings.experimental.shareSkillsAria")} disabled={saving || !authoring} onChange={(next) => void choose(next)}
+        <Segmented value={mode} label={t("settings.experimental.shareSkillsAria")} disabled={saving} onChange={(next) => void choose(next)}
           options={MODES.map((option) => ({ value: option.value, label: t(option.label) }))} />
       </SettingRow>
     </div>

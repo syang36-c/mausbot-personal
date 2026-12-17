@@ -26,6 +26,7 @@ import { windowEntries } from "./registry-window.ts";
 export type Where = SettingsPlaceId;
 
 interface Base {
+  available?(): boolean;
   id: string;
   label: string;
   help: string;
@@ -71,6 +72,7 @@ export type WritableEntry = Base & Writable;
 export type AppRoute = "starterAwake" | "skills";
 export interface RegistryDeps {
   cfg(): AppConfig;
+  lendingScope(): "everyone" | "owner only" | "off";
   /** PUT /api/config as Settings does; a refusal comes back as its text. */
   saveConfig(patch: Record<string, unknown>): Promise<string | null>;
   bots(): BotRecord[];
@@ -360,7 +362,7 @@ export function findSettings(entries: readonly SettingEntry[], query: string, li
   const words = query.toLowerCase().split(/[^a-z0-9.-]+/).filter((word) => word.length > 1);
   if (!words.length) return [];
   const phrase = words.join(" ");
-  const scored = entries.map((entry) => {
+  const scored = entries.filter((entry) => entry.available?.() !== false).map((entry) => {
     const label = entry.label.toLowerCase(), id = entry.id.toLowerCase();
     const synonyms = entry.synonyms.map((synonym) => synonym.toLowerCase());
     const loose = [entry.help, ...synonyms].join(" ").toLowerCase();
@@ -374,6 +376,7 @@ export function findSettings(entries: readonly SettingEntry[], query: string, li
 /** The registry over the Settings window's own routes, called as the window calls them. */
 export function routeBackedRegistry(deps: {
   cfg(): AppConfig;
+  lendingScope(): "everyone" | "owner only" | "off";
   store: Pick<Store, "bots" | "sections">;
   routes: { config: RouteHandler; botOrder: RouteHandler; botPatch: RouteHandler; sections: RouteHandler; instances: RouteHandler } & Record<AppRoute, RouteHandler>;
   providers: Pick<ProviderRegistry, "instances" | "lastSnapshot">;
@@ -391,7 +394,7 @@ export function routeBackedRegistry(deps: {
     }
   };
   return createSettingsRegistry({
-    cfg: deps.cfg, bots: () => deps.store.bots, sections: () => deps.store.sections, credentials: deps.credentials, window: deps.window, paused: deps.paused,
+    cfg: deps.cfg, lendingScope: deps.lendingScope, bots: () => deps.store.bots, sections: () => deps.store.sections, credentials: deps.credentials, window: deps.window, paused: deps.paused,
     saveConfig: (patch) => refusal(callRoute(deps.routes.config, { method: "PUT", path: "/api/config", body: patch, auth })),
     reorderBots: (botIds) => refusal(callRoute(deps.routes.botOrder, { method: "PUT", path: "/api/bots/order", body: { botIds }, auth })),
     pinBot: (botId, pinned) => refusal(callRoute(deps.routes.botPatch, { method: "PATCH", path: `/api/bots/${encodeURIComponent(botId)}`, body: { pinned }, auth })),

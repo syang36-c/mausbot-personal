@@ -165,7 +165,7 @@ export function createAppSettings(deps: AppSettingsDeps) {
 
   async function set(turn: Turn, body: Record<string, unknown>) {
     const entry = typeof body.id === "string" ? byId.get(body.id) : undefined;
-    if (!entry) return refuse(404, `No setting with id ${JSON.stringify(body.id ?? null)}. Use action find first.`);
+    if (!entry || entry.available?.() === false) return refuse(404, `No setting with id ${JSON.stringify(body.id ?? null)}. Use action find first.`);
     const bot = store.bot(turn.botId);
     if (!bot) return refuse(404, "This bot no longer exists.");
     if (entry.tier === "owner-only") return refuse(403, personOnly(entry.label, entry.where));
@@ -276,7 +276,7 @@ export function createAppSettings(deps: AppSettingsDeps) {
       }
       if (body.action === "get") {
         const entry = typeof body.id === "string" ? byId.get(body.id) : undefined;
-        if (!entry) return refuse(404, `No setting with id ${JSON.stringify(body.id ?? null)}. Use action find first.`);
+        if (!entry || entry.available?.() === false) return refuse(404, `No setting with id ${JSON.stringify(body.id ?? null)}. Use action find first.`);
         return reply(200, { text: JSON.stringify({ ...describe(entry, turn), help: entry.help, ...("allowed" in entry ? { allowed: entry.allowed } : {}),
           change: entry.tier === "owner-only" ? `only the person, in ${placePath(entry.where)}` : entry.tier === "secret" ? "set with no value opens a secure card" : "set applies at once, with Undo on the card" }) });
       }

@@ -61,14 +61,13 @@ export function SkillReviewSettings() {
     if (await save({ skillReviewSteps: steps })) setDirty(false);
   };
 
-  // Two card rows of the Early features card, in the one row design: the switch, then (while it is on) how many steps
-  // come before a review, as an inline field with its unit, like Limits › Stop a group turn after.
+  if (!authoring) return null;
   return (
     <div data-testid="skill-review-settings" className="contents">
       <SettingRow title={t("settings.experimental.skillReview")} tag={t("settings.early.tag")}
-        subtitle={authoring ? <MoreText short={t("settings.experimental.skillReviewShort")} long={t("settings.experimental.skillReviewDetail")} /> : t("settings.experimental.skillReviewNeedsAuthoring")}
+        subtitle={<MoreText short={t("settings.experimental.skillReviewShort")} long={t("settings.experimental.skillReviewDetail")} />}
         message={unavailable.length ? <SkillReviewEngineNote engines={unavailable} /> : !enabled && error ? <span role="alert" className="text-danger">{error}</span> : undefined}>
-        <Switch checked={enabled} aria-label={t("settings.experimental.skillReviewAria")} disabled={saving || !authoring}
+        <Switch checked={enabled} aria-label={t("settings.experimental.skillReviewAria")} disabled={saving}
           onClick={() => void save({ skillReview: !enabled })} />
       </SettingRow>
       {enabled ? (

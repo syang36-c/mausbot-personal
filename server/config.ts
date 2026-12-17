@@ -382,7 +382,11 @@ const appConfigPatchSchema = appConfigSchema.omit({ instances: true, mcpServers:
   .extend({
     ...botDefaultsPatch, xai: xai.unwrap().extend({ url: resetText }).optional(), groq: groq.unwrap().extend({ url: resetText }).optional(), meta: meta.unwrap().extend({ url: resetText }).optional(),
     anthropic: anthropic.unwrap().extend({ url: resetText }).optional(), openaiCompat: openaiCompat.unwrap().extend({ url: resetText, model: resetText }).optional(),
-    features: featureConfigSchema.omit({ phonePush: true }).optional(), threads: threadsPatchSchema.optional(), newBots: newBotsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional(), decider: deciderPatchSchema.optional(), ...configSwitchesPatchShape }); export const CONFIG_PATCH_FIELDS = appConfigPatchSchema.shape;
+    features: featureConfigSchema.omit({ phonePush: true }).extend({
+      sharedComputers: z.boolean().nullable().transform((value) => value ?? undefined).optional(),
+      shareLearnedSkills: featureConfigSchema.shape.shareLearnedSkills.nullable().transform((value) => value ?? undefined).optional(),
+      skillReviewSteps: featureConfigSchema.shape.skillReviewSteps.nullable().transform((value) => value ?? undefined).optional(),
+    }).optional(), threads: threadsPatchSchema.optional(), newBots: newBotsPatchSchema.optional(), imageGen: imageGenPatchSchema.optional(), videoGen: videoGenPatchSchema, browserEngine: browserEnginePatchSchema.optional(), decider: deciderPatchSchema.optional(), ...configSwitchesPatchShape }); export const CONFIG_PATCH_FIELDS = appConfigPatchSchema.shape;
 const jsonObjectSchema = z.record(z.string(), z.json());
 
 export interface AppConfig extends HelperConfig, Pick<z.output<typeof appConfigSchema>, "rooms" | "mcp" | "threadTitles" | "memory" | "kb" | "features" | "onboarding" | "teammateSkills" | "maxTurnToolCalls"> {
@@ -520,11 +524,13 @@ export function loadBrowserProfileIdAliases(): ReadonlyMap<string, string> {
   }
 }
 
-export function parseConfigPatch(value: JsonValue): ConfigPatch {
+export function parseConfigPatch(value: JsonValue, platform = process.platform): ConfigPatch {
   const parsed = appConfigPatchSchema.safeParse(value);
   if (!parsed.success) {
     throw Object.assign(new Error(schemaIssue(parsed.error, "Invalid configuration")), { status: 400 });
   }
+  if (platform === "win32" && parsed.data.safetyFloor?.enabled) throw Object.assign(new Error("Command checks are unavailable on Windows."), { status: 400 });
+  if (platform !== "darwin" && parsed.data.features?.savedSteps) throw Object.assign(new Error("Saved steps require macOS."), { status: 400 });
   return parsed.data;
 }
 

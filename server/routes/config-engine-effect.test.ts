@@ -2,7 +2,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createSettingsRegistry, type RegistryDeps } from "../app-settings/registry.ts";
-import { CONFIG_PATCH_FIELDS, DATA_DIR, loadConfig, saveConfig } from "../config.ts";
+import { CONFIG_PATCH_FIELDS, ownerLendingEnabled, parseConfigPatch, DATA_DIR, loadConfig, saveConfig } from "../config.ts";
 import { describeDecider } from "../decider/index.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { patchMayChangeEngineStatus } from "./config-engine-effect.ts";
@@ -129,6 +129,7 @@ describe("saving config and the engines' status", () => {
   function setting(id: string, { cfg, save }: Pick<ReturnType<typeof routes>, "cfg" | "save">) {
     const entry = createSettingsRegistry({
       cfg: () => cfg,
+      lendingScope: () => cfg.features?.sharedComputers ? "everyone" : ownerLendingEnabled(cfg) ? "owner only" : "off",
       saveConfig: async (patch) => {
         expect(await save(JSON.parse(JSON.stringify(patch)))).toEqual([200]);
         return null;
@@ -137,6 +138,40 @@ describe("saving config and the engines' status", () => {
     if (entry?.tier !== "safe") throw new Error(id);
     return entry;
   }
+
+  it("refuses enabling unavailable Windows command checks and replay", () => {
+    expect(() => parseConfigPatch({ safetyFloor: { enabled: true } }, "win32")).toThrow("Windows");
+    expect(() => parseConfigPatch({ features: { savedSteps: true } }, "win32")).toThrow("macOS");
+    expect(parseConfigPatch({ features: { savedSteps: true } }, "darwin").features?.savedSteps).toBe(true);
+    expect(parseConfigPatch({ safetyFloor: { enabled: false } }, "win32").safetyFloor?.enabled).toBe(false);
+  });
+
+  it.runIf(process.platform !== "darwin")("omits saved steps where replay is unavailable", () => {
+    expect(createSettingsRegistry({ cfg: () => ({}) } as RegistryDeps).some((entry) => entry.id === "desktops.savedSteps")).toBe(false);
+  });
+
+  it("restores owner-only lending when undoing shared computers", async () => {
+    const fixture = routes();
+    const entry = setting("computer.sharing", fixture);
+    expect(entry.read()).toContain("owner");
+    const before = entry.current(true);
+    await entry.write(true);
+    await entry.write(before);
+    expect(fixture.cfg.features).not.toHaveProperty("sharedComputers");
+    expect(ownerLendingEnabled(loadConfig())).toBe(true);
+  });
+
+  it("reports ask and restores the implicit sharing mode on Undo", async () => {
+    const fixture = routes();
+    await fixture.save({ features: { skillsLibrary: true } });
+    const entry = setting("bots.shareLearnedSkills", fixture);
+    expect(entry.read()).toBe("ask");
+    const before = entry.current("auto");
+    await entry.write("auto");
+    await entry.write(before);
+    expect(fixture.cfg.features).not.toHaveProperty("shareLearnedSkills");
+    expect(entry.read()).toBe("ask");
+  });
 
   it("returns first-time model and template choices to automatic on Undo", async () => {
     const fixture = routes();
