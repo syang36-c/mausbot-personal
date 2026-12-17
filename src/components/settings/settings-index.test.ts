@@ -25,6 +25,20 @@ const PEOPLE = {
 };
 
 describe("the pages", () => {
+  it("finds the actual chat, backup and cleanup controls by their Chinese titles", () => {
+    setLocale("zh");
+    const simple = fullContext({ advanced: false });
+    for (const [query, anchor] of Object.entries({
+      聊天宽度: "chat-width", 界面字体: "font", 工具调用: "tool-calls", 备用模型: "backup-model", 事件记录清理: "cleanup",
+      "chat width": "chat-width", font: "font", "event log": "cleanup", cleanup: "cleanup",
+    })) expect(first(query, simple)?.anchor, query).toBe(anchor);
+  });
+
+  it("hides links without a bot, a team or an editable place color", () => {
+    const browser = fullContext({ desktop: false });
+    for (const query of ["memory", "away emails", "tint"]) expect(find(query, browser), query).toEqual([]);
+  });
+
   it("lists the place's pages, then Your account, then This app, in one fixed order", () => {
     expect(ids(fullContext())).toEqual([...PLACE_PAGES, "features", "account", "plan", "app", "general", "appearance"]);
   });
@@ -247,7 +261,7 @@ describe("search", () => {
 
   it("lists no import, export or backup row under Data", () => {
     const data = SETTINGS_INDEX.filter((entry) => entry.page === "data").map((entry) => entry.id);
-    expect(data).toEqual(["storage", "activity"]);
+    expect(data).toEqual(["storage", "cleanup", "activity"]);
   });
 
   it("finds Advanced rows from Simple too, so they can be used in place", () => {

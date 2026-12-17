@@ -41,6 +41,8 @@ export interface SettingsContext {
   ownSignIn?: boolean;
   /** this Mac can hear speech with a local model (Apple Silicon, this computer's own app) */
   voice?: boolean;
+  botId?: string;
+  placeColor?: boolean;
 }
 
 export interface SettingsPage {
@@ -217,18 +219,18 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     synonyms: ["your other computers", "computer", "computers", "laptop", "desktop", "mac", "pc", "share", "tailnet", "connect to another computer", "connect to a server"] },
   { id: "https-address", page: "devices", anchor: "more-ways", labelKey: "devices.route.https", sectionKey: "phone.reach.title", when: hereOnly, advanced: true, synonyms: ["https", "web address", "https address"] },
   { id: "domain", page: "overview", anchor: "address", labelKey: "settings.overview.address", advanced: true, when: (ctx) => !ctx.here && !ctx.client, synonyms: ["domain", "dns", "https", "custom domain"] },
-  { id: "sidebar-color", page: "overview", anchor: "sidebar", labelKey: "placeLook.sidebarColor", sectionKey: "settings.overview.sidebar", synonyms: ["color", "colour", "tint", "cloud color"] },
+  { id: "sidebar-color", page: "overview", anchor: "sidebar", labelKey: "placeLook.sidebarColor", when: (ctx) => desk(ctx) && ctx.placeColor === true, sectionKey: "settings.overview.sidebar", synonyms: ["color", "colour", "tint", "cloud color"] },
   { id: "sidebar-picture", page: "overview", anchor: "sidebar", labelKey: "placeLook.sidebarPicture", sectionKey: "settings.overview.sidebar", topFor: ["wallpaper", "background", "sidebar image"], synonyms: ["picture", "banner", "image"] },
   { id: "show-helper", page: "overview", anchor: "sidebar", labelKey: "settings.search.showHelper", sectionKey: "settings.overview.sidebar", synonyms: ["helper", "starter", "default bot"] },
   { id: "providers", page: "ai", anchor: "providers", labelKey: "settings.ai.providers", topFor: ["ollama", "lm studio", "local model", "model providers"], synonyms: ["models", "engines", "claude", "codex", "sign in", "subscription", "cli", "kimi", "cursor", "hidden providers", "unhide"] },
   { id: "keys", page: "ai", anchor: "ai-keys", labelKey: "settings.ai.otherServices", topFor: ["api keys", "api key", "密钥"], synonyms: ["api 密钥", "keys", "key", "openai", "anthropic", "xai", "openrouter", "router", "base url", "mistral", "minimax", "groq", "cerebras", "deepseek", "opencode", "composio", "elevenlabs"] },
-  { id: "backup-model", page: "ai", anchor: "backup-model", labelKey: "settings.recovery.title", sectionKey: "settings.ai.backupModel", advanced: true, synonyms: ["backup model", "fallback", "recovery"] },
+  { id: "backup-model", page: "ai", anchor: "backup-model", labelKey: "settings.recovery.enable", sectionKey: "settings.ai.backupModel", advanced: true, when: adminPage, synonyms: ["backup model", "fallback", "recovery", "automatic recovery"] },
   { id: "continue-after-limit", page: "ai", anchor: "backup-model", labelKey: "settings.continueAfterLimit.title", sectionKey: "settings.continueAfterLimit.group", advanced: true, synonyms: ["usage limit", "limit reset", "continue", "resume", "quota"] },
   { id: "routing", page: "ai", anchor: "routing", labelKey: "settings.ai.routing", advanced: true, synonyms: ["decision and extraction", "decision", "extraction", "routing", "who answers", "jev", "typesafe", "cloudflare", "workers ai"] },
   { id: "images", page: "ai", anchor: "images", labelKey: "settings.ai.images", advanced: true, synonyms: ["image generation", "images", "generate", "picture"] },
   { id: "videos", page: "ai", anchor: "videos", labelKey: "settings.ai.videos", advanced: true, synonyms: ["video generation", "videos", "video", "clip", "clips"] },
   { id: "about-you", page: "bots", anchor: "about-you", labelKey: "settings.bots.aboutYou", topFor: ["name", "my name", "photo", "avatar", "picture", "profile", "profile picture", "about me"], synonyms: ["rules", "rules for every bot"] },
-  { id: "away-emails", page: "bots", anchor: "about-you", labelKey: "settings.profile.awayEmails", sectionKey: "settings.bots.aboutYou", synonyms: ["away", "emails", "email me"] },
+  { id: "away-emails", page: "bots", anchor: "about-you", labelKey: "settings.profile.awayEmails", when: (ctx) => ctx.team, sectionKey: "settings.bots.aboutYou", synonyms: ["away", "away emails", "emails", "email me"] },
   { id: "new-bots", page: "bots", anchor: "new-bots", labelKey: "settings.bots.newBots", synonyms: ["defaults", "effort", "reasoning", "preset", "share as preset"] },
   { id: "remote-teammates", page: "bots", anchor: "remote-teammates", labelKey: "settings.remoteTeammates.title", advanced: true, when: adminPage, synonyms: ["other servers", "remote", "another server", "bot api key", "teammates"] },
   { id: "limits", page: "bots", anchor: "limits", labelKey: "settings.simple.more.limits", advanced: true, synonyms: ["group turns", "timeout", "tool time limit", "parallel threads", "concurrency", "keep warm"] },
@@ -256,7 +258,8 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
     note: "it is the button \"Copy my bots to My Cloud\", shown only with a My Cloud of the person's own that is ready, and not on a computer whose bots moved to My Cloud. It copies this computer's bots with their chats, memory, skills, files and automations; nothing changes on this computer, automations arrive switched off on My Cloud, and copying again only adds and updates" },
   { id: "move", page: "transfer", anchor: "move", labelKey: "settings.data.move", when: hereOnly, topFor: ["keep here", "move back", "bring back", "move to cloud"],
     note: "it is the switch \"Keep this computer's bots on this computer\", shown only with a My Cloud of the person's own; off, this computer's bots move there. A Team plan's Cloud is a team, not My Cloud: there is no one-step move into it, and this computer's bots stay and keep working here. To bring bots from another app into the team, switch to the team's Cloud and use its Settings → Import & export → Bring things in (Move from Grok Bot, or From your AI apps). Never suggest Import backup on a team's Cloud: it replaces everything there" },
-  { id: "storage", page: "data", anchor: "storage", labelKey: "settings.data.storage", synonyms: ["attachments", "clear attachments", "event log", "cleanup", "retention"] },
+  { id: "storage", page: "data", anchor: "storage", labelKey: "settings.data.storage", synonyms: ["attachments", "clear attachments"] },
+  { id: "cleanup", page: "data", anchor: "cleanup", labelKey: "settings.threadCleanup.title", synonyms: ["event log", "cleanup", "retention"] },
   { id: "activity", page: "data", anchor: "activity", labelKey: "settings.section.activity", when: browserAdmin, topFor: ["activity", "audit", "audit log"], synonyms: ["history", "who did what"] },
   { id: "members", page: "people", anchor: "members", labelKey: "settings.people.members", synonyms: ["invite", "roles", "admins"] },
   { id: "bot-access", page: "people", anchor: "bot-access", labelKey: "settings.section.botAccess", synonyms: ["who can", "share", "permissions"] },
@@ -281,13 +284,18 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   { id: "light-dark", page: "appearance", anchor: "look", labelKey: "settings.theme.lightOrDark", topFor: ["dark mode", "night mode", "light mode", "深色模式", "暗黑模式", "暗色模式", "夜间模式", "浅色模式"], synonyms: ["dark", "light", "system", "深色", "暗黑", "暗色", "夜间", "浅色", "主题"] },
   { id: "theme", page: "appearance", anchor: "look", labelKey: "settings.theme.title", synonyms: ["skin", "looks", "themes"] },
   { id: "bubbles", page: "appearance", anchor: "look", labelKey: "settings.userBubbles.simpleTitle", synonyms: ["message color", "my messages", "bubbles"] },
-  { id: "tool-calls", page: "appearance", anchor: "chat", labelKey: "settings.appearance.chat", synonyms: ["tool calls", "this run", "chat width", "font", "typeface", "text size", "font size", "larger text"] },
+  { id: "tool-calls", page: "appearance", anchor: "tool-calls", labelKey: "settings.toolCalls.title", synonyms: ["tool calls", "this run"] },
+  { id: "chat-width", page: "appearance", anchor: "chat-width", labelKey: "settings.chatWidth.title", advanced: true, synonyms: ["chat width"] },
+  { id: "font", page: "appearance", anchor: "font", labelKey: "settings.font.title", advanced: true, synonyms: ["font", "typeface"] },
+  { id: "chat-size", page: "appearance", anchor: "chat-size", labelKey: "settings.chatTextSize.title", synonyms: ["text size", "font size", "larger text"] },
+  { id: "usage-indicator", page: "appearance", anchor: "usage-indicator", labelKey: "settings.usageIndicator.title", advanced: true, synonyms: ["usage indicator"] },
   { id: "layout", page: "appearance", anchor: "appearance", labelKey: "settings.appearance.layout", advanced: true, synonyms: ["show your computers", "rail", "window frame", "title bar", "threads", "tools layout", "pinned", "circles", "universal pins", "pinned panels"] },
   { id: "skill-burger-switch", page: "features", anchor: "features", labelKey: "settings.features.skillBurger", topFor: ["skill burger", "skill burgers"], synonyms: ["burger", "saved runs", "workflows"] },
   { id: "thread-tabs", page: "features", anchor: "features", labelKey: "settings.features.threadTabs", synonyms: ["tabs", "threads"] },
   { id: "suggested-replies", page: "features", anchor: "features", labelKey: "settings.features.suggestedReplies", synonyms: ["suggestions", "autocomplete", "next reply", "tab"] },
   { id: "apps", page: "overview", labelKey: "settings.search.apps", jump: "apps", synonyms: ["apps", "gmail", "slack", "calendar", "notion", "connect app", "integrations"] },
-  { id: "bot-settings", page: "overview", labelKey: "settings.search.bot", jump: "bot", synonyms: ["approvals", "safety", "routines", "memory", "bot's notifications"] },
+  { id: "bot-settings", page: "overview", labelKey: "settings.search.bot", jump: "bot", when: (ctx) => Boolean(ctx.botId), synonyms: ["approvals", "safety", "routines", "bot's notifications"] },
+  { id: "bot-memory", page: "overview", labelKey: "botSettings.sections.memory", jump: "bot", when: (ctx) => Boolean(ctx.botId), synonyms: ["memory"] },
   { id: "shortcuts", page: "app", labelKey: "sidebar.menu.shortcuts", jump: "shortcuts", synonyms: ["keyboard shortcuts", "hotkeys", "cheat sheet"] },
 ];
 

@@ -141,7 +141,7 @@ export function GeneralPage() {
       </SettingsRows>
     </SettingsGroup></AdvancedPagePart>
     <AdvancedPagePart anchor="notifications"><SettingsGroup label={t("notifications.title")} block="notifications"
-      footnote={!ctx.client && <>{t("settings.general.awayEmails")}{" "}<button type="button" className="cursor-pointer text-accent-text hover:underline" onClick={() => go("bots", "about-you")}>{`${place.name} › ${t("settings.page.bots")}`}</button></>}>
+      footnote={ctx.team && !ctx.client && <>{t("settings.general.awayEmails")}{" "}<button type="button" className="cursor-pointer text-accent-text hover:underline" onClick={() => go("bots", "about-you")}>{`${place.name} › ${t("settings.page.bots")}`}</button></>}>
       <SettingsRows><NotificationRows simple advanced /></SettingsRows>
     </SettingsGroup></AdvancedPagePart>
     {ctx.desktop && !ctx.client && (
@@ -172,17 +172,17 @@ export function AppearancePage() {
         <ThemePickerRow open={themes} onToggle={() => setThemes((open) => !open)} />
         {themes && <div data-settings-block="themes" className="p-4"><SkinPicker /></div>}
         <ColorUserBubblesRow simple />
-        {!ctx.client && <SettingsLinkRow title={t("placeLook.sidebarColor")} value={place.name} badge={<PlaceBadge place={place} size={14} />} onClick={() => go("overview", "sidebar")} data={{ "data-settings-door": "sidebar-color" }} />}
+        {ctx.desktop && !ctx.client && ctx.placeColor && <SettingsLinkRow title={t("placeLook.sidebarColor")} value={place.name} badge={<PlaceBadge place={place} size={14} />} onClick={() => go("overview", "sidebar")} data={{ "data-settings-door": "sidebar-color" }} />}
       </SettingsRows>
     </SettingsGroup>
     <CustomThemesSettings />
     <SettingsGroup label={t("settings.appearance.chat")} block="chat">
       <SettingsRows>
-        <ToolCallsRow />
-        {ctx.advanced && <ChatWidthRow />}
-        {ctx.advanced && <FontRow />}
-        <ChatTextSizeRow />
-        {ctx.advanced && <UsageIndicatorRow />}
+        <div data-settings-block="tool-calls" className="contents"><ToolCallsRow /></div>
+        <AdvancedSection anchor="chat-width"><div data-settings-block="chat-width" className="contents"><ChatWidthRow /></div></AdvancedSection>
+        <AdvancedSection anchor="font"><div data-settings-block="font" className="contents"><FontRow /></div></AdvancedSection>
+        <div data-settings-block="chat-size" className="contents"><ChatTextSizeRow /></div>
+        <AdvancedSection anchor="usage-indicator"><div data-settings-block="usage-indicator" className="contents"><UsageIndicatorRow /></div></AdvancedSection>
       </SettingsRows>
     </SettingsGroup>
     {/* The window's layout controls are Advanced. */}
