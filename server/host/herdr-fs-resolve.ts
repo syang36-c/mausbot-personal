@@ -114,7 +114,12 @@ export function detectWslDistroUncRoot(): string | null {
   return preferred;
 }
 
+function isRemoteMachine(machine: string) {
+  return Boolean(machine) && !["win32", "local", "wsl"].includes(machine);
+}
+
 export function mapWorkspacePathToHostFs(machine: string, targetPath: string): string | null {
+  if (isRemoteMachine(machine.trim())) return null;
   const raw = targetPath.trim();
   if (!raw) return null;
   if (/^\\\\(?:wsl\.localhost|wsl\$)\\[^\\]+/i.test(raw)) {
@@ -246,8 +251,12 @@ export async function resolveNormalizedTarget(options: {
   }
 
   const parsedRef = rawPath ? parseFileReferenceInput(rawPath).cleanPath : "";
-  const explicitPath = parsedRef ? detectExplicitPathTarget(parsedRef) : null;
-  const explicitCwd = rawCwd ? detectExplicitPathTarget(rawCwd) : null;
+  const requested = options.machine?.trim() ?? "";
+  const explicit = (path: string) => isRemoteMachine(requested)
+    ? (posix.isAbsolute(path) ? { machine: requested, absolutePath: posix.normalize(path), hostFsPath: null } : null)
+    : detectExplicitPathTarget(path);
+  const explicitPath = explicit(parsedRef);
+  const explicitCwd = explicit(rawCwd);
 
   const machine = explicitPath?.machine
     ?? explicitCwd?.machine

@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -49,6 +52,29 @@ describe("shared split-tree helpers", () => {
 });
 
 describe("createHerdrWorkspaceHost", () => {
+  it("reads remote paths on the selected machine without overwriting local files", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "herdr-remote-"));
+    const path = "src.ts";
+    const host = createHerdrWorkspaceHost({
+      herdrClient: { endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }), listAgents: vi.fn(), listMachines: vi.fn(), spawn: vi.fn(), closeAgent: vi.fn() },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        expect(method).toBe("file.read");
+        expect(params).toMatchObject({ on: "gpu-box", cwd, path });
+        return { text: "remote" } as T;
+      },
+    });
+    try {
+      await writeFile(join(cwd, path), "local");
+      const file = { machine: "gpu-box", cwd, path };
+      expect.soft((await host.readFileContent(file)).content).toBe("remote");
+      expect.soft((await host.readFileContent({ ...file, path: join(cwd, path) })).content).toBe("remote");
+      await expect.soft(host.writeFileContent({ ...file, base: "local", content: "oops" })).rejects.toMatchObject({ status: 400 });
+      expect(await readFile(join(cwd, path), "utf8")).toBe("local");
+    } finally {
+      await rm(cwd, { recursive: true });
+    }
+  });
+
   it("keeps a machine's last spaces through a failed read, and drops them once the machine is gone", async () => {
     const wslDoc = { version: 7, value: { spaces: [{ id: "sp1", name: "wiki", folder: "", tabs: [] }] } };
     let failDoc = false, failMachines = false, wslState = "connected";
