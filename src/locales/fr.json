@@ -3914,7 +3914,7 @@
   "placeLook.pictureLine": "Une image fondue en haut de la barre latérale.",
   "settings.glance.appsConnected": "{count} connectées",
   "settings.glance.appsNone": "Aucune pour l'instant",
-  "settings.recovery.short": "Si un fournisseur échoue avant de démarrer, un remplaçant est essayé une fois.",
+  "settings.recovery.short": "Essayer un modèle de secours en cas d’échec du démarrage, de déconnexion ou de limite d’utilisation atteinte.",
   "decider.introShort": "De petits modèles rapides qui trient et lisent pour vos bots.",
   "decider.provider.title": "Fournisseur",
   "decider.status.notSetUpShort": "Non configuré",

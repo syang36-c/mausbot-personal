@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recoveryCapabilityError, startupBackups } from "./automatic-recovery.ts";
+import { recoveryCapabilityError, chosenBackups } from "./automatic-recovery.ts";
 
 describe("automatic recovery capabilities", () => {
   const engine = { driverKind: "qwenAgent", capabilities: {
@@ -36,16 +36,16 @@ describe("startup backups", () => {
   const own = [{ instanceId: "codex", model: "gpt-5.5" }, { instanceId: "gemini", model: "gemini-3-pro" }];
   const app = { instanceId: "qwen", model: "qwen3-coder" };
   it("tries a bot's own backups in order whether or not Automatic recovery is on", () => {
-    expect(startupBackups({ fallback: own }, { enabled: false })).toEqual(own);
-    expect(startupBackups({ fallback: own }, { enabled: false, backup: app })).toEqual(own);
-    expect(startupBackups({ fallback: own }, { enabled: true, backup: app })).toEqual(own);
-    expect(startupBackups({ fallback: own })).toEqual(own);
+    expect(chosenBackups({ fallback: own }, { enabled: false })).toEqual(own);
+    expect(chosenBackups({ fallback: own }, { enabled: false, backup: app })).toEqual(own);
+    expect(chosenBackups({ fallback: own }, { enabled: true, backup: app })).toEqual(own);
+    expect(chosenBackups({ fallback: own })).toEqual(own);
   });
   it("uses the installation's backup only while Automatic recovery is on, for a bot with none of its own", () => {
-    expect(startupBackups({ fallback: [] }, { enabled: true, backup: app })).toEqual([app]);
-    expect(startupBackups({}, { enabled: true, backup: app })).toEqual([app]);
-    expect(startupBackups({}, { enabled: false, backup: app })).toEqual([]);
-    expect(startupBackups({}, { enabled: false })).toEqual([]);
-    expect(startupBackups({})).toEqual([]);
+    expect(chosenBackups({ fallback: [] }, { enabled: true, backup: app })).toEqual([app]);
+    expect(chosenBackups({}, { enabled: true, backup: app })).toEqual([app]);
+    expect(chosenBackups({}, { enabled: false, backup: app })).toEqual([]);
+    expect(chosenBackups({}, { enabled: false })).toEqual([]);
+    expect(chosenBackups({})).toEqual([]);
   });
 });
