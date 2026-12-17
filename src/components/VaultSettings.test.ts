@@ -389,6 +389,27 @@ describe("Settings → Vault: logins", () => {
     expect(host.innerHTML).not.toContain("fake-secret");
   });
 
+  it("closes only the Bitwarden server menu on Escape or Tab and preserves the form", async () => {
+    fixture.api.mockResolvedValueOnce({ logins: [], secrets: [], onePassword: OFF, bitwarden: OFF });
+    await render();
+    await click("Connect Bitwarden");
+    await type("bitwardenClientId", "user.example");
+    const trigger = document.querySelector<HTMLButtonElement>("[data-settings-dialog] [data-select-trigger]")!;
+    const press = (target: Element, key: string, isComposing = false) => act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing }));
+    });
+    for (const key of ["Escape", "Tab"]) {
+      await press(trigger, "ArrowDown");
+      await press(document.querySelector("[data-select-menu]")!, key);
+      expect(document.querySelector("[data-select-menu]")).toBeNull();
+      expect(document.querySelector<HTMLInputElement>('[name="bitwardenClientId"]')?.value).toBe("user.example");
+    }
+    await press(trigger, "Escape", true);
+    expect(trigger.isConnected).toBe(true);
+    await press(trigger, "Escape");
+    expect(trigger.isConnected).toBe(false);
+  });
+
   it("connects Bitwarden with its server, API key and master password, sent once and forgotten, with the setup to use in one line", async () => {
     const on = { connected: true, server: "vw.example.test", account: "bots@acme.test", items: 2 };
     const linked = { id: "bitwarden:i1", name: "Stripe", fields: [], source: "linked", provider: "bitwarden", bots: "all", readOnly: true };
