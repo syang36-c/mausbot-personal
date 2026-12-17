@@ -790,7 +790,7 @@ process.exit(0);
     expect(healed.sort()).toEqual([["claude", inWsl.claude], ["codex", inWsl.codex]]);
   });
 
-  it("runs Antigravity from the person's own CLI inside WSL even while the app's Windows copy runs, unless they set another", async () => {
+  it("keeps a working Windows Antigravity and an explicitly selected WSL distribution", async () => {
     withFakeNpm(false);
     const fake = makeFakeDriver();
     fake.driver.defaultConfig = () => ({ cli: "agy" });
@@ -802,13 +802,13 @@ process.exit(0);
     Object.assign(registry.get("antigravity")!, { snapshot: async () => ({ state: "available", version: "1.5.26" }) });
     await registry.describe();
     await new Promise((resolve) => setImmediate(resolve));
-    expect(healed).toEqual([["antigravity", "wsl.exe -d Ubuntu --exec agy"]]);
+    expect(healed).toEqual([]);
 
     const kept = new ProviderRegistry([fake.driver], { enginesBaseDir: join(scratch, "data"), npmAvailable: () => false, findWslCli: async () => "wsl.exe -d Ubuntu --exec agy" });
     const keptHealed: string[] = [];
     kept.onWrongCli(async (instanceId) => { keptHealed.push(instanceId); });
-    await kept.load({ antigravity: { driver: "fake", config: { cli: "C:\\Tools\\agy.exe" } } });
-    Object.assign(kept.get("antigravity")!, { snapshot: async () => ({ state: "available", version: "1.5.26" }) });
+    await kept.load({ antigravity: { driver: "fake", config: { cli: "wsl.exe -d Debian --exec agy" } } });
+    Object.assign(kept.get("antigravity")!, { snapshot: async () => ({ state: "unavailable", reason: "missing" }) });
     await kept.describe();
     await new Promise((resolve) => setImmediate(resolve));
     expect(keptHealed).toEqual([]);

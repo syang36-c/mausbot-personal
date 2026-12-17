@@ -196,20 +196,20 @@ describe("whether Antigravity is in use on a server", () => {
   it("does not count the account every home lists, and counts an added account, the CLI path, or a bot, task or default on it", async () => {
     const { antigravityInUse } = await import("./engine-updates-host.ts");
     const fleet = { claude: { driver: "claudeAgent" }, antigravity: { driver: "antigravityAgent" } };
-    expect(antigravityInUse(fleet, [undefined, { instanceId: "claude" }])).toBe(false);
-    expect(antigravityInUse({ ...fleet, antigravity: { driver: "antigravityAgent", config: { cli: "agy_acp_server" } } }, [])).toBe(false);
-    expect(antigravityInUse({ ...fleet, antigravity: { driver: "antigravityAgent", config: { cli: "antigravity" } } }, [])).toBe(true);
-    expect(antigravityInUse({ ...fleet, "antigravity-work": { driver: "antigravityAgent" } }, [])).toBe(true);
-    expect(antigravityInUse(fleet, [{ instanceId: "antigravity" }])).toBe(true);
+    expect(await antigravityInUse(fleet, [undefined, { instanceId: "claude" }])).toBe(false);
+    expect(await antigravityInUse({ ...fleet, antigravity: { driver: "antigravityAgent", config: { cli: "agy_acp_server" } } }, [])).toBe(false);
+    expect(await antigravityInUse({ ...fleet, antigravity: { driver: "antigravityAgent", config: { cli: "antigravity" } } }, [])).toBe(true);
+    expect(await antigravityInUse({ ...fleet, "antigravity-work": { driver: "antigravityAgent" } }, [])).toBe(true);
+    expect(await antigravityInUse(fleet, [{ instanceId: "antigravity" }])).toBe(true);
   });
 
   it("does not count an account that launches Antigravity through WSL or names its own program, since none of them runs the CLI this app installs", async () => {
     const { antigravityInUse } = await import("./engine-updates-host.ts");
     const wsl = { driver: "antigravityAgent", config: { cli: "wsl.exe -d Ubuntu-24.04 --exec agy" } };
     const own = { driver: "antigravityAgent", config: { cli: "/opt/google/agy_acp_server_custom" } };
-    expect(antigravityInUse({ antigravity: wsl }, [{ instanceId: "antigravity" }])).toBe(false);
-    expect(antigravityInUse({ antigravity: wsl, "antigravity-work": wsl }, [{ instanceId: "antigravity-work" }])).toBe(false);
-    expect(antigravityInUse({ antigravity: wsl, custom: own }, [{ instanceId: "custom" }])).toBe(false);
-    expect(antigravityInUse({ antigravity: wsl, "antigravity-work": { driver: "antigravityAgent", config: { cli: "agy" } } }, [])).toBe(true);
+    expect(await antigravityInUse({ antigravity: wsl }, [{ instanceId: "antigravity" }])).toBe(false);
+    expect(await antigravityInUse({ antigravity: wsl, "antigravity-work": wsl }, [{ instanceId: "antigravity-work" }])).toBe(false);
+    expect(await antigravityInUse({ antigravity: wsl, custom: own }, [{ instanceId: "custom" }])).toBe(false);
+    expect(await antigravityInUse({ antigravity: wsl, "antigravity-work": { driver: "antigravityAgent", config: { cli: "agy" } } }, [])).toBe(true);
   });
 });

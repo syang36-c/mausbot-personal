@@ -4,7 +4,7 @@ import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { distrustHomePrograms } from "../bot-box/program-trust.ts";
-import { antigravityManagedRuntime } from "../engine-updates-host.ts";
+import { antigravityInUse, antigravityManagedRuntime } from "../engine-updates-host.ts";
 import { compiledProgramOutsideApp } from "./antigravity-found-cli.ts";
 
 const compiled = vi.hoisted(() => ({ any: false }));
@@ -112,6 +112,13 @@ describe.skipIf(WINDOWS)("the Antigravity CLI the person installed themselves", 
     distrustHomePrograms(own.directory);
     await expect(foundAntigravityCli({ PATH: own.directory })).resolves.toBeNull();
     expect(existsSync(own.started)).toBe(false);
+  });
+
+  it("skips managed installs when every selected account runs its own agy", async () => {
+    compiled.any = true;
+    const own = { driver: "antigravityAgent", config: { cli: program("agy", "1.5.9").path } };
+    expect(await antigravityInUse({ work: own }, [{ instanceId: "work" }])).toBe(false);
+    expect(await antigravityInUse({ work: own, other: { driver: "antigravityAgent" } }, [])).toBe(true);
   });
 
   it("keeps the updater from installing a copy of its own while the person's serves", async () => {
