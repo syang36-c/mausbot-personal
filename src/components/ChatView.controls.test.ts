@@ -579,7 +579,7 @@ describe("thread control placement", () => {
     expect(plain).toContain(">no activity for 10 minutes — the turn was stopped</span>");
     expect(plain).not.toContain(">Details</summary>");
   });
-  it("offers to update Claude Code for a too-old install, or hands over the command", () => {
+  it("offers to update Claude Code for a too-old install, with no Terminal command to hand over", () => {
     const claude = { instanceId: "claude", driverKind: "claudeAgent", displayName: "Claude", snapshot: { state: "available", authenticated: true } } as InstanceInfo;
     const markup = renderToStaticMarkup(createElement(ErrorRow, {
       message: "API Error: 400 Claude Code 2.1.268 does not support this model; version 2.1.280 or newer is required.",
@@ -588,7 +588,8 @@ describe("thread control placement", () => {
       claudeUpdateInstance: claude,
     }));
     expect(markup).toContain("Update Claude for me");
-    expect(markup).toContain("I&#x27;ll do it myself");
+    expect(markup).not.toContain("I&#x27;ll do it myself");
+    expect(markup).not.toContain("claude update");
     expect(markup).not.toContain(">Retry<");
   });
   it("updates only a local Claude Code engine from chat", () => {
