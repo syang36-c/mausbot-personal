@@ -4307,7 +4307,6 @@
   "settings.threadCleanup.cap.plain": "Das Ereignisprotokoll jedes Threads klein halten. Threads bleiben.",
   "settings.import.choose": "Auswählen…",
   "settings.experimental.skillAuthoringShort": "Speichere einen Prüflauf als Skill oder bitte einen Bot, einen zu erstellen. Jede Änderung erscheint im Chat mit Rückgängig.",
-  "settings.experimental.newBrowserShort": "Die Browser der Bots nutzen den eigenen Browser-Treiber von {app}: schärfere Seiten, Uploads, Downloads und Pop-ups.",
   "settings.experimental.skillReviewShort": "Nach genügend Schritten prüft ein Bot das Gespräch und verbessert vielleicht seine Skills. Das nutzt die KI des Bots.",
   "settings.experimental.shareSkillsShort": "Ein Skill, den ein Bot lernt, kommt in die Bibliothek, und jeder Bot seiner Abteilung bekommt ihn.",
   "settings.chatWidth.line": "Wie breit Nachrichtenblasen auf diesem Gerät werden können.",

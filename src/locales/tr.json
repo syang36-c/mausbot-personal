@@ -6093,7 +6093,6 @@
   "settings.threadCleanup.cap.plain": "Her konuşmanın olay günlüğünü küçük tut. Konuşmalar kalır.",
   "settings.import.choose": "Seç…",
   "settings.experimental.skillAuthoringShort": "Bir doğrulama çalışmasını beceri olarak kaydet veya bir bottan oluşturmasını iste. Her değişiklik sohbette Geri al ile görünür.",
-  "settings.experimental.newBrowserShort": "Botların tarayıcıları {app} uygulamasının kendi tarayıcı sürücüsünü kullanır: daha net sayfalar, yüklemeler, indirmeler ve açılır pencereler.",
   "settings.experimental.skillReviewShort": "Yeterli adımdan sonra bot konuşmayı gözden geçirir ve becerilerini geliştirebilir. Botun yapay zekâsını kullanır.",
   "settings.experimental.shareSkillsShort": "Bir botun öğrendiği beceri kütüphaneye gider ve departmanındaki her bot onu alır.",
   "settings.chatWidth.line": "Mesaj balonlarının bu cihazda ne kadar genişleyebileceği.",

@@ -3810,7 +3810,6 @@
   "settings.threadCleanup.cap.plain": "हर थ्रेड का इवेंट लॉग छोटा रखें। थ्रेड्स बने रहते हैं।",
   "settings.import.choose": "चुनें…",
   "settings.experimental.skillAuthoringShort": "किसी जाँच को स्किल के रूप में सहेजें, या किसी बॉट से एक बनाने को कहें। हर बदलाव चैट में Undo के साथ दिखता है।",
-  "settings.experimental.newBrowserShort": "बॉट्स के ब्राउज़र {app} के अपने ब्राउज़र ड्राइवर का इस्तेमाल करते हैं: साफ़ पेज, अपलोड, डाउनलोड और पॉप-अप।",
   "settings.experimental.skillReviewShort": "पर्याप्त चरणों के बाद बॉट बातचीत की समीक्षा करता है और अपने स्किल्स सुधार सकता है। इसमें बॉट का AI लगता है।",
   "settings.experimental.shareSkillsShort": "बॉट जो स्किल सीखता है वह लाइब्रेरी में जाता है, और उसके विभाग के हर बॉट को मिलता है।",
   "settings.chatWidth.line": "इस डिवाइस पर संदेश बबल कितने चौड़े हो सकते हैं।",

@@ -55,6 +55,13 @@ const render = (section: AppSettingsSection = fixture.section) => { fixture.sect
 const navPages = (html: string) => [...html.matchAll(/data-settings-page="([a-z]+)"/g)].map((match) => match[1]);
 
 describe("the Settings window", () => {
+  it("offers browser access without a driver switch", () => {
+    fixture.advanced = true;
+    const html = render("computer");
+    expect(html).not.toContain("new-browser-settings");
+    expect(html).toContain("Built-in browser");
+  });
+
   it("opens with the place, Your account and This app, each headed by an identity row", () => {
     fixture.advanced = true;
     const html = render();

@@ -3954,7 +3954,6 @@
   "settings.threadCleanup.cap.plain": "Garder le journal d'événements de chaque fil petit. Les fils restent.",
   "settings.import.choose": "Choisir…",
   "settings.experimental.skillAuthoringShort": "Enregistrez une vérification comme skill, ou demandez à un bot d'en créer un. Chaque changement apparaît dans le chat avec Annuler.",
-  "settings.experimental.newBrowserShort": "Les navigateurs des bots utilisent le pilote de navigateur de {app} : pages plus nettes, envois, téléchargements et fenêtres.",
   "settings.experimental.skillReviewShort": "Après assez d'étapes, un bot relit la conversation et peut améliorer ses skills. Cela utilise l'IA du bot.",
   "settings.experimental.shareSkillsShort": "Un skill appris par un bot rejoint la bibliothèque, et chaque bot de son service le reçoit.",
   "settings.chatWidth.line": "Largeur maximale des bulles de message sur cet appareil.",

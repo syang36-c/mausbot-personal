@@ -70,7 +70,7 @@ export const SETTINGS_PLACES = [
   {"id":"skills","path":"Settings → You and your bots → Skills","words":["skills","library"],"advanced":true,"only":"a place with the skills library on"},
   {"id":"early","path":"Settings → You and your bots → Early features","words":["experimental","early","preview","write their own skills"],"advanced":true},
   {"id":"all-bots","path":"Settings → You and your bots","words":["all bots"],"advanced":true},
-  {"id":"browser","path":"Settings → Desktops & browser → Built-in browser","words":["browser","profiles","browser profiles","open sites","new browser","proxy","代理","浏览器代理","浏览器"],"advanced":true},
+  {"id":"browser","path":"Settings → Desktops & browser → Built-in browser","words":["browser","profiles","browser profiles","open sites","proxy","代理","浏览器代理","浏览器"],"advanced":true},
   {"id":"desktop-kinds","path":"Settings → Desktops & browser → Desktops","words":["private desktop","sandbox","docker","podman","container","vps","own server","cloud desktops","desktop","vm"],"advanced":true},
   {"id":"saved-steps","path":"Settings → Desktops & browser → Repeat computer tasks without AI","words":["repeat","saved steps","without ai"],"advanced":true},
   {"id":"vault","path":"Settings → Vault","words":["password","passwords","login","logins","secrets","1password","2fa","totp"]},
