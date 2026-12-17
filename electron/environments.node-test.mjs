@@ -25,6 +25,21 @@ test("self-hosted pairing supports custom HTTPS and Cloudflare names without Tai
   }
 });
 
+test("remembers the session cookie name by exact origin across restarts without storing its value", () => {
+  const origin = "https://box.example:9450";
+  const state = env.withEnvironment({ environments: [], activeId: "local" }, { origin }, () => "office");
+  const name = "omb_session_8799_0123456789ab";
+  const response = { url: `${origin}/api/auth/pair`, responseHeaders: { "Set-Cookie": ["other=1", `${name}=omb_sess_secret; Path=/; HttpOnly`] } };
+  const next = env.withSessionCookie(state, response);
+  const saved = env.serializeEnvironments(next);
+  assert.ok(!saved.includes("secret"));
+  assert.equal(env.parseEnvironments(saved).environments[0].sessionCookie, name);
+  assert.equal(env.withSessionCookie(next, response), next);
+  assert.equal(env.withSessionCookie(state, { ...response, url: "https://box.example:9451/api/auth/pair" }), state);
+  assert.equal(env.withSessionCookie(state, { ...response, responseHeaders: { "set-cookie": ["other=omb_sess_secret"] } }), state);
+  assert.equal(env.parseEnvironments(saved.replace(name, "other")).environments[0].sessionCookie, undefined);
+});
+
 test("persisted state parses defensively and never resurrects Local as a remote", () => {
   const parsed = env.parseEnvironments(
     JSON.stringify({

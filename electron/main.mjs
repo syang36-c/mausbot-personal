@@ -1777,19 +1777,25 @@ async function forgetEnvironment(id, purge = false, confirmed = false) {
       slog(`forget environment: purge skipped for ${env.dataDir}`);
     }
   }
-  persistEnvironments(withoutEnvironment(environmentsState, id)); if (env.kind !== "local") void ownHome?.kick().catch((error) => slog(`own home: ${error?.message ?? error}`));
-  if (wasActive) navigateMainWindow(activeOrigin());
-  if (!env.origin) return { ok: true }; await Promise.race([sharingController().goodbyesDone(), new Promise((done) => setTimeout(done, 10_000).unref())]); // lending's goodbye lands before this logout ends its session
-  try {
-    // Revoke the session on the server while the cookie is still here.
-    const response = await session.defaultSession.fetch(`${env.origin}/api/auth/logout`, { method: "POST", credentials: "include", headers: { origin: env.origin }, signal: AbortSignal.timeout(5_000) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  } catch (error) {
-    slog(`forget server: logout skipped (${error?.message ?? error})`);
-    await dialog.showMessageBox({ type: "warning", message: nativeT("native.dialog.forgotten.title"), detail: nativeT("native.dialog.forgotten.detail") });
+  let logoutFailed = false;
+  if (env.origin) {
+    await Promise.race([sharingController().goodbyesDone(), new Promise((done) => setTimeout(done, 10_000).unref())]);
+    try {
+      const response = await session.defaultSession.fetch(`${env.origin}/api/auth/logout`, { method: "POST", credentials: "include", headers: { origin: env.origin }, redirect: "error", signal: AbortSignal.timeout(5_000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    } catch (error) {
+      logoutFailed = true;
+      slog(`forget server: logout skipped (${error?.message ?? error})`);
+    }
+    // Cookies share a host across ports. Remove only the session name this origin issued.
+    if (env.sessionCookie) await session.defaultSession.cookies.remove(env.origin, env.sessionCookie);
   }
+  persistEnvironments(withoutEnvironment(environmentsState, id));
+  if (env.kind !== "local") void ownHome?.kick().catch((error) => slog(`own home: ${error?.message ?? error}`));
+  if (wasActive) navigateMainWindow(activeOrigin());
+  if (!env.origin) return { ok: true };
+  if (logoutFailed) await dialog.showMessageBox({ type: "warning", message: nativeT("native.dialog.forgotten.title"), detail: nativeT("native.dialog.forgotten.detail") });
   try {
-    // Not cookies: Chromium's cookie storage is host-wide, not port-scoped, so other saved servers would sign out.
     await session.defaultSession.clearStorageData({ origin: env.origin, storages: ["localstorage", "indexdb", "serviceworkers", "cachestorage"] });
   } catch (error) {
     slog(`forget server: storage clear failed: ${error?.message ?? error}`);
@@ -2610,6 +2616,13 @@ app.whenReady().then(async () => { launchRecord.mark("ready");
       return;
     }
   }
+  session.defaultSession.webRequest.onResponseStarted({ urls: ["https://*/api/*", "http://*/api/*"] }, (details) => {
+    const next = environmentsModule.withSessionCookie(environmentsState, details);
+    if (next !== environmentsState) {
+      try { persistEnvironments(next); }
+      catch { slog("could not save the server session cookie name"); }
+    }
+  });
   installServerSessions({ app, defaultSession: session.defaultSession, serverPort: () => SERVER_PORT,
     ownerToken: () => (app.isPackaged && serverReady ? desktopMutationToken : null) });
   if (app.isPackaged) app.setAsDefaultProtocolClient("openmausbot");

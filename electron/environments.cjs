@@ -304,6 +304,23 @@ function cleanId(entry) {
   return typeof entry?.id === "string" && /^[\w-]{1,64}$/.test(entry.id) && entry.id !== LOCAL_ID ? entry.id : null;
 }
 
+const SESSION_COOKIE = /^omb_session_[0-9]{1,5}_[a-z0-9]{1,12}$/i;
+
+function withSessionCookie(state, { url, responseHeaders }) {
+  const cookies = Object.entries(responseHeaders ?? {}).find(([key]) => key.toLowerCase() === "set-cookie")?.[1];
+  if (!cookies) return state;
+  const origin = normalizeOrigin(url);
+  const server = state.environments.find((entry) => entry.kind === "remote" && entry.origin === origin);
+  if (!server) return state;
+  for (const cookie of cookies) {
+    const [name] = cookie.split("=", 1);
+    if (SESSION_COOKIE.test(name) && cookie.startsWith("=omb_sess_", name.length) && server.sessionCookie !== name) {
+      return { ...state, environments: state.environments.map((entry) => entry === server ? { ...entry, sessionCookie: name } : entry) };
+    }
+  }
+  return state;
+}
+
 function parseEnvironments(raw) {
   let value;
   try {
@@ -339,6 +356,7 @@ function parseEnvironments(raw) {
     const ssh = entry?.home === true || team || cloud ? null : cleanSsh(entry?.ssh);
     if (ssh && origin !== `http://127.0.0.1:${ssh.localPort}`) continue;
     environments.push({ id, kind: "remote", name: cleanName(entry?.name, nameFromOrigin(origin)), origin, ...(entry?.microphone === true ? { microphone: true } : {}),
+      ...(typeof entry.sessionCookie === "string" && SESSION_COOKIE.test(entry.sessionCookie) ? { sessionCookie: entry.sessionCookie } : {}),
       ...(color ? { color } : {}), ...(entry?.home === true ? { home: true } : {}), ...(team ? { team } : {}), ...(cloud ? { cloud } : {}), ...(ssh ? { ssh } : {}) });
   }
   const activeId = typeof value?.activeId === "string" && environments.some((e) => e.id === value.activeId) ? value.activeId : LOCAL_ID;
@@ -520,6 +538,7 @@ module.exports = {
   serializeEnvironments,
   startupEnvironmentDir,
   withActive,
+  withSessionCookie,
   withEnvironment,
   withEnvironmentLook,
   withListedColors,
