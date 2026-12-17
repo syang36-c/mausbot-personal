@@ -73,3 +73,9 @@ it("replays the local split and removal on top of concurrent tabs", async () => 
   const versions = vi.mocked(api).mock.calls.filter(([, init]) => init?.method === "PUT").map(([, init]) => JSON.parse(String(init!.body)).version);
   expect(versions).toEqual([5, 6]);
 });
+
+it("keeps remote panes on their actual machine when moving between spaces", () => {
+  const remote = { ...agent("a1"), machine: "win32" as const, terminalId: "gpu-box/t1" };
+  expect.soft(canMoveAgentToSpace(remote, space("local", "win32", []), [])).toBe(false);
+  expect(canMoveAgentToSpace(remote, space("gpu-box/b", "gpu-box", []), [])).toBe(true);
+});

@@ -20,7 +20,7 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { listenExternalAgentEvents } from "@/lib/live-events";
 import { api } from "@/state/store";
 import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
-import { isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSpawnResult } from "../../shared/external-agents";
+import { externalAgentMachineName, isLiveExternalAgent, type ExternalAgentAdoptResult, type ExternalAgentDetail, type ExternalAgentRecord, type ExternalAgentSpawnResult } from "../../shared/external-agents";
 import { collectHerdrLeafPanes, findHerdrPane, herdrSpaceTerminals, herdrAgentsOutsideTabs, removeHerdrPane, restoreHerdrAgentPane, splitHerdrPane, updateHerdrSplitRatio, type HerdrCreateWorktreeResult, type HerdrFileEntry, type HerdrGitChange, type HerdrLeafPane, type HerdrPaneNode, type HerdrSpace, type HerdrTab } from "../../shared/herdr-workspace-types";
 
 /** The tab a space shows: the one holding the chosen agent, none for a chosen terminal kept out of every tab (minimized,
@@ -170,7 +170,7 @@ export function ExternalAgentCenterView({
   }, [focusedLeaf, agentId, agentsById, agentsByTerminal]);
   // The focused pane's folder: panes in one space can work in different repos.
   const effectiveCwd = activeAgent?.cwd ?? activeSpace?.cwd ?? null;
-  const effectiveMachine = activeSpace?.machine ?? activeAgent?.machine ?? "wsl";
+  const effectiveMachine = activeSpace?.machine ?? (activeAgent ? externalAgentMachineName(activeAgent) : "wsl");
   const visibleDocs = useMemo(
     () => (effectiveCwd ? openDocs.filter((d) => d.cwd === effectiveCwd && (d.machine ?? "wsl") === effectiveMachine) : []),
     [openDocs, effectiveCwd, effectiveMachine],
@@ -328,7 +328,7 @@ export function ExternalAgentCenterView({
   );
   const spawnInWorkspace = useCallback(
     async (program = "shell", source = activeAgent): Promise<ExternalAgentRecord | null> => {
-      const machine = activeSpace?.machine ?? activeAgent?.machine ?? "wsl";
+      const machine = effectiveMachine;
       const rawCwd = source?.cwd ?? activeSpace?.cwd;
       const cwd = rawCwd && rawCwd !== "~" ? rawCwd : undefined;
       const spaceTarget = activeSpace?.id || activeSpace?.rawName || activeSpace?.name || activeAgent?.space;
@@ -357,7 +357,7 @@ export function ExternalAgentCenterView({
         setSpawningPane(false);
       }
     },
-    [activeSpace, activeAgent, refresh],
+    [activeSpace, activeAgent, effectiveMachine, refresh],
   );
   const handleAddTab = useCallback(
     async (program = "shell") => {

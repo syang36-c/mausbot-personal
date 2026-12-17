@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { join as winJoin } from "node:path";
 import { posix, win32 } from "node:path";
 
-import type { ExternalAgentRecord } from "../../shared/external-agents.ts";
+import { externalAgentMachineName, type ExternalAgentRecord } from "../../shared/external-agents.ts";
 import {
   collectHerdrLeafPanes, herdrSpaceTerminals, pickHerdrSpaceColor,
   type HerdrCreateSpaceRequest, type HerdrCreateWorktreeRequest, type HerdrCreateWorktreeResult,
@@ -356,8 +356,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
           const mounted = new Set(hydrated.flatMap(s => s.tabs.flatMap(t => collectHerdrLeafPanes(t.root).map(l => l.terminalId))));
           for (const agent of agents) {
             if (agent.source !== "herdr" || !agent.space || !agent.terminalId) continue;
-            const agentMachine = agent.terminalId.includes("/") ? agent.terminalId.split("/")[0]! : "win32";
-            if (agentMachine !== machine) continue;
+            if (externalAgentMachineName(agent) !== machine) continue;
             const qualifiedSpace = qualifyId(localId(agent.space, machine), machine);
             if (knownSpaceIds.has(qualifiedSpace) || mounted.has(agent.terminalId)) continue;
             knownSpaceIds.add(qualifiedSpace);

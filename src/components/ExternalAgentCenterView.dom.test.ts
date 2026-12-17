@@ -147,3 +147,13 @@ it("shares remaining space between the preview and terminal with the inspector o
   expect(viewer()?.parentElement?.classList.contains("shrink-0")).toBe(false);
   expect(host.querySelector("#term")?.parentElement?.classList.contains("shrink-0")).toBe(false);
 });
+
+it("keeps standalone remote file trees and previews on the terminal machine", async () => {
+  agents[2] = { ...agents[2]!, terminalId: "gpu-box/t9", machine: "win32" };
+  await render("other", null);
+  await openDoc();
+  for (const path of ["fs/tree?", "fs/file?"]) {
+    const [url] = api.mock.calls.find(([url]) => url.includes(path))!;
+    expect.soft(new URL(url, "http://localhost").searchParams.get("machine")).toBe("gpu-box");
+  }
+});

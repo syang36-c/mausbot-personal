@@ -5,7 +5,7 @@ import { listenExternalAgentEvents, livePhase } from "@/lib/live-events";
 import { api } from "@/state/api";
 import {
   cleanExternalAgentSpace, cleanExternalAgentTitle, DEFAULT_EXTERNAL_DESKTOP_PROVIDERS,
-  extractExternalAgentFolder, humanizeExternalProgram, isLiveExternalAgent,
+  externalAgentMachineName, extractExternalAgentFolder, humanizeExternalProgram, isLiveExternalAgent,
   type ExternalAgentAttention, type ExternalAgentMachineInfo, type ExternalAgentRecord,
   type ExternalAgentProject, type ExternalAgentSource, type ExternalAgentsListResponse, type ExternalAgentStep,
   type ExternalDesktopProvidersConfig,
@@ -174,7 +174,7 @@ export function resolveSpaceForAgent(
   }
 
   // Pass 3: Exact Space name / rawName match on the same machine (Herdr terminals only)
-  const agentBucket = normalizeWorkspaceMachineBucket(agent.machine);
+  const agentBucket = normalizeWorkspaceMachineBucket(externalAgentMachineName(agent));
   if (agent.source === "herdr" && agent.space) {
     const byName = spaces.find(
       (s) =>
@@ -691,7 +691,7 @@ export async function saveWorkspaceSpaceTabs(space: HerdrSpace, tabs: HerdrTab[]
 /** A herdr terminal can go to another Space on its own machine: each machine keeps its own Spaces. */
 export function canMoveAgentToSpace(agent: ExternalAgentRecord, target: HerdrSpace, spaces: readonly HerdrSpace[]): boolean {
   return agent.source === "herdr" && Boolean(agent.terminalId)
-    && normalizeWorkspaceMachineBucket(agent.machine) === normalizeWorkspaceMachineBucket(target.machine)
+    && normalizeWorkspaceMachineBucket(externalAgentMachineName(agent)) === normalizeWorkspaceMachineBucket(target.machine)
     && resolveSpaceForAgent(agent, spaces)?.id !== target.id;
 }
 
