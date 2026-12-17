@@ -4,12 +4,12 @@ import { useAdvancedMode } from "@/lib/interface-mode";
 import { useOwnerOrAdmin } from "@/lib/use-owner-or-admin";
 import { type Bot } from "@/state/store";
 import { Select } from "../Select";
-import { BotLiveVoiceSelect, botVoiceProvider } from "../BotLiveVoiceSelect";
+import { BotLiveVoiceSelect, botCallVoiceSource } from "../BotLiveVoiceSelect";
 import { Switch } from "../SettingsPrimitives";
 import { VoiceSettings } from "../VoiceSettings";
 import type { useBotSettingsDerived } from "./useBotSettingsDerived";
 import { useBotEditor } from "./BotEditorContext";
-import { sameFields, useStoreSelector } from "@/state/store-select";
+import { useStoreSelector } from "@/state/store-select";
 
 type VoiceProps = {
   bot: Bot;
@@ -19,23 +19,22 @@ type VoiceProps = {
 export function BotVoices({ bot, derived }: VoiceProps) {
   const { patch } = derived;
   const { draft } = useBotEditor();
-  const state = useStoreSelector((s) => ({ config: s.config }), sameFields);
-  const live = state.config?.live;
+  const source = useStoreSelector((s) => botCallVoiceSource(bot, s.config));
   const advanced = useAdvancedMode();
   const override = bot.liveOverride;
   // Simple mode still shows a choice already made, so it can be undone there.
   const canChooseService = useOwnerOrAdmin() === true && (advanced || override !== undefined);
-  const provider = botVoiceProvider(bot, live);
+  const provider = source === "readAloud" ? null : source;
 
   return (
     <>
       <VoiceSettings bot={bot} onPatch={patch} workspaceConfigurationLocked />
 
-      {!draft && (canChooseService || provider) && (
+      {!draft && (canChooseService || source) && (
         <div data-live-call-voice className="flex flex-col gap-2 rounded-xl bg-card p-4 text-[13px]">
           <div>
             <div className="text-[15px] font-medium text-ink">{t("voice.liveCall.title")}</div>
-            <div className="mt-0.5 text-ink-secondary">{t("voice.liveCall.help")}</div>
+            <div className="mt-0.5 text-ink-secondary">{t(source === "readAloud" ? "voice.liveCall.readAloud" : "voice.liveCall.help")}</div>
           </div>
           {canChooseService && <label className="flex items-center justify-between gap-2">
             <span className="text-ink-secondary">{t("call.live.provider")}</span>

@@ -6941,8 +6941,8 @@
   "botAccess.tools.saving": "正在儲存工具選擇…",
   "botAccess.tools.save": "儲存工具選擇",
   "botAccess.tools.examples": "範例與 AI 支援",
-  "botAccess.folder.title": "工作資料夾",
-  "botAccess.folder.description": "這個機器人執行 shell 和檔案工具的位置。",
+  "botAccess.folder.title": "預設工作資料夾",
+  "botAccess.folder.description": "新對話預設在這裡執行指令和操作檔案。仍使用各自私人資料夾的一般對話也會在下一則訊息時切換到這裡。",
   "botAccess.folder.private": "私人機器人資料夾",
   "botAccess.folder.choose": "選擇…",
   "botAccess.folder.clear": "清除",
@@ -14587,7 +14587,7 @@
   "automations.sendRoom": "立即傳送到「{room}」",
   "team.moveFrom": "從「{name}」移入",
   "alwaysOn.preventingSleep": "目前正在阻止休眠",
-  "voice.providerReset": "切換服務會重設所有機器人的朗讀與輪流通話音色。即時通話音色不變。",
-  "botPanel.folder.title": "新對話的工作資料夾",
-  "model.effort.follow": "跟隨模型"
+  "voice.providerReset": "切換服務會重設所有機器人的朗讀音色。輪流通話和逐字朗讀回覆的 Gemini 即時通話也使用這個音色。",
+  "model.effort.follow": "跟隨模型",
+  "voice.liveCall.readAloud": "Gemini 即時通話會用上方的朗讀音色逐字讀出回覆。"
 }

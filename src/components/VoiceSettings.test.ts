@@ -32,6 +32,7 @@ vi.mock("@/lib/interface-mode", async (importOriginal) => ({
 }));
 
 const { VoiceSettings } = await import("./VoiceSettings");
+const { VoiceProviderSetting } = await import("./VoiceProviderSetting");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -155,9 +156,9 @@ describe("VoiceSettings", () => {
 
 
 it("offers the Fish Audio models, with no synthesis knobs", async () => {
-  fixture.config = { tts: { configured: true, provider: "fish", voice: "fish-1" } };
-  fixture.api.mockResolvedValue({ voices: [] });
-  await render(bot("pepper"), vi.fn());
+  fixture.config = { tts: { configured: true, ready: true, provider: "fish", voice: "fish-1" } };
+  fixture.api.mockResolvedValue(fixture.config);
+  await act(async () => root.render(createElement(VoiceProviderSetting)));
   const model = host.querySelector<HTMLSelectElement>('select[aria-label="Fish Audio model"]')!;
   expect([...model.options].find((option) => option.value === "s3-pro-free")?.textContent).toBe("s3-pro-free (free for developers)");
   expect([...model.options].find((option) => option.value === "drama-3")?.textContent).toBe("Drama 3");
@@ -325,6 +326,31 @@ it("keeps a voice selected before the pending provider save completes, even befo
   expect(onPatch).toHaveBeenCalledExactlyOnceWith({ voice: "cedar" });
 });
 
+it("saves the Gemini speech model in global settings when speech is ready", async () => {
+  fixture.config = { tts: { provider: "gemini", configured: true, ready: true, voice: "Kore", model: "gemini-3.8-flash-lite-tts" } };
+  fixture.api.mockResolvedValue(fixture.config);
+  await act(async () => root.render(createElement(VoiceProviderSetting)));
+  const model = host.querySelector("select")!;
+  expect(model.value).toBe("gemini-3.8-flash-lite-tts");
+  model.value = "gemini-3.8-flash-tts";
+  await act(async () => model.dispatchEvent(new Event("change", { bubbles: true })));
+  expect(fixture.api).toHaveBeenCalledWith("/api/config", { method: "PUT", body: JSON.stringify({ tts: { model: "gemini-3.8-flash-tts" } }) });
+});
+
+it("saves the Chatterbox model independently of the server address when speech is ready", async () => {
+  fixture.config = { tts: { provider: "chatterbox", configured: true, ready: true, voice: "local", model: "old" } };
+  fixture.api.mockResolvedValue(fixture.config);
+  await act(async () => root.render(createElement(VoiceProviderSetting)));
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Chatterbox model"]')!;
+  expect(input.value).toBe("old");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, " custom ");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => host.querySelector<HTMLButtonElement>("input + button")!.click());
+  expect(fixture.api).toHaveBeenCalledWith("/api/config", { method: "PUT", body: JSON.stringify({ tts: { model: "custom" } }) });
+});
+
 it("lets a saved Chatterbox server address be cleared", async () => {
   fixture.config = { tts: { provider: "chatterbox", configured: true, baseUrl: "http://127.0.0.1:4123", model: "" } };
   fixture.api.mockResolvedValue({ tts: { provider: "chatterbox", configured: false, baseUrl: "", model: "" } });
@@ -339,5 +365,5 @@ it("lets a saved Chatterbox server address be cleared", async () => {
   });
   expect(save.disabled).toBe(false);
   await act(async () => { save.click(); });
-  expect(fixture.api).toHaveBeenCalledWith("/api/config", { method: "PUT", body: JSON.stringify({ tts: { baseUrl: "", model: "" } }) });
+  expect(fixture.api).toHaveBeenCalledWith("/api/config", { method: "PUT", body: JSON.stringify({ tts: { baseUrl: "" } }) });
 });

@@ -1,12 +1,13 @@
 import { botCallVoice, GEMINI_LIVE_VOICE_OPTIONS, LIVE_VOICE_OPTIONS } from "../../shared/live-call";
 import { t } from "@/lib/i18n";
-import type { LiveSettings } from "../../shared/wire";
-import type { Bot } from "@/state/store";
+import type { Bot, ConfigStatus } from "@/state/store";
 import { Select } from "./Select";
 
-export function botVoiceProvider(bot: Pick<Bot, "liveOverride">, live?: LiveSettings) {
+export function botCallVoiceSource(bot: Pick<Bot, "liveOverride" | "voice">, config: ConfigStatus | null) {
   if (bot.liveOverride) return bot.liveOverride.provider === "openai" ? "openai" : null;
+  const live = config?.live, tts = config?.tts;
   if (!live?.configured || live.provider === "codex" || live.provider === "fish" || live.provider === "elevenlabs") return null;
+  if (live.provider === "gemini" && !live.freeTalk && tts?.configured && (tts.ready || bot.voice)) return "readAloud";
   return live.provider ?? "openai";
 }
 

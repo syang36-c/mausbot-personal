@@ -46,7 +46,7 @@ export type SimplePage = "main" | "ai" | "model";
 
 export interface SimpleModelMenuProps extends SimpleModelListProps {
   page: SimplePage;
-  onPage: (page: SimplePage, keyboard: boolean) => void;
+  onPage: (page: SimplePage, keyboard: boolean, instanceId?: string) => void;
 }
 
 const Gutter = ({ children }: { children?: ReactNode }) => <span className={MENU_GUTTER}>{children}</span>;
@@ -386,10 +386,7 @@ function AiPage(props: SimpleModelMenuProps) {
                 onClick={(event) => {
                   if (setUp) props.onSetUp(ai.instance, event.detail === 0);
                   else if (ai.current) props.onPage("main", event.detail === 0);
-                  else {
-                    props.onPage("model", event.detail === 0);
-                    props.onQuery(ai.label);
-                  }
+                  else props.onPage("model", event.detail === 0, ai.instance.instanceId);
                 }}
                 className={SIMPLE_MENU_ROW}>
                 <Gutter><InstanceProviderMark instance={ai.instance} size={14} subtle /></Gutter>

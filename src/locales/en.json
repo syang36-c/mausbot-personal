@@ -8156,8 +8156,8 @@
   "botAccess.tools.saving": "Saving tool selection…",
   "botAccess.tools.save": "Save tool selection",
   "botAccess.tools.examples": "Examples and AI support",
-  "botAccess.folder.title": "Working folder",
-  "botAccess.folder.description": "Where this bot runs its shell and file tools.",
+  "botAccess.folder.title": "Default working folder",
+  "botAccess.folder.description": "New conversations use this folder for shell commands and file tools. Conversations still using their own private folders switch to it on the next message unless they must stay private.",
   "botAccess.folder.private": "Private bot folder",
   "botAccess.folder.choose": "Choose…",
   "botAccess.folder.clear": "Clear",
@@ -14628,7 +14628,7 @@
   "automations.sendRoom": "Send now to “{room}”",
   "team.moveFrom": "Move from {name}",
   "alwaysOn.preventingSleep": "Preventing sleep now",
-  "voice.providerReset": "Changing the provider resets every bot’s read-aloud voice, including for turn-based calls. Live call voices stay the same.",
-  "botPanel.folder.title": "Working folder for new conversations",
-  "model.effort.follow": "Follow model"
+  "voice.providerReset": "Changing the provider resets every bot’s read-aloud voice. Turn-based calls and Gemini calls that read replies word for word use that voice too.",
+  "model.effort.follow": "Follow model",
+  "voice.liveCall.readAloud": "In Gemini calls, replies are read word for word using the read-aloud voice above."
 }

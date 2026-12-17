@@ -390,7 +390,7 @@ describe("the bot panel in Simple mode", () => {
     (ofType(panel(bot), PageHeader)!.props.onBack as () => void)();
 
     (ofType(panel(bot), DetailsTab)!.props.onOpen as (page: string) => void)("folder");
-    expect(ofType(panel(bot), PageHeader)!.props).toMatchObject({ back: "Overview", title: "Working folder for new conversations" });
+    expect(ofType(panel(bot), PageHeader)!.props).toMatchObject({ back: "Overview", title: "Default working folder" });
     expect(ofType(panel(bot), PageIntro)).toBeUndefined();
   });
 
@@ -1012,7 +1012,7 @@ describe("the Bot settings page", () => {
       ["voice", "Voice", []],
       ["memory", "What it remembers", []],
       ["skills", "Skills", []],
-      ["folder", "Working folder for new conversations", []],
+      ["folder", "Default working folder", []],
       ["where", "Where Scout works", []],
       ["apps", "Apps it can use", ["Signed-in sites"]],
       ["access", "Access", ["All conversations with Scout, including existing ones"]],
@@ -1711,6 +1711,17 @@ describe("the drill-in pages", () => {
     (offered.props.onAdded as () => void)();
     expect(fixture.skills.refresh).toHaveBeenCalled();
     expect(ofType(settingsPage(makeBot()), PackageProvenance)?.props.bot).toMatchObject({ id: "scout" });
+  });
+
+  it("explains before choosing a project when conversations leave their private folders", async () => {
+    const task = { threadId: "thread-scout", title: "Plan", createdAt: 1, cwd: "/data/task-workspaces/scout/thread-scout" };
+    (window as unknown as { ogb: unknown }).ogb = { pickFolder: async () => "/project-a" };
+    const rendered = body("folder", makeBot({ tasks: [task] }));
+    expect(rendered.html).toContain("Conversations still using their own private folders switch to it on the next message");
+    click(find(rendered, "data-panel-choice", "pick"));
+    await Promise.resolve();
+    expect(fixture.api).toHaveBeenCalledWith("/api/bots/scout", { method: "PATCH", body: JSON.stringify({ cwd: "/project-a" }) });
+    expect(body("folder", makeBot({ tasks: [task], cwd: "/project-a" })).html).not.toContain("This task is pinned");
   });
 
   it("shows the project still used by the current conversation after choosing private", () => {

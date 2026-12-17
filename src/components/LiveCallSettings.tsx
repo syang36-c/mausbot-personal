@@ -12,7 +12,7 @@ import { useStoreDispatch, useStoreSelector } from "@/state/store-select";
 import type { LiveHistoryLimits, LiveSettings } from "../../shared/wire";
 import { LiveKeySetup } from "./LiveKeySetup";
 import { LiveProviderSettings } from "./LiveProviderSettings";
-import { BotLiveVoiceSelect, botVoiceProvider } from "./BotLiveVoiceSelect";
+import { BotLiveVoiceSelect, botCallVoiceSource } from "./BotLiveVoiceSelect";
 import { KeysLink } from "./keys/KeysLink";
 import { Select } from "./Select";
 
@@ -28,7 +28,7 @@ function limitChoices(choices: number[], current: number, min: number, max: numb
 }
 
 /** With `bot`, the bot on the call: it can have a voice of its own, and the other voice is the default for every other bot. */
-export function LiveCallSettings({ bot, onClose }: { bot?: Pick<Bot, "id" | "name" | "liveVoice" | "liveOverride">; onClose: () => void }) {
+export function LiveCallSettings({ bot, onClose }: { bot?: Pick<Bot, "id" | "name" | "voice" | "liveVoice" | "liveOverride">; onClose: () => void }) {
   const config = useStoreSelector((state) => state.config);
   const dispatch = useStoreDispatch();
   const advanced = useAdvancedMode();
@@ -50,7 +50,7 @@ export function LiveCallSettings({ bot, onClose }: { bot?: Pick<Bot, "id" | "nam
   const fish = live.provider === "fish";
   const gemini = live.provider === "gemini";
   const elevenlabs = live.provider === "elevenlabs";
-  const botProvider = bot && botVoiceProvider(bot, live);
+  const source = bot && botCallVoiceSource(bot, config);
   const copy = liveKeyCopy(live.provider);
   const hasKey = live.keySource === (fish ? "fishAudio" : gemini ? "gemini" : elevenlabs ? "elevenlabs" : "live");
   // Gemini has its own voices, kept apart from the GPT-Live one.
@@ -129,10 +129,10 @@ export function LiveCallSettings({ bot, onClose }: { bot?: Pick<Bot, "id" | "nam
       }}
     >
       <LiveProviderSettings locked={keySaving} onSaving={setProviderSaving} />
-      {bot && botProvider && (
-        <BotLiveVoiceSelect bot={bot} gemini={botProvider === "gemini"} onChange={(liveVoice) => dispatch({ type: "updateBot", botId: bot.id, patch: { liveVoice } })} />
+      {bot && source && source !== "readAloud" && (
+        <BotLiveVoiceSelect bot={bot} gemini={source === "gemini"} onChange={(liveVoice) => dispatch({ type: "updateBot", botId: bot.id, patch: { liveVoice } })} />
       )}
-      {!codex && !fish && !elevenlabs && <>
+      {!codex && !fish && !elevenlabs && source !== "readAloud" && <>
       <label className="flex items-center justify-between gap-2">
         <span className="text-ink-secondary">{t(bot ? "call.live.defaultVoice" : "call.live.voice")}</span>
         <Select

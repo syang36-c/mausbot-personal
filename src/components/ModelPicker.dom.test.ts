@@ -227,6 +227,40 @@ describe("choosing a model with the keyboard", () => {
     expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: "setModel", selection: { instanceId: "codex", model: "gpt-5.6-mini" } }));
   });
 
+  it("picks the chosen subscription on Enter even when the current API offers the same Claude models", async () => {
+    const options = [three[1]!, three[0]!];
+    fixture.instances = [claude(options), { ...claude(options), instanceId: "claudeApi", access: "api" }];
+    render({ ...scout(), modelSelection: { instanceId: "claudeApi", model: three[0]!.id } });
+    await openMain("ArrowDown");
+    press("Enter");
+    await settle();
+    press("ArrowUp");
+    expect(focused()?.getAttribute("data-simple-ai")).toBe("claude");
+    press("Enter");
+    await settle();
+    press("Enter");
+    expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      selection: { instanceId: "claude", model: three[1]!.id },
+    }));
+  });
+
+  it("clears the chosen connection when returning to the main page", async () => {
+    fixture.instances = [claude(three), { ...claude(three), instanceId: "claudeApi", access: "api" }];
+    render();
+    await openMain("ArrowDown");
+    press("Enter");
+    await settle();
+    press("ArrowDown");
+    press("Enter");
+    await settle();
+    expect(menu()!.querySelector('[data-simple-provider="claude"]')).toBeNull();
+    press("Escape");
+    await settle();
+    press("Enter", menu()!.querySelector('[data-simple-go="model"]'));
+    await settle();
+    expect(menu()!.querySelectorAll("[data-simple-provider]")).toHaveLength(2);
+  });
+
   it("searches all connected services and names the source of identical models", async () => {
     const options = [{ id: "shared", label: "Shared" }];
     const codex: InstanceInfo = { instanceId: "codex", driverKind: "codex", displayName: "Codex", access: "subscription",

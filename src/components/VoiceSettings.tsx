@@ -1,7 +1,6 @@
 // Security: the harness holds the cloud provider keys; the renderer never talks to ElevenLabs or Fish Audio itself.
 import { DEFAULT_OPENAI_VOICE, OPENAI_VOICES } from "../../shared/openai-voice";
 import { DEFAULT_DEEPSEEK_VOICE, DEEPSEEK_VOICES } from "../../shared/deepseek-voice";
-import { FISH_TTS_MODELS, type FishTtsModel } from "../../shared/fish-voice";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, Loader2, Volume2 } from "lucide-react";
 
@@ -20,7 +19,6 @@ import {
   type RemoteVoiceProvider,
 } from "@/lib/local-voice";
 import { t } from "@/lib/i18n";
-import type { LocaleKey } from "@/locales";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { cn } from "@/lib/cn";
 import { voiceKeyDraftValue, type VoiceKeyDraft } from "@/lib/voice-key-draft";
@@ -31,13 +29,6 @@ import { Switch } from "./SettingsPrimitives";
 import { KeysLink } from "./keys/KeysLink";
 import { VOICE_PLAYBACK_RATES } from "../../shared/voice-playback";
 import { imeComposing } from "@/lib/send-key";
-
-const fishModelLabel: Record<FishTtsModel, LocaleKey> = {
-  "s2.1-pro": "voice.fish.modelPro",
-  "s2.1-pro-free": "voice.fish.modelFree",
-  "s3-pro-free": "voice.fish.modelS3Free",
-  "drama-3": "voice.fish.modelDrama",
-};
 
 export function VoiceSettings({
   bot,
@@ -54,10 +45,8 @@ export function VoiceSettings({
 
   const [keyDraft, setKeyDraft] = useState<VoiceKeyDraft>({ provider: null, value: "" });
   const [serverUrl, setServerUrl] = useState("");
-  const [model, setModel] = useState("");
   const [saving, setSaving] = useState(false);
   const [savingServer, setSavingServer] = useState(false);
-  const [savingFishModel, setSavingFishModel] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [voices, setVoices] = useState<Array<{ id: string; label: string; description?: string; previewUrl?: string }>>([]);
   const [loadingVoices, setLoadingVoices] = useState(false);
@@ -142,8 +131,7 @@ export function VoiceSettings({
 
   useEffect(() => {
     setServerUrl(tts?.baseUrl ?? "");
-    setModel(tts?.model ?? "");
-  }, [tts?.baseUrl, tts?.model]);
+  }, [tts?.baseUrl]);
 
   // Security: discard the draft on every provider change, and keep it tagged, so one provider's credential never goes
   // to another service.
@@ -256,20 +244,10 @@ export function VoiceSettings({
     }
     setSavingServer(true);
     setError(null);
-    return api("/api/config", { method: "PUT", body: JSON.stringify({ tts: { baseUrl: next, model: model.trim() } }) })
+    return api("/api/config", { method: "PUT", body: JSON.stringify({ tts: { baseUrl: next } }) })
       .then((status: ConfigStatus) => dispatch({ type: "configStatus", config: status }))
       .catch((e: Error) => setError(e.message))
       .finally(() => setSavingServer(false));
-  };
-
-  const saveFishModel = (fishModel: FishTtsModel) => {
-    if (fishModel === tts?.fishModel || savingFishModel) return;
-    setSavingFishModel(true);
-    setError(null);
-    api("/api/config", { method: "PUT", body: JSON.stringify({ tts: { fishModel } }) })
-      .then((status: ConfigStatus) => dispatch({ type: "configStatus", config: status }))
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setSavingFishModel(false));
   };
 
   if (!tts) return null;
@@ -378,26 +356,6 @@ export function VoiceSettings({
         </div>
       )}
 
-      {!workspaceConfigurationLocked && provider === "fish" && (
-        <div className="mt-4">
-          <div className="mb-1.5 text-[13px] text-ink-secondary">{t("voice.fish.model")}</div>
-          <Select
-            value={tts.fishModel ?? "s2.1-pro"}
-            onChange={(e) => saveFishModel(e.target.value as FishTtsModel)}
-            disabled={savingFishModel}
-            aria-label={t("voice.fish.model")}
-            className="w-full"
-          >
-            {FISH_TTS_MODELS.map((model) => (
-              <option key={model} value={model}>
-                {t(fishModelLabel[model])}
-              </option>
-            ))}
-          </Select>
-          <div className="mt-1.5 text-[12px] leading-relaxed text-ink-secondary">{t("voice.fish.modelHint")}</div>
-        </div>
-      )}
-
       {provider === "openai" && (
         <div className="mt-4 space-y-1.5 text-[13px] leading-relaxed text-ink-secondary">
           <p>{t("voice.openai.description")}</p>
@@ -445,17 +403,6 @@ export function VoiceSettings({
             {savingServer ? <Loader2 size={13} className="animate-spin" /> : <><Check size={13} />{t("common.save")}</>}
           </button>
         </div>
-        <input
-          type="text"
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          onKeyDown={(e) => onEnter(e, () => { void saveServer(); })}
-          placeholder={t("voice.chatterboxModelPlaceholder")}
-          aria-label={t("voice.chatterboxModel")}
-          autoComplete="off"
-          spellCheck={false}
-          className="mt-2 w-full rounded-lg border border-hairline/40 bg-inset px-3 py-2 text-[13px] text-ink placeholder:text-ink-secondary focus:outline-none"
-        />
         <div className="mt-1.5 text-[12px] leading-relaxed text-ink-secondary">
           {t("voice.chatterboxHelp")}{" "}
           <a
@@ -468,20 +415,6 @@ export function VoiceSettings({
           </a>
         </div>
         </div>
-      )}
-
-      {!workspaceConfigurationLocked && provider === "gemini" && (
-        <label className="mt-4 block text-[13px] text-ink-secondary">
-          {t("voice.gemini.model")}
-          <Select value={tts.model || "gemini-3.8-flash-lite-tts"} className="mt-2 w-full" onChange={(event) => {
-            void api("/api/config", { method: "PUT", body: JSON.stringify({ tts: { model: event.target.value } }) })
-              .then((status: ConfigStatus) => dispatch({ type: "configStatus", config: status }))
-              .catch((error: Error) => setError(error.message));
-          }}>
-            <option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS</option>
-            <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS</option>
-          </Select>
-        </label>
       )}
 
       {configured && (

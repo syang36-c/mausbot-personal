@@ -33,7 +33,7 @@ export function BotKeeps({ bot, onOpen }: { bot: Bot; onOpen: (page: "memory" | 
       <NavRow
         data-panel-page="folder"
         icon={Folder}
-        title={t("botPanel.folder.title")}
+        title={t("botAccess.folder.title")}
         value={bot.cwd ? shortPath(bot.cwd, capabilities.host?.homeDir) : t("botPanel.folder.private")}
         onClick={() => onOpen("folder")}
       />

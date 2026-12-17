@@ -736,6 +736,7 @@ describe("Voice server address in Other services", () => {
     setConfig({ ...fx.config, tts: { provider: "elevenlabs", configured: true, baseUrl: "http://127.0.0.1:4123" } });
     page();
     expect(section("voice").textContent).toContain("resets every bot’s read-aloud voice");
+    expect(section("voice").textContent).toContain("Gemini calls that read replies word for word");
     fx.api.mockResolvedValueOnce({ ...fx.config, tts: { provider: "openai" } });
     const openai = [...section("voice").querySelectorAll<HTMLButtonElement>('[role=radio]')].find((button) => button.textContent === "OpenAI")!;
     await answered(() => openai.click());

@@ -121,6 +121,6 @@ describe("saving a Chatterbox server with an input method", () => {
     type(input, "http://127.0.0.1:4123");
     press(input, { key: "Enter" });
     await vi.waitFor(() => expect(configPuts()).toHaveLength(1));
-    expect(JSON.parse((configPuts()[0][1] as { body: string }).body)).toEqual({ tts: { baseUrl: "http://127.0.0.1:4123", model: "" } });
+    expect(JSON.parse((configPuts()[0][1] as { body: string }).body)).toEqual({ tts: { baseUrl: "http://127.0.0.1:4123" } });
   });
 });
