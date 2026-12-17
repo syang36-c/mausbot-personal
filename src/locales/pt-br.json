@@ -14054,7 +14054,7 @@
   "skillsFinder.toggleInspector": "Alternar prévia",
   "skillsFinder.refresh": "Reescanear habilidades",
   "skillsFinder.addMenu": "Adicionar ou criar habilidade",
-  "skillsFinder.openManager": "Gerenciar todas as habilidades",
+  "skillsFinder.openManager": "Gerenciar habilidades deste bot",
   "skillsFinder.col.name": "Nome",
   "skillsFinder.col.scope": "Disponível para",
   "skillsFinder.col.source": "Origem",
@@ -14121,7 +14121,6 @@
   "skillsFinder.notice.importedMany": "Adicionadas {count} habilidades.",
   "skillsFinder.notice.duplicated": "Duplicada como {name}.",
   "skillsFinder.notice.removedOne": "Removida {name}.",
-  "skillsFinder.notice.removedMany": "Removidas {count} habilidades.",
   "skillsFinder.notice.moved": "Movidos {count}.",
   "skillsFinder.notice.copied": "Copiados {count}.",
   "skillsFinder.notice.scopeUpdated": "Atualizada {name}.",
@@ -14570,5 +14569,6 @@
   "alwaysOn.add.step2": "Lá, em Casa sempre ligada, escolha Adicionar seu outro computador e siga os passos. Os dois computadores precisam do Tailscale, conectado à mesma conta.",
   "inbox.settled.title": "Concluído",
   "room.feed.empty": "Escreva abaixo para começar uma.",
-  "skillBurger.pill.add": "Salvar como habilidade"
+  "skillBurger.pill.add": "Salvar como habilidade",
+  "skillsFinder.deleteFromWorkspace": "Excluir da biblioteca compartilhada"
 }

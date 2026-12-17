@@ -109,6 +109,11 @@ export function isWritableLocation(loc: FinderLocation): boolean {
     || base.kind === "device";
 }
 
+export function skillRemovalKey(skill: WorkspaceSkillItem, botContextId?: string) {
+  if (skill.readOnly || (botContextId && skill.origin !== "bot")) return null;
+  return skill.origin === "workspace" ? "skillsFinder.deleteFromWorkspace" : "skills.remove";
+}
+
 export function skillsForLocation(
   loc: FinderLocation,
   snapshot: WorkspaceSkillsSnapshot,

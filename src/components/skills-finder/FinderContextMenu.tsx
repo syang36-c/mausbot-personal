@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { WorkspaceSkillItem } from "../../../shared/workspace-skills";
 import { MENU_ROW, MENU_SEPARATOR, MENU_SHEET } from "../menu-recipe";
-import type { FinderFolderEntry } from "./finder-model";
+import { skillRemovalKey, type FinderFolderEntry } from "./finder-model";
 
 export type FinderMenuState =
   | { kind: "empty"; x: number; y: number }
@@ -15,6 +15,7 @@ export type FinderMenuState =
 
 export function FinderContextMenu({
   menu,
+  botContextId,
   canPaste,
   canLinkLocal,
   canReveal,
@@ -35,6 +36,7 @@ export function FinderContextMenu({
   onOpenFolder,
 }: {
   menu: FinderMenuState;
+  botContextId?: string;
   canPaste: boolean;
   canLinkLocal: boolean;
   canReveal: boolean;
@@ -71,6 +73,7 @@ export function FinderContextMenu({
     };
   }, [onClose]);
 
+  const removalKey = menu.kind === "skill" && skillRemovalKey(menu.skill, botContextId);
   const left = Math.min(menu.x, typeof window !== "undefined" ? window.innerWidth - 236 : menu.x);
   const top = Math.min(menu.y, typeof window !== "undefined" ? window.innerHeight - 280 : menu.y);
 
@@ -135,10 +138,10 @@ export function FinderContextMenu({
               {row(t("skillsFinder.reveal"), <FolderOpen size={14} aria-hidden="true" />, () => onRevealSkill(menu.skill))}
             </>
           )}
-          {!menu.skill.readOnly && (
+          {removalKey && (
             <>
               <div className={MENU_SEPARATOR} />
-              {row(t("skills.remove"), <Trash2 size={14} aria-hidden="true" />, () => onRemoveSkill(menu.skill), { shortcut: "⌫", danger: true })}
+              {row(t(removalKey), <Trash2 size={14} aria-hidden="true" />, () => onRemoveSkill(menu.skill), { shortcut: "⌫", danger: true })}
             </>
           )}
         </>

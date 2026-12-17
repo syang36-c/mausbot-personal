@@ -5828,7 +5828,7 @@
   "skillsFinder.toggleInspector": "切換預覽",
   "skillsFinder.refresh": "重新掃描技能",
   "skillsFinder.addMenu": "新增或建立技能",
-  "skillsFinder.openManager": "管理所有技能",
+  "skillsFinder.openManager": "管理此機器人的技能",
   "skillsFinder.col.name": "名稱",
   "skillsFinder.col.scope": "適用對象",
   "skillsFinder.col.source": "來源",
@@ -5895,7 +5895,6 @@
   "skillsFinder.notice.importedMany": "已新增 {count} 項技能。",
   "skillsFinder.notice.duplicated": "已複製為 {name}。",
   "skillsFinder.notice.removedOne": "已移除 {name}。",
-  "skillsFinder.notice.removedMany": "已移除 {count} 項技能。",
   "skillsFinder.notice.moved": "已移動 {count} 個項目。",
   "skillsFinder.notice.copied": "已複製 {count} 個項目。",
   "skillsFinder.notice.scopeUpdated": "已更新 {name}。",
@@ -14679,5 +14678,6 @@
   "devices.computers.title": "允許我的其他電腦連線",
   "placeLook.colorLine": "{place} 圖示的顏色。",
   "alwaysOn.add.step2": "接著在該處的「常開的家」中選擇「新增你的另一台電腦」，並依步驟操作。兩台電腦皆需安裝 Tailscale 並登入相同帳號。",
-  "inbox.settled.title": "已完成"
+  "inbox.settled.title": "已完成",
+  "skillsFinder.deleteFromWorkspace": "從工作區刪除"
 }

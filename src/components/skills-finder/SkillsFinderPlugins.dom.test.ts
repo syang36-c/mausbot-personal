@@ -9,7 +9,7 @@ import type { FinderInspector as Inspector } from "./FinderInspector";
 vi.mock("@/state/store-select", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/state/store-select")>(),
   useStoreDispatch: () => vi.fn(),
-  useStoreSelector: <T,>(select: (state: object) => T) => select({ bots: [], sections: [] }),
+  useStoreSelector: <T,>(select: (state: object) => T) => select({ bots: [{ id: "scout", name: "Scout" }], sections: [] }),
 }));
 
 const { FinderInspector } = await import("./FinderInspector");
@@ -30,14 +30,16 @@ const REVIEW: PluginReview = {
 let host: HTMLDivElement;
 let root: Root;
 let requests: string[];
+let skills: WorkspaceSkillItem[];
 
 beforeEach(() => {
   requests = [];
+  skills = [SKILL];
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const { pathname } = new URL(input, "http://x");
     const method = init?.method ?? "GET";
     requests.push(`${method} ${pathname}`);
-    const body = pathname.endsWith("/import") ? { skills: [], plugin: REVIEW } : { skills: [SKILL], computerLocations: [], linkedFolders: [], localAvailable: false };
+    const body = pathname.endsWith("/import") ? { skills: [], plugin: REVIEW } : { skills, computerLocations: [], linkedFolders: [], localAvailable: false };
     return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   }));
   host = document.body.appendChild(document.createElement("div"));
@@ -57,6 +59,47 @@ const press = async (key: string, init: KeyboardEventInit = {}) => {
 
 describe("shortcuts", () => {
   const removals = () => requests.filter((request) => request.startsWith("DELETE"));
+
+  const openMenu = () => {
+    const row = host.querySelector<HTMLElement>('[data-finder-row="ws:changelog"]')!;
+    act(() => { row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
+    return document.querySelector<HTMLElement>("[data-finder-context-menu]")!;
+  };
+
+  it("keeps shared skill and plugin removal out of a bot", async () => {
+    skills = [{ ...SKILL, files: ["SKILL.md", "notes.md"] }];
+    act(() => root.render(createElement(SkillsFinderPage, { initialBotId: "scout" })));
+    await settle();
+    await press("a", { ctrlKey: true });
+    expect(host.querySelector('[role=switch][aria-label="Use this plugin with this bot"]')).toBeTruthy();
+    expect(host.querySelector('[data-finder-tree-file="notes.md"]')).toBeTruthy();
+    expect.soft(host.querySelector('[aria-label="Delete notes.md"]')).toBeNull();
+    expect.soft(host.textContent).not.toMatch(/Remove skill|Remove plugin|Delete from shared library/);
+    expect.soft(openMenu().textContent).not.toMatch(/Remove skill|Delete from shared library/);
+    await press("Delete");
+    expect(removals()).toEqual([]);
+  });
+
+  it("clears filtered selections and only deletes the right-clicked workspace skill", async () => {
+    skills.push({ ...SKILL, id: "ws:tagger", name: "tagger" });
+    act(() => root.render(createElement(SkillsFinderPage, {})));
+    await settle();
+    await press("a", { ctrlKey: true });
+    await press("Backspace");
+    expect.soft(removals()).toEqual([]);
+    await press("a", { ctrlKey: true });
+    const input = host.querySelector<HTMLInputElement>('[placeholder="Search skills"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "changelog");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(host.querySelector('[data-finder-row="ws:tagger"]')).toBeNull();
+    expect.soft(host.textContent).not.toContain("2 selected");
+    const remove = [...openMenu().querySelectorAll("button")].find((b) => b.textContent?.includes("Delete from shared library"))!;
+    act(() => remove.click());
+    await settle();
+    expect(removals()).toEqual([expect.stringContaining("changelog")]);
+  });
 
   it("remove the selected skill, but not while a plugin review is open over it", async () => {
     act(() => root.render(createElement(SkillsFinderPage, {})));

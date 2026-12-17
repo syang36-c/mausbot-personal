@@ -13669,5 +13669,7 @@
   "devices.computers.title": "允许我的其他电脑连接",
   "placeLook.colorLine": "{place} 图标的颜色。",
   "alwaysOn.add.step2": "在那里的「常开的家」中选择「添加你的另一台电脑」，并按步骤操作。两台电脑都需要 Tailscale，并登录同一账户。",
-  "inbox.settled.title": "已完成"
+  "inbox.settled.title": "已完成",
+  "skillsFinder.openManager": "管理此机器人的技能",
+  "skillsFinder.deleteFromWorkspace": "从工作区删除"
 }

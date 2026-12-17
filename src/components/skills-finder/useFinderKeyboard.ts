@@ -13,7 +13,6 @@ export function useFinderKeyboard(params: {
   searchRef: RefObject<HTMLInputElement | null>;
   selectedIds: ReadonlySet<string>;
   visibleSkills: readonly WorkspaceSkillItem[];
-  allSkills: readonly WorkspaceSkillItem[];
   activeSkill: WorkspaceSkillItem | null;
   hasUndo: boolean;
   onNewSkill: () => void;
@@ -27,10 +26,10 @@ export function useFinderKeyboard(params: {
   onDuplicate: (skill: WorkspaceSkillItem) => void;
   onUndo: () => void;
   onToggleInspector: () => void;
-  onRemove: (skills: WorkspaceSkillItem[]) => void;
+  onRemove: (skill: WorkspaceSkillItem) => void;
 }) {
   const {
-    disabled, location, searchRef, selectedIds, visibleSkills, allSkills, activeSkill, hasUndo,
+    disabled, location, searchRef, selectedIds, visibleSkills, activeSkill, hasUndo,
     onNewSkill, onUp, onBack, onForward, onSelectIds, onCopy, onCut, onPaste, onDuplicate,
     onUndo, onToggleInspector, onRemove,
   } = params;
@@ -53,14 +52,14 @@ export function useFinderKeyboard(params: {
       }
       if (mod && key === "c" && selectedIds.size > 0) {
         e.preventDefault();
-        const ids = [...selectedIds].filter((id) => allSkills.some((s) => s.id === id));
+        const ids = visibleSkills.filter((s) => selectedIds.has(s.id)).map((s) => s.id);
         if (ids.length) onCopy(ids, location.kind === "skill" ? location.parent : location);
         return;
       }
       if (mod && key === "x" && selectedIds.size > 0) {
         e.preventDefault();
         const ids = [...selectedIds].filter((id) => {
-          const item = allSkills.find((s) => s.id === id);
+          const item = visibleSkills.find((s) => s.id === id);
           return item && !item.readOnly;
         });
         if (ids.length) onCut(ids, location.kind === "skill" ? location.parent : location);
@@ -70,10 +69,9 @@ export function useFinderKeyboard(params: {
       if (mod && key === "d" && activeSkill) { e.preventDefault(); onDuplicate(activeSkill); return; }
       if (mod && key === "z" && hasUndo) { e.preventDefault(); onUndo(); return; }
       if (e.key === " " && activeSkill) { e.preventDefault(); onToggleInspector(); return; }
-      if ((e.key === "Backspace" || e.key === "Delete") && selectedIds.size > 0) {
+      if ((e.key === "Backspace" || e.key === "Delete") && selectedIds.size === 1 && activeSkill) {
         e.preventDefault();
-        const targets = allSkills.filter((s) => selectedIds.has(s.id));
-        if (targets.length) onRemove(targets);
+        onRemove(activeSkill);
         return;
       }
       if ((e.key === "ArrowDown" || e.key === "ArrowUp") && visibleSkills.length > 0) {
@@ -89,7 +87,7 @@ export function useFinderKeyboard(params: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
-    disabled, location, searchRef, selectedIds, visibleSkills, allSkills, activeSkill, hasUndo,
+    disabled, location, searchRef, selectedIds, visibleSkills, activeSkill, hasUndo,
     onNewSkill, onUp, onBack, onForward, onSelectIds, onCopy, onCut, onPaste, onDuplicate,
     onUndo, onToggleInspector, onRemove,
   ]);

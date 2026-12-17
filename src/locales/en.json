@@ -14491,7 +14491,7 @@
   "skillsFinder.toggleInspector": "Toggle preview",
   "skillsFinder.refresh": "Rescan skills",
   "skillsFinder.addMenu": "Add or create a skill",
-  "skillsFinder.openManager": "Manage all skills",
+  "skillsFinder.openManager": "Manage this bot’s skills",
   "skillsFinder.col.name": "Name",
   "skillsFinder.col.scope": "Available to",
   "skillsFinder.col.source": "Source",
@@ -14558,7 +14558,6 @@
   "skillsFinder.notice.importedMany": "Added {count} skills.",
   "skillsFinder.notice.duplicated": "Duplicated as {name}.",
   "skillsFinder.notice.removedOne": "Removed {name}.",
-  "skillsFinder.notice.removedMany": "Removed {count} skills.",
   "skillsFinder.notice.moved": "Moved {count}.",
   "skillsFinder.notice.copied": "Copied {count}.",
   "skillsFinder.notice.scopeUpdated": "Updated {name}.",
@@ -14706,5 +14705,6 @@
   "apps.category.scheduling": "Scheduling & booking",
   "apps.category.notes": "Notes",
   "apps.category.documents": "Documents",
-  "apps.category.projectManagement": "Project management"
+  "apps.category.projectManagement": "Project management",
+  "skillsFinder.deleteFromWorkspace": "Delete from shared library"
 }
