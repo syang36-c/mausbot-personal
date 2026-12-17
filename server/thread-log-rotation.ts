@@ -67,8 +67,12 @@ async function trimToTail(file: string, keepBytes: number): Promise<boolean> {
     target = await open(staging, "w", 0o600);
     for (let at = start; at < size;) {
       const { bytesRead } = await source.read(chunk, 0, Math.min(CHUNK_BYTES, size - at), at);
-      if (bytesRead === 0) return false;
-      await target.write(chunk, 0, bytesRead);
+      if (!bytesRead) throw new Error("Unexpected EOF trimming a thread log");
+      for (let written = 0; written < bytesRead;) {
+        const { bytesWritten } = await target.write(chunk, written, bytesRead - written);
+        if (!bytesWritten) throw new Error("no progress trimming a thread log");
+        written += bytesWritten;
+      }
       at += bytesRead;
     }
     await target.close();
@@ -90,18 +94,18 @@ async function trimToTail(file: string, keepBytes: number): Promise<boolean> {
     renameSync(staging, file);
     return true;
   } catch {
+    await target?.close().catch(() => {});
     await rm(staging, { force: true }).catch(() => {});
     return false;
   } finally {
     await source?.close().catch(() => {});
-    await target?.close().catch(() => {});
   }
 }
 
 function copyRangeSync(from: number, to: number, start: number, end: number, chunk: Buffer): void {
   for (let at = start; at < end;) {
     const count = readSync(from, chunk, 0, Math.min(chunk.length, end - at), at);
-    if (count === 0) return;
+    if (!count) throw new Error("Unexpected EOF trimming a thread log");
     // writeSync can stop short; zero progress is a failure.
     for (let written = 0; written < count;) {
       const wrote = writeSync(to, chunk, written, count - written);

@@ -1,4 +1,5 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, readSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +9,15 @@ import { appendNative, flushNativeLog } from "./drivers/native.ts";
 import { EventBus } from "./harness/bus.ts";
 import { bindThreadLogCapProvider, capThreadLog, currentThreadLogCap } from "./thread-log-rotation.ts";
 import { readThreadEvents } from "./thread-events.ts";
+
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  return { ...fs, open: vi.fn(fs.open) };
+});
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, readSync: vi.fn(fs.readSync) };
+});
 
 const THREAD = "t-rotate";
 const stamp = (i: number) => `2026-01-01T00:00:${String(i).padStart(4, "0")}.000Z`;
@@ -67,6 +77,39 @@ describe("thread log rotation", () => {
     expect(kept.length).toBeGreaterThan(0);
     expect(kept.length).toBeLessThan(original.length);
     expect(original.slice(-kept.length)).toEqual(kept);
+  });
+
+  it.each(["short write", "stalled write", "early EOF", "append EOF"])("protects the last record on %s", async (fault) => {
+    writeLines(EVENTS_DIR, 200);
+    const file = join(EVENTS_DIR, `${THREAD}.ndjson`);
+    const original = readFileSync(file, "utf8");
+    const source = await open(file, "r");
+    const target = await open(`${file}.trim`, "w");
+    vi.mocked(open).mockResolvedValueOnce(source).mockResolvedValueOnce(target);
+    const write = target.write.bind(target);
+    Object.assign(target, {
+      async write(chunk: Buffer, offset: number, length: number) {
+        if (fault === "stalled write") return { bytesWritten: 0 };
+        if (fault === "append EOF") {
+          appendFileSync(file, log(200));
+          vi.mocked(readSync).mockReturnValueOnce(0);
+        }
+        return write(chunk, offset, fault === "short write" && !offset ? length - 3 : length);
+      },
+    });
+    if (fault === "early EOF") {
+      const read = source.read.bind(source);
+      Object.assign(source, { read: vi.fn(read).mockImplementationOnce(read).mockResolvedValueOnce({ bytesRead: 0, buffer: Buffer.alloc(0) }) });
+    }
+    await capThreadLog(file, 2000);
+    const after = readFileSync(file, "utf8");
+    if (fault === "short write") {
+      expect(after.length).toBeLessThan(original.length);
+      expect(after.endsWith(log(199))).toBe(true);
+    } else {
+      expect(after).toBe(original + (fault === "append EOF" ? log(200) : ""));
+    }
+    expect(readdirSync(EVENTS_DIR)).toEqual([`${THREAD}.ndjson`]);
   });
 
   it("keeps the inspector tail working across a mid-turn rotation", async () => {
