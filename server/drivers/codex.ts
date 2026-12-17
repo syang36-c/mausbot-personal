@@ -56,7 +56,7 @@ import { codexAccountEmail, codexHome } from "./codex-identity.ts";
 import { keepChatsOutOfCodexHistory, linkSharedCodexHome } from "./codex-shared-home.ts";
 import { mcpAppApprovalForm, mcpAppApprovalText, mcpElicitationDeclined, plainRecord } from "./codex-app-approval.ts"; import { openCodexElicitationForm } from "./mcp-elicitation-form.ts";
 import { archivedNativeCodexThread, CODEX_MISSING_CREDENTIALS, CODEX_SIGN_IN_EXPIRED, CodexRpcError, codexLimitFacts, codexNotSignedIn, codexPlanModelRefused, codexPlanUnsupportedInput, codexResumeRebuild, codexSignInExpired, codexSignInRefused, codexUserError, codexUserFailure, type CodexRoute } from "./codex-errors.ts";
-import { codexTierOf } from "./codex-tier.ts"; import { codexLoginCheck, keptCodexLogin, readCodexLogin, storedCodexLogin } from "./codex-login.ts";
+import { codexTierOf } from "./codex-tier.ts"; import { codexLoginCheck, readCodexLogin, storedCodexLogin } from "./codex-login.ts";
 import { keyRejected, noteKeyAccepted, noteKeyRejected } from "../key-rejections.ts";
 import { classifyResumeFailure, mayReplay, recoveryPromptFor, sessionRebuildNotice } from "../resume-recovery.ts";
 import { extractMcpImages, isOwnScreenTool, ownScreenMounts } from "../mcp-tool-images.ts"; import { codexImageInputs, withoutInlineImages } from "./codex-images.ts";
@@ -1381,8 +1381,8 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
     void launchAttempt(0).catch(() => authBridge?.close());
     return { turnId };
   };
-
-  const readCliVersion = cliVersionProbe(config.cli), signedIn = keptCodexLogin();
+  const readCliVersion = cliVersionProbe(config.cli);
+  let confirmed: Pick<ProviderSnapshot, "authenticated" | "account" | "billing"> = {};
   const snapshot = async (): Promise<ProviderSnapshot> => {
     const env = childEnv();
     const probe = await readCliVersion(env);
@@ -1396,20 +1396,20 @@ export const CodexDriver: ProviderDriver<CodexConfig> = {
     const previousCliVersion = modelsCliVersion;
     modelsCliVersion = version;
     if (previousCliVersion !== null && previousCliVersion !== version) await refreshModels();
-    const login = await readCodexLogin(config.cli, env), authenticated = signedIn(login);
-    if (authenticated && loginRejected()) {
-      return { state: "available", version, authenticated: false, reason: CODEX_SIGN_IN_EXPIRED,
-        update: await codexReleaseUpdate(version, config.cli), billing: "subscription" };
+    const login = await readCodexLogin(config.cli, env);
+    if (login.status !== "unknown") {
+      const authenticated = login.status === "signed-in";
+      const email = authenticated && !login.apiKey ? await codexAccountEmail(config.cli, env) : null;
+      confirmed = {
+        authenticated, billing: login.apiKey ? "metered" : "subscription",
+        ...(login.apiKey ? { account: { method: "api-key" } } : email ? { account: { email } } : {}),
+      };
     }
-    const email = authenticated && !login.apiKey ? await codexAccountEmail(config.cli, env) : null;
-    return {
-      state: "available",
-      version,
-      authenticated,
-      ...(login.apiKey ? { account: { method: "api-key" as const } } : email ? { account: { email } } : {}), // no ChatGPT sign-out
-      update: await codexReleaseUpdate(version, config.cli),
-      billing: "subscription",
-    };
+    const update = await codexReleaseUpdate(version, config.cli);
+    if (confirmed.authenticated && loginRejected()) {
+      return { state: "available", version, authenticated: false, reason: CODEX_SIGN_IN_EXPIRED, update, billing: confirmed.billing };
+    }
+    return { state: "available", version, update, ...confirmed };
   };
 
   let openaiUnreachable = false; // set once OpenAI turned a background call away: later ones go straight to the bot's model

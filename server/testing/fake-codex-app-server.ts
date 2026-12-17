@@ -183,6 +183,7 @@ if (loginFile && (process.argv[2] === "login" || process.argv[2] === "logout")) 
     process.exit(0);
   } else process.exit(2);
 } else if (process.argv[2] === "login" && process.argv[3] === "status") {
+  if (mode === "login-error") { process.stderr.write("Error checking login status: unavailable\n"); process.exit(1); }
   if (mode === "logged-out") {
     process.stderr.write("Not logged in\n");
     process.exit(1);
