@@ -460,14 +460,14 @@ describe("AccessSection parts", () => {
   it("renders only the cards a page asks for, and every card without parts", () => {
     fixture.servers = [{ name: "notes", enabled: true }];
     const full = render(makeBot());
-    for (const text of ["Where Scout works", "Working folder", "Connected apps", "Let this bot use notes", "Browser", "Webhooks", "Always allowed"]) {
+    for (const text of ["Where Scout works", "Default working folder", "Connected apps", "Let this bot use notes", "Browser", "Webhooks", "Always allowed"]) {
       expect(full).toContain(text);
     }
     const mcp = renderToStaticMarkup(createElement(StoreProvider, null, createElement(AccessSection, { bot: makeBot(), derived: makeDerived(), parts: ["mcp"] })));
     expect(mcp).toContain("Let this bot use notes");
-    for (const text of ["Where Scout works", "Working folder", "Connected apps", "Webhooks", "Always allowed"]) expect(mcp).not.toContain(text);
+    for (const text of ["Where Scout works", "Default working folder", "Connected apps", "Webhooks", "Always allowed"]) expect(mcp).not.toContain(text);
     const folder = renderToStaticMarkup(createElement(StoreProvider, null, createElement(AccessSection, { bot: makeBot(), derived: makeDerived(), parts: ["folder"] })));
-    expect(folder).toContain("Working folder");
+    expect(folder).toContain("Default working folder");
     expect(folder).not.toContain("Let this bot use notes");
   });
 });
@@ -475,6 +475,10 @@ describe("AccessSection parts", () => {
 describe("working folder note", () => {
   const folderCard = (bot: Bot) => renderToStaticMarkup(createElement(StoreProvider, null, createElement(AccessSection, { bot, derived: makeDerived(), parts: ["folder"] })));
   const inFolder = (cwd: string | null, botCwd?: string) => makeBot({ ...(botCwd ? { cwd: botCwd } : {}), tasks: [{ threadId: "thread-1", cwd }] as unknown as Bot["tasks"] });
+
+  it("explains the switch before choosing a working folder", () => {
+    expect(folderCard(inFolder("/data/task-workspaces/bot-1/thread-1"))).toContain("Conversations still using their own private folders switch to it on the next message");
+  });
 
   it("calls a thread pinned only to a folder chosen for it, or to an earlier working folder, never to its own folder", () => {
     for (const own of ["/data/.openmausbot/task-workspaces/bot-1/thread-1", "C:\\Users\\Ada\\.openmausbot\\task-workspaces\\bot-1\\thread-1"]) {

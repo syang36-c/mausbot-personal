@@ -337,6 +337,7 @@ export function FolderPage({ bot }: PageContext) {
   return (
     <>
       <Card>
+        {!onCloud && <NoteRow>{t("botAccess.folder.description")}</NoteRow>}
         <RadioRow
           data-panel-choice="private"
           title={t("botPanel.folder.own")}

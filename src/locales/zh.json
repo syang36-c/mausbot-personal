@@ -7523,8 +7523,8 @@
   "botAccess.tools.saving": "正在保存工具选择…",
   "botAccess.tools.save": "保存工具选择",
   "botAccess.tools.examples": "示例与 AI 支持",
-  "botAccess.folder.title": "工作文件夹",
-  "botAccess.folder.description": "这个机器人运行 shell 和文件工具的位置。",
+  "botAccess.folder.title": "默认工作文件夹",
+  "botAccess.folder.description": "新对话默认在这里执行命令和操作文件。仍使用各自私有文件夹的普通对话也会在下一条消息时切换到这里。",
   "botAccess.folder.private": "机器人私有文件夹",
   "botAccess.folder.choose": "选择…",
   "botAccess.folder.clear": "清除",
@@ -13737,7 +13737,6 @@
   "team.manageIntroNoDepartment": "点击「保存」后，成员变更才会生效。",
   "alwaysOn.preventingSleep": "当前正在阻止休眠",
   "voice.providerReset": "切换服务会重置所有机器人的朗读和轮流通话音色。实时通话音色不变。",
-  "botPanel.folder.title": "新对话的工作文件夹",
   "model.effort.follow": "跟随模型",
   "decider.jobs.turnEffortWait": "选择「跟随模型」时，助手会为每条消息选择思考强度。它使用你自己的密钥，可能延迟回复。Claude 切换强度时会重启会话。",
   "engineSetup.cliUpdate.didntUpdate": "未能更新 {name}。"
