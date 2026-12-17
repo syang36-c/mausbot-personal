@@ -14376,6 +14376,7 @@ const handleRequest = async (req: IncomingMessage, res: ServerResponse) => {
             if (json !== null && !client.send(buffered.kind, json, `${STREAM_ID}:${buffered.seq}`)) return;
           }
         }
+        if (client.ask.person) teamAway.connected(client.ask.person);
         sseClients.add(client);
       }, () => { if (active) sseClients.delete(active); });
     }

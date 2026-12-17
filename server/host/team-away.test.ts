@@ -166,6 +166,21 @@ describe("the away email a Team Cloud asks the Admin for", () => {
     expect(notices()).toHaveLength(2);
   });
 
+  it("ends the away stretch on a quiet visit without resetting event deduplication", async () => {
+    const { away, advance, notices } = world();
+    const done = (about: string) => ({ person: maya, about, conversation: "t1", item: { kind: "finished" as const, who: "Scout" } });
+    away.noticed(done("first"));
+    await advance(AWAY_WINDOW_MS);
+    away.connected(maya);
+    await advance(AWAY_GAP_MS);
+    away.noticed(done("first"));
+    await advance(AWAY_WINDOW_MS);
+    expect(notices()).toHaveLength(1);
+    away.noticed(done("second"));
+    await advance(AWAY_WINDOW_MS);
+    expect(notices()).toHaveLength(2);
+  });
+
   it("waits the gap between two emails and stops at the daily cap", async () => {
     const { away, advance, notices } = world();
     for (let index = 0; index < AWAY_DAILY_MAX + 2; index++) {
