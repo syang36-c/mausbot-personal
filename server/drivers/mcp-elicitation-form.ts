@@ -1,6 +1,6 @@
 // A flat MCP elicitation schema (the spec's string, number, integer, boolean and enum fields) as the fields a
 // question card collects, and a card's answer read back into the schema's own types.
-import { MAX_QUESTIONS, QUESTION_DISMISS_MESSAGE, questionAnswersByQuestion, type AskQuestion } from "../../shared/ask-question.ts";
+import { MAX_QUESTIONS, QUESTION_DISMISS_MESSAGE, questionNumber, questionAnswersByQuestion, type AskQuestion } from "../../shared/ask-question.ts";
 import type { RuntimeEvent } from "../../shared/runtime-events.ts";
 import type { RequestOutcome } from "../contracts.ts";
 import type { CodexAsk } from "./codex-questions.ts";
@@ -102,7 +102,8 @@ export function elicitationForm(schema: unknown): ElicitationField[] | null {
     if (field.type === "boolean") {
       fields.push({ name, kind: "boolean", choices: ["true", "false"], ...limitsOf, ask: options(["true", "false"]) });
     } else if (field.type === "number" || field.type === "integer") {
-      fields.push({ name, kind: field.type, ...limitsOf, ask: { ...base, options: [] } });
+      const input = { type: field.type, minimum: limits.minimum, maximum: limits.maximum } as const;
+      fields.push({ name, kind: field.type, ask: { ...base, options: [], input } });
     } else if (field.type === "string" && Array.isArray(field.enum)) {
       const choices = field.enum.filter((value): value is string => typeof value === "string");
       if (!choices.length || choices.length !== field.enum.length) return null;
@@ -128,15 +129,12 @@ function plainValue(field: ElicitationField, answer: string): string | number | 
     const matches = field.choices.filter((choice) => choice.trim() === answer);
     return matches.length === 1 ? matches[0] : undefined;
   }
-  const value = Number(answer);
-  if (!Number.isFinite(value)) return undefined;
-  return field.kind === "integer" && !Number.isInteger(value) ? undefined : value;
+  return questionNumber(field.ask.input!, answer);
 }
 
 function withinLimits(field: ElicitationField, value: string | number | boolean): boolean {
   const limits = field.limits;
   if (!limits) return true;
-  if (typeof value === "number") return (limits.minimum === undefined || value >= limits.minimum) && (limits.maximum === undefined || value <= limits.maximum);
   if (typeof value !== "string") return true;
   // JSON Schema counts Unicode code points, not UTF-16 code units.
   const length = [...value].length;
@@ -163,7 +161,6 @@ export function elicitationContent(fields: readonly ElicitationField[], message:
       return null;
     }
     const value = valueOf(field, raw);
-    // An answered field that does not fit its schema declines the form; it is never sent as accepted or dropped.
     if (value === undefined) return null;
     content[field.name] = value;
   }
@@ -191,8 +188,10 @@ export function openCodexElicitationForm(input: {
   const message = typeof params.message === "string" ? params.message.trim() : "";
   // No timer: like the person's own question, the card waits for them; the server may give up on its own.
   asks.set(cardId, async (behavior, reply, source = "user"): Promise<RequestOutcome> => {
-    if (!asks.delete(cardId)) return "unavailable";
+    if (!asks.has(cardId)) return "unavailable";
     const content = behavior === "answer" && source === "user" ? elicitationContent(fields, reply) : null;
+    if (source === "user" && behavior !== "deny" && reply !== QUESTION_DISMISS_MESSAGE && !content) return "invalid";
+    asks.delete(cardId);
     send({ jsonrpc: "2.0", id: frameId, result: content ? { action: "accept", content } : { action: "decline" } });
     emit({ type: "request.resolved", requestId: cardId, behavior: content ? "answer" : "deny", source });
     return content ? "answered" : "rejected";

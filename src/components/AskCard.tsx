@@ -200,7 +200,7 @@ export function AskChoices({ choices, label, onPick, sending = null, picked = []
 }
 
 /** The person's own words: a field and a send button in the asking bot's colour. */
-export function AskReply({ label, placeholder, color, onSend, sending = false, value, onChange, maxLength, multiline = false }: {
+export function AskReply({ label, placeholder, color, onSend, sending = false, value, onChange, maxLength, multiline = false, showSend = true }: {
   label: string;
   placeholder: string;
   color: MausColor | undefined;
@@ -210,6 +210,7 @@ export function AskReply({ label, placeholder, color, onSend, sending = false, v
   onChange(text: string): void;
   maxLength?: number;
   multiline?: boolean;
+  showSend?: boolean;
 }) {
   const ready = value.trim().length > 0 && !sending;
   const send = (event?: FormEvent) => {
@@ -236,9 +237,9 @@ export function AskReply({ label, placeholder, color, onSend, sending = false, v
         className={cn("block min-h-8 flex-1 resize-none bg-transparent py-1.5 text-[14px] leading-5 text-ink outline-none placeholder:text-ink-tertiary [field-sizing:content] pointer-coarse:min-h-9",
           multiline ? "max-h-40" : "max-h-28")}
       />
-      <button type="submit" disabled={!ready} aria-label={t("chat.send")} title={t("chat.send")} aria-busy={sending || undefined} {...button}>
+      {showSend && <button type="submit" disabled={!ready} aria-label={t("chat.send")} title={t("chat.send")} aria-busy={sending || undefined} {...button}>
         {sending ? <LoaderCircle size={16} aria-hidden="true" className="motion-safe:animate-spin" /> : <ArrowUp size={16} strokeWidth={2.4} aria-hidden="true" />}
-      </button>
+      </button>}
     </form>
   );
 }

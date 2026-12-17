@@ -4,6 +4,7 @@
 // MCP spec allows) becomes a question card; a link or a schema outside that spec is declined at once with a note.
 import type { ElicitationRequest, ElicitationResult } from "@anthropic-ai/claude-agent-sdk";
 
+import { QUESTION_DISMISS_MESSAGE } from "../../shared/ask-question.ts";
 import type { RuntimeEvent } from "../../shared/runtime-events.ts";
 import { noticeFailure, noticeSummary } from "../chat-notices.ts";
 import type { DRIVER_NOTICE } from "./driver-notices.ts";
@@ -91,17 +92,14 @@ export function claudeElicitations(emit: (event: ElicitationEvent) => void, aliv
             });
       });
     },
-    /**
-     * The person's answer to one of these cards: "sent" once the SDK has it, "declined" when a form answer did not fit
-     * its schema and the server was told no instead, false when the card is not an open elicitation.
-     */
-    answer(requestId: string, behavior: Behavior, message?: string): "sent" | "declined" | false {
+    answer(requestId: string, behavior: Behavior, message?: string): "sent" | "declined" | "invalid" | false {
       const id = requestId.startsWith(CARD_PREFIX) ? requestId.slice(CARD_PREFIX.length) : "";
       const open = pending.get(id);
       if (!open) return false;
-      pending.delete(id);
       const content = behavior === "answer" && open.fields ? elicitationContent(open.fields, message) : null;
-      const accepted = behavior === "allow" || content !== null;
+      if (open.fields && behavior !== "deny" && message !== QUESTION_DISMISS_MESSAGE && !content) return "invalid";
+      pending.delete(id);
+      const accepted = open.fields ? content !== null : behavior === "allow";
       open.settle(accepted ? { action: "accept", content: (content ?? {}) as ElicitationResult["content"] } : { action: "decline" });
       if (behavior === "answer" && content === null) {
         resolved(id, "deny", "user");

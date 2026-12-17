@@ -11,6 +11,7 @@ import {
   formatQuestionAnswers,
   MAX_CUSTOM_ANSWER,
   questionAnswersByQuestion,
+  questionNumber,
   type AskQuestion,
 } from "../../shared/ask-question";
 import {
@@ -113,16 +114,20 @@ export function QuestionCard({
   const current = questions[currentIndex]!;
   const draft = drafts[currentIndex] ?? EMPTY;
   const oneTap = answersInOneTap(questions);
-  const answered = questions.map((_, index) => answersOf(drafts[index] ?? EMPTY).length > 0);
+  const invalid = questions.map(({ input }, index) => {
+    const value = drafts[index]?.custom.trim();
+    return input && value && questionNumber(input, value) === undefined;
+  });
+  const answered = questions.map((_, index) => !invalid[index] && answersOf(drafts[index] ?? EMPTY).length > 0);
   // An elicitation form may ask only optional fields: there is still nothing to send until one is answered.
-  const complete = answered.some(Boolean) && questions.every((question, index) => question.optional || answered[index]);
+  const complete = !invalid.some(Boolean) && answered.some(Boolean) && questions.every((question, index) => question.optional || answered[index]);
   const sending = sent !== null && !failed;
   const multi = Boolean(current.multiSelect);
   const freeText = current.custom !== false;
   const single = questions.length === 1;
   const title = single && current.question.length <= TITLE_MAX ? current.question : single && current.header ? current.header : null;
   // An MCP form card names the server that asks and why; a native question already says that in its question.
-  const subtitle = card.tool?.startsWith("mcp") === true && card.subtitle && card.subtitle !== questions[0]!.question && card.subtitle !== title ? card.subtitle : undefined;
+  const subtitle = card.questionRequest?.declinable && card.subtitle && card.subtitle !== questions[0]!.question && card.subtitle !== title ? card.subtitle : undefined;
   const update = (index: number, next: Partial<Draft>) =>
     setDrafts((previous) => ({ ...previous, [index]: { ...(previous[index] ?? EMPTY), ...next } }));
 
@@ -154,16 +159,11 @@ export function QuestionCard({
     if (open >= 0) setActive(open);
   };
 
-  const typed = (text: string) => {
-    const next = { ...drafts, [currentIndex]: { picked: multi ? draft.picked : [], custom: text } };
-    setDrafts(next);
-    if (questions.every((question, index) => question.optional || answersOf(next[index] ?? EMPTY).length > 0)) send(next);
-  };
-
   const header = asker
     ? <AskHeader asker={asker} line={t("ask.header.asks", { name: asker.name })} origin={origin} />
     : undefined;
-  const needsSubmit = !oneTap || multi || questions.length > 1;
+  const input = current.input;
+  const submit = () => { if (complete) send(drafts); };
 
   return (
     <AskCard
@@ -174,8 +174,8 @@ export function QuestionCard({
       title={title ?? (asker ? t("question.card.named", { name: asker.name }) : t("question.card.title"))}
       subtitle={subtitle}
       meta={!single ? t("question.progress", { answered: answered.filter(Boolean).length, count: questions.length }) : undefined}
-      footer={needsSubmit && current.options.length > 0 ? (
-        <button type="button" onClick={() => send(drafts)} disabled={!complete || sending} {...askPrimary(asker?.color)}>
+      footer={!single || multi || input ? (
+        <button type="button" onClick={submit} disabled={!complete || sending} {...askPrimary(asker?.color)}>
           {multi && single ? t("question.done") : questions.length > 1 ? t("question.submitAll") : t("question.submit")}
         </button>
       ) : undefined}
@@ -198,7 +198,7 @@ export function QuestionCard({
           ))}
         </div>
       )}
-      {!title && <ExpandableText text={current.question} className="mb-3 text-[15px] leading-[22px] text-ink" />}
+      {title !== current.question && <ExpandableText text={current.question} className="mb-3 text-[15px] leading-[22px] text-ink" />}
       {multi && <p className="-mt-1 mb-2 text-[12px] text-ink-tertiary">{t("question.multiHint")}</p>}
       {current.options.length > 0 && (
         <div data-quiet={typedPast || undefined}>
@@ -214,15 +214,27 @@ export function QuestionCard({
           />
         </div>
       )}
-      {freeText && (
+      {input ? (
+        <label className="block text-[13px] text-ink-secondary">
+          {t(input.type === "integer" ? "question.integer" : "question.number")}
+          {input.minimum !== undefined && ` ≥ ${input.minimum}`}
+          {input.maximum !== undefined && ` ≤ ${input.maximum}`}
+          <input type="number" min={input.minimum} max={input.maximum} step={input.type === "integer" ? 1 : "any"}
+            value={draft.custom} disabled={sending} aria-label={current.question} aria-invalid={Boolean(invalid[currentIndex])}
+            onChange={(event) => update(currentIndex, { custom: event.target.value })}
+            onKeyDown={(event) => { if (event.key === "Enter") submit(); }}
+            className="mt-1 block w-full rounded-lg bg-inset p-2 text-ink aria-invalid:ring-1 aria-invalid:ring-danger" />
+        </label>
+      ) : freeText && (
         <div className={current.options.length > 0 ? "mt-2" : undefined}>
           <AskReply
             label={current.options.length ? t("question.somethingElse") : current.question}
             placeholder={current.options.length ? t("question.somethingElse") : t("question.answerPlaceholder")}
             color={asker?.color}
             value={draft.custom}
-            onChange={(value) => update(currentIndex, { custom: value })}
-            onSend={typed}
+            onChange={(value) => update(currentIndex, { picked: multi ? draft.picked : [], custom: value })}
+            onSend={submit}
+            showSend={single && !multi}
             sending={sending && !sent?.label}
             maxLength={MAX_CUSTOM_ANSWER}
             multiline={!current.options.length}

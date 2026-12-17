@@ -1712,11 +1712,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
         interruptTurn: async (threadId) => active.get(threadId)?.stop(),
         respondToRequest: async (threadId, requestId, decision) => {
           const elicited = sessions.get(threadId)?.elicit.answer(requestId, decision.behavior, decision.message);
+          if (elicited === "invalid") return elicited;
           if (elicited) return elicited === "declined" || decision.behavior === "deny" ? "rejected" : decision.behavior === "allow" ? "allowed-once" : "answered";
           const asks = sessions.get(threadId)?.asks ?? active.get(threadId)?.asks;
-          if (!asks) return "unavailable";
-          const behavior = decision.behavior === "answer" ? "answer" : decision.behavior;
-          if (!asks.answer(requestId, behavior, decision.message, decision.always)) return "unavailable";
+          const { behavior } = decision;
+          if (!asks?.answer(requestId, behavior, decision.message, decision.always)) return "unavailable";
           return behavior === "allow" ? "allowed-once" : behavior === "answer" ? "answered" : "rejected";
         },
         hasSession: (threadId) => active.has(threadId),

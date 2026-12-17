@@ -4818,7 +4818,7 @@ async function answerRequest(
     if (settled) store.patchMessage(threadId, cardMessage.id, { card: { ...settled, answeredText: message } });
   }
   // Record only verdicts that reached the engine; a question's answer is not a decision.
-  if (outcome !== "unavailable" && behavior !== "answer") {
+  if (outcome !== "unavailable" && outcome !== "invalid" && behavior !== "answer") {
     appendDecision(DATA_DIR, {
       threadId,
       requestId,
