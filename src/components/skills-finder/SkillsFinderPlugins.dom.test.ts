@@ -40,6 +40,7 @@ beforeEach(() => {
     const { pathname } = new URL(input, "http://x");
     const method = init?.method ?? "GET";
     requests.push(`${method} ${pathname}`);
+    if (pathname.endsWith("/copy-external")) return Response.json({ skill: SKILL });
     const body = pathname.endsWith("/import") ? { skills: [], plugin: REVIEW } : { skills, computerLocations: [], linkedFolders: [], localAvailable: false };
     return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   }));
@@ -61,10 +62,10 @@ const press = async (key: string, init: KeyboardEventInit = {}) => {
 
 describe("shortcuts", () => {
   const removals = () => requests.filter((request) => request.startsWith("DELETE"));
+  const row = (id: string) => host.querySelector<HTMLElement>(`[data-finder-row="${id}"]`)!;
 
   const openMenu = () => {
-    const row = host.querySelector<HTMLElement>('[data-finder-row="ws:changelog"]')!;
-    act(() => { row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
+    act(() => { row(SKILL.id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })); });
     return document.querySelector<HTMLElement>("[data-finder-context-menu]")!;
   };
 
@@ -101,6 +102,24 @@ describe("shortcuts", () => {
     act(() => host.querySelector<HTMLButtonElement>("[data-finder-add]")!.click());
     expect(menu.textContent).toContain("New skill…");
     expect(menu.textContent).not.toContain("⌘N");
+  });
+
+  it.each(["c", "x"])("replaces a prior cut with the open skill on Ctrl+%s", async (key) => {
+    skills = ["a", "b"].map((name) => ({
+      ...SKILL, id: `bot:scout:${name}`, name, origin: "bot", containerId: "scout", plugin: undefined,
+    }));
+    act(() => root.render(createElement(SkillsFinderPage, { initialBotId: "scout" })));
+    await settle();
+    act(() => row("bot:scout:a").click());
+    await press("x", { ctrlKey: true });
+    act(() => { row("bot:scout:b").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); });
+    await press(key, { ctrlKey: true });
+    act(() => host.querySelector<HTMLElement>('[data-finder-nav="all-bots"]')!.click());
+    await press("v", { ctrlKey: true });
+    const transfers = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/copy-external"));
+    expect(transfers.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { sourceId: "bot:scout:b", scope: SKILL.scope, move: key === "x" },
+    ]);
   });
 
   it("keeps shared skill and plugin removal out of a bot", async () => {
