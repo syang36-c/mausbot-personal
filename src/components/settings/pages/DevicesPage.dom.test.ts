@@ -1526,6 +1526,28 @@ describe("Add a phone's ways in", () => {
     expect(bridge.setRoute.mock.calls).toEqual([["wifi", true], ["relay", true]]);
   });
 
+  it("retries an Anywhere sign-in without enabling a route or opening a code before consent", async () => {
+    account = { available: true, status: "error", message: "Address unavailable" };
+    companion = { ...companion, enabled: false, devices: [], connectedDeviceIds: [], routes: { wifi: off, relay: off, tailscale: off, https: off } };
+    const remote = window.ogb!.companionAccount!;
+    remote.retry = vi.fn(async () => {
+      const ready = { available: true, status: "ready" as const, email: "ada@example.com" };
+      account = ready;
+      return ready;
+    });
+    await render();
+    await click("[data-add-group=phones]");
+    await click("[data-pair-sign-in]");
+    expect($("[data-add-card]")?.textContent).toContain("Address unavailable");
+    await click("[data-add-card] button.bg-accent");
+    expect(remote.retry).toHaveBeenCalledOnce();
+    expect(bridge.start).not.toHaveBeenCalled();
+    expect(remote.prepare).not.toHaveBeenCalled();
+    expect(bridge.setRoute).not.toHaveBeenCalled();
+    expect(bridge.pairing).not.toHaveBeenCalled();
+    expect($<HTMLInputElement>("[data-route-card=relay] input")?.checked).toBe(true);
+  });
+
   it("Pair on this Wi-Fi instead, from the sign-in, comes back to the choice, where Wi-Fi turns on first", async () => {
     account = { available: true, status: "signed-out" };
     companion = { ...companion, enabled: false, routes: { wifi: off, relay: off, tailscale: off, https: off } };
