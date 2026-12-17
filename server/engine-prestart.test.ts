@@ -566,3 +566,11 @@ describe("a bot's last launch, kept across a restart", () => {
     expect(redactLaunch({ ...launch, input: JSON.stringify({ integrations: { agents: { env: { OMB_COMMS_TOKEN: "a".repeat(48), OMB_SKILL_AUTHORING_ENABLED: "1", OMB_HOOK_TOKEN_FILE: "/tmp/x" } } } }) })).not.toBeNull();
   });
 });
+
+describe("the server's answer to whether a conversation has messages", () => {
+  it("reads the newest message's id, never the whole conversation", () => {
+    const index = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+    expect(index).not.toMatch(/messagesFor\([^)]*\)\.length === 0/);
+    expect(index.match(/blank: \(threadId\) => store\.newestMessageId\(threadId\) === undefined/g)).toHaveLength(2);
+  });
+});

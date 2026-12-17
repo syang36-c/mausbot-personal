@@ -700,7 +700,7 @@ export type Action =
       onError?: (message: string) => void;
     } & SkillDecisions)
   | { type: "newTask"; botId: string; projectId?: string; cwd?: string; onCreated?: () => void; onError?: (message: string) => void; blankChat?: number }
-  | { type: "switchTask"; botId: string; threadId: string; whole?: true; auto?: true; focusWait?: true }
+  | { type: "switchTask"; botId: string; threadId: string; whole?: true; through?: string; auto?: true; focusWait?: true }
   | { type: "switchTaskFailed"; botId: string; threadId: string }
   | { type: "taskSwitched"; bot: Bot; taskAtStart?: Task }
   | { type: "renameTask"; botId: string; threadId: string; title: string }
@@ -2704,7 +2704,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const ready = action.type === "newTask" ? botPatchQueue.flush(action.botId) : Promise.resolve();
           void ready.then(() => api<{ bot: Bot }>(action.type === "newTask"
             ? `/api/bots/${action.botId}/tasks`
-            : `/api/bots/${action.botId}/tasks/${action.threadId}${action.whole ? (action.auto ? "?seen=0" : "") : `?messages=${SWITCH_MESSAGE_COUNT}${action.auto ? "&seen=0" : ""}`}`, { method: "POST", body: JSON.stringify(action.type === "newTask" ? { projectId: action.projectId, cwd: action.cwd } : {}) }))
+            : `/api/bots/${action.botId}/tasks/${action.threadId}${action.whole ? (action.auto ? "?seen=0" : "") : `?messages=${SWITCH_MESSAGE_COUNT}${action.through ? `&through=${encodeURIComponent(action.through)}` : ""}${action.auto ? "&seen=0" : ""}`}`, { method: "POST", body: JSON.stringify(action.type === "newTask" ? { projectId: action.projectId, cwd: action.cwd } : {}) }))
             .then((r) => {
               if (action.type === "newTask") { settle(null); action.onCreated?.(); }
               if (navigation.get(action.botId) !== revision) return;

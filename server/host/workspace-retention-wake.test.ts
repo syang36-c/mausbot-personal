@@ -47,7 +47,7 @@ function fixture(store?: Store) {
     retentionDays: () => null,
     busy: () => { firstCheck(); return busy; },
     openDirectHandoff: () => handoff,
-    cleanupPartials: () => 0,
+    cleanupPartials: async () => 0,
     workspaceRetention: () => true,
     sweepWorkspaces: async (candidates) => {
       try {

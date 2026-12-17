@@ -50,6 +50,24 @@ describe("external-agent-watches", () => {
     }
   });
 
+  it("lets go of the host's updates once the last watch is cancelled, and takes them again on the next", () => {
+    const listeners = new Set<(ev: ExternalAgentUpdatedEvent) => void>();
+    const manager = createExternalAgentWatchManager({
+      host: { list: vi.fn(), readDetail: vi.fn(), subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } },
+      onSettled: vi.fn(),
+    });
+    try {
+      manager.armWatch({ agentId: "herdr:wsl:t1", botId: "b", threadId: "thread", taskText: "task" });
+      expect(listeners.size).toBe(1);
+      manager.cancelWatch("herdr:wsl:t1");
+      expect(listeners.size).toBe(0);
+      manager.armWatch({ agentId: "herdr:wsl:t1", botId: "b", threadId: "thread", taskText: "task" });
+      expect(listeners.size).toBe(1);
+    } finally {
+      manager.close();
+    }
+  });
+
   it("keeps zero poll timers when idle, respects grace debounce, and settles once working -> done", async () => {
     vi.useFakeTimers();
     try {

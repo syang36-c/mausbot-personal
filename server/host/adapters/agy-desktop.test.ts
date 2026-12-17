@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { removeTempDir } from "../../testing/cleanup.ts";
 import {
   cleanHarnessStepText,
@@ -14,6 +14,13 @@ import {
   toAgyAgentRecord,
 } from "./agy-desktop.ts";
 import { createClaudeCodexSessionsAdapter } from "./claude-codex-sessions.ts";
+
+const statSyncCalls = vi.hoisted(() => ({ paths: [] as string[], looked: [] as string[] }));
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  const looking = <T extends (...args: never[]) => unknown>(call: T): T => ((path: string, ...rest: unknown[]) => { statSyncCalls.looked.push(String(path)); return (call as unknown as (...args: unknown[]) => unknown)(path, ...rest); }) as unknown as T;
+  return { ...fs, existsSync: looking(fs.existsSync), readdirSync: looking(fs.readdirSync), statSync: ((path: string, ...rest: unknown[]) => { statSyncCalls.paths.push(String(path)); return (fs.statSync as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof fs.statSync };
+});
 
 const tempDirs: string[] = [];
 const servers: Server[] = [];
@@ -55,6 +62,23 @@ afterAll(async () => {
 });
 
 describe("parseAgyTranscriptJsonl and cleanHarnessStepText", () => {
+  it("continues a transcript from an earlier parse exactly as a whole parse reads it", () => {
+    const lines = [
+      JSON.stringify({ source: "USER_EXPLICIT", type: "USER_INPUT", content: "do it", input_tokens: 3 }),
+      JSON.stringify({ type: "PLANNER_RESPONSE", thinking: "plan", tool_calls: [{ name: "run_command", args: { CommandLine: "ls" } }], output_tokens: 4 }),
+      "",
+      JSON.stringify({ step_index: 9, type: "TOOL_RESPONSE", content: "listing" }),
+      JSON.stringify({ type: "PLANNER_RESPONSE", content: "done", output_tokens: 2 }),
+    ];
+    const whole = parseAgyTranscriptJsonl(lines.join("\n") + "\n");
+    for (let cut = 0; cut <= lines.length; cut++) {
+      const head = lines.slice(0, cut).join("\n") + (cut ? "\n" : "");
+      const tail = lines.slice(cut).join("\n") + "\n";
+      expect(parseAgyTranscriptJsonl(tail, { value: parseAgyTranscriptJsonl(head), lines: cut })).toEqual(whole);
+    }
+  });
+
+
   it("strips <USER_REQUEST>, <CONTEXT_SUMMARY>, <SYSTEM_MESSAGE>, and <system-reminder> wrappers cleanly", () => {
     expect(cleanHarnessStepText(
       "<CONTEXT_SUMMARY>\nhidden\n</CONTEXT_SUMMARY>\n<USER_REQUEST>\n天环星联与「烬海防线」\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nfoo\n</ADDITIONAL_METADATA>",
@@ -313,6 +337,15 @@ describe("isAgySidebarConversationCandidate", () => {
 });
 
 describe("createAgyDesktopAdapter", () => {
+  it("reaches into no WSL folder while the Windows server is starting", async () => {
+    statSyncCalls.looked.length = 0;
+    const agy = createAgyDesktopAdapter({ platform: "win32" });
+    const sessions = createClaudeCodexSessionsAdapter({ platform: "win32" });
+    expect(statSyncCalls.looked.filter((path) => path.includes("wsl.localhost"))).toEqual([]);
+    await agy.close();
+    void sessions;
+  });
+
   it("resolves human project names from config/projects/*.json, skips stale hubs, reads transcripts, and steers/cancels", async () => {
     const geminiRoot = makeTempDir("omb-gemini-win-");
     const agyDir = join(geminiRoot, "antigravity");
@@ -636,6 +669,27 @@ describe("createAgyDesktopAdapter", () => {
 
       await adapter.interrupt("agy-desktop:conv-pipette");
       expect(cancelledIds).toEqual(expect.arrayContaining(["conv-pipette", "child-browser-1"]));
+    } finally {
+      await adapter.close();
+    }
+  });
+
+  it("looks at each idle conversation's subagent and swarm folders once per list", async () => {
+    const agyDir = makeTempDir("omb-agy-stats-");
+    mkdirSync(join(agyDir, "daemon"), { recursive: true });
+    const ids = ["idle-1", "idle-2", "idle-3"];
+    const livePort = await listenJson((url, _headers, body) => {
+      if (url !== "/product.v1.ConversationService/ListConversations") return { status: 404, json: {} };
+      if (body.pageSize === 1) return { json: { conversations: [] } };
+      return { json: { conversations: ids.map((id) => ({ id, annotations: { title: id }, state: { runState: "RUN_STATE_IDLE", updateTime: "2026-11-29T00:00:00Z" } })) } };
+    });
+    writeFileSync(join(agyDir, "daemon", `hub_${livePort}.json`), JSON.stringify({ pid: 1, httpPort: livePort, csrfToken: "tok" }), "utf8");
+    const adapter = createAgyDesktopAdapter({ platform: "linux", agyDataDir: agyDir, wslCliDataDir: "" });
+    try {
+      statSyncCalls.paths.length = 0;
+      expect((await adapter.listAgents()).agents).toHaveLength(3);
+      const brainStats = statSyncCalls.paths.filter((path) => path.includes(join(agyDir, "brain")));
+      expect(brainStats).toHaveLength(ids.length * 2);
     } finally {
       await adapter.close();
     }

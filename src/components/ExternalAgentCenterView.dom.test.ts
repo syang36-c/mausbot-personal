@@ -157,3 +157,13 @@ it("keeps standalone remote file trees and previews on the terminal machine", as
     expect.soft(new URL(url, "http://localhost").searchParams.get("machine")).toBe("gpu-box");
   }
 });
+
+it("reads an open chat pane once, not again when an unrelated terminal changes", async () => {
+  await render();
+  await act(async () => stage.onToggleViewMode!("right", "chat"));
+  const screens = () => api.mock.calls.filter(([path]) => String(path).endsWith("/screen")).map(([path]) => String(path));
+  expect(screens()).toEqual(["/api/external-agents/right/screen"]);
+  agents = agents.map(a => a.id === "other" ? { ...a, attention: "working" } : { ...a });
+  await render();
+  expect(screens()).toEqual(["/api/external-agents/right/screen"]);
+});

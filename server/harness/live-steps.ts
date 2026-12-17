@@ -2,7 +2,7 @@
 // long one is doing (its last output, or what its processes show), and a running command's last lines of output.
 import { stripVTControlCharacters } from "node:util";
 
-import { classifyQuiet, quietNoticeMs, quietTickMs, sampleProcessTree, type ProcessSample } from "../drivers/acp/quiet-status.ts";
+import { classifyQuiet, quietNoticeMs, quietTickMs, sampleProcessTrees, type ProcessSample, type SampleRequest } from "../drivers/acp/quiet-status.ts";
 import { redactSecretsInText } from "../redact.ts";
 import { toolStep } from "../step-summary.ts";
 import { newId, type RuntimeEvent } from "../contracts.ts";
@@ -35,7 +35,7 @@ export interface LiveStepsOptions {
   offer(event: ProgressEvent): void;
   /** The local process running the engine of this event's turn, when the engine has one. */
   enginePid(event: Pick<RuntimeEvent, "threadId" | "providerInstanceId">): number | undefined;
-  sample?: (pid: number, since: number) => Promise<ProcessSample>;
+  sample?: (requests: SampleRequest[]) => Promise<ProcessSample[]>;
   now?: () => number;
   noticeMs?: () => number;
   tickMs?: () => number;
@@ -189,34 +189,40 @@ export class LiveSteps {
     this.timer = null;
   }
 
-  /** Each call that has run past the quiet notice gets its sign of life: its last output, else its processes' state. */
+  /** Each call that has run past the quiet notice gets its sign of life: its last output, else its processes' state, all
+   * read from one look at the processes. */
   async tick(): Promise<void> {
     const now = this.now();
     const noticeMs = this.opts.noticeMs?.() ?? quietNoticeMs();
-    for (const calls of Array.from(this.threads.values())) {
-      for (const call of Array.from(calls.values())) {
-        if (now - call.startedAt < noticeMs || call.sampling) continue;
-        const quiet = call.outputAt !== null ? { kind: "output" as const, at: call.outputAt } : await this.processQuiet(call, now);
-        if (!this.tracked(call) || sameQuiet(quiet, call.quiet)) continue;
-        call.quiet = quiet;
-        this.send(call);
+    const due = [...this.threads.values()].flatMap((calls) => [...calls.values()]).filter((call) => now - call.startedAt >= noticeMs && !call.sampling);
+    const probed = due.flatMap((call) => {
+      const pid = call.outputAt === null ? this.opts.enginePid(call.frame) : undefined;
+      return pid === undefined ? [] : [{ call, pid }];
+    });
+    const samples = new Map<Call, ProcessSample>();
+    if (probed.length) {
+      for (const { call } of probed) call.sampling = true;
+      try {
+        const read = await (this.opts.sample ?? sampleProcessTrees)(probed.map(({ call, pid }) => ({ pid, since: call.startedAt })));
+        probed.forEach(({ call }, i) => samples.set(call, read[i]!));
+      } finally {
+        for (const { call } of probed) call.sampling = false;
       }
     }
-  }
-
-  private async processQuiet(call: Call, now: number): Promise<StepQuiet | undefined> {
-    const pid = this.opts.enginePid(call.frame);
-    if (pid === undefined) return call.quiet;
-    call.sampling = true;
-    try {
-      const sample = await (this.opts.sample ?? sampleProcessTree)(pid, call.startedAt);
-      const previous = call.sample;
-      const sinceMs = previous ? now - call.sampledAt : 0;
-      call.sample = sample;
-      call.sampledAt = now;
-      return quietOf(call, previous, sinceMs, sample);
-    } finally {
-      call.sampling = false;
+    for (const call of due) {
+      const sample = samples.get(call);
+      let quiet: StepQuiet | undefined = call.quiet;
+      if (call.outputAt !== null) quiet = { kind: "output", at: call.outputAt };
+      else if (sample) {
+        const previous = call.sample;
+        const sinceMs = previous ? now - call.sampledAt : 0;
+        call.sample = sample;
+        call.sampledAt = now;
+        quiet = quietOf(call, previous, sinceMs, sample);
+      }
+      if (!this.tracked(call) || sameQuiet(quiet, call.quiet)) continue;
+      call.quiet = quiet;
+      this.send(call);
     }
   }
 

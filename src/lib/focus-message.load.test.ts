@@ -15,9 +15,12 @@ const range = (from: number, to: number) => Array.from({ length: to - from }, (_
 const bot = { id: "scout", name: "Scout", threadId: "t", tasks: [], messages: range(400, 600), hasMore: true } as unknown as Bot;
 const group = { id: "room", name: "Room", threadId: "rt", memberIds: [], messages: range(400, 600), hasMore: true } as unknown as Group;
 const hit = { name: "Scout", role: "bot" as const, kind: "text", at: 50, snippet: "message 50", matchStart: 0, matchLength: 7, onActivePath: true, messageId: "m50" };
-const pages: Record<string, { messages: Message[]; hasMore: boolean }> = {
-  m400: { messages: range(200, 400), hasMore: true },
-  m200: { messages: range(0, 200), hasMore: false },
+const reachBack = (path: string) => {
+  const query = new URL(path, "http://x").searchParams;
+  const end = Number(query.get("before")!.slice(1));
+  const through = Number(query.get("through")!.slice(1));
+  const start = Math.min(Math.max(0, end - 200), Math.floor(through / 200) * 200);
+  return { messages: range(start, end), hasMore: start > 0 };
 };
 
 let actions: Action[];
@@ -27,15 +30,14 @@ const state = { bots: [bot], groups: [group], transcriptGeneration: { t: 3, rt: 
 beforeEach(() => {
   actions = [];
   fixture.api.mockReset();
-  fixture.api.mockImplementation(async (path: string) => pages[new URL(path, "http://x").searchParams.get("before")!]);
+  fixture.api.mockImplementation(async (path: string) => reachBack(path));
 });
 
 describe("landing on a search hit older than the loaded page", () => {
-  it("loads earlier pages of the open bot thread until the hit is there, then focuses it", async () => {
+  it("asks once for everything back through the hit in the open bot thread, then focuses it", async () => {
     await landOnSearchHit({ ...hit, botId: "scout", threadId: "t" }, state, dispatch, true);
     expect(fixture.api.mock.calls.map(([path]) => path)).toEqual([
-      "/api/threads/t/messages?limit=200&before=m400",
-      "/api/threads/t/messages?limit=200&before=m200",
+      "/api/threads/t/messages?limit=200&before=m400&through=m50",
     ]);
     expect(actions.map((action) => action.type)).toEqual(["select", "olderMessages", "focusMessage"]);
     expect(actions[1]).toEqual({ type: "olderMessages", threadId: "t", generation: 3, before: "m400", messages: range(0, 400), hasMore: false });
@@ -51,6 +53,15 @@ describe("landing on a search hit older than the loaded page", () => {
     await landOnSearchHit({ ...hit, botId: "scout", threadId: "t", messageId: "m300" }, state, dispatch, true);
     expect(fixture.api).toHaveBeenCalledOnce();
     expect(actions[1]).toEqual({ type: "olderMessages", threadId: "t", generation: 3, before: "m400", messages: range(200, 400), hasMore: true });
+  });
+
+  it("opens a hit in another of the bot's threads with a page that reaches back through it, never the whole history", async () => {
+    fixture.api.mockResolvedValue({});
+    await landOnSearchHit({ ...hit, botId: "scout", threadId: "side" }, state, dispatch, true);
+    expect(fixture.api.mock.calls[0]![0]).toBe("/api/bots/scout/tasks/side?messages=200&through=m50");
+    actions = [];
+    await landOnSearchHit({ ...hit, botId: "scout", threadId: "side" }, state, dispatch, false);
+    expect(actions[0]).toEqual({ type: "switchTask", botId: "scout", threadId: "side", through: "m50" });
   });
 
   it("asks for nothing when the hit is already loaded", async () => {

@@ -45,7 +45,7 @@ interface RawDocSpace { id?: string; name?: string; folder?: string; color?: str
 interface RawHerdrDocument { spaces?: RawDocSpace[] }
 interface ExecResultWire { code?: number | null; stdout?: string; stderr?: string; timed_out?: boolean }
 interface GitPlaceCacheEntry {
-  at: number; branch?: string; detached?: boolean; linkedWorktree?: boolean; ahead?: number; behind?: number; repoName?: string;
+  at: number; branch?: string; detached?: boolean;
 }
 
 export interface HerdrWorkspaceHostDeps {
@@ -275,21 +275,9 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     const cached = gitCache.get(cacheKey);
     if (cached && now() - cached.at < gitCacheTtlMs) return cached;
     try {
-      const [topRes, commonRes] = await Promise.all([
-        execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--path-format=absolute", "--show-toplevel"], cwd, 6),
-        execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, 6),
-      ]);
-      if (topRes.code !== 0 || commonRes.code !== 0) { const miss = { at: now() }; gitCache.set(cacheKey, miss); return miss; }
-      const top = topRes.stdout.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-      const common = commonRes.stdout.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-      const [symRes, countsRes] = await Promise.all([
-        execCmd(machine, "git", [...GIT_READ_FLAGS, "symbolic-ref", "-q", "HEAD"], cwd, 6),
-        execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-list", "--left-right", "--count", "HEAD...@{upstream}"], cwd, 6),
-      ]);
-      const detached = symRes.code !== 0;
-      const branch = detached ? "detached" : symRes.stdout.trim().replace(/^refs\/heads\//, "");
-      const [ahead, behind] = countsRes.code === 0 ? countsRes.stdout.trim().split(/\s+/).map((n) => Number(n) || 0) : [0, 0];
-      const entry: GitPlaceCacheEntry = { at: now(), branch, detached, linkedWorktree: common !== `${top}/.git`, ahead: ahead ?? 0, behind: behind ?? 0, repoName: repoLeafFromCommonDir(common) };
+      const head = await execCmd(machine, "git", [...GIT_READ_FLAGS, "symbolic-ref", "-q", "--short", "HEAD"], cwd, 6);
+      const entry: GitPlaceCacheEntry = head.code === 0 ? { at: now(), branch: head.stdout.trim() }
+        : head.code === 1 ? { at: now(), branch: "detached", detached: true } : { at: now() };
       gitCache.set(cacheKey, entry);
       return entry;
     } catch { return { at: now() }; }
@@ -314,9 +302,7 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
     return {
       id: spaceId, machine, name: deriveSpaceDisplayName(rawName, cwd), ...(rawName ? { rawName } : {}), cwd,
       color: pickHerdrSpaceColor(spaceId, typeof rawSpace.color === "string" ? rawSpace.color : undefined),
-      ...(gitInfo.detached ? { detached: true } : {}), ...(gitInfo.linkedWorktree ? { linkedWorktree: true } : {}),
-      ...(gitInfo.branch ? { branch: gitInfo.branch } : {}), ...(gitInfo.ahead ? { ahead: gitInfo.ahead } : {}),
-      ...(gitInfo.behind ? { behind: gitInfo.behind } : {}), ...(gitInfo.repoName ? { repoName: gitInfo.repoName } : {}),
+      ...(gitInfo.detached ? { detached: true } : {}), ...(gitInfo.branch ? { branch: gitInfo.branch } : {}),
       tabs, activeTabId: tabs[0]?.id,
     };
   }

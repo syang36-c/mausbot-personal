@@ -15,26 +15,15 @@ export async function loadThroughMessage(
   dispatch: React.Dispatch<Action>,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (!owner.hasMore || owner.messages.some((message) => message.id === messageId)) return;
-  const older: Message[] = [];
   const heldFrom = owner.messages[0]?.id;
-  let before = heldFrom;
-  let hasMore = true;
-  let found = false;
-  while (before && hasMore && !found) {
-    const page = await api<{ messages?: Message[]; hasMore?: boolean }>(
-      `/api/threads/${encodeURIComponent(owner.threadId)}/messages?limit=${MESSAGE_PAGE_SIZE}&before=${encodeURIComponent(before)}`,
-      signal ? { signal } : undefined,
-    );
-    signal?.throwIfAborted();
-    const messages = page.messages ?? [];
-    older.unshift(...messages);
-    found = messages.some((message) => message.id === messageId);
-    const next = messages[0]?.id;
-    hasMore = Boolean(page.hasMore) && next !== undefined && next !== before;
-    before = next;
-  }
-  if (older.length) dispatch({ type: "olderMessages", threadId: owner.threadId, generation, before: heldFrom, messages: older, hasMore });
+  if (!owner.hasMore || !heldFrom || owner.messages.some((message) => message.id === messageId)) return;
+  const page = await api<{ messages?: Message[]; hasMore?: boolean }>(
+    `/api/threads/${encodeURIComponent(owner.threadId)}/messages?limit=${MESSAGE_PAGE_SIZE}&before=${encodeURIComponent(heldFrom)}&through=${encodeURIComponent(messageId)}`,
+    signal ? { signal } : undefined,
+  );
+  signal?.throwIfAborted();
+  const older = page.messages ?? [];
+  if (older.length) dispatch({ type: "olderMessages", threadId: owner.threadId, generation, before: heldFrom, messages: older, hasMore: Boolean(page.hasMore) });
 }
 
 export async function landOnSearchHit(
@@ -49,13 +38,14 @@ export async function landOnSearchHit(
   if (!ownerId || (!bot && !group)) throw new Error(t("chat.conversationGone"));
 
   const switchAlone = bot && bot.threadId !== hit.threadId && !threadsShown ? bot : undefined;
+  const throughHit = `messages=${MESSAGE_PAGE_SIZE}&through=${encodeURIComponent(hit.messageId)}`;
   if (!switchAlone) dispatch({ type: "select", id: ownerId });
   if (bot && bot.threadId !== hit.threadId && !switchAlone) {
-    const result = await api(`/api/bots/${bot.id}/tasks/${hit.threadId}`, { method: "POST" });
+    const result = await api(`/api/bots/${bot.id}/tasks/${hit.threadId}?${throughHit}`, { method: "POST" });
     if (result?.bot) dispatch({ type: "taskSwitched", bot: result.bot });
   }
   if (group && group.threadId !== hit.threadId) {
-    const result = await api(`/api/groups/${group.id}/tasks/${hit.threadId}`, { method: "POST" });
+    const result = await api(`/api/groups/${group.id}/tasks/${hit.threadId}?${throughHit}`, { method: "POST" });
     if (result?.group) dispatch({ type: "groupPatched", group: result.group });
   }
   const open = bot?.threadId === hit.threadId ? bot : group?.threadId === hit.threadId ? group : undefined;
@@ -69,7 +59,7 @@ export async function landOnSearchHit(
       dispatch({ type: "threadActive", threadId: hit.threadId, activeLeafId: branch.activeLeafId });
     }
   }
-  if (switchAlone) dispatch({ type: "switchTask", botId: switchAlone.id, threadId: hit.threadId, whole: true });
+  if (switchAlone) dispatch({ type: "switchTask", botId: switchAlone.id, threadId: hit.threadId, through: hit.messageId });
   dispatch({
     type: "focusMessage",
     threadId: hit.threadId,

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DATA_DIR } from "./config.ts";
-import { closeMessageDb, closeMessageSearch, deleteThread, insertMessage, searchMessages, searchMessagesAsync } from "./message-db.ts";
+import { closeMessageDb, closeMessageSearch, deleteThread, insertMessage, searchMessages, searchMessagesAsync, setActiveLeaf } from "./message-db.ts";
 import { MessageSearchWorker, SEARCH_WORKER_IDLE_MS } from "./message-search-worker.ts";
 
 beforeEach(async () => {
@@ -24,6 +24,17 @@ it("preserves literal search, tool names, snippets, order, limits and thread sco
       expect(await searchMessagesAsync(query, 1, thread)).toEqual(searchMessages(query, 1, thread));
     }
   }
+});
+
+it("says whether each hit is on its conversation's current branch", async () => {
+  insertMessage("c", { id: "c1", at: 10, role: "user", kind: "text", text: "branchword root" });
+  insertMessage("c", { id: "c2", at: 11, role: "bot", kind: "text", text: "branchword old reply", parentId: "c1" });
+  insertMessage("c", { id: "c3", at: 12, role: "bot", kind: "text", text: "branchword new reply", parentId: "c1" });
+  insertMessage("c", { id: "c4", at: 13, role: "user", kind: "text", text: "branchword follow-up" });
+  setActiveLeaf("c", "c4");
+  insertMessage("d", { id: "d1", at: 14, role: "user", kind: "text", text: "branchword alone" });
+  const onPath = Object.fromEntries((await searchMessagesAsync("branchword")).map((hit) => [hit.messageId, hit.onActivePath]));
+  expect(onPath).toEqual({ c1: true, c2: false, c3: true, c4: true, d1: true });
 });
 
 it("sees committed writes and deletions without restarting the worker", async () => {

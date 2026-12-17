@@ -30,6 +30,8 @@ import {
   type AgyTranscriptTailSignals,
 } from "./agy-transcript.ts";
 import { readAgySwarm } from "./agy-swarm.ts";
+import { appendedJsonl } from "./appended-jsonl.ts";
+import { wslHomesRoot, wslHomeWith } from "./wsl-homes.ts";
 
 export {
   cleanHarnessStepText,
@@ -115,27 +117,14 @@ function detectWindowsUserRootOnWsl(): string | undefined {
 }
 
 export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platform): {
-  agyDataDir: string; projectsDir: string; wslCliDataDir: string; languageServerExe: string;
+  agyDataDir: string; projectsDir: string; languageServerExe: string;
 } {
   if (platform === "win32") {
     const home = homedir();
     const localAppData = process.env.LOCALAPPDATA || win32.join(home, "AppData", "Local");
-    const wslDistro = process.env.OMB_WSL_DISTRO || "Ubuntu-24.04";
-    let wslCliDataDir = "";
-    try {
-      const wslHomes = `\\\\wsl.localhost\\${wslDistro}\\home`;
-      if (existsSync(wslHomes)) {
-        for (const entry of readdirSync(wslHomes, { withFileTypes: true })) {
-          if (!entry.isDirectory()) continue;
-          const cliCandidate = win32.join(wslHomes, entry.name, ".gemini", "antigravity-cli");
-          if (existsSync(cliCandidate)) { wslCliDataDir = cliCandidate; break; }
-        }
-      }
-    } catch { wslCliDataDir = ""; }
     return {
       agyDataDir: win32.join(home, ".gemini", "antigravity"),
       projectsDir: win32.join(home, ".gemini", "config", "projects"),
-      wslCliDataDir,
       languageServerExe: win32.join(localAppData, "Programs", "antigravity", "resources", "bin", "language_server.exe"),
     };
   }
@@ -143,7 +132,6 @@ export function resolveDefaultAgyPaths(platform: NodeJS.Platform = process.platf
   return {
     agyDataDir: posix.join(winUser, ".gemini", "antigravity"),
     projectsDir: posix.join(winUser, ".gemini", "config", "projects"),
-    wslCliDataDir: join(homedir(), ".gemini", "antigravity-cli"),
     languageServerExe: posix.join(winUser, "AppData", "Local", "Programs", "antigravity", "resources", "bin", "language_server.exe"),
   };
 }
@@ -250,12 +238,18 @@ export function toAgyAgentRecord(
   };
 }
 
+interface SubagentTreeFingerprint { exists: boolean; maxMtimeMs: number; hasSwarm: boolean }
+
 export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDesktopAdapter {
   const platform = deps.platform ?? process.platform;
   const defaults = resolveDefaultAgyPaths(platform);
   const agyDataDir = deps.agyDataDir ?? defaults.agyDataDir;
   const projectsDir = deps.projectsDir ?? (deps.agyDataDir ? join(dirname(deps.agyDataDir), "config", "projects") : defaults.projectsDir);
-  const wslCliDataDir = deps.wslCliDataDir ?? defaults.wslCliDataDir;
+  const fixedCliDir = deps.wslCliDataDir ?? (platform === "win32" ? undefined : join(homedir(), ".gemini", "antigravity-cli"));
+  let foundCliDir: Promise<string> | undefined;
+  const wslCliDataDir = (): Promise<string> => fixedCliDir !== undefined ? Promise.resolve(fixedCliDir)
+    : (foundCliDir ??= wslHomeWith(wslHomesRoot(process.env.OMB_WSL_DISTRO || "Ubuntu-24.04"), [win32.join(".gemini", "antigravity-cli")])
+      .then((home) => home && win32.join(home, ".gemini", "antigravity-cli")));
   const rawLsExe = deps.languageServerExe ?? defaults.languageServerExe;
   const languageServerExe = platform === "win32" ? rawLsExe : windowsToWslPath(rawLsExe);
   const host = deps.host ?? "127.0.0.1";
@@ -276,7 +270,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   });
   let cachedHub: AgyHubDaemonInfo | null = null;
   let cachedHubVerifiedAt = 0;
-  const transcriptCache = new Map<string, { size: number; mtimeMs: number; steps: ExternalAgentStep[]; tokensUsed?: number }>();
+  const transcripts = appendedJsonl(parseAgyTranscriptJsonl);
   const tailSignalsCache = new Map<string, { size: number; mtimeMs: number; signals: AgyTranscriptTailSignals }>();
   const annotationViewCache = new Map<string, { mtimeMs: number; lastViewMs?: number }>();
   const projectMetaCache = new Map<string, { mtimeMs: number; meta: AgyProjectMeta | null }>();
@@ -454,28 +448,23 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     if (!/^[a-zA-Z0-9_-]+$/.test(cleanId)) return { steps: [] };
     const transcriptPath = join(rootDir, "brain", cleanId, ".system_generated", "logs", "transcript.jsonl");
     try {
-      const stat = await statAsync(transcriptPath);
-      const cached = transcriptCache.get(transcriptPath);
-      if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
-        return { steps: cached.steps, tokensUsed: cached.tokensUsed };
-      }
-      const parsed = parseAgyTranscriptJsonl(await readFile(transcriptPath, "utf8"));
-      transcriptCache.set(transcriptPath, { size: stat.size, mtimeMs: stat.mtimeMs, steps: parsed.steps, tokensUsed: parsed.tokensUsed });
-      return parsed;
+      const { steps, tokensUsed } = await transcripts.read(transcriptPath);
+      return { steps, ...(tokensUsed !== undefined ? { tokensUsed } : {}) };
     } catch { return { steps: [] }; }
   }
 
   async function readSteps(idOrConvId: string, source: "desktop" | "wsl-cli" = "desktop"): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number }> {
-    return await readTranscriptFromRoot(source === "wsl-cli" ? wslCliDataDir : agyDataDir, idOrConvId);
+    return await readTranscriptFromRoot(source === "wsl-cli" ? await wslCliDataDir() : agyDataDir, idOrConvId);
   }
 
   async function correlateWslCliSession(hint?: { sessionId?: string; cwd?: string }): Promise<AgyCliCorrelationMatch | null> {
-    if (!wslCliDataDir) return null;
+    const cliDir = await wslCliDataDir();
+    if (!cliDir) return null;
     if (hint?.sessionId) {
-      const exact = await readTranscriptFromRoot(wslCliDataDir, hint.sessionId);
+      const exact = await readTranscriptFromRoot(cliDir, hint.sessionId);
       if (exact.steps.length > 0) return { sessionId: stripAgyPrefix(hint.sessionId), ...exact };
     }
-    const brainDir = join(wslCliDataDir, "brain");
+    const brainDir = join(cliDir, "brain");
     try {
       const dirents = await readdir(brainDir, { withFileTypes: true });
       const stats = await Promise.all(dirents.map(async (dirent) => {
@@ -485,7 +474,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
       }));
       const entries = stats.filter((item): item is { id: string; mtimeMs: number } => item !== null).sort((a, b) => b.mtimeMs - a.mtimeMs);
       for (const candidate of entries.slice(0, 12)) {
-        const parsed = await readTranscriptFromRoot(wslCliDataDir, candidate.id);
+        const parsed = await readTranscriptFromRoot(cliDir, candidate.id);
         if (parsed.steps.length === 0) continue;
         if (hint?.cwd && !parsed.steps.some((s) => s.content?.includes(hint.cwd!) || s.thinking?.includes(hint.cwd!))) continue;
         return { sessionId: candidate.id, steps: parsed.steps, tokensUsed: parsed.tokensUsed, updatedAt: new Date(candidate.mtimeMs).toISOString() };
@@ -518,16 +507,17 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     return ids;
   }
 
-  function subagentTreeFingerprint(convId: string): { exists: boolean; maxMtimeMs: number } {
-    if (!agyDataDir || !/^[a-zA-Z0-9_-]+$/.test(convId)) return { exists: false, maxMtimeMs: 0 };
+  function subagentTreeFingerprint(convId: string): SubagentTreeFingerprint {
+    if (!agyDataDir || !/^[a-zA-Z0-9_-]+$/.test(convId)) return { exists: false, maxMtimeMs: 0, hasSwarm: false };
     const sysDir = join(agyDataDir, "brain", convId, ".system_generated");
     const subagentsDir = join(sysDir, "subagents");
     const swarmDir = join(sysDir, "swarm");
     const subMtime = safeMtimeMs(subagentsDir);
     const swarmMtime = safeMtimeMs(swarmDir);
-    if (subMtime <= 0 && swarmMtime <= 0) return { exists: false, maxMtimeMs: 0 };
+    if (subMtime <= 0 && swarmMtime <= 0) return { exists: false, maxMtimeMs: 0, hasSwarm: false };
 
     let maxMtimeMs = Math.max(subMtime, swarmMtime, safeMtimeMs(join(sysDir, "logs", "transcript.jsonl")));
+    let hasSwarm = false;
     if (subMtime > 0) {
       try {
         for (const name of readdirSync(subagentsDir)) {
@@ -543,6 +533,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     if (swarmMtime > 0) {
       const membersPath = join(swarmDir, "members.json");
       const membersMtime = safeMtimeMs(membersPath);
+      hasSwarm = membersMtime > 0;
       maxMtimeMs = Math.max(maxMtimeMs, membersMtime, safeMtimeMs(join(swarmDir, "board.jsonl")));
       if (membersMtime > 0) {
         for (const memberConvId of readSwarmMemberConvIds(membersPath, membersMtime)) {
@@ -551,7 +542,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
         }
       }
     }
-    return { exists: true, maxMtimeMs };
+    return { exists: true, maxMtimeMs, hasSwarm };
   }
 
   async function readSubagentRoleLabel(parentConvId: string, childConvId: string): Promise<string | undefined> {
@@ -567,7 +558,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
 
   function fastPathDescendantActivity(
     convId: string,
-    fp: { exists: boolean; maxMtimeMs: number },
+    fp: SubagentTreeFingerprint,
     now: number,
   ): { hit: true; result: { runningIds: string[]; latestUpdateTime?: string; activeSummary?: string } } | { hit: false } {
     if (!fp.exists) return { hit: true, result: { runningIds: [] } };
@@ -590,9 +581,9 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     convId: string,
     depth = 0,
     allowRpc = true,
+    fp = subagentTreeFingerprint(convId),
   ): Promise<{ runningIds: string[]; latestUpdateTime?: string; activeSummary?: string }> {
     const now = Date.now();
-    const fp = subagentTreeFingerprint(convId);
     const fast = fastPathDescendantActivity(convId, fp, now);
     if (fast.hit) return fast.result;
     if (!allowRpc) return descendantActivityCache.get(convId)?.result ?? { runningIds: [] };
@@ -642,10 +633,11 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     tokensUsed?: number,
     allowDescendantRpc = true,
     forceTailInspect = false,
+    fp = subagentTreeFingerprint(conv.id),
   ): Promise<ExternalAgentRecord> {
     const projectMeta = await resolveProjectMeta(conv.metadata?.projectId);
     const ownRunning = conv.state?.runState === "RUN_STATE_RUNNING" || conv.state?.runState === "RUN_STATE_CANCELLING";
-    const descendants = ownRunning ? { runningIds: [] as string[] } : await resolveDescendantActivity(hub, conv.id, 0, allowDescendantRpc);
+    const descendants = ownRunning ? { runningIds: [] as string[] } : await resolveDescendantActivity(hub, conv.id, 0, allowDescendantRpc, fp);
     const hasRunningDescendants = descendants.runningIds.length > 0;
     const ownUpd = conv.state?.updateTime;
     const effectiveUpdateTime =
@@ -659,7 +651,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     return toAgyAgentRecord(conv, {
       tokensUsed,
       projectMeta,
-      hasSwarm: safeMtimeMs(join(agyDataDir, "brain", conv.id, ".system_generated", "swarm", "members.json")) > 0,
+      hasSwarm: fp.hasSwarm,
       ...(hasRunningDescendants ? { overrideRunState: "RUN_STATE_RUNNING", activeSubagentSummary: descendants.activeSummary } : {}),
       ...(effectiveUpdateTime ? { overrideUpdateTime: effectiveUpdateTime } : {}),
       tailSignals,
@@ -700,23 +692,23 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
           ]);
           const conversations = (data.conversations ?? []).filter(isAgySidebarConversationCandidate);
           const checkNow = Date.now();
-          const warmCandidates: Array<{ id: string; mtimeMs: number }> = [];
+          const fingerprints = new Map(conversations.map((conv) => [conv.id, subagentTreeFingerprint(conv.id)]));
+          const warmCandidates: Array<{ id: string; fp: SubagentTreeFingerprint }> = [];
           for (const conv of conversations) {
             const ownRunning = conv.state?.runState === "RUN_STATE_RUNNING" || conv.state?.runState === "RUN_STATE_CANCELLING";
             if (ownRunning) continue;
-            const fp = subagentTreeFingerprint(conv.id);
-            if (!fastPathDescendantActivity(conv.id, fp, checkNow).hit) warmCandidates.push({ id: conv.id, mtimeMs: fp.maxMtimeMs });
+            const fp = fingerprints.get(conv.id)!;
+            if (!fastPathDescendantActivity(conv.id, fp, checkNow).hit) warmCandidates.push({ id: conv.id, fp });
           }
-          warmCandidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+          warmCandidates.sort((a, b) => b.fp.maxMtimeMs - a.fp.maxMtimeMs);
           for (const c of warmCandidates.slice(0, MAX_WARM_DESCENDANT_RPCS_PER_LIST)) {
-            await resolveDescendantActivity(hub, c.id, 0, true);
+            await resolveDescendantActivity(hub, c.id, 0, true, c.fp);
           }
 
           const agents: ExternalAgentRecord[] = [];
           for (const conv of conversations) {
             const cachedPath = join(agyDataDir, "brain", conv.id, ".system_generated", "logs", "transcript.jsonl");
-            const cached = transcriptCache.get(cachedPath);
-            agents.push(await hydrateConversationRecord(hub, conv, cached?.tokensUsed, false, false));
+            agents.push(await hydrateConversationRecord(hub, conv, transcripts.peek(cachedPath)?.value.tokensUsed, false, false, fingerprints.get(conv.id)));
           }
           const value = { connected: true, agents, projects };
           listCache.set(cacheKey, { expiresAt: Date.now() + LIST_CACHE_TTL_MS, value });

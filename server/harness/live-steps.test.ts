@@ -10,7 +10,8 @@ const NOTICE = 60_000;
 let clock = 0;
 let offered: ProgressEvent[];
 let samples: ProcessSample[];
-let sampled: Array<{ pid: number; since: number }>;
+let sampled: Array<{ pid: number; since?: number }>;
+let batches: number;
 let steps: LiveSteps;
 
 const base = (provider: string, extra: Partial<RuntimeEvent> = {}) => ({
@@ -27,12 +28,16 @@ beforeEach(() => {
   offered = [];
   samples = [];
   sampled = [];
+  batches = 0;
   steps = new LiveSteps({
     offer: (event) => offered.push(event),
     enginePid: (event) => (event.providerInstanceId === "claudeAgent" ? 4242 : undefined),
-    sample: async (pid, since) => {
-      sampled.push({ pid, since });
-      return samples.shift() ?? { cpuMs: null, connections: null };
+    sample: async (requests) => {
+      batches += 1;
+      return requests.map(({ pid, since }) => {
+        sampled.push({ pid, since });
+        return samples.shift() ?? { cpuMs: null, connections: null };
+      });
     },
     now: () => clock,
     noticeMs: () => NOTICE,
@@ -136,6 +141,20 @@ describe("LiveSteps: a long call's sign of life", () => {
     await steps.tick();
     expect(offered).toHaveLength(sent);
     expect(last()).toMatchObject({ target: "scrape.py", activity: "command" });
+  });
+
+  it("looks at the processes once a tick for every quiet call, each from its own start", async () => {
+    steps.announce(steps.observe(bash("python3 a.py", "a"), false));
+    clock += 1_000;
+    steps.announce(steps.observe(bash("python3 b.py", "b"), false));
+    clock += 1_000;
+    steps.announce(steps.observe(bash("python3 c.py", "c"), false));
+    clock += NOTICE;
+    samples.push({ cpuMs: 0, connections: 1 }, { cpuMs: 0, connections: 1 }, { cpuMs: 0, connections: 1 });
+    await steps.tick();
+    expect(batches).toBe(1);
+    expect(sampled).toEqual([{ pid: 4242, since: 1_000_000 }, { pid: 4242, since: 1_001_000 }, { pid: 4242, since: 1_002_000 }]);
+    expect(offered.filter((frame) => frame.quiet?.kind === "network").map((frame) => frame.itemId)).toEqual(["a", "b", "c"]);
   });
 
   it("does not guess for an engine with no process of its own", async () => {

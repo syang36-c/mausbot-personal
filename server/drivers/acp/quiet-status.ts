@@ -228,30 +228,43 @@ async function samplePosix(root: number, since?: number): Promise<ProcessSample>
   return { cpuMs, connections };
 }
 
-async function sampleWindows(root: number, since?: number): Promise<ProcessSample> {
-  const own = since === undefined ? ""
-    : `$from=[DateTimeOffset]::FromUnixTimeMilliseconds(${Math.floor(since - START_SLACK_MS)}).LocalDateTime;` +
-      `$ids=@($all|Where-Object{($ids -contains $_.ProcessId) -and $_.ProcessId -ne ${root} -and $_.CreationDate -ge $from}|ForEach-Object{$_.ProcessId});` +
-      "if(-not $ids.Count){Write-Output 'none';exit};";
-  const script =
-    "$ErrorActionPreference='SilentlyContinue';" +
-    "$all=Get-CimInstance Win32_Process|Select-Object ProcessId,ParentProcessId,KernelModeTime,UserModeTime,CreationDate;" +
-    `$ids=@(${root});$q=@(${root});` +
-    "while($q.Count){$p=$q[0];$q=@($q|Select-Object -Skip 1);foreach($c in $all|Where-Object{$_.ParentProcessId -eq $p}){if($ids -notcontains $c.ProcessId){$ids+=$c.ProcessId;$q+=$c.ProcessId}}};" +
-    own +
-    "$cpu=($all|Where-Object{$ids -contains $_.ProcessId}|ForEach-Object{[double]$_.KernelModeTime+[double]$_.UserModeTime}|Measure-Object -Sum).Sum/10000;" +
-    "$n=@(Get-NetTCPConnection -State Established|Where-Object{$ids -contains $_.OwningProcess}).Count;" +
-    "Write-Output \"$cpu $n\"";
-  const out = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], 8_000);
-  if (out?.trim() === "none") return { cpuMs: null, connections: null };
-  const [cpu, n] = (out ?? "").trim().split(/\s+/);
-  const cpuMs = Number(cpu);
-  const connections = Number(n);
-  return {
-    cpuMs: cpu !== undefined && Number.isFinite(cpuMs) ? cpuMs : null,
-    connections: n !== undefined && Number.isFinite(connections) ? connections : null,
-  };
+/** One request for a process tree's sample: with `since`, only what the tree started from then on, without the root. */
+export interface SampleRequest { pid: number; since?: number }
+
+const UNKNOWN_SAMPLE: ProcessSample = { cpuMs: null, connections: null };
+
+const WINDOWS_TABLE =
+  "$ErrorActionPreference='SilentlyContinue';" +
+  "Get-CimInstance Win32_Process|ForEach-Object{$at=if($_.CreationDate){([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()}else{'-'};" +
+  "\"P $($_.ProcessId) $($_.ParentProcessId) $(([double]$_.KernelModeTime+[double]$_.UserModeTime)/10000) $at\"};" +
+  "Get-NetTCPConnection -State Established|ForEach-Object{\"C $($_.OwningProcess)\"}";
+
+/** Each requested tree's sample out of one Windows table: `P pid ppid cpuMs startedMs` per process (`-` for no start)
+ * and `C pid` per established TCP connection. */
+export function samplesFromWindowsTable(table: string | null, requests: readonly SampleRequest[]): ProcessSample[] {
+  if (table === null) return requests.map(() => UNKNOWN_SAMPLE);
+  const rows: Array<{ pid: number; ppid: number; cpuMs: number | null; startedAt: number | null }> = [];
+  const connections = new Map<number, number>();
+  const number = (raw: string | undefined): number | null => raw === undefined || raw === "-" || !Number.isFinite(Number(raw)) ? null : Number(raw);
+  for (const line of table.split(/\r?\n/)) {
+    const [kind, pid, ppid, cpu, started] = line.trim().split(/\s+/);
+    const id = number(pid);
+    if (id === null) continue;
+    if (kind === "P" && number(ppid) !== null) rows.push({ pid: id, ppid: number(ppid)!, cpuMs: number(cpu), startedAt: number(started) });
+    else if (kind === "C") connections.set(id, (connections.get(id) ?? 0) + 1);
+  }
+  return requests.map(({ pid, since }) => {
+    if (!rows.some((row) => row.pid === pid)) return UNKNOWN_SAMPLE;
+    const own = new Set(since === undefined ? treePids(rows, pid) : startedSince(rows, pid, since));
+    if (!own.size) return UNKNOWN_SAMPLE;
+    let cpuMs = 0, open = 0;
+    for (const row of rows) if (own.has(row.pid)) cpuMs += row.cpuMs ?? 0;
+    for (const id of own) open += connections.get(id) ?? 0;
+    return { cpuMs, connections: open };
+  });
 }
+
+const windowsTable = (): Promise<string | null> => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_TABLE], 8_000);
 
 /** What Linux's /proc says, read through these (a test passes a fake tree). */
 export interface ProcReader {
@@ -319,8 +332,14 @@ export function sampleProcessTree(pid: number, since?: number): Promise<ProcessS
   if (process.platform === "linux") {
     try { return Promise.resolve(sampleLinuxProc(pid, since)); } catch { return Promise.resolve({ cpuMs: null, connections: null }); }
   }
-  return (process.platform === "win32" ? sampleWindows(pid, since) : samplePosix(pid, since))
-    .catch(() => ({ cpuMs: null, connections: null }));
+  return (process.platform === "win32" ? windowsTable().then((table) => samplesFromWindowsTable(table, [{ pid, since }])[0]!) : samplePosix(pid, since))
+    .catch(() => UNKNOWN_SAMPLE);
+}
+
+/** sampleProcessTree for many trees at once; on Windows one process table answers them all. */
+export function sampleProcessTrees(requests: readonly SampleRequest[]): Promise<ProcessSample[]> {
+  if (process.platform === "win32") return windowsTable().then((table) => samplesFromWindowsTable(table, requests), () => requests.map(() => UNKNOWN_SAMPLE));
+  return Promise.all(requests.map(({ pid, since }) => sampleProcessTree(pid, since)));
 }
 
 /** A model request that failed on a usage or rate limit: an engine that then goes quiet is waiting that limit out

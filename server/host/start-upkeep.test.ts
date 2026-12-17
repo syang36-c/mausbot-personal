@@ -25,7 +25,7 @@ describe("start-up upkeep", () => {
       retentionDays: () => 30,
       busy: () => false,
       openDirectHandoff: () => false,
-      cleanupPartials: () => 0,
+      cleanupPartials: async () => 0,
       sweepLogs: () => { calls.push("logs"); return 0; },
       sweepWorkspaces: () => { calls.push("workspaces"); return []; },
     });
@@ -43,7 +43,7 @@ describe("start-up upkeep", () => {
       retentionDays: () => 30,
       busy: (_botId, threadId) => threadId === "working",
       openDirectHandoff: (threadId) => threadId === "quiet",
-      cleanupPartials: () => { calls.push("partials"); return 0; },
+      cleanupPartials: async () => { calls.push("partials"); return 0; },
       workspaceRetention: () => true,
       sweepWorkspaces: () => { calls.push("workspaces"); return []; },
       sweepLogs: (candidates, days) => {
@@ -71,7 +71,7 @@ describe("start-up upkeep", () => {
       retentionDays: () => retention,
       busy: () => false,
       openDirectHandoff: () => false,
-      cleanupPartials: () => { throw new Error("disk gone"); },
+      cleanupPartials: async () => { throw new Error("disk gone"); },
       sweepLogs: (_candidates, days) => { swept.push(days); return 0; },
       workspaceRetention: () => true,
       sweepWorkspaces: () => [],
@@ -93,7 +93,7 @@ describe("start-up upkeep", () => {
       retentionDays: () => 7,
       busy: (_botId, threadId) => threadId === "working",
       openDirectHandoff: () => false,
-      cleanupPartials: () => 0,
+      cleanupPartials: async () => 0,
       sweepLogs: () => { throw new Error("logs gone"); },
       workspaceRetention: () => true,
       sweepWorkspaces: (candidates) => {
@@ -112,7 +112,7 @@ describe("start-up upkeep", () => {
     let busy: (() => boolean) | null = null;
     startUpkeep({
       bots: () => [{ id: "bot", tasks: [task("a"), task("b")] }], retentionDays: () => null, busy: (_botId, threadId) => threadId === working,
-      openDirectHandoff: () => false, cleanupPartials: () => 0, caches: { start: (given) => { busy = given; } }, enginesLive: () => warm,
+      openDirectHandoff: () => false, cleanupPartials: async () => 0, caches: { start: (given) => { busy = given; } }, enginesLive: () => warm,
     });
     expect(busy!()).toBe(false);
     working = "b";

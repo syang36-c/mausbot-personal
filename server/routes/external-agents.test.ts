@@ -189,6 +189,14 @@ describe("external-agents routes", () => {
     expect(await spawnRes.json()).toEqual({ ok: true, terminalId: "wsl/t9", firstMessageSent: true });
   });
 
+  it("sends a transcript pane its last 200 steps, each with its own index", async () => {
+    const { base, host } = await startFixture();
+    const steps = Array.from({ length: 2_000 }, (_, index) => ({ index, role: "assistant" as const, summary: `step ${index}` }));
+    vi.mocked(host.readDetail).mockResolvedValueOnce({ agent: sampleAgent, screenText: "", steps });
+    const body = await (await fetch(`${base}/api/external-agents/${encodeURIComponent(sampleAgent.id)}/screen`)).json() as { steps: Array<{ index: number }> };
+    expect(body.steps.map((step) => step.index)).toEqual(steps.slice(-200).map((step) => step.index));
+  });
+
   it("refuses service-trust loopback or non-admin callers with 403", async () => {
     const { base } = await startFixture({
       kind: "loopback",

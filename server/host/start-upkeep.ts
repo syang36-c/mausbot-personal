@@ -23,7 +23,7 @@ export interface StartUpkeepDeps {
   retentionDays: () => number | null;
   busy: (botId: string, threadId: string) => boolean;
   openDirectHandoff: (threadId: string) => boolean;
-  cleanupPartials?: () => number;
+  cleanupPartials?: () => Promise<number>;
   caches?: { start(busy: () => boolean): void };
   enginesLive?: () => boolean;
   sweepLogs?: typeof sweepThreadEventLogs;
@@ -88,12 +88,10 @@ export function startUpkeep(deps: StartUpkeepDeps): void {
     sweepWorkspacesNow().catch((error: unknown) => console.warn(`task workspace retention sweep failed: ${reason(error)}`));
   };
   setImmediate(() => {
-    try {
-      const reclaimed = (deps.cleanupPartials ?? cleanupStaleAttachmentPartials)();
-      if (reclaimed > 0) console.log(`reclaimed ${reclaimed} abandoned upload partial(s)`);
-    } catch (error) {
-      console.warn(`attachments: startup partial cleanup failed: ${reason(error)}`);
-    }
+    (deps.cleanupPartials ?? cleanupStaleAttachmentPartials)().then(
+      (reclaimed) => { if (reclaimed > 0) console.log(`reclaimed ${reclaimed} abandoned upload partial(s)`); },
+      (error: unknown) => console.warn(`attachments: startup partial cleanup failed: ${reason(error)}`),
+    );
     sweepAll();
   });
   setInterval(sweepAll, THREAD_LOG_RETENTION_SWEEP_MS).unref();

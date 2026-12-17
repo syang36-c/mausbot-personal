@@ -1,5 +1,6 @@
 /** Transcript parsing, tool-call metadata extraction, and tail/annotation state signals for Desktop Antigravity. */
 import type { ExternalAgentStep, ExternalAgentToolCall } from "../../../shared/external-agents.ts";
+import type { JsonlParse } from "./appended-jsonl.ts";
 
 interface RawTranscriptLine {
   step_index?: number;
@@ -226,14 +227,17 @@ function summarizeStepText(text: string | undefined, fallback: string): string {
   return firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
 }
 
-export function parseAgyTranscriptJsonl(raw: string): { steps: ExternalAgentStep[]; tokensUsed?: number } {
-  const steps: ExternalAgentStep[] = [];
-  let totalTokens = 0;
-  let hasTokens = false;
+export interface AgyTranscript { steps: ExternalAgentStep[]; tokensUsed?: number }
+
+export function parseAgyTranscriptJsonl(raw: string, previous?: JsonlParse<AgyTranscript>): AgyTranscript {
+  const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
+  let totalTokens = previous?.value.tokensUsed ?? 0;
+  let hasTokens = previous?.value.tokensUsed !== undefined;
 
   const lines = raw.split(/\r?\n/);
-  for (let idx = 0; idx < lines.length; idx++) {
-    const line = lines[idx]!.trim();
+  for (let at = 0; at < lines.length; at++) {
+    const idx = at + (previous?.lines ?? 0);
+    const line = lines[at]!.trim();
     if (!line) continue;
     let entry: RawTranscriptLine;
     try {

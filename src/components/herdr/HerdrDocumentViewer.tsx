@@ -239,13 +239,13 @@ function DocumentView({
   // An agent writes the open file from a terminal in this same window: read it again while it is on screen.
   useEffect(() => {
     if (isDirectMedia || initialContent !== undefined) return;
-    const timer = window.setInterval(() => {
+    const timer = doc.kind === "file" ? window.setInterval(() => {
       if (document.visibilityState === "visible") void loadDocument(false);
-    }, DOC_REFRESH_MS);
+    }, DOC_REFRESH_MS) : undefined;
     const onFocus = () => { void loadDocument(false); };
     window.addEventListener("focus", onFocus);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", onFocus); };
-  }, [isDirectMedia, initialContent, loadDocument]);
+  }, [isDirectMedia, initialContent, loadDocument, doc.kind]);
 
   const previewKind = useMemo(
     () => detectRichPreviewKind(doc.path, payload?.mimeType),

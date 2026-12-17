@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Message } from "../store.ts";
-import { pageMessage, TOOL_OUTPUT_PREVIEW } from "./message-pages.ts";
+import { messagePages, pageMessage, TOOL_OUTPUT_PREVIEW } from "./message-pages.ts";
 
 const step = (output: string | undefined, extra: Partial<Message> = {}): Message => ({
   id: "m1", role: "bot", kind: "activity", at: 1, text: "", turnId: "t1",
@@ -52,5 +52,37 @@ describe("pageMessage", () => {
   it("still drops a screen's picture", () => {
     const screen = { id: "s1", role: "bot", kind: "screen", at: 1, text: "", png: "iVBOR" } as Message;
     expect(pageMessage(screen)).toEqual({ id: "s1", role: "bot", kind: "screen", at: 1, text: "", hasImage: true });
+  });
+});
+
+describe("a jump to an old message", () => {
+  const all = Array.from({ length: 600 }, (_, n) => ({ id: `m${n}`, role: "bot", kind: "activity", at: n, text: "", tool: { name: "Bash", ok: true, output: "o".repeat(5_000) } }) as Message);
+  const before = (id: string, limit: number) => {
+    const end = all.findIndex((message) => message.id === id);
+    const start = Math.max(0, end - limit);
+    return { messages: all.slice(start, end), hasMore: start > 0, activeLeafId: "m599" };
+  };
+  const asked: string[] = [];
+  const pages = messagePages({
+    messagesFor: () => all,
+    messagesTail: (_threadId, limit) => ({ messages: all.slice(-limit), hasMore: all.length > limit, activeLeafId: "m599" }),
+    messagesBefore: (_threadId, id, limit) => { asked.push(id); return before(id, limit); },
+    activeLeaf: () => "m599",
+  });
+
+  it("is answered in one reply that reaches back through the message, every step's output clipped", () => {
+    asked.length = 0;
+    const page = pages.messagePageBefore("t", "m400", 200, "m50")!;
+    expect(page.messages.map((message) => message.id)).toEqual(all.slice(0, 400).map((message) => message.id));
+    expect(page.hasMore).toBe(false);
+    expect((page.messages[0] as Message).tool).toHaveProperty("clipped", true);
+
+    const switched = pages.messagePage("t", 80, "m450");
+    expect(switched.messages.map((message) => message.id)).toEqual(all.slice(320).map((message) => message.id));
+    expect(switched).toHaveProperty("hasMore", true);
+  });
+
+  it("sends a whole conversation with its steps' outputs clipped too", () => {
+    expect((pages.messagePage("t", undefined).messages[0] as Message).tool).toHaveProperty("clipped", true);
   });
 });
