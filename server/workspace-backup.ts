@@ -1,16 +1,16 @@
 // Encrypted filesystem snapshot: quiesce writers before create/commit; restore runs before config/store load.
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, scrypt } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scrypt } from "node:crypto";
 import {
   chmodSync, closeSync, constants, cpSync, createReadStream, createWriteStream, existsSync,
   fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync,
-  readSync, realpathSync, renameSync, rmSync, writeFileSync, writeSync,
+  readSync, realpathSync, renameSync, rmSync, writeFileSync,
 } from "node:fs";
 import { join, parse, posix, resolve, win32 } from "node:path";
 import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
 import { Worker } from "node:worker_threads";
-import { hashFile, readBackupBytes } from "./workspace-backup-io.ts";
+import { copyRegular, hashFile, MAX_WORKSPACE_BACKUP_BYTES, readBackupBytes } from "./workspace-backup-io.ts";
 import { writeFileAtomic } from "./atomic.ts";
 import { userErrorFields, userErrorThrown } from "./user-errors.ts";
 import { WORKSPACE_BACKUP_CLIENT_KEYS } from "../shared/workspace-backup-client.ts";
@@ -24,7 +24,6 @@ import { databaseCounts, DATA_TABLES, foldLegacySidecars, LEGACY_SIDECARS, LIVE_
 import type { WorkspaceBackupClientState, WorkspaceBackupPrivateMetadata, WorkspaceBackupSummary, WorkspaceLeftBehind } from "../shared/workspace-backup.ts";
 
 export type { WorkspaceBackupSummary, WorkspaceBackupPrivateMetadata } from "../shared/workspace-backup.ts";
-export const MAX_WORKSPACE_BACKUP_BYTES = 50 * 1024 ** 3; // one AES-256-GCM stream (~64 GiB max per IV) encrypts the whole archive
 export const MAX_WORKSPACE_BACKUP_FILES = 100_000;
 export const MAX_WORKSPACE_BACKUP_UPLOAD_BYTES = MAX_WORKSPACE_BACKUP_BYTES + 256 * 1024 ** 2;
 const MAX_METADATA_BYTES = 16 * 1024 ** 2;
@@ -213,40 +212,6 @@ function passwordKey(password: string, salt: Buffer): Promise<Buffer> {
   });
 }
 
-// No link following, and a synchronous copy so this server cannot interleave a mutation.
-function copyRegular(source: string, destination: string): { size: number; mode: number; sha256: string } {
-  const input = openSync(source, constants.O_RDONLY | constants.O_NOFOLLOW);
-  let output: number | undefined;
-  try {
-    const before = fstatSync(input);
-    if (!before.isFile() || before.size > MAX_WORKSPACE_BACKUP_BYTES) throw new Error("A workspace file is not regular or exceeds the 50 GB backup limit.");
-    const mode = before.mode & 0o100 ? 0o700 : 0o600;
-    output = openSync(destination, "wx", mode);
-    const chunk = Buffer.allocUnsafe(1024 * 1024);
-    const hash = createHash("sha256");
-    let size = 0;
-    for (;;) {
-      const count = readSync(input, chunk, 0, chunk.length, null);
-      if (!count) break;
-      size += count;
-      if (size > before.size) throw new Error("A workspace file changed during backup. Stop its writer and retry.");
-      hash.update(chunk.subarray(0, count));
-      let offset = 0;
-      while (offset < count) offset += writeSync(output, chunk, offset, count - offset);
-    }
-    const after = fstatSync(input);
-    const current = lstatSync(source);
-    if (size !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs ||
-      current.ino !== before.ino || current.dev !== before.dev || current.isSymbolicLink()) {
-      throw new Error("A workspace file changed during backup. Stop its writer and retry.");
-    }
-    fsyncSync(output);
-    return { size, mode, sha256: hash.digest("hex") };
-  } finally {
-    closeSync(input);
-    if (output !== undefined) closeSync(output);
-  }
-}
 function countRoster(dataDir: string, part: RegistryPart): number {
   const registry = readRegistryFolder(dataDir, { read: rosterText }); if (!existsSync(registry.file(part))) return 0;
   const value = registry.records(part);

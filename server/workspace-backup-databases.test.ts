@@ -12,7 +12,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DATA_RESULTS_SCHEMA } from "../shared/data-surface.ts";
 import { createDataEngine } from "./data/engine.ts";
 import { openRuntimeStore } from "./runtime/store.ts";
-import { applyPendingWorkspaceRestore, commitPendingWorkspaceRestore, createWorkspaceBackup, MAX_WORKSPACE_BACKUP_BYTES, MAX_WORKSPACE_BACKUP_UPLOAD_BYTES, stageWorkspaceBackup } from "./workspace-backup.ts";
+import { MAX_WORKSPACE_BACKUP_BYTES } from "./workspace-backup-io.ts";
+import { applyPendingWorkspaceRestore, commitPendingWorkspaceRestore, createWorkspaceBackup, MAX_WORKSPACE_BACKUP_UPLOAD_BYTES, stageWorkspaceBackup } from "./workspace-backup.ts";
 import { ONE_STEP, releaseDataForBackup, snapshotDatabases, tooLargeError } from "./workspace-backup-databases.ts";
 
 const PASSWORD = "correct horse battery staple";
