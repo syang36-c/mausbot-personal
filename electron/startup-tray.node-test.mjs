@@ -5,7 +5,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import nativeText from "./native-text.cjs";
-import { createStartupScreen, startupScreenHtml } from "./startup-screen.mjs";
+import { createStartupScreen, startupScreenHtml, watchWorkspaceRenderer } from "./startup-screen.mjs";
 import { createLendingIndicator } from "./lending-indicator.mjs";
 import { createSystemTray } from "./system-tray.mjs";
 
@@ -175,10 +175,42 @@ test("tray restores minimized windows, supports explicit quit, and disposes once
   win.destroy(); assert.equal(tray.show(), false);
 });
 
-test("renderer crash reveals the workspace recovery surface", async () => {
+test("a renderer crash waits for the replacement document before showing the workspace", async () => {
   const { splash, win } = fixture(); await splash.ready; splash.attach(win);
+  let reject;
+  win.webContents.executeJavaScript = () => new Promise((_, fail) => { reject = fail; });
+  win.webContents.emit("did-finish-load");
   win.webContents.emit("render-process-gone");
+  reject(new Error("renderer gone"));
+  await flush();
+  assert.equal(win.visible, false);
+  assert.equal(splash.window.destroyed, false);
+  win.webContents.executeJavaScript = async () => {};
+  win.webContents.emit("did-finish-load");
+  await flush();
   assert.equal(win.visible, true); assert.equal(splash.window.destroyed, true);
+});
+
+test("the workspace reloads once, then offers its own URL for retry without showing a hidden window", () => {
+  const win = new Window(), page = win.webContents, loads = [];
+  let time = 1, quitting = false;
+  page.getURL = () => "https://home.example/thread?a=1&b=2";
+  page.reload = () => loads.push("reload");
+  page.loadURL = async url => loads.push(decodeURIComponent(url));
+  page.isDestroyed = () => false;
+  watchWorkspaceRenderer(page, { isQuitting: () => quitting, origin: () => "https://home.example", t: nativeText.englishText.t, now: () => time });
+  const crash = () => page.emit("render-process-gone", {}, { reason: "crashed" });
+  crash();
+  assert.deepEqual(loads, ["reload"]);
+  crash();
+  assert.match(loads[1], /href="https:\/\/home.example\/thread\?a=1&amp;b=2">Reload</);
+  assert.equal(win.visible, false);
+  time += 31_000;
+  crash();
+  assert.equal(loads[2], "reload");
+  quitting = true;
+  crash();
+  assert.equal(loads.length, 3);
 });
 
 test("a renderer that never mounts has a bounded fallback", async t => {
@@ -232,10 +264,11 @@ test("the startup screen says how the workspace came up, once", async t => {
   const crashed = fixture({ onReveal: via => ways.push(via) });
   await crashed.splash.ready; crashed.splash.attach(crashed.win);
   crashed.win.webContents.emit("render-process-gone");
+  crashed.win.webContents.emit("did-finish-load"); await flush();
   const slow = fixture({ onReveal: via => ways.push(via) });
   await slow.splash.ready; slow.splash.attach(slow.win);
   t.mock.timers.tick(10_000);
-  assert.deepEqual(ways, ["painted", "crashed", "timeout"]);
+  assert.deepEqual(ways, ["painted", "painted", "timeout"]);
   const hidden = fixture({ onReveal: via => ways.push(via) });
   await hidden.splash.ready;
   hidden.splash.window.emit("close", { preventDefault() {} });

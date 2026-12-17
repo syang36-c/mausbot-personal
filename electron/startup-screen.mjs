@@ -20,6 +20,27 @@ export function startupScreenHtml(iconPath, { t = nativeText.englishText.t, lang
   </style></head><body><main><button aria-label="${attribute(t("native.common.close"))}" onclick="window.startupScreen.close()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button><img src="data:image/png;base64,${icon}" alt=""><h1>OpenMausBot</h1><div class="status" role="status"><span class="spinner" aria-hidden="true"></span>${attribute(t("native.splash.openingWorkspace"))}</div></main></body></html>`;
 }
 
+export function watchWorkspaceRenderer(page, { isQuitting, origin, t, now = Date.now }) {
+  let lastCrash = -Infinity;
+  page.on("render-process-gone", (_event, details) => {
+    if (isQuitting() || page.isDestroyed() || details.reason === "clean-exit") return;
+    const url = page.getURL();
+    const time = now();
+    if (time - lastCrash > 30_000) {
+      lastCrash = time;
+      if (url && url !== "about:blank") page.reload();
+      else void page.loadURL(origin()).catch(() => {});
+      return;
+    }
+    const retry = /^https?:\/\//.test(url) ? url : origin();
+    const html = `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+      <body style="display:grid;place-items:center;margin:0;height:100vh;text-align:center;font:15px system-ui">
+      <main><h2>${attribute(t("page.broken.title"))}</h2><p>${attribute(t("page.broken.body"))}</p>
+      <a href="${attribute(retry)}">${attribute(t("page.broken.reload"))}</a></main></body>`;
+    void page.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html)).catch(() => {});
+  });
+}
+
 export function createStartupScreen({
   BrowserWindow, iconPath, platform = process.platform, isQuitting, onQuit,
   onHide, isHidden = () => false, onShow, onFinished, onReveal, t, lang,
@@ -98,7 +119,10 @@ export function createStartupScreen({
       dispose();
     };
     const page = pageOf(win);
+    let generation = 0;
+    page.on("render-process-gone", () => { generation++; });
     page.on("did-finish-load", () => {
+      const current = generation;
       if (revealed || win.isDestroyed() || isQuitting()) return;
       void page.executeJavaScript(`new Promise(resolve => {
         const root = document.getElementById('root');
@@ -107,9 +131,8 @@ export function createStartupScreen({
           if (root.childElementCount) { observer.disconnect(); resolve(); }
         });
         observer.observe(root, { childList: true });
-      })`).then(() => reveal("painted"), () => reveal("shown"));
+      })`).then(() => { if (current === generation) reveal("painted"); }, () => {});
     });
-    page.once("render-process-gone", () => reveal("crashed"));
     win.once("show", () => { if (!revealed) { revealed = true; onReveal?.("shown"); dispose(); } });
     win.once("closed", dispose);
     fallback = setTimeout(() => reveal("timeout"), 10_000);

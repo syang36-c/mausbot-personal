@@ -36,7 +36,7 @@ import { chatLinkFrom, chatLinkFromCommandLine } from "./chat-link.mjs"; import 
 import { createOrganizationEntry, isOrganizationDeepLink, takeOrganizationDeepLink, organizationRestartIntent, withOrganizationRestartIntent, withoutOrganizationRestartIntent } from "./organization-entry.mjs";
 import { windowBackground, windowChromeOptions } from "./window-chrome.mjs";
 import { createAllWindowsClosedQuit } from "./window-all-closed.mjs";
-import { createStartupScreen } from "./startup-screen.mjs";
+import { createStartupScreen, watchWorkspaceRenderer } from "./startup-screen.mjs";
 import { createSystemTray } from "./system-tray.mjs";
 import { createLendingIndicator } from "./lending-indicator.mjs";
 import { createLendingDialogs } from "./lending-dialogs.mjs";
@@ -1843,6 +1843,7 @@ function createWindow({ deferNavigation = false, hidden = false } = {}) {
     win.setTitle(mainWindowTitle());
   });
   attachUpdaterWindow(win);
+  watchWorkspaceRenderer(page, { isQuitting: () => desktopShutdownStarted, origin: activeOrigin, t: nativeT });
   if (startupScreen) startupScreen.attach(win, { maximized: restored.maximized });
   else if (hidden) win.setSkipTaskbar(true);
   else if (waitsForSkinSync) {
