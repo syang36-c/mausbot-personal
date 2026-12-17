@@ -197,6 +197,20 @@ describe("AccessSection always-allowed list", () => {
     expect(markup).toContain("Nothing standing yet.");
   });
 
+  it("distinguishes grants by engine and then configuration on rows and remove buttons", () => {
+    fixture.instances = [{ instanceId: "a", displayName: "Claude" }, { instanceId: "b", displayName: "Codex" }];
+    const markup = render(makeBot({ alwaysAllow: [
+      "provider-tool:a:linear:save_issue:0123456789abcdef",
+      "provider-tool:b:linear:save_issue:0123456789abcdef",
+      "provider-tool:a:linear:save_issue:0123456789abcdee",
+    ] }));
+    for (const suffix of ["Claude · 0123456789abcdef", "Codex", "Claude · 0123456789abcdee"]) {
+      const label = `Linear · Save issue · ${suffix}`;
+      expect(markup).toContain(`>${label}<`);
+      expect(markup).toContain(`aria-label="Remove ${label} from always allowed"`);
+    }
+  });
+
   it("lists each always-allowed entry with a Remove button", () => {
     const markup = render(makeBot({ alwaysAllow: ["shell.run", "fs.write", "provider-tool:claude:linear:list_issues:0123456789abcdef"] }));
     expect(markup).toContain("Linear · List issues");

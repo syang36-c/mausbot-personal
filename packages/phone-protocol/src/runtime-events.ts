@@ -187,6 +187,8 @@ export type RuntimeEvent = RuntimeEventBase &
         /** The shell command line exactly as the engine sent it, even when `command` is absent for want of a cwd.
          * Used by the safety floor and repeat counter. Never broadcast or used to grant permission. */
         commandLine?: string;
+        /** The provider's reason for running the command, for display only. */
+        justification?: string;
         /** The files a read tool's ask reads (absolute): a request that reads only the bot's own files is answered
          * without the person. Like `command`, never broadcast. */
         reads?: string[];

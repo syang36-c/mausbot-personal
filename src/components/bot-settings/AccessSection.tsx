@@ -5,7 +5,7 @@ import { ChevronDown, ChevronRight, FolderOpen, Plus } from "lucide-react";
 import { api, type Bot } from "@/state/store";
 import { useBotEditor } from "./BotEditorContext";
 import { VpsAliasField } from "./VpsAliasField";
-import { grantLabel } from "@/lib/approval-summary";
+import { grantRows } from "@/lib/approval-summary";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import type { LocaleKey } from "@/locales";
@@ -835,12 +835,12 @@ export function AccessSection({
           <div className="mt-3 rounded-lg bg-inset px-3 py-2 text-[12px] text-ink-secondary">{t("botAccess.always.empty")}</div>
         ) : (
           <div className="mt-3 divide-y divide-hairline/40 overflow-hidden rounded-lg border border-hairline/40">
-            {alwaysAllow.map((entry) => (
+            {grantRows(alwaysAllow, state.instances).map(({ entry, label }) => (
               <div key={entry} className="flex items-center justify-between gap-3 px-3 py-2">
-                <span className="min-w-0 flex-1 break-words text-[13px] text-ink">{grantLabel(entry)}</span>
+                <span className="min-w-0 flex-1 break-words text-[13px] text-ink">{label}</span>
                 <button
                   type="button"
-                  aria-label={t("botAccess.always.remove", { entry: grantLabel(entry) })}
+                  aria-label={t("botAccess.always.remove", { entry: label })}
                   onClick={() => patch({ alwaysAllow: alwaysAllow.filter((key) => key !== entry) })}
                   className="shrink-0 rounded-md px-2 py-1 text-[12px] text-ink-secondary hover:bg-danger/10 hover:text-danger"
                 >

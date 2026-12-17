@@ -145,6 +145,24 @@ describe("approval summary from driver event through persisted card to renderer"
     expect(html).toContain("«redacted 27 chars» final-target");
   });
 
+  it("shows the redacted execution reason and full command before the approval button", () => {
+    const secret = `sk-${"z".repeat(24)}`;
+    const command = `./deploy ${"a".repeat(210)} final-target`;
+    const justification = `Publish to production using ${secret}`;
+    const message = persistedRequest({
+      ...claudeRequest("", "fixture"), tool: "shell", commandLine: command, justification,
+      summary: `${command.slice(0, 200)}\nReason: ${justification}`, requiresExplicitApproval: true,
+    });
+    expect(JSON.stringify(message)).not.toContain(secret);
+    const pending = pendingApprovals([message])[0]!;
+    const html = renderToStaticMarkup(createElement(PendingApprovalPanel, {
+      pending, count: 1, index: 0, actions: createElement("button", null, "Approve"),
+    }));
+    const beforeApproval = html.split("<button>Approve</button>")[0]!;
+    expect(beforeApproval).toContain(command);
+    expect(beforeApproval).toContain("Publish to production using «redacted 27 chars»");
+  });
+
   it("scrubs coded card params at the persistence boundary too", () => {
     const secret = `sk-${"b".repeat(24)}`;
     const event = claudeRequest("", "External words");

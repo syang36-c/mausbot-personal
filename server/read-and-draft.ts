@@ -173,11 +173,12 @@ export function createReadAndDraft(deps: ReadAndDraftDeps) {
     const adapter = deps.adapter(event.providerInstanceId ?? asker.modelSelection.instanceId);
     say({ role: "bot", kind: "activity", tool: { name: `Refused (reads and drafts only): ${event.summary.slice(0, 120)}`, ok: false } });
     deps.decide({ threadId: event.threadId, requestId: event.requestId, botId: asker.id, botName: asker.name, tool: event.tool, summary: event.summary, decision: "auto-denied", source: "routine", rule: RULE });
-    const decision = { behavior: event.requestType === "question" ? "answer" as const : "deny" as const, message: READ_AND_DRAFT_REFUSAL };
+    const decision = { behavior: event.requestType === "question" && !event.declinable ? "answer" as const : "deny" as const, message: READ_AND_DRAFT_REFUSAL };
     void (async () => {
       try {
         if (event.requestId === undefined || !adapter) throw new Error("no request to answer");
-        if (await adapter.respondToRequest(event.threadId, event.requestId, decision) === "unavailable") throw new Error("nobody took the answer");
+        const outcome = await adapter.respondToRequest(event.threadId, event.requestId, decision);
+        if (outcome === "unavailable" || outcome === "invalid") throw new Error("nobody took the answer");
       } catch {
         if (event.turnId && !deps.stale(event)) await adapter?.interruptTurn(event.threadId, event.turnId).catch(() => {});
       }

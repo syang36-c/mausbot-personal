@@ -1741,6 +1741,14 @@ describe("ACP turns (fake CLI)", () => {
     await recorder.until((event) => event.type === "turn.completed" && event.turnId === turnId);
   });
 
+  it("keeps the justification separate from the elevated shell command", async () => {
+    const { opened } = await permissionCard("t-acp-elevated", [], {
+      toolCallId: "deploy", kind: "execute",
+      rawInput: { command: "./deploy", sandbox_permissions: "require_escalated", justification: "Publish to production" },
+    });
+    expect(opened).toMatchObject({ commandLine: "./deploy", justification: "Publish to production", requiresExplicitApproval: true });
+  });
+
   it.each([
     { toolCallId: "call-1", justification: "Reason ".repeat(60), requestType: "permission" },
     { toolCallId: "call-1", justification: 42, requestType: "permission" },

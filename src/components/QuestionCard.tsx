@@ -6,6 +6,7 @@ import { Check } from "lucide-react";
 import { type Message } from "@/state/store";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { imeComposing } from "@/lib/send-key";
 import {
   answerWithoutPreamble,
   formatQuestionAnswers,
@@ -222,7 +223,7 @@ export function QuestionCard({
           <input type="number" min={input.minimum} max={input.maximum} step={input.type === "integer" ? 1 : "any"}
             value={draft.custom} disabled={sending} aria-label={current.question} aria-invalid={Boolean(invalid[currentIndex])}
             onChange={(event) => update(currentIndex, { custom: event.target.value })}
-            onKeyDown={(event) => { if (event.key === "Enter") submit(); }}
+            onKeyDown={(event) => { if (event.key === "Enter" && !imeComposing(event.nativeEvent)) submit(); }}
             className="mt-1 block w-full rounded-lg bg-inset p-2 text-ink aria-invalid:ring-1 aria-invalid:ring-danger" />
         </label>
       ) : freeText && (

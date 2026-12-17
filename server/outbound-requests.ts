@@ -1,7 +1,7 @@
-import { win32 } from "node:path";
 import { randomUUID } from "node:crypto";
 import { returnsFileLink, type ConnectorCall, type OutboundCall } from "../shared/outbound.ts";
 import { describeTool } from "./activity.ts";
+import { attachmentNames, type CardFile } from "./connector-files.ts";
 
 /** The most code the card shows in full. A longer run is refused (server/outbound-hold.ts): the person approves what they can read. */
 export const CODE_SHOWN_MAX = 20_000;
@@ -71,7 +71,7 @@ export class OutboundRequestService {
 }
 
 /** One app action on a card, with the files of this computer it will upload (server/connector-files.ts). */
-export type CardCall = ConnectorCall & { files?: ReadonlyArray<{ name: string; path: string; bytes: number }> };
+export type CardCall = ConnectorCall & { files?: readonly CardFile[] };
 
 function fileSize(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -88,8 +88,7 @@ export function outboundCard(outboundCalls: CardCall[]): { app: string | null; c
     const cc = strings(args.cc).join(", ");
     const bcc = strings(args.bcc).join(", ");
     const subject = typeof args.subject === "string" ? args.subject : "";
-    const attachments = call.files?.map((file) => file.name).join(", ") ||
-      strings(args.attachment, args.attachments).map((file) => win32.basename(file)).join(", ");
+    const attachments = attachmentNames(args, call.files).join(", ");
     const review = to || cc || bcc || subject || attachments ? { to, cc, bcc, subject, attachments } : undefined;
     return { app, label, review };
   });
