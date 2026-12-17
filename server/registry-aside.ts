@@ -61,7 +61,7 @@ export function keepUnacceptedCopy(file: string, text: string, now: () => number
   try {
     const size = Buffer.byteLength(text, "utf8");
     for (const name of readdirSync(dir)) {
-      if (!name.startsWith(prefix)) continue;
+      if (!name.startsWith(prefix) && name !== `${basename(file, ".json")}.before-rows.json`) continue;
       const path = join(dir, name);
       try { if (statSync(path).size === size && readFileSync(path, "utf8") === text) return path; } catch {}
     }

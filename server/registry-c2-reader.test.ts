@@ -37,8 +37,8 @@ afterEach(() => {
 });
 
 describe("a flipped folder loads its records from the files and its threads from rows", () => {
-  it("reads 3 and writes 2, and a flipped folder found with an older marker gets marker 3 again", () => {
-    expect(DATA_FORMAT).toEqual({ writes: 2, reads: 3 });
+  it("reads and writes 3, and a flipped folder found with an older marker gets marker 3 again", () => {
+    expect(DATA_FORMAT).toEqual({ writes: 3, reads: 3 });
     const dir = makeDir();
     seedFlipped(dir);
     writeFileSync(join(dir, DATA_FORMAT_FILE), JSON.stringify({ format: 2, writtenBy: "0.1.199", writtenAt: "2026-12-08T00:00:00Z" }));
@@ -49,8 +49,9 @@ describe("a flipped folder loads its records from the files and its threads from
 
   it("an unflipped folder keeps its marker and is not read by the flipped registry", () => {
     const dir = makeDir();
+    dataFormatAtStart("stamp", dir, "0.1.199");
+    expect(readDataFormat(dir)?.format).toBe(2);
     writeFileSync(join(dir, "bots.json"), JSON.stringify(plainBots()));
-    writeFileSync(join(dir, DATA_FORMAT_FILE), JSON.stringify({ format: 2, writtenBy: "0.1.199", writtenAt: "2026-12-08T00:00:00Z" }));
     dataFormatAtStart("stamp", dir, "0.1.200");
     expect(readDataFormat(dir)?.format).toBe(2);
     expect(folderState(dir).flipped).toBe(false);
