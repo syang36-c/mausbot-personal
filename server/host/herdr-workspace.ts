@@ -92,7 +92,6 @@ function removeTerminals(doc: RawHerdrDocument, terminals: Set<string>): boolean
     }
     if (!node.children) return [node];
     const children = node.children.flatMap(prune);
-    if (children.length === node.children.length) return [node];
     if (children.length < 2) return children.map(child => ({ ...child, size: node.size }));
     node.children = children;
     return [node];

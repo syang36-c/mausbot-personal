@@ -46,6 +46,7 @@ class FakeHerdrCore {
   seq = 10;
   failConnectCount = 0;
   failMethod?: string;
+  failKind = "timeout";
 
   connect = (_endpoint: HerdrEndpoint): HerdrTransport => {
     if (this.failConnectCount > 0) {
@@ -87,7 +88,7 @@ class FakeHerdrCore {
       );
     };
 
-    if (req.method === this.failMethod) return fail("timeout", "timed out");
+    if (req.method === this.failMethod) return fail(this.failKind, this.failKind === "timeout" ? "timed out" : this.failKind);
     switch (req.method) {
       case "hello":
         reply({
@@ -137,6 +138,9 @@ class FakeHerdrCore {
         reply({ removed: removed!.name });
         return;
       }
+      case "doc.get":
+        reply({ value: null, version: 0 });
+        return;
       case "templates.list":
         reply({
           templates: this.templates.map((name) => ({ name, description: `${name} role`, command: name })),
@@ -575,6 +579,50 @@ describe("createHerdrClient", () => {
     const client = bridge(fake);
     await client.start();
     expect(await client.listAgents()).toEqual([]);
+    await client.close();
+  });
+
+  it("clears panes removed during startup or already gone when closed before listing spaces", async () => {
+    const fake = new FakeHerdrCore();
+    fake.machines = [];
+    fake.terminals = [{ address: "t1", state: "live" }];
+    fake.afterSnapshot = () => fake.pushNotification({ method: "event", params: { seq: 11, type: "removed", terminal: "t1" } });
+    const herdr = bridge(fake);
+    const tabs = ["t1", "t2"].map(terminal => ({ id: terminal, root: { type: "block", content: { terminal } } }));
+    let value: unknown = { spaces: [{ id: "a", tabs }] };
+    const workspace = createHerdrWorkspaceHost({
+      herdrClient: herdr,
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.get") return { value, version: 1 } as T;
+        if (method !== "doc.set") throw new Error(method);
+        await new Promise(resolve => setImmediate(resolve));
+        value = params.value;
+        return { version: 2 } as T;
+      },
+    });
+    const dataDir = mkdtempSync(join(tmpdir(), "herdr-removed-"));
+    const host = createExternalAgentsHost({ herdr, workspace, dataDir, pollMs: 0 });
+    try {
+      expect.soft((await host.listSpaces()).spaces[0]?.tabs.map(t => t.id)).toEqual(["t2"]);
+      await host.closeAgent("herdr:win32:t2");
+      expect((await host.listSpaces()).spaces[0]?.tabs).toEqual([]);
+    } finally {
+      await host.close();
+      await removeTempDir(dataDir);
+    }
+  });
+
+  it("reports a finished terminal removed by another client while pruning", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "t3", state: "finished" }];
+    const client = bridge(fake);
+    await client.start();
+    const listener = vi.fn();
+    client.subscribe(listener);
+    fake.failMethod = "terminal.rm";
+    fake.failKind = "not_found";
+    await client.pruneFinished();
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ removedId: "herdr:win32:t3" }));
     await client.close();
   });
 

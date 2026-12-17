@@ -72,3 +72,15 @@ it("rejects stale tab snapshots and never recreates a deleted space", async () =
   await expect(workspace.updateSpace("a", { tabs: base!.tabs, version: base!.version })).rejects.toMatchObject({ status: 404 });
   expect(await spaces()).toEqual([]);
 });
+
+it("collapses removed panes inside a nested split", async () => {
+  const { workspace, spaces, terminals } = layout({ a: [] });
+  const [space] = await spaces();
+  const pane = (id: string) => ({ kind: "leaf" as const, id, terminalId: id });
+  await workspace.updateSpace("a", { version: space!.version, tabs: [{ id: "tab", title: "", root: {
+    kind: "split", id: "row", direction: "row", ratio: 0.5, first: pane("t1"),
+    second: { kind: "split", id: "col", direction: "col", ratio: 0.5, first: pane("t2"), second: pane("t3") },
+  } }] });
+  await workspace.removeTerminal("t2");
+  expect(await terminals()).toEqual(["t1", "t3"]);
+});

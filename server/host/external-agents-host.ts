@@ -134,6 +134,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const correlationCache = new Map<string, CorrelationCacheEntry>();
   const agySignatureCache = new Map<string, string>();
   let started: Promise<void> | undefined;
+  let layoutCleanup = Promise.resolve();
   let closed = false;
   let unsubHerdr: (() => void) | null = null;
   let agyPollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -393,14 +394,12 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const ensureStarted = async () => {
     if (!enabled || started) return started;
     closed = false;
-    started = herdr.start();
-    await started;
-    if (closed) return;
     unsubHerdr = herdr.subscribe((change) => {
       if (change.docsChanged) emit({ type: "external_agent.updated", docsChanged: true, at: new Date().toISOString() });
       if (change.removedId) {
         correlationCache.delete(change.removedId);
-        void workspace.removeTerminal(herdr.resolveTerminalAddress(change.removedId)).catch(error => console.warn("herdr layout", error));
+        const address = herdr.resolveTerminalAddress(change.removedId);
+        layoutCleanup = layoutCleanup.then(() => workspace.removeTerminal(address)).catch(error => console.warn("herdr layout", error));
         emit({
           type: "external_agent.updated",
           removedId: change.removedId,
@@ -420,7 +419,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       }
     });
 
-    scheduleNextPoll();
+    started = herdr.start();
+    await started;
+    if (!closed) scheduleNextPoll();
   };
 
   const collectStandaloneAgents = async (
@@ -859,6 +860,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       if (seenFlushTimer) saveSeenStoreNow();
       unsubHerdr?.();
       unsubHerdr = null;
+      await layoutCleanup;
       await Promise.all([herdr.close().catch(() => {}), agy.close().catch(() => {})]);
       started = undefined;
     },
@@ -887,7 +889,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     listTemplates,
     listMachines,
     manageMachine,
-    listSpaces: async () => { if (!enabled) return { spaces: [], versions: {} }; await ensureStarted(); return workspace.listSpaces(); },
+    listSpaces: async () => { if (!enabled) return { spaces: [], versions: {} }; await ensureStarted(); await layoutCleanup; return workspace.listSpaces(); },
     createSpace: async (req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const sp = await workspace.createSpace(req); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return sp; },
     updateSpace: async (id, req) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); return workspace.updateSpace(id, req); },
     deleteSpace: async (id, opts) => { if (!enabled) throw conflict("Disabled"); await ensureStarted(); const out = await workspace.deleteSpace(id, opts); const fresh = await list(); emit({ type: "external_agent.updated", agents: fresh.agents, at: new Date().toISOString() }); return out; },

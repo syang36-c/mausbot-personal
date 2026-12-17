@@ -793,8 +793,9 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       if (!current) {
         try { current = reducer.upsert(await rpcCall<HerdrTerminal>("terminal.get", { terminal })); }
         catch (err) {
-          if (err instanceof HerdrRpcError && err.kind === "not_found") { reducer.remove(terminal); return { ok: true, removed: terminal }; }
-          throw err;
+          if (!(err instanceof HerdrRpcError && err.kind === "not_found")) throw err;
+          emitChange({ removedAddress: terminal });
+          return { ok: true, removed: terminal };
         }
       }
       if (current.state !== "finished") {
@@ -821,8 +822,10 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       for (const term of res.terminals ?? []) {
         if (term.state !== "finished") continue;
         sizer.detach(term.address);
-        try { await rpcCall<{ removed: string }>("terminal.rm", { terminal: term.address }); reducer.remove(term.address); removed.push(term.address); }
-        catch (err) { if (err instanceof HerdrRpcError && err.kind === "not_found") reducer.remove(term.address); }
+        try { await rpcCall<{ removed: string }>("terminal.rm", { terminal: term.address }); }
+        catch (err) { if (!(err instanceof HerdrRpcError && err.kind === "not_found")) continue; }
+        reducer.remove(term.address);
+        removed.push(term.address);
       }
       for (const removedAddress of removed) emitChange({ removedAddress });
       return { ok: true, removed };
