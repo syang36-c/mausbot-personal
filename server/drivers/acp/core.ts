@@ -1038,6 +1038,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             current.interruptTimer.unref?.();
           } else {
             closeSession(threadId, "stop");
+            settle(threadId, session, true, "cancelled");
           }
         };
         const owner = { stop: () => { state.stopped = true; closeSession(threadId, "stop"); }, interrupt, turnId, asks };
@@ -1089,6 +1090,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                   INIT_TIMEOUT,
                 ));
               }
+              if (session.closing) throw new Error("session closed");
               if (!skipSubscriptionAuthForLocalInject(turn.model) && !session.authenticated && !support.skipsAuthenticate?.(instanceId)) {
                 const methods = Array.isArray(session.initResult?.authMethods) ? session.initResult.authMethods : [];
                 const methodId = support.pickAuthMethod(methods, spawnEnv), skip = methodId && support.skipAuthenticateWhenAuthenticated === true && await support.isAuthenticated(spawnEnv, turnConfig, instanceId, instanceEnvNames(input.environment, spawnEnv));
@@ -1105,6 +1107,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                   throw new Error(support.loginNote);
                 }
               }
+              if (session.closing) throw new Error("session closed");
               const images = turn.images ?? [];
               const accepts = session.initResult?.agentCapabilities?.promptCapabilities?.image === true ||
                 support.acceptsUnadvertisedImages?.(session.initResult) === true;

@@ -12,6 +12,7 @@ import { engineHomes } from "../../engine-homes/engine-homes.ts";
 import * as procs from "../../procs.ts";
 import { removeTempDir } from "../../testing/cleanup.ts";
 import { recordEvents, type EventRecorder } from "../../testing/events.ts";
+import { AcpHost } from "./host.ts";
 import { createAcpDriver, type AcpSupport } from "./core.ts";
 
 const FAKE_CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "testing", "fake-acp-cli.ts");
@@ -92,6 +93,28 @@ afterEach(async () => {
 });
 
 describe("ACP threads sharing one agent process", () => {
+  it.each(["initialize", "authenticate"])("keeps the shared %s request alive when its first thread stops", async (method) => {
+    const f = await fixture({ pickAuthMethod: () => "cached_token", authFailure: "fail" });
+    const write = AcpHost.prototype.write;
+    let hold!: (send: () => void) => void;
+    const held = new Promise<() => void>((resolve) => { hold = resolve; });
+    vi.spyOn(AcpHost.prototype, "write").mockImplementation(function (this: AcpHost, msg, thread) {
+      const send = () => write.call(this, msg, thread);
+      if ((msg as { method?: string }).method === method) hold(send);
+      else send();
+    });
+    const a = f.run("thread-a");
+    const release = await held;
+    const b = f.run("thread-b");
+    await f.recorder.until((event) => event.type === "turn.started" && event.threadId === "thread-b");
+    await f.instance.adapter.interruptTurn("thread-a");
+    expect((await a).done).toMatchObject({ stopReason: "cancelled" });
+    release();
+    expect((await b).done).toMatchObject({ ok: true });
+    expect(f.spawned).toHaveLength(1);
+    expect(f.methods().filter((name) => name === "session/prompt")).toHaveLength(1);
+  });
+
   it("runs threads with the same spawn contract as separate sessions of one process, each on its own thread", async () => {
     const f = await fixture();
     const [a, b] = await Promise.all([f.run("thread-a"), f.run("thread-b")]);
