@@ -112,8 +112,17 @@ describe("room delete confirmation copy", () => {
       open: true, title: "Delete Chief?", body: "Its chats hold your setup.", confirmLabel: "Delete", tone: "danger",
       onCancel: vi.fn(), onConfirm: vi.fn(), alternative: { label: "Archive instead", onClick: vi.fn() },
     }));
+    expect(markup).toContain('data-confirm-alternative="true" class="ui-button"');
+    expect(markup).not.toContain("text-white");
     expect(markup.indexOf(">Cancel</button>")).toBeLessThan(markup.indexOf(">Archive instead</button>"));
     expect(markup.indexOf(">Archive instead</button>")).toBeLessThan(markup.indexOf(">Delete</button>"));
+  });
+
+  it("uses the standard primary button for neutral confirmations", () => {
+    const markup = renderToStaticMarkup(createElement(ConfirmDialogCard, {
+      open: true, ...botConfirmCopy("archive", "Juniper"), onCancel: vi.fn(), onConfirm: vi.fn(),
+    }));
+    expect(markup).toContain("ui-button ui-button-primary");
   });
 
   it("keeps the room's name intact in other languages", () => {
