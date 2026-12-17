@@ -8,7 +8,7 @@ import { CommentableFile } from "./FileComments";
 import { previewHeight } from "./HtmlFilePreview";
 import { readTableResponse } from "./TableFilePreview";
 import { cn } from "@/lib/cn";
-import { t } from "@/lib/i18n";
+import { activeLocale, t } from "@/lib/i18n";
 import { PREVIEW_MAX_BYTES } from "../../shared/upload-limits";
 
 // Drawing a file this long as Markdown would hold up the window, so it stays as text.
@@ -37,8 +37,7 @@ export default function MarkdownFileContent({ path, shownPath = path, name, mess
       try {
         const response = await requestMessageFile(path, message, controller.signal, allowOutside ? { allowOutsideWorkspace: true } : undefined);
         answered = true;
-        // Notes saved by Windows apps are often Windows-1252, not UTF-8.
-        const text = await readTableResponse(response, controller.signal, PREVIEW_MAX_BYTES, "windows-1252");
+        const text = await readTableResponse(response, controller.signal, PREVIEW_MAX_BYTES, activeLocale());
         if (!controller.signal.aborted) {
           setShowSource(plain || text.length > AUTO_RENDER_MAX_CHARS);
           setSource(text);

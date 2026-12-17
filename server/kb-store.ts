@@ -6,6 +6,7 @@ import { fromMarkdown, type CompileContext, type Extension, type Token } from "m
 import { stringify as stringifyYaml } from "yaml";
 
 import { validWirePath, windowsProblem } from "../electron/cloud-sync-rules.mjs";
+import { encodeText, fileText, type FileText } from "./editable-text.ts";
 import { writeFileAtomic } from "./atomic.ts";
 import { mimeTypeForPath } from "./host/herdr-fs-resolve.ts";
 import { FRONT_MATTER } from "./kb-index.ts";
@@ -41,7 +42,7 @@ export class KbStoreError extends Error {
 }
 
 export type KbEntry = { name: string; path: string; kind: "dir" | "file"; size: number; mtimeMs: number };
-export type KbDoc = { path: string; text: string; hash: string; exists: boolean };
+export type KbDoc = FileText & { path: string; hash: string; exists: boolean };
 
 export const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 
@@ -125,7 +126,7 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     const info = statSync(abs);
     if (!info.isFile()) throw new KbStoreError("path", `Not a file: ${path}`);
     const bytes = readFileSync(abs);
-    return { path, text: bytes.toString("utf8"), hash: sha256(bytes), exists: true };
+    return { path, ...fileText(bytes), hash: sha256(bytes), exists: true };
   }
 
   async function commit(author: string, subject: string, paths: string[], currentHash?: string) {
@@ -280,17 +281,20 @@ export function createKbStore(root: string, options: { git?: KbGitRun } = {}) {
     const plan = changes.map((change) => {
       const abs = resolve(change.path);
       if (!EDITABLE.test(change.path)) throw new KbStoreError("read-only", `Not editable: ${change.path}`);
-      if (Buffer.byteLength(change.text) > MAX_BYTES) throw new KbStoreError("too-large", `Too large: ${change.path}`);
       const current = readDoc(change.path);
       if ((change.expectedHash ?? "") !== current.hash) {
         throw new KbStoreError("conflict", `Changed since it was read: ${change.path}`, { current: current.text, currentHash: current.hash });
       }
-      return { abs, path: change.path, text: change.text, hash: sha256(change.text), same: current.hash === sha256(change.text) };
+      const bytes = !current.readOnly && encodeText(change.text, current.encoding);
+      if (!bytes) throw new KbStoreError("read-only", `Cannot save in the original encoding: ${change.path}`);
+      if (bytes.length > MAX_BYTES) throw new KbStoreError("too-large", `Too large: ${change.path}`);
+      const hash = sha256(bytes);
+      return { abs, path: change.path, bytes, hash, same: current.hash === hash };
     });
     for (const item of plan) {
       if (item.same) continue;
       mkdirSync(dirname(item.abs), { recursive: true });
-      writeFileAtomic(item.abs, item.text);
+      writeFileAtomic(item.abs, item.bytes);
     }
     const saved = plan.map(({ path, hash }) => ({ path, hash }));
     await commit(meta.author, meta.subject, saved.map((item) => item.path), saved[0]?.hash);

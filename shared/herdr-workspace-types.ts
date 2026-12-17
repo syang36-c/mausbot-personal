@@ -132,6 +132,7 @@ export interface HerdrFileContentResponse {
   absolutePath?: string;
   mimeType?: string;
   content: string;
+  readOnly?: boolean;
   size: number;
   binary: boolean;
   truncated: boolean;

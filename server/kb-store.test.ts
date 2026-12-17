@@ -112,6 +112,19 @@ describe("kb store saving", () => {
     return { root, store, calls, count };
   }
 
+  it("round trips Chinese pages and hashes the encoded bytes", async () => {
+    const { root, store } = fixture();
+    const path = "wiki/a.md";
+    writeFileSync(join(root, path), Buffer.from("d6d0cec4", "hex"));
+    const doc = store.readDoc(path);
+    expect(doc.text).toBe("中文");
+    const saved = await store.saveDoc(path, "中文1", { expectedHash: doc.hash });
+    expect(readFileSync(join(root, path)).toString("hex")).toBe("d6d0cec431");
+    expect(saved.hash).toBe(store.readDoc(path).hash);
+    writeFileSync(join(root, path), Buffer.from([0xff]));
+    await expect(store.saveDoc(path, "oops", { expectedHash: store.readDoc(path).hash })).rejects.toMatchObject({ code: "read-only" });
+  });
+
   it("saves when the hash matches and commits that path as kb-user", async () => {
     const { root, store, calls, count } = fixture();
     const before = count();

@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { mkdir, open as openFile, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open as openFile, readFile, readdir, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as hostJoin, posix, win32 } from "node:path";
 import type {
@@ -19,6 +19,8 @@ import type {
   HerdrResolveFileResponse,
   HerdrRevealResponse,
 } from "../../shared/herdr-workspace-types.ts";
+import { writeFileAtomic } from "../atomic.ts";
+import { encodeText, fileText } from "../editable-text.ts";
 import { decodeFileUriToPath } from "./adapters/agy-transcript.ts";
 
 export const MIME_BY_EXT: Readonly<Record<string, string>> = {
@@ -316,18 +318,30 @@ export async function resolveNormalizedTarget(options: {
   };
 }
 
+const saves = new Map<string, Promise<unknown>>();
+
 /**
  * Saves text over a file this computer can reach. `base` is the text the editor opened: a file that no longer
  * holds it was changed by someone else since, and is left as it is.
  */
 export async function writeDirectHostFileContent(hostFsPath: string, content: string, base: string): Promise<{ ok: true; size: number }> {
-  const info = await stat(hostFsPath).catch(() => null);
-  if (!info || !info.isFile()) throw Object.assign(new Error("The file is no longer there."), { status: 404 });
-  if ((await readFile(hostFsPath, "utf8")) !== base) {
-    throw Object.assign(new Error("The file was changed since it was opened."), { status: 409 });
+  const path = await realpath(hostFsPath).catch(() => null);
+  const info = path && await stat(path).catch(() => null);
+  if (!path || !info || !info.isFile()) throw Object.assign(new Error("The file is no longer there."), { status: 404 });
+  const save = (saves.get(path) ?? Promise.resolve()).catch(() => {}).then(async () => {
+    const current = fileText(await readFile(path));
+    if (current.text !== base) throw Object.assign(new Error("The file was changed since it was opened."), { status: 409 });
+    const bytes = !current.readOnly && encodeText(content, current.encoding);
+    if (!bytes) throw Object.assign(new Error("Cannot save in the original encoding."), { status: 403 });
+    writeFileAtomic(path, bytes, { mode: info.mode & 0o777 });
+    return { ok: true as const, size: bytes.length };
+  });
+  saves.set(path, save);
+  try {
+    return await save;
+  } finally {
+    if (saves.get(path) === save) saves.delete(path);
   }
-  await writeFile(hostFsPath, content, "utf8");
-  return { ok: true, size: Buffer.byteLength(content, "utf8") };
 }
 
 export async function readDirectHostFileContent(
@@ -359,31 +373,18 @@ export async function readDirectHostFileContent(
     const buf = Buffer.allocUnsafe(toRead);
     const { bytesRead } = await fh.read(buf, 0, toRead, 0);
     const slice = buf.subarray(0, bytesRead);
-    const probeLen = Math.min(slice.length, 8192);
-    for (let i = 0; i < probeLen; i++) {
-      if (slice[i] === 0) {
-        return {
-          path: meta.path,
-          relativePath: meta.relativePath,
-          absolutePath: meta.absolutePath,
-          mimeType,
-          content: "",
-          size: info.size,
-          binary: true,
-          truncated: false,
-        };
-      }
-    }
-    const truncated = info.size > meta.maxBytes;
-    const textBytes = truncated ? slice.subarray(0, meta.maxBytes) : slice;
+    const truncated = info.size > meta.maxBytes || bytesRead < info.size;
+    const doc = fileText(slice.subarray(0, meta.maxBytes));
+    const binary = doc.text.slice(0, 8192).includes("\0");
     return {
       path: meta.path,
       relativePath: meta.relativePath,
       absolutePath: meta.absolutePath,
       mimeType,
-      content: textBytes.toString("utf8"),
+      content: binary ? "" : doc.text,
+      ...(doc.readOnly && { readOnly: true }),
       size: info.size,
-      binary: false,
+      binary,
       truncated,
     };
   } finally {

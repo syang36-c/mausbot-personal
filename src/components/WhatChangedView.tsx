@@ -5,7 +5,7 @@ import { requestMessageFile, type MessageAttachmentContext } from "./AttachmentP
 import { previewHeight } from "./HtmlFilePreview";
 import { readTableResponse } from "./TableFilePreview";
 import { cn } from "@/lib/cn";
-import { t } from "@/lib/i18n";
+import { activeLocale, t } from "@/lib/i18n";
 import { changeCount, type ChangeSegment, type TextComparison } from "../../shared/text-changes";
 
 /** What the view reads of each side: a preview limit, as for a Markdown file. */
@@ -51,7 +51,7 @@ export function changeBlocks(segments: readonly ChangeSegment[]): { blocks: Bloc
 async function readSide(file: ComparedFile, signal: AbortSignal): Promise<{ text: string; kept: boolean }> {
   const response = await requestMessageFile(file.path, file.message, signal);
   const kept = response.headers.get("x-openmausbot-kept-original") === "1";
-  return { text: await readTableResponse(response, signal, WHAT_CHANGED_MAX_BYTES, "windows-1252"), kept };
+  return { text: await readTableResponse(response, signal, WHAT_CHANGED_MAX_BYTES, activeLocale()), kept };
 }
 
 const INS = "rounded-[3px] bg-success/15 text-ink no-underline";

@@ -369,7 +369,7 @@ export function KbPage() {
                           <button type="button" data-kb-linked-from onClick={() => backlinksEnd.current?.scrollIntoView?.()} className="hover:text-ink">{linked.length === 1 ? t("kb.doc.linkedFromOne") : t("kb.doc.linkedFrom", { count: linked.length })}</button>
                         </>
                       )}
-                      {editable(doc.path) && (
+                      {!doc.readOnly && editable(doc.path) && (
                         <>
                           <span aria-hidden="true">·</span>
                           <button type="button" data-kb-edit onClick={() => setEditing(doc.path)} className="hover:text-ink">

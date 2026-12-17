@@ -16,6 +16,11 @@ import { readTableResponse } from "./TableFilePreview";
 import { TABLE_FILE_MAX_BYTES } from "@/lib/table-data";
 
 describe("rich table rendering", () => {
+  it("previews GBK tables in Chinese", async () => {
+    const signal = new AbortController().signal;
+    expect(await readTableResponse(new Response(Uint8Array.of(0xd6, 0xd0, 0xce, 0xc4)), signal, 100, "zh-CN")).toBe("中文");
+  });
+
   it("keeps Markdown links, emphasis, code, alignment and escaped HTML inside cells", () => {
     const html = renderToStaticMarkup(createElement(ChatMarkdown, { text: '| Name | Amount |\n| :--- | ---: |\n| **Alpha** [docs](https://example.com) `code` | 12 |\n| <script>alert(1)</script> | 2 |' }));
     expect(html).toContain("<strong>Alpha</strong>");

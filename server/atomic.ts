@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
+  fchmodSync,
   fstatSync,
   fsyncSync,
   lstatSync,
@@ -61,6 +62,7 @@ function writeWhole(path: string, data: string | Uint8Array, options: AtomicWrit
     // Permissions go on the temp inode itself, so a broader-permission file is never visible before a chmod.
     fd = openSync(tmp, "w", options.mode);
     writeFileSync(fd, data);
+    if (process.platform !== "win32" && options.mode !== undefined) fchmodSync(fd, options.mode & 0o777);
     if (options.durable !== false) fsyncSync(fd);
     closeSync(fd);
     fd = null;

@@ -95,6 +95,12 @@ describe("withAttachmentContents", () => {
     expect(contents.note).toMatch(/says why in `skipped`/);
   });
 
+  it("inlines GBK in Chinese conversations", () => {
+    const name = "11111111-2222-4333-8444-555555555555.csv";
+    writeFileSync(join(uploads, name), Buffer.from("d6d0cec4", "hex"));
+    expect(envelopes(withAttachmentContents(tag(name), true, uploads, "zh-CN"))[0]).toMatchObject({ text: "中文", encoding: "gb18030" });
+  });
+
   it("reads the text Windows saves as ANSI or Unicode, not only UTF-8", () => {
     const words = "Teste 1: faça login e verifique a configuração.\n";
     zip([

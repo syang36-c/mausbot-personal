@@ -134,6 +134,7 @@
     "croner": "10.0.1",
     "d3-force": "^3.0.1",
     "diff": "^9.0.0",
+    "iconv-lite": "0.7.3",
     "imapflow": "2.10.0",
     "jmespath": "0.16.0",
     "jose": "6.2.10",
