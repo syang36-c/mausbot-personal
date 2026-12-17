@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createSettingsRegistry, type RegistryDeps } from "../app-settings/registry.ts";
-import { CONFIG_PATCH_FIELDS, ownerLendingEnabled, parseConfigPatch, DATA_DIR, loadConfig, saveConfig } from "../config.ts";
+import { CONFIG_PATCH_FIELDS, ownerLendingEnabled, parseConfigPatch, DATA_DIR, instanceConfigs, loadConfig, saveConfig } from "../config.ts";
 import { describeDecider } from "../decider/index.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { patchMayChangeEngineStatus } from "./config-engine-effect.ts";
@@ -200,6 +200,19 @@ describe("saving config and the engines' status", () => {
     await template.write(before);
     expect(fixture.cfg.defaultModelSelection).toEqual(chosen);
     expect(loadConfig().defaultModelSelection).toEqual(chosen);
+  });
+
+  it.each([false, true])("updates the running workspace URL while respecting independent credentials (%s)", async (independent) => {
+    const { cfg, save } = routes();
+    const old = "https://old.example.test/v1", url = "https://new.example.test/v1";
+    const entry = { driver: "openai-compat", config: { url: old, model: "running", ...(independent ? { key: "private" } : {}) } };
+    saveConfig({ openaiCompat: { url: old, key: "shared" }, instances: { openaiCompat: entry } });
+    Object.assign(cfg, loadConfig());
+    saveConfig({ instances: { openaiCompat: { ...entry, config: { ...entry.config, model: "pending" } } } });
+    expect(await save({ openaiCompat: { url } })).toEqual([200]);
+    const active = instanceConfigs(cfg).openaiCompat;
+    expect(active.config).toMatchObject({ url: independent ? old : url, model: "running" });
+    expect(active.environment?.OPENAI_COMPAT_API_KEY).toBe(independent ? undefined : "shared");
   });
 
   it("writes only the model and never a desktop credential", async () => {
