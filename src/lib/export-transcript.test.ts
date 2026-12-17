@@ -150,7 +150,11 @@ describe("export-transcript", () => {
         role: "user",
         kind: "text",
         text: "I selected React.",
-        attachments: [{ kind: "image", path: "/tmp/screenshot.png", mime: "image/png" }],
+        attachments: [
+          { kind: "image", path: "/tmp/screenshot.png", mime: "image/png", name: "报告.png" },
+          { kind: "image", path: "/tmp/private.png", mime: "image/png" },
+          { kind: "audio", path: "/tmp/private.wav", mime: "audio/wav" },
+        ],
         at: new Date("2026-09-08T12:03:00Z").getTime(),
       },
     ];
@@ -166,7 +170,10 @@ describe("export-transcript", () => {
     expect(markdown).toContain("📋 **Select framework**");
     expect(markdown).toContain("Options: `React`, `Vue`, `Svelte`");
     expect(markdown).toContain("Selected: **React**");
-    expect(markdown).toContain("📎 _Attachment:_ `/tmp/screenshot.png`");
+    expect(markdown).toContain("📎 _Attachment:_ `报告.png`");
+    expect(markdown).toContain("`Image 2`");
+    expect(markdown).toContain("`Audio 3`");
+    expect(markdown).not.toContain("/tmp/");
   });
 
   it("exports a widget row as its readable text, never as its tree", () => {
@@ -189,6 +196,7 @@ describe("export-transcript", () => {
 
   it("slugifies filenames accurately", () => {
     const date = new Date(2026, 8, 8);
+    expect(slugifyTranscriptFilename("销售/回顾", date)).toBe("销售-回顾-transcript-2026-09-08.md");
     expect(slugifyTranscriptFilename("Coder Bot", date)).toBe(
       "coder-bot-transcript-2026-09-08.md",
     );
