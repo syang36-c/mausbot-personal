@@ -212,7 +212,7 @@ export function ExternalAgentCenterView({
     (entry: HerdrFileEntry) => {
       if (entry.isDir || !effectiveCwd) return;
       const id = `file:${effectiveMachine}:${effectiveCwd}:${entry.path}`;
-      handleOpenWorkbenchDoc({ id, kind: "file", path: entry.path, title: entry.name || entry.path.split(/[\/]/).pop() || entry.path,
+      handleOpenWorkbenchDoc({ id, kind: "file", path: entry.path, title: entry.name || entry.path.split(/[\\/]/).pop() || entry.path,
         cwd: effectiveCwd, machine: effectiveMachine, status: entry.gitStatus });
     },
     [effectiveCwd, effectiveMachine, handleOpenWorkbenchDoc],
@@ -709,11 +709,9 @@ export function ExternalAgentCenterView({
           adopting={adopting}
           adoptedFlash={adoptedFlash}
           onOpenDrawer={onOpenDrawer}
-          onSelectTerminalTab={(tab, leadAgent) => {
+          onSelectTerminalTab={(leadAgent) => {
             setActiveDocId(null);
-            if (activeSpace) {
-              if (leadAgent) selectWorkspaceSpace(activeSpace.id, leadAgent.id);
-            }
+            if (activeSpace && leadAgent) selectWorkspaceSpace(activeSpace.id, leadAgent.id);
           }}
           onCloseTerminalTab={(tab) => void handleCloseTab(tab)}
           onSelectDoc={setActiveDocId}
