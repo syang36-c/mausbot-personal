@@ -115,3 +115,12 @@ it.each([
   expect(h.remoteEnabled()).toBe(enabled);
   expect(h.reopened().get(saved.id)).toMatchObject({ enabled, prompt, config, filter });
 });
+
+it("keeps bulk pause ownership until an app switch is used", async () => {
+  const h = harness();
+  const { id } = await h.create("first", true);
+  await h.manager.update(id, { enabled: false, pausedByAll: true });
+  const next = h.reopened();
+  expect(next.get(id)?.pausedByAll).toBe(true);
+  expect((await next.update(id, { enabled: true }))?.pausedByAll).toBeUndefined();
+});

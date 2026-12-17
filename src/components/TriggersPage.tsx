@@ -21,7 +21,6 @@ import { KeepAwakeCloudLine, MissedRunsLine } from "./automations/MissedRunsLine
 import { NewAutomation, type SetUpKind } from "./automations/NewAutomation";
 import { groupByBot, matchesSearch } from "./automations/list-groups";
 import { FixButton, StatusMark } from "./automations/parts";
-import { usePausedByAll } from "./automations/paused-by-all";
 import { RoutineEditor } from "./RoutineCalendarPage";
 import { Select } from "./Select";
 import { Switch } from "./SettingsPrimitives";
@@ -88,7 +87,7 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
   const emptyShown = view === "list" && listed.length === 0 && !query && !state.routinesUnreadable && (all.length > 0 || (state.routinesLoadState !== "loading" && state.hydrated));
   const groups = groupByBot(listed, botName);
   const open = all.find((automation) => automation.id === openId) ?? null;
-  const setAll = usePauseAll(view === "list" ? listed : [], all, JSON.stringify([activeDepartment, showFilter ? botFilter : "all", query]), actions);
+  const setAll = usePauseAll(view === "list" ? listed : [], all, actions);
 
   const editRoutine = editing?.kind === "schedule" ? state.routines.find((routine) => routine.id === editing.id) : undefined;
   const editWebhook = editing?.kind === "webhook" ? state.webhooks.find((webhook) => webhook.id === editing.id) : undefined;
@@ -190,7 +189,7 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
                           {!!automation.noStartStreak && <div className="mt-1 text-[13px] text-warning" data-automation-no-start="">{t("routines.noStartStreak", { count: automation.noStartStreak })}</div>}
                           {!open && actions.error && actions.errorFor?.endsWith(`:${automation.id}`) && <p role="alert" className="mt-1 text-[12px] text-danger">{actions.error}</p>}
                         </div>
-                        {status.state !== "done" && <Switch checked={automation.enabled} disabled={actions.busy === `toggle:${automation.id}` || actions.busy === SET_ALL_BUSY} title={actions.busy ? t("common.busy") : undefined} aria-label={t("automations.toggle", { name: automation.name })} onClick={() => { setAll.forget(automation.id); void actions.toggle(automation); }} className="relative z-10 mt-0.5 shrink-0" />}
+                        {status.state !== "done" && <Switch checked={automation.enabled} disabled={actions.busy === `toggle:${automation.id}` || actions.busy === SET_ALL_BUSY} title={actions.busy ? t("common.busy") : undefined} aria-label={t("automations.toggle", { name: automation.name })} onClick={() => void actions.toggle(automation)} className="relative z-10 mt-0.5 shrink-0" />}
                       </li>
                     );
                   })}
@@ -228,27 +227,22 @@ export function TriggersPage({ onBack, onOpenRoom }: { onBack: () => void; onOpe
 /** "Pause all" turns off every automation on in the list shown, with Undo; "Resume all" then turns back on only the
  * ones it turned off and that are still off. One the person switches by hand is theirs again. Shown for two or more
  * automations with a switch. */
-function usePauseAll(listed: readonly Automation[], everyAutomation: readonly Automation[], list: string, actions: AutomationActions) {
-  const [pausedByAll, remember] = usePausedByAll(list);
+function usePauseAll(listed: readonly Automation[], everyAutomation: readonly Automation[], actions: AutomationActions) {
   const [toast, showToast] = useUndoToast();
   const latest = useRef({ everyAutomation, actions });
   latest.current = { everyAutomation, actions };
   const switchable = listed.filter((automation) => automationStatus(automation).state !== "done");
-  const toResume = switchable.filter((automation) => !automation.enabled && pausedByAll.includes(automation.id));
+  const toResume = switchable.filter((automation) => !automation.enabled && automation.pausedByAll);
   const toPause = switchable.filter((automation) => automation.enabled);
   const offer = switchable.length < 2 ? null : toResume.length ? "resume" : toPause.length ? "pause" : null;
 
-  /** Turns back on those of `ids` still off, and keeps in the list's set only the ones that could not be. Looks them up
-   * among all automations, so Undo still finds them after a search or filter change hid them from the list. */
-  const resume = async (ids: readonly string[]) => {
-    const off = latest.current.everyAutomation.filter((automation) => !automation.enabled && ids.includes(automation.id) && automationStatus(automation).state !== "done");
-    const resumed = await latest.current.actions.setAllEnabled(off, true);
-    remember(off.map((automation) => automation.id).filter((id) => !resumed.includes(id)));
+  const resume = (ids: readonly string[]) => {
+    const off = latest.current.everyAutomation.filter((automation) => automation.pausedByAll && !automation.enabled && ids.includes(automation.id) && automationStatus(automation).state !== "done");
+    return latest.current.actions.setAllEnabled(off, true);
   };
   const pause = async () => {
     const paused = await actions.setAllEnabled(toPause, false);
     if (!paused.length) return;
-    remember(paused);
     showToast({
       text: paused.length === 1 ? t("automations.pausedAll.one") : t("automations.pausedAll.other", { count: paused.length }),
       undo: () => void resume(paused),
@@ -257,7 +251,6 @@ function usePauseAll(listed: readonly Automation[], everyAutomation: readonly Au
   return {
     offer,
     run: () => offer === "resume" ? resume(toResume.map((automation) => automation.id)) : pause(),
-    forget: (id: string) => { if (pausedByAll.includes(id)) remember(pausedByAll.filter((kept) => kept !== id)); },
     toast,
     hideToast: () => showToast(null),
   };

@@ -128,7 +128,7 @@ const triggerInputSchema = z.object({
   maxPendingRuns: maxPendingRunsSchema.nullable().optional(),
   sameConversation: z.boolean().optional(),
 });
-const triggerPatchSchema = triggerInputSchema.partial().extend({ preferredThreadId: z.string().min(1).max(128).nullable().optional() });
+const triggerPatchSchema = triggerInputSchema.partial().extend({ pausedByAll: z.literal(true).optional(), preferredThreadId: z.string().min(1).max(128).nullable().optional() });
 const verificationSampleSchema = z.object({
   receivedAt: z.number().finite().nonnegative(),
   eventName: z.string().optional(),
@@ -145,6 +145,7 @@ const storedWebhookSchema = z.object({
   delivery: deliverySchema.optional(),
   groupId: z.string().min(1).optional(),
   enabled: z.boolean(),
+  pausedByAll: z.literal(true).optional(),
   createdAt: z.number().finite().nonnegative(),
   updatedAt: z.number().finite().nonnegative(),
   lastReceivedAt: z.number().finite().nonnegative().optional(),
@@ -546,6 +547,8 @@ export class WebhookManager {
     if (!clean.groupId) delete trigger.groupId;
     if (clean.maxPendingRuns === undefined) delete trigger.maxPendingRuns;
     if (!clean.sameConversation) delete trigger.sameConversation;
+    if (patch.enabled === false && patch.pausedByAll) trigger.pausedByAll = true;
+    else if (patch.enabled !== undefined) delete trigger.pausedByAll;
     if (patch.enabled === false) {
       this.options.cancelQueued?.(trigger.id, "The webhook was paused before this delivery started");
     }

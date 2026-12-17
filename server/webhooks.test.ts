@@ -112,6 +112,15 @@ describe("WebhookManager", () => {
     else expect(h.queued.at(-1)?.resultsThreadId).toBeUndefined();
   });
 
+  it("keeps bulk pause ownership until a webhook switch is used", () => {
+    const h = harness();
+    const { id } = create(h.manager).webhook;
+    h.manager.update(id, { enabled: false, pausedByAll: true });
+    const next = new WebhookManager(h.options);
+    expect(next.list()[0]?.pausedByAll).toBe(true);
+    expect(next.update(id, { enabled: true })?.pausedByAll).toBeUndefined();
+  });
+
   it("rejects malformed management input before it reaches stored state", () => {
     const h = harness();
     expect(() => h.manager.create({ name: 42, prompt: "Review it", botId: "maus-1" })).toThrow("name");

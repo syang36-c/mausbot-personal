@@ -924,6 +924,17 @@ describe("cron routines use the existing persistent scheduler", () => {
     expect(clean.started).toHaveLength(1);
   });
 
+  it("keeps bulk pause ownership only until a manual switch across restarts", () => {
+    const h = harness();
+    const { id } = h.manager.create({ name: "Brief", botId: "maus-1", prompt: "Summarize", schedule: { type: "daily", time: "09:00", weekdays: [1] } });
+    h.manager.update(id, { enabled: false, pausedByAll: true });
+    const next = new RoutineManager(h.options);
+    expect(next.routineById(id)?.pausedByAll).toBe(true);
+    next.update(id, { enabled: true });
+    expect(next.update(id, { enabled: false })?.pausedByAll).toBeUndefined();
+    next.close();
+  });
+
   it("pause cancels queued work, survives restart, and resume chooses the next calendar date", async () => {
     const h = harness(start); h.setBot("busy");
     const routine = h.manager.create(input());

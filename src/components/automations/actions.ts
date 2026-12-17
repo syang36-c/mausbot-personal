@@ -33,13 +33,13 @@ export function useAutomationActions() {
   };
 
   /** Turns a schedule or another app's automation on or off: what its switch does, and "Pause all" does for each. */
-  const setEnabled = async (automation: Automation, enabled: boolean) => {
+  const setEnabled = async (automation: Automation, enabled: boolean, pausedByAll?: true) => {
     if (automation.kind === "schedule") {
-      const response = await api(`/api/routines/${automation.id}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
+      const response = await api(`/api/routines/${automation.id}`, { method: "PATCH", body: JSON.stringify({ enabled, pausedByAll }) });
       dispatch({ type: "routinePatched", routine: response.routine });
       return;
     }
-    const response = await api(`/api/webhooks/${automation.id}`, { method: "PATCH", body: JSON.stringify({ enabled, verificationPending: false }) });
+    const response = await api(`/api/webhooks/${automation.id}`, { method: "PATCH", body: JSON.stringify({ enabled, pausedByAll, verificationPending: false }) });
     dispatch({ type: "webhookPatched", webhook: response.webhook });
   };
 

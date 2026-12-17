@@ -89,6 +89,7 @@ const storedSchema = z.object({
   botId: z.string().min(1),
   runOn: z.enum(["maus", "cloud"]),
   enabled: z.boolean(),
+  pausedByAll: z.literal(true).optional(),
   app: z.string().min(1),
   appName: z.string(),
   event: z.string().min(1),
@@ -156,6 +157,7 @@ export interface AppTriggerInput {
 }
 
 export interface AppTriggerPatch {
+  pausedByAll?: true;
   preferredThreadId?: string | null;
   name?: string;
   prompt?: string;
@@ -377,6 +379,8 @@ export class AppTriggerManager {
       else delete trigger.filter;
       if (patch.sameConversation === true) trigger.sameConversation = true;
       else if (patch.sameConversation === false) delete trigger.sameConversation;
+      if (patch.enabled === false && patch.pausedByAll) trigger.pausedByAll = true;
+      else if (patch.enabled !== undefined) delete trigger.pausedByAll;
       if (patch.enabled === false) this.options.runs.cancelQueued(trigger.id, "The automation was paused before this event's run started");
       try {
         if (reconfigure && (!previous || JSON.stringify(config) !== previousConfig)) {

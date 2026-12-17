@@ -308,15 +308,31 @@ describe("the Automations list switch", () => {
       fixture.api.mockImplementation(async (path: unknown, init: unknown) => {
         const body = (init as { body?: string } | undefined)?.body;
         if (!body) return {};
-        const { enabled } = JSON.parse(body) as { enabled: boolean };
+        const { enabled, pausedByAll } = JSON.parse(body);
         const id = String(path).split("/").pop();
-        if (String(path).startsWith("/api/routines/")) return { routine: { ...(fixture.state.routines as Array<{ id: string }>).find((item) => item.id === id), enabled } };
-        return { webhook: { ...(fixture.state.webhooks as Array<{ id: string }>).find((item) => item.id === id), enabled } };
+        if (String(path).startsWith("/api/routines/")) return { routine: { ...(fixture.state.routines as Array<{ id: string }>).find((item) => item.id === id), enabled, pausedByAll } };
+        return { webhook: { ...(fixture.state.webhooks as Array<{ id: string }>).find((item) => item.id === id), enabled, pausedByAll } };
       });
     }
     const evening = { ...routine, id: "routine-2", name: "Evening digest" };
     const statuses = () => Object.fromEntries([...container.querySelectorAll<HTMLElement>("[data-automation]")].map((item) => [item.dataset.automation, item.dataset.automationStatus]));
     afterEach(() => { sessionStorage.clear(); vi.unstubAllGlobals(); });
+
+    it("leaves a manual panel pause out of Undo and Resume all", async () => {
+      fixture.state.routines = [routine, evening];
+      mountPage();
+      answerWrites();
+      flushSync(() => setAll()!.click());
+      await vi.waitFor(() => expect(setAll()!.textContent).toBe("Resume all"));
+      flushSync(() => button(container, routine.name).click());
+      flushSync(() => button(container, "Resume").click());
+      await vi.waitFor(() => expect(row(routine.id).dataset.automationStatus).toBe("working"));
+      flushSync(() => button(container, "Pause").click());
+      await vi.waitFor(() => expect(row(routine.id).dataset.automationStatus).toBe("paused"));
+      flushSync(() => undo()!.click());
+      await vi.waitFor(() => expect(row(evening.id).dataset.automationStatus).toBe("working"));
+      expect(row(routine.id).dataset.automationStatus).toBe("paused");
+    });
 
     it("pauses every automation listed without asking, offers Undo, and Undo turns them back on", async () => {
       fixture.state.routines = [routine, evening];
@@ -375,7 +391,7 @@ describe("the Automations list switch", () => {
       expect(statuses()["routine-1"]).toBe("paused");
     });
 
-    it("keeps Resume all after leaving the page and coming back, and never resumes what it did not pause once that is gone", async () => {
+    it("keeps Resume all on another device with empty window storage", async () => {
       fixture.state.routines = [routine, evening];
       mountPage();
       answerWrites();
@@ -388,10 +404,10 @@ describe("the Automations list switch", () => {
       root!.unmount();
       sessionStorage.clear();
       mountPage();
-      expect(setAll()).toBeNull();
+      expect(setAll()?.textContent).toBe("Resume all");
     });
 
-    it("keeps one set per list shown: a department's Pause all is not resumed from another", async () => {
+    it("offers Resume all where the bulk-paused department is visible", async () => {
       fixture.state.bots = [{ ...botA, section: "Social" }, { ...botB, section: "Dev" }] as unknown as Bot[];
       fixture.state.sections = ["Dev", "Social"];
       fixture.state.webhooks = [];
@@ -407,7 +423,7 @@ describe("the Automations list switch", () => {
       flushSync(() => pick("Social"));
       expect(setAll()!.textContent).toBe("Pause all");
       flushSync(() => pick("all"));
-      expect(setAll()!.textContent).toBe("Pause all");
+      expect(setAll()!.textContent).toBe("Resume all");
       flushSync(() => pick("Dev"));
       expect(setAll()!.textContent).toBe("Resume all");
     });
@@ -438,8 +454,8 @@ describe("the Automations list switch", () => {
         if (!body) return {};
         if (++written === 2) throw new Error("The server is restarting");
         const id = String(path).split("/").pop();
-        if (String(path).startsWith("/api/routines/")) return { routine: { ...(fixture.state.routines as Array<{ id: string }>).find((item) => item.id === id), enabled: false } };
-        return { webhook: { ...webhook, enabled: false } };
+        if (String(path).startsWith("/api/routines/")) return { routine: { ...(fixture.state.routines as Array<{ id: string }>).find((item) => item.id === id), enabled: false, pausedByAll: true } };
+        return { webhook: { ...webhook, enabled: false, pausedByAll: true } };
       });
       flushSync(() => setAll()!.click());
       await vi.waitFor(() => expect(container.querySelector("[role=alert]")?.textContent).toBe("The server is restarting"));
@@ -465,8 +481,8 @@ describe("the Automations list switch", () => {
         await new Promise<void>((resolve) => { release = resolve; });
         const id = String(path).split("/").pop();
         return String(path).startsWith("/api/routines/")
-          ? { routine: { ...(fixture.state.routines as Array<{ id: string }>).find((item) => item.id === id), enabled: false } }
-          : { webhook: { ...webhook, enabled: false } };
+          ? { routine: { ...(fixture.state.routines as Array<{ id: string }>).find((item) => item.id === id), enabled: false, pausedByAll: true } }
+          : { webhook: { ...webhook, enabled: false, pausedByAll: true } };
       });
       flushSync(() => setAll()!.click());
       await vi.waitFor(() => expect(writes()).toHaveLength(1));

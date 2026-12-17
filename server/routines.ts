@@ -63,6 +63,7 @@ export interface Routine extends RoutineTroubleCode {
   groupId?: string; /** A room message's picks from the @ list, so a name several bots share reaches the one meant (shared/room-mentions.ts). */ mentions?: string[];
   runOn: RoutineRunOn; /** May use the person's lent computer on their own server; off unless they saved it on. */ useLentComputer?: true;
   enabled: boolean;
+  pausedByAll?: true;
   schedule: RoutineSchedule;
   durationMinutes: number;
   timeoutMinutes?: number;
@@ -555,7 +556,7 @@ export class RoutineManager {
 
   update(
     id: string,
-    patch: Partial<RoutineInput>,
+    patch: Partial<RoutineInput> & { pausedByAll?: true },
     request?: RoutineRequestCommitFor<"update" | "pause" | "resume">,
   ): Routine | null {
     this.assertWritable();
@@ -614,7 +615,11 @@ export class RoutineManager {
         // updatedAt doubles as the confirmation cards' optimistic revision: keep it monotonic within one ms.
         updatedAt: Math.max(now, routine.updatedAt + 1),
       });
-      if (patch.enabled !== undefined) delete routine.heldFor;
+      if (patch.enabled !== undefined) {
+        delete routine.heldFor;
+        if (patch.enabled === false && patch.pausedByAll === true) routine.pausedByAll = true;
+        else delete routine.pausedByAll;
+      }
       for (const key of ["botIds", "mentions", "continuity", "sameConversation", "modelSelection", "overlap", "runOnStartup", "pushLine", "accounts", "access", "deliver", "computer", "useLentComputer"] as const) if (!clean[key]) delete routine[key]; const noLent = routine.sourceThreadId !== undefined || routine.installedPackage !== undefined; if (noLent) delete routine.useLentComputer; if (clean.useLentComputer !== true || !clean.enabled || noLent) clearedLent = clearQueuedLent(this.runs, routine.id);
       if (!codeFirst(clean)) for (const key of ["checks", "checkedAt", "checkTrouble", "checkTroubleCode", "wakeAt"] as const) delete routine[key];
       if (!clean.checks) delete routine.checks;
@@ -701,13 +706,8 @@ export class RoutineManager {
 
   runNow(id: string, request?: RoutineRequestCommitFor<"run_now">): RoutineRun | null {
     if (this.closing) return null;
-    if (request) {
-      const receipt = this.matchingRoutineRequestReceipt(request);
-      if (receipt) {
-        const committed = this.runs.find((run) => run.id === receipt.resultId);
-        return committed ? cloneRun(committed) : null;
-      }
-    }
+    const receipt = request && this.matchingRoutineRequestReceipt(request);
+    if (receipt) return this.runById(receipt.resultId) ?? null;
     const routine = this.routines.find((r) => r.id === id);
     if (!routine) return null;
     let run!: RoutineRun;

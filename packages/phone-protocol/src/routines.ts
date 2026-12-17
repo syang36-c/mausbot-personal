@@ -195,6 +195,7 @@ export interface Routine {
   /** May use the computer the person lends this server; on only when they saved it on, on a server only they use. */
   useLentComputer?: true;
   enabled: boolean;
+  pausedByAll?: true;
   schedule: RoutineSchedule;
   durationMinutes: number;
   /** How many minutes a run may take before it is stopped, 5 to 1,440. Missing means the default limit on its work:
