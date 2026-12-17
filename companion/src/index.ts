@@ -22,7 +22,7 @@ import {
   type ServiceInfo,
 } from "./mdns.ts";
 import { notifyDeviceRevoked } from "./harness-notice.ts";
-import { createProxyHandler } from "./proxy.ts";
+import { companionIdentityHeaders, createProxyHandler } from "./proxy.ts";
 import { parseE2EMessage, parseRelayConfig, relayBaseUrlOverride, standaloneTransportKey, type RelayConfig } from "./e2e/config.ts";
 import { b64u } from "./e2e/credentials.ts";
 import { handleDirectUpgrade, isE2EUpgrade } from "./e2e/direct.ts";
@@ -124,7 +124,8 @@ async function refreshMachineName(): Promise<boolean> {
   if (fixedName) return false;
   try {
     const res = await fetch(`http://127.0.0.1:${HARNESS_PORT}/api/config`, {
-      signal: AbortSignal.timeout(3000),
+      headers: companionIdentityHeaders("companion", mutationToken ?? undefined),
+      redirect: "error", signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) return false;
     const next = machineNameFromConfig(await res.json());

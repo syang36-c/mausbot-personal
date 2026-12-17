@@ -468,7 +468,7 @@ const syncCompanionKeepAwake = createCompanionKeepAwake(keepAwakeBlocker);
 
 const routineWake = createRoutineWakeHold({
   fetchStatus: () => (serverReady && !desktopShutdownStarted
-    ? fetch(`http://127.0.0.1:${SERVER_PORT}/api/routines/wake`, { signal: AbortSignal.timeout(5_000), redirect: "error", credentials: "omit" })
+    ? localServerRequest("/api/routines/wake", { signal: AbortSignal.timeout(5_000) })
       .then((response) => (response.ok ? response.json() : null))
     : Promise.resolve(null)),
   isOnBattery: () => {
@@ -753,12 +753,12 @@ function ensureCompanionAccountService() {
 
 // Everything the bug-report bundle needs: config is booleans only and the log is redacted, since it is pasted into public issues.
 async function gatherDiagnostics() {
-  const serverStatus = await fetch(`http://127.0.0.1:${SERVER_PORT}/api/config`, {
+  const serverStatus = await localServerRequest("/api/config", {
     signal: AbortSignal.timeout(3_000),
   })
     .then((res) => (res.ok ? res.json() : null))
     .catch(() => null);
-  const performance = await fetch(`http://127.0.0.1:${SERVER_PORT}/api/diagnostics/performance`, { signal: AbortSignal.timeout(3_000) }).then((res) => (res.ok ? res.json() : null)).then((body) => (typeof body?.text === "string" ? body.text : "")).catch(() => "");
+  const performance = await localServerRequest("/api/diagnostics/performance", { signal: AbortSignal.timeout(3_000) }).then((res) => (res.ok ? res.json() : null)).then((body) => (typeof body?.text === "string" ? body.text : "")).catch(() => "");
   const log = readSafeLogTail(path.join(LOG_DIR, "server.log"));
   const desktopLog = readSafeLogTail(DESKTOP_CRASH_LOG);
   const updaterLog = readSafeLogTail(path.join(LOG_DIR, "updater.log"));
@@ -1305,7 +1305,7 @@ let computerSharing;
 let sharedComputersAllowed = false;
 
 async function refreshSharedComputersAllowed() {
-  sharedComputersAllowed = await fetch(`http://127.0.0.1:${SERVER_PORT}/api/config`, { signal: AbortSignal.timeout(3_000) })
+  sharedComputersAllowed = await localServerRequest("/api/config", { signal: AbortSignal.timeout(3_000) })
     .then((res) => (res.ok ? res.json() : null))
     .then((status) => status?.features?.sharedComputers === true)
     .catch(() => false);

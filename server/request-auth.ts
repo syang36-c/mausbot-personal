@@ -745,7 +745,7 @@ export interface ResolveOptions {
   cookieName: string;
   streamPath: string;
   url: URL;
-  /** Desktop capability over Electron's private child port: with it, every public loopback mutation must come through the desktop's web session. */
+  /** Desktop capability over Electron's private child port: required for private loopback requests from the app. */
   loopbackMutationToken?: string;
   companionMutationToken?: string;
   features?: { sharedComputers?: boolean; perBotLocalVm?: boolean };
@@ -811,12 +811,7 @@ function mutatingPublicRoute(method: string, path: string): boolean {
   if (/^\/api\/usb-phones\/[^/]+\/stream$/.test(path)) return true;
   // Drives an external agent's terminal: a WebSocket upgrade is a GET, but what it carries is interactive PTY input.
   if (/^\/api\/external-agents\/[^/]+\/pty-stream$/.test(path)) return true;
-  if (["GET", "HEAD", "OPTIONS"].includes(upper)) return false;
-  // Internal routes carry their own per-boot authorization; pairing-code exchange is public (the one-time code is its authorization).
-  return !path.startsWith("/api/internal/") &&
-    path !== "/api/testing/internal-capability" &&
-    path !== "/api/auth/pair" &&
-    path !== "/api/pair";
+  return false;
 }
 
 function secureTokenMatch(actual: string | undefined, expected: string): boolean {
@@ -826,11 +821,6 @@ function secureTokenMatch(actual: string | undefined, expected: string): boolean
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-/** Whether a public read (GET /.well-known/openmausbot/environment) comes from someone signed in here, by the same rules
- * resolveRequestAuth lets them in by: a live session (bearer, or a cookie on a same-origin request), this computer's
- * desktop app, a paired phone through the companion with its token, or a non-browser caller on this machine (the CLI,
- * deploy/update.sh, a bot's shell). Renews nothing and checks no scope. Security: never a browser page or a proxied,
- * LAN or companion request without its credential. */
 export function hasAuthenticatedRequest(
   req: IncomingMessage,
   options: Pick<ResolveOptions, "sessions" | "cookieName" | "loopbackMutationToken" | "companionMutationToken" | "loopbackTrust" | "trustLocalBrowser">,
@@ -848,10 +838,10 @@ export function hasAuthenticatedRequest(
     return options.loopbackMutationToken !== undefined && req.headers["x-openmausbot-companion"] === "1"
       && secureTokenMatch(headerValue(req.headers["x-openmausbot-companion-auth"]), options.companionMutationToken ?? "");
   }
-  const desktopOwner = options.loopbackMutationToken !== undefined &&
-    secureTokenMatch(headerValue(req.headers[DESKTOP_OWNER_HEADER]), options.loopbackMutationToken) && fromOwnPage(req);
-  if (fromBrowser(req)) return desktopOwner || (options.trustLocalBrowser === true && options.loopbackTrust !== "service");
-  return true;
+  if (options.loopbackMutationToken !== undefined) {
+    return secureTokenMatch(headerValue(req.headers[DESKTOP_OWNER_HEADER]), options.loopbackMutationToken) && fromOwnPage(req);
+  }
+  return !fromBrowser(req) || (options.trustLocalBrowser === true && options.loopbackTrust !== "service");
 }
 
 export function resolveRequestAuth(req: IncomingMessage, options: ResolveOptions): RequestAuthResult {
@@ -925,7 +915,9 @@ export function resolveRequestAuth(req: IncomingMessage, options: ResolveOptions
     const desktopOwner = options.loopbackMutationToken !== undefined &&
       secureTokenMatch(headerValue(req.headers[DESKTOP_OWNER_HEADER]), options.loopbackMutationToken) && fromOwnPage(req);
     if (fromBrowser(req) && !desktopOwner && !options.trustLocalBrowser) return deny(401, userError("serverError.auth.browserNotSignedIn"));
-    if (options.loopbackMutationToken !== undefined && mutatingPublicRoute(method, path) && !desktopOwner) {
+    // The desktop checks its child's PID before sending credentials. Internal tools check their own capabilities.
+    if (options.loopbackMutationToken !== undefined && !desktopOwner && !(method === "GET" && path === "/api/health") &&
+      !path.startsWith("/api/internal/") && path !== "/api/testing/internal-capability") {
       return deny(403, userError("serverError.auth.desktopOrPaired"));
     }
     if (options.loopbackMutationToken === undefined && options.loopbackTrust === "service") {
