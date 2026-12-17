@@ -3361,6 +3361,7 @@
   "onboarding.meet.setupLater": "稍後設定",
   "onboarding.meet.connectAi": "連接 AI",
   "onboarding.meet.connectNamed": "連接 {name}",
+  "onboarding.meet.startFree": "免費使用 {name} 開始，不需帳號",
   "onboarding.meet.signIn": "使用 {name} 登入",
   "onboarding.meet.install": "安裝 {name}",
   "onboarding.meet.waiting": "正在等待 {name}…",

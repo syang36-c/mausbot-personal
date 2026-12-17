@@ -5,7 +5,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setWelcomingBot, stageIntro } from "@/lib/default-bot";
+import { pickFreeAi, setWelcomingBot, stageIntro } from "@/lib/default-bot";
 import { setLocale, t } from "@/lib/i18n";
 import type { Bot, InstanceInfo, Message } from "@/state/store";
 import type { HelperFollowupFacts } from "../../shared/helper-followup";
@@ -92,6 +92,7 @@ beforeEach(() => {
   f.tested = null;
   f.state = { bots: [maus()], instances: [claude(true)], config: { profile: { name: "" } } };
   stageIntro(null);
+  pickFreeAi(false);
   setWelcomingBot(null);
   host = document.createElement("div");
   document.body.append(host);
@@ -208,6 +209,15 @@ describe("in the chat (Simple mode)", () => {
     await show();
     expect(lines()[3]).toContain("free backup model");
     expect(chips()[0]).toBe("ai");
+  });
+
+  it("counts OpenCode's free model as the person's own AI once they picked it on the first screen", async () => {
+    f.state = { ...f.state, instances: [{ instanceId: "opencodeGo", driverKind: "opencodeGo", displayName: "OpenCode",
+      snapshot: { state: "available", authenticated: true, freeFallback: true }, models: { default: "m", options: [] } }] };
+    pickFreeAi(true);
+    await show();
+    expect(lines()[3]).not.toContain("free backup model");
+    expect(chips()).not.toContain("ai");
   });
 
   it("offers to bring in skills this computer has, looking only from its own window", async () => {

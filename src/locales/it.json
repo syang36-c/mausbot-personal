@@ -3777,6 +3777,7 @@
   "onboarding.meet.setupLater": "Imposta più tardi",
   "onboarding.meet.connectAi": "Collega un'AI",
   "onboarding.meet.connectNamed": "Collega {name}",
+  "onboarding.meet.startFree": "Inizia gratis con {name}, senza account",
   "onboarding.meet.signIn": "Accedi con {name}",
   "onboarding.meet.install": "Installa {name}",
   "onboarding.meet.setUp": "Configura {name}",

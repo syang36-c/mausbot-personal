@@ -3009,6 +3009,7 @@
   "onboarding.meet.setupLater": "나중에 설정",
   "onboarding.meet.connectAi": "AI 연결",
   "onboarding.meet.connectNamed": "{name} 연결",
+  "onboarding.meet.startFree": "{name}로 무료로 시작하기, 계정 필요 없음",
   "onboarding.meet.signIn": "{name} 계정으로 로그인",
   "onboarding.meet.install": "{name} 설치",
   "onboarding.meet.waiting": "{name} 기다리는 중…",

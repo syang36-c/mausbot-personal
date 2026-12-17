@@ -3,7 +3,7 @@ import { BotAvatar, MausAvatar } from "@/components/Avatar";
 import { engineReady } from "@/components/EngineLibrary";
 import { brand, productName } from "@/lib/brand";
 import { ConnectAiPlaceContext, useConnectAiSteps } from "@/lib/connect-ai-events";
-import { DEFAULT_BOT_NAME, myDefaultBot, useViewerEmail } from "@/lib/default-bot";
+import { DEFAULT_BOT_NAME, myDefaultBot, pickFreeAi, useViewerEmail } from "@/lib/default-bot";
 import { t } from "@/lib/i18n";
 import { aiChoices, aiWorks, firstAis, type FirstAiKind } from "@/lib/onboarding";
 import type { InstanceInfo } from "@/state/store";
@@ -36,9 +36,12 @@ export function FirstAiScreen({ onConnected, onLater }: {
     if (!state.instances.length || tested?.state === "testing") return;
     step("opened", { aiReady: ready, ...(tested ? { driverKind: tested.instance.driverKind } : {}), ...(tested?.state === "failed" ? { reason: tested.reason ?? "other" } : {}) });
   }, [state.instances.length, ready, tested, step]);
+  const freeAnswered = ready && Boolean(tested && freeFallback(tested.instance));
   useEffect(() => {
-    if (ready) onConnected();
-  }, [ready, onConnected]);
+    if (!ready) return;
+    pickFreeAi(freeAnswered);
+    onConnected();
+  }, [ready, freeAnswered, onConnected]);
   const works = (instance: InstanceInfo) => aiRuns(instance) && !freeFallback(instance);
   // Picked and installed, still listing its models: its pill waits until its test message.
   const settling = (instance: InstanceInfo | undefined) => Boolean(instance && instance.instanceId === chosen && engineReady(instance) && !aiRuns(instance));
@@ -56,7 +59,9 @@ export function FirstAiScreen({ onConnected, onLater }: {
     chatgpt: useSignInPill(choice("chatgpt"), "meet"),
     opencode: useSignInPill(choice("opencode"), "meet"),
   };
-  const shown = first.length ? first : [{ kind: "claude" as const, instance: lead }];
+  // OpenCode's free model already answers here: it leads, needing no account.
+  const free = first.find(({ instance }) => freeFallback(instance) && aiRuns(instance));
+  const shown = free ? [free, ...first.filter((entry) => entry !== free)] : first.length ? first : [{ kind: "claude" as const, instance: lead }];
   const [dialog, setDialog] = useState(false);
 
   const logo = brand().logo;

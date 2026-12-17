@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { cn } from "@/lib/cn";
-import { introChips, introStaged, stageIntro, useWelcomingBot } from "@/lib/default-bot";
+import { freeAiPicked, introChips, introStaged, stageIntro, useWelcomingBot } from "@/lib/default-bot";
 import { promotionsEnabled } from "@/lib/feature-flags";
 import { offersNotificationChip, useNotificationStatus } from "@/lib/notification-status";
 import { activeLocale, t } from "@/lib/i18n";
@@ -49,7 +49,7 @@ export function whoConnectsAi(team: Pick<TeamPeople, "people" | "admin"> | null)
 }
 
 function thinksWith(bot: Bot | undefined, instances: readonly InstanceInfo[]): HelperFollowupFacts["ai"] {
-  const works = (instance: InstanceInfo) => engineReady(instance) && !freeFallback(instance);
+  const works = (instance: InstanceInfo) => engineReady(instance) && (!freeFallback(instance) || freeAiPicked());
   if (instances.some((instance) => instance.instanceId === bot?.modelSelection.instanceId && works(instance)) || instances.some(works)) return "own";
   return instances.some((instance) => engineReady(instance) && freeFallback(instance)) ? "backup" : "none";
 }

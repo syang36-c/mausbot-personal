@@ -146,3 +146,14 @@ export function stageIntro(botId: string | null): void {
 export function introStaged(botId: string): boolean {
   return staged === botId;
 }
+
+let freePicked = false;
+
+/** The person picked OpenCode's free model on the first screen and it answered: their first chat counts it as their own AI. */
+export function pickFreeAi(picked: boolean): void {
+  freePicked = picked;
+}
+
+export function freeAiPicked(): boolean {
+  return freePicked;
+}

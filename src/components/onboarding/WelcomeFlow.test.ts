@@ -4,7 +4,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { introStaged, stageIntro } from "@/lib/default-bot";
+import { freeAiPicked, introStaged, pickFreeAi, stageIntro } from "@/lib/default-bot";
 import { setLocale } from "@/lib/i18n";
 import { WHATS_NEW_COVERS, WHATS_NEW_NOTICE } from "@/lib/notices";
 import { EMPTY_ONBOARDING, MET_CHIEF_HINT, WELCOME_VERSION } from "@/lib/onboarding";
@@ -69,6 +69,7 @@ beforeEach(() => {
   });
   f.state = { instances: [claude(true)], config: { onboarding: EMPTY_ONBOARDING, profile: { name: "" } }, bots: [maus], groups: [], hydrated: true, cloudAdd: null };
   stageIntro(null);
+  pickFreeAi(false);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -249,13 +250,17 @@ describe("with no AI working yet", () => {
     expect(f.onDone).toHaveBeenCalledExactlyOnceWith("maus");
   });
 
-  it("uses an OpenCode that already works only once its pill is pressed", async () => {
+  it("leads with an OpenCode that already works, free and with no account, and uses it only once its pill is pressed", async () => {
     f.state = { ...f.state, instances: [freeOpenCode, claude(false)] };
     await show();
     expect(f.onDone).not.toHaveBeenCalled();
-    await press("Connect OpenCode");
+    expect([...host.querySelectorAll("[data-primary]")].map((node) => node.textContent)).toEqual(["Start free with OpenCode, no account needed"]);
+    expect([...host.querySelectorAll("[data-first-ais] button")].map((node) => node.textContent)[0]).toBe("Start free with OpenCode, no account needed");
+    expect(freeAiPicked()).toBe(false);
+    await press("Start free with OpenCode, no account needed");
     await act(async () => {});
     expect(f.onDone).toHaveBeenCalledExactlyOnceWith("maus");
+    expect(freeAiPicked(), "the first chat counts it as the person's own AI").toBe(true);
   });
 
   it("Escape sets up later, and Enter presses the first pill, never past an AI still to connect", async () => {

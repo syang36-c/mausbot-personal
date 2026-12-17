@@ -3853,6 +3853,7 @@
   "onboarding.meet.setupLater": "あとで設定",
   "onboarding.meet.connectAi": "AI を接続",
   "onboarding.meet.connectNamed": "{name} を接続",
+  "onboarding.meet.startFree": "{name} で無料で始める（アカウント不要）",
   "onboarding.meet.signIn": "{name} でサインイン",
   "onboarding.meet.install": "{name} をインストール",
   "onboarding.meet.setUp": "{name} をセットアップ",

@@ -3794,6 +3794,7 @@
   "onboarding.meet.setupLater": "稍后设置",
   "onboarding.meet.connectAi": "连接一个 AI",
   "onboarding.meet.connectNamed": "连接 {name}",
+  "onboarding.meet.startFree": "免费用 {name} 开始，无需账号",
   "onboarding.meet.signIn": "使用 {name} 登录",
   "onboarding.meet.install": "安装 {name}",
   "onboarding.meet.setUp": "设置 {name}",

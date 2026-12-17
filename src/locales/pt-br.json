@@ -3859,6 +3859,7 @@
   "onboarding.meet.setupLater": "Configurar depois",
   "onboarding.meet.connectAi": "Conectar uma IA",
   "onboarding.meet.connectNamed": "Conectar {name}",
+  "onboarding.meet.startFree": "Comece grátis com o {name}, sem conta",
   "onboarding.meet.signIn": "Entrar com {name}",
   "onboarding.meet.install": "Instalar {name}",
   "onboarding.meet.setUp": "Configurar {name}",

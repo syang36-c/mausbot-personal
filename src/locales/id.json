@@ -3960,6 +3960,7 @@
   "onboarding.meet.setupLater": "Siapkan nanti",
   "onboarding.meet.connectAi": "Hubungkan AI",
   "onboarding.meet.connectNamed": "Hubungkan {name}",
+  "onboarding.meet.startFree": "Mulai gratis dengan {name}, tanpa akun",
   "onboarding.meet.signIn": "Masuk dengan {name}",
   "onboarding.meet.install": "Instal {name}",
   "onboarding.meet.setUp": "Siapkan {name}",
