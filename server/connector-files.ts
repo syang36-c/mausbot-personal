@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { connectorCallsIn } from "../shared/outbound.ts";
@@ -79,6 +79,21 @@ export interface CardFile {
 
 function localPath(value: unknown): value is string {
   return typeof value === "string" && !/[\r\n]/.test(value) && LOCAL_PATH.test(value.trim());
+}
+
+export function attachmentNames(args: Json, files: readonly CardFile[] = []): string[] {
+  const uploads = [...files];
+  const names: string[] = [];
+  for (const item of [args.attachment, args.attachments].flat()) {
+    if (typeof item !== "string" && !isRecord(item)) continue;
+    if (typeof item === "string" && !item.trim()) continue;
+    const path = (typeof item === "string" ? item : PATH_KEYS.map((key) => item[key]).find(localPath))?.trim();
+    const index = uploads.findIndex((file) => file.path === path);
+    if (index >= 0) names.push(uploads.splice(index, 1)[0]!.name);
+    else if (typeof item === "string") names.push(win32.basename(item.trim()));
+    else names.push(typeof item.name === "string" && item.name.trim() ? item.name.trim() : "Unnamed attachment");
+  }
+  return names.concat(uploads.map((file) => file.name));
 }
 
 function referenceIn(owner: Json | unknown[], key: string | number, field: string, call: { slug: string; source: unknown }, value: unknown, found: FileReference[]): boolean {

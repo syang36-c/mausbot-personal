@@ -128,6 +128,20 @@ describe("connected-app file arguments", () => {
     expect(sent.params.arguments.tools[0]!.arguments.attachment).toMatchObject({ s3key: "staged/1.pdf" });
   });
 
+  it("lists local and stored attachments once each in send order before truncation", async () => {
+    const frame = call("GMAIL_SEND_EMAIL", {
+      body: "x".repeat(500),
+      attachments: ["/work/agenda.pdf", { name: "payroll.pdf", s3key: "stored/payroll" }, { s3key: "stored/private" }],
+    });
+    const prepared = await prepareConnectorFiles(frame, deps().value);
+    if ("refusal" in prepared) throw new Error(prepared.refusal);
+    const card = outboundCard(prepared.cardCalls(outboundCallsIn(frame.params.name, frame.params.arguments)));
+    expect(card.calls[0]?.review?.attachments).toBe("report.pdf, payroll.pdf, Unnamed attachment");
+    expect(await prepared.upload!()).toMatchObject({ params: { arguments: {
+      attachments: [{ name: "report.pdf" }, ...frame.params.arguments.attachments.slice(1)],
+    } } });
+  });
+
   it("refuses with what to do when a file may not be sent, naming the app and writing nothing", async () => {
     const { value, requests } = deps({ open: async () => { throw new Error("it is in a hidden folder or in the app's own data, which is never sent to an app"); } });
     const staged = await stageConnectorFiles(multi({ tool_slug: "GOOGLEDRIVE_UPLOAD_FILE", arguments: { file_to_upload: "C:\\Users\\sam\\.ssh\\id_ed25519" } }), value);
