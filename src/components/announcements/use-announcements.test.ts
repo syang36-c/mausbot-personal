@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EMPTY_ONBOARDING } from "@/lib/onboarding";
-import { TEAMS_NOTICE } from "@/lib/notices";
+import { MODELGO_OFFER_NOTICE, TEAMS_NOTICE } from "@/lib/notices";
 
 const f = vi.hoisted(() => ({ state: {} as Record<string, unknown>, dispatch: vi.fn(), session: {} as Record<string, unknown>, cards: [] as unknown[] }));
 vi.mock("@/state/store", () => ({
@@ -77,5 +77,23 @@ it("a Team Cloud's member: Teams is theirs, the dot too, and clearing it writes 
   await act(async () => { found.markRead(); await Promise.resolve(); });
   expect(vi.mocked(api).mock.calls.some(([path]) => path === "/api/me/welcome")).toBe(true);
   expect(vi.mocked(api).mock.calls.some(([path, init]) => path === "/api/config" && (init as RequestInit | undefined)?.method === "PUT"), "never the team's record").toBe(false);
+  expect(found.unread).toBe(false);
+});
+
+it("with promotions off, no sponsor's card or offer is listed nor lights the dot, and product news stays", async () => {
+  f.cards = [{ id: "sponsor-new", kind: "sponsor", title: "A sponsor", body: "Its line.", primary: { label: "Open", action: { open: "api_keys" } },
+    starts: "2026-11-17T00:00:00Z", ends: "2026-12-31T00:00:00Z" }];
+  f.state = { ...f.state, config: config([TEAMS_NOTICE]) };
+  await mount();
+  expect(found.items.map(item => item.id)).toEqual(expect.arrayContaining(["sponsor-new", MODELGO_OFFER_NOTICE]));
+  expect(found.unread, "promotions on: the new sponsor's card lights it").toBe(true);
+  await act(async () => root?.unmount());
+  forgetAnnouncementCards();
+  f.state = { ...f.state, config: config([TEAMS_NOTICE], { features: { promotions: false } }) };
+  await mount();
+  const ids = found.items.map(item => item.id);
+  expect(ids).not.toContain("sponsor-new");
+  expect(ids).not.toContain(MODELGO_OFFER_NOTICE);
+  expect(ids).toContain(TEAMS_NOTICE);
   expect(found.unread).toBe(false);
 });

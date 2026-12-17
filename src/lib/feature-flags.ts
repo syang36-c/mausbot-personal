@@ -106,7 +106,7 @@ export function skillBurgerEnabled(config: FeatureFlagConfig | null | undefined)
   return config?.features?.skillBurger !== false;
 }
 
-/** Cloud and Team offers and sponsored cards. On unless the place switched them off. */
+/** Cloud and Team offers and sponsored cards, as the server reports them. */
 export function promotionsEnabled(config: FeatureFlagConfig | null | undefined): boolean {
   return config?.features?.promotions !== false;
 }
