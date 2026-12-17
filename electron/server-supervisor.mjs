@@ -77,7 +77,7 @@ export function createServerSupervisor({
       if (wasReady && now() - readySince >= stableUptimeMs) attempts = 0;
       current = null;
       readySince = null;
-      onUnavailable();
+      if (!stopped) onUnavailable();
       if (wasReady) schedule();
     });
   }
@@ -119,12 +119,11 @@ export function createServerSupervisor({
     clearTimeout(timer);
     timer = null;
     const proc = current;
-    current = null;
     readySince = null;
     onUnavailable();
     shutdownPromise = Promise.resolve(stop(proc));
     return shutdownPromise;
   }
 
-  return { watch, ready, isCurrent, pause, resume, shutdown, startLater };
+  return { watch, ready, current: () => current, isCurrent, pause, resume, shutdown, startLater };
 }

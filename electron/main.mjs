@@ -342,15 +342,16 @@ async function stopUtilityServer(proc, timeoutMs = UTILITY_SERVER_STOP_TIMEOUT_M
   if (!proc) return true;
   const exited = utilityServerExits.get(proc);
   if (!exited) return false;
-  try {
-    proc.kill();
-  } catch {
-  }
+  try { proc.postMessage("openmausbot:shutdown"); } catch {}
   let timer;
   return Promise.race([
     exited.then(() => true),
     new Promise((resolve) => {
-      timer = setTimeout(() => resolve(false), timeoutMs);
+      timer = setTimeout(() => {
+        try { proc.kill(); } catch {}
+        timer = setTimeout(() => resolve(false), 1_000);
+        timer.unref?.();
+      }, timeoutMs);
       timer.unref?.();
     }),
   ]).finally(() => clearTimeout(timer));
@@ -1445,7 +1446,10 @@ async function switchLocalEnvironmentTo(targetDir, targetId, quiet = false, back
   // A second switch would be un-paused by the first's finally mid-handoff.
   if (localSwitchInFlight) { const joined = restoreStarts.join(targetDir), asked = placeSwitch.turn(); if (!joined) return { ok: false, error: "busy" }; if (!(await joined)) return { ok: false, error: "the restore it waited for did not finish" }; if (!background && placeSwitch.turn() === asked) { persistEnvironments(withActive(environmentsState, targetId)); void navigateMainWindow(rendererOrigin()); } return { ok: true }; }
   const previousDir = runningDataDir ?? startupEnvironmentDir(environmentsState, desktopDataDir()), asked = placeSwitch.turn(), windowFollows = () => !background && (placeSwitch.turn() === asked || placePageIsLocal());
-  let startedProc = null;
+  const stopChild = async () => {
+    const proc = serverSupervisor.current();
+    if (proc && !(await stopUtilityServer(proc))) throw new Error("the server child did not stop");
+  };
   let switchSucceeded = false;
   const failedSwitch = () => {
     if (!quiet) dialog.showErrorBox(nativeT("native.dialog.switchEnv.title"), restoreStarts.failureText(targetDir) ?? nativeT("native.dialog.switchEnv.body"));
@@ -1459,11 +1463,7 @@ async function switchLocalEnvironmentTo(targetDir, targetId, quiet = false, back
       targetId,
       port: SERVER_PORT,
       deps: {
-        stopChild: async () => {
-          // A child that will not die still writes to its folder: abort with the lease still held.
-          const proc = serverProc;
-          if (proc && !(await stopUtilityServer(proc))) throw new Error("the server child did not stop");
-        },
+        stopChild,
         releaseLease: async () => {
           desktopDataDirLease?.release();
           desktopDataDirLease = null;
@@ -1478,13 +1478,12 @@ async function switchLocalEnvironmentTo(targetDir, targetId, quiet = false, back
         startChild: async (port) => {
           const started = await startServerOn(port, targetDir);
           if (!started.proc) return null;
-          startedProc = started.proc;
           serverSupervisor.ready(started.proc);
           return started.proc;
         },
         probeReady: async () => "ready",
         rollback: async () => {
-          if (startedProc) await stopUtilityServer(startedProc);
+          await stopChild();
           try {
             desktopDataDirLease?.release();
           } catch (error) {
@@ -1518,7 +1517,7 @@ async function switchLocalEnvironmentTo(targetDir, targetId, quiet = false, back
     return failedSwitch();
   } finally {
     serverSupervisor.resume();
-    if (!switchSucceeded && (!serverProc || !serverSupervisor.isCurrent(serverProc))) {
+    if (!switchSucceeded && !serverSupervisor.current()) {
       slog(`environment switch to ${targetDir} left no server child; restarting the active environment`);
       await reviveAfterFailedSwitch({
         previousDir, hasLease: () => Boolean(desktopDataDirLease), log: slog,
@@ -2875,7 +2874,7 @@ app.on("before-quit", (e) => {
 });
 
 function releaseDesktopDataDirLease() {
-  if (!desktopDataDirLease) return;
+  if (!desktopDataDirLease || serverSupervisor.current()) return;
   try {
     desktopDataDirLease.release();
     desktopDataDirLease = null;
