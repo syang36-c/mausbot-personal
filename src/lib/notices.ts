@@ -45,9 +45,6 @@ export const MODELGO_CARD_CAMPAIGN = "2026-12";
  * notice to act on, ahead of the sponsor's card, so one launch shows one of them. Only closing or using it counts it as seen;
  * nothing else does, the sponsor's card included. Counted on adplug_offer. */
 export const ADPLUG_CARD_NOTICE = "adplug-offer-2026-12";
-/** The MausBot Cloud popup (src/lib/cloud-offer-popup.ts): once per desktop, to someone on this computer's page with no Cloud
- * plan, the first time the window is quiet after this update, ahead of What's new and every other offer. Get MausBot Cloud,
- * Not now, the X and Escape count it seen; a new id shows it once more. */
 export const CLOUD_OFFER_NOTICE = "cloud-offer-2026-12";
 /** Update MausBot on your phone: once per phone with an older app after this computer's secure link ended. */
 export const PHONE_UPDATE_NOTICE = "phone-app-update";
@@ -64,7 +61,6 @@ export const NOTICES = [
   TEAMS_NOTICE,
   GROK_MOVE_NOTICE,
   PHONE_UPDATE_NOTICE,
-  CLOUD_OFFER_NOTICE,
   WHATS_NEW_NOTICE,
   TEAM_NEWS_NOTICE,
   SIMPLE_MODE_NOTICE,

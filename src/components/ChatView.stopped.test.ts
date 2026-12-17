@@ -11,6 +11,7 @@ vi.mock("./DesktopCapabilities", async (importOriginal) => ({
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/cloud-guest", () => ({ useCanWriteIn: () => true, useReactor: () => "user", useSpeakerViewer: () => null }));
+vi.mock("./UpgradeCard", () => ({ UpgradeCardSlot: () => createElement("aside", { "data-upgrade-card": "memory" }) }));
 vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 
 const { ChatView } = await import("./ChatView");
@@ -45,6 +46,13 @@ const draw = (bot: Bot) => {
   flushSync(() => root.render(createElement(BotEditorStore, { value, children: createElement(ChatView, { bot }) })));
 };
 const ask: Message = { id: "u1", role: "user", kind: "text", text: "Write a 250 word poem about cheese", at: Date.now() - 2_000 };
+
+it("keeps the limit message without mounting an upgrade card", () => {
+  const nameCode = "chat.notice.memoryReclaimedTask";
+  draw(scout([ask, { id: "e1", role: "bot", kind: "activity", at: Date.now(), tool: { name: "error: " + t(nameCode), ok: false, nameCode } }], false));
+  expect(container.textContent).toContain(t(nameCode));
+  expect(container.querySelector("[data-upgrade-card]")).toBeNull();
+});
 
 it("says the turn stopped after the person's Stop ended it before any answer", async () => {
   sendStop(async () => ({ ok: true }), { type: "interrupt", botId: "scout", threadId: "t" }, () => {});

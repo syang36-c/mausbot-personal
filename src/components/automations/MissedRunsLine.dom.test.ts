@@ -45,7 +45,7 @@ async function render({ runs = [missed(3)], config = {} as Record<string, unknow
     remoteClient: { active: false }, cloudAccount: {},
     desktopNotices: { state: async () => ({ seen: [], cloud: sold }) },
   };
-  const state = { ...initialState, connected: true, hydrated: true as const, config: { features: {}, onboarding: { hintsSeen: [] }, ...config } as never };
+  const state = { ...initialState, connected: true, hydrated: true as const, config: { features: { promotions: true }, onboarding: { hintsSeen: [] }, ...config } as never };
   await act(async () => root.render(createElement(BotEditorStore, {
     value: { state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} } as never,
     children: createElement(MissedRunsLine, { runs, routines: ROUTINES, bots: BOTS }),

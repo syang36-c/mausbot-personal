@@ -22,7 +22,7 @@ async function render({ config = {} as Record<string, unknown>, organization = f
     desktopNotices: { state: async () => ({ seen: [], cloud: true }) },
     organization: { state: async () => (organization ? { status: "connected", organization: { id: "o", name: "Acme" } } : { status: "signed-out" }), onState: () => () => {} },
   };
-  const state = { ...initialState, connected: true, hydrated: true as const, config: { features: {}, ...config } as never };
+  const state = { ...initialState, connected: true, hydrated: true as const, config: { features: { promotions: true }, ...config } as never };
   await act(async () => root.render(createElement(BotEditorStore, {
     value: { state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} } as never,
     children: createElement(RoutineScheduleNote),
