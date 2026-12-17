@@ -536,18 +536,18 @@ describe("Simple mode: a bot changes settings in the background and never switch
 
   it("changes a setting only Advanced mode shows while the app stays on Simple", async () => {
     const fx = simple();
-    const got = JSON.parse(String((await fx.host.handle({ action: "get", id: "threads.maxConcurrentPerBot" }, fx.turn)).body.text)) as { where: string; inSimple: string };
+    const got = JSON.parse(String((await fx.host.handle({ action: "get", id: "rooms.turnTimeoutMinutes" }, fx.turn)).body.text)) as { where: string; inSimple: string };
     expect(got).toMatchObject({ where: expect.stringMatching(/\(shown in Advanced mode; the switch is at the bottom of Settings\)$/), inSimple: "set it as usual; never switch modes for it" });
     expect(got.where).not.toContain("appearance.advanced");
-    const found = JSON.parse(String((await fx.host.handle({ action: "find", query: "parallel threads" }, fx.turn)).body.text)) as Array<{ id: string; inSimple?: string }>;
-    expect(found.find((hit) => hit.id === "threads.maxConcurrentPerBot")?.inSimple).toBe("set it as usual; never switch modes for it");
+    const found = JSON.parse(String((await fx.host.handle({ action: "find", query: "room turn timeout" }, fx.turn)).body.text)) as Array<{ id: string; inSimple?: string }>;
+    expect(found.find((hit) => hit.id === "rooms.turnTimeoutMinutes")?.inSimple).toBe("set it as usual; never switch modes for it");
     const personOnly = JSON.parse(String((await fx.host.handle({ action: "get", id: "remote.httpsAddress" }, fx.turn)).body.text)) as Record<string, unknown>;
     expect(personOnly).toMatchObject({ change: "only the person, in Settings → Devices → How your phone reaches this computer → HTTPS address (shown in Advanced mode; the switch is at the bottom of Settings; only in the desktop app, on this computer's own page)" });
     expect(personOnly).not.toHaveProperty("inSimple");
-    expect((await fx.set("threads.maxConcurrentPerBot", "5")).status).toBe(200);
-    expect(fx.cfg.threads?.maxConcurrentPerBot).toBe(5);
+    expect((await fx.set("rooms.turnTimeoutMinutes", "5")).status).toBe(200);
+    expect(fx.cfg.rooms?.turnTimeoutMinutes).toBe(5);
     expect(fx.windowValues.get("appearance.advanced")).toBe(false);
-    expect(fx.cards().map((card) => card.card.appSettingRequest.settingId)).toEqual(["threads.maxConcurrentPerBot"]);
+    expect(fx.cards().map((card) => card.card.appSettingRequest.settingId)).toEqual(["rooms.turnTimeoutMinutes"]);
   });
 
   it("tells a bot to change the mode only when the person asks for it by name, and still changes it then", async () => {
