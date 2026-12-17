@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { setLocale, t } from "@/lib/i18n";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,6 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  setLocale("en");
 });
 
 async function render(props: { botId?: string } = {}) {
@@ -674,11 +676,20 @@ describe("Bot settings → Vault", () => {
     expect(posts).toEqual([{ name: "PEPPER_KEY", value: "fake-one", bots: ["pepper"] }, { name: "SECOND_KEY", value: "fake-two", bots: ["pepper"] }]);
   });
 
+  it("distinguishes this bot’s credentials from the whole vault in Chinese", async () => {
+    setLocale("zh-CN");
+    fixture.api.mockResolvedValueOnce({ logins: [], secrets: [], onePassword: OFF });
+    await render({ botId: "pepper" });
+    expect(t("botSettings.sections.vault")).toBe("此机器人的保险库");
+    expect(host.textContent).toContain("此机器人还没有可用的凭据");
+    expect(host.querySelector("[data-vault-open-all]")!.textContent).toBe("查看全部保险库条目");
+  });
+
   it("says when this bot has nothing yet, and leaves password managers to the whole Vault it links to", async () => {
     fixture.api.mockResolvedValueOnce({ logins: [QUILL_LOGIN], secrets: [OTHER_SECRET], onePassword: OFF });
     await render({ botId: "pepper" });
     expect(shown()).toEqual([]);
-    expect(host.textContent).toContain("Nothing this bot can use yet.");
+    expect(host.textContent).toContain("This bot has no available credentials yet.");
     expect(host.querySelector("[data-onepassword]")).toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>("[data-vault-open-all] button")!.click());
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "toggleAppSettings", open: true, section: "vault" });

@@ -13781,5 +13781,8 @@
   "skillsFinder.notice.clipboardCut": "已剪切 {count} 项。粘贴到文件夹即可移动。",
   "skillsFinder.notice.botMoved": "已将 {bot} 移至 {department}。",
   "skillsFinder.notice.botUnassigned": "已从 {department} 移除 {bot}。",
-  "sidebar.bot.restoreRegular": "恢复为普通机器人"
+  "sidebar.bot.restoreRegular": "恢复为普通机器人",
+  "botSettings.sections.vault": "此机器人的保险库",
+  "botSettings.vault.empty": "此机器人还没有可用的凭据",
+  "botSettings.vault.openAll": "查看全部保险库条目"
 }
