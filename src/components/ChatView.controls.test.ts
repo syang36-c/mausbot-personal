@@ -11,15 +11,19 @@ import { en } from "@/locales";
 const fixture = vi.hoisted(() => {
   vi.stubGlobal("window", {});
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-  return { showThreads: true, advanced: true, menus: [] as { ariaLabel: string; items: MenuRow[] }[], dispatch: vi.fn(), canWrite: null as boolean | null, showToolCalls: false, platform: "other", localReasonCode: "cua-driver-unavailable", localMessage: "", model: null as ComponentProps<typeof ModelPicker> | null,
+  return { phone: false, showThreads: true, advanced: true, menus: [] as { ariaLabel: string; items: MenuRow[] }[], dispatch: vi.fn(), canWrite: null as boolean | null, showToolCalls: false, platform: "other", localReasonCode: "cua-driver-unavailable", localMessage: "", model: null as ComponentProps<typeof ModelPicker> | null,
   };
 });
 type MenuRow = { key: string; disabled?: boolean; heading?: string; active?: boolean; note?: string; submenu?: MenuRow[]; onSelect?: () => void };
+vi.mock("@/lib/use-media-query", async (importOriginal) => {
+  const media = await importOriginal<typeof import("@/lib/use-media-query")>();
+  return { ...media, useMediaQuery: (query: string) => query === media.PHONE_LAYOUT && fixture.phone };
+});
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
   return { ...original, useStore: () => ({
     state: { ...original.initialState, config: fixture.showToolCalls ? { features: { showToolCalls: true } } : null,
-      instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test" } as InstanceInfo] },
+      instances: [{ instanceId: "test", driverKind: "codex", displayName: "Test", models: { options: [], default: "thread-model" } } as InstanceInfo] },
     dispatch: fixture.dispatch,
   }) };
 });
@@ -73,6 +77,21 @@ describe("the header's right side", () => {
     const markup = renderToStaticMarkup(createElement(ChatView, { bot: of }));
     return { markup, controls: markup.slice(markup.indexOf("data-chathead-controls"), markup.indexOf("role=\"log\"")) };
   };
+
+  it("scopes the phone model picker to the open conversation", () => {
+    fixture.advanced = false;
+    fixture.phone = true;
+    try {
+      const { controls } = header();
+      expect(controls).toContain("data-test-model-control");
+      expect(fixture.model).toMatchObject({ threadId: "selected", bot: { modelSelection: { model: "thread-model" } } });
+      expect(fixture.model?.setsBotModel).not.toBe(true);
+      expect(fixture.menus.find((menu) => menu.ariaLabel === "More")?.items.map((item) => item.key)).not.toContain("model");
+    } finally {
+      fixture.advanced = true;
+      fixture.phone = false;
+    }
+  });
 
   it("keeps the model picker and the bot's computer in view in Simple mode, with ⋯ left to the bot panel", () => {
     fixture.advanced = false;
