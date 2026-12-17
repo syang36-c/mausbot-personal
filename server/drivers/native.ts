@@ -13,6 +13,7 @@ const FLUSH_MS = 250;
 const MAX_HELD_CHARS = 256 * 1024;
 
 const held = new Map<string, string[]>();
+const rotations = new Set<Promise<void>>();
 let heldChars = 0;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -92,7 +93,9 @@ export function flushNativeLog(threadId: string): void {
   const file = join(NATIVE_DIR, `${threadId}.ndjson`);
   try {
     appendFileSync(file, lines.join(""), { mode: 0o600 });
-    void capThreadLog(file, currentThreadLogCap());
+    const rotation = capThreadLog(file, currentThreadLogCap());
+    rotations.add(rotation);
+    void rotation.finally(() => rotations.delete(rotation));
   } catch {}
 }
 
@@ -100,6 +103,11 @@ export function flushNativeLogs(): void {
   if (timer) clearTimeout(timer);
   timer = null;
   for (const threadId of Array.from(held.keys())) flushNativeLog(threadId);
+}
+
+export async function drainNativeLogs(): Promise<void> {
+  flushNativeLogs();
+  while (rotations.size) await Promise.all(rotations);
 }
 
 /** A deleted thread's held lines are dropped, so a later flush cannot recreate its log. */

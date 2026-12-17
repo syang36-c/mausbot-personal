@@ -7,19 +7,24 @@ interface Entry<T> extends JsonlParse<T> { ino: number; size: number; mtimeMs: n
 export function appendedJsonl<T>(parse: (text: string, previous?: JsonlParse<T>) => T, max = 16) {
   const entries = new Map<string, Entry<T>>();
 
-  async function read(path: string): Promise<T & { mtimeMs: number }> {
+  async function read(path: string, retry = true): Promise<T & { mtimeMs: number }> {
     const info = await stat(path);
     let entry = entries.get(path);
     entries.delete(path);
-    if (entry && (entry.ino !== info.ino || info.size < entry.offset)) entry = undefined;
-    if (!entry || entry.size !== info.size || entry.mtimeMs !== info.mtimeMs) {
+    if (!entry || entry.ino !== info.ino || entry.size !== info.size || entry.mtimeMs !== info.mtimeMs) {
+      if (entry && (entry.ino !== info.ino || info.size <= entry.size)) entry = undefined;
       const from = entry?.offset ?? 0;
+      const text = Buffer.allocUnsafe(info.size - from);
       const handle = await open(path, "r");
-      let text: Buffer;
       try {
-        const buffer = Buffer.allocUnsafe(Math.max(0, info.size - from));
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
-        text = buffer.subarray(0, bytesRead);
+        for (let at = 0; at < text.length;) {
+          const { bytesRead } = await handle.read(text, at, text.length - at, from + at);
+          if (!bytesRead) {
+            if (retry) return read(path, false);
+            throw new Error("Unexpected EOF reading session log");
+          }
+          at += bytesRead;
+        }
       } finally {
         await handle.close();
       }

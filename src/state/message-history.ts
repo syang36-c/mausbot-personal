@@ -1,9 +1,11 @@
 import { readTranscriptPosition } from "@/lib/transcript-follow";
+import { t } from "@/lib/i18n";
 import { latestWebPanels } from "@/lib/web-panel-preferences";
 import { placeUnreadDivider } from "@/lib/unread-divider";
 import { api } from "./api";
 import { MESSAGE_PAGE_SIZE } from "./first-snapshot";
 import { visibleMessages } from "./snapshot-navigation";
+import { branchPath } from "../../shared/conversation-branch";
 import type { Action, AppState, Message } from "./store";
 
 export { MESSAGE_PAGE_SIZE };
@@ -135,6 +137,37 @@ export interface ThreadPagesLoaded {
   messages: Message[];
   activeLeafId: string | null;
   hasMore: boolean;
+}
+
+export async function messagesThrough<T extends { threadId: string; messages: Message[]; hasMore?: boolean; activeLeafId?: string | null }>(
+  owner: T, messageId: string, signal?: AbortSignal, leaf = owner.activeLeafId,
+): Promise<T> {
+  signal?.throwIfAborted();
+  const pages = [owner.messages];
+  let current = owner.messages;
+  let hasMore = owner.hasMore;
+  let hasHit = false;
+  for (;;) {
+    hasHit ||= current.some((message) => message.id === messageId);
+    if (hasHit) {
+      const messages = pages.length === 1 ? owner.messages : pages.toReversed().flat();
+      if (!leaf || branchPath(messages, leaf).some((message) => message.id === messageId)) {
+        return pages.length === 1 ? owner : { ...owner, messages, hasMore };
+      }
+    }
+    if (!hasMore || !current[0]) break;
+    const before = current[0].id;
+    const page = await api<ThreadPagesLoaded>(
+      `/api/threads/${encodeURIComponent(owner.threadId)}/messages?limit=${MESSAGE_PAGE_SIZE}&before=${encodeURIComponent(before)}&through=${encodeURIComponent(messageId)}`,
+      { signal },
+    );
+    signal?.throwIfAborted();
+    if (!page.messages.length || page.messages[0]!.id === before) break;
+    pages.push(page.messages);
+    current = page.messages;
+    hasMore = page.hasMore;
+  }
+  throw new Error(t("chat.find.unavailable"));
 }
 
 export async function* threadPagesNewestFirst(threadId: string): AsyncGenerator<ThreadPagesLoaded> {

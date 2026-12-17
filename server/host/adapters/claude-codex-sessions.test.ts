@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-const reads = vi.hoisted(() => ({ files: [] as string[], opened: [] as string[] }));
+const reads = vi.hoisted(() => ({ files: [] as string[], opened: [] as string[], dirs: [] as string[] }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...fs,
+    readdir: (path: string) => { reads.dirs.push(path); return fs.readdir(path); },
     readFile: ((path: string, ...rest: unknown[]) => { reads.files.push(String(path)); return (fs.readFile as unknown as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof fs.readFile,
     open: ((path: string, ...rest: unknown[]) => { reads.opened.push(String(path)); return (fs.open as unknown as (...args: unknown[]) => unknown)(path, ...rest); }) as typeof fs.open,
   };
@@ -397,7 +398,7 @@ describe("createClaudeCodexSessionsAdapter", () => {
     const wslCodexDir = join(root, "wsl-codex");
     const dayDir = join(wslCodexDir, "sessions", "2026", "12", "07");
     mkdirSync(dayDir, { recursive: true });
-    const now = Date.now();
+    const now = Date.parse("2026-12-07T10:00:00Z");
     const session = (i: number, cwd: string) => {
       const id = `01a2aaaa-bbbb-7ccc-8ddd-${String(i).padStart(12, "0")}`;
       writeFileSync(join(dayDir, `rollout-2026-12-07T10-00-00-${id}.jsonl`), JSON.stringify({ type: "session_meta", payload: { id, cwd } }) + "\n", "utf8");
@@ -409,14 +410,38 @@ describe("createClaudeCodexSessionsAdapter", () => {
     const terminals = ["/work/a", "/work/b", "/work/c", "/work/d"];
     reads.files.length = 0;
     reads.opened.length = 0;
+    reads.dirs.length = 0;
+    expect(await adapter.correlateTerminal({ machine: "wsl", cwd: "/work/elsewhere-0", program: "codex" })).toMatchObject({ title: "s1" });
+    expect(reads.dirs).toEqual([dayDir]);
     for (let round = 0; round < 2; round++) {
       for (const match of await Promise.all(terminals.map((cwd) => adapter.correlateTerminal({ machine: "wsl", cwd, program: "codex" })))) expect(match).toBeNull();
     }
     expect(reads.files.filter((path) => path === index)).toHaveLength(1);
-    expect(reads.opened.filter((path) => path.startsWith(dayDir))).toHaveLength(25);
+    expect(reads.opened.filter((path) => path.startsWith(dayDir))).toHaveLength(26);
 
     writeFileSync(index, session(0, "/work/a"), { flag: "a" });
     expect(await adapter.correlateTerminal({ machine: "wsl", cwd: "/work/a", program: "codex" })).toMatchObject({ program: "codex", title: "s0" });
+  });
+
+  it("rechecks missing, incomplete and removed sessions without an index change", async () => {
+    const wslCodexDir = makeTempDir("omb-codex-refresh-");
+    const day = join(wslCodexDir, "sessions", "2026", "12", "07");
+    mkdirSync(day, { recursive: true });
+    const index = join(wslCodexDir, "session_index.jsonl");
+    writeFileSync(index, ["latest", "older"].map((id, i) => JSON.stringify({ id, updated_at: `2026-12-07T0${2 - i}:00:00Z` })).join("\n"));
+    const latest = join(day, "rollout-latest.jsonl");
+    const header = JSON.stringify({ type: "session_meta", payload: { cwd: "/work" } }) + "\n";
+    writeFileSync(join(day, "rollout-older.jsonl"), header);
+    const adapter = createClaudeCodexSessionsAdapter({ platform: "linux", wslClaudeDir: "", wslCodexDir });
+    const match = () => adapter.correlateTerminal({ machine: "wsl", cwd: "/work", program: "codex" });
+    expect((await match())?.sessionId).toBe("older");
+    writeFileSync(latest, '{"type":"session_meta"');
+    expect((await match())?.sessionId).toBe("older");
+    writeFileSync(latest, header);
+    expect((await match())?.sessionId).toBe("latest");
+    rmSync(latest);
+    expect((await match())?.sessionId).toBe("older");
+    expect(reads.files.filter((path) => path === index)).toHaveLength(1);
   });
 
   it("names a terminal's session and its cost from the end of the transcript, and reads every step only when asked", async () => {

@@ -94,6 +94,9 @@ beforeAll(() => {
       stream().send({ kind: "bot", bot: server });
       return pauseSwitch(json(snapshot));
     }
+    if (path === "/api/threads/finished/messages?limit=200&before=tail&through=hit") {
+      return Promise.resolve(json({ messages: [{ ...transcript[0], id: "hit", parentId: null }], hasMore: false }));
+    }
     if (path === "/api/bots/scout/read" && init?.method === "POST") {
       const { threadId } = JSON.parse(String(init.body));
       const tasks = server.tasks!.map((task) => task.threadId === threadId ? { ...task, unread: false, lastReadMessageId: transcript.at(-1)?.id } : task);
@@ -341,14 +344,20 @@ describe("opening a bot with threads hidden", () => {
       .toEqual(expect.arrayContaining(["left-behind", "finished"]));
   });
 
-  it("lands on a search hit in another thread by the switch alone, with the whole thread", async () => {
+  it("lands on a search hit in another thread by continuing the switch page", async () => {
     await threadsShown(false);
+    transcript = [{ id: "tail", parentId: "hit", role: "bot", kind: "text", at: 4, text: "tail" }];
+    pauseSwitch = async (response) => {
+      const { bot } = await response.json();
+      return json({ bot: { ...bot, hasMore: true } });
+    };
     await landOnSearchHit({
       botId: "scout", name: "Scout", threadId: "finished", messageId: "hit", role: "bot", kind: "text", at: 3,
       snippet: "the side job is done", matchStart: 4, matchLength: 8, onActivePath: true,
     }, state, dispatch, false);
     await settle();
-    expect(sent().filter((request) => request.startsWith("/api/bots/scout/tasks/"))).toEqual(["/api/bots/scout/tasks/finished {}"]);
+    expect(sent().filter((request) => request.startsWith("/api/bots/scout/tasks/"))).toEqual(["/api/bots/scout/tasks/finished?messages=80&through=hit {}"]);
+    expect(visibleMessages(scoutNow()).map((row) => row.id)).toEqual(["hit", "tail"]);
     expect(reads()).toEqual(["finished"]);
     expect(unread("left-behind")).toBe(true);
     expect(state.focusMessage).toMatchObject({ threadId: "finished", messageId: "hit" });

@@ -117,6 +117,19 @@ describe("EventBus", () => {
     expect((seen[0] as { data?: string }).data).toBe(data);
   });
 
+  it("releases image bytes while the log writer is blocked", async () => {
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const bus = new EventBus(() => blocked);
+    bus.publish(testEvent());
+    await Promise.resolve();
+    bus.publish(testEvent({ type: "item.completed", itemType: "assistant_image", data: "a".repeat(4096) } as Partial<RuntimeEvent>));
+    const queued = bus["queued"][0];
+    release();
+    await bus.flush();
+    expect(queued.event).toMatchObject({ data: "[4096 base64 characters omitted]" });
+  });
+
   it("scrubs each event once on its way to the log", async () => {
     const bus = new EventBus();
     const scrubbed: string[] = [];

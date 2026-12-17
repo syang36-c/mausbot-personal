@@ -336,11 +336,26 @@ describe("aggregate attachment storage", () => {
   it("sweeps the uploads without holding up the server, and counts what it found", async () => {
     mkdirSync(ATTACHMENTS_DIR, { recursive: true });
     for (let i = 0; i < 300; i++) writeFileSync(`${ATTACHMENTS_DIR}/upload-${i}.png`, "x");
+    truncateSync(join(ATTACHMENTS_DIR, "upload-0.png"), ATTACHMENTS_MAX_BYTES - 300);
     let ranMeanwhile = false;
     setImmediate(() => { ranMeanwhile = true; });
     expect(await cleanupStaleAttachmentPartials()).toBe(0);
     expect(ranMeanwhile).toBe(true);
-    expect(attachmentStorageUsage().usedBytes).toBe(300);
+    expect(() => saveImage(Buffer.from("xx"), "image/png")).toThrow(expect.objectContaining({ status: 507 }));
+  });
+
+  it("counts an upload committed after the sweep listed the folder", async () => {
+    const existing = saveImage(Buffer.from("x"), "image/png");
+    truncateSync(existing.path, ATTACHMENTS_MAX_BYTES - 1);
+    const stale = join(ATTACHMENTS_DIR, `.openmaus-upload-${UPLOAD_A}-${UPLOAD_B}.partial`);
+    writeFileSync(stale, "old");
+    utimesSync(stale, 1, 1);
+    vi.mocked(unlink).mockImplementationOnce(async (path) => {
+      await realUnlink(path);
+      saveImage(Buffer.from("x"), "image/png");
+    });
+    expect(await cleanupStaleAttachmentPartials()).toBe(1);
+    expect(() => saveImage(Buffer.from("y"), "image/png")).toThrow(expect.objectContaining({ status: 507 }));
   });
 
   it("counts fresh crash leftovers against quota, then reclaims them once a cleanup sweep runs", async () => {

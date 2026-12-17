@@ -35,6 +35,10 @@ it("says whether each hit is on its conversation's current branch", async () => 
   insertMessage("d", { id: "d1", at: 14, role: "user", kind: "text", text: "branchword alone" });
   const onPath = Object.fromEntries((await searchMessagesAsync("branchword")).map((hit) => [hit.messageId, hit.onActivePath]));
   expect(onPath).toEqual({ c1: true, c2: false, c3: true, c4: true, d1: true });
+  setActiveLeaf("c", "c2");
+  const switched = await searchMessagesAsync("branchword");
+  expect(Object.fromEntries(switched.map((hit) => [hit.messageId, hit.onActivePath])))
+    .toEqual({ c1: true, c2: true, c3: false, c4: false, d1: true });
 });
 
 it("sees committed writes and deletions without restarting the worker", async () => {

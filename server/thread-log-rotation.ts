@@ -1,6 +1,7 @@
 // Opt-in size cap for per-thread NDJSON logs: keep the newest half, cut on a line boundary, same filename.
-import { closeSync, fstatSync, openSync, readSync, renameSync, writeSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readdirSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { open, rm, stat, type FileHandle } from "node:fs/promises";
+import { join } from "node:path";
 
 /** Where no limit is set, each conversation's event log is still trimmed (to its newest half) past this: one runaway
  * conversation, or hundreds of long ones across many bots, cannot fill the disk. Transcripts are never trimmed. */
@@ -25,6 +26,16 @@ export function currentThreadLogCap(): number | null {
 
 const CHUNK_BYTES = 1024 * 1024;
 const trimming = new Set<string>();
+
+export function clearInterruptedTrims(...dirs: string[]): void {
+  for (const dir of dirs) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith(".ndjson.trim")) continue;
+      try { unlinkSync(join(dir, entry.name)); }
+      catch (error) { console.warn("Could not remove interrupted log copy", error); }
+    }
+  }
+}
 
 /** Trims `file` to its newest half once it is over `maxBytes`; a file already being trimmed is left to that trim. */
 export async function capThreadLog(file: string, maxBytes: number | null): Promise<void> {
@@ -67,8 +78,12 @@ async function trimToTail(file: string, keepBytes: number): Promise<boolean> {
     target = await open(staging, "w", 0o600);
     for (let at = start; at < size;) {
       const { bytesRead } = await source.read(chunk, 0, Math.min(CHUNK_BYTES, size - at), at);
-      if (bytesRead === 0) return false;
-      await target.write(chunk, 0, bytesRead);
+      if (!bytesRead) throw new Error("Unexpected EOF trimming a thread log");
+      for (let written = 0; written < bytesRead;) {
+        const { bytesWritten } = await target.write(chunk, written, bytesRead - written);
+        if (!bytesWritten) throw new Error("no progress trimming a thread log");
+        written += bytesWritten;
+      }
       at += bytesRead;
     }
     await target.close();
@@ -90,18 +105,18 @@ async function trimToTail(file: string, keepBytes: number): Promise<boolean> {
     renameSync(staging, file);
     return true;
   } catch {
+    await target?.close().catch(() => {});
     await rm(staging, { force: true }).catch(() => {});
     return false;
   } finally {
     await source?.close().catch(() => {});
-    await target?.close().catch(() => {});
   }
 }
 
 function copyRangeSync(from: number, to: number, start: number, end: number, chunk: Buffer): void {
   for (let at = start; at < end;) {
     const count = readSync(from, chunk, 0, Math.min(chunk.length, end - at), at);
-    if (count === 0) return;
+    if (!count) throw new Error("Unexpected EOF trimming a thread log");
     // writeSync can stop short; zero progress is a failure.
     for (let written = 0; written < count;) {
       const wrote = writeSync(to, chunk, written, count - written);
