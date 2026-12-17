@@ -158,16 +158,17 @@ function entryExists(path: string): boolean {
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
 }
 const privateJson = (path: string): unknown => JSON.parse(privateText(path));
-function privateText(path: string): string {
+const rosterText = (path: string) => privateText(path, MAX_WORKSPACE_BACKUP_BYTES);
+function privateText(path: string, limit = MAX_METADATA_BYTES): string {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > MAX_METADATA_BYTES) throw new Error("Workspace backup metadata is too large or is not a regular file.");
+    if (!stat.isFile() || stat.size > limit) throw new Error("Workspace backup metadata is too large or is not a regular file.");
     return readFileSync(fd, "utf8");
   } finally { closeSync(fd); } }
-function writeJson(path: string, value: unknown): void {
+function writeJson(path: string, value: unknown, limit = MAX_METADATA_BYTES): void {
   const text = JSON.stringify(value);
-  if (Buffer.byteLength(text) > MAX_METADATA_BYTES) throw new Error("Workspace backup metadata exceeds the size limit.");
+  if (Buffer.byteLength(text) > limit) throw new Error("Workspace backup metadata exceeds the size limit.");
   writeFileAtomic(path, text, { mode: 0o600 });
 }
 function privateMetadata(manifest: Manifest): WorkspaceBackupPrivateMetadata {
@@ -259,7 +260,7 @@ function hashFile(path: string): string {
   } finally { closeSync(fd); }
 }
 function countRoster(dataDir: string, part: RegistryPart): number {
-  const registry = readRegistryFolder(dataDir, { read: privateText }); if (!existsSync(registry.file(part))) return 0;
+  const registry = readRegistryFolder(dataDir, { read: rosterText }); if (!existsSync(registry.file(part))) return 0;
   const value = registry.records(part);
   if (!Array.isArray(value)) throw new Error("A workspace roster is not a valid JSON array.");
   const ids = new Set<string>();
@@ -323,7 +324,7 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
   try {
     const root = realpathSync(dataDir);
     await snapshotDatabases(root, snapshot);
-    const teamPrivate = teamPrivateThreads({ starters: join(root, "thread-starters.json"), registry: readRegistryFolder(root) });
+    const teamPrivate = teamPrivateThreads({ starters: join(root, "thread-starters.json"), registry: readRegistryFolder(root, { read: rosterText }) });
     const privacy = teamPrivate && { ...teamPrivate, attachments: teamPrivateAttachments(root, join(snapshot, SNAPSHOT_DATABASES["messages.db"]!), teamPrivate) };
     if (privacy) {
       stripTeamPrivate({ messages: join(snapshot, SNAPSHOT_DATABASES["messages.db"]!), runtime: join(snapshot, SNAPSHOT_DATABASES["runtime.db"]!) }, privacy);
@@ -399,11 +400,11 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
           // Said before a copy that could take minutes: Data tables are the files a workspace grows past the limit with.
           if (DATA_TABLES.test(path) && bytes + stat.size > MAX_WORKSPACE_BACKUP_BYTES) throw tooLargeError(bytes + stat.size, dataBytes + stat.size);
           let copied: { size: number; mode: number; sha256: string };
-          const part: RegistryPart | null = path === "bots.json" ? "bots" : path === "groups.json" ? "rooms" : null; const inline = part ? (options.inlineRegistry?.[part] ?? (privacy && part === "bots" ? readRegistryFolder(root, { read: privateText, at: { bots: source } }).records("bots") : materializedRegistryRecords(root, part, { read: privateText, at: { [part]: source } }))) : undefined;
+          const part: RegistryPart | null = path === "bots.json" ? "bots" : path === "groups.json" ? "rooms" : null; const inline = part ? (options.inlineRegistry?.[part] ?? (privacy && part === "bots" ? readRegistryFolder(root, { read: rosterText, at: { bots: source } }).records("bots") : materializedRegistryRecords(root, part, { read: rosterText, at: { [part]: source } }))) : undefined;
           if (inline !== undefined || path === "config.json" || path === "webhooks.json" || (privacy && path === "routines.json")) {
-            if (inline !== undefined) writeJson(destination, privacy && part === "bots" ? withoutTeamPrivate(inline, privacy) : inline);
+            if (inline !== undefined) writeJson(destination, privacy && part === "bots" ? withoutTeamPrivate(inline, privacy) : inline, MAX_WORKSPACE_BACKUP_BYTES);
             else if (path === "config.json") writeJson(destination, portableWorkspaceConfig(privateJson(source)));
-            else if (path === "routines.json") writeJson(destination, routinesWithoutTeamPrivate(privateJson(source), options.inlineRegistry?.bots ?? readRegistryFolder(root, { read: privateText }).records("bots"), privacy!));
+            else if (path === "routines.json") writeJson(destination, routinesWithoutTeamPrivate(privateJson(source), options.inlineRegistry?.bots ?? readRegistryFolder(root, { read: rosterText }).records("bots"), privacy!));
             else {
               const value = privateJson(source); if (!record(value)) throw new Error("Invalid webhook definitions in workspace backup.");
               if (Array.isArray(value.webhooks)) for (const webhook of value.webhooks) if (record(webhook)) { delete webhook.secretHash; delete webhook.sealedSecret; }
@@ -724,26 +725,26 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest): string
     if (entry.type === "file" && copyRegular(join(job, "staged", "data", entry.path), destination).sha256 !== entry.sha256) throw new Error("A workspace backup file failed its checksum.");
   }
   foldLegacySidecars(prepared);
-  const changeJson = (name: string, change: (value: unknown) => void, read: (path: string) => unknown = privateJson) => {
+  const changeJson = (name: string, change: (value: unknown) => void, part?: RegistryPart) => {
     const path = join(prepared, name);
     if (!existsSync(path)) return;
-    const value = read(path);
+    const value = part ? readRegistryFolder(prepared, { read: rosterText }).records(part) : privateJson(path);
     change(value);
-    writeJson(path, value);
+    writeJson(path, value, part ? MAX_WORKSPACE_BACKUP_BYTES : MAX_METADATA_BYTES);
   };
   const paths = restoreWorkspacePaths(manifest.sourceDataDir, resolve(dataDir));
-  const roster = (part: RegistryPart) => () => readRegistryFolder(prepared, { read: privateText }).records(part); changeJson("bots.json", (value) => {
+  changeJson("bots.json", (value) => {
     if (!Array.isArray(value)) throw new Error("Invalid bot definitions in workspace backup.");
     for (const bot of value) if (record(bot)) {
       paths.definitions(bot, String(bot.id));
       if (typeof bot.soul === "string") bot.soul = paths.text(bot.soul);
       delete bot.voice;
     }
-  }, roster("bots"));
+  }, "bots");
   changeJson("groups.json", (value) => {
     paths.definitions(value);
     if (Array.isArray(value)) for (const group of value) if (record(group) && typeof group.bulletin === "string") group.bulletin = paths.text(group.bulletin);
-  }, roster("rooms"));
+  }, "rooms");
   for (const name of ["config.json", "routines.json", "calendar-calls.json"]) changeJson(name, (value) => paths.definitions(value));
   for (const entry of installed) {
     if (entry.type !== "file" || entry.size > MAX_METADATA_BYTES || !INSTRUCTION_FILE.test(entry.path)) continue;

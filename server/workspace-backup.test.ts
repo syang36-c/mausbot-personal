@@ -12,7 +12,7 @@ import type { Assignment } from "./runtime/types.ts";
 import { SessionRegistry } from "./sessions.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  applyPendingWorkspaceRestore, commitPendingWorkspaceRestore, createWorkspaceBackup,
+  applyPendingWorkspaceRestore, commitPendingWorkspaceRestore, createWorkspaceBackup, createWorkspaceBackupSnapshot,
   readLastWorkspaceRestore, readPendingWorkspaceRestoreMetadata, readStagedWorkspaceBackup,
   omittedFromWorkspaceBackup, removeWorkspaceBackupJob, stageWorkspaceBackup,
 } from "./workspace-backup.ts";
@@ -122,6 +122,19 @@ function caseSensitiveTempFolder(): boolean {
 afterEach(() => { for (const root of scratch.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 describe("encrypted full workspace backups", () => {
+  it.each([false, true])("round-trips a roster larger than 16 MiB with inline records=%s", async (inline) => {
+    const source = directory(), target = directory();
+    const tasks = Array.from({ length: 2049 }, (_, i) => ({ threadId: `t${i}`, title: "x".repeat(8192) }));
+    const bots = [{ id: "bot", threadId: "t0", tasks }];
+    json(join(source, "bots.json"), inline ? [] : bots);
+    const saved = await createWorkspaceBackupSnapshot(source, { password: PASSWORD, inlineRegistry: inline ? { bots } : undefined });
+    const staged = await stageWorkspaceBackup(target, saved.path, { password: PASSWORD });
+    expect(staged.summary.bots).toBe(1);
+    commitPendingWorkspaceRestore(target, staged.id);
+    expect(applyPendingWorkspaceRestore(target).restored).toBe(true);
+    expect(readJson(join(target, "bots.json"))[0].tasks.at(-1)).toEqual(tasks.at(-1));
+  });
+
   it("leaves waits out of backups and Cloud sends", () => expect(omittedFromWorkspaceBackup("waits.json")).toBe(true));
   it("leaves the Grok Bot connector's key out of backups and Cloud sends", () => expect(omittedFromWorkspaceBackup("grok-connector-key")).toBe(true));
 
