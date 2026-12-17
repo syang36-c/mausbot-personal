@@ -5307,5 +5307,6 @@
   "team.moveFrom": "Перенести з «{name}»",
   "team.manageIntroNoDepartment": "Збережіть зміни складу відділу.",
   "team.openChat": "Відкрити чат відділу",
-  "sidebar.newThreadIn": "Нова тема в «{name}»"
+  "sidebar.newThreadIn": "Нова тема в «{name}»",
+  "room.responder.autoOff": "Зараз відповідає {name}"
 }
