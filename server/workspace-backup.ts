@@ -19,7 +19,7 @@ import { cjkSearchText } from "./cjk-search.ts";
 import { setAsideRegistryCopy, setAsideRequestFor, threadRowsFile, LINK_STATE_FILES, linkStateFile, browserProfileFolder, bytecodeCache, carriedTwice, dataEngineSpillPath, dataRelativePath, dataRelativePaths, examplePaths, ephemeralWorkspaceTokenPath, excludedWorkspaceAuthPath, installedDependencyFolder, legacyMailboxCredentialPath, managedTaskSkillLink, pathUnder, portableWorkspaceConfig, redownloadedOrgLibraryPath, restoredWorkspaceConfig, topLevelLinksOut, type FollowedTopLevelLink } from "./workspace-backup-policy.ts";
 import { omittedAsTeamPrivate, routinesWithoutTeamPrivate, stripTeamPrivate, TEAM_PRIVATE_NOTE, teamPrivateAttachments, teamPrivateThreads, withoutTeamPrivate } from "./workspace-backup-team-private.ts";
 import { flushLaterSaves } from "./save-batch.ts"; import { materializedRegistryRecords, readRegistryFolder, type RegistryPart } from "./registry-folder.ts";
-import { DATA_TABLES, foldLegacySidecars, LEGACY_SIDECARS, LIVE_DATABASE_SIDECARS, SNAPSHOT_DATABASES, snapshotDatabases, tooLargeError } from "./workspace-backup-databases.ts";
+import { databaseCounts, DATA_TABLES, foldLegacySidecars, LEGACY_SIDECARS, LIVE_DATABASE_SIDECARS, SNAPSHOT_DATABASES, snapshotDatabases, tooLargeError } from "./workspace-backup-databases.ts";
 import type { WorkspaceBackupClientState, WorkspaceBackupPrivateMetadata, WorkspaceBackupSummary, WorkspaceLeftBehind } from "../shared/workspace-backup.ts";
 
 export type { WorkspaceBackupSummary, WorkspaceBackupPrivateMetadata } from "../shared/workspace-backup.ts";
@@ -271,19 +271,6 @@ function countRoster(dataDir: string, part: RegistryPart): number {
   }
   return value.length;
 }
-function databaseCounts(path: string): { threads: number; messages: number } {
-  if (!existsSync(path)) return { threads: 0, messages: 0 };
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    const check = db.prepare("PRAGMA quick_check").all();
-    if (check.length !== 1 || Object.values(check[0])[0] !== "ok") throw new Error("The message database failed its integrity check.");
-    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('messages', 'thread_state')").all();
-    if (tables.length !== 2) throw new Error("The backup does not contain a supported message database.");
-    const counts = db.prepare("SELECT COUNT(*) AS messages, COUNT(DISTINCT thread_id) AS threads FROM messages").get()!;
-    return { threads: Number(counts.threads), messages: Number(counts.messages) };
-  } finally { db.close(); }
-}
-
 /** The existing maintenance gate owns exclusivity until this worker has exited; `signal` stops the worker, and the export fails.
  * Keep synchronous file validation/fsync intact, but off the request thread. */
 export async function createWorkspaceBackup(dataDir: string, options: CreateWorkspaceBackupOptions, signal?: AbortSignal): Promise<CreatedWorkspaceBackup> {
@@ -424,7 +411,11 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
               writeJson(destination, value);
             }
             copied = { size: lstatSync(destination).size, mode: 0o600, sha256: hashFile(destination) };
-          } else copied = copyRegular(SNAPSHOT_DATABASES[path] ? join(snapshot, SNAPSHOT_DATABASES[path]) : source, destination);
+          } else if (Object.hasOwn(SNAPSHOT_DATABASES, path)) {
+            renameSync(join(snapshot, SNAPSHOT_DATABASES[path]), destination);
+            chmodSync(destination, 0o600);
+            copied = { size: lstatSync(destination).size, mode: 0o600, sha256: hashFile(destination) };
+          } else copied = copyRegular(source, destination);
           bytes += copied.size;
           if (DATA_TABLES.test(path)) dataBytes += copied.size;
           if (bytes > MAX_WORKSPACE_BACKUP_BYTES) throw tooLargeError(bytes, dataBytes);
