@@ -427,7 +427,24 @@ describe("classifyHerdrProgram, deriveHerdrAttention, buildSpawnArgv & HerdrEven
   });
 });
 
+function bridge(fake: FakeHerdrCore, openTransport = fake.connect) {
+  return createHerdrClient({
+    endpoint: { kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" },
+    openTransport,
+  });
+}
+
 describe("createHerdrClient", () => {
+  it("never redirects a missing Windows terminal to its WSL namesake", async () => {
+    const fake = new FakeHerdrCore();
+    fake.terminals = [{ address: "wsl/t1", state: "live" }];
+    const client = bridge(fake);
+    await client.start();
+    expect.soft(await client.getDetail("herdr:win32:t1")).toBeNull();
+    await client.closeAgent("t1");
+    expect(fake.terminals.map(t => t.address)).toEqual(["wsl/t1"]);
+    await client.close();
+  });
   it.each(["claude-code", "codex"])("marks a completed %s turn seen and broadcasts idle without reading the attached terminal", async (app) => {
     const fake = new FakeHerdrCore();
     fake.terminals = [{ address: "wsl/t2", state: "live", turn: 3, status: { app, state: "done" } }];

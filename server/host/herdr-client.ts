@@ -552,9 +552,6 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
       }
     }
     if (hostKind === "wsl-local" && trimmed.startsWith(`${wslPrefix}/`)) return trimmed.slice(wslPrefix.length + 1);
-    if (hostKind === "win32-bridge" && !trimmed.includes("/") && !reducer.getTerminal(trimmed) && reducer.getTerminal(`${wslPrefix}/${trimmed}`)) {
-      return `${wslPrefix}/${trimmed}`;
-    }
     return trimmed;
   }
 
@@ -776,7 +773,8 @@ export function createHerdrClient(deps: HerdrClientDeps = {}): HerdrClient {
     },
     async getDetail(idOrTerminal: string, options?: { lines?: number }): Promise<ExternalAgentDetail | null> {
       const address = resolveTerminalAddress(idOrTerminal);
-      let agent = this.getAgent(address);
+      const cached = reducer.getTerminal(address);
+      let agent = cached && toExternalAgentRecord(cached, reducer.allTerminals());
       if (!agent) {
         try { agent = toExternalAgentRecord(reducer.upsert(await rpcCall<HerdrTerminal>("terminal.get", { terminal: address })), reducer.allTerminals()); }
         catch { return null; }
