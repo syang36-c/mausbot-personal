@@ -195,6 +195,23 @@ describe("a routine's script on the scheduler", () => {
     expect(h.manager.routineById(routine.id)?.scriptRun).toMatchObject({ outcome: "failed", failures: 1, output: expect.stringContaining("ran out of time") });
   });
 
+  it("interrupts manual scripts on close without calling another tool or replaying on restart", async () => {
+    const h = harness();
+    let release!: () => void;
+    h.hold.wait = new Promise<void>((resolve) => { release = resolve; });
+    const routine = h.create('await tools.app("github", "GITHUB_A", {}); await tools.app("github", "GITHUB_B", {});');
+    const run = h.manager.runNow(routine.id)!;
+    await h.tick();
+    expect(h.calls).toEqual(["github:GITHUB_A"]);
+    h.manager.close();
+    release();
+    await h.drain();
+    h.restart();
+    await h.tick();
+    expect(h.calls).toEqual(["github:GITHUB_A"]);
+    expect(h.manager.runById(run.id)).toMatchObject({ status: "failed", error: expect.stringContaining("restarted") });
+  });
+
   it("Run now finishes quietly with the script's line when it sends nothing, and fails when it throws", async () => {
     const h = harness();
     const routine = h.create("return;");

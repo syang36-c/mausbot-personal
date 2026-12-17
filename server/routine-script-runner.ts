@@ -59,9 +59,21 @@ function begin(owner: string): () => void {
 
 /** A turn among the scripts that run at once; call the release once done. Not getting one at once is no failure: the
  * script waits, however long the runs ahead of it take, and its routine keeps its state. */
-function turn(owner: string): Promise<() => void> {
+function turn(owner: string, signal?: AbortSignal): Promise<(() => void) | null> {
+  if (signal?.aborted) return Promise.resolve(null);
   if (mayStart(owner)) return Promise.resolve(begin(owner));
-  return new Promise((resolve) => waitingForTurn.push({ owner, start: () => resolve(begin(owner)) }));
+  return new Promise((resolve) => {
+    const cancel = () => {
+      waitingForTurn.splice(waitingForTurn.indexOf(entry), 1);
+      resolve(null);
+    };
+    const entry = { owner, start: () => {
+      signal?.removeEventListener("abort", cancel);
+      resolve(begin(owner));
+    } };
+    waitingForTurn.push(entry);
+    signal?.addEventListener("abort", cancel, { once: true });
+  });
 }
 
 /** The worker's file: the source beside this one, or the bundle's built copy. */
@@ -309,14 +321,19 @@ export function watchMemory(worker: Worker, over: () => void): () => void {
  * program does or a tool it called ignores the stop, and never holds the server's thread. */
 export async function runScript(input: ScriptInput): Promise<ScriptOutcome> {
   const timeoutMs = input.timeoutMs ?? SCRIPT_TIMEOUT_MS;
-  const release = await turn(input.owner ?? "");
+  const release = await turn(input.owner ?? "", input.signal);
+  const interrupted = { ok: false, error: "The script was interrupted by shutdown." } as const;
+  let cancel: (() => void) | undefined;
   const abort = new AbortController();
   let worker: Worker | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopWatching = () => {};
   let drainQueue: () => void = () => {};
   try {
+    if (!release || input.signal?.aborted) return interrupted;
     return await new Promise<ScriptOutcome>((resolve) => {
+      cancel = () => { abort.abort(); resolve(interrupted); };
+      input.signal?.addEventListener("abort", cancel, { once: true });
       let describe: () => string | undefined = () => undefined;
       timer = setTimeout(() => {
         const output = describe();
@@ -339,13 +356,14 @@ export async function runScript(input: ScriptInput): Promise<ScriptOutcome> {
       }
     });
   } finally {
+    if (cancel) input.signal?.removeEventListener("abort", cancel);
     clearTimeout(timer);
     stopWatching();
     abort.abort();
     drainQueue();
     void worker?.terminate();
     // Whatever happened, the turn goes to the next one waiting.
-    release();
+    release?.();
     try {
       input.tools.close?.();
     } catch {
