@@ -120,3 +120,13 @@ it("dismisses the phone list only after landing on a message in the current chat
     vi.useRealTimers();
   }
 });
+
+it("leaves profile editing but no inline rename on the phone hero", async () => {
+  await open();
+  expect(host.querySelector('[data-sidebar-hero="chief"]')).not.toBeNull();
+  await click('[data-bot-actions="chief"]');
+  const labels = () => [...document.querySelectorAll('[role="menuitem"]')].map(item => item.textContent);
+  expect(labels()).not.toContain("Rename");
+  await click("[data-bot-menu-more]");
+  expect(labels()).toContain("Edit profile");
+});

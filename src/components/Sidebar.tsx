@@ -1270,7 +1270,7 @@ export const Sidebar = memo(function Sidebar({ open, onClose, onOpened, collapse
           }}
           onNewFolder={setNewFolderBotId}
           onNewTaskFolder={setNewTaskFolderBotId}
-          onRename={(botId) => setRenameRequest((current) => ({ botId, nonce: (current?.nonce ?? 0) + 1 }))}
+          onRename={phone && unsectionedChief?.id === menu?.botId ? undefined : (botId) => setRenameRequest((current) => ({ botId, nonce: (current?.nonce ?? 0) + 1 }))}
           onNewSection={density === "icons" ? undefined : (botId) => botDrag.startNew([botId])}
           tiles={simpleDesk ? { primary: primary?.id ?? null } : undefined}
         />
