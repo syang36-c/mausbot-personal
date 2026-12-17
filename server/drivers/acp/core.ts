@@ -1148,13 +1148,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                     },
                   });
                 } catch (error) {
-                  const classification = support.classifyError?.(error);
-                  // OpenCode sends invalidParams with only the rejected sessionId. Cursor puts the id in the
-                  // message: Invalid params: Session "<id>" not found (session/load). Other invalidParams must not
-                  // erase history.
-                  const missingSession = acpMissingSession(error, cursor);
-                  if (classification === "invalid_credentials" || classification === "inactive_subscription"
-                      || ((error as any)?.code === -32602 && !missingSession)) throw error;
+                  if (!acpMissingSession(error, cursor)) throw error;
                 }
               }
               if (loaded) break;

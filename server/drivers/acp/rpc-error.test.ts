@@ -6,8 +6,9 @@ describe("acpMissingSession", () => {
   const cursor = "a09518ea-61e5-4534-8575-afbdb784a4b5";
 
   it("accepts OpenCode's invalidParams that carry only the rejected session id", () => {
-    expect(acpMissingSession({ data: { sessionId: cursor } }, cursor)).toBe(true);
-    expect(acpMissingSession({ data: { sessionId: cursor, model: "gone" } }, cursor)).toBe(false);
+    expect(acpMissingSession({ code: -32602, data: { sessionId: cursor } }, cursor)).toBe(true);
+    expect(acpMissingSession({ code: -32603, message: "Access denied by policy", data: { sessionId: cursor } }, cursor)).toBe(false);
+    expect(acpMissingSession({ code: -32602, data: { sessionId: cursor, model: "gone" } }, cursor)).toBe(false);
   });
 
   it("accepts Cursor's session/load message, which names the id and not a data field", () => {
