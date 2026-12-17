@@ -195,6 +195,7 @@ describe("UnifiedTranscriptView", () => {
     expect(html).toContain("blockquote");
     expect(html).toContain('data-testid="blocked-decision-card"');
     expect(html).toContain('data-look="composer"');
+    expect(html).not.toContain('type="file"');
     expect(html).toContain("Antigravity");
     expect(html).toContain("分子计算");
   });
