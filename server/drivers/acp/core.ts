@@ -1029,8 +1029,8 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
 
         const cancelPrompt = () => session.acp.send({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: session.sessionId, ...(support.cancelMeta ? { _meta: support.cancelMeta } : {}) } });
         const interrupt = () => {
-          if (state.cancelling || state.settled) return;
           state.stopped = true;
+          if (state.cancelling || state.settled) return;
           if (session.sessionId) {
             cancelPrompt();
             if (current.interruptTimer) clearTimeout(current.interruptTimer);
