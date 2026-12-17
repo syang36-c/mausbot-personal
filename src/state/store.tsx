@@ -78,7 +78,7 @@ import { reconcileSnapshotQueues, rememberConsumedQueueId, replaceBotQueues } fr
 export type { MausColor } from "@/lib/mascot";
 export type { RoutineRunCardData } from "../../shared/routine-run";
 
-export interface OptionCardData extends Pick<WireOptionCard, "fixedOptions" | "lendingLift" | "webhookRequest" | "appTriggerRequest" | "yourComputer" | "computerAsk" | "waitRequest" | "stopped" | "accessRequest" | "mcpRequest" | "appSettingRequest" | "summaryCode" | "summaryParams" | "skillBatch"> {
+export interface OptionCardData extends Pick<WireOptionCard, "fixedOptions" | "lendingLift" | "webhookRequest" | "appTriggerRequest" | "yourComputer" | "computerAsk" | "waitRequest" | "stopped" | "accessRequest" | "mcpRequest" | "appSettingRequest" | "summaryCode" | "summaryParams" | "skillBatch" | "allowSession" | "sessionRules" | "reviewCommand" | "outboundRequest"> {
   title: string;
   subtitle: string;
   options: string[];
@@ -96,14 +96,12 @@ export interface OptionCardData extends Pick<WireOptionCard, "fixedOptions" | "l
   expired?: boolean;
   heldCode?: string;
   allowKey?: string;
-  allowSession?: boolean;
   commandAllowlist?: { command: string; cwd: string; providerInstanceId: string };
   approvalScope?: "local-computer";
   autoApplied?: boolean;
   undone?: boolean;
   routineRequest?: RoutineRequestCardData;
   skillRequest?: SkillRequestCardData;
-  outboundRequest?: { tool: string; app: string | null; calls?: Array<{ app: string | null; label: string }> };
   teamMemoryRequest?: { section: string; entryId: string; kind: string; revision?: string; forget?: true };
   profileRequest?: ProfileRequestCardData;
   modelRequest?: ModelRequestCardData;
@@ -276,7 +274,7 @@ export interface TaskUsage {
   context?: { tokens: number; window?: number };
 }
 
-export interface Bot extends DefaultBotFields, Pick<WireBot, "mascotFaceColor" | "mascotBodyColor" | "mascotMaterial" | "access" | "yourAccess" | "onlyPeopleAdded" | "departmentShared" | "departmentPlusPeople" | "voicePlaybackRate" | "liveOverride" | "newThreadModel"> {
+export interface Bot extends DefaultBotFields, Pick<WireBot, "mascotFaceColor" | "mascotBodyColor" | "mascotMaterial" | "access" | "yourAccess" | "onlyPeopleAdded" | "departmentShared" | "departmentPlusPeople" | "voicePlaybackRate" | "liveOverride" | "newThreadModel" | "connectorScopes"> {
   toolScope?: ToolScope;
   waitingForTeammates?: boolean;
   id: string;
@@ -325,7 +323,7 @@ export interface Bot extends DefaultBotFields, Pick<WireBot, "mascotFaceColor" |
   createdBy?: string; reportsTo?: string;
   composio?: boolean;
   connectorTools?: Record<string, ConnectorToolGrant>;
-  connectorScopes?: { apps: Record<string, "read" | "write"> }; phoneApps?: import("../../shared/phone-apps").PhoneApps;
+  phoneApps?: import("../../shared/phone-apps").PhoneApps;
   outbound?: { policy: "ask" | "allow" };
   fallback?: ModelSelection[];
   browser?: boolean;

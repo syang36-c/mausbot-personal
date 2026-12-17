@@ -217,6 +217,8 @@ export type RuntimeEvent = RuntimeEventBase &
          * permission rules, ACP agents through `allow_always` or the
          * driver's per-session memory. Unset when answers are one-shot. */
         allowSession?: boolean;
+        /** Scoped rules the provider proposes for this session. */
+        sessionRules?: string;
       }
     | {
         type: "request.resolved";

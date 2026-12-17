@@ -1,4 +1,5 @@
 {
+  "approval.action.alwaysAllowCommand": "इस फ़ोल्डर में यह कमांड याद रखें",
   "grokMove.connector.title": "MausBot MCP",
   "chat.draftBlock.title": "ड्राफ़्ट",
   "chat.draftBlock.edited": "बदला गया",
@@ -1239,7 +1240,7 @@
   "approvalMode.custom.desc": "config.toml में तय की गई अनुमतियाँ इस्तेमाल करता है",
   "approvalMode.antigravity.label": "स्वचालित (पूर्ण पहुँच)",
   "approvalMode.antigravity.desc": "इस बॉट के टूल अनुरोध अपने आप मंज़ूर करें — कमांड, संपादन और कंप्यूटर पर की गई कार्रवाइयाँ भी। कोई स्वचालित समीक्षा नहीं।",
-  "approvalMode.noNativeReview": "इस प्रदाता के पास स्वचालित समीक्षा नहीं है; यह पूछें की तरह काम करता है",
+  "approvalMode.noNativeReview": "स्वचालित समीक्षा नहीं है। वेब खोज के लिए अनुमति नहीं माँगी जाती।",
   "approvalMode.triggerAria": "{provider} के लिए {mode}",
   "approvalMode.whileWorking": "बॉट अभी काम कर रहा है। जहाँ उसका AI अनुमति दे, बदलाव उसके अगले कदम से लागू होता है, नहीं तो उसकी अगली बारी से।",
   "approvalMode.menuAria": "{provider} के लिए मंज़ूरी का तरीका",
@@ -1320,7 +1321,7 @@
   "approval.action.cancel": "रद्द करें",
   "approval.action.stopAsking": "{name} से {key} के बारे में पूछना बंद करें",
   "approval.action.alwaysAllow": "हमेशा अनुमति दें",
-  "approval.action.alwaysAllowForBot": "इस बॉट को हमेशा अनुमति दें",
+  "approval.action.alwaysAllowForBot": "{name} के साथ हर बातचीत में {tool} की अनुमति दें",
   "approval.alwaysFile": "{tool} को हमेशा अनुमति देने पर यह बॉट दूसरी फ़ाइलों के सार्वजनिक लिंक भी पा सकेगा।",
   "approval.alwaysCode": "{tool} को हमेशा अनुमति देने पर यह बॉट दूसरे कोड भी चला सकेगा जो आपके ऐप बदल सकते हैं।",
   "approval.action.update": "अपडेट करें",

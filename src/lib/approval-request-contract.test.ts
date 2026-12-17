@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeEvent } from "../../shared/runtime-events";
+import { acpShellRequest } from "../../server/drivers/permission-command";
 import { claudeElicitations } from "../../server/drivers/claude-elicitation";
 import { CodexDriver } from "../../server/drivers/codex";
 import { readMessage } from "../../server/message-db";
@@ -126,6 +127,22 @@ describe("approval summary from driver event through persisted card to renderer"
     message.card!.summaryCode = summaryCode;
     setLocale("pt-br");
     expectDetails(message, "An MCP server asks to continue");
+  });
+
+  it("shows the redacted end of an elevated ACP command without a saved grant", () => {
+    const secret = `sk-${"x".repeat(24)}`;
+    const command = `deploy ${"a".repeat(220)} ${secret} final-target`;
+    const request = acpShellRequest(true, { command, sandbox_permissions: "require_escalated" }, "/tmp");
+    const message = persistedRequest({
+      ...claudeRequest("", "fixture"), ...request, tool: "shell", summary: command.slice(0, 200),
+      requiresExplicitApproval: true, allowSession: true,
+    });
+    const pending = pendingApprovals([message])[0]!;
+    expect(pending.allowSession).toBeUndefined();
+    expect(pending.commandAllowlist).toBeUndefined();
+    expect(JSON.stringify(message)).not.toContain(secret);
+    const html = renderToStaticMarkup(createElement(PendingApprovalPanel, { pending, count: 1, index: 0 }));
+    expect(html).toContain("«redacted 27 chars» final-target");
   });
 
   it("scrubs coded card params at the persistence boundary too", () => {

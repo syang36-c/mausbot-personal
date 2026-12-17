@@ -56,6 +56,22 @@ describe("OutboundRequestService", () => {
 });
 
 describe("outboundCard", () => {
+  it("keeps recipients and subjects after long bodies on each send", async () => {
+    const { outboundCard } = await import("./outbound-requests.ts");
+    const { calls } = outboundCard([{
+      slug: "GMAIL_SEND_EMAIL",
+      arguments: { body: "x".repeat(800), recipient_email: "a@test.net", extra_recipients: ["b@test.net"], subject: "Plan", cc: "c@test.net", bcc: ["d@test.net"] },
+      files: [{ name: "plan.pdf", path: "/work/plan.pdf", bytes: 100 }],
+    }, {
+      slug: "EMAIL_SEND_MESSAGE",
+      arguments: { text: "x".repeat(800), to: ["e@test.net"], subject: "Report", attachments: ["/work/report.pdf"] },
+    }]);
+    expect(calls).toMatchObject([
+      { review: { to: "a@test.net, b@test.net", cc: "c@test.net", bcc: "d@test.net", subject: "Plan", attachments: "plan.pdf" } },
+      { review: { to: "e@test.net", subject: "Report", attachments: "report.pdf" } },
+    ]);
+  });
+
   it("lists every file a send uploads before its arguments are cut", async () => {
     const { outboundCard } = await import("./outbound-requests.ts");
     const card = outboundCard([{

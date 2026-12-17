@@ -50,9 +50,7 @@ export function approvalModeOptions(): ApprovalModeOption[] {
 export function approvalModeOptionsFor(driverKind: string, trustedModesAvailable = true) {
   return approvalModeOptions()
     .filter((option) => supportsApprovalMode(driverKind, option.mode)
-      // Antigravity has no native reviewer: its full-access grant is shown as Auto below, and the real Auto, which
-      // behaves as Ask, is not offered.
-      && (driverKind !== "antigravityAgent" || option.mode !== "auto")
+      && (option.mode !== "auto" || hasNativeAutoReview(driverKind))
       && (trustedModesAvailable || option.mode !== "custom"))
     .map((option) => {
       if (driverKind === "antigravityAgent" && option.mode === "full") {
@@ -63,8 +61,8 @@ export function approvalModeOptionsFor(driverKind: string, trustedModesAvailable
           description: t("approvalMode.antigravity.desc"),
         };
       }
-      return option.mode === "auto" && !hasNativeAutoReview(driverKind)
-        ? { ...option, description: t("approvalMode.noNativeReview") }
+      return option.mode === "ask" && driverKind === "codex"
+        ? { ...option, description: t("approvalMode.codexAsk") }
         : option;
     });
 }
@@ -79,5 +77,5 @@ export function approvalModeSelectionRequiresLocalDesktop(
 
 /** The mode to show as chosen. Security: old Antigravity Auto settings still ask; never display or silently grant the new Auto until it is chosen. */
 export function shownApprovalMode(driverKind: string, savedMode: ApprovalMode): ApprovalMode {
-  return driverKind === "antigravityAgent" && savedMode === "auto" ? "ask" : savedMode;
+  return !hasNativeAutoReview(driverKind) && savedMode === "auto" ? "ask" : savedMode;
 }

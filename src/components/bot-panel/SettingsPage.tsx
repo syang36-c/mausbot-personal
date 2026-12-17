@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { AppWindow, Archive, AudioLines, Bell, CircleCheck, ExternalLink, FileText, LockKeyhole, Monitor, Plug, ShieldCheck, Slack, Sparkles, Trash2 } from "lucide-react";
 
+import { grantLabel } from "@/lib/approval-summary";
 import { cn } from "@/lib/cn";
-import { simpleApprovalName } from "@/lib/approval-mode-options";
+import { shownApprovalMode, simpleApprovalName } from "@/lib/approval-mode-options";
 import { t } from "@/lib/i18n";
 import { modelLabel } from "@/lib/model-label";
 import { mcpServersForBot, useMcpServers } from "@/lib/mcp-servers";
@@ -84,11 +85,10 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
     setJobDraft(null);
   };
 
-  // Antigravity's old Auto still executes as Ask: show that without changing the saved mode or granting Full.
-  const displayedMode: ApprovalMode = engine?.driverKind === "antigravityAgent" && approvalMode === "auto" ? "ask" : approvalMode;
+  const displayedMode = shownApprovalMode(engine?.driverKind ?? "", approvalMode);
   const actsLabel = (mode: ApprovalMode) => simpleApprovalName(mode, engine?.driverKind);
   const actsOptions: SegmentOption<ApprovalMode>[] = [
-    { value: "ask", label: actsLabel("ask"), tooltip: t("botSettings.simple.askHint") },
+    { value: "ask", label: actsLabel("ask"), tooltip: t(engine?.driverKind === "codex" ? "approvalMode.codexAsk" : "botSettings.simple.askHint") },
     { value: "full", label: actsLabel("full"), tooltip: t("botSettings.simple.fullHint") },
     ...(displayedMode === "ask" || displayedMode === "full"
       ? []
@@ -223,18 +223,19 @@ export function SettingsPage({ bot, derived, renderPage, popup = null, onPopup }
         return {
           title: t("botPanel.access.title"),
           body: <>
-            <PopupSection data-popup-section="approval" title={t("botSettings.simple.beforeActs", { name })}>
+            <PopupSection data-popup-section="approval" title={t("botSettings.simple.allConversations", { name })}>
+              {displayedMode !== approvalMode && <p className="px-1 text-[13px] text-ink-secondary">{t("approvalMode.noNativeReview")}</p>}
               {bot.busy && <p className="px-1 text-[13px] text-ink-secondary">{t("approvalMode.whileWorking")}</p>}
-              <Segmented attr="data-approval-choice" label={t("botSettings.simple.beforeActs", { name })} value={displayedMode} onChange={chooseActs} options={actsOptions} />
+              <Segmented attr="data-approval-choice" label={t("botSettings.simple.allConversations", { name })} value={displayedMode} onChange={chooseActs} options={actsOptions} />
               {alwaysAllow.length > 0 && (
                 <div data-panel-row="always-allow" className="flex min-w-0 flex-col gap-1 px-1">
                   <span className="text-[13px] text-ink-secondary">{t("botAccess.always.title")}</span>
                   {alwaysAllow.map((entry) => (
                     <div key={entry} className="flex min-w-0 items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink">{entry}</span>
+                      <span className="min-w-0 flex-1 break-words text-[13px] text-ink">{grantLabel(entry)}</span>
                       <TrashButton
-                        data-panel-action={`always-allow:${entry}`}
-                        label={t("botAccess.always.remove", { entry })}
+                        data-panel-action={`always-allow:${grantLabel(entry)}`}
+                        label={t("botAccess.always.remove", { entry: grantLabel(entry) })}
                         onClick={() => patch({ alwaysAllow: alwaysAllow.filter((key) => key !== entry) })}
                       />
                     </div>

@@ -47,7 +47,7 @@ async function render({ runs = [] as RoutineRun[], config = {} as Record<string,
     remoteClient: { active: false }, cloudAccount: {},
     desktopNotices: { state: async () => ({ seen: [], cloud: sold }) },
   };
-  const state = { ...initialState, connected: true, hydrated: true as const, config: { features: {}, onboarding: { hintsSeen: [] }, ...config } as never };
+  const state = { ...initialState, connected: true, hydrated: true as const, config: { features: { promotions: true }, onboarding: { hintsSeen: [] }, ...config } as never };
   const lines = { runs, routines: ROUTINES, bots: BOTS };
   await act(async () => root.render(createElement(BotEditorStore, {
     value: { state, dispatch, flushBotPatches: async () => null, refreshInstances: async () => {}, refreshModels: async () => {} } as never,

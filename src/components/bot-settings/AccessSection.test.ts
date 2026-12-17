@@ -198,7 +198,9 @@ describe("AccessSection always-allowed list", () => {
   });
 
   it("lists each always-allowed entry with a Remove button", () => {
-    const markup = render(makeBot({ alwaysAllow: ["shell.run", "fs.write"] }));
+    const markup = render(makeBot({ alwaysAllow: ["shell.run", "fs.write", "provider-tool:claude:linear:list_issues:0123456789abcdef"] }));
+    expect(markup).toContain("Linear · List issues");
+    expect(markup).not.toContain("0123456789abcdef");
     expect(markup).toContain("shell.run");
     expect(markup).toContain("fs.write");
     expect(markup).toContain('aria-label="Remove shell.run from always allowed"');

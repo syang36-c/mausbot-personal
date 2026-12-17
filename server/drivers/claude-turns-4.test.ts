@@ -137,7 +137,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     expect(allowed).not.toContain("mcp__computer");
   });
 
-  it("asks before a cloud computer acts, with session allowance like a command", async () => {
+  it("asks only once per cloud computer action without suggested session rules", async () => {
     fakeAsks([{ tool_name: "mcp__computer__click", input: { x: 1, y: 2 } }]);
     await fx.create("hang");
     await fx.instance.adapter.sendTurn({
@@ -157,7 +157,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
 
     const opened = await fx.recorder.until((e) => e.type === "request.opened") as { requestId: string };
     expect(opened).toMatchObject({ requestType: "permission", tool: "mcp__computer__click" });
-    expect(opened).toHaveProperty("allowSession", true);
+    expect(opened).toHaveProperty("allowSession", undefined);
     expect(opened).toHaveProperty("approvalScope", undefined);
     await fx.instance.adapter.respondToRequest("t-cloud-ask", opened.requestId, { behavior: "deny" });
 

@@ -1,5 +1,6 @@
+import { win32 } from "node:path";
 import { randomUUID } from "node:crypto";
-import { returnsFileLink, type ConnectorCall } from "../shared/outbound.ts";
+import { returnsFileLink, type ConnectorCall, type OutboundCall } from "../shared/outbound.ts";
 import { describeTool } from "./activity.ts";
 
 /** The most code the card shows in full. A longer run is refused (server/outbound-hold.ts): the person approves what they can read. */
@@ -78,10 +79,19 @@ function fileSize(bytes: number): string {
 
 /** What a "Send on your behalf?" card shows: each app action, the files it uploads in full, and its arguments cut at 400
  * characters. The files come first so no argument can push one out of sight. */
-export function outboundCard(outboundCalls: CardCall[]): { app: string | null; calls: { app: string | null; label: string }[]; summary: string } {
+export function outboundCard(outboundCalls: CardCall[]): { app: string | null; calls: OutboundCall[]; summary: string } {
   const calls = outboundCalls.map((call) => {
     const { app, label } = describeTool(call.slug);
-    return { app, label };
+    const args = call.arguments && typeof call.arguments === "object" ? call.arguments as Record<string, unknown> : {};
+    const strings = (...fields: unknown[]) => fields.flat().filter((value): value is string => typeof value === "string" && Boolean(value.trim()));
+    const to = strings(args.recipient_email, args.extra_recipients, args.to).join(", ");
+    const cc = strings(args.cc).join(", ");
+    const bcc = strings(args.bcc).join(", ");
+    const subject = typeof args.subject === "string" ? args.subject : "";
+    const attachments = call.files?.map((file) => file.name).join(", ") ||
+      strings(args.attachment, args.attachments).map((file) => win32.basename(file)).join(", ");
+    const review = to || cc || bcc || subject || attachments ? { to, cc, bcc, subject, attachments } : undefined;
+    return { app, label, review };
   });
   const summary = outboundCalls.map((call, index) => {
     const described = calls[index];

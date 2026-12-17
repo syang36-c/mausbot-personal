@@ -651,6 +651,21 @@ describe("ApprovalCard outbound holds", () => {
     expect(html).not.toContain("always asks first");
   });
 
+  it("lists each email and its attachments before the approval buttons", () => {
+    const message = outboundMessage();
+    const calls = ["one", "two"].map((key) => ({
+      app: "Gmail", label: "Send email", review: { to: key + "@test.net", subject: "For " + key, attachments: key + ".pdf" },
+    }));
+    message.card!.outboundRequest = { tool: "GMAIL_SEND_EMAIL", app: "Gmail", calls };
+    const pending = pendingApprovals([message])[0]!;
+    const html = renderToStaticMarkup(createElement(PendingApprovalPanel, { pending, count: 1, index: 0, actions: "Approve" }));
+    const visible = html.slice(0, html.indexOf("Approve"));
+    for (const { review } of calls) {
+      for (const value of Object.values(review)) expect(visible).toContain(value);
+    }
+    expect(visible).not.toContain("×2");
+  });
+
   it("heads the composer strip the same way", () => {
     const [pending] = pendingApprovals([outboundMessage()]);
     const strip = renderToStaticMarkup(createElement(PendingApprovalPanel, { pending: pending!, count: 1, index: 0 }));

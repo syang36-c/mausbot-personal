@@ -1,4 +1,5 @@
 {
+  "approval.action.alwaysAllowCommand": "Diesen Befehl für diesen Ordner merken",
   "grokMove.connector.title": "MausBot MCP",
   "chat.draftBlock.title": "Entwurf",
   "chat.draftBlock.edited": "Bearbeitet",
@@ -664,7 +665,7 @@
   "approval.action.cancel": "Abbrechen",
   "approval.action.stopAsking": "Bei {name} nicht mehr nach {key} fragen",
   "approval.action.alwaysAllow": "Immer erlauben",
-  "approval.action.alwaysAllowForBot": "Für diesen Bot immer erlauben",
+  "approval.action.alwaysAllowForBot": "{tool} in allen Gesprächen mit {name} erlauben",
   "approval.alwaysFile": "Wenn du {tool} immer erlaubst, kann dieser Bot auch andere Dateien über öffentliche Links abrufen.",
   "approval.alwaysCode": "Wenn du {tool} immer erlaubst, kann dieser Bot auch anderen Code ausführen, der deine Apps ändern kann.",
   "approval.action.update": "Aktualisieren",
@@ -1498,7 +1499,7 @@
   "approvalMode.custom.desc": "Nutzt die in config.toml definierten Berechtigungen",
   "approvalMode.antigravity.label": "Automatisch (voller Zugriff)",
   "approvalMode.antigravity.desc": "Werkzeuganfragen dieses Bots automatisch freigeben, auch Befehle, Änderungen und Computeraktionen. Keine automatische Prüfung.",
-  "approvalMode.noNativeReview": "Dieser Anbieter hat keine automatische Prüfung; verhält sich wie Fragen",
+  "approvalMode.noNativeReview": "Keine automatische Prüfung. Websuche ohne Rückfrage erlaubt.",
   "approvalMode.triggerAria": "{mode} für {provider}",
   "approvalMode.whileWorking": "Der Bot arbeitet gerade. Eine Änderung gilt ab seinem nächsten Schritt, wenn seine KI das erlaubt, sonst ab seinem nächsten Zug.",
   "approvalMode.menuAria": "Freigabemodus für {provider}",

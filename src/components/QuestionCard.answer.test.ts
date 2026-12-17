@@ -30,8 +30,8 @@ function mount(message: Message) {
 const button = (label: string) => Array.from(host.querySelectorAll("button")).find((element) => element.textContent?.trim() === label);
 const choice = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>("[data-ask-choice]")).find((element) => element.textContent?.trim() === label)!;
 
-function type(field: HTMLTextAreaElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+function type(field: HTMLTextAreaElement | HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!;
   act(() => {
     setter.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -66,6 +66,45 @@ describe("answersInOneTap", () => {
 });
 
 describe("QuestionCard answered in one step", () => {
+  it("keeps the full question visible under a short header", () => {
+    const question = "Deploy to production? " + "Details. ".repeat(25);
+    mount(card([{ ...plan, header: "Deploy", question }]));
+    expect(host.textContent).toContain("Deploy to production?");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each(["Enter", "button"])("replaces a single pick with custom text before submitting the group by %s", (via) => {
+    mount(card([plan, { ...plan, question: "Second?", header: "Second" }]));
+    act(() => choice("Free").click());
+    act(() => choice("Pro").click());
+    act(() => button("Choose a plan")!.click());
+    const field = host.querySelector("textarea")!;
+    type(field, "Enterprise");
+    expect(host.querySelector('button[type="submit"]')).toBeNull();
+    if (via === "Enter") press(field, { key: "Enter" });
+    else act(() => button("Submit answers")!.click());
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0]![0].message).toContain("A: Enterprise");
+    expect(dispatch.mock.calls[0]![0].message).not.toContain("A: Free");
+  });
+
+  it("keeps an out-of-range form answer editable until corrected", () => {
+    const questions = [{ question: "attendees", options: [], input: { type: "integer" as const, minimum: 1, maximum: 12 } }];
+    mount(card(questions, { subtitle: "Calendar: Reserve a room", questionRequest: { version: 1, declinable: true, questions } }));
+    expect(host.textContent).toContain("Calendar: Reserve a room");
+    const field = host.querySelector<HTMLInputElement>('input[type="number"]')!;
+    expect([field.min, field.max, field.step]).toEqual(["1", "12", "1"]);
+    for (const invalid of ["15", "1.5", "0"]) {
+      type(field, invalid);
+      press(field, { key: "Enter" });
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(field.value).toBe(invalid);
+    }
+    type(field, "12");
+    press(field, { key: "Enter" });
+    expect(dispatch.mock.calls[0]![0].message).toContain("A: 12");
+  });
+
   it("sends a pick at once, shows it on its way while the others wait, and settles when it lands", () => {
     mount(card([plan]));
     expect(button("Submit answer")).toBeUndefined();

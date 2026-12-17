@@ -168,12 +168,13 @@ describe("claudeElicitations", () => {
     expect(events.at(-1)).toEqual(done("f2", "deny", "user"));
   });
 
-  it("declines instead of sending a value that does not fit the field", async () => {
+  it("keeps a malformed answer open for correction", async () => {
     const { elicit, written, events } = harness();
     elicit.frame(ask("f3", { requested_schema: { properties: { count: { type: "integer" } }, required: ["count"] } }));
-    await expect(elicit.answer("elicitation:f3", "answer", "three")).resolves.toBe("declined");
-    await flush(); expect(written).toEqual([sent("f3", { action: "decline" })]);
-    expect(events.at(-1)).toEqual(done("f3", "deny", "user"));
+    await expect(elicit.answer("elicitation:f3", "answer", "three")).resolves.toBe("invalid");
+    await flush(); expect(written).toEqual([]);
+    await expect(elicit.answer("elicitation:f3", "answer", formatQuestionAnswers(events[0].questions, [["3"]]))).resolves.toBe("sent");
+    await flush(); expect(written).toEqual([sent("f3", { action: "accept", content: { count: 3 } })]);
   });
 
   it("opens a form whose fields are all optional, and sends the ones answered", async () => {
@@ -210,7 +211,7 @@ describe("claudeElicitations", () => {
     const short = harness();
     short.elicit.frame(ask("f14", { requested_schema: { properties: { mark: { type: "string", minLength: 2 } }, required: ["mark"] } }));
     const openedShort = short.events[0];
-    await expect(short.elicit.answer("elicitation:f14", "answer", formatQuestionAnswers(openedShort.questions, [["😀"]]))).resolves.toBe("declined");
+    await expect(short.elicit.answer("elicitation:f14", "answer", formatQuestionAnswers(openedShort.questions, [["😀"]]))).resolves.toBe("invalid");
   });
 
   it("declines a pattern the card could not run in bounded time", async () => {
@@ -227,12 +228,12 @@ describe("claudeElicitations", () => {
     await flush(); expect(written).toEqual([sent("f9", { action: "decline" })]);
   });
 
-  it("declines an answered value outside the schema's bounds instead of sending it", async () => {
+  it("keeps answers outside the schema bounds pending", async () => {
     const { elicit, written, events } = harness();
     elicit.frame(ask("f10", { requested_schema: { properties: { count: { type: "integer", minimum: 1 }, code: { type: "string", pattern: "^[A-Z]{2}$" } }, required: ["count", "code"] } }));
     const opened = events[0];
-    await expect(elicit.answer("elicitation:f10", "answer", formatQuestionAnswers(opened.questions, [["0"], ["ab"]]))).resolves.toBe("declined");
-    await flush(); expect(written).toEqual([sent("f10", { action: "decline" })]);
+    await expect(elicit.answer("elicitation:f10", "answer", formatQuestionAnswers(opened.questions, [["0"], ["ab"]]))).resolves.toBe("invalid");
+    await flush(); expect(written).toEqual([]);
     const ok = harness();
     ok.elicit.frame(ask("f11", { requested_schema: { properties: { count: { type: "integer", minimum: 1 }, code: { type: "string", pattern: "^[A-Z]{2}$" } }, required: ["count", "code"] } }));
     const openedOk = ok.events[0];

@@ -972,6 +972,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
               ? nativeMode === "auto" ? "active" : "inactive"
               : undefined;
           const questions = askQuestions(ask);
+          const sessionRules = controlsHost && ask.tool.startsWith("mcp__computer") ? undefined : ask.sessionRules;
           emit({
             ...base(threadId, eventTurnId),
             type: "request.opened",
@@ -979,11 +980,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
             requestType: ask.kind,
             tool: ask.tool,
             summary: askSummary(ask),
-            // The Bash command, for exact-command grants and for the safety floor.
             ...shellRequest(ask.kind === "permission" && ask.tool === "Bash" ? ask.input.command : undefined, commandCwd), ...(ask.kind === "permission" && readToolPaths(ask.tool, ask.input) ? { reads: readToolPaths(ask.tool, ask.input) } : {}),
             requiresExplicitApproval: ask.kind === "permission" && ask.tool === "Bash" && ask.input.dangerouslyDisableSandbox === true || undefined,
             nativeReview,
-            allowSession: ask.kind === "permission" && !(controlsHost && typeof ask.tool === "string" && ask.tool.startsWith("mcp__computer")) ? true : undefined,
+            allowSession: sessionRules ? true : undefined, sessionRules,
             approvalScope:
               typeof ask.tool === "string" && controlsHost && ask.tool.startsWith("mcp__computer")
                 ? "local-computer"
@@ -1710,11 +1710,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
         interruptTurn: async (threadId) => active.get(threadId)?.stop(),
         respondToRequest: async (threadId, requestId, decision) => {
           const elicited = sessions.get(threadId)?.elicit.answer(requestId, decision.behavior, decision.message);
+          if (elicited === "invalid") return elicited;
           if (elicited) return elicited === "declined" || decision.behavior === "deny" ? "rejected" : decision.behavior === "allow" ? "allowed-once" : "answered";
           const asks = sessions.get(threadId)?.asks ?? active.get(threadId)?.asks;
-          if (!asks) return "unavailable";
-          const behavior = decision.behavior === "answer" ? "answer" : decision.behavior;
-          if (!asks.answer(requestId, behavior, decision.message, decision.always)) return "unavailable";
+          const { behavior } = decision;
+          if (!asks?.answer(requestId, behavior, decision.message, decision.always)) return "unavailable";
           return behavior === "allow" ? "allowed-once" : behavior === "answer" ? "answered" : "rejected";
         },
         hasSession: (threadId) => active.has(threadId),

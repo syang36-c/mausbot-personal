@@ -10,6 +10,7 @@ type RequestCardContext = Pick<OptionCardData, "commandAllowlist" | "allowKey" |
 export function runtimeRequestCardFields(event: RequestOpened, context: RequestCardContext): Omit<OptionCardData, "title"> {
   const { permission, guestDriven } = context;
   const questions = event.questions?.length ? event.questions : undefined;
+  const allowSession = permission && event.allowSession && !event.requiresExplicitApproval && !guestDriven;
   return {
     subtitle: event.summary,
     ...(event.summaryCode ? {
@@ -23,10 +24,11 @@ export function runtimeRequestCardFields(event: RequestOpened, context: RequestC
     questionRequest: questions
       ? { version: 1, questions, ...(event.origin === "output" ? { origin: "output" as const } : {}), ...(event.declinable ? { declinable: true as const } : {}) }
       : undefined,
+    reviewCommand: permission && event.tool === "shell" && !context.commandAllowlist ? event.commandLine : undefined,
     commandAllowlist: context.commandAllowlist,
     allowKey: context.allowKey,
-    // A guest's turn cannot leave a session grant behind.
-    allowSession: permission && event.allowSession && !event.requiresExplicitApproval && !guestDriven ? true : undefined,
+    allowSession: allowSession || undefined,
+    sessionRules: allowSession ? event.sessionRules : undefined,
     held: context.held,
     heldCode: context.heldCode,
     approvalScope: event.approvalScope,

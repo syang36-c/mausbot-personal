@@ -151,6 +151,13 @@ export function trimOutboundPolicy(bot: { outbound?: OutboundPolicy }): boolean 
   return true;
 }
 
+/** One action on an outbound approval card, with its destinations and uploads before argument truncation. */
+export interface OutboundCall {
+  app: string | null;
+  label: string;
+  review?: { to?: string; cc?: string; bcc?: string; subject?: string; attachments?: string };
+}
+
 /** One app tool a connector request would run, with its arguments when the
  * request carries them. */
 export interface ConnectorCall {

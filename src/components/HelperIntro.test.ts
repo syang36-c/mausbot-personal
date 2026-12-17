@@ -88,7 +88,7 @@ beforeEach(() => {
   f.saves = true;
   f.bots = 0;
   f.routines = 0;
-  f.state = { bots: [maus()], instances: [claude(true)], config: { profile: { name: "" } } };
+  f.state = { bots: [maus()], instances: [claude(true)], config: { profile: { name: "" }, features: { promotions: true } } };
   stageIntro(null);
   setWelcomingBot(null);
   host = document.createElement("div");
@@ -333,7 +333,7 @@ describe("in Advanced mode", () => {
     expect(chips()).toEqual(["bots", "apps", "phone"]);
     await act(async () => root.unmount());
     root = createRoot(host);
-    f.state = { ...f.state, config: { profile: { name: "" } } };
+    f.state = { ...f.state, config: { profile: { name: "" }, features: { promotions: true } } };
     await show();
     await act(async () => { host.querySelector<HTMLElement>('[data-helper-step="cloud"]')!.click(); });
     expect(analytics.track).toHaveBeenCalledWith("onboarding_cloud", { action: "open" });

@@ -54,7 +54,8 @@ export function ApprovalModeSelector({
   const press = useMenuPress(() => setOpen((value) => !value));
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const mode = shownApprovalMode(driverKind, approvalModeFor({ approvalMode, autoApprove }));
+  const saved = approvalModeFor({ approvalMode, autoApprove });
+  const mode = shownApprovalMode(driverKind, saved);
   const allOptions = approvalModeOptions();
   const current = approvalModeOptionsFor(driverKind).find((option) => option.mode === mode)
     ?? allOptions.find((option) => option.mode === mode)
@@ -100,7 +101,7 @@ export function ApprovalModeSelector({
     </button>
   );
   return (
-    <div className={cn("relative flex items-center", wide && "w-full")} ref={wrapperRef}>
+    <div className={cn("relative flex items-center", wide && "w-full flex-col")} ref={wrapperRef}>
       <button
         ref={triggerRef}
         type="button"
@@ -126,6 +127,7 @@ export function ApprovalModeSelector({
         {wide && <ChevronDown size={14} aria-hidden className="shrink-0 text-ink-secondary" />}
       </button>
 
+      {wide && saved !== mode && <p className="mt-1 text-[13px] text-ink-secondary">{t("approvalMode.noNativeReview")}</p>}
       {motion.shown && (
         <div
           role="menu"
@@ -143,6 +145,7 @@ export function ApprovalModeSelector({
             <div className="text-[14px] font-medium text-ink">
               {t("approvalMode.question", { provider: providerName })}
             </div>
+            {!wide && saved !== mode && <p className="text-[13px] text-ink-secondary">{t("approvalMode.noNativeReview")}</p>}
             {busy && <p role="status" className="mt-1 text-[12px] leading-snug text-ink-secondary">{t("approvalMode.whileWorking")}</p>}
             <button
               type="button"

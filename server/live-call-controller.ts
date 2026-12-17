@@ -608,7 +608,7 @@ export class LiveCallController {
     if (call.state.status !== "live" || call.goodbye) return;
     const open = call.approval;
     if (!open || open.submitted) return;
-    const decision = spokenConsent(said, "live");
+    const decision = spokenConsent(said);
     if (!decision) {
       if (heard.trim()) this.append(call, "instructions", call.verbatim ? VERBATIM_COPY.notClear : LIVE_COPY.notClear, delegationId);
       return;
@@ -639,7 +639,7 @@ export class LiveCallController {
       call.consentTimer = null;
       if (!call.approval || call.approval.submitted) return;
       const pending = call.transcript.pending({ skipEcho: true });
-      return spokenConsent(pending, "live") ? this.decide(call, pending, call.activeDelegation) : undefined;
+      return spokenConsent(pending) ? this.decide(call, pending, call.activeDelegation) : undefined;
     }, CONSENT_SETTLE_MS);
   }
 

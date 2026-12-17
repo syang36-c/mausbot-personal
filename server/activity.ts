@@ -5,25 +5,9 @@ import { bridgedCallName } from "./agents-bridge-names.ts";
 import { readDecisions, type DecisionKind, type DecisionRow } from "./decision-log.ts";
 import { isRuntimeEvent, readRecentLines } from "./thread-events.ts";
 
-import type { ActivityOutcome, ActivityRow } from "../shared/activity.ts";
+import { humanize, toolkitName, type ActivityOutcome, type ActivityRow } from "../shared/activity.ts";
 
 export type { ActivityOutcome, ActivityRow };
-
-/** Composio toolkit slugs whose display name is not just a capitalised word. */
-const TOOLKIT_NAMES: Record<string, string> = {
-  GMAIL: "Gmail",
-  GITHUB: "GitHub",
-  GOOGLESHEETS: "Google Sheets",
-  GOOGLECALENDAR: "Google Calendar",
-  GOOGLEDRIVE: "Google Drive",
-  GOOGLEDOCS: "Google Docs",
-  HUBSPOT: "HubSpot",
-  LINKEDIN: "LinkedIn",
-  YOUTUBE: "YouTube",
-  TWITTER: "X",
-  WHATSAPP: "WhatsApp",
-  ONEDRIVE: "OneDrive",
-};
 
 const BUILTIN_LABELS: Record<string, readonly [key: string, label: string]> = {
   Bash: ["activity.tool.ranCommand", "Ran a command"],
@@ -43,20 +27,6 @@ const BUILTIN_LABELS: Record<string, readonly [key: string, label: string]> = {
   TodoWrite: ["activity.tool.updatedTasks", "Updated its task list"],
   update_plan: ["activity.tool.updatedTasks", "Updated its task list"],
 };
-
-function humanize(raw: string): string {
-  const spaced = raw
-    .replace(/_+/g, " ")
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-  return spaced ? spaced[0].toUpperCase() + spaced.slice(1) : raw;
-}
-
-export function toolkitName(slug: string): string {
-  return TOOLKIT_NAMES[slug] ?? slug[0] + slug.slice(1).toLowerCase();
-}
 
 /** Composio names its tools TOOLKIT_ACTION_WORDS, all upper case. */
 const COMPOSIO_TOOL = /^([A-Z][A-Z0-9]+)_([A-Z0-9_]+)$/;

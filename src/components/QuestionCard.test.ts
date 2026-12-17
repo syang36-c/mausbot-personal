@@ -102,9 +102,8 @@ describe("QuestionCard", () => {
 
   it("names the MCP server and its reason above an elicitation form", () => {
     const html = render(message({
-      tool: "mcp__github",
       subtitle: "github: Allow access to your repos?",
-      questionRequest: { version: 1, questions: [{ question: "repo", options: [] }] },
+      questionRequest: { version: 1, declinable: true, questions: [{ question: "repo", options: [] }] },
     }));
     expect(html).toContain("github: Allow access to your repos?");
     expect(html).toContain("repo");

@@ -533,6 +533,7 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     expect(opened).toMatchObject({ requestType: "permission", tool: "Bash", summary: "rm -rf scratch" });
     expect(opened).toHaveProperty("approvalScope", undefined);
     expect(opened).toHaveProperty("allowSession", true);
+    expect(opened).toHaveProperty("sessionRules", "Bash(rm -rf scratch)");
     await expect(fx.instance.adapter.respondToRequest("t-perm-abc", opened.requestId, { behavior: "allow", always: true })).resolves.toBe("allowed-once");
     const resolved = await fx.recorder.until((e) => e.type === "request.resolved");
     expect(resolved).toMatchObject({ behavior: "allow", source: "user" });

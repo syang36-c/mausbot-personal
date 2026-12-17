@@ -102,7 +102,7 @@ describe("SignInRequestCard while it waits", () => {
   it.each([
     ["vm", "the private desktop Pepper works on"],
     ["cloud", "the cloud desktop Pepper works on"],
-    ["local", "on this computer, in the browser Pepper is using"],
+    ["local", "browser window Pepper is using on this computer"],
   ])("names the place for %s", (place, words) => {
     expect(view({ place })).toContain(words);
   });
@@ -119,20 +119,20 @@ describe("SignInRequestCard while it waits", () => {
     });
   });
 
-  it("Open on this computer explains where to sign in instead", () => {
-    button(tree({ place: "local" }), "Open").props.onClick!();
-    expect(dispatch).not.toHaveBeenCalled();
-    // explained (the second useState) turns on
-    expect(fixture.setters[1]).toHaveBeenCalledWith(true);
-    fixture.setters = []; fixture.states = { 1: true };
-    expect(view({ place: "local" })).toContain("Not the Browser tab: it keeps its own sign-ins");
+  it.each([true, false])("gives local sign-in instructions straight away without Open (on host %s)", (onHost) => {
+    here.value = onHost;
+    const html = view({ place: "local" });
+    expect(html).toContain("browser window Pepper is using");
+    expect(html).toContain("Then press Done");
+    expect(html).not.toContain(">Open<");
+    expect(html).toContain(">Done<");
+    expect(html).toContain(">Cancel<");
   });
 
   it("offers to save a login in the built-in browser, which opens a masked form in place of the buttons", () => {
     button(tree(), "Save a login").props.onClick!();
-    // saving (the third useState) turns on
-    expect(fixture.setters[2]).toHaveBeenCalledWith(true);
-    fixture.setters = []; fixture.states = { 2: true };
+    expect(fixture.setters[1]).toHaveBeenCalledWith(true);
+    fixture.setters = []; fixture.states = { 1: true };
     const html = view();
     expect(html).toContain("Save the username and password for example.com.");
     expect(html).toContain('type="password"');
@@ -145,10 +145,10 @@ describe("SignInRequestCard while it waits", () => {
   it("says a login saved here is for every bot that shares this browser, by name", () => {
     bots.value = [{ id: "pepper", name: "Pepper", browserProfile: "work" }, { id: "basil", name: "Basil", browserProfile: "work" }, { id: "sage", name: "Sage", browserProfile: "guest" }];
     try {
-      fixture.setters = []; fixture.states = { 2: true };
+      fixture.setters = []; fixture.states = { 1: true };
       expect(view()).toContain("Pepper and the bots that share its browser (Basil) sign in with them from now on");
       bots.value = [{ id: "pepper", name: "Pepper", browserProfile: "guest" }, { id: "sage", name: "Sage", browserProfile: "guest" }];
-      fixture.setters = []; fixture.states = { 2: true };
+      fixture.setters = []; fixture.states = { 1: true };
       expect(view()).toContain("From now on Pepper signs in with them without you");
     } finally {
       bots.value = [];
@@ -156,11 +156,11 @@ describe("SignInRequestCard while it waits", () => {
   });
 
   it("opens the shared login form for its own page, which closes back to the buttons", () => {
-    fixture.states = { 2: true };
+    fixture.states = { 1: true };
     const form = tree().find((node) => node.type === CardLoginSave)!.props as unknown as Record<string, unknown> & { onClose: () => void };
     expect(form).toMatchObject({ botId: "pepper", threadId: "thread-1", messageId: "card-1", url: "https://example.com/login", site: "example.com" });
     form.onClose();
-    expect(fixture.setters[2]).toHaveBeenCalledWith(false);
+    expect(fixture.setters[1]).toHaveBeenCalledWith(false);
     expect(saveLoginFromCard).not.toHaveBeenCalled();
   });
 
@@ -246,7 +246,7 @@ describe("SignInRequestCard saved logins", () => {
     const offered = (signIn?: Record<string, unknown>) => tree(signIn).some((node) => node.type === VaultChoices);
     expect(offered()).toBe(true);
     expect(offered({ place: "vm" })).toBe(false);
-    fixture.setters = []; fixture.states = { 2: true };
+    fixture.setters = []; fixture.states = { 1: true };
     expect(offered()).toBe(false);
   });
 });

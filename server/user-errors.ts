@@ -98,6 +98,7 @@ export const USER_ERROR = {
   "serverError.emailDraft.sendUnknown": "Gmail did not answer the send, so it may have gone out. Check Gmail before trying again.",
   "serverError.emailDraft.htmlUnsendable": "This draft has an HTML body, which the card can't check against Gmail's copy. Open it in Gmail to send it.",
   "serverError.chat.busyFresh": "the thread is working — stop it before starting fresh",
+  "serverError.chat.invalidForm": "Check the field values and try again.",
   "serverError.chat.questionGone": "this question is no longer available",
   "serverError.chat.askerGone": "the bot that asked this question is no longer available",
   "serverError.chat.routineElsewhere": "this bot is running a routine in another conversation",

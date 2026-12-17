@@ -1,4 +1,5 @@
 {
+  "approval.action.alwaysAllowCommand": "Mémoriser cette commande dans ce dossier",
   "grokMove.connector.title": "MausBot MCP",
   "chat.draftBlock.title": "Brouillon",
   "chat.draftBlock.edited": "Modifié",
@@ -1243,7 +1244,7 @@
   "approvalMode.custom.desc": "Utilise les permissions définies dans config.toml",
   "approvalMode.antigravity.label": "Automatique (accès complet)",
   "approvalMode.antigravity.desc": "Approuver automatiquement les demandes d'outils de ce bot, y compris les commandes, les modifications et les actions sur l'ordinateur. Aucune revue automatique.",
-  "approvalMode.noNativeReview": "Ce fournisseur n'a pas de revue automatique ; se comporte comme Demander",
+  "approvalMode.noNativeReview": "Pas de vérification automatique. La recherche web est autorisée sans demander.",
   "approvalMode.triggerAria": "{mode} pour {provider}",
   "approvalMode.whileWorking": "Le bot est en train de travailler. Un changement s’applique dès sa prochaine étape si son IA le permet, sinon dès son prochain tour.",
   "approvalMode.menuAria": "Mode d'autorisation pour {provider}",
@@ -1324,7 +1325,7 @@
   "approval.action.cancel": "Annuler",
   "approval.action.stopAsking": "Ne plus demander à {name} pour {key}",
   "approval.action.alwaysAllow": "Toujours autoriser",
-  "approval.action.alwaysAllowForBot": "Toujours autoriser pour ce bot",
+  "approval.action.alwaysAllowForBot": "Autoriser {tool} dans toutes les conversations avec {name}",
   "approval.alwaysFile": "Autoriser toujours {tool} permet aussi à ce bot d’obtenir des liens publics vers d’autres fichiers.",
   "approval.alwaysCode": "Autoriser toujours {tool} permet aussi à ce bot d’exécuter d’autres codes pouvant modifier vos applis.",
   "approval.action.update": "Mettre à jour",

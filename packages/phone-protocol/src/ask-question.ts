@@ -33,6 +33,16 @@ export interface AskQuestion {
   custom?: false;
   /** The card may be submitted without this answer (an MCP schema's optional field). */
   optional?: boolean;
+  /** Numeric field constraints supplied by the requesting service. */
+  input?: { type: "integer" | "number"; minimum?: number; maximum?: number };
+}
+
+export function questionNumber(input: NonNullable<AskQuestion["input"]>, answer: string): number | undefined {
+  const value = Number(answer);
+  if (!answer.trim() || !Number.isFinite(value) || (input.type === "integer" && !Number.isInteger(value))) return undefined;
+  if (input.minimum !== undefined && value < input.minimum) return undefined;
+  if (input.maximum !== undefined && value > input.maximum) return undefined;
+  return value;
 }
 
 export interface QuestionRequestCardData {

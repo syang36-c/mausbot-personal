@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Message } from "@/state/store";
 
 const fixture = vi.hoisted(() => ({ admin: true as boolean | null, dispatch: vi.fn() }));
-vi.mock("@/state/store", async (original) => ({
-  ...await original<typeof import("@/state/store")>(),
-  useStore: () => ({ dispatch: fixture.dispatch }),
+vi.mock("@/state/store-select", async (original) => ({
+  ...await original<typeof import("@/state/store-select")>(),
+  useStoreDispatch: () => fixture.dispatch,
 }));
 // The answers are read as a plain tree here, outside a render, so their in-flight state is held still.
 vi.mock("react", async (original) => ({ ...await original<typeof import("react")>(), useState: (initial: unknown) => [initial, () => {}] }));
@@ -38,6 +38,11 @@ function view(extra: Partial<NonNullable<Message["card"]>> = {}) {
 beforeEach(() => { fixture.admin = true; fixture.dispatch.mockReset(); });
 
 describe("remembering exact command approvals", () => {
+  it("shows the exact rules on the session button", () => {
+    const result = view({ commandAllowlist: undefined, tool: "Write", sessionRules: "Write(src/**)" });
+    expect(result.html).toContain("Allow for this session · Write(src/**)");
+  });
+
   it("shows the complete command being remembered even when the provider summary was truncated", () => {
     const fullCommand = `git diff ${"path/to/another-file ".repeat(30)}-- final-file.txt`;
     const summary = fullCommand.slice(0, 200) + "…";
@@ -57,15 +62,15 @@ describe("remembering exact command approvals", () => {
   it("forwards eligibility supplied by the server without deriving a grant from the tool label", () => {
     expect(pendingApprovals([message()])[0]?.commandAllowlist).toEqual(commandAllowlist);
     expect(pendingApprovals([message({ commandAllowlist: undefined })])[0]?.commandAllowlist).toBeUndefined();
-    expect(view({ commandAllowlist: undefined }).html).not.toContain("Always allow this command");
+    expect(view({ commandAllowlist: undefined }).html).not.toContain("Remember this command in this folder");
   });
 
   it("answers and remembers in one action without a separate preference update", () => {
     const result = view();
-    expect(result.html).toContain("Always allow this command");
+    expect(result.html).toContain("Remember this command in this folder");
     expect(result.html).toContain("/work/project");
     expect(result.html).not.toContain("Allow for this session");
-    result.buttons.find((button) => button.props["aria-label"] === "Always allow this command")!.props.onClick!();
+    result.buttons.find((button) => button.props["aria-label"] === "Remember this command in this folder")!.props.onClick!();
     expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       type: "decideRequest", threadId: "thread-1", requestId: "request-1", behavior: "allow", rememberCommand: true,
       alwaysAllow: undefined, always: undefined,
@@ -85,7 +90,7 @@ describe("remembering exact command approvals", () => {
   it.each([false, null])("keeps bot-wide grants unavailable without owner/admin authority (%s)", (admin) => {
     fixture.admin = admin;
     const result = view();
-    expect(result.html).not.toContain("Always allow this command");
+    expect(result.html).not.toContain("Remember this command in this folder");
     expect(result.html).toContain("Allow for this session");
     expect(result.html).toContain("Approve");
   });
@@ -97,13 +102,13 @@ describe("remembering exact command approvals", () => {
     }));
   });
 
-  it("says Always allow only when the grant is saved, and names the session when it lasts no longer than that", () => {
+  it("names the scope of tool, command and session grants", () => {
     const quiet = (extra: Parameters<typeof view>[0]) => view(extra).buttons.find((button) => button.props.onClick && !["Approve", "Decline", "Cancel turn"].includes(String(button.props.children)))!;
     const saved = quiet({ commandAllowlist: undefined, allowKey: "provider-tool:claude:linear:list_issues:0123456789abcdef" });
-    expect(saved.props.children).toBe("Always allow");
+    expect(saved.props.children).toBe("Allow Linear · List issues in all conversations with Scout");
     const command = quiet({});
-    expect(command.props.children).toBe("Always allow");
-    expect(command.props["aria-label"]).toBe("Always allow this command");
+    expect(command.props.children).toBe("Remember this command in this folder");
+    expect(command.props["aria-label"]).toBe("Remember this command in this folder");
     const session = view({ commandAllowlist: undefined });
     const button = quiet({ commandAllowlist: undefined });
     expect(button.props.children).toBe("Allow for this session");
@@ -116,7 +121,7 @@ describe("remembering exact command approvals", () => {
 
   it("keeps peer grants separate from provider command rules", () => {
     const result = view({ allowKey: "peer:teammate" });
-    expect(result.html).not.toContain("Always allow this command");
+    expect(result.html).not.toContain("Remember this command in this folder");
     result.buttons.find((button) => button.props.children === "Always allow")!.props.onClick!();
     expect(fixture.dispatch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       alwaysAllow: { botId: bot.id, key: "peer:teammate" }, always: undefined, rememberCommand: undefined,
@@ -140,8 +145,8 @@ describe("remembering exact command approvals", () => {
     const row = html.slice(0, details);
     expect(row).toContain(">Decline</button>");
     expect(row).toContain(">Approve</button>");
-    expect(row).toContain('aria-label="Always allow this command"');
-    expect(row).toContain(">Always allow</button>");
+    expect(row).toContain('aria-label="Remember this command in this folder"');
+    expect(row).toContain(">Remember this command in this folder</button>");
     expect(row).not.toContain("Cancel turn");
     expect(html.slice(details)).toContain("Cancel turn");
   });

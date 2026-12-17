@@ -1,3 +1,5 @@
+import { humanize, toolkitName } from "../../shared/activity";
+import type { OutboundCall } from "../../shared/outbound";
 import { t } from "@/lib/i18n";
 import type { OptionCardData } from "@/state/store";
 import { noticeText } from "./activity-text";
@@ -6,10 +8,7 @@ export function approvalDetailText(card: Pick<OptionCardData, "subtitle" | "summ
   return noticeText(card.summaryCode, card.subtitle, card.summaryParams);
 }
 
-export interface OutboundCall {
-  app: string | null;
-  label: string;
-}
+export type { OutboundCall };
 
 const SUMMARY_GROUPS = 3;
 
@@ -46,6 +45,16 @@ export function outboundApp(calls: OutboundCall[]): string | null {
 }
 
 export function collapseOutboundCalls(calls: OutboundCall[], namingApps: boolean): string {
+  if (calls.some((call) => call.review)) {
+    return calls.map(({ app, label, review }) => [
+      namingApps && app ? `${app} · ${label}` : label,
+      review?.to && `${t("chat.emailDraft.to")} · ${review.to}`,
+      review?.cc && `${t("chat.emailDraft.cc")} · ${review.cc}`,
+      review?.bcc && `${t("chat.emailDraft.bcc")} · ${review.bcc}`,
+      review?.subject && `${t("chat.emailDraft.subject")} · ${review.subject}`,
+      review?.attachments && `${t("settings.attachments.title")} · ${review.attachments}`,
+    ].filter(Boolean).join("\n")).join("\n\n");
+  }
   const order: OutboundCall[] = [];
   const counts = new Map<string, number>();
   for (const call of calls) {
@@ -99,4 +108,18 @@ export function composioActionPhrase(tool: string): string | undefined {
   const match = COMPOSIO_TOOL.exec(tool);
   if (!match) return undefined;
   return match[1]!.replace(/_+/g, " ").trim().toLowerCase() || undefined;
+}
+
+export function grantLabel(entry: string): string {
+  if (entry.startsWith("provider-tool:")) {
+    const [, , server, ...parts] = entry.split(":");
+    const tool = parts.slice(0, -1).join(":");
+    if (server && tool) return `${humanize(server)} · ${humanize(tool)}`;
+  }
+  if (entry.startsWith("app-tool:")) {
+    const tool = entry.slice("app-tool:".length);
+    const action = composioActionPhrase(tool);
+    if (action) return `${toolkitName(tool.split("_")[0]!)} · ${humanize(action)}`;
+  }
+  return entry;
 }

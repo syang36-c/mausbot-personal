@@ -54,10 +54,19 @@ export function redactBotAuthored<T extends Omit<WireMessage, "id" | "at"> & { a
     const card = { ...out.card } as OptionCardData & { summary?: string };
     card.title = clean(card.title);
     if (typeof card.subtitle === "string") card.subtitle = clean(card.subtitle);
+    if (card.sessionRules && clean(card.sessionRules) !== card.sessionRules) {
+      delete card.sessionRules;
+      delete card.allowSession;
+    }
     if (card.summaryParams) card.summaryParams = cleanParams(card.summaryParams);
     if (typeof card.summary === "string") card.summary = clean(card.summary);
     if (typeof card.held === "string") card.held = clean(card.held);
     if (typeof card.answeredText === "string") card.answeredText = clean(card.answeredText);
+    if (card.outboundRequest?.calls) {
+      const calls = card.outboundRequest.calls.map((call) => call.review ? { ...call, review: cleanParams(call.review) } : call);
+      card.outboundRequest = { ...card.outboundRequest, calls };
+    }
+    if (card.reviewCommand) card.reviewCommand = clean(card.reviewCommand);
     if (card.commandAllowlist && (
       clean(card.commandAllowlist.command) !== card.commandAllowlist.command ||
       clean(card.commandAllowlist.cwd) !== card.commandAllowlist.cwd
