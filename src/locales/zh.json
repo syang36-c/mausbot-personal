@@ -11324,6 +11324,7 @@
   "devices.reach.relay": "通过 {app} 随处",
   "devices.reach.line": "可连到这台电脑：{ways}。",
   "devices.reach.none": "还没有打开任何连接方式。",
+  "devices.reach.relayConnecting": "连上 {app} 后即可随处连接。",
   "devices.openCode": "配对码有效 · 到 {until} 为止",
   "devices.revoke": "撤销",
   "remote.client.endsDec7Devices": "这种连接方式将于 12 月 7 日停止。之后请在另一台电脑的「设备」中重新配对这台电脑。",

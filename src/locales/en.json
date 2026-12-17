@@ -12263,6 +12263,7 @@
   "devices.reach.relay": "anywhere through {app}",
   "devices.reach.line": "Reaches this computer {ways}.",
   "devices.reach.none": "No way in is on yet.",
+  "devices.reach.relayConnecting": "Anywhere through {app} works once it's connected.",
   "devices.openCode": "Pairing code open · works until {until}",
   "devices.revoke": "Revoke",
   "remote.client.endsDec7Devices": "This connection type ends Dec 7. After that, pair this computer again from the other computer's Devices.",

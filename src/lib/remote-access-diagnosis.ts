@@ -66,7 +66,11 @@ function accountProblem(problem: string | null): Problem {
   }
 }
 
-const hasWifiAddress = (companion: NonNullable<RemoteAccessFacts["companion"]>) => companionPairingRoute(companion, "local") !== null;
+export const hasWifiAddress = (companion: CompanionPairingRouteSource) => companionPairingRoute(companion, "local") !== null;
+export const relayConnected = (companion: Pick<CompanionState, "e2e">) => companion.e2e?.enabled === true && companion.e2e.relay === "connected";
+/** What to do meanwhile: Same Wi-Fi when it is on and works, else wait for the relay, which retries on its own. */
+const meanwhile = (companion: CompanionPairingRouteSource & Pick<CompanionState, "routes">) =>
+  [t(companion.routes?.wifi?.on === true && hasWifiAddress(companion) ? "remote.diagnosis.next.useWifi" : "remote.diagnosis.next.wait")];
 
 interface Evaluated {
   result: RemoteAccessStepResult;
@@ -107,7 +111,7 @@ function relayStep(facts: RemoteAccessFacts, accountResult: RemoteAccessStepResu
   const companion = facts.companion;
   if (!companion || companion.routes?.relay?.on !== true) return { result: "unchecked", reason: t("remote.diagnosis.relay.off") };
   const e2e = companion.e2e;
-  if (e2e?.enabled === true && e2e.relay === "connected") return { result: "ok", reason: t("remote.diagnosis.relay.connected") };
+  if (relayConnected(companion)) return { result: "ok", reason: t("remote.diagnosis.relay.connected") };
   if (accountResult === "failed") return { result: "unchecked", reason: t("remote.diagnosis.relay.needsAccount") };
   if (e2e?.relayProblem === "replaced") {
     return { result: "failed", reason: t("remote.diagnosis.relay.replaced"), next: [t("remote.diagnosis.next.otherCopy")] };
@@ -117,7 +121,7 @@ function relayStep(facts: RemoteAccessFacts, accountResult: RemoteAccessStepResu
   if (token?.state === "off") return { result: "unchecked", reason: t("remote.diagnosis.relay.idle") };
   if (token?.state === "failed") {
     if (tokenCode === "unavailable") {
-      return { result: "failed", reason: t("remote.diagnosis.relay.unavailable"), next: [t("remote.diagnosis.next.useWifi")] };
+      return { result: "failed", reason: t("remote.diagnosis.relay.unavailable"), next: meanwhile(companion) };
     }
     if (tokenCode === "busy") {
       return { result: "failed", reason: t("remote.diagnosis.relay.busy"), next: [t("remote.diagnosis.next.wait")] };
@@ -148,13 +152,13 @@ function routeStep(facts: RemoteAccessFacts, relay: RemoteAccessStepResult): Eva
   if (on("wifi") && hasWifiAddress(companion)) return { result: "ok", reason: t("remote.diagnosis.route.wifi") };
   if (on("tailscale") && companion.routes?.tailscale?.name) return { result: "ok", reason: t("remote.diagnosis.route.privateNetwork") };
   if (on("https") && facts.account?.problem === "address") {
-    return { result: "failed", reason: t("remote.diagnosis.route.https"), next: [t("remote.diagnosis.next.retry"), t("remote.diagnosis.next.useWifi")] };
+    return { result: "failed", reason: t("remote.diagnosis.route.https"), next: [t("remote.diagnosis.next.retry")] };
   }
   if (on("wifi")) return { result: "failed", reason: t("remote.diagnosis.route.noWifi"), next: [t("remote.diagnosis.next.joinWifi")] };
   if (on("relay")) {
     return relay === "unchecked"
       ? { result: "unchecked", reason: t("remote.diagnosis.connecting") }
-      : { result: "failed", reason: t("remote.diagnosis.route.none"), next: [t("remote.diagnosis.next.useWifi")] };
+      : { result: "failed", reason: t("remote.diagnosis.route.none"), next: meanwhile(companion) };
   }
   return { result: "failed", reason: t("remote.diagnosis.route.off"), next: [t("remote.diagnosis.next.turnOn")] };
 }
