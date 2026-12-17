@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { botThreadLimitText, defaultBotThreads, maxConcurrentBotThreads, maxConcurrentChildThreads } from "./bot-thread-limits.ts";
+import { botThreadLimitText, maxConcurrentBotThreads, maxConcurrentChildThreads } from "./bot-thread-limits.ts";
 import type { JsonValue } from "./schema.ts";
 import { imageSlots } from "./image-generation.ts";
 
@@ -1013,15 +1013,15 @@ describe("saving the newer sections", () => {
     }
   });
 
-  it("seeds what this machine holds when the first threads save is an event-log knob, so an older version can still read the file", () => {
+  it("keeps concurrency automatic when retention is the first thread setting", () => {
     const path = join(DATA_DIR, "config.json");
     mkdirSync(DATA_DIR, { recursive: true });
     writeFileSync(path, JSON.stringify({}));
     try {
       saveConfig({ threads: { eventLogRetentionDays: 30 } });
       const disk = JSON.parse(readFileSync(path, "utf8"));
-      expect(disk.threads).toEqual({ maxConcurrentPerBot: defaultBotThreads(), eventLogRetentionDays: 30 });
-      expect(parseStoredConfig(disk).threads).toEqual({ maxConcurrentPerBot: defaultBotThreads(), eventLogRetentionDays: 30 });
+      expect(disk.threads).toEqual({ eventLogRetentionDays: 30 });
+      expect(parseStoredConfig(disk).threads).toEqual({ eventLogRetentionDays: 30 });
     } finally {
       rmSync(path, { force: true });
     }
@@ -2457,18 +2457,15 @@ describe("loadConfig with an unusable config.json", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("drops only the section with the failing field, and keeps every other setting", () => {
+  it("accepts log settings without a thread count", () => {
     writeFileSync(path, JSON.stringify({
       instances: { claude: { driver: "claudeAgent", displayName: "Claude (work)" } },
       threads: { eventLogMaxBytes: 1_000_000 },
     }));
     const config = loadConfig();
     expect(config.instances).toEqual({ claude: { driver: "claudeAgent", displayName: "Claude (work)" } });
-    expect(config.threads).toBeUndefined();
-    expect(warn).toHaveBeenCalledTimes(1);
-    const message = String(warn.mock.calls[0]?.[0]);
-    expect(message).toContain(path);
-    expect(message).toContain("threads (needed for threads.maxConcurrentPerBot)");
+    expect(config.threads).toEqual({ eventLogMaxBytes: 1_000_000 });
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("drops one invalid value and keeps the rest of its section", () => {

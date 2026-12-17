@@ -41,7 +41,7 @@ export function BotsPage() {
       <SettingsRows selectWidth={160}>
         <div data-settings-block="group-turns" className="contents"><RoomTurnTimeoutSettings /></div>
         <div data-settings-block="tool-time" className="contents"><McpCallTimeoutSettings /></div>
-        <ThreadConcurrencySettings />
+        {ctx.team && <ThreadConcurrencySettings />}
         <div data-settings-block="keep-warm" className="contents"><CacheKeepWarmSettings /></div>
         <TeammateSkillsSettings />
       </SettingsRows>

@@ -84,8 +84,8 @@ describe("Settings search in Simple mode", () => {
   });
 
   it("tags an Advanced row from Simple; choosing it lands on the row and Simple mode stays on", () => {
-    type("parallel threads");
-    const hit = document.querySelector<HTMLButtonElement>('[data-settings-hit="parallel"]')!;
+    type("group turns");
+    const hit = document.querySelector<HTMLButtonElement>('[data-settings-hit="group-turns"]')!;
     expect(hit.textContent).toContain("Advanced");
     flushSync(() => hit.click());
     expect(vi.mocked(setAdvancedMode)).not.toHaveBeenCalled();

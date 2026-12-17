@@ -83,7 +83,7 @@ describe("the pages", () => {
 
   it("finds every Advanced-only row from Simple, marked Advanced; Simple's own homes win for moved rows", () => {
     const simple = fullContext({ advanced: false });
-    for (const query of ["parallel threads", "effort", "send", "storage"]) {
+    for (const query of ["tool time limit", "effort", "send", "storage"]) {
       const hit = find(query, simple)[0];
       expect(hit, query).toBeDefined();
       expect(hit!.advanced, query).toBe(true);
@@ -264,8 +264,9 @@ describe("search", () => {
     expect(data).toEqual(["storage", "cleanup", "activity"]);
   });
 
-  it("finds Advanced rows from Simple too, so they can be used in place", () => {
-    expect(find("parallel threads", fullContext({ advanced: false }))[0]?.advanced).toBe(true);
+  it("offers parallel threads only to teams", () => {
+    expect(find("parallel threads")).toEqual([]);
+    expect(first("parallel threads", fullContext({ team: true }))?.id).toBe("parallel");
   });
 
   it("lists This computer's rows under On your other places on My Cloud's rail, and never with one place", () => {
