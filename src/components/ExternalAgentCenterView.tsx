@@ -709,9 +709,9 @@ export function ExternalAgentCenterView({
           adopting={adopting}
           adoptedFlash={adoptedFlash}
           onOpenDrawer={onOpenDrawer}
-          onSelectTerminalTab={(leadAgent) => {
+          onSelectTerminalTab={(tabAgentId) => {
             setActiveDocId(null);
-            if (activeSpace && leadAgent) selectWorkspaceSpace(activeSpace.id, leadAgent.id);
+            if (activeSpace && tabAgentId) selectWorkspaceSpace(activeSpace.id, tabAgentId);
           }}
           onCloseTerminalTab={(tab) => void handleCloseTab(tab)}
           onSelectDoc={setActiveDocId}

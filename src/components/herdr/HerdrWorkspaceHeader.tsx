@@ -68,7 +68,7 @@ export interface HerdrWorkspaceHeaderProps {
   adopting: boolean;
   adoptedFlash: boolean;
   onOpenDrawer?: () => void;
-  onSelectTerminalTab: (leadAgent?: ExternalAgentRecord) => void;
+  onSelectTerminalTab: (agentId?: string) => void;
   onCloseTerminalTab: (tab: HerdrTab) => void;
   onSelectDoc: (docId: string) => void;
   onCloseDoc: (docId: string) => void;
@@ -179,7 +179,7 @@ export function HerdrWorkspaceHeader({
                   isTabActive ? "border-edge bg-app font-medium text-ink shadow-2xs" : "border-transparent text-ink-secondary hover:bg-raised hover:text-ink",
                 )}
               >
-                <button type="button" role="tab" aria-selected={isTabActive} onClick={() => onSelectTerminalTab(leadAgent)} className="flex min-w-0 items-center gap-1.5 outline-none">
+                <button type="button" role="tab" aria-selected={isTabActive} onClick={() => onSelectTerminalTab(leadAgent?.id ?? zoomed?.agentId ?? leaves[0]?.agentId)} className="flex min-w-0 items-center gap-1.5 outline-none">
                   <AgentBrandIcon program={leadAgent?.program} source={leadAgent?.source ?? "herdr"} size={13} className="shrink-0" />
                   <span dir="auto" className="max-w-[150px] truncate">{tabTitle}</span>
                   {leaves.length > 1 && <span className="rounded bg-raised px-1 text-[10px] text-ink-tertiary tabular-nums">{leaves.length}</span>}
