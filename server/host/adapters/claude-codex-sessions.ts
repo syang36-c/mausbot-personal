@@ -286,7 +286,7 @@ export function parseCodexRolloutJsonl(raw: string, previous?: JsonlParse<CodexR
 }
 
 interface CodexRollout { steps: ExternalAgentStep[]; tokensUsed?: number; cwd?: string }
-interface CodexTerminalCandidate { item: CodexIndexItem; rolloutPath: string; cwd?: string }
+interface CodexTerminalCandidate { item: CodexIndexItem; probe?: Promise<{ rolloutPath: string; cwd?: string } | undefined> }
 
 export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps = {}): ClaudeCodexSessionsAdapter {
   const platform = deps.platform ?? process.platform;
@@ -880,29 +880,28 @@ export function createClaudeCodexSessionsAdapter(deps: ClaudeCodexSessionsDeps =
 
     if (prog.includes("codex")) {
       const root = await codexRootFor(input.machine);
-      const match = root ? (await codexTerminalCandidates(root)).find((candidate) => !targetCwd || normalizePath(candidate.cwd) === targetCwd) : undefined;
-      if (match) {
+      if (!root) return null;
+      for (const candidate of await codexTerminalCandidates(root)) {
+        const match = await (candidate.probe ??= probeCodexSession(root, candidate.item));
+        if (!match || (targetCwd && normalizePath(match.cwd) !== targetCwd)) continue;
         const rollout = input.steps ? await readCodexByPath(match.rolloutPath) : { ...(await readCodexTokensByPath(match.rolloutPath)), cwd: match.cwd, steps: [] };
-        return { program: "codex", sessionId: match.item.id, cwd: rollout.cwd ?? input.cwd, title: match.item.thread_name, tokensUsed: rollout.tokensUsed, steps: rollout.steps };
+        return { program: "codex", sessionId: candidate.item.id, cwd: rollout.cwd ?? input.cwd, title: candidate.item.thread_name, tokensUsed: rollout.tokensUsed, steps: rollout.steps };
       }
     }
     return null;
   }
 
-  /** The recent Codex sessions a terminal may be running, with each one's folder: read once per version of the index. */
+  async function probeCodexSession(root: string, item: CodexIndexItem) {
+    const rolloutPath = await findCodexRollout(root, item.id, item.updated_at);
+    if (rolloutPath) return { rolloutPath, cwd: (await readCodexHeaderByPath(rolloutPath)).cwd };
+  }
+
   async function codexTerminalCandidates(root: string): Promise<CodexTerminalCandidate[]> {
     let index: { size: number; mtimeMs: number };
     try { index = await statAsync(join(root, "session_index.jsonl")); } catch { return []; }
     const hit = codexCandidates.get(root);
     if (hit && hit.size === index.size && hit.mtimeMs === index.mtimeMs) return hit.list;
-    const list = (async () => {
-      const found: CodexTerminalCandidate[] = [];
-      for (const item of await readRecentCodexIndex(root, 25)) {
-        const rolloutPath = await findCodexRollout(root, item.id, item.updated_at);
-        if (rolloutPath) found.push({ item, rolloutPath, cwd: (await readCodexHeaderByPath(rolloutPath)).cwd });
-      }
-      return found;
-    })();
+    const list = readRecentCodexIndex(root, 25).then((items) => items.map((item) => ({ item })));
     codexCandidates.set(root, { size: index.size, mtimeMs: index.mtimeMs, list });
     return list;
   }
