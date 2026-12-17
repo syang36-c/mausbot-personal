@@ -205,7 +205,7 @@ export function welcomeAi<Instance extends RankableAi>(
   for (const instance of rankAis(instances.filter((candidate) => ready(candidate) && (!freeFallback(candidate) || chose(candidate))))) {
     const state = test(instance) ?? "testing";
     if (state !== "failed") return { instance, state };
-    silent ??= instance;
+    if (!silent || chose(instance)) silent = instance;
   }
   return silent ? { instance: silent, state: "failed" } : null;
 }

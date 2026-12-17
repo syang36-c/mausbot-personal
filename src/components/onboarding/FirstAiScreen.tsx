@@ -27,9 +27,7 @@ export function FirstAiScreen({ onConnected, onLater }: {
 }) {
   const state = useStoreSelector((s) => ({ bots: s.bots, instances: s.instances }), sameFields);
   const maus = myDefaultBot(state.bots, useViewerEmail());
-  // OpenCode's free model counts only once picked here.
-  const [chosen, setChosen] = useState<string | null>(null);
-  const tested = useWelcomeAi(state.instances, true, chosen, "meet");
+  const { tested, chosen, choose, failed } = useWelcomeAi(state.instances, true, "meet");
   const ready = aiWorks(tested);
   const step = useConnectAiSteps("meet");
   useEffect(() => {
@@ -42,15 +40,13 @@ export function FirstAiScreen({ onConnected, onLater }: {
     pickFreeAi(freeAnswered);
     onConnected();
   }, [ready, freeAnswered, onConnected]);
-  const works = (instance: InstanceInfo) => aiRuns(instance) && !freeFallback(instance);
+  const works = (instance: InstanceInfo) => aiRuns(instance) && !freeFallback(instance) && !failed(instance);
   // Picked and installed, still listing its models: its pill waits until its test message.
   const settling = (instance: InstanceInfo | undefined) => Boolean(instance && instance.instanceId === chosen && engineReady(instance) && !aiRuns(instance));
   const testing = tested?.state === "testing" ? tested.instance.instanceId : null;
   // The AI under test keeps its place until it answers, and one that got no answer is checked again from there.
-  const retrying = tested?.state === "failed" ? tested : null;
-  const underTest = testing ?? retrying?.instance.instanceId;
   const first = firstAis(state.instances, works)
-    .filter(({ instance }) => (!works(instance) || instance.instanceId === underTest) && (instance.install || engineReady(instance)));
+    .filter(({ instance }) => (!works(instance) || instance.instanceId === testing) && (instance.install || engineReady(instance)));
   const { recommended } = aiChoices(state.instances.filter((instance) => instance.install && !engineReady(instance)));
   const choice = (kind: FirstAiKind) => first.find((entry) => entry.kind === kind)?.instance;
   const lead = first.length ? undefined : recommended;
@@ -60,7 +56,7 @@ export function FirstAiScreen({ onConnected, onLater }: {
     opencode: useSignInPill(choice("opencode"), "meet"),
   };
   // OpenCode's free model already answers here: it leads, needing no account.
-  const free = first.find(({ instance }) => freeFallback(instance) && aiRuns(instance));
+  const free = first.find(({ instance }) => freeFallback(instance) && aiRuns(instance) && !failed(instance));
   const shown = free ? [free, ...first.filter((entry) => entry !== free)] : first.length ? first : [{ kind: "claude" as const, instance: lead }];
   const [dialog, setDialog] = useState<{ service?: string } | null>(null);
 
@@ -89,8 +85,9 @@ export function FirstAiScreen({ onConnected, onLater }: {
               name={kind === "chatgpt" ? t("cloudSignIn.codex") : undefined}
               setUp={kind === "chatgpt" && instance?.snapshot.state !== "available"}
               waiting={(testing !== null && instance?.instanceId === testing) || settling(instance)}
+              retryFree={Boolean(instance && freeFallback(instance) && failed(instance))}
               onDialog={() => setDialog({ service: instance?.instanceId })}
-              onPick={instance && (() => (retrying?.instance.instanceId === instance.instanceId ? retrying.retry() : setChosen(instance.instanceId)))} />
+              onPick={instance && (() => choose(instance.instanceId))} />
           ))}
         </div>
         <p className="mt-3 text-[13px] leading-[18px] text-ink-secondary">
@@ -99,7 +96,7 @@ export function FirstAiScreen({ onConnected, onLater }: {
           <button type="button" data-welcome-later="" onClick={() => { step("later"); onLater(); }} className="rounded transition-colors hover:text-ink">{t("onboarding.meet.setupLater")}</button>
         </p>
         {failure && <p role="alert" className="mt-2 max-w-[420px] text-[13px] leading-[18px] text-danger">{failure}</p>}
-        {dialog && <ConnectAiDialog tested={tested} service={dialog.service} onChoose={setChosen} onClose={() => setDialog(null)} />}
+        {dialog && <ConnectAiDialog tested={tested} service={dialog.service} onChoose={choose} onClose={() => setDialog(null)} />}
       </div>
     </ConnectAiPlaceContext.Provider>
   );

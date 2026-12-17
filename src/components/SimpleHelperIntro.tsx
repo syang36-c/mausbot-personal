@@ -124,8 +124,7 @@ export function SimpleHelperIntro({ botId, threadId, message, answered, followup
   const lines = introLines({ name: bot?.name ?? "MausBot", chief: Boolean(bot?.chiefOfStaff), person, team });
   const look = useLookAround(!answered);
   const [dialog, setDialog] = useState<"idle" | "open" | "closed">("idle");
-  const [chosen, setChosen] = useState<string | null>(null);
-  const tested = useWelcomeAi(state.instances, dialog === "open", chosen, "chat");
+  const { tested, choose } = useWelcomeAi(state.instances, dialog === "open", "chat");
   const connected = aiWorks(tested);
   useEffect(() => {
     if (dialog !== "open" || !connected || !tested) return;
@@ -206,7 +205,7 @@ export function SimpleHelperIntro({ botId, threadId, message, answered, followup
       )}
       <IntroChips chips={chips} onConnect={() => setDialog("open")} />
       {dialog === "open" && <ConnectAiPlaceContext.Provider value="chat">
-        <ConnectAiDialog tested={tested} onChoose={setChosen} onClose={() => setDialog("closed")} />
+        <ConnectAiDialog tested={tested} onChoose={choose} onClose={() => setDialog("closed")} />
       </ConnectAiPlaceContext.Provider>}
     </div>
   );

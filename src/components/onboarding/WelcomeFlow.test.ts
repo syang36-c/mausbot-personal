@@ -239,6 +239,22 @@ describe("with no AI working yet", () => {
     expect(pills()).toEqual(["Sign in with Claude", "Waiting for ChatGPT…"]);
   });
 
+  it("retries the chosen OpenCode and shows its own failure when Claude also failed", async () => {
+    f.state = { ...f.state, instances: [claude(true, "failed"), { ...freeOpenCode, aiTest: "failed" }] };
+    await show();
+    const openCode = () => [...host.querySelectorAll<HTMLButtonElement>("[data-sign-in]")].find((node) => node.textContent?.includes("OpenCode"))!;
+    expect(openCode().hasAttribute("data-primary")).toBe(false);
+    expect(openCode().textContent).toContain("Check again");
+    f.api.mockImplementationOnce(async (path: string) => { f.checks.push(path); return { ok: false, error: "OpenCode timed out" }; });
+    await act(async () => { openCode().click(); });
+    expect(f.checks).toEqual(["/api/instances/opencodeGo/check"]);
+    expect(host.querySelector("[role=alert]")?.textContent).toBe("OpenCode timed out");
+    expect(openCode().textContent).toContain("Check again");
+    await act(async () => { openCode().click(); });
+    expect(f.checks).toEqual(["/api/instances/opencodeGo/check", "/api/instances/opencodeGo/check"]);
+    expect(f.onDone).toHaveBeenCalledExactlyOnceWith("maus");
+  });
+
   it("offers Claude, ChatGPT and OpenCode as equal pills, Claude first and the one Enter presses", async () => {
     const plan = { instanceId: "chatgpt", driverKind: "codex", displayName: "ChatGPT plan", install: { docsUrl: "https://example.test" },
       snapshot: { state: "available", authenticated: false }, authentication: { method: "browser-pkce" }, models: { default: "m", options: [] } } as InstanceInfo;

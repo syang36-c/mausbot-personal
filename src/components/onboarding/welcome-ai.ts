@@ -28,8 +28,8 @@ export type WelcomeAiNow = NonNullable<ReturnType<typeof welcomeAi<InstanceInfo>
  * that can't be made trusts the AI as before. `enabled` is false for a viewer who can't run checks; `chosen` is the AI the
  * person picked on the welcome, which counts even as OpenCode's free backup; `place` names the first-run flow for usage
  * analytics. */
-export function useWelcomeAi(instances: readonly InstanceInfo[], enabled = true, chosen: string | null = null,
-  place: ConnectAiPlace | null = null): WelcomeAiNow | null {
+export function useWelcomeAi(instances: readonly InstanceInfo[], enabled = true, place: ConnectAiPlace | null = null) {
+  const [chosen, setChosen] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, Known>>({});
   const asked = useRef(new Set<string>());
   const live = useRef(true);
@@ -66,17 +66,21 @@ export function useWelcomeAi(instances: readonly InstanceInfo[], enabled = true,
   useEffect(() => {
     if (asking) ask(asking, askingKind);
   }, [asking, askingKind, ask]);
-  if (!found) return null;
-  const key = keyOf(found.instance);
-  const failure = found.state === "failed" ? known(found.instance) : undefined;
-  return {
+  const failed = (instance: InstanceInfo) => known(instance)?.state === "failed";
+  const choose = (id: string) => {
+    setChosen(id);
+    const instance = instances.find((item) => item.instanceId === id);
+    if (!enabled || !instance || !aiRuns(instance) || !failed(instance)) return;
+    const key = keyOf(instance);
+    setAnswers((current) => ({ ...current, [key]: { state: "testing" } }));
+    ask(key, instance.driverKind);
+  };
+  const failure = found?.state === "failed" ? known(found.instance) : undefined;
+  const tested: WelcomeAiNow | null = found && {
     ...found,
     ...(failure?.error ? { error: failure.error } : {}),
     ...(failure?.reason ? { reason: failure.reason } : {}),
-    retry: () => {
-      if (!enabled) return;
-      setAnswers((current) => ({ ...current, [key]: { state: "testing" } }));
-      ask(key, found.instance.driverKind);
-    },
+    retry: () => choose(found.instance.instanceId),
   };
+  return { tested, chosen, choose, failed };
 }
