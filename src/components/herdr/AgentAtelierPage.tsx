@@ -62,33 +62,23 @@ export function buildAtelierRoster(
   spaces: readonly HerdrSpace[],
 ): AtelierRoster {
   const visibleBots = bots.filter((b) => !b.hidden);
-  const chiefBot = visibleBots.find((b) => Boolean(b.chiefOfStaff)) ?? visibleBots[0];
+  const firstDesk = visibleBots.find((b) => b.chiefOfStaff) ?? visibleBots[0];
   const deskMembers: AtelierMember[] = [];
   const loungeMembers: AtelierMember[] = [];
   const placedAgentIds = new Set<string>();
 
-  if (chiefBot) {
-    const busy = Boolean(chiefBot.busy);
-    const waitingOnUser = chiefBot.activity === "waiting-on-you";
-    deskMembers.push({
-      id: `bot:${chiefBot.id}`, name: chiefBot.name, roleLabel: t("atelier.chiefRole"), projectLabel: "全局统筹",
-      status: waitingOnUser ? "blocked" : busy ? "working" : "idle",
-      statusText: waitingOnUser ? "等待你的确认" : busy ? "正在协同调度任务" : "坐镇主理中枢署",
-      rig: "bot", botProfile: chiefBot, zone: "desk", nativeBotId: chiefBot.id,
-    });
-  }
-
   for (const bot of visibleBots) {
-    if (chiefBot && bot.id === chiefBot.id) continue;
+    const atDesk = bot === firstDesk || bot.busy || bot.activity === "waiting-on-you";
     const busy = Boolean(bot.busy);
     const waitingOnUser = bot.activity === "waiting-on-you";
     const member: AtelierMember = {
-      id: `bot:${bot.id}`, name: bot.name, roleLabel: "MausBot", projectLabel: bot.name,
+      id: `bot:${bot.id}`, name: bot.name, roleLabel: bot.chiefOfStaff ? t("sidebar.bot.chiefOfStaff") : "MausBot", projectLabel: bot.name,
       status: waitingOnUser ? "blocked" : busy ? "working" : "idle",
-      statusText: waitingOnUser ? "等待确认" : busy ? "正在执行任务" : "在小镇漫步休整",
-      rig: "bot", botProfile: bot, zone: busy || waitingOnUser ? "desk" : "lounge", nativeBotId: bot.id,
+      statusText: waitingOnUser ? "等待确认" : busy ? "正在执行任务" : atDesk ? "在工位待命" : "在小镇漫步休整",
+      rig: "bot", botProfile: bot, zone: atDesk ? "desk" : "lounge", nativeBotId: bot.id,
     };
-    if (member.zone === "desk") deskMembers.push(member);
+    if (bot === firstDesk) deskMembers.unshift(member);
+    else if (member.zone === "desk") deskMembers.push(member);
     else loungeMembers.push(member);
   }
 

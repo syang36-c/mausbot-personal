@@ -2701,7 +2701,7 @@
   "sidebar.confirm.archiveBody": "{name} akan dihapus dari bilah samping, tetapi semua percakapannya tetap tersimpan. Anda dapat memulihkannya kapan saja dari Bot yang diarsipkan.",
   "sidebar.confirm.deleteTitle": "Hapus {name}?",
   "sidebar.confirm.deleteBody": "{name}, semua percakapan, file, memori, otomatisasi, dan desktop miliknya akan dihapus secara permanen, termasuk file dan sesi masuk browser di desktop tersebut. Desktop departemen bersama tetap tersedia. Tindakan ini tidak dapat dibatalkan.",
-  "sidebar.confirm.deleteChiefBody": "{name} adalah Kepala Staf Anda, dan obrolannya menyimpan seluruh pengaturan tim Anda. Arsipkan untuk menyimpan semua percakapan: Anda dapat memulihkannya kapan saja. Menghapusnya akan menghilangkan semua percakapan secara permanen, beserta file, memori, dan otomatisasinya. Kedua tindakan ini akan melepas jabatannya sebagai Kepala Staf Anda.",
+  "sidebar.confirm.deleteChiefBody": "{name} adalah {role} Anda, dan obrolannya menyimpan seluruh pengaturan tim Anda. Arsipkan untuk menyimpan semua percakapan: Anda dapat memulihkannya kapan saja. Menghapusnya akan menghilangkan semua percakapan secara permanen, beserta file, memori, dan otomatisasinya. Kedua tindakan ini akan melepas jabatannya sebagai {role} Anda.",
   "sidebar.confirm.archiveInstead": "Lepas jabatan dan arsipkan",
   "sidebar.archived.title": "Bot yang diarsipkan",
   "sidebar.archived.subtitle": "Percakapan tetap tersimpan hingga Anda memilih untuk menghapus bot.",

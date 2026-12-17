@@ -2571,7 +2571,7 @@
   "sidebar.confirm.archiveBody": "{name} esce dalla barra laterale, ma tutte le conversazioni restano. Puoi ripristinarlo quando vuoi da Bot archiviati.",
   "sidebar.confirm.deleteTitle": "Eliminare {name}?",
   "sidebar.confirm.deleteBody": "Rimuove in modo permanente {name}, le sue conversazioni, i file, la memoria, le automazioni e ogni desktop di sua proprietà, insieme ai file e agli accessi del browser di quel desktop. I desktop condivisi del reparto restano. Non si può annullare.",
-  "sidebar.confirm.deleteChiefBody": "{name} è il tuo assistente principale e le sue chat contengono l'intera configurazione del team. Archivialo per tenere tutte le conversazioni: puoi ripristinarlo quando vuoi. Eliminarlo cancella tutto per sempre, con file, memoria e automazioni. In entrambi i casi smette di essere il tuo assistente principale.",
+  "sidebar.confirm.deleteChiefBody": "{name} è il tuo {role} e le sue chat contengono l'intera configurazione del team. Archivialo per tenere tutte le conversazioni: puoi ripristinarlo quando vuoi. Eliminarlo cancella tutto per sempre, con file, memoria e automazioni. In entrambi i casi smette di essere il tuo {role}.",
   "sidebar.confirm.archiveInstead": "Rimuovi dal ruolo e archivia",
   "sidebar.archived.title": "Bot archiviati",
   "sidebar.archived.subtitle": "Le conversazioni restano finché non scegli di eliminare un bot.",

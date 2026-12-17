@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { initialState, StoreContext, type AppState } from "@/state/store";
+import { initialState, StoreContext, type AppState, type Bot } from "@/state/store";
 import type { ExternalAgentRecord, ExternalAgentStep } from "../../../shared/external-agents";
 import type { HerdrSpace } from "../../../shared/herdr-workspace-types";
 import {
@@ -548,6 +548,16 @@ describe("AgentAtelierPage and AtelierSceneArt", () => {
     { id: "bot-chief", name: "MausBot", color: "teal", threadId: "t-chief", chiefOfStaff: true, busy: true, messages: [] },
     { id: "bot-writer", name: "专利助手", color: "orange", threadId: "t-writer", busy: false, messages: [] },
   ] as never[];
+
+  it("labels only appointed chiefs across departments regardless of desk placement", () => {
+    const roles = (bots: Bot[]) => {
+      const roster = buildAtelierRoster(bots, [], []);
+      return [...roster.deskMembers, ...roster.loungeMembers].map((member) => member.roleLabel);
+    };
+    expect(roles(sampleBots.slice(1))).toEqual(["MausBot"]);
+    const other = { ...sampleBots[0] as Bot, id: "other", section: "Research" };
+    expect(roles([...sampleBots, other])).toEqual(["Chief of Staff", "Chief of Staff", "MausBot"]);
+  });
 
   it("builds unified desk and espresso lounge roster, resolves atmospheres, and renders night/rain scenes without emoji", () => {
     expect(resolveAtelierAtmosphere("auto", new Date("2026-11-28T07:30:00"))).toBe("dawn");

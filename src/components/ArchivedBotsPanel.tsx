@@ -24,7 +24,7 @@ export function botConfirmCopy(kind: BotConfirmKind, name: string, chief = false
       }
     : {
         title: t("sidebar.confirm.deleteTitle", { name }),
-        body: t(chief ? "sidebar.confirm.deleteChiefBody" : "sidebar.confirm.deleteBody", { name }),
+        body: chief ? t("sidebar.confirm.deleteChiefBody", { name, role: t("sidebar.bot.chiefOfStaff") }) : t("sidebar.confirm.deleteBody", { name }),
         confirmLabel: t("common.delete"),
         tone: "danger" as const,
       };
