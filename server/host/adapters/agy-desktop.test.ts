@@ -13,6 +13,7 @@ import {
   parseAgyTranscriptJsonl,
   stripAgyPrefix,
   toAgyAgentRecord,
+  toSqliteImmutableUri,
 } from "./agy-desktop.ts";
 import { createClaudeCodexSessionsAdapter } from "./claude-codex-sessions.ts";
 
@@ -1010,6 +1011,71 @@ describe("createAgyDesktopAdapter", () => {
         statusMessage: "Review And Consolidate AI Chats",
       });
       expect(mOtherProjectTitleMismatch).toBeNull();
+    } finally {
+      await adapter.close();
+    }
+  });
+
+  it("formats immutable SQLite URIs across UNC, drive, and POSIX paths", () => {
+    expect(toSqliteImmutableUri("\\\\wsl.localhost\\Ubuntu-24.04\\home\\yangshuo\\.gemini\\antigravity-cli\\conversation_summaries.db"))
+      .toBe("file:////wsl.localhost/Ubuntu-24.04/home/yangshuo/.gemini/antigravity-cli/conversation_summaries.db?immutable=1");
+    expect(toSqliteImmutableUri("C:\\Users\\admin\\my dir\\sum#1?v=2.db"))
+      .toBe("file:///C:/Users/admin/my%20dir/sum%231%3Fv=2.db?immutable=1");
+    expect(toSqliteImmutableUri("/home/yangshuo/.gemini/antigravity-cli/conversation_summaries.db"))
+      .toBe("file:///home/yangshuo/.gemini/antigravity-cli/conversation_summaries.db?immutable=1");
+  });
+
+  it("falls back to wsl.exe on win32 only when execWslCommand returns null", async () => {
+    const agyDir = makeTempDir("omb-agy-win32-pid-");
+    const wslCliDir = makeTempDir("omb-wsl-win32-pid-");
+    const logDir = join(wslCliDir, "brain", "sess-win-fallback", ".system_generated", "logs");
+    mkdirSync(logDir, { recursive: true });
+    writeFileSync(
+      join(logDir, "transcript.jsonl"),
+      JSON.stringify({ step_index: 0, source: "ASSISTANT_RESPONSE", content: "Fallback via wsl.exe" }) + "\n",
+      "utf8",
+    );
+
+    const wslCalls: Array<{ file: string; args: readonly string[] }> = [];
+    const execWslCommand = vi.fn(async (argv: readonly string[]) => {
+      const pid = argv[argv.length - 1];
+      return pid === "702" ? "" : null;
+    });
+    const adapter = createAgyDesktopAdapter({
+      platform: "win32",
+      agyDataDir: agyDir,
+      wslCliDataDir: wslCliDir,
+      wslDistro: "Ubuntu-24.04",
+      execWslCommand,
+      execFileImpl: async (file, args) => {
+        wslCalls.push({ file, args });
+        return {
+          stdout: "FOUND:/home/yangshuo/.gemini/antigravity-cli/presence/sess-win-fallback.lock\n",
+          stderr: "",
+        };
+      },
+    });
+
+    try {
+      const matched = await adapter.correlateWslCliSession({
+        pid: 701,
+        cwd: "/home/yangshuo/project/OpenMausBot",
+      });
+      expect(matched?.sessionId).toBe("sess-win-fallback");
+      expect(matched?.steps[0]?.content).toBe("Fallback via wsl.exe");
+      expect(execWslCommand).toHaveBeenCalledTimes(1);
+      expect(wslCalls).toHaveLength(1);
+      expect(wslCalls[0]?.file).toBe("wsl.exe");
+      expect(wslCalls[0]?.args.slice(0, 4)).toEqual(["-d", "Ubuntu-24.04", "-e", "sh"]);
+      expect(wslCalls[0]?.args[wslCalls[0].args.length - 1]).toBe("701");
+
+      const nonNullEmpty = await adapter.correlateWslCliSession({
+        pid: 702,
+        cwd: "/home/yangshuo/project/OpenMausBot",
+      });
+      expect(nonNullEmpty).toBeNull();
+      expect(execWslCommand).toHaveBeenCalledTimes(2);
+      expect(wslCalls).toHaveLength(1);
     } finally {
       await adapter.close();
     }

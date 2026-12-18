@@ -118,6 +118,14 @@ export function stripAgyPrefix(idOrConvId: string): string {
   return idOrConvId.startsWith(AGY_AGENT_ID_PREFIX) ? idOrConvId.slice(AGY_AGENT_ID_PREFIX.length) : idOrConvId;
 }
 
+/** Format a SQLite path as an immutable read-only URI, preserving 4-slash UNC authority (`file:////server/...`). */
+export function toSqliteImmutableUri(dbPath: string): string {
+  const normalized = dbPath.replace(/\\/g, "/");
+  const encoded = encodeURI(normalized).replace(/\?/g, "%3F").replace(/#/g, "%23");
+  const prefix = normalized.startsWith("/") ? "file://" : "file:///";
+  return `${prefix}${encoded}?immutable=1`;
+}
+
 function detectWindowsUserRootOnWsl(): string | undefined {
   const usersDir = "/mnt/c/Users";
   try {
@@ -535,7 +543,8 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     let rawOut: string | null = null;
     if (deps.execWslCommand) {
       rawOut = await deps.execWslCommand(argv).catch(() => null);
-    } else {
+    }
+    if (rawOut === null) {
       try {
         const { stdout } = await runExecFile("wsl.exe", ["-d", wslDistro, "-e", ...argv], { timeout: 2_500 });
         rawOut = stdout;
@@ -552,6 +561,25 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     return cacheAndReturn({ kind: "unavailable" });
   }
 
+  type SummaryRow = { conversation_id?: unknown; title?: unknown; workspace_uris?: unknown };
+
+  function querySummaries(target: string): SummaryRow[] {
+    let db: DatabaseSync | null = null;
+    try {
+      db = new DatabaseSync(target, { readOnly: true });
+      return db.prepare(`
+        SELECT conversation_id, title, workspace_uris, last_modified_time
+        FROM conversation_summaries
+        WHERE nesting_depth = 0
+          AND (parent_conversation_id IS NULL OR parent_conversation_id = '')
+        ORDER BY last_modified_time DESC
+        LIMIT 100
+      `).all() as SummaryRow[];
+    } finally {
+      try { db?.close(); } catch { /* ignore */ }
+    }
+  }
+
   function findRootCliSessionInSummariesDb(cliDir: string, hint: AgyCliCorrelationHint): string | null {
     const dbPath = join(cliDir, "conversation_summaries.db");
     if (!existsSync(dbPath)) return null;
@@ -562,44 +590,34 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     if (candidates.length === 0) return null;
     const wantWorkspace = hint.cwd ? normalizeWorkspacePath(hint.cwd) : "";
 
-    let db: DatabaseSync | null = null;
+    let rows: SummaryRow[];
     try {
-      db = new DatabaseSync(dbPath, { readOnly: true });
-      const rows = db.prepare(`
-        SELECT conversation_id, title, workspace_uris, last_modified_time
-        FROM conversation_summaries
-        WHERE nesting_depth = 0
-          AND (parent_conversation_id IS NULL OR parent_conversation_id = '')
-        ORDER BY last_modified_time DESC
-        LIMIT 100
-      `).all() as Array<{
-        conversation_id?: unknown;
-        title?: unknown;
-        workspace_uris?: unknown;
-      }>;
-
-      for (const row of rows) {
-        const cid = typeof row.conversation_id === "string" ? row.conversation_id.trim() : "";
-        const rowTitle = typeof row.title === "string" ? row.title.trim().toLowerCase() : "";
-        if (!cid || !rowTitle || !candidates.includes(rowTitle)) continue;
-        if (wantWorkspace) {
-          let uris: string[] = [];
-          if (typeof row.workspace_uris === "string" && row.workspace_uris.trim()) {
-            try {
-              const parsed = JSON.parse(row.workspace_uris) as unknown;
-              if (Array.isArray(parsed)) uris = parsed.filter((u): u is string => typeof u === "string");
-            } catch { /* ignore malformed workspace_uris */ }
-          }
-          if (!uris.some((uri) => normalizeWorkspacePath(uri) === wantWorkspace)) continue;
-        }
-        return cid;
-      }
-      return null;
+      rows = querySummaries(dbPath);
     } catch {
-      return null;
-    } finally {
-      try { db?.close(); } catch { /* ignore */ }
+      try {
+        rows = querySummaries(toSqliteImmutableUri(dbPath));
+      } catch {
+        return null;
+      }
     }
+
+    for (const row of rows) {
+      const cid = typeof row.conversation_id === "string" ? row.conversation_id.trim() : "";
+      const rowTitle = typeof row.title === "string" ? row.title.trim().toLowerCase() : "";
+      if (!cid || !rowTitle || !candidates.includes(rowTitle)) continue;
+      if (wantWorkspace) {
+        let uris: string[] = [];
+        if (typeof row.workspace_uris === "string" && row.workspace_uris.trim()) {
+          try {
+            const parsed = JSON.parse(row.workspace_uris) as unknown;
+            if (Array.isArray(parsed)) uris = parsed.filter((u): u is string => typeof u === "string");
+          } catch { /* ignore malformed workspace_uris */ }
+        }
+        if (!uris.some((uri) => normalizeWorkspacePath(uri) === wantWorkspace)) continue;
+      }
+      return cid;
+    }
+    return null;
   }
 
   async function correlateWslCliSession(hint?: AgyCliCorrelationHint): Promise<AgyCliCorrelationMatch | null> {

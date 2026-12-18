@@ -17,7 +17,7 @@ import {
 } from "../../shared/external-agents.ts";
 import type { AttachedAgentBridge } from "../drivers/attached-agent.ts";
 import type { ExternalAgentsRouteHost } from "../routes/external-agents.ts";
-import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyListResult } from "./adapters/agy-desktop.ts";
+import { AGY_AGENT_ID_PREFIX, createAgyDesktopAdapter, type AgyDesktopAdapter, type AgyDesktopAdapterDeps, type AgyListResult } from "./adapters/agy-desktop.ts";
 import {
   CLAUDE_STANDALONE_PREFIX, CODEX_STANDALONE_PREFIX,
   createClaudeCodexSessionsAdapter, type ClaudeCodexSessionsAdapter,
@@ -33,7 +33,8 @@ export interface AdoptedBindingEntry {
 }
 
 export interface ExternalAgentsHostDeps {
-  herdr?: HerdrClient; workspace?: HerdrWorkspaceHost; agy?: AgyDesktopAdapter; sessions?: ClaudeCodexSessionsAdapter;
+  herdr?: HerdrClient; workspace?: HerdrWorkspaceHost; agy?: AgyDesktopAdapter; agyDeps?: Partial<AgyDesktopAdapterDeps>;
+  sessions?: ClaudeCodexSessionsAdapter;
   enabled?: boolean; pollMs?: number; dataDir?: string; clipboardTempDir?: string; platform?: NodeJS.Platform; wslDistro?: string;
   initialProviders?: Partial<ExternalDesktopProvidersConfig>;
   adoptedBindings?: () => ReadonlyArray<AdoptedBindingEntry>;
@@ -137,6 +138,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const herdr = deps.herdr ?? createHerdrClient();
   const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr, rpcCall: herdr.rpcCall });
   const agy = deps.agy ?? createAgyDesktopAdapter({
+    ...deps.agyDeps,
     platform,
     ...(platform === "win32" && typeof herdr.rpcCall === "function" ? {
       execWslCommand: async (argv) => {
@@ -144,10 +146,10 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         try {
           const res = await herdr.rpcCall<{ stdout?: string; code?: number }>(
             "machine.exec",
-            { on: herdr.wslMachineName || "wsl", argv, timeout_s: 3 },
+            { on: herdr.wslMachineName || "wsl", argv, timeout: 3 },
             4_000,
           );
-          return typeof res?.stdout === "string" ? res.stdout : null;
+          return typeof res?.stdout === "string" ? Buffer.from(res.stdout, "base64").toString("utf8") : null;
         } catch {
           return null;
         }

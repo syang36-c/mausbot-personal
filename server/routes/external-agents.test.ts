@@ -988,4 +988,92 @@ describe("createExternalAgentsHost integration", () => {
 
     await host.close();
   });
+
+  it("decodes base64 stdout and sends timeout (not timeout_s) via machine.exec on win32", async () => {
+    const dataDir = makeTempDir("omb-win32-host-");
+    const agyDir = makeTempDir("omb-win32-agy-");
+    const wslCliDir = makeTempDir("omb-win32-cli-");
+    const sessionId = "win-cli-sess-99";
+    const logDir = join(wslCliDir, "brain", sessionId, ".system_generated", "logs");
+    mkdirSync(logDir, { recursive: true });
+    writeFileSync(
+      join(logDir, "transcript.jsonl"),
+      [
+        JSON.stringify({ step_index: 0, source: "USER", type: "USER_INPUT", content: "<USER_REQUEST>\nCheck screen\n</USER_REQUEST>" }),
+        JSON.stringify({ step_index: 1, source: "ASSISTANT_RESPONSE", content: "Correlated via machine.exec" }),
+      ].join("\n") + "\n",
+      "utf8",
+    );
+
+    const agyPane: ExternalAgentRecord = {
+      id: "herdr:wsl:t2bp",
+      source: "herdr",
+      machine: "wsl",
+      program: "antigravity",
+      title: "Antigravity CLI · Screen Mode",
+      attention: "working",
+      pid: 2530054,
+      cwd: "/home/yangshuo/project/OpenMausBot",
+      terminalId: "wsl/t2bp",
+      turn: 12,
+      updatedAt: "2026-12-18T10:30:00.000Z",
+      canSend: true,
+      canKeys: true,
+      canInterrupt: true,
+    };
+
+    const rpcCalls: Array<{ method: string; params: Record<string, unknown>; timeoutMs?: number }> = [];
+    const herdr = {
+      start: vi.fn(async () => {}),
+      stop: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+      isConnected: () => true,
+      wslMachineName: "wsl",
+      endpoint: () => null,
+      getAgents: () => [agyPane],
+      listAgents: vi.fn(async () => [agyPane]),
+      getAgent: () => agyPane,
+      getDetail: vi.fn(async () => ({ agent: agyPane, screenText: "$ agy" })),
+      rpcCall: vi.fn(async (method: string, params: Record<string, unknown>, timeoutMs?: number) => {
+        rpcCalls.push({ method, params, timeoutMs });
+        return {
+          code: 0,
+          stdout: Buffer.from(`FOUND:/home/yangshuo/.gemini/antigravity-cli/presence/${sessionId}.lock\n`, "utf8").toString("base64"),
+        };
+      }),
+      subscribe: () => () => {},
+    } as unknown as HerdrClient;
+
+    const sessions = {
+      listAgents: vi.fn(async () => []),
+      listClaudeAgents: vi.fn(async () => []),
+      listCodexAgents: vi.fn(async () => []),
+      correlateTerminal: vi.fn(async () => null),
+    } as unknown as ClaudeCodexSessionsAdapter;
+
+    const host = createExternalAgentsHost({
+      platform: "win32",
+      dataDir,
+      herdr,
+      sessions,
+      agyDeps: { agyDataDir: agyDir, wslCliDataDir: wslCliDir },
+      pollMs: 0,
+      initialProviders: { agyDesktop: false, claudeDesktop: false, codexDesktop: false },
+    });
+
+    try {
+      const detail = await host.readDetail("herdr:wsl:t2bp");
+      expect(rpcCalls).toHaveLength(1);
+      expect(rpcCalls[0]?.method).toBe("machine.exec");
+      expect(rpcCalls[0]?.timeoutMs).toBe(4_000);
+      expect(rpcCalls[0]?.params).toMatchObject({ on: "wsl", timeout: 3 });
+      expect(rpcCalls[0]?.params).not.toHaveProperty("timeout_s");
+      expect(Array.isArray(rpcCalls[0]?.params?.argv)).toBe(true);
+      expect(detail?.agent.sessionId).toBe(sessionId);
+      expect(detail?.steps).toHaveLength(2);
+      expect(detail?.steps?.[1]?.content).toBe("Correlated via machine.exec");
+    } finally {
+      await host.close();
+    }
+  });
 });
