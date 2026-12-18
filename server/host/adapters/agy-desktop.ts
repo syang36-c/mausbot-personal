@@ -2,9 +2,10 @@
 // `brain/<id>/.system_generated/logs/transcript.jsonl`) and WSL Antigravity CLI (`~/.gemini/antigravity-cli`) trajectories.
 import { execFile as execFileCb } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { open as openFile, readdir, readFile, stat as statAsync } from "node:fs/promises";
+import { open as openFile, readdir, readFile, readlink, stat as statAsync } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import type {
   ExternalAgentAttention,
@@ -73,12 +74,26 @@ export interface AgyConversationWire {
 export interface AgyCreateConversationInput {
   title?: string; prompt?: string; model?: string; projectId?: string; environmentId?: string; tags?: string[];
 }
+export type WslPidLookupResult =
+  | { kind: "found"; sessionId: string }
+  | { kind: "idle" }
+  | { kind: "unavailable" };
+export interface AgyCliCorrelationHint {
+  sessionId?: string;
+  pid?: number;
+  cwd?: string;
+  title?: string;
+  statusMessage?: string;
+}
 export interface AgyCliCorrelationMatch {
   sessionId: string; steps: ExternalAgentStep[]; tokensUsed?: number; updatedAt?: string;
 }
 export interface AgyDesktopAdapterDeps {
   platform?: NodeJS.Platform; agyDataDir?: string; projectsDir?: string; wslCliDataDir?: string; languageServerExe?: string;
+  wslDistro?: string;
   host?: string; probeTimeoutMs?: number; requestTimeoutMs?: number; maxHubCandidates?: number; fetchImpl?: typeof fetch;
+  resolveWslPidSessionId?: (pid: number) => Promise<WslPidLookupResult>;
+  execWslCommand?: (argv: readonly string[]) => Promise<string | null>;
   execFileImpl?: (file: string, args: readonly string[], options: { timeout?: number; env?: NodeJS.ProcessEnv }) => Promise<{ stdout: string; stderr: string }>;
 }
 
@@ -91,7 +106,7 @@ export interface AgyDesktopAdapter {
   getConversation(idOrConvId: string): Promise<ExternalAgentRecord | null>;
   getDetail(idOrConvId: string): Promise<ExternalAgentDetail | null>;
   readSteps(idOrConvId: string, source?: "desktop" | "wsl-cli"): Promise<{ steps: ExternalAgentStep[]; tokensUsed?: number }>;
-  correlateWslCliSession(hint?: { sessionId?: string; cwd?: string }): Promise<AgyCliCorrelationMatch | null>;
+  correlateWslCliSession(hint?: AgyCliCorrelationHint): Promise<AgyCliCorrelationMatch | null>;
   createConversation(input: AgyCreateConversationInput): Promise<ExternalAgentSpawnResult>;
   sendMessage(idOrConvId: string, text: string, options?: { title?: string }): Promise<ExternalAgentSendResult>;
   interrupt(idOrConvId: string): Promise<ExternalAgentInterruptResult>;
@@ -252,6 +267,7 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
       .then((home) => home && win32.join(home, ".gemini", "antigravity-cli")));
   const rawLsExe = deps.languageServerExe ?? defaults.languageServerExe;
   const languageServerExe = platform === "win32" ? rawLsExe : windowsToWslPath(rawLsExe);
+  const wslDistro = deps.wslDistro ?? process.env.WSL_DISTRO_NAME ?? process.env.OMB_WSL_DISTRO ?? "Ubuntu-24.04";
   const host = deps.host ?? "127.0.0.1";
   const probeTimeoutMs = deps.probeTimeoutMs ?? 2_500;
   const requestTimeoutMs = deps.requestTimeoutMs ?? 5_000;
@@ -284,20 +300,24 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
   const inFlightList = new Map<string, Promise<AgyListResult>>();
   const convCache = new Map<string, { expiresAt: number; value: ExternalAgentRecord | null }>();
   const inFlightConv = new Map<string, Promise<ExternalAgentRecord | null>>();
+  const pidSessionCache = new Map<number, { at: number; result: WslPidLookupResult }>();
 
   const LIST_PAGE_SIZE = 200;
   const LIST_CACHE_TTL_MS = 3_000;
   const CONV_CACHE_TTL_MS = 2_500;
+  const PID_SESSION_CACHE_TTL_MS = 5_000;
   const HUB_REPROBE_TTL_MS = 15_000;
   const COLD_SUBAGENT_WINDOW_MS = 180_000;
   const IDLE_DESCENDANT_TTL_MS = 60_000;
   const RUNNING_DESCENDANT_TTL_MS = 6_000;
   const MAX_WARM_DESCENDANT_RPCS_PER_LIST = 2;
+  const PRESENCE_LOCK_RE = /[/\\]presence[/\\]([a-zA-Z0-9_-]+)\.lock$/;
 
   function invalidateCache(): void {
     listCache.clear();
     convCache.clear();
     descendantActivityCache.clear();
+    pidSessionCache.clear();
   }
 
   const runExecFile = deps.execFileImpl ?? (async (file, args, options) => {
@@ -457,29 +477,153 @@ export function createAgyDesktopAdapter(deps: AgyDesktopAdapterDeps = {}): AgyDe
     return await readTranscriptFromRoot(source === "wsl-cli" ? await wslCliDataDir() : agyDataDir, idOrConvId);
   }
 
-  async function correlateWslCliSession(hint?: { sessionId?: string; cwd?: string }): Promise<AgyCliCorrelationMatch | null> {
+  function normalizeWorkspacePath(raw: string | undefined): string {
+    if (!raw) return "";
+    let p = raw.trim();
+    if (p.startsWith("file://")) {
+      p = decodeFileUriToPath(p) ?? p.slice("file://".length);
+    }
+    p = windowsToWslPath(p).replace(/\\/g, "/");
+    if (p.length > 1) p = p.replace(/\/+$/, "");
+    return p.toLowerCase();
+  }
+
+  function cleanCliTitleCandidate(raw: string | undefined): string | null {
+    if (!raw) return null;
+    const stripped = raw.trim().replace(/^(?:Antigravity(?:\s+CLI)?|Claude\s+Code|Codex)\s*·\s*/i, "").trim();
+    if (!stripped) return null;
+    if (/^[^@\s]+@[^:\s]+:\s*\S+/.test(stripped)) return null;
+    if (/^(?:~|\/|[A-Za-z]:[\\/]|\\\\)/.test(stripped)) return null;
+    if (/^(?:antigravity|agy|claude|codex|shell|bash|zsh)\s*\([^)]+\)$/i.test(stripped)) return null;
+    return stripped;
+  }
+
+  async function resolvePidSession(pid: number): Promise<WslPidLookupResult> {
+    const cached = pidSessionCache.get(pid);
+    if (cached && Date.now() - cached.at < PID_SESSION_CACHE_TTL_MS) return cached.result;
+    const cacheAndReturn = (result: WslPidLookupResult): WslPidLookupResult => {
+      pidSessionCache.set(pid, { at: Date.now(), result });
+      return result;
+    };
+
+    if (deps.resolveWslPidSessionId) {
+      try {
+        return cacheAndReturn(await deps.resolveWslPidSessionId(pid));
+      } catch {
+        return cacheAndReturn({ kind: "unavailable" });
+      }
+    }
+
+    if (platform !== "win32") {
+      try {
+        const fdNames = await readdir(`/proc/${pid}/fd`);
+        for (const name of fdNames) {
+          try {
+            const target = await readlink(`/proc/${pid}/fd/${name}`);
+            const match = PRESENCE_LOCK_RE.exec(target);
+            if (match) return cacheAndReturn({ kind: "found", sessionId: match[1]! });
+          } catch { /* ignore fd closing mid-scan */ }
+        }
+        return cacheAndReturn({ kind: "idle" });
+      } catch {
+        return cacheAndReturn({ kind: "unavailable" });
+      }
+    }
+
+    const probeScript = 'pid="$1"; [ -d "/proc/$pid/fd" ] || { printf "UNAVAILABLE\\n"; exit 0; }; for f in /proc/"$pid"/fd/*; do t=$(readlink "$f" 2>/dev/null || true); case "$t" in */presence/*.lock) printf "FOUND:%s\\n" "$t"; exit 0;; esac; done; printf "IDLE\\n"';
+    const argv = ["sh", "-c", probeScript, "sh", String(pid)];
+    let rawOut: string | null = null;
+    if (deps.execWslCommand) {
+      rawOut = await deps.execWslCommand(argv).catch(() => null);
+    } else {
+      try {
+        const { stdout } = await runExecFile("wsl.exe", ["-d", wslDistro, "-e", ...argv], { timeout: 2_500 });
+        rawOut = stdout;
+      } catch {
+        rawOut = null;
+      }
+    }
+    const line = (rawOut ?? "").trim();
+    if (line.startsWith("FOUND:")) {
+      const match = PRESENCE_LOCK_RE.exec(line.slice("FOUND:".length).trim());
+      if (match) return cacheAndReturn({ kind: "found", sessionId: match[1]! });
+    }
+    if (line === "IDLE") return cacheAndReturn({ kind: "idle" });
+    return cacheAndReturn({ kind: "unavailable" });
+  }
+
+  function findRootCliSessionInSummariesDb(cliDir: string, hint: AgyCliCorrelationHint): string | null {
+    const dbPath = join(cliDir, "conversation_summaries.db");
+    if (!existsSync(dbPath)) return null;
+    const candidates = [hint.statusMessage, hint.title]
+      .map(cleanCliTitleCandidate)
+      .filter((t): t is string => t !== null)
+      .map((t) => t.toLowerCase());
+    if (candidates.length === 0) return null;
+    const wantWorkspace = hint.cwd ? normalizeWorkspacePath(hint.cwd) : "";
+
+    let db: DatabaseSync | null = null;
+    try {
+      db = new DatabaseSync(dbPath, { readOnly: true });
+      const rows = db.prepare(`
+        SELECT conversation_id, title, workspace_uris, last_modified_time
+        FROM conversation_summaries
+        WHERE nesting_depth = 0
+          AND (parent_conversation_id IS NULL OR parent_conversation_id = '')
+        ORDER BY last_modified_time DESC
+        LIMIT 100
+      `).all() as Array<{
+        conversation_id?: unknown;
+        title?: unknown;
+        workspace_uris?: unknown;
+      }>;
+
+      for (const row of rows) {
+        const cid = typeof row.conversation_id === "string" ? row.conversation_id.trim() : "";
+        const rowTitle = typeof row.title === "string" ? row.title.trim().toLowerCase() : "";
+        if (!cid || !rowTitle || !candidates.includes(rowTitle)) continue;
+        if (wantWorkspace) {
+          let uris: string[] = [];
+          if (typeof row.workspace_uris === "string" && row.workspace_uris.trim()) {
+            try {
+              const parsed = JSON.parse(row.workspace_uris) as unknown;
+              if (Array.isArray(parsed)) uris = parsed.filter((u): u is string => typeof u === "string");
+            } catch { /* ignore malformed workspace_uris */ }
+          }
+          if (!uris.some((uri) => normalizeWorkspacePath(uri) === wantWorkspace)) continue;
+        }
+        return cid;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      try { db?.close(); } catch { /* ignore */ }
+    }
+  }
+
+  async function correlateWslCliSession(hint?: AgyCliCorrelationHint): Promise<AgyCliCorrelationMatch | null> {
     const cliDir = await wslCliDataDir();
     if (!cliDir) return null;
     if (hint?.sessionId) {
       const exact = await readTranscriptFromRoot(cliDir, hint.sessionId);
       if (exact.steps.length > 0) return { sessionId: stripAgyPrefix(hint.sessionId), ...exact };
     }
-    const brainDir = join(cliDir, "brain");
-    try {
-      const dirents = await readdir(brainDir, { withFileTypes: true });
-      const stats = await Promise.all(dirents.map(async (dirent) => {
-        if (!dirent.isDirectory()) return null;
-        const transcriptPath = join(brainDir, dirent.name, ".system_generated", "logs", "transcript.jsonl");
-        try { const stat = await statAsync(transcriptPath); return { id: dirent.name, mtimeMs: stat.mtimeMs }; } catch { return null; }
-      }));
-      const entries = stats.filter((item): item is { id: string; mtimeMs: number } => item !== null).sort((a, b) => b.mtimeMs - a.mtimeMs);
-      for (const candidate of entries.slice(0, 12)) {
-        const parsed = await readTranscriptFromRoot(cliDir, candidate.id);
-        if (parsed.steps.length === 0) continue;
-        if (hint?.cwd && !parsed.steps.some((s) => s.content?.includes(hint.cwd!) || s.thinking?.includes(hint.cwd!))) continue;
-        return { sessionId: candidate.id, steps: parsed.steps, tokensUsed: parsed.tokensUsed, updatedAt: new Date(candidate.mtimeMs).toISOString() };
+    if (typeof hint?.pid === "number" && hint.pid > 0) {
+      const lookup = await resolvePidSession(hint.pid);
+      if (lookup.kind === "found") {
+        const parsed = await readTranscriptFromRoot(cliDir, lookup.sessionId);
+        return parsed.steps.length > 0 ? { sessionId: lookup.sessionId, ...parsed } : null;
       }
-    } catch { return null; }
+      if (lookup.kind === "idle") {
+        return null;
+      }
+    }
+    const matchedId = findRootCliSessionInSummariesDb(cliDir, hint ?? {});
+    if (matchedId) {
+      const parsed = await readTranscriptFromRoot(cliDir, matchedId);
+      if (parsed.steps.length > 0) return { sessionId: matchedId, ...parsed };
+    }
     return null;
   }
 

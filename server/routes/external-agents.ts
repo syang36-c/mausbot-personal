@@ -34,6 +34,7 @@ import {
   type AgySwarmSnapshot,
   type ExternalAgentSpawnRequest,
   type ExternalAgentSpawnResult,
+  type ExternalAgentStep,
   type ExternalAgentTemplateInfo,
   type ExternalAgentUpdatedEvent,
   type ExternalDesktopProvidersConfig,
@@ -96,6 +97,44 @@ export interface ExternalAgentsRouteHost {
 }
 
 const SCREEN_STEPS = 200;
+const MIN_CONVERSATION_STEPS = 12;
+
+function isConversationStep(step: ExternalAgentStep): boolean {
+  if (step.role === "user") {
+    return Boolean((step.content ?? step.summary ?? "").trim());
+  }
+  if (step.role === "assistant") {
+    const text = (step.content ?? "").trim();
+    return text.length > 0 && !/^Tool(?:\s+call)?:\s*[A-Za-z0-9_.,\s:-]+$/i.test(text);
+  }
+  return false;
+}
+
+/** Keeps the recent 200 steps while retaining up to 12 prior user/assistant conversation turns when trailing tool calls exceed 200. */
+export function selectScreenSteps(
+  steps: readonly ExternalAgentStep[],
+  after: string | null,
+): ExternalAgentStep[] {
+  if (after !== null) {
+    const anchor = steps.findIndex((step) => step.index === Number(after));
+    if (anchor >= 0) {
+      return steps.slice(anchor).slice(-SCREEN_STEPS);
+    }
+  }
+  if (steps.length <= SCREEN_STEPS) return [...steps];
+  const splitAt = steps.length - SCREEN_STEPS;
+  const tail = steps.slice(splitAt);
+  const tailConv = tail.filter(isConversationStep).length;
+  if (tailConv >= MIN_CONVERSATION_STEPS) return tail;
+  const needed = MIN_CONVERSATION_STEPS - tailConv;
+  const preserved: ExternalAgentStep[] = [];
+  for (let i = splitAt - 1; i >= 0 && preserved.length < needed; i--) {
+    const step = steps[i]!;
+    if (isConversationStep(step)) preserved.push(step);
+  }
+  preserved.reverse();
+  return [...preserved, ...tail];
+}
 
 const PTY_STREAM_RE = /^\/api\/external-agents\/([^/]+)\/pty-stream$/;
 
@@ -483,8 +522,7 @@ export function createExternalAgentsRoutes(
           if (!detail) return json(res, 404, { error: "External agent not found." });
           if (!detail.steps) return json(res, 200, detail);
           const after = url.searchParams.get("after");
-          const anchor = after === null ? -1 : detail.steps.findIndex((step) => step.index === Number(after));
-          return json(res, 200, { ...detail, steps: detail.steps.slice(Math.max(anchor, 0)).slice(-SCREEN_STEPS) });
+          return json(res, 200, { ...detail, steps: selectScreenSteps(detail.steps, after) });
         }
         if (action === "send" && method === "POST") {
           const parsed = sendSchema.safeParse((await readBody(req)) ?? {});

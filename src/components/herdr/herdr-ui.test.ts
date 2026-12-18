@@ -970,6 +970,39 @@ describe("a project conversation's own actions", () => {
     expect(html).not.toContain('aria-label="关闭 桌面对话"');
     expect(html).toContain('aria-label="桌面对话 · 更多"');
   });
+
+  it("preserves recent user/assistant conversation messages in UnifiedTranscriptView when >200 trailing tool steps follow", () => {
+    const steps: ExternalAgentStep[] = [
+      { index: 0, role: "user", summary: "检查问题", content: "检查问题" },
+      { index: 1, role: "assistant", summary: "收到，开始排查", content: "收到，开始排查" },
+      ...Array.from({ length: 240 }, (_, i) => ({
+        index: i + 2,
+        role: (i % 2 === 0 ? "assistant" : "tool") as "assistant" | "tool",
+        summary: i % 2 === 0 ? "Tool call: read_file" : "OK",
+        ...(i % 2 === 0 ? { toolName: "read_file" } : { content: "file text" }),
+      })),
+    ];
+    const html = renderWithStore(
+      createElement(UnifiedTranscriptView, {
+        agent: {
+          id: "herdr:wsl:t2bs",
+          source: "herdr",
+          machine: "wsl",
+          program: "antigravity",
+          title: "Where Is My Question Bank",
+          attention: "working",
+          updatedAt: "2026-12-18T10:00:00Z",
+          canSend: true,
+          canKeys: true,
+          canInterrupt: true,
+        },
+        steps,
+        onSendMessage: vi.fn(),
+      }),
+    );
+    expect(html).toContain("检查问题");
+    expect(html).toContain("收到，开始排查");
+  });
 });
 
 describe("the tab a space shows", () => {

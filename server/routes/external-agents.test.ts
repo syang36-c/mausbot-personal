@@ -209,6 +209,33 @@ describe("external-agents routes", () => {
     expect(await screen("5000")).toEqual(steps.slice(-200).map((step) => step.index));
   });
 
+  it("preserves recent user/assistant conversation messages on initial /screen when >200 trailing tool steps follow", async () => {
+    const { base, host } = await startFixture();
+    const steps = [
+      { index: 0, role: "user" as const, summary: "Start task", content: "Start task" },
+      { index: 1, role: "assistant" as const, summary: "Working plan", content: "Here is the plan." },
+      ...Array.from({ length: 250 }, (_, i) => ({
+        index: i + 2,
+        role: (i % 2 === 0 ? "assistant" : "tool") as "assistant" | "tool",
+        summary: i % 2 === 0 ? "Tool call: read_file" : "Partial read",
+        ...(i % 2 === 0 ? { toolName: "read_file" } : { content: "line content" }),
+      })),
+    ];
+
+    vi.mocked(host.readDetail).mockResolvedValueOnce({ agent: sampleAgent, screenText: "", steps });
+    const initialBody = await (await fetch(`${base}/api/external-agents/${encodeURIComponent(sampleAgent.id)}/screen`)).json() as {
+      steps: Array<{ index: number }>;
+    };
+    expect(initialBody.steps.map((s) => s.index).slice(0, 2)).toEqual([0, 1]);
+    expect(initialBody.steps).toHaveLength(202);
+
+    vi.mocked(host.readDetail).mockResolvedValueOnce({ agent: sampleAgent, screenText: "", steps });
+    const incrementalBody = await (await fetch(`${base}/api/external-agents/${encodeURIComponent(sampleAgent.id)}/screen?after=250`)).json() as {
+      steps: Array<{ index: number }>;
+    };
+    expect(incrementalBody.steps.map((s) => s.index)).toEqual([250, 251]);
+  });
+
   it("refuses service-trust loopback or non-admin callers with 403", async () => {
     const { base } = await startFixture({
       kind: "loopback",
@@ -879,5 +906,86 @@ describe("createExternalAgentsHost integration", () => {
     } finally {
       await host.close();
     }
+  });
+
+  it("forwards pid, title, and statusMessage to agy.correlateWslCliSession on list() and readDetail()", async () => {
+    const agyPane: ExternalAgentRecord = {
+      id: "herdr:wsl:t2bp",
+      source: "herdr",
+      machine: "wsl",
+      program: "antigravity",
+      title: "Antigravity CLI · Android App Redesign Plan",
+      statusMessage: "Android App Redesign Plan",
+      attention: "working",
+      pid: 2530054,
+      cwd: "/home/yangshuo/project/OpenMausBot",
+      terminalId: "wsl/t2bp",
+      turn: 24,
+      updatedAt: "2026-12-18T10:18:11.000Z",
+      canSend: true,
+      canKeys: true,
+      canInterrupt: true,
+    };
+
+    const herdr = {
+      start: vi.fn(async () => {}),
+      stop: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+      isConnected: () => true,
+      endpoint: () => null,
+      getAgents: () => [agyPane],
+      listAgents: vi.fn(async () => [agyPane]),
+      getAgent: () => agyPane,
+      getDetail: vi.fn(async () => ({ agent: agyPane, screenText: "$ agy" })),
+      subscribe: () => () => {},
+    } as unknown as HerdrClient;
+
+    const correlateWslCliSession = vi.fn(async () => ({
+      sessionId: "8884c38a-2e70-4ece-8022-2a79c52d0066",
+      steps: [{ index: 0, role: "assistant" as const, summary: "Matched exact session", content: "Matched exact session" }],
+      tokensUsed: 420,
+    }));
+    const agy = {
+      discoverHub: vi.fn(async () => null),
+      listAgents: vi.fn(async () => ({ connected: true, agents: [], projects: [] })),
+      correlateWslCliSession,
+      close: vi.fn(async () => {}),
+    } as unknown as AgyDesktopAdapter;
+
+    const sessions = {
+      listAgents: vi.fn(async () => []),
+      listClaudeAgents: vi.fn(async () => []),
+      listCodexAgents: vi.fn(async () => []),
+      correlateTerminal: vi.fn(async () => null),
+    } as unknown as ClaudeCodexSessionsAdapter;
+
+    const host = createExternalAgentsHost({
+      herdr,
+      agy,
+      sessions,
+      pollMs: 0,
+      initialProviders: { agyDesktop: false, claudeDesktop: false, codexDesktop: false },
+    });
+
+    await host.list();
+    expect(correlateWslCliSession).toHaveBeenCalledWith({
+      sessionId: undefined,
+      pid: 2530054,
+      cwd: "/home/yangshuo/project/OpenMausBot",
+      title: "Antigravity CLI · Android App Redesign Plan",
+      statusMessage: "Android App Redesign Plan",
+    });
+
+    const detail = await host.readDetail("herdr:wsl:t2bp");
+    expect(detail?.agent.sessionId).toBe("8884c38a-2e70-4ece-8022-2a79c52d0066");
+    expect(correlateWslCliSession).toHaveBeenLastCalledWith({
+      sessionId: "8884c38a-2e70-4ece-8022-2a79c52d0066",
+      pid: 2530054,
+      cwd: "/home/yangshuo/project/OpenMausBot",
+      title: "Antigravity CLI · Android App Redesign Plan",
+      statusMessage: "Android App Redesign Plan",
+    });
+
+    await host.close();
   });
 });

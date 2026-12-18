@@ -28,6 +28,39 @@ import { openFileReferenceMenu, openFileReferenceOnClick, useWorkspaceFileContex
 
 const USER_COLLAPSE_CHARS = 600;
 const USER_COLLAPSE_LINES = 8;
+const TRANSCRIPT_TAIL_STEPS = 200;
+const MIN_CONVERSATION_STEPS = 12;
+
+function isConversationStep(step: ExternalAgentStep): boolean {
+  if (step.role === "user") {
+    return Boolean((step.content ?? step.summary ?? "").trim());
+  }
+  if (step.role === "assistant") {
+    const text = cleanHarnessStepText(step.content ?? "").trim();
+    return text.length > 0 && !/^Tool(?:\s+call)?:\s*[A-Za-z0-9_.,\s:-]+$/i.test(text);
+  }
+  return false;
+}
+
+export function windowTranscriptSteps(
+  steps: readonly ExternalAgentStep[],
+  maxTail = TRANSCRIPT_TAIL_STEPS,
+  minConversationSteps = MIN_CONVERSATION_STEPS,
+): ExternalAgentStep[] {
+  if (steps.length <= maxTail) return [...steps];
+  const splitAt = steps.length - maxTail;
+  const tail = steps.slice(splitAt);
+  const tailConv = tail.filter(isConversationStep).length;
+  if (tailConv >= minConversationSteps) return tail;
+  const needed = minConversationSteps - tailConv;
+  const preserved: ExternalAgentStep[] = [];
+  for (let i = splitAt - 1; i >= 0 && preserved.length < needed; i--) {
+    const step = steps[i]!;
+    if (isConversationStep(step)) preserved.push(step);
+  }
+  preserved.reverse();
+  return [...preserved, ...tail];
+}
 
 const HOUSEKEEPING_TOOLS = new Set(["update_focus", "update_steps"]);
 
@@ -475,7 +508,7 @@ export function UnifiedTranscriptView({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottomRef = useRef(true);
 
-  const blocks = useMemo(() => buildUnifiedTranscriptBlocks(steps.slice(-200)), [steps]);
+  const blocks = useMemo(() => buildUnifiedTranscriptBlocks(windowTranscriptSteps(steps)), [steps]);
   const joins = useMemo(() => {
     const slots: TranscriptSlot[] = blocks.map((b, idx) => ({
       group: b.kind === "user" ? "user" : b.kind === "assistant" ? "bot" : null,

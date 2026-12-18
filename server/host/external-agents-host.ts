@@ -72,10 +72,20 @@ export interface ExternalAgentsHost extends Omit<ExternalAgentsRouteHost, "markS
   close(): Promise<void>;
 }
 
-interface CorrelationCacheEntry { at: number; turn: number | undefined; sessionId?: string; costUsd?: number; tokensUsed?: number; }
+interface CorrelationCacheEntry {
+  at: number;
+  turn: number | undefined;
+  pid?: number;
+  title?: string;
+  statusMessage?: string;
+  sessionId?: string | null;
+  costUsd?: number;
+  tokensUsed?: number;
+}
 interface PersistedSeenEntry { turn?: number; updatedAt?: string; }
 
 const CORRELATION_TTL_MS = 10_000;
+const AGY_CLI_DETAIL_CACHE_TTL_MS = 5_000;
 const POLL_NO_LISTENERS_MS = 45_000;
 const POLL_IDLE_LISTENERS_MS = 15_000;
 const POLL_ACTIVE_LISTENERS_MS = 6_000;
@@ -126,7 +136,24 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const seenFile = join(dataDir, "seen-external-agents.json");
   const herdr = deps.herdr ?? createHerdrClient();
   const workspace = deps.workspace ?? createHerdrWorkspaceHost({ herdrClient: herdr, rpcCall: herdr.rpcCall });
-  const agy = deps.agy ?? createAgyDesktopAdapter();
+  const agy = deps.agy ?? createAgyDesktopAdapter({
+    platform,
+    ...(platform === "win32" && typeof herdr.rpcCall === "function" ? {
+      execWslCommand: async (argv) => {
+        if (!herdr.isConnected()) return null;
+        try {
+          const res = await herdr.rpcCall<{ stdout?: string; code?: number }>(
+            "machine.exec",
+            { on: herdr.wslMachineName || "wsl", argv, timeout_s: 3 },
+            4_000,
+          );
+          return typeof res?.stdout === "string" ? res.stdout : null;
+        } catch {
+          return null;
+        }
+      },
+    } : {}),
+  });
   const sessions = deps.sessions ?? createClaudeCodexSessionsAdapter();
   const listeners = new Set<(event: ExternalAgentUpdatedEvent) => void>();
   const seenTurns = new Map<string, number>();
@@ -278,7 +305,15 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
   const enrichHerdrSummary = async (agent: ExternalAgentRecord): Promise<ExternalAgentRecord> => {
     const now = Date.now();
     const cached = correlationCache.get(agent.id);
-    if (cached && cached.turn === agent.turn && now - cached.at < CORRELATION_TTL_MS) {
+    if (
+      cached &&
+      cached.turn === agent.turn &&
+      cached.pid === agent.pid &&
+      cached.title === agent.title &&
+      cached.statusMessage === agent.statusMessage &&
+      now - cached.at < CORRELATION_TTL_MS
+    ) {
+      if (cached.sessionId === null) return withAdoptionAndSeen(agent);
       return withAdoptionAndSeen({
         ...agent,
         ...(cached.sessionId ? { sessionId: cached.sessionId } : {}),
@@ -300,6 +335,9 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         correlationCache.set(agent.id, {
           at: now,
           turn: agent.turn,
+          pid: agent.pid,
+          title: agent.title,
+          statusMessage: agent.statusMessage,
           sessionId: match.sessionId,
           costUsd: match.costUsd,
           tokensUsed: match.tokensUsed,
@@ -313,15 +351,24 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
       }
     } else if (agent.program === "antigravity" && agent.machine === "wsl") {
       const match = await agy
-        .correlateWslCliSession({ sessionId: agent.sessionId, cwd: agent.cwd })
+        .correlateWslCliSession({
+          sessionId: agent.sessionId,
+          pid: agent.pid,
+          cwd: agent.cwd,
+          title: agent.title,
+          statusMessage: agent.statusMessage,
+        })
         .catch(() => null);
+      correlationCache.set(agent.id, {
+        at: now,
+        turn: agent.turn,
+        pid: agent.pid,
+        title: agent.title,
+        statusMessage: agent.statusMessage,
+        sessionId: match?.sessionId ?? null,
+        ...(match?.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
+      });
       if (match) {
-        correlationCache.set(agent.id, {
-          at: now,
-          turn: agent.turn,
-          sessionId: match.sessionId,
-          tokensUsed: match.tokensUsed,
-        });
         return withAdoptionAndSeen({
           ...agent,
           ...(match.sessionId ? { sessionId: match.sessionId } : {}),
@@ -570,16 +617,42 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         if (match.steps?.length) steps = match.steps;
       }
     } else if (agent.program === "antigravity" && agent.machine === "wsl") {
-      const match = await agy
-        .correlateWslCliSession({ sessionId: agent.sessionId, cwd: agent.cwd })
-        .catch(() => null);
-      if (match) {
-        agent = withAdoptionAndSeen({
-          ...agent,
-          ...(match.sessionId ? { sessionId: match.sessionId } : {}),
-          ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
+      const now = Date.now();
+      const cached = correlationCache.get(agent.id);
+      const cacheMatches = cached &&
+        cached.turn === agent.turn &&
+        cached.pid === agent.pid &&
+        cached.title === agent.title &&
+        cached.statusMessage === agent.statusMessage &&
+        now - cached.at < AGY_CLI_DETAIL_CACHE_TTL_MS;
+      if (!(cacheMatches && cached.sessionId === null)) {
+        const hintSessionId = (cacheMatches && typeof cached.sessionId === "string" ? cached.sessionId : undefined) ?? agent.sessionId;
+        const match = await agy
+          .correlateWslCliSession({
+            sessionId: hintSessionId,
+            pid: agent.pid,
+            cwd: agent.cwd,
+            title: agent.title,
+            statusMessage: agent.statusMessage,
+          })
+          .catch(() => null);
+        correlationCache.set(agent.id, {
+          at: now,
+          turn: agent.turn,
+          pid: agent.pid,
+          title: agent.title,
+          statusMessage: agent.statusMessage,
+          sessionId: match?.sessionId ?? null,
+          ...(match?.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
         });
-        if (match.steps?.length) steps = match.steps;
+        if (match) {
+          agent = withAdoptionAndSeen({
+            ...agent,
+            ...(match.sessionId ? { sessionId: match.sessionId } : {}),
+            ...(match.tokensUsed !== undefined ? { tokensUsed: match.tokensUsed } : {}),
+          });
+          if (match.steps?.length) steps = match.steps;
+        }
       }
     }
 
