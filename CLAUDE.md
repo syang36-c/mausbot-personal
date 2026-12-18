@@ -1,9 +1,5 @@
 @AGENTS.md
 
-# Windows install
-
-Run `scripts/win-install.sh` only when a new committed `HEAD` needs installing on this machine — restarting the app disconnects the owner's phone.
-
 # Real-engine check
 
 An engine request-reading change is done only after one turn runs on the real engine in the installed app and you have inspected its frames:
