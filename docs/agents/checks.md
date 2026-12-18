@@ -5,6 +5,7 @@
 ## 全仓基线
 
 - `pnpm lint`
+- `pnpm check:layers`
 - `pnpm typecheck`
 - 全量 `pnpm test`
 
@@ -32,9 +33,9 @@
 
 ## 依赖方向守卫
 
-- 契约文件：无
-- 查找命令：无
-- 检查命令：`pnpm typecheck`
+- 契约文件：`scripts/check-layer-imports.mjs`（边界测试 `scripts/testing/layer-import-ratchet.test.ts`）
+- 查找命令：`rg -n "LAYER_IMPORT_CEILINGS" scripts/check-layer-imports.mjs`
+- 检查命令：`pnpm check:layers`
 
 ## PR 正文
 
