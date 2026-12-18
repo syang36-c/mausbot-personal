@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_call_chief_short">秘書に電話</string>
+    <string name="shortcut_call_chief_long">チーフオブスタッフに電話</string>
+</resources>
