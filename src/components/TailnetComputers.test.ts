@@ -122,9 +122,9 @@ describe("the switch", () => {
 
 describe("HTTPS custom domain / Cloudflare Tunnel remote computer pairing", () => {
   it("normalizes non-loopback https origins and rejects http or loopback urls", () => {
-    expect(normalizeHttpsPublicOrigin("https://bot.zhigroup.net/")).toBe("https://bot.zhigroup.net");
-    expect(normalizeHttpsPublicOrigin("https://bot.zhigroup.net/pair")).toBe("https://bot.zhigroup.net");
-    expect(normalizeHttpsPublicOrigin("http://bot.zhigroup.net")).toBeNull();
+    expect(normalizeHttpsPublicOrigin("https://bot.example.net/")).toBe("https://bot.example.net");
+    expect(normalizeHttpsPublicOrigin("https://bot.example.net/pair")).toBe("https://bot.example.net");
+    expect(normalizeHttpsPublicOrigin("http://bot.example.net")).toBeNull();
     expect(normalizeHttpsPublicOrigin("https://localhost:8799")).toBeNull();
     expect(normalizeHttpsPublicOrigin("https://127.0.0.1:8799")).toBeNull();
     expect(normalizeHttpsPublicOrigin(null)).toBeNull();
@@ -139,14 +139,14 @@ describe("HTTPS custom domain / Cloudflare Tunnel remote computer pairing", () =
         simple: true,
         state: tunnelOnlyState,
         status: deriveTailscalePairingStatus(tunnelOnlyState),
-        initialPublicUrl: "https://bot.zhigroup.net",
+        initialPublicUrl: "https://bot.example.net",
       }),
     ).replaceAll("&#x27;", "'");
 
-    expect(tunnelHtml).toContain('data-https-remote-domain="https://bot.zhigroup.net"');
-    expect(tunnelHtml).toContain("https://bot.zhigroup.net/?atelier=1");
+    expect(tunnelHtml).toContain('data-https-remote-domain="https://bot.example.net"');
+    expect(tunnelHtml).toContain("https://bot.example.net/?atelier=1");
     expect(tunnelHtml).toContain('data-pairing-card="computer"');
-    expect(tunnelHtml).toContain('data-address="https://bot.zhigroup.net"');
+    expect(tunnelHtml).toContain('data-address="https://bot.example.net"');
     expect(tunnelHtml.match(/data-pairing-card=/g)?.length).toBe(1);
 
     const bothActiveState = { routes: { tailscale: tailscale(true, true) }, tailnetShare: shared } as CompanionState;
@@ -157,7 +157,7 @@ describe("HTTPS custom domain / Cloudflare Tunnel remote computer pairing", () =
         simple: true,
         state: bothActiveState,
         status: deriveTailscalePairingStatus(bothActiveState),
-        initialPublicUrl: "https://bot.zhigroup.net",
+        initialPublicUrl: "https://bot.example.net",
       }),
     );
     expect(bothHtml.match(/data-pairing-card=/g)?.length).toBe(1);
@@ -168,14 +168,14 @@ describe("HTTPS custom domain / Cloudflare Tunnel remote computer pairing", () =
     const { createRoot } = await import("react-dom/client");
     const { flushSync } = await import("react-dom");
     delete (window as unknown as { ogb?: unknown }).ogb;
-    mockPublicUrl = "https://bot.zhigroup.net";
+    mockPublicUrl = "https://bot.example.net";
     const host = document.createElement("div");
     const root = createRoot(host);
     try {
       flushSync(() => root.render(createElement(OtherComputersSetting)));
       await vi.waitFor(() => {
-        expect(host.querySelector('[data-https-remote-domain="https://bot.zhigroup.net"]')).not.toBeNull();
-        expect(host.querySelector('[data-pairing-card="computer"]')?.getAttribute("data-address")).toBe("https://bot.zhigroup.net");
+        expect(host.querySelector('[data-https-remote-domain="https://bot.example.net"]')).not.toBeNull();
+        expect(host.querySelector('[data-pairing-card="computer"]')?.getAttribute("data-address")).toBe("https://bot.example.net");
       });
       expect(host.querySelector('[data-route-row="tailscale-computers"]')).toBeNull();
     } finally {

@@ -23,9 +23,6 @@ A server change reaches the phone after a commit and `scripts/win-install.sh`; a
 
 ## Route
 
-phone → `wss://phone.zhigroup.net:8813/v1/e2e` (DNS-only record to the owner's VPS, ssh alias `VPS`) → Caddy (`/etc/caddy/Caddyfile`: `/v1/e2e` and `/api/health` pass, the rest is 404) → ssh reverse tunnels `VPS:18810 → :8810` and `VPS:18812 → :8812` → companion. At home the phone also reaches `:8810` over Wi-Fi directly.
+phone → `OMB_COMPANION_HOSTED_URL` on the owner's VPS → Caddy (only `/v1/e2e` and `/api/health` pass) → ssh reverse tunnels to the companion's `:8810` and `:8812`. At home the phone also reaches `:8810` over Wi-Fi directly. Everything past the phone is E2E ciphertext, so the VPS never sees requests.
 
-- Caddy listens on 8813 because xray owns 443 on the VPS.
-- The tunnels run while OpenMausBot runs: the task `OpenMausBot_Cloudflared` runs `C:\Users\admin\.cloudflared\follow-mausbot-tunnel.vbs`, which also runs cloudflared for `bot.zhigroup.net`.
-- The pairing QR advertises `OMB_COMPANION_HOSTED_URL` (a Windows user variable), read when the app starts.
-- Check: `curl https://phone.zhigroup.net:8813/api/health` answers 200.
+The host names, ports, and Windows task behind it are in docs/phone-route.local.md, which lives only on the owner's machine (gitignored).

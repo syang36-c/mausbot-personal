@@ -1214,16 +1214,16 @@ describe("a browser on this machine is not the owner", () => {
 
   it("honors Cloudflare cf-visitor scheme for requestOrigin, proxy detection, and same-origin WebSocket upgrades", () => {
     const cfHeaders = {
-      host: "bot.zhigroup.net",
+      host: "bot.example.net",
       "cf-visitor": '{"scheme":"https"}',
-      origin: "https://bot.zhigroup.net",
+      origin: "https://bot.example.net",
     };
     const req = request(cfHeaders);
     expect(isProxied(req)).toBe(true);
-    expect(requestOrigin(req)).toBe("https://bot.zhigroup.net");
+    expect(requestOrigin(req)).toBe("https://bot.example.net");
     expect(isSameOrigin(req)).toBe(true);
     // Explicit x-forwarded-proto still wins when both headers are present.
-    expect(requestOrigin(request({ ...cfHeaders, "x-forwarded-proto": "http" }))).toBe("http://bot.zhigroup.net");
+    expect(requestOrigin(request({ ...cfHeaders, "x-forwarded-proto": "http" }))).toBe("http://bot.example.net");
   });
 
   it("treats external-agent PTY WebSocket upgrades as mutating and requires admin + same-origin proof", () => {
@@ -1245,14 +1245,14 @@ describe("a browser on this machine is not the owner", () => {
     const adminPaired = sessions.exchange({ code: adminCode, label: "Remote laptop", source: "203.0.113.10" });
     if (!adminPaired.ok) throw new Error(adminPaired.error);
     const cfSocket = {
-      host: "bot.zhigroup.net",
+      host: "bot.example.net",
       "cf-visitor": '{"scheme":"https"}',
       upgrade: "websocket",
       "sec-fetch-mode": "websocket",
       "sec-fetch-dest": "websocket",
       cookie: `${cookieName}=${adminPaired.token}`,
     };
-    const admitted = check({ ...cfSocket, origin: "https://bot.zhigroup.net", "sec-fetch-site": "same-origin" }, ptyPath, "GET", desktop);
+    const admitted = check({ ...cfSocket, origin: "https://bot.example.net", "sec-fetch-site": "same-origin" }, ptyPath, "GET", desktop);
     expect(admitted.auth?.kind).toBe("session");
     expect(admitted.auth?.scopes).toContain("admin");
     const evilOrigin = check({ ...cfSocket, origin: "https://evil.example", "sec-fetch-site": "cross-site" }, ptyPath, "GET", desktop);
@@ -1266,7 +1266,7 @@ describe("a browser on this machine is not the owner", () => {
     const cfBrowserSocket = { ...cfSocket, cookie: `${cookieName}=${browserSignedIn.token}` };
     expect(check(cfBrowserSocket, ptyPath, "GET", desktop).status).toBe(403);
     expect(
-      check({ ...cfBrowserSocket, origin: "https://bot.zhigroup.net", "sec-fetch-site": "same-origin" }, ptyPath, "GET", desktop).auth?.kind,
+      check({ ...cfBrowserSocket, origin: "https://bot.example.net", "sec-fetch-site": "same-origin" }, ptyPath, "GET", desktop).auth?.kind,
     ).toBe("session");
 
     // 3. A phone/client-only session lacks admin scope required by /api/external-agents/*.
@@ -1277,7 +1277,7 @@ describe("a browser on this machine is not the owner", () => {
       {
         ...cfSocket,
         cookie: `${cookieName}=${clientPaired.token}`,
-        origin: "https://bot.zhigroup.net",
+        origin: "https://bot.example.net",
         "sec-fetch-site": "same-origin",
       },
       ptyPath,

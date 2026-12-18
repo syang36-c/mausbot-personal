@@ -635,8 +635,8 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     expect(canRevealOnHostClient({ hostname: "127.0.0.1" }, undefined)).toBe(true);
     expect(canRevealOnHostClient({ hostname: "localhost" }, undefined)).toBe(true);
     expect(canRevealOnHostClient({ hostname: "[::1]" }, undefined)).toBe(true);
-    expect(canRevealOnHostClient({ hostname: "bot.zhigroup.net" }, { ownPage: true })).toBe(true);
-    expect(canRevealOnHostClient({ hostname: "bot.zhigroup.net" }, undefined)).toBe(false);
+    expect(canRevealOnHostClient({ hostname: "bot.example.net" }, { ownPage: true })).toBe(true);
+    expect(canRevealOnHostClient({ hostname: "bot.example.net" }, undefined)).toBe(false);
     expect(canRevealOnHostClient({ hostname: "127.0.0.1" }, { ownPage: true, remoteClient: { active: true } })).toBe(false);
     expect(canRevealOnHostClient(undefined, undefined)).toBe(false);
 
@@ -886,7 +886,7 @@ describe("Wave 6 Living Atelier simulation, Escape-to-close, full-bleed stage, a
     ]) {
       expect(looksLikeFileReference(valid), valid).toBe(true);
     }
-    for (const invalid of ["https://bot.zhigroup.net/pair", "http://127.0.0.1:8799", "--list", "-rf", "0.1.181", "v0.1.181", "ask_question", "pnpm test", "stages/01..05"]) {
+    for (const invalid of ["https://bot.example.net/pair", "http://127.0.0.1:8799", "--list", "-rf", "0.1.181", "v0.1.181", "ask_question", "pnpm test", "stages/01..05"]) {
       expect(looksLikeFileReference(invalid), invalid).toBe(false);
     }
 

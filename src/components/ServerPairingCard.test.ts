@@ -119,10 +119,10 @@ describe("pairing devices from a hosted server's settings", () => {
   });
 
   it("builds a clean /pair link and pairPageUrl for an HTTPS custom domain computer pairing offer", () => {
-    expect(computerLink({ url: null, code: "ABCD-EFGH-IJKL" }, "https://bot.zhigroup.net/")).toEqual({
-      link: "https://bot.zhigroup.net/pair#code=ABCD-EFGH-IJKL",
-      address: "https://bot.zhigroup.net",
-      pairPageUrl: "https://bot.zhigroup.net/pair",
+    expect(computerLink({ url: null, code: "ABCD-EFGH-IJKL" }, "https://bot.example.net/")).toEqual({
+      link: "https://bot.example.net/pair#code=ABCD-EFGH-IJKL",
+      address: "https://bot.example.net",
+      pairPageUrl: "https://bot.example.net/pair",
     });
   });
 

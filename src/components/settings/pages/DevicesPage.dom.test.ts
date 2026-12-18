@@ -787,12 +787,12 @@ describe("Add a device, in the page", () => {
   it("shows the HTTPS custom domain in HereSection and unblocks Add a computer on Desktop even when Tailscale is off", async () => {
     alwaysOn = { on: false, platform: "darwin", awake: "off", updates: "by-itself" };
     install("signed-out");
-    publicUrl = "https://bot.zhigroup.net";
+    publicUrl = "https://bot.example.net";
     await render();
     await openThisComputer();
-    const domainRow = $("[data-https-remote-domain='https://bot.zhigroup.net']");
+    const domainRow = $("[data-https-remote-domain='https://bot.example.net']");
     expect(domainRow).not.toBeNull();
-    expect(domainRow?.textContent).toContain("https://bot.zhigroup.net/?atelier=1");
+    expect(domainRow?.textContent).toContain("https://bot.example.net/?atelier=1");
     const blocks = [...document.querySelectorAll("section[data-settings-block]")].map((section) => section.getAttribute("data-settings-block"));
     expect(blocks).toEqual(["attention", "here", "reach", "always-on", "access"]);
     await openDevicesTab();
@@ -801,17 +801,17 @@ describe("Add a device, in the page", () => {
     expect($("[data-add-network]")).toBeNull();
     expect([...document.querySelectorAll("[data-step]")].map((step) => step.getAttribute("data-step-state"))).toEqual(["now", "now"]);
     expect(requests).toContain("POST /api/auth/pairing");
-    expect($("[data-pair-link]")?.getAttribute("data-pair-link")).toBe("https://bot.zhigroup.net/pair#code=7KQ2-M9XD-H4TP");
+    expect($("[data-pair-link]")?.getAttribute("data-pair-link")).toBe("https://bot.example.net/pair#code=7KQ2-M9XD-H4TP");
   });
 
   it("also renders the HTTPS custom domain row on a paired admin remote browser", async () => {
     delete (window as unknown as { ogb?: unknown }).ogb;
     session = { kind: "session", id: "s-admin", label: "Chrome on Windows", scopes: ["admin", "client"], expiresAt: 0 };
-    publicUrl = "https://bot.zhigroup.net";
+    publicUrl = "https://bot.example.net";
     await render({ here: false, desktop: false, home: false });
-    expect($("[data-https-remote-domain='https://bot.zhigroup.net']")).not.toBeNull();
+    expect($("[data-https-remote-domain='https://bot.example.net']")).not.toBeNull();
     await click("[data-https-pair-computer]");
-    expect($("[data-pair-link]")?.getAttribute("data-pair-link")).toBe("https://bot.zhigroup.net/pair#code=7KQ2-M9XD-H4TP");
+    expect($("[data-pair-link]")?.getAttribute("data-pair-link")).toBe("https://bot.example.net/pair#code=7KQ2-M9XD-H4TP");
   });
 
   it("gives another computer a link over the private network, says when it connected, and confirms it in the page", async () => {
