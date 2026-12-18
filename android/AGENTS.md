@@ -17,6 +17,6 @@ ANDROID_HOME=~/android-sdk bash ./gradlew :core:test --tests '<Class.method>' :a
 
 ## Release
 
-From the repo root, after committing: `scripts/android-release.sh <x.y.z>`, taking the next version after `gh release list -R syang36-c/OpenMausBot-Android -L 1`. The script pushes `android/` to `syang36-c/OpenMausBot-Android`, whose Actions build and sign the APK, and checks the download.
+From the repo root, after committing: `scripts/android-release.sh <x.y.z>`, taking the next version after `gh release list -R syang36-c/OpenMausBot-Android -L 1`. The script pushes the tree of `android/` to `syang36-c/OpenMausBot-Android`, whose Actions build and sign the APK, and checks the download. Upstream changes come in with `scripts/android-upstream.sh`.
 
 Every update is signed by `~/.config/openmausbot-android/release.jks` (also in that repo's Actions secrets). Keep that key: a new one makes the owner uninstall and pair again. Smoke checklist: `docs/ANDROID_RELEASE.md` §5.

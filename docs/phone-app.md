@@ -1,6 +1,9 @@
 # Phone app
 
-The Android app is `android/` (Kotlin, Gradle; build, test and release in `android/AGENTS.md`). It came from `Terry-Blossom/OpenMausBot-Android` (remote `android-upstream`); take its changes with `git subtree pull --prefix=android android-upstream main --squash`. `syang36-c/OpenMausBot-Android` (remote `android`) only hosts releases; `scripts/android-release.sh` pushes `android/` there.
+The Android app is `android/` (Kotlin, Gradle; build, test and release in `android/AGENTS.md`).
+
+- `scripts/android-upstream.sh` applies what `Terry-Blossom/OpenMausBot-Android` changed since `android/.upstream`. That repo's history shares this repo's roots and deletes the server, so it comes in as a diff; `git subtree pull` and `git merge` of it would bring the deletion.
+- `syang36-c/OpenMausBot-Android` only hosts releases. `scripts/android-release.sh <x.y.z>` pushes the tree of `android/` there as one commit and releases it; `git subtree push` would publish this repo's whole history.
 
 ## Contracts
 
