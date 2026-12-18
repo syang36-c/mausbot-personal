@@ -3,7 +3,7 @@
 The Android app is `android/` (Kotlin, Gradle; build, test and release in `android/AGENTS.md`).
 
 - It began as `Terry-Blossom/OpenMausBot-Android` and is maintained here alone; nothing is taken from that repo any more.
-- `syang36-c/OpenMausBot-Android` only hosts releases. `scripts/android-release.sh <x.y.z>` pushes the tree of `android/` there as one commit and releases it; `git subtree push` would publish this repo's whole history.
+- `scripts/android-release.sh <x.y.z>` builds and signs the APK here and publishes it as an `android-v<x.y.z>` pre-release of `syang36-c/mausbot-personal`.
 
 ## Contracts
 

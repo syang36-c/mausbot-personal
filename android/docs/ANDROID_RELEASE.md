@@ -2,16 +2,9 @@
 
 `scripts/android-release.sh <x.y.z>` (from the repo root) builds, signs and publishes the APK; see `../AGENTS.md`.
 
-## Signing secrets
+## Signing key
 
-`syang36-c/OpenMausBot-Android` → Settings → Secrets and variables → Actions holds the release key. Every update must be signed by the same key, so these never change:
-
-| Secret | Value |
-| --- | --- |
-| `SIGNING_KEY_BASE64` | the `.jks` file, base64 |
-| `KEYSTORE_PASSWORD` | keystore password |
-| `KEY_ALIAS` | key alias (`openmausbot`) |
-| `KEY_PASSWORD` | key password |
+`~/.config/openmausbot-android/` on the owner's machine holds `release.jks`, `alias.txt` and `store-pass.txt`; the release script reads them. Every update must be signed by this key, so it never changes.
 
 ## Smoke checklist
 
