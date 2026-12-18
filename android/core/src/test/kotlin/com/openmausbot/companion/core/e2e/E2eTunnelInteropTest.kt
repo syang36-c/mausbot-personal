@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 
 /**
  * Runs the desktop's reference computer (companion/src/e2e/interop-server.ts) and drives real HTTP through the tunnel.
- * Set OMB_E2E_INTEROP_SERVER to that file's path; without it the test is skipped.
+ * Skipped where that file is absent: the standalone Android repo has no companion beside it.
  */
 class E2eTunnelInteropTest {
     private lateinit var server: Process
@@ -37,9 +37,9 @@ class E2eTunnelInteropTest {
 
     @BeforeTest
     fun start() {
-        val path = System.getenv("OMB_E2E_INTEROP_SERVER")
-        assumeTrue(!path.isNullOrBlank(), "OMB_E2E_INTEROP_SERVER not set")
-        server = ProcessBuilder("node", path, "--exit-with-stdin").redirectErrorStream(true).start()
+        val path = java.io.File("../../companion/src/e2e/interop-server.ts")
+        assumeTrue(path.isFile, "no companion beside this checkout")
+        server = ProcessBuilder("node", path.path, "--exit-with-stdin").redirectErrorStream(true).start()
         val line = BufferedReader(InputStreamReader(server.inputStream)).readLine()
         ready = Json.parseToJsonElement(line).jsonObject.mapValues { it.value.jsonPrimitive.content }
     }

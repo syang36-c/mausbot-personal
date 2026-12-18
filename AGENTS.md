@@ -6,7 +6,7 @@ Before you claim a server or conversation change works, verify it on an isolated
 
 ## Phone app
 
-The Android app lives in its own repo. Before you change it, the phone's network route, or a route the phone calls (`companion/src/routes.ts`, `/api/external-agents/*`), read `docs/phone-app.md`.
+The Android app is in `android/`; `android/AGENTS.md` has its build, test and release steps. Before you change a contract the phone reads or the phone's network route, read `docs/phone-app.md`.
 
 ## Comments
 

@@ -1,12 +1,26 @@
 # Phone app
 
-- Code: `~/project/OpenMausBot-Android` (`syang36-c/OpenMausBot-Android`, forked from `Terry-Blossom/OpenMausBot-Android`). Its `AGENTS.md` has the build, test and release steps.
-- Contract on this side: the phone allowlist in `companion/src/routes.ts` and the E2E protocol in `companion/src/e2e/README.md`. The phone speaks only E2E; the companion answers a cleartext request on `:8810` with 426.
-- A server change reaches the phone after a commit and `scripts/win-install.sh`. A phone change reaches it after a release and the owner installing the APK.
+The Android app is `android/` (Kotlin, Gradle; build, test and release in `android/AGENTS.md`). It came from `Terry-Blossom/OpenMausBot-Android` (remote `android-upstream`); take its changes with `git subtree pull --prefix=android android-upstream main --squash`. `syang36-c/OpenMausBot-Android` (remote `android`) only hosts releases; `scripts/android-release.sh` pushes `android/` there.
+
+## Contracts
+
+The phone and this repo meet at these files. A change on one side lands with the matching change on the other, in one commit.
+
+| Contract | This repo | `android/` |
+|---|---|---|
+| Pairing QR | `packages/phone-protocol/src/pairing-link.ts` | `core/.../Connection.kt` (`PairingInvite.parse`) |
+| E2E protocol | `companion/src/e2e/` (spec in its `README.md`) | `core/.../e2e/`; `core/src/test/resources/e2e/` copies `companion/src/e2e/vectors/` |
+| Routes a phone may call | `companion/src/routes.ts` | `core/.../Client.kt` |
+| Spaces (herdr sessions) | `server/routes/external-agents.ts`, `shared/external-agents.ts` | `core/.../ExternalAgents.kt`, `app/.../SpacesScreen.kt` |
+| Chat event stream | `/api/events` frames | `core/.../Frames.kt`, `core/.../Sse.kt` |
+
+Tests that hold both sides: `companion/test/android-e2e-vectors.test.ts` (the vector copy), and `E2eTunnelInteropTest` in `android/`, which drives `companion/src/e2e/interop-server.ts`.
+
+A server change reaches the phone after a commit and `scripts/win-install.sh`; a phone change after `scripts/android-release.sh <x.y.z>` and the owner installing the APK from that release page.
 
 ## Route
 
-phone → `wss://phone.zhigroup.net:8813/v1/e2e` (DNS-only record to the owner's VPS, ssh alias `VPS`) → Caddy (`/etc/caddy/Caddyfile`: `/v1/e2e` and `/api/health` pass, the rest is 404) → ssh reverse tunnels `VPS:18810 → :8810` and `VPS:18812 → :8812` → companion.
+phone → `wss://phone.zhigroup.net:8813/v1/e2e` (DNS-only record to the owner's VPS, ssh alias `VPS`) → Caddy (`/etc/caddy/Caddyfile`: `/v1/e2e` and `/api/health` pass, the rest is 404) → ssh reverse tunnels `VPS:18810 → :8810` and `VPS:18812 → :8812` → companion. At home the phone also reaches `:8810` over Wi-Fi directly.
 
 - Caddy listens on 8813 because xray owns 443 on the VPS.
 - The tunnels run while OpenMausBot runs: the task `OpenMausBot_Cloudflared` runs `C:\Users\admin\.cloudflared\follow-mausbot-tunnel.vbs`, which also runs cloudflared for `bot.zhigroup.net`.
