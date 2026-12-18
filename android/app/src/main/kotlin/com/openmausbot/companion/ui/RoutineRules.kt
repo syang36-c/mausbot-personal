@@ -46,13 +46,9 @@ object RoutineRules {
 
     /** Sunday-first, exactly as the wire's 0…6 weekdays are indexed. */
     val DAY_LETTERS: List<String> = listOf("S", "M", "T", "W", "T", "F", "S")
-    private val DAY_LETTERS_JA: List<String> = listOf("日", "月", "火", "水", "木", "金", "土")
     private val DAY_LETTERS_ZH: List<String> = listOf("日", "一", "二", "三", "四", "五", "六")
     val DAY_NAMES: List<String> = listOf(
         "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
-    )
-    private val DAY_NAMES_JA: List<String> = listOf(
-        "日曜日", "月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日",
     )
     private val DAY_NAMES_ZH: List<String> = listOf(
         "星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六",
@@ -60,14 +56,12 @@ object RoutineRules {
 
     fun dayLetters(lang: UiLanguage = UiLanguage.EN): List<String> = when (lang) {
         UiLanguage.EN -> DAY_LETTERS
-        UiLanguage.JA -> DAY_LETTERS_JA
         UiLanguage.ZH -> DAY_LETTERS_ZH
     }
 
     fun dayContentDescription(day: Int, lang: UiLanguage = UiLanguage.EN): String =
         when (lang) {
             UiLanguage.EN -> DAY_NAMES
-            UiLanguage.JA -> DAY_NAMES_JA
             UiLanguage.ZH -> DAY_NAMES_ZH
         }.getOrElse(day) { "" }
     val DEFAULT_WEEKDAYS: Set<Int> = setOf(1, 2, 3, 4, 5)
@@ -133,20 +127,19 @@ object RoutineRules {
         runs.sortedByDescending { it.scheduledFor }.take(RECEIPT_LIMIT)
 
     fun locationLabel(location: RoutineRunLocation, lang: UiLanguage = UiLanguage.EN): String = when (location) {
-        RoutineRunLocation.MAUS -> lang.pick(en = "This computer", ja = "このコンピューター", zh = "这台电脑")
-        RoutineRunLocation.CLOUD -> lang.pick(en = "Cloud VM", ja = "クラウド VM", zh = "云端 VM")
+        RoutineRunLocation.MAUS -> lang.pick(en = "This computer", zh = "这台电脑")
+        RoutineRunLocation.CLOUD -> lang.pick(en = "Cloud VM", zh = "云端 VM")
     }
 
     fun checkingCloud(lang: UiLanguage = UiLanguage.EN): String =
-        lang.pick(en = CHECKING_CLOUD, ja = "クラウド VM の状態を確認しています…", zh = "正在检查云端 VM 状态…")
+        lang.pick(en = CHECKING_CLOUD, zh = "正在检查云端 VM 状态…")
 
     fun cloudStatusUnavailable(lang: UiLanguage = UiLanguage.EN): String =
-        lang.pick(en = CLOUD_STATUS_UNAVAILABLE, ja = "クラウド VM の状態を取得できません", zh = "无法获取云端 VM 状态")
+        lang.pick(en = CLOUD_STATUS_UNAVAILABLE, zh = "无法获取云端 VM 状态")
 
     fun unknownScheduleNote(lang: UiLanguage = UiLanguage.EN): String =
         lang.pick(
             en = UNKNOWN_SCHEDULE_NOTE,
-            ja = "このルーティンは、より新しい OpenMausBot のスケジュールを使っています。保存する前に「1回だけ」「曜日を指定」「間隔を指定」のいずれかを選んでください。",
             zh = "这个例行任务使用了更新版本的 OpenMausBot 添加的计划。保存前请选择“仅一次”“指定星期”或“每 X 分钟”。",
         )
 
@@ -154,19 +147,17 @@ object RoutineRules {
         if (interval) {
             lang.pick(
                 en = INTERVAL_SCHEDULE_FOOTER,
-                ja = "毎回新しい文脈で始まり、結果は1つのスレッドにまとまります。実行ログも残ります。前の実行がまだ続いているときは、次の回は待たせずに飛ばします。",
                 zh = "每次运行都从全新的上下文开始，结果汇总到同一个对话中，完整的运行日志也会保留。如果上一次运行还没结束，下一次会被跳过，而不是排队。",
             )
         } else {
             lang.pick(
                 en = SCHEDULE_FOOTER,
-                ja = "毎回新しい文脈で始まり、結果は1つのスレッドにまとまります。実行ログも残ります。cron は使いません。",
                 zh = "每次运行都从全新的上下文开始，结果汇总到同一个对话中，完整的运行日志也会保留。不使用 cron。",
             )
         }
 
     fun deletedAgent(lang: UiLanguage = UiLanguage.EN): String =
-        lang.pick(en = DELETED_AGENT, ja = "削除されたエージェント", zh = "已删除的机器人")
+        lang.pick(en = DELETED_AGENT, zh = "已删除的机器人")
 
     /**
      * The routine's one-line schedule.
@@ -183,33 +174,32 @@ object RoutineRules {
     ): String {
         when (schedule.type) {
             RoutineSchedule.Kind.ONCE -> {
-                val at = schedule.at ?: return lang.pick(en = "One time · date unavailable", ja = "1回だけ · 日時なし", zh = "仅一次 · 无日期时间")
+                val at = schedule.at ?: return lang.pick(en = "One time · date unavailable", zh = "仅一次 · 无日期时间")
                 return RelativeStamp.dateAndTime(at, zone, locale)
             }
             RoutineSchedule.Kind.INTERVAL -> {
-                val minutes = schedule.everyMinutes ?: return lang.pick(en = "Interval unavailable", ja = "間隔を取得できません", zh = "无法获取间隔")
-                val cadence = lang.pick(en = "Every $minutes min", ja = "${minutes}分ごと", zh = "每 ${minutes} 分钟")
+                val minutes = schedule.everyMinutes ?: return lang.pick(en = "Interval unavailable", zh = "无法获取间隔")
+                val cadence = lang.pick(en = "Every $minutes min", zh = "每 ${minutes} 分钟")
                 val anchor = schedule.anchorAt ?: return cadence
                 val stamp = RelativeStamp.dateAndTime(anchor.toDouble(), zone, locale)
-                return lang.pick(en = "$cadence · starting $stamp", ja = "$cadence · 開始 $stamp", zh = "$cadence · 开始于 $stamp")
+                return lang.pick(en = "$cadence · starting $stamp", zh = "$cadence · 开始于 $stamp")
             }
-            RoutineSchedule.Kind.UNKNOWN -> return lang.pick(en = "Newer schedule", ja = "新しいスケジュール", zh = "新版本的计划")
+            RoutineSchedule.Kind.UNKNOWN -> return lang.pick(en = "Newer schedule", zh = "新版本的计划")
             RoutineSchedule.Kind.DAILY -> Unit
         }
         val values = schedule.weekdays.orEmpty()
         val dayText = when {
-            values.size == 7 -> lang.pick(en = "Every day", ja = "毎日", zh = "每天")
-            values == listOf(1, 2, 3, 4, 5) -> lang.pick(en = "Weekdays", ja = "平日", zh = "工作日")
+            values.size == 7 -> lang.pick(en = "Every day", zh = "每天")
+            values == listOf(1, 2, 3, 4, 5) -> lang.pick(en = "Weekdays", zh = "工作日")
             else -> values.mapNotNull { day ->
                 when (lang) {
                     UiLanguage.EN -> DAY_NAMES.getOrNull(day)?.take(3)
-                    UiLanguage.JA -> DAY_LETTERS_JA.getOrNull(day)
                     UiLanguage.ZH -> DAY_LETTERS_ZH.getOrNull(day)?.let { "周$it" }
                 }
-            }.joinToString(lang.pick(en = ", ", ja = "、", zh = "、"))
+            }.joinToString(lang.pick(en = ", ", zh = "、"))
         }
         val time = schedule.time ?: "—"
-        return lang.pick(en = "$dayText at $time", ja = "$dayText $time", zh = "$dayText $time")
+        return lang.pick(en = "$dayText at $time", zh = "$dayText $time")
     }
 
     /** `"\(bot?.name ?? "Deleted agent") · \(schedule.summary) · \(runLocation.label)"`. */
@@ -246,8 +236,8 @@ object RoutineRules {
         ;
 
         fun shownLabel(lang: UiLanguage = UiLanguage.EN): String = when (this) {
-            PAUSED -> lang.pick(en = label, ja = "一時停止", zh = "已暂停")
-            COMPLETED -> lang.pick(en = label, ja = "完了", zh = "已完成")
+            PAUSED -> lang.pick(en = label, zh = "已暂停")
+            COMPLETED -> lang.pick(en = label, zh = "已完成")
         }
     }
 
@@ -266,14 +256,6 @@ object RoutineRules {
     /** `run.status == "waiting" ? "Needs you" : run.status.capitalized`. */
     fun runStatusLabel(status: String, lang: UiLanguage = UiLanguage.EN): String {
         when (lang) {
-            UiLanguage.JA -> return when (runStatus(status)) {
-                RunStatus.RUNNING -> "実行中"
-                RunStatus.COMPLETED -> "完了"
-                RunStatus.WAITING -> "返答待ち"
-                RunStatus.FAILED -> "失敗"
-                RunStatus.CANCELLED -> "取り消し"
-                RunStatus.PENDING -> "予定"
-            }
             UiLanguage.ZH -> return when (runStatus(status)) {
                 RunStatus.RUNNING -> "运行中"
                 RunStatus.COMPLETED -> "已完成"
@@ -303,17 +285,14 @@ object RoutineRules {
     ): String = when {
         runOn == RoutineRunLocation.MAUS -> lang.pick(
             en = MAUS_FOOTER,
-            ja = "ペアリングしたコンピューター上で、このエージェントのモデルとコンピューター設定を使います。",
             zh = "在已配对的电脑上，使用这个机器人所选的模型和电脑设置运行。",
         )
         availability?.cloudReady == true -> lang.pick(
             en = CLOUD_READY_FOOTER,
-            ja = "エージェントとそのツールを Box の仮想マシンで実行します。実行のたびに VM が起動します。ジョブを開始できるよう OpenMausBot は起動したままにしてください。",
             zh = "在 Box 虚拟机中运行机器人及其工具。每次运行时 VM 会自动唤醒；请保持 OpenMausBot 运行，以便调度器启动任务。",
         )
         else -> lang.pick(
             en = CLOUD_BLOCKED_FOOTER,
-            ja = "このクラウド VM の設定は残しますが、ペアリングしたコンピューターに Box の API キーと利用できる Box エージェントがあるまで実行できません。",
             zh = "这个云端 VM 的设置会保留，但在已配对的电脑配置好 Box API 密钥并有可用的 Box 机器人之前无法运行。",
         )
     }

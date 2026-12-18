@@ -145,49 +145,49 @@ object WorkingSteps {
                 val server = parts.getOrNull(1)
                 val ignored = setOf("ogb", "agents", "omb", "openmausbot", "computer", "browser", "harness")
                 if (server != null && server.lowercase() !in ignored) {
-                    return lang.pick(en = "Working in $server", ja = "${server} で作業", zh = "正在 ${server} 中处理")
+                    return lang.pick(en = "Working in $server", zh = "正在 ${server} 中处理")
                 }
             }
 
             when {
                 "reply" in combined || "typing" in combined ->
-                    return lang.pick(en = "Writing reply", ja = "返信を作成", zh = "正在撰写回复")
+                    return lang.pick(en = "Writing reply", zh = "正在撰写回复")
                 "thinking" in combined ->
-                    return lang.pick(en = "Thinking", ja = "考え中", zh = "思考中")
+                    return lang.pick(en = "Thinking", zh = "思考中")
                 "readfile" in combined || "read_file" in combined || cleanActivity.equals("read", ignoreCase = true) ->
                     return if (cleanFile != null) {
-                        lang.pick(en = "Reading $cleanFile", ja = "$cleanFile を確認", zh = "正在读取 ${cleanFile}")
+                        lang.pick(en = "Reading $cleanFile", zh = "正在读取 ${cleanFile}")
                     } else {
-                        lang.pick(en = "Reading file", ja = "ファイルを確認", zh = "正在读取文件")
+                        lang.pick(en = "Reading file", zh = "正在读取文件")
                     }
                 "writefile" in combined || "write_file" in combined || cleanActivity.equals("write", ignoreCase = true) ->
                     return if (cleanFile != null) {
-                        lang.pick(en = "Writing $cleanFile", ja = "$cleanFile を作成", zh = "正在写入 ${cleanFile}")
+                        lang.pick(en = "Writing $cleanFile", zh = "正在写入 ${cleanFile}")
                     } else {
-                        lang.pick(en = "Writing file", ja = "ファイルを作成", zh = "正在写入文件")
+                        lang.pick(en = "Writing file", zh = "正在写入文件")
                     }
                 "editfile" in combined || "edit_file" in combined || "patch" in combined ||
                     cleanActivity.equals("edit", ignoreCase = true) ->
                     return if (cleanFile != null) {
-                        lang.pick(en = "Editing $cleanFile", ja = "$cleanFile を編集", zh = "正在编辑 ${cleanFile}")
+                        lang.pick(en = "Editing $cleanFile", zh = "正在编辑 ${cleanFile}")
                     } else {
-                        lang.pick(en = "Editing file", ja = "ファイルを編集", zh = "正在编辑文件")
+                        lang.pick(en = "Editing file", zh = "正在编辑文件")
                     }
                 "runcommand" in combined || "run_command" in combined || "bash" in combined ||
                     "shell" in combined || "command" in combined || "exec" in combined ->
-                    return lang.pick(en = "Running command", ja = "コマンドを実行", zh = "正在执行命令")
+                    return lang.pick(en = "Running command", zh = "正在执行命令")
                 "searchweb" in combined || "web_search" in combined || "search_web" in combined ->
-                    return lang.pick(en = "Searching the web", ja = "Web を検索", zh = "正在搜索网页")
+                    return lang.pick(en = "Searching the web", zh = "正在搜索网页")
                 "readpage" in combined || "openpage" in combined || "fetch" in combined ->
-                    return lang.pick(en = "Reading page", ja = "ページを確認", zh = "正在阅读网页")
+                    return lang.pick(en = "Reading page", zh = "正在阅读网页")
                 "grep" in combined || "glob" in combined || "searching" in combined || "search" in combined ->
-                    return lang.pick(en = "Searching files", ja = "ファイルを検索", zh = "正在搜索文件")
+                    return lang.pick(en = "Searching files", zh = "正在搜索文件")
                 "screen" in combined || "computer" in combined || "click" in combined ->
-                    return lang.pick(en = "Using computer", ja = "画面を操作", zh = "正在操作电脑")
+                    return lang.pick(en = "Using computer", zh = "正在操作电脑")
                 "handoff" in combined || "team" in combined ->
-                    return lang.pick(en = "Checking in with team", ja = "チームと連絡", zh = "正在和团队沟通")
+                    return lang.pick(en = "Checking in with team", zh = "正在和团队沟通")
                 "summar" in combined || "compact" in combined ->
-                    return lang.pick(en = "Summarizing conversation", ja = "会話を要約", zh = "正在总结对话")
+                    return lang.pick(en = "Summarizing conversation", zh = "正在总结对话")
             }
         }
 
@@ -196,7 +196,7 @@ object WorkingSteps {
         if (cleanFile != null) return cleanFile
         if (cleanTarget != null) return cleanTarget
         if (cleanActivity.isNotEmpty()) return cleanActivity
-        return lang.pick(en = "Working", ja = "作業中", zh = "工作中")
+        return lang.pick(en = "Working", zh = "工作中")
     }
 
     private fun pickDetail(

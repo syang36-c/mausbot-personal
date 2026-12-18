@@ -103,14 +103,14 @@ internal fun NewGroupSheet(onCreated: (Room) -> Unit, onDismiss: () -> Unit) {
                     enabled = NewGroupRules.canCreate(members, creating),
                     modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
-                    Text(lang.pick(en = "Create", ja = "作成", zh = "创建"))
+                    Text(lang.pick(en = "Create", zh = "创建"))
                 }
             }
 
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text(lang.pick(en = "Group name (optional)", ja = "グループ名（任意）", zh = "群聊名称（可选）")) },
+                label = { Text(lang.pick(en = "Group name (optional)", zh = "群聊名称（可选）")) },
                 singleLine = true,
                 // A room's name is a label, not prose; iOS turns autocorrect off
                 // here for the same reason.

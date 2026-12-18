@@ -66,7 +66,7 @@ object LiveTail {
      * and reached a TalkBack reader through neither.
      */
     fun workingLabel(name: String, lang: UiLanguage = UiLanguage.EN): String =
-        lang.pick(en = "$name is working", ja = "$name が作業中", zh = "${name} 正在工作")
+        lang.pick(en = "$name is working", zh = "${name} 正在工作")
 }
 
 /**
@@ -143,9 +143,9 @@ object ActivityReceipt {
 
     /** The badge word, which iOS gets from `status.capitalized`. */
     fun label(status: ActivityStatus, lang: UiLanguage = UiLanguage.EN): String = when (status) {
-        ActivityStatus.RUNNING -> lang.pick(en = "Running", ja = "実行中", zh = "运行中")
-        ActivityStatus.SUCCESS -> lang.pick(en = "Success", ja = "完了", zh = "成功")
-        ActivityStatus.ERROR -> lang.pick(en = "Error", ja = "エラー", zh = "出错")
+        ActivityStatus.RUNNING -> lang.pick(en = "Running", zh = "运行中")
+        ActivityStatus.SUCCESS -> lang.pick(en = "Success", zh = "成功")
+        ActivityStatus.ERROR -> lang.pick(en = "Error", zh = "出错")
     }
 
     /**

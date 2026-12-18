@@ -42,11 +42,10 @@ fun ConnectionStatusBanner(modifier: Modifier = Modifier) {
 
     val text: String? = when (val current = status) {
         Session.Status.Live, Session.Status.Unpaired -> null
-        Session.Status.Connecting -> lang.pick(en = "Connecting…", ja = "接続中…", zh = "正在连接…")
+        Session.Status.Connecting -> lang.pick(en = "Connecting…", zh = "正在连接…")
         is Session.Status.Offline -> current.message
         Session.Status.Unauthorized -> lang.pick(
             en = "This phone was unpaired on the computer.",
-            ja = "このスマートフォンのペアリングがコンピューター側で解除されました。",
             zh = "这部手机已在电脑端取消配对。",
         )
     }
@@ -60,7 +59,7 @@ fun ConnectionStatusBanner(modifier: Modifier = Modifier) {
     val canRetry = status !is Session.Status.Unauthorized
     var reconnecting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val label = lang.pick(en = "Reconnect", ja = "再接続", zh = "重新连接")
+    val label = lang.pick(en = "Reconnect", zh = "重新连接")
 
     Row(
         modifier = modifier

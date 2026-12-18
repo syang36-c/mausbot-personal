@@ -110,19 +110,19 @@ class RoutineRulesTest {
     }
 
     @Test
-    fun `japanese routine copy translates the schedule the computer and the interval`() {
+    fun `chinese routine copy translates the schedule the computer and the interval`() {
         assertEquals(
-            "新しいスケジュール",
-            RoutineRules.scheduleSummary(RoutineSchedule(RoutineSchedule.Kind.UNKNOWN), utc, en, lang = UiLanguage.JA),
+            "新版本的计划",
+            RoutineRules.scheduleSummary(RoutineSchedule(RoutineSchedule.Kind.UNKNOWN), utc, en, lang = UiLanguage.ZH),
         )
-        assertEquals("このコンピューター", RoutineRules.locationLabel(RoutineRunLocation.MAUS, lang = UiLanguage.JA))
+        assertEquals("这台电脑", RoutineRules.locationLabel(RoutineRunLocation.MAUS, lang = UiLanguage.ZH))
         assertTrue(
             RoutineRules.scheduleSummary(
                 RoutineSchedule.interval(15, 1_700_000_000_000L),
                 utc,
                 en,
-                lang = UiLanguage.JA,
-            ).contains("15分ごと"),
+                lang = UiLanguage.ZH,
+            ).contains("每 15 分钟"),
         )
         assertEquals(
             "Newer schedule",

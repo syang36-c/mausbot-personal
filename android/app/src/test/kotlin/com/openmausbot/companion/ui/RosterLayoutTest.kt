@@ -182,7 +182,7 @@ class RosterLayoutTest {
         assertEquals(listOf("channel-1"), split.channels.map { it.id })
         assertEquals(listOf("dm-1"), split.botChats.map { it.id })
         // The heading matches the desktop's `sidebar.section.botChats`.
-        assertEquals("ボット間のスレッド", RosterLayout.botChatsSectionLabel(UiLanguage.JA))
+        assertEquals("机器人对话", RosterLayout.botChatsSectionLabel(UiLanguage.ZH))
         assertEquals("Bot threads", RosterLayout.botChatsSectionLabel(UiLanguage.EN))
     }
 }

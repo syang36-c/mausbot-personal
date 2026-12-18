@@ -118,7 +118,7 @@ fun ModelPickerBody(
             },
             placeholder = {
                 Text(
-                    text = lang.pick(en = "Search providers or models", ja = "プロバイダ・モデルを検索", zh = "搜索提供方或模型"),
+                    text = lang.pick(en = "Search providers or models", zh = "搜索提供方或模型"),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -127,7 +127,7 @@ fun ModelPickerBody(
                     IconButton(onClick = { query = "" }) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = lang.pick(en = "Clear", ja = "クリア", zh = "清除"),
+                            contentDescription = lang.pick(en = "Clear", zh = "清除"),
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -162,7 +162,7 @@ fun ModelPickerBody(
                     effortLevels.forEach { level ->
                         val label = when (lang) {
                             UiLanguage.EN -> ModelRules.effortLabel(level)
-                            UiLanguage.JA, UiLanguage.ZH -> when (level) {
+                            UiLanguage.ZH -> when (level) {
                                 "low" -> "低"
                                 "medium" -> "中"
                                 "high" -> "高"
@@ -171,7 +171,7 @@ fun ModelPickerBody(
                         }
                         add(level to label)
                     }
-                    add(null to lang.pick(en = ModelRules.DEFAULT_EFFORT_LABEL, ja = "デフォルト", zh = "默认"))
+                    add(null to lang.pick(en = ModelRules.DEFAULT_EFFORT_LABEL, zh = "默认"))
                 }
                 Text(
                     text = strings.reasoningLabel,
@@ -231,7 +231,7 @@ fun ModelPickerBody(
                 val filtered = ModelRules.filterInstanceModels(instances, savedSelection, query)
                 if (filtered.isEmpty()) {
                     Text(
-                        text = lang.pick(en = "No matching models", ja = "該当するモデルがありません", zh = "没有匹配的模型"),
+                        text = lang.pick(en = "No matching models", zh = "没有匹配的模型"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = secondaryTint,
                         modifier = Modifier.padding(vertical = 12.dp),

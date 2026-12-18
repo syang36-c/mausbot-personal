@@ -134,10 +134,10 @@ fun WelcomeScreen(onConnect: () -> Unit, onSkip: () -> Unit) {
     OnboardingLayout(
         actions = {
             Button(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
-                Text(lang.pick(en = OnboardingCopy.WELCOME_CONNECT, ja = "コンピューターに接続", zh = "连接我的电脑"))
+                Text(lang.pick(en = OnboardingCopy.WELCOME_CONNECT, zh = "连接我的电脑"))
             }
             TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) {
-                Text(lang.pick(en = OnboardingCopy.NOT_NOW, ja = "あとで", zh = "以后再说"))
+                Text(lang.pick(en = OnboardingCopy.NOT_NOW, zh = "以后再说"))
             }
         },
     ) {
@@ -148,7 +148,7 @@ fun WelcomeScreen(onConnect: () -> Unit, onSkip: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         OnboardingHero(Icons.AutoMirrored.Filled.Send)
         Text(
-            text = lang.pick(en = OnboardingCopy.WELCOME_TITLE, ja = "ボットをいつでも手元に", zh = "随身携带你的机器人"),
+            text = lang.pick(en = OnboardingCopy.WELCOME_TITLE, zh = "随身携带你的机器人"),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
@@ -156,7 +156,6 @@ fun WelcomeScreen(onConnect: () -> Unit, onSkip: () -> Unit) {
         Text(
             text = lang.pick(
                 en = OnboardingCopy.WELCOME_SUBTITLE,
-                ja = "スマートフォンからチャットを開き、承認や新しい依頼をすぐに送れます。",
                 zh = "在手机上打开对话、批准操作，随时发送新任务。",
             ),
             style = MaterialTheme.typography.bodyLarge,
@@ -166,18 +165,18 @@ fun WelcomeScreen(onConnect: () -> Unit, onSkip: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         Benefit(
             icon = Icons.AutoMirrored.Filled.Send,
-            title = lang.pick(en = "Your chats, in your pocket", ja = "PCの会話をそのままポケットに", zh = "你的对话，随身携带"),
-            detail = lang.pick(en = "Pick up the same conversations from your computer.", ja = "コンピューターで進めていた会話をそのまま続けられます。", zh = "在手机上接着电脑里的对话。"),
+            title = lang.pick(en = "Your chats, in your pocket", zh = "你的对话，随身携带"),
+            detail = lang.pick(en = "Pick up the same conversations from your computer.", zh = "在手机上接着电脑里的对话。"),
         )
         Benefit(
             icon = Icons.Filled.CheckCircle,
-            title = lang.pick(en = "Respond when a bot needs you", ja = "確認が必要なときにすぐ応答", zh = "机器人需要你时，立即回应"),
-            detail = lang.pick(en = "Review approvals without going back to your desk.", ja = "デスクに戻らなくても承認リクエストを確認できます。", zh = "不用回到电脑前，也能处理批准请求。"),
+            title = lang.pick(en = "Respond when a bot needs you", zh = "机器人需要你时，立即回应"),
+            detail = lang.pick(en = "Review approvals without going back to your desk.", zh = "不用回到电脑前，也能处理批准请求。"),
         )
         Benefit(
             icon = Icons.Filled.Lock,
-            title = lang.pick(en = "Private by design", ja = "プライバシー重視の設計", zh = "隐私优先的设计"),
-            detail = lang.pick(en = "You choose which trusted computer this phone connects to.", ja = "信頼できる自分のコンピューターだけを選んで接続します。", zh = "由你决定这部手机连接哪台受信任的电脑。"),
+            title = lang.pick(en = "Private by design", zh = "隐私优先的设计"),
+            detail = lang.pick(en = "You choose which trusted computer this phone connects to.", zh = "由你决定这部手机连接哪台受信任的电脑。"),
         )
     }
 }
@@ -212,7 +211,7 @@ fun UnpairedHomeScreen(onConnect: () -> Unit, onOpenSettings: () -> Unit) {
             )
             ChromeButton(
                 icon = Icons.Filled.Settings,
-                contentDescription = lang.pick(en = "Settings", ja = "設定", zh = "设置"),
+                contentDescription = lang.pick(en = "Settings", zh = "设置"),
                 onClick = onOpenSettings,
             )
         }
@@ -220,13 +219,13 @@ fun UnpairedHomeScreen(onConnect: () -> Unit, onOpenSettings: () -> Unit) {
         OnboardingLayout(
             actions = {
                 Button(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
-                    Text(lang.pick(en = OnboardingCopy.UNPAIRED_HOME_CONNECT, ja = "コンピューターに接続", zh = "连接电脑"))
+                    Text(lang.pick(en = OnboardingCopy.UNPAIRED_HOME_CONNECT, zh = "连接电脑"))
                 }
             },
         ) {
             OnboardingHero(Icons.Filled.Phone)
             Text(
-                text = lang.pick(en = OnboardingCopy.UNPAIRED_HOME_TITLE, ja = "準備ができたら接続しましょう", zh = "准备好了再连接"),
+                text = lang.pick(en = OnboardingCopy.UNPAIRED_HOME_TITLE, zh = "准备好了再连接"),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
@@ -234,7 +233,6 @@ fun UnpairedHomeScreen(onConnect: () -> Unit, onOpenSettings: () -> Unit) {
             Text(
                 text = lang.pick(
                     en = OnboardingCopy.UNPAIRED_HOME_BODY,
-                    ja = "このスマートフォンを OpenMausBot とペアリングすると、チャットやボットへの応答ができます。",
                     zh = "将这部手机与 OpenMausBot 配对后，就能查看对话并回应你的机器人。",
                 ),
                 style = MaterialTheme.typography.bodyLarge,
@@ -244,7 +242,6 @@ fun UnpairedHomeScreen(onConnect: () -> Unit, onOpenSettings: () -> Unit) {
             Text(
                 text = lang.pick(
                     en = OnboardingCopy.UNPAIRED_HOME_HINT,
-                    ja = "PC側で「OpenMausBot → 設定 → デバイス」を開いてください。",
                     zh = "在电脑上打开 OpenMausBot → 设置 → 手机。",
                 ),
                 style = MaterialTheme.typography.bodyMedium,
@@ -282,7 +279,7 @@ fun NotificationOnboardingScreen(
                 if (enabling) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text(lang.pick(en = OnboardingCopy.NOTIFICATIONS_ENABLE, ja = "通知を有効にする", zh = "开启通知"))
+                    Text(lang.pick(en = OnboardingCopy.NOTIFICATIONS_ENABLE, zh = "开启通知"))
                 }
             }
             TextButton(
@@ -290,13 +287,13 @@ fun NotificationOnboardingScreen(
                 enabled = !enabling,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(lang.pick(en = OnboardingCopy.NOT_NOW, ja = "あとで", zh = "以后再说"))
+                Text(lang.pick(en = OnboardingCopy.NOT_NOW, zh = "以后再说"))
             }
         },
     ) {
         OnboardingHero(Icons.Filled.Notifications)
         Text(
-            text = lang.pick(en = OnboardingCopy.NOTIFICATIONS_TITLE, ja = "大事な更新を見逃さない", zh = "不错过重要动态"),
+            text = lang.pick(en = OnboardingCopy.NOTIFICATIONS_TITLE, zh = "不错过重要动态"),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
@@ -304,7 +301,6 @@ fun NotificationOnboardingScreen(
         Text(
             text = lang.pick(
                 en = OnboardingCopy.NOTIFICATIONS_BODY,
-                ja = "アプリが接続中またはバックグラウンド維持中に、ボットの完了や承認待ちをお知らせします。",
                 zh = "MausBot 保持连接期间，批准请求和完成的工作会显示出来，包括短暂切到后台后补发的消息。应用关闭后的推送需要单独的推送中继版本，目前尚未提供。",
             ),
             style = MaterialTheme.typography.bodyMedium,
@@ -314,12 +310,12 @@ fun NotificationOnboardingScreen(
         Spacer(Modifier.height(6.dp))
         Benefit(
             icon = Icons.Filled.CheckCircle,
-            title = lang.pick(en = OnboardingCopy.NOTIFICATIONS_APPROVALS, ja = "あなたの承認を待っている操作", zh = "等待你批准的操作"),
+            title = lang.pick(en = OnboardingCopy.NOTIFICATIONS_APPROVALS, zh = "等待你批准的操作"),
             detail = null,
         )
         Benefit(
             icon = Icons.AutoMirrored.Filled.Send,
-            title = lang.pick(en = OnboardingCopy.NOTIFICATIONS_FINISHED, ja = "完了した作業と重要な更新", zh = "已完成的工作和重要更新"),
+            title = lang.pick(en = OnboardingCopy.NOTIFICATIONS_FINISHED, zh = "已完成的工作和重要更新"),
             detail = null,
         )
     }

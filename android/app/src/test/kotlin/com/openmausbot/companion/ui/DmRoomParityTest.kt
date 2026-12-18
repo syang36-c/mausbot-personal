@@ -68,9 +68,9 @@ class DmRoomPolicyTest {
 
     @Test
     fun `DM copy matches the desktop locale strings`() {
-        assertEquals("ボット同士の会話を続けるには、ここで返信してください。", RoomCopy.emptyHint(UiLanguage.JA))
+        assertEquals("在这里回复，继续机器人之间的对话。", RoomCopy.emptyHint(UiLanguage.ZH))
         assertEquals("Reply here to continue the bot-to-bot conversation.", RoomCopy.emptyHint(UiLanguage.EN))
-        assertEquals("Scout & Ada へのメッセージ — 会話を続けます", RoomCopy.dmPlaceholder("Scout & Ada", UiLanguage.JA))
+        assertEquals("给 Scout & Ada 发消息（继续对话）", RoomCopy.dmPlaceholder("Scout & Ada", UiLanguage.ZH))
         assertEquals(
             "Message Scout & Ada (continue the conversation)",
             RoomCopy.dmPlaceholder("Scout & Ada", UiLanguage.EN),

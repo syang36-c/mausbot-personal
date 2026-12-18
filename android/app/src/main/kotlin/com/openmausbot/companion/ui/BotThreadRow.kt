@@ -77,7 +77,7 @@ internal fun BotThreadRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val resolvedTitle = if (task.title.isBlank()) {
-            lang.pick(en = "Untitled", ja = "無題", zh = "未命名")
+            lang.pick(en = "Untitled", zh = "未命名")
         } else {
             task.localizedTitle(lang)
         }

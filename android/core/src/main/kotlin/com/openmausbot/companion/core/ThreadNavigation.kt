@@ -25,10 +25,10 @@ val BotTask.displayTitle: String
 
 fun BotTask.localizedTitle(lang: UiLanguage): String = when {
     lang == UiLanguage.EN -> displayTitle
-    displayTitle.equals("Main", ignoreCase = true) -> lang.pick(en = "Main", ja = "メイン", zh = "主对话")
-    displayTitle.equals("New thread", ignoreCase = true) -> lang.pick(en = "New thread", ja = "新しいスレッド", zh = "新建对话")
+    displayTitle.equals("Main", ignoreCase = true) -> lang.pick(en = "Main", zh = "主对话")
+    displayTitle.equals("New thread", ignoreCase = true) -> lang.pick(en = "New thread", zh = "新建对话")
     displayTitle.equals("Untitled thread", ignoreCase = true) ||
-        displayTitle.equals("Untitled", ignoreCase = true) -> lang.pick(en = "Untitled", ja = "無題", zh = "未命名对话")
+        displayTitle.equals("Untitled", ignoreCase = true) -> lang.pick(en = "Untitled", zh = "未命名对话")
     else -> displayTitle
 }
 

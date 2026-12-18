@@ -390,7 +390,7 @@ object RosterLayout {
 
     /** The desktop's own heading for DM rows. */
     fun botChatsSectionLabel(lang: UiLanguage): String =
-        lang.pick(en = "Bot threads", ja = "ボット間のスレッド", zh = "机器人对话")
+        lang.pick(en = "Bot threads", zh = "机器人对话")
 
     /** The header's second line: who this phone is paired with, and how it is doing. */
     fun headerSubtitle(connectionName: String?, status: Session.Status): String {
@@ -915,13 +915,11 @@ object RoomHeaderPolicy {
 object RoomCopy {
     fun emptyHint(lang: UiLanguage): String = lang.pick(
         en = "Reply here to continue the bot-to-bot conversation.",
-        ja = "ボット同士の会話を続けるには、ここで返信してください。",
         zh = "在这里回复，继续机器人之间的对话。",
     )
 
     fun dmPlaceholder(name: String, lang: UiLanguage): String = lang.pick(
         en = "Message $name (continue the conversation)",
-        ja = "$name へのメッセージ — 会話を続けます",
         zh = "给 $name 发消息（继续对话）",
     )
 }

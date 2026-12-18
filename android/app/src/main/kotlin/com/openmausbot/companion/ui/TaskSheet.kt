@@ -313,7 +313,7 @@ fun TaskSheet(
                         .padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = onDismiss, enabled = !saving) { Text(LocalAppStrings.current.lang.pick(en = "Done", ja = "完了", zh = "完成")) }
+                    TextButton(onClick = onDismiss, enabled = !saving) { Text(LocalAppStrings.current.lang.pick(en = "Done", zh = "完成")) }
                 }
             }
         }
@@ -346,7 +346,7 @@ fun TaskSheet(
     pendingDelete?.let { task ->
         AlertDialog(
             onDismissRequest = { if (!saving) pendingDelete = null },
-            title = { Text(LocalAppStrings.current.lang.pick(en = "Delete ${TaskRules.title(task)}?", ja = "「${TaskRules.title(task)}」を削除しますか？", zh = "要删除“${TaskRules.title(task)}”吗？")) },
+            title = { Text(LocalAppStrings.current.lang.pick(en = "Delete ${TaskRules.title(task)}?", zh = "要删除“${TaskRules.title(task)}”吗？")) },
             text = { Text(error ?: "This conversation will be deleted. Generated files are kept.") },
             confirmButton = {
                 TextButton(enabled = !saving && TaskRules.canDelete(task, current), onClick = {
@@ -378,14 +378,14 @@ fun TaskSheet(
         val working = TaskRules.isWorking(task)
         AlertDialog(
             onDismissRequest = { if (!saving) pendingSnooze = null },
-            title = { Text(LocalAppStrings.current.lang.pick(en = "Snooze ${TaskRules.title(task)}", ja = "「${TaskRules.title(task)}」をスヌーズ", zh = "稍后提醒“${TaskRules.title(task)}”")) },
+            title = { Text(LocalAppStrings.current.lang.pick(en = "Snooze ${TaskRules.title(task)}", zh = "稍后提醒“${TaskRules.title(task)}”")) },
             text = {
                 Column {
                     error?.let {
                         Text(it, color = MaterialTheme.colorScheme.error)
                     }
                     if (working) {
-                        Text(LocalAppStrings.current.lang.pick(en = "Stop this thread before snoozing it.", ja = "スヌーズする前にこのスレッドを停止してください。", zh = "设置稍后提醒前，请先停止这个对话。"), color = secondaryTint)
+                        Text(LocalAppStrings.current.lang.pick(en = "Stop this thread before snoozing it.", zh = "设置稍后提醒前，请先停止这个对话。"), color = secondaryTint)
                     } else {
                         SnoozeRules.presets.forEach { preset ->
                             TextButton(

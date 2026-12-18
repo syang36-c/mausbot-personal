@@ -30,7 +30,7 @@ class RelativeStampTest {
     fun `an older date reads as month and day in Chinese and Japanese`() {
         val older = at(2026, 8, 1, 9, 30)
         assertEquals("8月1日", RelativeStamp.list(older, now, zone, locale, com.openmausbot.companion.core.UiLanguage.ZH))
-        assertEquals("8月1日", RelativeStamp.list(older, now, zone, locale, com.openmausbot.companion.core.UiLanguage.JA))
+        assertEquals("8月1日", RelativeStamp.list(older, now, zone, locale, com.openmausbot.companion.core.UiLanguage.ZH))
         assertEquals("Aug 1", RelativeStamp.list(older, now, zone, locale, com.openmausbot.companion.core.UiLanguage.EN))
     }
 

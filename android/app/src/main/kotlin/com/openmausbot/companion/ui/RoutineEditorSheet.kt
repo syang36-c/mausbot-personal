@@ -211,9 +211,9 @@ internal fun RoutineEditorSheet(
                 }
                 Text(
                     text = if (opened.routineId == null) {
-                        lang.pick(en = "New routine", ja = "新しいルーティン", zh = "新建例行任务")
+                        lang.pick(en = "New routine", zh = "新建例行任务")
                     } else {
-                        lang.pick(en = "Edit routine", ja = "ルーティンを編集", zh = "编辑例行任务")
+                        lang.pick(en = "Edit routine", zh = "编辑例行任务")
                     },
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.align(Alignment.Center),
@@ -265,11 +265,11 @@ internal fun RoutineEditorSheet(
                 }
             }
 
-            FormSection(header = lang.pick(en = "Work", ja = "作業内容", zh = "工作内容")) {
+            FormSection(header = lang.pick(en = "Work", zh = "工作内容")) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(lang.pick(en = "Routine name", ja = "ルーティン名", zh = "例行任务名称")) },
+                    label = { Text(lang.pick(en = "Routine name", zh = "例行任务名称")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -283,7 +283,7 @@ internal fun RoutineEditorSheet(
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
-                    label = { Text(lang.pick(en = "What should the agent do?", ja = "エージェントへの指示", zh = "给机器人的指令")) },
+                    label = { Text(lang.pick(en = "What should the agent do?", zh = "给机器人的指令")) },
                     minLines = 4,
                     maxLines = 10,
                     modifier = Modifier.fillMaxWidth(),
@@ -292,7 +292,7 @@ internal fun RoutineEditorSheet(
             }
 
             FormSection(
-                header = lang.pick(en = "Where does it run?", ja = "実行場所", zh = "运行位置"),
+                header = lang.pick(en = "Where does it run?", zh = "运行位置"),
                 footer = RoutineRules.locationFooter(runOn, availability, lang),
             ) {
                 RadioRow(
@@ -329,29 +329,29 @@ internal fun RoutineEditorSheet(
             }
 
             FormSection(
-                header = lang.pick(en = "Schedule", ja = "スケジュール", zh = "计划"),
+                header = lang.pick(en = "Schedule", zh = "计划"),
                 footer = RoutineRules.scheduleFooter(kind == RoutineSchedule.Kind.INTERVAL, lang),
             ) {
                 if (kind == RoutineSchedule.Kind.UNKNOWN) {
                     RadioRow(
-                        label = lang.pick(en = "Newer schedule", ja = "新しいスケジュール", zh = "新版本的计划"),
+                        label = lang.pick(en = "Newer schedule", zh = "新版本的计划"),
                         selected = true,
                         enabled = false,
                         onSelect = {},
                     )
                 }
                 RadioRow(
-                    label = lang.pick(en = "One time", ja = "1回だけ", zh = "仅一次"),
+                    label = lang.pick(en = "One time", zh = "仅一次"),
                     selected = kind == RoutineSchedule.Kind.ONCE,
                     onSelect = { kind = RoutineSchedule.Kind.ONCE },
                 )
                 RadioRow(
-                    label = lang.pick(en = "Selected days", ja = "曜日を指定", zh = "指定星期"),
+                    label = lang.pick(en = "Selected days", zh = "指定星期"),
                     selected = kind == RoutineSchedule.Kind.DAILY,
                     onSelect = { kind = RoutineSchedule.Kind.DAILY },
                 )
                 RadioRow(
-                    label = lang.pick(en = "Every X minutes", ja = "間隔を指定", zh = "每 X 分钟"),
+                    label = lang.pick(en = "Every X minutes", zh = "每 X 分钟"),
                     selected = kind == RoutineSchedule.Kind.INTERVAL,
                     onSelect = {
                         kind = RoutineSchedule.Kind.INTERVAL
@@ -366,14 +366,14 @@ internal fun RoutineEditorSheet(
                 when (kind) {
                     RoutineSchedule.Kind.ONCE -> {
                         ValueRow(
-                            label = lang.pick(en = "Run", ja = "実行", zh = "运行"),
+                            label = lang.pick(en = "Run", zh = "运行"),
                             value = RelativeStamp.dateAndTime(once.millis.toDouble(), zone),
                             onClick = { pickingDate = true },
                         )
                     }
                     RoutineSchedule.Kind.DAILY -> {
                         ValueRow(
-                            label = lang.pick(en = "Time", ja = "時刻", zh = "时间"),
+                            label = lang.pick(en = "Time", zh = "时间"),
                             value = RoutineRules.timeText(
                                 dailyMinuteOfDay / 60,
                                 dailyMinuteOfDay % 60,
@@ -404,7 +404,7 @@ internal fun RoutineEditorSheet(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                lang.pick(en = "Runs every", ja = "実行間隔", zh = "每隔"),
+                                lang.pick(en = "Runs every", zh = "每隔"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.padding(vertical = 12.dp),
                             )
@@ -413,11 +413,10 @@ internal fun RoutineEditorSheet(
                                     onClick = { intervalMenuExpanded = true },
                                     modifier = Modifier.semantics {
                                         contentDescription = if (intervalUsesCustom) {
-                                            lang.pick(en = "Choose a custom repeat interval", ja = "カスタムの繰り返し間隔を選ぶ", zh = "选择自定义重复间隔")
+                                            lang.pick(en = "Choose a custom repeat interval", zh = "选择自定义重复间隔")
                                         } else {
                                             lang.pick(
                                                 en = "Repeat interval, $intervalMinutesText minutes",
-                                                ja = "繰り返し間隔、$intervalMinutesText 分",
                                                 zh = "重复间隔，$intervalMinutesText 分钟",
                                             )
                                         }
@@ -425,7 +424,7 @@ internal fun RoutineEditorSheet(
                                 ) {
                                     Text(
                                         if (intervalUsesCustom) {
-                                            lang.pick(en = "Custom", ja = "カスタム", zh = "自定义")
+                                            lang.pick(en = "Custom", zh = "自定义")
                                         } else {
                                             intervalMinutesText
                                         },
@@ -450,7 +449,7 @@ internal fun RoutineEditorSheet(
                                         )
                                     }
                                     DropdownMenuItem(
-                                        text = { Text(lang.pick(en = "Custom", ja = "カスタム", zh = "自定义")) },
+                                        text = { Text(lang.pick(en = "Custom", zh = "自定义")) },
                                         onClick = {
                                             intervalMenuExpanded = false
                                             if (!intervalUsesCustom) intervalMinutesText = ""
@@ -460,14 +459,14 @@ internal fun RoutineEditorSheet(
                                 }
                             }
                             Text(
-                                lang.pick(en = "minutes, starting", ja = "分ごと・開始日時:", zh = "分钟，开始于"),
+                                lang.pick(en = "minutes, starting", zh = "分钟，开始于"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.padding(vertical = 12.dp),
                             )
                             TextButton(
                                 onClick = { pickingDate = true },
                                 modifier = Modifier.semantics {
-                                    contentDescription = lang.pick(en = "Change when the interval starts", ja = "間隔の開始時刻を変更", zh = "更改间隔的开始时间")
+                                    contentDescription = lang.pick(en = "Change when the interval starts", zh = "更改间隔的开始时间")
                                 },
                             ) {
                                 Text(
@@ -492,9 +491,9 @@ internal fun RoutineEditorSheet(
                                         intervalMinutesText = value
                                     }
                                 },
-                                label = { Text(lang.pick(en = "Custom interval", ja = "カスタム間隔", zh = "自定义间隔")) },
-                                suffix = { Text(lang.pick(en = "minutes", ja = "分", zh = "分钟")) },
-                                supportingText = { Text(lang.pick(en = "From 5 minutes to 24 hours", ja = "5分〜24時間の範囲で指定できます", zh = "可设置 5 分钟至 24 小时")) },
+                                label = { Text(lang.pick(en = "Custom interval", zh = "自定义间隔")) },
+                                suffix = { Text(lang.pick(en = "minutes", zh = "分钟")) },
+                                supportingText = { Text(lang.pick(en = "From 5 minutes to 24 hours", zh = "可设置 5 分钟至 24 小时")) },
                                 isError = intervalMinutes == null,
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -514,7 +513,6 @@ internal fun RoutineEditorSheet(
                 footer = if (advancedExpanded) {
                     lang.pick(
                         en = "Optional. This only stops a stuck run; it does not control how often the routine starts.",
-                        ja = "任意です。止まった実行だけを止めます。実行の間隔は変えません。",
                         zh = "可选。仅用于终止卡住的运行，不影响例行任务的启动频率。",
                     )
                 } else {
@@ -522,12 +520,12 @@ internal fun RoutineEditorSheet(
                 },
             ) {
                 ValueRow(
-                    label = lang.pick(en = "Advanced", ja = "詳細設定", zh = "高级设置"),
+                    label = lang.pick(en = "Advanced", zh = "高级设置"),
                     value = if (advancedExpanded) {
-                        lang.pick(en = "Hide", ja = "閉じる", zh = "收起")
+                        lang.pick(en = "Hide", zh = "收起")
                     } else {
-                        timeoutMinutes?.let { lang.pick(en = "$it min limit", ja = "${it}分で停止", zh = "${it} 分钟后停止") }
-                            ?: lang.pick(en = "No limit", ja = "制限なし", zh = "无限制")
+                        timeoutMinutes?.let { lang.pick(en = "$it min limit", zh = "${it} 分钟后停止") }
+                            ?: lang.pick(en = "No limit", zh = "无限制")
                     },
                     onClick = { advancedExpanded = !advancedExpanded },
                 )
@@ -593,7 +591,7 @@ internal fun RoutineEditorSheet(
                         // two dialogs, so the time follows the day.
                         pickingTime = true
                     },
-                ) { Text(lang.pick(en = "Next", ja = "次へ", zh = "下一步")) }
+                ) { Text(lang.pick(en = "Next", zh = "下一步")) }
             },
             dismissButton = {
                 TextButton(
@@ -689,9 +687,9 @@ internal fun RoutineEditorSheet(
             title = {
                 Text(
                     when (kind) {
-                        RoutineSchedule.Kind.INTERVAL -> lang.pick(en = "Alignment time", ja = "基準時刻", zh = "基准时间")
-                        RoutineSchedule.Kind.ONCE -> lang.pick(en = "Run", ja = "実行時刻", zh = "运行时间")
-                        else -> lang.pick(en = "Time", ja = "時刻", zh = "时间")
+                        RoutineSchedule.Kind.INTERVAL -> lang.pick(en = "Alignment time", zh = "基准时间")
+                        RoutineSchedule.Kind.ONCE -> lang.pick(en = "Run", zh = "运行时间")
+                        else -> lang.pick(en = "Time", zh = "时间")
                     },
                 )
             },
@@ -713,19 +711,19 @@ private fun TimeoutPicker(value: Int?, onSelect: (Int?) -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         OutlinedTextField(
-            value = value?.let { lang.pick(en = "$it minutes", ja = "${it}分", zh = "${it} 分钟") } ?: lang.pick(en = "No limit", ja = "制限なし", zh = "无限制"),
+            value = value?.let { lang.pick(en = "$it minutes", zh = "${it} 分钟") } ?: lang.pick(en = "No limit", zh = "无限制"),
             onValueChange = {},
             readOnly = true,
-            label = { Text(lang.pick(en = "Stop if still running after", ja = "最大実行時間（タイムアウト）", zh = "最长运行时间（超时）")) },
+            label = { Text(lang.pick(en = "Stop if still running after", zh = "最长运行时间（超时）")) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
-                .semantics { contentDescription = lang.pick(en = "Routine timeout", ja = "ルーティンの制限時間", zh = "例行任务的时间限制") },
+                .semantics { contentDescription = lang.pick(en = "Routine timeout", zh = "例行任务的时间限制") },
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text(lang.pick(en = "No limit", ja = "制限なし", zh = "无限制")) },
+                text = { Text(lang.pick(en = "No limit", zh = "无限制")) },
                 onClick = {
                     expanded = false
                     onSelect(null)
@@ -733,7 +731,7 @@ private fun TimeoutPicker(value: Int?, onSelect: (Int?) -> Unit) {
             )
             RoutineRules.TIMEOUT_OPTIONS.forEach { minutes ->
                 DropdownMenuItem(
-                    text = { Text(lang.pick(en = "$minutes minutes", ja = "${minutes}分", zh = "${minutes} 分钟")) },
+                    text = { Text(lang.pick(en = "$minutes minutes", zh = "${minutes} 分钟")) },
                     onClick = {
                         expanded = false
                         onSelect(minutes)
@@ -754,7 +752,7 @@ private fun AgentPicker(
     var expanded by remember { mutableStateOf(false) }
     val strings = LocalAppStrings.current
     val lang = strings.lang
-    val chooseLabel = lang.pick(en = "Choose an agent", ja = "エージェントを選択", zh = "选择机器人")
+    val chooseLabel = lang.pick(en = "Choose an agent", zh = "选择机器人")
     val label = bots.firstOrNull { it.id == selected }?.name ?: chooseLabel
     ExposedDropdownMenuBox(
         expanded = expanded,
@@ -765,7 +763,7 @@ private fun AgentPicker(
             value = label,
             onValueChange = {},
             readOnly = true,
-            label = { Text(lang.pick(en = "Agent", ja = "担当エージェント", zh = "负责的机器人")) },
+            label = { Text(lang.pick(en = "Agent", zh = "负责的机器人")) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)

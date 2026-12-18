@@ -27,7 +27,6 @@ object RelativeStamp {
     ): String {
         if (atMillis <= 0) return ""
         val effectiveLocale = when (lang) {
-            UiLanguage.JA -> Locale.JAPAN
             UiLanguage.ZH -> Locale.SIMPLIFIED_CHINESE
             UiLanguage.EN -> locale
         }
@@ -35,7 +34,7 @@ object RelativeStamp {
         val now = zoned(nowMillis.toDouble(), zone)
         return when {
             at.toLocalDate() == now.toLocalDate() -> time(atMillis, zone, effectiveLocale)
-            at.toLocalDate() == now.toLocalDate().minusDays(1) -> lang.pick(en = "Yesterday", ja = "昨日", zh = "昨天")
+            at.toLocalDate() == now.toLocalDate().minusDays(1) -> lang.pick(en = "Yesterday", zh = "昨天")
             at.isAfter(now.minusDays(6)) -> weekdayFormatter(effectiveLocale).format(at)
             else -> dateFormatter(effectiveLocale).format(at)
         }
@@ -50,7 +49,6 @@ object RelativeStamp {
         lang: UiLanguage = UiLanguage.EN,
     ): String {
         val effectiveLocale = when (lang) {
-            UiLanguage.JA -> Locale.JAPAN
             UiLanguage.ZH -> Locale.SIMPLIFIED_CHINESE
             UiLanguage.EN -> locale
         }
@@ -58,8 +56,8 @@ object RelativeStamp {
         val now = zoned(nowMillis.toDouble(), zone)
         val clock = time(atMillis, zone, effectiveLocale)
         return when {
-            at.toLocalDate() == now.toLocalDate() -> lang.pick(en = "Today $clock", ja = "今日 $clock", zh = "今天 ${clock}")
-            at.toLocalDate() == now.toLocalDate().minusDays(1) -> lang.pick(en = "Yesterday $clock", ja = "昨日 $clock", zh = "昨天 ${clock}")
+            at.toLocalDate() == now.toLocalDate() -> lang.pick(en = "Today $clock", zh = "今天 ${clock}")
+            at.toLocalDate() == now.toLocalDate().minusDays(1) -> lang.pick(en = "Yesterday $clock", zh = "昨天 ${clock}")
             else -> "${dateFormatter(effectiveLocale).format(at)} $clock"
         }
     }

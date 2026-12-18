@@ -35,17 +35,14 @@ enum class ChatFontSize(val wireValue: String, val fontSp: Int, val lineHeightSp
 }
 
 enum class AppLanguage(val code: String, val displayName: String, val ui: UiLanguage) {
-    JA("ja", "日本語", UiLanguage.JA),
     EN("en", "English", UiLanguage.EN),
     ZH("zh", "简体中文", UiLanguage.ZH);
 
     companion object {
         fun fromCode(code: String?): AppLanguage = when (code?.lowercase()) {
-            "ja" -> JA
             "en" -> EN
             "zh" -> ZH
             else -> when (Locale.getDefault().language) {
-                "ja" -> JA
                 "zh" -> ZH
                 else -> EN
             }
@@ -195,13 +192,6 @@ class ChatPreferences(
         private const val CHAT_FONT_SIZE = "companion.prefs.chatFontSize"
         private const val SEND_ONLY_WITH_SHIFT_ENTER = "companion.prefs.sendOnlyWithShiftEnter"
 
-        val JAPANESE_DEFAULT_QUICK_REPLIES: List<QuickReply> = listOf(
-            QuickReply("default.ja.continue", "続けて", "続けてください", "next"),
-            QuickReply("default.ja.summary", "要約して", "ここまでの内容を要約してください", "explain"),
-            QuickReply("default.ja.diff", "差分を表示", "最新の git diff を表示してください", "diff"),
-            QuickReply("default.ja.tests", "テスト実行", "自動テストを実行してください", "tests"),
-        )
-
         val CHINESE_DEFAULT_QUICK_REPLIES: List<QuickReply> = listOf(
             QuickReply("default.zh.continue", "继续", "请继续", "next"),
             QuickReply("default.zh.summary", "总结一下", "请总结到目前为止的内容", "explain"),
@@ -210,7 +200,6 @@ class ChatPreferences(
         )
 
         fun defaultQuickReplies(lang: AppLanguage): List<QuickReply> = when (lang) {
-            AppLanguage.JA -> JAPANESE_DEFAULT_QUICK_REPLIES
             AppLanguage.EN -> QuickReply.DEFAULTS
             AppLanguage.ZH -> CHINESE_DEFAULT_QUICK_REPLIES
         }

@@ -225,16 +225,16 @@ private fun MarkdownCodeBlock(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = lang.pick(en = "$lineCount lines", ja = "${lineCount}行", zh = "${lineCount} 行"),
+                text = lang.pick(en = "$lineCount lines", zh = "${lineCount} 行"),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                 color = muted,
             )
             Spacer(Modifier.weight(1f))
             Text(
                 text = if (wrapped) {
-                    lang.pick(en = "Wrapped", ja = "折り返し中", zh = "已换行")
+                    lang.pick(en = "Wrapped", zh = "已换行")
                 } else {
-                    lang.pick(en = "Wrap", ja = "折り返し", zh = "换行")
+                    lang.pick(en = "Wrap", zh = "换行")
                 },
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
                 color = if (wrapped) MaterialTheme.colorScheme.primary else muted,
@@ -245,9 +245,9 @@ private fun MarkdownCodeBlock(
             )
             Text(
                 text = if (copied) {
-                    lang.pick(en = "Copied", ja = "コピー済み", zh = "已复制")
+                    lang.pick(en = "Copied", zh = "已复制")
                 } else {
-                    lang.pick(en = "Copy", ja = "コピー", zh = "复制")
+                    lang.pick(en = "Copy", zh = "复制")
                 },
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
                 color = if (copied) AppColors.status.success else MaterialTheme.colorScheme.onSurface,

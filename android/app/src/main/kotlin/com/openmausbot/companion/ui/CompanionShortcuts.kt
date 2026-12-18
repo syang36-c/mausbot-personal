@@ -20,14 +20,14 @@ private fun buildChiefCallShortcut(
     lang: UiLanguage,
 ): ShortcutInfoCompat {
     val label = if (!chiefName.isNullOrBlank()) {
-        lang.pick(en = "Call $chiefName", ja = "${chiefName}に電話", zh = "给${chiefName}打电话")
+        lang.pick(en = "Call $chiefName", zh = "给${chiefName}打电话")
     } else {
-        lang.pick(en = "Call Chief of Staff", ja = "秘書に電話", zh = "给总协调机器人打电话")
+        lang.pick(en = "Call Chief of Staff", zh = "给总协调机器人打电话")
     }
     val longLabel = if (!chiefName.isNullOrBlank()) {
-        lang.pick(en = "Voice call with $chiefName", ja = "${chiefName}と音声通話", zh = "与${chiefName}语音通话")
+        lang.pick(en = "Voice call with $chiefName", zh = "与${chiefName}语音通话")
     } else {
-        lang.pick(en = "Voice call with Chief of Staff", ja = "秘書と音声通話", zh = "与总协调机器人语音通话")
+        lang.pick(en = "Voice call with Chief of Staff", zh = "与总协调机器人语音通话")
     }
     val intent = Intent(context, MainActivity::class.java).apply {
         action = MainActivity.ACTION_CALL_CHIEF_OF_STAFF

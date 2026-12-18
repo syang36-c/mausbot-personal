@@ -309,23 +309,23 @@ class ThreadNavigationTest {
     }
 
     @Test
-    fun localizedTitleTranslatesMainThreadInJapanese() {
-        assertEquals("メイン", task("m", "Main").localizedTitle(lang = UiLanguage.JA))
-        assertEquals("メイン", task("m", "main").localizedTitle(lang = UiLanguage.JA))
-        assertEquals("メイン", task("m", " MAIN ").localizedTitle(lang = UiLanguage.JA))
+    fun localizedTitleTranslatesMainThreadInChinese() {
+        assertEquals("主对话", task("m", "Main").localizedTitle(lang = UiLanguage.ZH))
+        assertEquals("主对话", task("m", "main").localizedTitle(lang = UiLanguage.ZH))
+        assertEquals("主对话", task("m", " MAIN ").localizedTitle(lang = UiLanguage.ZH))
         assertEquals("Main", task("m", "Main").localizedTitle(lang = UiLanguage.EN))
         assertEquals("main", task("m", "main").localizedTitle(lang = UiLanguage.EN))
-        assertEquals("Alpha", task("a", "Alpha").localizedTitle(lang = UiLanguage.JA))
+        assertEquals("Alpha", task("a", "Alpha").localizedTitle(lang = UiLanguage.ZH))
     }
 
     @Test
-    fun localizedTitleTranslatesNewAndUntitledThreadsInJapaneseOnly() {
-        assertEquals("新しいスレッド", task("n", "New thread").localizedTitle(lang = UiLanguage.JA))
-        assertEquals("新しいスレッド", task("n", "New Thread").localizedTitle(lang = UiLanguage.JA))
+    fun localizedTitleTranslatesNewAndUntitledThreadsInChinese() {
+        assertEquals("新建对话", task("n", "New thread").localizedTitle(lang = UiLanguage.ZH))
+        assertEquals("新建对话", task("n", "New Thread").localizedTitle(lang = UiLanguage.ZH))
         assertEquals("New thread", task("n", "New thread").localizedTitle(lang = UiLanguage.EN))
         assertEquals("New Thread", task("n", "New Thread").localizedTitle(lang = UiLanguage.EN))
-        assertEquals("無題", task("u", "Untitled thread").localizedTitle(lang = UiLanguage.JA))
-        assertEquals("無題", task("u", "Untitled").localizedTitle(lang = UiLanguage.JA))
+        assertEquals("未命名对话", task("u", "Untitled thread").localizedTitle(lang = UiLanguage.ZH))
+        assertEquals("未命名对话", task("u", "Untitled").localizedTitle(lang = UiLanguage.ZH))
         assertEquals("Untitled thread", task("u", "Untitled thread").localizedTitle(lang = UiLanguage.EN))
         assertEquals("Untitled", task("u", "Untitled").localizedTitle(lang = UiLanguage.EN))
     }

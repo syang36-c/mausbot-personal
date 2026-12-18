@@ -624,7 +624,7 @@ private fun LoadedChat(
                 val result = session.loadOlder(threadId, reportError = false)
                 val added = result.getOrNull()
                 if (added == null) {
-                    olderError = result.exceptionOrNull()?.message ?: lang.pick(en = "Failed to load", ja = "読み込みに失敗しました", zh = "加载失败")
+                    olderError = result.exceptionOrNull()?.message ?: lang.pick(en = "Failed to load", zh = "加载失败")
                     return@launch
                 }
                 val freshRows = transcriptRows(
@@ -1483,7 +1483,7 @@ private fun LoadedChat(
         ) {
             ChromeButton(
                 icon = Icons.Filled.KeyboardArrowDown,
-                contentDescription = strings.lang.pick(en = "Jump to latest", ja = "一番下へ", zh = "跳到最新"),
+                contentDescription = strings.lang.pick(en = "Jump to latest", zh = "跳到最新"),
                 onClick = {
                     autoFollow = true
                     scrollToBottomTrigger++
@@ -1632,7 +1632,7 @@ private fun OlderHistoryRow(
             error != null -> {
                 TextButton(onClick = onRetry) {
                     Text(
-                        lang.pick(en = "Retry", ja = "再試行", zh = "重试"),
+                        lang.pick(en = "Retry", zh = "重试"),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -1648,7 +1648,7 @@ private fun OlderHistoryRow(
                     )
                     if (loading) {
                         Text(
-                            lang.pick(en = "Loading…", ja = "読み込み中…", zh = "正在加载…"),
+                            lang.pick(en = "Loading…", zh = "正在加载…"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = secondaryTint,
                         )
@@ -1814,7 +1814,7 @@ private fun RoomMemberFaces(members: List<Bot>) {
 internal fun ModelPickerPill(bot: Bot, onClick: () -> Unit) {
     val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
     val modelName = ModelRules.shortModelLabel(bot.modelSelection.model).ifBlank {
-        lang.pick(en = "Model", ja = "モデル", zh = "模型")
+        lang.pick(en = "Model", zh = "模型")
     }
     Row(
         modifier = Modifier
@@ -1822,7 +1822,7 @@ internal fun ModelPickerPill(bot: Bot, onClick: () -> Unit) {
             .chromeCapsule()
             .pressable(
                 onClick = onClick,
-                onClickLabel = lang.pick(en = "Select model", ja = "モデルを選択", zh = "选择模型"),
+                onClickLabel = lang.pick(en = "Select model", zh = "选择模型"),
             )
             .padding(start = 8.dp, end = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1936,7 +1936,7 @@ private fun NamePill(
             .chromeCapsule()
             .pressable(
                 onClick = onOpen,
-                onClickLabel = lang.pick(en = "Open $displayName profile", ja = "$displayName のプロフィールを開く", zh = "打开 ${displayName} 的资料"),
+                onClickLabel = lang.pick(en = "Open $displayName profile", zh = "打开 ${displayName} 的资料"),
             )
             .padding(start = 6.dp, end = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -2098,7 +2098,7 @@ private fun BrowserTabStrip(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
-                            contentDescription = LocalAppStrings.current.lang.pick(en = "Close tab", ja = "タブを閉じる", zh = "关闭标签页"),
+                            contentDescription = LocalAppStrings.current.lang.pick(en = "Close tab", zh = "关闭标签页"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(14.dp),
                         )
@@ -2121,7 +2121,7 @@ private fun BrowserTabStrip(
                 } else {
                     Icon(
                         imageVector = Icons.Filled.Add,
-                        contentDescription = LocalAppStrings.current.lang.pick(en = "New tab", ja = "新しいタブ", zh = "新建标签页"),
+                        contentDescription = LocalAppStrings.current.lang.pick(en = "New tab", zh = "新建标签页"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
                     )
@@ -2166,17 +2166,17 @@ private fun TabOverviewOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = lang.pick(en = "Tabs (${tabs.size})", ja = "タブ一覧 (${tabs.size})", zh = "标签页（${tabs.size}）"),
+                    text = lang.pick(en = "Tabs (${tabs.size})", zh = "标签页（${tabs.size}）"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onNewTab, enabled = !creating) {
-                        Text(lang.pick(en = "+ New tab", ja = "+ 新しいタブ", zh = "+ 新建标签页"), color = Color.White)
+                        Text(lang.pick(en = "+ New tab", zh = "+ 新建标签页"), color = Color.White)
                     }
                     TextButton(onClick = onDismiss) {
-                        Text(lang.pick(en = "Close", ja = "閉じる", zh = "关闭"), color = Color.White)
+                        Text(lang.pick(en = "Close", zh = "关闭"), color = Color.White)
                     }
                 }
             }
@@ -2231,7 +2231,7 @@ private fun TabOverviewOverlay(
                             if (tab.threadId != mainThreadId) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
-                                    contentDescription = lang.pick(en = "Close tab", ja = "タブを閉じる", zh = "关闭标签页"),
+                                    contentDescription = lang.pick(en = "Close tab", zh = "关闭标签页"),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
                                         .size(16.dp)
@@ -2240,7 +2240,7 @@ private fun TabOverviewOverlay(
                             }
                         }
                         Text(
-                            text = preview.ifBlank { lang.pick(en = "No messages", ja = "メッセージなし", zh = "暂无消息") },
+                            text = preview.ifBlank { lang.pick(en = "No messages", zh = "暂无消息") },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 3,
@@ -2372,7 +2372,7 @@ private fun ReplyTargetChip(target: ReplyTarget, onDismiss: () -> Unit) {
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = lang.pick(en = "Reply", ja = "返信", zh = "回复"),
+                text = lang.pick(en = "Reply", zh = "回复"),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -2385,7 +2385,7 @@ private fun ReplyTargetChip(target: ReplyTarget, onDismiss: () -> Unit) {
         }
         Icon(
             imageVector = Icons.Filled.Close,
-            contentDescription = lang.pick(en = "Cancel reply", ja = "返信をやめる", zh = "取消回复"),
+            contentDescription = lang.pick(en = "Cancel reply", zh = "取消回复"),
             tint = secondaryTint,
             modifier = Modifier
                 .clip(CircleShape)

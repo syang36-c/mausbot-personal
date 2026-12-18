@@ -275,7 +275,7 @@ internal fun Chat.isEveryoneRoom(): Boolean = when (this) {
 }
 
 internal fun Chat.displayName(lang: UiLanguage): String =
-    if (isEveryoneRoom()) lang.pick(en = "Everyone", ja = "全員", zh = "所有人") else name
+    if (isEveryoneRoom()) lang.pick(en = "Everyone", zh = "所有人") else name
 
 @Composable
 internal fun HomeRow(
@@ -412,7 +412,7 @@ internal fun HomeRow(
             TouchTarget(
                 onClick = onNewThread,
                 size = 40.dp,
-                contentDescription = strings.lang.pick(en = "New thread", ja = "新しいスレッド", zh = "新建对话"),
+                contentDescription = strings.lang.pick(en = "New thread", zh = "新建对话"),
             ) {
                 Icon(
                     imageVector = Icons.Filled.Add,

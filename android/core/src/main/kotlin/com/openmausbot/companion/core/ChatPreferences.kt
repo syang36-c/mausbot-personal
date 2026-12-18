@@ -103,16 +103,16 @@ sealed interface TranscriptRow {
         val label: String get() = label(UiLanguage.EN)
 
         fun label(lang: UiLanguage): String {
-            if (elapsed < 1_000) return lang.pick(en = "Worked", ja = "作業完了", zh = "已完成")
+            if (elapsed < 1_000) return lang.pick(en = "Worked", zh = "已完成")
             val seconds = (elapsed / 1_000).toLong()
             val duration = when (lang) {
-                UiLanguage.JA, UiLanguage.ZH ->
+                UiLanguage.ZH ->
                     if (seconds < 60) "${seconds}秒" else "${seconds / 60}分${(seconds % 60)}秒"
                 UiLanguage.EN ->
                     if (seconds < 60) "${seconds}s"
                     else "${seconds / 60}m ${(seconds % 60).toString().padStart(2, '0')}s"
             }
-            return lang.pick(en = "Worked for $duration", ja = "${duration}作業", zh = "工作了 $duration")
+            return lang.pick(en = "Worked for $duration", zh = "工作了 $duration")
         }
     }
 }
@@ -134,8 +134,6 @@ fun rosterPreview(
         null -> ""
         is TranscriptRow.Single -> previewText(last.message, lang)
         is TranscriptRow.ActivityRun -> when (lang) {
-            UiLanguage.JA ->
-                if (last.running) "${last.items.size} ステップ実行中" else "${last.items.size} ステップ実行"
             UiLanguage.ZH ->
                 if (last.running) "正在执行 ${last.items.size} 个步骤" else "已执行 ${last.items.size} 个步骤"
             UiLanguage.EN -> "${if (last.running) "Running" else "Ran"} ${last.items.size} steps"
@@ -157,15 +155,15 @@ internal fun previewText(message: Message, lang: UiLanguage = UiLanguage.EN): St
         }
     }
     Message.Kind.ACTIVITY -> message.tool?.name.orEmpty()
-    Message.Kind.SCREEN -> lang.pick(en = "Screenshot", ja = "スクリーンショット", zh = "屏幕截图")
+    Message.Kind.SCREEN -> lang.pick(en = "Screenshot", zh = "屏幕截图")
     Message.Kind.DIGEST -> ""
     Message.Kind.COMPACTION -> message.compaction?.chipText ?: message.text.orEmpty()
     Message.Kind.WIDGET -> message.widget?.parsedRoot?.title?.takeIf { it.isNotBlank() }
         ?: message.text?.takeIf { it.isNotBlank() }
-        ?: lang.pick(en = "Interactive card", ja = "インタラクティブカード", zh = "交互卡片")
+        ?: lang.pick(en = "Interactive card", zh = "交互卡片")
     Message.Kind.SECRET -> message.secret?.label?.takeIf { it.isNotBlank() }
         ?: message.text?.takeIf { it.isNotBlank() }
-        ?: lang.pick(en = "Credential request", ja = "認証情報の入力", zh = "凭据请求")
+        ?: lang.pick(en = "Credential request", zh = "凭据请求")
     Message.Kind.UNKNOWN -> message.text.orEmpty()
 }
 

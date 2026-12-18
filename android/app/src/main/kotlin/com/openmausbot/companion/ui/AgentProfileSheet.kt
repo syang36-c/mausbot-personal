@@ -314,7 +314,7 @@ internal fun AgentProfileSheet(
                         )
                     }
 
-                    // PC-style 3-tab segmented pill: 詳細 | ライブラリ | コンピューター
+                    // PC-style 3-tab segmented pill: Details | Library | Computer
                     Row(
                         modifier = Modifier
                             .padding(top = 8.dp)
@@ -422,13 +422,13 @@ internal fun AgentProfileSheet(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text(
-                                    text = lang.pick(en = "Backup AIs", ja = "予備の AI", zh = "备用 AI"),
+                                    text = lang.pick(en = "Backup AIs", zh = "备用 AI"),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
-                                    text = lang.pick(en = "Set on desktop", ja = "デスクトップで設定", zh = "在电脑上设置"),
+                                    text = lang.pick(en = "Set on desktop", zh = "在电脑上设置"),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = secondaryTint,
                                 )
@@ -445,7 +445,7 @@ internal fun AgentProfileSheet(
                             ProfileNavRow(
                                 icon = Icons.Filled.Build,
                                 title = strings.skillsLabel,
-                                trailing = if (skillCount > 0) (lang.pick(en = "$skillCount", ja = "${skillCount} 件", zh = "${skillCount} 个")) else strings.noneLabel,
+                                trailing = if (skillCount > 0) (lang.pick(en = "$skillCount", zh = "${skillCount} 个")) else strings.noneLabel,
                                 onClick = { subPage = ProfileSubPage.SKILLS },
                             )
                             ProfileNavRow(
@@ -457,7 +457,7 @@ internal fun AgentProfileSheet(
                             ProfileNavRow(
                                 iconPainter = painterResource(R.drawable.ic_schedule),
                                 title = strings.routinesLabel,
-                                trailing = if (routineCount > 0) (lang.pick(en = "$routineCount", ja = "${routineCount} 件", zh = "${routineCount} 个")) else lang.pick(en = "See all in Automations", ja = "「自動化」ですべて表示", zh = "在“自动化”中查看全部"),
+                                trailing = if (routineCount > 0) (lang.pick(en = "$routineCount", zh = "${routineCount} 个")) else lang.pick(en = "See all in Automations", zh = "在“自动化”中查看全部"),
                                 onClick = {
                                     onDismiss()
                                     onOpenRoutines()
@@ -465,9 +465,9 @@ internal fun AgentProfileSheet(
                             )
                             ProfileNavRow(
                                 iconPainter = painterResource(R.drawable.ic_connect_apps),
-                                title = lang.pick(en = "Apps it can use", ja = "使用できるアプリ", zh = "可使用的应用"),
+                                title = lang.pick(en = "Apps it can use", zh = "可使用的应用"),
                                 trailing = current.alwaysAllow?.takeIf { it.isNotEmpty() }?.let {
-                                    lang.pick(en = "${it.size}", ja = "${it.size} 件", zh = "${it.size} 个")
+                                    lang.pick(en = "${it.size}", zh = "${it.size} 个")
                                 },
                                 onClick = {
                                     onDismiss()
@@ -542,14 +542,14 @@ internal fun AgentProfileSheet(
                             }
                             if (threads.size > 3 && !showAllThreads) {
                                 TextButton(onClick = { showAllThreads = true }) {
-                                    Text(lang.pick(en = "Show ${threads.size - 3} more", ja = "さらに ${threads.size - 3} 件を表示", zh = "再显示 ${threads.size - 3} 个"))
+                                    Text(lang.pick(en = "Show ${threads.size - 3} more", zh = "再显示 ${threads.size - 3} 个"))
                                 }
                             }
                         }
 
                         HorizontalDivider(color = AppColors.hairline)
 
-                        // この会話 section
+                        // This conversation section
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -608,7 +608,7 @@ internal fun AgentProfileSheet(
                         }
                     }
                     1 -> {
-                        // ライブラリ tab
+                        // Library tab
                         ProfileLibraryTab(
                             bot = current,
                             session = session,
@@ -617,7 +617,7 @@ internal fun AgentProfileSheet(
                         )
                     }
                     else -> {
-                        // コンピューター tab
+                        // Computer tab
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -639,10 +639,10 @@ internal fun AgentProfileSheet(
                                 iconPainter = painterResource(R.drawable.ic_cloud),
                                 title = strings.whereWorksLabel,
                                 trailing = when (current.computer) {
-                                    "maus" -> lang.pick(en = "This computer", ja = "このコンピューター", zh = "这台电脑")
-                                    "cloud" -> lang.pick(en = "Cloud", ja = "専用デスクトップ", zh = "云端")
-                                    "browser" -> lang.pick(en = "Browser", ja = "ブラウザー", zh = "浏览器")
-                                    else -> lang.pick(en = "Let it choose", ja = "お任せ", zh = "让它自己选")
+                                    "maus" -> lang.pick(en = "This computer", zh = "这台电脑")
+                                    "cloud" -> lang.pick(en = "Cloud", zh = "云端")
+                                    "browser" -> lang.pick(en = "Browser", zh = "浏览器")
+                                    else -> lang.pick(en = "Let it choose", zh = "让它自己选")
                                 },
                                 onClick = { subPage = ProfileSubPage.WHERE_WORKS },
                             )
@@ -699,12 +699,6 @@ internal fun AgentProfileSheet(
                     val options = mutableListOf<Pair<String?, String>>().apply {
                         ModelRules.effortLevels(currentInstance).forEach { level ->
                             val label = when (lang) {
-                                UiLanguage.JA -> when (level) {
-                                    "low" -> "低 (Low)"
-                                    "medium" -> "中 (Medium)"
-                                    "high" -> "高 (High)"
-                                    else -> ModelRules.effortLabel(level)
-                                }
                                 UiLanguage.EN -> ModelRules.effortLabel(level)
                                 UiLanguage.ZH -> when (level) {
                                     "low" -> "低"
@@ -715,7 +709,7 @@ internal fun AgentProfileSheet(
                             }
                             add(level to label)
                         }
-                        add(null to lang.pick(en = ModelRules.DEFAULT_EFFORT_LABEL, ja = "デフォルト", zh = "默认"))
+                        add(null to lang.pick(en = ModelRules.DEFAULT_EFFORT_LABEL, zh = "默认"))
                     }
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { pickingEffort = false },
@@ -788,7 +782,7 @@ internal fun AgentProfileSheet(
                     var notifDraft by remember(current.id) { mutableStateOf(current.notifications) }
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { editingProfileDialog = false },
-                        title = { Text(lang.pick(en = "Edit bot", ja = "ボットを編集", zh = "编辑机器人")) },
+                        title = { Text(lang.pick(en = "Edit bot", zh = "编辑机器人")) },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedTextField(
@@ -801,7 +795,7 @@ internal fun AgentProfileSheet(
                                 OutlinedTextField(
                                     value = titleDraft,
                                     onValueChange = { titleDraft = it },
-                                    label = { Text(lang.pick(en = "Role", ja = "役割", zh = "角色")) },
+                                    label = { Text(lang.pick(en = "Role", zh = "角色")) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )

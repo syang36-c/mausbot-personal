@@ -139,7 +139,7 @@ internal fun NewSectionSheet(onDismiss: () -> Unit) {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text(lang.pick(en = "Section name", ja = "部署名", zh = "分区名称")) },
+                label = { Text(lang.pick(en = "Section name", zh = "分区名称")) },
                 isError = trimmed.length > SectionRules.MAX_NAME_LENGTH,
                 supportingText = {
                     Row(modifier = Modifier.fillMaxWidth()) {

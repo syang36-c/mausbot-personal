@@ -118,7 +118,7 @@ fun SpacesScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit) {
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ScreenHeader(title = lang.pick(en = "Spaces", ja = "スペース", zh = "空间"), onBack = onBack)
+        ScreenHeader(title = lang.pick(en = "Spaces", zh = "空间"), onBack = onBack)
         val current = sections
         if (current == null) {
             CenteredStatus(failure)
@@ -145,7 +145,7 @@ fun SpacesScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit) {
                         if (hidden > 0) {
                             item(key = "more-$id") {
                                 TextButton(onClick = { expanded = expanded + id }, modifier = Modifier.padding(start = 44.dp)) {
-                                    Text(lang.pick(en = "Show $hidden more", ja = "残り $hidden 件を表示", zh = "再显示 ${hidden} 项"))
+                                    Text(lang.pick(en = "Show $hidden more", zh = "再显示 ${hidden} 项"))
                                 }
                             }
                         }
@@ -197,7 +197,7 @@ private fun InlineError(message: String) {
 @Composable
 private fun MachineRow(section: MachineSection, lang: UiLanguage) {
     val name = when (section.key) {
-        "win32" -> lang.pick(en = "This computer", ja = "このコンピューター", zh = "这台电脑")
+        "win32" -> lang.pick(en = "This computer", zh = "这台电脑")
         "wsl" -> "WSL"
         else -> section.key
     }
@@ -397,7 +397,7 @@ fun ExternalSessionScreen(agentId: String, onBack: () -> Unit) {
                 FilterChip(
                     selected = screenMode,
                     onClick = { showScreen = !screenMode },
-                    label = { Text(lang.pick(en = "Screen", ja = "画面", zh = "屏幕")) },
+                    label = { Text(lang.pick(en = "Screen", zh = "屏幕")) },
                 )
             }
         }
@@ -441,13 +441,13 @@ fun ExternalSessionScreen(agentId: String, onBack: () -> Unit) {
                 value = draft,
                 onValueChange = { draft = it },
                 enabled = agent.canSend,
-                placeholder = { Text(lang.pick(en = "Message", ja = "メッセージ", zh = "发消息")) },
+                placeholder = { Text(lang.pick(en = "Message", zh = "发消息")) },
                 maxLines = 5,
                 modifier = Modifier.weight(1f),
             )
             if (agent.attention == "working" && agent.canInterrupt) {
                 IconButton(onClick = { act({ interruptExternal(agentId) }) }, enabled = !busy) {
-                    Icon(Icons.Filled.Close, contentDescription = lang.pick(en = "Stop", ja = "停止", zh = "停止"))
+                    Icon(Icons.Filled.Close, contentDescription = lang.pick(en = "Stop", zh = "停止"))
                 }
             }
             IconButton(
@@ -457,7 +457,7 @@ fun ExternalSessionScreen(agentId: String, onBack: () -> Unit) {
                 },
                 enabled = !busy && agent.canSend && draft.isNotBlank(),
             ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = lang.pick(en = "Send", ja = "送信", zh = "发送"))
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = lang.pick(en = "Send", zh = "发送"))
             }
         }
     }

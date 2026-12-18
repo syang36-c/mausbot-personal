@@ -191,13 +191,13 @@ internal fun QuestionCardView(
         val lang = LocalAppStrings.current.lang
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                lang.pick(en = "${chat.name} has a question", ja = "${chat.name} からの質問", zh = "${chat.name} 有一个问题"),
+                lang.pick(en = "${chat.name} has a question", zh = "${chat.name} 有一个问题"),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
             if (questions.size > 1 && !settled) {
                 Text(
-                    lang.pick(en = "$answeredCount of ${questions.size}", ja = "$answeredCount / ${questions.size}", zh = "$answeredCount / ${questions.size}"),
+                    lang.pick(en = "$answeredCount of ${questions.size}", zh = "$answeredCount / ${questions.size}"),
                     style = MaterialTheme.typography.bodySmall,
                     color = secondaryTint,
                 )
@@ -205,7 +205,7 @@ internal fun QuestionCardView(
         }
 
         if (QuestionCardRules.agentComposed(message)) {
-            Text(LocalAppStrings.current.lang.pick(en = "Agent-composed question", ja = "エージェントからの質問", zh = "机器人提出的问题"), style = MaterialTheme.typography.bodySmall, color = secondaryTint)
+            Text(LocalAppStrings.current.lang.pick(en = "Agent-composed question", zh = "机器人提出的问题"), style = MaterialTheme.typography.bodySmall, color = secondaryTint)
         }
 
         if (questions.size > 1) {
@@ -250,7 +250,7 @@ internal fun QuestionCardView(
         }
 
         val questionText = if (current.optional == true) {
-            "${current.question} ${lang.pick(en = "(optional)", ja = "(任意)", zh = "（可选）")}"
+            "${current.question} ${lang.pick(en = "(optional)", zh = "（可选）")}"
         } else {
             current.question
         }
@@ -266,10 +266,10 @@ internal fun QuestionCardView(
             val answer = card.answeredText?.takeIf { it.isNotBlank() } ?: sent
             val settledText = when {
                 answer != null -> AskQuestionAnswer.withoutPreamble(answer)
-                card.expired == true -> lang.pick(en = "Expired", ja = "期限切れ", zh = "已过期")
-                card.stopped == true -> lang.pick(en = "Stopped", ja = "停止済み", zh = "已停止")
-                card.dismissed == true -> lang.pick(en = "Declined", ja = "辞退しました", zh = "已拒绝")
-                else -> lang.pick(en = "Answered", ja = "回答済み", zh = "已回答")
+                card.expired == true -> lang.pick(en = "Expired", zh = "已过期")
+                card.stopped == true -> lang.pick(en = "Stopped", zh = "已停止")
+                card.dismissed == true -> lang.pick(en = "Declined", zh = "已拒绝")
+                else -> lang.pick(en = "Answered", zh = "已回答")
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -301,7 +301,7 @@ internal fun QuestionCardView(
         }
 
         if (current.allowsMultiple) {
-            Text(LocalAppStrings.current.lang.pick(en = "Choose all that apply", ja = "該当するものをすべて選択", zh = "可多选"), style = MaterialTheme.typography.bodySmall, color = secondaryTint)
+            Text(LocalAppStrings.current.lang.pick(en = "Choose all that apply", zh = "可多选"), style = MaterialTheme.typography.bodySmall, color = secondaryTint)
         }
 
         val allowsCustom = current.custom != false
@@ -326,7 +326,7 @@ internal fun QuestionCardView(
             if (allowsCustom) {
                 if (current.options.isNotEmpty()) HorizontalDivider()
                 ChoiceRow(
-                    label = lang.pick(en = "Other", ja = "その他", zh = "其他"),
+                    label = lang.pick(en = "Other", zh = "其他"),
                     detail = null,
                     checked = other[index] == true,
                     multi = current.allowsMultiple,
@@ -340,7 +340,7 @@ internal fun QuestionCardView(
                     OutlinedTextField(
                         value = custom[index].orEmpty(),
                         onValueChange = { custom[index] = it },
-                        placeholder = { Text(LocalAppStrings.current.lang.pick(en = "Type your own answer", ja = "自由に入力", zh = "输入你的答案")) },
+                        placeholder = { Text(LocalAppStrings.current.lang.pick(en = "Type your own answer", zh = "输入你的答案")) },
                         singleLine = false,
                         maxLines = 4,
                         enabled = !answering,
@@ -361,11 +361,11 @@ internal fun QuestionCardView(
                 TextButton(
                     onClick = {
                         haptics.play(TactileAction.CHOOSE_APPROVAL)
-                        decline(lang.pick(en = "Declined", ja = "辞退しました", zh = "已拒绝"))
+                        decline(lang.pick(en = "Declined", zh = "已拒绝"))
                     },
                     enabled = !answering,
                 ) {
-                    Text(lang.pick(en = "Decline", ja = "辞退", zh = "拒绝"))
+                    Text(lang.pick(en = "Decline", zh = "拒绝"))
                 }
             }
             Button(
@@ -376,7 +376,6 @@ internal fun QuestionCardView(
                 Text(
                     lang.pick(
                         en = if (questions.size > 1) "Submit answers" else "Submit answer",
-                        ja = "回答を送信",
                         zh = "提交回答",
                     ),
                 )

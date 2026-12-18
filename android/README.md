@@ -1,6 +1,5 @@
 # OpenMausBot Android
 
-English | [日本語](README.ja.md)
 
 Native Android client (Kotlin + Jetpack Compose) for **OpenMausBot**.  
 Pair with your PC OpenMausBot or cloud host to use chat, approval cards, question cards, voice calls, PC/browser control, routines, and connected apps from your smartphone.
@@ -11,7 +10,7 @@ This repository is an independent fork of [milind-soni/OpenMausBot](https://gith
 
 Key modifications in this fork compared to upstream:
 - Aligned UI, themes, bot avatars, department roster ordering, and chat interactions with the PC client
-- Added Japanese localization alongside English and language-aware pairing/settings screens
+- Simplified Chinese alongside English, with language-aware pairing and settings screens
 - Enabled R8 release minification with ProGuard/R8 keep rules and automated signed APK release workflows
 
 ## Screenshots

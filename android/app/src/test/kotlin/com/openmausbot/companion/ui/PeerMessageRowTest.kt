@@ -191,7 +191,7 @@ class PeerMessageRowTest {
     @Test
     fun incidentReportIsLeftAlignedWithHeaderAndChipThatExpandsAndCollapses() {
         // Guard the fixture's shape: the compact preview has to cut before the tail.
-        val preview = PeerMessageContent.compactPreview(incidentText, lang = UiLanguage.JA)
+        val preview = PeerMessageContent.compactPreview(incidentText, lang = UiLanguage.ZH)
         assertTrue(incidentBody.length > 240)
         assertTrue(preview.endsWith("…"))
         assertTrue(preview.startsWith("The nightly release stopped"))
@@ -203,13 +203,13 @@ class PeerMessageRowTest {
         mount()
 
         // 1. Sender headers: bot avatar + name + `· <action label>`, for both peer rows.
-        compose.onNodeWithText("課題担当 · 質問しました").assertIsDisplayed()
-        compose.onNodeWithText("Scout · 質問しました").assertIsDisplayed()
+        compose.onNodeWithText("課題担当 · 提了一个问题").assertIsDisplayed()
+        compose.onNodeWithText("Scout · 提了一个问题").assertIsDisplayed()
 
         // 2. Compact default: a chip with the full-message description and a stripped one-line preview.
-        val chip = compose.onNodeWithContentDescription("メッセージ全体を表示")
+        val chip = compose.onNodeWithContentDescription("显示完整消息")
         chip.assertIsDisplayed()
-        assertEquals(1, compose.onAllNodesWithContentDescription("メッセージ全体を表示").fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithContentDescription("显示完整消息").fetchSemanticsNodes().size)
         compose.onNodeWithText(preview).assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithText("[From OpenMausBot", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("OpenMausBot", substring = true).fetchSemanticsNodes().size)
@@ -222,14 +222,14 @@ class PeerMessageRowTest {
         // compactable nor a peer header.
         compose.onNodeWithText("Can you confirm the release checklist?").assertIsDisplayed()
         compose.onNodeWithText(userText).assertIsDisplayed()
-        assertEquals(2, compose.onAllNodesWithText("質問しました", substring = true).fetchSemanticsNodes().size)
-        assertEquals(0, compose.onAllNodesWithText("表示を減らす").fetchSemanticsNodes().size)
+        assertEquals(2, compose.onAllNodesWithText("提了一个问题", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("收起").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("Show less", substring = true).fetchSemanticsNodes().size)
 
         // Left alignment: peer content hugs the leading edge; the user's bubble hugs the trailing edge.
         val rootWidth = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
         assertTrue(rootWidth > 300f, "expected an mdpi phone-sized root, was $rootWidth")
-        val chipLeft = compose.onNodeWithContentDescription("メッセージ全体を表示", useUnmergedTree = true)
+        val chipLeft = compose.onNodeWithContentDescription("显示完整消息", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.left
         val shortPeerLeft = compose.onNodeWithText(shortPeerBody, useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.left
@@ -249,8 +249,8 @@ class PeerMessageRowTest {
         // 3. Tap expands: the full body (including the tail past the preview cut) plus "Show less".
         chip.performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("メッセージ全体を表示").assertDoesNotExist()
-        assertEquals(0, compose.onAllNodesWithContentDescription("メッセージ全体を表示").fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription("显示完整消息").assertDoesNotExist()
+        assertEquals(0, compose.onAllNodesWithContentDescription("显示完整消息").fetchSemanticsNodes().size)
         // The incident report has no `@bot` header, so its stored body keeps the `[From …]` lead;
         // the full body is readable only once expanded.
         compose.onNodeWithText(incidentText).assertIsDisplayed()
@@ -261,24 +261,24 @@ class PeerMessageRowTest {
         assertTrue(
             compose.onAllNodesWithText("the retry can continue", substring = true).fetchSemanticsNodes().isNotEmpty(),
         )
-        compose.onNodeWithText("表示を減らす").assertIsDisplayed()
-        assertEquals(1, compose.onAllNodesWithText("表示を減らす").fetchSemanticsNodes().size)
+        compose.onNodeWithText("收起").assertIsDisplayed()
+        assertEquals(1, compose.onAllNodesWithText("收起").fetchSemanticsNodes().size)
         // The expanded body is still left aligned, not a user bubble on the right.
         val expandedLeft = compose.onNodeWithText(incidentText, useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.left
         assertTrue(expandedLeft < 100f, "expanded peer body should stay on the leading side, was $expandedLeft")
         // The user row never grows a collapse control.
-        assertEquals(2, compose.onAllNodesWithText("質問しました", substring = true).fetchSemanticsNodes().size)
+        assertEquals(2, compose.onAllNodesWithText("提了一个问题", substring = true).fetchSemanticsNodes().size)
         compose.onNodeWithText(userText).assertIsDisplayed()
         compose.onNodeWithText("Can you confirm the release checklist?").assertIsDisplayed()
 
         // Tapping "Show less" collapses back to the chip and hides the full body again.
-        compose.onNodeWithText("表示を減らす").performClick()
+        compose.onNodeWithText("收起").performClick()
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("メッセージ全体を表示").assertIsDisplayed()
+        compose.onNodeWithContentDescription("显示完整消息").assertIsDisplayed()
         compose.onNodeWithText(preview).assertIsDisplayed()
-        compose.onNodeWithText("表示を減らす").assertDoesNotExist()
-        assertEquals(0, compose.onAllNodesWithText("表示を減らす").fetchSemanticsNodes().size)
+        compose.onNodeWithText("收起").assertDoesNotExist()
+        assertEquals(0, compose.onAllNodesWithText("收起").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText(incidentBody).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText(incidentText).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("End of report.", substring = true).fetchSemanticsNodes().size)
@@ -301,7 +301,7 @@ class PeerMessageRowTest {
         val wiring = WiringScene(
             connection = Connection(id = "peer-fixture", name = "Fixture", host = "127.0.0.1", port = server.port),
             fleet = Fleet(listOf(assignee, scout), emptyList()),
-            language = AppLanguage.JA,
+            language = AppLanguage.ZH,
         ) {
             flow {
                 emit(StreamFrame(Frame.Hello(cursor = "fixture:1", resumed = false), seq = 1))

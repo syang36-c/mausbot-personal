@@ -72,7 +72,7 @@ internal fun UpdatesBar(updates: List<ChatUpdate>, onOpen: () -> Unit, modifier:
             .chromeCapsule()
             .clip(CircleShape)
             .clickable(
-                onClickLabel = lang.pick(en = "Open updates", ja = "更新を開く", zh = "打开更新"),
+                onClickLabel = lang.pick(en = "Open updates", zh = "打开更新"),
                 role = Role.Button,
                 onClick = onOpen,
             )
@@ -186,7 +186,7 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
         }.toMap()
     }
 
-    // Tab 0: あなた宛て (For you) — approvals, questions, waiting-on-you, mentions/direct messages
+    // Tab 0: For you — approvals, questions, waiting-on-you, mentions/direct messages
     val forYouItems = remember(updates, inboxView, state.bots, state.rooms, markedReadIds, lang) {
         val localNeedsYou = updates.filter {
             it.kind == UpdateKind.NEEDS_YOU && it.chat.conversationId !in markedReadIds
@@ -206,7 +206,7 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
                     kind = UpdateKind.NEEDS_YOU,
                     line = row.text?.takeIf { it.isNotBlank() }
                         ?: row.title?.takeIf { it.isNotBlank() }
-                        ?: lang.pick(en = "For you", ja = "あなた宛て", zh = "与你相关"),
+                        ?: lang.pick(en = "For you", zh = "与你相关"),
                 )
             }
         localNeedsYou + serverForYou
@@ -214,7 +214,7 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
 
     val forYouIds = remember(forYouItems) { forYouItems.map { it.chat.conversationId }.toSet() }
 
-    // Tab 1: アクティビティ (Activity) — working threads, unread replies/results
+    // Tab 1: Activity — working threads, unread replies/results
     val activityItems = remember(updates, inboxView, state.bots, state.rooms, forYouIds, markedReadIds, lang) {
         val localActivity = updates.filter {
             it.chat.conversationId !in forYouIds &&
@@ -235,7 +235,7 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
                     kind = UpdateKind.TO_REVIEW,
                     line = row.text?.takeIf { it.isNotBlank() }
                         ?: row.title?.takeIf { it.isNotBlank() }
-                        ?: lang.pick(en = "Activity", ja = "アクティビティ", zh = "活动"),
+                        ?: lang.pick(en = "Activity", zh = "活动"),
                 )
             }
         localActivity + serverActivity
@@ -243,7 +243,7 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
 
     // Tab 2: 既読 (Read) — done inbox rows, items marked read, and settled non-busy chats
     val readItems = remember(updates, summaries, inboxView, state.bots, state.rooms, markedReadIds, lang) {
-        val readLabel = lang.pick(en = "Read", ja = "既読", zh = "已读")
+        val readLabel = lang.pick(en = "Read", zh = "已读")
         val seenIds = mutableSetOf<String>()
         val fromServerDone = inboxView?.rows.orEmpty()
             .filter { it.done == true || it.tab == "done" }
@@ -298,7 +298,7 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // 3-tab bar matching PC Inbox: あなた宛て / アクティビティ / 既読
+            // 3-tab bar matching PC Inbox: For you / Activity / Read
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -309,9 +309,9 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val tabs = listOf(
-                    Triple(0, lang.pick(en = "For you", ja = "あなた宛て", zh = "与你相关"), forYouItems.size),
-                    Triple(1, lang.pick(en = "Activity", ja = "アクティビティ", zh = "活动"), activityItems.size),
-                    Triple(2, lang.pick(en = "Read", ja = "既読", zh = "已读"), readItems.size),
+                    Triple(0, lang.pick(en = "For you", zh = "与你相关"), forYouItems.size),
+                    Triple(1, lang.pick(en = "Activity", zh = "活动"), activityItems.size),
+                    Triple(2, lang.pick(en = "Read", zh = "已读"), readItems.size),
                 )
                 tabs.forEach { (index, title, count) ->
                     val active = selectedTab == index
@@ -345,14 +345,14 @@ internal fun UpdatesSheet(onOpen: (Chat) -> Unit, onDismiss: () -> Unit) {
                     item(key = "empty-$selectedTab") {
                         EmptyState(
                             title = when (selectedTab) {
-                                0 -> lang.pick(en = "For you", ja = "あなた宛て", zh = "与你相关")
-                                1 -> lang.pick(en = "Activity", ja = "アクティビティ", zh = "活动")
-                                else -> lang.pick(en = "Read", ja = "既読", zh = "已读")
+                                0 -> lang.pick(en = "For you", zh = "与你相关")
+                                1 -> lang.pick(en = "Activity", zh = "活动")
+                                else -> lang.pick(en = "Read", zh = "已读")
                             },
                             description = when (selectedTab) {
                                 0 -> strings.nothingNeedsYouLabel
-                                1 -> lang.pick(en = "No recent activity.", ja = "アクティビティはまだありません。", zh = "最近没有活动。")
-                                else -> lang.pick(en = "No read items.", ja = "既読の項目はありません。", zh = "没有已读项目。")
+                                1 -> lang.pick(en = "No recent activity.", zh = "最近没有活动。")
+                                else -> lang.pick(en = "No read items.", zh = "没有已读项目。")
                             },
                             modifier = Modifier.padding(top = 24.dp),
                         )
@@ -437,7 +437,7 @@ private fun UpdateRow(
                 if (card.skillRequest != null) {
                     val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
                     Text(
-                        lang.pick(en = "Open the chat to review SKILL.md", ja = "チャットを開いて SKILL.md を確認", zh = "打开对话查看 SKILL.md"),
+                        lang.pick(en = "Open the chat to review SKILL.md", zh = "打开对话查看 SKILL.md"),
                         style = MaterialTheme.typography.labelMedium,
                         color = secondaryTint,
                         modifier = Modifier.padding(top = 6.dp),
@@ -445,7 +445,7 @@ private fun UpdateRow(
                 } else if (isQuestionCard) {
                     val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
                     Text(
-                        lang.pick(en = "Open chat to answer", ja = "チャットを開いて回答", zh = "打开对话进行回答"),
+                        lang.pick(en = "Open chat to answer", zh = "打开对话进行回答"),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 6.dp),
@@ -494,7 +494,7 @@ private fun UpdateRow(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
                     Text(
-                        text = lang.pick(en = "Mark read", ja = "既読にする", zh = "标为已读"),
+                        text = lang.pick(en = "Mark read", zh = "标为已读"),
                         style = MaterialTheme.typography.labelMedium,
                     )
                 }

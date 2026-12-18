@@ -58,7 +58,6 @@ data class PeerMessageContent(
         /** `VA`: the one-line preview never exceeds this many characters. */
         const val PREVIEW_LENGTH: Int = 240
 
-        private const val RETRY_JA = "前回の実行が停止したため再試行しました"
         private const val RETRY_EN = "Tried again after the last run stopped"
         private const val RETRY_ZH = "上次运行中断，已重试"
 
@@ -123,7 +122,7 @@ data class PeerMessageContent(
             } else {
                 trimmed
             }
-            if (isRetry || stripped.isEmpty()) return lang.pick(en = RETRY_EN, ja = RETRY_JA, zh = RETRY_ZH)
+            if (isRetry || stripped.isEmpty()) return lang.pick(en = RETRY_EN, zh = RETRY_ZH)
             val collapsed = WHITESPACE_RUN.replace(stripped, " ")
             return if (collapsed.length > PREVIEW_LENGTH) {
                 collapsed.take(PREVIEW_LENGTH).trimEnd() + "…"
@@ -134,10 +133,10 @@ data class PeerMessageContent(
 
         /** The sender-header suffix after the bot name (`· <label>`). */
         fun actionLabel(delivery: PeerDelivery, lang: UiLanguage): String = when (delivery) {
-            PeerDelivery.ASK_BOT -> lang.pick(en = "asked", ja = "質問しました", zh = "提了一个问题")
-            PeerDelivery.DELEGATE_BOT -> lang.pick(en = "handed on a task", ja = "タスクを任せました", zh = "转交了一项任务")
-            PeerDelivery.START_THREAD -> lang.pick(en = "opened this thread", ja = "このスレッドを開きました", zh = "开启了这个对话")
-            PeerDelivery.COORDINATE_BOTS -> lang.pick(en = "sent a request", ja = "リクエストを送りました", zh = "发来了一个请求")
+            PeerDelivery.ASK_BOT -> lang.pick(en = "asked", zh = "提了一个问题")
+            PeerDelivery.DELEGATE_BOT -> lang.pick(en = "handed on a task", zh = "转交了一项任务")
+            PeerDelivery.START_THREAD -> lang.pick(en = "opened this thread", zh = "开启了这个对话")
+            PeerDelivery.COORDINATE_BOTS -> lang.pick(en = "sent a request", zh = "发来了一个请求")
         }
     }
 }

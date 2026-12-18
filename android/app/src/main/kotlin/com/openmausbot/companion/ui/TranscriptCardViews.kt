@@ -207,7 +207,7 @@ fun DiffCard(card: TranscriptCard.Diff, modifier: Modifier = Modifier, lang: UiL
         HorizontalDivider(color = secondaryTint.copy(alpha = 0.2f))
 
         TextButton(onClick = { copy(card.text) }) {
-            Text(lang.pick(en = "Copy Diff", ja = "差分をコピー", zh = "复制差异"), style = MaterialTheme.typography.bodyMedium)
+            Text(lang.pick(en = "Copy Diff", zh = "复制差异"), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -320,7 +320,7 @@ fun DataTableCard(card: TranscriptCard.Table, modifier: Modifier = Modifier, lan
         HorizontalDivider(color = secondaryTint.copy(alpha = 0.2f))
 
         TextButton(onClick = { copy(card.csv()) }) {
-            Text(lang.pick(en = "Copy CSV", ja = "CSV をコピー", zh = "复制 CSV"), style = MaterialTheme.typography.bodyMedium)
+            Text(lang.pick(en = "Copy CSV", zh = "复制 CSV"), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -519,7 +519,6 @@ fun ThoughtChamber(
             )
             Text(
                 text = when (lang) {
-                    UiLanguage.JA -> "${steps.size} ステップ"
                     UiLanguage.EN -> if (steps.size == 1) "1 step" else "${steps.size} steps"
                     UiLanguage.ZH -> "${steps.size} 个步骤"
                 },

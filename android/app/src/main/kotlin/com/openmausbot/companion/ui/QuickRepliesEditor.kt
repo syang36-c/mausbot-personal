@@ -61,9 +61,9 @@ fun QuickRepliesEditor(
             ) {
                 Text(
                     if (replies.isEmpty()) {
-                        lang.pick(en = "The chip row is hidden while this list is empty.", ja = "リストが空のとき、入力欄上のショートカットは非表示になります。", zh = "列表为空时，输入框上方的快捷回复栏会隐藏。")
+                        lang.pick(en = "The chip row is hidden while this list is empty.", zh = "列表为空时，输入框上方的快捷回复栏会隐藏。")
                     } else {
-                        lang.pick(en = "Edit, reorder, or remove the prompts shown above an empty composer.", ja = "空の入力欄の上に表示する定型文の編集・並び替え・削除ができます。", zh = "可以编辑、排序或删除显示在空输入框上方的快捷回复。")
+                        lang.pick(en = "Edit, reorder, or remove the prompts shown above an empty composer.", zh = "可以编辑、排序或删除显示在空输入框上方的快捷回复。")
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = secondaryTint,
@@ -82,18 +82,18 @@ fun QuickRepliesEditor(
                                 )
                             }
                             TextButton(onClick = { editing = reply }) {
-                                Text(lang.pick(en = "Edit", ja = "編集", zh = "编辑"))
+                                Text(lang.pick(en = "Edit", zh = "编辑"))
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             TextButton(
                                 enabled = index > 0,
                                 onClick = { preferences.setQuickReplies(replies.move(index, index - 1)) },
-                            ) { Text(lang.pick(en = "Move up", ja = "上へ", zh = "上移")) }
+                            ) { Text(lang.pick(en = "Move up", zh = "上移")) }
                             TextButton(
                                 enabled = index < replies.lastIndex,
                                 onClick = { preferences.setQuickReplies(replies.move(index, index + 1)) },
-                            ) { Text(lang.pick(en = "Move down", ja = "下へ", zh = "下移")) }
+                            ) { Text(lang.pick(en = "Move down", zh = "下移")) }
                             TextButton(
                                 onClick = { preferences.setQuickReplies(replies.filterNot { it.id == reply.id }) },
                             ) { Text(strings.delete) }
@@ -105,7 +105,7 @@ fun QuickRepliesEditor(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { adding = true }) { Text(lang.pick(en = "Add", ja = "追加", zh = "添加")) }
+                TextButton(onClick = { adding = true }) { Text(lang.pick(en = "Add", zh = "添加")) }
                 // Discards the list the user built: `Button(role: .destructive)`
                 // in `ios/App/QuickRepliesEditor.swift:97`.
                 TextButton(
@@ -113,7 +113,7 @@ fun QuickRepliesEditor(
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
-                ) { Text(lang.pick(en = "Reset", ja = "初期化", zh = "重置")) }
+                ) { Text(lang.pick(en = "Reset", zh = "重置")) }
                 TextButton(onClick = onDismiss) { Text(strings.doneTab) }
             }
         },
@@ -143,10 +143,10 @@ fun QuickRepliesEditor(
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text(lang.pick(en = "Reset quick replies?", ja = "クイック返信を初期化しますか？", zh = "要重置快捷回复吗？")) },
+            title = { Text(lang.pick(en = "Reset quick replies?", zh = "要重置快捷回复吗？")) },
             text = {
                 Text(
-                    lang.pick(en = "This restores the four chips the app came with and discards your own.", ja = "現在の言語の初期プリセット4件に戻し、カスタム項目を削除します。", zh = "将恢复为应用自带的 4 条快捷回复，并删除你自己添加的。"),
+                    lang.pick(en = "This restores the four chips the app came with and discards your own.", zh = "将恢复为应用自带的 4 条快捷回复，并删除你自己添加的。"),
                 )
             },
             confirmButton = {
@@ -158,7 +158,7 @@ fun QuickRepliesEditor(
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
-                ) { Text(lang.pick(en = "Reset", ja = "初期化", zh = "重置")) }
+                ) { Text(lang.pick(en = "Reset", zh = "重置")) }
             },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(strings.cancel) } },
         )
@@ -185,9 +185,9 @@ private fun QuickReplyForm(
         title = {
             Text(
                 if (initial.title.isBlank()) {
-                    lang.pick(en = "New quick reply", ja = "新しいクイック返信", zh = "新建快捷回复")
+                    lang.pick(en = "New quick reply", zh = "新建快捷回复")
                 } else {
-                    lang.pick(en = "Edit quick reply", ja = "クイック返信を編集", zh = "编辑快捷回复")
+                    lang.pick(en = "Edit quick reply", zh = "编辑快捷回复")
                 },
             )
         },
@@ -196,19 +196,19 @@ private fun QuickReplyForm(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text(lang.pick(en = "Label", ja = "ラベル", zh = "标签")) },
+                    label = { Text(lang.pick(en = "Label", zh = "标签")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
-                    label = { Text(lang.pick(en = "Prompt", ja = "メッセージ", zh = "消息")) },
+                    label = { Text(lang.pick(en = "Prompt", zh = "消息")) },
                     minLines = 2,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(lang.pick(en = "Icon", ja = "アイコン", zh = "图标"), style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+                Text(lang.pick(en = "Icon", zh = "图标"), style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

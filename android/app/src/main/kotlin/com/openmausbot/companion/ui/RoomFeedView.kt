@@ -194,14 +194,13 @@ internal fun RoomFeedView(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = lang.pick(en = "No threads yet", ja = "まだスレッドがありません", zh = "暂无对话"),
+                            text = lang.pick(en = "No threads yet", zh = "暂无对话"),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = lang.pick(
                                 en = "Start a new thread from the composer below.",
-                                ja = "下の入力欄から新しいスレッドを開始できます。",
                                 zh = "可以在下方输入框新建对话。",
                             ),
                             style = MaterialTheme.typography.bodySmall,
@@ -235,7 +234,7 @@ internal fun RoomFeedView(
             ) {
                 ChromeButton(
                     icon = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = lang.pick(en = "Jump to latest", ja = "一番下へ", zh = "跳到最新"),
+                    contentDescription = lang.pick(en = "Jump to latest", zh = "跳到最新"),
                     onClick = {
                         autoFollow = true
                         scrollToBottomTrigger++
@@ -278,7 +277,7 @@ internal fun RoomFeedView(
             ) {
                 if (draftValue.text.isEmpty()) {
                     Text(
-                        text = lang.pick(en = "Start a new thread…", ja = "新しいスレッドを作成…", zh = "新建对话…"),
+                        text = lang.pick(en = "Start a new thread…", zh = "新建对话…"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -323,7 +322,7 @@ internal fun RoomFeedView(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = lang.pick(en = "Send", ja = "送信", zh = "发送"),
+                    contentDescription = lang.pick(en = "Send", zh = "发送"),
                     tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
@@ -352,7 +351,7 @@ private fun RoomFeedThreadCard(
     val openerName = when {
         openerBot != null -> openerBot.name
         !speaker?.person?.name.isNullOrBlank() -> speaker?.person?.name.orEmpty()
-        else -> lang.pick(en = "You", ja = "あなた", zh = "你")
+        else -> lang.pick(en = "You", zh = "你")
     }
     val openerColor = openerBot?.let { Color(MausPalette.argb(it.color)) }
         ?: MaterialTheme.colorScheme.onSurfaceVariant
@@ -365,7 +364,7 @@ private fun RoomFeedThreadCard(
     }
     val bodyText = first?.text?.trim().orEmpty().ifEmpty {
         item.task?.localizedTitle(lang)?.takeIf { it.isNotBlank() }
-            ?: lang.pick(en = "Attachment", ja = "添付ファイル", zh = "附件")
+            ?: lang.pick(en = "Attachment", zh = "附件")
     }
 
     Row(
@@ -459,7 +458,7 @@ private fun RoomFeedThreadCard(
                                 .background(AppColors.status.success),
                         )
                         Text(
-                            text = lang.pick(en = "Working…", ja = "作業中…", zh = "工作中…"),
+                            text = lang.pick(en = "Working…", zh = "工作中…"),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                             color = AppColors.status.success,
                         )
@@ -479,7 +478,6 @@ private fun RoomFeedThreadCard(
                         }
                         Text(
                             text = when (lang) {
-                                UiLanguage.JA -> "${replies} 件の返信"
                                 UiLanguage.EN -> if (replies == 1) "1 reply" else "$replies replies"
                                 UiLanguage.ZH -> "${replies} 条回复"
                             },
@@ -489,7 +487,7 @@ private fun RoomFeedThreadCard(
                         val lastAt = item.summary?.lastReplyAt?.let { formatFeedRelativeTime(it, lang) }.orEmpty()
                         if (lastAt.isNotEmpty()) {
                             Text(
-                                text = lang.pick(en = "Last reply $lastAt", ja = "最終返信 $lastAt", zh = "最后回复 ${lastAt}"),
+                                text = lang.pick(en = "Last reply $lastAt", zh = "最后回复 ${lastAt}"),
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -499,7 +497,7 @@ private fun RoomFeedThreadCard(
                     }
                     else -> {
                         Text(
-                            text = lang.pick(en = "No replies", ja = "返信なし", zh = "暂无回复"),
+                            text = lang.pick(en = "No replies", zh = "暂无回复"),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -528,18 +526,18 @@ private fun formatFeedRelativeTime(epochMs: Double, lang: UiLanguage): String {
     if (epochMs <= 0.0) return ""
     val diffSec = ((System.currentTimeMillis() - epochMs.toLong()) / 1000L).coerceAtLeast(0L)
     return when {
-        diffSec < 60L -> lang.pick(en = "now", ja = "たった今", zh = "刚刚")
+        diffSec < 60L -> lang.pick(en = "now", zh = "刚刚")
         diffSec < 3600L -> {
             val m = diffSec / 60L
-            lang.pick(en = "${m}m", ja = "${m}分前", zh = "${m}分钟前")
+            lang.pick(en = "${m}m", zh = "${m}分钟前")
         }
         diffSec < 86400L -> {
             val h = diffSec / 3600L
-            lang.pick(en = "${h}h", ja = "${h}時間前", zh = "${h}小时前")
+            lang.pick(en = "${h}h", zh = "${h}小时前")
         }
         else -> {
             val d = diffSec / 86400L
-            lang.pick(en = "${d}d", ja = "${d}日前", zh = "${d}天前")
+            lang.pick(en = "${d}d", zh = "${d}天前")
         }
     }
 }

@@ -304,7 +304,7 @@ internal fun CallScreen(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            note = error.message ?: lang.pick(en = "Couldn't speak that.", ja = "音声を再生できませんでした。", zh = "无法播放语音。")
+            note = error.message ?: lang.pick(en = "Couldn't speak that.", zh = "无法播放语音。")
             sayGeneration == mine
         }
     }
@@ -357,10 +357,10 @@ internal fun CallScreen(
                         callEnded = true
                         if (reason != "ended") {
                             note = when (reason) {
-                                "connection_lost" -> lang.pick(en = "The call connection was lost.", ja = "通話の接続が切れました。", zh = "通话连接已断开。")
-                                "relay_unavailable" -> lang.pick(en = "The connection to the server was interrupted.", ja = "サーバーとの接続が途切れました。", zh = "与服务器的连接已中断。")
-                                "missing_session" -> lang.pick(en = "Couldn't start the voice call session.", ja = "音声通話セッションを開始できませんでした。", zh = "无法开始语音通话会话。")
-                                else -> lang.pick(en = "The call has ended.", ja = "通話が終了しました。", zh = "通话已结束。")
+                                "connection_lost" -> lang.pick(en = "The call connection was lost.", zh = "通话连接已断开。")
+                                "relay_unavailable" -> lang.pick(en = "The connection to the server was interrupted.", zh = "与服务器的连接已中断。")
+                                "missing_session" -> lang.pick(en = "Couldn't start the voice call session.", zh = "无法开始语音通话会话。")
+                                else -> lang.pick(en = "The call has ended.", zh = "通话已结束。")
                             }
                         }
                     },
@@ -373,7 +373,7 @@ internal fun CallScreen(
             if (wantsGeminiLive || attempt.isFailure) {
                 // Never silently drop to fake STT+TTS when Gemini Live is configured or session start failed.
                 val err = attempt.exceptionOrNull()?.message
-                note = err ?: lang.pick(en = "Failed to start Gemini Live call.", ja = "Gemini Live 通話の開始に失敗しました。", zh = "无法开始 Gemini Live 通话。")
+                note = err ?: lang.pick(en = "Failed to start Gemini Live call.", zh = "无法开始 Gemini Live 通话。")
                 return@LaunchedEffect
             }
         }
@@ -670,7 +670,7 @@ internal fun CallScreen(
                         )
                         if (micDenied) {
                             Button(onClick = environment.openAppSettings) {
-                                Text(strings.lang.pick(en = "Open Settings", ja = "設定を開く", zh = "打开设置"))
+                                Text(strings.lang.pick(en = "Open Settings", zh = "打开设置"))
                             }
                         }
                     }

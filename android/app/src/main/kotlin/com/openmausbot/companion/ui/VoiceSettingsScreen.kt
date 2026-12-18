@@ -117,7 +117,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
             }
-            Text(LocalAppStrings.current.lang.pick(en = "Voice", ja = "音声", zh = "语音"), style = MaterialTheme.typography.titleMedium)
+            Text(LocalAppStrings.current.lang.pick(en = "Voice", zh = "语音"), style = MaterialTheme.typography.titleMedium)
         }
         Column(
             modifier = Modifier
@@ -131,7 +131,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit) {
                 Text(VoiceSettingsRules.HEADER.uppercase(), style = MaterialTheme.typography.labelMedium, color = secondaryTint)
                 HorizontalDivider()
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(LocalAppStrings.current.lang.pick(en = "Status", ja = "ステータス", zh = "状态"), style = MaterialTheme.typography.bodyMedium, color = secondaryTint, modifier = Modifier.weight(1f))
+                    Text(LocalAppStrings.current.lang.pick(en = "Status", zh = "状态"), style = MaterialTheme.typography.bodyMedium, color = secondaryTint, modifier = Modifier.weight(1f))
                     val text = VoiceSettingsRules.statusText(status)
                     if (text == null) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -159,7 +159,7 @@ fun VoiceSettingsScreen(onBack: () -> Unit) {
                     OutlinedTextField(
                         value = key,
                         onValueChange = { key = it },
-                        label = { Text(LocalAppStrings.current.lang.pick(en = "ElevenLabs API key", ja = "ElevenLabs API キー", zh = "ElevenLabs API 密钥")) },
+                        label = { Text(LocalAppStrings.current.lang.pick(en = "ElevenLabs API key", zh = "ElevenLabs API 密钥")) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),

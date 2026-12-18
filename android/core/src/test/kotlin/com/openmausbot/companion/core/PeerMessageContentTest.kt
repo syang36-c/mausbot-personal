@@ -66,7 +66,7 @@ class PeerMessageContentTest {
         assertEquals(incidentText, content.body)
         assertTrue(content.unattended)
 
-        val ja = PeerMessageContent.compactPreview(content.body, lang = UiLanguage.JA)
+        val ja = PeerMessageContent.compactPreview(content.body, lang = UiLanguage.ZH)
         val en = PeerMessageContent.compactPreview(content.body, lang = UiLanguage.EN)
         assertEquals(incidentRemainder, ja)
         assertEquals(incidentRemainder, en)
@@ -92,7 +92,7 @@ class PeerMessageContentTest {
         assertFalse(message.isUserAuthored)
         val content = assertNotNull(message.peerAskContent)
         assertEquals("課題担当", content.name)
-        assertEquals(incidentRemainder, PeerMessageContent.compactPreview(content.body, lang = UiLanguage.JA))
+        assertEquals(incidentRemainder, PeerMessageContent.compactPreview(content.body, lang = UiLanguage.ZH))
     }
 
     @Test
@@ -249,25 +249,25 @@ class PeerMessageContentTest {
 
     @Test
     fun retryLeadAndBlankAfterHeaderProduceTheRetryText() {
-        val jaRetry = "前回の実行が停止したため再試行しました"
+        val zhRetry = "上次运行中断，已重试"
         val enRetry = "Tried again after the last run stopped"
 
         val retry = userMessage("[From OpenMausBot · retry · the last run stopped] Retrying now.")
         // Matches the retry lead even though the remainder is not blank.
-        assertEquals(jaRetry, PeerMessageContent.compactPreview(retry.text!!, lang = UiLanguage.JA))
+        assertEquals(zhRetry, PeerMessageContent.compactPreview(retry.text!!, lang = UiLanguage.ZH))
         assertEquals(enRetry, PeerMessageContent.compactPreview(retry.text!!, lang = UiLanguage.EN))
 
         val retryOnly = userMessage("[From OpenMausBot · retry · still going")
-        assertEquals(jaRetry, PeerMessageContent.compactPreview(retryOnly.text!!, lang = UiLanguage.JA))
+        assertEquals(zhRetry, PeerMessageContent.compactPreview(retryOnly.text!!, lang = UiLanguage.ZH))
         assertEquals(enRetry, PeerMessageContent.compactPreview(retryOnly.text!!, lang = UiLanguage.EN))
 
         for (blank in listOf("[From OpenMausBot · incident report]    ", "[From OpenMausBot · incident report]", "   ")) {
-            assertEquals(jaRetry, PeerMessageContent.compactPreview(blank, lang = UiLanguage.JA), blank)
+            assertEquals(zhRetry, PeerMessageContent.compactPreview(blank, lang = UiLanguage.ZH), blank)
             assertEquals(enRetry, PeerMessageContent.compactPreview(blank, lang = UiLanguage.EN), blank)
         }
 
         // A body that needs no stripping is returned collapsed as-is.
-        assertEquals("Short body", PeerMessageContent.compactPreview("  Short body  ", lang = UiLanguage.JA))
+        assertEquals("Short body", PeerMessageContent.compactPreview("  Short body  ", lang = UiLanguage.ZH))
     }
 
     @Test
@@ -293,11 +293,11 @@ class PeerMessageContentTest {
         assertEquals(240, preview240.length)
 
         val over240 = "c".repeat(241)
-        val truncated = PeerMessageContent.compactPreview(over240, lang = UiLanguage.JA)
+        val truncated = PeerMessageContent.compactPreview(over240, lang = UiLanguage.ZH)
         assertEquals("c".repeat(240) + "…", truncated)
         assertEquals(241, truncated.length)
 
-        assertEquals("a".repeat(240) + "…", PeerMessageContent.compactPreview("a".repeat(300), lang = UiLanguage.JA))
+        assertEquals("a".repeat(240) + "…", PeerMessageContent.compactPreview("a".repeat(300), lang = UiLanguage.ZH))
 
         val messy = "  word   one\n\n two\tthree   four\nfive  "
         val collapsed = PeerMessageContent.compactPreview(messy, lang = UiLanguage.EN)
@@ -305,7 +305,7 @@ class PeerMessageContentTest {
         assertFalse(collapsed.contains("\n"))
 
         // 48 copies of "word " is 240 characters; the cut trims its trailing space before the ellipsis.
-        val words = PeerMessageContent.compactPreview("word ".repeat(80), lang = UiLanguage.JA)
+        val words = PeerMessageContent.compactPreview("word ".repeat(80), lang = UiLanguage.ZH)
         assertEquals("word ".repeat(48).trimEnd() + "…", words)
         assertEquals(240, words.length)
         assertFalse(words.contains("\n"))
@@ -314,7 +314,7 @@ class PeerMessageContentTest {
     @Test
     fun incidentCompactPreviewStripsTheFromLeadAndStaysOnOneLine() {
         val long = userMessage("$incidentLead $incidentRemainder\n\nDetails:   the retry left a partial bundle.")
-        val preview = PeerMessageContent.compactPreview(long.text!!, lang = UiLanguage.JA)
+        val preview = PeerMessageContent.compactPreview(long.text!!, lang = UiLanguage.ZH)
         assertEquals("$incidentRemainder Details: the retry left a partial bundle.", preview)
         assertFalse(preview.contains("[From"))
         assertFalse(preview.contains("]"))
@@ -324,14 +324,14 @@ class PeerMessageContentTest {
     // --- Labels ----------------------------------------------------------------------------
 
     @Test
-    fun actionLabelsCoverEveryDeliveryInJapaneseEnglishAndChinese() {
-        assertEquals("質問しました", PeerMessageContent.actionLabel(PeerDelivery.ASK_BOT, lang = UiLanguage.JA))
+    fun actionLabelsCoverEveryDeliveryInEnglishAndChinese() {
+        assertEquals("提了一个问题", PeerMessageContent.actionLabel(PeerDelivery.ASK_BOT, lang = UiLanguage.ZH))
         assertEquals("asked", PeerMessageContent.actionLabel(PeerDelivery.ASK_BOT, lang = UiLanguage.EN))
-        assertEquals("タスクを任せました", PeerMessageContent.actionLabel(PeerDelivery.DELEGATE_BOT, lang = UiLanguage.JA))
+        assertEquals("转交了一项任务", PeerMessageContent.actionLabel(PeerDelivery.DELEGATE_BOT, lang = UiLanguage.ZH))
         assertEquals("handed on a task", PeerMessageContent.actionLabel(PeerDelivery.DELEGATE_BOT, lang = UiLanguage.EN))
-        assertEquals("このスレッドを開きました", PeerMessageContent.actionLabel(PeerDelivery.START_THREAD, lang = UiLanguage.JA))
+        assertEquals("开启了这个对话", PeerMessageContent.actionLabel(PeerDelivery.START_THREAD, lang = UiLanguage.ZH))
         assertEquals("opened this thread", PeerMessageContent.actionLabel(PeerDelivery.START_THREAD, lang = UiLanguage.EN))
-        assertEquals("リクエストを送りました", PeerMessageContent.actionLabel(PeerDelivery.COORDINATE_BOTS, lang = UiLanguage.JA))
+        assertEquals("发来了一个请求", PeerMessageContent.actionLabel(PeerDelivery.COORDINATE_BOTS, lang = UiLanguage.ZH))
         assertEquals("sent a request", PeerMessageContent.actionLabel(PeerDelivery.COORDINATE_BOTS, lang = UiLanguage.EN))
         assertEquals("提了一个问题", PeerMessageContent.actionLabel(PeerDelivery.ASK_BOT, lang = UiLanguage.ZH))
         assertEquals("ask_bot", PeerDelivery.ASK_BOT.wire)

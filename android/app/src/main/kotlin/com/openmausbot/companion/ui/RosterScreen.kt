@@ -463,7 +463,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                                     Room(
                                         id = "default-group:team",
                                         threadId = "",
-                                        name = strings.lang.pick(en = "Everyone", ja = "全員", zh = "所有人"),
+                                        name = strings.lang.pick(en = "Everyone", zh = "所有人"),
                                         memberIds = visibleBotIds,
                                         defaultResponder = com.openmausbot.companion.core.GroupResponder(kind = "auto"),
                                         bulletin = "",
@@ -484,7 +484,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                                         scope.launch {
                                             try {
                                                 session.createRoom(
-                                                    strings.lang.pick(en = "Everyone", ja = "全員", zh = "所有人"),
+                                                    strings.lang.pick(en = "Everyone", zh = "所有人"),
                                                     visibleBotIds,
                                                 )?.let { created ->
                                                     navigator.open(Chat.RoomChat(created))
@@ -572,7 +572,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                     // PC-style Tools section for quick access to Automations and Connected apps.
                     item(key = "tools-header") {
                         SectionLabel(
-                            text = strings.lang.pick(en = "Tools", ja = "ツール", zh = "工具"),
+                            text = strings.lang.pick(en = "Tools", zh = "工具"),
                             modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
                         )
                     }
@@ -773,7 +773,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                 TouchTarget(
                     onClick = { navigator.push(Destination.Spaces) },
                     size = CHROME_BUTTON,
-                    contentDescription = strings.lang.pick(en = "Spaces", ja = "スペース", zh = "空间"),
+                    contentDescription = strings.lang.pick(en = "Spaces", zh = "空间"),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_display),
@@ -1053,7 +1053,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                strings.lang.pick(en = "Remove from department", ja = "部署から外す（一般に移動）", zh = "移出部门（移到“常规”）"),
+                                strings.lang.pick(en = "Remove from department", zh = "移出部门（移到“常规”）"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -1081,7 +1081,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
         AlertDialog(
             onDismissRequest = { deletingBot = null },
             title = { Text(strings.delete) },
-            text = { Text(lang.pick(en = "Delete \"${bot.name}\"?", ja = "「${bot.name}」を削除しますか？", zh = "删除“${bot.name}”？")) },
+            text = { Text(lang.pick(en = "Delete \"${bot.name}\"?", zh = "删除“${bot.name}”？")) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1099,8 +1099,8 @@ fun RosterScreen(navigator: CompanionNavigator) {
     deletingRoom?.let { room ->
         AlertDialog(
             onDismissRequest = { deletingRoom = null },
-            title = { Text(lang.pick(en = "Delete group chat", ja = "グループチャットを削除", zh = "删除群组聊天")) },
-            text = { Text(lang.pick(en = "Delete \"${room.name}\"?", ja = "「${room.name}」を削除しますか？", zh = "删除“${room.name}”？")) },
+            title = { Text(lang.pick(en = "Delete group chat", zh = "删除群组聊天")) },
+            text = { Text(lang.pick(en = "Delete \"${room.name}\"?", zh = "删除“${room.name}”？")) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1411,14 +1411,14 @@ private val TOP_FADE = 96.dp
 private val BOTTOM_FADE = 64.dp
 
 /** What a search shows: the reference's filter chips, for what this app has. */
-internal enum class SearchFilter(val enLabel: String, val jaLabel: String, val zhLabel: String) {
-    ALL("All", "すべて", "全部"),
-    MESSAGES("Messages", "メッセージ", "消息"),
-    BOTS("Bots", "ボット", "机器人"),
-    GROUPS("Groups", "グループ", "群组"),
+internal enum class SearchFilter(val enLabel: String, val zhLabel: String) {
+    ALL("All", "全部"),
+    MESSAGES("Messages", "消息"),
+    BOTS("Bots", "机器人"),
+    GROUPS("Groups", "群组"),
     ;
 
-    fun label(lang: UiLanguage): String = lang.pick(enLabel, jaLabel, zhLabel)
+    fun label(lang: UiLanguage): String = lang.pick(enLabel, zhLabel)
 }
 
 /**
@@ -1561,7 +1561,7 @@ private fun TopSearchPill(
                     focusManager.clearFocus()
                 },
                 size = 36.dp,
-                contentDescription = strings.lang.pick(en = "Close search", ja = "検索を閉じる", zh = "关闭搜索"),
+                contentDescription = strings.lang.pick(en = "Close search", zh = "关闭搜索"),
             ) {
                 Icon(
                     imageVector = Icons.Filled.Close,
@@ -1619,8 +1619,8 @@ private fun HomeBottomBar(
         ) {
             val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
             val placeholder = chiefBot?.let {
-                lang.pick(en = "Message ${it.name}", ja = "${it.name}にメッセージ", zh = "给 ${it.name} 发消息")
-            } ?: lang.pick(en = "Message", ja = "メッセージ", zh = "发消息")
+                lang.pick(en = "Message ${it.name}", zh = "给 ${it.name} 发消息")
+            } ?: lang.pick(en = "Message", zh = "发消息")
             Box(modifier = Modifier.weight(1f)) {
                 if (quickDraft.isEmpty()) {
                     Text(

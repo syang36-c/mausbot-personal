@@ -182,7 +182,7 @@ fun ConnectedAppsScreen(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            label = { Text(lang.pick(en = "Search apps", ja = "アプリを検索", zh = "搜索应用")) },
+            label = { Text(lang.pick(en = "Search apps", zh = "搜索应用")) },
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
@@ -197,9 +197,9 @@ fun ConnectedAppsScreen(
         ) {
             ConnectedAppsFilter.entries.forEach { mode ->
                 val label = when (mode) {
-                    ConnectedAppsFilter.ALL -> lang.pick(en = "All", ja = "すべて", zh = "全部")
-                    ConnectedAppsFilter.CONNECTED -> lang.pick(en = "Connected", ja = "接続済み", zh = "已连接")
-                    ConnectedAppsFilter.MCP -> lang.pick(en = "MCP servers", ja = "MCP サーバー", zh = "MCP 服务器")
+                    ConnectedAppsFilter.ALL -> lang.pick(en = "All", zh = "全部")
+                    ConnectedAppsFilter.CONNECTED -> lang.pick(en = "Connected", zh = "已连接")
+                    ConnectedAppsFilter.MCP -> lang.pick(en = "MCP servers", zh = "MCP 服务器")
                 }
                 FilterChip(
                     selected = filterMode == mode,
@@ -234,7 +234,7 @@ fun ConnectedAppsScreen(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(LocalAppStrings.current.lang.pick(en = "Connected apps need setup", ja = "アプリ連携の設定が必要です", zh = "连接的应用需要先设置"), fontWeight = FontWeight.SemiBold)
+                                Text(LocalAppStrings.current.lang.pick(en = "Connected apps need setup", zh = "连接的应用需要先设置"), fontWeight = FontWeight.SemiBold)
                                 Text(
                                     "Configure Composio on your computer first. Provider credentials are never returned to this phone.",
                                     color = secondaryTint,
@@ -276,7 +276,7 @@ fun ConnectedAppsScreen(
                 if (!loading && !catalog?.cards.isNullOrEmpty() && filteredCards.isEmpty()) {
                     item(key = "filtered-empty-apps") {
                         Text(
-                            LocalAppStrings.current.lang.pick(en = "No matching apps.", ja = "該当する連携アプリはありません。", zh = "没有匹配的应用。"),
+                            LocalAppStrings.current.lang.pick(en = "No matching apps.", zh = "没有匹配的应用。"),
                             color = secondaryTint,
                         )
                     }
@@ -284,7 +284,7 @@ fun ConnectedAppsScreen(
 
                 if (!loading && catalog?.cards.isNullOrEmpty()) {
                     item(key = "empty-apps") {
-                        Text(LocalAppStrings.current.lang.pick(en = "No connected apps are available from this computer.", ja = "このコンピューターで利用できる連携アプリはありません。", zh = "这台电脑没有可用的连接应用。"), color = secondaryTint)
+                        Text(LocalAppStrings.current.lang.pick(en = "No connected apps are available from this computer.", zh = "这台电脑没有可用的连接应用。"), color = secondaryTint)
                     }
                 }
 
@@ -303,13 +303,13 @@ fun ConnectedAppsScreen(
         val normalized = ConnectedAppsRules.additionalAccountAlias(alias)
         AlertDialog(
             onDismissRequest = { aliasTarget = null },
-            title = { Text(LocalAppStrings.current.lang.pick(en = "Account alias", ja = "アカウントの別名", zh = "账号别名")) },
+            title = { Text(LocalAppStrings.current.lang.pick(en = "Account alias", zh = "账号别名")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = alias,
                         onValueChange = { alias = it },
-                        label = { Text(LocalAppStrings.current.lang.pick(en = "Work, Personal, Client…", ja = "仕事、個人、クライアントなど…", zh = "工作、个人、客户…")) },
+                        label = { Text(LocalAppStrings.current.lang.pick(en = "Work, Personal, Client…", zh = "工作、个人、客户…")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -327,7 +327,7 @@ fun ConnectedAppsScreen(
                         aliasTarget = null
                         authorize(target.slug, normalized)
                     },
-                ) { Text(LocalAppStrings.current.lang.pick(en = "Continue", ja = "続ける", zh = "继续")) }
+                ) { Text(LocalAppStrings.current.lang.pick(en = "Continue", zh = "继续")) }
             },
             dismissButton = { TextButton(onClick = { aliasTarget = null }) { Text(LocalAppStrings.current.cancel) } },
         )
@@ -351,7 +351,7 @@ private val AliasTargetSaver = listSaver<AliasTarget?, String>(
 private fun CredentialStoreWarning(hasLastKnownInventory: Boolean) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(LocalAppStrings.current.lang.pick(en = "Accounts could not be re-checked", ja = "アカウントを再確認できませんでした", zh = "无法重新检查账号"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary)
+            Text(LocalAppStrings.current.lang.pick(en = "Accounts could not be re-checked", zh = "无法重新检查账号"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary)
             Text(
                 if (hasLastKnownInventory) {
                     "Showing what was connected last time. Your computer could not open its credential store just now, so these accounts could not be re-checked. Nothing has been disconnected — restarting OpenMausBot on your computer usually clears this."
@@ -388,11 +388,11 @@ private fun ConnectorCardView(
                     Text(card.label, fontWeight = FontWeight.SemiBold)
                     Text(card.blurb, color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
                 }
-                if (pending) Text(lang.pick(en = "Connecting…", ja = "接続中…", zh = "正在连接…"), color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
+                if (pending) Text(lang.pick(en = "Connecting…", zh = "正在连接…"), color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
             }
             if (usedByBots.isEmpty()) {
                 Text(
-                    text = lang.pick(en = "No bots using this yet", ja = "使用中のボットはまだありません", zh = "还没有机器人在使用"),
+                    text = lang.pick(en = "No bots using this yet", zh = "还没有机器人在使用"),
                     color = secondaryTint,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -403,7 +403,6 @@ private fun ConnectorCardView(
                     Text(
                         text = lang.pick(
                             en = "Used by ${usedByBots.size} bot" + if (usedByBots.size == 1) "" else "s",
-                            ja = "${usedByBots.size} 体のボットが使用中",
                             zh = "${usedByBots.size} 个机器人在使用",
                         ),
                         color = secondaryTint,
@@ -430,22 +429,21 @@ private fun ConnectorCardView(
             }
 
             when {
-                !hasAuthoritativeInventory -> Text(LocalAppStrings.current.lang.pick(en = "Connection unknown", ja = "接続状態不明", zh = "连接状态未知"), color = secondaryTint)
+                !hasAuthoritativeInventory -> Text(LocalAppStrings.current.lang.pick(en = "Connection unknown", zh = "连接状态未知"), color = secondaryTint)
                 accounts.isEmpty() && !connected && !pending -> Button(onClick = onConnect, enabled = configured) {
-                    Text(LocalAppStrings.current.lang.pick(en = "Connect ${card.label}", ja = "${card.label} を連携", zh = "连接 ${card.label}"))
+                    Text(LocalAppStrings.current.lang.pick(en = "Connect ${card.label}", zh = "连接 ${card.label}"))
                 }
                 accounts.isEmpty() -> {
                     Text(
                         if (pending) {
-                            lang.pick(en = "Connecting…", ja = "接続中…", zh = "正在连接…")
+                            lang.pick(en = "Connecting…", zh = "正在连接…")
                         } else {
-                            lang.pick(en = "Connected", ja = "連携済み", zh = "已连接")
+                            lang.pick(en = "Connected", zh = "已连接")
                         },
                     )
                     Text(
                         lang.pick(
                             en = "Account details are unavailable from this provider. Refresh after authorization finishes.",
-                            ja = "このプロバイダーからアカウント詳細を取得できません。認証完了後に更新してください。",
                             zh = "无法从该提供方获取账号详情，请在授权完成后刷新。",
                         ),
                         color = secondaryTint,
@@ -460,7 +458,7 @@ private fun ConnectorCardView(
                     TextButton(
                         onClick = onAddAccount,
                         enabled = ConnectedAppsRules.canAddAnotherAccount(accounts),
-                    ) { Text(LocalAppStrings.current.lang.pick(en = "Add another account", ja = "別のアカウントを追加", zh = "添加另一个账号")) }
+                    ) { Text(LocalAppStrings.current.lang.pick(en = "Add another account", zh = "添加另一个账号")) }
                 }
             }
         }
@@ -478,9 +476,9 @@ private fun ConnectorAccountRow(account: ConnectorAccount) {
         val lang = LocalAppStrings.current.lang
         Text(
             if (account.isActive) {
-                lang.pick(en = "Active", ja = "有効", zh = "已启用")
+                lang.pick(en = "Active", zh = "已启用")
             } else {
-                lang.pick(en = "Pending", ja = "保留中", zh = "待处理")
+                lang.pick(en = "Pending", zh = "待处理")
             },
             color = secondaryTint,
             style = MaterialTheme.typography.bodySmall,

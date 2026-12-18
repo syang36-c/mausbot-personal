@@ -272,7 +272,7 @@ fun PairingScreen(onCancel: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = lang.pick(en = "Pair with a computer", ja = "コンピューターとペアリング", zh = "与电脑配对"),
+                text = lang.pick(en = "Pair with a computer", zh = "与电脑配对"),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
@@ -281,7 +281,7 @@ fun PairingScreen(onCancel: () -> Unit) {
             // the same place. Refused while a redemption is in flight, because a
             // credential that may already have reached the computer must not be
             // abandoned halfway (§6) — the port of `.disabled(!allowsNavigation)`.
-            TextButton(onClick = onCancel, enabled = !pairing) { Text(lang.pick(en = "Not now", ja = "あとで", zh = "以后再说")) }
+            TextButton(onClick = onCancel, enabled = !pairing) { Text(lang.pick(en = "Not now", zh = "以后再说")) }
         }
 
         val selected = pending
@@ -338,7 +338,6 @@ fun PairingScreen(onCancel: () -> Unit) {
                             failure = lang.pick(
                                 en = "That computer did not answer with an address. " +
                                     "Enter the address shown in Phone settings instead.",
-                                ja = "そのコンピューターからアドレスが返されませんでした。PC 側の「設定 → デバイス」に表示されているアドレスを入力してください。",
                                 zh = "这台电脑没有返回地址。请输入电脑上“设置 → 手机”中显示的地址。",
                             )
                         } else {
@@ -354,7 +353,6 @@ fun PairingScreen(onCancel: () -> Unit) {
                             en = "Searching this network needs " +
                                 "${permissionSnapshot.missingDiscovery.joinToString()}, which is " +
                                 "still off. The QR code and the address below work without it.",
-                            ja = "このネットワークの検索には ${permissionSnapshot.missingDiscovery.joinToString()} の許可が必要です。オフのままでも QR コードや下のアドレス入力から接続できます。",
                             zh = "搜索此网络需要 ${permissionSnapshot.missingDiscovery.joinToString()} 权限，目前仍未开启。不开启也可以通过二维码或下方的地址连接。",
                         ),
                         style = MaterialTheme.typography.bodyMedium,
@@ -405,7 +403,7 @@ private fun OtherWaysSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = lang.pick(en = "Other ways to connect", ja = "その他の接続方法", zh = "其他连接方式"),
+                    text = lang.pick(en = "Other ways to connect", zh = "其他连接方式"),
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Start,
                     fontWeight = FontWeight.SemiBold,
@@ -444,23 +442,22 @@ internal fun pairingFailureDisposition(
 
 @Composable
 private fun SetupSection(lang: UiLanguage = UiLanguage.EN, onScan: () -> Unit) {
-    SectionCard(title = lang.pick(en = "On your computer", ja = "コンピューター側での操作", zh = "在电脑上操作")) {
+    SectionCard(title = lang.pick(en = "On your computer", zh = "在电脑上操作")) {
         Text(
-            lang.pick(en = "1.  Open OpenMausBot → Settings → Phone", ja = "1.  OpenMausBot → 設定 → デバイス を開く", zh = "1.  打开 OpenMausBot → 设置 → 手机"),
+            lang.pick(en = "1.  Open OpenMausBot → Settings → Phone", zh = "1.  打开 OpenMausBot → 设置 → 手机"),
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            lang.pick(en = "2.  Choose Set up a phone", ja = "2.  「スマートフォンを設定」を選ぶ", zh = "2.  选择“设置手机”"),
+            lang.pick(en = "2.  Choose Set up a phone", zh = "2.  选择“设置手机”"),
             style = MaterialTheme.typography.bodyMedium,
         )
         Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) {
-            Text(lang.pick(en = "Scan QR Code", ja = "QR コードをスキャン", zh = "扫描二维码"))
+            Text(lang.pick(en = "Scan QR Code", zh = "扫描二维码"))
         }
         Text(
             text = lang.pick(
                 en = "Scan the QR code, check the computer name, and confirm. The address and " +
                     "one-time credential are filled securely for you.",
-                ja = "QR コードをスキャンしてコンピューター名を確認するだけで、アドレスと認証情報が安全に入力されます。",
                 zh = "扫描二维码，核对电脑名称并确认即可，地址和一次性凭据会安全地自动填入。",
             ),
             style = MaterialTheme.typography.bodyMedium,
@@ -477,7 +474,7 @@ private fun DiscoverySection(
     onChoose: (DiscoveredService) -> Unit,
 ) {
     val active = discovery as? DiscoveryState.Active
-    SectionCard(title = lang.pick(en = "On this network", ja = "同じネットワーク上", zh = "在此网络上")) {
+    SectionCard(title = lang.pick(en = "On this network", zh = "在此网络上")) {
         val problem = active?.failure
         when {
             problem != null -> Text(problem, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
@@ -488,7 +485,7 @@ private fun DiscoverySection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(lang.pick(en = "Looking…", ja = "検索中…", zh = "正在查找…"), color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
+                    Text(lang.pick(en = "Looking…", zh = "正在查找…"), color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (searchedLongEnough) {
                     // NSD is multicast: it does not cross subnets, and guest
@@ -500,7 +497,6 @@ private fun DiscoverySection(
                             en = "Nothing found yet. Check that this phone and your computer are on " +
                                 "the same Wi-Fi network — a guest network often blocks them from seeing " +
                                 "each other. You can always enter the address below instead.",
-                            ja = "まだ見つかりません。スマートフォンとコンピューターが同じ Wi-Fi ネットワークに接続されているか確認してください（ゲストネットワークでは端末同士の通信がブロックされることがあります）。下のアドレス入力から直接接続することもできます。",
                             zh = "还没有找到。请确认手机和电脑连接的是同一个 Wi-Fi（访客网络通常会阻止设备互相发现）。你也可以直接在下方输入地址。",
                         ),
                         style = MaterialTheme.typography.bodyMedium,
@@ -512,7 +508,6 @@ private fun DiscoverySection(
                             en = "If it never appears, install Tailscale on both and sign in to the " +
                                 "same account — Phone settings will then show a name ending in " +
                                 ".ts.net to enter below.",
-                            ja = "見つからない場合は、両方の端末に Tailscale をインストールして同じアカウントでサインインすると、「設定 → デバイス」に表示される .ts.net のアドレスで接続できます。",
                             zh = "如果一直找不到，请在两台设备上安装 Tailscale 并登录同一个账号，然后在下方输入“设置 → 手机”中显示的以 .ts.net 结尾的地址。",
                         ),
                         style = MaterialTheme.typography.bodyMedium,
@@ -542,11 +537,11 @@ private fun ManualSection(
     onAddressChange: (String) -> Unit,
     onContinue: () -> Unit,
 ) {
-    SectionCard(title = lang.pick(en = "Or enter the address", ja = "またはアドレスを入力", zh = "或输入地址")) {
+    SectionCard(title = lang.pick(en = "Or enter the address", zh = "或输入地址")) {
         OutlinedTextField(
             value = address,
             onValueChange = onAddressChange,
-            placeholder = { Text(lang.pick(en = "https://mac.example or 192.168.1.42:8810", ja = "https://mac.example または 192.168.1.42:8810", zh = "https://mac.example 或 192.168.1.42:8810")) },
+            placeholder = { Text(lang.pick(en = "https://mac.example or 192.168.1.42:8810", zh = "https://mac.example 或 192.168.1.42:8810")) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
@@ -556,14 +551,13 @@ private fun ManualSection(
             enabled = address.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(lang.pick(en = "Continue", ja = "続ける", zh = "继续"))
+            Text(lang.pick(en = "Continue", zh = "继续"))
         }
         Text(
             text = lang.pick(
                 en = "Whatever Phone settings on your computer shows — a secure https:// " +
                     "address, an address on this network, or a Tailscale name like " +
                     "macbook.tail1234.ts.net:8810.",
-                ja = "PC 側の「設定 → デバイス」に表示されているアドレス（https://...、ローカル IP、または macbook.tail1234.ts.net:8810 など）を入力してください。",
                 zh = "输入电脑上“设置 → 手机”中显示的地址，例如 https:// 地址、本地网络地址，或 macbook.tail1234.ts.net:8810 这样的 Tailscale 名称。",
             ),
             style = MaterialTheme.typography.bodyMedium,
@@ -582,27 +576,19 @@ private fun CodeSection(
     onSubmit: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
-    SectionCard(title = lang.pick(en = "Confirm computer", ja = "コンピューターの確認", zh = "确认电脑")) {
+    SectionCard(title = lang.pick(en = "Confirm computer", zh = "确认电脑")) {
         // Name and address sit above the branch, as they do in `PairingView.swift`:
         // the user is confirming which computer at which address, and that is the
         // same question whether the credential came from a QR code or the six
         // digits are about to be typed.
         Text(confirmation.name, style = MaterialTheme.typography.titleMedium)
         Row(modifier = Modifier.fillMaxWidth()) {
-            Text(lang.pick(en = "Address", ja = "アドレス", zh = "地址"), color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
+            Text(lang.pick(en = "Address", zh = "地址"), color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.weight(1f))
             Text(confirmation.address, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
         }
         val localizedNotice = when (lang) {
             UiLanguage.EN -> confirmation.notice
-            UiLanguage.JA -> when (confirmation.step) {
-                is PairingConfirmation.Step.Confirm ->
-                    "今スキャンした QR コードのコンピューターである場合のみ続行してください。信頼できる Wi-Fi ネットワークまたは Tailnet を使用してください。"
-                PairingConfirmation.Step.EnterCode ->
-                    "PC またはサーバーに表示されているペアリングコードを入力してください："
-                PairingConfirmation.Step.Rescan ->
-                    "アプリが再起動されたため、もう一度 QR コードをスキャンしてください。"
-            }
             UiLanguage.ZH -> when (confirmation.step) {
                 is PairingConfirmation.Step.Confirm ->
                     "仅当这是你刚扫描的二维码对应的电脑时才继续。请使用可信的 Wi-Fi 网络或 Tailnet。"
@@ -623,7 +609,7 @@ private fun CodeSection(
                 if (pairing) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    Text(lang.pick(en = "Pair with this computer", ja = "このコンピューターとペアリング", zh = "与这台电脑配对"))
+                    Text(lang.pick(en = "Pair with this computer", zh = "与这台电脑配对"))
                 }
             }
 
@@ -631,7 +617,7 @@ private fun CodeSection(
                 OutlinedTextField(
                     value = code,
                     onValueChange = onCodeChange,
-                    placeholder = { Text(lang.pick(en = "6-digit or ABCD-EFGH-JKLM code", ja = "6桁または ABCD-EFGH-JKLM のコード", zh = "6 位数字或 ABCD-EFGH-JKLM 格式的配对码")) },
+                    placeholder = { Text(lang.pick(en = "6-digit or ABCD-EFGH-JKLM code", zh = "6 位数字或 ABCD-EFGH-JKLM 格式的配对码")) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     textStyle = MaterialTheme.typography.headlineSmall.copy(
@@ -651,7 +637,7 @@ private fun CodeSection(
                             strokeWidth = 2.dp,
                         )
                     } else {
-                        Text(lang.pick(en = "Connect", ja = "接続", zh = "连接"))
+                        Text(lang.pick(en = "Connect", zh = "连接"))
                     }
                 }
             }
@@ -664,7 +650,7 @@ private fun CodeSection(
         }
 
         OutlinedButton(onClick = onCancel, enabled = !pairing, modifier = Modifier.fillMaxWidth()) {
-            Text(lang.pick(en = "Choose a different computer", ja = "別のコンピューターを選択", zh = "选择其他电脑"))
+            Text(lang.pick(en = "Choose a different computer", zh = "选择其他电脑"))
         }
     }
 }

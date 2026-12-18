@@ -326,7 +326,7 @@ fun MessageRow(
             )
             if (selectingThis) {
                 TextButton(onClick = onEndSelecting) {
-                    Text(LocalAppStrings.current.lang.pick(en = "Done", ja = "完了", zh = "完成"))
+                    Text(LocalAppStrings.current.lang.pick(en = "Done", zh = "完成"))
                 }
             }
 
@@ -423,7 +423,7 @@ fun MessageRow(
                         onClick = onEndSelecting,
                     )
                     .semantics {
-                        contentDescription = lang.pick(en = "End selection", ja = "選択を終了", zh = "结束选择")
+                        contentDescription = lang.pick(en = "End selection", zh = "结束选择")
                     },
             )
         }
@@ -534,7 +534,7 @@ fun MessageRow(
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     if (copyableText != null) {
                                         MessageOverlayActionRow(
-                                            label = lang.pick(en = "Reply", ja = "返信", zh = "回复"),
+                                            label = lang.pick(en = "Reply", zh = "回复"),
                                             leadingIcon = {
                                                 Icon(
                                                     painter = painterResource(R.drawable.ic_reply),
@@ -551,7 +551,7 @@ fun MessageRow(
                                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                                         )
                                         MessageOverlayActionRow(
-                                            label = lang.pick(en = "Copy", ja = "コピー", zh = "复制"),
+                                            label = lang.pick(en = "Copy", zh = "复制"),
                                             leadingIcon = {
                                                 Icon(
                                                     painter = painterResource(R.drawable.ic_content_copy),
@@ -572,7 +572,7 @@ fun MessageRow(
                                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                                         )
                                         MessageOverlayActionRow(
-                                            label = lang.pick(en = "Select text", ja = "テキストを選択", zh = "选择文本"),
+                                            label = lang.pick(en = "Select text", zh = "选择文本"),
                                             leadingIcon = {
                                                 Icon(
                                                     painter = painterResource(R.drawable.ic_select_all),
@@ -594,7 +594,7 @@ fun MessageRow(
                                         }
                                         val editEnabled = bot.busy != true && editPending == null
                                         MessageOverlayActionRow(
-                                            label = lang.pick(en = "Edit and retry", ja = "編集して再送信", zh = "编辑并重试"),
+                                            label = lang.pick(en = "Edit and retry", zh = "编辑并重试"),
                                             enabled = editEnabled,
                                             leadingIcon = {
                                                 Icon(
@@ -622,14 +622,14 @@ fun MessageRow(
     if (editing && bot != null) {
         AlertDialog(
             onDismissRequest = { editing = false },
-            title = { Text(LocalAppStrings.current.lang.pick(en = "Edit and retry", ja = "編集して再送信", zh = "编辑并重试")) },
+            title = { Text(LocalAppStrings.current.lang.pick(en = "Edit and retry", zh = "编辑并重试")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(LocalAppStrings.current.lang.pick(en = "This creates a new version and continues from there.", ja = "新しいバージョンを作成してそこから続行します。", zh = "这会创建一个新版本，并从这里继续。"), style = MaterialTheme.typography.bodyMedium)
+                    Text(LocalAppStrings.current.lang.pick(en = "This creates a new version and continues from there.", zh = "这会创建一个新版本，并从这里继续。"), style = MaterialTheme.typography.bodyMedium)
                     OutlinedTextField(
                         value = editText,
                         onValueChange = { editText = it },
-                        label = { Text(LocalAppStrings.current.lang.pick(en = "Message", ja = "メッセージ", zh = "消息")) },
+                        label = { Text(LocalAppStrings.current.lang.pick(en = "Message", zh = "消息")) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -647,7 +647,7 @@ fun MessageRow(
                         if (text.isEmpty()) return@TextButton
                         scope.launch { session.edit(message, bot, text) }
                     },
-                ) { Text(LocalAppStrings.current.lang.pick(en = "Send", ja = "送信", zh = "发送")) }
+                ) { Text(LocalAppStrings.current.lang.pick(en = "Send", zh = "发送")) }
             },
             dismissButton = {
                 TextButton(onClick = { editing = false }) { Text(LocalAppStrings.current.cancel) }
@@ -700,7 +700,7 @@ private fun PeerSenderHeader(peer: PeerMessageContent, bots: List<Bot>) {
  */
 @Composable
 private fun PeerCompactChip(peer: PeerMessageContent, lang: UiLanguage, onExpand: () -> Unit) {
-    val showFullLabel = lang.pick(en = "Show full message", ja = "メッセージ全体を表示", zh = "显示完整消息")
+    val showFullLabel = lang.pick(en = "Show full message", zh = "显示完整消息")
     val preview = remember(peer.body, lang) { PeerMessageContent.compactPreview(peer.body, lang) }
     Row(
         modifier = Modifier
@@ -966,7 +966,7 @@ private fun TextBubble(
             // text that is still growing fights the reader.
             if (mine && message.steered == true) {
                 Text(
-                    text = lang.pick(en = "Sent mid-turn", ja = "追加送信", zh = "中途发送"),
+                    text = lang.pick(en = "Sent mid-turn", zh = "中途发送"),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
@@ -1052,7 +1052,7 @@ private fun TextBubble(
                 // Collapsible peer bodies offer the desktop's "Show less" way back to the chip.
                 TextButton(onClick = { peerExpanded = false }) {
                     Text(
-                        text = lang.pick(en = "Show less", ja = "表示を減らす", zh = "收起"),
+                        text = lang.pick(en = "Show less", zh = "收起"),
                         style = MaterialTheme.typography.labelLarge,
                         color = secondaryTint,
                     )
@@ -1060,7 +1060,7 @@ private fun TextBubble(
             }
             if (isCancelled) {
                 Text(
-                    text = lang.pick(en = "Cancelled", ja = "中止", zh = "已取消"),
+                    text = lang.pick(en = "Cancelled", zh = "已取消"),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (mine) BubbleColor.mineText.copy(alpha = 0.72f) else secondaryTint,
                 )
@@ -1095,7 +1095,7 @@ private fun SharedAttachmentView(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(LocalAppStrings.current.lang.pick(en = "FILE", ja = "ファイル", zh = "文件"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = foreground.copy(alpha = 0.68f))
+        Text(LocalAppStrings.current.lang.pick(en = "FILE", zh = "文件"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = foreground.copy(alpha = 0.68f))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 attachment.name,
@@ -1104,7 +1104,7 @@ private fun SharedAttachmentView(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(LocalAppStrings.current.lang.pick(en = "Tap to preview", ja = "タップしてプレビュー", zh = "点按预览"), style = MaterialTheme.typography.bodySmall, color = foreground.copy(alpha = 0.68f))
+            Text(LocalAppStrings.current.lang.pick(en = "Tap to preview", zh = "点按预览"), style = MaterialTheme.typography.bodySmall, color = foreground.copy(alpha = 0.68f))
         }
     }
 }
@@ -1542,9 +1542,9 @@ fun ActivityRunChip(items: List<Message>, openThread: ((ThreadRef) -> Unit)? = n
     val language by LocalCompanion.current.chatPreferences.language.collectAsState()
     val lang = language.ui
     val summary = if (running) {
-        lang.pick(en = "Running ${items.size} steps", ja = "${items.size} ステップ実行中", zh = "正在执行 ${items.size} 个步骤")
+        lang.pick(en = "Running ${items.size} steps", zh = "正在执行 ${items.size} 个步骤")
     } else {
-        lang.pick(en = "Ran ${items.size} steps", ja = "${items.size} ステップ実行", zh = "已执行 ${items.size} 个步骤")
+        lang.pick(en = "Ran ${items.size} steps", zh = "已执行 ${items.size} 个步骤")
     }
     Column(
         modifier = Modifier.padding(start = 4.dp),
@@ -1764,7 +1764,7 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
                     },
                     enabled = !answering,
                 ) {
-                    Text(LocalAppStrings.current.lang.pick(en = "Always allow this tool", ja = "このツールを常に許可", zh = "始终允许此工具"), style = MaterialTheme.typography.bodyMedium)
+                    Text(LocalAppStrings.current.lang.pick(en = "Always allow this tool", zh = "始终允许此工具"), style = MaterialTheme.typography.bodyMedium)
                 }
             }
         } else {
@@ -1777,9 +1777,9 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
             val settledText = when {
                 !card.answeredText.isNullOrBlank() -> card.answeredText
                 !card.answered.isNullOrBlank() -> card.answered
-                card.expired == true -> lang.pick(en = "Expired", ja = "期限切れ", zh = "已过期")
-                card.stopped == true -> lang.pick(en = "Stopped", ja = "停止済み", zh = "已停止")
-                card.dismissed == true -> lang.pick(en = "Declined", ja = "辞退しました", zh = "已拒绝")
+                card.expired == true -> lang.pick(en = "Expired", zh = "已过期")
+                card.stopped == true -> lang.pick(en = "Stopped", zh = "已停止")
+                card.dismissed == true -> lang.pick(en = "Declined", zh = "已拒绝")
                 else -> null
             }
             settledText?.let { text ->
@@ -1879,7 +1879,7 @@ private fun ScreenShot(threadId: String, message: Message) {
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(20.dp),
                     )
-                    Text(LocalAppStrings.current.lang.pick(en = "Screenshot unavailable", ja = "スクリーンショットを取得できません", zh = "无法获取截屏"), style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+                    Text(LocalAppStrings.current.lang.pick(en = "Screenshot unavailable", zh = "无法获取截屏"), style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
                     TextButton(onClick = { attempt += 1 }) { Text(LocalAppStrings.current.retryLabel) }
                 }
                 is ScreenShotState.Ready -> Image(
@@ -2197,7 +2197,7 @@ private fun pcActivityLabel(
     threadTitle: String? = null,
     phraseIndex: Int = 0,
 ): String {
-    if (waitingOnTeammate) return lang.pick(en = "Checking in with the team", ja = "チームと連絡中", zh = "正在和团队沟通")
+    if (waitingOnTeammate) return lang.pick(en = "Checking in with the team", zh = "正在和团队沟通")
 
     val tailText = runtimeStatus?.tail?.trim()?.takeIf { it.isNotEmpty() }
     if (tailText != null && !tailText.startsWith("step:") && !tailText.startsWith("notice:")) {
@@ -2211,19 +2211,19 @@ private fun pcActivityLabel(
         val server = parts.getOrNull(1)?.trim().orEmpty()
         val ignored = setOf("ogb", "agents", "omb", "openmausbot", "computer", "browser", "harness")
         if (server.isNotEmpty() && server.lowercase() !in ignored) {
-            return lang.pick(en = "Working in $server", ja = "${server} で作業中", zh = "正在 ${server} 中处理")
+            return lang.pick(en = "Working in $server", zh = "正在 ${server} 中处理")
         }
     }
 
     val fileRaw = runtimeStatus?.file?.trim()?.lowercase().orEmpty()
     if (("write" in toolLower || "edit" in toolLower) && fileRaw.isNotEmpty()) {
         if (fileRaw.endsWith(".html") || fileRaw.endsWith(".htm")) {
-            return lang.pick(en = "Putting the page together", ja = "ページを作成中", zh = "正在制作页面")
+            return lang.pick(en = "Putting the page together", zh = "正在制作页面")
         }
         if (fileRaw.endsWith(".doc") || fileRaw.endsWith(".docx") || fileRaw.endsWith(".pdf") ||
             fileRaw.endsWith(".md") || fileRaw.endsWith(".txt") || fileRaw.endsWith(".rtf")
         ) {
-            return lang.pick(en = "Writing it up", ja = "文章にまとめ中", zh = "正在整理成文")
+            return lang.pick(en = "Writing it up", zh = "正在整理成文")
         }
     }
 
@@ -2231,36 +2231,35 @@ private fun pcActivityLabel(
         ?: activity?.trim().orEmpty()
     val combined = "$raw $toolRaw".lowercase()
     val cleanTitle = threadTitle?.trim()?.takeIf {
-        it.isNotEmpty() && it != "Main" && it != "メイン" && it != "主对话" && it != "Untitled" && it != "無題" && it != "未命名对话"
+        it.isNotEmpty() && it != "Main" && it != "主对话" && it != "Untitled" && it != "未命名对话"
     }
 
     return when {
-        "reply" in combined || "typing" in combined -> lang.pick(en = "Typing…", ja = "入力中…", zh = "正在输入…")
+        "reply" in combined || "typing" in combined -> lang.pick(en = "Typing…", zh = "正在输入…")
         "readfile" in combined || "searchweb" in combined || "readpage" in combined ||
             "searching" in combined || "web_search" in combined || "search_web" in combined ||
             "grep" in combined || "glob" in combined || "fetch" in combined || "read" in combined ->
-            lang.pick(en = "Digging around", ja = "調べ物中", zh = "正在四处查找")
+            lang.pick(en = "Digging around", zh = "正在四处查找")
         "writefile" in combined || "editfile" in combined || "write" in combined || "edit" in combined || "patch" in combined ->
             if (cleanTitle != null) {
-                lang.pick(en = "Working on \"$cleanTitle\"", ja = "「${cleanTitle}」に取り組み中", zh = "正在处理“${cleanTitle}”")
+                lang.pick(en = "Working on \"$cleanTitle\"", zh = "正在处理“${cleanTitle}”")
             } else {
-                lang.pick(en = "Writing some code", ja = "コードを作成中", zh = "正在编写代码")
+                lang.pick(en = "Writing some code", zh = "正在编写代码")
             }
         "runcommand" in combined || "bash" in combined || "shell" in combined || "command" in combined || "exec" in combined ->
             if (cleanTitle != null) {
-                lang.pick(en = "Working on \"$cleanTitle\"", ja = "「${cleanTitle}」に取り組み中", zh = "正在处理“${cleanTitle}”")
+                lang.pick(en = "Working on \"$cleanTitle\"", zh = "正在处理“${cleanTitle}”")
             } else {
-                lang.pick(en = "Running a few commands", ja = "コマンドを実行中", zh = "正在运行几条命令")
+                lang.pick(en = "Running a few commands", zh = "正在运行几条命令")
             }
         "screen" in combined || "computer" in combined || "openpage" in combined || "click" in combined ->
-            lang.pick(en = "Clicking around", ja = "画面を操作中", zh = "正在到处点击")
+            lang.pick(en = "Clicking around", zh = "正在到处点击")
         "handoff" in combined || "team" in combined ->
-            lang.pick(en = "Checking in with the team", ja = "チームと連絡中", zh = "正在和团队沟通")
+            lang.pick(en = "Checking in with the team", zh = "正在和团队沟通")
         "summar" in combined || "compact" in combined ->
-            lang.pick(en = "Summarizing earlier messages…", ja = "以前のメッセージを要約中…", zh = "正在总结之前的消息…")
+            lang.pick(en = "Summarizing earlier messages…", zh = "正在总结之前的消息…")
         else -> {
             val list = when (lang) {
-                UiLanguage.JA -> listOf("じっくり考え中", "あれこれ考え中", "作業中", "少しずつ作業中")
                 UiLanguage.EN -> listOf("Thinking it through", "Mulling it over", "Working on it", "Chipping away")
                 UiLanguage.ZH -> listOf("正在仔细思考", "正在反复琢磨", "正在处理", "正在一点点推进")
             }
@@ -2331,7 +2330,7 @@ private fun SecretCardView(
             )
             Text(
                 text = secret.label.ifBlank {
-                    lang.pick(en = "Enter credential", ja = "認証情報の入力", zh = "输入凭据")
+                    lang.pick(en = "Enter credential", zh = "输入凭据")
                 },
                 style = MaterialTheme.typography.titleMedium.copy(
                     textDecoration = if (isStopped) TextDecoration.LineThrough else null,
@@ -2353,7 +2352,7 @@ private fun SecretCardView(
                 onClick = { openLink(helpUrl, message) },
                 modifier = Modifier.align(Alignment.Start),
             ) {
-                Text(lang.pick(en = "Open instructions", ja = "取得手順を開く", zh = "打开获取方法"))
+                Text(lang.pick(en = "Open instructions", zh = "打开获取方法"))
             }
         }
 
@@ -2370,7 +2369,7 @@ private fun SecretCardView(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = lang.pick(en = "Saved", ja = "保存済み", zh = "已保存"),
+                        text = lang.pick(en = "Saved", zh = "已保存"),
                         style = MaterialTheme.typography.labelLarge,
                         color = Color(MausPalette.argb("green")),
                     )
@@ -2378,21 +2377,21 @@ private fun SecretCardView(
             }
             secret.dismissed == true -> {
                 Text(
-                    text = lang.pick(en = "Skipped", ja = "スキップ済み", zh = "已跳过"),
+                    text = lang.pick(en = "Skipped", zh = "已跳过"),
                     style = MaterialTheme.typography.labelLarge,
                     color = secondaryTint,
                 )
             }
             secret.superseded == true -> {
                 Text(
-                    text = lang.pick(en = "Replaced by a newer request", ja = "新しいリクエストに置き換わりました", zh = "已被更新的请求取代"),
+                    text = lang.pick(en = "Replaced by a newer request", zh = "已被更新的请求取代"),
                     style = MaterialTheme.typography.labelLarge,
                     color = secondaryTint,
                 )
             }
             secret.stopped == true -> {
                 Text(
-                    text = lang.pick(en = "Stopped with its task", ja = "タスク停止のため終了しました", zh = "随任务停止而结束"),
+                    text = lang.pick(en = "Stopped with its task", zh = "随任务停止而结束"),
                     style = MaterialTheme.typography.labelLarge,
                     color = secondaryTint,
                 )
@@ -2407,7 +2406,7 @@ private fun SecretCardView(
                         },
                         enabled = !submitting,
                         singleLine = true,
-                        label = { Text(lang.pick(en = "Email address", ja = "メールアドレス", zh = "邮箱地址")) },
+                        label = { Text(lang.pick(en = "Email address", zh = "邮箱地址")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -2420,7 +2419,7 @@ private fun SecretCardView(
                     },
                     enabled = !submitting,
                     singleLine = true,
-                    label = { Text(secret.label.ifBlank { lang.pick(en = "Value", ja = "値", zh = "值") }) },
+                    label = { Text(secret.label.ifBlank { lang.pick(en = "Value", zh = "值") }) },
                     placeholder = secret.placeholder?.takeIf { it.isNotBlank() }?.let { ph ->
                         { Text(ph) }
                     },
@@ -2434,9 +2433,9 @@ private fun SecretCardView(
                         TextButton(onClick = { revealed = !revealed }) {
                             Text(
                                 text = if (revealed) {
-                                    lang.pick(en = "Hide", ja = "隠す", zh = "隐藏")
+                                    lang.pick(en = "Hide", zh = "隐藏")
                                 } else {
-                                    lang.pick(en = "Show", ja = "表示", zh = "显示")
+                                    lang.pick(en = "Show", zh = "显示")
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                             )
@@ -2478,7 +2477,7 @@ private fun SecretCardView(
                                 res.onSuccess {
                                     secretValue = ""
                                 }.onFailure { err ->
-                                    submitError = err.message ?: lang.pick(en = "Could not save", ja = "保存に失敗しました", zh = "保存失败")
+                                    submitError = err.message ?: lang.pick(en = "Could not save", zh = "保存失败")
                                 }
                             }
                         },
@@ -2493,7 +2492,7 @@ private fun SecretCardView(
                                 color = MaterialTheme.colorScheme.onPrimary,
                             )
                         } else {
-                            Text(lang.pick(en = "Save", ja = "保存", zh = "保存"))
+                            Text(lang.pick(en = "Save", zh = "保存"))
                         }
                     }
 
@@ -2511,13 +2510,13 @@ private fun SecretCardView(
                                     )
                                     submitting = false
                                     res.onFailure { err ->
-                                        submitError = err.message ?: lang.pick(en = "Could not skip", ja = "スキップに失敗しました", zh = "跳过失败")
+                                        submitError = err.message ?: lang.pick(en = "Could not skip", zh = "跳过失败")
                                     }
                                 }
                             },
                             enabled = !submitting,
                         ) {
-                            Text(lang.pick(en = "Skip", ja = "スキップ", zh = "跳过"))
+                            Text(lang.pick(en = "Skip", zh = "跳过"))
                         }
                     }
                 }
@@ -2526,7 +2525,6 @@ private fun SecretCardView(
                 Text(
                     text = lang.pick(
                         en = "Enter this credential in OpenMausBot on your computer.",
-                        ja = "この認証情報はPC版のOpenMausBotから入力してください。",
                         zh = "请在电脑版 OpenMausBot 中输入这项凭据。",
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -2546,13 +2544,13 @@ private fun SecretCardView(
                                 )
                                 submitting = false
                                 res.onFailure { err ->
-                                    submitError = err.message ?: lang.pick(en = "Could not skip", ja = "スキップに失敗しました", zh = "跳过失败")
+                                    submitError = err.message ?: lang.pick(en = "Could not skip", zh = "跳过失败")
                                 }
                             }
                         },
                         enabled = !submitting,
                     ) {
-                        Text(lang.pick(en = "Skip", ja = "スキップ", zh = "跳过"))
+                        Text(lang.pick(en = "Skip", zh = "跳过"))
                     }
                 }
             }

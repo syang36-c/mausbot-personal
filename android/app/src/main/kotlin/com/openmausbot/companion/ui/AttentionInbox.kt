@@ -35,10 +35,10 @@ internal data class AttentionEntry(
 
     /** The one status word the row carries, in the order the person cares. */
     fun statusLine(lang: UiLanguage = UiLanguage.EN): String = when {
-        task.activity == "waiting-on-you" -> lang.pick(en = "Waiting on you", ja = "返信待ち", zh = "等你处理")
-        task.busy == true || task.activity == "working" -> lang.pick(en = "Working", ja = "作業中", zh = "工作中")
-        queued -> lang.pick(en = "Queued", ja = "送信待ち", zh = "排队中")
-        else -> lang.pick(en = "Unread", ja = "未読", zh = "未读")
+        task.activity == "waiting-on-you" -> lang.pick(en = "Waiting on you", zh = "等你处理")
+        task.busy == true || task.activity == "working" -> lang.pick(en = "Working", zh = "工作中")
+        queued -> lang.pick(en = "Queued", zh = "排队中")
+        else -> lang.pick(en = "Unread", zh = "未读")
     }
 }
 

@@ -217,7 +217,7 @@ fun CompanionRoot(
         if (pendingChiefCall && route != OnboardingRoute.CHATS) {
             android.widget.Toast.makeText(
                 rootContext,
-                rootLang.pick(en = "Pair with a computer to start a voice call", ja = "音声通話を開始するにはコンピューターとペアリングしてください", zh = "请先与电脑配对，再发起语音通话"),
+                rootLang.pick(en = "Pair with a computer to start a voice call", zh = "请先与电脑配对，再发起语音通话"),
                 android.widget.Toast.LENGTH_SHORT,
             ).show()
             onChiefCallConsumed()
@@ -449,7 +449,7 @@ private fun PairedScreen(
                 val lang = language.ui
                 android.widget.Toast.makeText(
                     context,
-                    lang.pick(en = "Connect to your computer to start a voice call", ja = "オフラインのため音声通話を開始できません", zh = "当前离线，无法发起语音通话"),
+                    lang.pick(en = "Connect to your computer to start a voice call", zh = "当前离线，无法发起语音通话"),
                     android.widget.Toast.LENGTH_SHORT,
                 ).show()
                 onChiefCallConsumed()
@@ -488,8 +488,8 @@ private fun PairedScreen(
                         if (topDestination is Destination.Roster) {
                             val lang = LocalAppStrings.current.lang
                             EmptyState(
-                                title = lang.pick(en = "Select a conversation", ja = "会話を選択", zh = "选择一个对话"),
-                                description = lang.pick(en = "Choose a bot or group from the list on the left to start chatting.", ja = "左の一覧からボットまたはグループを選ぶとここにチャットが表示されます。", zh = "从左侧列表中选择机器人或群组，即可在这里聊天。"),
+                                title = lang.pick(en = "Select a conversation", zh = "选择一个对话"),
+                                description = lang.pick(en = "Choose a bot or group from the list on the left to start chatting.", zh = "从左侧列表中选择机器人或群组，即可在这里聊天。"),
                             )
                         } else {
                             // Every other destination shares the right pane while the
@@ -604,7 +604,7 @@ private fun ActionErrorDialog(session: Session) {
     val lang = LocalAppStrings.current.lang
     AlertDialog(
         onDismissRequest = { session.actionError = null },
-        title = { Text(lang.pick(en = "Something went wrong", ja = "エラーが発生しました", zh = "出了点问题")) },
+        title = { Text(lang.pick(en = "Something went wrong", zh = "出了点问题")) },
         text = { Text(text) },
         confirmButton = {
             TextButton(onClick = { session.actionError = null }) { Text("OK") }
@@ -621,12 +621,12 @@ private fun ActionErrorDialog(session: Session) {
 private fun UnpairedScreen(onPairAgain: () -> Unit, onChooseAnother: (() -> Unit)? = null) {
     val lang = LocalAppStrings.current.lang
     EmptyState(
-        title = lang.pick(en = "This phone was unpaired", ja = "ペアリングが解除されました", zh = "这部手机已取消配对"),
-        description = lang.pick(en = "It was removed from the computer's Phone settings, or the pairing was reset.", ja = "コンピューター側のデバイス設定から削除されたか、ペアリングがリセットされました。", zh = "它已在电脑的手机设置中被移除，或配对已被重置。"),
+        title = lang.pick(en = "This phone was unpaired", zh = "这部手机已取消配对"),
+        description = lang.pick(en = "It was removed from the computer's Phone settings, or the pairing was reset.", zh = "它已在电脑的手机设置中被移除，或配对已被重置。"),
     ) {
-        Button(onClick = onPairAgain) { Text(lang.pick(en = "Pair again", ja = "再ペアリング", zh = "重新配对")) }
+        Button(onClick = onPairAgain) { Text(lang.pick(en = "Pair again", zh = "重新配对")) }
         onChooseAnother?.let { choose ->
-            TextButton(onClick = choose) { Text(lang.pick(en = "Use another computer", ja = "別のコンピューターを使用", zh = "使用其他电脑")) }
+            TextButton(onClick = choose) { Text(lang.pick(en = "Use another computer", zh = "使用其他电脑")) }
         }
     }
 }

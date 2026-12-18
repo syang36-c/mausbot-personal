@@ -214,19 +214,19 @@ private fun MemorySubPage(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            text = lang.pick(en = "What it remembers — review or edit below.", ja = "記憶していること — ここで確認・編集できます。", zh = "它记住的内容，可在下方查看或编辑。"),
+            text = lang.pick(en = "What it remembers — review or edit below.", zh = "它记住的内容，可在下方查看或编辑。"),
             style = MaterialTheme.typography.bodySmall,
             color = secondaryTint,
         )
         if (nothingSaved) {
             Text(
-                text = lang.pick(en = "Nothing saved yet. Type below and save to start its memory.", ja = "まだ保存された記憶はありません。下の欄に入力して保存できます。", zh = "还没有保存的记忆。在下方输入并保存即可开始。"),
+                text = lang.pick(en = "Nothing saved yet. Type below and save to start its memory.", zh = "还没有保存的记忆。在下方输入并保存即可开始。"),
                 style = MaterialTheme.typography.bodySmall,
                 color = secondaryTint,
             )
         }
         Text(
-            text = lang.pick(en = "Long-term memory (MEMORY.md)", ja = "長期記憶 (MEMORY.md)", zh = "长期记忆 (MEMORY.md)"),
+            text = lang.pick(en = "Long-term memory (MEMORY.md)", zh = "长期记忆 (MEMORY.md)"),
             style = MaterialTheme.typography.labelLarge,
             color = secondaryTint,
         )
@@ -269,14 +269,14 @@ private fun MemorySubPage(
                 },
                 enabled = !saving && memoryText.isNotBlank(),
             ) {
-                Text(lang.pick(en = "Tidy memory", ja = "メモリーを整理", zh = "整理记忆"))
+                Text(lang.pick(en = "Tidy memory", zh = "整理记忆"))
             }
         }
 
         HorizontalDivider(color = AppColors.hairline)
 
         Text(
-            text = lang.pick(en = "This thread's notes", ja = "このスレッドのメモ", zh = "这个对话的笔记"),
+            text = lang.pick(en = "This thread's notes", zh = "这个对话的笔记"),
             style = MaterialTheme.typography.labelLarge,
             color = secondaryTint,
         )
@@ -302,7 +302,7 @@ private fun MemorySubPage(
         if (teamItems.isNotEmpty()) {
             HorizontalDivider(color = AppColors.hairline)
             Text(
-                text = lang.pick(en = "Team memory", ja = "チーム共有メモリー", zh = "团队共享记忆"),
+                text = lang.pick(en = "Team memory", zh = "团队共享记忆"),
                 style = MaterialTheme.typography.labelLarge,
                 color = secondaryTint,
             )
@@ -369,7 +369,7 @@ private fun SkillsSubPage(
     if (list.isEmpty()) {
         EmptyState(
             title = strings.skillsLabel,
-            description = lang.pick(en = "No skills configured for this bot.", ja = "このボットに設定されたスキルはありません。", zh = "这个机器人还没有配置技能。"),
+            description = lang.pick(en = "No skills configured for this bot.", zh = "这个机器人还没有配置技能。"),
         )
         return
     }
@@ -431,7 +431,7 @@ private fun FolderSubPage(
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            text = lang.pick(en = "Leave blank to use this bot's private working folder.", ja = "空欄にすると、このボット専用の非公開フォルダーを使用します。", zh = "留空则使用这个机器人专属的私有工作文件夹。"),
+            text = lang.pick(en = "Leave blank to use this bot's private working folder.", zh = "留空则使用这个机器人专属的私有工作文件夹。"),
             style = MaterialTheme.typography.bodySmall,
             color = secondaryTint,
         )
@@ -499,14 +499,14 @@ private fun UsageSubPage(bot: Bot, lang: UiLanguage) {
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        UsageRow(lang.pick(en = "Threads", ja = "スレッド数", zh = "对话数"), tasks.size.toString())
-        UsageRow(lang.pick(en = "Turns", ja = "ターン数", zh = "轮数"), totalTurns.toString())
-        UsageRow(lang.pick(en = "Input tokens", ja = "入力トークン", zh = "输入 token"), "%,d".format(Locale.US, totalInput))
-        UsageRow(lang.pick(en = "Output tokens", ja = "出力トークン", zh = "输出 token"), "%,d".format(Locale.US, totalOutput))
+        UsageRow(lang.pick(en = "Threads", zh = "对话数"), tasks.size.toString())
+        UsageRow(lang.pick(en = "Turns", zh = "轮数"), totalTurns.toString())
+        UsageRow(lang.pick(en = "Input tokens", zh = "输入 token"), "%,d".format(Locale.US, totalInput))
+        UsageRow(lang.pick(en = "Output tokens", zh = "输出 token"), "%,d".format(Locale.US, totalOutput))
         if (totalCache > 0L) {
-            UsageRow(lang.pick(en = "Cache read", ja = "キャッシュ読込", zh = "缓存读取"), "%,d".format(Locale.US, totalCache))
+            UsageRow(lang.pick(en = "Cache read", zh = "缓存读取"), "%,d".format(Locale.US, totalCache))
         }
-        UsageRow(lang.pick(en = "Estimated cost", ja = "推定コスト", zh = "预估费用"), "$%.4f".format(Locale.US, totalCost))
+        UsageRow(lang.pick(en = "Estimated cost", zh = "预估费用"), "$%.4f".format(Locale.US, totalCost))
     }
 }
 
@@ -556,7 +556,7 @@ private fun ActivitySubPage(
     if (list.isEmpty()) {
         EmptyState(
             title = strings.activityLabel,
-            description = lang.pick(en = "No activity recorded yet.", ja = "アクティビティ履歴はまだありません。", zh = "还没有活动记录。"),
+            description = lang.pick(en = "No activity recorded yet.", zh = "还没有活动记录。"),
         )
         return
     }
@@ -636,7 +636,7 @@ private fun InspectorSubPage(
     if (list.isEmpty()) {
         EmptyState(
             title = strings.inspectorLabel,
-            description = lang.pick(en = "No events in this thread yet.", ja = "このスレッドのイベントはまだありません。", zh = "这个对话还没有事件。"),
+            description = lang.pick(en = "No events in this thread yet.", zh = "这个对话还没有事件。"),
         )
         return
     }
@@ -682,10 +682,10 @@ private fun WhereWorksSubPage(
 ) {
     val scope = rememberCoroutineScope()
     val options = listOf(
-        null to lang.pick(en = "Let it choose (default)", ja = "お任せ（デフォルト）", zh = "让它自己选（默认）"),
-        "maus" to lang.pick(en = "This computer", ja = "このコンピューター", zh = "这台电脑"),
-        "cloud" to lang.pick(en = "Cloud", ja = "専用デスクトップ", zh = "云端"),
-        "browser" to lang.pick(en = "Browser", ja = "ブラウザー", zh = "浏览器"),
+        null to lang.pick(en = "Let it choose (default)", zh = "让它自己选（默认）"),
+        "maus" to lang.pick(en = "This computer", zh = "这台电脑"),
+        "cloud" to lang.pick(en = "Cloud", zh = "云端"),
+        "browser" to lang.pick(en = "Browser", zh = "浏览器"),
     )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { (value, label) ->
@@ -751,7 +751,7 @@ private fun SignedInSitesSubPage(
     if (list.isEmpty()) {
         EmptyState(
             title = strings.signedInSitesLabel,
-            description = lang.pick(en = "No signed-in sites.", ja = "サインイン済みのサイトはありません。", zh = "没有已登录的站点。"),
+            description = lang.pick(en = "No signed-in sites.", zh = "没有已登录的站点。"),
         )
         return
     }
@@ -815,7 +815,7 @@ internal fun ProfileLibraryTab(
         } else {
             EmptyState(
                 title = strings.libraryTab,
-                description = lang.pick(en = "No pages, apps, or files yet.", ja = "保存されたページ・アプリ・ファイルはまだありません。", zh = "还没有保存的页面、应用或文件。"),
+                description = lang.pick(en = "No pages, apps, or files yet.", zh = "还没有保存的页面、应用或文件。"),
             )
         }
         return
@@ -823,7 +823,7 @@ internal fun ProfileLibraryTab(
     if (data.pages.isEmpty() && data.apps.isEmpty() && data.files.isEmpty()) {
         EmptyState(
             title = strings.libraryTab,
-            description = lang.pick(en = "No pages, apps, or files yet.", ja = "保存されたページ・アプリ・ファイルはまだありません。", zh = "还没有保存的页面、应用或文件。"),
+            description = lang.pick(en = "No pages, apps, or files yet.", zh = "还没有保存的页面、应用或文件。"),
         )
         return
     }

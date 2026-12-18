@@ -124,19 +124,19 @@ fun ComputerScreen(
                 state = waitingState,
                 headline = when (waitingState) {
                     ComputerPolicy.WaitingState.TIMED_OUT ->
-                        lang.pick(en = "No screen frame received yet", ja = "画面フレームがまだ届いていません", zh = "尚未收到屏幕画面")
+                        lang.pick(en = "No screen frame received yet", zh = "尚未收到屏幕画面")
                     ComputerPolicy.WaitingState.LOADING -> ComputerPolicy.waitingHeadline(bot)
                     ComputerPolicy.WaitingState.IDLE ->
-                        lang.pick(en = ComputerPolicy.waitingHeadline(bot), ja = "待機中です", zh = "待机中")
+                        lang.pick(en = ComputerPolicy.waitingHeadline(bot), zh = "待机中")
                 },
                 explanation = when (waitingState) {
                     ComputerPolicy.WaitingState.TIMED_OUT ->
-                        lang.pick(en = "This bot may not have an active screen output right now.", ja = "操作中の画面がない可能性があります。", zh = "这个机器人当前可能没有正在输出的屏幕画面。")
+                        lang.pick(en = "This bot may not have an active screen output right now.", zh = "这个机器人当前可能没有正在输出的屏幕画面。")
                     ComputerPolicy.WaitingState.IDLE ->
-                        lang.pick(en = ComputerPolicy.IDLE_EXPLANATION, ja = "このボットのコンピューターは作業中のみ画面が取得されます。", zh = "这个机器人的电脑仅在工作时才会获取屏幕画面。")
+                        lang.pick(en = ComputerPolicy.IDLE_EXPLANATION, zh = "这个机器人的电脑仅在工作时才会获取屏幕画面。")
                     ComputerPolicy.WaitingState.LOADING -> null
                 },
-                retryLabel = lang.pick(en = "Retry", ja = "再試行", zh = "重试"),
+                retryLabel = lang.pick(en = "Retry", zh = "重试"),
                 onRetry = {
                     watch.release()
                     watch.watch(botId)
@@ -248,7 +248,7 @@ fun ComputerScreen(
                             }
                         }
                     },
-                ) { Text(LocalAppStrings.current.lang.pick(en = "Open desktop", ja = "デスクトップを開く", zh = "打开桌面")) }
+                ) { Text(LocalAppStrings.current.lang.pick(en = "Open desktop", zh = "打开桌面")) }
             },
             dismissButton = {
                 TextButton(onClick = { confirming = false }) { Text(LocalAppStrings.current.cancel) }

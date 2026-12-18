@@ -127,7 +127,7 @@ internal fun TasksRoutinesScreen(
             )
             ChromeButton(
                 icon = Icons.Filled.Add,
-                contentDescription = lang.pick(en = "New routine", ja = "新しいルーティン", zh = "新建例行任务"),
+                contentDescription = lang.pick(en = "New routine", zh = "新建例行任务"),
                 onClick = { editor = RoutineEditorTarget.new() },
                 size = 48.dp,
                 glyph = 20.dp,
@@ -149,7 +149,7 @@ internal fun TasksRoutinesScreen(
                 onClick = { selectedTab = 1 },
                 text = {
                     Text(
-                        lang.pick(en = "Triggers (${receipts.size})", ja = "トリガー・履歴 (${receipts.size})", zh = "触发条件和历史 (${receipts.size})"),
+                        lang.pick(en = "Triggers (${receipts.size})", zh = "触发条件和历史 (${receipts.size})"),
                         maxLines = 1,
                     )
                 },
@@ -159,7 +159,7 @@ internal fun TasksRoutinesScreen(
                 onClick = { selectedTab = 2 },
                 text = {
                     Text(
-                        lang.pick(en = "Webhooks", ja = "Webhook", zh = "Webhook"),
+                        lang.pick(en = "Webhooks", zh = "Webhook"),
                         maxLines = 1,
                     )
                 },
@@ -186,15 +186,15 @@ internal fun TasksRoutinesScreen(
                     item(key = "explainer") {
                         FormSection(
                             header = null,
-                            footer = lang.pick(en = RoutineRules.HEADER_FOOTER, ja = "ルーティンはバックグラウンドで定期的に実行され、結果を新しいスレッドにまとめます。", zh = "例行任务会在后台定期运行，并把结果汇总到一个新对话中。"),
+                            footer = lang.pick(en = RoutineRules.HEADER_FOOTER, zh = "例行任务会在后台定期运行，并把结果汇总到一个新对话中。"),
                         ) {
                             IconNote(
-                                text = lang.pick(en = RoutineRules.HEADER_TASK, ja = "タスク：1回の会話で完結する依頼", zh = "任务：在一次对话中完成的请求"),
+                                text = lang.pick(en = RoutineRules.HEADER_TASK, zh = "任务：在一次对话中完成的请求"),
                                 painter = R.drawable.ic_chat_bubbles,
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                             IconNote(
-                                text = lang.pick(en = RoutineRules.HEADER_ROUTINE, ja = "ルーティン：決まった時刻や間隔で自動実行されるタスク", zh = "例行任务：按固定时间或间隔自动运行的任务"),
+                                text = lang.pick(en = RoutineRules.HEADER_ROUTINE, zh = "例行任务：按固定时间或间隔自动运行的任务"),
                                 painter = R.drawable.ic_schedule,
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
@@ -204,8 +204,8 @@ internal fun TasksRoutinesScreen(
                     if (routines.isEmpty() && !loading) {
                         item(key = "routines-empty") {
                             SectionNote(
-                                title = lang.pick(en = RoutineRules.NO_ROUTINES_TITLE, ja = "ルーティンはまだありません", zh = "还没有例行任务"),
-                                description = lang.pick(en = RoutineRules.NO_ROUTINES_DESCRIPTION, ja = "右上の「＋」から新しいルーティンを作成できます。", zh = "点右上角的“＋”即可新建例行任务。"),
+                                title = lang.pick(en = RoutineRules.NO_ROUTINES_TITLE, zh = "还没有例行任务"),
+                                description = lang.pick(en = RoutineRules.NO_ROUTINES_DESCRIPTION, zh = "点右上角的“＋”即可新建例行任务。"),
                             )
                         }
                     }
@@ -235,7 +235,7 @@ internal fun TasksRoutinesScreen(
                     if (receipts.isEmpty() && !loading) {
                         item(key = "receipts-empty") {
                             Text(
-                                text = lang.pick(en = RoutineRules.NO_RECEIPTS, ja = "実行履歴はまだありません。", zh = "暂无运行历史。"),
+                                text = lang.pick(en = RoutineRules.NO_RECEIPTS, zh = "暂无运行历史。"),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = secondaryTint,
                                 modifier = Modifier.padding(horizontal = 20.dp),
@@ -257,11 +257,11 @@ internal fun TasksRoutinesScreen(
                 } else {
                     item(key = "webhooks") {
                         FormSection(
-                            header = lang.pick(en = "Webhooks", ja = "Webhook", zh = "Webhook"),
-                            footer = lang.pick(en = RoutineRules.WEBHOOKS_FOOTER, ja = "Webhook の設定・シークレット管理はコンピューター側の OpenMausBot で行います。", zh = "Webhook 的设置和密钥管理需要在电脑端的 OpenMausBot 中进行。"),
+                            header = lang.pick(en = "Webhooks", zh = "Webhook"),
+                            footer = lang.pick(en = RoutineRules.WEBHOOKS_FOOTER, zh = "Webhook 的设置和密钥管理需要在电脑端的 OpenMausBot 中进行。"),
                         ) {
                             IconNote(
-                                text = lang.pick(en = RoutineRules.WEBHOOKS_LABEL, ja = "Webhook の作成と管理は PC 側の OpenMausBot から行えます", zh = "Webhook 的创建和管理需在电脑端的 OpenMausBot 中进行"),
+                                text = lang.pick(en = RoutineRules.WEBHOOKS_LABEL, zh = "Webhook 的创建和管理需在电脑端的 OpenMausBot 中进行"),
                                 icon = Icons.Filled.Lock,
                             )
                         }
@@ -287,12 +287,11 @@ internal fun TasksRoutinesScreen(
     deleting?.let { routine ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text(lang.pick(en = "Delete ${routine.name}?", ja = "「${routine.name}」を削除しますか？", zh = "要删除“${routine.name}”吗？")) },
+            title = { Text(lang.pick(en = "Delete ${routine.name}?", zh = "要删除“${routine.name}”吗？")) },
             text = {
                 Text(
                     lang.pick(
                         en = RoutineRules.DELETE_MESSAGE,
-                        ja = "このルーティンを削除します。これまでの実行履歴とスレッドは残ります。",
                         zh = "将删除这个例行任务。此前的运行历史和对话会保留。",
                     ),
                 )
@@ -306,7 +305,7 @@ internal fun TasksRoutinesScreen(
                         }
                     },
                 ) {
-                    Text(lang.pick(en = "Delete routine", ja = "ルーティンを削除", zh = "删除例行任务"), color = MaterialTheme.colorScheme.error)
+                    Text(lang.pick(en = "Delete routine", zh = "删除例行任务"), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -451,7 +450,7 @@ private fun RoutineRow(
         Box {
             ChromeButton(
                 icon = Icons.Filled.MoreVert,
-                contentDescription = lang.pick(en = "Actions for ${routine.name}", ja = "${routine.name}の操作", zh = "${routine.name} 的操作"),
+                contentDescription = lang.pick(en = "Actions for ${routine.name}", zh = "${routine.name} 的操作"),
                 onClick = { menuOpen = true },
                 size = 48.dp,
                 glyph = 20.dp,
@@ -459,7 +458,7 @@ private fun RoutineRow(
             val strings = LocalAppStrings.current
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
-                    text = { Text(lang.pick(en = "Run now", ja = "今すぐ実行", zh = "立即运行")) },
+                    text = { Text(lang.pick(en = "Run now", zh = "立即运行")) },
                     onClick = {
                         menuOpen = false
                         onRunNow()
@@ -475,7 +474,7 @@ private fun RoutineRow(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text(lang.pick(en = "Edit", ja = "編集", zh = "编辑")) },
+                    text = { Text(lang.pick(en = "Edit", zh = "编辑")) },
                     onClick = {
                         menuOpen = false
                         onEdit()
@@ -571,7 +570,7 @@ private fun RoutineRunRow(
                 }
                 NotificationTarget.from(run.botId, run.threadId)?.let { target ->
                     ActionRow(
-                        text = lang.pick(en = "Open thread", ja = "スレッドを開く", zh = "打开对话"),
+                        text = lang.pick(en = "Open thread", zh = "打开对话"),
                         icon = Icons.AutoMirrored.Filled.ExitToApp,
                         onClick = { onOpenTask(target) },
                     )

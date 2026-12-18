@@ -252,7 +252,7 @@ class ChatActionsTest {
 
     @Test
     fun `plus sheet actions are localized in Japanese for bot and room chats`() {
-        val ja = AppStrings.forLanguage(com.openmausbot.companion.storage.AppLanguage.JA)
+        val ja = AppStrings.forLanguage(com.openmausbot.companion.storage.AppLanguage.ZH)
         val botActions = ChatActions.sheet(
             chat = Chat.BotChat(bot(busy = true)),
             hasPendingApproval = false,

@@ -22,9 +22,9 @@ sealed class Chat {
 
     fun threadTitle(lang: UiLanguage): String = when (this) {
         is BotChat -> bot.tasks?.firstOrNull { it.threadId == threadId }?.localizedTitle(lang)
-            ?: lang.pick(en = "Untitled thread", ja = "無題のスレッド", zh = "未命名对话")
+            ?: lang.pick(en = "Untitled thread", zh = "未命名对话")
         is RoomChat -> room.tasks?.firstOrNull { it.threadId == threadId }?.localizedTitle(lang)
-            ?: lang.pick(en = "Conversation", ja = "会話", zh = "对话")
+            ?: lang.pick(en = "Conversation", zh = "对话")
     }
 
     /** Older desktops omit room tasks, so don't expose routes they do not support. */

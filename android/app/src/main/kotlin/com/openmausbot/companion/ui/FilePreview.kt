@@ -454,7 +454,7 @@ internal fun FilePreviewSheet(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onDismiss) { Text(LocalAppStrings.current.lang.pick(en = "Done", ja = "完了", zh = "完成")) }
+                    TextButton(onClick = onDismiss) { Text(LocalAppStrings.current.lang.pick(en = "Done", zh = "完成")) }
                     Text(
                         text = item.filename,
                         style = MaterialTheme.typography.titleMedium,
@@ -466,7 +466,7 @@ internal fun FilePreviewSheet(
                     val strings = LocalAppStrings.current
                     val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
                     TextButton(onClick = { actionError = onShare() }) { Text(strings.shareLabel) }
-                    TextButton(onClick = { actionError = onOpen() }) { Text(lang.pick(en = "Open", ja = "開く", zh = "打开")) }
+                    TextButton(onClick = { actionError = onOpen() }) { Text(lang.pick(en = "Open", zh = "打开")) }
                 }
                 HorizontalDivider()
                 actionError?.let { message ->
@@ -541,7 +541,7 @@ private fun FullScreenImage(item: FilePreviewItem) {
         when {
             image != null -> ZoomableImage(image, item.filename)
             !finished -> CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
-            else -> Text(LocalAppStrings.current.lang.pick(en = "This image couldn't be displayed.", ja = "この画像を表示できませんでした。", zh = "无法显示这张图片。"), color = Color.White)
+            else -> Text(LocalAppStrings.current.lang.pick(en = "This image couldn't be displayed.", zh = "无法显示这张图片。"), color = Color.White)
         }
     }
 }
@@ -589,7 +589,7 @@ private fun ZoomableImage(image: ImageBitmap, name: String) {
                     .padding(8.dp)
                     .background(Color.Black.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(18.dp)),
             ) {
-                Text(LocalAppStrings.current.lang.pick(en = "Reset", ja = "リセット", zh = "重置"), color = Color.White)
+                Text(LocalAppStrings.current.lang.pick(en = "Reset", zh = "重置"), color = Color.White)
             }
         }
     }

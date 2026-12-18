@@ -231,12 +231,11 @@ fun SettingsScreen(
                 if (streamDiagnostics.totalFailures > 0) {
                     val lastFailure = streamDiagnostics.recent.lastOrNull()
                     val detail = lastFailure?.let {
-                        "${it.kind ?: lang.pick(en = "unknown", ja = "不明", zh = "未知")} / ${it.errorType}"
+                        "${it.kind ?: lang.pick(en = "unknown", zh = "未知")} / ${it.errorType}"
                     }
                     SettingsRow(
-                        lang.pick(en = "Stream diagnostics", ja = "ストリーム診断", zh = "数据流诊断"),
+                        lang.pick(en = "Stream diagnostics", zh = "数据流诊断"),
                         when (lang) {
-                            UiLanguage.JA -> "${streamDiagnostics.totalFailures} 件" + (detail?.let { "（$it）" } ?: "")
                             UiLanguage.EN -> "${streamDiagnostics.totalFailures} failed" + (detail?.let { " ($it)" } ?: "")
                             UiLanguage.ZH -> "${streamDiagnostics.totalFailures} 次失败" + (detail?.let { "（${it}）" } ?: "")
                         },
@@ -255,12 +254,12 @@ fun SettingsScreen(
             if (otherComputers.isNotEmpty() && matches(strings.otherComputers, "switch", "remove")) {
                 SettingsSection(strings.otherComputers) {
                     otherComputers.forEach { computer ->
-                        SettingsButton(lang.pick(en = "Use ${computer.name}", ja = "${computer.name} に切り替え", zh = "切换到 ${computer.name}")) {
+                        SettingsButton(lang.pick(en = "Use ${computer.name}", zh = "切换到 ${computer.name}")) {
                             haptics.play(TactileAction.SWITCH_COMPUTER)
                             session.switchComputer(computer.id)
                         }
                         SettingsButton(
-                            lang.pick(en = "Remove ${computer.name}", ja = "${computer.name} を削除", zh = "移除 ${computer.name}"),
+                            lang.pick(en = "Remove ${computer.name}", zh = "移除 ${computer.name}"),
                             destructive = true,
                         ) {
                             pendingComputerRemoval = computer
@@ -298,7 +297,7 @@ fun SettingsScreen(
             if (matches(strings.notifications, "notification")) {
                 SettingsSection(strings.notifications) {
                     SettingsRow(
-                        lang.pick(en = "Status", ja = "状態", zh = "状态"),
+                        lang.pick(en = "Status", zh = "状态"),
                         localizedNotificationStatus(notifications, lang),
                     )
                     if (NotificationPermissionController.buttonEnabled(notifications)) {
@@ -314,7 +313,7 @@ fun SettingsScreen(
                 SettingsSection(strings.backgroundConnection) {
                     val alwaysOnEnabled by environment.alwaysOnEnabled.collectAsState()
                     SettingsRow(
-                        lang.pick(en = "Status", ja = "状態", zh = "状态"),
+                        lang.pick(en = "Status", zh = "状态"),
                         if (alwaysOnEnabled) strings.alwaysOn else strings.onlyWhileOpen,
                     )
                     SettingsButton(
@@ -332,27 +331,27 @@ fun SettingsScreen(
                 val chatFontSize by environment.chatPreferences.chatFontSize.collectAsState()
                 SettingsSection(strings.chatAndDisplay) {
                     SegmentedSelectorRow(
-                        label = lang.pick(en = "Theme", ja = "テーマ", zh = "主题"),
+                        label = lang.pick(en = "Theme", zh = "主题"),
                         options = AppThemeMode.entries,
                         selected = themeMode,
                         labelOf = { mode ->
                             when (mode) {
-                                AppThemeMode.SYSTEM -> lang.pick(en = "System", ja = "システム", zh = "跟随系统")
-                                AppThemeMode.LIGHT -> lang.pick(en = "Light", ja = "ライト", zh = "浅色")
-                                AppThemeMode.DARK -> lang.pick(en = "Dark", ja = "ダーク", zh = "深色")
+                                AppThemeMode.SYSTEM -> lang.pick(en = "System", zh = "跟随系统")
+                                AppThemeMode.LIGHT -> lang.pick(en = "Light", zh = "浅色")
+                                AppThemeMode.DARK -> lang.pick(en = "Dark", zh = "深色")
                             }
                         },
                         onSelect = { environment.chatPreferences.setThemeMode(it) },
                     )
                     SegmentedSelectorRow(
-                        label = lang.pick(en = "Text size", ja = "文字サイズ", zh = "字号"),
+                        label = lang.pick(en = "Text size", zh = "字号"),
                         options = ChatFontSize.entries,
                         selected = chatFontSize,
                         labelOf = { size ->
                             when (size) {
-                                ChatFontSize.SMALL -> lang.pick(en = "S", ja = "小", zh = "小")
-                                ChatFontSize.MEDIUM -> lang.pick(en = "M", ja = "中", zh = "中")
-                                ChatFontSize.LARGE -> lang.pick(en = "L", ja = "大", zh = "大")
+                                ChatFontSize.SMALL -> lang.pick(en = "S", zh = "小")
+                                ChatFontSize.MEDIUM -> lang.pick(en = "M", zh = "中")
+                                ChatFontSize.LARGE -> lang.pick(en = "L", zh = "大")
                             }
                         },
                         onSelect = { environment.chatPreferences.setChatFontSize(it) },
@@ -434,17 +433,11 @@ fun SettingsScreen(
             if (matches(
                     "Android",
                     "connector",
-                    "コネクタ",
                     "calendar",
-                    "カレンダー",
                     "contacts",
-                    "連絡先",
                     "notifications",
-                    "通知",
                     "phone",
-                    "電話",
                     "dial",
-                    "発信",
                     "日历",
                     "通讯录",
                     "通知",
@@ -494,7 +487,6 @@ fun SettingsScreen(
                         SettingsButton(
                             text = lang.pick(
                                 en = "Add Chief of Staff call shortcut",
-                                ja = "ホーム画面に秘書への通話ショートカットを追加",
                                 zh = "将总协调机器人的通话快捷方式添加到主屏幕",
                             ),
                         ) {
@@ -504,7 +496,6 @@ fun SettingsScreen(
                     Footnote(
                         lang.pick(
                             en = SettingsPolicy.NOT_HERE,
-                            ja = "モデルや API キー、音声・通話設定、端末のペアリング解除（無効化）はコンピューター側の OpenMausBot で管理します。",
                             zh = "模型、API 密钥、语音和通话设置，以及设备的解除配对（停用），都在电脑上的 OpenMausBot 里管理。",
                         ),
                     )
@@ -522,7 +513,6 @@ fun SettingsScreen(
                     Text(
                         lang.pick(
                             en = SettingsPolicy.EDIT_ADDRESS_MESSAGE,
-                            ja = "ペアリング済みのコンピューターの新しいアドレスを入力してください。",
                             zh = "请输入已配对电脑的新地址。",
                         ),
                         style = MaterialTheme.typography.bodyMedium,
@@ -552,7 +542,6 @@ fun SettingsScreen(
                         } else {
                             addressError = lang.pick(
                                 en = AddressEdit.INVALID,
-                                ja = "有効なアドレスを入力してください。",
                                 zh = "请输入有效的地址。",
                             )
                         }
@@ -573,13 +562,11 @@ fun SettingsScreen(
                     if (connections.size > 1) {
                         lang.pick(
                             en = "Remove ${connection?.name}?",
-                            ja = "「${connection?.name}」を削除しますか？",
                             zh = "要移除“${connection?.name}”吗？",
                         )
                     } else {
                         lang.pick(
                             en = SettingsPolicy.UNPAIR_CONFIRM_TITLE,
-                            ja = "この端末のペアリングを解除しますか？",
                             zh = "要解除这台手机的配对吗？",
                         )
                     },
@@ -590,13 +577,11 @@ fun SettingsScreen(
                     if (connections.size > 1) {
                         lang.pick(
                             en = "This removes the saved connection from this phone only. Another saved computer will stay available.",
-                            ja = "この端末に保存されている接続情報のみを削除します。他の保存済みコンピューターは引き続き利用できます。",
                             zh = "只会删除这台手机上保存的连接信息，其他已保存的电脑仍可使用。",
                         )
                     } else {
                         lang.pick(
                             en = SettingsPolicy.UNPAIR_CONFIRM_MESSAGE,
-                            ja = "この端末から接続情報とトークンを削除します。再度利用するにはペアリングが必要です。",
                             zh = "重新连接时需要新的配对码。",
                         )
                     },
@@ -611,9 +596,9 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = if (connections.size > 1) {
-                            lang.pick(en = "Remove", ja = "削除", zh = "移除")
+                            lang.pick(en = "Remove", zh = "移除")
                         } else {
-                            lang.pick(en = "Unpair", ja = "解除", zh = "解除配对")
+                            lang.pick(en = "Unpair", zh = "解除配对")
                         },
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -628,12 +613,11 @@ fun SettingsScreen(
     pendingComputerRemoval?.let { computer ->
         AlertDialog(
             onDismissRequest = { pendingComputerRemoval = null },
-            title = { Text(lang.pick(en = "Remove ${computer.name}?", ja = "「${computer.name}」を削除しますか？", zh = "要移除“${computer.name}”吗？")) },
+            title = { Text(lang.pick(en = "Remove ${computer.name}?", zh = "要移除“${computer.name}”吗？")) },
             text = {
                 Text(
                     lang.pick(
                         en = "This removes the saved connection from this phone only.",
-                        ja = "この端末に保存されている接続情報のみを削除します。",
                         zh = "只会删除这台手机上保存的连接信息。",
                     ),
                 )
@@ -644,7 +628,7 @@ fun SettingsScreen(
                         pendingComputerRemoval = null
                         session.forgetConnection(computer.id)
                     },
-                ) { Text(lang.pick(en = "Remove", ja = "削除", zh = "移除"), color = MaterialTheme.colorScheme.error) }
+                ) { Text(lang.pick(en = "Remove", zh = "移除"), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingComputerRemoval = null }) { Text(strings.cancel) }
@@ -866,18 +850,18 @@ private fun AddressRow(
             TextButton(onClick = onToggle) {
                 Text(
                     if (expanded) {
-                        lang.pick(en = "Hide full address", ja = "アドレスを折りたたむ", zh = "收起完整地址")
+                        lang.pick(en = "Hide full address", zh = "收起完整地址")
                     } else {
-                        lang.pick(en = "Show full address", ja = "全アドレスを表示", zh = "显示完整地址")
+                        lang.pick(en = "Show full address", zh = "显示完整地址")
                     },
                 )
             }
             TextButton(onClick = onCopy) {
                 Text(
                     if (copied) {
-                        lang.pick(en = "Copied", ja = "コピー済み", zh = "已复制")
+                        lang.pick(en = "Copied", zh = "已复制")
                     } else {
-                        lang.pick(en = "Copy", ja = "コピー", zh = "复制")
+                        lang.pick(en = "Copy", zh = "复制")
                     },
                 )
             }
@@ -949,13 +933,6 @@ internal fun troubleshootingText(
     status: Session.Status,
     language: AppLanguage = AppLanguage.EN,
 ): String = when (language) {
-    AppLanguage.JA -> when (status) {
-        Session.Status.Live -> "このコンピューターは正常に接続されています。"
-        Session.Status.Connecting -> "保存済みの接続先へ自動的に再接続しています。"
-        Session.Status.Unauthorized -> "この端末はコンピューター側から解除されました。再度ペアリングしてください。"
-        Session.Status.Unpaired -> "この端末はコンピューターとペアリングされていません。"
-        is Session.Status.Offline -> status.message
-    }
     AppLanguage.EN -> when (status) {
         Session.Status.Live -> "This computer is connected and responding normally."
         Session.Status.Connecting -> "OpenMausBot is trying the saved connection automatically."
@@ -974,13 +951,6 @@ internal fun troubleshootingText(
 
 private fun localizedConnectionStatus(status: Session.Status, lang: UiLanguage): String = when (lang) {
     UiLanguage.EN -> SettingsPolicy.statusText(status)
-    UiLanguage.JA -> when (status) {
-        Session.Status.Live -> "接続済み"
-        Session.Status.Connecting -> "接続中…"
-        Session.Status.Unauthorized -> "ペアリング解除済み"
-        Session.Status.Unpaired -> "未接続"
-        is Session.Status.Offline -> "オフライン"
-    }
     UiLanguage.ZH -> when (status) {
         Session.Status.Live -> "已连接"
         Session.Status.Connecting -> "正在连接…"
@@ -992,11 +962,6 @@ private fun localizedConnectionStatus(status: Session.Status, lang: UiLanguage):
 
 private fun localizedNotificationStatus(access: NotificationAccess, lang: UiLanguage): String = when (lang) {
     UiLanguage.EN -> NotificationPermissionController.statusText(access)
-    UiLanguage.JA -> when (access) {
-        NotificationAccess.GRANTED -> "許可済み"
-        NotificationAccess.ASKABLE -> "未許可"
-        NotificationAccess.BLOCKED -> "システム設定でオフ"
-    }
     UiLanguage.ZH -> when (access) {
         NotificationAccess.GRANTED -> "已允许"
         NotificationAccess.ASKABLE -> "未允许"
@@ -1006,11 +971,6 @@ private fun localizedNotificationStatus(access: NotificationAccess, lang: UiLang
 
 private fun localizedNotificationButton(access: NotificationAccess, lang: UiLanguage): String = when (lang) {
     UiLanguage.EN -> NotificationPermissionController.buttonText(access)
-    UiLanguage.JA -> when (access) {
-        NotificationAccess.GRANTED -> "許可済み"
-        NotificationAccess.ASKABLE -> "通知を許可"
-        NotificationAccess.BLOCKED -> "システム設定を開く"
-    }
     UiLanguage.ZH -> when (access) {
         NotificationAccess.GRANTED -> "通知已开启"
         NotificationAccess.ASKABLE -> "开启通知"
@@ -1020,11 +980,6 @@ private fun localizedNotificationButton(access: NotificationAccess, lang: UiLang
 
 private fun localizedActivityLabel(detail: ActivityDetail, lang: UiLanguage): String = when (lang) {
     UiLanguage.EN -> detail.label
-    UiLanguage.JA -> when (detail) {
-        ActivityDetail.FULL -> "詳細"
-        ActivityDetail.REDUCED -> "シンプル"
-        ActivityDetail.HIDDEN -> "オフ"
-    }
     UiLanguage.ZH -> when (detail) {
         ActivityDetail.FULL -> "详细"
         ActivityDetail.REDUCED -> "简略"
@@ -1034,11 +989,6 @@ private fun localizedActivityLabel(detail: ActivityDetail, lang: UiLanguage): St
 
 private fun localizedActivityCaption(detail: ActivityDetail, lang: UiLanguage): String = when (lang) {
     UiLanguage.EN -> detail.caption
-    UiLanguage.JA -> when (detail) {
-        ActivityDetail.FULL -> "すべてのツール呼び出しと作業ステップを表示します。"
-        ActivityDetail.REDUCED -> "要約された作業ステップのみ表示します。"
-        ActivityDetail.HIDDEN -> "ボットの作業ステップを非表示にします。"
-    }
     UiLanguage.ZH -> when (detail) {
         ActivityDetail.FULL -> "显示每一次工具调用和每一个工作步骤。"
         ActivityDetail.REDUCED -> "只显示精简后的工作步骤。"
@@ -1094,14 +1044,14 @@ private fun AndroidConnectorSection(
             ?.phoneJobCoordinator?.refreshPermissions()
     }
 
-    SettingsSection(lang.pick(en = "Android Connector (Preview)", ja = "Android コネクタ（試作）", zh = "Android 连接器（预览）")) {
+    SettingsSection(lang.pick(en = "Android Connector (Preview)", zh = "Android 连接器（预览）")) {
         ConnectorToolRow(
-            title = lang.pick(en = "Calendar read", ja = "カレンダー読み取り", zh = "读取日历"),
+            title = lang.pick(en = "Calendar read", zh = "读取日历"),
             subtitle = permissionSubtitle(lang, calendarGranted),
             checked = config.calendarEnabled,
             onCheckedChange = { preferences.setEnabled(ConnectorToolKind.CALENDAR, it) },
             actionLabel = if (!calendarGranted) {
-                lang.pick(en = "Grant permission", ja = "権限を許可", zh = "授予权限")
+                lang.pick(en = "Grant permission", zh = "授予权限")
             } else {
                 null
             },
@@ -1109,12 +1059,12 @@ private fun AndroidConnectorSection(
         )
 
         ConnectorToolRow(
-            title = lang.pick(en = "Contacts search", ja = "連絡先検索", zh = "搜索通讯录"),
+            title = lang.pick(en = "Contacts search", zh = "搜索通讯录"),
             subtitle = permissionSubtitle(lang, contactsGranted),
             checked = config.contactsEnabled,
             onCheckedChange = { preferences.setEnabled(ConnectorToolKind.CONTACTS, it) },
             actionLabel = if (!contactsGranted) {
-                lang.pick(en = "Grant permission", ja = "権限を許可", zh = "授予权限")
+                lang.pick(en = "Grant permission", zh = "授予权限")
             } else {
                 null
             },
@@ -1122,15 +1072,14 @@ private fun AndroidConnectorSection(
         )
 
         ConnectorToolRow(
-            title = lang.pick(en = "Recent notifications", ja = "直近の通知一覧", zh = "最近的通知"),
+            title = lang.pick(en = "Recent notifications", zh = "最近的通知"),
             subtitle = when (lang) {
-                UiLanguage.JA -> "通知アクセス: ${if (notificationAccess) "有効" else "無効"}（通知アクセス権限が必要です）"
                 UiLanguage.EN -> "Notification access: ${if (notificationAccess) "Enabled" else "Disabled"} (notification access permission required)"
                 UiLanguage.ZH -> "通知使用权：${if (notificationAccess) "已开启" else "未开启"}（需要通知使用权）"
             },
             checked = config.notificationsEnabled,
             onCheckedChange = { preferences.setEnabled(ConnectorToolKind.NOTIFICATIONS, it) },
-            actionLabel = lang.pick(en = "Open settings", ja = "設定を開く", zh = "打开设置"),
+            actionLabel = lang.pick(en = "Open settings", zh = "打开设置"),
             onActionClick = {
                 val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1140,10 +1089,9 @@ private fun AndroidConnectorSection(
         )
 
         ConnectorToolRow(
-            title = lang.pick(en = "Phone dialer", ja = "電話の発信画面", zh = "电话拨号盘"),
+            title = lang.pick(en = "Phone dialer", zh = "电话拨号盘"),
             subtitle = lang.pick(
                 en = "Only opens the dialer screen (never auto-calls). Works only while the app is open.",
-                ja = "発信画面を開くだけです（自動発信はしません）。アプリが開いているときのみ動作します。",
                 zh = "只会打开拨号界面，不会自动拨出。仅在应用打开时可用。",
             ),
             checked = config.phoneDialEnabled,
@@ -1153,7 +1101,6 @@ private fun AndroidConnectorSection(
 }
 
 private fun permissionSubtitle(lang: UiLanguage, granted: Boolean): String = when (lang) {
-    UiLanguage.JA -> "権限: ${if (granted) "許可済み" else "未許可"}"
     UiLanguage.EN -> "Permission: ${if (granted) "Granted" else "Not granted"}"
     UiLanguage.ZH -> "权限：${if (granted) "已授予" else "未授予"}"
 }

@@ -102,7 +102,7 @@ class BotFileAttachmentWiringTest {
                 MessageImageAttachment("file", path, "text/markdown", name = name),
             ),
         )
-        val wiring = wiring(AppLanguage.JA)
+        val wiring = wiring(AppLanguage.ZH)
         val chat = Chat.BotChat(fixture())
         var opened: DisplayedMessageAttachment? = null
         var openedMessage: Message? = null
@@ -131,8 +131,8 @@ class BotFileAttachmentWiringTest {
         val description = "File attachment: $name. Tap to preview."
         compose.onNodeWithContentDescription(description).assertIsDisplayed()
         compose.onNodeWithText(name).assertIsDisplayed()
-        compose.onNodeWithText("タップしてプレビュー").assertIsDisplayed()
-        compose.onNodeWithText("ファイル").assertIsDisplayed()
+        compose.onNodeWithText("点按预览").assertIsDisplayed()
+        compose.onNodeWithText("文件").assertIsDisplayed()
 
         compose.onNodeWithContentDescription(description).performClick()
         compose.waitForIdle()

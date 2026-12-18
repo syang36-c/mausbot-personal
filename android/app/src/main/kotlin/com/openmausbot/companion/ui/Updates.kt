@@ -158,11 +158,11 @@ internal object UpdatesSummary {
 
     /** The pill's first line: who, and what they are doing about it. */
     fun headline(updates: List<ChatUpdate>, lang: UiLanguage = UiLanguage.EN): String {
-        val first = updates.firstOrNull() ?: return lang.pick(en = "All quiet", ja = "新着なし", zh = "暂无新动态")
+        val first = updates.firstOrNull() ?: return lang.pick(en = "All quiet", zh = "暂无新动态")
         return when (first.kind) {
-            UpdateKind.NEEDS_YOU -> lang.pick(en = "${first.chat.name} needs you", ja = "${first.chat.name} が確認待ち", zh = "${first.chat.name} 需要你处理")
-            UpdateKind.WORKING -> lang.pick(en = "${first.chat.name} is working", ja = "${first.chat.name} が作業中", zh = "${first.chat.name} 工作中")
-            UpdateKind.TO_REVIEW -> lang.pick(en = "${first.chat.name} has an update", ja = "${first.chat.name} に更新があります", zh = "${first.chat.name} 有新更新")
+            UpdateKind.NEEDS_YOU -> lang.pick(en = "${first.chat.name} needs you", zh = "${first.chat.name} 需要你处理")
+            UpdateKind.WORKING -> lang.pick(en = "${first.chat.name} is working", zh = "${first.chat.name} 工作中")
+            UpdateKind.TO_REVIEW -> lang.pick(en = "${first.chat.name} has an update", zh = "${first.chat.name} 有新更新")
         }
     }
 
@@ -171,12 +171,11 @@ internal object UpdatesSummary {
      * how many others there are once it is not.
      */
     fun subline(updates: List<ChatUpdate>, lang: UiLanguage = UiLanguage.EN): String {
-        val first = updates.firstOrNull() ?: return lang.pick(en = "Nothing needs you", ja = "確認が必要な項目はありません", zh = "没有需要你处理的事项")
+        val first = updates.firstOrNull() ?: return lang.pick(en = "Nothing needs you", zh = "没有需要你处理的事项")
         val rest = updates.size - 1
         if (rest == 0) return first.line.ifEmpty { " " }
         return lang.pick(
             en = if (rest == 1) "1 more update" else "$rest more updates",
-            ja = "他 ${rest} 件の更新",
             zh = "另有 ${rest} 条更新",
         )
     }
@@ -184,15 +183,15 @@ internal object UpdatesSummary {
     /** The sheet's header, beside the title. */
     fun count(updates: List<ChatUpdate>, lang: UiLanguage = UiLanguage.EN): String =
         if (updates.isEmpty()) {
-            lang.pick(en = "All quiet", ja = "新着なし", zh = "暂无新动态")
+            lang.pick(en = "All quiet", zh = "暂无新动态")
         } else {
-            lang.pick(en = "${updates.size} active", ja = "${updates.size} 件が稼働中", zh = "${updates.size} 个运行中")
+            lang.pick(en = "${updates.size} active", zh = "${updates.size} 个运行中")
         }
 
     fun section(kind: UpdateKind, lang: UiLanguage = UiLanguage.EN): String = when (kind) {
-        UpdateKind.NEEDS_YOU -> lang.pick(en = "Needs you", ja = "要確認", zh = "待你处理")
-        UpdateKind.WORKING -> lang.pick(en = "Working", ja = "作業中", zh = "工作中")
-        UpdateKind.TO_REVIEW -> lang.pick(en = "To review", ja = "確認待ち", zh = "待查看")
+        UpdateKind.NEEDS_YOU -> lang.pick(en = "Needs you", zh = "待你处理")
+        UpdateKind.WORKING -> lang.pick(en = "Working", zh = "工作中")
+        UpdateKind.TO_REVIEW -> lang.pick(en = "To review", zh = "待查看")
     }
 
     /**

@@ -363,7 +363,7 @@ private fun ShareSheetContent(
             ) {
                 HeaderBackButton(onBack = { if (canCancel) cancel() })
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(LocalAppStrings.current.lang.pick(en = "Send to OpenMausBot", ja = "OpenMausBot に送信", zh = "发送到 OpenMausBot"), style = MaterialTheme.typography.titleMedium)
+                    Text(LocalAppStrings.current.lang.pick(en = "Send to OpenMausBot", zh = "发送到 OpenMausBot"), style = MaterialTheme.typography.titleMedium)
                     Text(headerSubtitle(phase), color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (phase == ShareSheetPhase.SENDING) {
@@ -384,7 +384,7 @@ private fun ShareSheetContent(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(LocalAppStrings.current.lang.pick(en = "SHARING", ja = "共有内容", zh = "分享内容"), style = MaterialTheme.typography.labelMedium, color = secondaryTint)
+                            Text(LocalAppStrings.current.lang.pick(en = "SHARING", zh = "分享内容"), style = MaterialTheme.typography.labelMedium, color = secondaryTint)
                             SharePolicy.previewChip(preview).forEach { label ->
                                 Text(label, style = MaterialTheme.typography.bodyMedium)
                             }
@@ -400,7 +400,7 @@ private fun ShareSheetContent(
                 }
 
                 if (computers.isNotEmpty()) {
-                    Text(LocalAppStrings.current.lang.pick(en = "COMPUTER", ja = "コンピューター", zh = "电脑"), style = MaterialTheme.typography.labelMedium, color = secondaryTint)
+                    Text(LocalAppStrings.current.lang.pick(en = "COMPUTER", zh = "电脑"), style = MaterialTheme.typography.labelMedium, color = secondaryTint)
                     TextButton(
                         onClick = { choosingComputer = true },
                         enabled = (phase == ShareSheetPhase.READY || phase == ShareSheetPhase.FAILED) && computers.size > 1,
@@ -414,7 +414,7 @@ private fun ShareSheetContent(
                 }
 
                 if (destinations.isNotEmpty()) {
-                    Text(LocalAppStrings.current.lang.pick(en = "SEND TO", ja = "送信先", zh = "发送到"), style = MaterialTheme.typography.labelMedium, color = secondaryTint)
+                    Text(LocalAppStrings.current.lang.pick(en = "SEND TO", zh = "发送到"), style = MaterialTheme.typography.labelMedium, color = secondaryTint)
                     TextButton(
                         onClick = { choosingDestination = true },
                         enabled = canEdit,
@@ -427,7 +427,7 @@ private fun ShareSheetContent(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 if (selectedDestinationId != null && selectedDestinationId == rememberedDestinationId) {
-                                    Text(LocalAppStrings.current.lang.pick(en = "LAST USED", ja = "最近使った送信先", zh = "最近使用"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(LocalAppStrings.current.lang.pick(en = "LAST USED", zh = "最近使用"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                             selectedDestination?.subtitle?.let {
@@ -444,8 +444,8 @@ private fun ShareSheetContent(
                             instruction = it
                             pendingDelivery = null
                         },
-                        label = { Text(LocalAppStrings.current.lang.pick(en = "Instruction (optional)", ja = "指示（任意）", zh = "指示（可选）")) },
-                        placeholder = { Text(LocalAppStrings.current.lang.pick(en = "For example: summarize this and list the next steps", ja = "例：要約して次のステップをリストアップして", zh = "例如：总结一下，并列出接下来的步骤")) },
+                        label = { Text(LocalAppStrings.current.lang.pick(en = "Instruction (optional)", zh = "指示（可选）")) },
+                        placeholder = { Text(LocalAppStrings.current.lang.pick(en = "For example: summarize this and list the next steps", zh = "例如：总结一下，并列出接下来的步骤")) },
                         enabled = canEdit,
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth(),
@@ -463,7 +463,7 @@ private fun ShareSheetContent(
                 if (phase == ShareSheetPhase.LOADING && preview.isEmpty) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                        Text(LocalAppStrings.current.lang.pick(en = "Reading shared content", ja = "共有コンテンツを読み込み中", zh = "正在读取分享的内容"), color = secondaryTint)
+                        Text(LocalAppStrings.current.lang.pick(en = "Reading shared content", zh = "正在读取分享的内容"), color = secondaryTint)
                     }
                 }
             }
@@ -480,7 +480,7 @@ private fun ShareSheetContent(
                 Button(
                     onClick = ::send,
                     enabled = canSend,
-                ) { Text(LocalAppStrings.current.lang.pick(en = "Send", ja = "送信", zh = "发送")) }
+                ) { Text(LocalAppStrings.current.lang.pick(en = "Send", zh = "发送")) }
             }
         }
     }
@@ -488,7 +488,7 @@ private fun ShareSheetContent(
     if (choosingComputer) {
         AlertDialog(
             onDismissRequest = { choosingComputer = false },
-            title = { Text(LocalAppStrings.current.lang.pick(en = "Computer", ja = "コンピューター", zh = "电脑")) },
+            title = { Text(LocalAppStrings.current.lang.pick(en = "Computer", zh = "电脑")) },
             text = {
                 Column {
                     computers.forEach { computer ->
@@ -527,7 +527,7 @@ private fun ShareSheetContent(
     if (choosingDestination) {
         AlertDialog(
             onDismissRequest = { choosingDestination = false },
-            title = { Text(LocalAppStrings.current.lang.pick(en = "Send to", ja = "送信先", zh = "发送到")) },
+            title = { Text(LocalAppStrings.current.lang.pick(en = "Send to", zh = "发送到")) },
             text = {
                 Column {
                     destinations.forEach { destination ->

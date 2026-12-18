@@ -81,30 +81,27 @@ object CallRules {
     const val ENDPOINT_GAP_MILLIS: Long = 850L
 
     fun phaseText(phase: CallPhase, name: String, lang: UiLanguage = UiLanguage.EN): String = when (phase) {
-        CallPhase.LISTENING -> lang.pick(en = "Listening…", ja = "聴いています…", zh = "正在聆听…")
-        CallPhase.SENDING -> lang.pick(en = "Sending…", ja = "送信中…", zh = "正在发送…")
-        CallPhase.WORKING -> lang.pick(en = "$name is working…", ja = "$name が作業中…", zh = "${name} 工作中…")
-        CallPhase.SPEAKING -> lang.pick(en = "Speaking", ja = "応答中…", zh = "正在说话…")
+        CallPhase.LISTENING -> lang.pick(en = "Listening…", zh = "正在聆听…")
+        CallPhase.SENDING -> lang.pick(en = "Sending…", zh = "正在发送…")
+        CallPhase.WORKING -> lang.pick(en = "$name is working…", zh = "${name} 工作中…")
+        CallPhase.SPEAKING -> lang.pick(en = "Speaking", zh = "正在说话…")
     }
 
     fun noVoiceNote(name: String, lang: UiLanguage = UiLanguage.EN): String =
         lang.pick(
             en = "Set up voice on your computer to hear $name.",
-            ja = "$name の音声を有効にするにはパソコン側の設定を確認してください。",
             zh = "要听到 $name 的声音，请在电脑上设置语音。",
         )
 
     fun microphonePermissionNote(lang: UiLanguage = UiLanguage.EN): String =
         lang.pick(
             en = "Microphone permission is needed to start a voice call.",
-            ja = "音声通話を始めるにはマイクの権限が必要です。",
             zh = "开始语音通话需要麦克风权限。",
         )
 
     fun microphoneDeniedNote(lang: UiLanguage = UiLanguage.EN): String =
         lang.pick(
             en = "Microphone permission was denied, so the call cannot start.",
-            ja = "マイクの権限が許可されていないため、通話を開始できません。",
             zh = "麦克风权限被拒绝，无法开始通话。",
         )
 

@@ -100,7 +100,7 @@ fun QrScannerScreen(onCancel: () -> Unit, validate: (String) -> String?) {
                 description = "Allow camera access to scan the pairing QR code shown by " +
                     "OpenMausBot, or go back and enter the address and code by hand.",
             ) {
-                Button(onClick = environment.openAppSettings) { Text(LocalAppStrings.current.lang.pick(en = "Open Settings", ja = "設定を開く", zh = "打开设置")) }
+                Button(onClick = environment.openAppSettings) { Text(LocalAppStrings.current.lang.pick(en = "Open Settings", zh = "打开设置")) }
             }
 
             else -> ScannerSurface(

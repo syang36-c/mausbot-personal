@@ -74,10 +74,10 @@ class WorkingStepsTest {
             activityMessage("a-real", ToolActivity(name = "runCommand", ok = true)),
         )
 
-        val details = WorkingSteps.build(transcript, runtimeStatus = null, lang = UiLanguage.JA)
+        val details = WorkingSteps.build(transcript, runtimeStatus = null, lang = UiLanguage.ZH)
         assertEquals(1, details.steps.size)
         assertEquals("a-real", details.steps.single().id)
-        assertEquals("コマンドを実行", details.steps.single().label)
+        assertEquals("正在执行命令", details.steps.single().label)
     }
 
     @Test
@@ -113,17 +113,17 @@ class WorkingStepsTest {
             activityMessage("a-1", ToolActivity(name = "readFile", ok = true)),
         )
         val status = ThreadRuntimeStatus(activity = "editFile", file = "Main.kt")
-        val withLive = WorkingSteps.build(transcriptDone, runtimeStatus = status, lang = UiLanguage.JA)
+        val withLive = WorkingSteps.build(transcriptDone, runtimeStatus = status, lang = UiLanguage.ZH)
         assertEquals(2, withLive.steps.size)
         assertEquals("live", withLive.steps[1].id)
-        assertEquals("Main.kt を編集", withLive.steps[1].label)
+        assertEquals("正在编辑 Main.kt", withLive.steps[1].label)
         assertEquals(WorkingStepState.RUNNING, withLive.steps[1].state)
 
         val transcriptRunning = listOf(
             userMessage("u1"),
             activityMessage("a-1", ToolActivity(name = "readFile", ok = null)),
         )
-        val withoutExtra = WorkingSteps.build(transcriptRunning, runtimeStatus = status, lang = UiLanguage.JA)
+        val withoutExtra = WorkingSteps.build(transcriptRunning, runtimeStatus = status, lang = UiLanguage.ZH)
         assertEquals(1, withoutExtra.steps.size)
     }
 
@@ -150,7 +150,7 @@ class WorkingStepsTest {
 
     @Test
     fun `handles empty state cleanly`() {
-        val details = WorkingSteps.build(emptyList(), runtimeStatus = null, lang = UiLanguage.JA)
+        val details = WorkingSteps.build(emptyList(), runtimeStatus = null, lang = UiLanguage.ZH)
         assertTrue(details.steps.isEmpty())
         assertTrue(details.tailLines.isEmpty())
     }
