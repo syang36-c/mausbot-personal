@@ -1,5 +1,5 @@
 // Security: model output never reaches the DOM as raw HTML (no rehype-raw); Shiki's output is generator-escaped.
-import { createContext, Fragment, memo, use, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import { createContext, Fragment, memo, use, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactElement, type ReactNode, type RefObject } from "react";
 import Markdown, { defaultUrlTransform, type Components, type ExtraProps, type Options as MarkdownOptions } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -12,6 +12,7 @@ import { deliveredPathKey } from "@/lib/delivered-path";
 import { useAdvancedMode } from "@/lib/interface-mode";
 import { remarkMentions, sameMentionPerson, type MentionPeer, type MentionPerson } from "@/lib/mentions";
 import { createMarkdownRenderCache } from "@/lib/markdown-render-cache";
+import { remarkMarkdownAnchors, scrollToMarkdownAnchor } from "@/lib/markdown-anchors";
 import { closedFence, mayHoldMath, openFence, splitMarkdownBlocks, splitStreamPieces, type MarkdownPart } from "@/lib/markdown-stream-blocks";
 import { drawStreamPieces, type ItemScope, type ParsePiece } from "@/lib/markdown-stream-pieces";
 import { streamedReply, StreamingReplyContext } from "@/state/live-reply";
@@ -82,6 +83,7 @@ export const decodedLinkPath = (href: string): string => {
 };
 
 export function chatUrlTransform(value: string, key = "href"): string {
+  if (key === "href" && value.startsWith("#")) return value;
   if (looksLikeThreadRefUrl(value) || isUseMyComputerUrl(value) || settingsLinkTarget(value)) return value;
   // Markdown-to-HTML percent-encodes a destination's backslashes (C:%5CUsers…); restore them and leave other escapes
   // for the server's single decode.
@@ -206,6 +208,11 @@ export function blockDirection(node: unknown): "rtl" | "ltr" {
 interface BlockProps {
   node?: unknown;
   children?: ReactNode;
+}
+
+interface HeadingProps extends BlockProps {
+  "data-md-slug"?: string;
+  "data-md-anchor"?: string;
 }
 
 function mermaidScheme(element: HTMLElement | null): "dark" | "light" {
@@ -662,6 +669,7 @@ interface MessageScope {
   currentBotId?: string;
   delivered?: DeliveredFiles;
   originals?: DeliveredFiles;
+  rootRef?: RefObject<HTMLDivElement | null>;
 }
 
 export type DeliveredFiles = Readonly<Record<string, string>>;
@@ -716,7 +724,7 @@ function MarkdownImage(props: ComponentProps<"img"> & ExtraProps) {
 function MarkdownLink({ href, children, ...rest }: { href?: string; children?: ReactNode }) {
   // SAFETY: react-markdown hands hast data-* attributes through as string props
   const props = rest as Record<string, unknown>;
-  const { threads, currentBotId, message, delivered, originals } = useContext(MessageScopeContext);
+  const { threads, currentBotId, message, delivered, originals, rootRef } = useContext(MessageScopeContext);
   const linkMenu = useThreadLinkMenu(href), openPage = usePageOpener({ beside: true });
   if (!href) return <span className="break-words">{children}</span>;
   if (isUseMyComputerUrl(href)) return <UseMyComputerLink>{children}</UseMyComputerLink>; if (settingsLinkTarget(href)) return <SettingsLink href={href}>{children}</SettingsLink>;
@@ -732,6 +740,22 @@ function MarkdownLink({ href, children, ...rest }: { href?: string; children?: R
     const original = copy && originals && Object.hasOwn(originals, copy) ? originals[copy] : undefined;
     const shownName = copy ? fileName(localPath) : fileName(shownPath);
     return <LocalFileLink filePath={copy ?? localPath} shownPath={shownPath} shownName={shownName} name={copy ? fileName(localPath) : undefined} source={copy ? original : shownPath} message={message}>{children}</LocalFileLink>;
+  }
+  if (href.startsWith("#")) {
+    return (
+      <button
+        type="button"
+        data-md-anchor-link={href.slice(1)}
+        dir="auto"
+        onClick={(event) => {
+          const scopeRoot = rootRef?.current ?? event.currentTarget.closest<HTMLElement>("[data-look='bot-text']");
+          scrollToMarkdownAnchor(scopeRoot, href);
+        }}
+        className={`${LINK_CLASS} inline cursor-pointer text-start`}
+      >
+        {children}
+      </button>
+    );
   }
   if (!/^https?:\/\//i.test(href)) {
     return (
@@ -792,23 +816,23 @@ export const CHAT_MARKDOWN_COMPONENTS: Components = {
   ol({ node, children, start }: BlockProps & { start?: number }) {
     return <ol dir={blockDirection(node)} className="list-decimal space-y-1 ps-5" start={start}>{children}</ol>;
   },
-  h1({ node, children }: BlockProps) {
-    return <div dir={blockDirection(node)} className="md-heading mt-3 text-[20px] font-semibold leading-[26px] tracking-[-0.01em]">{children}</div>;
+  h1({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
+    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="md-heading mt-3 text-[20px] font-semibold leading-[26px] tracking-[-0.01em]">{children}</div>;
   },
-  h2({ node, children }: BlockProps) {
-    return <div dir={blockDirection(node)} className="md-heading mt-2 text-[17px] font-semibold leading-6 tracking-[-0.005em]">{children}</div>;
+  h2({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
+    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="md-heading mt-2 text-[17px] font-semibold leading-6 tracking-[-0.005em]">{children}</div>;
   },
-  h3({ node, children }: BlockProps) {
-    return <div dir={blockDirection(node)} className="mt-1.5 font-semibold">{children}</div>;
+  h3({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
+    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="mt-1.5 font-semibold">{children}</div>;
   },
-  h4({ node, children }: BlockProps) {
-    return <div dir={blockDirection(node)} className="mt-1.5 font-semibold">{children}</div>;
+  h4({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
+    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="mt-1.5 font-semibold">{children}</div>;
   },
-  h5({ node, children }: BlockProps) {
-    return <div dir={blockDirection(node)} className="mt-1.5 text-[14px] font-semibold">{children}</div>;
+  h5({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
+    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="mt-1.5 text-[14px] font-semibold">{children}</div>;
   },
-  h6({ node, children }: BlockProps) {
-    return <div dir={blockDirection(node)} className="mt-1.5 text-[14px] font-semibold text-ink-secondary">{children}</div>;
+  h6({ node, children, "data-md-slug": slug, "data-md-anchor": anchor }: HeadingProps) {
+    return <div data-md-slug={slug} data-md-anchor={anchor} dir={blockDirection(node)} className="mt-1.5 text-[14px] font-semibold text-ink-secondary">{children}</div>;
   },
   blockquote({ node, children }: BlockProps) {
     return (
@@ -830,7 +854,7 @@ const NO_THREAD_REFS: ThreadRefsValue = { threads: [] };
 // One plugin list for everything every message shares; a message adds mentions only when it has an "@" and thread
 // links only when it may name one, so most messages render the same way whatever the bot list holds.
 export const CHAT_BASE_REMARK_PLUGINS: NonNullable<MarkdownOptions["remarkPlugins"]> = [[remarkGfm, GFM_OPTIONS], remarkMath];
-const BASE_REMARK_PLUGINS: NonNullable<MarkdownOptions["remarkPlugins"]> = [...CHAT_BASE_REMARK_PLUGINS, remarkWindowsPathDestinations, remarkPlainPaths, unwrapLinkedImages, remarkSoftBreaks, remarkGithubRefs];
+const BASE_REMARK_PLUGINS: NonNullable<MarkdownOptions["remarkPlugins"]> = [...CHAT_BASE_REMARK_PLUGINS, remarkWindowsPathDestinations, remarkMarkdownAnchors, remarkPlainPaths, unwrapLinkedImages, remarkSoftBreaks, remarkGithubRefs];
 export const loadChatKatexPlugin = async (): Promise<KatexPlugin> => { await ensureChatKatex(); return katexPlugin!; }; // the math plugin once its code and styles are loaded
 const NO_REHYPE_PLUGINS: NonNullable<MarkdownOptions["rehypePlugins"]> = [];
 let katexPlugins: { plugin: KatexPlugin; list: NonNullable<MarkdownOptions["rehypePlugins"]> } | null = null;
@@ -958,10 +982,11 @@ function ChatMarkdownComponent({ text, sourceStart, message, mentionPeers = NO_M
     return <StreamSourceContext value={whole}>{parse(whole, null)}</StreamSourceContext>;
   };
   // A message still streaming has no saved files to fetch yet.
-  const scope = { message: streaming ? undefined : message, imageOffsets: streaming ? undefined : parts[0]?.imageOffsets, sourceStart, threads, currentBotId, delivered, originals };
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scope = { message: streaming ? undefined : message, imageOffsets: streaming ? undefined : parts[0]?.imageOffsets, sourceStart, threads, currentBotId, delivered, originals, rootRef };
   return (
     <MessageScopeContext.Provider value={scope}>
-      <div data-look="bot-text" data-streaming={streaming ? "" : undefined} className="chat-md min-w-0 [&>:where(:not(:first-child))]:mt-2">
+      <div ref={rootRef} data-look="bot-text" data-streaming={streaming ? "" : undefined} className="chat-md min-w-0 [&>:where(:not(:first-child))]:mt-2">
         {parts.map((part, index) => (
           // The whole text's tree puts a line break between its top-level blocks; the parts keep it.
           <Fragment key={index}>{index > 0 && "\n"}{part.fence ? <StreamSourceContext value={part.text}><>{[<MarkdownCode key={OPEN_FENCE_KEY} fence={part.fence} />]}</></StreamSourceContext> : draw(part)}</Fragment>

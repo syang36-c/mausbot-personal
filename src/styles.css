@@ -1473,6 +1473,9 @@
 .chat-md > .md-heading:first-child {
   margin-top: 0;
 }
+.chat-md :is([data-md-slug], [data-md-anchor]) {
+  scroll-margin-top: 16px;
+}
 /* A short line keeps the tight chat bubble; a structured reply gets room to breathe. */
 [data-chat-bubble="simple"]:has(> .chat-md > :is(.md-heading, ul, ol, blockquote), > .chat-md pre) {
   padding: 12px 16px;

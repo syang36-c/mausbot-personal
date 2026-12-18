@@ -1580,7 +1580,7 @@ describe("bidi: message content carries its own direction", () => {
       ].join("\n"),
     }));
 
-    expect(html).toContain('<div dir="rtl" class="md-heading mt-3 text-[20px] font-semibold leading-[26px] tracking-[-0.01em]">');
+    expect(html).toMatch(/<div\b[^>]*dir="rtl" class="md-heading mt-3 text-\[20px\] font-semibold leading-\[26px\] tracking-\[-0\.01em\]">/);
     expect(html).toContain('<p dir="rtl">');
     expect(html).toContain('<p dir="ltr">An English paragraph');
     expect(html).toContain('<blockquote dir="rtl"');
@@ -1829,5 +1829,233 @@ describe("an inline local image in one part of a message", () => {
       await act(async () => root.unmount());
       host.remove();
     }
+  });
+});
+
+describe("in-document anchor links", () => {
+  async function renderMarkdownDom(elements: React.ReactElement, run: (host: HTMLDivElement) => Promise<void> | void) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(elements));
+      await run(host);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  }
+
+  it("renders fragment links as buttons without href/target=_blank and leaves web/mailto links intact", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    const openExternal = vi.fn(async () => {});
+    window.ogb = { platform: "linux", openExternal } as unknown as typeof window.ogb;
+    try {
+      await renderMarkdownDom(
+        createElement(ChatMarkdown, {
+          text: "[Jump](#pb01) [Web](https://example.test) [Mail](mailto:ops@example.test)\n\n## PB01 Section",
+        }),
+        async (host) => {
+          const anchorButton = host.querySelector<HTMLButtonElement>('button[data-md-anchor-link="pb01"]');
+          expect(anchorButton).not.toBeNull();
+          expect(anchorButton?.hasAttribute("href")).toBe(false);
+          expect(anchorButton?.getAttribute("target")).toBeNull();
+
+          const webLink = host.querySelector<HTMLAnchorElement>('a[href="https://example.test"]');
+          expect(webLink?.getAttribute("target")).toBe("_blank");
+          const mailLink = host.querySelector<HTMLAnchorElement>('a[href="mailto:ops@example.test"]');
+          expect(mailLink?.getAttribute("target")).toBe("_blank");
+
+          const target = host.querySelector<HTMLElement>("[data-md-slug]")!;
+          const scrollSpy = vi.fn();
+          target.scrollIntoView = scrollSpy;
+
+          await act(async () => {
+            anchorButton!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+          });
+
+          expect(scrollSpy).toHaveBeenCalledTimes(1);
+          expect(openSpy).not.toHaveBeenCalled();
+          expect(openExternal).not.toHaveBeenCalled();
+        },
+      );
+    } finally {
+      openSpy.mockRestore();
+      delete window.ogb;
+    }
+  });
+
+  it("scrolls to headings marked with preceding, inline, or trailing {#id} explicit anchors", async () => {
+    const cases = [
+      {
+        name: "preceding HTML anchor with blank line",
+        text: '[PB01](#pb01)\n\n<a id="pb01"></a>\n\n## First Heading',
+        expectedText: "First Heading",
+      },
+      {
+        name: "preceding HTML anchor without blank line",
+        text: '[PB01](#pb01)\n\n<a name="pb01"></a>\n## Second Heading',
+        expectedText: "Second Heading",
+      },
+      {
+        name: "inline HTML anchor inside heading",
+        text: '[PB01](#pb01)\n\n## <a id="pb01"></a>PB01 Inline',
+        expectedText: "PB01 Inline",
+      },
+      {
+        name: "trailing {#id} on heading",
+        text: '[PB01](#pb01)\n\n## PB01 泡沫铜 {#pb01}',
+        expectedText: "PB01 泡沫铜",
+      },
+    ];
+
+    for (const item of cases) {
+      await renderMarkdownDom(createElement(ChatMarkdown, { text: item.text }), async (host) => {
+        const heading = host.querySelector<HTMLElement>('[data-md-anchor="pb01"]');
+        expect(heading, item.name).not.toBeNull();
+        expect(heading?.textContent, item.name).toBe(item.expectedText);
+        const scrollSpy = vi.fn();
+        heading!.scrollIntoView = scrollSpy;
+
+        const button = host.querySelector<HTMLButtonElement>('button[data-md-anchor-link="pb01"]')!;
+        await act(async () => {
+          button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        });
+        expect(scrollSpy, item.name).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+      });
+    }
+  });
+
+  it("matches percent-encoded Chinese GFM slugs and deduplicates repeated headings", async () => {
+    await renderMarkdownDom(
+      createElement(ChatMarkdown, {
+        text: [
+          "[目录](#%E7%9B%AE%E5%BD%95) [First](#overview) [Second](#overview-1)",
+          "",
+          "## 目录",
+          "",
+          "## Overview",
+          "",
+          "## Overview",
+        ].join("\n"),
+      }),
+      async (host) => {
+        const tocHeading = host.querySelector<HTMLElement>('[data-md-slug="目录"]')!;
+        const firstOverview = host.querySelector<HTMLElement>('[data-md-slug="overview"]')!;
+        const secondOverview = host.querySelector<HTMLElement>('[data-md-slug="overview-1"]')!;
+        const tocSpy = vi.fn();
+        const firstSpy = vi.fn();
+        const secondSpy = vi.fn();
+        tocHeading.scrollIntoView = tocSpy;
+        firstOverview.scrollIntoView = firstSpy;
+        secondOverview.scrollIntoView = secondSpy;
+
+        await act(async () => {
+          host.querySelector<HTMLButtonElement>('button[data-md-anchor-link="%E7%9B%AE%E5%BD%95"]')!
+            .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+          host.querySelector<HTMLButtonElement>('button[data-md-anchor-link="overview"]')!
+            .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+          host.querySelector<HTMLButtonElement>('button[data-md-anchor-link="overview-1"]')!
+            .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        });
+
+        expect(tocSpy).toHaveBeenCalledTimes(1);
+        expect(firstSpy).toHaveBeenCalledTimes(1);
+        expect(secondSpy).toHaveBeenCalledTimes(1);
+      },
+    );
+  });
+
+  it("matches token-boundary heading slug prefixes without false-matching PB010 for #pb01", async () => {
+    await renderMarkdownDom(
+      createElement(ChatMarkdown, {
+        text: [
+          "[PB01](#pb01)",
+          "",
+          "## PB010 其他题目",
+          "",
+          "## PB01 泡沫铜与碳毡电极",
+        ].join("\n"),
+      }),
+      async (host) => {
+        const pb010 = host.querySelector<HTMLElement>('[data-md-slug^="pb010-"]')!;
+        const pb01 = host.querySelector<HTMLElement>('[data-md-slug^="pb01-"]')!;
+        const spy010 = vi.fn();
+        const spy01 = vi.fn();
+        pb010.scrollIntoView = spy010;
+        pb01.scrollIntoView = spy01;
+
+        await act(async () => {
+          host.querySelector<HTMLButtonElement>('button[data-md-anchor-link="pb01"]')!
+            .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        });
+
+        expect(spy010).not.toHaveBeenCalled();
+        expect(spy01).toHaveBeenCalledTimes(1);
+      },
+    );
+  });
+
+  it("scopes anchor lookup strictly to the clicked ChatMarkdown instance", async () => {
+    await renderMarkdownDom(
+      createElement(
+        "div",
+        null,
+        createElement(ChatMarkdown, { text: '[First](#sec)\n\n<a id="sec"></a>\n\n## Section A' }),
+        createElement(ChatMarkdown, { text: '[Second](#sec)\n\n<a id="sec"></a>\n\n## Section B' }),
+      ),
+      async (host) => {
+        const roots = host.querySelectorAll<HTMLElement>("[data-look='bot-text']");
+        const targetA = roots[0]!.querySelector<HTMLElement>('[data-md-anchor="sec"]')!;
+        const targetB = roots[1]!.querySelector<HTMLElement>('[data-md-anchor="sec"]')!;
+        const spyA = vi.fn();
+        const spyB = vi.fn();
+        targetA.scrollIntoView = spyA;
+        targetB.scrollIntoView = spyB;
+
+        await act(async () => {
+          roots[1]!.querySelector<HTMLButtonElement>('button[data-md-anchor-link="sec"]')!
+            .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        });
+
+        expect(spyA).not.toHaveBeenCalled();
+        expect(spyB).toHaveBeenCalledTimes(1);
+      },
+    );
+  });
+
+  it("renders standalone safe anchors before paragraphs as inert spans and rejects unsafe HTML attributes", async () => {
+    await renderMarkdownDom(
+      createElement(ChatMarkdown, {
+        text: [
+          '[Note](#note) [Evil](#evil)',
+          "",
+          '<a id="note"></a>',
+          "",
+          "Paragraph under note.",
+          "",
+          '<a id="evil" onclick="alert(1)"></a>',
+          "",
+          '<img src=x onerror="bad()">',
+        ].join("\n"),
+      }),
+      async (host) => {
+        const noteSpan = host.querySelector<HTMLElement>('span[data-md-anchor="note"]');
+        expect(noteSpan).not.toBeNull();
+        expect(noteSpan?.getAttribute("aria-hidden")).toBe("true");
+        expect(noteSpan?.className).toContain("h-0");
+        expect(host.querySelector('[data-md-anchor="evil"]')).toBeNull();
+        expect(host.querySelector("[onclick]")).toBeNull();
+        expect(host.querySelector("img")).toBeNull();
+
+        const scrollSpy = vi.fn();
+        noteSpan!.scrollIntoView = scrollSpy;
+        await act(async () => {
+          host.querySelector<HTMLButtonElement>('button[data-md-anchor-link="note"]')!
+            .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        });
+        expect(scrollSpy).toHaveBeenCalledTimes(1);
+      },
+    );
   });
 });
