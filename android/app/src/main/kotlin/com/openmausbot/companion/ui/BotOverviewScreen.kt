@@ -44,7 +44,11 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BotOverviewScreen(botId: String, onBack: () -> Unit) {
+fun BotOverviewScreen(
+    botId: String,
+    onBack: () -> Unit,
+    showBackButton: Boolean = true,
+) {
     val environment = LocalCompanion.current
     val session = environment.session
     val state by session.state.collectAsState()
@@ -88,7 +92,7 @@ fun BotOverviewScreen(botId: String, onBack: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeaderBackButton(onBack)
+            if (showBackButton) HeaderBackButton(onBack)
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
         }
         HorizontalDivider()

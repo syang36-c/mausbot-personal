@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.UiLanguage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -142,9 +143,12 @@ object ComposerPromise {
         engineCanSteer: Boolean,
         sending: Boolean,
         listening: Boolean,
+        isDmRoom: Boolean = false,
+        lang: UiLanguage = UiLanguage.EN,
     ): String = when {
         sending -> "Sending…"
         listening -> "Listening…"
+        isDmRoom -> RoomCopy.dmPlaceholder(name, lang)
         !busy -> "Ask $name"
         engineCanSteer -> "Sends into this turn"
         else -> "Sends after this turn"

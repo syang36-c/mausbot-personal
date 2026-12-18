@@ -306,6 +306,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                     else -> null
                 },
                 showProviderIcon = showProviderIcons,
+                roomMembers = room?.let { tiles[it.id] }.orEmpty(),
                 threadsExpanded = isExpanded,
                 compact = compact,
                 onNewThread = if (compact && bot != null) {
@@ -447,10 +448,12 @@ fun RosterScreen(navigator: CompanionNavigator) {
                         }
                     }
 
-                    // Everyone, unsectioned rooms, and DMs. Department group chats stay off Home.
-                    val generalChannels = (
-                        state.rooms.filter { it.dm != true && !it.belongsToDepartmentSection() } + state.botChats
-                        ).mapNotNull { summariesById[it.id] }
+                    // Everyone and unsectioned channels, then bot-to-bot threads
+                    // under their own heading, as the desktop sidebar groups them.
+                    // Department group chats stay off Home.
+                    val homeRooms = RosterLayout.homeRooms(state.rooms)
+                    val generalChannels = homeRooms.channels.mapNotNull { summariesById[it.id] }
+                    val botChatRooms = homeRooms.botChats.mapNotNull { summariesById[it.id] }
                     val hasEveryone = state.rooms.any { it.isEveryoneRoom() }
                     val visibleBotIds = state.bots.filter { it.hidden != true }.map { it.id }
                     if (!hasEveryone && visibleBotIds.size >= 2) {
@@ -496,6 +499,16 @@ fun RosterScreen(navigator: CompanionNavigator) {
                         }
                     }
                     items(generalChannels, key = { "general-room-${it.id}" }) { row(it, false) }
+
+                    if (botChatRooms.isNotEmpty()) {
+                        item(key = "bot-chats-header") {
+                            SectionLabel(
+                                text = RosterLayout.botChatsSectionLabel(lang),
+                                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                            )
+                        }
+                        items(botChatRooms, key = { "bot-chat-${it.id}" }) { row(it, false) }
+                    }
 
                     // Desktop sidebar sections (departments): one tinted card each,
                     // header plus compact rows, so a department reads as a group.

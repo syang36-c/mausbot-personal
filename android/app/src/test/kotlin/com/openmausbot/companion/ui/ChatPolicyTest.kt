@@ -799,8 +799,9 @@ class ScrollFollowPolicyTest {
 
 class ChatHeaderPolicyTest {
     @Test
-    fun `back button remains available in both portrait and landscape`() {
-        assertTrue(ChatHeaderPolicy.shouldShowBackButton())
+    fun `back button stays on the single-pane chat and is hidden when the roster is beside it`() {
+        assertTrue(ChatHeaderPolicy.shouldShowBackButton(twoPane = false))
+        assertFalse(ChatHeaderPolicy.shouldShowBackButton(twoPane = true))
     }
 }
 

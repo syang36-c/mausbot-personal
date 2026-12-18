@@ -293,6 +293,8 @@ internal fun HomeRow(
     compact: Boolean = false,
     /** The row-end "+": one new thread on this bot, when the row offers it. */
     onNewThread: (() -> Unit)? = null,
+    /** DM rows draw their member faces the way the PC sidebar does. */
+    roomMembers: List<Bot> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -330,6 +332,7 @@ internal fun HomeRow(
             size = if (compact) ROW_AVATAR_COMPACT else ROW_AVATAR,
             state = face,
             animated = false,
+            members = roomMembers,
         )
         Spacer(Modifier.width(if (compact) 10.dp else 14.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

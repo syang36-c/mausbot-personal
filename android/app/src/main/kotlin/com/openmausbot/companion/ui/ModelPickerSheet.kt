@@ -96,10 +96,6 @@ fun ModelPickerBody(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ProviderBadge(
-                provider = "${savedSelection.instanceId} ${savedSelection.model}",
-                size = 20.dp,
-            )
             Text(
                 text = strings.modelLabel,
                 style = MaterialTheme.typography.titleMedium,
@@ -287,9 +283,8 @@ fun ModelPickerBody(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                ProviderBadge(provider = "${inst.instanceId} ${choice.id}", size = 18.dp)
                                 Text(
-                                    text = choice.label.ifBlank { choice.id },
+                                    text = choice.id,
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f),
                                 )

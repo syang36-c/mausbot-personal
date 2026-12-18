@@ -4,6 +4,7 @@ import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.storage.AppLanguage
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,22 @@ class LocalizationAuditTest {
         assertEquals("简体中文", AppLanguage.ZH.displayName)
         assertEquals(UiLanguage.ZH, AppLanguage.ZH.ui)
         assertEquals(listOf(AppLanguage.JA, AppLanguage.EN, AppLanguage.ZH), AppLanguage.entries.toList())
+    }
+
+    @Test
+    fun `values and values-ja declare the same string keys`() {
+        val resDir = listOf(
+            File("src/main/res"),
+            File("app/src/main/res"),
+        ).firstOrNull { it.isDirectory } ?: return
+        fun keys(file: File): Set<String> =
+            Regex("<string\\s+name=\"([^\"]+)\"").findAll(file.readText())
+                .map { it.groupValues[1] }
+                .toSet()
+        val en = keys(File(resDir, "values/strings.xml"))
+        val ja = keys(File(resDir, "values-ja/strings.xml"))
+        assertTrue("values/strings.xml should declare strings", en.isNotEmpty())
+        assertEquals("values-ja must declare same keys as values; missing=${en - ja} extra=${ja - en}", en, ja)
     }
 
     @Test

@@ -78,7 +78,11 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit) {
+internal fun TasksRoutinesScreen(
+    onBack: () -> Unit,
+    onOpenChat: (Chat) -> Unit,
+    showBackButton: Boolean = true,
+) {
     val session = LocalCompanion.current.session
     val state by session.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -115,7 +119,7 @@ internal fun TasksRoutinesScreen(onBack: () -> Unit, onOpenChat: (Chat) -> Unit)
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeaderBackButton(onBack)
+            if (showBackButton) HeaderBackButton(onBack)
             Text(
                 text = strings.threadsAndRoutines,
                 style = MaterialTheme.typography.titleMedium,

@@ -102,6 +102,8 @@ fun SettingsScreen(
     onOpenConnectedApps: (() -> Unit)? = null,
     /** Offered instead of the computer's details when there is no pairing. */
     onConnect: (() -> Unit)? = null,
+    /** False in the right pane of a wide layout, where the roster is the way back. */
+    showBackButton: Boolean = true,
 ) {
     val environment = LocalCompanion.current
     val session = environment.session
@@ -157,7 +159,7 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeaderBackButton(onBack)
+            if (showBackButton) HeaderBackButton(onBack)
             Text(strings.settings, style = MaterialTheme.typography.titleMedium)
         }
         OutlinedTextField(

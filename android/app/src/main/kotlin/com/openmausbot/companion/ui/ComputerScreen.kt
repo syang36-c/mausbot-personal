@@ -59,7 +59,11 @@ import kotlinx.coroutines.launch
  * for the composable's lifetime.
  */
 @Composable
-fun ComputerScreen(botId: String, onBack: () -> Unit) {
+fun ComputerScreen(
+    botId: String,
+    onBack: () -> Unit,
+    showBackButton: Boolean = true,
+) {
     val environment = LocalCompanion.current
     val session = environment.session
     val scope = rememberCoroutineScope()
@@ -148,16 +152,18 @@ fun ComputerScreen(botId: String, onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = LocalAppStrings.current.backLabel,
-                tint = Color.White,
-                modifier = Modifier
-                    .size(32.dp)
-                    .background(Color.White.copy(alpha = 0.18f), CircleShape)
-                    .clickable(onClick = onBack)
-                    .padding(6.dp),
-            )
+            if (showBackButton) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = LocalAppStrings.current.backLabel,
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .background(Color.White.copy(alpha = 0.18f), CircleShape)
+                        .clickable(onClick = onBack)
+                        .padding(6.dp),
+                )
+            }
             Text(
                 text = bot.name,
                 color = Color.White,

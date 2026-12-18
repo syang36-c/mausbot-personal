@@ -145,6 +145,17 @@ class ModelRulesTest {
         assertTrue(result.isEmpty())
     }
 
+    @Test
+    fun `the pill shows only the trailing model segment while other names stay whole`() {
+        assertEquals("deepseek-v4.1", ModelRules.shortModelLabel("deepseek/deepseek-v4.1"))
+        assertEquals("gpt-5", ModelRules.shortModelLabel("openai/gpt-5"))
+        assertEquals("v4.1", ModelRules.shortModelLabel("a/b/v4.1"))
+        assertEquals("gpt-5", ModelRules.shortModelLabel("gpt-5"))
+        assertEquals("", ModelRules.shortModelLabel(""))
+        // A trailing slash leaves nothing to show; the pill falls back to its label.
+        assertEquals("", ModelRules.shortModelLabel("deepseek/"))
+    }
+
     private fun instance(
         id: String,
         default: String,

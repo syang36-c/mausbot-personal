@@ -96,6 +96,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -914,7 +915,8 @@ private fun TextBubble(
         Column(
             modifier = Modifier
                 .weight(1f, fill = false)
-                .widthIn(max = 560.dp)
+                .widthIn(max = LocalChatContentMaxWidth.current)
+                .testTag("message-bubble")
                 // The frame sits outside the fill so it traces the bubble, not the padding.
                 .then(
                     if (textSelectable) {

@@ -71,6 +71,8 @@ fun ConnectedAppsScreen(
      * exists, so a caller with a navigator passes that and the rest pass null.
      */
     onOpenBot: ((String) -> Unit)? = null,
+    /** False in the right pane of a wide layout, where the roster is the way back. */
+    showBackButton: Boolean = true,
 ) {
     val environment = LocalCompanion.current
     val session = environment.session
@@ -147,7 +149,7 @@ fun ConnectedAppsScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeaderBackButton(onBack)
+            if (showBackButton) HeaderBackButton(onBack)
             Text(LocalAppStrings.current.connectedApps, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             TextButton(
                 onClick = { scope.launch { refresh(showProgress = true) } },

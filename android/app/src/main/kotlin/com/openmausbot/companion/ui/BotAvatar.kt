@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -113,7 +114,7 @@ internal fun BotAvatar(
     }
 }
 
-/** Room chats use the PC-style two-person group outline icon. */
+/** Room chats use the PC-style two-person group outline icon; DMs stack member faces. */
 @Composable
 internal fun ChatAvatar(
     chat: Chat,
@@ -122,6 +123,8 @@ internal fun ChatAvatar(
     animated: Boolean = true,
     contentDescription: String? = null,
     modifier: Modifier = Modifier,
+    /** DM rooms use the PC's stacked member faces instead of the room glyph. */
+    members: List<Bot> = emptyList(),
 ) {
     when (chat) {
         is Chat.BotChat -> BotAvatar(
@@ -132,29 +135,54 @@ internal fun ChatAvatar(
             contentDescription = contentDescription,
             modifier = modifier,
         )
-        is Chat.RoomChat -> Box(
-            modifier = modifier.size(size),
-            contentAlignment = androidx.compose.ui.Alignment.Center,
-        ) {
-            val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
-            Canvas(modifier = Modifier.size(size * 0.56f)) {
-                val w = this.size.width
-                val h = this.size.height
-                val stroke = Stroke(width = (w * 0.085f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
-                // Primary person head + shoulders
-                drawCircle(color = iconColor, radius = w * 0.16f, center = Offset(w * 0.38f, h * 0.30f), style = stroke)
-                val p1 = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.10f, h * 0.82f)
-                    cubicTo(w * 0.10f, h * 0.60f, w * 0.66f, h * 0.60f, w * 0.66f, h * 0.82f)
+        is Chat.RoomChat -> {
+            val dmMembers = if (chat.room.dm == true) members.take(2) else emptyList()
+            if (dmMembers.isNotEmpty()) {
+                Box(
+                    modifier = modifier.size(size),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    val faceSize = size * 0.58f
+                    dmMembers.forEachIndexed { index, member ->
+                        val shift = if (dmMembers.size > 1) {
+                            if (index == 0) -0.16f else 0.16f
+                        } else {
+                            0f
+                        }
+                        BotAvatar(
+                            bot = member,
+                            size = faceSize,
+                            animated = false,
+                            modifier = Modifier.offset(x = size * shift),
+                        )
+                    }
                 }
-                drawPath(p1, color = iconColor, style = stroke)
-                // Secondary person head + shoulder
-                drawCircle(color = iconColor, radius = w * 0.13f, center = Offset(w * 0.72f, h * 0.34f), style = stroke)
-                val p2 = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.68f, h * 0.62f)
-                    cubicTo(w * 0.84f, h * 0.63f, w * 0.92f, h * 0.72f, w * 0.92f, h * 0.82f)
+            } else {
+                Box(
+                    modifier = modifier.size(size),
+                    contentAlignment = androidx.compose.ui.Alignment.Center,
+                ) {
+                    val iconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    Canvas(modifier = Modifier.size(size * 0.56f)) {
+                        val w = this.size.width
+                        val h = this.size.height
+                        val stroke = Stroke(width = (w * 0.085f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
+                        // Primary person head + shoulders
+                        drawCircle(color = iconColor, radius = w * 0.16f, center = Offset(w * 0.38f, h * 0.30f), style = stroke)
+                        val p1 = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(w * 0.10f, h * 0.82f)
+                            cubicTo(w * 0.10f, h * 0.60f, w * 0.66f, h * 0.60f, w * 0.66f, h * 0.82f)
+                        }
+                        drawPath(p1, color = iconColor, style = stroke)
+                        // Secondary person head + shoulder
+                        drawCircle(color = iconColor, radius = w * 0.13f, center = Offset(w * 0.72f, h * 0.34f), style = stroke)
+                        val p2 = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(w * 0.68f, h * 0.62f)
+                            cubicTo(w * 0.84f, h * 0.63f, w * 0.92f, h * 0.72f, w * 0.92f, h * 0.82f)
+                        }
+                        drawPath(p2, color = iconColor, style = stroke)
+                    }
                 }
-                drawPath(p2, color = iconColor, style = stroke)
             }
         }
     }

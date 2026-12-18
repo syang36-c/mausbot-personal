@@ -124,6 +124,14 @@ object ModelRules {
         return if (instance.snapshot.isAvailable) name else "$name (Unavailable)"
     }
 
+    /**
+     * The trailing segment of a model id for the chat header's compact pill:
+     * `deepseek/deepseek-v4.1` reads as `deepseek-v4.1`. A value without a slash
+     * is already a short name and stays as it is; the picker keeps the full id.
+     */
+    fun shortModelLabel(model: String): String =
+        if (model.contains('/')) model.substringAfterLast('/') else model
+
     fun effortLabel(effort: String): String = when (effort.lowercase()) {
         "xhigh" -> "X-High"
         else -> effort.replaceFirstChar { it.uppercase() }

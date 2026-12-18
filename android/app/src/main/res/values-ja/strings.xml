@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">MausBot</string>
+    <string name="notification_channel_blocking">承認と質問</string>
+    <string name="notification_channel_blocking_desc">回答が必要な緊急性の高い確認</string>
+    <string name="notification_channel_done">ボットのメッセージ</string>
+    <string name="notification_channel_done_desc">ボットの返信やターン完了を、通常のメッセージのように音で通知します</string>
+    <string name="notification_channel_routine">ルーティンの失敗</string>
+    <string name="notification_channel_routine_desc">予定されたルーティンが失敗したとき</string>
+    <string name="notification_channel_always_on">バックグラウンド接続</string>
+    <string name="notification_channel_always_on_desc">OpenMausBot がバックグラウンドで接続中のときに表示されます</string>
+    <string name="always_on_notification_title">MausBot は接続中です</string>
+    <string name="always_on_notification_text">アプリを閉じていても通知が届きます</string>
     <string name="shortcut_call_chief_short">秘書に電話</string>
-    <string name="shortcut_call_chief_long">チーフオブスタッフに電話</string>
+    <string name="shortcut_call_chief_long">チーフ・オブ・スタッフに電話</string>
 </resources>

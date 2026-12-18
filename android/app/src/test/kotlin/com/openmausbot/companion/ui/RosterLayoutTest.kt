@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatSummary
 import com.openmausbot.companion.core.CompanionState
@@ -168,6 +169,21 @@ class RosterLayoutTest {
         val summaries = state.chatSummaries()
         val searchHits = rosterThreadRows(summaries, "Launch")
         assertEquals(listOf("room-dept"), searchHits.map { it.id })
+    }
+
+    @Test
+    fun `bot-to-bot threads get their own home section apart from channels`() {
+        val dm = room(id = "dm-1").copy(name = "Scout & Builder", dm = true)
+        val channel = room(id = "channel-1").copy(name = "General")
+        val department = room(id = "dept-1").copy(name = "Launch", section = "Research")
+
+        val split = RosterLayout.homeRooms(listOf(dm, channel, department))
+
+        assertEquals(listOf("channel-1"), split.channels.map { it.id })
+        assertEquals(listOf("dm-1"), split.botChats.map { it.id })
+        // The heading matches the desktop's `sidebar.section.botChats`.
+        assertEquals("ボット間のスレッド", RosterLayout.botChatsSectionLabel(UiLanguage.JA))
+        assertEquals("Bot threads", RosterLayout.botChatsSectionLabel(UiLanguage.EN))
     }
 }
 
