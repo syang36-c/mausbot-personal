@@ -4,6 +4,10 @@ This is a personal fork (`syang36-c/mausbot-personal`, no upstream remote) that 
 
 Before you claim a server or conversation change works, verify it on an isolated fixture. Never verify against the owner's live app or data.
 
+## Phone app
+
+The Android app lives in its own repo. Before you change it, the phone's network route, or a route the phone calls (`companion/src/routes.ts`, `/api/external-agents/*`), read `docs/phone-app.md`.
+
 ## Comments
 
 Write a comment only for what the code cannot say:
