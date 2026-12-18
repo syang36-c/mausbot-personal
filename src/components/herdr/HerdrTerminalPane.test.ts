@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { IBufferCell, IBufferLine } from "@xterm/xterm";
-import { TERMINAL_LINKS, ctrlEnterSequence, guessInputBoxRows, readTerminalRow } from "./HerdrTerminalPane";
+import { ctrlEnterSequence, fileUriPath, guessInputBoxRows, readTerminalRow, terminalLinks } from "./HerdrTerminalPane";
 
 const rule = "─".repeat(60);
 
@@ -41,14 +41,44 @@ describe("readTerminalRow", () => {
   });
 });
 
-describe("TERMINAL_LINKS", () => {
+describe("terminalLinks", () => {
+  const range = { start: { x: 1, y: 1 }, end: { x: 2, y: 1 } };
+
+  it("takes file: links, which xterm drops unless allowed, and opens them as paths", () => {
+    const openFile = vi.fn();
+    const links = terminalLinks(openFile);
+    expect(links.allowNonHttpProtocols).toBe(true);
+    const event = { ctrlKey: true } as MouseEvent;
+    links.activate(event, "file:///home/me/.gemini/antigravity-cli/brain/b3/doc%20audit.md", range);
+    expect(openFile).toHaveBeenCalledWith("/home/me/.gemini/antigravity-cli/brain/b3/doc audit.md", event);
+  });
+
+  it("ignores schemes other than file and http(s)", () => {
+    const openFile = vi.fn();
+    const openExternal = vi.fn(async () => {});
+    vi.stubGlobal("window", { ogb: { openExternal } });
+    try {
+      terminalLinks(openFile).activate({} as MouseEvent, "javascript:alert(1)", range);
+      expect(openFile).not.toHaveBeenCalled();
+      expect(openExternal).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reads a drive letter path and refuses what is not a file link", () => {
+    expect(fileUriPath("file:///C:/Users/a/b.md")).toBe("C:/Users/a/b.md");
+    expect(fileUriPath("https://example.com/a.md")).toBeNull();
+    expect(fileUriPath("not a url")).toBeNull();
+  });
+
   it("opens a link the terminal prints in the system browser, without asking first", async () => {
     const openExternal = vi.fn(async () => {});
     const confirm = vi.fn(() => true);
     vi.stubGlobal("window", { ogb: { openExternal }, confirm });
     vi.stubGlobal("confirm", confirm);
     try {
-      TERMINAL_LINKS.activate({} as MouseEvent, "https://github.com/lixiaoxiao9888-create/manju-laoli-skill", { start: { x: 1, y: 1 }, end: { x: 2, y: 1 } });
+      terminalLinks(vi.fn()).activate({} as MouseEvent, "https://github.com/lixiaoxiao9888-create/manju-laoli-skill", range);
       await vi.waitFor(() => expect(openExternal).toHaveBeenCalledWith("https://github.com/lixiaoxiao9888-create/manju-laoli-skill"));
       expect(confirm).not.toHaveBeenCalled();
     } finally {

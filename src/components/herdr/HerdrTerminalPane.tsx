@@ -120,9 +120,33 @@ const ESC_CHAR = String.fromCharCode(0x1b);
  * xterm.js sends a plain Enter for Ctrl+Enter, so Claude Code cannot tell "send the queued message now" from Enter.
  * Its pane gets the CSI u form kitty sends; other programs keep xterm's Enter (a shell would print the sequence).
  */
-/** A link a program prints (OSC 8) opens in the system browser. xterm's own handler asks, then opens a blank window
- * the app refuses, so the link never opened. Only http(s) links are offered (xterm's `allowNonHttpProtocols` stays off). */
-export const TERMINAL_LINKS: ILinkHandler = { activate: (_event, uri) => { void openExternalLink(uri).catch(() => {}); } };
+/**
+ * A link a program prints (OSC 8): a web address opens in the system browser, a `file:` one (Antigravity marks each path
+ * it prints so) opens as a path the pane recognised would. xterm's own handler asks, then opens a blank window the app
+ * refuses, and without `allowNonHttpProtocols` it drops `file:` links while still drawing them underlined.
+ */
+export function terminalLinks(openFile: (path: string, event: MouseEvent) => void): ILinkHandler {
+  return {
+    allowNonHttpProtocols: true,
+    activate: (event, uri) => {
+      const path = fileUriPath(uri);
+      if (path) openFile(path, event);
+      else if (/^https?:/i.test(uri)) void openExternalLink(uri).catch(() => {});
+    },
+  };
+}
+
+/** `file:///home/a/b.md` → `/home/a/b.md`, `file:///C:/a/b.md` → `C:/a/b.md`; null for any other link. */
+export function fileUriPath(uri: string): string | null {
+  try {
+    const url = new URL(uri);
+    if (url.protocol !== "file:") return null;
+    const path = decodeURIComponent(url.pathname);
+    return /^\/[A-Za-z]:\//.test(path) ? path.slice(1) : path;
+  } catch {
+    return null;
+  }
+}
 
 export function ctrlEnterSequence(program: string): string | null {
   return program === "claude" ? `${ESC_CHAR}[13;5u` : null;
@@ -283,7 +307,11 @@ export function HerdrTerminalPane({
     const term = new XTerm({
       allowProposedApi: false, convertEol: false, cursorBlink: true, cursorStyle: "block",
       fontFamily: '"Geist Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-      fontSize: 13, lineHeight: 1.32, scrollback: 3000, theme: buildSkinXtermTheme(), linkHandler: TERMINAL_LINKS,
+      fontSize: 13, lineHeight: 1.32, scrollback: 3000, theme: buildSkinXtermTheme(),
+      linkHandler: terminalLinks((path, event) => {
+        const { cwd, machine, onOpenInWorkbench } = agentContextRef.current;
+        void openFileReferenceOnClick(path, { enabled: true, cwd, machine, onOpenInWorkbench }, event);
+      }),
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
