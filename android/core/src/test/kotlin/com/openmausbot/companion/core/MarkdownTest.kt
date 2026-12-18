@@ -172,6 +172,24 @@ class MarkdownTest {
         }
     }
 
+    @Test
+    fun nestedLongFenceIgnoresInnerThreeBacktickFence() {
+        val src = "````md\n```kotlin\nval x = 1\n```\n````"
+        assertEquals(
+            listOf(MarkdownBlock.Code("md", "```kotlin\nval x = 1\n```")),
+            Markdown.blocks(src),
+        )
+    }
+
+    @Test
+    fun escapedPipesStayInsideTableCell() {
+        val src = "| Key | Value |\n| --- | --- |\n| a \\| b | c |"
+        assertEquals(
+            listOf(MarkdownBlock.Table(listOf("Key", "Value"), listOf(listOf("a | b", "c")))),
+            Markdown.blocks(src),
+        )
+    }
+
     private fun text(block: MarkdownBlock): String = when (block) {
         is MarkdownBlock.Paragraph -> block.text
         is MarkdownBlock.Bullet -> block.text

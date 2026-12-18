@@ -28,6 +28,7 @@ import com.openmausbot.companion.storage.OnboardingPreferences
 import com.openmausbot.companion.storage.KeystoreTokenStore
 import com.openmausbot.companion.ui.FilePreviews
 import com.openmausbot.companion.ui.UiPreferences
+import com.openmausbot.companion.ui.spaces.SpacesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Application entry: owns the long-lived [Session] and wires
@@ -81,6 +83,8 @@ class OpenMausApp : Application() {
         private set
     lateinit var phoneJobCoordinator: PhoneJobCoordinator
         private set
+    lateinit var spacesRepository: SpacesRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -97,7 +101,9 @@ class OpenMausApp : Application() {
             lang = com.openmausbot.companion.storage.AppLanguage.fromCode(null).ui,
         )
         shareInbox = ShareInbox()
-        ShareInbox.cleanStale(cacheDir)
+        appScope.launch(Dispatchers.IO) {
+            ShareInbox.cleanStale(cacheDir)
+        }
         // Launch stays non-blocking. The preview store awaits the shared
         // completion barrier on its own IO coroutine before writing anything.
         FilePreviews.startStaleCleanup(this, appScope)
@@ -150,6 +156,7 @@ class OpenMausApp : Application() {
         avatars = AvatarImageStore(fetch = session::avatarData)
         voicePreview = VoicePreviewPlayer(this)
         voiceNotes = VoiceNotePlayer(this)
+        spacesRepository = SpacesRepository(scope = appScope, session = session).also { it.start() }
 
         // iOS resets the avatar cache inside signOut. Observe Unpaired here so
         // the platform cache cannot outlive the pairing that minted its URLs.
@@ -158,7 +165,7 @@ class OpenMausApp : Application() {
                 .map { it is Session.Status.Unpaired }
                 .distinctUntilChanged()
                 .collect { unpaired ->
-                    if (unpaired) avatars.clearBlocking()
+                    if (unpaired) withContext(Dispatchers.IO) { avatars.clearBlocking() }
                 }
         }
 
@@ -180,11 +187,14 @@ class OpenMausApp : Application() {
         // unpaired phone does not post the "staying connected" notification.
         // A reboot is covered by AlwaysOnBootReceiver the same way.
         appScope.launch {
-            session.connection.collect { connection ->
-                if (alwaysOn.enabled.value && connection != null) {
-                    AlwaysOnConnectionService.start(this@OpenMausApp)
+            session.connection
+                .map { it != null }
+                .distinctUntilChanged()
+                .collect { paired ->
+                    if (alwaysOn.enabled.value && paired && !AlwaysOnConnectionState.active) {
+                        AlwaysOnConnectionService.start(this@OpenMausApp)
+                    }
                 }
-            }
         }
     }
 

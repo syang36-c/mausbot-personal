@@ -1,0 +1,422 @@
+package com.openmausbot.companion.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.openmausbot.companion.R
+import com.openmausbot.companion.core.Chat
+import com.openmausbot.companion.core.InboxView
+import com.openmausbot.companion.ui.RosterBar
+import com.openmausbot.companion.ui.AccountButton
+import com.openmausbot.companion.ui.AppColors
+import com.openmausbot.companion.ui.CompanionNavigator
+import com.openmausbot.companion.ui.Destination
+import com.openmausbot.companion.ui.HomeTab
+import com.openmausbot.companion.ui.InboxTrayIcon
+import com.openmausbot.companion.ui.LocalAppStrings
+import com.openmausbot.companion.ui.LocalCompanion
+import com.openmausbot.companion.ui.NewGroupSheet
+import com.openmausbot.companion.ui.PAGE_MARGIN
+import com.openmausbot.companion.ui.RosterScreen
+import com.openmausbot.companion.ui.SpacesScreen
+import com.openmausbot.companion.ui.TouchTarget
+import com.openmausbot.companion.ui.chromeCapsule
+import com.openmausbot.companion.ui.spaces.SpacesSnapshot
+import com.openmausbot.companion.ui.spaces.SpacesTabScreen
+import com.openmausbot.companion.ui.spaces.SpawnAgentSheet
+import com.openmausbot.companion.ui.updates
+import kotlinx.coroutines.launch
+
+/**
+ * Primary 3-tab mobile shell: Inbox, Chats, and Spaces, plus a thumb-zone
+ * unified create FAB and a minimal 2-control top bar (Search pill + Settings).
+ */
+@Composable
+internal fun HomeShell(
+    navigator: CompanionNavigator,
+    activeTab: HomeTab,
+    onSelectTab: (HomeTab) -> Unit,
+    twoPane: Boolean = false,
+) {
+    val environment = LocalCompanion.current
+    val session = environment.session
+    val state by session.state.collectAsStateWithLifecycle()
+    val connection by session.connection.collectAsStateWithLifecycle()
+    val lang = environment.chatPreferences.language.collectAsStateWithLifecycle().value.ui
+    val strings = LocalAppStrings.current
+    val scope = rememberCoroutineScope()
+
+    var bar by rememberSaveable(stateSaver = HomeBarSaver) { mutableStateOf(RosterBar()) }
+    var showingCreateSheet by remember { mutableStateOf(false) }
+    var showingSpawnSheet by remember { mutableStateOf(false) }
+    var showingNewGroup by remember { mutableStateOf(false) }
+    var inboxView by remember { mutableStateOf<InboxView?>(null) }
+
+    val spacesSnapshotFlow = environment.spacesRepository?.snapshot
+    val spacesSnapshot = if (spacesSnapshotFlow != null) {
+        spacesSnapshotFlow.collectAsStateWithLifecycle().value
+    } else {
+        SpacesSnapshot()
+    }
+
+    LaunchedEffect(connection?.id) {
+        if (connection != null) {
+            inboxView = session.fetchInbox()
+        } else {
+            inboxView = null
+        }
+    }
+
+    val approvals = remember(state) { state.pendingApprovals }
+    val updates = remember(state, approvals) { state.updates(approvals) }
+    val inboxBadgeCount = remember(updates, inboxView, spacesSnapshot.agents) {
+        countInboxNeedsYou(
+            updates = updates,
+            inboxView = inboxView,
+            externalAgents = spacesSnapshot.agents,
+        )
+    }
+    val hasUnreadChats = remember(state.bots, state.rooms) {
+        state.bots.any { it.hidden != true && (it.unread || it.tasks.orEmpty().any { t -> t.unread == true }) } ||
+            state.rooms.any { it.unread }
+    }
+    val spacesBlockedCount = spacesSnapshot.blockedOrErrorAgents.size
+    val hasSpaceActivity = spacesSnapshot.activeOrUnreadCount > 0
+
+    val saveableHolder = rememberSaveableStateHolder()
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = PAGE_MARGIN, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HomeSearchPill(
+                    bar = bar,
+                    placeholder = when (activeTab) {
+                        HomeTab.INBOX -> lang.pick(en = "Search inbox", zh = "搜索收件箱")
+                        HomeTab.CHATS -> strings.search
+                        HomeTab.SPACES -> lang.pick(en = "Search spaces & sessions", zh = "搜索空间与会话")
+                    },
+                    onBar = { bar = it },
+                    modifier = Modifier.weight(1f),
+                )
+                AccountButton(
+                    name = connection?.name,
+                    onClick = { navigator.push(Destination.Settings) },
+                )
+            }
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 0.dp,
+            ) {
+                NavigationBarItem(
+                    selected = activeTab == HomeTab.INBOX,
+                    onClick = { onSelectTab(HomeTab.INBOX) },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (inboxBadgeCount > 0) {
+                                    Badge(containerColor = AppColors.status.warning) {
+                                        Text(if (inboxBadgeCount > 99) "99+" else inboxBadgeCount.toString())
+                                    }
+                                }
+                            },
+                        ) {
+                            InboxTrayIcon(
+                                tint = if (activeTab == HomeTab.INBOX) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                size = 22.dp,
+                            )
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = strings.inbox,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+                NavigationBarItem(
+                    selected = activeTab == HomeTab.CHATS,
+                    onClick = { onSelectTab(HomeTab.CHATS) },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (hasUnreadChats) {
+                                    Badge(containerColor = MaterialTheme.colorScheme.primary)
+                                }
+                            },
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_chat_bubbles),
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = lang.pick(en = "Chats", zh = "对话"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+                NavigationBarItem(
+                    selected = activeTab == HomeTab.SPACES,
+                    onClick = { onSelectTab(HomeTab.SPACES) },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                when {
+                                    spacesBlockedCount > 0 -> Badge(containerColor = AppColors.status.warning) {
+                                        Text(if (spacesBlockedCount > 99) "99+" else spacesBlockedCount.toString())
+                                    }
+                                    hasSpaceActivity -> Badge(containerColor = MaterialTheme.colorScheme.primary)
+                                }
+                            },
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_display),
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = lang.pick(en = "Spaces", zh = "空间"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+            }
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showingCreateSheet = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = lang.pick(en = "New session", zh = "新建会话"),
+                )
+            }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            saveableHolder.SaveableStateProvider(activeTab) {
+                when (activeTab) {
+                    HomeTab.INBOX -> InboxTabScreen(
+                        externalAgents = spacesSnapshot.agents,
+                        query = bar.query,
+                        inboxView = inboxView,
+                        onInboxViewUpdated = { inboxView = it },
+                        onOpenChat = navigator::open,
+                        onOpenExternalSession = { navigator.push(Destination.ExternalSession(it)) },
+                        onRefreshExternal = { environment.spacesRepository?.refresh() },
+                    )
+                    HomeTab.CHATS -> RosterScreen(
+                        navigator = navigator,
+                        embeddedInHome = true,
+                        externalQuery = bar.query,
+                        externalSearchOpen = bar.searchOpen,
+                    )
+                    HomeTab.SPACES -> SpacesTabScreen(
+                        query = bar.query,
+                        onOpenSpace = navigator::push,
+                        onOpenSession = { navigator.push(Destination.ExternalSession(it)) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showingCreateSheet) {
+        CreateSessionSheet(
+            onOpenChat = { chat ->
+                navigator.open(chat)
+            },
+            onOpenNewGroup = { showingNewGroup = true },
+            onLaunchCliAgent = {
+                showingSpawnSheet = true
+            },
+            onDismiss = { showingCreateSheet = false },
+        )
+    }
+
+    if (showingSpawnSheet) {
+        SpawnAgentSheet(
+            snapshot = spacesSnapshot,
+            repository = environment.spacesRepository,
+            session = session,
+            onSpawned = { agentId ->
+                showingSpawnSheet = false
+                navigator.push(Destination.ExternalSession(agentId))
+            },
+            onDismiss = { showingSpawnSheet = false },
+        )
+    }
+
+    if (showingNewGroup) {
+        NewGroupSheet(
+            onCreated = { room ->
+                showingNewGroup = false
+                navigator.open(Chat.RoomChat(room))
+            },
+            onDismiss = { showingNewGroup = false },
+        )
+    }
+}
+
+@Composable
+private fun HomeSearchPill(
+    bar: RosterBar,
+    placeholder: String,
+    onBar: (RosterBar) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val lang = LocalAppStrings.current.lang
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+
+    LaunchedEffect(bar.searchOpen) {
+        if (!bar.searchOpen) focusManager.clearFocus()
+    }
+
+    Row(
+        modifier = modifier
+            .height(43.dp)
+            .chromeCapsule()
+            .padding(start = 12.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Search,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Box(modifier = Modifier.weight(1f)) {
+            if (bar.query.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = bar.query,
+                onValueChange = { next ->
+                    val opened = if (bar.searchOpen) bar else bar.openSearch()
+                    onBar(opened.typed(next))
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus)
+                    .onFocusChanged { state ->
+                        if (state.isFocused && !bar.searchOpen) {
+                            onBar(bar.openSearch())
+                        }
+                    },
+            )
+        }
+        if (bar.searchOpen || bar.query.isNotEmpty()) {
+            TouchTarget(
+                onClick = {
+                    onBar(bar.cancelSearch())
+                    focusManager.clearFocus()
+                },
+                size = 36.dp,
+                contentDescription = lang.pick(en = "Close search", zh = "关闭搜索"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+private val HomeBarSaver = listSaver<RosterBar, Any>(
+    save = { listOf(it.searchOpen, it.query) },
+    restore = { RosterBar(searchOpen = it[0] as Boolean, query = it[1] as String) },
+)

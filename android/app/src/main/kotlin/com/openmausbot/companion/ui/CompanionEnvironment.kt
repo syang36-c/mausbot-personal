@@ -1,6 +1,6 @@
 package com.openmausbot.companion.ui
 
-import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.openmausbot.companion.audio.VoicePreviewPlayer
 import com.openmausbot.companion.audio.VoiceNotePlayer
@@ -15,6 +15,7 @@ import com.openmausbot.companion.sharing.ShareInbox
 import com.openmausbot.companion.storage.OnboardingPreferences
 import com.openmausbot.companion.storage.ChatPreferences
 import com.openmausbot.companion.storage.DeviceConnectorPreferences
+import com.openmausbot.companion.ui.spaces.SpacesRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -119,7 +120,7 @@ class MicPermissionController(
  * The SwiftUI `@EnvironmentObject` analogue: the long-lived objects every screen
  * reaches for, provided once at the top of the composition.
  */
-@Immutable
+@Stable
 class CompanionEnvironment(
     val session: Session,
     val permissions: CompanionPermissions,
@@ -164,6 +165,8 @@ class CompanionEnvironment(
     val onToggleAlwaysOn: () -> Unit,
     /** Opt-in toggles for Android Connector tools. */
     val deviceConnectorPreferences: DeviceConnectorPreferences? = null,
+    /** App-scoped external-agent / workspace repository; optional for lightweight tests. */
+    val spacesRepository: SpacesRepository? = null,
 )
 
 val LocalCompanion = staticCompositionLocalOf<CompanionEnvironment> {

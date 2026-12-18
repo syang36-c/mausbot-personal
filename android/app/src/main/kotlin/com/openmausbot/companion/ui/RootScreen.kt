@@ -1,6 +1,7 @@
 package com.openmausbot.companion.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -29,9 +30,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,8 @@ import com.openmausbot.companion.core.OnboardingPairingState
 import com.openmausbot.companion.core.OnboardingRoute
 import com.openmausbot.companion.core.OnboardingRouter
 import com.openmausbot.companion.core.Session
+import com.openmausbot.companion.ui.home.HomeShell
+import com.openmausbot.companion.ui.spaces.SpaceDetailScreen
 import kotlinx.coroutines.launch
 
 /**
@@ -85,16 +88,16 @@ fun CompanionRoot(
     val onboarding = environment.onboarding
     val scope = rememberCoroutineScope()
 
-    val status by session.status.collectAsState()
-    val connection by session.connection.collectAsState()
-    val connections by session.connections.collectAsState()
-    val pairingRequested by session.pairingRequested.collectAsState()
-    val invite by session.pairingInvite.collectAsState()
-    val restoreState by session.restoreState.collectAsState()
-    val notificationAccess by environment.notifications.access.collectAsState()
-    val welcomeSeen by onboarding.welcomeSeen.collectAsState()
-    val notificationPromptSeen by onboarding.notificationPromptSeen.collectAsState()
-    val notificationPending by onboarding.notificationPending.collectAsState()
+    val status by session.status.collectAsStateWithLifecycle()
+    val connection by session.connection.collectAsStateWithLifecycle()
+    val connections by session.connections.collectAsStateWithLifecycle()
+    val pairingRequested by session.pairingRequested.collectAsStateWithLifecycle()
+    val invite by session.pairingInvite.collectAsStateWithLifecycle()
+    val restoreState by session.restoreState.collectAsStateWithLifecycle()
+    val notificationAccess by environment.notifications.access.collectAsStateWithLifecycle()
+    val welcomeSeen by onboarding.welcomeSeen.collectAsStateWithLifecycle()
+    val notificationPromptSeen by onboarding.notificationPromptSeen.collectAsStateWithLifecycle()
+    val notificationPending by onboarding.notificationPending.collectAsStateWithLifecycle()
 
     // Settings, reachable from the unpaired home. iOS puts it in a toolbar
     // `NavigationLink`; there is no navigator in the unpaired world, so this is
@@ -194,7 +197,7 @@ fun CompanionRoot(
     // identified no-chat inside onPending, and navigate→consume inside commit.
     // RootScreen cannot omit or invert.
     val tapCoordinator = remember { NotificationTapCoordinator() }
-    val resolution by tapCoordinator.resolution.collectAsState()
+    val resolution by tapCoordinator.resolution.collectAsStateWithLifecycle()
     // Persistable: bumping this keys the navigator saver with a generation that
     // is also written into the saved value, so a stack captured while
     // Unauthorized/Unpaired was landing cannot restore after the next pair (§6).
@@ -212,7 +215,7 @@ fun CompanionRoot(
     }
 
     val rootContext = LocalContext.current
-    val rootLang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
+    val rootLang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     LaunchedEffect(pendingChiefCall, route) {
         if (pendingChiefCall && route != OnboardingRoute.CHATS) {
             android.widget.Toast.makeText(
@@ -224,12 +227,33 @@ fun CompanionRoot(
         }
     }
 
-    val themeMode by LocalCompanion.current.chatPreferences.themeMode.collectAsState()
-    val chatFontSize by LocalCompanion.current.chatPreferences.chatFontSize.collectAsState()
+    val themeMode by LocalCompanion.current.chatPreferences.themeMode.collectAsStateWithLifecycle()
+    val chatFontSize by LocalCompanion.current.chatPreferences.chatFontSize.collectAsStateWithLifecycle()
     val darkTheme = when (themeMode) {
         com.openmausbot.companion.storage.AppThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
         com.openmausbot.companion.storage.AppThemeMode.LIGHT -> false
         com.openmausbot.companion.storage.AppThemeMode.DARK -> true
+    }
+    val hostActivity = LocalContext.current as? androidx.activity.ComponentActivity
+    LaunchedEffect(hostActivity, darkTheme) {
+        hostActivity?.enableEdgeToEdge(
+            statusBarStyle = if (darkTheme) {
+                androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                androidx.activity.SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                )
+            },
+            navigationBarStyle = if (darkTheme) {
+                androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            } else {
+                androidx.activity.SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT,
+                )
+            },
+        )
     }
 
     CompanionTheme(darkTheme = darkTheme, chatFontSize = chatFontSize) {
@@ -335,7 +359,7 @@ fun CompanionRoot(
                                 ?.let { other -> { session.switchComputer(other.id) } },
                         )
                     }
-                    val pendingShare by environment.shareInbox.pending.collectAsState()
+                    val pendingShare by environment.shareInbox.pending.collectAsStateWithLifecycle()
                     pendingShare?.let { share ->
                         ShareSheet(pending = share, onDismiss = environment.shareInbox::consume)
                     }
@@ -424,12 +448,13 @@ private fun PairedScreen(
     onCommit: (NotificationTapCoordinator.Resolution, CompanionNavigator) -> Unit,
 ) {
     val navigator = rememberCompanionNavigator(bondGeneration)
+    var activeHomeTab by rememberSaveable(bondGeneration) { mutableStateOf(HomeTab.CHATS) }
     val callController = remember { CallController() }
     val session = LocalCompanion.current.session
-    val state by session.state.collectAsState()
-    val status by session.status.collectAsState()
+    val state by session.state.collectAsStateWithLifecycle()
+    val status by session.status.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val language by LocalCompanion.current.chatPreferences.language.collectAsState()
+    val language by LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle()
     val chiefBot = state.bots.firstOrNull { it.chiefOfStaff == true }
 
     LaunchedEffect(chiefBot?.name, language) {
@@ -481,7 +506,12 @@ private fun PairedScreen(
             if (isWideTwoPane) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     Box(modifier = Modifier.width(340.dp).fillMaxHeight()) {
-                        RosterScreen(navigator)
+                        HomeShell(
+                            navigator = navigator,
+                            activeTab = activeHomeTab,
+                            onSelectTab = { activeHomeTab = it },
+                            twoPane = true,
+                        )
                     }
                     VerticalDivider()
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -489,12 +519,21 @@ private fun PairedScreen(
                             val lang = LocalAppStrings.current.lang
                             EmptyState(
                                 title = lang.pick(en = "Select a conversation", zh = "选择一个对话"),
-                                description = lang.pick(en = "Choose a bot or group from the list on the left to start chatting.", zh = "从左侧列表中选择机器人或群组，即可在这里聊天。"),
+                                description = lang.pick(
+                                    en = "Choose a bot, group, or space from the left to get started.",
+                                    zh = "从左侧选择机器人、群组或空间即可开始。",
+                                ),
                             )
                         } else {
                             // Every other destination shares the right pane while the
-                            // roster stays visible; none of them needs a back button.
-                            PairedDestination(topDestination, navigator, twoPane = true)
+                            // home shell stays visible; none of them needs a back button.
+                            PairedDestination(
+                                destination = topDestination,
+                                navigator = navigator,
+                                twoPane = true,
+                                activeHomeTab = activeHomeTab,
+                                onSelectHomeTab = { activeHomeTab = it },
+                            )
                         }
                     }
                 }
@@ -515,7 +554,13 @@ private fun PairedScreen(
                     },
                     label = "screens",
                 ) { stack ->
-                    PairedDestination(stack.last(), navigator, twoPane = false)
+                    PairedDestination(
+                        destination = stack.last(),
+                        navigator = navigator,
+                        twoPane = false,
+                        activeHomeTab = activeHomeTab,
+                        onSelectHomeTab = { activeHomeTab = it },
+                    )
                 }
             }
             callController.activeBot?.let { callBot ->
@@ -537,9 +582,16 @@ private fun PairedDestination(
     destination: Destination,
     navigator: CompanionNavigator,
     twoPane: Boolean,
+    activeHomeTab: HomeTab,
+    onSelectHomeTab: (HomeTab) -> Unit,
 ) {
     when (destination) {
-        Destination.Roster -> RosterScreen(navigator)
+        Destination.Roster -> HomeShell(
+            navigator = navigator,
+            activeTab = activeHomeTab,
+            onSelectTab = onSelectHomeTab,
+            twoPane = twoPane,
+        )
         Destination.Settings -> SettingsScreen(
             onBack = navigator::pop,
             onOpenRoutines = { navigator.push(Destination.Routines) },
@@ -589,17 +641,29 @@ private fun PairedDestination(
         Destination.Spaces -> SpacesScreen(
             onBack = navigator::pop,
             onOpenSession = { navigator.push(Destination.ExternalSession(it)) },
+            onOpenSpace = navigator::push,
+        )
+        is Destination.SpaceDetail -> SpaceDetailScreen(
+            spaceId = destination.spaceId,
+            spaceName = destination.spaceName,
+            machine = destination.machine,
+            cwd = destination.cwd,
+            onBack = navigator::pop,
+            onOpenSession = { navigator.push(Destination.ExternalSession(it)) },
+            showBackButton = !twoPane,
         )
         is Destination.ExternalSession -> ExternalSessionScreen(
             agentId = destination.agentId,
             onBack = navigator::pop,
+            showBackButton = !twoPane,
+            onOpenSpace = navigator::push,
         )
     }
 }
 
 @Composable
 private fun ActionErrorDialog(session: Session) {
-    val message by session.actionErrorFlow.collectAsState()
+    val message by session.actionErrorFlow.collectAsStateWithLifecycle()
     val text = message ?: return
     val lang = LocalAppStrings.current.lang
     AlertDialog(

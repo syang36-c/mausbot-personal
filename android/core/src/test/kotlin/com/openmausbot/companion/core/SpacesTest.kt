@@ -53,7 +53,37 @@ class SpacesTest {
         val wsl = sections[1]
         assertEquals(true, wsl.connected)
         assertEquals(listOf("a-mounted", "a-terminal"), wsl.spaces[0].sessions.map { it.id })
-        assertEquals(listOf("a-by-id", "a-by-name"), wsl.spaces[1].sessions.map { it.id })
+        assertEquals(listOf("a-by-id", "a-by-name", "a-shell"), wsl.spaces[1].sessions.map { it.id })
+        assertEquals(listOf("a-nowhere"), wsl.unspacedAgents.map { it.id })
+    }
+
+    @Test
+    fun groupsNonHerdrSourcesAndAgyProjects() {
+        val agyProj = ExternalAgentProject(id = "proj-1", name = "MobileApp", cwd = "/work/app")
+        val agySession = ExternalAgent(
+            id = "agy:1", source = "agy-desktop", machine = "win32", program = "agy",
+            title = "Refactor navigation", attention = "working", projectId = "proj-1", canSend = true,
+        )
+        val claudeStandalone = ExternalAgent(
+            id = "cli:1", source = "claude-standalone", machine = "wsl", program = "claude",
+            title = "Fix build", attention = "blocked", statusMessage = "Approve command",
+        )
+        val sections = Spaces.sections(
+            agents = listOf(agySession, claudeStandalone),
+            spaces = listOf(libtv),
+            machines = listOf(ExternalMachine("wsl", "connected")),
+            herdrConnected = true,
+            agyProjects = listOf(agyProj),
+        )
+        val win32 = sections.first { it.key == "win32" }
+        assertEquals(listOf("proj-1"), win32.agyProjects.map { it.project.id })
+        assertEquals(listOf("agy:1"), win32.agyProjects.single().sessions.map { it.id })
+        val wsl = sections.first { it.key == "wsl" }
+        assertEquals(listOf("cli:1"), wsl.unspacedAgents.map { it.id })
+
+        val activeOnly = Spaces.filterSections(sections, SpacesFilter.ACTIVE)
+        assertEquals(emptyList(), activeOnly.first { it.key == "wsl" }.spaces)
+        assertEquals(listOf("cli:1"), activeOnly.first { it.key == "wsl" }.unspacedAgents.map { it.id })
     }
 
     @Test

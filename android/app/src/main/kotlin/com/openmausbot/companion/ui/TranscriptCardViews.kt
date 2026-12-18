@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,7 @@ import com.openmausbot.companion.core.Reasoning
 import com.openmausbot.companion.core.TranscriptCard
 import com.openmausbot.companion.core.UiLanguage
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -97,9 +99,16 @@ private val DiffHunk = Color(MausPalette.argb("cyan"))
 fun DiffCard(card: TranscriptCard.Diff, modifier: Modifier = Modifier, lang: UiLanguage = UiLanguage.EN) {
     var showingDiff by rememberSaveable(card.text) { mutableStateOf(true) }
     var showingAll by rememberSaveable(card.text) { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
     val copy = rememberCopy()
     // `GitPRDiffCardView.swift` fires `Haptics.selection()` on both of these.
     val haptics = rememberHaptics()
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_500)
+            copied = false
+        }
+    }
 
     Column(
         modifier = modifier
@@ -126,8 +135,10 @@ fun DiffCard(card: TranscriptCard.Diff, modifier: Modifier = Modifier, lang: UiL
                     // Two glyphs and two numbers say "three added, one removed"
                     // to anyone who can see them; this says it to everyone else.
                     .semantics(mergeDescendants = true) {
-                        contentDescription =
-                            "${card.additions} lines added, ${card.deletions} removed"
+                        contentDescription = lang.pick(
+                            en = "${card.additions} lines added, ${card.deletions} removed",
+                            zh = "新增 ${card.additions} 行，删除 ${card.deletions} 行",
+                        )
                     },
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -151,7 +162,12 @@ fun DiffCard(card: TranscriptCard.Diff, modifier: Modifier = Modifier, lang: UiL
         if (card.text.isNotEmpty()) {
             Disclosure(
                 expanded = showingDiff,
-                label = if (showingDiff) "Hide Diff" else "View Diff",
+                label = if (showingDiff) {
+                    lang.pick(en = "Hide Diff", zh = "隐藏差异")
+                } else {
+                    lang.pick(en = "View Diff", zh = "查看差异")
+                },
+                lang = lang,
                 onToggle = {
                     haptics.play(HapticCue.SELECT)
                     showingDiff = !showingDiff
@@ -181,9 +197,15 @@ fun DiffCard(card: TranscriptCard.Diff, modifier: Modifier = Modifier, lang: UiL
 
                 if (card.isTruncated) {
                     val label = if (showingAll) {
-                        "Show first ${TranscriptCard.Diff.PREVIEW_LINES} lines"
+                        lang.pick(
+                            en = "Show first ${TranscriptCard.Diff.PREVIEW_LINES} lines",
+                            zh = "仅显示前 ${TranscriptCard.Diff.PREVIEW_LINES} 行",
+                        )
                     } else {
-                        "Show all ${card.lines.size} lines"
+                        lang.pick(
+                            en = "Show all ${card.lines.size} lines",
+                            zh = "显示全部 ${card.lines.size} 行",
+                        )
                     }
                     TextButton(
                         onClick = {
@@ -194,8 +216,10 @@ fun DiffCard(card: TranscriptCard.Diff, modifier: Modifier = Modifier, lang: UiL
                         // iOS's hint is folded into the name: the reader must not
                         // be left thinking Copy Diff copies the preview.
                         modifier = Modifier.semantics {
-                            contentDescription =
-                                "$label. The copied diff always includes every line"
+                            contentDescription = lang.pick(
+                                en = "$label. The copied diff always includes every line",
+                                zh = "$label。复制差异始终包含全部行",
+                            )
                         },
                     ) {
                         Text(label, style = MaterialTheme.typography.bodyMedium)
@@ -206,8 +230,19 @@ fun DiffCard(card: TranscriptCard.Diff, modifier: Modifier = Modifier, lang: UiL
 
         HorizontalDivider(color = secondaryTint.copy(alpha = 0.2f))
 
-        TextButton(onClick = { copy(card.text) }) {
-            Text(lang.pick(en = "Copy Diff", zh = "复制差异"), style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = {
+            copy(card.text)
+            copied = true
+        }) {
+            Text(
+                text = if (copied) {
+                    lang.pick(en = "Copied", zh = "已复制")
+                } else {
+                    lang.pick(en = "Copy Diff", zh = "复制差异")
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (copied) AppColors.status.success else Color.Unspecified,
+            )
         }
     }
 }
@@ -217,9 +252,14 @@ private fun DiffLine(line: String) {
     val added = line.startsWith("+") && !line.startsWith("+++")
     val removed = line.startsWith("-") && !line.startsWith("---")
     val hunk = line.startsWith("@@") || line.startsWith("diff")
+    val chatFontSize = LocalChatFontSize.current
+    val diffFontSp = (chatFontSize.fontSp - 2).coerceAtLeast(11)
     Text(
         text = line,
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodySmall.copy(
+            fontSize = diffFontSp.sp,
+            lineHeight = (diffFontSp + 5).sp,
+        ),
         fontFamily = FontFamily.Monospace,
         softWrap = false,
         color = when {
@@ -277,6 +317,13 @@ private fun DiffLine(line: String) {
 fun DataTableCard(card: TranscriptCard.Table, modifier: Modifier = Modifier, lang: UiLanguage = UiLanguage.EN) {
     val copy = rememberCopy()
     val scroll = rememberScrollState()
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_500)
+            copied = false
+        }
+    }
 
     Column(
         modifier = modifier
@@ -291,14 +338,17 @@ fun DataTableCard(card: TranscriptCard.Table, modifier: Modifier = Modifier, lan
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "DATA TABLE",
+                text = lang.pick(en = "DATA TABLE", zh = "数据表"),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = if (card.rows.size == 1) "1 row" else "${card.rows.size} rows",
+                text = lang.pick(
+                    en = if (card.rows.size == 1) "1 row" else "${card.rows.size} rows",
+                    zh = "${card.rows.size} 行",
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = secondaryTint,
                 modifier = Modifier
@@ -319,8 +369,19 @@ fun DataTableCard(card: TranscriptCard.Table, modifier: Modifier = Modifier, lan
 
         HorizontalDivider(color = secondaryTint.copy(alpha = 0.2f))
 
-        TextButton(onClick = { copy(card.csv()) }) {
-            Text(lang.pick(en = "Copy CSV", zh = "复制 CSV"), style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = {
+            copy(card.csv())
+            copied = true
+        }) {
+            Text(
+                text = if (copied) {
+                    lang.pick(en = "Copied", zh = "已复制")
+                } else {
+                    lang.pick(en = "Copy CSV", zh = "复制 CSV")
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (copied) AppColors.status.success else Color.Unspecified,
+            )
         }
     }
 }
@@ -480,6 +541,8 @@ fun ThoughtChamber(
     // `AgentThoughtChamberView.swift` fires `Haptics.selection()` on the header.
     val haptics = rememberHaptics()
 
+    val strings = LocalAppStrings.current
+    val lang = strings.lang
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -491,14 +554,14 @@ fun ThoughtChamber(
                 .background(secondaryTint.copy(alpha = 0.12f), CircleShape)
                 .clickable(
                     role = Role.Button,
-                    onClickLabel = if (expanded) "Collapse" else "Expand",
+                    onClickLabel = if (expanded) lang.pick(en = "Collapse", zh = "收起") else lang.pick(en = "Expand", zh = "展开"),
                     onClick = {
                         haptics.play(HapticCue.SELECT)
                         expanded = !expanded
                     },
                 )
                 .semantics {
-                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    stateDescription = if (expanded) lang.pick(en = "Expanded", zh = "已展开") else lang.pick(en = "Collapsed", zh = "已收起")
                 }
                 .padding(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -510,8 +573,6 @@ fun ThoughtChamber(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
             )
-            val strings = LocalAppStrings.current
-            val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
             Text(
                 text = if (streaming) strings.thinkingEllipsis else strings.thoughtProcessLabel,
                 style = MaterialTheme.typography.labelLarge,
@@ -570,7 +631,7 @@ fun ThoughtChamber(
 
 /** Hide/View, announced as the disclosure it is. */
 @Composable
-private fun Disclosure(expanded: Boolean, label: String, onToggle: () -> Unit) {
+private fun Disclosure(expanded: Boolean, label: String, lang: UiLanguage = UiLanguage.EN, onToggle: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -578,10 +639,12 @@ private fun Disclosure(expanded: Boolean, label: String, onToggle: () -> Unit) {
             .clip(RoundedCornerShape(8.dp))
             .clickable(
                 role = Role.Button,
-                onClickLabel = if (expanded) "Collapse" else "Expand",
+                onClickLabel = if (expanded) lang.pick(en = "Collapse", zh = "收起") else lang.pick(en = "Expand", zh = "展开"),
                 onClick = onToggle,
             )
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+            .semantics {
+                stateDescription = if (expanded) lang.pick(en = "Expanded", zh = "已展开") else lang.pick(en = "Collapsed", zh = "已收起")
+            },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

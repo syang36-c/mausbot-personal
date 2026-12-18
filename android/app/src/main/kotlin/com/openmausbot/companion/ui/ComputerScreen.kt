@@ -27,8 +27,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -45,8 +46,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.R
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * A bot's computer, live — the port of `ios/App/ComputerView.swift`.
@@ -67,7 +70,7 @@ fun ComputerScreen(
     val environment = LocalCompanion.current
     val session = environment.session
     val scope = rememberCoroutineScope()
-    val state by session.state.collectAsState()
+    val state by session.state.collectAsStateWithLifecycle()
 
     val bot = remember(state, botId) { state.bot(botId) }
     if (bot == null) {
@@ -94,10 +97,16 @@ fun ComputerScreen(
     var failure by remember { mutableStateOf<String?>(null) }
 
     val frame = state.screens[botId]
-    val image: ImageBitmap? = remember(frame) {
-        frame?.data
-            ?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
-            ?.asImageBitmap()
+    var image by remember(botId) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(frame) {
+        val bytes = frame?.data
+        image = if (bytes == null) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()?.asImageBitmap()
+            }
+        }
     }
     var frameTimedOut by remember(botId) { mutableStateOf(false) }
     var retryToken by remember(botId) { mutableIntStateOf(0) }
@@ -111,9 +120,10 @@ fun ComputerScreen(
     val lang = LocalAppStrings.current.lang
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        if (image != null) {
+        val currentImage = image
+        if (currentImage != null) {
             Image(
-                bitmap = image,
+                bitmap = currentImage,
                 contentDescription = "${bot.name}'s computer",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
@@ -153,16 +163,23 @@ fun ComputerScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (showBackButton) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = LocalAppStrings.current.backLabel,
-                    tint = Color.White,
+                Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .background(Color.White.copy(alpha = 0.18f), CircleShape)
-                        .clickable(onClick = onBack)
-                        .padding(6.dp),
-                )
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = LocalAppStrings.current.backLabel,
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .background(Color.White.copy(alpha = 0.18f), CircleShape)
+                            .padding(6.dp),
+                    )
+                }
             }
             Text(
                 text = bot.name,

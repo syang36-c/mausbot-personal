@@ -101,6 +101,10 @@ class MainActivity : ComponentActivity() {
         notificationNavigation = PendingThreadNavigation(
             savedInstanceState?.getString(STATE_CONSUMED_NOTIFICATION),
         )
+        pendingSinglePermission = savedInstanceState?.getString(STATE_PENDING_SINGLE_PERMISSION)
+        if (savedInstanceState?.getBoolean(STATE_PENDING_CHIEF_CALL, false) == true) {
+            _pendingChiefCall.value = true
+        }
 
         camera = CameraPermissionController(
             isGranted = {
@@ -197,6 +201,7 @@ class MainActivity : ComponentActivity() {
             alwaysOnEnabled = app.alwaysOn.enabled,
             onToggleAlwaysOn = ::toggleAlwaysOn,
             deviceConnectorPreferences = app.deviceConnectorPreferences,
+            spacesRepository = app.spacesRepository,
         )
 
         handleIntent(intent)
@@ -219,6 +224,8 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_CONSUMED_NOTIFICATION, notificationNavigation.consumedToken())
+        pendingSinglePermission?.let { outState.putString(STATE_PENDING_SINGLE_PERMISSION, it) }
+        outState.putBoolean(STATE_PENDING_CHIEF_CALL, _pendingChiefCall.value)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -358,6 +365,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_CALL_CHIEF_OF_STAFF = "com.openmausbot.companion.action.CALL_CHIEF_OF_STAFF"
         private const val STATE_CONSUMED_NOTIFICATION = "openmaus.consumedNotification"
+        private const val STATE_PENDING_SINGLE_PERMISSION = "openmaus.pendingSinglePermission"
+        private const val STATE_PENDING_CHIEF_CALL = "openmaus.pendingChiefCall"
 
         /** One key per tracked permission, so a second one needs no new plumbing. */
         private fun askedKey(permission: String): String =

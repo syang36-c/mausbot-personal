@@ -62,7 +62,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -229,7 +229,8 @@ fun MessageRow(
     val session = LocalCompanion.current.session
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
-    val state by session.state.collectAsState()
+    val state by session.state.collectAsStateWithLifecycle()
+    val lang = LocalAppStrings.current.lang
     val clipboard = LocalClipboard.current
     var menuOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
@@ -332,7 +333,7 @@ fun MessageRow(
 
             message.comm?.let {
                 Text(
-                    text = "Messaged ${it.withName}",
+                    text = lang.pick(en = "Messaged ${it.withName}", zh = "已向 ${it.withName} 发消息"),
                     style = MaterialTheme.typography.bodySmall,
                     color = secondaryTint,
                 )
@@ -373,7 +374,7 @@ fun MessageRow(
                     val busy = bot.busy == true
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = "Previous version",
+                        contentDescription = lang.pick(en = "Previous version", zh = "上一版本"),
                         tint = if (versionIndex == 0 || busy) {
                             secondaryTint.copy(alpha = 0.4f)
                         } else {
@@ -388,13 +389,16 @@ fun MessageRow(
                             },
                     )
                     Text(
-                        text = "${versionIndex + 1} of ${versions.size}",
+                        text = lang.pick(
+                            en = "${versionIndex + 1} of ${versions.size}",
+                            zh = "${versionIndex + 1} / ${versions.size}",
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = secondaryTint,
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Next version",
+                        contentDescription = lang.pick(en = "Next version", zh = "下一版本"),
                         tint = if (versionIndex + 1 >= versions.size || busy) {
                             secondaryTint.copy(alpha = 0.4f)
                         } else {
@@ -821,6 +825,7 @@ private fun MessageContent(
             val widget = message.widget
             if (widget != null) {
                 val session = LocalCompanion.current.session
+                val offlineMsg = LocalAppStrings.current.lang.pick(en = "This computer is offline.", zh = "这台电脑已离线。")
                 val botId = (chat as? Chat.BotChat)?.bot?.id
                 WidgetCardView(
                     messageId = message.id,
@@ -828,7 +833,7 @@ private fun MessageContent(
                     viewOnly = botId == null,
                     onAction = { ref, values, other ->
                         val target = botId
-                            ?: return@WidgetCardView Result.failure(IllegalStateException("This computer is offline."))
+                            ?: return@WidgetCardView Result.failure(IllegalStateException(offlineMsg))
                         session.submitWidgetAction(target, chat.threadId, message.id, ref, widget.rev, values, other)
                     },
                     openLink = { url -> openLink?.invoke(url, message) },
@@ -1082,6 +1087,7 @@ private fun SharedAttachmentView(
         return
     }
     val foreground = if (message.isUserAuthored) BubbleColor.mineText else MaterialTheme.colorScheme.onSurface
+    val lang = LocalAppStrings.current.lang
     Row(
         modifier = Modifier
             .widthIn(max = 360.dp)
@@ -1091,7 +1097,12 @@ private fun SharedAttachmentView(
                 onOpen?.invoke(attachment, message, null)
             }
             .padding(horizontal = 12.dp, vertical = 10.dp)
-            .semantics { contentDescription = "File attachment: ${attachment.name}. Tap to preview." },
+            .semantics {
+                contentDescription = lang.pick(
+                    en = "File attachment: ${attachment.name}. Tap to preview.",
+                    zh = "文件附件：${attachment.name}。点按预览。",
+                )
+            },
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1151,6 +1162,7 @@ private fun SharedImageAttachment(
     }
 
     val ready = state as? AttachmentThumbnailState.Ready
+    val lang = LocalAppStrings.current.lang
     Column(
         modifier = Modifier
             .widthIn(max = 360.dp)
@@ -1159,7 +1171,12 @@ private fun SharedImageAttachment(
             .clickable(enabled = ready != null && onOpen != null, role = Role.Button) {
                 ready?.let { onOpen?.invoke(attachment, message, it.file) }
             }
-            .semantics { contentDescription = "Image attachment: ${attachment.name}. Tap to preview." },
+            .semantics {
+                contentDescription = lang.pick(
+                    en = "Image attachment: ${attachment.name}. Tap to preview.",
+                    zh = "图片附件：${attachment.name}。点按预览。",
+                )
+            },
     ) {
         Box(
             modifier = Modifier
@@ -1171,7 +1188,7 @@ private fun SharedImageAttachment(
                 AttachmentThumbnailState.Loading ->
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 AttachmentThumbnailState.Failed -> AttachmentLoadFailure(
-                    label = "Image unavailable",
+                    label = lang.pick(en = "Image unavailable", zh = "图片不可用"),
                     foreground = foreground,
                     onRetry = { attempt += 1 },
                 )
@@ -1271,8 +1288,9 @@ private fun VoiceNoteAttachmentView(
         }
     }
 
-    val active = player.playback.collectAsState().value?.takeIf { it.key == key }
+    val active = player.playback.collectAsStateWithLifecycle().value?.takeIf { it.key == key }
     val playing = active?.playing == true
+    val lang = LocalAppStrings.current.lang
 
     // Late engine failures park the clip; the bubble's retry row is its UI.
     LaunchedEffect(key) {
@@ -1290,9 +1308,9 @@ private fun VoiceNoteAttachmentView(
 
     if (clip is VoiceNoteClipState.Failed) {
         AttachmentLoadFailure(
-            label = "Voice note unavailable",
+            label = lang.pick(en = "Voice note unavailable", zh = "语音消息不可用"),
             foreground = foreground,
-            onRetry = { clip = VoiceNoteClipState.NotLoaded },
+            onRetry = ::loadAndPlay,
         )
         return
     }
@@ -1328,7 +1346,11 @@ private fun VoiceNoteAttachmentView(
                     }
                 }
                 .semantics {
-                    contentDescription = if (playing) "Pause voice note" else "Play voice note"
+                    contentDescription = if (playing) {
+                        lang.pick(en = "Pause voice note", zh = "暂停语音消息")
+                    } else {
+                        lang.pick(en = "Play voice note", zh = "播放语音消息")
+                    }
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -1363,7 +1385,7 @@ private fun VoiceNoteAttachmentView(
             enabled = active != null && durationMs != null,
             modifier = Modifier
                 .weight(1f)
-                .semantics { contentDescription = "Seek voice note" },
+                .semantics { contentDescription = lang.pick(en = "Seek voice note", zh = "拖动语音进度") },
         )
         Text(
             voiceNoteClock(positionMs) + " / " + (durationMs?.let(::voiceNoteClock) ?: "--:--"),
@@ -1435,12 +1457,13 @@ private fun ActivityChip(
     } else {
         Modifier
     }
+    val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     Row(
         modifier = Modifier
             .padding(start = 4.dp)
             .then(linked)
             .semantics(mergeDescendants = true) {
-                contentDescription = ActivityReceipt.announcement(tool.name, status)
+                contentDescription = ActivityReceipt.announcement(tool.name, status, lang)
             },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1459,7 +1482,6 @@ private fun ActivityChip(
                     .background(tint, CircleShape),
             )
         }
-        val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
         Text(
             text = tool.name,
             style = MaterialTheme.typography.bodyMedium,
@@ -1539,7 +1561,7 @@ fun ActivityRunChip(items: List<Message>, openThread: ((ThreadRef) -> Unit)? = n
     // while the run is still going. iOS holds a `@State` with no key at all.
     var expanded by remember(items.first().id) { mutableStateOf(false) }
     val running = items.any { it.tool?.ok == null }
-    val language by LocalCompanion.current.chatPreferences.language.collectAsState()
+    val language by LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle()
     val lang = language.ui
     val summary = if (running) {
         lang.pick(en = "Running ${items.size} steps", zh = "正在执行 ${items.size} 个步骤")
@@ -1561,7 +1583,11 @@ fun ActivityRunChip(items: List<Message>, openThread: ((ThreadRef) -> Unit)? = n
                     haptics.play(TactileAction.TOGGLE_ACTIVITY_RUN)
                 }
                 .semantics {
-                    contentDescription = "$summary, ${if (expanded) "expanded" else "collapsed"}"
+                    contentDescription = if (expanded) {
+                        lang.pick(en = "$summary, expanded", zh = "$summary，已展开")
+                    } else {
+                        lang.pick(en = "$summary, collapsed", zh = "$summary，已收起")
+                    }
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -1583,7 +1609,11 @@ fun ActivityRunChip(items: List<Message>, openThread: ((ThreadRef) -> Unit)? = n
                     )
                 }
                 Text(summary, style = MaterialTheme.typography.labelLarge)
-                Text(if (expanded) "Hide" else "Show", style = MaterialTheme.typography.bodySmall, color = secondaryTint)
+                Text(
+                    text = if (expanded) lang.pick(en = "Hide", zh = "收起") else lang.pick(en = "Show", zh = "展开"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondaryTint,
+                )
             }
         }
         if (expanded) {
@@ -1646,12 +1676,13 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
         }
 
         skillRequest?.let { skill ->
+            val cardLang = LocalAppStrings.current.lang
             val reviewed = skill.reviewedSha256
             if (reviewed != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "Review the complete SKILL.md",
+                            cardLang.pick(en = "Review the complete SKILL.md", zh = "请审阅完整的 SKILL.md"),
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.weight(1f),
                         )
@@ -1664,7 +1695,10 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
                     }
                     SelectableBody(textSelectable) {
                         Text(
-                            "Source: ${skill.source ?: "Unknown"}",
+                            cardLang.pick(
+                                en = "Source: ${skill.source ?: "Unknown"}",
+                                zh = "来源：${skill.source ?: "未知"}",
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = secondaryTint,
                         )
@@ -1697,8 +1731,11 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
                         tint = Color(MausPalette.argb("orange")),
                     )
                     Text(
-                        "This proposal was created by an older build and cannot be safely enabled. " +
-                            "Deny it and ask the bot to create it again.",
+                        cardLang.pick(
+                            en = "This proposal was created by an older build and cannot be safely enabled. " +
+                                "Deny it and ask the bot to create it again.",
+                            zh = "此提案由旧版本创建，无法安全启用。请拒绝并让机器人重新创建。",
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(MausPalette.argb("orange")),
                         modifier = Modifier.weight(1f),
@@ -1884,7 +1921,7 @@ private fun ScreenShot(threadId: String, message: Message) {
                 }
                 is ScreenShotState.Ready -> Image(
                     bitmap = current.image,
-                    contentDescription = "A frame of this bot's computer",
+                    contentDescription = LocalAppStrings.current.lang.pick(en = "A frame of this bot's computer", zh = "此机器人的电脑画面"),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -1933,7 +1970,7 @@ fun StreamingBubble(text: String?, reasoning: String?) {
                 MarkdownText(source = text, caret = true)
             }
         }
-        Spacer(Modifier.width(44.dp))
+        Spacer(Modifier.width(12.dp))
     }
 }
 
@@ -1967,7 +2004,7 @@ fun WorkingBubble(
 ) {
     val clock = remember { MausFrameClock() }
     val haptics = rememberHaptics()
-    val language by LocalCompanion.current.chatPreferences.language.collectAsState()
+    val language by LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle()
     val lang = language.ui
     var phraseIndex by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {

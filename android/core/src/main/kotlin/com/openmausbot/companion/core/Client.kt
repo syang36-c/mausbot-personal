@@ -1,5 +1,6 @@
 package com.openmausbot.companion.core
 
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -58,9 +59,40 @@ internal object E2eTunnels {
         val key = com.openmausbot.companion.core.e2e.fromB64u(pin.key)
             ?: throw IllegalStateException("The pinned computer key is unreadable. Pair again.")
         val routes = connection.e2eRoutes
-        val id = pin.key + "|" + com.openmausbot.companion.core.e2e.b64u(com.openmausbot.companion.core.e2e.credentialHash(token)) + "|" + routes.joinToString()
+        val id = tunnelKey(pin.key, token, routes)
         return open.getOrPut(id) { E2eTunnel(key, token, routes, outer) }
     }
+
+    @Synchronized
+    fun closeFor(connection: Connection?, token: String?) {
+        val pin = connection?.e2e ?: return
+        if (token == null) {
+            val prefix = "${pin.key}|"
+            val iter = open.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                if (entry.key.startsWith(prefix)) {
+                    runCatching { entry.value.close() }
+                    iter.remove()
+                }
+            }
+            return
+        }
+        val id = tunnelKey(pin.key, token, connection.e2eRoutes)
+        open.remove(id)?.let { runCatching { it.close() } }
+    }
+
+    @Synchronized
+    fun closeAll() {
+        open.values.forEach { runCatching { it.close() } }
+        open.clear()
+    }
+
+    @Synchronized
+    internal fun openCount(): Int = open.size
+
+    private fun tunnelKey(pinKey: String, token: String, routes: List<HttpUrl>): String =
+        pinKey + "|" + com.openmausbot.companion.core.e2e.b64u(com.openmausbot.companion.core.e2e.credentialHash(token)) + "|" + routes.joinToString()
 }
 
 /** The durable pairing result together with the route that actually redeemed it. */
@@ -226,6 +258,16 @@ class CompanionClient(
         .writeTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
+    private val downloadClient = base.newBuilder()
+        .followRedirects(base.followRedirects && !connection.pairedWithServer)
+        .followSslRedirects(base.followSslRedirects && !connection.pairedWithServer)
+        .dns(endpoint?.dns ?: base.dns)
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .connectTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(DOWNLOAD_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
     /** Read identity without sending the saved bearer to a potentially replaced server. */
     suspend fun environment(): ServerEnvironment {
         connection.requireServerTransport()
@@ -355,18 +397,20 @@ class CompanionClient(
      */
     suspend fun downloadFile(threadId: String, messageId: String, path: String): DownloadedFile {
         val link = LocalMessageLink.resolve(path) as? LocalMessageLink.DesktopFile ?: throw APIError.BadUrl
-        val raw = perform(
+        val raw = performBounded(
             makeRequest(
                 "POST",
                 "/api/threads/${safeRouteId(threadId)}/messages/${safeRouteId(messageId)}/file",
                 body = jsonBody("path" to link.path),
             ),
+            maxBytes = MAXIMUM_FILE_DOWNLOAD_BYTES,
+            tooLargeMessage = "That file is larger than 25 MB.",
         )
         check(raw)
-        val declared = raw.headers["Content-Length"]?.trim()?.toLongOrNull() ?: -1L
-        if (declared > MAXIMUM_FILE_DOWNLOAD_BYTES || raw.data.size > MAXIMUM_FILE_DOWNLOAD_BYTES) {
-            throw APIError.Transport("That file is larger than 25 MB.")
-        }
+        return toDownloadedFile(raw, link.path)
+    }
+
+    private fun toDownloadedFile(raw: RawResponse, fallbackPath: String): DownloadedFile {
         val rawContentType = raw.headers["Content-Type"].orEmpty()
         val contentType = if (AttachmentPolicy.validMime(rawContentType)) {
             AttachmentPolicy.normalizedMime(rawContentType)
@@ -375,7 +419,7 @@ class CompanionClient(
         }
         return DownloadedFile(
             data = raw.data,
-            filename = downloadFilename(raw.headers["Content-Disposition"], link.path),
+            filename = downloadFilename(raw.headers["Content-Disposition"], fallbackPath),
             contentType = contentType,
         )
     }
@@ -428,8 +472,120 @@ class CompanionClient(
         awaitClose { call.cancel() }
     }
 
-    suspend fun sendToExternal(agentId: String, text: String) {
-        sendUnit(makeRequest("POST", "/api/external-agents/${segment(agentId)}/send", body = jsonBody("text" to text)))
+    suspend fun sendToExternal(agentId: String, text: String, force: Boolean = false) {
+        val body = buildJsonObject {
+            put("text", text)
+            if (force) put("force", true)
+        }
+        sendUnit(makeRequest("POST", "/api/external-agents/${segment(agentId)}/send", body = body))
+    }
+
+    suspend fun externalTemplates(): ExternalAgentTemplatesResponse =
+        send(makeRequest("GET", "/api/external-agents/templates"))
+
+    suspend fun spawnExternalAgent(
+        program: String,
+        space: String? = null,
+        cwd: String? = null,
+        machine: String? = null,
+        task: String? = null,
+        template: String? = null,
+        source: String? = null,
+        name: String? = null,
+    ): ExternalAgentSpawnResult {
+        val body = buildJsonObject {
+            put("program", program)
+            source?.takeIf { it.isNotBlank() }?.let { put("source", it) }
+            val m = machine?.trim().orEmpty()
+            when {
+                m == "win32" || m == "wsl" -> put("machine", m)
+                m.isNotEmpty() -> put("on", m)
+            }
+            task?.takeIf { it.isNotBlank() }?.let { put("task", it) }
+            cwd?.takeIf { it.isNotBlank() }?.let { put("cwd", it) }
+            name?.takeIf { it.isNotBlank() }?.let { put("name", it) }
+            template?.takeIf { it.isNotBlank() }?.let { put("template", it) }
+            space?.takeIf { it.isNotBlank() }?.let { put("space", it) }
+        }
+        return send(makeRequest("POST", "/api/external-agents/spawn", body = body))
+    }
+
+    suspend fun closeExternalAgent(agentId: String) {
+        sendUnit(makeRequest("POST", "/api/external-agents/${segment(agentId)}/close"))
+    }
+
+    suspend fun labelExternalAgent(agentId: String, title: String) {
+        sendUnit(makeRequest("POST", "/api/external-agents/${segment(agentId)}/label", body = jsonBody("title" to title)))
+    }
+
+    suspend fun adoptExternalAgent(agentId: String, botId: String? = null, title: String? = null) {
+        val body = buildJsonObject {
+            botId?.takeIf { it.isNotBlank() }?.let { put("botId", it) }
+            title?.takeIf { it.isNotBlank() }?.let { put("title", it) }
+        }
+        sendUnit(makeRequest("POST", "/api/external-agents/${segment(agentId)}/adopt", body = body))
+    }
+
+    suspend fun fsTree(
+        cwd: String,
+        path: String? = null,
+        machine: String? = null,
+        includeHidden: Boolean = false,
+    ): FsTreeResponse {
+        val query = buildList {
+            add("cwd" to cwd)
+            path?.takeIf { it.isNotBlank() }?.let { add("path" to it) }
+            machine?.takeIf { it.isNotBlank() }?.let { add("machine" to it) }
+            if (includeHidden) add("includeHidden" to "1")
+        }
+        return send(makeRequest("GET", "/api/external-agents/fs/tree", query = query))
+    }
+
+    suspend fun fsFile(path: String, cwd: String? = null, machine: String? = null): FsFileResponse {
+        val query = buildList {
+            add("path" to path)
+            cwd?.takeIf { it.isNotBlank() }?.let { add("cwd" to it) }
+            machine?.takeIf { it.isNotBlank() }?.let { add("machine" to it) }
+        }
+        return send(makeRequest("GET", "/api/external-agents/fs/file", query = query))
+    }
+
+    suspend fun fsRaw(path: String, cwd: String? = null, machine: String? = null): DownloadedFile {
+        val query = buildList {
+            add("path" to path)
+            cwd?.takeIf { it.isNotBlank() }?.let { add("cwd" to it) }
+            machine?.takeIf { it.isNotBlank() }?.let { add("machine" to it) }
+        }
+        val raw = performBounded(
+            makeRequest("GET", "/api/external-agents/fs/raw", query = query),
+            maxBytes = MAXIMUM_FILE_DOWNLOAD_BYTES,
+            tooLargeMessage = "That file is larger than 25 MB.",
+        )
+        check(raw)
+        return toDownloadedFile(raw, path)
+    }
+
+    suspend fun gitChanges(cwd: String, machine: String? = null): GitChangesResponse {
+        val query = buildList {
+            add("cwd" to cwd)
+            machine?.takeIf { it.isNotBlank() }?.let { add("machine" to it) }
+        }
+        return send(makeRequest("GET", "/api/external-agents/git/changes", query = query))
+    }
+
+    suspend fun gitDiff(
+        cwd: String,
+        path: String,
+        group: String? = null,
+        machine: String? = null,
+    ): GitDiffResponse {
+        val query = buildList {
+            add("cwd" to cwd)
+            add("path" to path)
+            group?.takeIf { it.isNotBlank() }?.let { add("group" to it) }
+            machine?.takeIf { it.isNotBlank() }?.let { add("machine" to it) }
+        }
+        return send(makeRequest("GET", "/api/external-agents/git/diff", query = query))
     }
 
     /** Raw terminal input, as xterm hands it to the desktop: `"\r"` is Enter, `"\u001b"` Esc. */
@@ -785,6 +941,15 @@ class CompanionClient(
         }
     }
 
+    suspend fun steerQueued(queueId: String, to: MessageDestination): SteerResponse {
+        if (!isSafeRouteId(queueId)) throw APIError.BadUrl
+        val route = when (to) {
+            is MessageDestination.Bot -> "/api/bots/${safeRouteId(to.id)}/queue/$queueId/steer"
+            is MessageDestination.Room -> "/api/groups/${safeRouteId(to.id)}/queue/$queueId/steer"
+        }
+        return send(makeRequest("POST", route, body = jsonBody("threadId" to to.threadId)))
+    }
+
     /** Retry-safe send: [threadId] is fixed at destination selection, never inferred on retry. */
     suspend fun send(text: String, to: MessageDestination, sendId: String): SendReceipt {
         val route = when (to) {
@@ -1077,6 +1242,34 @@ class CompanionClient(
     suspend fun markInboxDone(id: String): InboxView =
         send(makeRequest("POST", "/api/inbox/${segment(id)}/done"))
 
+    suspend fun markAllInboxRead(): InboxView =
+        send(makeRequest("POST", "/api/inbox/read-all"))
+
+    suspend fun quickActions(botId: String): QuickActionsResponse =
+        send(makeRequest("GET", "/api/bots/${segment(botId)}/quick-actions"))
+
+    suspend fun compact(botId: String, threadId: String? = null) {
+        sendUnit(makeRequest("POST", "/api/bots/${segment(botId)}/compact", body = jsonBody("threadId" to threadId)))
+    }
+
+    suspend fun limitResets(refresh: Boolean = false): EngineLimitsReport = send(
+        makeRequest(
+            "GET",
+            "/api/limit-resets",
+            query = if (refresh) listOf("refresh" to "1") else emptyList(),
+        ),
+    )
+
+    suspend fun continueAfterLimitReset(botId: String, threadId: String) {
+        sendUnit(
+            makeRequest(
+                "POST",
+                "/api/limit-resets/continue",
+                body = jsonBody("botId" to botId, "threadId" to threadId),
+            ),
+        )
+    }
+
     suspend fun botSkills(botId: String): BotSkillsResponse =
         send(makeRequest("GET", "/api/bots/${segment(botId)}/skills"))
 
@@ -1304,6 +1497,85 @@ class CompanionClient(
         })
     }
 
+    private suspend fun performBounded(
+        request: Request,
+        maxBytes: Int,
+        tooLargeMessage: String,
+        requestClient: OkHttpClient = downloadClient,
+    ): RawResponse {
+        if (token != null && connection.serverEnvironmentId != null) {
+            verifyServerEnvironment()
+        }
+        return suspendCancellableCoroutine { continuation ->
+            val call = requestClient.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(
+                            APIError.Transport(e.message ?: "Could not reach the computer.", e),
+                        )
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        response.use { resp ->
+                            val declared = resp.headers["Content-Length"]?.trim()?.toLongOrNull() ?: -1L
+                            if (resp.code in 200..299 && declared > maxBytes) {
+                                call.cancel()
+                                if (continuation.isActive) {
+                                    continuation.resumeWithException(APIError.Transport(tooLargeMessage))
+                                }
+                                return
+                            }
+                            val cap = if (resp.code in 200..299) maxBytes else 64 * 1_024
+                            val stream = resp.body?.byteStream()
+                            val bytes = if (stream == null) {
+                                ByteArray(0)
+                            } else {
+                                val out = ByteArrayOutputStream(minOf(cap, 65_536))
+                                val buf = ByteArray(16 * 1_024)
+                                var total = 0
+                                while (true) {
+                                    val read = stream.read(buf)
+                                    if (read < 0) break
+                                    if (total + read > cap) {
+                                        if (resp.code in 200..299) {
+                                            call.cancel()
+                                            if (continuation.isActive) {
+                                                continuation.resumeWithException(APIError.Transport(tooLargeMessage))
+                                            }
+                                            return
+                                        }
+                                        val keep = cap - total
+                                        if (keep > 0) out.write(buf, 0, keep)
+                                        break
+                                    }
+                                    out.write(buf, 0, read)
+                                    total += read
+                                }
+                                out.toByteArray()
+                            }
+                            val result = RawResponse(
+                                code = resp.code,
+                                headers = resp.headers,
+                                data = bytes,
+                            )
+                            if (continuation.isActive) continuation.resume(result)
+                        }
+                    } catch (error: IOException) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(
+                                APIError.Transport(error.message ?: "Could not reach the computer.", error),
+                            )
+                        }
+                    }
+                }
+            })
+        }
+    }
+
     private fun check(response: RawResponse) {
         if (response.code in 200..299) return
         val message = runCatching {
@@ -1322,6 +1594,7 @@ class CompanionClient(
         const val ALREADY_DRAINED = "no such queued message"
 
         private const val ACTION_TIMEOUT_SECONDS = 20L
+        private const val DOWNLOAD_READ_TIMEOUT_SECONDS = 60L
         private const val STREAM_CONNECT_TIMEOUT_SECONDS = 6L
         private const val ENVIRONMENT_CACHE_TTL_MS = 5 * 60 * 1_000L
         private const val AVATAR_GENERATION_TIMEOUT_SECONDS = 150L

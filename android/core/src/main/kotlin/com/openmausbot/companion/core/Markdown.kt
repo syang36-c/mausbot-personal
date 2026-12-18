@@ -33,12 +33,15 @@ object Markdown {
 
             if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
                 flushParagraph()
-                val marker = trimmed.take(3)
-                val language = trimmed.drop(3).trim().ifEmpty { null }
+                val fenceChar = trimmed.first()
+                val fenceLen = trimmed.takeWhile { it == fenceChar }.length
+                val language = trimmed.drop(fenceLen).trim().ifEmpty { null }
                 val body = mutableListOf<String>()
                 while (index < lines.size) {
                     val next = lines[index++]
-                    if (next.trim().startsWith(marker)) break
+                    val nextTrimmed = next.trim()
+                    val closeLen = nextTrimmed.takeWhile { it == fenceChar }.length
+                    if (closeLen >= fenceLen && nextTrimmed.drop(closeLen).isEmpty()) break
                     body += next
                 }
                 blocks += MarkdownBlock.Code(language, body.joinToString("\n"))
@@ -130,7 +133,21 @@ object Markdown {
         return null
     }
 
-    private fun isPipeRow(trimmed: String): Boolean = trimmed.contains('|')
+    private fun isPipeRow(trimmed: String): Boolean {
+        var escaped = false
+        for (ch in trimmed) {
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (ch == '\\') {
+                escaped = true
+                continue
+            }
+            if (ch == '|') return true
+        }
+        return false
+    }
 
     private fun isTableSeparator(trimmed: String): Boolean {
         if (!trimmed.contains('|') || !trimmed.contains('-')) return false
@@ -143,9 +160,27 @@ object Markdown {
     }
 
     private fun splitTableCells(trimmed: String): List<String> {
-        val stripped = trimmed
-            .removePrefix("|")
-            .removeSuffix("|")
-        return stripped.split('|').map { it.trim() }
+        val noStart = if (trimmed.startsWith('|')) trimmed.drop(1) else trimmed
+        val s = if (noStart.endsWith('|') && !noStart.endsWith("\\|")) noStart.dropLast(1) else noStart
+        val cells = mutableListOf<String>()
+        val current = StringBuilder()
+        var i = 0
+        while (i < s.length) {
+            val ch = s[i]
+            if (ch == '\\' && i + 1 < s.length && s[i + 1] == '|') {
+                current.append('|')
+                i += 2
+                continue
+            }
+            if (ch == '|') {
+                cells += current.toString().trim()
+                current.setLength(0)
+            } else {
+                current.append(ch)
+            }
+            i++
+        }
+        cells += current.toString().trim()
+        return cells
     }
 }

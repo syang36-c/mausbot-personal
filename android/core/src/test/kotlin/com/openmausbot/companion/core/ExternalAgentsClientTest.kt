@@ -61,4 +61,84 @@ class ExternalAgentsClientTest {
         assertEquals("/api/external-agents/a/screen?after=41", server.takeRequest().path)
         assertEquals("/api/external-agents/a/screen", server.takeRequest().path)
     }
+
+    @Test
+    fun `sendToExternal omits force when false and includes it when true`() = runBlocking {
+        repeat(2) { server.enqueue(MockResponse().setBody("""{"ok":true}""")) }
+        client.sendToExternal("a-1", "hello", force = false)
+        client.sendToExternal("a-1", "interrupt and reply", force = true)
+
+        val firstBody = server.takeRequest().body.readUtf8()
+        val secondBody = server.takeRequest().body.readUtf8()
+        assertEquals("""{"text":"hello"}""", firstBody)
+        assertEquals("""{"text":"interrupt and reply","force":true}""", secondBody)
+    }
+
+    @Test
+    fun `spawn templates close label and adopt match strict backend contracts`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"templates":[{"name":"Bugfix","description":"Fix tests","command":"claude"}]}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"agent":{"id":"herdr:wsl:t1","source":"herdr","program":"claude"}}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+
+        val templates = client.externalTemplates()
+        assertEquals("Bugfix", templates.templates.single().name)
+        assertEquals("/api/external-agents/templates", server.takeRequest().path)
+
+        val spawned = client.spawnExternalAgent(
+            program = "claude",
+            space = "MySpace",
+            cwd = "/repo",
+            machine = "mac-mini",
+            task = "Run checks",
+        )
+        assertEquals("herdr:wsl:t1", spawned.agent?.id)
+        val spawnReq = server.takeRequest()
+        assertEquals("/api/external-agents/spawn", spawnReq.path)
+        val spawnBody = spawnReq.body.readUtf8()
+        assertEquals("""{"program":"claude","on":"mac-mini","task":"Run checks","cwd":"/repo","space":"MySpace"}""", spawnBody)
+
+        client.closeExternalAgent("a-1")
+        assertEquals("/api/external-agents/a-1/close", server.takeRequest().path)
+
+        client.labelExternalAgent("a-1", "New Title")
+        val labelReq = server.takeRequest()
+        assertEquals("/api/external-agents/a-1/label", labelReq.path)
+        assertEquals("""{"title":"New Title"}""", labelReq.body.readUtf8())
+
+        client.adoptExternalAgent("a-1")
+        val adoptReq = server.takeRequest()
+        assertEquals("/api/external-agents/a-1/adopt", adoptReq.path)
+        assertEquals("""{}""", adoptReq.body.readUtf8())
+    }
+
+    @Test
+    fun `workspace fs and git endpoints encode query params and decode payloads`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"cwd":"/repo","path":"src","entries":[{"name":"Main.kt","path":"src/Main.kt","isDir":false,"size":42}]}"""))
+        server.enqueue(MockResponse().setBody("""{"path":"src/Main.kt","content":"fun main() {}","size":13,"binary":false,"truncated":false}"""))
+        server.enqueue(MockResponse().setHeader("Content-Type", "image/png").setBody("PNGDATA"))
+        server.enqueue(MockResponse().setBody("""{"isRepo":true,"branch":"main","changes":[{"path":"src/Main.kt","group":"workingTree","status":"M"}]}"""))
+        server.enqueue(MockResponse().setBody("""{"path":"src/Main.kt","diff":"@@ -1 +1 @@\n+fun main() {}","additions":1,"deletions":0,"binary":false,"truncated":false}"""))
+
+        val tree = client.fsTree(cwd = "/repo", path = "src", machine = "wsl")
+        assertEquals("Main.kt", tree.entries.single().name)
+        assertEquals("/api/external-agents/fs/tree?cwd=%2Frepo&path=src&machine=wsl", server.takeRequest().path)
+
+        val file = client.fsFile(path = "src/Main.kt", cwd = "/repo", machine = "wsl")
+        assertEquals("fun main() {}", file.content)
+        assertEquals("/api/external-agents/fs/file?path=src%2FMain.kt&cwd=%2Frepo&machine=wsl", server.takeRequest().path)
+
+        val raw = client.fsRaw(path = "img.png", cwd = "/repo", machine = "wsl")
+        assertEquals("image/png", raw.contentType)
+        assertEquals("/api/external-agents/fs/raw?path=img.png&cwd=%2Frepo&machine=wsl", server.takeRequest().path)
+
+        val changes = client.gitChanges(cwd = "/repo", machine = "wsl")
+        assertEquals("main", changes.branch)
+        assertEquals("/api/external-agents/git/changes?cwd=%2Frepo&machine=wsl", server.takeRequest().path)
+
+        val diff = client.gitDiff(cwd = "/repo", path = "src/Main.kt", group = "workingTree", machine = "wsl")
+        assertEquals(1, diff.additions)
+        assertEquals("/api/external-agents/git/diff?cwd=%2Frepo&path=src%2FMain.kt&group=workingTree&machine=wsl", server.takeRequest().path)
+    }
 }

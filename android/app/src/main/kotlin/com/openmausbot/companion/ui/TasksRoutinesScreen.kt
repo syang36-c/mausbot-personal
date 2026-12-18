@@ -154,16 +154,6 @@ internal fun TasksRoutinesScreen(
                     )
                 },
             )
-            Tab(
-                selected = selectedTab == 2,
-                onClick = { selectedTab = 2 },
-                text = {
-                    Text(
-                        lang.pick(en = "Webhooks", zh = "Webhook"),
-                        maxLines = 1,
-                    )
-                },
-            )
         }
 
         PullToRefreshBox(
@@ -231,7 +221,7 @@ internal fun TasksRoutinesScreen(
                             onDelete = { deleting = routine },
                         )
                     }
-                } else if (selectedTab == 1) {
+                } else {
                     if (receipts.isEmpty() && !loading) {
                         item(key = "receipts-empty") {
                             Text(
@@ -253,18 +243,6 @@ internal fun TasksRoutinesScreen(
                                 }
                             },
                         )
-                    }
-                } else {
-                    item(key = "webhooks") {
-                        FormSection(
-                            header = lang.pick(en = "Webhooks", zh = "Webhook"),
-                            footer = lang.pick(en = RoutineRules.WEBHOOKS_FOOTER, zh = "Webhook 的设置和密钥管理需要在电脑端的 OpenMausBot 中进行。"),
-                        ) {
-                            IconNote(
-                                text = lang.pick(en = RoutineRules.WEBHOOKS_LABEL, zh = "Webhook 的创建和管理需在电脑端的 OpenMausBot 中进行"),
-                                icon = Icons.Filled.Lock,
-                            )
-                        }
                     }
                 }
             }

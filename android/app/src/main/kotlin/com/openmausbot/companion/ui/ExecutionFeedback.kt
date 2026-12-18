@@ -159,6 +159,6 @@ object ActivityReceipt {
     fun showsLabel(status: ActivityStatus): Boolean = status != ActivityStatus.SUCCESS
 
     /** The whole row, as one sentence, for a reader who cannot see the dot. */
-    fun announcement(name: String, status: ActivityStatus): String =
-        "$name, ${label(status).lowercase()}"
+    fun announcement(name: String, status: ActivityStatus, lang: UiLanguage = UiLanguage.EN): String =
+        "$name, ${label(status, lang).lowercase()}"
 }

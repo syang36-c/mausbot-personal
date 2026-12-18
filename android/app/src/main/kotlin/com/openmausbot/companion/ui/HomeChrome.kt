@@ -73,7 +73,8 @@ internal val PAGE_MARGIN: Dp = 17.dp
 /** The account button: the initial of the person paired, on the raised grey. */
 @Composable
 internal fun AccountButton(name: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TouchTarget(onClick = onClick, size = CHROME_BUTTON, contentDescription = "Account and settings", modifier = modifier) {
+    val label = LocalAppStrings.current.settings
+    TouchTarget(onClick = onClick, size = CHROME_BUTTON, contentDescription = label, modifier = modifier) {
         Box(
             modifier = Modifier
                 .size(CHROME_BUTTON)
@@ -87,50 +88,6 @@ internal fun AccountButton(name: String?, onClick: () -> Unit, modifier: Modifie
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
-    }
-}
-
-/**
- * The bot at the top of home: a 93 dp face, a star when it is the Chief of
- * Staff, the name beneath in small type.
- */
-@Composable
-internal fun HomeHero(bot: Bot, face: MausState, chief: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.pressable(onClick = onClick, onClickLabel = "Chat with ${bot.name}"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(modifier = Modifier.size(HERO + 6.dp)) {
-            BotAvatar(bot = bot, size = HERO, state = face, modifier = Modifier.align(Alignment.Center))
-            if (chief) {
-                CrownBadge(
-                    size = 30.dp,
-                    ringColor = MaterialTheme.colorScheme.background,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .offset(x = 2.dp, y = (-4).dp),
-                )
-            }
-            val heroStatus = botVisualStatus(busy = bot.busy == true, unread = bot.unread)
-            if (heroStatus != BotVisualStatus.IDLE) {
-                BotStatusBadge(
-                    status = heroStatus,
-                    size = 14.dp,
-                    ringColor = MaterialTheme.colorScheme.background,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = (-2).dp, y = 2.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(7.dp))
-        Text(
-            text = bot.name,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -166,81 +123,6 @@ internal fun CrownBadge(
         }
     }
 }
-
-private val HERO = 93.dp
-
-/**
- * A folder of rows that opens in place. Collapsed: "Name  7  ›". Open: "Name ⌄",
- * the count gone at once, the chevron turning over 120 ms, the rows revealed by
- * a 230 ms ease-out height animation and folded away by a 130 ms ease-in one.
- * The header itself shows no press feedback, as in the reference.
- */
-@Composable
-internal fun HomeFolder(
-    title: String,
-    count: Int,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val turn by animateFloatAsState(
-        targetValue = if (expanded) 90f else 0f,
-        animationSpec = tween(Durations.CHEVRON, easing = EaseOutCubic),
-        label = "folder-chevron",
-    )
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(FOLDER_HEADER)
-                .pressable(
-                    onClick = onToggle,
-                    press = Press.NONE,
-                    onClickLabel = if (expanded) "Collapse $title" else "Expand $title",
-                )
-                .padding(horizontal = 19.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (!expanded) {
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = count.toString(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.outline,
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline,
-                modifier = Modifier
-                    .size(20.dp)
-                    .graphicsLayer { rotationZ = turn },
-            )
-        }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(tween(Durations.FOLDER_EXPAND, easing = EaseOutCubic), expandFrom = Alignment.Top) +
-                fadeIn(tween(40)),
-            exit = fadeOut(tween(30)) +
-                shrinkVertically(tween(Durations.FOLDER_COLLAPSE, easing = EaseInCubic), shrinkTowards = Alignment.Top),
-        ) {
-            Column(content = content)
-        }
-    }
-}
-
-private val FOLDER_HEADER = 42.dp
 
 /**
  * One conversation, 66 dp: a 60 dp face, the name in medium weight with the

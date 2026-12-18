@@ -1,17 +1,19 @@
 package com.openmausbot.companion.ui
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.graphics.ImageDecoder
+import android.graphics.Matrix
 import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,25 +21,34 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,14 +58,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -63,8 +77,12 @@ import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import com.openmausbot.companion.core.DownloadedFile
 import com.openmausbot.companion.core.LocalMessageLink
+import com.openmausbot.companion.core.UiLanguage
+import com.openmausbot.companion.ui.files.CodeDocumentView
+import com.openmausbot.companion.ui.files.UnifiedDiffView
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
@@ -72,16 +90,21 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** How a downloaded file is shown — `FilePreviewItem.Kind` in `AttachmentViews.swift`. */
+/** How a downloaded or workspace file is shown. */
 enum class FilePreviewKind {
     /** Full-window, zoomable image preview. */
     IMAGE,
     /** Rendered in the app, the way a bot reply is. */
     MARKDOWN,
-    /** Monospace, in the app. */
+    /** Unified patch / git diff viewer. */
+    DIFF,
+    /** Line-numbered, syntax-highlighted code/structured text. */
+    CODE,
+    /** Plain readable text or logs. */
     TEXT,
     /** Handed to whatever app opens it — Android's Quick Look. */
     OTHER,
@@ -92,28 +115,77 @@ object FilePreviewRules {
     const val TEXT_LIMIT_BYTES: Int = 2 * 1_024 * 1_024
     const val TRUNCATED_NOTE: String = "\n\n— Preview truncated. Share or open the file to read the rest. —"
 
+    val IMAGE_EXTENSIONS: Set<String> = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "ico")
+    val DIFF_EXTENSIONS: Set<String> = setOf("diff", "patch")
+    val CODE_EXTENSIONS: Set<String> = setOf(
+        "json", "xml", "yaml", "yml", "toml", "ini", "cfg", "conf", "csv", "tsv",
+        "html", "htm", "css", "scss", "less", "svg",
+        "kt", "kts", "java", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "rb", "go", "rs",
+        "c", "cc", "cpp", "h", "hpp", "cs", "swift", "sh", "bash", "zsh", "ps1", "sql",
+        "vue", "svelte", "php", "r", "dart", "lua", "pl", "ex", "exs", "clj", "scala",
+        "gradle", "properties", "env", "tf", "hcl", "proto", "graphql", "gql",
+    )
+    val CODE_BASENAMES: Set<String> = setOf(
+        "makefile", "dockerfile", "cmakelists.txt", "gemfile", "rakefile",
+        "procfile", ".gitignore", ".gitattributes", ".editorconfig", ".env",
+    )
+
+    fun truncatedNote(lang: UiLanguage): String = lang.pick(
+        en = TRUNCATED_NOTE,
+        zh = "\n\n— 预览已截断，请分享或用其他应用打开以查看全部内容。 —",
+    )
+
     fun kind(contentType: String, filename: String): FilePreviewKind {
-        val mime = contentType.lowercase()
-        val suffix = filename.substringAfterLast('.', "").lowercase()
-        if (mime.startsWith("image/") || suffix in setOf("png", "jpg", "jpeg", "gif", "webp")) {
+        val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+        val base = filename.substringAfterLast('/').substringAfterLast('\\').lowercase(Locale.ROOT)
+        val suffix = base.substringAfterLast('.', "")
+        if (mime.startsWith("image/") && mime != "image/svg+xml" || suffix in IMAGE_EXTENSIONS) {
             return FilePreviewKind.IMAGE
         }
-        if (mime == "text/markdown" || suffix == "md" || suffix == "markdown") return FilePreviewKind.MARKDOWN
-        if (mime.startsWith("text/") || mime == "application/json") return FilePreviewKind.TEXT
+        if (mime == "text/markdown" || suffix == "md" || suffix == "markdown") {
+            return FilePreviewKind.MARKDOWN
+        }
+        if (mime == "text/x-diff" || mime == "text/x-patch" || suffix in DIFF_EXTENSIONS) {
+            return FilePreviewKind.DIFF
+        }
+        if (
+            mime == "application/json" ||
+            mime == "text/csv" ||
+            mime == "text/tab-separated-values" ||
+            mime == "application/xml" ||
+            mime == "text/xml" ||
+            mime == "application/javascript" ||
+            mime == "text/javascript" ||
+            mime == "application/typescript" ||
+            mime == "application/x-yaml" ||
+            mime == "text/html" ||
+            mime == "image/svg+xml" ||
+            suffix in CODE_EXTENSIONS ||
+            base in CODE_BASENAMES
+        ) {
+            return FilePreviewKind.CODE
+        }
+        if (mime.startsWith("text/") || suffix in setOf("txt", "log", "rtf")) {
+            return FilePreviewKind.TEXT
+        }
         return FilePreviewKind.OTHER
     }
 
-    fun text(data: ByteArray): String {
+    fun text(data: ByteArray, lang: UiLanguage? = null): String {
         val visible = if (data.size > TEXT_LIMIT_BYTES) data.copyOf(TEXT_LIMIT_BYTES) else data
         val decoded = visible.toString(Charsets.UTF_8)
-        return if (data.size > TEXT_LIMIT_BYTES) decoded + TRUNCATED_NOTE else decoded
+        val note = lang?.let(::truncatedNote) ?: TRUNCATED_NOTE
+        return if (data.size > TEXT_LIMIT_BYTES) decoded + note else decoded
     }
 
     /** The name a bot's link points at, for the "Opening…" line. */
     fun nameForOpening(path: String): String =
         path.split('/', '\\').lastOrNull { it.isNotEmpty() }?.take(180) ?: "file"
 
-    fun noViewer(filename: String): String = "No app on this phone can open $filename."
+    fun noViewer(filename: String, lang: UiLanguage = UiLanguage.EN): String = lang.pick(
+        en = "No app on this phone can open $filename.",
+        zh = "此手机上没有可打开 $filename 的应用。",
+    )
 }
 
 /** Bounds shared by sent-image thumbnails, full-screen previews, and screenshots. */
@@ -152,10 +224,6 @@ object AttachmentImageRules {
         while (sample <= Int.MAX_VALUE / 2) {
             val pixels = sampledPixels(width, height, sample)
             val sampledEdge = max(sampledDimension(width, sample), sampledDimension(height, sample))
-            // BitmapFactory's next step halves each dimension. When the current
-            // bitmap is already within 25% of the target, allow a small, hard-
-            // capped allocation tolerance instead of throwing away 75% of its
-            // pixels (for example 3500² -> 1750²).
             val nearTarget = sampledEdge.toLong() * 4L <= maximumEdge.toLong() * 5L
             val budget = if (nearTarget) {
                 maxOf(maximumPixels, LEGACY_NEAR_TARGET_MAX_PIXELS)
@@ -248,69 +316,98 @@ internal fun decodeScreenShotImage(data: ByteArray, renderedWidthPixels: Int): I
 
 /** BitmapFactory ignores EXIF orientation on Android 8; repair those devices explicitly. */
 private fun decodeLegacyOrientedBitmap(data: ByteArray, maximumEdge: Int): android.graphics.Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val bitmap = BitmapFactory.decodeByteArray(
-            data,
-            0,
-            data.size,
-            BitmapFactory.Options().apply {
-                inSampleSize = AttachmentImageRules.legacySampleSize(
-                    bounds.outWidth,
-                    bounds.outHeight,
-                    maximumEdge,
-                )
-            },
-        ) ?: return null
-        val orientation = runCatching {
-            ExifInterface(data.inputStream()).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL,
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val bitmap = BitmapFactory.decodeByteArray(
+        data,
+        0,
+        data.size,
+        BitmapFactory.Options().apply {
+            inSampleSize = AttachmentImageRules.legacySampleSize(
+                bounds.outWidth,
+                bounds.outHeight,
+                maximumEdge,
             )
-        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-        val matrix = Matrix().apply {
-            when (orientation) {
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> { setRotate(180f); postScale(-1f, 1f) }
-                ExifInterface.ORIENTATION_TRANSPOSE -> { setRotate(90f); postScale(-1f, 1f) }
-                ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
-                ExifInterface.ORIENTATION_TRANSVERSE -> { setRotate(-90f); postScale(-1f, 1f) }
-                ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(-90f)
-            }
+        },
+    ) ?: return null
+    val orientation = runCatching {
+        ExifInterface(data.inputStream()).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL,
+        )
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val matrix = Matrix().apply {
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> { setRotate(180f); postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_TRANSPOSE -> { setRotate(90f); postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> { setRotate(-90f); postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(-90f)
         }
-        val oriented = if (
-            orientation == ExifInterface.ORIENTATION_NORMAL ||
-            orientation == ExifInterface.ORIENTATION_UNDEFINED
-        ) {
-            bitmap
-        } else {
-            android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-                .also { if (it !== bitmap) bitmap.recycle() }
-        }
-        val target = AttachmentImageRules.targetSize(oriented.width, oriented.height, maximumEdge)
-        if (target.width == oriented.width && target.height == oriented.height) return oriented
-        return android.graphics.Bitmap.createScaledBitmap(oriented, target.width, target.height, true)
-            .also { if (it !== oriented) oriented.recycle() }
     }
+    val oriented = if (
+        orientation == ExifInterface.ORIENTATION_NORMAL ||
+        orientation == ExifInterface.ORIENTATION_UNDEFINED
+    ) {
+        bitmap
+    } else {
+        android.graphics.Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            .also { if (it !== bitmap) bitmap.recycle() }
+    }
+    val target = AttachmentImageRules.targetSize(oriented.width, oriented.height, maximumEdge)
+    if (target.width == oriented.width && target.height == oriented.height) return oriented
+    return android.graphics.Bitmap.createScaledBitmap(oriented, target.width, target.height, true)
+        .also { if (it !== oriented) oriented.recycle() }
+}
 
-/** A downloaded file, on disk and in memory, ready to show. */
+/** A downloaded or in-memory workspace file ready to preview, copy, share, or open. */
 class FilePreviewItem(
-    val file: File,
+    val file: File?,
     val filename: String,
     val contentType: String,
     val data: ByteArray,
+    val subtitlePath: String? = null,
+    val highlightLine: Int? = null,
+    val diffStats: Pair<Int, Int>? = null,
+    val forceKind: FilePreviewKind? = null,
+    val truncatedRemote: Boolean = false,
+    val remoteSizeBytes: Long? = null,
 ) {
-    val kind: FilePreviewKind get() = FilePreviewRules.kind(contentType, filename)
+    val kind: FilePreviewKind get() = forceKind ?: FilePreviewRules.kind(contentType, filename)
+
+    companion object {
+        fun fromText(
+            filename: String,
+            content: String,
+            contentType: String = "text/plain",
+            subtitlePath: String? = null,
+            highlightLine: Int? = null,
+            diffStats: Pair<Int, Int>? = null,
+            forceKind: FilePreviewKind? = null,
+            truncatedRemote: Boolean = false,
+            remoteSizeBytes: Long? = null,
+        ): FilePreviewItem = FilePreviewItem(
+            file = null,
+            filename = sanitizePreviewFilename(filename, "file.txt"),
+            contentType = contentType,
+            data = content.toByteArray(Charsets.UTF_8),
+            subtitlePath = subtitlePath,
+            highlightLine = highlightLine,
+            diffStats = diffStats,
+            forceKind = forceKind,
+            truncatedRemote = truncatedRemote,
+            remoteSizeBytes = remoteSizeBytes,
+        )
+    }
 }
 
 /**
  * Where downloaded files live while they are on screen: one directory per
  * download under the app's cache, reachable through the FileProvider so a
- * viewer app can read exactly that file and nothing else. Only the most recent
- * is kept, and a replacement is written completely before the previous one is
- * removed, so a failed download cannot invalidate the file currently shown.
+ * viewer app can read exactly that file and nothing else.
  */
 class FilePreviews(private val context: Context) {
     private val root: File get() = File(context.cacheDir, ROOT)
@@ -321,10 +418,6 @@ class FilePreviews(private val context: Context) {
     /** Register synchronously before cancelling the previous coroutine. */
     fun beginRequest(): Long = synchronized(lock) { ++generation }
 
-    /**
-     * Serialised with [beginRequest]: a stale request can finish its disk write,
-     * but can never replace or delete the newer request's directory.
-     */
     suspend fun store(download: DownloadedFile, requestGeneration: Long): FilePreviewItem? {
         staleCleanupComplete.await()
         if (!isCurrent(requestGeneration)) return null
@@ -351,13 +444,23 @@ class FilePreviews(private val context: Context) {
         return FilePreviewItem(file, download.filename, download.contentType, download.data)
     }
 
+    /** Materialize an in-memory workspace preview onto cache disk before sharing or opening externally. */
+    private fun materializeFile(item: FilePreviewItem): File {
+        item.file?.takeIf { it.exists() }?.let { return it }
+        val directory = File(root, UUID.randomUUID().toString()).apply { mkdirs() }
+        val target = File(directory, sanitizePreviewFilename(item.filename, "file"))
+        target.writeBytes(item.data)
+        var replaced: File? = null
+        synchronized(lock) {
+            replaced = current
+            current = directory
+        }
+        replaced?.deleteRecursively()
+        return target
+    }
+
     fun isCurrent(requestGeneration: Long): Boolean = synchronized(lock) { requestGeneration == generation }
 
-    /**
-     * Invalidate an in-flight request and remove the preview it may already
-     * have published. A request racing this call either loses before publish
-     * and deletes its own directory, or is captured here after publish.
-     */
     fun invalidateCurrent() {
         val discarded = synchronized(lock) {
             ++generation
@@ -366,9 +469,8 @@ class FilePreviews(private val context: Context) {
         discarded?.deleteRecursively()
     }
 
-    /** Delete only the dismissed item's directory, never a replacement preview. */
     fun dismiss(item: FilePreviewItem) {
-        val directory = item.file.parentFile ?: return
+        val directory = item.file?.parentFile ?: return
         synchronized(lock) {
             if (current == directory) current = null
         }
@@ -384,25 +486,32 @@ class FilePreviews(private val context: Context) {
     }
 
     /** Hand the file to the system. Returns the sentence to show when nothing will take it. */
-    fun openWithSystem(item: FilePreviewItem): String? {
+    fun openWithSystem(item: FilePreviewItem, lang: UiLanguage = UiLanguage.EN): String? {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(contentUri(item), item.contentType)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        return launchChooser(intent, item.filename, FilePreviewRules.noViewer(item.filename))
+        return launchChooser(intent, item.filename, FilePreviewRules.noViewer(item.filename, lang))
     }
 
     /** Share only the private content URI; neither the computer path nor its bearer token leaves the app. */
-    fun share(item: FilePreviewItem): String? {
+    fun share(item: FilePreviewItem, lang: UiLanguage = UiLanguage.EN): String? {
         val intent = Intent(Intent.ACTION_SEND)
             .setType(item.contentType)
             .putExtra(Intent.EXTRA_STREAM, contentUri(item))
             .putExtra(Intent.EXTRA_TITLE, item.filename)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        return launchChooser(intent, "Share ${item.filename}", "No app on this phone can share ${item.filename}.")
+        return launchChooser(
+            intent,
+            lang.pick(en = "Share ${item.filename}", zh = "分享 ${item.filename}"),
+            lang.pick(
+                en = "No app on this phone can share ${item.filename}.",
+                zh = "此手机上没有可分享 ${item.filename} 的应用。",
+            ),
+        )
     }
 
     private fun contentUri(item: FilePreviewItem) =
-        FileProvider.getUriForFile(context, "${context.packageName}.$AUTHORITY_SUFFIX", item.file)
+        FileProvider.getUriForFile(context, "${context.packageName}.$AUTHORITY_SUFFIX", materializeFile(item))
 
     private fun launchChooser(intent: Intent, title: String, failure: String): String? {
         val chooser = Intent.createChooser(intent, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -434,41 +543,153 @@ class FilePreviews(private val context: Context) {
     }
 }
 
-/** One native, full-window home for an image, readable document, or downloaded file. */
+/** One native, full-window home for an image, code/diff file, markdown document, or downloaded file. */
 @Composable
 internal fun FilePreviewSheet(
     item: FilePreviewItem,
     onDismiss: () -> Unit,
-    onShare: () -> String?,
-    onOpen: () -> String?,
+    onShare: (() -> String?)? = null,
+    onOpen: (() -> String?)? = null,
 ) {
-    var actionError by remember(item.file.absolutePath) { mutableStateOf<String?>(null) }
+    val cacheKey = item.file?.absolutePath ?: "${item.subtitlePath ?: item.filename}:${item.data.size}"
+    var actionError by remember(cacheKey) { mutableStateOf<String?>(null) }
+    var softWrap by remember(cacheKey, item.kind) {
+        mutableStateOf(item.kind == FilePreviewKind.TEXT)
+    }
+    var markdownRaw by remember(cacheKey) { mutableStateOf(false) }
+    var copied by remember(cacheKey) { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val strings = LocalAppStrings.current
+    val lang = strings.lang
+    val ext = remember(item.filename) { item.filename.substringAfterLast('.', "").lowercase(Locale.ROOT) }
+    val textContent = remember(cacheKey, item.kind, lang) {
+        when (item.kind) {
+            FilePreviewKind.MARKDOWN, FilePreviewKind.DIFF, FilePreviewKind.CODE, FilePreviewKind.TEXT ->
+                FilePreviewRules.text(item.data, lang)
+            FilePreviewKind.IMAGE, FilePreviewKind.OTHER -> null
+        }
+    }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_500)
+            copied = false
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+                // Compact top bar: Close + filename/subtitle + view mode chip
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    TextButton(onClick = onDismiss) { Text(LocalAppStrings.current.lang.pick(en = "Done", zh = "完成")) }
-                    Text(
-                        text = item.filename,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                    )
-                    val strings = LocalAppStrings.current
-                    val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
-                    TextButton(onClick = { actionError = onShare() }) { Text(strings.shareLabel) }
-                    TextButton(onClick = { actionError = onOpen() }) { Text(lang.pick(en = "Open", zh = "打开")) }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = strings.closeLabel,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = item.filename,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            item.diffStats?.let { (additions, deletions) ->
+                                Row(
+                                    modifier = Modifier
+                                        .background(secondaryTint.copy(alpha = 0.12f), CircleShape)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        "+$additions",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(MausPalette.argb("green")),
+                                    )
+                                    Text(
+                                        "-$deletions",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(MausPalette.argb("red")),
+                                    )
+                                }
+                            }
+                        }
+                        item.subtitlePath?.takeIf { it.isNotBlank() && it != item.filename }?.let { sub ->
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = secondaryTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    when (item.kind) {
+                        FilePreviewKind.MARKDOWN -> FilterChip(
+                            selected = markdownRaw,
+                            onClick = { markdownRaw = !markdownRaw },
+                            label = {
+                                Text(
+                                    if (markdownRaw) {
+                                        lang.pick(en = "Rendered", zh = "渲染")
+                                    } else {
+                                        lang.pick(en = "Raw", zh = "源码")
+                                    },
+                                )
+                            },
+                        )
+                        FilePreviewKind.CODE, FilePreviewKind.TEXT, FilePreviewKind.DIFF -> FilterChip(
+                            selected = softWrap,
+                            onClick = { softWrap = !softWrap },
+                            label = {
+                                Text(
+                                    if (softWrap) {
+                                        lang.pick(en = "Wrapped", zh = "已换行")
+                                    } else {
+                                        lang.pick(en = "Wrap", zh = "换行")
+                                    },
+                                )
+                            },
+                        )
+                        FilePreviewKind.IMAGE, FilePreviewKind.OTHER -> Unit
+                    }
                 }
                 HorizontalDivider()
+                if (item.truncatedRemote) {
+                    val sizeHint = item.remoteSizeBytes?.let { " (${AttachmentImportRules.formatBytes(it)})" }.orEmpty()
+                    Text(
+                        text = lang.pick(
+                            en = "Remote preview truncated$sizeHint.",
+                            zh = "远程文件预览已截断$sizeHint。",
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = secondaryTint,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
                 actionError?.let { message ->
                     Text(
                         text = message,
@@ -477,45 +698,126 @@ internal fun FilePreviewSheet(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
-                when (item.kind) {
-                    FilePreviewKind.IMAGE -> FullScreenImage(item)
-                    FilePreviewKind.MARKDOWN -> {
-                        val text = remember(item.file.absolutePath) { FilePreviewRules.text(item.data) }
-                        SelectionContainer(modifier = Modifier.weight(1f)) {
-                            MarkdownText(
-                                source = text,
-                                openLink = { raw ->
-                                    val web = LocalMessageLink.resolve(raw) as? LocalMessageLink.Web
-                                    if (web == null) {
-                                        actionError = "Open links to other computer files from the original message."
-                                    } else {
-                                        runCatching { uriHandler.openUri(web.url) }
-                                            .onFailure { actionError = "That link couldn't be opened on this phone." }
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when (item.kind) {
+                        FilePreviewKind.IMAGE -> FullScreenImage(item)
+                        FilePreviewKind.MARKDOWN -> {
+                            val text = textContent.orEmpty()
+                            if (markdownRaw) {
+                                CodeDocumentView(
+                                    text = text,
+                                    extension = "md",
+                                    syntaxHighlight = false,
+                                    softWrap = true,
+                                    highlightLine = item.highlightLine,
+                                )
+                            } else {
+                                SelectionContainer(modifier = Modifier.fillMaxSize()) {
+                                    MarkdownText(
+                                        source = text,
+                                        openLink = { raw ->
+                                            val web = LocalMessageLink.resolve(raw) as? LocalMessageLink.Web
+                                            if (web == null) {
+                                                actionError = lang.pick(
+                                                    en = "Open links to other computer files from the original message.",
+                                                    zh = "请在原消息中打开指向其他电脑文件的链接。",
+                                                )
+                                            } else {
+                                                runCatching { uriHandler.openUri(web.url) }
+                                                    .onFailure {
+                                                        actionError = lang.pick(
+                                                            en = "That link couldn't be opened on this phone.",
+                                                            zh = "无法在此手机上打开该链接。",
+                                                        )
+                                                    }
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                        FilePreviewKind.DIFF -> UnifiedDiffView(
+                            diffText = textContent.orEmpty(),
+                            softWrap = softWrap,
+                        )
+                        FilePreviewKind.CODE -> CodeDocumentView(
+                            text = textContent.orEmpty(),
+                            extension = ext.ifEmpty { item.filename.lowercase(Locale.ROOT) },
+                            syntaxHighlight = true,
+                            softWrap = softWrap,
+                            highlightLine = item.highlightLine,
+                        )
+                        FilePreviewKind.TEXT -> CodeDocumentView(
+                            text = textContent.orEmpty(),
+                            extension = "txt",
+                            syntaxHighlight = false,
+                            softWrap = softWrap,
+                            highlightLine = item.highlightLine,
+                        )
+                        FilePreviewKind.OTHER -> GenericFilePreview(item, lang)
+                    }
+                }
+
+                // Thumb-zone bottom action bar
+                if (textContent != null || onShare != null || onOpen != null) {
+                    HorizontalDivider()
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (textContent != null) {
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            clipboard.setClipEntry(
+                                                ClipEntry(ClipData.newPlainText(item.filename, textContent)),
+                                            )
+                                            copied = true
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = if (copied) {
+                                            lang.pick(en = "Copied", zh = "已复制")
+                                        } else {
+                                            lang.pick(en = "Copy", zh = "复制")
+                                        },
+                                        color = if (copied) AppColors.status.success else Color.Unspecified,
+                                    )
+                                }
+                            }
+                            onShare?.let { shareAction ->
+                                TextButton(onClick = { actionError = shareAction() }) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Share,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(strings.shareLabel)
                                     }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(20.dp),
-                            )
+                                }
+                            }
+                            onOpen?.let { openAction ->
+                                TextButton(onClick = { actionError = openAction() }) {
+                                    Text(lang.pick(en = "Open", zh = "打开"))
+                                }
+                            }
                         }
                     }
-                    FilePreviewKind.TEXT -> {
-                        val text = remember(item.file.absolutePath) { FilePreviewRules.text(item.data) }
-                        SelectionContainer(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(20.dp),
-                            )
-                        }
-                    }
-                    FilePreviewKind.OTHER -> GenericFilePreview(item)
                 }
             }
         }
@@ -524,9 +826,10 @@ internal fun FilePreviewSheet(
 
 @Composable
 private fun FullScreenImage(item: FilePreviewItem) {
-    var bitmap by remember(item.file.absolutePath) { mutableStateOf<ImageBitmap?>(null) }
-    var finished by remember(item.file.absolutePath) { mutableStateOf(false) }
-    LaunchedEffect(item.file.absolutePath) {
+    val key = item.file?.absolutePath ?: item.filename
+    var bitmap by remember(key) { mutableStateOf<ImageBitmap?>(null) }
+    var finished by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key, item.data.size) {
         bitmap = withContext(Dispatchers.Default) {
             decodeAttachmentImage(item.data, AttachmentImageRules.FULL_SCREEN_EDGE)
         }
@@ -541,7 +844,10 @@ private fun FullScreenImage(item: FilePreviewItem) {
         when {
             image != null -> ZoomableImage(image, item.filename)
             !finished -> CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
-            else -> Text(LocalAppStrings.current.lang.pick(en = "This image couldn't be displayed.", zh = "无法显示这张图片。"), color = Color.White)
+            else -> Text(
+                LocalAppStrings.current.lang.pick(en = "This image couldn't be displayed.", zh = "无法显示这张图片。"),
+                color = Color.White,
+            )
         }
     }
 }
@@ -563,7 +869,24 @@ private fun ZoomableImage(image: ImageBitmap, name: String) {
             ImagePanRules.clamp(offset + panChange, next, viewport, IntSize(image.width, image.height))
         }
     }
-    Box(modifier = Modifier.fillMaxSize().onSizeChanged { viewport = it }) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { viewport = it }
+            .pointerInput(image) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (scale > 1.05f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            scale = 2.5f
+                            offset = ImagePanRules.clamp(offset, scale, viewport, IntSize(image.width, image.height))
+                        }
+                    },
+                )
+            },
+    ) {
         Image(
             bitmap = image,
             contentDescription = name,
@@ -587,7 +910,7 @@ private fun ZoomableImage(image: ImageBitmap, name: String) {
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(18.dp)),
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(18.dp)),
             ) {
                 Text(LocalAppStrings.current.lang.pick(en = "Reset", zh = "重置"), color = Color.White)
             }
@@ -617,8 +940,9 @@ object ImagePanRules {
 }
 
 @Composable
-private fun GenericFilePreview(item: FilePreviewItem) {
+private fun GenericFilePreview(item: FilePreviewItem, lang: UiLanguage) {
     val suffix = item.filename.substringAfterLast('.', "file").uppercase().take(8)
+    val sizeBytes = item.remoteSizeBytes ?: item.data.size.toLong()
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -627,7 +951,7 @@ private fun GenericFilePreview(item: FilePreviewItem) {
         Box(
             modifier = Modifier
                 .size(88.dp)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), androidx.compose.foundation.shape.RoundedCornerShape(22.dp)),
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(22.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Text(suffix, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -639,18 +963,46 @@ private fun GenericFilePreview(item: FilePreviewItem) {
             modifier = Modifier.padding(top = 18.dp),
         )
         Text(
-            text = "${AttachmentImportRules.formatBytes(item.data.size.toLong())} · ${item.contentType}",
+            text = "${AttachmentImportRules.formatBytes(sizeBytes)} · ${item.contentType}",
             color = secondaryTint,
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 6.dp),
         )
         Text(
-            text = "Use Open to view this file in a compatible app.",
+            text = lang.pick(
+                en = "Use Open below to view this file in a compatible app.",
+                zh = "点击下方的“打开”，使用支持的应用查看此文件。",
+            ),
             color = secondaryTint,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 16.dp),
         )
         Spacer(Modifier.weight(1f))
     }
+}
+
+private fun sanitizePreviewFilename(raw: String, fallback: String): String {
+    val leaf = raw.substringAfterLast('/').substringAfterLast('\\')
+    val cleaned = buildString(leaf.length) {
+        for (ch in leaf) {
+            val isBidi = ch in '\u202A'..'\u202E' || ch in '\u2066'..'\u2069'
+            when {
+                ch.isISOControl() || isBidi -> append(' ')
+                else -> append(ch)
+            }
+        }
+    }.trim()
+    if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") return fallback
+    val bytes = cleaned.toByteArray(Charsets.UTF_8)
+    if (bytes.size <= 180) return cleaned
+    val sb = StringBuilder()
+    var byteCount = 0
+    for (ch in cleaned) {
+        val len = ch.toString().toByteArray(Charsets.UTF_8).size
+        if (byteCount + len > 180) break
+        sb.append(ch)
+        byteCount += len
+    }
+    return sb.toString().ifBlank { fallback }
 }

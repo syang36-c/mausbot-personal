@@ -1811,3 +1811,47 @@ data class RoomThreadSummary(
 data class RoomThreadsSummaryResponse(
     val threads: List<RoomThreadSummary> = emptyList(),
 )
+
+@Serializable
+data class QuickActionsResponse(
+    val actions: List<String> = emptyList(),
+    val pending: Boolean = false,
+)
+
+@Serializable
+data class LimitWindowUsage(
+    val window: String = "",
+    val usedPercent: Double = 0.0,
+    val resetsAt: Double? = null,
+    val meter: String? = null,
+)
+
+@Serializable
+data class EngineLimit(
+    val engine: String,
+    val name: String = "",
+    val driver: String = "",
+    val window: String? = null,
+    val usedPercent: Double? = null,
+    val resetsAt: Double? = null,
+    val blocked: Boolean = false,
+    val held: Boolean = false,
+    val meter: String? = null,
+    val windows: List<LimitWindowUsage> = emptyList(),
+    val checkedAt: Double? = null,
+)
+
+@Serializable
+data class EngineLimitsReport(
+    val checkedAt: Double = 0.0,
+    val engines: List<EngineLimit> = emptyList(),
+)
+
+@Serializable
+data class SteerResponse(
+    val ok: Boolean = false,
+    val steered: Boolean = false,
+    val queued: Boolean = false,
+    val threadId: String? = null,
+    val blockedBy: String? = null,
+)

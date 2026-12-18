@@ -183,6 +183,18 @@ class NavigationTest {
     }
 
     @Test
+    fun `space detail with colons and paths round-trips through encode and decode`() {
+        val detail = Destination.SpaceDetail(
+            spaceId = "space:1",
+            spaceName = "Core:Repo",
+            machine = "wsl:ubuntu",
+            cwd = "C:\\Users\\test\\repo",
+        )
+        val stack = listOf(Destination.Roster, detail)
+        assertEquals(stack, CompanionNavigator.decode(CompanionNavigator.encode(stack)))
+    }
+
+    @Test
     fun `a computer sits above the chat it was opened from`() {
         val navigator = CompanionNavigator()
         navigator.push(botChat)

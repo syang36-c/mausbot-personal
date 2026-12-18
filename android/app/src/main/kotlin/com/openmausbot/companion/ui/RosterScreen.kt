@@ -1,6 +1,5 @@
 package com.openmausbot.companion.ui
 
-import android.content.ClipData
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -44,22 +43,25 @@ import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,9 +82,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -98,7 +99,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.Bot
-import com.openmausbot.companion.core.BotProfilePatch
 import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatSummary
@@ -131,28 +131,31 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun RosterScreen(navigator: CompanionNavigator) {
+fun RosterScreen(
+    navigator: CompanionNavigator,
+    embeddedInHome: Boolean = false,
+    externalQuery: String? = null,
+    externalSearchOpen: Boolean = false,
+) {
     val environment = LocalCompanion.current
     val session = environment.session
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     val context = LocalContext.current
-    val clipboard = LocalClipboard.current
     LaunchedEffect(context) { UiPreferences.init(context) }
-    val showProviderIcons by UiPreferences.showProviderIcons.collectAsState()
-    val state by session.state.collectAsState()
-    val connection by session.connection.collectAsState()
-    val status by session.status.collectAsState()
+    val showProviderIcons by UiPreferences.showProviderIcons.collectAsStateWithLifecycle()
+    val state by session.state.collectAsStateWithLifecycle()
+    val connection by session.connection.collectAsStateWithLifecycle()
+    val status by session.status.collectAsStateWithLifecycle()
     // The same preference the transcript folds by, from the same store: a reader
     // who turned activity off must not still read tool names here.
-    val activityDetail by environment.chatPreferences.activityDetail.collectAsState()
-    val language by environment.chatPreferences.language.collectAsState()
+    val activityDetail by environment.chatPreferences.activityDetail.collectAsStateWithLifecycle()
+    val language by environment.chatPreferences.language.collectAsStateWithLifecycle()
     val strings = remember(language) { AppStrings.forLanguage(language) }
 
     var bar by rememberSaveable(stateSaver = RosterBarSaver) { mutableStateOf(RosterBar()) }
     var hits by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
-    var showingUpdates by remember { mutableStateOf(false) }
     var showingNewGroup by remember { mutableStateOf(false) }
     var showingNewSection by remember { mutableStateOf(false) }
     // One createBot at a time: a second tap while the first is in flight
@@ -162,15 +165,13 @@ fun RosterScreen(navigator: CompanionNavigator) {
     var managingThreads by remember { mutableStateOf<Chat?>(null) }
     var expandedThreadBots by rememberSaveable(stateSaver = StringSetSaver) { mutableStateOf(emptySet<String>()) }
     var contextMenuBot by remember { mutableStateOf<Bot?>(null) }
-    var renamingBot by remember { mutableStateOf<Bot?>(null) }
-    var renameText by remember { mutableStateOf("") }
-    var movingSectionBot by remember { mutableStateOf<Bot?>(null) }
     var deletingBot by remember { mutableStateOf<Bot?>(null) }
     var deletingRoom by remember { mutableStateOf<Room?>(null) }
     var inspectingBot by remember { mutableStateOf<Bot?>(null) }
-    var moreMenuBot by remember { mutableStateOf<Bot?>(null) }
+    var categoryFilter by rememberSaveable { mutableStateOf(RosterCategoryFilter.ALL) }
 
-    val query = bar.query
+    val query = externalQuery ?: bar.query
+    val effectiveSearchOpen = if (embeddedInHome) externalSearchOpen || query.isNotEmpty() else bar.searchOpen
 
     // Local filtering is always on; the computer is only asked past two
     // characters and after a quiet moment (§10).
@@ -213,35 +214,20 @@ fun RosterScreen(navigator: CompanionNavigator) {
     val tiles = remember(state) {
         rooms.associate { it.id to RosterLayout.memberBots(state, it) }
     }
-    // Read by the bar over the list and by nothing inside it, so the rows never
-    // recompose for it. `approvals` is handed over rather than walked again.
-    val updates = remember(state, approvals) { state.updates(approvals) }
-    // The cross-bot Needs attention section rides above every roster section.
-    val attention = remember(state) { state.crossBotAttention() }
-
-    // The same rule the sheet picks from: two copies of "which bots can be
-    // sectioned" could disagree about a hidden one.
     val canCreateSection = remember(state) { SectionRules.selectable(state).isNotEmpty() }
     var searchFilter by rememberSaveable { mutableStateOf(SearchFilter.ALL) }
     var plusMenuOpen by remember { mutableStateOf(false) }
 
     BackHandler(
-        enabled = bar.searchOpen || showingUpdates || showingNewGroup || showingNewSection || managingThreads != null || plusMenuOpen,
+        enabled = (!embeddedInHome && bar.searchOpen) || showingNewGroup || showingNewSection || managingThreads != null || plusMenuOpen,
     ) {
         when {
             plusMenuOpen -> plusMenuOpen = false
-            showingUpdates -> showingUpdates = false
             showingNewGroup -> showingNewGroup = false
             showingNewSection -> showingNewSection = false
             managingThreads != null -> managingThreads = null
-            bar.searchOpen -> bar = RosterBar()
+            !embeddedInHome && bar.searchOpen -> bar = RosterBar()
         }
-    }
-    // Which folders are open. The groups and bots you have not filed are open by
-    // default, the sections you filed them into closed — the way the reference
-    // greets you with folders folded.
-    var openFolders by rememberSaveable(stateSaver = StringSetSaver) {
-        mutableStateOf(setOf(FOLDER_ATTENTION, FOLDER_GROUPS, FOLDER_BOTS))
     }
     var collapsedSections by rememberSaveable(stateSaver = StringSetSaver) {
         mutableStateOf(emptySet<String>())
@@ -392,11 +378,6 @@ fun RosterScreen(navigator: CompanionNavigator) {
         }
     }
 
-    val toggle: (String) -> Unit = { key ->
-        haptics.play(HapticCue.SELECT)
-        openFolders = if (key in openFolders) openFolders - key else openFolders + key
-    }
-
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Box(modifier = Modifier.fillMaxSize()) {
             val searchingNow = query.isNotEmpty()
@@ -416,15 +397,42 @@ fun RosterScreen(navigator: CompanionNavigator) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = TOP_CLEARANCE + if (bar.searchOpen) SEARCH_CHIPS_CLEARANCE else 0.dp,
-                    bottom = BAR_CLEARANCE,
+                    top = if (embeddedInHome) 4.dp else TOP_CLEARANCE + if (bar.searchOpen) SEARCH_CHIPS_CLEARANCE else 0.dp,
+                    bottom = if (embeddedInHome) 96.dp else BAR_CLEARANCE,
                 ),
             ) {
-                item(key = "status") { ConnectionStatusBanner() }
+                item(key = "status", contentType = "status") { ConnectionStatusBanner() }
+
+                if (embeddedInHome && !searchingNow) {
+                    item(key = "category-chips", contentType = "chips") {
+                        RosterCategoryChips(
+                            selected = categoryFilter,
+                            onSelect = { categoryFilter = it },
+                            lang = lang,
+                        )
+                    }
+                }
+                if (embeddedInHome && effectiveSearchOpen) {
+                    item(key = "search-filter-chips", contentType = "chips") {
+                        SearchChips(
+                            selected = searchFilter,
+                            onSelect = { searchFilter = it },
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
+                }
 
                 if (!searchingNow) {
-                    if (pinnedTiles.isNotEmpty()) {
-                        items(pinnedTiles.chunked(3), key = { rowBots -> "pinned-row-${rowBots.joinToString("-") { it.id }}" }) { rowBots ->
+                    val showBots = categoryFilter == RosterCategoryFilter.ALL || categoryFilter == RosterCategoryFilter.BOTS
+                    val showGroups = categoryFilter == RosterCategoryFilter.ALL || categoryFilter == RosterCategoryFilter.GROUPS
+                    val showDepartments = categoryFilter == RosterCategoryFilter.ALL || categoryFilter == RosterCategoryFilter.DEPARTMENTS
+
+                    if (showBots && pinnedTiles.isNotEmpty()) {
+                        items(
+                            pinnedTiles.chunked(3),
+                            key = { rowBots -> "pinned-row-${rowBots.joinToString("-") { it.id }}" },
+                            contentType = { "pinned-tiles" },
+                        ) { rowBots ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -448,16 +456,13 @@ fun RosterScreen(navigator: CompanionNavigator) {
                         }
                     }
 
-                    // Everyone and unsectioned channels, then bot-to-bot threads
-                    // under their own heading, as the desktop sidebar groups them.
-                    // Department group chats stay off Home.
                     val homeRooms = RosterLayout.homeRooms(state.rooms)
                     val generalChannels = homeRooms.channels.mapNotNull { summariesById[it.id] }
                     val botChatRooms = homeRooms.botChats.mapNotNull { summariesById[it.id] }
                     val hasEveryone = state.rooms.any { it.isEveryoneRoom() }
                     val visibleBotIds = state.bots.filter { it.hidden != true }.map { it.id }
-                    if (!hasEveryone && visibleBotIds.size >= 2) {
-                        item(key = "virtual-everyone") {
+                    if (showGroups && !hasEveryone && visibleBotIds.size >= 2) {
+                        item(key = "virtual-everyone", contentType = "chat-row") {
                             val virtualRoom = remember(visibleBotIds, strings.lang) {
                                 Chat.RoomChat(
                                     Room(
@@ -498,57 +503,59 @@ fun RosterScreen(navigator: CompanionNavigator) {
                             )
                         }
                     }
-                    items(generalChannels, key = { "general-room-${it.id}" }) { row(it, false) }
-
-                    if (botChatRooms.isNotEmpty()) {
-                        item(key = "bot-chats-header") {
-                            SectionLabel(
-                                text = RosterLayout.botChatsSectionLabel(lang),
-                                modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
-                            )
+                    if (showGroups) {
+                        items(generalChannels, key = { "general-room-${it.id}" }, contentType = { "chat-row" }) { row(it, false) }
+                        if (botChatRooms.isNotEmpty()) {
+                            item(key = "bot-chats-header", contentType = "section-header") {
+                                SectionLabel(
+                                    text = RosterLayout.botChatsSectionLabel(lang),
+                                    modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                                )
+                            }
+                            items(botChatRooms, key = { "bot-chat-${it.id}" }, contentType = { "chat-row" }) { row(it, false) }
                         }
-                        items(botChatRooms, key = { "bot-chat-${it.id}" }) { row(it, false) }
                     }
 
-                    // Desktop sidebar sections (departments): one tinted card each,
-                    // header plus compact rows, so a department reads as a group.
-                    state.sidebarSections.forEach { section ->
-                        val sectionChannels = section.channels.filter { room ->
-                            room.isDepartmentGroupChat() && RosterLayout.departmentRoomShown(
-                                room = room,
-                                selectedRoomId = selectedRoomId,
-                                hasMessages = room.messages?.isNotEmpty() == true ||
-                                    state.transcript(room.threadId).isNotEmpty(),
-                            )
-                        }
-                        val sectionBots = section.chiefs.filter { it.id !in pinnedIds } +
-                            section.bots.filter { it.id !in pinnedIds }
-                        val inSection = sectionBots.mapNotNull { summariesById[it.id] } +
-                            sectionChannels.mapNotNull { summariesById[it.id] }
-                        if (inSection.isNotEmpty()) {
-                            val collapsed = section.id in collapsedSections
-                            val attention = RosterLayout.sectionAttentionState(sectionBots, sectionChannels, waiting)
-                            val accent = departmentAccentColor(
-                                state.departmentMeta.colors[section.name],
-                                isDark,
-                            )
-                            item(key = "section-card-${section.id}") {
-                                DepartmentSectionCard(
-                                    name = section.name,
-                                    accent = accent,
-                                    collapsed = collapsed,
-                                    showsAttentionDot = attention.showsDot,
-                                    onToggle = {
-                                        haptics.play(HapticCue.SELECT)
-                                        collapsedSections = if (collapsed) {
-                                            collapsedSections - section.id
-                                        } else {
-                                            collapsedSections + section.id
+                    // Desktop sidebar sections (departments): one tinted card each.
+                    if (showDepartments) {
+                        state.sidebarSections.forEach { section ->
+                            val sectionChannels = section.channels.filter { room ->
+                                room.isDepartmentGroupChat() && RosterLayout.departmentRoomShown(
+                                    room = room,
+                                    selectedRoomId = selectedRoomId,
+                                    hasMessages = room.messages?.isNotEmpty() == true ||
+                                        state.transcript(room.threadId).isNotEmpty(),
+                                )
+                            }
+                            val sectionBots = section.chiefs.filter { it.id !in pinnedIds } +
+                                section.bots.filter { it.id !in pinnedIds }
+                            val inSection = sectionBots.mapNotNull { summariesById[it.id] } +
+                                sectionChannels.mapNotNull { summariesById[it.id] }
+                            if (inSection.isNotEmpty()) {
+                                val collapsed = section.id in collapsedSections
+                                val attention = RosterLayout.sectionAttentionState(sectionBots, sectionChannels, waiting)
+                                val accent = departmentAccentColor(
+                                    state.departmentMeta.colors[section.name],
+                                    isDark,
+                                )
+                                item(key = "section-card-${section.id}", contentType = "department-card") {
+                                    DepartmentSectionCard(
+                                        name = section.name,
+                                        accent = accent,
+                                        collapsed = collapsed,
+                                        showsAttentionDot = attention.showsDot,
+                                        onToggle = {
+                                            haptics.play(HapticCue.SELECT)
+                                            collapsedSections = if (collapsed) {
+                                                collapsedSections - section.id
+                                            } else {
+                                                collapsedSections + section.id
+                                            }
+                                        },
+                                    ) {
+                                        inSection.forEach { summary ->
+                                            key(summary.id) { row(summary, true) }
                                         }
-                                    },
-                                ) {
-                                    inSection.forEach { summary ->
-                                        key(summary.id) { row(summary, true) }
                                     }
                                 }
                             }
@@ -557,75 +564,21 @@ fun RosterScreen(navigator: CompanionNavigator) {
 
                     // Remaining unsectioned bots not already in pinned tiles.
                     val loose = state.unsectionedBots.filter { it.id !in pinnedIds }.mapNotNull { summariesById[it.id] }
-                    if (loose.isNotEmpty()) {
+                    if (showBots && loose.isNotEmpty()) {
                         if (state.sidebarSections.isNotEmpty()) {
-                            item(key = "loose-bots-header") {
+                            item(key = "loose-bots-header", contentType = "section-header") {
                                 SectionLabel(
                                     text = strings.botsLabel,
                                     modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
                                 )
                             }
                         }
-                        items(loose, key = { "loose-bot-${it.id}" }) { row(it, false) }
-                    }
-
-                    // PC-style Tools section for quick access to Automations and Connected apps.
-                    item(key = "tools-header") {
-                        SectionLabel(
-                            text = strings.lang.pick(en = "Tools", zh = "工具"),
-                            modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
-                        )
-                    }
-                    item(key = "tools-automations") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clickable { navigator.push(Destination.Routines) }
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_schedule),
-                                contentDescription = null,
-                                tint = secondaryTint,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                text = strings.threadsAndRoutines,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                    item(key = "tools-connected-apps") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clickable { navigator.push(Destination.ConnectedApps) }
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_connect_apps),
-                                contentDescription = null,
-                                tint = secondaryTint,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Text(
-                                text = strings.connectedApps,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                        items(loose, key = { "loose-bot-${it.id}" }, contentType = { "chat-row" }) { row(it, false) }
                     }
                 } else {
                     val showsMessages = searchFilter == SearchFilter.ALL || searchFilter == SearchFilter.MESSAGES
                     if (showsMessages && hits.isNotEmpty()) {
-                        item(key = "search-header") {
+                        item(key = "search-header", contentType = "section-header") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -644,7 +597,7 @@ fun RosterScreen(navigator: CompanionNavigator) {
                                 }
                             }
                         }
-                        items(hits, key = { it.id }) { hit ->
+                        items(hits, key = { it.id }, contentType = { "search-hit" }) { hit ->
                             SearchHitRow(
                                 hit = hit,
                                 now = now,
@@ -668,210 +621,119 @@ fun RosterScreen(navigator: CompanionNavigator) {
                         }
                     }
                     if (shown.isNotEmpty() && showsMessages && hits.isNotEmpty()) {
-                        item(key = "chats-label") {
+                        item(key = "chats-label", contentType = "section-header") {
                             SectionLabel(strings.threadsLabel, Modifier.padding(top = 14.dp, bottom = 4.dp))
                         }
                     }
-                    items(shown, key = { "hit-row-${it.chat.threadId}" }) { row(it, false) }
+                    items(shown, key = { "hit-row-${it.chat.threadId}" }, contentType = { "chat-row" }) { row(it, false) }
                 }
             }
         }
 
-        // The page fades out under the floating buttons instead of meeting them
-        // edge to edge (the reference: ~90% at the top, gone by ~126 dp).
-        EdgeFade(top = true, height = TOP_FADE, modifier = Modifier.align(Alignment.TopCenter))
-        EdgeFade(top = false, height = BOTTOM_FADE, modifier = Modifier.align(Alignment.BottomCenter))
+        if (!embeddedInHome) {
+            EdgeFade(top = true, height = TOP_FADE, modifier = Modifier.align(Alignment.TopCenter))
+            EdgeFade(top = false, height = BOTTOM_FADE, modifier = Modifier.align(Alignment.BottomCenter))
 
-        // Top: one row — the search pill, Inbox, and plus. The filter chips
-        // expand directly beneath the pill while search is open, so the top
-        // chrome never swaps itself out for a second, differently shaped bar.
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .padding(top = 6.dp),
-        ) {
-            Row(
+            Column(
                 modifier = Modifier
+                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = PAGE_MARGIN),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(top = 6.dp),
             ) {
-                TopSearchPill(
-                    bar = bar,
-                    onBar = { bar = it },
-                    onOpen = { haptics.play(TactileAction.OPEN_SEARCH) },
-                    modifier = Modifier.weight(1f),
-                )
-                val forYouCount = remember(attention, updates) {
-                    val waitingCount = attention.count { it.task.activity == "waiting-on-you" }
-                    val needsYouUpdates = updates.count { it.kind == UpdateKind.NEEDS_YOU }
-                    maxOf(waitingCount, needsYouUpdates)
-                }
-                val hasActivityUnread = remember(attention, updates) {
-                    attention.any { it.task.unread == true } ||
-                        updates.any { it.kind == UpdateKind.TO_REVIEW }
-                }
-                val hasWorkingBot = remember(state.bots, state.rooms) {
-                    state.bots.any { it.hidden != true && it.busy == true } ||
-                        state.rooms.any { it.busyBotId != null }
-                }
-                TouchTarget(
-                    onClick = {
-                        haptics.play(TactileAction.OPEN_UPDATES)
-                        showingUpdates = true
-                    },
-                    size = CHROME_BUTTON,
-                    contentDescription = strings.inbox,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = PAGE_MARGIN),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
-                        InboxTrayIcon(
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            size = 21.dp,
-                        )
-                        if (forYouCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .clip(CircleShape)
-                                    .background(AppColors.status.warning)
-                                    .padding(horizontal = 4.dp, vertical = 1.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = if (forYouCount > 9) "9+" else forYouCount.toString(),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 9.sp,
-                                        lineHeight = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    color = Color.White,
-                                )
-                            }
-                        } else if (hasActivityUnread) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.tertiary),
-                            )
-                        }
-                        if (hasWorkingBot) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(AppColors.status.success)
-                                    .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
-                            )
-                        }
-                    }
-                }
-                TouchTarget(
-                    onClick = { navigator.push(Destination.Spaces) },
-                    size = CHROME_BUTTON,
-                    contentDescription = strings.lang.pick(en = "Spaces", zh = "空间"),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_display),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
+                    TopSearchPill(
+                        bar = bar,
+                        onBar = { bar = it },
+                        onOpen = { haptics.play(TactileAction.OPEN_SEARCH) },
+                        modifier = Modifier.weight(1f),
                     )
-                }
-                Box {
-                    TouchTarget(
-                        onClick = { plusMenuOpen = true },
-                        size = CHROME_BUTTON,
-                        contentDescription = strings.newBot,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                    AnchoredMenu(
-                        expanded = plusMenuOpen,
-                        onDismiss = { plusMenuOpen = false },
-                        alignEnd = true,
-                        items = listOf(
-                            MenuItem(strings.newBot, Icons.Filled.Create, enabled = !creatingBot) {
-                                if (!creatingBot) {
-                                    creatingBot = true
-                                    scope.launch {
-                                        try {
-                                            session.createBot()?.let {
-                                                haptics.play(TactileAction.CREATE_BOT_SUCCESS)
-                                                navigator.open(Chat.BotChat(it))
+                    Box {
+                        TouchTarget(
+                            onClick = { plusMenuOpen = true },
+                            size = CHROME_BUTTON,
+                            contentDescription = strings.newBot,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        AnchoredMenu(
+                            expanded = plusMenuOpen,
+                            onDismiss = { plusMenuOpen = false },
+                            alignEnd = true,
+                            items = listOf(
+                                MenuItem(strings.newBot, Icons.Filled.Create, enabled = !creatingBot) {
+                                    if (!creatingBot) {
+                                        creatingBot = true
+                                        scope.launch {
+                                            try {
+                                                session.createBot()?.let {
+                                                    haptics.play(TactileAction.CREATE_BOT_SUCCESS)
+                                                    navigator.open(Chat.BotChat(it))
+                                                }
+                                            } finally {
+                                                creatingBot = false
                                             }
-                                        } finally {
-                                            creatingBot = false
                                         }
                                     }
-                                }
-                            },
-                            MenuItem(strings.newGroup, Icons.Filled.Person) {
-                                haptics.play(TactileAction.START_NEW_GROUP)
-                                showingNewGroup = true
-                            },
-                            MenuItem(strings.newSection, Icons.AutoMirrored.Filled.List, enabled = canCreateSection) {
-                                haptics.play(TactileAction.START_NEW_SECTION)
-                                showingNewSection = true
-                            },
-                        ),
+                                },
+                                MenuItem(strings.newGroup, Icons.Filled.Person) {
+                                    haptics.play(TactileAction.START_NEW_GROUP)
+                                    showingNewGroup = true
+                                },
+                                MenuItem(strings.newSection, Icons.AutoMirrored.Filled.List, enabled = canCreateSection) {
+                                    haptics.play(TactileAction.START_NEW_SECTION)
+                                    showingNewSection = true
+                                },
+                            ),
+                        )
+                    }
+                }
+                if (bar.searchOpen) {
+                    SearchChips(
+                        selected = searchFilter,
+                        onSelect = { searchFilter = it },
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             }
-            if (bar.searchOpen) {
-                SearchChips(
-                    selected = searchFilter,
-                    onSelect = { searchFilter = it },
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-        }
 
-        val quickTargetBot = remember(state.bots) {
-            state.bots.firstOrNull { it.hidden != true && it.chiefOfStaff == true }
-                ?: state.bots.firstOrNull { it.hidden != true }
+            val quickTargetBot = remember(state.bots) {
+                state.bots.firstOrNull { it.hidden != true && it.chiefOfStaff == true }
+                    ?: state.bots.firstOrNull { it.hidden != true }
+            }
+            HomeBottomBar(
+                chiefBot = quickTargetBot,
+                accountName = connection?.name,
+                onOpenSettings = { navigator.push(Destination.Settings) },
+                onQuickSend = { target, text ->
+                    val chat = Chat.BotChat(target)
+                    scope.launch { session.send(text, chat) }
+                    navigator.open(chat)
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
-        HomeBottomBar(
-            chiefBot = quickTargetBot,
-            accountName = connection?.name,
-            onOpenSettings = { navigator.push(Destination.Settings) },
-            onQuickSend = { target, text ->
-                val chat = Chat.BotChat(target)
-                scope.launch { session.send(text, chat) }
-                navigator.open(chat)
-            },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
     }
 
     contextMenuBot?.let { bot ->
-        BotContextMenuDialog(
+        BotQuickActionsSheet(
             bot = bot,
             strings = strings,
+            lang = lang,
             onDismiss = { contextMenuBot = null },
             onTogglePin = {
                 contextMenuBot = null
                 scope.launch { session.setBotPinned(bot, bot.pinned != true) }
-            },
-            onMoveToDepartment = {
-                contextMenuBot = null
-                movingSectionBot = bot
-            },
-            onToggleUnread = {
-                contextMenuBot = null
-                scope.launch {
-                    if (bot.unread) session.markRead(Chat.BotChat(bot))
-                    else session.setBotUnread(bot, true)
-                }
             },
             onNewThread = {
                 contextMenuBot = null
@@ -881,198 +743,24 @@ fun RosterScreen(navigator: CompanionNavigator) {
                     }
                 }
             },
-            onShowThreads = {
+            onManageThreads = {
                 contextMenuBot = null
                 managingThreads = Chat.BotChat(bot)
             },
-            onRename = {
-                contextMenuBot = null
-                renameText = bot.name
-                renamingBot = bot
-            },
-            onPublish = {
+            onToggleUnread = {
                 contextMenuBot = null
                 scope.launch {
-                    val shared = session.shareTask(bot.id, bot.threadId)
-                    shared?.url?.let { url ->
-                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("share_url", url)))
-                    }
+                    if (bot.unread) session.markRead(Chat.BotChat(bot))
+                    else session.setBotUnread(bot, true)
                 }
             },
-            onCopyId = {
+            onOpenOverview = {
                 contextMenuBot = null
-                scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("conversation_id", bot.threadId)))
-                }
-            },
-            onMore = {
-                contextMenuBot = null
-                moreMenuBot = bot
-            },
-            onArchive = {
-                contextMenuBot = null
-                scope.launch { session.setBotHidden(bot, true) }
+                navigator.push(Destination.Overview(bot.id))
             },
             onDelete = {
                 contextMenuBot = null
                 deletingBot = bot
-            },
-        )
-    }
-
-    moreMenuBot?.let { bot ->
-        AlertDialog(
-            onDismissRequest = { moreMenuBot = null },
-            title = { Text(strings.moreLabel) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
-                        onClick = {
-                            moreMenuBot = null
-                            inspectingBot = bot
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(strings.editProfileLabel, modifier = Modifier.fillMaxWidth())
-                    }
-                    TextButton(
-                        onClick = {
-                            moreMenuBot = null
-                            scope.launch {
-                                session.patchBot(
-                                    bot.id,
-                                    kotlinx.serialization.json.buildJsonObject {
-                                        put("paused", kotlinx.serialization.json.JsonPrimitive(bot.paused != true))
-                                    },
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            if (bot.paused == true) strings.resumeLabel else strings.pauseLabel,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            moreMenuBot = null
-                            scope.launch {
-                                session.patchBot(
-                                    bot.id,
-                                    kotlinx.serialization.json.buildJsonObject {
-                                        put("chiefOfStaff", kotlinx.serialization.json.JsonPrimitive(bot.chiefOfStaff != true))
-                                    },
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            if (bot.chiefOfStaff == true) strings.removeChiefLabel else strings.makeChiefLabel,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    TextButton(
-                        onClick = {
-                            moreMenuBot = null
-                            scope.launch { session.duplicateBot(bot) }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(strings.duplicateLabel, modifier = Modifier.fillMaxWidth())
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { moreMenuBot = null }) {
-                    Text(strings.cancel)
-                }
-            },
-        )
-    }
-
-    renamingBot?.let { bot ->
-        AlertDialog(
-            onDismissRequest = { renamingBot = null },
-            title = { Text(strings.rename) },
-            text = {
-                OutlinedTextField(
-                    value = renameText,
-                    onValueChange = { renameText = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val next = renameText.trim()
-                        renamingBot = null
-                        if (next.isNotEmpty() && next != bot.name) {
-                            scope.launch { session.updateProfile(BotProfilePatch(name = next), bot) }
-                        }
-                    },
-                ) { Text(strings.save) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renamingBot = null }) { Text(strings.cancel) }
-            },
-        )
-    }
-
-    movingSectionBot?.let { bot ->
-        val existingSections = remember(state) { state.sidebarSections.map { it.name } }
-        val inAnySection = remember(state, bot.id) {
-            state.sidebarSections.any { sec ->
-                sec.bots.any { it.id == bot.id } || sec.chiefs.any { it.id == bot.id }
-            }
-        }
-        AlertDialog(
-            onDismissRequest = { movingSectionBot = null },
-            title = { Text(strings.moveToDepartment) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    existingSections.forEach { sec ->
-                        TextButton(
-                            onClick = {
-                                movingSectionBot = null
-                                scope.launch { session.assignSection(sec, listOf(bot.id)) }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(sec, modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                    if (inAnySection) {
-                        TextButton(
-                            onClick = {
-                                movingSectionBot = null
-                                scope.launch { session.assignSection("", listOf(bot.id)) }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                strings.lang.pick(en = "Remove from department", zh = "移出部门（移到“常规”）"),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                    TextButton(
-                        onClick = {
-                            movingSectionBot = null
-                            showingNewSection = true
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("+ ${strings.newSection}", modifier = Modifier.fillMaxWidth())
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { movingSectionBot = null }) { Text(strings.cancel) }
             },
         )
     }
@@ -1139,16 +827,6 @@ fun RosterScreen(navigator: CompanionNavigator) {
                 inspectingBot = null
                 navigator.open(Chat.BotChat(target))
             },
-        )
-    }
-
-    if (showingUpdates) {
-        UpdatesSheet(
-            onOpen = { chat ->
-                showingUpdates = false
-                navigator.open(chat)
-            },
-            onDismiss = { showingUpdates = false },
         )
     }
 
@@ -1391,12 +1069,146 @@ private fun PinnedBotTile(
     }
 }
 
-private const val FOLDER_ATTENTION = "attention"
-private const val FOLDER_GROUPS = "groups"
-private const val FOLDER_BOTS = "bots"
-
-/** How often the roster's relative stamps refresh while the screen is started. */
 private const val RELATIVE_TIME_TICK_MILLIS = 60_000L
+
+private enum class RosterCategoryFilter(val enLabel: String, val zhLabel: String) {
+    ALL("All", "全部"),
+    BOTS("Bots", "机器人"),
+    GROUPS("Groups", "群组"),
+    DEPARTMENTS("Departments", "部门"),
+    ;
+
+    fun label(lang: UiLanguage): String = lang.pick(enLabel, zhLabel)
+}
+
+@Composable
+private fun RosterCategoryChips(
+    selected: RosterCategoryFilter,
+    onSelect: (RosterCategoryFilter) -> Unit,
+    lang: UiLanguage,
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(RosterCategoryFilter.entries.toList(), key = { it.name }) { filter ->
+            val on = filter == selected
+            Box(
+                modifier = Modifier
+                    .height(33.dp)
+                    .background(
+                        if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        CircleShape,
+                    )
+                    .border(Dp.Hairline, if (on) Color.Transparent else AppColors.hairline, CircleShape)
+                    .pressable(onClick = { onSelect(filter) }, role = Role.Tab)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = filter.label(lang),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BotQuickActionsSheet(
+    bot: Bot,
+    strings: AppStrings,
+    lang: UiLanguage,
+    onDismiss: () -> Unit,
+    onTogglePin: () -> Unit,
+    onNewThread: () -> Unit,
+    onManageThreads: () -> Unit,
+    onToggleUnread: () -> Unit,
+    onOpenOverview: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BotAvatar(bot = bot, size = 40.dp, state = MausState.IDLE, animated = false)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(bot.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (bot.title.isNotBlank()) {
+                        Text(bot.title, style = MaterialTheme.typography.bodySmall, color = secondaryTint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            BotSheetActionRow(
+                icon = Icons.Filled.Star,
+                label = if (bot.pinned == true) strings.unpin else strings.pin,
+                onClick = onTogglePin,
+            )
+            BotSheetActionRow(
+                icon = Icons.Filled.Add,
+                label = strings.newThread,
+                onClick = onNewThread,
+            )
+            BotSheetActionRow(
+                icon = Icons.AutoMirrored.Filled.List,
+                label = strings.threadsLabel,
+                onClick = onManageThreads,
+            )
+            BotSheetActionRow(
+                icon = Icons.Filled.Notifications,
+                label = if (bot.unread) strings.markRead else strings.markUnread,
+                onClick = onToggleUnread,
+            )
+            BotSheetActionRow(
+                icon = Icons.Filled.Settings,
+                label = lang.pick(en = "Bot info & settings", zh = "机器人资料与设置"),
+                onClick = onOpenOverview,
+            )
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+            BotSheetActionRow(
+                icon = Icons.Filled.Delete,
+                label = strings.delete,
+                tint = MaterialTheme.colorScheme.error,
+                onClick = onDelete,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BotSheetActionRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Text(text = label, style = MaterialTheme.typography.bodyLarge, color = tint)
+    }
+}
 
 /** Clear of the floating buttons at the top: 6 dp + a 43 dp button + 14 dp. */
 private val TOP_CLEARANCE = 63.dp
@@ -1448,7 +1260,7 @@ private fun SearchChips(
     onSelect: (SearchFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
+    val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = PAGE_MARGIN),
@@ -1617,7 +1429,7 @@ private fun HomeBottomBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
+            val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
             val placeholder = chiefBot?.let {
                 lang.pick(en = "Message ${it.name}", zh = "给 ${it.name} 发消息")
             } ?: lang.pick(en = "Message", zh = "发消息")
@@ -1659,7 +1471,7 @@ private fun HomeBottomBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = "Send",
+                    contentDescription = lang.pick(en = "Send", zh = "发送"),
                     tint = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
@@ -1672,7 +1484,7 @@ private val PILL_HEIGHT = 43.dp
 
 @Composable
 private fun SearchHitRow(hit: SearchHit, now: Long, onClick: () -> Unit) {
-    val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
+    val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1690,7 +1502,7 @@ private fun SearchHitRow(hit: SearchHit, now: Long, onClick: () -> Unit) {
             } else {
                 painterResource(R.drawable.ic_maus_mark)
             },
-            contentDescription = SearchHitRole.contentDescription(hit.role, hit.name),
+            contentDescription = SearchHitRole.contentDescription(hit.role, hit.name, lang),
             tint = secondaryTint,
             modifier = Modifier
                 .size(26.dp)

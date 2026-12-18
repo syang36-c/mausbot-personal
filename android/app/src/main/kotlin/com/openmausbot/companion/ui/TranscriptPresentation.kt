@@ -66,6 +66,8 @@ fun AssistantTurnChip(
     onReply: (Message) -> Unit = {},
 ) {
     val haptics = rememberHaptics()
+    val strings = LocalAppStrings.current
+    val lang = strings.lang
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             modifier = Modifier.heightIn(min = MIN_TOUCH_TARGET)
@@ -73,7 +75,13 @@ fun AssistantTurnChip(
                     onToggle()
                     haptics.play(TactileAction.TOGGLE_ACTIVITY_RUN)
                 }
-                .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+                .semantics {
+                    stateDescription = if (expanded) {
+                        lang.pick(en = "Expanded", zh = "已展开")
+                    } else {
+                        lang.pick(en = "Collapsed", zh = "已收起")
+                    }
+                },
             contentAlignment = Alignment.CenterStart,
         ) {
             Row(
@@ -82,8 +90,6 @@ fun AssistantTurnChip(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val strings = LocalAppStrings.current
-                val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
                 Icon(Icons.Filled.Check, contentDescription = null, tint = secondaryTint, modifier = Modifier.size(14.dp))
                 Text(turn.label(lang), style = MaterialTheme.typography.labelLarge)
                 Text(if (expanded) strings.hideLabel else strings.showLabel, style = MaterialTheme.typography.bodySmall, color = secondaryTint)
@@ -121,8 +127,10 @@ fun AssistantTurnChip(
 @Composable
 fun WebhookMessageBody(content: WebhookMessageContent, selectable: Boolean = false) {
     var expanded by remember(content) { mutableStateOf(false) }
+    val lang = LocalAppStrings.current.lang
+    val chatFontSize = LocalChatFontSize.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Webhook task", style = MaterialTheme.typography.labelMedium, color = BubbleColor.mineText)
+        Text(lang.pick(en = "Webhook task", zh = "Webhook 任务"), style = MaterialTheme.typography.labelMedium, color = BubbleColor.mineText)
         if (selectable) {
             SelectionContainer {
                 Text(content.task, style = MaterialTheme.typography.bodyLarge, color = BubbleColor.mineText)
@@ -134,10 +142,16 @@ fun WebhookMessageBody(content: WebhookMessageContent, selectable: Boolean = fal
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = MIN_TOUCH_TARGET)
                     .clickable(role = Role.Button) { expanded = !expanded }
-                    .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+                    .semantics {
+                        stateDescription = if (expanded) {
+                            lang.pick(en = "Expanded", zh = "已展开")
+                        } else {
+                            lang.pick(en = "Collapsed", zh = "已收起")
+                        }
+                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Event payload", style = MaterialTheme.typography.bodyMedium, color = BubbleColor.mineText, modifier = Modifier.weight(1f))
+                Text(lang.pick(en = "Event payload", zh = "事件负载"), style = MaterialTheme.typography.bodyMedium, color = BubbleColor.mineText, modifier = Modifier.weight(1f))
                 Icon(
                     if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
                     contentDescription = null, tint = BubbleColor.mineText,
@@ -145,7 +159,10 @@ fun WebhookMessageBody(content: WebhookMessageContent, selectable: Boolean = fal
             }
             if (expanded) {
                 val payloadModifier = Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())
-                val payloadStyle = MaterialTheme.typography.bodySmall
+                val payloadStyle = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = (chatFontSize.fontSp - 2).coerceAtLeast(11).sp,
+                    lineHeight = (chatFontSize.lineHeightSp - 3).coerceAtLeast(16).sp,
+                )
                 if (selectable) {
                     SelectionContainer {
                         Text(

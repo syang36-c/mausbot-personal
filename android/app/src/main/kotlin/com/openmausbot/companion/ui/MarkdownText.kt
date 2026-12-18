@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.R
@@ -96,7 +98,7 @@ fun MarkdownText(
     openLink: ((String) -> Unit)? = null,
     textDecoration: TextDecoration? = null,
 ) {
-    val blocks = Markdown.blocks(source)
+    val blocks = remember(source) { Markdown.blocks(source) }
     CompositionLocalProvider(
         LocalLinkOpener provides openLink,
         LocalMarkdownTextDecoration provides textDecoration,
@@ -188,10 +190,19 @@ private fun MarkdownCodeBlock(
 ) {
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
-    val lang = remember { AppLanguage.fromCode(null).ui }
+    val lang = LocalAppStrings.current.lang
+    val chatFontSize = LocalChatFontSize.current
+    val codeFontSp = (chatFontSize.fontSp - 2).coerceAtLeast(11)
+    val codeLineHeightSp = (chatFontSize.lineHeightSp - 3).coerceAtLeast(16)
     var wrapped by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    var expanded by remember(text) { mutableStateOf(false) }
     val lineCount = remember(text) { text.count { it == '\n' } + 1 }
+    val collapsedPreviewLimit = 24
+    val isLong = lineCount > collapsedPreviewLimit
+    val displayText = remember(text, expanded, isLong) {
+        if (!isLong || expanded) text else text.lineSequence().take(collapsedPreviewLimit).joinToString("\n")
+    }
 
     LaunchedEffect(copied) {
         if (copied) {
@@ -211,9 +222,9 @@ private fun MarkdownCodeBlock(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = language?.takeIf { it.isNotBlank() } ?: "code",
@@ -230,45 +241,55 @@ private fun MarkdownCodeBlock(
                 color = muted,
             )
             Spacer(Modifier.weight(1f))
-            Text(
-                text = if (wrapped) {
-                    lang.pick(en = "Wrapped", zh = "已换行")
-                } else {
-                    lang.pick(en = "Wrap", zh = "换行")
-                },
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                color = if (wrapped) MaterialTheme.colorScheme.primary else muted,
+            Box(
                 modifier = Modifier
+                    .heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable { wrapped = !wrapped }
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-            Text(
-                text = if (copied) {
-                    lang.pick(en = "Copied", zh = "已复制")
-                } else {
-                    lang.pick(en = "Copy", zh = "复制")
-                },
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                color = if (copied) AppColors.status.success else MaterialTheme.colorScheme.onSurface,
+                    .clickable(role = Role.Button) { wrapped = !wrapped }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (wrapped) {
+                        lang.pick(en = "Wrapped", zh = "已换行")
+                    } else {
+                        lang.pick(en = "Wrap", zh = "换行")
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    color = if (wrapped) MaterialTheme.colorScheme.primary else muted,
+                )
+            }
+            Box(
                 modifier = Modifier
+                    .heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable {
+                    .clickable(role = Role.Button) {
                         clipboard.setText(AnnotatedString(text))
                         copied = true
                     }
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (copied) {
+                        lang.pick(en = "Copied", zh = "已复制")
+                    } else {
+                        lang.pick(en = "Copy", zh = "复制")
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    color = if (copied) AppColors.status.success else MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
         HorizontalDivider(color = AppColors.hairline)
         Text(
             text = buildAnnotatedString {
-                append(text)
+                append(displayText)
                 appendCaret(tail, muted)
             },
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
+                fontSize = codeFontSp.sp,
+                lineHeight = codeLineHeightSp.sp,
                 fontFamily = FontFamily.Monospace,
             ),
             color = MaterialTheme.colorScheme.onSurface,
@@ -277,6 +298,27 @@ private fun MarkdownCodeBlock(
                 .then(if (wrapped) Modifier else Modifier.horizontalScroll(rememberScrollState()))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         )
+        if (isLong) {
+            HorizontalDivider(color = AppColors.hairline.copy(alpha = 0.6f))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 36.dp)
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = if (expanded) {
+                        lang.pick(en = "Show first $collapsedPreviewLimit lines", zh = "仅显示前 $collapsedPreviewLimit 行")
+                    } else {
+                        lang.pick(en = "Show all $lineCount lines", zh = "显示全部 $lineCount 行")
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
 
@@ -287,14 +329,17 @@ private fun MarkdownTableBlock(
     muted: Color,
 ) {
     val linkInlineContent = rememberLinkInlineContent(markdownLinkColor())
+    val chatFontSize = LocalChatFontSize.current
+    val tableFontSp = (chatFontSize.fontSp - 2).coerceAtLeast(11)
+    val tableLineHeightSp = (chatFontSize.lineHeightSp - 3).coerceAtLeast(16)
     val colCount = headers.size.coerceAtLeast(1)
-    val colWidths = remember(headers, rows) {
+    val colWidths = remember(headers, rows, tableFontSp) {
         List(colCount) { col ->
-            val maxChars = maxOf(
-                headers.getOrElse(col) { "" }.length,
-                rows.maxOfOrNull { it.getOrElse(col) { "" }.length } ?: 0,
+            val maxUnits = maxOf(
+                displayWidthUnits(headers.getOrElse(col) { "" }),
+                rows.maxOfOrNull { displayWidthUnits(it.getOrElse(col) { "" }) } ?: 0,
             )
-            (maxChars * 9 + 28).coerceIn(84, 220).dp
+            (maxUnits * (tableFontSp * 0.65f).toInt().coerceAtLeast(8) + 28).coerceIn(84, 240).dp
         }
     }
 
@@ -316,7 +361,8 @@ private fun MarkdownTableBlock(
                     Text(
                         text = inline(header, tail = false, muted = muted),
                         style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 13.sp,
+                            fontSize = tableFontSp.sp,
+                            lineHeight = tableLineHeightSp.sp,
                             fontWeight = FontWeight.SemiBold,
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
@@ -343,8 +389,8 @@ private fun MarkdownTableBlock(
                         Text(
                             text = inline(row.getOrElse(col) { "" }, tail = false, muted = muted),
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
+                                fontSize = tableFontSp.sp,
+                                lineHeight = tableLineHeightSp.sp,
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                             inlineContent = linkInlineContent,
@@ -360,6 +406,17 @@ private fun MarkdownTableBlock(
             }
         }
     }
+}
+
+private val TABLE_LINK_REGEX = Regex("""\[([^\]]+)]\([^)]+\)""")
+
+private fun displayWidthUnits(raw: String): Int {
+    val visible = raw.replace(TABLE_LINK_REGEX, "$1")
+    var units = 0
+    for (ch in visible) {
+        units += if (ch.code >= 0x1100) 2 else 1
+    }
+    return units
 }
 
 @Composable
@@ -459,13 +516,16 @@ private fun rememberLinkInlineContent(linkColor: Color): Map<String, InlineTextC
 @Composable
 private fun inline(text: String, tail: Boolean, muted: Color): AnnotatedString {
     val linkColor = markdownLinkColor()
+    val inlineCodeBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val opener = LocalLinkOpener.current
     return buildAnnotatedString {
         for (span in InlineMarkdown.parse(text)) {
+            val isCode = InlineStyle.CODE in span.styles
             val style = SpanStyle(
                 fontWeight = if (InlineStyle.BOLD in span.styles) FontWeight.Bold else null,
                 fontStyle = if (InlineStyle.ITALIC in span.styles) FontStyle.Italic else null,
-                fontFamily = if (InlineStyle.CODE in span.styles) FontFamily.Monospace else null,
+                fontFamily = if (isCode) FontFamily.Monospace else null,
+                background = if (isCode) inlineCodeBg else Color.Unspecified,
                 textDecoration = if (InlineStyle.STRIKE in span.styles) TextDecoration.LineThrough else null,
             )
             // An empty destination is a legal link (`[x]()`), but there is

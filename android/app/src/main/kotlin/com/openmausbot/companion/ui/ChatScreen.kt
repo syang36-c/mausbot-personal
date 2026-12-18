@@ -67,11 +67,14 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -79,7 +82,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -128,6 +131,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.AttachmentPolicy
 import com.openmausbot.companion.core.Bot
@@ -138,6 +142,7 @@ import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.Dictation
 import com.openmausbot.companion.core.DisplayedMessageAttachment
 import com.openmausbot.companion.core.DownloadedFile
+import com.openmausbot.companion.core.EngineLimit
 import com.openmausbot.companion.core.Instance
 import com.openmausbot.companion.core.LocalMessageLink
 import com.openmausbot.companion.core.Message
@@ -198,7 +203,7 @@ fun ChatScreen(
     twoPane: Boolean = false,
 ) {
     val session = LocalCompanion.current.session
-    val state by session.state.collectAsState()
+    val state by session.state.collectAsStateWithLifecycle()
     val showBackButton = ChatHeaderPolicy.shouldShowBackButton(twoPane = twoPane)
 
     // A notification tap at a cold start arrives before the fleet is hydrated,
@@ -308,7 +313,7 @@ private fun LoadedChat(
         (roomSummaries != null || roomSummariesLoading)
     // Words this computer is holding until the running turn settles.
     val queuedSends = state.pendingQueued[threadId].orEmpty()
-    val steeringInstanceIds by session.steeringInstanceIds.collectAsState()
+    val steeringInstanceIds by session.steeringInstanceIds.collectAsStateWithLifecycle()
     // Whether this bot's engine can take a message INTO the running turn.
     // Unknown reads as false, which is the promise that is always safe to
     // make: the message will be sent, just not necessarily right now.
@@ -330,12 +335,17 @@ private fun LoadedChat(
             steering = false
         }
     }
-    val steerNow: (() -> Unit)? = steerTarget?.let { target ->
-        {
-            haptics.play(HapticCue.SELECT)
-            dictation.stop()
-            steering = true
-            scope.launch { session.interrupt(target) }
+    val steerQueuedNow: (QueuedSend) -> Unit = { queued ->
+        haptics.play(HapticCue.SELECT)
+        dictation.stop()
+        steering = true
+        scope.launch {
+            val steered = session.steerQueued(queued, chat)
+            if (!steered && steerTarget != null) {
+                session.interrupt(steerTarget)
+            } else if (!steered) {
+                steering = false
+            }
         }
     }
     var showingTasks by remember { mutableStateOf(false) }
@@ -353,7 +363,7 @@ private fun LoadedChat(
     // teardown of the audio session any better than a phone call would.
     val callController = LocalCallController.current
     val showingCall = callController?.activeBot != null
-    val lang = environment.chatPreferences.language.collectAsState().value.ui
+    val lang = environment.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     val strings = LocalAppStrings.current
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
@@ -414,7 +424,7 @@ private fun LoadedChat(
             haptics.play(HapticCue.SELECT)
         } catch (error: Exception) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            target.error.value = error.message ?: "Couldn't add that attachment."
+            target.error.value = error.message ?: lang.pick(en = "Couldn't add that attachment.", zh = "无法添加该附件。")
         } finally {
             target.preparing.value = false
         }
@@ -464,7 +474,7 @@ private fun LoadedChat(
             if (!filePreviews.isCurrent(requestGeneration)) return@launch
             openingFileName = null
             if (fetched == null) {
-                fileOpenError = session.actionError ?: "Couldn't open that file. Try again."
+                fileOpenError = session.actionError ?: lang.pick(en = "Couldn't open that file. Try again.", zh = "无法打开该文件，请重试。")
                 session.actionError = null
                 return@launch
             }
@@ -477,7 +487,7 @@ private fun LoadedChat(
                 throw error
             } catch (_: Throwable) {
                 if (!filePreviews.isCurrent(requestGeneration)) return@launch
-                fileOpenError = "The downloaded file couldn't be previewed."
+                fileOpenError = lang.pick(en = "The downloaded file couldn't be previewed.", zh = "无法预览已下载的文件。")
                 return@launch
             } ?: return@launch
             if (!filePreviews.isCurrent(requestGeneration)) return@launch
@@ -490,9 +500,9 @@ private fun LoadedChat(
     fun openLink(url: String, message: Message) {
         when (val target = LocalMessageLink.resolve(url)) {
             is LocalMessageLink.Web -> runCatching { uriHandler.openUri(target.url) }
-                .onFailure { fileOpenError = "This link can't be opened on this phone." }
+                .onFailure { fileOpenError = lang.pick(en = "This link can't be opened on this phone.", zh = "无法在此手机上打开该链接。") }
             is LocalMessageLink.DesktopFile -> openFile(target.path, message)
-            null -> fileOpenError = "This link can't be opened securely."
+            null -> fileOpenError = lang.pick(en = "This link can't be opened securely.", zh = "无法安全打开该链接。")
         }
     }
 
@@ -518,17 +528,17 @@ private fun LoadedChat(
             if (bot.id == chatId) onSelectTask(ChatTarget.Bot(bot.id, bot.threadId)) else onOpenChat(Chat.BotChat(bot))
         }
     }
-    val focusedMessageId by session.focusedMessageId.collectAsState()
+    val focusedMessageId by session.focusedMessageId.collectAsStateWithLifecycle()
 
-    val dictationListening by dictation.isListening.collectAsState()
-    val dictationStarting by dictation.isStarting.collectAsState()
-    val dictationError by dictation.error.collectAsState()
+    val dictationListening by dictation.isListening.collectAsStateWithLifecycle()
+    val dictationStarting by dictation.isStarting.collectAsStateWithLifecycle()
+    val dictationError by dictation.error.collectAsStateWithLifecycle()
     val dictationLocked = dictationListening || dictationStarting
 
     val rawTranscript = remember(state, threadId) { state.visibleTranscript(threadId) }
-    val activityDetail by environment.chatPreferences.activityDetail.collectAsState()
-    val quickReplies by environment.chatPreferences.quickReplies.collectAsState()
-    val sendOnlyWithShiftEnter by environment.chatPreferences.sendOnlyWithShiftEnter.collectAsState()
+    val activityDetail by environment.chatPreferences.activityDetail.collectAsStateWithLifecycle()
+    val quickReplies by environment.chatPreferences.quickReplies.collectAsStateWithLifecycle()
+    val sendOnlyWithShiftEnter by environment.chatPreferences.sendOnlyWithShiftEnter.collectAsStateWithLifecycle()
     // The source transcript stays intact for approvals, mascot state and
     // pagination. Only the rendered rows fold activity according to the local
     // preference, so changing the choice never mutates server state.
@@ -548,9 +558,14 @@ private fun LoadedChat(
     val isMultiSpeaker = chat is Chat.RoomChat || distinctBotSenders.size > 1
     var expandedTurns by remember(threadId) { mutableStateOf(emptySet<String>()) }
     var revealedTurnMessageId by remember(threadId) { mutableStateOf<String?>(null) }
-    val predictiveChips = remember(quickReplies) {
-        quickReplies.map { PredictiveChip(title = it.title, prompt = it.prompt, icon = it.icon) }
+    var serverQuickActions by remember(steerTarget?.id, threadId) { mutableStateOf<List<String>>(emptyList()) }
+    var compacting by remember(threadId) { mutableStateOf(false) }
+    var blockedLimit by remember(steerTarget?.id, steerTarget?.modelSelection?.instanceId) {
+        mutableStateOf<EngineLimit?>(null)
     }
+    var schedulingLimitContinue by remember(threadId) { mutableStateOf(false) }
+    var limitContinueScheduled by remember(threadId) { mutableStateOf(false) }
+
     val streaming = state.streaming[threadId]
     val reasoning = state.reasoning[threadId]
     // Stream, then reasoning, then the bare fact of being busy — the order in
@@ -565,6 +580,37 @@ private fun LoadedChat(
     // that only a person can answer.
     val pendingApproval = remember(rawTranscript) {
         ComposerAccessories.hasPendingApproval(rawTranscript)
+    }
+
+    LaunchedEffect(steerTarget?.id, threadId, chat.busy, pendingApproval) {
+        val targetBot = steerTarget ?: return@LaunchedEffect
+        if (chat.busy || pendingApproval) return@LaunchedEffect
+        val first = session.fetchQuickActions(targetBot.id)
+        if (first != null) {
+            if (first.actions.isNotEmpty()) serverQuickActions = first.actions
+            if (first.pending) {
+                delay(2_500)
+                val retry = session.fetchQuickActions(targetBot.id)
+                if (retry != null && retry.actions.isNotEmpty()) {
+                    serverQuickActions = retry.actions
+                }
+            }
+        }
+    }
+    LaunchedEffect(steerTarget?.id, steerTarget?.modelSelection?.instanceId, chat.busy) {
+        val engineId = steerTarget?.modelSelection?.instanceId ?: run {
+            blockedLimit = null
+            return@LaunchedEffect
+        }
+        val report = session.fetchLimitResets(refresh = false)
+        blockedLimit = report?.engines?.firstOrNull { it.engine == engineId && it.blocked }
+    }
+    val predictiveChips = remember(quickReplies, serverQuickActions) {
+        val fromServer = serverQuickActions
+            .distinct()
+            .map { action -> PredictiveChip(title = action, prompt = action) }
+        val local = quickReplies.map { PredictiveChip(title = it.title, prompt = it.prompt, icon = it.icon) }
+        fromServer + local.filter { c -> fromServer.none { it.prompt == c.prompt } }
     }
 
     // One live composer per thread, including when an upload finishes after
@@ -681,7 +727,7 @@ private fun LoadedChat(
     LaunchedEffect(showingProfile) { if (showingProfile) dictation.stop() }
     LaunchedEffect(showingCall) { if (showingCall) dictation.stop() }
 
-    val connection by session.connection.collectAsState()
+    val connection by session.connection.collectAsStateWithLifecycle()
     LaunchedEffect(chatId, threadId, connection?.id) {
         environment.chatPreferences.rememberThread(chat, connection?.id)
     }
@@ -705,7 +751,8 @@ private fun LoadedChat(
     // one another, they do not stack.
     val liveCount = if (tail == TranscriptTail.NONE) 0 else 1
     val showDmEmptyHint = isDmRoom && !hasMore && transcript.isEmpty() && liveCount == 0
-    val itemCount = headerCount + transcript.size + liveCount + if (showDmEmptyHint) 1 else 0
+    val showGenericEmptyHint = !isDmRoom && !hasMore && transcript.isEmpty() && liveCount == 0 && state.hasLoadedPage(threadId)
+    val itemCount = headerCount + transcript.size + liveCount + if (showDmEmptyHint || showGenericEmptyHint) 1 else 0
 
     // A conversation grows from the bottom: opening a chat starts on the newest
     // message rather than the oldest.
@@ -811,8 +858,8 @@ private fun LoadedChat(
 
     val bot = (chat as? Chat.BotChat)?.bot
     // The computer is bot-only; a non-DM room exposes task navigation when the
-    // paired desktop supplied a task list. Both answers are constants.
-    val commands = SlashCommands.forChat(chat)
+    // paired desktop supplied a task list.
+    val commands = remember(chat, lang) { SlashCommands.forChat(chat, lang) }
     // One handler for the one door. The name pill stopped being the second when
     // it became the way into a bot's profile, so the + now carries every action
     // there is — including both export formats.
@@ -1127,6 +1174,28 @@ private fun LoadedChat(
                             .fillMaxSize(),
                     )
                 } else {
+                val showSenderHeaderByIndex = remember(transcript, chat, isMultiSpeaker) {
+                    var lastSpeakerId: String? = null
+                    List(transcript.size) { idx ->
+                        val row = transcript[idx]
+                        if (row !is TranscriptRow.Single) return@List false
+                        val m = row.message
+                        val visibleNonActivity = m.kind != Message.Kind.ACTIVITY &&
+                            !(m.kind == Message.Kind.DIGEST && m.text.isNullOrBlank())
+                        if (!visibleNonActivity) return@List false
+                        val speakerId = if (m.role == Message.Role.BOT) {
+                            m.from?.botId ?: (chat as? Chat.BotChat)?.bot?.id
+                        } else null
+                        val otherBot = chat is Chat.BotChat && m.from != null && m.from?.botId != chat.bot.id
+                        val show = m.role == Message.Role.BOT &&
+                            (otherBot || isMultiSpeaker) &&
+                            speakerId != lastSpeakerId
+                        lastSpeakerId = speakerId
+                        show
+                    }
+                }
+                val nowMs = remember(transcript.size) { System.currentTimeMillis() }
+
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -1161,6 +1230,10 @@ private fun LoadedChat(
                                 lang = lang,
                             )
                         }
+                    } else if (showGenericEmptyHint) {
+                        item(key = GENERIC_EMPTY_KEY) {
+                            EmptyChatHint(chat = chat, lang = lang)
+                        }
                     }
 
                     itemsIndexedKeyed(transcript) { index, message ->
@@ -1168,53 +1241,29 @@ private fun LoadedChat(
                             // A gap in time is worth marking; a timestamp on every
                             // message is just noise.
                             if (TranscriptLayout.startsNewRowStretch(transcript, index)) {
-                                Text(
-                                    text = RelativeStamp.separator(
-                                        message.at,
-                                        System.currentTimeMillis(),
-                                        locale = Locale.getDefault(),
-                                        lang = lang,
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = secondaryTint,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 6.dp),
-                                    textAlign = TextAlign.Center,
-                                )
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = RelativeStamp.separator(
+                                            message.at,
+                                            nowMs,
+                                            locale = Locale.getDefault(),
+                                            lang = lang,
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = secondaryTint,
+                                        modifier = Modifier
+                                            .background(secondaryTint.copy(alpha = 0.08f), CircleShape)
+                                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                                    )
+                                }
                             }
                             when (message) {
                                 is TranscriptRow.Single -> {
                                     val msg = message.message
-                                    val isVisibleNonActivity = msg.kind != Message.Kind.ACTIVITY &&
-                                        !(msg.kind == Message.Kind.DIGEST && msg.text.isNullOrBlank())
-                                    val currentSpeakerId = if (msg.role == Message.Role.BOT && isVisibleNonActivity) {
-                                        msg.from?.botId ?: (chat as? Chat.BotChat)?.bot?.id
-                                    } else null
-                                    var prevSpeakerId: String? = null
-                                    for (i in index - 1 downTo 0) {
-                                        val prevRow = transcript[i]
-                                        if (prevRow is TranscriptRow.ActivityRun) continue
-                                        if (prevRow is TranscriptRow.Single) {
-                                            val pm = prevRow.message
-                                            if (pm.kind == Message.Kind.ACTIVITY ||
-                                                (pm.kind == Message.Kind.DIGEST && pm.text.isNullOrBlank())
-                                            ) {
-                                                continue
-                                            }
-                                            prevSpeakerId = if (pm.role == Message.Role.BOT) {
-                                                pm.from?.botId ?: (chat as? Chat.BotChat)?.bot?.id
-                                            } else null
-                                        }
-                                        break
-                                    }
-                                    val isOtherBotInBotChat = chat is Chat.BotChat &&
-                                        msg.from != null &&
-                                        msg.from?.botId != chat.bot.id
-                                    val showSenderHeader = msg.role == Message.Role.BOT &&
-                                        isVisibleNonActivity &&
-                                        (isOtherBotInBotChat || isMultiSpeaker) &&
-                                        currentSpeakerId != prevSpeakerId
+                                    val showSenderHeader = showSenderHeaderByIndex.getOrElse(index) { false }
                                     MessageRow(
                                         chat = chat,
                                         message = msg,
@@ -1325,6 +1374,66 @@ private fun LoadedChat(
                         .widthIn(max = contentMaxWidth),
                 )
 
+                val limit = blockedLimit
+                if (bot != null && limit != null && !chat.busy && !limitContinueScheduled) {
+                    Surface(
+                        color = AppColors.status.warningContainer,
+                        shape = RoundedCornerShape(14.dp),
+                        tonalElevation = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(
+                                top = if (botTabs.isNotEmpty()) 112.dp else 64.dp,
+                                start = 12.dp,
+                                end = 12.dp,
+                            )
+                            .widthIn(max = contentMaxWidth)
+                            .fillMaxWidth()
+                            .zIndex(2f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = lang.pick(
+                                        en = "${limit.name.ifBlank { limit.engine }} usage limit reached",
+                                        zh = "${limit.name.ifBlank { limit.engine }} 用量已达上限",
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = AppColors.status.onWarningContainer,
+                                )
+                                Text(
+                                    text = lang.pick(
+                                        en = "Schedule automatic continuation after limit reset.",
+                                        zh = "可在限额重置后自动继续当前对话。",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AppColors.status.onWarningContainer.copy(alpha = 0.85f),
+                                )
+                            }
+                            TextButton(
+                                enabled = !schedulingLimitContinue,
+                                onClick = {
+                                    schedulingLimitContinue = true
+                                    scope.launch {
+                                        val ok = session.continueAfterLimitReset(bot)
+                                        schedulingLimitContinue = false
+                                        if (ok) limitContinueScheduled = true
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = lang.pick(en = "Continue on reset", zh = "重置后继续"),
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (bot != null && botTabs.isNotEmpty()) {
                     val mainThreadId = bot.canonicalMainThreadId()
                     BrowserTabStrip(
@@ -1392,7 +1501,7 @@ private fun LoadedChat(
                 engineCanSteer = engineCanSteer,
                 queuedSends = queuedSends,
                 steering = steering,
-                onSteer = steerNow,
+                onSteerQueued = steerQueuedNow,
                 onCancelQueued = { queued ->
                     scope.launch { session.cancelQueued(queued, chat) }
                 },
@@ -1472,11 +1581,12 @@ private fun LoadedChat(
             }
         }
 
+        val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
         if (!showRoomFeed &&
             ScrollFollowPolicy.shouldShowJumpToBottom(
                 settled = settled,
                 autoFollow = autoFollow,
-                canScrollForward = listState.canScrollForward,
+                canScrollForward = canScrollForward,
             ) &&
             !showingPlus &&
             !tabOverviewOpen
@@ -1511,6 +1621,16 @@ private fun LoadedChat(
                 showingPlus = false
                 onAction(it)
             },
+            onCompact = if (bot != null && !chat.busy && !compacting) {
+                {
+                    showingPlus = false
+                    compacting = true
+                    scope.launch {
+                        session.compact(bot)
+                        compacting = false
+                    }
+                }
+            } else null,
         )
 
         if (tabOverviewOpen && bot != null) {
@@ -1611,11 +1731,11 @@ private fun share(
 private const val LOAD_EARLIER_KEY = "companion.loadEarlier"
 private const val LIVE_BUBBLE_KEY = "companion.live"
 private const val DM_EMPTY_KEY = "companion.dmEmpty"
+private const val GENERIC_EMPTY_KEY = "companion.genericEmpty"
 
 /**
  * Inline affordance for automatic older-history loading: a subtle spinner
- * while fetching, an inline retry only on error, otherwise a quiet placeholder
- * that keeps the header slot stable. No manual load button by design.
+ * while fetching, an inline retry on error, otherwise a quiet load trigger.
  */
 @Composable
 private fun OlderHistoryRow(
@@ -1637,25 +1757,61 @@ private fun OlderHistoryRow(
                     )
                 }
             }
-            else -> {
+            loading -> {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(if (loading) 16.dp else 12.dp),
+                        modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
                     )
-                    if (loading) {
-                        Text(
-                            lang.pick(en = "Loading…", zh = "正在加载…"),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = secondaryTint,
-                        )
-                    }
+                    Text(
+                        lang.pick(en = "Loading…", zh = "正在加载…"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = secondaryTint,
+                    )
+                }
+            }
+            else -> {
+                TextButton(onClick = onRetry) {
+                    Text(
+                        lang.pick(en = "Load earlier messages", zh = "加载更早消息"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondaryTint,
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EmptyChatHint(chat: Chat, lang: UiLanguage) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ChatAvatar(chat = chat, size = 48.dp, state = MausState.IDLE, animated = false)
+        Text(
+            text = chat.displayName(lang),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = lang.pick(
+                en = "Send a message to start this conversation.",
+                zh = "发送一条消息即可开始这段对话。",
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = secondaryTint,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 360.dp),
+        )
     }
 }
 
@@ -1812,7 +1968,7 @@ private fun RoomMemberFaces(members: List<Bot>) {
 
 @Composable
 internal fun ModelPickerPill(bot: Bot, onClick: () -> Unit) {
-    val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
+    val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     val modelName = ModelRules.shortModelLabel(bot.modelSelection.model).ifBlank {
         lang.pick(en = "Model", zh = "模型")
     }
@@ -1858,9 +2014,9 @@ private fun ChatModelPickerSheet(
 ) {
     val environment = LocalCompanion.current
     val session = environment.session
-    val state by session.state.collectAsState()
+    val state by session.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val lang = environment.chatPreferences.language.collectAsState().value.ui
+    val lang = environment.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     val strings = LocalAppStrings.current
 
     val liveBot = state.bot(bot.id)?.forTask(bot.threadId) ?: bot
@@ -1928,7 +2084,7 @@ private fun NamePill(
     onOpen: () -> Unit,
     members: List<Bot> = emptyList(),
 ) {
-    val lang = LocalCompanion.current.chatPreferences.language.collectAsState().value.ui
+    val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     val displayName = chat.displayName(lang)
     Row(
         modifier = Modifier
@@ -2264,8 +2420,10 @@ private fun BoxScope.PlusSheet(
     actions: List<ChatAction>,
     onDismiss: () -> Unit,
     onAction: (ChatActionId) -> Unit,
+    onCompact: (() -> Unit)? = null,
 ) {
     val closeLabel = LocalAppStrings.current.closeLabel
+    val lang = LocalAppStrings.current.lang
     AnimatedVisibility(
         visible = open,
         enter = fadeIn(tween(PLUS_MILLIS)),
@@ -2343,6 +2501,47 @@ private fun BoxScope.PlusSheet(
                             text = action.subtitle,
                             style = MaterialTheme.typography.bodyMedium,
                             color = secondaryTint.copy(alpha = alpha),
+                        )
+                    }
+                }
+            }
+            if (onCompact != null) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 58.dp)
+                        .clickable(role = Role.Button, onClick = onCompact)
+                        .padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sparkles),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = lang.pick(en = "Compact context", zh = "压缩上下文"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = lang.pick(en = "Summarize earlier messages to free tokens", zh = "摘要较早对话以释放上下文额度"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = secondaryTint,
                         )
                     }
                 }
@@ -2471,7 +2670,7 @@ private fun Composer(
     engineCanSteer: Boolean,
     queuedSends: List<QueuedSend>,
     steering: Boolean,
-    onSteer: (() -> Unit)?,
+    onSteerQueued: (QueuedSend) -> Unit,
     onCancelQueued: (QueuedSend) -> Unit,
     onEditQueued: (QueuedSend) -> Unit,
     openingFileName: String?,
@@ -2546,7 +2745,7 @@ private fun Composer(
                 )
                 Text(text = attachmentError, style = MaterialTheme.typography.bodyMedium, color = AppColors.status.onWarningContainer, modifier = Modifier.weight(1f))
                 Text(
-                    text = "Dismiss",
+                    text = lang.pick(en = "Dismiss", zh = "关闭"),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
@@ -2561,7 +2760,7 @@ private fun Composer(
         queuedSends.forEach { queued ->
             QueuedSendRow(
                 send = queued,
-                onSteer = onSteer,
+                onSteer = { onSteerQueued(queued) },
                 steering = steering,
                 onEdit = { onEditQueued(queued) },
                 onCancel = { onCancelQueued(queued) },

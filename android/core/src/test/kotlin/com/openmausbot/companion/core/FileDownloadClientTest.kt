@@ -136,6 +136,17 @@ class FileDownloadClientTest {
     }
 
     @Test
+    fun rejectsAnOversizedChunkedStreamWithoutContentLength() = runBlocking {
+        val chunkedTooLarge = ByteArray(CompanionClient.MAXIMUM_FILE_DOWNLOAD_BYTES + 1024) { 'z'.code.toByte() }
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "text/plain")
+                .setChunkedBody(Buffer().write(chunkedTooLarge), 65_536),
+        )
+        assertFailsWith<APIError.Transport> { client.downloadFile("thread-1", "message-1", "/Users/test/stream.txt") }
+    }
+
+    @Test
     fun aServerErrorSurfacesItsMessage() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(403).setHeader("Content-Type", "application/json").setBody("""{"error":"that file is outside this conversation"}"""))
         val error = assertFailsWith<APIError.Status> { client.downloadFile("thread-1", "message-1", "/Users/test/x.txt") }

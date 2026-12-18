@@ -107,12 +107,12 @@ sealed interface TranscriptRow {
             val seconds = (elapsed / 1_000).toLong()
             val duration = when (lang) {
                 UiLanguage.ZH ->
-                    if (seconds < 60) "${seconds}秒" else "${seconds / 60}分${(seconds % 60)}秒"
+                    if (seconds < 60) "${seconds} 秒" else "${seconds / 60} 分 ${(seconds % 60)} 秒"
                 UiLanguage.EN ->
                     if (seconds < 60) "${seconds}s"
                     else "${seconds / 60}m ${(seconds % 60).toString().padStart(2, '0')}s"
             }
-            return lang.pick(en = "Worked for $duration", zh = "工作了 $duration")
+            return lang.pick(en = "Worked for $duration", zh = "耗时 $duration")
         }
     }
 }

@@ -16,23 +16,47 @@ data class ExternalAgent(
     val title: String = "",
     /** working | blocked | done | idle | finished | error */
     val attention: String = "idle",
+    val blockedKind: String? = null,
     val statusMessage: String? = null,
     val cwd: String? = null,
     val workspace: String? = null,
     val terminalId: String? = null,
     val space: String? = null,
+    val projectId: String? = null,
+    val hasSwarm: Boolean = false,
+    val tab: String? = null,
     val turn: Int? = null,
     val unreadDone: Boolean = false,
     val updatedAt: String = "",
     val canSend: Boolean = false,
     val canKeys: Boolean = false,
     val canInterrupt: Boolean = false,
+    val adoptedBotId: String? = null,
+    val adoptedThreadId: String? = null,
+)
+
+@Serializable
+data class ExternalAgentProject(
+    val id: String,
+    val name: String = "",
+    val cwd: String? = null,
 )
 
 @Serializable
 data class ExternalAgentList(
     val agents: List<ExternalAgent> = emptyList(),
+    val agyProjects: List<ExternalAgentProject> = emptyList(),
     val herdrConnected: Boolean = false,
+    val agyConnected: Boolean = false,
+)
+
+@Serializable
+data class ExternalAgentToolCall(
+    val name: String = "",
+    val detail: String? = null,
+    val filePath: String? = null,
+    val startLine: Int? = null,
+    val endLine: Int? = null,
 )
 
 @Serializable
@@ -42,8 +66,32 @@ data class ExternalAgentStep(
     val role: String = "assistant",
     val summary: String = "",
     val content: String? = null,
+    val thinking: String? = null,
     val toolName: String? = null,
+    val toolCalls: List<ExternalAgentToolCall> = emptyList(),
     val timestamp: String? = null,
+)
+
+@Serializable
+data class ExternalAgentTemplate(
+    val name: String,
+    val description: String = "",
+    val command: String = "",
+    val error: String? = null,
+)
+
+@Serializable
+data class ExternalAgentTemplatesResponse(
+    val templates: List<ExternalAgentTemplate> = emptyList(),
+)
+
+@Serializable
+data class ExternalAgentSpawnResult(
+    val ok: Boolean = false,
+    val agent: ExternalAgent? = null,
+    val terminalId: String? = null,
+    val sessionId: String? = null,
+    val firstMessageSent: Boolean? = null,
 )
 
 @Serializable
@@ -102,8 +150,18 @@ data class ExternalMachines(val machines: List<ExternalMachine> = emptyList())
 
 data class SpaceGroup(val space: HerdrSpace, val sessions: List<ExternalAgent>)
 
+data class AgyProjectGroup(val project: ExternalAgentProject, val sessions: List<ExternalAgent>)
+
+enum class SpacesFilter { ALL, ACTIVE, HIDE_EMPTY }
+
 /** [key] is `win32` for this computer, `wsl`, or a remote machine's name. */
-data class MachineSection(val key: String, val connected: Boolean, val spaces: List<SpaceGroup>)
+data class MachineSection(
+    val key: String,
+    val connected: Boolean,
+    val spaces: List<SpaceGroup>,
+    val agyProjects: List<AgyProjectGroup> = emptyList(),
+    val unspacedAgents: List<ExternalAgent> = emptyList(),
+)
 
 /** The desktop sidebar's Spaces section, ported from `src/lib/external-agents-store.ts`. */
 object Spaces {
@@ -112,6 +170,14 @@ object Spaces {
 
     private val ATTENTION_ORDER = listOf("blocked", "working", "done", "error", "idle", "finished")
     private val SOURCE_ORDER = listOf("herdr", "agy-desktop", "claude-standalone", "codex-standalone")
+
+    fun sourceLabel(source: String): String = when (source.trim().lowercase()) {
+        "herdr" -> "Herdr"
+        "agy-desktop" -> "Antigravity"
+        "claude-standalone" -> "Claude"
+        "codex-standalone" -> "Codex"
+        else -> source.trim().ifEmpty { "Session" }
+    }
 
     fun machineBucket(machine: String?): String {
         val raw = machine?.trim().orEmpty()
@@ -144,17 +210,31 @@ object Spaces {
         else -> listOf(node)
     }
 
-    /** Mounted pane first, then the space id, then the space name on the same machine. */
+    /** Mounted pane first, then space id, then space name on same machine, then matching cwd. */
     fun spaceFor(agent: ExternalAgent, spaces: List<HerdrSpace>): HerdrSpace? {
         val terminal = agent.terminalId?.takeIf { it.isNotEmpty() }
         spaces.firstOrNull { space ->
             space.tabs.any { tab -> leaves(tab.root).any { it.agentId == agent.id || (terminal != null && it.terminalId == terminal) } }
         }?.let { return it }
-        val named = agent.space ?: return null
-        spaces.firstOrNull { it.id == named }?.let { return it }
-        if (agent.source != "herdr") return null
+        val named = agent.space
+        if (named != null) {
+            spaces.firstOrNull { it.id == named }?.let { return it }
+            if (agent.source == "herdr") {
+                val bucket = machineBucket(agentMachine(agent))
+                spaces.firstOrNull {
+                    machineBucket(it.machine) == bucket && (it.name == named || it.rawName == named)
+                }?.let { return it }
+            }
+        }
+        val agentCwd = (agent.cwd ?: agent.workspace)?.trim()?.trimEnd('/', '\\')?.takeIf { it.isNotEmpty() }
+            ?: return null
         val bucket = machineBucket(agentMachine(agent))
-        return spaces.firstOrNull { machineBucket(it.machine) == bucket && (it.name == named || it.rawName == named) }
+        return spaces.firstOrNull { space ->
+            val spaceCwd = space.cwd.trim().trimEnd('/', '\\')
+            spaceCwd.isNotEmpty() &&
+                machineBucket(space.machine) == bucket &&
+                spaceCwd.equals(agentCwd, ignoreCase = true)
+        }
     }
 
     fun needsLook(agent: ExternalAgent): Boolean =
@@ -173,28 +253,137 @@ object Spaces {
         spaces: List<HerdrSpace>,
         machines: List<ExternalMachine>,
         herdrConnected: Boolean,
+        agyProjects: List<ExternalAgentProject> = emptyList(),
+        includeShells: Boolean = true,
     ): List<MachineSection> {
         val listed = agents
-            .filter { it.source == "herdr" && it.attention != "finished" && it.program != "shell" }
+            .filter { agent ->
+                agent.attention != "finished" &&
+                    (includeShells || agent.program != "shell")
+            }
             .sortedWith(order)
         val bySpace = HashMap<String, MutableList<ExternalAgent>>()
+        val byProject = HashMap<String, MutableList<ExternalAgent>>()
+        val unspacedByMachine = HashMap<String, MutableList<ExternalAgent>>()
+        val projectIds = agyProjects.mapTo(HashSet()) { it.id }
+
         for (agent in listed) {
-            val space = spaceFor(agent, spaces) ?: continue
-            bySpace.getOrPut(space.id) { mutableListOf() } += agent
+            val space = spaceFor(agent, spaces)
+            if (space != null) {
+                bySpace.getOrPut(space.id) { mutableListOf() } += agent
+                continue
+            }
+            val pid = agent.projectId?.takeIf { it in projectIds }
+            if (pid != null) {
+                byProject.getOrPut(pid) { mutableListOf() } += agent
+                continue
+            }
+            val bucket = machineBucket(agentMachine(agent))
+            unspacedByMachine.getOrPut(bucket) { mutableListOf() } += agent
         }
+
         val byBucket = spaces
             .map { SpaceGroup(it, bySpace[it.id].orEmpty()) }
             .groupBy { machineBucket(it.space.machine) }
+        val agyGroups = agyProjects.map { proj -> AgyProjectGroup(proj, byProject[proj.id].orEmpty()) }
         val wslConnected = machines.any { machineBucket(it.name) == "wsl" && it.state == "connected" }
         val remotes = LinkedHashSet<String>()
         machines.map { it.name.trim() }.filter { it.isNotEmpty() && machineBucket(it) !in setOf("win32", "wsl") }.forEach { remotes += it }
         byBucket.keys.filter { it != "win32" && it != "wsl" }.forEach { remotes += it }
+        unspacedByMachine.keys.filter { it != "win32" && it != "wsl" }.forEach { remotes += it }
+
         return listOf(
-            MachineSection("win32", herdrConnected, byBucket["win32"].orEmpty()),
-            MachineSection("wsl", wslConnected, byBucket["wsl"].orEmpty()),
+            MachineSection(
+                key = "win32",
+                connected = herdrConnected,
+                spaces = byBucket["win32"].orEmpty(),
+                agyProjects = agyGroups,
+                unspacedAgents = unspacedByMachine["win32"].orEmpty(),
+            ),
+            MachineSection(
+                key = "wsl",
+                connected = wslConnected,
+                spaces = byBucket["wsl"].orEmpty(),
+                unspacedAgents = unspacedByMachine["wsl"].orEmpty(),
+            ),
         ) + remotes.map { name ->
             val state = machines.firstOrNull { it.name.trim() == name }?.state
-            MachineSection(name, state == null || state == "connected", byBucket[name].orEmpty())
+            MachineSection(
+                key = name,
+                connected = state == null || state == "connected",
+                spaces = byBucket[name].orEmpty(),
+                unspacedAgents = unspacedByMachine[name].orEmpty(),
+            )
+        }
+    }
+
+    fun filterSections(
+        sections: List<MachineSection>,
+        filter: SpacesFilter,
+        query: String = "",
+    ): List<MachineSection> {
+        val q = query.trim().lowercase()
+        fun matchesAgent(agent: ExternalAgent): Boolean =
+            q.isEmpty() ||
+                title(agent).lowercase().contains(q) ||
+                agent.program.lowercase().contains(q) ||
+                agent.space.orEmpty().lowercase().contains(q) ||
+                sourceLabel(agent.source).lowercase().contains(q)
+
+        return sections.mapNotNull { section ->
+            val filteredSpaces = section.spaces.mapNotNull { group ->
+                val spaceHit = q.isNotEmpty() && (
+                    group.space.name.lowercase().contains(q) ||
+                        group.space.cwd.lowercase().contains(q)
+                    )
+                val matchedSessions = group.sessions.filter { agent ->
+                    val filterOk = when (filter) {
+                        SpacesFilter.ALL, SpacesFilter.HIDE_EMPTY -> true
+                        SpacesFilter.ACTIVE -> needsLook(agent)
+                    }
+                    filterOk && (spaceHit || matchesAgent(agent))
+                }
+                val keepSpace = when {
+                    filter == SpacesFilter.ACTIVE -> matchedSessions.isNotEmpty()
+                    filter == SpacesFilter.HIDE_EMPTY -> matchedSessions.isNotEmpty()
+                    q.isNotEmpty() -> spaceHit || matchedSessions.isNotEmpty()
+                    else -> true
+                }
+                if (keepSpace) group.copy(sessions = matchedSessions) else null
+            }
+            val filteredProjects = section.agyProjects.mapNotNull { group ->
+                val projHit = q.isNotEmpty() && (
+                    group.project.name.lowercase().contains(q) ||
+                        group.project.cwd.orEmpty().lowercase().contains(q)
+                    )
+                val matchedSessions = group.sessions.filter { agent ->
+                    val filterOk = when (filter) {
+                        SpacesFilter.ALL, SpacesFilter.HIDE_EMPTY -> true
+                        SpacesFilter.ACTIVE -> needsLook(agent)
+                    }
+                    filterOk && (projHit || matchesAgent(agent))
+                }
+                val keepProj = when {
+                    filter == SpacesFilter.ACTIVE -> matchedSessions.isNotEmpty()
+                    filter == SpacesFilter.HIDE_EMPTY -> matchedSessions.isNotEmpty()
+                    q.isNotEmpty() -> projHit || matchedSessions.isNotEmpty()
+                    else -> true
+                }
+                if (keepProj) group.copy(sessions = matchedSessions) else null
+            }
+            val filteredUnspaced = section.unspacedAgents.filter { agent ->
+                val filterOk = filter != SpacesFilter.ACTIVE || needsLook(agent)
+                filterOk && matchesAgent(agent)
+            }
+            if (filteredSpaces.isEmpty() && filteredProjects.isEmpty() && filteredUnspaced.isEmpty() && q.isNotEmpty()) {
+                null
+            } else {
+                section.copy(
+                    spaces = filteredSpaces,
+                    agyProjects = filteredProjects,
+                    unspacedAgents = filteredUnspaced,
+                )
+            }
         }
     }
 

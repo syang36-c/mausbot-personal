@@ -25,6 +25,8 @@ import com.openmausbot.companion.core.target
  * task, and it keeps it when the task that was open is deleted — a thread does
  * not.
  */
+enum class HomeTab { INBOX, CHATS, SPACES }
+
 sealed interface Destination {
     data object Roster : Destination
     data object Settings : Destination
@@ -48,6 +50,14 @@ sealed interface Destination {
 
     /** The computer's herdr spaces and their agent sessions. */
     data object Spaces : Destination
+
+    /** One workspace / space hub: Sessions, Git changes, and File browser. */
+    data class SpaceDetail(
+        val spaceId: String,
+        val spaceName: String = "",
+        val machine: String = "",
+        val cwd: String = "",
+    ) : Destination
 
     /** One herdr session, addressed by its external agent id. */
     data class ExternalSession(val agentId: String) : Destination
@@ -153,6 +163,7 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
         private const val BOT_CHAT = "botchat:"
         private const val ROOM_CHAT = "roomchat:"
         private const val SPACES = "spaces"
+        private const val SPACE_DETAIL = "spacedetail:"
         private const val EXTERNAL_SESSION = "external:"
 
         fun encode(stack: List<Destination>): List<String> = stack.map {
@@ -165,6 +176,7 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
                 is Destination.Computer -> COMPUTER + it.botId
                 is Destination.Overview -> OVERVIEW + it.botId
                 Destination.Spaces -> SPACES
+                is Destination.SpaceDetail -> SPACE_DETAIL + joinAll(it.spaceId, it.spaceName, it.machine, it.cwd)
                 is Destination.ExternalSession -> EXTERNAL_SESSION + it.agentId
                 is Destination.Chat -> when (val target = it.target) {
                     is ChatTarget.Bot -> BOT_CHAT + join(target.botId, target.threadId)
@@ -184,6 +196,8 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
                 it.startsWith(COMPUTER) -> Destination.Computer(it.removePrefix(COMPUTER))
                 it.startsWith(OVERVIEW) -> Destination.Overview(it.removePrefix(OVERVIEW))
                 it == SPACES -> Destination.Spaces
+                it.startsWith(SPACE_DETAIL) -> splitAll(it.removePrefix(SPACE_DETAIL), 4)
+                    ?.let { parts -> Destination.SpaceDetail(parts[0], parts[1], parts[2], parts[3]) }
                 it.startsWith(EXTERNAL_SESSION) -> Destination.ExternalSession(it.removePrefix(EXTERNAL_SESSION))
                 it.startsWith(BOT_CHAT) -> split(it.removePrefix(BOT_CHAT))
                     ?.let { (owner, thread) -> Destination.Chat(ChatTarget.Bot(owner, thread)) }
@@ -208,6 +222,24 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
             val start = mark + 1
             if (length < 0 || start + length > raw.length) return null
             return raw.substring(start, start + length) to raw.substring(start + length)
+        }
+
+        private fun joinAll(vararg parts: String): String =
+            parts.joinToString(separator = "") { "${it.length}:$it" }
+
+        private fun splitAll(raw: String, count: Int): List<String>? {
+            val result = ArrayList<String>(count)
+            var cursor = 0
+            repeat(count) {
+                val colon = raw.indexOf(':', cursor)
+                if (colon <= cursor) return null
+                val length = raw.substring(cursor, colon).toIntOrNull() ?: return null
+                val start = colon + 1
+                if (length < 0 || start + length > raw.length) return null
+                result += raw.substring(start, start + length)
+                cursor = start + length
+            }
+            return if (cursor == raw.length) result else null
         }
 
         /**

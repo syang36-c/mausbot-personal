@@ -403,7 +403,7 @@ private fun ChoiceRow(
         verticalAlignment = Alignment.Top,
     ) {
         Marker(checked = checked, multi = multi)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(label, style = MaterialTheme.typography.titleSmall)
             if (!detail.isNullOrEmpty()) {
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = secondaryTint)

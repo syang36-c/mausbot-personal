@@ -1,0 +1,240 @@
+package com.openmausbot.companion.ui.spaces
+
+import androidx.compose.runtime.Stable
+import com.openmausbot.companion.core.ExternalAgent
+import com.openmausbot.companion.core.ExternalAgentProject
+import com.openmausbot.companion.core.ExternalAgentSpawnResult
+import com.openmausbot.companion.core.ExternalAgentTemplate
+import com.openmausbot.companion.core.ExternalMachine
+import com.openmausbot.companion.core.HerdrSpace
+import com.openmausbot.companion.core.MachineSection
+import com.openmausbot.companion.core.Session
+import com.openmausbot.companion.core.Spaces
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class SpacesSnapshot(
+    val agents: List<ExternalAgent> = emptyList(),
+    val spaces: List<HerdrSpace> = emptyList(),
+    val machines: List<ExternalMachine> = emptyList(),
+    val agyProjects: List<ExternalAgentProject> = emptyList(),
+    val templates: List<ExternalAgentTemplate> = emptyList(),
+    val herdrConnected: Boolean = false,
+    val agyConnected: Boolean = false,
+    val loaded: Boolean = false,
+    val error: String? = null,
+) {
+    val sections: List<MachineSection>
+        get() = Spaces.sections(
+            agents = agents,
+            spaces = spaces,
+            machines = machines,
+            herdrConnected = herdrConnected,
+            agyProjects = agyProjects,
+            includeShells = true,
+        )
+
+    val blockedOrErrorAgents: List<ExternalAgent>
+        get() = agents.filter { it.attention == "blocked" || it.attention == "error" }
+
+    val activeOrUnreadCount: Int
+        get() = agents.count { Spaces.needsLook(it) }
+}
+
+/**
+ * Single app-scoped repository keeping external agent state and Spaces SSE alive
+ * across tab switches, Space detail navigation, and ExternalSession screens.
+ */
+@Stable
+class SpacesRepository(
+    private val scope: CoroutineScope,
+    private val session: Session,
+) {
+    private val _snapshot = MutableStateFlow(SpacesSnapshot())
+    val snapshot: StateFlow<SpacesSnapshot> = _snapshot.asStateFlow()
+
+    @Volatile
+    private var started = false
+
+    fun start() {
+        if (started) return
+        started = true
+        scope.launch {
+            combine(
+                session.connection.map { it?.id },
+                session.status.map { it is Session.Status.Live },
+            ) { connectionId, live -> connectionId to live }
+                .distinctUntilChanged()
+                .collectLatest { (connectionId, live) ->
+                    if (connectionId == null) {
+                        _snapshot.value = SpacesSnapshot()
+                        return@collectLatest
+                    }
+                    if (!live) return@collectLatest
+                    streamLoop()
+                }
+        }
+    }
+
+    private suspend fun streamLoop() {
+        while (true) {
+            try {
+                session.withExternalAgents {
+                    coroutineScope {
+                        val events = externalAgentEvents().produceIn(this)
+                        val agentsDef = async { externalAgents() }
+                        val spacesDef = async { herdrSpaces() }
+                        val machinesDef = async { externalMachines() }
+                        val templatesDef = async { runCatching { externalTemplates() }.getOrNull()?.templates.orEmpty() }
+
+                        var agentList = agentsDef.await()
+                        var spaceList = spacesDef.await().spaces
+                        val machineList = machinesDef.await().machines
+                        val templateList = templatesDef.await()
+
+                        while (true) {
+                            _snapshot.value = SpacesSnapshot(
+                                agents = agentList.agents,
+                                spaces = spaceList,
+                                machines = machineList,
+                                agyProjects = agentList.agyProjects,
+                                templates = templateList,
+                                herdrConnected = agentList.herdrConnected,
+                                agyConnected = agentList.agyConnected,
+                                loaded = true,
+                                error = null,
+                            )
+                            val received = events.receiveCatching()
+                            received.exceptionOrNull()?.let { throw it }
+                            val event = received.getOrNull() ?: break
+                            agentList = agentList.copy(agents = Spaces.apply(agentList.agents, event))
+                            if (event.docsChanged) {
+                                spaceList = herdrSpaces().spaces
+                            }
+                        }
+                        events.cancel()
+                    }
+                }.onFailure { err ->
+                    if (err is CancellationException) throw err
+                    _snapshot.update { it.copy(error = err.message ?: err.toString()) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Throwable) {
+                _snapshot.update { it.copy(error = err.message ?: err.toString()) }
+            }
+            delay(RECONNECT_DELAY_MS)
+        }
+    }
+
+    suspend fun refresh(): Result<SpacesSnapshot> = session.withExternalAgents {
+        coroutineScope {
+            val agentsDef = async { externalAgents() }
+            val spacesDef = async { herdrSpaces() }
+            val machinesDef = async { externalMachines() }
+            val templatesDef = async { runCatching { externalTemplates() }.getOrNull()?.templates }
+            val agentList = agentsDef.await()
+            val spaceList = spacesDef.await().spaces
+            val machineList = machinesDef.await().machines
+            val prev = _snapshot.value
+            val next = SpacesSnapshot(
+                agents = agentList.agents,
+                spaces = spaceList,
+                machines = machineList,
+                agyProjects = agentList.agyProjects,
+                templates = templatesDef.await() ?: prev.templates,
+                herdrConnected = agentList.herdrConnected,
+                agyConnected = agentList.agyConnected,
+                loaded = true,
+                error = null,
+            )
+            _snapshot.value = next
+            next
+        }
+    }.onFailure { err ->
+        if (err !is CancellationException) {
+            _snapshot.update { it.copy(error = err.message ?: err.toString()) }
+        }
+    }
+
+    suspend fun spawn(
+        program: String,
+        space: String? = null,
+        cwd: String? = null,
+        machine: String? = null,
+        task: String? = null,
+        template: String? = null,
+        source: String? = null,
+        name: String? = null,
+    ): Result<ExternalAgentSpawnResult> = session.withExternalAgents {
+        spawnExternalAgent(
+            program = program,
+            space = space,
+            cwd = cwd,
+            machine = machine,
+            task = task,
+            template = template,
+            source = source,
+            name = name,
+        )
+    }.onSuccess { res ->
+        res.agent?.let { created ->
+            _snapshot.update { snap ->
+                val updated = if (snap.agents.any { it.id == created.id }) {
+                    snap.agents.map { if (it.id == created.id) created else it }
+                } else {
+                    snap.agents + created
+                }
+                snap.copy(agents = updated, loaded = true, error = null)
+            }
+        }
+        scope.launch { refresh() }
+    }
+
+    suspend fun closeAgent(agentId: String): Result<Unit> = session.withExternalAgents {
+        closeExternalAgent(agentId)
+    }.onSuccess {
+        _snapshot.update { snap ->
+            snap.copy(agents = snap.agents.filterNot { it.id == agentId })
+        }
+        scope.launch { refresh() }
+    }
+
+    suspend fun renameAgent(agentId: String, title: String): Result<Unit> = session.withExternalAgents {
+        labelExternalAgent(agentId, title)
+    }.onSuccess {
+        _snapshot.update { snap ->
+            snap.copy(
+                agents = snap.agents.map { if (it.id == agentId) it.copy(title = title) else it },
+            )
+        }
+    }
+
+    suspend fun adoptAgent(agentId: String, botId: String? = null, title: String? = null): Result<Unit> =
+        session.withExternalAgents {
+            adoptExternalAgent(agentId, botId, title)
+        }.onSuccess {
+            scope.launch { refresh() }
+        }
+
+    fun setSnapshotForTesting(snapshot: SpacesSnapshot) {
+        _snapshot.value = snapshot
+    }
+
+    private companion object {
+        const val RECONNECT_DELAY_MS = 4_000L
+    }
+}

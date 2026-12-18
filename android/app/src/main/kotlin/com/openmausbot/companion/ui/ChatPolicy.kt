@@ -393,15 +393,20 @@ object RosterLayout {
         lang.pick(en = "Bot threads", zh = "机器人对话")
 
     /** The header's second line: who this phone is paired with, and how it is doing. */
-    fun headerSubtitle(connectionName: String?, status: Session.Status): String {
-        val name = connectionName ?: NOT_PAIRED
+    fun headerSubtitle(
+        connectionName: String?,
+        status: Session.Status,
+        lang: UiLanguage = UiLanguage.EN,
+    ): String {
+        val notPaired = lang.pick(en = NOT_PAIRED, zh = "未配对")
+        val name = connectionName ?: notPaired
         return when (status) {
-            Session.Status.Live -> "$name · connected"
-            Session.Status.Connecting -> "$name · connecting…"
-            is Session.Status.Offline -> "$name · offline"
-            Session.Status.Unauthorized -> "$name · unpaired"
+            Session.Status.Live -> "$name · ${lang.pick(en = "connected", zh = "已连接")}"
+            Session.Status.Connecting -> "$name · ${lang.pick(en = "connecting…", zh = "连接中…")}"
+            is Session.Status.Offline -> "$name · ${lang.pick(en = "offline", zh = "离线")}"
+            Session.Status.Unauthorized -> "$name · ${lang.pick(en = "unpaired", zh = "未配对")}"
             // The one branch that drops the name: unpaired has no computer to name.
-            Session.Status.Unpaired -> NOT_PAIRED
+            Session.Status.Unpaired -> notPaired
         }
     }
 
@@ -535,8 +540,12 @@ object SearchHitRole {
     fun isFromUser(role: Message.Role): Boolean = role == Message.Role.USER
 
     /** The glyph carries meaning, so it carries a description too. */
-    fun contentDescription(role: Message.Role, name: String): String =
-        if (isFromUser(role)) "Your message" else "Message from $name"
+    fun contentDescription(role: Message.Role, name: String, lang: UiLanguage = UiLanguage.EN): String =
+        if (isFromUser(role)) {
+            lang.pick(en = "Your message", zh = "你的消息")
+        } else {
+            lang.pick(en = "Message from $name", zh = "来自 $name 的消息")
+        }
 }
 
 /**
@@ -734,6 +743,20 @@ object SlashCommands {
     fun forChat(chat: Chat): List<SlashCommand> = when (chat) {
         is Chat.BotChat -> ALL
         is Chat.RoomChat -> if (chat.supportsTasks) IN_ROOM else IN_LEGACY_ROOM
+    }
+
+    fun forChat(chat: Chat, lang: UiLanguage): List<SlashCommand> {
+        val base = forChat(chat)
+        if (lang == UiLanguage.EN) return base
+        return base.map { cmd ->
+            when (cmd.id) {
+                SlashCommandId.COMPUTER -> cmd.copy(description = "打开实时屏幕与电脑控制")
+                SlashCommandId.TASKS -> cmd.copy(description = "查看与管理对话线程")
+                SlashCommandId.DIFF -> cmd.copy(description = "查看最新 git 变更与补丁")
+                SlashCommandId.RETRY -> cmd.copy(description = "使用新上下文重试上一轮")
+                SlashCommandId.STEER -> cmd.copy(description = "引导并调整当前执行")
+            }
+        }
     }
 
     /**

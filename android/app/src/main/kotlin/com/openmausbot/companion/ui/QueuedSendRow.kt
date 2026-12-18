@@ -63,6 +63,7 @@ fun QueuedSendRow(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val lang = LocalAppStrings.current.lang
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
@@ -102,14 +103,18 @@ fun QueuedSendRow(
                     )
                 }
                 Text(
-                    text = if (steering) "Steering…" else "Steer",
+                    text = if (steering) {
+                        lang.pick(en = "Steering…", zh = "正在引导…")
+                    } else {
+                        lang.pick(en = "Steer", zh = "立即引导")
+                    },
                     style = MaterialTheme.typography.titleSmall,
                 )
             }
         }
         Icon(
             imageVector = Icons.Filled.Edit,
-            contentDescription = "Edit this queued message",
+            contentDescription = lang.pick(en = "Edit this queued message", zh = "编辑排队消息"),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
@@ -119,7 +124,7 @@ fun QueuedSendRow(
         )
         Icon(
             imageVector = Icons.Filled.Delete,
-            contentDescription = "Delete this queued message",
+            contentDescription = lang.pick(en = "Delete this queued message", zh = "删除排队消息"),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
@@ -146,11 +151,11 @@ object ComposerPromise {
         isDmRoom: Boolean = false,
         lang: UiLanguage = UiLanguage.EN,
     ): String = when {
-        sending -> "Sending…"
-        listening -> "Listening…"
+        sending -> lang.pick(en = "Sending…", zh = "发送中…")
+        listening -> lang.pick(en = "Listening…", zh = "正在聆听…")
         isDmRoom -> RoomCopy.dmPlaceholder(name, lang)
-        !busy -> "Ask $name"
-        engineCanSteer -> "Sends into this turn"
-        else -> "Sends after this turn"
+        !busy -> lang.pick(en = "Ask $name", zh = "向 $name 提问")
+        engineCanSteer -> lang.pick(en = "Sends into this turn", zh = "并入本轮发送")
+        else -> lang.pick(en = "Sends after this turn", zh = "本轮结束后发送")
     }
 }

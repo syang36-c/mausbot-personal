@@ -82,12 +82,17 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.core.WidgetAction
@@ -118,14 +123,16 @@ private val FLOW_ROW_CHILD_TYPES = setOf(
     "Checkbox",
 )
 
-private val WEEKDAYS: List<Pair<String, String>> = listOf(
-    "mon" to "Mon",
-    "tue" to "Tue",
-    "wed" to "Wed",
-    "thu" to "Thu",
-    "fri" to "Fri",
-    "sat" to "Sat",
-    "sun" to "Sun",
+private data class WeekdayItem(val code: String, val en: String, val zh: String)
+
+private val WEEKDAYS: List<WeekdayItem> = listOf(
+    WeekdayItem("mon", "Mon", "周一"),
+    WeekdayItem("tue", "Tue", "周二"),
+    WeekdayItem("wed", "Wed", "周三"),
+    WeekdayItem("thu", "Thu", "周四"),
+    WeekdayItem("fri", "Fri", "周五"),
+    WeekdayItem("sat", "Sat", "周六"),
+    WeekdayItem("sun", "Sun", "周日"),
 )
 
 /**
@@ -279,6 +286,7 @@ internal fun WidgetCardView(
         return
     }
 
+    val lang = LocalAppStrings.current.lang
     val scope = rememberCoroutineScope()
     val values = remember(messageId, widget.rev) {
         mutableStateMapOf<String, JsonElement>().apply {
@@ -312,7 +320,10 @@ internal fun WidgetCardView(
             if (isSubmit) {
                 val missing = validateRequiredWidgetFields(root, values, other)
                 if (missing.isNotEmpty()) {
-                    errorMessage = "Required: ${missing.joinToString(", ")}"
+                    errorMessage = lang.pick(
+                        en = "Required: ${missing.joinToString(", ")}",
+                        zh = "必填项：${missing.joinToString(", ")}",
+                    )
                     return
                 }
             }
@@ -341,7 +352,7 @@ internal fun WidgetCardView(
                     }
                 },
                 onFailure = { err ->
-                    errorMessage = err.message?.takeIf { it.isNotBlank() } ?: "Action failed"
+                    errorMessage = err.message?.takeIf { it.isNotBlank() } ?: lang.pick(en = "Action failed", zh = "操作失败")
                 },
             )
         }
@@ -371,6 +382,7 @@ internal fun WidgetCardView(
                 .alpha(if (pendingRef != null) 0.55f else 1f),
         )
 
+        val lang = LocalAppStrings.current.lang
         if (root.confirm != null || root.cancel != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -382,7 +394,7 @@ internal fun WidgetCardView(
                     val isClient = isClientOnlyWidgetAction(confirm.action)
                     val enabled = pendingRef == null && (!viewOnly || isClient)
                     WidgetActionButton(
-                        label = confirm.label.ifBlank { "Confirm" },
+                        label = confirm.label.ifBlank { lang.pick(en = "Confirm", zh = "确认") },
                         style = "primary",
                         enabled = enabled,
                         loading = pendingRef == ref,
@@ -402,7 +414,7 @@ internal fun WidgetCardView(
                     val isClient = isClientOnlyWidgetAction(cancel.action)
                     val enabled = pendingRef == null && (!viewOnly || isClient)
                     WidgetActionButton(
-                        label = cancel.label.ifBlank { "Cancel" },
+                        label = cancel.label.ifBlank { lang.pick(en = "Cancel", zh = "取消") },
                         style = "outline",
                         enabled = enabled,
                         loading = pendingRef == ref,
@@ -442,8 +454,11 @@ private fun SettledWidgetView(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember(messageId) { mutableStateOf(false) }
+    val lang = LocalAppStrings.current.lang
     val isCancel = settled.tone == "cancel"
-    val label = settled.label.ifBlank { if (isCancel) "Cancelled" else "Done" }
+    val label = settled.label.ifBlank {
+        if (isCancel) lang.pick(en = "Cancelled", zh = "已取消") else lang.pick(en = "Done", zh = "已完成")
+    }
 
     val lockedValues = remember(messageId, settled) {
         mutableStateMapOf<String, JsonElement>().apply {
@@ -514,7 +529,7 @@ private fun SettledWidgetView(
                     .clickable { expanded = !expanded },
             ) {
                 Text(
-                    text = if (expanded) "Hide details" else "Details",
+                    text = if (expanded) lang.pick(en = "Hide details", zh = "收起详情") else lang.pick(en = "Details", zh = "详情"),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -994,7 +1009,7 @@ private fun WidgetListViewItem(
         if (selected) {
             Icon(
                 imageVector = Icons.Filled.Check,
-                contentDescription = "Selected",
+                contentDescription = LocalAppStrings.current.lang.pick(en = "Selected", zh = "已选择"),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
             )
@@ -1015,17 +1030,117 @@ private fun WidgetTableView(
     ctx: WidgetRenderContext,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    val rows = node.children
+    val columnCount = rows.maxOfOrNull { it.children.size } ?: 0
+    if (rows.isEmpty() || columnCount == 0) return
+    val rowCount = rows.size
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant
+    val headerBg = MaterialTheme.colorScheme.surfaceContainer
+
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+            .border(1.dp, dividerColor, RoundedCornerShape(10.dp))
             .horizontalScroll(rememberScrollState()),
     ) {
-        node.children.forEachIndexed { index, child ->
-            WidgetTableRowView(node = child, ctx = ctx)
-            if (index < node.children.lastIndex) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Layout(
+            content = {
+                rows.forEach { row ->
+                    val isHeader = row.header == true
+                    Box(
+                        modifier = Modifier.background(if (isHeader) headerBg else Color.Transparent),
+                    )
+                }
+                repeat(rowCount - 1) {
+                    HorizontalDivider(color = dividerColor)
+                }
+                rows.forEach { row ->
+                    val isHeader = row.header == true
+                    for (col in 0 until columnCount) {
+                        val cell = row.children.getOrNull(col)
+                        if (cell != null) {
+                            WidgetTableCellView(
+                                node = cell,
+                                ctx = ctx,
+                                isHeader = isHeader || cell.header == true,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        } else {
+                            Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+                        }
+                    }
+                }
+            },
+            measurePolicy = widgetTableMeasurePolicy(rowCount = rowCount, columnCount = columnCount),
+        )
+    }
+}
+
+private fun widgetTableMeasurePolicy(
+    rowCount: Int,
+    columnCount: Int,
+    minColumnWidth: Dp = 64.dp,
+    columnGap: Dp = 8.dp,
+): MeasurePolicy = MeasurePolicy { measurables, constraints ->
+    val bgCount = rowCount
+    val dividerCount = rowCount - 1
+    val cellOffset = bgCount + dividerCount
+    val unbounded = Constraints()
+    val cells = List(rowCount * columnCount) { measurables[cellOffset + it].measure(unbounded) }
+
+    val minColPx = minColumnWidth.roundToPx()
+    val colWidths = IntArray(columnCount) { col ->
+        var widest = minColPx
+        for (row in 0 until rowCount) {
+            widest = maxOf(widest, cells[row * columnCount + col].width)
+        }
+        widest
+    }
+    val rowHeights = IntArray(rowCount) { row ->
+        var tallest = 0
+        for (col in 0 until columnCount) {
+            tallest = maxOf(tallest, cells[row * columnCount + col].height)
+        }
+        tallest
+    }
+
+    val gapPx = columnGap.roundToPx()
+    val x = IntArray(columnCount)
+    var contentWidth = 0
+    for (col in 0 until columnCount) {
+        x[col] = contentWidth
+        contentWidth += colWidths[col] + if (col < columnCount - 1) gapPx else 0
+    }
+    val tableWidth = maxOf(constraints.minWidth, contentWidth)
+
+    val rowBgs = List(bgCount) { row ->
+        measurables[row].measure(Constraints.fixed(tableWidth, rowHeights[row]))
+    }
+    val dividers = List(dividerCount) { row ->
+        measurables[bgCount + row].measure(Constraints.fixedWidth(tableWidth))
+    }
+
+    val rowY = IntArray(rowCount)
+    var totalHeight = 0
+    for (row in 0 until rowCount) {
+        rowY[row] = totalHeight
+        totalHeight += rowHeights[row]
+        if (row < dividerCount) {
+            totalHeight += dividers[row].height
+        }
+    }
+
+    layout(constraints.constrainWidth(tableWidth), constraints.constrainHeight(totalHeight)) {
+        for (row in 0 until rowCount) {
+            rowBgs[row].placeRelative(0, rowY[row])
+            for (col in 0 until columnCount) {
+                val cell = cells[row * columnCount + col]
+                val dy = (rowHeights[row] - cell.height) / 2
+                cell.placeRelative(x[col], rowY[row] + dy)
+            }
+            if (row < dividerCount) {
+                dividers[row].placeRelative(0, rowY[row] + rowHeights[row])
             }
         }
     }
@@ -1038,21 +1153,21 @@ private fun WidgetTableRowView(
     modifier: Modifier = Modifier,
 ) {
     val isHeader = node.header == true
-    val bg = if (isHeader) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent
+    val bgColor = if (isHeader) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(bg)
+            .background(bgColor)
             .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         node.children.forEach { cell ->
             WidgetTableCellView(
                 node = cell,
                 ctx = ctx,
                 isHeader = isHeader || cell.header == true,
-                modifier = Modifier.widthIn(min = 64.dp),
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -1145,10 +1260,11 @@ private fun WidgetImageNode(
     openLink: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val lang = LocalAppStrings.current.lang
     val src = node.src?.trim().orEmpty()
     val label = node.alt?.takeIf { it.isNotBlank() }
         ?: src.substringAfterLast('/').takeIf { it.isNotBlank() }
-        ?: "Image"
+        ?: lang.pick(en = "Image", zh = "图片")
     val isWebUrl = src.startsWith("http://") || src.startsWith("https://")
     val shape = RoundedCornerShape(10.dp)
 
@@ -1377,7 +1493,7 @@ private fun WidgetButtonNode(
         ?: if (node.submit == true) "primary" else "secondary"
 
     WidgetActionButton(
-        label = node.label ?: node.stringValue ?: "Action",
+        label = node.label ?: node.stringValue ?: LocalAppStrings.current.lang.pick(en = "Action", zh = "操作"),
         style = style,
         enabled = enabled,
         loading = ctx.pendingRef == ref,
@@ -1425,7 +1541,7 @@ private fun WidgetActionButton(
                 )
                 acked -> Icon(
                     imageVector = Icons.Filled.Check,
-                    contentDescription = "Done",
+                    contentDescription = LocalAppStrings.current.lang.pick(en = "Done", zh = "已完成"),
                     tint = tint,
                     modifier = Modifier.size(14.dp),
                 )
@@ -1566,11 +1682,12 @@ private fun WidgetSelectNode(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                val lang = LocalAppStrings.current.lang
                 val displayText = when {
                     selectedOption != null -> selectedOption.label
-                    isOtherSelected -> "Other"
+                    isOtherSelected -> lang.pick(en = "Other", zh = "其他")
                     !currentVal.isNullOrBlank() -> currentVal
-                    else -> node.placeholder ?: "Select..."
+                    else -> node.placeholder ?: lang.pick(en = "Select...", zh = "请选择…")
                 }
                 val isPlaceholder = selectedOption == null && !isOtherSelected && currentVal.isNullOrBlank()
                 Text(
@@ -1621,7 +1738,7 @@ private fun WidgetSelectNode(
                 }
                 if (allowOther) {
                     DropdownMenuItem(
-                        text = { Text(text = "Other", fontSize = 14.sp) },
+                        text = { Text(text = LocalAppStrings.current.lang.pick(en = "Other", zh = "其他"), fontSize = 14.sp) },
                         onClick = {
                             ctx.values[fieldName] = JsonPrimitive(OTHER_SENTINEL)
                             menuExpanded = false
@@ -1637,7 +1754,7 @@ private fun WidgetSelectNode(
                 onValueChange = { ctx.other[fieldName] = it },
                 enabled = enabled,
                 singleLine = true,
-                placeholder = { Text("Enter custom value...") },
+                placeholder = { Text(LocalAppStrings.current.lang.pick(en = "Enter custom value...", zh = "输入自定义内容…")) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1728,7 +1845,7 @@ private fun WidgetRadioGroupNode(
                     RadioOptionItem(
                         selected = isOtherSelected,
                         optionEnabled = enabled,
-                        label = "Other",
+                        label = LocalAppStrings.current.lang.pick(en = "Other", zh = "其他"),
                         description = null,
                         onSelect = { ctx.values[fieldName] = JsonPrimitive(OTHER_SENTINEL) },
                     )
@@ -1749,7 +1866,7 @@ private fun WidgetRadioGroupNode(
                     RadioOptionItem(
                         selected = isOtherSelected,
                         optionEnabled = enabled,
-                        label = "Other",
+                        label = LocalAppStrings.current.lang.pick(en = "Other", zh = "其他"),
                         description = null,
                         onSelect = { ctx.values[fieldName] = JsonPrimitive(OTHER_SENTINEL) },
                     )
@@ -1763,7 +1880,7 @@ private fun WidgetRadioGroupNode(
                 onValueChange = { ctx.other[fieldName] = it },
                 enabled = enabled,
                 singleLine = true,
-                placeholder = { Text("Enter custom value...") },
+                placeholder = { Text(LocalAppStrings.current.lang.pick(en = "Enter custom value...", zh = "输入自定义内容…")) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1920,7 +2037,10 @@ private fun WidgetDayPickerNode(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            WEEKDAYS.forEach { (code, shortLabel) ->
+            val lang = LocalAppStrings.current.lang
+            WEEKDAYS.forEach { day ->
+                val code = day.code
+                val shortLabel = lang.pick(en = day.en, zh = day.zh)
                 val isSelected = code in selectedDays
                 val bg = if (isSelected) {
                     MaterialTheme.colorScheme.primary
@@ -1940,7 +2060,7 @@ private fun WidgetDayPickerNode(
                             if (enabled) {
                                 Modifier.clickable {
                                     val next = if (isSelected) selectedDays - code else selectedDays + code
-                                    val ordered = WEEKDAYS.map { it.first }.filter { it in next }
+                                    val ordered = WEEKDAYS.map { it.code }.filter { it in next }
                                     ctx.values[fieldName] = JsonPrimitive(ordered.joinToString(","))
                                 }
                             } else {

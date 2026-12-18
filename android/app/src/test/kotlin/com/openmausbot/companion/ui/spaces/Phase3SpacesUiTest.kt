@@ -1,0 +1,221 @@
+package com.openmausbot.companion.ui.spaces
+
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.openmausbot.companion.core.Connection
+import com.openmausbot.companion.core.ExternalAgent
+import com.openmausbot.companion.core.ExternalAgentProject
+import com.openmausbot.companion.core.Fleet
+import com.openmausbot.companion.core.Frame
+import com.openmausbot.companion.core.HerdrSpace
+import com.openmausbot.companion.core.StreamFrame
+import com.openmausbot.companion.storage.AppLanguage
+import com.openmausbot.companion.ui.CompanionTheme
+import com.openmausbot.companion.ui.ExternalSessionScreen
+import com.openmausbot.companion.ui.LocalCompanion
+import com.openmausbot.companion.ui.WiringScene
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-mdpi")
+class Phase3SpacesUiTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun `SpacesTabScreen displays herdr spaces agy projects standalone sessions and filters cleanly`() {
+        val scene = WiringScene(language = AppLanguage.EN)
+        val repo = SpacesRepository(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), scene.session)
+        repo.setSnapshotForTesting(
+            SpacesSnapshot(
+                spaces = listOf(HerdrSpace(id = "sp-1", machine = "wsl", name = "OpenMausBot", cwd = "/repo")),
+                agyProjects = listOf(ExternalAgentProject(id = "proj-1", name = "MobileApp", cwd = "/mobile")),
+                agents = listOf(
+                    ExternalAgent(id = "a1", source = "herdr", machine = "wsl", program = "claude", title = "Fix build", attention = "blocked", space = "sp-1"),
+                    ExternalAgent(id = "a2", source = "agy-desktop", machine = "win32", program = "agy", title = "Review layout", attention = "idle", projectId = "proj-1"),
+                    ExternalAgent(id = "a3", source = "codex-standalone", machine = "wsl", program = "codex", title = "Run suite", attention = "idle"),
+                ),
+                herdrConnected = true,
+                agyConnected = true,
+                loaded = true,
+            ),
+        )
+        compose.setContent {
+            val env = com.openmausbot.companion.ui.CompanionEnvironment(
+                session = scene.environment.session,
+                permissions = scene.environment.permissions,
+                discovery = scene.environment.discovery,
+                onboarding = scene.environment.onboarding,
+                chatPreferences = scene.environment.chatPreferences,
+                camera = scene.environment.camera,
+                mic = scene.environment.mic,
+                notifications = scene.environment.notifications,
+                avatars = scene.environment.avatars,
+                voicePreview = scene.environment.voicePreview,
+                voiceNotes = scene.environment.voiceNotes,
+                dictation = scene.environment.dictation,
+                chatDrafts = scene.environment.chatDrafts,
+                requestPermissions = scene.environment.requestPermissions,
+                openAppSettings = scene.environment.openAppSettings,
+                shareTranscript = scene.environment.shareTranscript,
+                openCloudDesktop = scene.environment.openCloudDesktop,
+                shareInbox = scene.environment.shareInbox,
+                alwaysOnEnabled = scene.environment.alwaysOnEnabled,
+                onToggleAlwaysOn = scene.environment.onToggleAlwaysOn,
+                spacesRepository = repo,
+            )
+            CompositionLocalProvider(LocalCompanion provides env) {
+                CompanionTheme(darkTheme = false) {
+                    Surface {
+                        SpacesTabScreen(onOpenSpace = {}, onOpenSession = {})
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("OpenMausBot").assertIsDisplayed()
+        compose.onNodeWithText("MobileApp").assertIsDisplayed()
+        compose.onNodeWithText("Fix build").assertIsDisplayed()
+        compose.onNodeWithText("Run suite").assertIsDisplayed()
+
+        compose.onNodeWithText("Active").performClick()
+        compose.waitUntil(3_000) {
+            compose.onAllNodesWithText("Run suite").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Fix build").assertIsDisplayed()
+    }
+
+    @Test
+    fun `SpaceDetailScreen loads Changes and Files tabs from backend`() {
+        val server = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when {
+                        path.startsWith("/api/external-agents/git/changes") -> MockResponse().setBody(
+                            """{"isRepo":true,"branch":"feat/ui","changes":[{"path":"app/Home.kt","group":"workingTree","status":"M"}]}""",
+                        )
+                        path.startsWith("/api/external-agents/fs/tree") -> MockResponse().setBody(
+                            """{"cwd":"/repo","path":"","entries":[{"name":"README.md","path":"README.md","isDir":false}]}""",
+                        )
+                        path.startsWith("/api/external-agents/fs/file") -> MockResponse().setBody(
+                            """{"path":"README.md","content":"# OpenMausBot","size":13,"binary":false,"truncated":false}""",
+                        )
+                        else -> MockResponse().setBody("{}")
+                    }
+                }
+            }
+            start()
+        }
+        val scene = WiringScene(
+            connection = Connection(id = "p3d", name = "Dev", host = "127.0.0.1", port = server.port),
+            fleet = Fleet(emptyList(), emptyList()),
+            language = AppLanguage.EN,
+            events = { flow { emit(StreamFrame(Frame.Hello("p3d:1", false), 1)); awaitCancellation() } },
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalCompanion provides scene.environment) {
+                CompanionTheme(darkTheme = false) {
+                    Surface {
+                        SpaceDetailScreen(
+                            spaceId = "sp-1",
+                            spaceName = "OpenMausBot",
+                            machine = "wsl",
+                            cwd = "/repo",
+                            onBack = {},
+                            onOpenSession = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { scene.session.connect() }
+        compose.waitUntil(5_000) { scene.session.status.value is com.openmausbot.companion.core.Session.Status.Live }
+
+        compose.onNodeWithText("Changes").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Home.kt").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("feat/ui").assertIsDisplayed()
+
+        compose.onNodeWithText("Files").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("README.md").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("README.md").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("OpenMausBot").fetchSemanticsNodes().size >= 2 }
+
+        scene.session.disconnect()
+        server.shutdown()
+    }
+
+    @Test
+    fun `ExternalSessionScreen shows thinking, tool call file ref, stop button, and quick keys`() {
+        val sentPaths = mutableListOf<String>()
+        val server = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val p = request.path.orEmpty()
+                    sentPaths += "${request.method} $p"
+                    return when {
+                        p.startsWith("/api/external-agents/ext-1/screen") -> MockResponse().setBody(
+                            """{"agent":{"id":"ext-1","source":"herdr","machine":"wsl","program":"claude","title":"Debug build","attention":"blocked","cwd":"/repo","canSend":true,"canKeys":true,"canInterrupt":true},"steps":[{"index":1,"role":"assistant","summary":"Checked files","thinking":"Need to inspect App.kt","content":"Looking into App.kt","toolCalls":[{"name":"read_file","filePath":"src/App.kt","startLine":42}]}]}""",
+                        )
+                        p.startsWith("/api/external-agents/fs/file") -> MockResponse().setBody(
+                            """{"path":"src/App.kt","content":"package app\nfun main() {}","size":25,"binary":false,"truncated":false}""",
+                        )
+                        else -> MockResponse().setBody("""{"ok":true}""")
+                    }
+                }
+            }
+            start()
+        }
+        val scene = WiringScene(
+            connection = Connection(id = "p3s", name = "Dev", host = "127.0.0.1", port = server.port),
+            fleet = Fleet(emptyList(), emptyList()),
+            language = AppLanguage.EN,
+            events = { flow { emit(StreamFrame(Frame.Hello("p3s:1", false), 1)); awaitCancellation() } },
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalCompanion provides scene.environment) {
+                CompanionTheme(darkTheme = false) {
+                    Surface {
+                        ExternalSessionScreen(agentId = "ext-1", onBack = {})
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { scene.session.connect() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Thinking").fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithText("Show").performClick()
+        compose.onNodeWithText("Need to inspect App.kt").assertIsDisplayed()
+        compose.onNodeWithText("App.kt:42").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Stop").assertIsDisplayed()
+        compose.onNodeWithText("Ctrl+C").assertIsDisplayed()
+        compose.onNodeWithText("Tab").assertIsDisplayed()
+
+        compose.onNodeWithText("App.kt:42").performClick()
+        compose.waitUntil(5_000) { sentPaths.any { it.contains("/api/external-agents/fs/file") } }
+        assertTrue(sentPaths.any { it.contains("path=src%2FApp.kt") })
+
+        scene.session.disconnect()
+        server.shutdown()
+    }
+}

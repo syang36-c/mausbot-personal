@@ -577,6 +577,7 @@ class Session(
     }
 
     private fun stopActiveRuntimeLocked() {
+        E2eTunnels.closeFor(_connection.value, token)
         attachmentDownloads.clear()
         streamGeneration += 1
         streamJob?.cancel()
@@ -935,12 +936,11 @@ class Session(
                                 _state.update { it.advance(frame.seq) }
                             }
                             else -> {
-                                _state.update { it.apply(frame) }
+                                _state.update { it.apply(frame).advance(frame.seq) }
                                 if (payload is Frame.Notify) {
                                     notificationSink.deliver(payload.notification, frame.seq)
                                 }
                                 notificationSink.setBadge(_state.value.unreadCount)
-                                _state.update { it.advance(frame.seq) }
                             }
                         }
                     }
@@ -951,6 +951,11 @@ class Session(
                 _status.value = Status.Offline("Lost the connection.")
             } catch (error: Throwable) {
                 if (!currentCoroutineContext().isActive || error is kotlinx.coroutines.CancellationException) {
+                    return
+                }
+                if (error.isE2eHardStop()) {
+                    E2eTunnels.closeFor(activeClient.connection, null)
+                    _status.value = Status.Unauthorized
                     return
                 }
                 val apiError = error as? APIError
@@ -1846,6 +1851,7 @@ class Session(
             _state.update { it.apply(Frame.Bot(bot)) }
             bot
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             _actionError.value = error.message
             null
         }
@@ -1858,6 +1864,7 @@ class Session(
             _state.update { it.apply(Frame.Room(room)) }
             room
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             _actionError.value = error.message
             null
         }
@@ -1891,6 +1898,7 @@ class Session(
                 }
             }
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             _actionError.value = error.message
             null
         }
@@ -1989,6 +1997,8 @@ class Session(
     suspend fun image(threadId: String, messageId: String): ByteArray? =
         try {
             client?.image(threadId, messageId)
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Throwable) {
             null
         }
@@ -2000,6 +2010,7 @@ class Session(
         return try {
             activeClient.search(trimmed)
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             _actionError.value = error.message
             emptyList()
         }
@@ -2036,6 +2047,7 @@ class Session(
             }
             null
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             _actionError.value = error.message
             null
         }
@@ -2383,6 +2395,44 @@ class Session(
             null
         }
     }
+
+    suspend fun markAllInboxRead(): InboxView? =
+        runCatchingApi { it.markAllInboxRead() }
+
+    suspend fun fetchQuickActions(botId: String): QuickActionsResponse? =
+        runCatchingApi(suppressNotFound = true) { it.quickActions(botId) }
+
+    suspend fun compact(bot: Bot): Boolean =
+        runCatchingApi { it.compact(bot.id, bot.threadId); true } ?: false
+
+    suspend fun steerQueued(send: QueuedSend, chat: Chat): Boolean {
+        val activeClient = client ?: return false
+        val destination = when (chat) {
+            is Chat.BotChat -> MessageDestination.Bot(chat.bot.id, chat.threadId)
+            is Chat.RoomChat -> MessageDestination.Room(chat.room.id, chat.threadId)
+        }
+        return try {
+            val response = activeClient.steerQueued(send.queueId, destination)
+            if (client !== activeClient) return false
+            if (response.steered) {
+                _state.update { it.forgetQueued(send.queueId, chat.threadId) }
+            }
+            response.steered
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: APIError) {
+            if (client !== activeClient) return false
+            if (error.isUnauthorized) _status.value = Status.Unauthorized
+            _actionError.value = error.message
+            false
+        }
+    }
+
+    suspend fun fetchLimitResets(refresh: Boolean = false): EngineLimitsReport? =
+        runCatchingApi(suppressNotFound = true) { it.limitResets(refresh) }
+
+    suspend fun continueAfterLimitReset(bot: Bot): Boolean =
+        runCatchingApi { it.continueAfterLimitReset(bot.id, bot.threadId); true } ?: false
 
     suspend fun fetchBotSkills(botId: String): BotSkillsResponse? = runCatchingApi { it.botSkills(botId) }
     suspend fun deleteBotSkill(botId: String, name: String): Boolean =
@@ -2763,6 +2813,7 @@ class Session(
             val patched = activeClient.toggleReaction(inThreadId, to.id, emoji)
             _state.update { it.apply(Frame.MessagePatch(inThreadId, patched)) }
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             _actionError.value = error.message
         }
     }
@@ -2799,6 +2850,7 @@ class Session(
             val leaf = activeClient.setActiveBranch(forBot.id, to.id, forBot.threadId)
             _state.update { it.apply(Frame.Thread(forBot.threadId, leaf)) }
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             _actionError.value = error.message
         }
     }
@@ -2809,6 +2861,7 @@ class Session(
             val exported = activeClient.export(threadId, format)
             ExportedTranscript(exported.data, exported.filename, exported.contentType)
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             _actionError.value = error.message
             null
         }
@@ -2845,7 +2898,8 @@ class Session(
         try {
             body(activeClient)
         } catch (error: APIError) {
-            if (error.isUnauthorized) {
+            if (error.isUnauthorized || error.isE2eHardStop()) {
+                if (error.isE2eHardStop()) E2eTunnels.closeFor(activeClient.connection, null)
                 gate.withLock {
                     // Only the live computer's 401 may mark this session revoked.
                     if (connectionId != null && _connection.value?.id == connectionId) {
@@ -2856,6 +2910,7 @@ class Session(
                 _actionError.value = error.message
             }
         } catch (error: Throwable) {
+            if (error is CancellationException) throw error
             if (!quietly) _actionError.value = error.message
         }
     }
@@ -2874,6 +2929,17 @@ class Session(
             credential.startsWith("omb_pair_") ||
                 !(credential.length == 6 && credential.all { it in '0'..'9' })
     }
+}
+
+private fun Throwable.isE2eHardStop(): Boolean {
+    var current: Throwable? = this
+    var depth = 0
+    while (current != null && depth < 16) {
+        if (current is com.openmausbot.companion.core.e2e.E2eHardStop) return true
+        current = current.cause
+        depth++
+    }
+    return false
 }
 
 /** Thrown only when another pairing redemption is already running. */
