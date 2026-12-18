@@ -1,21 +1,9 @@
-# OpenMausBot agent notes
+# OpenMausBot
 
-This is a personal fork (`syang36-c/mausbot-personal`, no upstream remote) that its owner deploys and uses alone. Never stop or take over another project's processes or ports without asking. Check what holds a port before you use it.
+Personal fork (`syang36-c/mausbot-personal`, no upstream remote), deployed and used alone by its owner.
 
-Before you claim a server or conversation change works, verify it on an isolated fixture. Never verify against the owner's live app or data.
-
-## Phone app
-
-The Android app is in `android/`; `android/AGENTS.md` has its build, test and release steps. Before you change a contract the phone reads or the phone's network route, read `docs/phone-app.md`.
-
-## Comments
-
-Write a comment only for what the code cannot say:
-
-- a license notice;
-- a fact forced by something outside this code, such as vendor, CLI, OS, browser, Electron or protocol behaviour, with its version;
-- the doc comment of a public contract: the `shared/` wire types, the driver interface, the preload bridge, or `config.json` fields;
-- an upstream issue link;
-- a security invariant or a known open risk.
-
-Don't narrate the next line, record history, point at other files or leave commented-out code. If our own code needs a paragraph to explain a surprise, change the code instead. A rule such as "never X" belongs in a type, a test or a lint rule. Never suppress a lint rule that guards correctness.
+- **Ports and processes**: Check what holds a port before binding it; ask before stopping or taking over another project's process or port.
+- **Verification**: A server or conversation change is done only after passing on an isolated fixture — never run verification against the owner's live app or data.
+- **Android (`android/`)**: Read `android/AGENTS.md` for build, test, and release.
+- **Phone contracts or route**: Read `docs/phone-app.md` before changing any contract the phone reads or its network route.
+- **Comments**: Comment only public contracts (`shared/` wire types, driver SPI, preload bridge, `config.json` fields), external versioned constraints (vendor, CLI, OS, browser, Electron, protocol), licenses, upstream issue links, and security invariants or open risks. Encode invariants in types, tests, or lints rather than prose.

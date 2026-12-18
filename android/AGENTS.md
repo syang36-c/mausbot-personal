@@ -1,22 +1,23 @@
 # OpenMausBot Android
 
-The phone app for this repo's companion. Its contracts with the rest of the repo, and the phone's network route, are in `../docs/phone-app.md`.
-
-- `:core` is pure JVM: wire models, `Client.kt`, `Session.kt`, and the E2E tunnel in `core/src/main/kotlin/com/openmausbot/companion/core/e2e/`.
-- `:app` is the Compose UI. UI strings go through `lang.pick(en = …, ja = …, zh = …)`.
+- **Contracts and network route**: Read `../docs/phone-app.md` before changing phone-read contracts or routing.
+- **UI strings**: Route every `:app` string through `lang.pick(en = …, ja = …, zh = …)`.
 
 ## Build and test
 
-The SDK is `~/android-sdk` (`local.properties` points there); Gradle uses `~/.gradle`. From `android/`:
+Run from `android/` (SDK at `~/android-sdk`, Gradle cache at `~/.gradle`):
 
 ```bash
 ANDROID_HOME=~/android-sdk bash ./gradlew :core:test --tests '<Class.method>' :app:compileDebugKotlin --console=plain -q
 ```
 
-`E2eTunnelInteropTest` starts `../companion/src/e2e/interop-server.ts` with `node`; in a checkout without the companion beside it, it is skipped.
+`E2eTunnelInteropTest` spawns `../companion/src/e2e/interop-server.ts` with `node` and skips when `../companion` is absent.
 
-## Release
+## Release and upstream sync
 
-From the repo root, after committing: `scripts/android-release.sh <x.y.z>`, taking the next version after `gh release list -R syang36-c/OpenMausBot-Android -L 1`. The script pushes the tree of `android/` to `syang36-c/OpenMausBot-Android`, whose Actions build and sign the APK, and checks the download. Upstream changes come in with `scripts/android-upstream.sh`.
+1. Pick the next version after `gh release list -R syang36-c/OpenMausBot-Android -L 1`.
+2. From the repo root on a clean commit, run `scripts/android-release.sh <x.y.z>`.
+3. Verify the APK with the smoke checklist in `docs/ANDROID_RELEASE.md` §5.
 
-Every update is signed by `~/.config/openmausbot-android/release.jks` (also in that repo's Actions secrets). Keep that key: a new one makes the owner uninstall and pair again. Smoke checklist: `docs/ANDROID_RELEASE.md` §5.
+- **Upstream sync**: Run `scripts/android-upstream.sh` from the repo root.
+- **Signing key**: Preserve `~/.config/openmausbot-android/release.jks` (mirrored in `syang36-c/OpenMausBot-Android` Actions secrets); replacing it forces the owner to uninstall and re-pair.

@@ -1,14 +1,17 @@
 @AGENTS.md
 
-# The installed app on this machine
+# Windows install
 
-`scripts/win-install.sh` builds the committed HEAD with this machine's Windows toolchain and installs it into the running app. It refuses while a bot is working or while the build folder holds someone's uncommitted changes. Quitting the app cuts off the owner's phone, so install only when a new build needs installing.
+Run `scripts/win-install.sh` only when a new committed `HEAD` needs installing on this machine — restarting the app disconnects the owner's phone.
 
-# Checking a change on the real engine
+# Real-engine check
 
-A fake engine answers in the shape its test was written for. A change to how an engine's requests are read is done only after one turn on the real engine in the installed app, with its frames read:
+An engine request-reading change is done only after one turn runs on the real engine in the installed app and you have inspected its frames:
 
-- Sign this terminal in once with `node --experimental-strip-types server/openmausbot.ts login http://127.0.0.1:8799`; the person presses Allow in the app. Then run `openmausbot run BOT "text" --task current|new` with `HTTP_PROXY`/`HTTPS_PROXY` unset, on a bot of your own (`new-bot NAME --model INSTANCE/MODEL`).
-- Every ACP frame the engine sent and got is in `C:\Users\admin\.openmausbot\native\<threadId>.ndjson`. The turn's timing is in `%APPDATA%\openmausbot\logs\server.log` (`[perf] engine turn`).
-- An approval card is in `GET /api/threads/<threadId>/messages`. Answer it with `POST /api/threads/<threadId>/respond {requestId, behavior}`.
-- Antigravity's registered MCP servers are in `C:\Users\admin\.gemini\antigravity-cli\mcp`. A `<name>_<hash>` folder there is a duplicate registration.
+1. Sign this terminal in once (`node --experimental-strip-types server/openmausbot.ts login http://127.0.0.1:8799`; owner clicks Allow), then create a dedicated bot (`openmausbot new-bot NAME --model INSTANCE/MODEL`).
+2. Run one turn with `HTTP_PROXY`/`HTTPS_PROXY` unset: `openmausbot run BOT "text" --task current|new`.
+3. Inspect the recorded ACP frames (`C:\Users\admin\.openmausbot\native\<threadId>.ndjson`) and turn timing (`%APPDATA%\openmausbot\logs\server.log`, `[perf] engine turn`).
+
+Reference:
+- Approval cards: read `GET /api/threads/<threadId>/messages`, answer via `POST /api/threads/<threadId>/respond` (`{requestId, behavior}`).
+- Antigravity MCP registrations: `C:\Users\admin\.gemini\antigravity-cli\mcp` (`<name>_<hash>` indicates a duplicate registration).
