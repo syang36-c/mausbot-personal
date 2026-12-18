@@ -135,6 +135,18 @@ export async function withSavableFile(
   }
 }
 
+// WSL exposes Windows drives at /mnt/<drive>/...; map only paths that stay inside /mnt/<drive> after POSIX normalization
+// so traversal out of /mnt/<drive> never falls through to a drive-relative path on the app's current drive.
+function windowsWslDrivePath(rawPath) {
+  if (!/^\/mnt\/[a-zA-Z](?:\/|$)/.test(rawPath)) return rawPath;
+  const normalized = path.posix.normalize(rawPath);
+  const match = /^\/mnt\/([a-zA-Z])(?:\/(.*))?$/.exec(normalized);
+  if (!match) return null;
+  const drive = match[1].toUpperCase();
+  const rest = (match[2] ?? "").replace(/\//g, "\\");
+  return rest ? `${drive}:\\${rest}` : `${drive}:\\`;
+}
+
 // Untrusted path: nothing here opens, reads or runs it. Network shares are refused, since merely looking one up can hand
 // this computer's sign-in to whoever runs that server.
 function localTarget(rawPath, pathApi) {
@@ -142,7 +154,9 @@ function localTarget(rawPath, pathApi) {
   if (typeof rawPath !== "string" || rawPath.includes("\0") || /^[a-z][a-z\d+.-]+:/i.test(rawPath) || !local(rawPath)) {
     return null;
   }
-  const target = pathApi.normalize(rawPath);
+  const candidate = pathApi.sep === "\\" ? windowsWslDrivePath(rawPath) : rawPath;
+  if (!candidate) return null;
+  const target = pathApi.normalize(candidate);
   return local(target) ? target : null;
 }
 

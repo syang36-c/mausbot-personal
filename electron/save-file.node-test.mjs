@@ -294,6 +294,41 @@ describe("Show in folder for a file outside the workspace", () => {
     assert.equal(await revealInFolder(rawPath, { reveal, fsp, pathApi: path.win32 }), "shown");
     assert.deepEqual(shown, ["C:\\Users\\Maus\\_draft\\ollama-gen.js"]);
   });
+
+  it("maps a WSL /mnt/<drive>/ path to a Windows drive path on Windows only", async () => {
+    const { shown, reveal } = shell();
+    const stated = [];
+    const fsp = {
+      stat: async (target) => {
+        stated.push(target);
+        return { isFile: () => true, isDirectory: () => false };
+      },
+    };
+    const reportPath = "/mnt/d/wechat-studio/ready/2026-12-18-anthropic-claude-conjectures-and-lean-controversy.html";
+    assert.equal(await revealInFolder(reportPath, { reveal, fsp, pathApi: path.win32 }), "shown");
+    assert.equal(await revealInFolder("/mnt/D/a/../b/c.html", { reveal, fsp, pathApi: path.win32 }), "shown");
+    assert.equal(await revealInFolder("/mnt/d", { reveal, fsp, pathApi: path.win32 }), "shown");
+    assert.equal(await revealInFolder("/mnt/d/", { reveal, fsp, pathApi: path.win32 }), "shown");
+    assert.equal(await revealInFolder("/mnt/d/wechat-studio/ready/file.html", { reveal, fsp, pathApi: path.posix }), "shown");
+    const expected = [
+      "D:\\wechat-studio\\ready\\2026-12-18-anthropic-claude-conjectures-and-lean-controversy.html",
+      "D:\\b\\c.html",
+      "D:\\",
+      "D:\\",
+      "/mnt/d/wechat-studio/ready/file.html",
+    ];
+    assert.deepEqual(stated, expected);
+    assert.deepEqual(shown, expected);
+  });
+
+  it("refuses WSL /mnt/<drive>/ paths that traverse out of the drive mount or spoof shares without touching the disk", async () => {
+    const { shown, reveal } = shell();
+    const fsp = { stat: () => assert.fail("an invalid path must not be looked up") };
+    for (const rawPath of ["/mnt/d/..", "/mnt/d/../../Windows/System32/cmd.exe", "//mnt/d/a.html", "file:///mnt/d/a.html"]) {
+      assert.equal(await revealInFolder(rawPath, { reveal, fsp, pathApi: path.win32 }), "invalid", rawPath);
+    }
+    assert.deepEqual(shown, []);
+  });
 });
 
 describe("openFolder for a folder a chat links to", () => {
@@ -422,6 +457,25 @@ describe("openFolder for a folder a chat links to", () => {
       },
     };
     assert.equal(await openFolder("/home/maus/Reports", { open: () => new Promise(() => {}), fsp, openMs: 20 }), "opened");
+  });
+
+  it("maps a WSL /mnt/<drive>/ folder path on Windows and refuses traversal out of /mnt/<drive>", async () => {
+    const { opened, open } = shell();
+    const fsp = {
+      realpath: async (target) => target,
+      stat: async (target) => {
+        if (target.endsWith("Info.plist")) throw Object.assign(new Error("gone"), { code: "ENOENT" });
+        return { isFile: () => false, isDirectory: () => true };
+      },
+    };
+    assert.equal(await openFolder("/mnt/d/wechat-studio/ready", { open, fsp, pathApi: path.win32 }), "opened");
+    assert.deepEqual(opened, ["D:\\wechat-studio\\ready"]);
+
+    const strictFsp = {
+      realpath: () => assert.fail("an invalid path must not be looked up"),
+      stat: () => assert.fail("an invalid path must not be looked up"),
+    };
+    assert.equal(await openFolder("/mnt/d/../../etc", { open, fsp: strictFsp, pathApi: path.win32 }), "invalid");
   });
 });
 
