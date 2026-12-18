@@ -1,0 +1,25 @@
+# Gradle & Android
+.gradle/
+build/
+*/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Release signing material (never commit keys)
+*.jks
+*.keystore
+*.p12
+
+# Local Android signing config (never commit)
+keystore.properties
+*.keystore
+*.jks

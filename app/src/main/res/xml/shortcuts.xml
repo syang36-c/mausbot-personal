@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="call_chief_of_staff"
+        android:enabled="true"
+        android:icon="@drawable/ic_phone"
+        android:shortcutShortLabel="@string/shortcut_call_chief_short"
+        android:shortcutLongLabel="@string/shortcut_call_chief_long">
+        <intent
+            android:action="com.openmausbot.companion.action.CALL_CHIEF_OF_STAFF"
+            android:targetPackage="com.terryblossom.openmausbot"
+            android:targetClass="com.openmausbot.companion.MainActivity" />
+    </shortcut>
+</shortcuts>
