@@ -57,7 +57,7 @@ git -C "$S" checkout -q --detach "$SHA"
 
 # A test app run from src\release leaves adb.exe and agent-browser.exe running, and Windows will not let the build
 # delete a running exe. Stop only processes started from there.
-powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.ExecutablePath -like 'C:\\Users\\admin\\mausbot-build\\src\\release*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }"
+powershell.exe -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { \$_.ExecutablePath -like 'C:\\Users\\admin\\mausbot-build\\src\\release*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }" < /dev/null
 
 cd "$B"
 touch "$B/build.start"
@@ -85,7 +85,8 @@ done
 
 ports > "$B/ports.before"
 healthy || echo "note: the app was not running before this install"
-setsid nohup "$REPO/scripts/win-install.sh" --install "$setup" > "$LOG" 2>&1 < /dev/null &
+: > "$LOG"
+setsid nohup "$REPO/scripts/win-install.sh" --install "$setup" >> "$LOG" 2>&1 < /dev/null &
 echo "installing; log: $LOG"
 until grep -qE '^=== INSTALL (OK|FAILED)' "$LOG" 2>/dev/null; do sleep 3; done
 cat "$LOG"
