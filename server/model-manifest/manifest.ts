@@ -52,6 +52,9 @@ export class ModelManifestStore {
   private diskChecked = false;
   private inflight: Promise<ModelManifestData> | undefined;
   private readonly listeners = new Set<() => void>();
+  private readonly logged = new Set<string>();
+  /** The list does not exist upstream (HTTP 404): stop asking for the rest of this process. */
+  private gone = false;
 
   constructor(options: ModelManifestOptions) {
     this.options = options;
@@ -66,6 +69,13 @@ export class ModelManifestStore {
 
   private log(text: string): void {
     (this.options.log ?? ((line: string) => console.warn(line)))(`[model-manifest] ${text}`);
+  }
+
+  /** Each distinct refresh failure once per process; refreshes repeat for as long as the server runs. */
+  private logOnce(text: string): void {
+    if (this.logged.has(text)) return;
+    this.logged.add(text);
+    this.log(text);
   }
 
   get fetchDisabled(): boolean {
@@ -127,6 +137,7 @@ export class ModelManifestStore {
 
   private async fetchAndStore(force: boolean, ttlMs: number): Promise<ModelManifestData> {
     this.current();
+    if (this.gone) return this.manifest;
     const now = this.now;
     // Expire timestamps from the future after a clock rollback; disk caches cross restarts, so a monotonic clock cannot be used.
     const within = (sinceMs: number | null, windowMs: number) => sinceMs !== null && now >= sinceMs && now - sinceMs < windowMs;
@@ -138,12 +149,13 @@ export class ModelManifestStore {
     try {
       fetched = await this.download();
     } catch (error) {
-      this.log(`could not refresh the model list (${message(error)}); keeping the current one`);
+      if (message(error) === "HTTP 404") this.gone = true;
+      this.logOnce(`could not refresh the model list (${message(error)}); keeping the current one`);
       return this.manifest;
     }
     // A stale CDN copy loses to what we already have, so it cannot bring back a model a newer copy removed.
     if (updatedAtMs(fetched) < updatedAtMs(this.manifest)) {
-      this.log(`ignoring a downloaded list older than the current one (${fetched.updatedAt})`);
+      this.logOnce(`ignoring a downloaded list older than the current one (${fetched.updatedAt})`);
       return this.manifest;
     }
     const changed = JSON.stringify(fetched) !== JSON.stringify(this.manifest);

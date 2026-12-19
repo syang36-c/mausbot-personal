@@ -124,6 +124,9 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "POST", path: /^\/api\/sidebar-sections$/ },
   // Display order only; the harness accepts just the departments the device can see.
   { method: "PUT", path: /^\/api\/sidebar-sections\/order$/ },
+  // Read-only: department names, order and colours.
+  { method: "GET", path: /^\/api\/sidebar-sections$/ },
+  { method: "GET", path: /^\/api\/sidebar-sections\/meta$/ },
   { method: "POST", path: /^\/api\/bots\/[\w-]+\/messages$/ },
   // Next-message suggestions for a conversation the caller reads and may write in, and whether they are on
   // (routes/suggested-reply.ts).
@@ -152,6 +155,12 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "POST", path: /^\/api\/bots\/[\w-]+\/tasks\/[\w-]+$/ },
   { method: "PATCH", path: /^\/api\/bots\/[\w-]+\/tasks\/[\w-]+$/ },
   { method: "DELETE", path: /^\/api\/bots\/[\w-]+\/tasks\/[\w-]+$/ },
+  // A new conversation with the bot, as the desktop's "Start fresh".
+  { method: "POST", path: /^\/api\/bots\/[\w-]+\/start-fresh$/ },
+  // Read-only: what the bot made in conversations the caller can read (routes/bot-library.ts).
+  { method: "GET", path: /^\/api\/bots\/[\w-]+\/library$/ },
+  // Read-only: which sites the bot's browser is signed into; signing out stays on the host.
+  { method: "GET", path: /^\/api\/browser-sites$/ },
   // Read-only: no settings, no transcript.
   { method: "GET", path: /^\/api\/bots\/[\w-]+\/overview$/ },
   { method: "GET", path: /^\/api\/bots\/[\w-]+\/memory\/capacity$/ },
@@ -162,6 +171,9 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "PUT", path: /^\/api\/bots\/[\w-]+\/memory\/file$/ },
   { method: "GET", path: /^\/api\/bots\/[\w-]+\/memory\/journal$/ },
   { method: "POST", path: /^\/api\/bots\/[\w-]+\/memory\/journal\/[\w-]+\/revert$/ },
+  // A conversation's own notes, inside the same memory folder.
+  { method: "GET", path: /^\/api\/bots\/[\w-]+\/memory\/thread\/[\w-]+$/ },
+  { method: "PUT", path: /^\/api\/bots\/[\w-]+\/memory\/thread\/[\w-]+$/ },
   // Saved command permissions: an exact command in one folder, less than Full access, which a phone may already choose.
   { method: "GET", path: /^\/api\/bots\/[\w-]+\/command-allowlist$/ },
   { method: "POST", path: /^\/api\/bots\/[\w-]+\/command-allowlist$/ },
@@ -220,6 +232,8 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   // Behind the same capability, while a person holds the computer.
   LOCAL_VM_JOIN_ROUTE,
   { method: "POST", path: /^\/api\/groups$/ },
+  // The desktop's own group delete, as for bots above.
+  { method: "DELETE", path: /^\/api\/groups\/[\w-]+$/ },
   { method: "POST", path: /^\/api\/groups\/[\w-]+\/messages$/ },
   { method: "POST", path: /^\/api\/groups\/[\w-]+\/interrupt$/ },
   { method: "DELETE", path: /^\/api\/groups\/[\w-]+\/queue\/[\w-]+$/ },

@@ -5648,7 +5648,7 @@
   "phone.success.done": "Done",
   "phone.code.expired": "That code expired",
   "phone.code.title": "Scan or enter the code",
-  "phone.code.installAndScan": "Install {app} on your phone from the App Store or Google Play, then scan this code in the app.",
+  "phone.code.installAndScan": "Get the {app} Android app from the project's GitHub releases, then scan this code in the app.",
   "phone.code.notCamera": "Scan it from inside the {app} app, not the camera.",
   "phone.code.appRefusesAddress": "The {app} app can't connect to {host}. It needs an HTTPS address, a home Wi-Fi address like 192.168.1.20, or a Tailscale name ending in .ts.net. Open this page at one of those, then make a new code.",
   "phone.code.expiredDetail": "Create a fresh code when the other device is ready.",
@@ -12821,7 +12821,7 @@
   "settings.chatTextSize.line": "Make message text larger or smaller on this device.",
   "settings.font.line": "Overrides the theme's font on this device.",
   "phone.pair.rowTitle": "Your phone",
-  "phone.pair.rowLine": "Install {app} on your phone from the App Store or Google Play, then pair it here.",
+  "phone.pair.rowLine": "Get the {app} Android app from the project's GitHub releases, then pair it here.",
   "settings.app.introBrowser": "Language, notifications and help. Looks are in Appearance.",
   "settings.app.introBrowserAdvanced": "Help for this browser. Language and notifications are in General, looks in Appearance.",
   "organization.useWorkSignIn": "Use work sign-in",
@@ -14620,5 +14620,8 @@
   "alwaysOn.preventingSleep": "Preventing sleep now",
   "voice.providerReset": "Changing the provider resets every bot’s read-aloud voice. Turn-based calls and Gemini calls that read replies word for word use that voice too.",
   "model.effort.follow": "Follow model",
-  "voice.liveCall.readAloud": "In Gemini calls, replies are read word for word using the read-aloud voice above."
+  "voice.liveCall.readAloud": "In Gemini calls, replies are read word for word using the read-aloud voice above.",
+  "herdr.document.pathLabel": "Document path",
+  "herdr.document.viewModeLabel": "Document view mode",
+  "browser.stream.sandboxSetupSteps": "Browser sandbox setup steps"
 }

@@ -97,6 +97,19 @@ describe("downloading the file", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("logs a repeated failure once and stops asking after a 404", async () => {
+    const offline = vi.fn(async () => { throw new TypeError("fetch failed"); });
+    const first = subject({ fetch: offline as unknown as typeof fetch });
+    for (let i = 0; i < 3; i++) { await first.store.refresh(); first.advance(ANNOUNCEMENTS_RETRY_MS + 1); }
+    expect(offline).toHaveBeenCalledTimes(3);
+    expect(first.log).toHaveBeenCalledTimes(1);
+    const missing = vi.fn(async () => answer("", { status: 404 }));
+    const second = subject({ fetch: missing as unknown as typeof fetch });
+    for (let i = 0; i < 3; i++) { await second.store.refresh(); second.advance(ANNOUNCEMENTS_RETRY_MS + 1); }
+    expect(missing).toHaveBeenCalledTimes(1);
+    expect(second.log).toHaveBeenCalledTimes(1);
+  });
+
   it("a page's first ask waits a moment for the first download, never longer", async () => {
     const hanging = vi.fn((_url: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted")))));
     const { store } = subject({ fetch: hanging as unknown as typeof fetch });

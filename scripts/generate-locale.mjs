@@ -245,9 +245,9 @@ export function checkCatalogs(directory = LOCALES_DIR) {
     }
     if (file === SOURCE_FILE) continue;
     const catalog = readCatalog(file, directory);
-    // Every pack follows the same rule: a key it lacks reads in English.
+    // A key a pack lacks reads in English; zh is this fork's UI language, so it must stay complete.
     const problems = [
-      ...validateTranslationCatalog(source, catalog),
+      ...validateTranslationCatalog(source, catalog, { requireComplete: stem === "zh" }),
       ...validateTranslationHashes(source, catalog, state.locales[stem] ?? {}),
     ];
     errors.push(...problems.map((problem) => `${file}: ${problem}`));

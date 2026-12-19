@@ -369,7 +369,7 @@ function DocumentView({
             <FileCode size={14} aria-hidden="true" className="shrink-0 text-ink-secondary" />
           )}
 
-          <nav aria-label="Document path" title={displayPath || fullPathForCopy} dir="ltr" className="flex min-w-0 items-center gap-1 truncate font-mono text-[12px] leading-4">
+          <nav aria-label={t("herdr.document.pathLabel")} title={displayPath || fullPathForCopy} dir="ltr" className="flex min-w-0 items-center gap-1 truncate font-mono text-[12px] leading-4">
             {segments.map((seg, idx) => {
               const last = idx === segments.length - 1;
               return (
@@ -405,7 +405,7 @@ function DocumentView({
 
         <div className="flex shrink-0 items-center gap-1">
           {canToggleSource && (
-            <div role="group" aria-label="Document view mode" className="me-1 inline-flex h-6 items-center rounded-md bg-inset p-0.5 text-[12px] leading-4">
+            <div role="group" aria-label={t("herdr.document.viewModeLabel")} className="me-1 inline-flex h-6 items-center rounded-md bg-inset p-0.5 text-[12px] leading-4">
               <button
                 type="button"
                 aria-pressed={viewMode === "rendered"}

@@ -50,6 +50,9 @@ export class RemoteJsonFile<T> {
   private lastAttemptMs: number | null = null;
   private diskChecked = false;
   private inflight: Promise<T> | undefined;
+  private readonly logged = new Set<string>();
+  /** The file does not exist upstream (HTTP 404): stop asking for the rest of this process. */
+  private gone = false;
 
   constructor(options: RemoteFileOptions, spec: RemoteFileSpec<T>) {
     this.options = options;
@@ -63,6 +66,13 @@ export class RemoteJsonFile<T> {
 
   private log(text: string): void {
     (this.options.log ?? ((line: string) => console.warn(line)))(`[${this.spec.name}] ${text}`);
+  }
+
+  /** Each distinct refresh failure once per process; the hourly refresh would repeat it forever. */
+  private logOnce(text: string): void {
+    if (this.logged.has(text)) return;
+    this.logged.add(text);
+    this.log(text);
   }
 
   get disabled(): boolean {
@@ -128,6 +138,7 @@ export class RemoteJsonFile<T> {
 
   private async fetchAndStore(force: boolean, ttlMs: number): Promise<T> {
     this.current();
+    if (this.gone) return this.value;
     const now = this.now;
     // Expire timestamps from the future after a clock rollback; the cache crosses restarts, so no monotonic clock.
     const within = (sinceMs: number | null, windowMs: number) => sinceMs !== null && now >= sinceMs && now - sinceMs < windowMs;
@@ -141,12 +152,13 @@ export class RemoteJsonFile<T> {
       fetched = result.value;
       for (const skipped of result.skipped) this.log(`skipping ${skipped}`);
     } catch (error) {
-      this.log(`could not refresh the ${this.spec.name} (${message(error)}); keeping the current copy`);
+      if (message(error) === "HTTP 404") this.gone = true;
+      this.logOnce(`could not refresh the ${this.spec.name} (${message(error)}); keeping the current copy`);
       return this.value;
     }
     // A stale CDN copy loses to what we already have, so it cannot bring back an entry a newer copy removed.
     if (this.updatedAtMs(fetched) < this.updatedAtMs(this.value)) {
-      this.log(`ignoring a downloaded copy older than the current one (${this.spec.updatedAt(fetched)})`);
+      this.logOnce(`ignoring a downloaded copy older than the current one (${this.spec.updatedAt(fetched)})`);
       return this.value;
     }
     this.value = fetched;

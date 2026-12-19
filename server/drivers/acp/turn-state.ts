@@ -67,6 +67,10 @@ export interface AcpSession {
   env: Record<string, string | undefined>;
   cwd: string;
   contractKey: string;
+  /** The environment `contractKey` fingerprints, so a changed launch can name the variables that changed. */
+  contractEnv?: Record<string, string | undefined>;
+  /** Started ahead of any message (the adapter's `prestart`) and not yet taken by a turn: waits `ms` from `at` (wall clock). */
+  spare?: { at: number; ms: number };
   /** mcpServers the native session was built with. They ride session/new and session/load, not argv,
    *  and bearer tokens rotate every turn, so a change re-establishes the session on the same child. */
   sessionKey: string | null;

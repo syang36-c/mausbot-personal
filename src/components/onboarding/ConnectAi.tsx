@@ -96,7 +96,7 @@ export function ConnectAi({ hosted = false, tested, service, onChoose }: { hoste
   const others = offered.filter((instance) => !leading.includes(instance));
   const modelgoReady = state.instances.some((instance) => instance.driverKind === "modelgo" && engineReady(instance));
   // Hosted: the organization provides the AI and refuses a key of the person's own.
-  const showModelgo = !hosted && !modelgoReady && modelgoOfferable(state.config?.managedPolicy);
+  const showModelgo = !hosted && !modelgoReady && modelgoOfferable();
   const modelgo = others.find((instance) => instance.driverKind === "modelgo");
   const otherRows = others.filter((instance) => !(showModelgo && instance === modelgo));
 

@@ -228,6 +228,14 @@ describe("locale catalogs on disk", () => {
     expect(() => quietly(() => checkCatalogs(directory))).not.toThrow();
   });
 
+  it("fails --check for a missing zh key but not a missing key in another language", () => {
+    const en = { first: "One", second: "Two" };
+    expect(() => quietly(() => checkCatalogs(locales({ en, catalogs: { de: { first: "Eins" } }, hashes: {} })))).not.toThrow();
+    expect(() => quietly(() => checkCatalogs(locales({ en, catalogs: { zh: { first: "一" } }, hashes: {} })))).toThrow(
+      "zh.json: second: translation is missing",
+    );
+  });
+
   it("passes --check with hashes left behind by removed keys and languages", () => {
     const directory = locales({
       en: { first: "One" },

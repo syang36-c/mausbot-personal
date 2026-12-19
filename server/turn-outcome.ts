@@ -152,7 +152,10 @@ export function nothingRan(rows: readonly Message[], since: number, turnId: stri
 }
 
 /** Security invariant: the server log gets the failure's class and HTTP status, never the provider's words, which can name the account. */
-export function logFailedTurn(event: { threadId: string; turnId?: string; message: string }): void {
+export function logFailedTurn(event: { threadId: string; turnId?: string; message: string; setup?: boolean; text?: { key: string } }): void {
   const status = httpStatusOf(event.message);
-  console.warn(`[omb-turn] thread=${event.threadId} turn=${event.turnId ?? "none"} failed: ${classifyError({ text: event.message }).reason}${status ? ` HTTP ${status}` : ""}`);
+  const classified = classifyError({ text: event.message }).reason;
+  // The engine's own flags say more than its words: a signed-out engine, or setup (a missing or broken CLI) before any request.
+  const reason = event.text?.key === "chat.notice.engineSignedOut" ? "auth" : classified === "unknown" && event.setup ? "setup" : classified;
+  console.warn(`[omb-turn] thread=${event.threadId} turn=${event.turnId ?? "none"} failed: ${reason}${status ? ` HTTP ${status}` : ""}`);
 }

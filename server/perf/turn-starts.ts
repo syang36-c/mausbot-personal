@@ -19,6 +19,8 @@ export interface TurnStartClock {
   waited(what: "models" | "room", ms: number): void;
   /** The turn started a process of its own (`spawnedAt`), rather than one kept from an earlier turn. */
   spawned(at: number): void;
+  /** The turn took a process started ahead of its message (the adapter's `prestart`). */
+  prestarted(): void;
   promptSent(at: number): void;
   firstUpdate(at: number): void;
   retried(): void;
@@ -32,7 +34,7 @@ export function turnStartClock(engine: string, startedAt: number, log: (line: st
   const steps = new Map<string, number>();
   const waits = { models: 0, room: 0 };
   let config = 0, configMs = 0, spawnedAt: number | null = null, initializedAfter: number | null = null;
-  let promptAt: number | null = null, firstAt: number | null = null, retries = 0, done = false;
+  let promptAt: number | null = null, firstAt: number | null = null, retries = 0, done = false, prestarted = false;
   return {
     call(method, took) {
       if (promptAt !== null) return;
@@ -42,6 +44,7 @@ export function turnStartClock(engine: string, startedAt: number, log: (line: st
     },
     waited(what, took) { waits[what] += took; },
     spawned(at) { spawnedAt ??= at; },
+    prestarted() { prestarted = true; },
     promptSent(at) { promptAt ??= at; },
     firstUpdate(at) { if (promptAt !== null) firstAt ??= at; },
     retried() { retries += 1; },
@@ -49,7 +52,7 @@ export function turnStartClock(engine: string, startedAt: number, log: (line: st
       if (done) return null;
       done = true;
       const parts = [
-        spawnedAt !== null ? "new process" : promptAt !== null || steps.size || config ? "kept process" : "no process",
+        spawnedAt !== null ? "new process" : prestarted ? "prestarted process" : promptAt !== null || steps.size || config ? "kept process" : "no process",
         `models waited ${ms(waits.models)}`,
         ...(waits.room ? [`room waited ${ms(waits.room)}`] : []),
         ...(initializedAfter !== null ? [`spawn to initialize ${ms(initializedAfter)}`] : []),

@@ -72,6 +72,13 @@ describe("an idle engine's keep-alive", () => {
     expect(engineIdleMs("unseen", policy, { enabled: false, headroom: () => 0.1 }, now)).toBe(10 * 60_000);
   });
 
+  it("keeps an engine whose cold start is expensive for its longer time where the memory gate is off (the desktop)", () => {
+    const expensive = sessionIdlePolicy("ACP", {}, DESKTOP, "expensive");
+    expect(engineIdleMs("unseen", expensive, { enabled: false, headroom: () => 0.1 }, now)).toBe(EXPENSIVE_IDLE_MS);
+    expect(engineIdleMs("unseen", sessionIdlePolicy("ACP", { OMB_ACP_SESSION_IDLE_MS: "60000" }, DESKTOP, "expensive"), { enabled: false, headroom: () => 1 }, now)).toBe(60_000);
+    expect(engineIdleMs("unseen", sessionIdlePolicy("ACP", {}, GB, "expensive"), { enabled: false, headroom: () => 1 }, now)).toBe(SMALL_BOX_IDLE_MS);
+  });
+
   it("closes soon a thread nobody has had in front of them: a teammate's delegated work or a routine", () => {
     expect(engineIdleMs("delegated", policy, cloud(1), now)).toBe(UNWATCHED_IDLE_MS);
     sawThread("stale", now - 31 * 60_000);
@@ -441,8 +448,8 @@ describe("an engine whose cold start is expensive", () => {
     expect(engineIdleMs("routine", policy, cloud(1), now, small)).toBe(EXPENSIVE_UNWATCHED_IDLE_MS);
     expect(engineIdleMs("routine", policy, cloud(0.5), now, small)).toBe(UNWATCHED_IDLE_MS);
     expect(engineIdleMs("routine", policy, cloud(1), now, 2 * GB)).toBe(UNWATCHED_IDLE_MS);
-    // The desktop, with no memory to read, keeps the configured time: nothing could shorten a longer one later.
-    expect(engineIdleMs("open", policy, { enabled: false, headroom: () => 1 }, now, large)).toBe(10 * 60_000);
+    // The desktop, with no memory to read, keeps the expensive engine's longer time; the idle-engine cap bounds it.
+    expect(engineIdleMs("open", policy, { enabled: false, headroom: () => 1 }, now, large)).toBe(EXPENSIVE_IDLE_MS);
   });
 
   it("is closed by the sweep once the room shrinks below that", () => {

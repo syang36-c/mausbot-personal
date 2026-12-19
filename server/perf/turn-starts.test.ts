@@ -32,6 +32,13 @@ describe("one line per ACP engine turn on how its start went", () => {
     expect(turnStartClock("x", 0, () => {}).finish("auth_required", 5)).toBe("[perf] engine turn x: no process, models waited 0 ms, config 0 calls 0 ms, no prompt, total 5 ms, ended auth_required");
   });
 
+  it("says when the turn took a process started ahead of its message", () => {
+    const clock = turnStartClock("antigravityAgent", 0, () => {});
+    clock.prestarted();
+    clock.promptSent(10);
+    expect(clock.finish("end_turn", 20)).toBe("[perf] engine turn antigravityAgent: prestarted process, models waited 0 ms, session live, config 0 calls 0 ms, prompt to first update none, total 20 ms, ended end_turn");
+  });
+
   it("keeps only the latest lines, and they are in the diagnostics export", () => {
     for (let index = 0; index < TURN_STARTS_KEPT + 5; index++) turnStartClock("codex", 0, () => {}).finish("end_turn", index);
     expect(recentTurnStarts()).toHaveLength(TURN_STARTS_KEPT);

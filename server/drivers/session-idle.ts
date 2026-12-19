@@ -1,8 +1,9 @@
 // The one idle policy for what the server keeps loaded between turns. Each kept thing has a scope, named as such here and
 // at each call site:
 //   per-chat  a conversation's engine session (Claude's stream, an ACP session in a process of its own), kept for that
-//             conversation's next turn: OMB_SESSION_IDLE_MS (10 minutes; 150 s on a small box, 2.5 GB or less), 30 s for a
-//             conversation no person has in front of them, and while a person asked a prompt-cache keep-warm, until then.
+//             conversation's next turn: OMB_SESSION_IDLE_MS (10 minutes, 30 for an engine whose cold start is expensive;
+//             150 s on a small box, 2.5 GB or less), 30 s for a conversation no person has in front of them, and while a
+//             person asked a prompt-cache keep-warm, until then.
 //   per-bot   a bot's browser, kept for any of its conversations: the browser idle time (Settings, 10 minutes on the
 //             desktop, 3 on a Cloud home; host/browser.ts).
 //   shared    a process several bots' conversations use (a shared ACP process): recycled 60 s after its last session
@@ -28,8 +29,8 @@ export const idleAfter = (baseMs: number, minimumMs: number, factor: number): nu
 export interface SessionIdlePolicy {
   idleMs: number;
   minimumMs: number;
-  /** An engine whose cold start costs tens of seconds, with no idle time configured: where turns wait for room, how long
-   * its idle process stays up for a watched conversation while the room holds one more of the largest engines. */
+  /** An engine whose cold start costs tens of seconds, with no idle time configured: how long its idle process stays up
+   * (where turns wait for room, for a watched conversation while the room holds one more of the largest engines). */
   expensiveIdleMs?: number;
 }
 
@@ -260,13 +261,14 @@ export function prestartAllowed(box: Pick<BoxMemory, "bytes"> = boxMemory(), mem
  * the configured time scaled by the room left (memory and, under a pids limit, processes; down to a tenth). An engine whose
  * cold start is expensive keeps EXPENSIVE_IDLE_MS (watched) or EXPENSIVE_UNWATCHED_IDLE_MS (unwatched) instead while the
  * room holds one more of the largest engines beside it (roomBesideIdle); the sweep shortens it again as soon as it does
- * not, and admission stops it first when another engine needs the room. Elsewhere the configured time: with no memory to
- * read there, nothing could shorten a longer one later.
+ * not, and admission stops it first when another engine needs the room. Elsewhere the configured time, or an expensive
+ * engine's EXPENSIVE_IDLE_MS: no memory is read there, and the cap on idle engines (idleEngineCap) still closes the least
+ * recently used.
  */
 export function engineIdleMs(threadId: string, policy: SessionIdlePolicy,
   memory: Pick<EngineMemory, "enabled" | "headroom"> & Partial<Pick<EngineMemory, "roomFactor">> = engineMemory, now: number = Date.now(),
   boxBytes: number = boxMemory().bytes): number {
-  if (!memory.enabled) return policy.idleMs;
+  if (!memory.enabled) return policy.expensiveIdleMs ?? policy.idleMs;
   const factor = memory.roomFactor?.() ?? memory.headroom();
   const roomy = policy.expensiveIdleMs !== undefined && roomBesideIdle(factor, boxBytes);
   if (!seenWithin(threadId, WATCHED_MS, now)) {

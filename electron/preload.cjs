@@ -900,6 +900,9 @@ const bridge = {
   },
 };
 
+// No desktop releases are published for this fork, so main never checks for one (main.mjs): the page shows the version only.
+delete bridge.updater;
+
 contextBridge.exposeInMainWorld(
   "ogb",
   isLocalPage ? bridge : Object.fromEntries(Object.entries(bridge).filter(([key]) => remoteKeys.has(key))),

@@ -674,7 +674,7 @@ describe("Add a device, in the page", () => {
     companion = { ...companion, devices: [], connectedDeviceIds: [], lan: "192.168.1.5" };
     enablePhoneCode();
     await render();
-    const install = "Install MausBot on your phone from the App Store or Google Play, then pair it here.";
+    const install = "Get the MausBot Android app from the project's GitHub releases, then pair it here.";
     expect($("[data-add-group=phones]")?.closest("[data-settings-empty]")?.textContent).toContain(install);
     await click("[data-add-device]");
     expect($("[data-add-kind=phone]")?.textContent).toContain(install);
@@ -1148,7 +1148,7 @@ describe("Always-on home, on Devices", () => {
     install();
     await render();
     await openThisComputer();
-    expect($("[data-always-on-details]")?.textContent).toContain("App Store or Google Play");
+    expect($("[data-always-on-details]")?.textContent).toContain("GitHub releases");
     await click("[data-always-on-add-phone]");
     expect($("[data-add-panel]")?.getAttribute("data-add-step")).toBe("phone");
     await click("[data-add-back]");
@@ -1165,7 +1165,7 @@ describe("pairing asked for from elsewhere", () => {
     enablePhoneCode();
     takePhonePairingRequest("http://127.0.0.1/?desktop-settings=phone&pair=open", true);
     await render({}, {}, 1);
-    expect($("[data-add-card]")?.textContent).toContain("App Store or Google Play");
+    expect($("[data-add-card]")?.textContent).toContain("GitHub releases");
     expect(bridge.pairing).not.toHaveBeenCalled();
     await click("[data-create-phone-code]");
     expect(bridge.pairing).toHaveBeenCalledOnce();
@@ -1196,7 +1196,7 @@ describe("pairing asked for from elsewhere", () => {
     takePhonePairingRequest("http://127.0.0.1/?desktop-settings=phone&pair=open", true);
     await render({ here: false, cloud: true }, {}, 1);
     expect($("[data-add-panel]")?.getAttribute("data-add-step")).toBe("phone");
-    expect($("[data-add-card]")?.textContent).toContain("App Store or Google Play");
+    expect($("[data-add-card]")?.textContent).toContain("GitHub releases");
     expect(requests).not.toContain("POST /api/auth/pairing");
     await click("[data-create-phone-code]");
     expect(requests).toContain("POST /api/auth/pairing");
@@ -1241,7 +1241,7 @@ describe("what a Cloud's or server's page says about pairing", () => {
     });
     await render({ here: false, advanced: true });
     expect($<HTMLInputElement>("[data-computer-name] input")?.value).toBe("garage");
-    expect($("[data-add-group=phones]")?.closest("[data-settings-empty]")?.textContent).toContain("App Store or Google Play");
+    expect($("[data-add-group=phones]")?.closest("[data-settings-empty]")?.textContent).toContain("GitHub releases");
     await click("[data-add-group=phones]");
     expect($("[data-pair-no-phone-secrets]")).not.toBeNull();
     expect($("[data-pair-same-wifi]")).not.toBeNull();
@@ -1560,7 +1560,7 @@ describe("Add a phone's ways in", () => {
     enablePhoneCode();
     await render();
     await click("[data-add-group=phones]");
-    expect($("[data-add-card]")?.textContent).toContain("Install MausBot on your phone from the App Store or Google Play, then pair it here.");
+    expect($("[data-add-card]")?.textContent).toContain("Get the MausBot Android app from the project's GitHub releases, then pair it here.");
     await click("[data-pair-turn-on]");
     await settle();
     expect($("[data-pair-qr]")).not.toBeNull();

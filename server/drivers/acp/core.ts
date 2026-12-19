@@ -55,7 +55,9 @@ import { decodeAcpConfig } from "./config-decode.ts"; import { ToolCallDetails }
 import { endTurn, receiveText, trackAssistantImage, trackAssistantWords, trackThoughtAfterTool, trackRunningTool, trackToolEndShown, type AcpAskFinish, type AcpSession, type AcpTurn } from "./turn-state.ts";
 import { recoveryPromptFor } from "../../resume-recovery.ts";
 import { noticeFailure } from "../../chat-notices.ts";
-import { armIdleClose, engineIdleMs, sessionIdlePolicy, stopIdleClose, type ColdStartCost } from "../session-idle.ts";
+import { armIdleClose, engineIdleMs, PRESTART_IDLE_MS, sessionIdlePolicy, stopIdleClose, type ColdStartCost } from "../session-idle.ts";
+import { OWN_LISTED_BY_HARNESS } from "../claude-prestart.ts"; import { OWN_APPS_SERVER } from "../../../shared/own-apps.ts";
+import { contractChanges, sessionKeyChanges } from "./contract-changes.ts";
 import { startupFailureRecoverable } from "./startup-recovery.ts";
 import { engineFailure, engineFailureKind } from "../engine-errors.ts";
 import { acpRuntimeFailure, acpStopFailure } from "./failure-words.ts";
@@ -275,7 +277,12 @@ const LOAD_SESSION_TIMEOUT = 120_000;
 const ACP_STUCK_AFTER_MS = 180_000;
 const SHARED_SESSIONS_MAX = 6, SHARED_SESSIONS_LIFETIME = 12;
 /** Closing a session for these leaves its process fit for other threads' sessions; any other reason retires it. */
-const HEALTHY_CLOSE = new Set(["idle", "reset", "contract", "stop", "stopAll", "dispose", "approval-unconfirmed"]);
+const HEALTHY_CLOSE = new Set(["idle", "never used", "reset", "contract", "stop", "stopAll", "dispose", "approval-unconfirmed"]);
+/** The tool servers whose `tools/list` the harness answers only while a turn holds the conversation's bearer (claude-prestart.ts's
+ * LISTED_BY_HARNESS): a session opened ahead of a turn would list nothing from them for its whole life. */
+const LISTED_BY_HARNESS: ReadonlySet<string> = new Set([...OWN_LISTED_BY_HARNESS, "composio", OWN_APPS_SERVER]);
+/** A process started ahead is not taken once it has waited this much past its own wait by the wall clock (a sleep). */
+const SPARE_LATE_MS = 5_000;
 /** ACP agents may compact their history silently; re-send the full prompt after this many bare turns. */
 const ACP_PROMPT_RE_ANCHOR_TURNS = 8;
 
@@ -393,6 +400,8 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         return stopped;
       };
       const sessionIdle = sessionIdlePolicy("ACP", process.env, undefined, support.coldStartCost);
+      /** Processes being started ahead of a message (`prestart`), until they wait for a turn or are given up. */
+      const spares = new Map<string, Promise<boolean>>();
 
       const backgroundEnds = new Map<string, Promise<boolean>>();
       const endBackground = async (threadId: string, session: AcpSession, unanswered = false) => {
@@ -405,12 +414,12 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         backgroundEnds.set(threadId, ending);
         return ending;
       };
-      const closeSession = (threadId: string, why: string) => {
+      const closeSession = (threadId: string, why: string, changed: string[] = []) => {
         const session = sessions.get(threadId);
         if (!session || session.closing) return;
         session.closing = true;
         stopIdleClose(`${instanceId}\0${threadId}`, session.idleTimer);
-        appendNative(threadId, { dir: "out", source: SOURCE, msg: { close: why } });
+        appendNative(threadId, { dir: "out", source: SOURCE, msg: { close: why, ...(changed.length ? { changed } : {}) } });
         sessions.delete(threadId);
         const { host, sessionId } = session;
         if (!HEALTHY_CLOSE.has(why)) host.draining = true;
@@ -851,14 +860,20 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         return session;
       };
 
-      const sendTurn = async (turn: SendTurnInput, retry?: AcpRetryPreparation) => {
+      /** `spareMs`: launch the thread's process as this turn would and stop before its prompt, then wait that long for the
+       * next turn on the thread to take it; nothing is said in the chat. */
+      const sendTurn = async (turn: SendTurnInput, retry?: AcpRetryPreparation, spareMs?: number) => {
+        const spare = spareMs !== undefined;
         const retryOf = retry?.turnId, requireAvailable = () => { requireRunning(); retry?.check(); };
         requireAvailable();
         // A saved list that offers this turn's model stands in while the startup read runs (startup-refresh.ts).
         const standIn = startup.standsIn(turn), startedAt = Date.now();
         if (startupModelRefresh && !standIn) { await startupRefreshNow(startupModelRefresh); requireAvailable(); }
         const modelsWaitedMs = Date.now() - startedAt;
-        await backgroundEnds.get(turn.threadId); requireAvailable();
+        await backgroundEnds.get(turn.threadId);
+        // A turn waits for a process still being started ahead, then takes it or replaces it below.
+        if (!spare) await spares.get(turn.threadId);
+        requireAvailable();
         const parsedScope = parseToolScope(turn.toolScope);
         if (!parsedScope.ok) throw new Error(parsedScope.error);
         turn = { ...turn, toolScope: parsedScope.scope }; if (TOOL_SCOPE_SUPPORT[DRIVER_KIND as keyof typeof TOOL_SCOPE_SUPPORT] === "none") assertToolScopeSupported(DRIVER_KIND, turn.toolScope);
@@ -867,6 +882,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         }
         const { threadId } = turn;
         if (active.has(threadId) && active.get(threadId) !== retry) throw new Error("a turn is already running on this thread");
+        if (spare && sessions.has(threadId)) return { turnId: "" };
         const turnConfig = turn.approvalMode === undefined
           ? config
           : { ...config, fullAuto: turn.approvalMode === "full" && supportsApprovalMode(DRIVER_KIND, "full") };
@@ -875,16 +891,18 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           throw new Error("local computer control requires interactive provider approvals");
         }
         const turnId = retryOf ?? newId();
-        const clock = (retryOf !== undefined ? clocks.get(turnId) : undefined) ?? turnStartClock(DRIVER_KIND, startedAt);
-        if (clocks.has(turnId)) clock.retried(); else clocks.set(turnId, clock);
+        const clock = (retryOf !== undefined ? clocks.get(turnId) : undefined) ?? turnStartClock(DRIVER_KIND, startedAt, spare ? () => {} : undefined);
+        if (clocks.has(turnId)) clock.retried(); else if (!spare) clocks.set(turnId, clock);
         clock.waited("models", modelsWaitedMs);
         const cwd = turn.cwd ?? turnConfig.workspace ?? homedir();
         const env = childEnv(turnConfig);
         const setupFailure = (error: unknown, stopReason: "setup_required" | "auth_required" = "setup_required") => {
+          if (spare) throw error;
           requireAvailable();
           if (retry) { retry.fail(error, stopReason, { setup: true, unsent: true }); return { turnId }; }
           emit({ ...base(threadId, turnId), type: "turn.started" });
-          emit({ ...base(threadId, turnId), type: "runtime.error", message: error instanceof Error ? error.message : String(error), setup: true, unsent: true });
+          emit({ ...base(threadId, turnId), type: "runtime.error", message: error instanceof Error ? error.message : String(error), setup: true, unsent: true,
+            ...(stopReason === "auth_required" ? { text: noticeFailure("chat.notice.engineSignedOut", { name: support.displayName }).text } : {}) });
           emit({ ...base(threadId, turnId), type: "turn.completed", ok: false, stopReason, cost: null, unsent: true });
           return { turnId };
         };
@@ -924,10 +942,10 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
         const envFingerprint = createHash("sha256").update(JSON.stringify([spawnEnv, localConfigs.get(spawnEnv)])).digest("hex").slice(0, 16);
         const inheritedScopeFingerprint = narrowsNativeTools(turn.toolScope) && support.toolScopeCacheKey
           ? createHash("sha256").update(support.toolScopeCacheKey({ config: turnConfig, env, cwd })).digest("hex") : null;
-        const processContract = [launch.command, launch.args ?? [], support.spawnContractArgs?.(turnConfig, cliTurn) ?? spawnArgs,
-          support.sessionScopedApproval ? null : turnConfig.fullAuto === true, envFingerprint,
-          support.spawnFingerprint?.(spawnEnv, turnConfig) ?? null, launch.ro ?? [], launch.rw ?? [], boxAudienceKey(cwd)];
-        const contractKey = JSON.stringify([...processContract, cwd, turn.toolScope ?? null, inheritedScopeFingerprint]);
+        const processContract = { command: launch.command, args: launch.args ?? [], spawnArgs: support.spawnContractArgs?.(turnConfig, cliTurn) ?? spawnArgs,
+          fullAuto: support.sessionScopedApproval ? null : turnConfig.fullAuto === true, env: envFingerprint,
+          spawnFingerprint: support.spawnFingerprint?.(spawnEnv, turnConfig) ?? null, ro: launch.ro ?? [], rw: launch.rw ?? [], audience: boxAudienceKey(cwd) };
+        const contractKey = JSON.stringify({ ...processContract, cwd, toolScope: turn.toolScope ?? null, scopeFingerprint: inheritedScopeFingerprint });
         const launchModel = support.sessionModelEnv && cliTurn.model && /^[\w.:/-]{1,200}$/u.test(cliTurn.model)
           && catalog.accountModels?.has(cliTurn.model) && !standIn ? cliTurn.model : undefined;
         const launchEnv = support.sessionModelEnv && launchModel
@@ -935,10 +953,10 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           : spawnEnv;
         let launchedThisTurn = false;
         // The folder and the tool selection ride session/new, so threads differing only there can share a process (in the bot box, only one bot's); never two audiences of a Team Cloud, whose engine homes differ.
-        const hostKey = support.shareProcess && inheritedScopeFingerprint === null ? JSON.stringify([...processContract, launchModel ?? null, engineHomes.scope(), sharedBoxScope(cwd)]) : null;
+        const hostKey = support.shareProcess && inheritedScopeFingerprint === null ? JSON.stringify([processContract, launchModel ?? null, engineHomes.scope(), sharedBoxScope(cwd)]) : null;
         const launchSession = () => {
           const opened = openSession(threadId, launch, [...(launch.args ?? []), ...spawnArgs], launchEnv, cwd, contractKey, hostKey);
-          opened.launchModel = launchModel; opened.effort = cliTurn.effort;
+          opened.launchModel = launchModel; opened.effort = cliTurn.effort; opened.contractEnv = spawnEnv;
           launchedThisTurn = true; if (opened.host.opened === 1) clock.spawned(Date.now());
           return opened;
         };
@@ -948,17 +966,32 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           closeSession(threadId, "reset");
           sessionAllows.delete(threadId);
         }
-        const pooled = sessions.get(threadId);
+        let pooled = sessions.get(threadId);
+        if (pooled?.spare && Date.now() - pooled.spare.at > pooled.spare.ms + SPARE_LATE_MS) {
+          closeSession(threadId, "never used");
+          pooled = undefined;
+        }
+        const pooledSessionKey = pooled && liveSessionKey(sessionKey, sessionSystem(support, pooled.initResult, instanceId, turn));
+        // A process started ahead without a session has registered no MCP servers yet: this turn's session/resume does.
+        const sessionChanged = Boolean(support.restartOnMcpChange && pooled && !(pooled.spare && pooled.sessionKey === null) && pooled.sessionKey !== pooledSessionKey);
         let session: AcpSession;
-        if (pooled && !pooled.dead && !pooled.closing && pooled.contractKey === contractKey && !stderrFailureOf(pooled.host)
-            && (!support.restartOnMcpChange || pooled.sessionKey === liveSessionKey(sessionKey, sessionSystem(support, pooled.initResult, instanceId, turn)))) {
+        if (pooled && !pooled.dead && !pooled.closing && pooled.contractKey === contractKey && !stderrFailureOf(pooled.host) && !sessionChanged) {
           stopIdleClose(`${instanceId}\0${threadId}`, pooled.idleTimer); // busy again: no longer idle
           pooled.idleTimer = null;
+          if (pooled.spare) {
+            pooled.spare = undefined;
+            clock.prestarted();
+            appendNative(threadId, { dir: "out", source: SOURCE, msg: { took: "prestarted" } });
+          }
           session = pooled;
         } else {
           if (pooled) {
             if (pooled.dead) sessions.delete(threadId);
-            else closeSession(threadId, "contract");
+            else closeSession(threadId, "contract", [
+              ...(pooled.contractKey === contractKey ? [] : contractChanges(pooled.contractKey, contractKey, pooled.contractEnv, spawnEnv)),
+              ...(stderrFailureOf(pooled.host) ? ["stderrFailure"] : []),
+              ...(!sessionChanged ? [] : pooled.sessionKey === null ? ["noSession"] : sessionKeyChanges(pooled.sessionKey, pooledSessionKey!)),
+            ]);
           }
           const joining = sharedHost(hostKey, threadId, cwd);
           const admittingAt = Date.now();
@@ -1045,9 +1078,9 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           }
         };
         const owner = { stop: () => { state.stopped = true; closeSession(threadId, "stop"); }, interrupt, turnId, asks };
-        if (retry) retry.take(owner); else active.set(threadId, owner);
-        if (retryOf === undefined) emit({ ...base(threadId, turnId), type: "turn.started" });
-        session.current = current;
+        if (retry) retry.take(owner); else if (!spare) active.set(threadId, owner);
+        if (retryOf === undefined && !spare) emit({ ...base(threadId, turnId), type: "turn.started" });
+        if (!spare) session.current = current;
         const retryTurn = (next: SendTurnInput, ready?: Promise<void>, close?: string, cancelReady?: () => void) => {
           acknowledge(); state.settled = true; session.current = null; current.stopQuietWatch?.();
           if (current.interruptTimer) clearTimeout(current.interruptTimer);
@@ -1062,7 +1095,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           return preparing.run(async () => { await ready; preparing.check(); return sendTurn(next, preparing); });
         };
 
-        (async () => {
+        const running = (async () => {
           let pendingSplitReceipt: PendingPromptSplitReceipt | null = null;
           try {
             const handshake = async (): Promise<boolean> => {
@@ -1112,6 +1145,8 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               return accepts;
             };
             let runtimeAcceptsImages = await handshake();
+            // Started ahead with a server that lists its tools through the harness: the turn that takes the process opens the session.
+            if (spare && mcpServers.some((server) => LISTED_BY_HARNESS.has(server.name))) return;
             let init = session.initResult;
             const heldSystem = () => sessionSystem(support, init, instanceId, turn);
 
@@ -1147,16 +1182,18 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
                   const classification = support.classifyError?.(error);
                   if (state.stopped || signIn.is(error) || classification === "invalid_credentials" || classification === "inactive_subscription"
                       || acpLoadRefused(error, cursor)) throw error;
-                  if (liveSessionId !== cursor) brokenSessions.add(cursor);
+                  if (liveSessionId !== cursor && !spare) brokenSessions.add(cursor);
                 }
               }
               if (loaded) break;
+              // A session not resumed ahead is left as it was: the turn tries again and decides how to go on.
+              if (spare && cursor) throw new Error("the session was not resumed ahead of the turn");
               if (cursor && liveSessionId === cursor) {
                 session.current = null;
                 closeSession(threadId, "reestablish");
                 session = launchSession();
                 sessions.set(threadId, session);
-                session.current = current;
+                if (!spare) session.current = current;
                 runtimeAcceptsImages = await handshake();
                 init = session.initResult;
                 continue;
@@ -1182,6 +1219,7 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             const sessionId = session.sessionId;
             session.replaceResumeCursor = turn.replaceResumeCursor;
             if (sessionId === null) throw new Error("session/new returned no sessionId"); bearers.opened(threadId, sessionId, mcpServers);
+            if (spare) return;
             let selectedModel: string | null = null;
             let sessionStarted = false;
             const emitSessionStarted = () => {
@@ -1321,7 +1359,9 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
               });
               settle(threadId, session, false, reason ?? "failed");
             }
-          } catch (raw) { const e = signIn.asked(raw) ?? support.reportedFailure?.(raw) ?? raw;
+          } catch (raw) {
+            if (spare) return void (sessions.get(threadId) === session && closeSession(threadId, "prestart-failed"));
+            const e = signIn.asked(raw) ?? support.reportedFailure?.(raw) ?? raw;
             if (pendingSplitReceipt && state.promptSent && state.usageCompacted) deletePromptSplitReceipt(DRIVER_KIND, pendingSplitReceipt.key);
             if (!state.settled && !state.cancelling) {
               if ((e as any)?.acpPromptStall === true) {
@@ -1388,7 +1428,15 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
             }
           }
         })();
-
+        if (spareMs !== undefined) {
+          await running;
+          if (sessions.get(threadId) === session && !session.closing && !session.dead && !active.has(threadId)) {
+            session.spare = { at: Date.now(), ms: spareMs };
+            session.idleTimer = armIdleClose(`${instanceId}\0${threadId}`, spareMs, { close: () => closeSession(threadId, "never used"), threadId, policy: sessionIdle, // per-chat
+              idle: () => sessions.get(threadId) === session && !session.closing && !session.current, spare: () => session.spare !== undefined });
+          }
+          return { turnId: "" };
+        }
         return startupAck ?? { turnId };
       };
 
@@ -1480,6 +1528,23 @@ export function createAcpDriver(support: AcpSupport): ProviderDriver<AcpConfig> 
           },
           hasSession: (threadId) => active.has(threadId),
           enginePid: (threadId) => (active.has(threadId) ? sessions.get(threadId)?.child.pid : undefined),
+          // A shared process's sessions are not started ahead: each would hold one of its few places.
+          ...(support.shareProcess ? {} : { prestart: {
+            start: (turn: SendTurnInput, waitMs?: number) => {
+              const launching = sendTurn(turn, undefined, waitMs ?? PRESTART_IDLE_MS).then(() => sessions.get(turn.threadId)?.spare !== undefined, () => false)
+                .finally(() => { if (spares.get(turn.threadId) === launching) spares.delete(turn.threadId); });
+              spares.set(turn.threadId, launching);
+              return launching;
+            },
+            held: (threadId: string) => spares.has(threadId) || sessions.get(threadId)?.spare !== undefined,
+            running: (threadId: string) => spares.has(threadId) || active.has(threadId) || (sessions.get(threadId)?.closing === false && !sessions.get(threadId)!.dead),
+            ready: (threadId: string) => sessions.get(threadId)?.spare !== undefined,
+            drop: (threadId: string) => {
+              const close = () => { if (sessions.get(threadId)?.spare) closeSession(threadId, "never used"); };
+              close();
+              void spares.get(threadId)?.then(close);
+            },
+          } }),
           stopAll: async () => {
             const stoppingTurns = Array.from(active.values());
             for (const { stop } of stoppingTurns) stop();

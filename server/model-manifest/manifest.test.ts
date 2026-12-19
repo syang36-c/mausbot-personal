@@ -165,6 +165,19 @@ describe("downloads", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("logs a repeated failure once and stops asking after a 404", async () => {
+    const offline = vi.fn(async () => { throw new TypeError("fetch failed"); });
+    const first = store({ fetch: offline as unknown as typeof fetch });
+    for (let i = 0; i < 3; i++) { await first.manifest.refresh(); first.advance(MANIFEST_RETRY_MS + 1); }
+    expect(offline).toHaveBeenCalledTimes(3);
+    expect(first.log).toHaveBeenCalledTimes(1);
+    const missing = vi.fn(async () => new Response("", { status: 404 }));
+    const second = store({ fetch: missing as unknown as typeof fetch });
+    for (let i = 0; i < 3; i++) { await second.manifest.refresh(); second.advance(MANIFEST_RETRY_MS + 1); }
+    expect(missing).toHaveBeenCalledTimes(1);
+    expect(second.log).toHaveBeenCalledTimes(1);
+  });
+
   it("does nothing when fetching is switched off", async () => {
     const fetchMock = vi.fn();
     const subject = store({ fetch: fetchMock as unknown as typeof fetch, env: { [MANIFEST_DISABLE_ENV]: "1" } });

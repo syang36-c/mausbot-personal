@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { RuntimeEvent } from "./contracts.ts";
 import { classifyError } from "./drivers/retry.ts";
 import type { Message } from "./store.ts";
-import { TurnStops, outwardActions, stoppedTurnOutcome, turnEvidence } from "./turn-outcome.ts";
+import { logFailedTurn, TurnStops, outwardActions, stoppedTurnOutcome, turnEvidence } from "./turn-outcome.ts";
 
 const event = (fields: Record<string, unknown>): RuntimeEvent =>
   ({ eventId: "e", provider: "fake", threadId: "t1", createdAt: "", ...fields }) as unknown as RuntimeEvent;
@@ -177,5 +177,20 @@ describe("turnEvidence", () => {
     expect(evidence).toMatchObject({ toolCalls: 2, okToolCalls: 1 });
     expect(evidence.outward).toBeUndefined();
     expect(turnEvidence([])).toEqual({ toolCalls: 0, okToolCalls: 0, errors: [] });
+  });
+});
+
+describe("logFailedTurn", () => {
+  const logged = (event: Parameters<typeof logFailedTurn>[0]) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try { logFailedTurn(event); return String(warn.mock.calls[0]?.[0]); } finally { warn.mockRestore(); }
+  };
+
+  it("names a signed-out engine's refusal as auth, and a setup failure it has no other word for as setup", () => {
+    const note = "Antigravity needs a Google account — choose Sign in with Google in engine setup";
+    expect(logged({ threadId: "t1", turnId: "u1", message: note, setup: true, text: { key: "chat.notice.engineSignedOut" } })).toBe("[omb-turn] thread=t1 turn=u1 failed: auth");
+    expect(logged({ threadId: "t1", turnId: "u1", message: "The Antigravity CLI inside WSL did not start", setup: true })).toBe("[omb-turn] thread=t1 turn=u1 failed: setup");
+    expect(logged({ threadId: "t1", message: "something odd" })).toBe("[omb-turn] thread=t1 turn=none failed: unknown");
+    expect(logged({ threadId: "t1", message: "HTTP 429 rate limit exceeded", setup: true })).toMatch(/failed: rate_limited HTTP 429$/);
   });
 });
