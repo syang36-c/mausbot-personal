@@ -168,20 +168,28 @@ internal fun previewText(message: Message, lang: UiLanguage = UiLanguage.EN): St
 }
 
 /**
+ * The cause of a failed turn, which the server stores as an activity row named
+ * "error: <cause>" (`packages/phone-protocol/src/failed-turn.ts`); null for any other row.
+ */
+val Message.failedTurnCause: String?
+    get() = tool?.name?.takeIf { kind == Message.Kind.ACTIVITY && it.startsWith("error:") }?.removePrefix("error:")?.trim()
+
+/**
  * Rows the harness writes about a turn rather than in it: tool chips and, since
  * Phase 0, the digest and compaction receipts. Hidden together, because a reader
  * who turned activity off does not want the summary of exactly those calls either.
  * Port of `isActivityReceipt` in `ChatPreferences.swift`.
  */
 fun isActivityReceipt(message: Message): Boolean = when (message.kind) {
-    Message.Kind.ACTIVITY, Message.Kind.DIGEST, Message.Kind.COMPACTION -> true
+    Message.Kind.ACTIVITY -> message.failedTurnCause == null
+    Message.Kind.DIGEST, Message.Kind.COMPACTION -> true
     Message.Kind.OPTIONS -> message.card?.let { it.isPermission && !it.isPending } == true
     else -> false
 }
 
 /**
  * Fold a transcript to the selected activity detail. Failed steps are never folded in reduced
- * mode; hidden mode intentionally removes all activity, including failures.
+ * mode; hidden mode removes all activity except a failed turn, which is the reply's stand-in.
  */
 fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<TranscriptRow> {
     // Only a server completion marker makes narration foldable. Legacy and

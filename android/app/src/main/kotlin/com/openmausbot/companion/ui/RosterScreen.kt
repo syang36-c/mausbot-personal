@@ -383,7 +383,8 @@ fun RosterScreen(
             val searchingNow = query.isNotEmpty()
             val nothingToList =
                 if (!searchingNow) !RosterLayout.listsAnyBot(summaries) && state.rooms.isEmpty() else rows.isEmpty()
-            if (nothingToList && hits.isEmpty()) {
+            // No cursor yet means the first hydrate hasn't landed: "no bots" would be a lie while connecting.
+            if (nothingToList && hits.isEmpty() && (searchingNow || state.cursor != null)) {
                 EmptyState(
                     title = if (!searchingNow) strings.noBotsYet else strings.nothingMatches,
                     description = if (!searchingNow) {

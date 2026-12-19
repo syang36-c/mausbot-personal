@@ -1233,6 +1233,21 @@ class CompanionClient(
         sendUnit(makeRequest("POST", "/api/bots/${segment(botId)}/read", body = jsonBody("threadId" to threadId)))
     }
 
+    /** The person has this conversation open (`typing`: a key in its composer); the computer starts its engine ahead. */
+    suspend fun presence(threadId: String, typing: Boolean) {
+        sendUnit(
+            makeRequest(
+                "POST",
+                "/api/presence/active",
+                body = buildJsonObject {
+                    put("source", "phone")
+                    put("threadId", threadId)
+                    put("typing", typing)
+                },
+            ),
+        )
+    }
+
     suspend fun markRoomRead(roomId: String, threadId: String? = null) {
         sendUnit(makeRequest("POST", "/api/groups/${segment(roomId)}/read", body = jsonBody("threadId" to threadId)))
     }

@@ -241,6 +241,14 @@ class FailoverTest {
     }
 
     @Test
+    fun adviceSpeaksTheReadersLanguage() {
+        assertEquals(
+            "经 phone.example 连不到电脑：可能是网络不通或被防火墙挡住。app 会自动重试。",
+            ConnectionAdvice.message(ConnectionFailure.TIMED_OUT, "phone.example", 8813, lang = UiLanguage.ZH),
+        )
+    }
+
+    @Test
     fun offlineSaysOffline() {
         assertTrue(
             ConnectionAdvice.message(ConnectionFailure.NOT_CONNECTED_TO_INTERNET, "x", 8810)

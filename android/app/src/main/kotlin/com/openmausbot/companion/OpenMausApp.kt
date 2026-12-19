@@ -22,6 +22,7 @@ import com.openmausbot.companion.notifications.LocalNotificationPoster
 import com.openmausbot.companion.permissions.CompanionPermissions
 import com.openmausbot.companion.sharing.ShareInbox
 import com.openmausbot.companion.storage.AlwaysOnPreferences
+import com.openmausbot.companion.storage.ChatPreferences
 import com.openmausbot.companion.storage.DataStoreConnectionStore
 import com.openmausbot.companion.storage.DeviceConnectorPreferences
 import com.openmausbot.companion.storage.OnboardingPreferences
@@ -128,6 +129,7 @@ class OpenMausApp : Application() {
             deviceNameProvider = deviceNameProvider,
             notificationSink = notifications,
             networkAvailable = networkAvailable,
+            uiLanguage = { ChatPreferences(this).language.value.ui },
             deviceToolHandler = deviceToolDispatcher::dispatch,
         )
         phoneJobCoordinator = PhoneJobCoordinator.forSession(

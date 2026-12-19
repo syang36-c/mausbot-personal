@@ -45,6 +45,20 @@ class TranscriptPresentationTest {
     }
 
     @Test
+    fun failedTurnSurvivesHiddenActivity() {
+        val messages = messages("""
+            [
+              {"id":"user","role":"user","kind":"text","at":1000,"text":"Hi"},
+              {"id":"step","role":"bot","kind":"activity","at":2000,"tool":{"name":"read file","ok":false}},
+              {"id":"error","role":"bot","kind":"activity","at":3000,"tool":{"name":"error: sign-in expired","ok":false}}
+            ]
+        """)
+        assertEquals(listOf("user", "error"), transcriptRows(messages, ActivityDetail.HIDDEN).map { it.id })
+        assertEquals("sign-in expired", messages[2].failedTurnCause)
+        assertNull(messages[1].failedTurnCause)
+    }
+
+    @Test
     fun onlyBotTextInTheCompletedTurnFolds() {
         val messages = messages("""
             [

@@ -130,6 +130,7 @@ import com.openmausbot.companion.core.TranscriptCard
 import com.openmausbot.companion.core.TranscriptCards
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.attachedFiles
+import com.openmausbot.companion.core.failedTurnCause
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.generatedImages
 import com.openmausbot.companion.core.isUserAuthored
@@ -801,7 +802,8 @@ private fun MessageContent(
             CardView(chat, message, haptics, textSelectable)
         }
         Message.Kind.ACTIVITY -> {
-            ActivityChip(message.tool, message.threadRef, openThread)
+            val cause = message.failedTurnCause
+            if (cause != null) FailedTurnRow(cause, textSelectable) else ActivityChip(message.tool, message.threadRef, openThread)
             // Claude Code too old for the model: offer the update on the
             // engine this bot's thread runs on. Rooms have no single engine.
             val claudeInstance = (chat as? Chat.BotChat)?.bot
@@ -1497,6 +1499,37 @@ private fun ActivityChip(
                 maxLines = 1,
                 color = tint,
             )
+        }
+    }
+}
+
+/** A turn that ended without a reply: shown whole, in every activity mode, so the bot never just goes quiet. */
+@Composable
+private fun FailedTurnRow(cause: String, textSelectable: Boolean) {
+    val lang = LocalAppStrings.current.lang
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Warning,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(top = 2.dp).size(16.dp),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = lang.pick(en = "This turn failed", zh = "这一轮没有完成"),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.error,
+            )
+            val body: @Composable () -> Unit = {
+                Text(cause, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+            if (textSelectable) SelectionContainer { body() } else body()
         }
     }
 }

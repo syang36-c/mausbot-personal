@@ -82,6 +82,8 @@ class Session(
     private val afterAttachmentDownload: suspend () -> Unit = {},
     /** Connectivity signal; when false, reconnect waits for a network instead of polling. */
     private val networkAvailable: StateFlow<Boolean> = MutableStateFlow(true),
+    /** The reader's UI language, read when a connection failure is worded. */
+    private val uiLanguage: () -> UiLanguage = { UiLanguage.EN },
     /** Optional handler for server-initiated device tool requests; null returns not-configured. */
     private val deviceToolHandler: (suspend (Frame.DeviceToolRequest) -> DeviceToolResult)? = null,
     /** Test seam: override the SSE Flow while wiring decode-failure resync hints. Takes precedence over [eventsFn]. */
@@ -1116,17 +1118,8 @@ class Session(
      */
     private suspend fun failureMessage(error: Throwable): String {
         val moved = gate.withLock { advanceRouteLocked(error) }
-            ?: return error.message?.takeIf { it.isNotBlank() } ?: "Could not reach the computer."
-        ConnectionAdvice.gatewayStatus(error)?.let { status ->
-            return ConnectionAdvice.message(status, moved.failedAddress, moved.next)
-        }
-        val failure = ConnectionAdvice.classify(error)
-        return if (failure == ConnectionFailure.OTHER) {
-            error.message?.takeIf { it.isNotBlank() }
-                ?: ConnectionAdvice.message(failure, moved.failedAddress, moved.failedPort, moved.next)
-        } else {
-            ConnectionAdvice.message(failure, moved.failedAddress, moved.failedPort, moved.next)
-        }
+            ?: return error.message?.takeIf { it.isNotBlank() } ?: uiLanguage().pick(en = "Could not reach the computer.", zh = "连不上电脑。")
+        return ConnectionAdvice.message(error, moved.failedAddress, moved.failedPort, moved.next, uiLanguage())
     }
 
     /**
@@ -1933,6 +1926,10 @@ class Session(
                 is Chat.RoomChat -> it.markRoomRead(chat.room.id, chat.threadId)
             }
         }
+    }
+
+    suspend fun sawChat(threadId: String, typing: Boolean) {
+        perform(quietly = true) { it.presence(threadId, typing) }
     }
 
     suspend fun loadThread(threadId: String) {

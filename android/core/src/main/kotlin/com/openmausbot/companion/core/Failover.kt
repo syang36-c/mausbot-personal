@@ -208,18 +208,25 @@ object ConnectionAdvice {
         host: String,
         port: Int,
         tryingNext: String? = null,
+        lang: UiLanguage = UiLanguage.EN,
     ): String {
         val advice = when (failure) {
-            ConnectionFailure.CANNOT_FIND_HOST ->
-                "“$host” didn't resolve. If that's a Tailscale name, this phone may not be on the tailnet."
-            ConnectionFailure.CANNOT_CONNECT_TO_HOST ->
-                "Reached your computer, but Phone access isn't answering on port $port — open OpenMausBot → Settings → Phone."
-            ConnectionFailure.TIMED_OUT ->
-                "No route to your computer at $host — different network, or a firewall."
-            ConnectionFailure.NOT_CONNECTED_TO_INTERNET -> "You're offline."
-            else -> "Could not reach $host."
+            ConnectionFailure.CANNOT_FIND_HOST -> lang.pick(
+                en = "“$host” didn't resolve. If that's a Tailscale name, this phone may not be on the tailnet.",
+                zh = "解析不到“$host”。如果这是 Tailscale 地址，这部手机可能没连上 tailnet。",
+            )
+            ConnectionFailure.CANNOT_CONNECT_TO_HOST -> lang.pick(
+                en = "Reached your computer, but Phone access isn't answering on port $port — open OpenMausBot → Settings → Phone.",
+                zh = "找到了电脑，但端口 $port 上的手机访问没有响应。请打开电脑上的 OpenMausBot → 设置 → 手机。",
+            )
+            ConnectionFailure.TIMED_OUT -> lang.pick(
+                en = "No route to your computer at $host — different network, or a firewall.",
+                zh = "经 $host 连不到电脑：可能是网络不通或被防火墙挡住。",
+            )
+            ConnectionFailure.NOT_CONNECTED_TO_INTERNET -> lang.pick(en = "You're offline.", zh = "手机没有联网。")
+            else -> lang.pick(en = "Could not reach $host.", zh = "连不上 $host。")
         }
-        return advice + fallbackAdvice(tryingNext)
+        return advice + fallbackAdvice(tryingNext, lang)
     }
 
     /** A tunnel or reverse proxy answered for the computer, and the computer did not. */
@@ -227,24 +234,29 @@ object ConnectionAdvice {
         gatewayStatus: Int,
         host: String,
         tryingNext: String? = null,
-    ): String = "The route through $host is temporarily unavailable (HTTP $gatewayStatus)." +
-        fallbackAdvice(tryingNext)
+        lang: UiLanguage = UiLanguage.EN,
+    ): String = lang.pick(
+        en = "The route through $host is temporarily unavailable (HTTP $gatewayStatus).",
+        zh = "经 $host 的线路暂时不通（HTTP $gatewayStatus），电脑可能没在运行 OpenMausBot。",
+    ) + fallbackAdvice(tryingNext, lang)
 
     fun message(
         error: Throwable,
         host: String,
         port: Int,
         tryingNext: String? = null,
+        lang: UiLanguage = UiLanguage.EN,
     ): String {
-        gatewayStatus(error)?.let { return message(it, host, tryingNext) }
+        gatewayStatus(error)?.let { return message(it, host, tryingNext, lang) }
         val failure = classify(error)
         return if (failure == ConnectionFailure.OTHER) {
-            error.message?.takeIf { it.isNotBlank() } ?: message(failure, host, port, tryingNext)
+            error.message?.takeIf { it.isNotBlank() } ?: message(failure, host, port, tryingNext, lang)
         } else {
-            message(failure, host, port, tryingNext)
+            message(failure, host, port, tryingNext, lang)
         }
     }
 
-    private fun fallbackAdvice(tryingNext: String?): String =
-        tryingNext?.let { " Trying $it next." }.orEmpty() + " The app keeps retrying automatically."
+    private fun fallbackAdvice(tryingNext: String?, lang: UiLanguage): String =
+        tryingNext?.let { lang.pick(en = " Trying $it next.", zh = "接下来试 $it。") }.orEmpty() +
+            lang.pick(en = " The app keeps retrying automatically.", zh = "app 会自动重试。")
 }

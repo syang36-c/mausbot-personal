@@ -738,6 +738,11 @@ private fun LoadedChat(
     LaunchedEffect(threadId, chat.unread) {
         if (chat.unread) session.markRead(chat)
     }
+    // Opening a bot conversation, then the first key in it, lets the computer start its engine before the turn.
+    var typedIn by remember(threadId) { mutableStateOf(false) }
+    LaunchedEffect(threadId) {
+        if (chat is Chat.BotChat) session.sawChat(threadId, typing = false)
+    }
     // A non-resumable reconnect replaces the fleet snapshot and invalidates
     // history for nonactive threads. The open chat's ID has not changed, but
     // it must fetch its page again instead of waiting for the user to reopen it.
@@ -1542,6 +1547,10 @@ private fun LoadedChat(
                     if (dictationLocked) return@Composer
                     composer.onValueChange(next)
                     publishFrom(composer)
+                    if (!typedIn && chat is Chat.BotChat && next.text.isNotEmpty()) {
+                        typedIn = true
+                        scope.launch { session.sawChat(threadId, typing = true) }
+                    }
                 },
                 onToggleDictation = {
                     focusManager.clearFocus()
@@ -1874,17 +1883,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedKeyed(
     )
 }
 
-// Clear of the floating row (6 dp + a 43 dp button + 15 dp), and the fade the
-// transcript disappears into under it: ~90% of the page at the top, gone by
-// 126 dp, as measured on the reference.
+// Clear of the floating row (6 dp + a 43 dp button + 15 dp), plus the tab strip
+// under it in a bot chat. The page stays solid that far, so scrolled text never
+// shows through the pills or between the tabs, then fades out over HEADER_FADE.
 private val HEADER_CLEARANCE = 64.dp
 private val TAB_HEADER_CLEARANCE = 110.dp
-private val HEADER_FADE = 126.dp
+private val HEADER_FADE = 20.dp
 
 /**
  * Floating header: a round back button, a pill with the bot's face, name and
  * thread, and a PC-style model selector pill on the right. All opaque, hairlined,
- * over a fade of the page; nothing blurs and nothing casts a shadow.
+ * over the page; nothing blurs and nothing casts a shadow.
  */
 @Composable
 private fun ChatHeader(
@@ -1900,12 +1909,19 @@ private fun ChatHeader(
 ) {
     val page = MaterialTheme.colorScheme.background
     val bot = (chat as? Chat.BotChat)?.bot
+    val solid = if (bot != null) TAB_HEADER_CLEARANCE else HEADER_CLEARANCE
     Box(modifier = modifier.fillMaxWidth()) {
         Spacer(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(HEADER_FADE)
-                .background(Brush.verticalGradient(listOf(page.copy(alpha = 0.92f), page.copy(alpha = 0f)))),
+                .height(solid + HEADER_FADE)
+                .background(
+                    Brush.verticalGradient(
+                        0f to page,
+                        solid / (solid + HEADER_FADE) to page,
+                        1f to page.copy(alpha = 0f),
+                    ),
+                ),
         )
         Row(
             modifier = Modifier
