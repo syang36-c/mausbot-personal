@@ -282,6 +282,25 @@ class RoutineRulesTest {
     }
 
     @Test
+    fun `only a queued, running or waiting run can be cancelled`() {
+        for (status in listOf("queued", "running", "waiting")) {
+            assertTrue(RoutineRules.canCancel(run("r", 0.0).copy(status = status)), status)
+        }
+        for (status in listOf("completed", "failed", "missed", "cancelled", "something-newer")) {
+            assertFalse(RoutineRules.canCancel(run("r", 0.0).copy(status = status)), status)
+        }
+    }
+
+    @Test
+    fun `only an unseen failed or missed run needs a seen mark`() {
+        assertTrue(RoutineRules.needsSeen(run("r", 0.0).copy(status = "failed")))
+        assertTrue(RoutineRules.needsSeen(run("r", 0.0).copy(status = "missed")))
+        assertFalse(RoutineRules.needsSeen(run("r", 0.0).copy(status = "failed", seenAt = 5.0)))
+        assertFalse(RoutineRules.needsSeen(run("r", 0.0).copy(status = "completed")))
+        assertFalse(RoutineRules.needsSeen(run("r", 0.0).copy(status = "running")))
+    }
+
+    @Test
     fun `waiting reads as Needs you and everything else is capitalized`() {
         assertEquals("Needs you", RoutineRules.runStatusLabel("waiting"))
         assertEquals("Completed", RoutineRules.runStatusLabel("completed"))

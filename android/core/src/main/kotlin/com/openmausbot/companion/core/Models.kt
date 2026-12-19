@@ -199,7 +199,17 @@ data class ToolActivity(
     @Serializable(with = FlexibleRescueSerializer::class)
     val rescue: Boolean? = null,
     val step: ToolStep? = null,
+    val summary: String? = null,
+    val input: String? = null,
+    /** Conversation pages and live frames cut a long output to a preview and set [clipped]; the rest is at `GET …/messages/:id/tool`. */
+    val output: String? = null,
+    val clipped: Boolean? = null,
+    /** A failed MCP step explained in the reader's language. */
+    val problem: String? = null,
 )
+
+@Serializable
+data class ToolOutputResponse(val output: String)
 
 /**
  * A compaction record: from this message on, rebuilds of the thread's
@@ -1845,6 +1855,72 @@ data class EngineLimit(
 data class EngineLimitsReport(
     val checkedAt: Double = 0.0,
     val engines: List<EngineLimit> = emptyList(),
+)
+
+/** `GET`/`POST /api/paused`: what the person paused. `all` is every bot; `heldBots` every bot taking no new work for any of them. */
+@Serializable
+data class PausedState(
+    val bots: List<String> = emptyList(),
+    val departments: List<String> = emptyList(),
+    val all: Boolean = false,
+    val heldBots: List<String> = emptyList(),
+)
+
+/** `GET /api/plan-usage` (server/plan-usage.ts): each subscription's windows. Times are ISO strings. */
+@Serializable
+data class PlanUsageReport(
+    val fetchedAt: String = "",
+    val providers: List<PlanProviderRow> = emptyList(),
+)
+
+@Serializable
+data class PlanProviderRow(
+    val id: String = "",
+    val name: String = "",
+    val driver: String = "",
+    val ok: Boolean = false,
+    val error: String? = null,
+    val plan: String? = null,
+    val fiveHour: PlanWindow = PlanWindow(),
+    val weekly: PlanWindow = PlanWindow(),
+    val extra: List<PlanExtra> = emptyList(),
+)
+
+@Serializable
+data class PlanWindow(
+    val available: Boolean = false,
+    val usedPercent: Double? = null,
+    val resetsAt: String? = null,
+)
+
+@Serializable
+data class PlanExtra(
+    val label: String = "",
+    val usedPercent: Double = 0.0,
+    val resetsAt: String? = null,
+)
+
+/** `GET /api/usage/insights?from&to&tz` (shared/usage-insights.ts), only the parts the phone shows. */
+@Serializable
+data class UsageInsights(
+    val from: String = "",
+    val to: String = "",
+    val totals: UsageFigures = UsageFigures(),
+    val bots: List<UsageFigures> = emptyList(),
+    val models: List<UsageFigures> = emptyList(),
+)
+
+/** A period's totals, or one leaderboard entry (`key` is `bot:<id>`, `model:<engine>/<model>`). `costUsd` is null when nothing had a price. */
+@Serializable
+data class UsageFigures(
+    val key: String = "",
+    val label: String = "",
+    val input: Long = 0,
+    val cachedInput: Long = 0,
+    val output: Long = 0,
+    val turns: Int = 0,
+    val errors: Int = 0,
+    val costUsd: Double? = null,
 )
 
 @Serializable

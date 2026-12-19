@@ -41,6 +41,7 @@ import com.openmausbot.companion.ui.NotificationPermissionController
 import com.openmausbot.companion.ui.PermissionPreferences
 import com.openmausbot.companion.ui.PermissionRequests
 import com.openmausbot.companion.ui.PendingThreadNavigation
+import com.openmausbot.companion.ui.XiaomiBackgroundGuide
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -336,6 +337,7 @@ class MainActivity : ComponentActivity() {
                 AlwaysOnConnectionService.start(this)
             }
             maybeAskBatteryExemption()
+            maybeShowXiaomiGuide()
         } else {
             AlwaysOnConnectionService.stop(this)
         }
@@ -363,6 +365,22 @@ class MainActivity : ComponentActivity() {
         if (intent.resolveActivity(packageManager) != null) {
             startActivity(intent)
         }
+    }
+
+    private fun maybeShowXiaomiGuide() {
+        if (!XiaomiBackgroundGuide.applies) return
+        val prefs = getSharedPreferences(PermissionPreferences.NAME, MODE_PRIVATE)
+        if (prefs.getBoolean(PermissionPreferences.ASKED_XIAOMI_GUIDE, false)) return
+        prefs.edit().putBoolean(PermissionPreferences.ASKED_XIAOMI_GUIDE, true).apply()
+        val lang = ChatPreferences(this).language.value.ui
+        AlertDialog.Builder(this)
+            .setTitle(XiaomiBackgroundGuide.title(lang))
+            .setMessage(XiaomiBackgroundGuide.steps(lang))
+            .setPositiveButton(XiaomiBackgroundGuide.openAutostartLabel(lang)) { _, _ ->
+                XiaomiBackgroundGuide.openAutostart(this)
+            }
+            .setNegativeButton(lang.pick(en = "Later", zh = "稍后")) { _, _ -> }
+            .show()
     }
 
     /** Asked once per install for a pairing with a Wi-Fi route; a denial is final, so it is never asked again. */

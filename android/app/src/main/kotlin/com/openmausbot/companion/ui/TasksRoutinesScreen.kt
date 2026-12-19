@@ -106,6 +106,10 @@ internal fun TasksRoutinesScreen(
 
     LaunchedEffect(Unit) { reload() }
 
+    fun replaceRun(updated: RoutineRun) {
+        runs = runs.map { if (it.id == updated.id) updated else it }
+    }
+
     val receipts = remember(runs) { RoutineRules.receipts(runs) }
 
     val strings = LocalAppStrings.current
@@ -242,6 +246,12 @@ internal fun TasksRoutinesScreen(
                                     session.openNotification(target)?.let(onOpenChat)
                                 }
                             },
+                            onOpened = {
+                                if (RoutineRules.needsSeen(run)) {
+                                    scope.launch { session.markRoutineRunSeen(run)?.let(::replaceRun) }
+                                }
+                            },
+                            onCancel = { scope.launch { session.cancelRoutineRun(run)?.let(::replaceRun) } },
                         )
                     }
                 }
@@ -476,6 +486,8 @@ private fun RoutineRunRow(
     run: RoutineRun,
     bot: Bot?,
     onOpenTask: (NotificationTarget) -> Unit,
+    onOpened: () -> Unit,
+    onCancel: () -> Unit,
 ) {
     var expanded by remember(run.id) { mutableStateOf(false) }
     val status = RoutineRules.runStatus(run.status)
@@ -487,7 +499,10 @@ private fun RoutineRunRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = MIN_TOUCH_TARGET)
-                .clickable(role = Role.Button) { expanded = !expanded }
+                .clickable(role = Role.Button) {
+                    expanded = !expanded
+                    if (expanded) onOpened()
+                }
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -551,6 +566,14 @@ private fun RoutineRunRow(
                         text = lang.pick(en = "Open thread", zh = "打开对话"),
                         icon = Icons.AutoMirrored.Filled.ExitToApp,
                         onClick = { onOpenTask(target) },
+                    )
+                }
+                if (RoutineRules.canCancel(run)) {
+                    ActionRow(
+                        text = lang.pick(en = "Cancel run", zh = "取消这次运行"),
+                        destructive = true,
+                        icon = Icons.Filled.Clear,
+                        onClick = onCancel,
                     )
                 }
             }

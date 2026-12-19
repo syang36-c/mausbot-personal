@@ -922,7 +922,10 @@ private fun LoadedChat(
             ChatActionId.SETTINGS -> if (bot != null) showingProfile = true
             ChatActionId.SHARE_MARKDOWN -> share(scope, environment, threadId, ShareFormat.MARKDOWN)
             ChatActionId.SHARE_JSON -> share(scope, environment, threadId, ShareFormat.JSON)
-            ChatActionId.INTERRUPT -> if (bot != null) scope.launch { session.interrupt(bot) }
+            ChatActionId.INTERRUPT -> when {
+                bot != null -> scope.launch { session.interrupt(bot) }
+                roomChat != null -> scope.launch { session.interruptRoom(roomChat.room) }
+            }
         }
         Unit
     }
@@ -1317,7 +1320,7 @@ private fun LoadedChat(
                                         onReply = ::beginReply,
                                     )
                                 }
-                                is TranscriptRow.ActivityRun -> ActivityRunChip(message.items, ::openThread)
+                                is TranscriptRow.ActivityRun -> ActivityRunChip(message.items, chat.threadId, ::openThread)
                                 is TranscriptRow.AssistantTurn -> AssistantTurnChip(
                                     turn = message,
                                     chat = chat,
@@ -1520,12 +1523,12 @@ private fun LoadedChat(
 
             if (!showRoomFeed) {
             // The stop behind the round action: the bot itself in a DM, the
-            // working member in a room. Null where no turn can be stopped,
+            // room's whole turn in a room. Null where no turn can be stopped,
             // and the button keeps the send rules instead.
-            val interruptTarget = bot
-                ?: roomChat?.room?.busyBotId?.let { state.bot(it) }
-            val onInterruptAction: (() -> Unit)? = interruptTarget?.let { target ->
-                { scope.launch { session.interrupt(target) } }
+            val onInterruptAction: (() -> Unit)? = when {
+                bot != null -> { { scope.launch { session.interrupt(bot) } } }
+                roomChat != null -> { { scope.launch { session.interruptRoom(roomChat.room) } } }
+                else -> null
             }
             Composer(
                 modifier = Modifier

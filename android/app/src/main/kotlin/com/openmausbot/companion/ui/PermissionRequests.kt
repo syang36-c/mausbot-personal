@@ -9,6 +9,9 @@ internal object PermissionPreferences {
 
     const val ASKED_NOTIFICATIONS = "askedNotifications"
 
+    /** The Xiaomi keep-alive steps are shown once after always-on is first enabled. */
+    const val ASKED_XIAOMI_GUIDE = "askedXiaomiGuide"
+
     /**
      * Literal rather than `Manifest.permission.POST_NOTIFICATIONS` for the same
      * reason `CompanionPermissions` spells out its own: it keeps this readable

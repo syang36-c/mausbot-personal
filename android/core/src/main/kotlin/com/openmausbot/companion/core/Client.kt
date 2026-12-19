@@ -878,6 +878,14 @@ class CompanionClient(
         sendUnit(makeRequest("DELETE", "/api/routines/${segment(id)}"))
     }
 
+    suspend fun cancelRoutineRun(id: String): RoutineRun = send<RoutineRunResponse>(
+        makeRequest("POST", "/api/routine-runs/${segment(id)}/cancel"),
+    ).run
+
+    suspend fun markRoutineRunSeen(id: String): RoutineRun = send<RoutineRunResponse>(
+        makeRequest("POST", "/api/routine-runs/${segment(id)}/seen"),
+    ).run
+
     suspend fun createRoom(name: String?, memberIds: List<String>): Room {
         val body = buildJsonObject {
             put("memberIds", JsonArray(memberIds.map(::JsonPrimitive)))
@@ -1212,6 +1220,30 @@ class CompanionClient(
     suspend fun interrupt(botId: String, threadId: String? = null) {
         sendUnit(makeRequest("POST", "/api/bots/${segment(botId)}/interrupt", body = jsonBody("threadId" to threadId)))
     }
+
+    /** Stops the room's whole turn in [threadId]: every member speaking there and what is queued behind it. */
+    suspend fun interruptRoom(groupId: String, threadId: String) {
+        sendUnit(makeRequest("POST", "/api/groups/${segment(groupId)}/interrupt", body = jsonBody("threadId" to threadId)))
+    }
+
+    suspend fun toolOutput(threadId: String, messageId: String): String = send<ToolOutputResponse>(
+        makeRequest("GET", "/api/threads/${segment(threadId)}/messages/${segment(messageId)}/tool"),
+    ).output
+
+    suspend fun paused(): PausedState = send(makeRequest("GET", "/api/paused"))
+
+    suspend fun setEveryBotPaused(paused: Boolean): PausedState = send(
+        makeRequest("POST", "/api/paused", body = buildJsonObject {
+            put("kind", "all")
+            put("paused", paused)
+        }),
+    )
+
+    suspend fun planUsage(): PlanUsageReport = send(makeRequest("GET", "/api/plan-usage"))
+
+    suspend fun usageInsights(from: String, to: String, timeZone: String): UsageInsights = send(
+        makeRequest("GET", "/api/usage/insights", query = listOf("from" to from, "to" to to, "tz" to timeZone)),
+    )
 
     suspend fun cloudDesktop(botId: String): CloudDesktopSession = send(
         makeRequest("POST", "/api/bots/${segment(botId)}/computer/join"),

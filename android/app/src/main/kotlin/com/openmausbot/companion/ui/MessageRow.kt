@@ -128,7 +128,6 @@ import com.openmausbot.companion.core.Message
 import com.openmausbot.companion.core.OptionCard
 import com.openmausbot.companion.core.PeerMessageContent
 import com.openmausbot.companion.core.ThreadRef
-import com.openmausbot.companion.core.ToolActivity
 import com.openmausbot.companion.core.TranscriptCard
 import com.openmausbot.companion.core.TranscriptCards
 import com.openmausbot.companion.core.UiLanguage
@@ -831,7 +830,7 @@ private fun MessageContent(
         }
         Message.Kind.ACTIVITY -> {
             val cause = message.failedTurnCause
-            if (cause != null) FailedTurnRow(cause, textSelectable) else ActivityChip(message.tool, message.threadRef, openThread)
+            if (cause != null) FailedTurnRow(cause, textSelectable) else ActivityChip(message, chat.threadId, openThread)
             // Claude Code too old for the model: offer the update on the
             // engine this bot's thread runs on. Rooms have no single engine.
             val claudeInstance = (chat as? Chat.BotChat)?.bot
@@ -1501,19 +1500,18 @@ private fun VoiceNotePauseGlyph(color: Color) {
  * shape and not only a colour — and the whole row reads as one sentence to a
  * screen reader whichever state it is in.
  *
- * None of iOS's detail is here, because none of it has data: `durationMs`,
- * `parameters` and `output` are dormant on that view and absent from
- * [ToolActivity]. Nothing to expand means nothing to tap, which is why this is
- * not a button — except a chip that names a thread it opened, which is the
- * link to that thread.
+ * Tapping opens the step's input and output in [ToolDetailSheet], except a
+ * chip that names a thread it opened, which is the link to that thread.
  */
 @Composable
 private fun ActivityChip(
-    tool: ToolActivity?,
-    threadRef: ThreadRef? = null,
+    message: Message,
+    threadId: String,
     openThread: ((ThreadRef) -> Unit)? = null,
 ) {
-    if (tool == null) return
+    val tool = message.tool ?: return
+    val threadRef = message.threadRef
+    var showingDetail by remember(message.id) { mutableStateOf(false) }
     val status = ActivityReceipt.status(tool.ok)
     val tint = when (status) {
         ActivityStatus.RUNNING -> MaterialTheme.colorScheme.tertiary
@@ -1530,7 +1528,10 @@ private fun ActivityChip(
             }
     } else {
         Modifier
+            .heightIn(min = MIN_TOUCH_TARGET)
+            .clickable(role = Role.Button) { showingDetail = true }
     }
+    if (showingDetail) ToolDetailSheet(threadId, message) { showingDetail = false }
     val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     Row(
         modifier = Modifier
@@ -1657,7 +1658,7 @@ private fun ReceiptChip(label: String, detail: String, textSelectable: Boolean =
 
 /** Several consecutive successful/running activity receipts, folded on demand. */
 @Composable
-fun ActivityRunChip(items: List<Message>, openThread: ((ThreadRef) -> Unit)? = null) {
+fun ActivityRunChip(items: List<Message>, threadId: String, openThread: ((ThreadRef) -> Unit)? = null) {
     if (items.isEmpty()) return
     val haptics = rememberHaptics()
     // Keyed on the run's identity — the same one the LazyColumn keys the row by
@@ -1723,7 +1724,7 @@ fun ActivityRunChip(items: List<Message>, openThread: ((ThreadRef) -> Unit)? = n
         }
         if (expanded) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items.forEach { item -> ActivityChip(item.tool, item.threadRef, openThread) }
+                items.forEach { item -> ActivityChip(item, threadId, openThread) }
             }
         }
     }

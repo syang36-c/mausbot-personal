@@ -103,6 +103,7 @@ import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatSummary
 import com.openmausbot.companion.core.ChatTarget
+import com.openmausbot.companion.core.PausedState
 import com.openmausbot.companion.core.Room
 import com.openmausbot.companion.core.SearchHit
 import com.openmausbot.companion.core.Session
@@ -169,6 +170,21 @@ fun RosterScreen(
     var deletingRoom by remember { mutableStateOf<Room?>(null) }
     var inspectingBot by remember { mutableStateOf<Bot?>(null) }
     var categoryFilter by rememberSaveable { mutableStateOf(RosterCategoryFilter.ALL) }
+    var paused by remember { mutableStateOf<PausedState?>(null) }
+    var confirmingPauseAll by remember { mutableStateOf(false) }
+    var changingPause by remember { mutableStateOf(false) }
+    val setEveryBotPaused: (Boolean) -> Unit = { pause ->
+        if (!changingPause) {
+            changingPause = true
+            scope.launch {
+                try {
+                    session.setEveryBotPaused(pause)?.let { paused = it }
+                } finally {
+                    changingPause = false
+                }
+            }
+        }
+    }
 
     val query = externalQuery ?: bar.query
     val effectiveSearchOpen = if (embeddedInHome) externalSearchOpen || query.isNotEmpty() else bar.searchOpen
@@ -234,6 +250,14 @@ fun RosterScreen(
     }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isLive = status is Session.Status.Live
+    // The phone reads no data from config frames, so the pause is read each time the roster is shown.
+    LaunchedEffect(lifecycleOwner, connection?.id, isLive) {
+        if (!isLive) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            session.fetchPaused()?.let { paused = it }
+        }
+    }
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             now = System.currentTimeMillis()
@@ -404,12 +428,22 @@ fun RosterScreen(
             ) {
                 item(key = "status", contentType = "status") { ConnectionStatusBanner() }
 
+                if (paused?.all == true) {
+                    item(key = "paused-all", contentType = "status") {
+                        EveryBotPausedBanner(lang = lang, enabled = !changingPause, onResume = { setEveryBotPaused(false) })
+                    }
+                }
                 if (embeddedInHome && !searchingNow) {
                     item(key = "category-chips", contentType = "chips") {
                         RosterCategoryChips(
                             selected = categoryFilter,
                             onSelect = { categoryFilter = it },
                             lang = lang,
+                            onPauseAll = if (paused != null && paused?.all != true) {
+                                { confirmingPauseAll = true }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
@@ -766,6 +800,32 @@ fun RosterScreen(
         )
     }
 
+    if (confirmingPauseAll) {
+        AlertDialog(
+            onDismissRequest = { confirmingPauseAll = false },
+            title = { Text(lang.pick(en = "Pause every bot?", zh = "暂停所有 bot？")) },
+            text = {
+                Text(
+                    lang.pick(
+                        en = "What they are doing now stops, and they take no new work until you resume them.",
+                        zh = "正在进行的工作会停下，恢复之前它们不会接新任务。",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmingPauseAll = false
+                        setEveryBotPaused(true)
+                    },
+                ) { Text(lang.pick(en = "Pause all", zh = "全部暂停"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingPauseAll = false }) { Text(strings.cancel) }
+            },
+        )
+    }
+
     deletingBot?.let { bot ->
         AlertDialog(
             onDismissRequest = { deletingBot = null },
@@ -1091,6 +1151,7 @@ private fun RosterCategoryChips(
     selected: RosterCategoryFilter,
     onSelect: (RosterCategoryFilter) -> Unit,
     lang: UiLanguage,
+    onPauseAll: (() -> Unit)?,
 ) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1119,6 +1180,44 @@ private fun RosterCategoryChips(
                 )
             }
         }
+        if (onPauseAll != null) {
+            item(key = "pause-all") {
+                Box(
+                    modifier = Modifier
+                        .height(33.dp)
+                        .border(Dp.Hairline, MaterialTheme.colorScheme.error, CircleShape)
+                        .pressable(onClick = onPauseAll, role = Role.Button)
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = lang.pick(en = "Pause all", zh = "全部暂停"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EveryBotPausedBanner(lang: UiLanguage, enabled: Boolean, onResume: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_MARGIN, vertical = 6.dp)
+            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(14.dp))
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = lang.pick(en = "Every bot is paused and takes no new work", zh = "所有 bot 已暂停，不接新任务"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onResume, enabled = enabled) { Text(lang.pick(en = "Resume", zh = "恢复")) }
     }
 }
 

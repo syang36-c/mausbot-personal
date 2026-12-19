@@ -320,6 +320,19 @@ fun SettingsScreen(
                         text = if (alwaysOnEnabled) strings.turnOff else strings.turnOn,
                         onClick = environment.onToggleAlwaysOn,
                     )
+                    if (XiaomiBackgroundGuide.applies) {
+                        val context = LocalContext.current
+                        Text(
+                            text = XiaomiBackgroundGuide.steps(lang),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = secondaryTint,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                        SettingsButton(
+                            text = XiaomiBackgroundGuide.openAutostartLabel(lang),
+                            onClick = { XiaomiBackgroundGuide.openAutostart(context) },
+                        )
+                    }
                 }
             }
 

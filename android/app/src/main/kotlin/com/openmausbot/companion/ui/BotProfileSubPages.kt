@@ -44,6 +44,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.openmausbot.companion.core.Bot
+import com.openmausbot.companion.core.PlanUsageReport
+import com.openmausbot.companion.core.PlanWindow
+import com.openmausbot.companion.core.UsageFigures
+import com.openmausbot.companion.core.UsageInsights
 import com.openmausbot.companion.core.BotActivityRow
 import com.openmausbot.companion.core.BotLibraryResponse
 import com.openmausbot.companion.core.BotMemoryTeamItem
@@ -57,6 +61,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Locale
 
 internal enum class ProfileSubPage {
@@ -121,7 +127,7 @@ internal fun ProfileSubPageView(
             ProfileSubPage.MEMORY -> MemorySubPage(bot, session, strings, lang)
             ProfileSubPage.SKILLS -> SkillsSubPage(bot, session, strings, lang)
             ProfileSubPage.FOLDER -> FolderSubPage(bot, session, strings, lang, onOpenSpace = onOpenSpace)
-            ProfileSubPage.USAGE -> UsageSubPage(bot, lang)
+            ProfileSubPage.USAGE -> UsageSubPage(bot, session, lang)
             ProfileSubPage.ACTIVITY -> ActivitySubPage(bot, session, strings, lang)
             ProfileSubPage.INSPECTOR -> InspectorSubPage(bot, session, strings, lang)
             ProfileSubPage.WHERE_WORKS -> WhereWorksSubPage(bot, session, lang, onBack)
@@ -549,7 +555,60 @@ private fun FolderSubPage(
 }
 
 @Composable
-private fun UsageSubPage(bot: Bot, lang: UiLanguage) {
+private fun UsageSubPage(bot: Bot, session: Session, lang: UiLanguage) {
+    var plan by remember(bot.id) { mutableStateOf<PlanUsageReport?>(null) }
+    var insights by remember(bot.id) { mutableStateOf<UsageInsights?>(null) }
+    LaunchedEffect(bot.id) {
+        val (from, to) = UsageRules.range(LocalDate.now())
+        insights = session.fetchUsageInsights(from, to, ZoneId.systemDefault().id)
+        plan = session.fetchPlanUsage()
+    }
+
+    insights?.let { week ->
+        UsageHeading(lang.pick(en = "Last ${UsageRules.DAYS} days", zh = "近 ${UsageRules.DAYS} 天"))
+        UsageCard {
+            val mine = UsageRules.botFigures(week, bot.id) ?: UsageFigures()
+            UsageRow(lang.pick(en = "${bot.name} turns", zh = "${bot.name} 轮数"), mine.turns.toString())
+            UsageRow(lang.pick(en = "${bot.name} tokens", zh = "${bot.name} token"), UsageRules.tokens(mine))
+            UsageRow(lang.pick(en = "${bot.name} cost", zh = "${bot.name} 费用"), UsageRules.cost(mine.costUsd))
+            HorizontalDivider(color = AppColors.hairline)
+            UsageRow(lang.pick(en = "All bots turns", zh = "全部 bot 轮数"), week.totals.turns.toString())
+            UsageRow(lang.pick(en = "All bots tokens", zh = "全部 bot token"), UsageRules.tokens(week.totals))
+            UsageRow(lang.pick(en = "All bots cost", zh = "全部 bot 费用"), UsageRules.cost(week.totals.costUsd))
+            if (week.totals.errors > 0) {
+                UsageRow(lang.pick(en = "Failed turns", zh = "失败轮数"), week.totals.errors.toString())
+            }
+        }
+    }
+
+    plan?.providers?.takeIf { it.isNotEmpty() }?.let { providers ->
+        UsageHeading(lang.pick(en = "Plan limits", zh = "套餐额度"))
+        UsageCard {
+            providers.forEachIndexed { index, provider ->
+                if (index > 0) HorizontalDivider(color = AppColors.hairline)
+                Text(
+                    text = listOfNotNull(provider.name, provider.plan).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (!provider.ok) {
+                    Text(
+                        text = provider.error ?: lang.pick(en = "Couldn't read this plan.", zh = "读不到这个套餐的用量。"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                UsageRules.windowLine(provider.fiveHour, lang)?.let { UsageRow(lang.pick(en = "5 hours", zh = "5 小时"), it) }
+                UsageRules.windowLine(provider.weekly, lang)?.let { UsageRow(lang.pick(en = "Week", zh = "每周"), it) }
+                provider.extra.forEach { extra ->
+                    UsageRules.windowLine(PlanWindow(available = true, usedPercent = extra.usedPercent, resetsAt = extra.resetsAt), lang)
+                        ?.let { UsageRow(extra.label, it) }
+                }
+            }
+        }
+    }
+
+    UsageHeading(lang.pick(en = "This bot's threads", zh = "这个 bot 的对话合计"))
     val tasks = bot.tasks.orEmpty()
     val totalInput = tasks.sumOf { it.usage?.inputTokens ?: 0L }
     val totalOutput = tasks.sumOf { it.usage?.outputTokens ?: 0L }
@@ -557,6 +616,25 @@ private fun UsageSubPage(bot: Bot, lang: UiLanguage) {
     val totalCost = tasks.sumOf { it.usage?.costUsd ?: it.usage?.cost ?: 0.0 }
     val totalTurns = tasks.sumOf { it.usage?.turns ?: 0 }
 
+    UsageCard {
+        UsageRow(lang.pick(en = "Threads", zh = "对话数"), tasks.size.toString())
+        UsageRow(lang.pick(en = "Turns", zh = "轮数"), totalTurns.toString())
+        UsageRow(lang.pick(en = "Input tokens", zh = "输入 token"), "%,d".format(Locale.US, totalInput))
+        UsageRow(lang.pick(en = "Output tokens", zh = "输出 token"), "%,d".format(Locale.US, totalOutput))
+        if (totalCache > 0L) {
+            UsageRow(lang.pick(en = "Cache read", zh = "缓存读取"), "%,d".format(Locale.US, totalCache))
+        }
+        UsageRow(lang.pick(en = "Estimated cost", zh = "预估费用"), "$%.4f".format(Locale.US, totalCost))
+    }
+}
+
+@Composable
+private fun UsageHeading(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = secondaryTint)
+}
+
+@Composable
+private fun UsageCard(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -566,14 +644,7 @@ private fun UsageSubPage(bot: Bot, lang: UiLanguage) {
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        UsageRow(lang.pick(en = "Threads", zh = "对话数"), tasks.size.toString())
-        UsageRow(lang.pick(en = "Turns", zh = "轮数"), totalTurns.toString())
-        UsageRow(lang.pick(en = "Input tokens", zh = "输入 token"), "%,d".format(Locale.US, totalInput))
-        UsageRow(lang.pick(en = "Output tokens", zh = "输出 token"), "%,d".format(Locale.US, totalOutput))
-        if (totalCache > 0L) {
-            UsageRow(lang.pick(en = "Cache read", zh = "缓存读取"), "%,d".format(Locale.US, totalCache))
-        }
-        UsageRow(lang.pick(en = "Estimated cost", zh = "预估费用"), "$%.4f".format(Locale.US, totalCost))
+        content()
     }
 }
 

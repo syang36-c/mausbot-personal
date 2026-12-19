@@ -243,6 +243,12 @@ object RoutineRules {
 
     enum class RunStatus { RUNNING, COMPLETED, WAITING, FAILED, CANCELLED, PENDING }
 
+    /** The server cancels only a queued, running or waiting run (server/routines.ts `cancelRun`). */
+    fun canCancel(run: RoutineRun): Boolean = run.status in setOf("queued", "running", "waiting")
+
+    /** A failed or missed run nobody has opened yet: opening it marks it seen. */
+    fun needsSeen(run: RoutineRun): Boolean = run.seenAt == null && run.status in setOf("failed", "missed")
+
     /** `String.symbol` / `String.tint` in the Swift, as one decision. */
     fun runStatus(status: String): RunStatus = when (status) {
         "running" -> RunStatus.RUNNING

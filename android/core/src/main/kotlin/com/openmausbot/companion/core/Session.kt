@@ -2029,6 +2029,10 @@ class Session(
         perform { it.interrupt(bot.id, bot.threadId) }
     }
 
+    suspend fun interruptRoom(room: Room) {
+        perform { it.interruptRoom(room.id, room.threadId) }
+    }
+
     suspend fun cloudDesktop(forBot: Bot): URI {
         val activeClient = client ?: throw APIError.Transport(offlineComputerMessage())
         val connectionId = _connection.value?.id
@@ -2564,6 +2568,23 @@ class Session(
 
     suspend fun continueAfterLimitReset(bot: Bot): Boolean =
         runCatchingApi { it.continueAfterLimitReset(bot.id, bot.threadId); true } ?: false
+
+    suspend fun fetchToolOutput(threadId: String, messageId: String): String? =
+        runCatchingApi(suppressNotFound = true) { it.toolOutput(threadId, messageId) }
+
+    suspend fun fetchPaused(): PausedState? = runCatchingApi(suppressNotFound = true) { it.paused() }
+
+    suspend fun setEveryBotPaused(paused: Boolean): PausedState? = runCatchingApi { it.setEveryBotPaused(paused) }
+
+    suspend fun fetchPlanUsage(): PlanUsageReport? = runCatchingApi { it.planUsage() }
+
+    suspend fun fetchUsageInsights(from: String, to: String, timeZone: String): UsageInsights? =
+        runCatchingApi { it.usageInsights(from, to, timeZone) }
+
+    suspend fun cancelRoutineRun(run: RoutineRun): RoutineRun? = runCatchingApi { it.cancelRoutineRun(run.id) }
+
+    suspend fun markRoutineRunSeen(run: RoutineRun): RoutineRun? =
+        runCatchingApi(suppressNotFound = true) { it.markRoutineRunSeen(run.id) }
 
     suspend fun fetchBotSkills(botId: String): BotSkillsResponse? = runCatchingApi { it.botSkills(botId) }
     suspend fun deleteBotSkill(botId: String, name: String): Boolean =
