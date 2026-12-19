@@ -4,7 +4,7 @@
 // Codex, but MausBot's chats stay in its own home: the Codex and ChatGPT apps list every session in the person's home as
 // their history. Company Codex homes never come here: they stay fully separate.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 import { DATA_DIR } from "../config.ts";
@@ -53,6 +53,13 @@ function givesWay(path: string, name: string): boolean {
   return names.every(entry => REBUILT.has(entry));
 }
 
+function sameFile(a: string, b: string): boolean {
+  try {
+    const x = statSync(a, { bigint: true }), y = statSync(b, { bigint: true });
+    return x.ino === y.ino && x.dev === y.dev;
+  } catch { return false; }
+}
+
 /** Links one entry; false when the home keeps a real one of its own. */
 function linkEntry(target: string, link: string, name: string): boolean {
   let stats;
@@ -60,6 +67,8 @@ function linkEntry(target: string, link: string, name: string): boolean {
   if (stats?.isSymbolicLink()) {
     try { if (realpathSync(link) === realpathSync(target)) return true; } catch {}
     unlinkSync(link);
+  } else if (stats?.isFile() && stats.nlink > 1 && sameFile(link, target)) {
+    return true;
   } else if (stats) {
     // Earlier turns kept their own files here: never delete them, keep using them.
     if (!givesWay(link, name)) return false;
@@ -67,7 +76,14 @@ function linkEntry(target: string, link: string, name: string): boolean {
   }
   const folder = statSync(target).isDirectory();
   try {
-    symlinkSync(target, link, process.platform === "win32" ? (folder ? "junction" : "file") : undefined);
+    try {
+      symlinkSync(target, link, process.platform === "win32" ? (folder ? "junction" : "file") : undefined);
+    } catch (error) {
+      // Windows without Developer Mode refuses file symlinks (a junction needs no privilege): a hard link shares the
+      // file as long as both homes sit on one drive, and a later turn sees it broken if its owner replaces the file.
+      if (folder || process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+      linkSync(target, link);
+    }
   } catch (error) {
     // Another turn of the same instance linked it first.
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -79,7 +95,7 @@ function linkEntry(target: string, link: string, name: string): boolean {
 export type CodexHomeLogin = "own" | "person";
 
 /** Makes MausBot's Codex home and links the person's own Codex home into it. Linking never fails the turn: an entry
- * that cannot be linked (a file link Windows refuses without Developer Mode) stays as the home had it. True when the
+ * that cannot be linked (a file Windows can link neither as a symlink nor as a hard link) stays as the home had it. True when the
  * home has the login it should: its own, or the person's (none when they have none). */
 export function linkSharedCodexHome(sharedHome: string | null, mausHome: string, login: CodexHomeLogin = "own"): boolean {
   mkdirSync(mausHome, { recursive: true, mode: 0o700 });
@@ -105,23 +121,25 @@ export function linkSharedCodexHome(sharedHome: string | null, mausHome: string,
     return false;
   }
   const kept: string[] = [];
+  const failed: string[] = [];
+  let firstError = "";
   for (const name of new Set([...SHARED_FOLDERS, ...names])) {
     if (apart(name) || LOCAL.has(name) || SQLITE_JOURNAL.test(name)) continue;
     try {
       if (!linkEntry(join(shared, name), join(own, name), name)) kept.push(name);
     } catch (error) {
-      note(join(own, name), `could not link ${JSON.stringify(name)} of your Codex home into MausBot's: ${(error as Error).message}`);
+      failed.push(name);
+      firstError ||= (error as Error).message;
     }
   }
+  if (failed.length) note(`${own}#links`, `could not link ${failed.join(", ")} of your Codex home into MausBot's (${firstError}); on Windows both homes must be on the same drive`);
   if (kept.length) note(own, `MausBot's Codex home keeps its own ${kept.join(", ")} from earlier turns; the rest of your Codex home is shared`);
   return login === "own" || personLogin(shared, own);
 }
 
 /** The home reads the person's login file itself, or, like the person's home, has none. */
 function personLogin(shared: string, own: string): boolean {
-  const real = (home: string) => { try { return realpathSync(join(home, "auth.json")); } catch { return null; } };
-  const person = real(shared);
-  if (person) return real(own) === person;
+  if (existsSync(join(shared, "auth.json"))) return sameFile(join(shared, "auth.json"), join(own, "auth.json"));
   try { return lstatSync(join(own, "auth.json")).isSymbolicLink(); } catch { return true; }
 }
 
@@ -139,7 +157,7 @@ function keyringLogin(home: string, managedConfigs: readonly string[]): boolean 
 }
 
 /** Where a turn's chats stay: MausBot's own Codex home, the person's by design, or the person's because their login could
- * not be shared into a home of MausBot's ("unlinked"). A Windows file link refused without Developer Mode is unlinked. */
+ * not be shared into a home of MausBot's ("unlinked"), for example a Windows login file that can be neither symlinked nor hard-linked. */
 export type CodexHomePlacement = "isolated" | "person" | "unlinked";
 
 /** A turn on the person's own Codex sign-in runs in MausBot's Codex home for this instance, so its chats stay out of their
@@ -153,8 +171,8 @@ export function keepChatsOutOfCodexHistory(env: Record<string, string | undefine
   const home = join(resolve(dataDir), "providers", "codex-own", createHash("sha256").update(instanceId).digest("hex"), "codex");
   try {
     if (!linkSharedCodexHome(person, home, "person")) {
-      // Never copy or hard-link auth.json instead: Codex saves a login by renaming a new file over it, so the copies
-      // would split refresh tokens.
+      // Never copy auth.json instead: the copies would split refresh tokens. A Windows hard link shares it while Codex
+      // saves it in place; if either home replaces the file, the link is broken and the next turn lands here.
       note(home, "your Codex sign-in is not in MausBot's Codex home, so this turn uses your own home and its chats keep reaching your Codex history");
       return "unlinked";
     }

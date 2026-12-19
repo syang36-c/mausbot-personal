@@ -331,6 +331,12 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   // Each engine's usage limit (how full, when it resets), for the phone's model chip and AI providers page.
   // Read-only; releasing a hold or moving an automation past a reset stays with the host.
   { method: "GET", path: /^\/api\/limit-resets$/ },
+  // Read-only usage: each subscription's windows and one period's totals. Caps, traces and the CSV stay with the host.
+  { method: "GET", path: /^\/api\/plan-usage$/ },
+  { method: "GET", path: /^\/api\/usage\/insights$/ },
+  // Pausing every bot (or one bot or department) also stops their running work; it changes no setting, and resuming undoes it.
+  { method: "GET", path: /^\/api\/paused$/ },
+  { method: "POST", path: /^\/api\/paused$/ },
 
   // Opaque ids and aliases only. Account removal is allowed (the handler proves
   // ownership first); the whole-service DELETE stays with the host.

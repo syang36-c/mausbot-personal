@@ -1,15 +1,19 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Windows without Developer Mode refuses file symlinks with EPERM while directory junctions still work.
-const refusedFileLinks = vi.hoisted(() => ({ on: false }));
+const refusedFileLinks = vi.hoisted(() => ({ on: false, hard: false }));
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
   return {
     ...fs,
+    linkSync: (existing: Parameters<typeof fs.linkSync>[0], path: Parameters<typeof fs.linkSync>[1]) => {
+      if (refusedFileLinks.hard) throw Object.assign(new Error(`EXDEV: cross-device link not permitted, link '${String(existing)}' -> '${String(path)}'`), { code: "EXDEV", syscall: "link" });
+      fs.linkSync(existing, path);
+    },
     symlinkSync: (target: Parameters<typeof fs.symlinkSync>[0], path: Parameters<typeof fs.symlinkSync>[1], type?: Parameters<typeof fs.symlinkSync>[2]) => {
       if (refusedFileLinks.on && type === "file") {
         throw Object.assign(new Error(`EPERM: operation not permitted, symlink '${String(target)}' -> '${String(path)}'`), { code: "EPERM", syscall: "symlink" });
@@ -31,6 +35,7 @@ function write(path: string, text = "x"): void {
 }
 const isLink = (path: string) => lstatSync(path).isSymbolicLink();
 const linksTo = (path: string, target: string) => isLink(path) && realpathSync(path) === realpathSync(target);
+const sameFile = (a: string, b: string) => statSync(a, { bigint: true }).ino === statSync(b, { bigint: true }).ino;
 const snapshot = () => Object.fromEntries(readdirSync(plan).sort().map(name => [name, isLink(join(plan, name)) ? readlinkSync(join(plan, name)) : "real"]));
 
 beforeEach(() => {
@@ -38,6 +43,7 @@ beforeEach(() => {
   shared = join(root, "person", ".codex");
   plan = join(root, "data", "providers", "chatgpt-plan", "abc", "codex");
   refusedFileLinks.on = false;
+  refusedFileLinks.hard = false;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -156,7 +162,7 @@ describe("linkSharedCodexHome", () => {
     expect(linkSharedCodexHome(signedOut, join(root, "fresh", "codex"), "person")).toBe(true);
   });
 
-  it("still shares the folders an own-login turn uses when Windows refuses file links", () => {
+  it("hard-links files and junctions folders when Windows refuses file symlinks, and relinks a file its owner replaced", () => {
     write(join(shared, "config.toml"), "person config");
     write(join(shared, "skills", "review", "SKILL.md"));
     refusedFileLinks.on = true;
@@ -164,10 +170,43 @@ describe("linkSharedCodexHome", () => {
 
     expect(linkSharedCodexHome(shared, plan)).toBe(true);
 
-    // Junctions work without Developer Mode, so the folders a plan turn uses are shared; files are left alone.
+    expect(linksTo(join(plan, "skills"), join(shared, "skills"))).toBe(true);
+    expect(isLink(join(plan, "config.toml"))).toBe(false);
+    expect(sameFile(join(plan, "config.toml"), join(shared, "config.toml"))).toBe(true);
+    writeFileSync(join(shared, "config.toml"), "edited in place");
+    expect(readFileSync(join(plan, "config.toml"), "utf8")).toBe("edited in place");
+    expect(console.error).not.toHaveBeenCalled();
+
+    // A second turn finds the link whole and keeps it.
+    const first = statSync(join(plan, "config.toml"), { bigint: true }).ino;
+    linkSharedCodexHome(shared, plan);
+    expect(statSync(join(plan, "config.toml"), { bigint: true }).ino).toBe(first);
+    expect(console.error).not.toHaveBeenCalled();
+
+    // The person's editor replaced the file: the old link is stale, and is kept as the home's own file (never deleted).
+    writeFileSync(join(shared, "config.toml.new"), "replaced");
+    renameSync(join(shared, "config.toml.new"), join(shared, "config.toml"));
+    linkSharedCodexHome(shared, plan);
+    expect(readFileSync(join(plan, "config.toml"), "utf8")).toBe("edited in place");
+    expect(String(vi.mocked(console.error).mock.calls[0]?.[0])).toContain("keeps its own config.toml");
+  });
+
+  it("reports files it cannot link once for the home, not once per file", () => {
+    for (const name of ["config.toml", ".codex-global-state.json", "version.json"]) write(join(shared, name));
+    write(join(shared, "skills", "review", "SKILL.md"));
+    refusedFileLinks.on = true;
+    refusedFileLinks.hard = true;
+    vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+
+    expect(linkSharedCodexHome(shared, plan)).toBe(true);
+    linkSharedCodexHome(shared, plan);
+
     expect(linksTo(join(plan, "skills"), join(shared, "skills"))).toBe(true);
     expect(existsSync(join(plan, "config.toml"))).toBe(false);
-    expect(readFileSync(join(shared, "config.toml"), "utf8")).toBe("person config");
+    expect(console.error).toHaveBeenCalledTimes(1);
+    const message = String(vi.mocked(console.error).mock.calls[0]?.[0]);
+    for (const name of ["config.toml", ".codex-global-state.json", "version.json"]) expect(message).toContain(name);
+    expect(message).toContain("same drive");
   });
 
   it("keeps the plan's own sign-in real and removes a link that stands in its place", () => {
@@ -311,17 +350,35 @@ describe("keepChatsOutOfCodexHistory", () => {
     expect(turnEnv({}, false, [managed]).CODEX_HOME).toBe(mausHome("codex"));
   });
 
-  it("keeps the person's home, and the turn going, when Windows refuses the file link that would share their login", () => {
+  it("shares the person's login by hard link when Windows refuses file symlinks", () => {
+    write(join(shared, "auth.json"), "person's sign-in");
+    write(join(shared, "config.toml"), 'model = "gpt-5"\n');
+    refusedFileLinks.on = true;
+    vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+
+    const env: Record<string, string | undefined> = { HOME: join(root, "person") };
+
+    expect(keepChatsOutOfCodexHistory(env, "codex", data())).toBe("isolated");
+    expect(env.CODEX_HOME).toBe(mausHome("codex"));
+    expect(sameFile(join(mausHome("codex"), "auth.json"), join(shared, "auth.json"))).toBe(true);
+    // A login refreshed in place through MausBot's home reaches the person's own file.
+    writeFileSync(join(mausHome("codex"), "auth.json"), "refreshed");
+    expect(readFileSync(join(shared, "auth.json"), "utf8")).toBe("refreshed");
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps the person's home, and the turn going, when their login can be neither symlinked nor hard-linked", () => {
     write(join(shared, "auth.json"), "person's sign-in");
     write(join(shared, "config.toml"), 'model = "gpt-5"\n');
     write(join(shared, "skills", "review", "SKILL.md"));
     refusedFileLinks.on = true;
+    refusedFileLinks.hard = true;
     vi.spyOn(process, "platform", "get").mockReturnValue("win32");
 
     const env: Record<string, string | undefined> = { HOME: join(root, "person") };
     const placement = keepChatsOutOfCodexHistory(env, "codex", data());
 
-    // The turn still runs, in the person's own home: its chats reach their Codex history, and the log says so.
+    // The turn still runs, in the person's own home: its chats reach their Codex history, and the log says so once.
     expect(placement).toBe("unlinked");
     expect(env.CODEX_HOME).toBeUndefined();
     expect(env.CODEX_SQLITE_HOME).toBeUndefined();
@@ -329,7 +386,10 @@ describe("keepChatsOutOfCodexHistory", () => {
     expect(linksTo(join(home, "skills"), join(shared, "skills"))).toBe(true);
     expect(existsSync(join(home, "auth.json"))).toBe(false);
     expect(existsSync(join(home, "config.toml"))).toBe(false);
-    expect(vi.mocked(console.error).mock.calls.map((call) => String(call[0])).join(" ")).toContain('could not link "auth.json"');
+    const logged = vi.mocked(console.error).mock.calls.map((call) => String(call[0]));
+    expect(logged).toHaveLength(2);
+    expect(logged[0]).toContain("auth.json, config.toml");
+    expect(logged[1]).toContain("chats keep reaching your Codex history");
   });
 
   it("keeps the person's home, and the turn going, when MausBot's Codex home cannot be made", () => {

@@ -158,6 +158,12 @@ describe("what the app may do", () => {
     ["POST", "/api/limit-resets/continue"],
     // Each engine's limit, read-only, for the phone's model chip.
     ["GET", "/api/limit-resets"],
+    // Read-only usage for the phone's usage page.
+    ["GET", "/api/plan-usage"],
+    ["GET", "/api/usage/insights"],
+    // The phone's "Pause all" and its state.
+    ["GET", "/api/paused"],
+    ["POST", "/api/paused"],
     ["GET", "/api/connectors/catalog"],
     ["GET", "/api/connectors/connected"],
     ["GET", "/api/connectors"],
@@ -501,6 +507,13 @@ describe("what it may not", () => {
     expect(allowed("POST", "/api/limit-resets")).toBe(false);
     expect(allowed("POST", "/api/limit-resets/release")).toBe(false);
     expect(allowed("POST", "/api/limit-resets/after-reset")).toBe(false);
+    expect(allowed("POST", "/api/plan-usage")).toBe(false);
+    expect(allowed("GET", "/api/usage")).toBe(false);
+    expect(allowed("GET", "/api/usage.csv")).toBe(false);
+    expect(allowed("GET", "/api/usage/traces")).toBe(false);
+    expect(allowed("PUT", "/api/usage/caps")).toBe(false);
+    expect(allowed("DELETE", "/api/paused")).toBe(false);
+    expect(allowed("POST", "/api/turns/stop")).toBe(false);
   });
 
   it("lets a phone add, rename, hide and remove engine accounts and servers, and look for Ollama", () => {

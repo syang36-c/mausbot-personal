@@ -7,7 +7,7 @@ import { redactSecretsInText } from "../shared/redact.ts";
 // A turn whose thread emits nothing for stallMs is wedged; waiting on a person or a computer is not a stall unless the
 // turn's engine is known to have no process left. Drivers report a tool only when it starts and when it ends, so a turn
 // with a tool running may stay silent for toolStallMs, and one whose shell command's processes keep using CPU is working,
-// not silent, however long the command runs.
+// not silent, until the command has run for COMMAND_LIMIT_MS.
 export interface WatchedTurn {
   threadId: string;
   botId: string;
@@ -18,10 +18,12 @@ export interface WatchedTurn {
   runningTools: Map<string, RunningTool>;
 }
 
-/** A tool call the turn's engine started and has not ended; command: the shell command it runs, when it runs one. */
+/** A tool call the turn's engine started and has not ended; command: the shell command it runs, when it runs one;
+ * sleptMs: the time the computer slept since it started, which does not count against COMMAND_LIMIT_MS. */
 export interface RunningTool {
   startedAt: number;
   command?: string;
+  sleptMs?: number;
 }
 
 /** The longest-running shell command of a turn, or undefined when no running tool runs one. */
@@ -39,6 +41,10 @@ export function stuckCommand(turn: Partial<Pick<WatchedTurn, "runningTools">>, s
   const oldest = oldestCommand(turn);
   return oldest ? { command: redactSecretsInText(oldest.command), minutes: Math.max(1, Math.round((stopAt - oldest.startedAt) / 60_000)) } : null;
 }
+
+/** The longest a single shell command may run before its turn is stopped, busy or not. The longest commands that
+ * finished on the owner's machine ran about 8 minutes; the ones that ran past 15 were hung (git.exe from WSL, 20-27 min). */
+export const COMMAND_LIMIT_MS = 15 * 60_000;
 
 /** Why the watchdog stopped a turn: it went silent, or the process running its engine exited and the turn can never
  * answer. */
@@ -228,15 +234,23 @@ export class TurnWatchdog {
   sweep(sleptMs = 0): void {
     const at = this.now();
     for (const turn of this.turns.values()) {
-      if (sleptMs) turn.lastEventAt = Math.min(at, turn.lastEventAt + sleptMs);
+      if (sleptMs) {
+        turn.lastEventAt = Math.min(at, turn.lastEventAt + sleptMs);
+        for (const tool of turn.runningTools.values()) tool.sleptMs = (tool.sleptMs ?? 0) + sleptMs;
+      }
       const limit = this.silenceLimit(turn);
       if (limit === null) continue;
       // server/testing/group-local-vm-hooks.mjs rewrites the silentMs comparison below: keep that name.
       const { ms: silentMs, reason } = limit;
       if (at - turn.lastEventAt >= this.opts.stallMs) this.readCommandCpu(turn);
-      if (at - turn.lastEventAt < silentMs) continue;
+      let stoppedAfter = silentMs;
+      if (at - turn.lastEventAt < silentMs) {
+        const command = reason === "silent" ? oldestCommand(turn) : undefined;
+        if (!command || at - command.startedAt - (command.sleptMs ?? 0) < COMMAND_LIMIT_MS) continue;
+        stoppedAfter = at - turn.lastEventAt;
+      }
       this.turns.delete(turn.threadId);
-      this.opts.onStall(turn, silentMs, reason);
+      this.opts.onStall(turn, stoppedAfter, reason);
     }
     this.freeUnheld(at);
   }

@@ -9,7 +9,7 @@ import type { ProviderAdapter, RuntimeEvent } from "./contracts.ts";
 import { EngineMemory } from "./engine-memory.ts";
 import type { Message } from "./store.ts";
 import { TurnStops, stoppedTurnOutcome } from "./turn-outcome.ts";
-import { engineCommandCpuMs, engineProcessExited, engineProcessGone, ENGINE_EXIT_STALL_MS, stallLimitMs, stallNotice, stuckCommand, TurnWatchdog, type StallReason, type TurnWatchdogOptions, type WatchedTurn } from "./turn-watchdog.ts";
+import { COMMAND_LIMIT_MS, engineCommandCpuMs, engineProcessExited, engineProcessGone, ENGINE_EXIT_STALL_MS, stallLimitMs, stallNotice, stuckCommand, TurnWatchdog, type StallReason, type TurnWatchdogOptions, type WatchedTurn } from "./turn-watchdog.ts";
 
 const STALL = 10_000;
 const TOOL_STALL = 50_000;
@@ -559,6 +559,63 @@ describe("a shell command that keeps working", () => {
     expect(await engineCommandCpuMs({}, "t1", 99, sample)).toBeNull();
     expect(await engineCommandCpuMs(undefined, "t1", 99, sample)).toBeNull();
     expect(sample).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a shell command past the command limit", () => {
+  /** Keeps the turn talking (and its command's CPU time climbing) for ms, one turn limit at a time. */
+  async function busy(r: ReturnType<typeof rig>, ms: number) {
+    for (let left = ms; left > 0; left -= STALL) {
+      r.tick(Math.min(STALL, left));
+      r.dog.observe(text);
+      r.dog.sweep();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  it("stops the turn and names the command, however busy the turn and the command are", async () => {
+    let cpuMs = 0;
+    const r = rig({ commandCpuMs: async () => (cpuMs += 1_000) });
+    r.dog.watch("t1", "bot1");
+    r.dog.observe(shellStarted("tool-1", "git.exe add -- practice.md"));
+    await busy(r, COMMAND_LIMIT_MS - 1);
+    expect(r.stalls).toHaveLength(0);
+    await busy(r, 1);
+    expect(r.stalls).toEqual([expect.objectContaining({ threadId: "t1" })]);
+    expect(r.reasons).toEqual(["silent"]);
+    expect(stallNotice(r.stalls[0]!, r.limits[0]!, COMMAND_LIMIT_MS)).toEqual({ key: "chat.notice.stalledCommand",
+      params: { command: "git.exe add -- practice.md", minutes: COMMAND_LIMIT_MS / 60_000 } });
+    expect(r.dog.watching("t1")).toBe(false);
+  });
+
+  it("leaves a tool that runs no shell command, and a turn parked on the person, to their own limits", async () => {
+    const r = rig();
+    r.dog.watch("t1", "bot1");
+    r.dog.observe(toolStarted("tool-1"));
+    await busy(r, 2 * COMMAND_LIMIT_MS);
+    expect(r.stalls).toHaveLength(0);
+    const parked = rig();
+    parked.dog.watch("t1", "bot1");
+    parked.dog.observe(shellStarted("tool-1", "make build"));
+    parked.dog.setWaitingOnHuman("t1", true);
+    parked.tick(2 * COMMAND_LIMIT_MS);
+    parked.dog.sweep();
+    expect(parked.stalls).toHaveLength(0);
+  });
+
+  it("does not count the time the computer slept against the command", async () => {
+    const r = rig();
+    r.dog.watch("t1", "bot1");
+    r.dog.observe(shellStarted("tool-1", "npm test"));
+    await busy(r, COMMAND_LIMIT_MS / 2);
+    r.tick(60 * 60_000);
+    r.dog.observe(text);
+    r.dog.sweep(60 * 60_000);
+    expect(r.stalls).toHaveLength(0);
+    await busy(r, COMMAND_LIMIT_MS / 2 - STALL);
+    expect(r.stalls).toHaveLength(0);
+    await busy(r, STALL);
+    expect(r.stalls).toHaveLength(1);
   });
 });
 
