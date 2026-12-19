@@ -20,9 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,12 +48,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.openmausbot.companion.core.Chat
+import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.InboxRow
 import com.openmausbot.companion.core.InboxView
 import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.UiLanguage
+import com.openmausbot.companion.core.chat
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.ui.AppColors
 import com.openmausbot.companion.ui.ApprovalAnswers
@@ -86,14 +88,22 @@ internal fun countInboxNeedsYou(
     inboxView: InboxView?,
     externalAgents: List<ExternalAgent>,
     markedReadIds: Set<String> = emptySet(),
+    state: CompanionState? = null,
 ): Int {
-    val activeUpdates = updates.filter { it.kind == UpdateKind.NEEDS_YOU && it.chat.conversationId !in markedReadIds }
-    val seenThreads = activeUpdates.map { it.chat.threadId }.toMutableSet()
+    val activeUpdates = updates.filter { it.kind == UpdateKind.NEEDS_YOU }
+    val seenKeys = activeUpdates.map {
+        if (state != null) it.chat.conversationId else it.chat.threadId
+    }.toMutableSet()
     val extraServerRows = inboxView?.rows.orEmpty().count { row ->
         if (row.done == true) return@count false
         if (row.tab != "needs-you" && !(row.tab == "info" && row.kind != "result")) return@count false
-        val key = row.threadId ?: row.id
-        key !in markedReadIds && seenThreads.add(key)
+        if (state != null) {
+            val chat = resolveChatForInboxRow(state, row) ?: return@count false
+            seenKeys.add(chat.conversationId)
+        } else {
+            val key = row.threadId ?: row.id
+            key !in markedReadIds && seenKeys.add(key)
+        }
     }
     val blockedAgents = externalAgents.count { it.attention == "blocked" || it.attention == "error" }
     return activeUpdates.size + extraServerRows + blockedAgents
@@ -105,6 +115,9 @@ internal fun InboxTabScreen(
     externalAgents: List<ExternalAgent> = emptyList(),
     query: String = "",
     inboxView: InboxView? = null,
+    markedReadIds: Set<String> = emptySet(),
+    onMarkedRead: (Set<String>) -> Unit = {},
+    onClearMarkedRead: () -> Unit = {},
     onInboxViewUpdated: (InboxView) -> Unit = {},
     onOpenChat: (Chat) -> Unit,
     onOpenExternalSession: (String) -> Unit,
@@ -122,7 +135,8 @@ internal fun InboxTabScreen(
     var localInboxView by remember { mutableStateOf<InboxView?>(inboxView) }
     var refreshing by remember { mutableStateOf(false) }
     var markingAll by remember { mutableStateOf(false) }
-    var markedReadIds by remember { mutableStateOf(emptySet<String>()) }
+    var localMarkedReadIds by remember { mutableStateOf(emptySet<String>()) }
+    val effectiveMarkedReadIds = markedReadIds + localMarkedReadIds
     var refreshNonce by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(inboxView) {
@@ -137,7 +151,7 @@ internal fun InboxTabScreen(
 
     val effectiveInbox = inboxView ?: localInboxView
     val approvals = remember(state) { state.pendingApprovals }
-    val updates = remember(state, approvals) { state.updates(approvals) }
+    val updates = remember(state, approvals, lang) { state.updates(approvals, lang) }
     val q = query.trim().lowercase()
 
     val rowIdByConv = remember(effectiveInbox, state.bots, state.rooms) {
@@ -147,10 +161,8 @@ internal fun InboxTabScreen(
         }.toMap()
     }
 
-    val needsYouChats = remember(updates, effectiveInbox, state.bots, state.rooms, markedReadIds, q, lang) {
-        val local = updates.filter {
-            it.kind == UpdateKind.NEEDS_YOU && it.chat.conversationId !in markedReadIds
-        }
+    val needsYouChats = remember(updates, effectiveInbox, state.bots, state.rooms, q, lang) {
+        val local = updates.filter { it.kind == UpdateKind.NEEDS_YOU }
         val seen = local.map { it.chat.conversationId }.toMutableSet()
         val serverRows = effectiveInbox?.rows.orEmpty()
             .filter { row ->
@@ -160,7 +172,7 @@ internal fun InboxTabScreen(
             .sortedByDescending { it.at }
             .mapNotNull { row ->
                 val chat = resolveChatForInboxRow(state, row) ?: return@mapNotNull null
-                if (chat.conversationId in markedReadIds || !seen.add(chat.conversationId)) return@mapNotNull null
+                if (!seen.add(chat.conversationId)) return@mapNotNull null
                 ChatUpdate(
                     chat = chat,
                     kind = UpdateKind.NEEDS_YOU,
@@ -180,10 +192,10 @@ internal fun InboxTabScreen(
     }
 
     val needsYouIds = remember(needsYouChats) { needsYouChats.map { it.chat.conversationId }.toSet() }
-    val activityChats = remember(updates, effectiveInbox, state.bots, state.rooms, needsYouIds, markedReadIds, q, lang) {
+    val activityChats = remember(updates, effectiveInbox, state.bots, state.rooms, needsYouIds, effectiveMarkedReadIds, q, lang) {
         val local = updates.filter {
             it.chat.conversationId !in needsYouIds &&
-                it.chat.conversationId !in markedReadIds &&
+                it.chat.conversationId !in effectiveMarkedReadIds &&
                 (it.kind == UpdateKind.WORKING || it.kind == UpdateKind.TO_REVIEW || it.chat.busy || it.chat.unread)
         }
         val seen = local.map { it.chat.conversationId }.toMutableSet()
@@ -192,7 +204,7 @@ internal fun InboxTabScreen(
             .sortedByDescending { it.at }
             .mapNotNull { row ->
                 val chat = resolveChatForInboxRow(state, row) ?: return@mapNotNull null
-                if (chat.conversationId in needsYouIds || chat.conversationId in markedReadIds || !seen.add(chat.conversationId)) {
+                if (chat.conversationId in needsYouIds || chat.conversationId in effectiveMarkedReadIds || !seen.add(chat.conversationId)) {
                     return@mapNotNull null
                 }
                 ChatUpdate(
@@ -211,7 +223,7 @@ internal fun InboxTabScreen(
         externalAgents.filter { agent ->
             agent.id !in blockedIds &&
                 (agent.unreadDone || agent.attention == "working") &&
-                (q.isEmpty() || Spaces.title(agent).lowercase().contains(q))
+                (q.isEmpty() || Spaces.title(agent).lowercase().contains(q) || agent.statusMessage.orEmpty().lowercase().contains(q))
         }
     }
 
@@ -227,6 +239,8 @@ internal fun InboxTabScreen(
         onRefresh = {
             scope.launch {
                 refreshing = true
+                localMarkedReadIds = emptySet()
+                onClearMarkedRead()
                 onRefreshExternal()
                 session.fetchInbox()?.let { fetched ->
                     localInboxView = fetched
@@ -284,14 +298,15 @@ internal fun InboxTabScreen(
                         )
                     }
                     TextButton(
-                        enabled = !markingAll && (needsYouChats.isNotEmpty() || activityChats.isNotEmpty()),
+                        enabled = !markingAll && activityChats.isNotEmpty(),
                         onClick = {
                             markingAll = true
-                            val allConvIds = (needsYouChats + activityChats)
+                            val allConvIds = activityChats
                                 .filter { it.card?.isPending != true }
                                 .map { it.chat.conversationId }
                                 .toSet()
-                            markedReadIds = markedReadIds + allConvIds
+                            localMarkedReadIds = localMarkedReadIds + allConvIds
+                            onMarkedRead(allConvIds)
                             scope.launch {
                                 session.markAllInboxRead()?.let { updated ->
                                     localInboxView = updated
@@ -312,11 +327,19 @@ internal fun InboxTabScreen(
             if (segment == InboxSegment.NEEDS_YOU) {
                 if (blockedAgents.isEmpty() && needsYouChats.isEmpty()) {
                     item(key = "empty-needs", contentType = "empty") {
-                        EmptyState(
-                            title = lang.pick(en = "Nothing waiting on you", zh = "暂无待处理事项"),
-                            description = strings.nothingNeedsYouLabel,
-                            modifier = Modifier.padding(top = 48.dp),
-                        )
+                        if (effectiveInbox == null && session.connection.value != null) {
+                            EmptyState(
+                                title = lang.pick(en = "Loading inbox…", zh = "正在加载收件箱…"),
+                                description = "",
+                                modifier = Modifier.padding(top = 48.dp),
+                            )
+                        } else {
+                            EmptyState(
+                                title = lang.pick(en = "Nothing waiting on you", zh = "暂无待处理事项"),
+                                description = strings.nothingNeedsYouLabel,
+                                modifier = Modifier.padding(top = 48.dp),
+                            )
+                        }
                     }
                 } else {
                     items(blockedAgents, key = { "ext-blocked-${it.id}" }, contentType = { "external" }) { agent ->
@@ -335,7 +358,9 @@ internal fun InboxTabScreen(
                             onOpen = { onOpenChat(update.chat) },
                             onMarkRead = if (canMarkRead) {
                                 {
-                                    markedReadIds = markedReadIds + update.chat.conversationId
+                                    val ids = setOf(update.chat.conversationId)
+                                    localMarkedReadIds = localMarkedReadIds + ids
+                                    onMarkedRead(ids)
                                     scope.launch {
                                         session.markRead(update.chat)
                                         rowIdByConv[update.chat.conversationId]?.let { rid ->
@@ -353,14 +378,22 @@ internal fun InboxTabScreen(
             } else {
                 if (activityChats.isEmpty() && unreadExternalDone.isEmpty()) {
                     item(key = "empty-activity", contentType = "empty") {
-                        EmptyState(
-                            title = strings.allQuietLabel,
-                            description = lang.pick(
-                                en = "Running threads and unread replies appear here.",
-                                zh = "进行中的对话和未读回复会显示在这里。",
-                            ),
-                            modifier = Modifier.padding(top = 48.dp),
-                        )
+                        if (effectiveInbox == null && session.connection.value != null) {
+                            EmptyState(
+                                title = lang.pick(en = "Loading inbox…", zh = "正在加载动态…"),
+                                description = "",
+                                modifier = Modifier.padding(top = 48.dp),
+                            )
+                        } else {
+                            EmptyState(
+                                title = strings.allQuietLabel,
+                                description = lang.pick(
+                                    en = "Running threads and unread replies appear here.",
+                                    zh = "进行中的对话和未读回复会显示在这里。",
+                                ),
+                                modifier = Modifier.padding(top = 48.dp),
+                            )
+                        }
                     }
                 } else {
                     items(unreadExternalDone, key = { "ext-act-${it.id}" }, contentType = { "external" }) { agent ->
@@ -377,7 +410,9 @@ internal fun InboxTabScreen(
                             lang = lang,
                             onOpen = { onOpenChat(update.chat) },
                             onMarkRead = {
-                                markedReadIds = markedReadIds + update.chat.conversationId
+                                val ids = setOf(update.chat.conversationId)
+                                localMarkedReadIds = localMarkedReadIds + ids
+                                onMarkedRead(ids)
                                 scope.launch {
                                     session.markRead(update.chat)
                                     rowIdByConv[update.chat.conversationId]?.let { rid ->
@@ -411,7 +446,8 @@ private fun resolveChatForInboxRow(state: CompanionState, row: InboxRow): Chat? 
     } ?: row.threadId?.let { tid ->
         state.bots.firstOrNull { b -> b.threadId == tid || b.tasks.orEmpty().any { it.threadId == tid } }
             ?.let { b -> Chat.BotChat(b.forTask(tid) ?: b) }
-            ?: state.rooms.firstOrNull { it.threadId == tid }?.let { Chat.RoomChat(it) }
+            ?: state.rooms.firstOrNull { r -> r.threadId == tid || r.tasks.orEmpty().any { it.threadId == tid } }
+                ?.let { r -> state.chat(ChatTarget.Room(r.id, tid)) ?: Chat.RoomChat(r) }
     }
 
 @Composable
@@ -425,7 +461,7 @@ private fun SegmentPill(
         modifier = modifier
             .heightIn(min = 36.dp)
             .clip(RoundedCornerShape(9.dp))
-            .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
+            .background(if (selected) MaterialTheme.colorScheme.surfaceBright else Color.Transparent)
             .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
@@ -487,7 +523,7 @@ private fun ExternalAgentInboxRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                agent.space?.takeIf { it.isNotBlank() }?.let { spaceName ->
+                agent.space?.takeIf { it.isNotBlank() && !Spaces.isRawHash(it) }?.let { spaceName ->
                     Text(
                         text = spaceName,
                         style = MaterialTheme.typography.labelSmall,
@@ -498,7 +534,7 @@ private fun ExternalAgentInboxRow(
                 }
             }
             Text(
-                text = agent.statusMessage?.takeIf { it.isNotBlank() } ?: statusText,
+                text = Spaces.subtitle(agent) ?: statusText,
                 style = MaterialTheme.typography.bodySmall,
                 color = when {
                     isBlocked -> AppColors.status.warning
@@ -510,7 +546,11 @@ private fun ExternalAgentInboxRow(
             )
         }
         if (isWorking) {
-            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(AppColors.status.success, CircleShape),
+            )
         } else {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -534,7 +574,52 @@ private fun InboxChatUpdateRow(
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
     var answering by remember(update.id) { mutableStateOf(false) }
+    var pendingConfirmOption by remember(update.id) { mutableStateOf<String?>(null) }
     val card = update.card
+
+    if (card != null) {
+        pendingConfirmOption?.let { option ->
+            val detail = buildString {
+                if (card.title.isNotBlank()) append(card.title.trim())
+                val body = card.subtitle.takeIf { it.isNotBlank() } ?: update.line
+                if (body.isNotBlank()) {
+                    if (isNotEmpty()) append("\n\n")
+                    append(body.trim())
+                }
+            }.ifBlank { option }
+            AlertDialog(
+                onDismissRequest = { pendingConfirmOption = null },
+                title = { Text(lang.pick(en = "Confirm action", zh = "确认执行操作")) },
+                text = { Text(detail) },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            pendingConfirmOption = null
+                            haptics.play(TactileAction.CHOOSE_APPROVAL)
+                            answering = true
+                            scope.launch {
+                                ApprovalAnswers.choose(
+                                    session = session,
+                                    chat = update.chat,
+                                    card = card,
+                                    choice = option,
+                                    messageId = update.message?.id,
+                                )
+                                answering = false
+                            }
+                        },
+                    ) {
+                        Text(option)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingConfirmOption = null }) {
+                        Text(lang.pick(en = "Cancel", zh = "取消"))
+                    }
+                },
+            )
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -597,17 +682,21 @@ private fun InboxChatUpdateRow(
                             val refusal = ApprovalChoices.emphasis(option) == OptionEmphasis.SECONDARY
                             Button(
                                 onClick = {
-                                    haptics.play(TactileAction.CHOOSE_APPROVAL)
-                                    answering = true
-                                    scope.launch {
-                                        ApprovalAnswers.choose(
-                                            session = session,
-                                            chat = update.chat,
-                                            card = card,
-                                            choice = option,
-                                            messageId = update.message?.id,
-                                        )
-                                        answering = false
+                                    if (refusal) {
+                                        haptics.play(TactileAction.CHOOSE_APPROVAL)
+                                        answering = true
+                                        scope.launch {
+                                            ApprovalAnswers.choose(
+                                                session = session,
+                                                chat = update.chat,
+                                                card = card,
+                                                choice = option,
+                                                messageId = update.message?.id,
+                                            )
+                                            answering = false
+                                        }
+                                    } else {
+                                        pendingConfirmOption = option
                                     }
                                 },
                                 enabled = !answering,
@@ -638,11 +727,11 @@ private fun InboxChatUpdateRow(
 
         when (update.kind) {
             UpdateKind.NEEDS_YOU -> Unit
-            UpdateKind.WORKING -> CircularProgressIndicator(
+            UpdateKind.WORKING -> Box(
                 modifier = Modifier
-                    .padding(top = 10.dp)
-                    .size(16.dp),
-                strokeWidth = 2.dp,
+                    .padding(top = 12.dp)
+                    .size(8.dp)
+                    .background(AppColors.status.success, CircleShape),
             )
             UpdateKind.TO_REVIEW -> Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

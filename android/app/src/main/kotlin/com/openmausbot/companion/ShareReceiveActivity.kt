@@ -8,6 +8,7 @@ import com.openmausbot.companion.sharing.ShareHandoff
 import com.openmausbot.companion.sharing.ShareInbox
 import com.openmausbot.companion.sharing.ShareItemLoader
 import com.openmausbot.companion.sharing.SharePayload
+import com.openmausbot.companion.storage.ChatPreferences
 import com.openmausbot.companion.ui.ShareLoadException
 import com.openmausbot.companion.ui.SharePolicy
 import kotlinx.coroutines.launch
@@ -26,17 +27,18 @@ class ShareReceiveActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as OpenMausApp
+        val lang = ChatPreferences(this).language.value.ui
         // Stay alive until the inbox copy finishes; URI grants die with this record.
         lifecycleScope.launch {
             ShareHandoff.run(
                 copy = {
                     try {
                         SharePayload.Ready(
-                            ShareItemLoader.load(intent, contentResolver, ShareInbox.root(cacheDir)),
+                            ShareItemLoader.load(intent, contentResolver, ShareInbox.root(cacheDir), lang),
                         )
                     } catch (error: Exception) {
                         SharePayload.Failed(
-                            (error as? ShareLoadException)?.message ?: SharePolicy.generic(),
+                            (error as? ShareLoadException)?.message ?: SharePolicy.generic(lang),
                         )
                     }
                 },
@@ -49,6 +51,7 @@ class ShareReceiveActivity : ComponentActivity() {
                 },
                 markFinishing = ::finish,
                 deliver = app.shareInbox::offer,
+                lang = lang,
             )
         }
     }

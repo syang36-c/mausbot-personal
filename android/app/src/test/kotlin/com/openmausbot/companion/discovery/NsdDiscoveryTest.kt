@@ -1,5 +1,6 @@
 package com.openmausbot.companion.discovery
 
+import com.openmausbot.companion.core.UiLanguage
 import android.net.nsd.NsdManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -81,7 +82,7 @@ class NsdDiscoveryTest {
         // Attempt 1 fails: a retry is pending, and the copy says so.
         listeners.last().onStartDiscoveryFailed(NsdDiscovery.SERVICE_TYPE, NsdManager.FAILURE_MAX_LIMIT)
         runCurrent()
-        assertEquals(DiscoveryRetry.RETRYING, assertIs<DiscoveryState.Active>(states.last()).failure)
+        assertEquals(DiscoveryRetry.retrying(UiLanguage.EN), assertIs<DiscoveryState.Active>(states.last()).failure)
         assertFalse(collectJob.isCompleted)
 
         // 350ms, and not a millisecond sooner.

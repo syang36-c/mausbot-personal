@@ -520,22 +520,29 @@ data class PairingInvite(val connection: Connection, val credential: String) {
 }
 
 sealed class APIError(message: String, cause: Throwable? = null) : IOException(message, cause) {
+    /** The text a person reads: [message] is English, this follows the UI language. */
+    open fun message(lang: UiLanguage): String = message.orEmpty()
+
     class Status(val code: Int, val serverMessage: String? = null) :
-        APIError(serverMessage ?: defaultMessage(code))
+        APIError(serverMessage ?: defaultMessage(code, UiLanguage.EN)) {
+        override fun message(lang: UiLanguage): String = serverMessage ?: defaultMessage(code, lang)
+    }
 
     class Transport(val detail: String, cause: Throwable? = null) : APIError(detail, cause)
 
-    data object BadUrl : APIError("That address doesn't look right.")
+    data object BadUrl : APIError("That address doesn't look right.") {
+        override fun message(lang: UiLanguage): String = lang.pick(en = "That address doesn't look right.", zh = "地址格式不正确。")
+    }
 
     val isUnauthorized: Boolean get() = this is Status && code == 401
 
     companion object {
-        private fun defaultMessage(code: Int): String = when (code) {
-            401 -> "This phone is not paired with that computer."
-            403 -> "That can only be done on the computer itself."
-            404 -> "That is no longer there."
-            409 -> "The bot is busy — stop it first."
-            else -> "The computer answered with an error ($code)."
+        private fun defaultMessage(code: Int, lang: UiLanguage): String = when (code) {
+            401 -> lang.pick(en = "This phone is not paired with that computer.", zh = "这部手机尚未与那台电脑配对。")
+            403 -> lang.pick(en = "That can only be done on the computer itself.", zh = "这个操作只能在电脑上进行。")
+            404 -> lang.pick(en = "That is no longer there.", zh = "该内容已不存在。")
+            409 -> lang.pick(en = "The bot is busy — stop it first.", zh = "机器人正忙，请先让它停止。")
+            else -> lang.pick(en = "The computer answered with an error ($code).", zh = "电脑返回了错误（$code）。")
         }
     }
 }

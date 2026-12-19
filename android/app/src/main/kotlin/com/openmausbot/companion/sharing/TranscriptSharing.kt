@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import com.openmausbot.companion.core.ExportedTranscript
+import com.openmausbot.companion.storage.ChatPreferences
 import com.openmausbot.companion.ui.ShareFormat
 import com.openmausbot.companion.ui.SharePayload
 import java.io.File
@@ -37,7 +38,10 @@ class TranscriptSharing(
         return try {
             clearPrevious(directory)
             if (!directory.exists() && !directory.mkdirs()) {
-                return "Could not prepare the transcript for sharing."
+                return ChatPreferences(context).language.value.ui.pick(
+                    en = "Could not prepare the transcript for sharing.",
+                    zh = "无法准备要分享的对话记录。",
+                )
             }
             val file = File(directory, SharePayload.fileName(export, format))
             file.writeBytes(export.data)
@@ -56,7 +60,11 @@ class TranscriptSharing(
             context.startActivity(chooser)
             null
         } catch (error: Exception) {
-            "Could not share the transcript: ${error.message ?: error::class.simpleName}"
+            val reason = error.message ?: error::class.simpleName
+            ChatPreferences(context).language.value.ui.pick(
+                en = "Could not share the transcript: $reason",
+                zh = "无法分享对话记录：$reason",
+            )
         }
     }
 

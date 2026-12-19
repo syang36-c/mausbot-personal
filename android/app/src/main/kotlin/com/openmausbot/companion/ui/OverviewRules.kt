@@ -1,5 +1,7 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.UiLanguage
+
 /**
  * "What this bot does", as rules — the copy behind [BotOverviewScreen].
  *
@@ -11,15 +13,15 @@ package com.openmausbot.companion.ui
  * with nothing under it, on both phones.
  */
 object OverviewRules {
-    fun title(name: String): String = "What $name does"
+    fun title(name: String, lang: UiLanguage): String = lang.pick(en = "What $name does", zh = "${name}能做什么")
 
-    const val EMPTY_DOES: String = "Nothing scheduled or learned yet."
-    const val EMPTY_RECENT: String = "No changes recorded yet."
-    const val FAILED: String = "Couldn't load the overview."
+    fun emptyDoes(lang: UiLanguage): String = lang.pick(en = "Nothing scheduled or learned yet.", zh = "还没有计划或学到的内容。")
+    fun emptyRecent(lang: UiLanguage): String = lang.pick(en = "No changes recorded yet.", zh = "还没有记录任何变更。")
+    fun failed(lang: UiLanguage): String = lang.pick(en = "Couldn't load the overview.", zh = "无法加载概览。")
 
-    const val WHO: String = "Who"
-    const val DOES: String = "Does"
-    const val REACHES: String = "Can reach"
-    const val WONT: String = "Won't"
-    const val RECENT: String = "Recent changes"
+    fun who(lang: UiLanguage): String = lang.pick(en = "Who", zh = "身份")
+    fun does(lang: UiLanguage): String = lang.pick(en = "Does", zh = "负责")
+    fun reaches(lang: UiLanguage): String = lang.pick(en = "Can reach", zh = "可访问")
+    fun wont(lang: UiLanguage): String = lang.pick(en = "Won't", zh = "不会")
+    fun recent(lang: UiLanguage): String = lang.pick(en = "Recent changes", zh = "最近的变更")
 }

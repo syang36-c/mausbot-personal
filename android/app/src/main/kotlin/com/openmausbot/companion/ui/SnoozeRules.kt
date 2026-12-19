@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.openmausbot.companion.core.BotTask
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.nextSnoozeExpiry
 import kotlinx.coroutines.delay
 import java.util.Calendar
@@ -21,10 +22,12 @@ object SnoozeRules {
     const val UNTIL_NINE_AM_TOMORROW = "Until 9 AM tomorrow"
     const val STOP_SNOOZING = "Stop snoozing"
 
-    enum class Preset(val label: String) {
-        NEW_ACTIVITY(UNTIL_NEW_ACTIVITY),
-        SIX_PM(UNTIL_SIX_PM),
-        NINE_AM_TOMORROW(UNTIL_NINE_AM_TOMORROW);
+    enum class Preset(val label: String, private val zh: String) {
+        NEW_ACTIVITY(UNTIL_NEW_ACTIVITY, "直到有新动态"),
+        SIX_PM(UNTIL_SIX_PM, "到今天 18:00"),
+        NINE_AM_TOMORROW(UNTIL_NINE_AM_TOMORROW, "到明天 9:00");
+
+        fun label(lang: UiLanguage): String = lang.pick(en = label, zh = zh)
 
         /** Resolve at selection time, even if the menu has been open overnight. */
         fun until(now: Long): Long = when (this) {

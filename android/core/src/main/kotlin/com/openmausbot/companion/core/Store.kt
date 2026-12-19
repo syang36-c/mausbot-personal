@@ -258,6 +258,9 @@ data class CompanionState(
             messages = hydratedMessages,
             hasMore = hydratedHasMore,
             activeLeafIds = fleet.bots.associate { it.threadId to it.activeLeafId },
+            streaming = emptyMap(),
+            reasoning = emptyMap(),
+            threadStatuses = emptyMap(),
         )
             .let { state -> fleet.botQueuedMessages?.let { state.replaceBotQueues(it) } ?: state }
             .reconcileAllQueued()

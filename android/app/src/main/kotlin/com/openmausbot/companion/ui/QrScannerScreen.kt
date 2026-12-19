@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.UiLanguage
 import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
@@ -65,6 +66,7 @@ import kotlinx.coroutines.flow.filterNotNull
  */
 @Composable
 fun QrScannerScreen(onCancel: () -> Unit, validate: (String) -> String?) {
+    val lang = LocalAppStrings.current.lang
     val environment = LocalCompanion.current
     val access by environment.camera.access.collectAsState()
     var validationError by remember { mutableStateOf<String?>(null) }
@@ -78,7 +80,7 @@ fun QrScannerScreen(onCancel: () -> Unit, validate: (String) -> String?) {
                 Text(LocalAppStrings.current.cancel)
             }
             Text(
-                text = "Scan QR Code",
+                text = lang.pick(en = "Scan QR Code", zh = "扫描二维码"),
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.Center),
             )
@@ -86,21 +88,26 @@ fun QrScannerScreen(onCancel: () -> Unit, validate: (String) -> String?) {
 
         when {
             cameraFailure != null -> EmptyState(
-                title = "Scanner unavailable",
+                title = lang.pick(en = "Scanner unavailable", zh = "无法使用扫描器"),
                 description = cameraFailure!!,
             )
 
             access == CameraAccess.UNKNOWN -> EmptyState(
-                title = "Requesting camera access…",
-                description = "Allow camera access to scan the pairing QR code shown by OpenMausBot.",
+                title = lang.pick(en = "Requesting camera access…", zh = "正在请求相机权限…"),
+                description = lang.pick(
+                    en = "Allow camera access to scan the pairing QR code shown by OpenMausBot.",
+                    zh = "请允许使用相机，以扫描 OpenMausBot 显示的配对二维码。",
+                ),
             )
 
             access == CameraAccess.DENIED -> EmptyState(
-                title = "Camera access needed",
-                description = "Allow camera access to scan the pairing QR code shown by " +
-                    "OpenMausBot, or go back and enter the address and code by hand.",
+                title = lang.pick(en = "Camera access needed", zh = "需要相机权限"),
+                description = lang.pick(
+                    en = "Allow camera access to scan the pairing QR code shown by OpenMausBot, or go back and enter the address and code by hand.",
+                    zh = "请允许使用相机，以扫描 OpenMausBot 显示的配对二维码；也可以返回，手动输入地址和配对码。",
+                ),
             ) {
-                Button(onClick = environment.openAppSettings) { Text(LocalAppStrings.current.lang.pick(en = "Open Settings", zh = "打开设置")) }
+                Button(onClick = environment.openAppSettings) { Text(lang.pick(en = "Open Settings", zh = "打开设置")) }
             }
 
             else -> ScannerSurface(
@@ -120,6 +127,7 @@ private fun ScannerSurface(
     onValidationError: (String?) -> Unit,
     onCameraFailure: (String) -> Unit,
 ) {
+    val lang = LocalAppStrings.current.lang
     val lifecycleOwner = LocalLifecycleOwner.current
     // A camera reports the same QR on many consecutive frames. One payload is
     // latched at a time; a rejected one re-arms after the message has had time
@@ -182,10 +190,10 @@ private fun ScannerSurface(
                                     Log.w("PairingScanner", "could not bind the camera", error)
                                 },
                             )
-                            if (!started) onCameraFailure(CAMERA_UNAVAILABLE)
+                            if (!started) onCameraFailure(cameraUnavailable(lang))
                         } catch (error: Exception) {
                             Log.w("PairingScanner", "camera unavailable", error)
-                            onCameraFailure(CAMERA_UNAVAILABLE)
+                            onCameraFailure(cameraUnavailable(lang))
                         }
                     },
                     ContextCompat.getMainExecutor(viewContext),
@@ -270,9 +278,10 @@ internal fun <A> CameraLifecycle.startAnalyzing(
     }
 }
 
-private const val CAMERA_UNAVAILABLE =
-    "This phone's camera could not be started. Use its Camera app to read the QR code, " +
-        "or enter the address and code by hand."
+private fun cameraUnavailable(lang: UiLanguage): String = lang.pick(
+    en = "This phone's camera could not be started. Use its Camera app to read the QR code, or enter the address and code by hand.",
+    zh = "无法启动这部手机的相机。请用相机应用扫描二维码，或手动输入地址和配对码。",
+)
 
 
 private fun bindCamera(

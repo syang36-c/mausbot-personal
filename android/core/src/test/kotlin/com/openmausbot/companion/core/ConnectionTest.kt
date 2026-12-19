@@ -585,6 +585,33 @@ class ConnectionTest {
         }
     }
 
+    @Test
+    fun lanEndpointsRequirePrivateOrLocalHosts() {
+        listOf(
+            "http://192.168.1.42:8810",
+            "http://10.0.0.5:8810",
+            "http://172.16.5.4:8810",
+            "http://100.64.1.2:8810",
+            "http://127.0.0.1:8810",
+            "http://localhost:8810",
+            "http://workstation:8810",
+            "http://macbook.local:8810",
+            "http://box.lan:8810",
+            "http://[::1]:8810",
+            "http://[fd00::1]:8810",
+        ).forEach { url ->
+            assertNotNull(CompanionEndpoint.create(url, CompanionEndpointKind.LAN, 0), url)
+        }
+        listOf(
+            "http://example.com:8810",
+            "http://8.8.8.8:8810",
+            "http://1.1.1.1:8810",
+            "http://12345:8810",
+        ).forEach { url ->
+            assertNull(CompanionEndpoint.create(url, CompanionEndpointKind.LAN, 0), url)
+        }
+    }
+
     private class RecordingRouteListener : EventListener() {
         val dnsHost = AtomicReference<String>()
         val dnsAddresses = AtomicReference<List<InetAddress>>()

@@ -44,7 +44,7 @@ internal val CompanionState.updates: List<ChatUpdate>
  * [CompanionState.pendingApprovals] walks every thread's visible transcript, and
  * the roster reads it for its own rows on the frame it draws the pill.
  */
-internal fun CompanionState.updates(pending: List<PendingApproval>): List<ChatUpdate> {
+internal fun CompanionState.updates(pending: List<PendingApproval>, lang: UiLanguage = UiLanguage.EN): List<ChatUpdate> {
     val out = mutableListOf<ChatUpdate>()
     val seen = mutableSetOf<String>()
 
@@ -72,16 +72,16 @@ internal fun CompanionState.updates(pending: List<PendingApproval>): List<ChatUp
             val held = pendingQueued[conversation.threadId]?.size ?: 0
             when {
                 conversation.activity == "waiting-on-you" ->
-                    out += ChatUpdate(chat, UpdateKind.NEEDS_YOU, "Waiting on you")
+                    out += ChatUpdate(chat, UpdateKind.NEEDS_YOU, lang.pick(en = "Waiting on you", zh = "等你回复"))
                 held > 0 ->
                     out += ChatUpdate(
                         chat, UpdateKind.WORKING,
-                        if (held == 1) "Queued — waiting for an available slot" else "$held messages queued",
+                        queuedLine(held, lang),
                     )
                 conversation.busy == true ->
-                    out += ChatUpdate(chat, UpdateKind.WORKING, workingLine(chat.threadId))
+                    out += ChatUpdate(chat, UpdateKind.WORKING, workingLine(chat.threadId, lang))
                 conversation.unread ->
-                    out += ChatUpdate(chat, UpdateKind.TO_REVIEW, lastLine(chat.threadId))
+                    out += ChatUpdate(chat, UpdateKind.TO_REVIEW, lastLine(chat.threadId, lang))
             }
         }
     }
@@ -95,16 +95,16 @@ internal fun CompanionState.updates(pending: List<PendingApproval>): List<ChatUp
                     seen += chat.conversationId
                     out += ChatUpdate(
                         chat, UpdateKind.WORKING,
-                        if (held == 1) "Queued — waiting for an available slot" else "$held messages queued",
+                        queuedLine(held, lang),
                     )
                 }
                 room.busyBotId != null -> {
                 seen += chat.conversationId
-                out += ChatUpdate(chat, UpdateKind.WORKING, workingLine(room.threadId))
+                out += ChatUpdate(chat, UpdateKind.WORKING, workingLine(room.threadId, lang))
             }
             room.unread -> {
                 seen += chat.conversationId
-                out += ChatUpdate(chat, UpdateKind.TO_REVIEW, lastLine(room.threadId))
+                out += ChatUpdate(chat, UpdateKind.TO_REVIEW, lastLine(room.threadId, lang))
             }
         }
     }
@@ -114,26 +114,33 @@ internal fun CompanionState.updates(pending: List<PendingApproval>): List<ChatUp
     return out.sortedBy(ChatUpdate::kind)
 }
 
-private fun CompanionState.workingLine(threadId: String): String {
+private fun queuedLine(held: Int, lang: UiLanguage): String =
+    if (held == 1) {
+        lang.pick(en = "Queued — waiting for an available slot", zh = "已排队，等待空闲名额")
+    } else {
+        lang.pick(en = "$held messages queued", zh = "$held 条消息已排队")
+    }
+
+private fun CompanionState.workingLine(threadId: String, lang: UiLanguage): String {
     val live = streaming[threadId]
     if (!live.isNullOrEmpty()) return live.takeLastCharacters(STREAM_TAIL).replace('\n', ' ')
     val last = visibleTranscript(threadId).lastOrNull()
     if (last?.kind == Message.Kind.ACTIVITY) last.tool?.let { return it.name }
-    return WORKING_LINE
+    return lang.pick(en = "Working…", zh = "工作中…")
 }
 
-private fun CompanionState.lastLine(threadId: String): String {
+private fun CompanionState.lastLine(threadId: String, lang: UiLanguage): String {
     val last = visibleTranscript(threadId).lastOrNull() ?: return ""
     return when (last.kind) {
         Message.Kind.TEXT, Message.Kind.UNKNOWN -> last.text.orEmpty()
         Message.Kind.OPTIONS -> last.card?.title.orEmpty()
         Message.Kind.ACTIVITY -> last.tool?.name.orEmpty()
-        Message.Kind.SCREEN -> "Screenshot"
+        Message.Kind.SCREEN -> lang.pick(en = "Screenshot", zh = "截图")
         Message.Kind.DIGEST -> ""
         Message.Kind.COMPACTION -> last.compaction?.chipText ?: last.text.orEmpty()
         Message.Kind.WIDGET -> last.text?.takeIf { it.isNotBlank() }
             ?: last.widget?.settled?.label?.takeIf { it.isNotBlank() }
-            ?: "Interactive card"
+            ?: lang.pick(en = "Interactive card", zh = "交互卡片")
         Message.Kind.SECRET -> last.secret?.label?.takeIf { it.isNotBlank() }
             ?: last.text.orEmpty()
     }
@@ -141,8 +148,6 @@ private fun CompanionState.lastLine(threadId: String): String {
 
 /** How much of a streaming turn the working line carries. */
 private const val STREAM_TAIL = 120
-
-private const val WORKING_LINE = "Working…"
 
 /**
  * The words the pill and the sheet put around a derivation, kept out of the

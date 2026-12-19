@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.UiLanguage
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -87,7 +88,7 @@ class VoiceSectionWiringTest {
     private fun sectionFor(config: ConfigStatus?): List<String> {
         compose.setContent {
             CompanionTheme(darkTheme = false) {
-                VoiceSection(config = config) { Text(pickerSlot) }
+                VoiceSection(config = config, lang = UiLanguage.EN) { Text(pickerSlot) }
             }
         }
         return spoken(compose.onRoot().fetchSemanticsNode())

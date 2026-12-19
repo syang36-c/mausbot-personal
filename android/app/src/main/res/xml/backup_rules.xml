@@ -27,4 +27,10 @@
     <exclude
         domain="sharedpref"
         path="openmaus.onboarding.xml" />
+    <exclude
+        domain="file"
+        path="datastore/companion_connection.preferences_pb" />
+    <exclude
+        domain="sharedpref"
+        path="openmaus.device_connector.xml" />
 </full-backup-content>

@@ -17,9 +17,9 @@ class MarkdownTest {
     }
 
     @Test
-    fun softBreaksBecomeSpaces() {
+    fun singleNewlinesStayHardBreaks() {
         assertEquals(
-            listOf(MarkdownBlock.Paragraph("one line and its continuation")),
+            listOf(MarkdownBlock.Paragraph("one line\nand its continuation")),
             Markdown.blocks("one line\nand its continuation"),
         )
     }
@@ -129,6 +129,44 @@ class MarkdownTest {
     }
 
     @Test
+    fun consecutiveQuoteLinesFormOneQuote() {
+        assertEquals(listOf(MarkdownBlock.Quote("a\nb")), Markdown.blocks("> a\n> b"))
+        assertEquals(
+            listOf(MarkdownBlock.Quote("a"), MarkdownBlock.Quote("b")),
+            Markdown.blocks("> a\n\n> b"),
+        )
+    }
+
+    @Test
+    fun unblankedLinesContinueTheListItem() {
+        assertEquals(
+            listOf(MarkdownBlock.Bullet(0, "one\nmore of one"), MarkdownBlock.Ordered(0, 2, "two\nmore of two")),
+            Markdown.blocks("- one\n  more of one\n2. two\n   more of two"),
+        )
+        assertEquals(
+            listOf(MarkdownBlock.Bullet(0, "one"), MarkdownBlock.Paragraph("after a blank")),
+            Markdown.blocks("- one\n\nafter a blank"),
+        )
+    }
+
+    @Test
+    fun lineAfterAHeadingOrParagraphIsNotAListContinuation() {
+        assertEquals(
+            listOf(MarkdownBlock.Heading(1, "T"), MarkdownBlock.Paragraph("body")),
+            Markdown.blocks("# T\nbody"),
+        )
+    }
+
+    @Test
+    fun brInTableCellsBecomesALineBreak() {
+        val src = "| A | B |\n| --- | --- |\n| x<br>y | p<BR/>q<br />r |"
+        assertEquals(
+            listOf(MarkdownBlock.Table(listOf("A", "B"), listOf(listOf("x\ny", "p\nq\nr")))),
+            Markdown.blocks(src),
+        )
+    }
+
+    @Test
     fun horizontalRules() {
         assertEquals(listOf(MarkdownBlock.Rule), Markdown.blocks("---"))
         assertEquals(listOf(MarkdownBlock.Rule), Markdown.blocks("***"))
@@ -144,7 +182,7 @@ class MarkdownTest {
     @Test
     fun crlfDoesNotCreatePhantomBlocks() {
         assertEquals(
-            listOf(MarkdownBlock.Paragraph("one two")),
+            listOf(MarkdownBlock.Paragraph("one\ntwo")),
             Markdown.blocks("one\r\ntwo"),
         )
         assertEquals(

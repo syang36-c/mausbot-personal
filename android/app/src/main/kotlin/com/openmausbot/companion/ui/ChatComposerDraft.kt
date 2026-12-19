@@ -11,17 +11,16 @@ import com.openmausbot.companion.core.DraftProvenance
 
 /**
  * Composer draft mutations for one conversation — the path [ChatScreen] /
- * `LoadedChat` uses for typed edits, dictation merges, send, manual clear, and
- * leave-to-roster.
+ * `LoadedChat` uses for typed edits, dictation merges, send, and manual clear.
  *
  * JVM tests drive the same mutation methods the screen calls. Volatile [text]
  * lives in the [holder]; [saveableValue] is the **only** string the [saver]
  * will hand to `rememberSaveable`. The screen does not pick a field: it mounts
  * this object under that saver and mirrors [text] into the TextField.
  *
- * Push vs pop: [onLeaveToRoster] clears both halves (iOS destroys `@State` on
- * pop). Pushing Computer must **not** call it — the holder entry is what
- * survives while `navigator.current` is Computer.
+ * Push vs pop: leaving the chat for good drops the holder entry through
+ * [ChatDraftHolder.clearOwner] (iOS destroys `@State` on pop); the typed text
+ * lives on in `ChatPreferences`. Pushing Computer keeps the entry.
  */
 class ChatComposerDraft(
     private val chatId: String,
@@ -131,15 +130,6 @@ class ChatComposerDraft(
 
     /** Send of non-empty text: clear before `session.send`. */
     fun onSend() {
-        publish("", Dictation.afterClear())
-    }
-
-    /**
-     * Back to the roster. Clears holder + typed snapshot while the screen is
-     * still composed so `rememberSaveable` does not resurrect the draft on
-     * reopen. Do not call when pushing Computer.
-     */
-    fun onLeaveToRoster() {
         publish("", Dictation.afterClear())
     }
 

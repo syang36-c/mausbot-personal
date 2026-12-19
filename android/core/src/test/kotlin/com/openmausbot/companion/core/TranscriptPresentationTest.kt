@@ -132,5 +132,7 @@ class TranscriptPresentationTest {
         val fold = assertIs<TranscriptRow.AssistantTurn>(transcriptRows(listOf(narration, answer), ActivityDetail.HIDDEN).first())
         assertEquals("Worked for 1m 05s", fold.label)
         assertEquals("Worked", fold.copy(elapsed = 999.0).label)
+        assertEquals("Worked for 2h 02m 03s", fold.copy(elapsed = 7_323_000.0).label)
+        assertEquals("耗时 2 小时 2 分 3 秒", fold.copy(elapsed = 7_323_000.0).label(UiLanguage.ZH))
     }
 }

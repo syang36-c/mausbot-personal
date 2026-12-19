@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.UiLanguage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,7 +83,8 @@ fun BotOverviewScreen(
     }
 
     val name = overview?.who?.name ?: state.bot(botId)?.name.orEmpty()
-    val title = OverviewRules.title(name)
+    val lang = LocalAppStrings.current.lang
+    val title = OverviewRules.title(name, lang)
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -117,9 +119,9 @@ fun BotOverviewScreen(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
                     }
-                    current != null -> OverviewBody(current)
+                    current != null -> OverviewBody(current, lang)
                     failed -> FormSection(header = null) {
-                        Text(OverviewRules.FAILED, color = secondaryTint)
+                        Text(OverviewRules.failed(lang), color = secondaryTint)
                     }
                 }
             }
@@ -128,8 +130,8 @@ fun BotOverviewScreen(
 }
 
 @Composable
-private fun OverviewBody(overview: BotOverview) {
-    FormSection(header = OverviewRules.WHO) {
+private fun OverviewBody(overview: BotOverview, lang: UiLanguage) {
+    FormSection(header = OverviewRules.who(lang)) {
         Text(overview.who.name, fontWeight = FontWeight.SemiBold)
         if (overview.who.title.isNotBlank()) {
             Text(overview.who.title)
@@ -142,9 +144,9 @@ private fun OverviewBody(overview: BotOverview) {
         }
     }
 
-    FormSection(header = OverviewRules.DOES) {
+    FormSection(header = OverviewRules.does(lang)) {
         if (overview.does.isEmpty()) {
-            Text(OverviewRules.EMPTY_DOES, color = secondaryTint)
+            Text(OverviewRules.emptyDoes(lang), color = secondaryTint)
         } else {
             overview.does.forEach { line ->
                 IconNote(text = line, painter = R.drawable.ic_schedule)
@@ -155,21 +157,21 @@ private fun OverviewBody(overview: BotOverview) {
     // No empty-state copy on either phone: the server sends this only when
     // there is something to say, and an empty list here is just a header
     // with nothing under it (`ios/App/BotOverviewView.swift:39-43`).
-    FormSection(header = OverviewRules.REACHES) {
+    FormSection(header = OverviewRules.reaches(lang)) {
         overview.reaches.forEach { line ->
             IconNote(text = line, painter = R.drawable.ic_hub)
         }
     }
 
-    FormSection(header = OverviewRules.WONT) {
+    FormSection(header = OverviewRules.wont(lang)) {
         overview.wont.forEach { line ->
             IconNote(text = line, painter = R.drawable.ic_block)
         }
     }
 
-    FormSection(header = OverviewRules.RECENT) {
+    FormSection(header = OverviewRules.recent(lang)) {
         if (overview.recent.isEmpty()) {
-            Text(OverviewRules.EMPTY_RECENT, color = secondaryTint)
+            Text(OverviewRules.emptyRecent(lang), color = secondaryTint)
         } else {
             overview.recent.forEach { entry ->
                 Column {

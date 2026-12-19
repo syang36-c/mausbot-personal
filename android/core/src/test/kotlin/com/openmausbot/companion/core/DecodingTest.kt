@@ -597,12 +597,12 @@ class DecodingTest {
         val opened = CompanionJson.decodeFromString<BotTask>(
             """{"threadId":"t2","title":"Ship it","createdAt":1,"openedBy":{"botId":"scout","name":"Scout","at":2}}""",
         )
-        assertEquals("opened by Scout", opened.openedByLabel)
+        assertEquals("opened by Scout", opened.openedByLabel())
 
         val byThePerson = CompanionJson.decodeFromString<BotTask>(
             """{"threadId":"t1","title":"","createdAt":1}""",
         )
-        assertNull(byThePerson.openedByLabel)
+        assertNull(byThePerson.openedByLabel())
     }
 
     @Test

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -118,7 +121,7 @@ internal fun SpawnAgentSheet(
 
     val initialTargetId = remember(targets, initialSpaceId, initialSpaceName, initialCwd) {
         targets.firstOrNull { target ->
-            (initialSpaceId != null && target.id == "space:$initialSpaceId") ||
+            (initialSpaceId != null && (target.id == "space:$initialSpaceId" || target.id == "agy:$initialSpaceId")) ||
                 (initialCwd != null && initialCwd.isNotBlank() && target.cwd.equals(initialCwd, ignoreCase = true)) ||
                 (initialSpaceName != null && target.spaceName == initialSpaceName)
         }?.id ?: targets.firstOrNull()?.id
@@ -129,15 +132,75 @@ internal fun SpawnAgentSheet(
     var selectedTemplate by remember { mutableStateOf<ExternalAgentTemplate?>(null) }
     var task by remember { mutableStateOf("") }
     var launching by remember { mutableStateOf(false) }
+    var confirmShellLaunch by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val selectedTarget = targets.firstOrNull { it.id == selectedTargetId }
     val validTemplates = remember(snapshot.templates) { snapshot.templates.filter { it.error.isNullOrBlank() } }
 
+    fun launchSelected() {
+        val effectiveCwd = selectedTarget?.cwd ?: initialCwd
+        val effectiveSpace = selectedTarget?.spaceName ?: initialSpaceName
+        val effectiveMachine = selectedTarget?.machine ?: initialMachine
+        val effectiveSource = when {
+            program == "agy" && effectiveMachine == "win32" -> "agy-desktop"
+            selectedTarget?.source == "herdr" -> "herdr"
+            else -> null
+        }
+        launching = true
+        errorMessage = null
+        scope.launch {
+            val result = if (repository != null) {
+                repository.spawn(
+                    program = program,
+                    space = effectiveSpace,
+                    cwd = effectiveCwd,
+                    machine = effectiveMachine,
+                    task = task.trim().takeIf { it.isNotEmpty() },
+                    template = selectedTemplate?.name,
+                    source = effectiveSource,
+                )
+            } else {
+                session.withExternalAgents {
+                    spawnExternalAgent(
+                        program = program,
+                        space = effectiveSpace,
+                        cwd = effectiveCwd,
+                        machine = effectiveMachine,
+                        task = task.trim().takeIf { it.isNotEmpty() },
+                        template = selectedTemplate?.name,
+                        source = effectiveSource,
+                    )
+                }
+            }
+            launching = false
+            result.fold(
+                onSuccess = { res ->
+                    val agentId = res.agent?.id
+                    if (agentId != null) {
+                        onDismiss()
+                        onSpawned(agentId)
+                    } else {
+                        errorMessage = lang.pick(
+                            en = "Launched, waiting for session id. Refresh Spaces in a moment.",
+                            zh = "已启动但暂未返回会话 ID，请稍后刷新空间列表。",
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    errorMessage = err.message?.takeIf { it.isNotBlank() }
+                        ?: lang.pick(en = "Failed to launch CLI agent", zh = "启动 CLI 代理失败")
+                },
+            )
+        }
+    }
+
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -311,55 +374,10 @@ internal fun SpawnAgentSheet(
                 Button(
                     enabled = canLaunch,
                     onClick = {
-                        val effectiveCwd = selectedTarget?.cwd ?: initialCwd
-                        val effectiveSpace = selectedTarget?.spaceName ?: initialSpaceName
-                        val effectiveMachine = selectedTarget?.machine ?: initialMachine
-                        val effectiveSource = selectedTarget?.source
-                        launching = true
-                        errorMessage = null
-                        scope.launch {
-                            val result = if (repository != null) {
-                                repository.spawn(
-                                    program = program,
-                                    space = effectiveSpace,
-                                    cwd = effectiveCwd,
-                                    machine = effectiveMachine,
-                                    task = task.trim().takeIf { it.isNotEmpty() },
-                                    template = selectedTemplate?.name,
-                                    source = effectiveSource,
-                                )
-                            } else {
-                                session.withExternalAgents {
-                                    spawnExternalAgent(
-                                        program = program,
-                                        space = effectiveSpace,
-                                        cwd = effectiveCwd,
-                                        machine = effectiveMachine,
-                                        task = task.trim().takeIf { it.isNotEmpty() },
-                                        template = selectedTemplate?.name,
-                                        source = effectiveSource,
-                                    )
-                                }
-                            }
-                            launching = false
-                            result.fold(
-                                onSuccess = { res ->
-                                    val agentId = res.agent?.id
-                                    if (agentId != null) {
-                                        onDismiss()
-                                        onSpawned(agentId)
-                                    } else {
-                                        errorMessage = lang.pick(
-                                            en = "Launched, waiting for session id. Refresh Spaces in a moment.",
-                                            zh = "已启动但暂未返回会话 ID，请稍后刷新空间列表。",
-                                        )
-                                    }
-                                },
-                                onFailure = { err ->
-                                    errorMessage = err.message?.takeIf { it.isNotBlank() }
-                                        ?: lang.pick(en = "Failed to launch CLI agent", zh = "启动 CLI 代理失败")
-                                },
-                            )
+                        if (program == "shell") {
+                            confirmShellLaunch = true
+                        } else {
+                            launchSelected()
                         }
                     },
                 ) {
@@ -371,5 +389,35 @@ internal fun SpawnAgentSheet(
                 }
             }
         }
+    }
+
+    if (confirmShellLaunch) {
+        AlertDialog(
+            onDismissRequest = { confirmShellLaunch = false },
+            title = { Text(lang.pick(en = "Launch Terminal?", zh = "确定启动电脑终端？")) },
+            text = {
+                Text(
+                    lang.pick(
+                        en = "A computer terminal session can run arbitrary shell commands on your computer.",
+                        zh = "启动电脑终端可执行任意命令行指令，请确认是否继续？",
+                    ),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmShellLaunch = false
+                        launchSelected()
+                    },
+                ) {
+                    Text(lang.pick(en = "Launch", zh = "确认启动"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmShellLaunch = false }) {
+                    Text(strings.cancel)
+                }
+            },
+        )
     }
 }

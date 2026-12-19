@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.SharedAttachmentKind
 import com.openmausbot.companion.core.SharedAttachmentReference
 import com.openmausbot.companion.core.SharedMessageComposer
@@ -84,6 +85,7 @@ private fun ShareSheetContent(
     val connections by session.connections.collectAsState()
     val active by session.connection.collectAsState()
     val scope = rememberCoroutineScope()
+    val lang = LocalAppStrings.current.lang
     val sheet = remember(pending.generation) { environment.shareInbox.sessionFor(pending.generation) }
 
     var phase by remember { mutableStateOf(sheet.phase) }
@@ -121,22 +123,23 @@ private fun ShareSheetContent(
     val canEdit = ready && pendingDelivery == null
     val canSend = SharePolicy.canSend(ready, preview, selectedDestination, instruction)
     val canCancel = phase != ShareSheetPhase.SENT
-    val imageWarning = SharePolicy.imageCompatibilityMessage(preview, selectedDestination)
-    val instructionWarning = SharePolicy.instructionValidationMessage(instruction)
+    val imageWarning = SharePolicy.imageCompatibilityMessage(preview, selectedDestination, lang)
+    val instructionWarning = SharePolicy.instructionValidationMessage(instruction, lang)
 
     fun fail(error: Throwable, preservePrepared: Boolean) {
         if (!preservePrepared) pendingDelivery = null
-        errorMessage = SharePolicy.friendlyMessage(error, selectedComputer?.name)
+        errorMessage = SharePolicy.friendlyMessage(error, selectedComputer?.name, lang)
         phase = ShareSheetPhase.FAILED
     }
 
     suspend fun connect(connectionId: String) {
         val connection = connections.firstOrNull { it.id == connectionId }
             ?: session.connection.value
-            ?: throw ShareLoadException(SharePolicy.notPaired())
+            ?: throw ShareLoadException(SharePolicy.notPaired(lang))
         computers = SharePolicy.computers(
             connections.ifEmpty { listOf(connection) },
             connection,
+            lang,
         )
         selectedComputerId = connection.id
         destinations = emptyList()
@@ -147,15 +150,15 @@ private fun ShareSheetContent(
                 session.withPairedShareClient(connection.id) { it.imageCapableInstanceIds() }
             } catch (error: Throwable) {
                 if (SharePolicy.isImageSupportUnavailable(error)) {
-                    throw ShareLoadException(SharePolicy.imageSupportUnavailable())
+                    throw ShareLoadException(SharePolicy.imageSupportUnavailable(lang))
                 }
                 throw error
             }
         } else {
             emptySet()
         }
-        val next = SharePolicy.destinations(fleet, imageIds)
-        if (next.isEmpty()) throw ShareLoadException(SharePolicy.noDestinations())
+        val next = SharePolicy.destinations(fleet, imageIds, lang)
+        if (next.isEmpty()) throw ShareLoadException(SharePolicy.noDestinations(lang))
         destinations = next
         val remembered = environment.chatPreferences.lastShareDestination(connection.id)
         rememberedDestinationId = remembered
@@ -163,6 +166,7 @@ private fun ShareSheetContent(
         computers = SharePolicy.computers(
             connections.ifEmpty { listOf(connection) },
             session.connection.value?.takeIf { it.id == connection.id } ?: connection,
+            lang,
         )
     }
 
@@ -180,7 +184,7 @@ private fun ShareSheetContent(
             is SharePayload.Ready -> {
                 items = payload.items
                 preview = ShareItemLoader.preview(payload.items)
-                val selected = active ?: throw ShareLoadException(SharePolicy.notPaired())
+                val selected = active ?: throw ShareLoadException(SharePolicy.notPaired(lang))
                 connect(selected.id)
             }
         }
@@ -192,7 +196,7 @@ private fun ShareSheetContent(
             // Recreation mid-send lost the Job; keep the prepared delivery for Retry.
             if (phase == ShareSheetPhase.SENDING) {
                 phase = ShareSheetPhase.FAILED
-                if (errorMessage == null) errorMessage = SharePolicy.generic()
+                if (errorMessage == null) errorMessage = SharePolicy.generic(lang)
             }
             return@LaunchedEffect
         }
@@ -272,7 +276,7 @@ private fun ShareSheetContent(
                         urls = ownedItems?.urls.orEmpty(),
                         attachments = uploaded,
                     )
-                    if (message.isEmpty()) throw ShareLoadException(SharePolicy.nothingSupported())
+                    if (message.isEmpty()) throw ShareLoadException(SharePolicy.nothingSupported(lang))
                     val delivery = SharePreparedDelivery(
                         text = message,
                         destination = destination,
@@ -298,7 +302,7 @@ private fun ShareSheetContent(
                     ShareItemLoader.cleanUp(ownedItems)
                     if (items === ownedItems) items = null
                 }
-                fail(ShareLoadException(SharePolicy.sendTimedOut()), preservePrepared = preserve)
+                fail(ShareLoadException(SharePolicy.sendTimedOut(lang)), preservePrepared = preserve)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -364,7 +368,7 @@ private fun ShareSheetContent(
                 HeaderBackButton(onBack = { if (canCancel) cancel() })
                 Column(modifier = Modifier.weight(1f)) {
                     Text(LocalAppStrings.current.lang.pick(en = "Send to OpenMausBot", zh = "发送到 OpenMausBot"), style = MaterialTheme.typography.titleMedium)
-                    Text(headerSubtitle(phase), color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
+                    Text(headerSubtitle(phase, lang), color = secondaryTint, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (phase == ShareSheetPhase.SENDING) {
                     CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -385,12 +389,12 @@ private fun ShareSheetContent(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(LocalAppStrings.current.lang.pick(en = "SHARING", zh = "分享内容"), style = MaterialTheme.typography.labelMedium, color = secondaryTint)
-                            SharePolicy.previewChip(preview).forEach { label ->
+                            SharePolicy.previewChip(preview, lang).forEach { label ->
                                 Text(label, style = MaterialTheme.typography.bodyMedium)
                             }
                             if (preview.ignoredCount > 0) {
                                 Text(
-                                    SharePolicy.ignoredCaption(preview.ignoredCount),
+                                    SharePolicy.ignoredCaption(preview.ignoredCount, lang),
                                     color = MaterialTheme.colorScheme.tertiary,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
@@ -407,7 +411,7 @@ private fun ShareSheetContent(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(selectedComputer?.name ?: "Choose a computer", fontWeight = FontWeight.SemiBold)
+                            Text(selectedComputer?.name ?: lang.pick(en = "Choose a computer", zh = "选择电脑"), fontWeight = FontWeight.SemiBold)
                             selectedComputer?.routeLabel?.let { Text(it, color = secondaryTint, style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
@@ -423,7 +427,7 @@ private fun ShareSheetContent(
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    selectedDestination?.name ?: "Choose a bot or channel",
+                                    selectedDestination?.name ?: lang.pick(en = "Choose a bot or channel", zh = "选择机器人或群聊"),
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 if (selectedDestinationId != null && selectedDestinationId == rememberedDestinationId) {
@@ -475,7 +479,7 @@ private fun ShareSheetContent(
                 horizontalArrangement = Arrangement.End,
             ) {
                 if (phase == ShareSheetPhase.FAILED) {
-                    TextButton(onClick = ::retry) { Text(if (pendingDelivery != null) "Retry send" else "Try again") }
+                    TextButton(onClick = ::retry) { Text(if (pendingDelivery != null) lang.pick(en = "Retry send", zh = "重新发送") else lang.pick(en = "Try again", zh = "重试")) }
                 }
                 Button(
                     onClick = ::send,
@@ -553,10 +557,10 @@ private fun ShareSheetContent(
     }
 }
 
-private fun headerSubtitle(phase: ShareSheetPhase): String = when (phase) {
-    ShareSheetPhase.LOADING -> "Preparing your share…"
-    ShareSheetPhase.READY -> "Choose where this should go"
-    ShareSheetPhase.SENDING -> "Sending securely…"
-    ShareSheetPhase.SENT -> "Sent"
-    ShareSheetPhase.FAILED -> "Needs your attention"
+private fun headerSubtitle(phase: ShareSheetPhase, lang: UiLanguage): String = when (phase) {
+    ShareSheetPhase.LOADING -> lang.pick(en = "Preparing your share…", zh = "正在准备分享内容…")
+    ShareSheetPhase.READY -> lang.pick(en = "Choose where this should go", zh = "选择要发送到哪里")
+    ShareSheetPhase.SENDING -> lang.pick(en = "Sending securely…", zh = "正在安全发送…")
+    ShareSheetPhase.SENT -> lang.pick(en = "Sent", zh = "已发送")
+    ShareSheetPhase.FAILED -> lang.pick(en = "Needs your attention", zh = "需要你处理")
 }

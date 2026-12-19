@@ -580,8 +580,8 @@ val BotTask.listStamp: Double
     get() = lastThreadOrderAt ?: updatedAt ?: createdAt
 
 /** The thread list's quiet second line, worded as the desktop words it. */
-val BotTask.openedByLabel: String?
-    get() = openedBy?.let { "opened by ${it.name}" }
+fun BotTask.openedByLabel(lang: UiLanguage = UiLanguage.EN): String? =
+    openedBy?.let { lang.pick(en = "opened by ${it.name}", zh = "由 ${it.name} 创建") }
 
 /** A bot closed this thread and nothing has happened there since. */
 val BotTask.isClosed: Boolean
@@ -606,12 +606,12 @@ fun BotTask.isSnoozed(now: Long = System.currentTimeMillis()): Boolean =
  * snoozed win over the opener because they explain why the row sits where
  * it does.
  */
-fun BotTask.bylineLabel(now: Long = System.currentTimeMillis()): String? =
+fun BotTask.bylineLabel(now: Long = System.currentTimeMillis(), lang: UiLanguage = UiLanguage.EN): String? =
     when {
-        closedBy != null -> "closed by ${closedBy.name}"
-        isArchived -> "Archived"
-        isSnoozed(now) -> "Snoozed"
-        else -> openedByLabel
+        closedBy != null -> lang.pick(en = "closed by ${closedBy.name}", zh = "由 ${closedBy.name} 关闭")
+        isArchived -> lang.pick(en = "Archived", zh = "已归档")
+        isSnoozed(now) -> lang.pick(en = "Snoozed", zh = "已稍后提醒")
+        else -> openedByLabel(lang)
     }
 
 @Serializable

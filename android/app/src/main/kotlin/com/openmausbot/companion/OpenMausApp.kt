@@ -1,9 +1,18 @@
 package com.openmausbot.companion
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.openmausbot.companion.audio.VoicePreviewPlayer
 import com.openmausbot.companion.audio.VoiceNotePlayer
@@ -12,6 +21,7 @@ import com.openmausbot.companion.connector.DeviceToolDispatcher
 import com.openmausbot.companion.connector.PhoneJobCoordinator
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.SseDiagnostics
+import com.openmausbot.companion.core.e2e.E2eTunnel
 import com.openmausbot.companion.discovery.NsdDiscovery
 import com.openmausbot.companion.lifecycle.AlwaysOnConnectionService
 import com.openmausbot.companion.lifecycle.AlwaysOnConnectionState
@@ -32,7 +42,9 @@ import com.openmausbot.companion.ui.UiPreferences
 import com.openmausbot.companion.ui.spaces.SpacesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -49,6 +61,8 @@ class OpenMausApp : Application() {
     private val appJob = SupervisorJob()
     val appScope = CoroutineScope(appJob + Dispatchers.Main.immediate)
     private val networkAvailable = MutableStateFlow(true)
+    private val appForeground = MutableStateFlow(false)
+    private var networkChangeJob: Job? = null
 
     lateinit var session: Session
         private set
@@ -89,6 +103,7 @@ class OpenMausApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        E2eTunnel.clockNanos = SystemClock::elapsedRealtimeNanos
         UiPreferences.init(this)
         SseDiagnostics.observer = { failure ->
             android.util.Log.w(
@@ -131,6 +146,15 @@ class OpenMausApp : Application() {
             networkAvailable = networkAvailable,
             uiLanguage = { ChatPreferences(this).language.value.ui },
             deviceToolHandler = deviceToolDispatcher::dispatch,
+            alwaysOn = { AlwaysOnConnectionState.active },
+        )
+        ContextCompat.registerReceiver(
+            this,
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) = session.probeConnection()
+            },
+            IntentFilter(Intent.ACTION_SCREEN_ON),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         phoneJobCoordinator = PhoneJobCoordinator.forSession(
             scope = appScope,
@@ -158,7 +182,20 @@ class OpenMausApp : Application() {
         avatars = AvatarImageStore(fetch = session::avatarData)
         voicePreview = VoicePreviewPlayer(this)
         voiceNotes = VoiceNotePlayer(this)
-        spacesRepository = SpacesRepository(scope = appScope, session = session).also { it.start() }
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                appForeground.value = true
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                appForeground.value = false
+            }
+        })
+        spacesRepository = SpacesRepository(
+            scope = appScope,
+            session = session,
+            foreground = appForeground,
+        ).also { it.start() }
 
         // iOS resets the avatar cache inside signOut. Observe Unpaired here so
         // the platform cache cannot outlive the pairing that minted its URLs.
@@ -200,31 +237,110 @@ class OpenMausApp : Application() {
         }
     }
 
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN && ::avatars.isInitialized) {
+            appScope.launch(Dispatchers.IO) {
+                avatars.clearDecodedBitmaps()
+            }
+        }
+    }
+
+    private fun transportMask(caps: NetworkCapabilities?): Int {
+        if (caps == null) return 0
+        var mask = 0
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) mask = mask or 1
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) mask = mask or 2
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) mask = mask or 4
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) mask = mask or 8
+        return mask
+    }
+
     private fun observeNetworkAvailability() {
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val stateLock = Any()
+        var lastNetworkHandle: Long? = null
+        var lastTransportMask = 0
+        var hasBaseline = false
+        var lastLink: Pair<Long, List<String>>? = null
         val hasNetwork = runCatching {
             val active = cm.activeNetwork
             val caps = active?.let(cm::getNetworkCapabilities)
+            lastNetworkHandle = active?.networkHandle
+            lastTransportMask = transportMask(caps)
+            hasBaseline = lastNetworkHandle != null
             caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         }.getOrDefault(true)
         networkAvailable.value = hasNetwork
 
+        fun scheduleNetworkChange() {
+            networkChangeJob?.cancel()
+            networkChangeJob = appScope.launch {
+                delay(800)
+                session.onNetworkChanged()
+            }
+        }
+
+        fun handleActiveChange(network: Network?, caps: NetworkCapabilities?) {
+            val hasInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            val wasAvailable = networkAvailable.value
+            networkAvailable.value = hasInternet
+            if (!::session.isInitialized) return
+            if (!hasInternet) {
+                if (wasAvailable) session.onNetworkLost()
+                return
+            }
+            val handle = runCatching { network?.networkHandle }.getOrNull() ?: return
+            val mask = transportMask(caps)
+            val changed = synchronized(stateLock) {
+                if (!hasBaseline) {
+                    lastNetworkHandle = handle
+                    lastTransportMask = mask
+                    hasBaseline = true
+                    false
+                } else if (handle != lastNetworkHandle || mask != lastTransportMask) {
+                    lastNetworkHandle = handle
+                    lastTransportMask = mask
+                    true
+                } else {
+                    false
+                }
+            }
+            if (changed) scheduleNetworkChange()
+        }
+
         runCatching {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    networkAvailable.value = true
+                    val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
+                    if (caps == null) {
+                        networkAvailable.value = true
+                    } else {
+                        handleActiveChange(network, caps)
+                    }
                 }
 
                 override fun onLost(network: Network) {
-                    val active = cm.activeNetwork
-                    val caps = active?.let(cm::getNetworkCapabilities)
-                    networkAvailable.value =
-                        caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                    val active = runCatching { cm.activeNetwork }.getOrNull()
+                    val caps = active?.let { runCatching { cm.getNetworkCapabilities(it) }.getOrNull() }
+                    handleActiveChange(active, caps)
                 }
 
                 override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                    networkAvailable.value =
-                        networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    handleActiveChange(network, networkCapabilities)
+                }
+
+                /** A new address on the same network (DHCP renewal, IPv6 prefix) strands sockets bound to the old one. */
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                    val handle = network.networkHandle
+                    val addresses = linkProperties.linkAddresses.map { it.toString() }.sorted()
+                    val changed = synchronized(stateLock) {
+                        val previous = lastLink
+                        lastLink = handle to addresses
+                        previous != null && previous.first == handle && previous.second != addresses
+                    }
+                    if (changed && ::session.isInitialized) scheduleNetworkChange()
                 }
             })
         }

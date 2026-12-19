@@ -18,7 +18,8 @@ object Markdown {
 
         fun flushParagraph() {
             if (paragraph.isEmpty()) return
-            blocks += MarkdownBlock.Paragraph(paragraph.joinToString(" "))
+            // A reply's single newline is a hard break, as on the desktop (remarkSoftBreaks).
+            blocks += MarkdownBlock.Paragraph(paragraph.joinToString("\n"))
             paragraph.clear()
         }
 
@@ -26,10 +27,14 @@ object Markdown {
             .replace("\r\n", "\n")
             .replace("\r", "\n")
             .split('\n')
+        // True while no blank line separates this line from the last block: a quote or list item may still take it.
+        var adjacent = false
         var index = 0
         while (index < lines.size) {
             val line = lines[index++]
             val trimmed = line.trim()
+            val follows = adjacent
+            adjacent = true
 
             if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
                 flushParagraph()
@@ -50,6 +55,7 @@ object Markdown {
 
             if (trimmed.isEmpty()) {
                 flushParagraph()
+                adjacent = false
                 continue
             }
 
@@ -69,7 +75,13 @@ object Markdown {
 
             if (trimmed.startsWith('>')) {
                 flushParagraph()
-                blocks += MarkdownBlock.Quote(trimmed.drop(1).trim())
+                val body = trimmed.drop(1).trim()
+                val last = blocks.lastOrNull()
+                if (follows && last is MarkdownBlock.Quote) {
+                    blocks[blocks.lastIndex] = MarkdownBlock.Quote(last.text + "\n" + body)
+                } else {
+                    blocks += MarkdownBlock.Quote(body)
+                }
                 continue
             }
 
@@ -100,6 +112,16 @@ object Markdown {
                 }
             }
 
+            val last = blocks.lastOrNull()
+            if (follows && paragraph.isEmpty()) {
+                // An unblanked line under a list item continues that item.
+                when (last) {
+                    is MarkdownBlock.Bullet -> blocks[blocks.lastIndex] = last.copy(text = last.text + "\n" + trimmed)
+                    is MarkdownBlock.Ordered -> blocks[blocks.lastIndex] = last.copy(text = last.text + "\n" + trimmed)
+                    else -> paragraph += trimmed
+                }
+                continue
+            }
             paragraph += trimmed
         }
         flushParagraph()
@@ -181,6 +203,8 @@ object Markdown {
             i++
         }
         cells += current.toString().trim()
-        return cells
+        return cells.map { it.replace(TABLE_BREAK, "\n") }
     }
+
+    private val TABLE_BREAK = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
 }

@@ -18,6 +18,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -49,47 +50,36 @@ import com.openmausbot.companion.core.e2e.E2eTunnel
 
 internal data class ConnectionEndpoint(val baseUrl: HttpUrl, val dns: Dns)
 
-/** One tunnel per pairing and credential, shared by every client the session builds for it. */
+/** One tunnel per pairing and credential, shared by every client the session builds for it. The lock covers map edits only. */
 internal object E2eTunnels {
     private val open = HashMap<String, E2eTunnel>()
 
-    @Synchronized
     fun forConnection(connection: Connection, token: String, outer: OkHttpClient): E2eTunnel? {
         val pin = connection.e2e ?: return null
         val key = com.openmausbot.companion.core.e2e.fromB64u(pin.key)
             ?: throw IllegalStateException("The pinned computer key is unreadable. Pair again.")
         val routes = connection.e2eRoutes
         val id = tunnelKey(pin.key, token, routes)
-        return open.getOrPut(id) { E2eTunnel(key, token, routes, outer) }
+        return synchronized(this) { open.getOrPut(id) { E2eTunnel(key, token, routes, outer) } }
     }
 
-    @Synchronized
     fun closeFor(connection: Connection?, token: String?) {
         val pin = connection?.e2e ?: return
-        if (token == null) {
+        val id = token?.let { tunnelKey(pin.key, it, connection.e2eRoutes) }
+        val closing = synchronized(this) {
             val prefix = "${pin.key}|"
-            val iter = open.entries.iterator()
-            while (iter.hasNext()) {
-                val entry = iter.next()
-                if (entry.key.startsWith(prefix)) {
-                    runCatching { entry.value.close() }
-                    iter.remove()
-                }
-            }
-            return
+            val keys = open.keys.filter { if (id == null) it.startsWith(prefix) else it == id }
+            keys.mapNotNull(open::remove)
         }
-        val id = tunnelKey(pin.key, token, connection.e2eRoutes)
-        open.remove(id)?.let { runCatching { it.close() } }
+        closing.forEach { runCatching { it.close() } }
     }
 
-    @Synchronized
     fun closeAll() {
-        open.values.forEach { runCatching { it.close() } }
-        open.clear()
+        val closing = synchronized(this) { open.values.toList().also { open.clear() } }
+        closing.forEach { runCatching { it.close() } }
     }
 
-    @Synchronized
-    internal fun openCount(): Int = open.size
+    internal fun openCount(): Int = synchronized(this) { open.size }
 
     private fun tunnelKey(pinKey: String, token: String, routes: List<HttpUrl>): String =
         pinKey + "|" + com.openmausbot.companion.core.e2e.b64u(com.openmausbot.companion.core.e2e.credentialHash(token)) + "|" + routes.joinToString()
@@ -179,8 +169,8 @@ internal class ScopedIpv6Dns(
 class CompanionClient(
     val connection: Connection,
     private val token: String?,
-    baseClient: OkHttpClient = OkHttpClient(),
-    tunnel: E2eTunnel? = token?.let { E2eTunnels.forConnection(connection, it, baseClient) },
+    private val baseClient: OkHttpClient = OkHttpClient(),
+    private val tunnel: E2eTunnel? = token?.let { E2eTunnels.forConnection(connection, it, baseClient) },
 ) {
     private val base: OkHttpClient = tunnel?.let { baseClient.newBuilder().socketFactory(it.socketFactory).dns(it.dns).build() } ?: baseClient
     private val endpoint = tunnel?.let { ConnectionEndpoint(it.baseUrl, it.dns) } ?: connection.httpEndpoint(base.dns)
@@ -206,9 +196,17 @@ class CompanionClient(
         .dns(endpoint?.dns ?: base.dns)
         .callTimeout(0, TimeUnit.MILLISECONDS)
         .connectTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .readTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        .writeTimeout(ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(UPLOAD_IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(UPLOAD_IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
+
+    fun resetTransport() {
+        tunnel?.reset()
+        baseClient.connectionPool.evictAll()
+    }
+
+    /** False only when the encrypted link missed a ping; a plain-HTTP pairing has no ping and relies on its read timeouts. */
+    suspend fun probe(): Boolean = tunnel?.probe(PROBE_WINDOW_MS)?.await() ?: true
 
     @Volatile
     private var environmentVerifiedAtMs: Long = 0L
@@ -896,16 +894,6 @@ class CompanionClient(
     suspend fun deleteRoom(groupId: String) {
         sendUnit(makeRequest("DELETE", "/api/groups/${segment(groupId)}"))
     }
-
-    suspend fun sendToBot(botId: String, text: String, threadId: String? = null): SendReceipt =
-        sendForReceipt(
-            makeRequest("POST", "/api/bots/${segment(botId)}/messages", body = jsonBody("text" to text, "threadId" to threadId)),
-        )
-
-    suspend fun sendToRoom(groupId: String, text: String, threadId: String? = null): SendReceipt =
-        sendForReceipt(
-            makeRequest("POST", "/api/groups/${segment(groupId)}/messages", body = jsonBody("text" to text, "threadId" to threadId)),
-        )
 
     /**
      * Drop a message the harness is still holding, before the turn it is
@@ -1609,15 +1597,17 @@ class CompanionClient(
         const val ALREADY_DRAINED = "no such queued message"
 
         private const val ACTION_TIMEOUT_SECONDS = 20L
+        private const val PROBE_WINDOW_MS = 5_000L
+        private const val UPLOAD_IO_TIMEOUT_SECONDS = 60L
         private const val DOWNLOAD_READ_TIMEOUT_SECONDS = 60L
-        private const val STREAM_CONNECT_TIMEOUT_SECONDS = 6L
+        private const val STREAM_CONNECT_TIMEOUT_SECONDS = 15L
         private const val ENVIRONMENT_CACHE_TTL_MS = 5 * 60 * 1_000L
         private const val AVATAR_GENERATION_TIMEOUT_SECONDS = 150L
         /** The harness allows the updater three minutes; leave room to hear back. */
         private const val CLAUDE_UPDATE_TIMEOUT_SECONDS = 200L
         private const val PHONE_POLL_READ_TIMEOUT_SECONDS = 35L
         private const val PHONE_POLL_CALL_TIMEOUT_SECONDS = 45L
-        private const val STREAM_IDLE_TIMEOUT_SECONDS = 90L
+        private const val STREAM_IDLE_TIMEOUT_SECONDS = 65L
         private const val AVATAR_MAX_BYTES = 10 * 1_024 * 1_024
         const val SHARE_FILE_MAX_BYTES = 25 * 1_024 * 1_024
         const val MAXIMUM_FILE_DOWNLOAD_BYTES = AttachmentPolicy.MAXIMUM_FILE_BYTES

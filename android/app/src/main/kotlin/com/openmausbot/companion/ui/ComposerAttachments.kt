@@ -3,12 +3,14 @@ package com.openmausbot.companion.ui
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,9 +38,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.exifinterface.media.ExifInterface
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.AttachmentPolicy
 import com.openmausbot.companion.core.PendingMessageAttachment
+import com.openmausbot.companion.core.UiLanguage
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.Locale
@@ -50,15 +54,25 @@ import kotlin.math.min
  * rules half of the attachment code `ios/App/ChatView.swift` gained in #695.
  */
 object AttachmentImportRules {
-    const val TOO_MANY: String = "Send up to ${AttachmentPolicy.MAXIMUM_ITEMS} items at a time."
+    fun tooMany(lang: UiLanguage = UiLanguage.EN): String = lang.pick(
+        en = "Send up to ${AttachmentPolicy.MAXIMUM_ITEMS} items at a time.",
+        zh = "一次最多发送 ${AttachmentPolicy.MAXIMUM_ITEMS} 个附件。",
+    )
 
-    fun unreadable(name: String): String = "OpenMausBot couldn't read $name. Try exporting it to Files first."
+    fun unreadable(name: String, lang: UiLanguage = UiLanguage.EN): String = lang.pick(
+        en = "OpenMausBot couldn't read $name. Try exporting it to Files first.",
+        zh = "OpenMausBot 无法读取$name。请先将它导出到“文件”应用再试。",
+    )
 
-    fun unsupported(name: String): String =
-        "$name isn't a supported attachment. Try an image, PDF, text, Word, Excel, or PowerPoint file."
+    fun unsupported(name: String, lang: UiLanguage = UiLanguage.EN): String = lang.pick(
+        en = "$name isn't a supported attachment. Try an image, PDF, text, Word, Excel, or PowerPoint file.",
+        zh = "不支持附件$name。请换成图片、PDF、文本、Word、Excel 或 PowerPoint 文件。",
+    )
 
-    fun tooLarge(name: String, limitBytes: Int): String =
-        "$name is larger than the ${formatBytes(limitBytes.toLong())} remaining attachment limit."
+    fun tooLarge(name: String, limitBytes: Int, lang: UiLanguage = UiLanguage.EN): String = lang.pick(
+        en = "$name is larger than the ${formatBytes(limitBytes.toLong())} remaining attachment limit.",
+        zh = "$name 超过了剩余的附件上限 ${formatBytes(limitBytes.toLong(), lang)}。",
+    )
 
     /** `Photo.jpg` for one, `Photo 2.jpg` for the second of several. */
     fun photoName(index: Int, count: Int, extension: String): String =
@@ -92,8 +106,8 @@ object AttachmentImportRules {
         (draft.isNotBlank() || attached > 0) && !preparing && !sending
 
     /** `ByteCountFormatter` with `.file`: KB/MB with one decimal, bytes below a kilobyte. */
-    fun formatBytes(bytes: Long): String = when {
-        bytes < 1_000 -> "$bytes bytes"
+    fun formatBytes(bytes: Long, lang: UiLanguage = UiLanguage.EN): String = when {
+        bytes < 1_000 -> lang.pick(en = "$bytes bytes", zh = "$bytes 字节")
         bytes < 1_000_000 -> String.format(Locale.ROOT, "%.0f KB", bytes / 1_000.0)
         bytes < 1_000_000_000 -> String.format(Locale.ROOT, "%.1f MB", bytes / 1_000_000.0)
         else -> String.format(Locale.ROOT, "%.2f GB", bytes / 1_000_000_000.0)
@@ -111,18 +125,26 @@ object AttachmentImport {
     private const val PHOTO_MAX_PIXELS = 3_072
 
     /** A document (or an image) from the system file picker. */
-    fun readDocument(resolver: ContentResolver, uri: Uri, remainingBytes: Int): PendingMessageAttachment {
-        val name = safeName(displayName(resolver, uri) ?: "that file")
+    fun readDocument(
+        resolver: ContentResolver,
+        uri: Uri,
+        remainingBytes: Int,
+        lang: UiLanguage = UiLanguage.EN,
+    ): PendingMessageAttachment {
+        val name = safeName(displayName(resolver, uri) ?: lang.pick(en = "that file", zh = "该文件"))
         val mime = AttachmentPolicy.normalizedMime(
             resolver.getType(uri)?.takeIf { it.isNotBlank() && it != "*/*" }
                 ?: mimeForName(name)
                 ?: "application/octet-stream",
         )
-        val kind = AttachmentPolicy.kindForMime(mime) ?: throw AttachmentImportException(AttachmentImportRules.unsupported(name))
+        val kind = AttachmentPolicy.kindForMime(mime) ?: throw AttachmentImportException(AttachmentImportRules.unsupported(name, lang))
         val limit = AttachmentImportRules.readLimit(kind, remainingBytes)
-        val data = readBounded(resolver, uri, limit)
-            ?: throw AttachmentImportException(AttachmentImportRules.tooLarge(name, limit))
-        if (data.isEmpty()) throw AttachmentImportException(AttachmentImportRules.unreadable(name))
+        val data = when (val result = readBounded(resolver, uri, limit)) {
+            is BoundedRead.Bytes -> result.data
+            BoundedRead.TooLarge -> throw AttachmentImportException(AttachmentImportRules.tooLarge(name, limit, lang))
+            BoundedRead.Unreadable -> throw AttachmentImportException(AttachmentImportRules.unreadable(name, lang))
+        }
+        if (data.isEmpty()) throw AttachmentImportException(AttachmentImportRules.unreadable(name, lang))
         return PendingMessageAttachment(data = data, name = name, mime = mime, kind = kind)
     }
 
@@ -138,23 +160,30 @@ object AttachmentImport {
         index: Int,
         count: Int,
         remainingBytes: Int,
+        lang: UiLanguage = UiLanguage.EN,
     ): PendingMessageAttachment {
-        val label = if (count == 1) "that photo" else "photo ${index + 1}"
+        val label = if (count == 1) lang.pick(en = "that photo", zh = "该照片") else lang.pick(en = "photo ${index + 1}", zh = "第 ${index + 1} 张照片")
         val declared = AttachmentPolicy.normalizedMime(resolver.getType(uri).orEmpty())
         val limit = AttachmentImportRules.readLimit(PendingMessageAttachment.Kind.IMAGE, remainingBytes)
-        val raw = readBounded(resolver, uri, limit)
-        if (raw != null && raw.isNotEmpty() && declared in AttachmentPolicy.IMAGE_MIME_TYPES) {
-            val extension = AttachmentImportRules.extensionForImageMime(declared)
-            return PendingMessageAttachment(
-                data = raw,
-                name = AttachmentImportRules.photoName(index, count, extension),
-                mime = declared,
-                kind = PendingMessageAttachment.Kind.IMAGE,
-            )
+        when (val result = readBounded(resolver, uri, limit)) {
+            is BoundedRead.Bytes -> {
+                val raw = result.data
+                if (raw.isNotEmpty() && declared in AttachmentPolicy.IMAGE_MIME_TYPES) {
+                    val extension = AttachmentImportRules.extensionForImageMime(declared)
+                    return PendingMessageAttachment(
+                        data = raw,
+                        name = AttachmentImportRules.photoName(index, count, extension),
+                        mime = declared,
+                        kind = PendingMessageAttachment.Kind.IMAGE,
+                    )
+                }
+            }
+            BoundedRead.Unreadable -> throw AttachmentImportException(AttachmentImportRules.unreadable(label, lang))
+            BoundedRead.TooLarge -> Unit
         }
         val jpeg = transcodeJpeg(resolver, uri)
-            ?: throw AttachmentImportException(AttachmentImportRules.unsupported(label))
-        if (jpeg.size > limit) throw AttachmentImportException(AttachmentImportRules.tooLarge(label, limit))
+            ?: throw AttachmentImportException(AttachmentImportRules.unsupported(label, lang))
+        if (jpeg.size > limit) throw AttachmentImportException(AttachmentImportRules.tooLarge(label, limit, lang))
         return PendingMessageAttachment(
             data = jpeg,
             name = AttachmentImportRules.photoName(index, count, "jpg"),
@@ -163,9 +192,14 @@ object AttachmentImport {
         )
     }
 
-    /** The bytes, or null when the stream runs past [limit]. */
-    private fun readBounded(resolver: ContentResolver, uri: Uri, limit: Int): ByteArray? {
-        val input = runCatching { resolver.openInputStream(uri) }.getOrNull() ?: return ByteArray(0)
+    private sealed interface BoundedRead {
+        data class Bytes(val data: ByteArray) : BoundedRead
+        data object TooLarge : BoundedRead
+        data object Unreadable : BoundedRead
+    }
+
+    private fun readBounded(resolver: ContentResolver, uri: Uri, limit: Int): BoundedRead {
+        val input = runCatching { resolver.openInputStream(uri) }.getOrNull() ?: return BoundedRead.Unreadable
         input.use { source ->
             val out = ByteArrayOutputStream()
             val buffer = ByteArray(64 * 1_024)
@@ -173,11 +207,11 @@ object AttachmentImport {
             while (true) {
                 val read = source.read(buffer)
                 if (read < 0) break
-                if (copied + read > limit) return null
+                if (copied + read > limit) return BoundedRead.TooLarge
                 out.write(buffer, 0, read)
                 copied += read
             }
-            return out.toByteArray()
+            return BoundedRead.Bytes(out.toByteArray())
         }
     }
 
@@ -188,12 +222,39 @@ object AttachmentImport {
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / sample > PHOTO_MAX_PIXELS) sample *= 2
-        val bitmap = open()?.use {
+        val decoded = open()?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         } ?: return null
+        val orientation = open()?.use { stream ->
+            runCatching {
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        } ?: ExifInterface.ORIENTATION_NORMAL
+        val matrix = Matrix()
+        val transformApplied = when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> { matrix.setScale(-1f, 1f); true }
+            ExifInterface.ORIENTATION_ROTATE_180 -> { matrix.setRotate(180f); true }
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> { matrix.setRotate(180f); matrix.postScale(-1f, 1f); true }
+            ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.setRotate(90f); matrix.postScale(-1f, 1f); true }
+            ExifInterface.ORIENTATION_ROTATE_90 -> { matrix.setRotate(90f); true }
+            ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.setRotate(-90f); matrix.postScale(-1f, 1f); true }
+            ExifInterface.ORIENTATION_ROTATE_270 -> { matrix.setRotate(-90f); true }
+            else -> false
+        }
+        val rotated = if (transformApplied) {
+            runCatching {
+                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+                    .also { if (it !== decoded) decoded.recycle() }
+            }.getOrDefault(decoded)
+        } else {
+            decoded
+        }
         val out = ByteArrayOutputStream()
-        val written = bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-        bitmap.recycle()
+        val written = rotated.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        rotated.recycle()
         return if (written) out.toByteArray() else null
     }
 
@@ -218,11 +279,7 @@ object AttachmentImport {
             ?: SharePolicy.mimeForExtension(extension)
     }
 
-    private fun safeName(raw: String): String {
-        val trimmed = raw.substringAfterLast('/').substringAfterLast('\\').trim()
-        val cleaned = trimmed.map { if (it.isISOControl()) ' ' else it }.joinToString("").ifBlank { "file" }
-        return cleaned.take(180)
-    }
+    private fun safeName(raw: String): String = sanitizePreviewFilename(raw, "file")
 }
 
 /** One attachment waiting above the composer — `PendingAttachmentChip` in `AttachmentViews.swift`. */
@@ -231,7 +288,9 @@ internal fun PendingAttachmentChip(
     attachment: PendingMessageAttachment,
     enabled: Boolean,
     onRemove: () -> Unit,
+    onPreview: (() -> Unit)? = null,
 ) {
+    val lang = LocalAppStrings.current.lang
     val outline = secondaryTint.copy(alpha = 0.10f)
     Row(
         modifier = Modifier
@@ -239,6 +298,7 @@ internal fun PendingAttachmentChip(
             .clip(RoundedCornerShape(14.dp))
             .background(outline)
             .border(1.dp, outline, RoundedCornerShape(14.dp))
+            .then(if (onPreview != null) Modifier.clickable(enabled = enabled, onClick = onPreview) else Modifier)
             .padding(start = 7.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -252,7 +312,7 @@ internal fun PendingAttachmentChip(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = AttachmentImportRules.formatBytes(attachment.data.size.toLong()),
+                text = AttachmentImportRules.formatBytes(attachment.data.size.toLong(), lang),
                 style = MaterialTheme.typography.labelSmall,
                 color = secondaryTint,
             )
@@ -260,7 +320,7 @@ internal fun PendingAttachmentChip(
         TouchTarget(
             onClick = onRemove,
             enabled = enabled,
-            contentDescription = "Remove ${attachment.name}",
+            contentDescription = lang.pick(en = "Remove ${attachment.name}", zh = "移除${attachment.name}"),
         ) {
             Box(
                 modifier = Modifier

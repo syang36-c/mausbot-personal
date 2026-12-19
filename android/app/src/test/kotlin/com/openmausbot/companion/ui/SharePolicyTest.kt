@@ -9,6 +9,7 @@ import com.openmausbot.companion.core.Fleet
 import com.openmausbot.companion.core.Message
 import com.openmausbot.companion.core.MessageDestination
 import com.openmausbot.companion.core.ModelSelection
+import com.openmausbot.companion.core.UiLanguage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -23,7 +24,7 @@ class SharePolicyTest {
         val hidden = bot("hidden").copy(hidden = true, modelSelection = ModelSelection("vision", "v"), createdAt = 4.0)
         val room = room("room-1").copy(memberIds = listOf("vision", "text"), createdAt = 1.0)
         val capable = setOf("vision")
-        val destinations = SharePolicy.destinations(Fleet(listOf(vision, text, hidden), listOf(room)), capable)
+        val destinations = SharePolicy.destinations(Fleet(listOf(vision, text, hidden), listOf(room)), capable, UiLanguage.EN)
         assertEquals(listOf("bot:vision", "bot:text", "channel:room-1"), destinations.map { it.id })
         assertTrue(destinations.first { it.id == "bot:vision" }.supportsImages)
         assertFalse(destinations.first { it.id == "bot:text" }.supportsImages)
@@ -42,7 +43,7 @@ class SharePolicyTest {
             messages = listOf(message(3.0)),
             tasks = listOf(BotTask("thread-alpha", "Research", 2.0)),
         )
-        val destinations = SharePolicy.destinations(Fleet(listOf(older, newer), emptyList()), emptySet())
+        val destinations = SharePolicy.destinations(Fleet(listOf(older, newer), emptyList()), emptySet(), UiLanguage.EN)
         assertEquals(listOf("bot:alpha", "bot:zeta"), destinations.map { it.id })
         assertEquals("Bot · Research", destinations.first().subtitle)
     }
@@ -59,7 +60,7 @@ class SharePolicyTest {
             createdAt = 5.0,
             messages = listOf(message(5.0)),
         )
-        val destinations = SharePolicy.destinations(Fleet(listOf(zeta, alpha), emptyList()), emptySet())
+        val destinations = SharePolicy.destinations(Fleet(listOf(zeta, alpha), emptyList()), emptySet(), UiLanguage.EN)
         assertEquals(listOf("bot:alpha", "bot:zeta"), destinations.map { it.id })
     }
 
@@ -68,6 +69,7 @@ class SharePolicyTest {
         val destinations = SharePolicy.destinations(
             Fleet(listOf(bot("a"), bot("b")), emptyList()),
             emptySet(),
+            UiLanguage.EN,
         )
         assertEquals("bot:b", SharePolicy.rememberedSelection(destinations, "bot:b"))
         assertEquals("bot:a", SharePolicy.rememberedSelection(destinations, "bot:gone"))
@@ -80,6 +82,7 @@ class SharePolicyTest {
         val vision = SharePolicy.destinations(
             Fleet(listOf(bot("vision").copy(modelSelection = ModelSelection("vision", "v"))), emptyList()),
             setOf("vision"),
+            UiLanguage.EN,
         ).single()
         val text = vision.copy(
             id = "bot:text",
@@ -88,17 +91,17 @@ class SharePolicyTest {
             destination = MessageDestination.Bot("text", "thread-text"),
         )
         val preview = SharePolicy.SharePreview(imageCount = 1, attachmentNames = listOf("photo.png"))
-        assertNull(SharePolicy.imageCompatibilityMessage(preview, vision))
+        assertNull(SharePolicy.imageCompatibilityMessage(preview, vision, UiLanguage.EN))
         assertEquals(
             "Text's current model doesn't support images. Choose another bot or share without the image.",
-            SharePolicy.imageCompatibilityMessage(preview, text),
+            SharePolicy.imageCompatibilityMessage(preview, text, UiLanguage.EN),
         )
         assertTrue(SharePolicy.canSend(true, preview, vision, ""))
         assertFalse(SharePolicy.canSend(true, preview, text, ""))
         assertFalse(SharePolicy.canSend(true, SharePolicy.SharePreview(), vision, ""))
         assertEquals(
             "Keep the optional instruction under 20,000 characters.",
-            SharePolicy.instructionValidationMessage("x".repeat(20_001)),
+            SharePolicy.instructionValidationMessage("x".repeat(20_001), UiLanguage.EN),
         )
     }
 
@@ -123,24 +126,29 @@ class SharePolicyTest {
     fun hostedRouteLabelAndAmbiguousErrorsStaySpecific() {
         val hosted = CompanionEndpoint.create("https://pair.example", CompanionEndpointKind.HOSTED, 0)!!
         val connection = Connection(id = "air", name = "Air", host = "air.local", port = 8810, activeEndpoint = hosted)
-        assertEquals("Secure HTTPS", SharePolicy.routeLabel(connection))
+        assertEquals("Secure HTTPS", SharePolicy.routeLabel(connection, UiLanguage.EN))
         assertEquals(
             "Automatic",
-            SharePolicy.routeLabel(Connection(id = "lan", name = "Lan", host = "10.0.0.2", port = 8810)),
+            SharePolicy.routeLabel(Connection(id = "lan", name = "Lan", host = "10.0.0.2", port = 8810), UiLanguage.EN),
         )
         assertEquals(
             "This phone's pairing has expired. Open OpenMausBot and pair it again.",
-            SharePolicy.friendlyMessage(APIError.Status(401, "revoked"), "Air"),
+            SharePolicy.friendlyMessage(APIError.Status(401, "revoked"), "Air", UiLanguage.EN),
         )
         assertEquals(
             "Couldn't reach Air. Keep OpenMausBot open and Phone access on, then try again.",
-            SharePolicy.friendlyMessage(APIError.Transport("timeout"), "Air"),
+            SharePolicy.friendlyMessage(APIError.Transport("timeout"), "Air", UiLanguage.EN)
+        )
+        assertEquals(
+            "连不上Air。请保持 OpenMausBot 打开并开启手机访问，然后重试。",
+            SharePolicy.friendlyMessage(APIError.Transport("timeout"), "Air", UiLanguage.ZH),
         )
         assertEquals(
             "Unlock this phone, then try sharing again.",
             SharePolicy.friendlyMessage(
                 APIError.Transport("Unlock this phone, then try sharing again."),
                 "Air",
+                UiLanguage.EN
             ),
         )
         assertEquals(
@@ -150,11 +158,12 @@ class SharePolicyTest {
                     "This saved connection is no longer available on this phone. Remove it and pair again.",
                 ),
                 "Air",
+                UiLanguage.EN
             ),
         )
         assertEquals(
-            SharePolicy.generic(),
-            SharePolicy.friendlyMessage(RuntimeException("/data/user/0/com.example/cache/secret.png"), "Air"),
+            SharePolicy.generic(UiLanguage.EN),
+            SharePolicy.friendlyMessage(RuntimeException("/data/user/0/com.example/cache/secret.png"), "Air", UiLanguage.EN),
         )
         assertTrue(SharePolicy.shouldPreservePreparedDelivery(APIError.Status(502)))
         assertFalse(SharePolicy.shouldPreservePreparedDelivery(APIError.BadUrl))

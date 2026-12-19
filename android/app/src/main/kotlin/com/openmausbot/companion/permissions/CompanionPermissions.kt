@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.openmausbot.companion.core.CompanionEndpoint
+import com.openmausbot.companion.core.CompanionEndpointKind
+import com.openmausbot.companion.core.Connection
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +47,13 @@ class CompanionPermissions(
      * computers, never on the way to the QR scanner, which needs none of it.
      */
     fun discoveryPermissions(): Array<String> = refresh().missingDiscovery.toTypedArray()
+
+    /** The pairing can reach the computer over Wi-Fi, which API 37 blocks until this is granted. */
+    fun localNetworkNeeded(connection: Connection?): Boolean {
+        if (connection == null || sdkInt < LOCAL_NETWORK_SDK || granted(PERMISSION_ACCESS_LOCAL_NETWORK)) return false
+        val routes = connection.endpoints ?: listOfNotNull(CompanionEndpoint.direct(connection.host, connection.port, priority = 0))
+        return routes.any { it.kind == CompanionEndpointKind.LAN || it.kind == CompanionEndpointKind.BONJOUR }
+    }
 
     /** Composer mic — checked at the button, never at cold start. */
     fun recordAudioGranted(): Boolean = granted(Manifest.permission.RECORD_AUDIO)

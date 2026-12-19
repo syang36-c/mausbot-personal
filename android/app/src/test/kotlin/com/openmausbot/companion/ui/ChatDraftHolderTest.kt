@@ -122,9 +122,10 @@ class ChatDraftHolderTest {
         assertTrue(returned.contaminated)
         assertEquals("please", returned.saveableValue)
 
-        // Production leave-to-roster: clear while composed, then pop.
-        returned.onLeaveToRoster()
+        // Production leave-to-roster: the screen's dispose clears the owner once the pop dropped the chat.
+        holder.register(chatId, chatId)
         navigator.pop()
+        if (!navigator.retainsChatDraft(chatId)) holder.clearOwner(chatId)
         assertFalse(navigator.retainsChatDraft(chatId))
         assertNull(holder.get(chatId))
 

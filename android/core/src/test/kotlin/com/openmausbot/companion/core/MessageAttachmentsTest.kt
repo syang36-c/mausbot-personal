@@ -95,7 +95,8 @@ class MessageAttachmentsTest {
         )
         assertEquals(PendingMessageAttachment.Kind.IMAGE, AttachmentPolicy.kindForMime(" IMAGE/JPEG "))
         assertEquals(PendingMessageAttachment.Kind.FILE, AttachmentPolicy.kindForMime("application/pdf"))
-        assertNull(AttachmentPolicy.kindForMime("application/zip"))
+        assertEquals(PendingMessageAttachment.Kind.FILE, AttachmentPolicy.kindForMime("application/zip"))
+        assertNull(AttachmentPolicy.kindForMime("not-a-mime"))
     }
 
     @Test
@@ -105,10 +106,13 @@ class MessageAttachmentsTest {
             AttachmentPolicy.TOO_MANY_ITEMS,
             assertFailsWith<AttachmentPolicyException> { AttachmentPolicy.validate(List(5) { valid }) }.message,
         )
+        AttachmentPolicy.validate(
+            listOf(PendingMessageAttachment(data = byteArrayOf(1), name = "archive.zip", mime = "application/zip", kind = PendingMessageAttachment.Kind.FILE)),
+        )
         assertEquals(
-            "archive.zip isn't a supported file. Try PDF, text, Word, Excel, or PowerPoint.",
+            "bad.bin isn't a supported file. Try PDF, text, Word, Excel, or PowerPoint.",
             assertFailsWith<AttachmentPolicyException> {
-                AttachmentPolicy.validate(listOf(PendingMessageAttachment(data = byteArrayOf(1), name = "archive.zip", mime = "application/zip", kind = PendingMessageAttachment.Kind.FILE)))
+                AttachmentPolicy.validate(listOf(PendingMessageAttachment(data = byteArrayOf(1), name = "bad.bin", mime = "not-a-mime", kind = PendingMessageAttachment.Kind.FILE)))
             }.message,
         )
         assertEquals(
@@ -121,6 +125,12 @@ class MessageAttachmentsTest {
             "huge.png is larger than 10 MB.",
             assertFailsWith<AttachmentPolicyException> {
                 AttachmentPolicy.validate(listOf(PendingMessageAttachment(data = ByteArray(AttachmentPolicy.MAXIMUM_IMAGE_BYTES + 1), name = "huge.png", mime = "image/png", kind = PendingMessageAttachment.Kind.IMAGE)))
+            }.message,
+        )
+        assertEquals(
+            "huge.zip is larger than 25 MB.",
+            assertFailsWith<AttachmentPolicyException> {
+                AttachmentPolicy.validate(listOf(PendingMessageAttachment(data = ByteArray(AttachmentPolicy.MAXIMUM_FILE_BYTES + 1), name = "huge.zip", mime = "application/zip", kind = PendingMessageAttachment.Kind.FILE)))
             }.message,
         )
     }

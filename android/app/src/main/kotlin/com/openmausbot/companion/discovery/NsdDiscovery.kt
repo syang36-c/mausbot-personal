@@ -1,5 +1,7 @@
 package com.openmausbot.companion.discovery
 
+import com.openmausbot.companion.core.UiLanguage
+import com.openmausbot.companion.storage.ChatPreferences
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -58,6 +60,16 @@ sealed interface DiscoveryState {
     ) : DiscoveryState
 }
 
+private fun discoveryUnavailable(lang: UiLanguage): String = lang.pick(
+    en = "Local discovery isn't available right now. Enter the address shown in Phone settings below.",
+    zh = "局域网发现暂时不可用。请在下方输入手机设置中显示的地址。",
+)
+
+private fun localNetworkOff(lang: UiLanguage): String = lang.pick(
+    en = "Local Network access is off. Enable nearby devices permission, or enter a Tailscale address below.",
+    zh = "局域网访问已关闭。请开启“附近的设备”权限，或在下方输入 Tailscale 地址。",
+)
+
 /**
  * When a failed browse is worth starting again, and how long to wait.
  *
@@ -77,7 +89,8 @@ internal object DiscoveryRetry {
     const val BASE_DELAY_MILLIS = 350L
 
     /** Shown while a retry is actually pending, and only then. */
-    const val RETRYING = "Local discovery was interrupted. Retrying…"
+    fun retrying(lang: UiLanguage): String =
+        lang.pick(en = "Local discovery was interrupted. Retrying…", zh = "局域网发现被中断，正在重试…")
 
     fun isRecoverable(errorCode: Int): Boolean = errorCode == NsdManager.FAILURE_MAX_LIMIT
 
@@ -154,6 +167,7 @@ internal fun browseDiscoveryFlow(
     stopResolves: () -> Unit = {},
     hostAddress: (NsdServiceInfo) -> String?,
     failureMessage: (Int) -> String,
+    lang: UiLanguage = UiLanguage.EN,
 ): Flow<DiscoveryState> = callbackFlow {
     // Per-collection: acquire here, not at Flow construction.
     val multicastLock = acquireMulticastLock()
@@ -250,7 +264,7 @@ internal fun browseDiscoveryFlow(
                 return
             }
             attempts += 1
-            failure = DiscoveryRetry.RETRYING
+            failure = DiscoveryRetry.retrying(lang)
             emit()
             launch {
                 delay(DiscoveryRetry.delayFor(attempts))
@@ -278,17 +292,10 @@ internal fun browseDiscoveryFlow(
             started = true
         } catch (error: SecurityException) {
             started = false
-            terminal(
-                "Local Network access is off. Enable nearby devices permission, " +
-                    "or enter a Tailscale address below.",
-            )
+            terminal(localNetworkOff(lang))
         } catch (error: Exception) {
             started = false
-            terminal(
-                error.message
-                    ?: "Local discovery isn't available right now. " +
-                    "Enter the address shown in Phone settings below.",
-            )
+            terminal(error.message ?: discoveryUnavailable(lang))
         }
     }
     startAttempt.invoke()
@@ -436,7 +443,7 @@ class NsdDiscovery(
                     DiscoveryState.Active(
                         browsing = false,
                         found = emptyList(),
-                        failure = "Local discovery isn't available right now. Enter the address shown in Phone settings below.",
+                        failure = discoveryUnavailable(lang()),
                     ),
                 )
             }
@@ -461,6 +468,7 @@ class NsdDiscovery(
             },
             hostAddress = ::hostAddress,
             failureMessage = ::failureMessage,
+            lang = lang(),
         )
     }
 
@@ -517,15 +525,17 @@ class NsdDiscovery(
         return Connection.urlHost(host)
     }
 
+    private fun lang(): UiLanguage = ChatPreferences(appContext).language.value.ui
+
     private fun failureMessage(errorCode: Int): String = when (errorCode) {
-        NsdManager.FAILURE_INTERNAL_ERROR ->
-            "Local discovery isn't available right now. Enter the address shown in Phone settings below."
+        NsdManager.FAILURE_INTERNAL_ERROR -> discoveryUnavailable(lang())
         NsdManager.FAILURE_MAX_LIMIT ->
             // Only reached once the retries are spent — nothing is retrying now.
-            "Local discovery keeps getting interrupted on this phone. " +
-                "Enter the address shown in Phone settings below."
-        else ->
-            "Local Network access is off. Enable nearby devices permission, or enter a Tailscale address below."
+            lang().pick(
+                en = "Local discovery keeps getting interrupted on this phone. Enter the address shown in Phone settings below.",
+                zh = "这部手机上的局域网发现一直被中断。请在下方输入手机设置中显示的地址。",
+            )
+        else -> localNetworkOff(lang())
     }
 
     companion object {

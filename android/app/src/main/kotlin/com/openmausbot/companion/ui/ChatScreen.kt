@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,6 +77,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -140,6 +142,7 @@ import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatTarget
 import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.Dictation
+import com.openmausbot.companion.dictation.SpeechDictation
 import com.openmausbot.companion.core.DisplayedMessageAttachment
 import com.openmausbot.companion.core.DownloadedFile
 import com.openmausbot.companion.core.EngineLimit
@@ -201,6 +204,7 @@ fun ChatScreen(
      * its back button: the roster is already the way to every other chat.
      */
     twoPane: Boolean = false,
+    onOpenSpace: ((Destination.SpaceDetail) -> Unit)? = null,
 ) {
     val session = LocalCompanion.current.session
     val state by session.state.collectAsStateWithLifecycle()
@@ -233,6 +237,7 @@ fun ChatScreen(
                 onSelectTask = onResolved,
                 onOpenChat = onOpenChat,
                 showBackButton = showBackButton,
+                onOpenSpace = onOpenSpace,
             )
         }
     }
@@ -267,11 +272,11 @@ private fun LoadedChat(
     onOpenOverview: (String) -> Unit,
     onOpenConnectedApps: () -> Unit,
     onOpenRoutines: () -> Unit,
-    @Suppress("UNUSED_PARAMETER")
     retainsDraft: (chatId: String) -> Boolean,
     onSelectTask: (ChatTarget) -> Unit,
     onOpenChat: (Chat) -> Unit,
     showBackButton: Boolean,
+    onOpenSpace: ((Destination.SpaceDetail) -> Unit)? = null,
 ) {
     // This screen's selected task, independent of the desktop's selection.
     val threadId = chat.threadId
@@ -351,6 +356,10 @@ private fun LoadedChat(
     var showingTasks by remember { mutableStateOf(false) }
     var tabOverviewOpen by remember { mutableStateOf(false) }
     var creatingThread by remember(chatId) { mutableStateOf(false) }
+    // ✕ on a tab asks first, like the thread sheet's delete.
+    var pendingCloseTab by remember(chatId) { mutableStateOf<BotTask?>(null) }
+    var closingTab by remember(chatId) { mutableStateOf(false) }
+    var closeTabError by remember(chatId) { mutableStateOf<String?>(null) }
     // Saveable: the profile form is a form, and a rotation must not throw away
     // what was typed into it — the sheet has to come back for that to matter.
     var showingProfile by rememberSaveable { mutableStateOf(false) }
@@ -374,6 +383,11 @@ private fun LoadedChat(
         chatDrafts.attachments(draftKey)
     }
     val attachments = attachmentDraft.items
+    // Leaving the chat for good frees its unsent attachments (up to 50 MB of bytes each);
+    // pushing Computer or another screen over it keeps them. The typed text stays in preferences.
+    DisposableEffect(chatId, chatDrafts) {
+        onDispose { if (!retainsDraft(chatId)) chatDrafts.clearOwner(chatId) }
+    }
     var preparingAttachments by attachmentDraft.preparing
     var sendingMessage by attachmentDraft.sending
     var attachmentError by attachmentDraft.error
@@ -407,7 +421,7 @@ private fun LoadedChat(
         if (target.preparing.value || target.sending.value) return
         val existing = target.items.toList()
         if (count > AttachmentPolicy.MAXIMUM_ITEMS - existing.size) {
-            target.error.value = AttachmentImportRules.TOO_MANY
+            target.error.value = AttachmentImportRules.tooMany(lang)
             return
         }
         target.preparing.value = true
@@ -437,7 +451,7 @@ private fun LoadedChat(
         val target = pickerDraft
         scope.launch {
             importInto(target, uris.size) { index, remaining ->
-                AttachmentImport.readPhoto(context.contentResolver, uris[index], index, uris.size, remaining)
+                AttachmentImport.readPhoto(context.contentResolver, uris[index], index, uris.size, remaining, lang)
             }
         }
     }
@@ -446,7 +460,7 @@ private fun LoadedChat(
         val target = pickerDraft
         scope.launch {
             importInto(target, uris.size) { index, remaining ->
-                AttachmentImport.readDocument(context.contentResolver, uris[index], remaining)
+                AttachmentImport.readDocument(context.contentResolver, uris[index], remaining, lang)
             }
         }
     }
@@ -660,9 +674,11 @@ private fun LoadedChat(
     // fetches while UpdatesSheet-driven state updates recompose this screen.
     fun triggerLoadOlder() {
         if (!hasMore || loadingOlder) return
-        val anchorId = transcript.firstOrNull()?.id ?: return
-        val anchorOffset = listState.layoutInfo.visibleItemsInfo
-            .firstOrNull { it.key == anchorId }?.offset ?: 0
+        // Hold the first row the reader can see, at the same spot on screen.
+        val rowIds = transcript.mapTo(HashSet()) { it.id }
+        val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key in rowIds }
+        val anchorId = anchor?.key as String?
+        val anchorOffset = -(anchor?.offset ?: 0)
         loadingOlder = true
         olderError = null
         scope.launch {
@@ -673,6 +689,7 @@ private fun LoadedChat(
                     olderError = result.exceptionOrNull()?.message ?: lang.pick(en = "Failed to load", zh = "加载失败")
                     return@launch
                 }
+                if (anchorId == null) return@launch
                 val freshRows = transcriptRows(
                     session.state.value.visibleTranscript(threadId),
                     activityDetail,
@@ -746,8 +763,12 @@ private fun LoadedChat(
     // A non-resumable reconnect replaces the fleet snapshot and invalidates
     // history for nonactive threads. The open chat's ID has not changed, but
     // it must fetch its page again instead of waiting for the user to reopen it.
-    LaunchedEffect(threadId, state.hasLoadedPage(threadId)) {
+    var pageAttempt by remember(threadId) { mutableIntStateOf(0) }
+    var pageFailed by remember(threadId) { mutableStateOf(false) }
+    LaunchedEffect(threadId, state.hasLoadedPage(threadId), pageAttempt) {
+        pageFailed = false
         session.loadThreadIfNeeded(threadId)
+        pageFailed = !session.state.value.hasLoadedPage(threadId)
     }
 
     val headerCount = if (hasMore) 1 else 0
@@ -757,7 +778,10 @@ private fun LoadedChat(
     val liveCount = if (tail == TranscriptTail.NONE) 0 else 1
     val showDmEmptyHint = isDmRoom && !hasMore && transcript.isEmpty() && liveCount == 0
     val showGenericEmptyHint = !isDmRoom && !hasMore && transcript.isEmpty() && liveCount == 0 && state.hasLoadedPage(threadId)
-    val itemCount = headerCount + transcript.size + liveCount + if (showDmEmptyHint || showGenericEmptyHint) 1 else 0
+    // Until the first page lands the list would be blank: say it is loading, or offer a retry.
+    val showFirstPageLoad = !isDmRoom && transcript.isEmpty() && liveCount == 0 && !state.hasLoadedPage(threadId)
+    val itemCount = headerCount + transcript.size + liveCount +
+        (if (showDmEmptyHint || showGenericEmptyHint || showFirstPageLoad) 1 else 0) + 1
 
     // A conversation grows from the bottom: opening a chat starts on the newest
     // message rather than the oldest.
@@ -779,21 +803,10 @@ private fun LoadedChat(
     }
     LaunchedEffect(threadId, settled) {
         if (!settled) return@LaunchedEffect
-        snapshotFlow {
-            Triple(
-                listState.canScrollForward,
-                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
-                listState.layoutInfo.totalItemsCount,
-            )
-        }.collect { (canScrollForward, lastVisibleIndex, totalItemsCount) ->
-            if (!programmaticScroll && totalItemsCount > 0) {
-                autoFollow = ScrollFollowPolicy.shouldAutoFollowScroll(
-                    canScrollForward = canScrollForward,
-                    lastVisibleItemIndex = lastVisibleIndex,
-                    totalItemsCount = totalItemsCount,
-                )
+        snapshotFlow { (listState.isScrollInProgress && !programmaticScroll) to listState.canScrollForward }
+            .collect { (userScrolling, canScrollForward) ->
+                autoFollow = ScrollFollowPolicy.followAfterScroll(userScrolling, canScrollForward, autoFollow)
             }
-        }
     }
     LaunchedEffect(threadId, scrollToBottomTrigger) {
         if (scrollToBottomTrigger <= 0 || itemCount == 0) return@LaunchedEffect
@@ -829,7 +842,7 @@ private fun LoadedChat(
     // with no text at all, and a row nobody scrolls to is a row nobody is told
     // about.
     LaunchedEffect(threadId, tail, liveText?.length ?: 0) {
-        if (liveCount == 0 || !ScrollFollowPolicy.shouldScrollOnUpdate(settled, autoFollow, itemCount)) return@LaunchedEffect
+        if (liveCount == 0 || !ScrollFollowPolicy.shouldScrollOnUpdate(settled, autoFollow && !listState.isScrollInProgress, itemCount)) return@LaunchedEffect
         programmaticScroll = true
         try {
             listState.scrollToItem(itemCount - 1)
@@ -878,9 +891,7 @@ private fun LoadedChat(
             }
             ChatActionId.FILES -> {
                 pickerDraft = attachmentDraft
-                pickFiles.launch(
-                (AttachmentPolicy.IMAGE_MIME_TYPES + AttachmentPolicy.DOCUMENT_MIME_TYPES).toTypedArray(),
-                )
+                pickFiles.launch(arrayOf("*/*"))
             }
             ChatActionId.NEW_TASK -> if (!creatingThread && TaskRules.canCreate(chat)) {
                 creatingThread = true
@@ -892,7 +903,7 @@ private fun LoadedChat(
                                 ?.let(Chat::RoomChat) else null
                         }
                         if (created == null) {
-                            attachmentError = session.actionError ?: "Couldn't create this thread. Try again."
+                            attachmentError = session.actionError ?: lang.pick(en = "Couldn't create this thread. Try again.", zh = "无法创建该对话，请重试。")
                             session.actionError = null
                         } else onSelectTask(created.target)
                     } finally {
@@ -964,7 +975,7 @@ private fun LoadedChat(
                     sendingMessage = false
                 }
                 if (!sent) {
-                    attachmentError = session.actionError ?: "Couldn't send this message. Try again."
+                    attachmentError = session.actionError ?: lang.pick(en = "Couldn't send this message. Try again.", zh = "无法发送这条消息，请重试。")
                     session.actionError = null
                     return@launch
                 }
@@ -981,6 +992,7 @@ private fun LoadedChat(
             return
         }
         if (typed.isEmpty() || sendingMessage) return
+        val rawBeforeSend = draft
         val payload = outgoingText(typed)
         autoFollow = true
         scrollToBottomTrigger++
@@ -998,14 +1010,20 @@ private fun LoadedChat(
         sendingMessage = true
         scope.launch {
             try {
-                // Plain send reports failure only through actionError. A missing
-                // client returns without one, so a non-Live session also keeps
-                // the reply chip.
-                val errorBefore = session.actionError
-                session.send(payload, chat)
-                val failed = session.actionError != errorBefore ||
-                    session.status.value !is Session.Status.Live
-                if (!failed) clearReplyIfSame()
+                if (session.send(payload, chat)) {
+                    clearReplyIfSame()
+                } else {
+                    val restored = ComposerDraftPolicy.afterFailedSend(rawBeforeSend, composer.text)
+                    if (restored != composer.text) {
+                        composer.onTypedChange(restored)
+                        publishFrom(composer)
+                    }
+                    attachmentError = session.actionError ?: lang.pick(
+                        en = "Couldn't send this message. Try again.",
+                        zh = "无法发送这条消息，请重试。",
+                    )
+                    session.actionError = null
+                }
             } finally {
                 sendingMessage = false
             }
@@ -1118,6 +1136,12 @@ private fun LoadedChat(
                 creatingThread = false
             }
         }
+    }
+
+    fun requestCloseTab(tab: BotTask) {
+        if (bot == null || tab.threadId == bot.canonicalMainThreadId() || !TaskRules.canDelete(tab, bot)) return
+        closeTabError = null
+        pendingCloseTab = tab
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -1239,6 +1263,14 @@ private fun LoadedChat(
                         item(key = GENERIC_EMPTY_KEY) {
                             EmptyChatHint(chat = chat, lang = lang)
                         }
+                    } else if (showFirstPageLoad) {
+                        item(key = FIRST_PAGE_KEY) {
+                            OlderHistoryRow(
+                                loading = !pageFailed,
+                                error = if (pageFailed) "" else null,
+                                onRetry = { pageAttempt++ },
+                            )
+                        }
                     }
 
                     itemsIndexedKeyed(transcript) { index, message ->
@@ -1331,6 +1363,9 @@ private fun LoadedChat(
                             }
                         }
                     }
+                    item(key = "bottom-anchor") {
+                        Spacer(Modifier.height(1.dp))
+                    }
                 }
                 }
 
@@ -1372,30 +1407,29 @@ private fun LoadedChat(
 
                 // Quiet while the stream is healthy; one tap to reconnect when
                 // it is not. Sits under the floating header, over the transcript.
-                ConnectionStatusBanner(
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = if (bot != null && botTabs.isNotEmpty()) 106.dp else 58.dp)
-                        .widthIn(max = contentMaxWidth),
-                )
+                        .padding(
+                            top = if (bot != null && botTabs.isNotEmpty()) 106.dp else 58.dp,
+                            start = 12.dp,
+                            end = 12.dp,
+                        )
+                        .widthIn(max = contentMaxWidth)
+                        .zIndex(2f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ConnectionStatusBanner()
 
-                val limit = blockedLimit
-                if (bot != null && limit != null && !chat.busy && !limitContinueScheduled) {
-                    Surface(
-                        color = AppColors.status.warningContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        tonalElevation = 2.dp,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(
-                                top = if (botTabs.isNotEmpty()) 112.dp else 64.dp,
-                                start = 12.dp,
-                                end = 12.dp,
-                            )
-                            .widthIn(max = contentMaxWidth)
-                            .fillMaxWidth()
-                            .zIndex(2f),
-                    ) {
+                    val limit = blockedLimit
+                    if (bot != null && limit != null && !chat.busy && !limitContinueScheduled) {
+                        Surface(
+                            color = AppColors.status.warningContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            tonalElevation = 2.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1437,6 +1471,7 @@ private fun LoadedChat(
                             }
                         }
                     }
+                    }
                 }
 
                 if (bot != null && botTabs.isNotEmpty()) {
@@ -1448,21 +1483,37 @@ private fun LoadedChat(
                         creating = creatingThread,
                         onSelectTab = { switchToTab(it) },
                         onLongPressTab = { tabOverviewOpen = true },
-                        onCloseTab = { tab ->
-                            if (tab.threadId == mainThreadId) return@BrowserTabStrip
-                            scope.launch {
-                                session.deleteTask(tab, bot)
-                                if (tab.threadId == threadId) {
-                                    switchToTab(mainThreadId)
-                                }
-                            }
-                        },
+                        canClose = { TaskRules.canDelete(it, bot) },
+                        onCloseTab = ::requestCloseTab,
                         onNewTab = ::createNewTab,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .zIndex(2f)
                             .widthIn(max = contentMaxWidth)
-                            .padding(top = 61.dp),
+                            .padding(top = 54.dp),
+                    )
+                }
+                val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
+                if (!showRoomFeed &&
+                    ScrollFollowPolicy.shouldShowJumpToBottom(
+                        settled = settled,
+                        autoFollow = autoFollow,
+                        canScrollForward = canScrollForward,
+                    ) &&
+                    !showingPlus &&
+                    !tabOverviewOpen
+                ) {
+                    ChromeButton(
+                        icon = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = strings.lang.pick(en = "Jump to latest", zh = "跳到最新"),
+                        onClick = {
+                            autoFollow = true
+                            scrollToBottomTrigger++
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 16.dp, bottom = 12.dp)
+                            .zIndex(3f),
                     )
                 }
             }
@@ -1498,7 +1549,7 @@ private fun LoadedChat(
                 plusOpen = showingPlus,
                 dictationListening = dictationListening,
                 dictationLocked = dictationLocked,
-                dictationError = dictationError,
+                dictationError = dictationError?.let { SpeechDictation.localized(it, lang) },
                 attachments = attachments,
                 sending = sendingMessage,
                 preparing = preparingAttachments,
@@ -1531,6 +1582,14 @@ private fun LoadedChat(
                         attachments.removeAll { it.id == attachment.id }
                         attachmentError = null
                     }
+                },
+                onPreviewAttachment = { attachment ->
+                    filePreview = FilePreviewItem(
+                        file = null,
+                        filename = attachment.name,
+                        contentType = attachment.mime,
+                        data = attachment.data,
+                    )
                 },
                 onDismissError = {
                     fileOpenError = null
@@ -1590,30 +1649,6 @@ private fun LoadedChat(
             }
         }
 
-        val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
-        if (!showRoomFeed &&
-            ScrollFollowPolicy.shouldShowJumpToBottom(
-                settled = settled,
-                autoFollow = autoFollow,
-                canScrollForward = canScrollForward,
-            ) &&
-            !showingPlus &&
-            !tabOverviewOpen
-        ) {
-            ChromeButton(
-                icon = Icons.Filled.KeyboardArrowDown,
-                contentDescription = strings.lang.pick(en = "Jump to latest", zh = "跳到最新"),
-                onClick = {
-                    autoFollow = true
-                    scrollToBottomTrigger++
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 88.dp)
-                    .zIndex(3f),
-            )
-        }
-
         val appStrings = LocalAppStrings.current
         PlusSheet(
             open = showingPlus,
@@ -1654,15 +1689,8 @@ private fun LoadedChat(
                     tabOverviewOpen = false
                     switchToTab(targetId)
                 },
-                onCloseTab = { tab ->
-                    if (tab.threadId == mainThreadId) return@TabOverviewOverlay
-                    scope.launch {
-                        session.deleteTask(tab, bot)
-                        if (tab.threadId == threadId) {
-                            switchToTab(mainThreadId)
-                        }
-                    }
-                },
+                canClose = { TaskRules.canDelete(it, bot) },
+                onCloseTab = ::requestCloseTab,
                 onNewTab = {
                     tabOverviewOpen = false
                     createNewTab()
@@ -1672,6 +1700,46 @@ private fun LoadedChat(
         }
         }
         }
+    }
+
+    pendingCloseTab?.let { tab ->
+        val live = bot?.tasks.orEmpty().firstOrNull { it.threadId == tab.threadId } ?: tab
+        AlertDialog(
+            onDismissRequest = { if (!closingTab) pendingCloseTab = null },
+            title = { Text(lang.pick(en = "Delete ${TaskRules.title(live, lang)}?", zh = "要删除“${TaskRules.title(live, lang)}”吗？")) },
+            text = {
+                Text(
+                    closeTabError ?: lang.pick(
+                        en = "This conversation will be deleted. Generated files are kept.",
+                        zh = "这条对话将被删除，生成的文件会保留。",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = !closingTab && bot != null && TaskRules.canDelete(live, bot), onClick = {
+                    if (bot == null) return@TextButton
+                    closingTab = true
+                    closeTabError = null
+                    scope.launch {
+                        val updated = session.deleteTask(live, bot)
+                        closingTab = false
+                        if (updated == null) {
+                            closeTabError = session.actionError ?: lang.pick(
+                                en = "Couldn't delete this thread. Try again.",
+                                zh = "无法删除该对话，请重试。",
+                            )
+                            session.actionError = null
+                        } else {
+                            pendingCloseTab = null
+                            if (live.threadId == threadId) switchToTab(bot.canonicalMainThreadId())
+                        }
+                    }
+                }) { Text(strings.delete, color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(enabled = !closingTab, onClick = { pendingCloseTab = null }) { Text(strings.cancel) }
+            },
+        )
     }
 
     if (showingTasks) {
@@ -1701,6 +1769,11 @@ private fun LoadedChat(
             onShare = {
                 share(scope, environment, threadId, ShareFormat.MARKDOWN)
             },
+            onSelectThread = { target ->
+                showingProfile = false
+                onSelectTask(Chat.BotChat(target).target)
+            },
+            onOpenSpace = onOpenSpace,
         )
     }
 
@@ -1718,8 +1791,8 @@ private fun LoadedChat(
                 filePreview = null
                 scope.launch(Dispatchers.IO) { filePreviews.dismiss(item) }
             },
-            onShare = { filePreviews.share(item) },
-            onOpen = { filePreviews.openWithSystem(item) },
+            onShare = { filePreviews.share(item, lang) },
+            onOpen = { filePreviews.openWithSystem(item, lang) },
         )
     }
 }
@@ -1741,6 +1814,7 @@ private const val LOAD_EARLIER_KEY = "companion.loadEarlier"
 private const val LIVE_BUBBLE_KEY = "companion.live"
 private const val DM_EMPTY_KEY = "companion.dmEmpty"
 private const val GENERIC_EMPTY_KEY = "companion.genericEmpty"
+private const val FIRST_PAGE_KEY = "companion.firstPage"
 
 /**
  * Inline affordance for automatic older-history loading: a subtle spinner
@@ -2175,6 +2249,7 @@ private fun BrowserTabStrip(
     creating: Boolean,
     onSelectTab: (String) -> Unit,
     onLongPressTab: () -> Unit,
+    canClose: (BotTask) -> Boolean,
     onCloseTab: (BotTask) -> Unit,
     onNewTab: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2190,13 +2265,14 @@ private fun BrowserTabStrip(
         state = tabListState,
         modifier = modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .height(MIN_TOUCH_TARGET)
             .padding(horizontal = PAGE_MARGIN),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items(tabs, key = { it.threadId }) { tab ->
             val isActive = tab.threadId == activeThreadId
+            val closable = tab.threadId != mainThreadId && canClose(tab)
             val interactionSource = remember { MutableInteractionSource() }
             val pressed by interactionSource.collectIsPressedAsState()
             val scale by animateFloatAsState(
@@ -2204,69 +2280,71 @@ private fun BrowserTabStrip(
                 animationSpec = tween(140),
                 label = "tab-scale",
             )
-            Row(
-                modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (isActive) MaterialTheme.colorScheme.surfaceContainerHigh
-                        else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
-                    )
-                    .border(
-                        width = if (isActive) 1.dp else androidx.compose.ui.unit.Dp.Hairline,
-                        color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else AppColors.hairline,
-                        shape = RoundedCornerShape(10.dp),
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            // The cell is the 48 dp the ✕ is hit at; the tab inside is drawn at 34.
+            Box(modifier = Modifier.height(MIN_TOUCH_TARGET)) {
                 Row(
                     modifier = Modifier
-                        .combinedClickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = { onSelectTab(tab.threadId) },
-                            onLongClick = onLongPressTab,
+                        .align(Alignment.Center)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .height(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isActive) MaterialTheme.colorScheme.surfaceContainerHigh
+                            else MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f),
                         )
-                        .padding(
-                            start = 10.dp,
-                            end = if (tab.threadId != mainThreadId) 4.dp else 10.dp,
-                            top = 6.dp,
-                            bottom = 6.dp,
+                        .border(
+                            width = if (isActive) 1.dp else androidx.compose.ui.unit.Dp.Hairline,
+                            color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else AppColors.hairline,
+                            shape = RoundedCornerShape(10.dp),
                         ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val tabStatus = botVisualStatus(
-                        busy = tab.busy == true,
-                        unread = tab.unread == true && !isActive,
-                    )
-                    if (tabStatus != BotVisualStatus.IDLE) {
-                        BotStatusBadge(status = tabStatus, size = 7.dp)
-                    }
-                    Text(
-                        text = tab.browserTabTitle(mainThreadId, LocalAppStrings.current),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
-                        color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 140.dp),
-                    )
-                }
-                if (tab.threadId != mainThreadId) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .padding(end = 4.dp)
-                            .height(22.dp)
-                            .width(22.dp)
-                            .clickable { onCloseTab(tab) },
-                        contentAlignment = Alignment.Center,
+                            .combinedClickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                role = Role.Tab,
+                                onClick = { onSelectTab(tab.threadId) },
+                                onLongClick = onLongPressTab,
+                            )
+                            .padding(
+                                start = 10.dp,
+                                end = if (closable) 0.dp else 10.dp,
+                                top = 6.dp,
+                                bottom = 6.dp,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val tabStatus = botVisualStatus(
+                            busy = tab.busy == true,
+                            unread = tab.unread == true && !isActive,
+                        )
+                        if (tabStatus != BotVisualStatus.IDLE) {
+                            BotStatusBadge(status = tabStatus, size = 7.dp)
+                        }
+                        Text(
+                            text = tab.browserTabTitle(mainThreadId, LocalAppStrings.current),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                            color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 140.dp),
+                        )
+                    }
+                    // Room for the ✕ target, which reaches 6 dp past the tab into the gap.
+                    if (closable) Spacer(Modifier.width(MIN_TOUCH_TARGET - 6.dp))
+                }
+                if (closable) {
+                    TouchTarget(
+                        onClick = { onCloseTab(tab) },
+                        modifier = Modifier.align(Alignment.CenterEnd).offset(x = 6.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
@@ -2279,24 +2357,25 @@ private fun BrowserTabStrip(
             }
         }
         item(key = "new-tab") {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f))
-                    .border(androidx.compose.ui.unit.Dp.Hairline, AppColors.hairline, RoundedCornerShape(10.dp))
-                    .clickable(enabled = !creating, onClick = onNewTab),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (creating) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = LocalAppStrings.current.lang.pick(en = "New tab", zh = "新建标签页"),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
+            TouchTarget(onClick = onNewTab, enabled = !creating) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f))
+                        .border(androidx.compose.ui.unit.Dp.Hairline, AppColors.hairline, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (creating) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = LocalAppStrings.current.lang.pick(en = "New tab", zh = "新建标签页"),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }
@@ -2311,6 +2390,7 @@ private fun TabOverviewOverlay(
     state: CompanionState,
     creating: Boolean,
     onSelectTab: (String) -> Unit,
+    canClose: (BotTask) -> Boolean,
     onCloseTab: (BotTask) -> Unit,
     onNewTab: () -> Unit,
     onDismiss: () -> Unit,
@@ -2400,15 +2480,15 @@ private fun TabOverviewOverlay(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (tab.threadId != mainThreadId) {
-                                Icon(
-                                    imageVector = Icons.Filled.Close,
-                                    contentDescription = lang.pick(en = "Close tab", zh = "关闭标签页"),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clickable { onCloseTab(tab) },
-                                )
+                            if (tab.threadId != mainThreadId && canClose(tab)) {
+                                TouchTarget(onClick = { onCloseTab(tab) }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = lang.pick(en = "Close tab", zh = "关闭标签页"),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                         Text(
@@ -2474,6 +2554,7 @@ private fun BoxScope.PlusSheet(
             modifier = Modifier
                 .chromeSheet()
                 .clip(RoundedCornerShape(PLUS_SHEET_RADIUS))
+                .verticalScroll(rememberScrollState())
                 .padding(vertical = 10.dp),
         ) {
             actions.forEach { action ->
@@ -2581,11 +2662,11 @@ private fun ReplyTargetChip(target: ReplyTarget, onDismiss: () -> Unit) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = lang.pick(en = "Reply", zh = "回复"),
                 style = MaterialTheme.typography.labelLarge,
@@ -2598,16 +2679,14 @@ private fun ReplyTargetChip(target: ReplyTarget, onDismiss: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Icon(
-            imageVector = Icons.Filled.Close,
-            contentDescription = lang.pick(en = "Cancel reply", zh = "取消回复"),
-            tint = secondaryTint,
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onDismiss)
-                .padding(8.dp)
-                .size(18.dp),
-        )
+        TouchTarget(onClick = onDismiss) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = lang.pick(en = "Cancel reply", zh = "取消回复"),
+                tint = secondaryTint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
@@ -2692,6 +2771,7 @@ private fun Composer(
     openingFileName: String?,
     attachmentError: String?,
     onRemoveAttachment: (PendingMessageAttachment) -> Unit,
+    onPreviewAttachment: (PendingMessageAttachment) -> Unit = {},
     onDismissError: () -> Unit,
     shiftEnterOnly: Boolean = false,
     /** Stop the running turn. Null where no turn can be stopped: the round
@@ -2738,10 +2818,13 @@ private fun Composer(
         // What is in flight, in the order iOS stacks them: the send or the
         // import, then a file on its way, then whatever went wrong.
         if (inFlight) {
-            ComposerStatusLine(if (preparing) "Preparing attachments…" else "Sending…")
+            ComposerStatusLine(
+                if (preparing) lang.pick(en = "Preparing attachments…", zh = "正在准备附件…")
+                else lang.pick(en = "Sending…", zh = "正在发送…"),
+            )
         }
         if (openingFileName != null) {
-            ComposerStatusLine("Opening $openingFileName…")
+            ComposerStatusLine(lang.pick(en = "Opening $openingFileName…", zh = "正在打开 $openingFileName…"))
         }
         if (attachmentError != null) {
             Row(
@@ -2796,6 +2879,7 @@ private fun Composer(
                         attachment = attachment,
                         enabled = !inFlight,
                         onRemove = { onRemoveAttachment(attachment) },
+                        onPreview = { onPreviewAttachment(attachment) },
                     )
                 }
             }
@@ -2844,7 +2928,7 @@ private fun Composer(
                 onClick = onTogglePlus,
                 modifier = Modifier.focusProperties { canFocus = false },
                 size = COMPOSER_HEIGHT,
-                contentDescription = if (plusOpen) "Close" else "More",
+                contentDescription = if (plusOpen) lang.pick(en = "Close", zh = "关闭") else lang.pick(en = "More", zh = "更多"),
             ) {
                 Box(
                     modifier = Modifier
@@ -2962,7 +3046,11 @@ private fun Composer(
                 onClick = onToggleDictation,
                 modifier = Modifier.focusProperties { canFocus = false },
                 size = COMPOSER_HEIGHT,
-                contentDescription = if (dictationListening) "Stop dictation" else "Start dictation",
+                contentDescription = if (dictationListening) {
+                    lang.pick(en = "Stop dictation", zh = "停止听写")
+                } else {
+                    lang.pick(en = "Start dictation", zh = "开始听写")
+                },
             ) {
                 Box(
                     modifier = Modifier
@@ -2992,7 +3080,7 @@ private fun Composer(
             // The stop while a turn runs (where it can be stopped); otherwise
             // voice while there is nothing to send (where the chat has a
             // voice), send otherwise. Always the one white circle.
-            val voice = !interrupt && !canSend && onVoice != null
+            val voice = !interrupt && !canSend && !sending && !preparing && draft.isBlank() && attachments.isEmpty() && onVoice != null
             TouchTarget(
                 onClick = {
                     when {
@@ -3027,19 +3115,19 @@ private fun Composer(
                                 .size(12.dp)
                                 .clip(RoundedCornerShape(2.5.dp))
                                 .background(MaterialTheme.colorScheme.onPrimary)
-                                .semantics { contentDescription = "Interrupt" },
+                                .semantics { contentDescription = lang.pick(en = "Interrupt", zh = "中断") },
                         )
                     } else if (voice) {
                         Icon(
                             painter = painterResource(R.drawable.ic_voice_wave),
-                            contentDescription = "Talk to $name",
+                            contentDescription = lang.pick(en = "Talk to $name", zh = "与 $name 语音通话"),
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(17.dp),
                         )
                     } else {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Send",
+                            contentDescription = lang.pick(en = "Send", zh = "发送"),
                             tint = if (canSend) {
                                 MaterialTheme.colorScheme.onPrimary
                             } else {

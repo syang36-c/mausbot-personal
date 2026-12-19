@@ -222,7 +222,7 @@ internal fun RoutineEditorSheet(
                     onClick = {
                         scope.launch {
                             if (kind == RoutineSchedule.Kind.UNKNOWN) {
-                                session.actionError = RoutineRules.UNSUPPORTED_SCHEDULE_ERROR
+                                session.actionError = lang.pick(en = RoutineRules.UNSUPPORTED_SCHEDULE_ERROR, zh = "保存这个例行任务前，请先选择受支持的计划。")
                                 return@launch
                             }
                             saving = true
@@ -679,7 +679,7 @@ internal fun RoutineEditorSheet(
                             dailyMinuteOfDay = timeState.hour * 60 + timeState.minute
                         }
                     },
-                ) { Text("OK") }
+                ) { Text(lang.pick(en = "OK", zh = "确定")) }
             },
             dismissButton = {
                 TextButton(onClick = cancel) { Text(strings.cancel) }

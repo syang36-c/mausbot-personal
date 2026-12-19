@@ -42,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openmausbot.companion.core.APIError
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.PairingInvite
 import com.openmausbot.companion.core.PairingRouteError
@@ -189,7 +190,10 @@ fun PairingScreen(onCancel: () -> Unit) {
             onCancel = { showingScanner = false },
             validate = { payload ->
                 if (PairingInvite.parse(payload) == null) {
-                    "That isn't an OpenMausBot pairing QR code."
+                    environment.chatPreferences.language.value.ui.pick(
+                        en = "That isn't an OpenMausBot pairing QR code.",
+                        zh = "这不是 OpenMausBot 的配对二维码。",
+                    )
                 } else {
                     // Session decides whether this invite may be accepted at all
                     // (already paired, credential already burned) and publishes
@@ -221,7 +225,10 @@ fun PairingScreen(onCancel: () -> Unit) {
                 secrets.clear(selectedHandle)
             } catch (error: Throwable) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
-                failure = session.actionError ?: error.message ?: "Pairing failed."
+                failure = session.actionError
+                    ?: (error as? APIError)?.message(environment.chatPreferences.language.value.ui)
+                    ?: error.message
+                    ?: environment.chatPreferences.language.value.ui.pick(en = "Pairing failed.", zh = "配对失败。")
                 session.actionError = null
                 when (pairingFailureDisposition(error, cameFromScanner)) {
                     PairingFailureDisposition.RETAIN_ATTEMPT -> {
@@ -368,7 +375,10 @@ fun PairingScreen(onCancel: () -> Unit) {
                         failure = null
                         val connection = Connection.parse(manualAddress)
                         if (connection == null) {
-                            failure = AddressEdit.INVALID
+                            failure = lang.pick(
+                                en = AddressEdit.INVALID,
+                                zh = "请输入安全的 https:// 地址、192.168.1.42:8810，或类似 macbook.tail1234.ts.net 的名称。",
+                            )
                         } else {
                             openPending(connection, fromScan = false)
                         }

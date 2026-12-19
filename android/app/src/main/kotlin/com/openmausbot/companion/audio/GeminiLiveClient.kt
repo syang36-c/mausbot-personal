@@ -1,5 +1,6 @@
 package com.openmausbot.companion.audio
 
+import com.openmausbot.companion.core.UiLanguage
 import android.annotation.SuppressLint
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -57,6 +58,7 @@ internal class GeminiLiveClient(
     private val onSaid: (String) -> Unit,
     private val onNotice: (String) -> Unit,
     private val onEnded: (String) -> Unit,
+    private val lang: UiLanguage,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val json = Json { ignoreUnknownKeys = true }
@@ -93,7 +95,12 @@ internal class GeminiLiveClient(
         val wsUrl = liveSession.ws_url?.trim()
         val token = liveSession.token
         val model = liveSession.model
-        if (wsUrl.isNullOrBlank() || !wsUrl.startsWith("wss://") || token.isNullOrBlank() || model.isNullOrBlank()) {
+        val parsedUri = wsUrl?.let { runCatching { java.net.URI(it) }.getOrNull() }
+        val validEndpoint = parsedUri != null &&
+            parsedUri.scheme.equals("wss", ignoreCase = true) &&
+            parsedUri.host.equals("generativelanguage.googleapis.com", ignoreCase = true) &&
+            parsedUri.userInfo == null
+        if (wsUrl.isNullOrBlank() || !validEndpoint || token.isNullOrBlank() || model.isNullOrBlank()) {
             dispatchEnded("missing_session")
             return
         }
@@ -127,7 +134,7 @@ internal class GeminiLiveClient(
                     cleanupAudio()
                     shutdownHttp()
                     // Never expose raw URL/token in error notices.
-                    val safeMsg = t.message?.takeIf { !it.contains("access_token") } ?: "Live connection failed."
+                    val safeMsg = t.message?.takeIf { !it.contains("access_token") } ?: lang.pick(en = "Live connection failed.", zh = "实时连接失败。")
                     dispatchNotice(safeMsg)
                     dispatchEnded("connection_lost")
                 }
@@ -383,7 +390,7 @@ internal class GeminiLiveClient(
         )
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
-            scope.launch(Dispatchers.Main) { onNotice("Microphone unavailable.") }
+            scope.launch(Dispatchers.Main) { onNotice(lang.pick(en = "Microphone unavailable.", zh = "无法使用麦克风。")) }
             return
         }
         record.startRecording()
@@ -520,7 +527,7 @@ internal class GeminiLiveClient(
             if (closed.get()) return
             if (cmd.type == "close") {
                 close()
-                scope.launch(Dispatchers.Main) { onEnded("ended") }
+                dispatchEnded("ended")
                 return
             }
             val delegId = cmd.delegationId
@@ -573,7 +580,7 @@ internal class GeminiLiveClient(
                     failures += 1
                     if (failures >= 5) {
                         close()
-                        scope.launch(Dispatchers.Main) { onEnded("relay_unavailable") }
+                        dispatchEnded("relay_unavailable")
                         return@launch
                     }
                     delay(1000L * failures)

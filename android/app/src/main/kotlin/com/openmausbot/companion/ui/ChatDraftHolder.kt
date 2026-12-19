@@ -20,9 +20,10 @@ import com.openmausbot.companion.core.VolatileDraft
  *
  * Lifetime: survives a **push** (Computer still has the chat underneath —
  * [CompanionNavigator.retainsChatDraft] is true). Does **not** survive a
- * **pop** back to the roster: [ChatComposerDraft.onLeaveToRoster] clears the
- * entry (and the saveable half) before pop, matching iOS destroying
- * `ChatView`/`@State`. Activity death drops the map; recreation restores only
+ * **pop** back to the roster: `ChatScreen` calls [clearOwner] when it leaves
+ * composition without [CompanionNavigator.retainsChatDraft], matching iOS
+ * destroying `ChatView`/`@State`; typed text is still in `ChatPreferences`.
+ * Activity death drops the map; recreation restores only
  * [ChatComposerDraft.saveableValue] through [ChatComposerDraft.saver].
  */
 class ChatDraftHolder {

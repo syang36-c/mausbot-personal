@@ -3,6 +3,7 @@ package com.openmausbot.companion.ui.spaces
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,27 +12,36 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,11 +57,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.AgyProjectGroup
 import com.openmausbot.companion.core.ExternalAgent
@@ -99,12 +113,17 @@ internal fun SpacesTabScreen(
     var expandedSpaceIds by remember { mutableStateOf(emptySet<String>()) }
     var refreshing by remember { mutableStateOf(false) }
     var spawnTargetSpace by remember { mutableStateOf<Destination.SpaceDetail?>(null) }
+    var showingBrowseSheet by remember { mutableStateOf(false) }
+    var showingQuickSpawn by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000)
-            now = System.currentTimeMillis()
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(30_000)
+                now = System.currentTimeMillis()
+            }
         }
     }
 
@@ -136,6 +155,7 @@ internal fun SpacesTabScreen(
                 SpacesFilterChipRow(
                     selected = filter,
                     onSelect = { filter = it },
+                    onBrowseComputer = { showingBrowseSheet = true },
                     lang = lang,
                 )
             }
@@ -146,7 +166,7 @@ internal fun SpacesTabScreen(
                         text = err,
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
                 }
             }
@@ -176,7 +196,18 @@ internal fun SpacesTabScreen(
                             )
                         },
                         modifier = Modifier.padding(top = 40.dp),
-                    )
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = { showingBrowseSheet = true }) {
+                                Text(lang.pick(en = "Browse PC", zh = "浏览电脑"))
+                            }
+                            if (snapshot.spaces.isNotEmpty() || snapshot.agyProjects.isNotEmpty()) {
+                                FilledTonalButton(onClick = { showingQuickSpawn = true }) {
+                                    Text(lang.pick(en = "Launch", zh = "启动代理"))
+                                }
+                            }
+                        }
+                    }
                 }
             } else {
                 filteredSections.forEach { section ->
@@ -252,7 +283,7 @@ internal fun SpacesTabScreen(
                                 text = lang.pick(en = "Standalone sessions", zh = "独立会话"),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = secondaryTint,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             )
                         }
                         items(
@@ -262,10 +293,11 @@ internal fun SpacesTabScreen(
                         ) { agent ->
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = 16.dp)
+                                    .border(0.5.dp, AppColors.hairline, RoundedCornerShape(12.dp)),
                             ) {
                                 ExternalAgentRow(
                                     agent = agent,
@@ -297,12 +329,38 @@ internal fun SpacesTabScreen(
             onDismiss = { spawnTargetSpace = null },
         )
     }
+
+    if (showingQuickSpawn) {
+        SpawnAgentSheet(
+            snapshot = snapshot,
+            repository = repo,
+            session = session,
+            onSpawned = { agentId ->
+                showingQuickSpawn = false
+                onOpenSession(agentId)
+            },
+            onDismiss = { showingQuickSpawn = false },
+        )
+    }
+
+    if (showingBrowseSheet) {
+        BrowseComputerSheet(
+            sections = snapshot.sections,
+            lang = lang,
+            onOpen = { dest ->
+                showingBrowseSheet = false
+                onOpenSpace(dest)
+            },
+            onDismiss = { showingBrowseSheet = false },
+        )
+    }
 }
 
 @Composable
 private fun SpacesFilterChipRow(
     selected: SpacesFilter,
     onSelect: (SpacesFilter) -> Unit,
+    onBrowseComputer: () -> Unit,
     lang: UiLanguage,
 ) {
     LazyRow(
@@ -316,11 +374,11 @@ private fun SpacesFilterChipRow(
             val label = when (filter) {
                 SpacesFilter.ALL -> lang.pick(en = "All", zh = "全部")
                 SpacesFilter.ACTIVE -> lang.pick(en = "Active", zh = "活跃")
-                SpacesFilter.HIDE_EMPTY -> lang.pick(en = "Non-empty", zh = "隐藏空空间")
+                SpacesFilter.HIDE_EMPTY -> lang.pick(en = "With sessions", zh = "有会话")
             }
             Box(
                 modifier = Modifier
-                    .height(33.dp)
+                    .heightIn(min = 34.dp)
                     .background(
                         if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                         CircleShape,
@@ -330,14 +388,33 @@ private fun SpacesFilterChipRow(
                         color = if (active) Color.Transparent else AppColors.hairline,
                         shape = CircleShape,
                     )
+                    .clip(CircleShape)
                     .clickable(role = Role.Tab) { onSelect(filter) }
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        item(key = "browse-pc") {
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 34.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainer, CircleShape)
+                    .border(0.5.dp, AppColors.hairline, CircleShape)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onBrowseComputer)
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = lang.pick(en = "Browse PC", zh = "浏览电脑"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
@@ -354,7 +431,7 @@ private fun MachineHeaderRow(section: MachineSection, lang: UiLanguage) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 4.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -391,53 +468,70 @@ private fun SpaceCard(
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 16.dp)
+            .border(0.5.dp, AppColors.hairline, RoundedCornerShape(12.dp)),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button, onClick = onOpenSpace)
-                    .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(workspaceAccentColor(space.color)),
-                    contentAlignment = Alignment.Center,
+                        .weight(1f)
+                        .clickable(role = Role.Button, onClick = onOpenSpace)
+                        .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = space.name.trim().take(1).uppercase().ifEmpty { "·" },
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                    )
-                }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = space.name.ifBlank { space.id },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (space.cwd.isNotBlank()) {
+                    val accent = workspaceAccentColor(space.color)
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
-                            text = space.cwd,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = secondaryTint,
+                            text = space.name.trim().take(1).uppercase().ifEmpty { "·" },
+                            color = accent,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = space.name.ifBlank { space.id },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (space.cwd.isNotBlank()) {
+                            Text(
+                                text = Spaces.shortenHomePath(space.cwd),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = secondaryTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = secondaryTint,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
-                IconButton(onClick = onLaunchClick) {
+                IconButton(
+                    onClick = onLaunchClick,
+                    modifier = Modifier.padding(end = 4.dp),
+                ) {
                     Icon(
                         imageVector = Icons.Filled.Add,
                         contentDescription = lang.pick(en = "Launch agent", zh = "启动代理"),
@@ -445,12 +539,6 @@ private fun SpaceCard(
                         modifier = Modifier.size(20.dp),
                     )
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = secondaryTint,
-                    modifier = Modifier.padding(end = 6.dp).size(18.dp),
-                )
             }
 
             if (shown.isNotEmpty()) {
@@ -490,26 +578,29 @@ private fun AgyProjectCard(
     val clickable = !proj.cwd.isNullOrBlank()
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 16.dp)
+            .border(0.5.dp, AppColors.hairline, RoundedCornerShape(12.dp)),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (clickable) Modifier.clickable(role = Role.Button, onClick = onOpenSpace) else Modifier)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_provider_antigravity),
-                    contentDescription = null,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.size(24.dp),
-                )
+                Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_provider_antigravity),
+                        contentDescription = null,
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = proj.name.ifBlank { proj.id },
@@ -518,10 +609,11 @@ private fun AgyProjectCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val sub = proj.cwd ?: machine
+                    val sub = proj.cwd?.let(Spaces::shortenHomePath) ?: machine
                     Text(
                         text = sub,
                         style = MaterialTheme.typography.bodySmall,
+                        fontFamily = if (proj.cwd != null) FontFamily.Monospace else FontFamily.Default,
                         color = secondaryTint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -565,11 +657,13 @@ internal fun ExternalAgentRow(
             .fillMaxWidth()
             .heightIn(min = 44.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = 16.dp, end = 14.dp, top = 7.dp, bottom = 7.dp),
+            .padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ProviderBadge(agent.program, size = 18.dp)
+        Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            ProviderBadge(agent.program, size = 18.dp)
+        }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -595,7 +689,7 @@ internal fun ExternalAgentRow(
                     )
                 }
             }
-            agent.statusMessage?.takeIf { it.isNotBlank() }?.let { msg ->
+            Spaces.subtitle(agent)?.let { msg ->
                 Text(
                     text = msg,
                     style = MaterialTheme.typography.bodySmall,
@@ -605,12 +699,12 @@ internal fun ExternalAgentRow(
                 )
             }
         }
-        ExternalAgentStatusDot(agent)
+        ExternalAgentStatusDot(agent, now)
         val age = Spaces.relativeAge(agent.updatedAt, now)
         if (age.isNotEmpty()) {
             Text(
                 text = age,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -618,13 +712,24 @@ internal fun ExternalAgentRow(
 }
 
 @Composable
-internal fun ExternalAgentStatusDot(agent: ExternalAgent) {
+internal fun ExternalAgentStatusDot(agent: ExternalAgent, nowMs: Long = System.currentTimeMillis()) {
     when {
-        agent.attention == "working" -> CircularProgressIndicator(
-            modifier = Modifier.size(12.dp),
-            strokeWidth = 2.dp,
-            color = AppColors.status.success,
-        )
+        agent.attention == "working" -> {
+            if (Spaces.isStaleWorking(agent, nowMs)) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .border(1.5.dp, AppColors.status.success.copy(alpha = 0.55f), CircleShape),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(AppColors.status.success),
+                )
+            }
+        }
         agent.attention == "blocked" -> Box(
             modifier = Modifier.size(10.dp).clip(CircleShape).background(AppColors.status.warning),
         )
@@ -634,5 +739,125 @@ internal fun ExternalAgentStatusDot(agent: ExternalAgent) {
         agent.unreadDone || agent.attention == "done" -> Box(
             modifier = Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrowseComputerSheet(
+    sections: List<MachineSection>,
+    lang: UiLanguage,
+    onOpen: (Destination.SpaceDetail) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val machineOptions = remember(sections) {
+        (listOf("win32", "wsl") + sections.map { it.key }).distinct()
+    }
+    var selectedMachine by rememberSaveable { mutableStateOf(machineOptions.firstOrNull() ?: "win32") }
+    var pathText by rememberSaveable { mutableStateOf("~") }
+
+    val quickJumps = remember(selectedMachine, lang) {
+        buildList {
+            add("~" to lang.pick(en = "Home (~)", zh = "主目录 (~)"))
+            add("~/Desktop" to lang.pick(en = "Desktop", zh = "桌面"))
+            add("~/Downloads" to lang.pick(en = "Downloads", zh = "下载"))
+            if (selectedMachine == "wsl") {
+                add("~/project" to lang.pick(en = "Projects", zh = "项目"))
+            }
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = lang.pick(en = "Browse computer files", zh = "浏览电脑文件"),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                machineOptions.forEach { m ->
+                    val label = when (m) {
+                        "win32" -> lang.pick(en = "This computer", zh = "这台电脑")
+                        "wsl" -> "WSL"
+                        else -> m
+                    }
+                    FilterChip(
+                        selected = selectedMachine == m,
+                        onClick = { selectedMachine = m },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            Text(
+                text = lang.pick(en = "Quick locations", zh = "常用目录"),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                quickJumps.forEach { (jumpPath, label) ->
+                    FilledTonalButton(
+                        onClick = {
+                            onOpen(
+                                Destination.SpaceDetail(
+                                    spaceId = "browse:$selectedMachine:$jumpPath",
+                                    spaceName = Spaces.leafName(jumpPath),
+                                    machine = selectedMachine,
+                                    cwd = jumpPath,
+                                    initialTab = 2,
+                                ),
+                            )
+                        },
+                    ) {
+                        Text(label)
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = pathText,
+                onValueChange = { pathText = it },
+                singleLine = true,
+                label = { Text(lang.pick(en = "Custom path", zh = "自定义路径")) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(lang.pick(en = "Cancel", zh = "取消"))
+                }
+                val cleanPath = pathText.trim()
+                Button(
+                    enabled = cleanPath.isNotEmpty(),
+                    onClick = {
+                        onOpen(
+                            Destination.SpaceDetail(
+                                spaceId = "browse:$selectedMachine:$cleanPath",
+                                spaceName = Spaces.leafName(cleanPath),
+                                machine = selectedMachine,
+                                cwd = cleanPath,
+                                initialTab = 2,
+                            ),
+                        )
+                    },
+                ) {
+                    Text(lang.pick(en = "Open folder", zh = "打开目录"))
+                }
+            }
+        }
     }
 }

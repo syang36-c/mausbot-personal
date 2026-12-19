@@ -1,5 +1,6 @@
 package com.openmausbot.companion.dictation
 
+import com.openmausbot.companion.core.UiLanguage
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -467,6 +468,15 @@ class SpeechDictation internal constructor(
         const val START_FAILED_MESSAGE: String = "Couldn't start the microphone."
         const val TRANSCRIBE_FAILED_MESSAGE: String = "Couldn't transcribe that."
         private const val ENDPOINT_POLL_MILLIS: Long = 100L
+
+        /** The text to show for one of the messages above, in the UI language. */
+        fun localized(message: String, lang: UiLanguage): String = when (message) {
+            MIC_DENIED_MESSAGE -> lang.pick(en = message, zh = "听写需要麦克风权限。请在“设置”中为 MausBot 开启。")
+            NO_RECOGNIZER_MESSAGE -> lang.pick(en = message, zh = "该语言暂不支持听写。")
+            START_FAILED_MESSAGE -> lang.pick(en = message, zh = "无法启动麦克风。")
+            TRANSCRIBE_FAILED_MESSAGE -> lang.pick(en = message, zh = "无法转写这段语音。")
+            else -> message
+        }
     }
 }
 

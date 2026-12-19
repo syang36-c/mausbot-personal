@@ -122,7 +122,7 @@ internal fun NewGroupSheet(onCreated: (Room) -> Unit, onDismiss: () -> Unit) {
             )
 
             Text(
-                text = "Bots",
+                text = lang.pick(en = "Bots", zh = "智能体"),
                 style = MaterialTheme.typography.labelLarge,
                 color = secondaryTint,
                 modifier = Modifier.padding(horizontal = 20.dp),

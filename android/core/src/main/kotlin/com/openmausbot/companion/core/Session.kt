@@ -1,6 +1,7 @@
 package com.openmausbot.companion.core
 
 import java.net.URI
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -95,6 +96,8 @@ class Session(
     ) -> Flow<StreamFrame>)? = null,
     /** Rate limiter and cooldown tracker for silent decode-failure resyncs. */
     private val resyncGate: SseResyncGate = SseResyncGate(),
+    /** True while a foreground service keeps the stream open for notifications; background backoff then caps lower. */
+    private val alwaysOn: () -> Boolean = { false },
 ) {
     sealed interface Status {
         data object Unpaired : Status
@@ -158,6 +161,7 @@ class Session(
     private var streamJob: Job? = null
     private var endpointRefreshJob: Job? = null
     private var streamGeneration = 0
+    private var lastMetadataRefreshAtMs: Long = 0L
     private var reconnectDelaySeconds: Long = 0
     @Volatile
     private var inBackground: Boolean = false
@@ -265,7 +269,7 @@ class Session(
                     if (error is kotlinx.coroutines.CancellationException) throw error
                     val routeFailure = error is PairingRouteError || error is ServerPairingRetryError
                     if (qr && !routeFailure) burnQrCredential(credential)
-                    _actionError.value = if (qr && !routeFailure) qrFailureMessage(error) else error.message
+                    _actionError.value = if (qr && !routeFailure) qrFailureMessage(error) else readable(error)
                     throw error
                 }
                 if (qr) burnQrCredential(credential)
@@ -291,7 +295,7 @@ class Session(
                     )
                 } catch (error: Throwable) {
                     if (error is kotlinx.coroutines.CancellationException) throw error
-                    _actionError.value = if (qr) qrFailureMessage(error) else error.message
+                    _actionError.value = if (qr) qrFailureMessage(error) else readable(error)
                     throw error
                 }
 
@@ -449,7 +453,8 @@ class Session(
     }
 
     private fun storeFailureMessage(error: Throwable): String =
-        error.message?.takeIf { it.isNotBlank() } ?: STORAGE_UNAVAILABLE_MESSAGE
+        error.message?.takeIf { it.isNotBlank() }
+            ?: uiLanguage().pick(en = STORAGE_UNAVAILABLE_MESSAGE, zh = "这部手机刚才无法读取已保存的连接。")
 
     /**
      * Held under [inviteLock] so adding to the spent set and dropping the invite
@@ -586,6 +591,7 @@ class Session(
         streamJob = null
         endpointRefreshJob?.cancel()
         endpointRefreshJob = null
+        lastMetadataRefreshAtMs = 0L
         reconnectDelaySeconds = 0
         screenWatchers = 0
         openThreadId = null
@@ -623,6 +629,72 @@ class Session(
             }
         }
     }
+
+    /** Reset transport sockets and wake reconnect backoff immediately after a network handle/transport change. */
+    fun onNetworkChanged() {
+        scope.launch {
+            restored.await()
+            gate.withLock { resetAndReconnectLocked(client ?: return@withLock) }
+        }
+    }
+
+    /** The phone lost its network: say so now and drop sockets that can no longer carry anything. */
+    fun onNetworkLost() {
+        scope.launch {
+            restored.await()
+            gate.withLock {
+                val activeClient = client ?: return@withLock
+                val st = _status.value
+                if (st !is Status.Live && st !is Status.Connecting) return@withLock
+                activeClient.resetTransport()
+                _status.value = Status.Offline(offlineMessage())
+            }
+        }
+    }
+
+    /**
+     * Check a link that reads Live but may have died silently (foreground, screen on, a failed action): one ping with
+     * a short reply window, and a miss reconnects at once instead of waiting out the idle keepalive.
+     */
+    fun probeConnection() {
+        scope.launch {
+            restored.await()
+            val activeClient = client?.takeIf { _status.value is Status.Live } ?: return@launch
+            if (activeClient.probe()) return@launch
+            gate.withLock {
+                if (client === activeClient) resetAndReconnectLocked(activeClient)
+            }
+        }
+    }
+
+    private fun resetAndReconnectLocked(activeClient: CompanionClient) {
+        activeClient.resetTransport()
+        reconnectDelaySeconds = 0
+        reconnectWakeup.trySend(Unit)
+        val st = _status.value
+        if (st !is Status.Live && st !is Status.Connecting && st !is Status.Offline) return
+        if (streamJob != null) return restartStreamLocked()
+        streamGeneration += 1
+        val generation = streamGeneration
+        streamJob = scope.launch {
+            try {
+                runStream()
+            } finally {
+                gate.withLock {
+                    if (streamGeneration == generation) {
+                        streamJob = null
+                    }
+                }
+            }
+        }
+    }
+
+    private fun offlineComputerMessage(): String = uiLanguage().pick(en = "This computer is offline.", zh = "这台电脑已离线。")
+
+    /** What an action failure says to a person, in the UI language. */
+    private fun readable(error: Throwable): String? = (error as? APIError)?.message(uiLanguage()) ?: error.message
+
+    private fun offlineMessage(): String = uiLanguage().pick(en = "You're offline.", zh = "手机没有联网。")
 
     /** Called when the app comes to the front, and once at launch. */
     fun connect() {
@@ -726,7 +798,11 @@ class Session(
                     _connection.value = saved
                     _restoreState.value = RestoreState.Pending
                     _status.value = Status.Offline(
-                        if (stored.locked) "Unlock this phone to reach your computer." else stored.message,
+                        if (stored.locked) {
+                            uiLanguage().pick(en = "Unlock this phone to reach your computer.", zh = "请先解锁这部手机，才能连接你的电脑。")
+                        } else {
+                            stored.message
+                        },
                     )
                     return
                 }
@@ -779,6 +855,7 @@ class Session(
                 restoreLocked()
             }
             if (client == null) return@withLock
+            client?.resetTransport()
             streamJob?.cancel()
             streamJob = null
             reconnectDelaySeconds = 0
@@ -911,11 +988,19 @@ class Session(
                                 if (!payload.resumed) {
                                     hydrate()
                                     _state.update { it.resetCursor(payload.cursor) }
+                                    val viewed = openThreadId
+                                    if (viewed != null && viewed !in _state.value.messages) {
+                                        scope.launch { loadThreadPage(viewed, activeClient, _connection.value?.id) }
+                                    }
                                 }
                                 _status.value = Status.Live
                                 promoteWorkingRoute()
-                                refreshConnectionMetadata(activeClient)
-                                refreshSidebarMetadata(activeClient)
+                                val nowMs = System.currentTimeMillis()
+                                if (!payload.resumed || nowMs - lastMetadataRefreshAtMs >= METADATA_REFRESH_COOLDOWN_MS) {
+                                    lastMetadataRefreshAtMs = nowMs
+                                    refreshConnectionMetadata(activeClient)
+                                    refreshSidebarMetadata(activeClient)
+                                }
                             }
                             is Frame.DeviceToolRequest -> {
                                 scope.launch {
@@ -950,7 +1035,7 @@ class Session(
                 // An empty/comment-only response never connected: retrying it forever would
                 // strand the phone even when another advertised route can reach the computer.
                 if (!receivedHello) throw MissingStreamHelloException()
-                _status.value = Status.Offline("Lost the connection.")
+                _status.value = Status.Offline(uiLanguage().pick(en = "Lost the connection.", zh = "连接已断开。"))
             } catch (error: Throwable) {
                 if (!currentCoroutineContext().isActive || error is kotlinx.coroutines.CancellationException) {
                     return
@@ -988,16 +1073,16 @@ class Session(
                 }
             } else {
                 initialPass = false
-                val maxDelay = if (inBackground) {
-                    BACKGROUND_MAX_RECONNECT_DELAY_SECONDS
-                } else {
-                    FOREGROUND_MAX_RECONNECT_DELAY_SECONDS
+                val maxDelay = when {
+                    !inBackground -> FOREGROUND_MAX_RECONNECT_DELAY_SECONDS
+                    alwaysOn() -> ALWAYS_ON_MAX_RECONNECT_DELAY_SECONDS
+                    else -> BACKGROUND_MAX_RECONNECT_DELAY_SECONDS
                 }
                 reconnectDelaySeconds = if (reconnectDelaySeconds == 0L) 1L else minOf(reconnectDelaySeconds * 2, maxDelay)
                 reconnectWakeup.tryReceive()
                 sleepingForReconnect = true
                 try {
-                    withTimeoutOrNull(reconnectDelaySeconds * 1_000) {
+                    withTimeoutOrNull(reconnectDelaySeconds * 1_000L) {
                         reconnectWakeup.receive()
                     }
                 } finally {
@@ -1117,10 +1202,22 @@ class Session(
      * A 401 never reaches here: the unauthorized path returns before this is called.
      */
     private suspend fun failureMessage(error: Throwable): String {
+        val lang = uiLanguage()
+        if (!networkAvailable.value) return offlineMessage()
         val moved = gate.withLock { advanceRouteLocked(error) }
-            ?: return error.message?.takeIf { it.isNotBlank() } ?: uiLanguage().pick(en = "Could not reach the computer.", zh = "连不上电脑。")
-        return ConnectionAdvice.message(error, moved.failedAddress, moved.failedPort, moved.next, uiLanguage())
+            ?: return error.message?.takeIf { it.isNotBlank() } ?: lang.pick(en = "Could not reach the computer.", zh = "连不上电脑。")
+        if (_connection.value?.e2e != null && ConnectionAdvice.gatewayStatus(error) == null) return e2eFailureMessage(error, lang)
+        return ConnectionAdvice.message(error, moved.failedAddress, moved.failedPort, moved.next, lang)
     }
+
+    /** Every encrypted route races at once, so a failure belongs to all of them, never to one named address. */
+    private fun e2eFailureMessage(error: Throwable, lang: UiLanguage): String = when (ConnectionAdvice.classify(error)) {
+        ConnectionFailure.NOT_CONNECTED_TO_INTERNET -> lang.pick(en = "You're offline.", zh = "手机没有联网。")
+        ConnectionFailure.TIMED_OUT -> lang.pick(en = "Your computer isn't answering.", zh = "电脑没有响应。")
+        ConnectionFailure.NETWORK_CONNECTION_LOST, ConnectionFailure.CANCELLED, ConnectionFailure.OTHER ->
+            lang.pick(en = "The encrypted connection to your computer dropped.", zh = "与电脑的加密连接断开了。")
+        else -> lang.pick(en = "Couldn't reach your computer on any of its routes.", zh = "所有线路都连不上电脑。")
+    } + lang.pick(en = " The app keeps retrying automatically.", zh = "app 会自动重试。")
 
     /**
      * Advance the walk and rebuild the client for the route it landed on, as one
@@ -1142,6 +1239,13 @@ class Session(
         val failed = rotation.currentEndpoint
             ?: connection.activeEndpoint
             ?: CompanionEndpoint.direct(connection.host, connection.port, priority = 10_000)
+        if (connection.e2e != null) {
+            return RouteMove(
+                failedAddress = failed?.displayAddress ?: connection.host,
+                failedPort = failed?.port ?: connection.port,
+                next = null,
+            )
+        }
         var next: String? = null
         val candidate = rotation.advanceEndpoint(error)
         val activeToken = token
@@ -1336,14 +1440,23 @@ class Session(
 
     // MARK: - Actions
 
-    suspend fun send(text: String, to: Chat) {
+    /** True only when the computer accepted the message; a retry of the same text to the same chat reuses its sendId. */
+    suspend fun send(text: String, to: Chat): Boolean {
+        val destination = when (to) {
+            is Chat.BotChat -> MessageDestination.Bot(to.bot.id, to.threadId)
+            is Chat.RoomChat -> MessageDestination.Room(to.room.id, to.threadId)
+        }
+        val key = AttachmentDraftKey(destination, text, emptyList())
+        if (attachmentSendIds.size >= 20 && key !in attachmentSendIds) attachmentSendIds.clear()
+        val sendId = attachmentSendIds.getOrPut(key) { UUID.randomUUID().toString() }
+        var accepted = false
         perform {
-            val receipt = when (to) {
-                is Chat.BotChat -> it.sendToBot(to.bot.id, text, to.threadId)
-                is Chat.RoomChat -> it.sendToRoom(to.room.id, text, to.threadId)
-            }
+            val receipt = it.send(text, destination, sendId)
+            accepted = true
+            attachmentSendIds.remove(key)
             record(receipt, text, to.threadId)
         }
+        return accepted
     }
 
     /**
@@ -1380,7 +1493,7 @@ class Session(
         } catch (error: APIError) {
             if (client !== activeClient) return false
             if (error.isUnauthorized) _status.value = Status.Unauthorized
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             return false
         }
     }
@@ -1392,14 +1505,14 @@ class Session(
      * person — "stop the running turn first") on failure.
      */
     suspend fun updateClaude(instanceId: String): ClaudeUpdateResult {
-        val activeClient = client ?: return ClaudeUpdateResult.Failed("This computer is offline.")
+        val activeClient = client ?: return ClaudeUpdateResult.Failed(offlineComputerMessage())
         return try {
             ClaudeUpdateResult.Updated(activeClient.updateClaude(instanceId))
         } catch (error: CancellationException) {
             throw error
         } catch (error: APIError) {
             if (error.isUnauthorized) _status.value = Status.Unauthorized
-            ClaudeUpdateResult.Failed(error.message ?: "Claude Code could not be updated.")
+            ClaudeUpdateResult.Failed(readable(error) ?: uiLanguage().pick(en = "Claude Code could not be updated.", zh = "无法更新 Claude Code。"))
         }
     }
 
@@ -1425,7 +1538,7 @@ class Session(
      */
     suspend fun send(text: String, attachments: List<PendingMessageAttachment>, to: Chat): Boolean {
         val activeClient = client ?: run {
-            _actionError.value = "This computer is offline."
+            _actionError.value = offlineComputerMessage()
             return false
         }
         val connectionId = _connection.value?.id
@@ -1433,7 +1546,7 @@ class Session(
         return try {
             AttachmentPolicy.validate(attachments)
             if (text.isBlank() && attachments.isEmpty()) {
-                _actionError.value = "Write a message or attach a file first."
+                _actionError.value = uiLanguage().pick(en = "Write a message or attach a file first.", zh = "请先写点内容或附加文件。")
                 return false
             }
             if (attachments.any { it.kind == PendingMessageAttachment.Kind.IMAGE }) {
@@ -1441,7 +1554,10 @@ class Session(
                     activeClient.imageCapableInstanceIds()
                 } catch (error: APIError.Status) {
                     if (error.code != 404) throw error
-                    _actionError.value = "Update OpenMausBot on this computer before sending images."
+                    _actionError.value = uiLanguage().pick(
+                        en = "Update OpenMausBot on this computer before sending images.",
+                        zh = "发送图片前，请先更新这台电脑上的 OpenMausBot。",
+                    )
                     return false
                 }
                 if (!imageSupported(to, capable)) {
@@ -1497,13 +1613,25 @@ class Session(
                     }
                 }
             }
-            _actionError.value = error.message
+            _actionError.value = if (error.isNetworkFailure) {
+                probeConnection()
+                actionNetworkMessage()
+            } else {
+                error.message
+            }
             false
         } catch (error: Throwable) {
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             false
         }
     }
+
+    private val APIError.isNetworkFailure: Boolean get() = this is APIError.Transport && cause is IOException
+
+    private fun actionNetworkMessage(): String = uiLanguage().pick(
+        en = "Couldn't reach your computer. Check the connection and try again.",
+        zh = "连不上电脑，请检查连接后重试。",
+    )
 
     private fun imageSupported(chat: Chat, capableInstances: Set<String>): Boolean = when (chat) {
         is Chat.BotChat -> chat.bot.modelSelection.instanceId in capableInstances
@@ -1533,13 +1661,13 @@ class Session(
         cacheResult: Boolean = false,
     ): DownloadedFile? {
         val activeClient = client ?: run {
-            if (reportError) _actionError.value = "This computer is offline."
+            if (reportError) _actionError.value = offlineComputerMessage()
             return null
         }
         val connectionId = _connection.value?.id
         if (reportError) _actionError.value = null
         return try {
-            val id = connectionId ?: throw APIError.Transport("This computer is offline.")
+            val id = connectionId ?: throw APIError.Transport(offlineComputerMessage())
             val download = attachmentDownloads.getOrLoad(
                 AttachmentDownloadKey(id, threadId, messageId, path),
                 retainResult = cacheResult,
@@ -1563,10 +1691,10 @@ class Session(
                     }
                 }
             }
-            if (reportError) _actionError.value = error.message
+            if (reportError) _actionError.value = readable(error)
             null
         } catch (error: Throwable) {
-            if (reportError) _actionError.value = error.message
+            if (reportError) _actionError.value = readable(error)
             null
         }
     }
@@ -1685,7 +1813,7 @@ class Session(
         values: Map<String, JsonElement> = emptyMap(),
         other: Map<String, String> = emptyMap(),
     ): Result<Unit> {
-        val activeClient = client ?: return Result.failure(APIError.Transport("This computer is offline."))
+        val activeClient = client ?: return Result.failure(APIError.Transport(offlineComputerMessage()))
         val sendId = UUID.randomUUID().toString()
         val request = WidgetActionRequest(
             messageId = messageId,
@@ -1701,10 +1829,10 @@ class Session(
             throw error
         } catch (error: APIError) {
             if (error.isUnauthorized) _status.value = Status.Unauthorized
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             Result.failure(error)
         } catch (error: Throwable) {
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             Result.failure(error)
         }
     }
@@ -1716,7 +1844,7 @@ class Session(
         value: String,
         address: String? = null,
     ): Result<Unit> {
-        val activeClient = client ?: return Result.failure(APIError.Transport("This computer is offline."))
+        val activeClient = client ?: return Result.failure(APIError.Transport(offlineComputerMessage()))
         return try {
             activeClient.saveSecretCard(botId, threadId, messageId, value, address)
             Result.success(Unit)
@@ -1724,10 +1852,10 @@ class Session(
             throw error
         } catch (error: APIError) {
             if (error.isUnauthorized) _status.value = Status.Unauthorized
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             Result.failure(error)
         } catch (error: Throwable) {
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             Result.failure(error)
         }
     }
@@ -1737,7 +1865,7 @@ class Session(
         threadId: String,
         messageId: String,
     ): Result<Unit> {
-        val activeClient = client ?: return Result.failure(APIError.Transport("This computer is offline."))
+        val activeClient = client ?: return Result.failure(APIError.Transport(offlineComputerMessage()))
         return try {
             activeClient.dismissSecretCard(botId, threadId, messageId)
             Result.success(Unit)
@@ -1745,10 +1873,10 @@ class Session(
             throw error
         } catch (error: APIError) {
             if (error.isUnauthorized) _status.value = Status.Unauthorized
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             Result.failure(error)
         } catch (error: Throwable) {
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             Result.failure(error)
         }
     }
@@ -1845,7 +1973,7 @@ class Session(
             bot
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -1858,7 +1986,7 @@ class Session(
             room
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -1872,7 +2000,7 @@ class Session(
             true
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             false
         }
     }
@@ -1892,7 +2020,7 @@ class Session(
             }
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -1902,7 +2030,7 @@ class Session(
     }
 
     suspend fun cloudDesktop(forBot: Bot): URI {
-        val activeClient = client ?: throw APIError.Transport("This computer is offline.")
+        val activeClient = client ?: throw APIError.Transport(offlineComputerMessage())
         val connectionId = _connection.value?.id
         return try {
             activeClient.cloudDesktop(forBot.id).url
@@ -1935,7 +2063,7 @@ class Session(
     suspend fun loadThread(threadId: String) {
         openThreadId = threadId
         val outcome = loadThreadPage(threadId) ?: return
-        outcome.exceptionOrNull()?.let { _actionError.value = it.message }
+        outcome.exceptionOrNull()?.let { _actionError.value = readable(it) }
     }
 
     suspend fun loadThreadIfNeeded(threadId: String) {
@@ -1948,7 +2076,7 @@ class Session(
         reportError: Boolean = true,
         maxPages: Int = 6,
     ): Result<Int> {
-        val activeClient = client ?: return Result.failure(APIError.Transport("This computer is offline."))
+        val activeClient = client ?: return Result.failure(APIError.Transport(offlineComputerMessage()))
         var addedCount = 0
         var pagesFetched = 0
         val fetchedPages = mutableListOf<ThreadPage>()
@@ -1969,7 +2097,7 @@ class Session(
                 pagesFetched++
 
                 addedCount += freshMessages.size
-                val hasVisibleFresh = freshMessages.any { it.kind != Message.Kind.ACTIVITY }
+                val hasVisibleFresh = freshMessages.any { !isActivityReceipt(it) }
                 val stillHasMore = page.hasMore == true
                 if (hasVisibleFresh || !stillHasMore || freshMessages.isEmpty()) {
                     break
@@ -1986,7 +2114,7 @@ class Session(
                 _state.update { it.prependPages(fetchedPages, threadId) }
             }
             if (error is kotlinx.coroutines.CancellationException) throw error
-            if (reportError) _actionError.value = error.message
+            if (reportError) _actionError.value = readable(error)
             Result.failure(error)
         }
     }
@@ -2008,7 +2136,7 @@ class Session(
             activeClient.search(trimmed)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             emptyList()
         }
     }
@@ -2045,7 +2173,7 @@ class Session(
             null
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2055,7 +2183,10 @@ class Session(
         return notificationGate.withLock {
             val activeClient = client
             if (activeClient == null) {
-                _actionError.value = "Pair this phone with your computer to open that task."
+                _actionError.value = uiLanguage().pick(
+                    en = "Pair this phone with your computer to open that task.",
+                    zh = "请先把这部手机与电脑配对，再打开那个任务。",
+                )
                 return@withLock null
             }
 
@@ -2078,7 +2209,7 @@ class Session(
             } catch (error: Throwable) {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 if (client !== activeClient) return@withLock null
-                _actionError.value = error.message
+                _actionError.value = readable(error)
                 null
             }
         }
@@ -2133,7 +2264,10 @@ class Session(
         currentCoroutineContext().ensureActive()
         val activeClient = client
         if (activeClient == null) {
-            _actionError.value = "Pair this phone with your computer to open that thread."
+            _actionError.value = uiLanguage().pick(
+                en = "Pair this phone with your computer to open that thread.",
+                zh = "请先把这部手机与电脑配对，再打开那个对话。",
+            )
             return null
         }
         _actionError.value = null
@@ -2148,7 +2282,7 @@ class Session(
             if (error is kotlinx.coroutines.CancellationException) throw error
             currentCoroutineContext().ensureActive()
             if (client !== activeClient) return null
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2168,7 +2302,7 @@ class Session(
             mutation(activeClient)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             // Cancellation that lands while the failure is being reported
             // still wins: a cancelled caller throws instead of observing the
             // offline value.
@@ -2232,7 +2366,7 @@ class Session(
             true
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             false
         }
     }
@@ -2285,7 +2419,7 @@ class Session(
             updated
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2314,7 +2448,7 @@ class Session(
             updated
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2328,7 +2462,7 @@ class Session(
             true
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             false
         }
     }
@@ -2342,7 +2476,7 @@ class Session(
             updated
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2367,7 +2501,7 @@ class Session(
             patched
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2388,7 +2522,7 @@ class Session(
             activeClient.markInboxDone(id)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2420,7 +2554,7 @@ class Session(
         } catch (error: APIError) {
             if (client !== activeClient) return false
             if (error.isUnauthorized) _status.value = Status.Unauthorized
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             false
         }
     }
@@ -2486,7 +2620,7 @@ class Session(
             val msg = error.message.orEmpty()
             val isNotFound = msg.contains("no route:", ignoreCase = true) || msg.contains("404")
             if (!(suppressNotFound && isNotFound)) {
-                _actionError.value = error.message
+                _actionError.value = readable(error)
             }
             null
         }
@@ -2502,7 +2636,7 @@ class Session(
             activeClient.instances()
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             emptyList()
         }
     }
@@ -2516,7 +2650,7 @@ class Session(
             updated.forTask(forBot.threadId)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2541,7 +2675,7 @@ class Session(
             )
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2555,7 +2689,7 @@ class Session(
             updated
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2576,7 +2710,7 @@ class Session(
             activeClient.voices()
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             emptyList()
         }
     }
@@ -2587,7 +2721,7 @@ class Session(
             activeClient.previewVoice("Hello, I'm ${forBot.name}.", voiceId)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2598,17 +2732,17 @@ class Session(
      * Throws: a call reads the failure itself instead of an action banner.
      */
     suspend fun prepareSpeech(text: String, voiceId: String?): PreparedSpeech {
-        val activeClient = client ?: throw APIError.Transport("This computer is offline.")
+        val activeClient = client ?: throw APIError.Transport(offlineComputerMessage())
         return activeClient.prepareSpeech(text, voiceId)
     }
 
     suspend fun speak(text: String, voiceId: String?): ByteArray {
-        val activeClient = client ?: throw APIError.Transport("This computer is offline.")
+        val activeClient = client ?: throw APIError.Transport(offlineComputerMessage())
         return activeClient.speak(text, voiceId)
     }
 
     suspend fun startLiveSession(botId: String, threadId: String): LiveSessionResponse {
-        val activeClient = client ?: throw APIError.Transport("This computer is offline.")
+        val activeClient = client ?: throw APIError.Transport(offlineComputerMessage())
         return activeClient.startLiveSession(botId, threadId)
     }
 
@@ -2621,13 +2755,13 @@ class Session(
         token: String,
         bodyFields: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.buildJsonObject {},
     ): LiveRelayResponse {
-        val activeClient = client ?: throw APIError.Transport("This computer is offline.")
+        val activeClient = client ?: throw APIError.Transport(offlineComputerMessage())
         return activeClient.relayLive(sessionId, token, bodyFields)
     }
 
     /** Save the ElevenLabs key on the computer. The server's reason when it refuses, null on success. */
     suspend fun updateVoiceKey(key: String): String? {
-        val activeClient = client ?: return "This computer is offline."
+        val activeClient = client ?: return offlineComputerMessage()
         return try {
             activeClient.updateVoiceKey(key)
             null
@@ -2639,7 +2773,7 @@ class Session(
     }
 
     suspend fun updateVoiceProvider(provider: String): String? {
-        val activeClient = client ?: return "This computer is offline."
+        val activeClient = client ?: return offlineComputerMessage()
         return try {
             activeClient.updateVoiceProvider(provider)
             null
@@ -2667,7 +2801,7 @@ class Session(
             activeClient.updateVoiceProvider(provider)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2678,7 +2812,7 @@ class Session(
             activeClient.connectorCatalog()
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2689,7 +2823,7 @@ class Session(
             activeClient.allConnectorStatuses()
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2700,7 +2834,7 @@ class Session(
             activeClient.authorizeConnector(slug, alias)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2711,7 +2845,7 @@ class Session(
             activeClient.routines()
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             RoutinesResponse(emptyList(), emptyList())
         }
     }
@@ -2739,7 +2873,7 @@ class Session(
             overview.takeIf { _connection.value?.id == connectionId }
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            if (_connection.value?.id == connectionId) _actionError.value = error.message
+            if (_connection.value?.id == connectionId) _actionError.value = readable(error)
             null
         }
     }
@@ -2754,7 +2888,7 @@ class Session(
             }
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2765,7 +2899,7 @@ class Session(
             if (id == null) activeClient.createRoutine(input) else activeClient.updateRoutine(id, input)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2776,7 +2910,7 @@ class Session(
             activeClient.setRoutineEnabled(routine.id, enabled)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2787,7 +2921,7 @@ class Session(
             activeClient.runRoutine(routine.id)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2799,7 +2933,7 @@ class Session(
             true
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             false
         }
     }
@@ -2811,7 +2945,7 @@ class Session(
             _state.update { it.apply(Frame.MessagePatch(inThreadId, patched)) }
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
         }
     }
 
@@ -2848,7 +2982,7 @@ class Session(
             _state.update { it.apply(Frame.Thread(forBot.threadId, leaf)) }
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
         }
     }
 
@@ -2859,7 +2993,7 @@ class Session(
             ExportedTranscript(exported.data, exported.filename, exported.contentType)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            _actionError.value = error.message
+            _actionError.value = readable(error)
             null
         }
     }
@@ -2903,18 +3037,23 @@ class Session(
                         _status.value = Status.Unauthorized
                     }
                 }
+            } else if (error.isNetworkFailure) {
+                probeConnection()
+                if (!quietly) _actionError.value = actionNetworkMessage()
             } else if (!quietly) {
-                _actionError.value = error.message
+                _actionError.value = readable(error)
             }
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            if (!quietly) _actionError.value = error.message
+            if (!quietly) _actionError.value = readable(error)
         }
     }
 
     companion object {
         const val FOREGROUND_MAX_RECONNECT_DELAY_SECONDS = 15L
         const val BACKGROUND_MAX_RECONNECT_DELAY_SECONDS = 120L
+        const val ALWAYS_ON_MAX_RECONNECT_DELAY_SECONDS = 30L
+        private const val METADATA_REFRESH_COOLDOWN_MS = 5 * 60_000L
         const val STORAGE_UNAVAILABLE_MESSAGE =
             "This phone couldn't read its saved connection just now."
         const val SPENT_QR_MESSAGE =

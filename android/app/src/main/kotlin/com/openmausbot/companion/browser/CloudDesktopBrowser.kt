@@ -3,6 +3,7 @@ package com.openmausbot.companion.browser
 import android.content.Context
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
+import com.openmausbot.companion.storage.ChatPreferences
 import java.net.URI
 
 /**
@@ -39,6 +40,9 @@ class CloudDesktopBrowser(private val context: Context) {
         // No browser at all, or one that refused the launch. Custom Tabs already
         // falls back to a plain browser Intent on its own, so reaching here means
         // there is nothing on the device that can show a web page.
-        "This phone has no browser available to open the cloud desktop."
+        ChatPreferences(context).language.value.ui.pick(
+            en = "This phone has no browser available to open the cloud desktop.",
+            zh = "这部手机上没有可用来打开云桌面的浏览器。",
+        )
     }
 }

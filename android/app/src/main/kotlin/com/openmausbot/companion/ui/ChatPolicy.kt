@@ -855,21 +855,31 @@ object ComposerAccessories {
     }
 }
 
+object ComposerDraftPolicy {
+    /** A failed send puts the words back in front of whatever the reader has typed since. */
+    fun afterFailedSend(original: String, typedSince: String): String = when {
+        original.isEmpty() -> typedSince
+        typedSince.isEmpty() -> original
+        else -> original + "\n" + typedSince
+    }
+}
+
 /**
  * Auto-follow rules for transcript and room-feed lists: follow new messages and
  * streaming deltas while the user is near the bottom, and never yank them back
  * down when they scrolled up to read history.
  */
 object ScrollFollowPolicy {
-    fun shouldAutoFollowScroll(
-        canScrollForward: Boolean,
-        lastVisibleItemIndex: Int?,
-        totalItemsCount: Int,
-    ): Boolean {
-        if (totalItemsCount <= 0) return true
-        if (!canScrollForward) return true
-        val lastVisible = lastVisibleItemIndex ?: return false
-        return lastVisible >= totalItemsCount - 2
+    /**
+     * Follow stops the moment the reader scrolls and resumes when they are back at the bottom;
+     * a list that grew under them (canScrollForward flipping before the follow scroll lands)
+     * changes nothing. Position, not item index: a last bubble taller than the screen is
+     * "visible" long after the reader has left its end.
+     */
+    fun followAfterScroll(userScrolling: Boolean, canScrollForward: Boolean, following: Boolean): Boolean = when {
+        userScrolling -> false
+        !canScrollForward -> true
+        else -> following
     }
 
     fun shouldScrollOnUpdate(

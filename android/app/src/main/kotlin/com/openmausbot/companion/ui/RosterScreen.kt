@@ -757,7 +757,7 @@ fun RosterScreen(
             },
             onOpenOverview = {
                 contextMenuBot = null
-                navigator.push(Destination.Overview(bot.id))
+                inspectingBot = bot
             },
             onDelete = {
                 contextMenuBot = null
@@ -827,6 +827,10 @@ fun RosterScreen(
             onSelectThread = { target ->
                 inspectingBot = null
                 navigator.open(Chat.BotChat(target))
+            },
+            onOpenSpace = { dest ->
+                inspectingBot = null
+                navigator.push(dest)
             },
         )
     }

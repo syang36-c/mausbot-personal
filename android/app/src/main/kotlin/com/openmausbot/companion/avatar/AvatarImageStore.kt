@@ -221,6 +221,11 @@ class AvatarImageStore(
         }
     }
 
+    /** Release only decoded bitmaps under memory pressure while keeping encoded avatar bytes. */
+    fun clearDecodedBitmaps() {
+        bitmaps.clear()
+    }
+
     /** Test / diagnostics: current resident byte entries. */
     internal fun cachedEntryCount(): Int = cache.size()
 

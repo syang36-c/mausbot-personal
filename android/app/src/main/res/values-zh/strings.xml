@@ -9,8 +9,6 @@
     <string name="notification_channel_routine_desc">定时的例行任务失败时</string>
     <string name="notification_channel_always_on">后台连接</string>
     <string name="notification_channel_always_on_desc">OpenMausBot 在后台保持连接时显示</string>
-    <string name="always_on_notification_title">MausBot 正在保持连接</string>
-    <string name="always_on_notification_text">即使关闭应用，你也能收到通知</string>
     <string name="shortcut_call_chief_short">呼叫总协调</string>
     <string name="shortcut_call_chief_long">呼叫总协调机器人</string>
 </resources>

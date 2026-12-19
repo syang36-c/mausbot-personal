@@ -541,7 +541,7 @@ private fun RoutineRunRow(
                 }
                 if (run.status == "waiting") {
                     Text(
-                        text = RoutineRules.WAITING_ON_YOU,
+                        text = lang.pick(en = RoutineRules.WAITING_ON_YOU, zh = "这个对话正在等你回答。"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = attentionTint,
                     )

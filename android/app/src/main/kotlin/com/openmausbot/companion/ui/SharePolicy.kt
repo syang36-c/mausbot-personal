@@ -9,6 +9,7 @@ import com.openmausbot.companion.core.ConnectionAdvice
 import com.openmausbot.companion.core.Fleet
 import com.openmausbot.companion.core.MessageDestination
 import com.openmausbot.companion.core.Room
+import com.openmausbot.companion.core.UiLanguage
 import java.net.URI
 
 /**
@@ -120,19 +121,28 @@ object SharePolicy {
 
     fun tooManyItems(providerCount: Int): Boolean = providerCount > MAXIMUM_ITEMS
 
-    fun instructionValidationMessage(instruction: String): String? =
+    fun instructionValidationMessage(instruction: String, lang: UiLanguage): String? =
         if (instruction.length > MAXIMUM_INSTRUCTION_CHARACTERS) {
-            "Keep the optional instruction under 20,000 characters."
+            lang.pick(
+                en = "Keep the optional instruction under 20,000 characters.",
+                zh = "可选的说明请控制在 20,000 个字符以内。",
+            )
         } else {
             null
         }
 
-    fun imageCompatibilityMessage(preview: SharePreview, destination: ShareDestination?): String? {
+    fun imageCompatibilityMessage(preview: SharePreview, destination: ShareDestination?, lang: UiLanguage): String? {
         if (preview.imageCount == 0 || destination == null || destination.supportsImages) return null
         return if (destination.kind == ShareDestination.Kind.CHANNEL) {
-            "Every bot that may answer in this channel must use a model that supports images."
+            lang.pick(
+                en = "Every bot that may answer in this channel must use a model that supports images.",
+                zh = "这个群聊里所有可能回答的机器人都必须使用支持图片的模型。",
+            )
         } else {
-            "${destination.name}'s current model doesn't support images. Choose another bot or share without the image."
+            lang.pick(
+                en = "${destination.name}'s current model doesn't support images. Choose another bot or share without the image.",
+                zh = "${destination.name}当前的模型不支持图片。请换一个机器人，或不带图片分享。",
+            )
         }
     }
 
@@ -144,36 +154,36 @@ object SharePolicy {
     ): Boolean = ready &&
         destination != null &&
         !preview.isEmpty &&
-        imageCompatibilityMessage(preview, destination) == null &&
-        instructionValidationMessage(instruction) == null
+        (preview.imageCount == 0 || destination.supportsImages) &&
+        instruction.length <= MAXIMUM_INSTRUCTION_CHARACTERS
 
-    fun computers(connections: List<Connection>, selected: Connection?): List<ShareComputer> =
+    fun computers(connections: List<Connection>, selected: Connection?, lang: UiLanguage): List<ShareComputer> =
         connections.map { connection ->
             ShareComputer(
                 id = connection.id,
                 name = connection.name,
-                routeLabel = routeLabel(if (connection.id == selected?.id) selected else connection),
+                routeLabel = routeLabel(if (connection.id == selected?.id) selected else connection, lang),
             )
         }
 
-    fun routeLabel(connection: Connection): String {
+    fun routeLabel(connection: Connection, lang: UiLanguage): String {
         // Until a client actually works this session, iOS shows "Automatic".
-        val kind = connection.activeEndpoint?.kind ?: return "Automatic"
+        val kind = connection.activeEndpoint?.kind ?: return lang.pick(en = "Automatic", zh = "自动")
         return when (kind) {
-            CompanionEndpointKind.HOSTED -> "Secure HTTPS"
+            CompanionEndpointKind.HOSTED -> lang.pick(en = "Secure HTTPS", zh = "安全 HTTPS")
             CompanionEndpointKind.TAILNET -> "Tailscale"
-            CompanionEndpointKind.LAN, CompanionEndpointKind.BONJOUR -> "Local network"
+            CompanionEndpointKind.LAN, CompanionEndpointKind.BONJOUR -> lang.pick(en = "Local network", zh = "局域网")
         }
     }
 
-    fun destinations(fleet: Fleet, imageCapableInstances: Set<String>): List<ShareDestination> {
+    fun destinations(fleet: Fleet, imageCapableInstances: Set<String>, lang: UiLanguage): List<ShareDestination> {
         val botById = fleet.bots.associateBy(Bot::id)
         val bots = fleet.bots.filter { it.hidden != true }.map { bot ->
             val task = bot.tasks?.firstOrNull { it.threadId == bot.threadId }?.title
             ShareDestination(
                 id = "bot:${bot.id}",
                 name = bot.name,
-                subtitle = task?.let { "Bot · $it" } ?: "Bot",
+                subtitle = task?.let { lang.pick(en = "Bot · $it", zh = "机器人 · $it") } ?: lang.pick(en = "Bot", zh = "机器人"),
                 kind = ShareDestination.Kind.BOT,
                 latestActivity = bot.messages?.maxOfOrNull { it.at } ?: bot.createdAt,
                 supportsImages = bot.modelSelection.instanceId in imageCapableInstances,
@@ -185,7 +195,7 @@ object SharePolicy {
             ShareDestination(
                 id = "channel:${room.id}",
                 name = room.name,
-                subtitle = task?.let { "Channel · $it" } ?: "Channel",
+                subtitle = task?.let { lang.pick(en = "Channel · $it", zh = "群聊 · $it") } ?: lang.pick(en = "Channel", zh = "群聊"),
                 kind = ShareDestination.Kind.CHANNEL,
                 latestActivity = room.messages?.maxOfOrNull { it.at } ?: room.createdAt,
                 supportsImages = roomSupportsImages(room, botById, imageCapableInstances),
@@ -227,32 +237,38 @@ object SharePolicy {
 
     fun destinationKey(connectionId: String): String = "share.last-destination.$connectionId"
 
-    fun friendlyMessage(error: Throwable, computerName: String?): String {
+    fun friendlyMessage(error: Throwable, computerName: String?, lang: UiLanguage): String {
         when (error) {
-            is ShareLoadException -> return error.message ?: generic()
+            is ShareLoadException -> return error.message ?: generic(lang)
         }
         val api = generateSequence(error) { it.cause }.filterIsInstance<APIError>().firstOrNull()
-        if (api?.isUnauthorized == true) return pairingExpired()
+        if (api?.isUnauthorized == true) return pairingExpired(lang)
         // withPairedShareClient's three human Transport strings arrive as
         // APIError.Transport (core is out of scope). Pass those through at the
         // border instead of collapsing them into the generic offline line.
-        if (api is APIError.Transport && isKnownShareTransport(api.detail)) {
-            return api.detail
-        }
+        if (api is APIError.Transport) shareTransportMessage(api.detail, lang)?.let { return it }
         if (api != null && isAmbiguousTransport(api)) {
-            return computerName?.let(::offline) ?: "Couldn't reach your computer. Keep OpenMausBot open and Phone access on, then try again."
+            return computerName?.let { offline(it, lang) } ?: lang.pick(
+                en = "Couldn't reach your computer. Keep OpenMausBot open and Phone access on, then try again.",
+                zh = "连不上你的电脑。请保持 OpenMausBot 打开并开启手机访问，然后重试。",
+            )
         }
         // Mirror ShareViewModel: raw exception text never reaches the sheet.
-        return generic()
+        return generic(lang)
     }
 
-    private fun isKnownShareTransport(detail: String): Boolean =
-        detail == "Unlock this phone, then try sharing again." ||
-            detail == "This saved connection is no longer available on this phone. Remove it and pair again." ||
-            (
-                detail.startsWith("Couldn't reach ") &&
-                    detail.endsWith(". Keep OpenMausBot open and Phone access on, then try again.")
-                )
+    /** Core's three human transport strings, in the UI language; null for any other detail. */
+    private fun shareTransportMessage(detail: String, lang: UiLanguage): String? = when {
+        detail == "Unlock this phone, then try sharing again." ->
+            lang.pick(en = detail, zh = "请先解锁这部手机，然后再试一次分享。")
+        detail == "This saved connection is no longer available on this phone. Remove it and pair again." ->
+            lang.pick(en = detail, zh = "这部手机上已无法使用这个已保存的连接。请移除后重新配对。")
+        detail.startsWith("Couldn't reach ") && detail.endsWith(OFFLINE_SUFFIX) ->
+            offline(detail.removePrefix("Couldn't reach ").removeSuffix(OFFLINE_SUFFIX), lang)
+        else -> null
+    }
+
+    private const val OFFLINE_SUFFIX = ". Keep OpenMausBot open and Phone access on, then try again."
 
     private fun isAmbiguousTransport(error: APIError): Boolean = when (error) {
         is APIError.Transport -> true
@@ -260,49 +276,80 @@ object SharePolicy {
         APIError.BadUrl -> false
     }
 
-    fun notPaired(): String =
-        "Open the OpenMausBot app once after updating. If this phone still isn't connected, pair it before sharing."
+    fun notPaired(lang: UiLanguage): String = lang.pick(
+        en = "Open the OpenMausBot app once after updating. If this phone still isn't connected, pair it before sharing.",
+        zh = "更新后请先打开一次 OpenMausBot。如果这部手机仍未连接，请先配对再分享。",
+    )
 
-    fun noDestinations(): String =
-        "There aren't any bots or channels to send this to yet. Create one on your computer first."
+    fun noDestinations(lang: UiLanguage): String = lang.pick(
+        en = "There aren't any bots or channels to send this to yet. Create one on your computer first.",
+        zh = "还没有可以发送的机器人或群聊。请先在电脑上创建一个。",
+    )
 
-    fun imageSupportUnavailable(): String =
-        "Update OpenMausBot on this computer before sharing images."
+    fun imageSupportUnavailable(lang: UiLanguage): String = lang.pick(
+        en = "Update OpenMausBot on this computer before sharing images.",
+        zh = "分享图片前，请先更新这台电脑上的 OpenMausBot。",
+    )
 
-    fun offline(name: String): String =
-        "Couldn't reach $name. Keep OpenMausBot open and Phone access on, then try again."
+    fun offline(name: String, lang: UiLanguage): String = lang.pick(
+        en = "Couldn't reach $name. Keep OpenMausBot open and Phone access on, then try again.",
+        zh = "连不上$name。请保持 OpenMausBot 打开并开启手机访问，然后重试。",
+    )
 
-    fun nothingSupported(): String =
-        "There isn't any text, link, image, or supported document to send."
+    fun nothingSupported(lang: UiLanguage): String = lang.pick(
+        en = "There isn't any text, link, image, or supported document to send.",
+        zh = "没有可发送的文字、链接、图片或受支持的文档。",
+    )
 
-    fun tooManyItems(): String = "Send up to 4 items at a time."
+    fun tooManyItems(lang: UiLanguage): String =
+        lang.pick(en = "Send up to 4 items at a time.", zh = "一次最多发送 4 项。")
 
-    fun tooMuchText(): String = "That text is too large to share. Send a shorter selection."
+    fun tooMuchText(lang: UiLanguage): String = lang.pick(
+        en = "That text is too large to share. Send a shorter selection.",
+        zh = "这段文字太长，无法分享。请选择短一些的内容。",
+    )
 
-    fun tooLarge(name: String, limitMb: Int): String = "$name is larger than $limitMb MB."
+    fun tooLarge(name: String, limitMb: Int, lang: UiLanguage): String =
+        lang.pick(en = "$name is larger than $limitMb MB.", zh = "$name 超过了 $limitMb MB。")
 
-    fun unsupportedDocument(name: String): String =
-        "$name isn't a supported document. Try PDF, text, Word, Excel, or PowerPoint."
+    fun unsupportedDocument(name: String, lang: UiLanguage): String = lang.pick(
+        en = "$name isn't a supported document. Try PDF, text, Word, Excel, or PowerPoint.",
+        zh = "不支持文档$name。请换成 PDF、文本、Word、Excel 或 PowerPoint。",
+    )
 
-    fun unreadable(name: String): String =
-        "OpenMausBot couldn't read $name. Try exporting it to Files first."
+    fun unreadable(name: String, lang: UiLanguage): String = lang.pick(
+        en = "OpenMausBot couldn't read $name. Try exporting it to Files first.",
+        zh = "OpenMausBot 无法读取$name。请先将它导出到“文件”应用再试。",
+    )
 
-    fun sendTimedOut(): String = "Sending took too long. Check your connection and try again."
+    fun sendTimedOut(lang: UiLanguage): String = lang.pick(
+        en = "Sending took too long. Check your connection and try again.",
+        zh = "发送用时过长。请检查网络连接后重试。",
+    )
 
-    fun generic(): String = "OpenMausBot couldn't send this. Please try again."
+    fun generic(lang: UiLanguage): String = lang.pick(
+        en = "OpenMausBot couldn't send this. Please try again.",
+        zh = "OpenMausBot 无法发送这项内容，请重试。",
+    )
 
-    fun pairingExpired(): String =
-        "This phone's pairing has expired. Open OpenMausBot and pair it again."
+    fun pairingExpired(lang: UiLanguage): String = lang.pick(
+        en = "This phone's pairing has expired. Open OpenMausBot and pair it again.",
+        zh = "这部手机的配对已失效。请打开 OpenMausBot 重新配对。",
+    )
 
-    fun ignoredCaption(count: Int): String = if (count == 1) {
-        "1 unsupported item was left out."
+    fun ignoredCaption(count: Int, lang: UiLanguage): String = if (count == 1) {
+        lang.pick(en = "1 unsupported item was left out.", zh = "已忽略 1 个不支持的项目。")
     } else {
-        "$count unsupported items were left out."
+        lang.pick(en = "$count unsupported items were left out.", zh = "已忽略 $count 个不支持的项目。")
     }
 
-    fun previewChip(preview: SharePreview): List<String> = buildList {
-        if (preview.linkCount > 0) add(if (preview.linkCount == 1) "Link" else "${preview.linkCount} links")
-        if (preview.textCount > 0) add(if (preview.textCount == 1) "Text" else "${preview.textCount} text items")
+    fun previewChip(preview: SharePreview, lang: UiLanguage): List<String> = buildList {
+        if (preview.linkCount > 0) {
+            add(if (preview.linkCount == 1) lang.pick(en = "Link", zh = "链接") else lang.pick(en = "${preview.linkCount} links", zh = "${preview.linkCount} 个链接"))
+        }
+        if (preview.textCount > 0) {
+            add(if (preview.textCount == 1) lang.pick(en = "Text", zh = "文字") else lang.pick(en = "${preview.textCount} text items", zh = "${preview.textCount} 段文字"))
+        }
         addAll(preview.attachmentNames)
     }
 }

@@ -100,7 +100,10 @@ fun ClaudeUpdateCard(messageId: String, instanceId: String) {
         when (val current = phase) {
             ClaudeUpdatePhase.Ask -> {
                 Text(
-                    "This model needs a newer Claude Code. I can update Claude for you.",
+                    lang.pick(
+                        en = "This model needs a newer Claude Code. I can update Claude for you.",
+                        zh = "此模型需要更新的 Claude Code，我可以帮你更新 Claude。",
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 FlowRow(
@@ -123,7 +126,10 @@ fun ClaudeUpdateCard(messageId: String, instanceId: String) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "Updating Claude Code… this can take a minute.",
+                    lang.pick(
+                        en = "Updating Claude Code… this can take a minute.",
+                        zh = "正在更新 Claude Code…可能需要一分钟。",
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = secondaryTint,
                 )
@@ -135,7 +141,10 @@ fun ClaudeUpdateCard(messageId: String, instanceId: String) {
                 val green = Color(MausPalette.argb("green"))
                 Icon(Icons.Filled.Check, contentDescription = null, tint = green, modifier = Modifier.size(16.dp))
                 Text(
-                    "Claude updated — ${current.version}. Send your message again.",
+                    lang.pick(
+                        en = "Claude updated — ${current.version}. Send your message again.",
+                        zh = "Claude 已更新到 ${current.version}，请重新发送消息。",
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -146,7 +155,10 @@ fun ClaudeUpdateCard(messageId: String, instanceId: String) {
                     }
                 }
                 Text(
-                    "Run this in Terminal on your computer, then send your message again:",
+                    lang.pick(
+                        en = "Run this in Terminal on your computer, then send your message again:",
+                        zh = "在电脑的终端里运行此命令，然后再重新发送消息：",
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = secondaryTint,
                 )

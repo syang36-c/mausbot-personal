@@ -196,7 +196,7 @@ private fun MarkdownCodeBlock(
     val codeLineHeightSp = (chatFontSize.lineHeightSp - 3).coerceAtLeast(16)
     var wrapped by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
-    var expanded by remember(text) { mutableStateOf(false) }
+    var expanded by remember(language, text.take(40)) { mutableStateOf(false) }
     val lineCount = remember(text) { text.count { it == '\n' } + 1 }
     val collapsedPreviewLimit = 24
     val isLong = lineCount > collapsedPreviewLimit
@@ -323,7 +323,23 @@ private fun MarkdownCodeBlock(
 }
 
 @Composable
-private fun MarkdownTableBlock(
+internal fun MarkdownTableBlock(
+    headers: List<String>,
+    rows: List<List<String>>,
+    muted: Color,
+    openLink: ((String) -> Unit)? = null,
+) {
+    if (openLink != null) {
+        CompositionLocalProvider(LocalLinkOpener provides openLink) {
+            MarkdownTableBlockBody(headers = headers, rows = rows, muted = muted)
+        }
+    } else {
+        MarkdownTableBlockBody(headers = headers, rows = rows, muted = muted)
+    }
+}
+
+@Composable
+private fun MarkdownTableBlockBody(
     headers: List<String>,
     rows: List<List<String>>,
     muted: Color,
@@ -411,12 +427,9 @@ private fun MarkdownTableBlock(
 private val TABLE_LINK_REGEX = Regex("""\[([^\]]+)]\([^)]+\)""")
 
 private fun displayWidthUnits(raw: String): Int {
-    val visible = raw.replace(TABLE_LINK_REGEX, "$1")
-    var units = 0
-    for (ch in visible) {
-        units += if (ch.code >= 0x1100) 2 else 1
+    return raw.replace(TABLE_LINK_REGEX, "$1").lines().maxOf { line ->
+        line.sumOf { ch -> if (ch.code >= 0x1100) 2 else 1 }
     }
-    return units
 }
 
 @Composable
@@ -518,8 +531,9 @@ private fun inline(text: String, tail: Boolean, muted: Color): AnnotatedString {
     val linkColor = markdownLinkColor()
     val inlineCodeBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val opener = LocalLinkOpener.current
+    val spans = remember(text) { InlineMarkdown.parse(text) }
     return buildAnnotatedString {
-        for (span in InlineMarkdown.parse(text)) {
+        for (span in spans) {
             val isCode = InlineStyle.CODE in span.styles
             val style = SpanStyle(
                 fontWeight = if (InlineStyle.BOLD in span.styles) FontWeight.Bold else null,
@@ -536,25 +550,29 @@ private fun inline(text: String, tail: Boolean, muted: Color): AnnotatedString {
                 withStyle(style) { append(span.text) }
             } else {
                 val resolved = LocalMessageLink.resolve(url)
-                withLink(
-                    LinkAnnotation.Url(
-                        url,
-                        TextLinkStyles(
-                            style = style.copy(
-                                color = linkColor,
-                                textDecoration = TextDecoration.Underline,
+                if (resolved == null || (opener == null && resolved !is LocalMessageLink.Web)) {
+                    withStyle(style) { append(span.text) }
+                } else {
+                    withLink(
+                        LinkAnnotation.Url(
+                            url,
+                            TextLinkStyles(
+                                style = style.copy(
+                                    color = linkColor,
+                                    textDecoration = TextDecoration.Underline,
+                                ),
                             ),
+                            // With an opener the UriHandler is never consulted.
+                            linkInteractionListener = opener?.let { open -> LinkInteractionListener { open(url) } },
                         ),
-                        // With an opener the UriHandler is never consulted.
-                        linkInteractionListener = opener?.let { open -> LinkInteractionListener { open(url) } },
-                    ),
-                ) {
-                    append(span.text)
-                    if (resolved is LocalMessageLink.DesktopFile) {
-                        appendInlineContent(
-                            id = if (isPreviewableDesktopFile(resolved.path)) INLINE_EYE_ID else INLINE_DOWNLOAD_ID,
-                            alternateText = " ",
-                        )
+                    ) {
+                        append(span.text)
+                        if (resolved is LocalMessageLink.DesktopFile) {
+                            appendInlineContent(
+                                id = if (isPreviewableDesktopFile(resolved.path)) INLINE_EYE_ID else INLINE_DOWNLOAD_ID,
+                                alternateText = " ",
+                            )
+                        }
                     }
                 }
             }

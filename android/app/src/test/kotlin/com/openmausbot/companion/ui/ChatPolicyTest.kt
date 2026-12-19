@@ -734,50 +734,16 @@ class ComposerModeRulesTest {
 
 class ScrollFollowPolicyTest {
     @Test
-    fun `follows when at the bottom or list cannot scroll forward`() {
-        assertTrue(
-            ScrollFollowPolicy.shouldAutoFollowScroll(
-                canScrollForward = false,
-                lastVisibleItemIndex = 9,
-                totalItemsCount = 10,
-            ),
-        )
-        assertTrue(
-            ScrollFollowPolicy.shouldAutoFollowScroll(
-                canScrollForward = false,
-                lastVisibleItemIndex = null,
-                totalItemsCount = 0,
-            ),
-        )
+    fun `a reader scrolling stops follow even while still at the bottom`() {
+        assertFalse(ScrollFollowPolicy.followAfterScroll(userScrolling = true, canScrollForward = false, following = true))
+        assertFalse(ScrollFollowPolicy.followAfterScroll(userScrolling = true, canScrollForward = true, following = true))
     }
 
     @Test
-    fun `follows when a single new item is appended just below the viewport`() {
-        assertTrue(
-            ScrollFollowPolicy.shouldAutoFollowScroll(
-                canScrollForward = true,
-                lastVisibleItemIndex = 9,
-                totalItemsCount = 11,
-            ),
-        )
-    }
-
-    @Test
-    fun `stops following when the user scrolls up into history`() {
-        assertFalse(
-            ScrollFollowPolicy.shouldAutoFollowScroll(
-                canScrollForward = true,
-                lastVisibleItemIndex = 7,
-                totalItemsCount = 11,
-            ),
-        )
-        assertFalse(
-            ScrollFollowPolicy.shouldAutoFollowScroll(
-                canScrollForward = true,
-                lastVisibleItemIndex = null,
-                totalItemsCount = 11,
-            ),
-        )
+    fun `follow resumes at the bottom and ignores a list that grew under it`() {
+        assertTrue(ScrollFollowPolicy.followAfterScroll(userScrolling = false, canScrollForward = false, following = false))
+        assertTrue(ScrollFollowPolicy.followAfterScroll(userScrolling = false, canScrollForward = true, following = true))
+        assertFalse(ScrollFollowPolicy.followAfterScroll(userScrolling = false, canScrollForward = true, following = false))
     }
 
     @Test
@@ -794,6 +760,15 @@ class ScrollFollowPolicyTest {
         assertFalse(ScrollFollowPolicy.shouldShowJumpToBottom(settled = true, autoFollow = true, canScrollForward = false))
         assertTrue(ScrollFollowPolicy.shouldShowJumpToBottom(settled = true, autoFollow = true, canScrollForward = true))
         assertTrue(ScrollFollowPolicy.shouldShowJumpToBottom(settled = true, autoFollow = false, canScrollForward = true))
+    }
+}
+
+class ComposerDraftPolicyTest {
+    @Test
+    fun `a failed send gives the words back in front of what was typed since`() {
+        assertEquals("hello", ComposerDraftPolicy.afterFailedSend("hello", ""))
+        assertEquals("hello\nnext", ComposerDraftPolicy.afterFailedSend("hello", "next"))
+        assertEquals("next", ComposerDraftPolicy.afterFailedSend("", "next"))
     }
 }
 

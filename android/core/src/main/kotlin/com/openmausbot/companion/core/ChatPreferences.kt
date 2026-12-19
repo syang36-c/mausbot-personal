@@ -106,11 +106,16 @@ sealed interface TranscriptRow {
             if (elapsed < 1_000) return lang.pick(en = "Worked", zh = "已完成")
             val seconds = (elapsed / 1_000).toLong()
             val duration = when (lang) {
-                UiLanguage.ZH ->
-                    if (seconds < 60) "${seconds} 秒" else "${seconds / 60} 分 ${(seconds % 60)} 秒"
-                UiLanguage.EN ->
-                    if (seconds < 60) "${seconds}s"
-                    else "${seconds / 60}m ${(seconds % 60).toString().padStart(2, '0')}s"
+                UiLanguage.ZH -> when {
+                    seconds < 60 -> "${seconds} 秒"
+                    seconds < 3_600 -> "${seconds / 60} 分 ${seconds % 60} 秒"
+                    else -> "${seconds / 3_600} 小时 ${seconds % 3_600 / 60} 分 ${seconds % 60} 秒"
+                }
+                UiLanguage.EN -> when {
+                    seconds < 60 -> "${seconds}s"
+                    seconds < 3_600 -> "${seconds / 60}m ${(seconds % 60).toString().padStart(2, '0')}s"
+                    else -> "${seconds / 3_600}h ${(seconds % 3_600 / 60).toString().padStart(2, '0')}m ${(seconds % 60).toString().padStart(2, '0')}s"
+                }
             }
             return lang.pick(en = "Worked for $duration", zh = "耗时 $duration")
         }

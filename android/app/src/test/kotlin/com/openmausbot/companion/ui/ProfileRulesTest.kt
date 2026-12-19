@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.AvatarCrop
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.ConfigFlag
@@ -262,17 +263,17 @@ class ProfileRulesTest {
         assertEquals(
             "Add the shared ElevenLabs key in this agent's profile on the computer. " +
                 "The key is never returned to this phone.",
-            ProfileRules.voiceCopy(null).footer,
+            ProfileRules.voiceCopy(null, UiLanguage.EN).footer,
         )
         assertEquals(
             "No workspace default voice is selected. Choose an agent-specific voice above; " +
                 "synthesis still uses the shared ElevenLabs key on your computer.",
-            ProfileRules.voiceCopy(configuredWithoutDefault()).footer,
+            ProfileRules.voiceCopy(configuredWithoutDefault(), UiLanguage.EN).footer,
         )
         assertEquals(
             "The voice choice belongs to this agent. Workspace default uses the shared voice " +
                 "selected on your computer.",
-            ProfileRules.voiceCopy(speaking()).footer,
+            ProfileRules.voiceCopy(speaking(), UiLanguage.EN).footer,
         )
     }
 
@@ -285,27 +286,28 @@ class ProfileRulesTest {
 
         assertEquals(
             "ElevenLabs is not configured",
-            ProfileRules.voiceCopy(unconfigured).unconfiguredNotice,
+            ProfileRules.voiceCopy(unconfigured, UiLanguage.EN).unconfiguredNotice,
         )
         assertEquals(
             "Add the shared ElevenLabs key in this agent's profile on the computer. " +
                 "The key is never returned to this phone.",
-            ProfileRules.voiceCopy(unconfigured).footer,
+            ProfileRules.voiceCopy(unconfigured, UiLanguage.EN).footer,
         )
         assertEquals(
             "No workspace default voice is selected. Choose an agent-specific voice above; " +
                 "synthesis still uses the shared ElevenLabs key on your computer.",
-            ProfileRules.voiceCopy(configuredWithoutDefault()).footer,
+            ProfileRules.voiceCopy(configuredWithoutDefault(), UiLanguage.EN).footer,
         )
         assertEquals(
             "ElevenLabs is not configured",
-            ProfileRules.voiceCopy(null).unconfiguredNotice,
+            ProfileRules.voiceCopy(null, UiLanguage.EN).unconfiguredNotice,
             "an unloaded status says what it said before the field existed",
         )
         assertEquals(
             "ElevenLabs is not configured",
             ProfileRules.voiceCopy(
                 ConfigStatus(tts = ConfigFlag(configured = false, provider = "azure")),
+                UiLanguage.EN,
             ).unconfiguredNotice,
             "an unrecognised engine is not explained as the built-in one",
         )
@@ -316,12 +318,12 @@ class ProfileRulesTest {
         val noVoices = ConfigStatus(tts = ConfigFlag(configured = false, provider = "system"))
         assertEquals(
             "Your computer's built-in voices are unavailable",
-            ProfileRules.voiceCopy(noVoices).unconfiguredNotice,
+            ProfileRules.voiceCopy(noVoices, UiLanguage.EN).unconfiguredNotice,
         )
         assertEquals(
             "Your computer's built-in voices need no key, and it reports none it can use. " +
                 "Switch the voice engine in OpenMausBot on the computer to turn speech back on.",
-            ProfileRules.voiceCopy(noVoices).footer,
+            ProfileRules.voiceCopy(noVoices, UiLanguage.EN).footer,
         )
 
         val noDefault =
@@ -329,18 +331,18 @@ class ProfileRulesTest {
         assertEquals(
             "No workspace default voice is selected. Choose an agent-specific voice above; " +
                 "synthesis still uses your computer's built-in voices.",
-            ProfileRules.voiceCopy(noDefault).footer,
+            ProfileRules.voiceCopy(noDefault, UiLanguage.EN).footer,
         )
 
         val ready =
             ConfigStatus(tts = ConfigFlag(configured = true, voice = "Albert", provider = "system"))
         assertEquals(
-            ProfileRules.voiceCopy(speaking()).footer,
-            ProfileRules.voiceCopy(ready).footer,
+            ProfileRules.voiceCopy(speaking(), UiLanguage.EN).footer,
+            ProfileRules.voiceCopy(ready, UiLanguage.EN).footer,
             "this sentence names no engine, so both providers share it",
         )
         assertNull(
-            ProfileRules.voiceCopy(ready).unconfiguredNotice,
+            ProfileRules.voiceCopy(ready, UiLanguage.EN).unconfiguredNotice,
             "a section that can speak has no notice, and so draws the picker",
         )
 
@@ -348,9 +350,9 @@ class ProfileRulesTest {
         // the constants behind it: the strings are private precisely so that
         // these three calls are the only way to reach them.
         listOf(
-            ProfileRules.voiceCopy(noVoices).unconfiguredNotice.orEmpty(),
-            ProfileRules.voiceCopy(noVoices).footer,
-            ProfileRules.voiceCopy(noDefault).footer,
+            ProfileRules.voiceCopy(noVoices, UiLanguage.EN).unconfiguredNotice.orEmpty(),
+            ProfileRules.voiceCopy(noVoices, UiLanguage.EN).footer,
+            ProfileRules.voiceCopy(noDefault, UiLanguage.EN).footer,
         ).forEach {
             assertFalse(it.contains("ElevenLabs"), "the built-in engine's copy names no brand: $it")
         }
@@ -363,7 +365,7 @@ class ProfileRulesTest {
         // no reason. Pinned so a future edit cannot quietly make one of them
         // provider-specific while the selector still hands it to both.
         listOf(
-            ProfileRules.voiceCopy(speaking()).footer,
+            ProfileRules.voiceCopy(speaking(), UiLanguage.EN).footer,
             ProfileRules.pickAVoiceHint(configuredWithoutDefault(), "").orEmpty(),
             ProfileRules.PREVIEW_REFUSED,
         ).forEach { assertFalse(it.contains("ElevenLabs"), "provider-neutral copy names no engine: $it") }
@@ -371,12 +373,12 @@ class ProfileRulesTest {
         val system =
             ConfigStatus(tts = ConfigFlag(configured = true, voice = "Albert", provider = "system"))
         val elevenlabs = ConfigStatus(tts = ConfigFlag(configured = true, voice = "shared-voice"))
-        assertEquals(ProfileRules.voiceCopy(elevenlabs).footer, ProfileRules.voiceCopy(system).footer)
+        assertEquals(ProfileRules.voiceCopy(elevenlabs, UiLanguage.EN).footer, ProfileRules.voiceCopy(system, UiLanguage.EN).footer)
     }
 
     @Test
     fun `the engine picker lists what the desktop lists, in its order`() {
-        val choices = ProfileRules.providerChoices()
+        val choices = ProfileRules.providerChoices(UiLanguage.EN)
 
         assertEquals(
             listOf("ElevenLabs", "Fish Audio", "Built-in Mac voices", "Chatterbox (local)"),
@@ -395,19 +397,19 @@ class ProfileRulesTest {
         val unconfigured = ConfigStatus(tts = ConfigFlag(configured = false, provider = "fish"))
         assertEquals(
             "Fish Audio is not configured",
-            ProfileRules.voiceCopy(unconfigured).unconfiguredNotice,
+            ProfileRules.voiceCopy(unconfigured, UiLanguage.EN).unconfiguredNotice,
         )
         assertEquals(
             "Add the shared Fish Audio API key in OpenMausBot on the computer. " +
                 "The key is never returned to this phone.",
-            ProfileRules.voiceCopy(unconfigured).footer,
+            ProfileRules.voiceCopy(unconfigured, UiLanguage.EN).footer,
         )
 
         val noDefault = ConfigStatus(tts = ConfigFlag(configured = true, voice = "", provider = "fish"))
         assertEquals(
             "No workspace default voice is selected. Choose an agent-specific voice above; " +
                 "synthesis still uses Fish Audio on your computer.",
-            ProfileRules.voiceCopy(noDefault).footer,
+            ProfileRules.voiceCopy(noDefault, UiLanguage.EN).footer,
         )
     }
 
@@ -416,12 +418,12 @@ class ProfileRulesTest {
         val noServer = ConfigStatus(tts = ConfigFlag(configured = false, provider = "chatterbox"))
         assertEquals(
             "The Chatterbox server is not connected",
-            ProfileRules.voiceCopy(noServer).unconfiguredNotice,
+            ProfileRules.voiceCopy(noServer, UiLanguage.EN).unconfiguredNotice,
         )
         assertEquals(
             "Add the address of your Chatterbox server in OpenMausBot on the computer to turn " +
                 "speech back on.",
-            ProfileRules.voiceCopy(noServer).footer,
+            ProfileRules.voiceCopy(noServer, UiLanguage.EN).footer,
         )
 
         val noDefault =
@@ -429,7 +431,7 @@ class ProfileRulesTest {
         assertEquals(
             "No workspace default voice is selected. Choose an agent-specific voice above; " +
                 "synthesis still uses your Chatterbox server.",
-            ProfileRules.voiceCopy(noDefault).footer,
+            ProfileRules.voiceCopy(noDefault, UiLanguage.EN).footer,
         )
     }
 

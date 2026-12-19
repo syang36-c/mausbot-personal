@@ -2,6 +2,7 @@ package com.openmausbot.companion.ui
 
 import com.openmausbot.companion.core.Instance
 import com.openmausbot.companion.core.ModelSelection
+import com.openmausbot.companion.core.UiLanguage
 
 /** One row of the model picker. */
 data class ModelChoice(val id: String, val label: String)
@@ -19,19 +20,10 @@ data class FilteredInstanceModels(val instance: Instance, val models: List<Model
  * allowed to send anything.
  */
 object ModelRules {
-    const val FOOTER: String =
-        "Provider accounts and API keys stay on your computer. Default sends no reasoning " +
-            "level and lets the provider decide."
+    fun noneAvailable(lang: UiLanguage): String =
+        lang.pick(en = "No model providers are available", zh = "没有可用的模型提供方")
 
-    const val LOADING: String = "Loading models"
-    const val NONE_AVAILABLE: String = "No model providers are available"
-    const val CURRENT_PROVIDER_UNAVAILABLE: String = "Current provider (unavailable)"
     const val DEFAULT_EFFORT_LABEL: String = "Default"
-
-    // Private for the reason ProfileRules gives: each is one arm of a
-    // state-dependent choice, reached only through [note].
-    private const val BUSY_NOTE: String = "Stop this bot before changing its model."
-    private const val UNAVAILABLE_NOTE: String = "Choose an available provider to change this bot's model."
 
     /**
      * The providers the picker offers: the available ones, with the bot's
@@ -113,15 +105,16 @@ object ModelRules {
         }
 
     /** The line under the pickers, or null when nothing stands in the way. */
-    fun note(botBusy: Boolean?, instance: Instance?): String? = when {
-        botBusy == true -> BUSY_NOTE
-        instance?.snapshot?.isAvailable != true -> UNAVAILABLE_NOTE
+    fun note(botBusy: Boolean?, instance: Instance?, lang: UiLanguage): String? = when {
+        botBusy == true -> lang.pick(en = "Stop this bot before changing its model.", zh = "请先停止这个机器人，再更换模型。")
+        instance?.snapshot?.isAvailable != true ->
+            lang.pick(en = "Choose an available provider to change this bot's model.", zh = "请选择一个可用的提供方来更换这个机器人的模型。")
         else -> null
     }
 
-    fun instanceLabel(instance: Instance): String {
+    fun instanceLabel(instance: Instance, lang: UiLanguage): String {
         val name = instance.displayName?.trim()?.takeIf { it.isNotEmpty() } ?: instance.instanceId
-        return if (instance.snapshot.isAvailable) name else "$name (Unavailable)"
+        return if (instance.snapshot.isAvailable) name else lang.pick(en = "$name (Unavailable)", zh = "$name（不可用）")
     }
 
     /**

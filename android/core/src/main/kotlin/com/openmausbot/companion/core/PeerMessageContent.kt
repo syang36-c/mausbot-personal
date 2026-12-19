@@ -160,4 +160,4 @@ val Message.peerAskContent: PeerMessageContent?
  * `role == USER`.
  */
 val Message.isUserAuthored: Boolean
-    get() = role == Message.Role.USER && peerAskContent == null
+    get() = role == Message.Role.USER && peerAskContent == null && webhookContent == null

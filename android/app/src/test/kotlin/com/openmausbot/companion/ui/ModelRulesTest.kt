@@ -5,6 +5,7 @@ import com.openmausbot.companion.core.InstanceCapabilities
 import com.openmausbot.companion.core.ModelCatalog
 import com.openmausbot.companion.core.ModelOption
 import com.openmausbot.companion.core.ModelSelection
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.ProviderSnapshot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -79,17 +80,18 @@ class ModelRulesTest {
 
     @Test
     fun `the note names the one thing in the way`() {
-        assertEquals("Stop this bot before changing its model.", ModelRules.note(botBusy = true, instance = codex))
-        assertEquals("Choose an available provider to change this bot's model.", ModelRules.note(botBusy = false, instance = gone))
-        assertEquals("Choose an available provider to change this bot's model.", ModelRules.note(botBusy = false, instance = null))
-        assertNull(ModelRules.note(botBusy = false, instance = codex))
+        assertEquals("Stop this bot before changing its model.", ModelRules.note(botBusy = true, instance = codex, lang = UiLanguage.EN))
+        assertEquals("Choose an available provider to change this bot's model.", ModelRules.note(botBusy = false, instance = gone, lang = UiLanguage.EN))
+        assertEquals("Choose an available provider to change this bot's model.", ModelRules.note(botBusy = false, instance = null, lang = UiLanguage.EN))
+        assertNull(ModelRules.note(botBusy = false, instance = codex, lang = UiLanguage.EN))
     }
 
     @Test
     fun `labels read as the Swift renders them`() {
-        assertEquals("codex", ModelRules.instanceLabel(codex))
-        assertEquals("Gemini (Unavailable)", ModelRules.instanceLabel(gone.copy(displayName = " Gemini ")))
-        assertEquals("gemini (Unavailable)", ModelRules.instanceLabel(gone.copy(displayName = "  ")))
+        assertEquals("codex", ModelRules.instanceLabel(codex, UiLanguage.EN))
+        assertEquals("Gemini (Unavailable)", ModelRules.instanceLabel(gone.copy(displayName = " Gemini "), UiLanguage.EN))
+        assertEquals("gemini (Unavailable)", ModelRules.instanceLabel(gone.copy(displayName = "  "), UiLanguage.EN))
+        assertEquals("gemini（不可用）", ModelRules.instanceLabel(gone.copy(displayName = "  "), UiLanguage.ZH))
         assertEquals("X-High", ModelRules.effortLabel("xhigh"))
         assertEquals("Medium", ModelRules.effortLabel("medium"))
     }

@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -118,6 +119,7 @@ internal fun AgentProfileSheet(
     onOpenRoutines: () -> Unit = {},
     onShare: () -> Unit = {},
     onSelectThread: ((Bot) -> Unit)? = null,
+    onOpenSpace: ((Destination.SpaceDetail) -> Unit)? = null,
 ) {
     val environment = LocalCompanion.current
     val session = environment.session
@@ -126,6 +128,7 @@ internal fun AgentProfileSheet(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val player = environment.voicePreview
+    val lang = environment.chatPreferences.language.collectAsState().value.ui
 
     // The record the sheet was opened on, so the form has an origin even after
     // the fleet drops the agent; `current` is what every action is applied to.
@@ -192,7 +195,7 @@ internal fun AgentProfileSheet(
         onDispose { player.unbind(lifecycleOwner) }
     }
     LaunchedEffect(Unit) {
-        player.playbackErrors.collect { session.actionError = it }
+        player.playbackErrors.collect { session.actionError = lang.pick(en = it, zh = "无法播放生成的音频。") }
     }
 
     val pickImage = rememberLauncherForActivityResult(
@@ -203,7 +206,10 @@ internal fun AgentProfileSheet(
             busy = true
             try {
                 when (val prepared = AvatarImagePicker.read(context.contentResolver, uri)) {
-                    is PreparedAvatar.Rejected -> session.actionError = prepared.message
+                    is PreparedAvatar.Rejected -> session.actionError = when (prepared.message) {
+                        AvatarImageRules.SIZE_ERROR -> lang.pick(en = prepared.message, zh = "这张图片超过了 10 MB。")
+                        else -> lang.pick(en = prepared.message, zh = "请选择 PNG、JPEG、GIF 或 WebP 图片。")
+                    }
                     is PreparedAvatar.Ready -> {
                         val intended = AvatarImageRules.intendedUploadCrop(form.crop)
                         val updated = session.uploadAvatar(
@@ -227,10 +233,11 @@ internal fun AgentProfileSheet(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        val lang = environment.chatPreferences.language.collectAsState().value.ui
         val strings = LocalAppStrings.current
         var profileTab by rememberSaveable { mutableStateOf(0) }
         var subPage by remember { mutableStateOf<ProfileSubPage?>(null) }
+        var confirmingStartFresh by remember { mutableStateOf(false) }
+        BackHandler(enabled = subPage != null) { subPage = null }
         var showAllThreads by rememberSaveable { mutableStateOf(false) }
         var pickingModel by remember { mutableStateOf(false) }
         var pickingEffort by remember { mutableStateOf(false) }
@@ -247,11 +254,17 @@ internal fun AgentProfileSheet(
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 ProfileSubPageView(
                     page = activeSubPage,
-                    bot = current,
+                    bot = openedTask,
                     session = session,
                     strings = strings,
                     lang = lang,
                     onBack = { subPage = null },
+                    onOpenSpace = onOpenSpace?.let { open ->
+                        { dest ->
+                            onDismiss()
+                            open(dest)
+                        }
+                    },
                 )
             }
         } else {
@@ -564,29 +577,25 @@ internal fun AgentProfileSheet(
                                 icon = Icons.Filled.AddCircle,
                                 title = strings.startFresh,
                                 trailing = null,
-                                onClick = {
-                                    scope.launch {
-                                        if (session.startFresh(current.id, current.threadId)) {
-                                            onDismiss()
+                                onClick = { confirmingStartFresh = true },
+                            )
+                            if (openedTask.threadId != current.threadId) {
+                                ProfileNavRow(
+                                    icon = Icons.Filled.Check,
+                                    title = strings.makeMainThread,
+                                    trailing = null,
+                                    onClick = {
+                                        scope.launch {
+                                            session.patchBot(
+                                                current.id,
+                                                kotlinx.serialization.json.buildJsonObject {
+                                                    put("mainThreadChoice", kotlinx.serialization.json.JsonPrimitive(openedTask.threadId))
+                                                },
+                                            )
                                         }
-                                    }
-                                },
-                            )
-                            ProfileNavRow(
-                                icon = Icons.Filled.Check,
-                                title = strings.makeMainThread,
-                                trailing = null,
-                                onClick = {
-                                    scope.launch {
-                                        session.patchBot(
-                                            current.id,
-                                            kotlinx.serialization.json.buildJsonObject {
-                                                put("mainThreadChoice", kotlinx.serialization.json.JsonPrimitive(current.threadId))
-                                            },
-                                        )
-                                    }
-                                },
-                            )
+                                    },
+                                )
+                            }
                             ProfileNavRow(
                                 icon = Icons.Filled.Info,
                                 title = strings.usageLabel,
@@ -695,7 +704,7 @@ internal fun AgentProfileSheet(
                 if (pickingEffort) {
                     val savedSelection = openedTask.modelSelection
                     val currentInstance = instances.firstOrNull { it.instanceId == savedSelection.instanceId }
-                    val effortNote = if (modelsLoaded) ModelRules.note(openedTask.busy, currentInstance) else null
+                    val effortNote = if (modelsLoaded) ModelRules.note(openedTask.busy, currentInstance, lang) else null
                     val options = mutableListOf<Pair<String?, String>>().apply {
                         ModelRules.effortLevels(currentInstance).forEach { level ->
                             val label = when (lang) {
@@ -831,6 +840,36 @@ internal fun AgentProfileSheet(
                         },
                     )
                 }
+
+                if (confirmingStartFresh) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { confirmingStartFresh = false },
+                        title = { Text(lang.pick(en = "Start fresh?", zh = "确定重新开始当前对话？")) },
+                        text = {
+                            Text(
+                                lang.pick(
+                                    en = "This clears the context of this conversation thread and starts fresh.",
+                                    zh = "这会清空当前对话线程的上下文并重新开始。",
+                                ),
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    confirmingStartFresh = false
+                                    scope.launch {
+                                        if (session.startFresh(current.id, openedTask.threadId)) {
+                                            onDismiss()
+                                        }
+                                    }
+                                },
+                            ) { Text(strings.startFresh, color = MaterialTheme.colorScheme.error) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmingStartFresh = false }) { Text(strings.cancel) }
+                        },
+                    )
+                }
             }
         }
     }
@@ -903,15 +942,16 @@ internal fun ChoicePicker(
 @Composable
 internal fun VoiceSection(
     config: ConfigStatus?,
+    lang: UiLanguage,
     switching: Boolean = false,
     onSwitchEngine: (VoiceProvider) -> Unit = {},
     canSpeak: @Composable () -> Unit,
 ) {
-    val copy = ProfileRules.voiceCopy(config)
-    FormSection(header = "Voice", footer = copy.footer) {
+    val copy = ProfileRules.voiceCopy(config, lang)
+    FormSection(header = lang.pick(en = "Voice", zh = "语音"), footer = copy.footer) {
         ChoicePicker(
-            label = "Voice engine",
-            choices = ProfileRules.providerChoices(),
+            label = lang.pick(en = "Voice engine", zh = "语音引擎"),
+            choices = ProfileRules.providerChoices(lang),
             selected = (config?.voiceProvider ?: VoiceProvider.ELEVENLABS).wire,
             onSelect = { next -> onSwitchEngine(VoiceProvider.fromWire(next)) },
             enabled = !switching,

@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -96,6 +98,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -185,20 +188,37 @@ private fun Modifier.replySwipe(enabled: Boolean, onTriggered: () -> Unit): Modi
         .pointerInput(enabled) {
             if (!enabled) return@pointerInput
             val threshold = REPLY_SWIPE_THRESHOLD.toPx()
+            val maxOffsetPx = threshold * 1.35f
             detectHorizontalDragGestures(
                 onDragStart = { settleJob?.cancel() },
                 onDragEnd = {
-                    val triggered = kotlin.math.abs(offsetX) >= threshold
+                    val triggered = offsetX >= threshold
                     settleBack()
                     if (triggered) trigger.value()
                 },
                 onDragCancel = { settleBack() },
                 onHorizontalDrag = { change, dragAmount ->
-                    change.consume()
-                    offsetX += dragAmount
+                    val next = (offsetX + dragAmount).coerceIn(0f, maxOffsetPx)
+                    if (next != offsetX) {
+                        change.consume()
+                        offsetX = next
+                    }
                 },
             )
         }
+}
+
+private fun splitMineReplyQuote(raw: String): Pair<String?, String> {
+    if (!raw.startsWith("> ")) return null to raw
+    val splitIdx = raw.indexOf("\n\n")
+    if (splitIdx <= 2) return null to raw
+    val quoteBlock = raw.substring(0, splitIdx)
+    val lines = quoteBlock.lines()
+    if (lines.any { !it.startsWith("> ") && !it.startsWith(">") }) return null to raw
+    val cleaned = lines.joinToString(" ") { it.removePrefix("> ").removePrefix(">").trim() }.trim()
+    val body = raw.substring(splitIdx + 2)
+    if (cleaned.isEmpty() || body.isEmpty()) return null to raw
+    return cleaned to body
 }
 
 /**
@@ -233,6 +253,7 @@ fun MessageRow(
     val state by session.state.collectAsStateWithLifecycle()
     val lang = LocalAppStrings.current.lang
     val clipboard = LocalClipboard.current
+    val focusManager = LocalFocusManager.current
     var menuOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var editText by remember { mutableStateOf("") }
@@ -271,8 +292,9 @@ fun MessageRow(
                         Modifier.combinedClickable(
                             interactionSource = menuInteraction,
                             indication = null,
+                            onLongClickLabel = lang.pick(en = "Message actions", zh = "消息操作"),
                             onLongClick = { menuOpen = true },
-                            onClick = {},
+                            onClick = { focusManager.clearFocus() },
                         )
                     } else {
                         Modifier
@@ -373,22 +395,25 @@ fun MessageRow(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val busy = bot.busy == true
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = lang.pick(en = "Previous version", zh = "上一版本"),
-                        tint = if (versionIndex == 0 || busy) {
-                            secondaryTint.copy(alpha = 0.4f)
-                        } else {
-                            secondaryTint
+                    TouchTarget(
+                        onClick = {
+                            scope.launch {
+                                session.switchVersion(versions[versionIndex - 1], bot)
+                            }
                         },
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clickable(enabled = versionIndex > 0 && !busy) {
-                                scope.launch {
-                                    session.switchVersion(versions[versionIndex - 1], bot)
-                                }
+                        enabled = versionIndex > 0 && !busy,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = lang.pick(en = "Previous version", zh = "上一版本"),
+                            tint = if (versionIndex == 0 || busy) {
+                                secondaryTint.copy(alpha = 0.4f)
+                            } else {
+                                secondaryTint
                             },
-                    )
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                     Text(
                         text = lang.pick(
                             en = "${versionIndex + 1} of ${versions.size}",
@@ -397,22 +422,25 @@ fun MessageRow(
                         style = MaterialTheme.typography.labelMedium,
                         color = secondaryTint,
                     )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = lang.pick(en = "Next version", zh = "下一版本"),
-                        tint = if (versionIndex + 1 >= versions.size || busy) {
-                            secondaryTint.copy(alpha = 0.4f)
-                        } else {
-                            secondaryTint
+                    TouchTarget(
+                        onClick = {
+                            scope.launch {
+                                session.switchVersion(versions[versionIndex + 1], bot)
+                            }
                         },
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clickable(enabled = versionIndex + 1 < versions.size && !busy) {
-                                scope.launch {
-                                    session.switchVersion(versions[versionIndex + 1], bot)
-                                }
+                        enabled = versionIndex + 1 < versions.size && !busy,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = lang.pick(en = "Next version", zh = "下一版本"),
+                            tint = if (versionIndex + 1 >= versions.size || busy) {
+                                secondaryTint.copy(alpha = 0.4f)
+                            } else {
+                                secondaryTint
                             },
-                    )
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -886,6 +914,10 @@ private fun TextBubble(
     val mine = message.isUserAuthored
     val lang = LocalAppStrings.current.lang
     val isCancelled = message.aborted == true || message.cancelled == true
+    // A bot line with no words, no attachments and nothing to mark as cancelled has nothing to put in a bubble.
+    if (!mine && !isCancelled && message.text.isNullOrBlank() &&
+        message.voiceNotes.isEmpty() && message.generatedImages.isEmpty() && message.attachedFiles.isEmpty()
+    ) return
     val cancelledDecoration = if (isCancelled) TextDecoration.LineThrough else null
     val cancelledAlpha = if (isCancelled) 0.65f else 1f
     val tail = TranscriptLayout.tail(message, endsRun)
@@ -989,7 +1021,12 @@ private fun TextBubble(
             }
             when (card) {
                 is TranscriptCard.Diff -> DiffCard(card, lang = lang)
-                is TranscriptCard.Table -> DataTableCard(card, lang = lang)
+                is TranscriptCard.Table -> MarkdownTableBlock(
+                    headers = card.headers,
+                    rows = card.rows,
+                    muted = secondaryTint,
+                    openLink = openLink?.let { open -> { url -> open(url, message) } },
+                )
                 null -> if (peer != null) {
                     if (peerChip) {
                         PeerCompactChip(
@@ -1022,16 +1059,44 @@ private fun TextBubble(
                         }
                         if (attached.text.isNotEmpty()) {
                             val chatFontSize = LocalChatFontSize.current
-                            SelectableBody(textSelectable) {
-                                Text(
-                                    text = attached.text,
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontSize = chatFontSize.fontSp.sp,
-                                        lineHeight = chatFontSize.lineHeightSp.sp,
-                                        textDecoration = cancelledDecoration,
-                                    ),
-                                    color = BubbleColor.mineText.copy(alpha = cancelledAlpha),
-                                )
+                            val (quoteSnippet, bodyText) = remember(attached.text) { splitMineReplyQuote(attached.text) }
+                            if (quoteSnippet != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .height(IntrinsicSize.Min)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(BubbleColor.mineText.copy(alpha = 0.12f))
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(2.5.dp)
+                                            .fillMaxHeight()
+                                            .background(BubbleColor.mineText.copy(alpha = 0.55f), RoundedCornerShape(2.dp)),
+                                    )
+                                    Text(
+                                        text = quoteSnippet,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = BubbleColor.mineText.copy(alpha = 0.85f * cancelledAlpha),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            if (bodyText.isNotEmpty()) {
+                                SelectableBody(textSelectable) {
+                                    Text(
+                                        text = bodyText,
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            fontSize = chatFontSize.fontSp.sp,
+                                            lineHeight = chatFontSize.lineHeightSp.sp,
+                                            textDecoration = cancelledDecoration,
+                                        ),
+                                        color = BubbleColor.mineText.copy(alpha = cancelledAlpha),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1327,15 +1392,14 @@ private fun VoiceNoteAttachmentView(
             .widthIn(max = 360.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(foreground.copy(alpha = 0.10f))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // The disc is 28 dp; the button around it is the 48 dp a thumb needs.
         Box(
             modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
+                .size(MIN_TOUCH_TARGET)
                 .clickable(role = Role.Button) {
                     when {
                         playing -> player.pause()
@@ -1356,20 +1420,28 @@ private fun VoiceNoteAttachmentView(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            when {
-                clip is VoiceNoteClipState.Loading && active == null ->
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    clip is VoiceNoteClipState.Loading && active == null ->
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    playing -> VoiceNotePauseGlyph(MaterialTheme.colorScheme.onPrimary)
+                    else -> Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp),
                     )
-                playing -> VoiceNotePauseGlyph(MaterialTheme.colorScheme.onPrimary)
-                else -> Icon(
-                    imageVector = Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(20.dp),
-                )
+                }
             }
         }
         Slider(
@@ -1822,20 +1894,60 @@ private fun CardView(chat: Chat, message: Message, haptics: Haptics, textSelecta
             // never offers a standing tool grant, even if one rode along.
             val alwaysAllow = ApprovalChoices.alwaysAllowChoice(card)
                 ?.takeIf { card.requestType != "question" }
+            var confirmingAlwaysAllow by remember(card.requestId) { mutableStateOf(false) }
             if (alwaysAllow != null && chat is Chat.BotChat) {
                 TextButton(
-                    onClick = {
-                        haptics.play(TactileAction.GRANT_APPROVAL)
-                        answering = true
-                        scope.launch {
-                            ApprovalAnswers.grant(session, chat, card, alwaysAllow)
-                            answering = false
-                        }
-                    },
+                    onClick = { confirmingAlwaysAllow = true },
                     enabled = !answering,
                 ) {
                     Text(LocalAppStrings.current.lang.pick(en = "Always allow this tool", zh = "始终允许此工具"), style = MaterialTheme.typography.bodyMedium)
                 }
+            }
+            if (confirmingAlwaysAllow && alwaysAllow != null && chat is Chat.BotChat) {
+                val cardLang = LocalAppStrings.current.lang
+                val scopeKey = card.allowKey?.takeIf { it.isNotBlank() } ?: card.tool ?: alwaysAllow
+                AlertDialog(
+                    onDismissRequest = { confirmingAlwaysAllow = false },
+                    title = {
+                        Text(
+                            cardLang.pick(
+                                en = "Always allow this tool?",
+                                zh = "确认始终允许此工具？",
+                            ),
+                        )
+                    },
+                    text = {
+                        Text(
+                            cardLang.pick(
+                                en = "Future requests matching \"$scopeKey\" in this bot will be approved automatically without asking.",
+                                zh = "此后此机器人中匹配“$scopeKey”的同类请求将自动批准，不再逐次确认。",
+                            ),
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                confirmingAlwaysAllow = false
+                                haptics.play(TactileAction.GRANT_APPROVAL)
+                                answering = true
+                                scope.launch {
+                                    ApprovalAnswers.grant(session, chat, card, alwaysAllow)
+                                    answering = false
+                                }
+                            },
+                        ) {
+                            Text(
+                                cardLang.pick(en = "Always allow", zh = "始终允许"),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmingAlwaysAllow = false }) {
+                            Text(cardLang.pick(en = "Cancel", zh = "取消"))
+                        }
+                    },
+                )
             }
         } else {
             val lang = LocalAppStrings.current.lang

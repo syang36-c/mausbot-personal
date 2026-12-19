@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.NotificationFrame
 import com.openmausbot.companion.core.NotificationSink
+import com.openmausbot.companion.storage.ChatPreferences
 
 /**
  * Local-only notifications from live/replayed notify frames. No FCM.
@@ -46,6 +47,19 @@ class LocalNotificationPoster(
         // has to travel inside the string. See NotificationText.
         val title = NotificationText.anchored(NotificationMapping.displayTitle(notification))
         val body = NotificationText.anchored(notification.body)
+        val lang = ChatPreferences(appContext).language.value.ui
+        val publicNotification = NotificationCompat.Builder(appContext, channelId)
+            .setSmallIcon(R.drawable.ic_maus_mark)
+            .setContentTitle("OpenMausBot")
+            .setContentText(
+                if (notification.isBlocking) {
+                    lang.pick(en = "Action required", zh = "需要你处理")
+                } else {
+                    lang.pick(en = "New message", zh = "新消息")
+                },
+            )
+            .setAutoCancel(true)
+            .build()
         val builder = NotificationCompat.Builder(appContext, channelId)
             // The app's own mark, monochrome as the status bar requires.
             .setSmallIcon(R.drawable.ic_maus_mark)
@@ -55,6 +69,8 @@ class LocalNotificationPoster(
             .setContentIntent(pending)
             .setAutoCancel(true)
             .setNumber(lastBadge)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicNotification)
             .setPriority(
                 if (NotificationMapping.isHighImportance(notification)) {
                     NotificationCompat.PRIORITY_HIGH

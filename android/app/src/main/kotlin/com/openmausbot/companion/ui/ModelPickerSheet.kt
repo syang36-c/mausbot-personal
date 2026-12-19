@@ -147,7 +147,7 @@ fun ModelPickerBody(
             }
         } else {
             val currentInstance = instances.firstOrNull { it.instanceId == savedSelection.instanceId }
-            val modelNote = ModelRules.note(botBusy, currentInstance)
+            val modelNote = ModelRules.note(botBusy, currentInstance, lang)
             modelNote?.let {
                 Text(
                     text = it,
@@ -223,7 +223,7 @@ fun ModelPickerBody(
             val baseChoices = ModelRules.instanceChoices(instances, savedSelection)
             if (baseChoices.isEmpty()) {
                 Text(
-                    text = ModelRules.NONE_AVAILABLE,
+                    text = ModelRules.noneAvailable(lang),
                     style = MaterialTheme.typography.bodyMedium,
                     color = secondaryTint,
                 )
@@ -239,7 +239,7 @@ fun ModelPickerBody(
                 } else {
                     filtered.forEach { (inst, models) ->
                         Text(
-                            text = ModelRules.instanceLabel(inst),
+                            text = ModelRules.instanceLabel(inst, lang),
                             style = MaterialTheme.typography.labelMedium,
                             color = secondaryTint,
                             modifier = Modifier.padding(top = 4.dp),

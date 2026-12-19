@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.AvatarCrop
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.BotProfilePatch
@@ -48,6 +49,10 @@ data class VoiceChoice(
 )
 
 object ProfileRules {
+    private class Copy(private val en: String, private val zh: String) {
+        fun get(lang: UiLanguage): String = lang.pick(en = en, zh = zh)
+    }
+
     /** `String(prompt.trimming….prefix(400))` in `generateImage`. */
     const val GENERATE_PROMPT_LIMIT: Int = 400
 
@@ -77,21 +82,29 @@ object ProfileRules {
     // entirely. The desktop is called "the computer" throughout, the way the
     // rest of this file already does.
 
-    private const val TTS_UNCONFIGURED: String = "ElevenLabs is not configured"
+    private val TTS_UNCONFIGURED = Copy(
+        "ElevenLabs is not configured",
+        "ElevenLabs 尚未配置",
+    )
 
     /**
      * The same slot under the built-in provider, where `configured = false`
      * means the computer reports no voices it can use — not that a key is
      * missing, because this engine has none to miss.
      */
-    private const val SYSTEM_TTS_UNCONFIGURED: String = "Your computer's built-in voices are unavailable"
+    private val SYSTEM_TTS_UNCONFIGURED = Copy(
+        "Your computer's built-in voices are unavailable",
+        "这台电脑的内置语音不可用",
+    )
 
     // iOS ends this sentence with "never returned to iOS"; the platform word is
     // the only edit, for the same reason SettingsPolicy does not offer to open
     // iPhone Settings.
-    private const val VOICE_UNCONFIGURED_FOOTER: String =
+    private val VOICE_UNCONFIGURED_FOOTER = Copy(
         "Add the shared ElevenLabs key in this agent's profile on the computer. The key is " +
-            "never returned to this phone."
+            "never returned to this phone.",
+        "请在电脑上这个机器人的资料页中添加共享的 ElevenLabs 密钥。密钥不会返回到这部手机。",
+    )
 
     /**
      * The built-in engine's remedy is a different engine, not a credential.
@@ -99,49 +112,71 @@ object ProfileRules {
      * nothing; the computer's voice settings are where the engine is chosen,
      * and that control stays reachable in exactly this state.
      */
-    private const val SYSTEM_VOICE_UNCONFIGURED_FOOTER: String =
+    private val SYSTEM_VOICE_UNCONFIGURED_FOOTER = Copy(
         "Your computer's built-in voices need no key, and it reports none it can use. Switch " +
-            "the voice engine in OpenMausBot on the computer to turn speech back on."
+            "the voice engine in OpenMausBot on the computer to turn speech back on.",
+        "这台电脑的内置语音不需要密钥，但它报告没有可用的语音。请在电脑上的 OpenMausBot 中切换语音引擎，以重新开启语音。",
+    )
 
-    private const val VOICE_NO_DEFAULT_FOOTER: String =
+    private val VOICE_NO_DEFAULT_FOOTER = Copy(
         "No workspace default voice is selected. Choose an agent-specific voice above; " +
-            "synthesis still uses the shared ElevenLabs key on your computer."
+            "synthesis still uses the shared ElevenLabs key on your computer.",
+        "未选择工作区默认语音。请在上方为这个机器人选择专属语音；合成仍使用你电脑上共享的 ElevenLabs 密钥。",
+    )
 
-    private const val FISH_TTS_UNCONFIGURED: String = "Fish Audio is not configured"
+    private val FISH_TTS_UNCONFIGURED = Copy(
+        "Fish Audio is not configured",
+        "Fish Audio 尚未配置",
+    )
 
-    private const val FISH_VOICE_UNCONFIGURED_FOOTER: String =
+    private val FISH_VOICE_UNCONFIGURED_FOOTER = Copy(
         "Add the shared Fish Audio API key in OpenMausBot on the computer. The key is " +
-            "never returned to this phone."
+            "never returned to this phone.",
+        "请在电脑上的 OpenMausBot 中添加共享的 Fish Audio API 密钥。密钥不会返回到这部手机。",
+    )
 
-    private const val FISH_VOICE_NO_DEFAULT_FOOTER: String =
+    private val FISH_VOICE_NO_DEFAULT_FOOTER = Copy(
         "No workspace default voice is selected. Choose an agent-specific voice above; " +
-            "synthesis still uses Fish Audio on your computer."
+            "synthesis still uses Fish Audio on your computer.",
+        "未选择工作区默认语音。请在上方为这个机器人选择专属语音；合成仍使用你电脑上的 Fish Audio。",
+    )
 
     /** The same sentence with the clause that would be a lie replaced. */
-    private const val SYSTEM_VOICE_NO_DEFAULT_FOOTER: String =
+    private val SYSTEM_VOICE_NO_DEFAULT_FOOTER = Copy(
         "No workspace default voice is selected. Choose an agent-specific voice above; " +
-            "synthesis still uses your computer's built-in voices."
+            "synthesis still uses your computer's built-in voices.",
+        "未选择工作区默认语音。请在上方为这个机器人选择专属语音；合成仍使用你电脑的内置语音。",
+    )
 
     // Chatterbox's credential is a local server address, which is a setting
     // this form deliberately leaves on the computer: the picker can choose the
     // engine, but only the computer can point it at a server.
-    private const val CHATTERBOX_TTS_UNCONFIGURED: String = "The Chatterbox server is not connected"
+    private val CHATTERBOX_TTS_UNCONFIGURED = Copy(
+        "The Chatterbox server is not connected",
+        "Chatterbox 服务器未连接",
+    )
 
-    private const val CHATTERBOX_VOICE_UNCONFIGURED_FOOTER: String =
+    private val CHATTERBOX_VOICE_UNCONFIGURED_FOOTER = Copy(
         "Add the address of your Chatterbox server in OpenMausBot on the computer to turn " +
-            "speech back on."
+            "speech back on.",
+        "请在电脑上的 OpenMausBot 中添加 Chatterbox 服务器的地址，以重新开启语音。",
+    )
 
-    private const val CHATTERBOX_VOICE_NO_DEFAULT_FOOTER: String =
+    private val CHATTERBOX_VOICE_NO_DEFAULT_FOOTER = Copy(
         "No workspace default voice is selected. Choose an agent-specific voice above; " +
-            "synthesis still uses your Chatterbox server."
+            "synthesis still uses your Chatterbox server.",
+        "未选择工作区默认语音。请在上方为这个机器人选择专属语音；合成仍使用你的 Chatterbox 服务器。",
+    )
 
     // The two below name no engine and no credential. They are true word for
     // word under both providers, so they have no twin to choose between — and
     // that is exactly why they stay public: there is no wrong arm to draw.
 
-    private const val VOICE_READY_FOOTER: String =
+    private val VOICE_READY_FOOTER = Copy(
         "The voice choice belongs to this agent. Workspace default uses the shared voice " +
-            "selected on your computer."
+            "selected on your computer.",
+        "语音选择属于这个机器人。工作区默认使用你电脑上选定的共享语音。",
+    )
 
     // Private because it is reached through [pickAVoiceHint], for the reason
     // given there: as a bare Boolean its selector was swappable with the
@@ -232,27 +267,27 @@ object ProfileRules {
     private fun provider(config: ConfigStatus?): VoiceProvider =
         config?.voiceProvider ?: VoiceProvider.ELEVENLABS
 
-    private fun ttsUnconfiguredLabel(config: ConfigStatus?): String = when (provider(config)) {
-        VoiceProvider.ELEVENLABS -> TTS_UNCONFIGURED
-        VoiceProvider.FISH -> FISH_TTS_UNCONFIGURED
-        VoiceProvider.SYSTEM -> SYSTEM_TTS_UNCONFIGURED
-        VoiceProvider.CHATTERBOX -> CHATTERBOX_TTS_UNCONFIGURED
+    private fun ttsUnconfiguredLabel(config: ConfigStatus?, lang: UiLanguage): String = when (provider(config)) {
+        VoiceProvider.ELEVENLABS -> TTS_UNCONFIGURED.get(lang)
+        VoiceProvider.FISH -> FISH_TTS_UNCONFIGURED.get(lang)
+        VoiceProvider.SYSTEM -> SYSTEM_TTS_UNCONFIGURED.get(lang)
+        VoiceProvider.CHATTERBOX -> CHATTERBOX_TTS_UNCONFIGURED.get(lang)
     }
 
-    private fun voiceFooter(config: ConfigStatus?): String = when {
+    private fun voiceFooter(config: ConfigStatus?, lang: UiLanguage): String = when {
         !voiceConfigured(config) -> when (provider(config)) {
-            VoiceProvider.ELEVENLABS -> VOICE_UNCONFIGURED_FOOTER
-            VoiceProvider.FISH -> FISH_VOICE_UNCONFIGURED_FOOTER
-            VoiceProvider.SYSTEM -> SYSTEM_VOICE_UNCONFIGURED_FOOTER
-            VoiceProvider.CHATTERBOX -> CHATTERBOX_VOICE_UNCONFIGURED_FOOTER
+            VoiceProvider.ELEVENLABS -> VOICE_UNCONFIGURED_FOOTER.get(lang)
+            VoiceProvider.FISH -> FISH_VOICE_UNCONFIGURED_FOOTER.get(lang)
+            VoiceProvider.SYSTEM -> SYSTEM_VOICE_UNCONFIGURED_FOOTER.get(lang)
+            VoiceProvider.CHATTERBOX -> CHATTERBOX_VOICE_UNCONFIGURED_FOOTER.get(lang)
         }
         config?.hasWorkspaceDefaultVoice != true -> when (provider(config)) {
-            VoiceProvider.ELEVENLABS -> VOICE_NO_DEFAULT_FOOTER
-            VoiceProvider.FISH -> FISH_VOICE_NO_DEFAULT_FOOTER
-            VoiceProvider.SYSTEM -> SYSTEM_VOICE_NO_DEFAULT_FOOTER
-            VoiceProvider.CHATTERBOX -> CHATTERBOX_VOICE_NO_DEFAULT_FOOTER
+            VoiceProvider.ELEVENLABS -> VOICE_NO_DEFAULT_FOOTER.get(lang)
+            VoiceProvider.FISH -> FISH_VOICE_NO_DEFAULT_FOOTER.get(lang)
+            VoiceProvider.SYSTEM -> SYSTEM_VOICE_NO_DEFAULT_FOOTER.get(lang)
+            VoiceProvider.CHATTERBOX -> CHATTERBOX_VOICE_NO_DEFAULT_FOOTER.get(lang)
         }
-        else -> VOICE_READY_FOOTER
+        else -> VOICE_READY_FOOTER.get(lang)
     }
 
     /**
@@ -277,9 +312,9 @@ object ProfileRules {
         val unconfiguredNotice: String?,
     )
 
-    fun voiceCopy(config: ConfigStatus?): VoiceCopy = VoiceCopy(
-        footer = voiceFooter(config),
-        unconfiguredNotice = if (voiceConfigured(config)) null else ttsUnconfiguredLabel(config),
+    fun voiceCopy(config: ConfigStatus?, lang: UiLanguage): VoiceCopy = VoiceCopy(
+        footer = voiceFooter(config, lang),
+        unconfiguredNotice = if (voiceConfigured(config)) null else ttsUnconfiguredLabel(config, lang),
     )
 
     /**
@@ -323,11 +358,11 @@ object ProfileRules {
      * host's platform, so it offers every engine the API defines and lets the
      * status explain one that cannot run there.
      */
-    fun providerChoices(): List<VoiceChoice> = listOf(
+    fun providerChoices(lang: UiLanguage): List<VoiceChoice> = listOf(
         VoiceChoice(VoiceProvider.ELEVENLABS.wire, "ElevenLabs", null, enabled = true),
         VoiceChoice(VoiceProvider.FISH.wire, "Fish Audio", null, enabled = true),
-        VoiceChoice(VoiceProvider.SYSTEM.wire, "Built-in Mac voices", null, enabled = true),
-        VoiceChoice(VoiceProvider.CHATTERBOX.wire, "Chatterbox (local)", null, enabled = true),
+        VoiceChoice(VoiceProvider.SYSTEM.wire, lang.pick(en = "Built-in Mac voices", zh = "Mac 内置语音"), null, enabled = true),
+        VoiceChoice(VoiceProvider.CHATTERBOX.wire, lang.pick(en = "Chatterbox (local)", zh = "Chatterbox（本地）"), null, enabled = true),
     )
 
     /**

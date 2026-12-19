@@ -133,21 +133,10 @@ internal fun RoomFeedView(
 
     LaunchedEffect(room.id, settled) {
         if (!settled) return@LaunchedEffect
-        snapshotFlow {
-            Triple(
-                listState.canScrollForward,
-                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
-                listState.layoutInfo.totalItemsCount,
-            )
-        }.collect { (canScrollForward, lastVisibleIndex, totalItemsCount) ->
-            if (!programmaticScroll && totalItemsCount > 0) {
-                autoFollow = ScrollFollowPolicy.shouldAutoFollowScroll(
-                    canScrollForward = canScrollForward,
-                    lastVisibleItemIndex = lastVisibleIndex,
-                    totalItemsCount = totalItemsCount,
-                )
+        snapshotFlow { (listState.isScrollInProgress && !programmaticScroll) to listState.canScrollForward }
+            .collect { (userScrolling, canScrollForward) ->
+                autoFollow = ScrollFollowPolicy.followAfterScroll(userScrolling, canScrollForward, autoFollow)
             }
-        }
     }
 
     LaunchedEffect(room.id, scrollToBottomTrigger) {

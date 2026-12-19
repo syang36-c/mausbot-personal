@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.UiLanguage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -56,25 +57,26 @@ class ComputerPolicyTest {
         assertEquals(
             "Interactive VNC session. Access must be enabled for this phone in the computer's " +
                 "Phone settings.",
-            ComputerPolicy.VNC_NOTE,
+            ComputerPolicy.vncNote(UiLanguage.EN),
         )
     }
 
     @Test
     fun `the status label says whether the picture is still arriving`() {
-        assertEquals("Preview", ComputerPolicy.statusLabel(bot(id = "b", busy = true)))
-        assertEquals("Idle", ComputerPolicy.statusLabel(bot(id = "b", busy = false)))
-        assertEquals("Idle", ComputerPolicy.statusLabel(bot(id = "b", busy = null)))
+        assertEquals("Preview", ComputerPolicy.statusLabel(bot(id = "b", busy = true), UiLanguage.EN))
+        assertEquals("Idle", ComputerPolicy.statusLabel(bot(id = "b", busy = false), UiLanguage.EN))
+        assertEquals("Idle", ComputerPolicy.statusLabel(bot(id = "b", busy = null), UiLanguage.EN))
+        assertEquals("待机", ComputerPolicy.statusLabel(bot(id = "b", busy = null), UiLanguage.ZH))
     }
 
     @Test
     fun `an idle bot explains why there is nothing to watch`() {
         assertTrue(ComputerPolicy.explainsIdle(bot(id = "b", busy = false)))
         assertFalse(ComputerPolicy.explainsIdle(bot(id = "b", busy = true)))
-        assertEquals("Nothing to show yet", ComputerPolicy.waitingHeadline(bot(id = "b")))
+        assertEquals("Nothing to show yet", ComputerPolicy.waitingHeadline(bot(id = "b"), UiLanguage.EN))
         assertEquals(
             "Waiting for a frame…",
-            ComputerPolicy.waitingHeadline(bot(id = "b", busy = true)),
+            ComputerPolicy.waitingHeadline(bot(id = "b", busy = true), UiLanguage.EN),
         )
     }
 

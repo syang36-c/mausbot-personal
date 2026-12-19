@@ -1,6 +1,7 @@
 package com.openmausbot.companion.ui
 
 import com.openmausbot.companion.core.Bot
+import com.openmausbot.companion.core.UiLanguage
 
 /**
  * A bot's computer, watch-only — the rules behind `ios/App/ComputerView.swift`.
@@ -11,15 +12,26 @@ import com.openmausbot.companion.core.Bot
  * what it is doing, not to do it yourself on a screen the size of a playing card.
  */
 object ComputerPolicy {
-    const val IDLE_EXPLANATION = "This bot's computer is only captured while it is working."
-    const val CONFIRM_TITLE = "Open live cloud desktop?"
-    const val CONFIRM_MESSAGE =
-        "This gives this phone full control of the cloud computer, including anything " +
-            "signed in inside it."
-    const val VNC_NOTE =
-        "Interactive VNC session. Access must be enabled for this phone in the computer's " +
-            "Phone settings."
-    const val OPEN_DESKTOP = "Open live cloud desktop"
+    fun idleExplanation(lang: UiLanguage): String = lang.pick(
+        en = "This bot's computer is only captured while it is working.",
+        zh = "这个机器人的电脑仅在工作时才会获取屏幕画面。",
+    )
+
+    fun confirmTitle(lang: UiLanguage): String =
+        lang.pick(en = "Open live cloud desktop?", zh = "打开实时云桌面？")
+
+    fun confirmMessage(lang: UiLanguage): String = lang.pick(
+        en = "This gives this phone full control of the cloud computer, including anything signed in inside it.",
+        zh = "这会让这部手机完全控制云电脑，包括其中所有已登录的账号。",
+    )
+
+    fun vncNote(lang: UiLanguage): String = lang.pick(
+        en = "Interactive VNC session. Access must be enabled for this phone in the computer's Phone settings.",
+        zh = "交互式 VNC 会话。需要在电脑的手机设置中为这部手机开启访问权限。",
+    )
+
+    fun openDesktop(lang: UiLanguage): String =
+        lang.pick(en = "Open live cloud desktop", zh = "打开实时云桌面")
 
     /**
      * A VPS-backed bot is `"cloud"` too, but the server refuses to mint an
@@ -36,10 +48,15 @@ object ComputerPolicy {
      * picture is however it was left" — worth saying, because a still frame looks
      * identical either way.
      */
-    fun statusLabel(bot: Bot): String = if (bot.busy == true) "Preview" else "Idle"
+    fun statusLabel(bot: Bot, lang: UiLanguage): String =
+        if (bot.busy == true) lang.pick(en = "Preview", zh = "预览") else lang.pick(en = "Idle", zh = "待机")
 
-    fun waitingHeadline(bot: Bot): String =
-        if (bot.busy == true) "Waiting for a frame…" else "Nothing to show yet"
+    fun waitingHeadline(bot: Bot, lang: UiLanguage): String =
+        if (bot.busy == true) {
+            lang.pick(en = "Waiting for a frame…", zh = "正在等待画面…")
+        } else {
+            lang.pick(en = "Nothing to show yet", zh = "暂无可显示的内容")
+        }
 
     /** An idle bot is not being screenshotted at all, so say so. */
     fun explainsIdle(bot: Bot): Boolean = bot.busy != true

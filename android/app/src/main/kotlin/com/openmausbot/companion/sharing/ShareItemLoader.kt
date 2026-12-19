@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.webkit.MimeTypeMap
 import androidx.exifinterface.media.ExifInterface
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.ui.ShareLoadException
 import com.openmausbot.companion.ui.SharePolicy
 import java.io.File
@@ -44,16 +45,16 @@ object ShareItemLoader {
     private const val COPY_LIMIT_BYTES = COPY_LIMIT_MB * 1_024L * 1_024L
     private const val THUMBNAIL_MAX_PIXELS = 3_072
 
-    fun load(intent: Intent?, resolver: ContentResolver, inboxRoot: File): LoadedShareItems {
+    fun load(intent: Intent?, resolver: ContentResolver, inboxRoot: File, lang: UiLanguage): LoadedShareItems {
         val action = intent?.action
         if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) {
-            throw ShareLoadException(SharePolicy.nothingSupported())
+            throw ShareLoadException(SharePolicy.nothingSupported(lang))
         }
         inboxRoot.mkdirs()
         inboxRoot.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
         val inbox = File(inboxRoot, UUID.randomUUID().toString()).apply { mkdirs() }
         try {
-            return loadInto(intent, resolver, inbox)
+            return loadInto(intent, resolver, inbox, lang)
         } catch (error: Throwable) {
             runCatching { inbox.deleteRecursively() }
             throw error
@@ -78,16 +79,16 @@ object ShareItemLoader {
         ignoredCount = items.ignoredCount,
     )
 
-    private fun loadInto(intent: Intent, resolver: ContentResolver, inbox: File): LoadedShareItems {
+    private fun loadInto(intent: Intent, resolver: ContentResolver, inbox: File, lang: UiLanguage): LoadedShareItems {
         val extraText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
             .takeIf(String::isNotEmpty)
         val streams = streamUris(intent)
         // EXTRA_TEXT is a caption, not an attachment — iOS counts only providers.
         if (streams.isEmpty() && extraText == null) {
-            throw ShareLoadException(SharePolicy.nothingSupported())
+            throw ShareLoadException(SharePolicy.nothingSupported(lang))
         }
         if (SharePolicy.tooManyItems(streams.size)) {
-            throw ShareLoadException(SharePolicy.tooManyItems())
+            throw ShareLoadException(SharePolicy.tooManyItems(lang))
         }
 
         val texts = mutableListOf<String>()
@@ -100,7 +101,7 @@ object ShareItemLoader {
         fun addText(value: String) {
             textCharacters += value.length
             if (textCharacters > SharePolicy.MAXIMUM_TEXT_CHARACTERS) {
-                throw ShareLoadException(SharePolicy.tooMuchText())
+                throw ShareLoadException(SharePolicy.tooMuchText(lang))
             }
             texts += value
         }
@@ -120,10 +121,10 @@ object ShareItemLoader {
                     if (value.isEmpty()) ignored += 1 else addText(value)
                 }
                 SharePolicy.StreamKind.IMAGE, SharePolicy.StreamKind.FILE -> {
-                    val copied = copyUri(resolver, intent, uri, inbox, kind)
+                    val copied = copyUri(resolver, intent, uri, inbox, kind, lang)
                     attachmentBytes += copied.bytes
                     if (attachmentBytes > SharePolicy.MAXIMUM_TOTAL_ATTACHMENT_BYTES) {
-                        throw ShareLoadException(SharePolicy.tooLarge("Those files together", 50))
+                        throw ShareLoadException(SharePolicy.tooLarge(lang.pick(en = "Those files together", zh = "这些文件合计"), 50, lang))
                     }
                     attachments += copied
                 }
@@ -132,7 +133,7 @@ object ShareItemLoader {
         }
 
         if (texts.isEmpty() && urls.isEmpty() && attachments.isEmpty()) {
-            throw ShareLoadException(SharePolicy.nothingSupported())
+            throw ShareLoadException(SharePolicy.nothingSupported(lang))
         }
         return LoadedShareItems(
             text = texts,
@@ -154,7 +155,9 @@ object ShareItemLoader {
                 clip.getItemAt(index).uri?.let(::add)
             }
         }
-        return extras.distinctBy(Uri::toString)
+        return extras
+            .filter { it.scheme == ContentResolver.SCHEME_CONTENT }
+            .distinctBy(Uri::toString)
     }
 
     @Suppress("DEPRECATION")
@@ -201,7 +204,16 @@ object ShareItemLoader {
     private fun readText(resolver: ContentResolver, uri: Uri): String? =
         runCatching {
             resolver.openInputStream(uri)?.use { stream ->
-                stream.readBytes().toString(Charsets.UTF_8)
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8_192)
+                var remaining = 256 * 1_024
+                while (remaining > 0) {
+                    val n = stream.read(buf, 0, minOf(buf.size, remaining))
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    remaining -= n
+                }
+                out.toString(Charsets.UTF_8.name())
             }
         }.getOrNull()
 
@@ -211,20 +223,21 @@ object ShareItemLoader {
         uri: Uri,
         inbox: File,
         kind: SharePolicy.StreamKind,
+        lang: UiLanguage,
     ): LocalShareAttachment {
         val displayName = safeName(nameOf(resolver, uri) ?: "item")
         val mime = mimeOf(resolver, intent, uri)?.lowercase()?.substringBefore(';')?.trim().orEmpty()
         val target = File(inbox, "${UUID.randomUUID()}-$displayName")
         val size = runCatching {
-            copyBounded(resolver, uri, target, displayName)
+            copyBounded(resolver, uri, target, displayName, lang)
         }.getOrElse { error ->
             runCatching { target.delete() }
             if (error is ShareLoadException) throw error
-            throw ShareLoadException(SharePolicy.unreadable(displayName))
+            throw ShareLoadException(SharePolicy.unreadable(displayName, lang))
         }
         if (size <= 0L) {
             target.delete()
-            throw ShareLoadException(SharePolicy.unreadable(displayName))
+            throw ShareLoadException(SharePolicy.unreadable(displayName, lang))
         }
         val resolvedMime = mime.ifEmpty {
             SharePolicy.mimeForExtension(displayName.substringAfterLast('.', "")) ?: "application/octet-stream"
@@ -235,15 +248,15 @@ object ShareItemLoader {
             }
             val converted = transcodeJpeg(target, inbox)
             target.delete()
-            return converted ?: throw ShareLoadException(SharePolicy.tooLarge(displayName, 10))
+            return converted ?: throw ShareLoadException(SharePolicy.tooLarge(displayName, 10, lang))
         }
         if (size > SharePolicy.MAXIMUM_FILE_BYTES.toLong()) {
             target.delete()
-            throw ShareLoadException(SharePolicy.tooLarge(displayName, 25))
+            throw ShareLoadException(SharePolicy.tooLarge(displayName, 25, lang))
         }
         if (resolvedMime !in SharePolicy.DOCUMENT_MIMES) {
             target.delete()
-            throw ShareLoadException(SharePolicy.unsupportedDocument(displayName))
+            throw ShareLoadException(SharePolicy.unsupportedDocument(displayName, lang))
         }
         return attachment(target, displayName, resolvedMime, size.toInt(), LocalShareAttachment.Kind.FILE)
     }
@@ -258,9 +271,10 @@ object ShareItemLoader {
         uri: Uri,
         target: File,
         displayName: String,
+        lang: UiLanguage,
     ): Long {
         val input = resolver.openInputStream(uri)
-            ?: throw ShareLoadException(SharePolicy.unreadable(displayName))
+            ?: throw ShareLoadException(SharePolicy.unreadable(displayName, lang))
         input.use { source ->
             target.outputStream().use { output ->
                 val buffer = ByteArray(COPY_CHUNK_BYTES)
@@ -269,7 +283,7 @@ object ShareItemLoader {
                     val read = source.read(buffer)
                     if (read < 0) break
                     if (copied + read > COPY_LIMIT_BYTES) {
-                        throw ShareLoadException(SharePolicy.tooLarge(displayName, COPY_LIMIT_MB))
+                        throw ShareLoadException(SharePolicy.tooLarge(displayName, COPY_LIMIT_MB, lang))
                     }
                     output.write(buffer, 0, read)
                     copied += read
@@ -362,11 +376,6 @@ object ShareItemLoader {
         }.getOrDefault(bitmap)
     }
 
-    private fun safeName(raw: String): String {
-        val trimmed = raw.substringAfterLast('/').substringAfterLast('\\').trim()
-        val cleaned = trimmed.map { character ->
-            if (character.isISOControl() || character == File.separatorChar) ' ' else character
-        }.joinToString("").ifBlank { "item" }
-        return cleaned.take(180)
-    }
+    private fun safeName(raw: String): String =
+        com.openmausbot.companion.ui.sanitizePreviewFilename(raw, "item")
 }

@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,11 +8,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -22,6 +25,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -46,6 +50,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.InboxView
+import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.ui.RosterBar
 import com.openmausbot.companion.ui.AccountButton
 import com.openmausbot.companion.ui.AppColors
@@ -68,6 +75,7 @@ import com.openmausbot.companion.ui.RosterScreen
 import com.openmausbot.companion.ui.SpacesScreen
 import com.openmausbot.companion.ui.TouchTarget
 import com.openmausbot.companion.ui.chromeCapsule
+import com.openmausbot.companion.ui.hairline
 import com.openmausbot.companion.ui.spaces.SpacesSnapshot
 import com.openmausbot.companion.ui.spaces.SpacesTabScreen
 import com.openmausbot.companion.ui.spaces.SpawnAgentSheet
@@ -88,16 +96,23 @@ internal fun HomeShell(
     val environment = LocalCompanion.current
     val session = environment.session
     val state by session.state.collectAsStateWithLifecycle()
+    val status by session.status.collectAsStateWithLifecycle()
     val connection by session.connection.collectAsStateWithLifecycle()
     val lang = environment.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     val strings = LocalAppStrings.current
     val scope = rememberCoroutineScope()
 
-    var bar by rememberSaveable(stateSaver = HomeBarSaver) { mutableStateOf(RosterBar()) }
+    var barsByTab by rememberSaveable(stateSaver = HomeBarsSaver) { mutableStateOf(emptyMap<HomeTab, RosterBar>()) }
+    val bar = barsByTab[activeTab] ?: RosterBar()
     var showingCreateSheet by remember { mutableStateOf(false) }
     var showingSpawnSheet by remember { mutableStateOf(false) }
     var showingNewGroup by remember { mutableStateOf(false) }
     var inboxView by remember { mutableStateOf<InboxView?>(null) }
+    var markedReadConvIds by remember { mutableStateOf(emptySet<String>()) }
+
+    BackHandler(enabled = bar.searchOpen || bar.query.isNotEmpty()) {
+        barsByTab = barsByTab + (activeTab to bar.cancelSearch())
+    }
 
     val spacesSnapshotFlow = environment.spacesRepository?.snapshot
     val spacesSnapshot = if (spacesSnapshotFlow != null) {
@@ -106,21 +121,26 @@ internal fun HomeShell(
         SpacesSnapshot()
     }
 
+    val isLive = status is Session.Status.Live
     LaunchedEffect(connection?.id) {
-        if (connection != null) {
-            inboxView = session.fetchInbox()
-        } else {
-            inboxView = null
+        markedReadConvIds = emptySet()
+        if (connection == null) inboxView = null
+    }
+    LaunchedEffect(connection?.id, isLive, activeTab == HomeTab.INBOX) {
+        if (connection != null && (isLive || activeTab == HomeTab.INBOX)) {
+            session.fetchInbox()?.let { inboxView = it }
         }
     }
 
     val approvals = remember(state) { state.pendingApprovals }
-    val updates = remember(state, approvals) { state.updates(approvals) }
-    val inboxBadgeCount = remember(updates, inboxView, spacesSnapshot.agents) {
+    val updates = remember(state, approvals, lang) { state.updates(approvals, lang) }
+    val inboxBadgeCount = remember(updates, inboxView, spacesSnapshot.agents, markedReadConvIds, state) {
         countInboxNeedsYou(
             updates = updates,
             inboxView = inboxView,
             externalAgents = spacesSnapshot.agents,
+            markedReadIds = markedReadConvIds,
+            state = state,
         )
     }
     val hasUnreadChats = remember(state.bots, state.rooms) {
@@ -140,6 +160,8 @@ internal fun HomeShell(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
                     .padding(horizontal = PAGE_MARGIN, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -151,7 +173,7 @@ internal fun HomeShell(
                         HomeTab.CHATS -> strings.search
                         HomeTab.SPACES -> lang.pick(en = "Search spaces & sessions", zh = "搜索空间与会话")
                     },
-                    onBar = { bar = it },
+                    onBar = { next -> barsByTab = barsByTab + (activeTab to next) },
                     modifier = Modifier.weight(1f),
                 )
                 AccountButton(
@@ -161,10 +183,12 @@ internal fun HomeShell(
             }
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 0.dp,
-            ) {
+            Column {
+                HorizontalDivider(thickness = 0.5.dp, color = AppColors.hairline)
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 0.dp,
+                ) {
                 NavigationBarItem(
                     selected = activeTab == HomeTab.INBOX,
                     onClick = { onSelectTab(HomeTab.INBOX) },
@@ -202,7 +226,7 @@ internal fun HomeShell(
                     icon = {
                         BadgedBox(
                             badge = {
-                                if (hasUnreadChats) {
+                                if (activeTab != HomeTab.CHATS && hasUnreadChats) {
                                     Badge(containerColor = MaterialTheme.colorScheme.primary)
                                 }
                             },
@@ -232,7 +256,7 @@ internal fun HomeShell(
                                     spacesBlockedCount > 0 -> Badge(containerColor = AppColors.status.warning) {
                                         Text(if (spacesBlockedCount > 99) "99+" else spacesBlockedCount.toString())
                                     }
-                                    hasSpaceActivity -> Badge(containerColor = MaterialTheme.colorScheme.primary)
+                                    activeTab != HomeTab.SPACES && hasSpaceActivity -> Badge(containerColor = MaterialTheme.colorScheme.primary)
                                 }
                             },
                         ) {
@@ -252,17 +276,21 @@ internal fun HomeShell(
                     },
                 )
             }
+            }
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showingCreateSheet = true },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = lang.pick(en = "New session", zh = "新建会话"),
-                )
+            if (activeTab == HomeTab.CHATS) {
+                FloatingActionButton(
+                    shape = CircleShape,
+                    onClick = { showingCreateSheet = true },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = lang.pick(en = "New session", zh = "新建会话"),
+                    )
+                }
             }
         },
     ) { innerPadding ->
@@ -277,6 +305,9 @@ internal fun HomeShell(
                         externalAgents = spacesSnapshot.agents,
                         query = bar.query,
                         inboxView = inboxView,
+                        markedReadIds = markedReadConvIds,
+                        onMarkedRead = { markedReadConvIds = markedReadConvIds + it },
+                        onClearMarkedRead = { markedReadConvIds = emptySet() },
                         onInboxViewUpdated = { inboxView = it },
                         onOpenChat = navigator::open,
                         onOpenExternalSession = { navigator.push(Destination.ExternalSession(it)) },
@@ -345,14 +376,16 @@ private fun HomeSearchPill(
     val lang = LocalAppStrings.current.lang
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    var wasOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(bar.searchOpen) {
-        if (!bar.searchOpen) focusManager.clearFocus()
+        if (wasOpen && !bar.searchOpen) focusManager.clearFocus()
+        wasOpen = bar.searchOpen
     }
 
     Row(
         modifier = modifier
-            .height(43.dp)
+            .heightIn(min = 44.dp)
             .chromeCapsule()
             .padding(start = 12.dp, end = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -364,16 +397,7 @@ private fun HomeSearchPill(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),
         )
-        Box(modifier = Modifier.weight(1f)) {
-            if (bar.query.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             BasicTextField(
                 value = bar.query,
                 onValueChange = { next ->
@@ -386,8 +410,23 @@ private fun HomeSearchPill(
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                decorationBox = { innerTextField ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (bar.query.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .semantics { contentDescription = placeholder }
                     .focusRequester(focus)
                     .onFocusChanged { state ->
                         if (state.isFocused && !bar.searchOpen) {
@@ -416,7 +455,20 @@ private fun HomeSearchPill(
     }
 }
 
-private val HomeBarSaver = listSaver<RosterBar, Any>(
-    save = { listOf(it.searchOpen, it.query) },
-    restore = { RosterBar(searchOpen = it[0] as Boolean, query = it[1] as String) },
+private val HomeBarsSaver = listSaver<Map<HomeTab, RosterBar>, Any>(
+    save = { map ->
+        map.entries.flatMap { (tab, bar) -> listOf(tab.name, bar.searchOpen, bar.query) }
+    },
+    restore = { list ->
+        buildMap {
+            var i = 0
+            while (i + 2 < list.size) {
+                val tab = runCatching { HomeTab.valueOf(list[i] as String) }.getOrNull()
+                val open = list[i + 1] as? Boolean ?: false
+                val q = list[i + 2] as? String ?: ""
+                if (tab != null) put(tab, RosterBar(searchOpen = open, query = q))
+                i += 3
+            }
+        }
+    },
 )

@@ -69,6 +69,23 @@ class SessionP1Test {
     }
 
     @Test
+    fun plainSendReportsAcceptanceAndRetriesTheSameTextWithTheSameSendId() = runTest {
+        val session = session()
+        val chat = Chat.BotChat(bot("b1", "task-a", "task-a"))
+        server.enqueue(json("""{"error":"bad gateway"}""", code = 502))
+        server.enqueue(json("{}"))
+        server.enqueue(json("{}"))
+
+        assertEquals(false, session.send("hello", chat))
+        assertEquals(true, session.send("hello", chat))
+        assertEquals(true, session.send("hello", chat))
+
+        val ids = List(3) { body(server.takeRequest())["sendId"] }
+        assertEquals(ids[0], ids[1], "a retry after a failure must reuse its sendId")
+        assertTrue(ids[2] != ids[1], "an accepted send retires its sendId")
+    }
+
+    @Test
     fun editRestoresOnlyConfirmedCancellationsNeverAlreadyDrainedSends() = runTest {
         val session = session()
         val chat = Chat.BotChat(bot("b1", "task-a", "task-a"))

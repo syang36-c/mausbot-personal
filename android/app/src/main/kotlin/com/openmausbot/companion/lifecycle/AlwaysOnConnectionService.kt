@@ -14,6 +14,13 @@ import androidx.core.app.NotificationCompat
 import com.openmausbot.companion.MainActivity
 import com.openmausbot.companion.OpenMausApp
 import com.openmausbot.companion.R
+import com.openmausbot.companion.core.Session
+import com.openmausbot.companion.storage.ChatPreferences
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * The opt-in counterpart to [SessionLingerService]: instead of a short window
@@ -38,6 +45,8 @@ import com.openmausbot.companion.R
  * beyond re-asserting the flag and the notification.
  */
 class AlwaysOnConnectionService : Service() {
+    private var statusJob: Job? = null
+    private var downSince: Long? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,15 +56,17 @@ class AlwaysOnConnectionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val app = application as OpenMausApp
+        val notification = buildNotification(app.session.status.value)
         val started = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
                     NOTIFICATION_ID,
-                    buildNotification(),
+                    notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING,
                 )
             } else {
-                startForeground(NOTIFICATION_ID, buildNotification())
+                startForeground(NOTIFICATION_ID, notification)
             }
         }.isSuccess
         if (!started) {
@@ -63,7 +74,13 @@ class AlwaysOnConnectionService : Service() {
             return START_NOT_STICKY
         }
         AlwaysOnConnectionState.active = true
-        val app = application as OpenMausApp
+        if (statusJob == null) {
+            statusJob = app.appScope.launch {
+                app.session.status.collect { status ->
+                    getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(status))
+                }
+            }
+        }
         // Closes the race where the toggle turns this on and the app
         // backgrounds before this callback runs: SessionLingerController may
         // already have opened its own 25s window, whose timer would otherwise
@@ -74,11 +91,27 @@ class AlwaysOnConnectionService : Service() {
     }
 
     override fun onDestroy() {
+        statusJob?.cancel()
+        statusJob = null
         AlwaysOnConnectionState.active = false
         super.onDestroy()
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(status: Session.Status): Notification {
+        val lang = ChatPreferences(this).language.value.ui
+        downSince = if (status is Session.Status.Live) null else downSince ?: System.currentTimeMillis()
+        val (title, text) = when (status) {
+            Session.Status.Live -> lang.pick(en = "MausBot is connected", zh = "MausBot 已连接") to
+                lang.pick(en = "Notifications will reach you even with the app closed", zh = "即使关闭应用，你也能收到通知")
+            Session.Status.Unauthorized -> lang.pick(en = "MausBot is disconnected", zh = "MausBot 已断开") to
+                lang.pick(en = "Pair again from your computer.", zh = "请在电脑上重新配对。")
+            else -> {
+                val since = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(downSince!!))
+                val reason = (status as? Session.Status.Offline)?.message?.let { " · $it" }.orEmpty()
+                lang.pick(en = "MausBot is reconnecting", zh = "MausBot 正在重连") to
+                    lang.pick(en = "Disconnected since $since", zh = "$since 起断开") + reason
+            }
+        }
         val openAppIntent = PendingIntent.getActivity(
             this,
             0,
@@ -89,8 +122,9 @@ class AlwaysOnConnectionService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_maus_mark)
-            .setContentTitle(getString(R.string.always_on_notification_title))
-            .setContentText(getString(R.string.always_on_notification_text))
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openAppIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)

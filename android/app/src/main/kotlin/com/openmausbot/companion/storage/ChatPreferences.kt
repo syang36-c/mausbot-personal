@@ -89,8 +89,6 @@ class ChatPreferences(
     private fun loadQuickReplies(lang: AppLanguage): List<QuickReply> {
         val raw = prefs.getString(quickRepliesKey(lang), null)
         if (raw != null) return QuickReply.decode(raw)
-        val legacy = prefs.getString(QUICK_REPLIES, null)
-        if (legacy != null && lang == AppLanguage.EN) return QuickReply.decode(legacy)
         return defaultQuickReplies(lang)
     }
 
@@ -133,11 +131,7 @@ class ChatPreferences(
         val key = quickRepliesKey(lang)
         val encoded = QuickReply.encode(replies)
         if (_quickReplies.value == replies && prefs.getString(key, null) == encoded) return
-        val editor = prefs.edit().putString(key, encoded)
-        if (lang == AppLanguage.EN) {
-            editor.putString(QUICK_REPLIES, encoded)
-        }
-        editor.apply()
+        prefs.edit().putString(key, encoded).apply()
         _quickReplies.value = replies
     }
 

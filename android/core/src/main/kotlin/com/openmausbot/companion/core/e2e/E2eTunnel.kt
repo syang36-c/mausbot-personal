@@ -17,6 +17,10 @@ import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import javax.net.SocketFactory
+import com.openmausbot.companion.core.APIError
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -46,7 +50,10 @@ class E2eTunnel(
     private val outer = outer.newBuilder().pingInterval(0, TimeUnit.SECONDS).build()
     private val connectLock = Any()
     @Volatile private var current: Session? = null
+    private var dialing: Dial? = null
     @Volatile private var hardStop: E2eHardStop? = null
+    private val _activeRoute = MutableStateFlow<HttpUrl?>(null)
+    val activeRoute: StateFlow<HttpUrl?> = _activeRoute.asStateFlow()
 
     val baseUrl: HttpUrl = "http://$PLACEHOLDER_HOST/".toHttpUrl()
     val dns: Dns = object : Dns {
@@ -63,56 +70,101 @@ class E2eTunnel(
         private fun unsupported(): Socket = throw SocketException("connect through createSocket()")
     }
 
+    /** Never waits on a dial: [connectLock] only guards the two fields, so the main thread may call this. */
     fun close() {
-        synchronized(connectLock) {
-            current?.shutDown(1000, YamuxFrame.GO_AWAY_NORMAL)
+        val (session, pending) = synchronized(connectLock) {
+            val taken = current to dialing
             current = null
+            dialing = null
+            _activeRoute.value = null
+            taken
         }
+        session?.shutDown(1000, YamuxFrame.GO_AWAY_NORMAL)
+        pending?.winner?.completeExceptionally(SocketException("Socket closed"))
     }
+
+    /** Drop the active socket/session without setting [hardStop] so the next call redials immediately. */
+    fun reset() = close()
+
+    /**
+     * Ping now and complete true on any reply within [windowMs]; a miss drops the session (false), so its streams fail
+     * and the caller reconnects. No session means nothing is open to go stale.
+     */
+    fun probe(windowMs: Long): CompletableFuture<Boolean> =
+        current?.probe(windowMs) ?: CompletableFuture.completedFuture(true)
 
     private fun session(timeoutMs: Int): Session {
         hardStop?.let { throw it }
-        synchronized(connectLock) {
+        if (routes.isEmpty()) throw IOException("This pairing has no encrypted route to your computer.")
+        var fresh = false
+        val pending = synchronized(connectLock) {
             current?.takeIf { it.usable }?.let { return it }
             hardStop?.let { throw it }
-            val deadline = if (timeoutMs <= 0) HANDSHAKE_MS else minOf(timeoutMs.toLong(), HANDSHAKE_MS)
-            return dial(deadline).also { current = it }
+            dialing ?: Dial().also { dialing = it; fresh = true }
         }
-    }
-
-    /** Every route races; the first finished handshake wins and the rest are closed. */
-    private fun dial(timeoutMs: Long): Session {
-        if (routes.isEmpty()) throw IOException("This pairing has no encrypted route to your computer.")
-        val winner = CompletableFuture<Session>()
-        val failures = mutableListOf<Throwable>()
-        val attempts = routes.map { url -> Attempt(url, winner, failures) }
+        if (fresh) pending.start()
+        val wait = if (timeoutMs <= 0) HANDSHAKE_MS else minOf(timeoutMs.toLong(), HANDSHAKE_MS)
         try {
-            return winner.get(timeoutMs, TimeUnit.MILLISECONDS)
+            return pending.winner.get(wait, TimeUnit.MILLISECONDS)
         } catch (_: TimeoutException) {
-            throw SocketTimeoutException("Couldn't reach your computer over an encrypted route.")
+            throw pending.timeoutError()
         } catch (error: ExecutionException) {
             val cause = error.cause
-            if (cause is E2eHardStop) hardStop = cause
             throw cause as? IOException ?: IOException(cause)
-        } finally {
-            winner.completeExceptionally(IOException("cancelled"))
-            attempts.forEach { it.abandonUnlessWinner() }
         }
     }
 
-    private inner class Attempt(url: HttpUrl, private val winner: CompletableFuture<Session>, private val failures: MutableList<Throwable>) :
-        WebSocketListener() {
+    /** Every route races; the first finished handshake wins and the rest are closed. Concurrent callers share one. */
+    private inner class Dial {
+        val winner = CompletableFuture<Session>()
+        val failures = mutableListOf<Throwable>()
+
+        fun start() {
+            val attempts = routes.map { url -> Attempt(url, this) }
+            val timeout = TIMER.schedule(Runnable { winner.completeExceptionally(timeoutError()) }, HANDSHAKE_MS, TimeUnit.MILLISECONDS)
+            winner.whenComplete { session, error ->
+                timeout.cancel(false)
+                attempts.forEach { it.abandonUnless(session) }
+                if (error is E2eHardStop) hardStop = error
+                val installed = synchronized(connectLock) {
+                    if (dialing !== this) return@synchronized false
+                    dialing = null
+                    if (session != null) {
+                        current = session
+                        _activeRoute.value = session.route
+                    }
+                    true
+                }
+                if (session != null && !installed) session.shutDown(1000, YamuxFrame.GO_AWAY_NORMAL)
+            }
+        }
+
+        fun timeoutError(): IOException {
+            val gatewayError = synchronized(failures) {
+                failures.firstOrNull { generateSequence(it) { c -> c.cause }.any { cause -> cause is APIError.Status && cause.code in 500..599 } }
+            }
+            return gatewayError as? IOException
+                ?: SocketTimeoutException("Couldn't reach your computer over an encrypted route.")
+        }
+    }
+
+    private inner class Attempt(
+        private val url: HttpUrl,
+        private val dial: Dial,
+    ) : WebSocketListener() {
+        private val winner get() = dial.winner
+        private val failures get() = dial.failures
         private val conn = newConn()
         private val handshake = PhoneHandshake(transportKey, psk, Transport.DIRECT, payload1(conn, app.take(MAX_APP_CHARS)), b64u(conn))
-        private var session: Session? = null
+        @Volatile private var session: Session? = null
         private val socket: WebSocket = outer.newWebSocket(
             Request.Builder().url(url).header("Sec-WebSocket-Protocol", PROTOCOL).build(),
             this,
         )
 
-        fun abandonUnlessWinner() {
+        fun abandonUnless(winning: Session?) {
             val mine = session
-            if (mine == null) socket.cancel() else if (winner.getNow(null) !== mine) mine.shutDown(1000, YamuxFrame.GO_AWAY_NORMAL)
+            if (mine == null) socket.cancel() else if (mine !== winning) mine.shutDown(1000, YamuxFrame.GO_AWAY_NORMAL)
         }
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -128,7 +180,7 @@ class E2eTunnel(
                 webSocket.cancel()
                 return fail(E2eHardStop("Couldn't verify your computer. Pair again from your computer's Settings."))
             }
-            val created = Session(webSocket, keys)
+            val created = Session(webSocket, keys, url)
             session = created
             if (!winner.complete(created)) created.shutDown(1000, YamuxFrame.GO_AWAY_NORMAL)
         }
@@ -143,7 +195,12 @@ class E2eTunnel(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            session?.lost(IOException("The encrypted connection dropped.", t)) ?: fail(t)
+            val failure = if (response != null && response.code in 500..599) {
+                IOException("Gateway returned HTTP ${response.code}.", APIError.Status(response.code, null))
+            } else {
+                t
+            }
+            session?.lost(IOException("The encrypted connection dropped.", t)) ?: fail(failure)
         }
 
         private fun closed(code: Int) {
@@ -163,17 +220,20 @@ class E2eTunnel(
         }
     }
 
-    private inner class Session(private val socket: WebSocket, keys: SessionKeys) : YamuxListener {
+    private inner class Session(private val socket: WebSocket, keys: SessionKeys, val route: HttpUrl) : YamuxListener {
         private val sender = keys.sender()
         private val receiver = keys.receiver()
         private val mux = YamuxPhoneMux(this)
         private val streams = HashMap<Int, StreamState>()
         private var dead: IOException? = null
         private var draining = false
-        private var pingSentAt = 0L
         private var pingValue = 0L
-        private var idleSince = System.nanoTime()
-        private val ticker = TIMER.scheduleWithFixedDelay(::tick, PING_MS, TICK_MS, TimeUnit.MILLISECONDS)
+        private var lastActivityAt = clockNanos()
+        /** Set while a ping is unanswered; any inbound record answers it. */
+        private var pongDeadline: Long? = null
+        private val probes = mutableListOf<CompletableFuture<Boolean>>()
+        private var idleSince = clockNanos()
+        private val ticker = TIMER.scheduleWithFixedDelay(::tick, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS)
 
         val usable: Boolean get() = synchronized(this) { dead == null && !draining }
 
@@ -194,7 +254,26 @@ class E2eTunnel(
             } catch (_: NoiseException) {
                 return fatal(4000)
             }
+            lastActivityAt = clockNanos()
+            pongDeadline = null
+            settleProbes(true)
             mux.receive(plaintext)
+        }
+
+        fun probe(windowMs: Long): CompletableFuture<Boolean> {
+            val result = CompletableFuture<Boolean>()
+            synchronized(this) {
+                if (dead != null) return result.apply { complete(false) }
+                probes += result
+                if (pongDeadline == null) mux.ping(++pingValue)
+                pongDeadline = probeDeadline(clockNanos(), windowMs, pongDeadline)
+            }
+            return result
+        }
+
+        private fun settleProbes(alive: Boolean) {
+            probes.forEach { it.complete(alive) }
+            probes.clear()
         }
 
         fun write(stream: StreamState, data: ByteArray, offset: Int, length: Int, timeoutMs: Int) {
@@ -234,7 +313,7 @@ class E2eTunnel(
             if (dead == null && !stream.over) mux.reset(stream.id)
             stream.over = true
             streams.remove(stream.id)
-            if (streams.isEmpty()) idleSince = System.nanoTime()
+            if (streams.isEmpty()) idleSince = clockNanos()
         }
 
         fun fatal(code: Int) = shutDown(code, null)
@@ -243,7 +322,9 @@ class E2eTunnel(
             if (dead != null) return
             dead = error
             ticker.cancel(false)
+            settleProbes(false)
             streams.values.forEach { it.over = true }
+            if (current === this) _activeRoute.value = null
             (this as Object).notifyAll()
         }
 
@@ -260,22 +341,22 @@ class E2eTunnel(
             val idle: Boolean
             synchronized(this) {
                 if (dead != null) return
-                val now = System.nanoTime()
-                if (pingSentAt != 0L && now - pingSentAt > PONG_MS * 1_000_000L) {
-                    socket.cancel()
-                    return lost(IOException("Your computer stopped answering."))
-                }
-                if (pingSentAt == 0L && now - lastPingAt() >= PING_MS * 1_000_000L) {
-                    pingSentAt = now
-                    mux.ping(++pingValue)
+                val now = clockNanos()
+                when (keepaliveStep(now, lastActivityAt, pongDeadline)) {
+                    KeepaliveStep.DEAD -> {
+                        socket.cancel()
+                        return lost(SocketTimeoutException("Your computer stopped answering."))
+                    }
+                    KeepaliveStep.PING -> {
+                        pongDeadline = now + PONG_MS * 1_000_000L
+                        mux.ping(++pingValue)
+                    }
+                    KeepaliveStep.WAIT -> Unit
                 }
                 idle = streams.isEmpty() && now - idleSince > IDLE_MS * 1_000_000L
             }
             if (idle) shutDown(1000, YamuxFrame.GO_AWAY_NORMAL)
         }
-
-        private var lastPongAt = System.nanoTime()
-        private fun lastPingAt() = lastPongAt
 
         override fun send(frame: ByteArray) {
             val record = try {
@@ -284,7 +365,10 @@ class E2eTunnel(
                 socket.close(1000, null)
                 return lost(IOException("The encrypted session reached its limit."))
             }
-            socket.send(record.toByteString())
+            if (!socket.send(record.toByteString())) {
+                socket.cancel()
+                lost(IOException("Encrypted socket queue closed."))
+            }
         }
 
         override fun accepted(streamId: Int) = Unit
@@ -305,12 +389,7 @@ class E2eTunnel(
             draining = true
             if (code == YamuxFrame.GO_AWAY_REMOVED) hardStop = E2eHardStop("This phone was removed from your computer. Pair again.")
         }
-        override fun pong(value: Long) {
-            if (value == pingValue) {
-                pingSentAt = 0L
-                lastPongAt = System.nanoTime()
-            }
-        }
+        override fun pong(value: Long) = Unit
         override fun sessionError(closeCode: Int, reason: String) {
             socket.close(closeCode, null)
             lost(IOException("Encrypted session error: $reason"))
@@ -378,6 +457,11 @@ class E2eTunnel(
                 first.open()
             } catch (_: IOException) {
                 session(timeout).open()
+            }.also { opened ->
+                if (closed) {
+                    opened.session.release(opened)
+                    throw SocketException("Socket closed")
+                }
             }
         }
 
@@ -441,7 +525,8 @@ class E2eTunnel(
     companion object {
         const val PLACEHOLDER_HOST = "computer.e2e.invalid"
         const val PROTOCOL = "omb-e2e.v1"
-        private const val HANDSHAKE_MS = 10_000L
+        private const val HANDSHAKE_MS = 15_000L
+        /** companion/src/e2e/yamux.ts: ping after 20 s of silence, give up 10 s later. */
         private const val PING_MS = 20_000L
         private const val PONG_MS = 10_000L
         private const val TICK_MS = 1_000L
@@ -452,6 +537,21 @@ class E2eTunnel(
         private val TIMER: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor(
             ThreadFactory { task -> Thread(task, "e2e-keepalive").apply { isDaemon = true } },
         )
+
+        /** Keepalive clock in nanoseconds. Android sets elapsedRealtimeNanos so time asleep counts toward a dead link. */
+        @Volatile var clockNanos: () -> Long = System::nanoTime
+
+        internal enum class KeepaliveStep { WAIT, PING, DEAD }
+
+        internal fun keepaliveStep(now: Long, lastActivityAt: Long, pongDeadline: Long?): KeepaliveStep = when {
+            pongDeadline != null -> if (now - pongDeadline >= 0) KeepaliveStep.DEAD else KeepaliveStep.WAIT
+            now - lastActivityAt >= PING_MS * 1_000_000L -> KeepaliveStep.PING
+            else -> KeepaliveStep.WAIT
+        }
+
+        /** A probe may shorten an outstanding ping's deadline, never extend it. */
+        internal fun probeDeadline(now: Long, windowMs: Long, pongDeadline: Long?): Long =
+            (now + windowMs * 1_000_000L).let { if (pongDeadline == null) it else minOf(it, pongDeadline) }
 
         /** ws(s)://<authority>/v1/e2e for each advertised route; a hosted HTTPS route carries the same sealed bytes. */
         fun routeUrl(origin: String): HttpUrl? {

@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openmausbot.companion.ui.AppColors
+import com.openmausbot.companion.ui.LocalAppStrings
 import com.openmausbot.companion.ui.LocalChatFontSize
 import com.openmausbot.companion.ui.MausPalette
 import com.openmausbot.companion.ui.secondaryTint
@@ -144,6 +146,18 @@ fun UnifiedDiffView(
     softWrap: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    if (diffText.isBlank()) {
+        val lang = LocalAppStrings.current.lang
+        Box(modifier = modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text = lang.pick(en = "No text changes in this diff.", zh = "此变更无文本差异。"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        return
+    }
     val lines = remember(diffText) { diffText.replace("\r\n", "\n").replace("\r", "\n").split('\n') }
     val chatFontSize = LocalChatFontSize.current
     val fontSp = (chatFontSize.fontSp - 2).coerceAtLeast(11)

@@ -9,6 +9,7 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.ui.ShareLoadException
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -57,7 +58,7 @@ class ShareItemLoaderTest {
         val items = ShareItemLoader.load(
             send { putExtra(Intent.EXTRA_TEXT, "  ship it  ") },
             resolver,
-            inboxRoot,
+            inboxRoot, UiLanguage.EN,
         )
 
         assertEquals(listOf("ship it"), items.text)
@@ -71,7 +72,7 @@ class ShareItemLoaderTest {
         val items = ShareItemLoader.load(
             send { putExtra(Intent.EXTRA_TEXT, "https://example.com/post") },
             resolver,
-            inboxRoot,
+            inboxRoot, UiLanguage.EN,
         )
 
         assertEquals(listOf("https://example.com/post"), items.urls)
@@ -88,7 +89,7 @@ class ShareItemLoaderTest {
                 putExtra(Intent.EXTRA_STREAM, photo)
             },
             resolver,
-            inboxRoot,
+            inboxRoot, UiLanguage.EN,
         )
 
         val attachment = items.attachments.single()
@@ -106,12 +107,12 @@ class ShareItemLoaderTest {
     @Test
     fun fourItemsAreAcceptedAndAFifthIsRefusedRatherThanDropped() {
         val four = (1..4).map { content("photo$it.png", "image/png", png) }
-        val accepted = ShareItemLoader.load(sendMultiple(four), resolver, inboxRoot)
+        val accepted = ShareItemLoader.load(sendMultiple(four), resolver, inboxRoot, UiLanguage.EN)
         assertEquals(4, accepted.attachments.size)
 
         val five = (1..5).map { content("shot$it.png", "image/png", png) }
         val refusal = assertFailsWith<ShareLoadException> {
-            ShareItemLoader.load(sendMultiple(five), resolver, inboxRoot)
+            ShareItemLoader.load(sendMultiple(five), resolver, inboxRoot, UiLanguage.EN)
         }
 
         assertEquals("Send up to 4 items at a time.", refusal.message)
@@ -125,7 +126,7 @@ class ShareItemLoaderTest {
         val items = ShareItemLoader.load(
             sendMultiple(four).apply { putExtra(Intent.EXTRA_TEXT, "vacation set") },
             resolver,
-            inboxRoot,
+            inboxRoot, UiLanguage.EN,
         )
 
         assertEquals(4, items.attachments.size)
@@ -164,7 +165,7 @@ class ShareItemLoaderTest {
                     putExtra(Intent.EXTRA_STREAM, photo)
                 },
                 resolver,
-                inboxRoot,
+                inboxRoot, UiLanguage.EN,
             )
         }
 
@@ -183,7 +184,7 @@ class ShareItemLoaderTest {
                 putExtra(Intent.EXTRA_STREAM, archive)
             },
             resolver,
-            inboxRoot,
+            inboxRoot, UiLanguage.EN,
         )
 
         assertEquals(listOf("the build output"), items.text)
@@ -202,7 +203,7 @@ class ShareItemLoaderTest {
                     putExtra(Intent.EXTRA_STREAM, archive)
                 },
                 resolver,
-                inboxRoot,
+                inboxRoot, UiLanguage.EN,
             )
         }
 

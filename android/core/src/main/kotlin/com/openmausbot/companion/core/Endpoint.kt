@@ -155,9 +155,10 @@ data class CompanionEndpoint private constructor(
                 CompanionEndpointKind.TAILNET -> {
                     if (scheme != "http" || !validTailnetHost(canonicalDnsHost(host))) return null
                 }
-                CompanionEndpointKind.LAN,
-                CompanionEndpointKind.BONJOUR,
-                -> if (scheme != "http") return null
+                CompanionEndpointKind.LAN -> {
+                    if (scheme != "http" || !isPrivateOrLocalLanHost(canonicalDnsHost(host))) return null
+                }
+                CompanionEndpointKind.BONJOUR -> if (scheme != "http") return null
             }
 
             return runCatching {
@@ -170,6 +171,42 @@ data class CompanionEndpoint private constructor(
 
         private fun validTailnetHost(host: String): Boolean =
             host.length > ".ts.net".length && host.endsWith(".ts.net")
+
+        internal fun isPrivateOrLocalLanHost(rawHost: String): Boolean {
+            val host = canonicalDnsHost(rawHost).substringBefore('%').trim()
+            if (host.isEmpty()) return false
+            if (host == "localhost") return true
+            if (':' in host) {
+                if (host == "::1" || host == "0:0:0:0:0:0:0:1") return true
+                val firstHextet = host.substringBefore(':').toIntOrNull(16)
+                if (firstHextet != null && (firstHextet in 0xfc00..0xfdff || firstHextet in 0xfe80..0xfebf)) {
+                    return true
+                }
+                return host.startsWith("2001:db8:") || host.startsWith("2001:0db8:") || host == "2001:db8::"
+            }
+            val octets = host.split('.')
+            if (octets.size == 4) {
+                val parsed = octets.map { part ->
+                    if (part.isEmpty() || part.any { !it.isDigit() }) null else part.toIntOrNull()
+                }
+                if (parsed.all { it != null && it in 0..255 }) {
+                    val a = parsed[0]!!
+                    val b = parsed[1]!!
+                    return a == 10 ||
+                        a == 127 ||
+                        (a == 169 && b == 254) ||
+                        (a == 192 && b == 168) ||
+                        (a == 172 && b in 16..31) ||
+                        (a == 100 && b in 64..127)
+                }
+            }
+            if ('.' !in host) return host.any { !it.isDigit() }
+            return host.endsWith(".local") ||
+                host.endsWith(".lan") ||
+                host.endsWith(".home.arpa") ||
+                host.endsWith(".internal") ||
+                host.endsWith(".test")
+        }
     }
 }
 

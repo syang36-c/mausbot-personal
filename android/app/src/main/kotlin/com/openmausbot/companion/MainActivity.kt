@@ -1,6 +1,7 @@
 package com.openmausbot.companion
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -17,6 +18,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.openmausbot.companion.core.Connection
+import com.openmausbot.companion.permissions.CompanionPermissions
 import com.openmausbot.companion.dictation.SpeechDictation
 import com.openmausbot.companion.lifecycle.AlwaysOnConnectionService
 import com.openmausbot.companion.notifications.notificationTarget
@@ -37,6 +43,7 @@ import com.openmausbot.companion.ui.PermissionRequests
 import com.openmausbot.companion.ui.PendingThreadNavigation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * The single Activity. It owns the permission launchers and the one thing that
@@ -206,6 +213,11 @@ class MainActivity : ComponentActivity() {
 
         handleIntent(intent)
         maybeAskBatteryExemption()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                app.session.connection.collect { maybeAskLocalNetwork(it, permissionPrefs) }
+            }
+        }
 
         setContent {
             val pendingTarget by notificationNavigation.pending.collectAsState()
@@ -351,6 +363,27 @@ class MainActivity : ComponentActivity() {
         if (intent.resolveActivity(packageManager) != null) {
             startActivity(intent)
         }
+    }
+
+    /** Asked once per install for a pairing with a Wi-Fi route; a denial is final, so it is never asked again. */
+    private fun maybeAskLocalNetwork(connection: Connection?, prefs: android.content.SharedPreferences) {
+        if (!app.permissions.localNetworkNeeded(connection)) return
+        val key = askedKey(CompanionPermissions.PERMISSION_ACCESS_LOCAL_NETWORK)
+        if (prefs.getBoolean(key, false)) return
+        prefs.edit().putBoolean(key, true).apply()
+        val lang = ChatPreferences(this).language.value.ui
+        AlertDialog.Builder(this)
+            .setMessage(
+                lang.pick(
+                    en = "Allow local network access so this phone can reach your computer directly on the same Wi-Fi, instead of only through the internet.",
+                    zh = "允许访问本地网络后，手机和电脑在同一个 Wi-Fi 下可以直接连接，不必绕道互联网。",
+                ),
+            )
+            .setPositiveButton(lang.pick(en = "Continue", zh = "继续")) { _, _ ->
+                permissionRequests.request(CompanionPermissions.PERMISSION_ACCESS_LOCAL_NETWORK)
+            }
+            .setNegativeButton(lang.pick(en = "Not now", zh = "暂不")) { _, _ -> }
+            .show()
     }
 
     private fun preferredLanguageTags(): List<String> {

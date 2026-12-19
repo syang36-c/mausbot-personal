@@ -1,7 +1,6 @@
 # OpenMausBot Android
 
 - **Contracts and network route**: Read `../docs/phone-app.md` before changing phone-read contracts or routing.
-- **UI strings**: Route every `:app` string through `lang.pick(en = …, zh = …)`.
 
 ## Build and test
 

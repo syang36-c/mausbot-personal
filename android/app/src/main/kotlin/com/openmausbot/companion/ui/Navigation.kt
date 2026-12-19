@@ -57,6 +57,7 @@ sealed interface Destination {
         val spaceName: String = "",
         val machine: String = "",
         val cwd: String = "",
+        val initialTab: Int = 0,
     ) : Destination
 
     /** One herdr session, addressed by its external agent id. */
@@ -176,7 +177,7 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
                 is Destination.Computer -> COMPUTER + it.botId
                 is Destination.Overview -> OVERVIEW + it.botId
                 Destination.Spaces -> SPACES
-                is Destination.SpaceDetail -> SPACE_DETAIL + joinAll(it.spaceId, it.spaceName, it.machine, it.cwd)
+                is Destination.SpaceDetail -> SPACE_DETAIL + joinAll(it.spaceId, it.spaceName, it.machine, it.cwd, it.initialTab.toString())
                 is Destination.ExternalSession -> EXTERNAL_SESSION + it.agentId
                 is Destination.Chat -> when (val target = it.target) {
                     is ChatTarget.Bot -> BOT_CHAT + join(target.botId, target.threadId)
@@ -196,8 +197,14 @@ class CompanionNavigator(initial: List<Destination> = listOf(Destination.Roster)
                 it.startsWith(COMPUTER) -> Destination.Computer(it.removePrefix(COMPUTER))
                 it.startsWith(OVERVIEW) -> Destination.Overview(it.removePrefix(OVERVIEW))
                 it == SPACES -> Destination.Spaces
-                it.startsWith(SPACE_DETAIL) -> splitAll(it.removePrefix(SPACE_DETAIL), 4)
-                    ?.let { parts -> Destination.SpaceDetail(parts[0], parts[1], parts[2], parts[3]) }
+                it.startsWith(SPACE_DETAIL) -> {
+                    val raw = it.removePrefix(SPACE_DETAIL)
+                    splitAll(raw, 5)?.let { parts ->
+                        Destination.SpaceDetail(parts[0], parts[1], parts[2], parts[3], parts[4].toIntOrNull() ?: 0)
+                    } ?: splitAll(raw, 4)?.let { parts ->
+                        Destination.SpaceDetail(parts[0], parts[1], parts[2], parts[3])
+                    }
+                }
                 it.startsWith(EXTERNAL_SESSION) -> Destination.ExternalSession(it.removePrefix(EXTERNAL_SESSION))
                 it.startsWith(BOT_CHAT) -> split(it.removePrefix(BOT_CHAT))
                     ?.let { (owner, thread) -> Destination.Chat(ChatTarget.Bot(owner, thread)) }

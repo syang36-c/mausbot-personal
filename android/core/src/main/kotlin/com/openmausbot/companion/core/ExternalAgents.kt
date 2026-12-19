@@ -72,6 +72,38 @@ data class ExternalAgentStep(
     val timestamp: String? = null,
 )
 
+data class ActivityItem(
+    val index: Int,
+    val rawToolName: String,
+    val label: String,
+    val detail: String,
+    val filePath: String? = null,
+    val startLine: Int? = null,
+    val endLine: Int? = null,
+)
+
+sealed interface TranscriptBlock {
+    data class User(
+        val index: Int,
+        val text: String,
+        val timestamp: String? = null,
+    ) : TranscriptBlock
+
+    data class Assistant(
+        val index: Int,
+        val text: String,
+        val timestamp: String? = null,
+    ) : TranscriptBlock
+
+    data class ActivityGroup(
+        val startIndex: Int,
+        val totalCount: Int,
+        val toolsLabel: String,
+        val items: List<ActivityItem>,
+        val thinkingEntries: List<String> = emptyList(),
+    ) : TranscriptBlock
+}
+
 @Serializable
 data class ExternalAgentTemplate(
     val name: String,
@@ -167,9 +199,53 @@ data class MachineSection(
 object Spaces {
     const val SESSIONS_PER_SPACE = 5
     const val MAX_STEPS = 200
+    private const val MIN_CONVERSATION_STEPS = 12
 
     private val ATTENTION_ORDER = listOf("blocked", "working", "done", "error", "idle", "finished")
     private val SOURCE_ORDER = listOf("herdr", "agy-desktop", "claude-standalone", "codex-standalone")
+    private val WHITESPACE_RE = Regex("\\s+")
+    private val SPLIT_TITLE_RE = Regex("\\s*·\\s*|\\s+/\\s+")
+    private val MD_LINK_RE = Regex("""\[([^\]]+)\]\([^)]*\)""")
+    private val TRUNCATED_MD_LINK_RE = Regex("""\[([^\]]+)\]\((?:file:|https?:|\.?/)[^\s)]*$""")
+    private val MD_INLINE_RE = Regex("""(\*\*|__|`)""")
+    private val MD_HEADING_RE = Regex("""^\s{0,3}#{1,6}\s+""")
+    private val RAW_HASH_RE = Regex(
+        """^(?:wsl/)?(?:sp|t)[0-9a-z]{4,}$|^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val HOME_UNIX_RE = Regex("""^/(?:home|Users)/[^/]+(?=/|$)""", RegexOption.IGNORE_CASE)
+    private val HOME_WIN_RE = Regex("""^[A-Za-z]:[/\\]Users[/\\][^/\\]+(?=[/\\]|$)""", RegexOption.IGNORE_CASE)
+
+    fun stripMarkdown(raw: String): String =
+        raw.replace(MD_LINK_RE, "$1")
+            .replace(TRUNCATED_MD_LINK_RE, "$1")
+            .replace(MD_HEADING_RE, "")
+            .replace(MD_INLINE_RE, "")
+            .replace(WHITESPACE_RE, " ")
+            .trim()
+
+    fun isRawHash(value: String): Boolean = RAW_HASH_RE.matches(value.trim())
+
+    fun leafName(path: String): String =
+        path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifBlank { path }
+
+    fun shortenHomePath(path: String): String {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty()) return ""
+        return trimmed
+            .replaceFirst(HOME_UNIX_RE, "~")
+            .replaceFirst(HOME_WIN_RE, "~")
+    }
+
+    private fun parseInstantMs(ts: String): Long? =
+        runCatching { java.time.Instant.parse(ts).toEpochMilli() }.getOrNull()
+            ?: runCatching { java.time.OffsetDateTime.parse(ts).toInstant().toEpochMilli() }.getOrNull()
+
+    fun isStaleWorking(agent: ExternalAgent, nowMs: Long, staleMs: Long = 3 * 60_000L): Boolean {
+        if (agent.attention != "working") return false
+        val then = parseInstantMs(agent.updatedAt) ?: return false
+        return nowMs - then > staleMs
+    }
 
     fun sourceLabel(source: String): String = when (source.trim().lowercase()) {
         "herdr" -> "Herdr"
@@ -226,16 +302,20 @@ object Spaces {
                 }?.let { return it }
             }
         }
-        val agentCwd = (agent.cwd ?: agent.workspace)?.trim()?.trimEnd('/', '\\')?.takeIf { it.isNotEmpty() }
+        if (agent.source == "herdr") return null
+        val agentCwd = normalizePath(agent.cwd ?: agent.workspace).takeIf { it.isNotEmpty() }
             ?: return null
         val bucket = machineBucket(agentMachine(agent))
         return spaces.firstOrNull { space ->
-            val spaceCwd = space.cwd.trim().trimEnd('/', '\\')
+            val spaceCwd = normalizePath(space.cwd)
             spaceCwd.isNotEmpty() &&
                 machineBucket(space.machine) == bucket &&
                 spaceCwd.equals(agentCwd, ignoreCase = true)
         }
     }
+
+    private fun normalizePath(raw: String?): String =
+        raw?.trim()?.replace('\\', '/')?.let { if (it.length > 1) it.trimEnd('/') else it }.orEmpty()
 
     fun needsLook(agent: ExternalAgent): Boolean =
         agent.unreadDone || agent.attention in setOf("blocked", "error", "working", "done")
@@ -328,7 +408,9 @@ object Spaces {
                 title(agent).lowercase().contains(q) ||
                 agent.program.lowercase().contains(q) ||
                 agent.space.orEmpty().lowercase().contains(q) ||
-                sourceLabel(agent.source).lowercase().contains(q)
+                sourceLabel(agent.source).lowercase().contains(q) ||
+                agent.statusMessage.orEmpty().lowercase().contains(q) ||
+                (agent.cwd ?: agent.workspace).orEmpty().lowercase().contains(q)
 
         return sections.mapNotNull { section ->
             val filteredSpaces = section.spaces.mapNotNull { group ->
@@ -394,6 +476,34 @@ object Spaces {
         return if (agents.any { it.id == changed.id }) agents.map { if (it.id == changed.id) changed else it } else agents + changed
     }
 
+    private fun isConversationStep(step: ExternalAgentStep): Boolean = when (step.role) {
+        "user" -> cleanStepText(step.content?.takeIf { it.isNotBlank() } ?: step.summary).isNotEmpty()
+        "assistant" -> {
+            val text = step.content?.let(::cleanStepText).orEmpty()
+            text.isNotEmpty() && !TOOL_PREFIX_RE.matches(text)
+        }
+        else -> false
+    }
+
+    internal fun trimSteps(steps: List<ExternalAgentStep>, maxTail: Int = MAX_STEPS): List<ExternalAgentStep> {
+        if (steps.size <= maxTail) return steps
+        val splitAt = steps.size - maxTail
+        val tail = steps.subList(splitAt, steps.size)
+        val tailConv = tail.count(::isConversationStep)
+        if (tailConv >= MIN_CONVERSATION_STEPS) return tail
+        val needed = MIN_CONVERSATION_STEPS - tailConv
+        val preserved = ArrayList<ExternalAgentStep>(needed)
+        for (i in (splitAt - 1) downTo 0) {
+            val step = steps[i]
+            if (isConversationStep(step)) {
+                preserved.add(step)
+                if (preserved.size >= needed) break
+            }
+        }
+        preserved.reverse()
+        return preserved + tail
+    }
+
     /**
      * [fresh] answers `screen?after=<last held index>`: it starts at that step when the server still has it.
      * Null when it does not continue [held], so the caller fetches the whole tail again.
@@ -403,11 +513,422 @@ object Spaces {
         val first = fresh.firstOrNull() ?: return null
         if (first.index != anchor.index) return fresh
         if (first != anchor) return null
-        return (held.dropLast(1) + fresh).takeLast(MAX_STEPS)
+        return trimSteps(held.dropLast(1) + fresh)
     }
 
     fun detailPollMs(agent: ExternalAgent?): Long =
-        if (agent?.attention == "working" || agent?.attention == "blocked") 2_000L else 6_000L
+        if (agent?.attention == "working" || agent?.attention == "blocked") 3_000L else 10_000L
+
+    private val HOUSEKEEPING_TOOLS = setOf("update_focus", "update_steps")
+    private val FILE_TOOL_NAMES = setOf(
+        "read_file", "view_file", "view_file_outline",
+        "edit_file", "multi_edit", "write_file",
+        "replace_file_content", "multi_replace_file_content",
+    )
+    private val TOOL_PREFIX_RE = Regex("""^Tool(?:\s+call)?:\s*([A-Za-z0-9_.,\s:-]+)$""", RegexOption.IGNORE_CASE)
+    private val SWARM_BOARD_BANNER_RE = Regex("""(?im)^\s*Run\s+/swarm\s+board\b[^\r\n]*(?:\r?\n|$)""")
+    private val HARNESS_WRAPPER_RE = Regex(
+        """<(?:CONTEXT_SUMMARY|ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|SYSTEM_MESSAGE|EPHEMERAL_MESSAGE|system-reminder|local-command-stdout)>[\s\S]*?(?:</(?:CONTEXT_SUMMARY|ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|SYSTEM_MESSAGE|EPHEMERAL_MESSAGE|system-reminder|local-command-stdout)>|$)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val CLOSED_USER_REQ_RE = Regex("""<USER_REQUEST>\s*([\s\S]*?)\s*</USER_REQUEST>""", RegexOption.IGNORE_CASE)
+    private val OPEN_USER_REQ_RE = Regex("""<USER_REQUEST>\s*([\s\S]*)$""", RegexOption.IGNORE_CASE)
+    private val USER_TAIL_META_RE = Regex("""<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*$""", RegexOption.IGNORE_CASE)
+    private val OPEN_CLOSED_USER_TAG_RE = Regex("""</?(?:USER_REQUEST|USER_SETTINGS_CHANGE)>""", RegexOption.IGNORE_CASE)
+    private val SYSTEM_PREFACE_RE = Regex(
+        """The following is a <(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>[\s\S]*?<(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>[\s\S]*?(?:</(?:SYSTEM_MESSAGE|EPHEMERAL_MESSAGE)>|$)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TIMESTAMP_META_RE = Regex("""(?im)(?:^|\r?\n)(?:tool\s+)?(?:Created|Completed)\s+At:\s*\d{4}-\d{2}-\d{2}T[^\r\n]*""")
+    private val TRUNCATED_NOTICE_RE = Regex(
+        """^The tool's output was truncated due to being too long\.[^\r\n]*(?:\r?\n+Here is a preview[^\r\n]*:)?""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TASK_NOTIFICATION_RE = Regex("""^<task-notification>""", RegexOption.IGNORE_CASE)
+    private val XML_TAG_RE = Regex("""<[^>]+>""")
+    private val SEARCH_SUMMARY_RE = Regex("""^The search for\s+(['"`][\s\S]+?['"`])\s+returned the following summary:""", RegexOption.IGNORE_CASE)
+    private val READ_RANGE_CALL_RE = Regex("""^(.*?)\s*\(L(\d+-\d+|\d+\+)\)\s*$""", RegexOption.IGNORE_CASE)
+    private val SHOWING_LINES_RE = Regex("""(?:^|\r?\n)(?:Showing lines|Partial read \(lines)\s+(\d+-\d+)\s+of\s+(\d+)\)?""", RegexOption.IGNORE_CASE)
+    private val BINARY_FILE_RE = Regex("""^Showing binary file of type\s+(\S+)""", RegexOption.IGNORE_CASE)
+    private val EXIT_CODE_RE = Regex("""(?:^|\r?\n)Command exited with code\s+(-?\d+)""", RegexOption.IGNORE_CASE)
+    private val BACKGROUND_TASK_RE = Regex("""^Tool is running as a background task""", RegexOption.IGNORE_CASE)
+    private val ENCOUNTERED_ERROR_RE = Regex("""^Encountered error""", RegexOption.IGNORE_CASE)
+    private val EDIT_DIFF_RE = Regex("""\(([+-]\d+/[+-]\d+)\s+lines\)""", RegexOption.IGNORE_CASE)
+
+    private fun friendlyToolName(rawName: String, lang: UiLanguage): String {
+        val trimmed = rawName.trim()
+        return when (trimmed.lowercase()) {
+            "search_web" -> lang.pick(en = "Web search", zh = "网页检索")
+            "search_marketplace" -> lang.pick(en = "Plugin search", zh = "插件检索")
+            "read_file", "view_file" -> lang.pick(en = "Read file", zh = "读取文件")
+            "view_file_outline" -> lang.pick(en = "Outline", zh = "文件大纲")
+            "view_code_item" -> lang.pick(en = "Symbol", zh = "查看符号")
+            "edit_file", "multi_edit", "replace_file_content", "multi_replace_file_content" ->
+                lang.pick(en = "Edit file", zh = "修改文件")
+            "write_file" -> lang.pick(en = "Write file", zh = "写入文件")
+            "run_command", "bash" -> lang.pick(en = "Command", zh = "终端命令")
+            "shell" -> lang.pick(en = "Shell", zh = "终端命令")
+            "grep_search", "code_search" -> lang.pick(en = "Code search", zh = "代码搜索")
+            "find_by_name" -> lang.pick(en = "Find files", zh = "查找文件")
+            "list_dir" -> lang.pick(en = "List dir", zh = "浏览目录")
+            "exit_plan_mode" -> lang.pick(en = "Exit plan", zh = "退出规划")
+            "enter_plan_mode" -> lang.pick(en = "Plan", zh = "进入规划")
+            "manage_task" -> lang.pick(en = "Task", zh = "后台任务")
+            "schedule" -> lang.pick(en = "Schedule", zh = "定时任务")
+            "run_workflow" -> lang.pick(en = "Workflow", zh = "运行工作流")
+            "list_resources" -> lang.pick(en = "List resources", zh = "列出资源")
+            "read_resource" -> lang.pick(en = "Read resource", zh = "读取资源")
+            "list_plugin_accounts" -> lang.pick(en = "Plugin accounts", zh = "插件账号")
+            "define_subagent" -> lang.pick(en = "Define subagent", zh = "定义子代理")
+            "invoke_subagent", "manage_subagents" -> lang.pick(en = "Subagent", zh = "子代理")
+            "send_message" -> lang.pick(en = "Message", zh = "智能体通信")
+            "swarm", "swarm_wait" -> lang.pick(en = "Swarm", zh = "蜂群协作")
+            "post_message" -> lang.pick(en = "Post", zh = "看板消息")
+            "read_board" -> lang.pick(en = "Board", zh = "读取看板")
+            "mcp_agy-fast_fast_batch_search" -> lang.pick(en = "Code search", zh = "代码检索")
+            "mcp_agy-fast_fast_read_slices" -> lang.pick(en = "Read slices", zh = "批量读取")
+            "mcp_agy-fast_fast_quick_outline" -> lang.pick(en = "Outline", zh = "文件大纲")
+            "mcp_agy-fast_fast_apply_edits" -> lang.pick(en = "Batch edit", zh = "批量修改")
+            "mcp_agy-fast_fast_run_checks" -> lang.pick(en = "Checks", zh = "执行检查")
+            "ask_question" -> lang.pick(en = "Question", zh = "向你提问")
+            "subagent" -> lang.pick(en = "Subagent", zh = "子代理汇报")
+            "tool" -> lang.pick(en = "Tool", zh = "工具")
+            else -> trimmed.ifEmpty { lang.pick(en = "Tool", zh = "工具") }
+        }
+    }
+
+    internal fun cleanStepText(raw: String): String {
+        if (raw.isBlank()) return ""
+        var out = raw
+        val closed = CLOSED_USER_REQ_RE.find(out)
+        if (closed != null) {
+            out = closed.groupValues[1]
+        } else {
+            val open = OPEN_USER_REQ_RE.find(out)
+            if (open != null) {
+                out = open.groupValues[1].replace(USER_TAIL_META_RE, "")
+            }
+        }
+        return out
+            .replace(SYSTEM_PREFACE_RE, "")
+            .replace(HARNESS_WRAPPER_RE, "")
+            .replace(OPEN_CLOSED_USER_TAG_RE, "")
+            .replace(TIMESTAMP_META_RE, "")
+            .replace(SWARM_BOARD_BANNER_RE, "")
+            .trim()
+    }
+
+    private fun stripToolResultBoilerplate(raw: String): String =
+        raw.replace(TIMESTAMP_META_RE, "")
+            .replace(TRUNCATED_NOTICE_RE, "")
+            .replace(SWARM_BOARD_BANNER_RE, "")
+            .trim()
+
+    private fun looksLikeJsonPayload(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return false
+        return (t.startsWith('{') && (t.endsWith('}') || t.contains("\":"))) ||
+            (t.startsWith('[') && (t.endsWith(']') || t.contains("\":") || t.contains("{\"")))
+    }
+
+    private fun summarizeToolDetail(rawResultText: String, lang: UiLanguage): String {
+        val stripped = stripToolResultBoilerplate(rawResultText)
+        if (stripped.isEmpty() || stripped == "OK") return ""
+        if (looksLikeJsonPayload(stripped)) return lang.pick(en = "Completed", zh = "已完成")
+        SEARCH_SUMMARY_RE.find(stripped)?.let { match ->
+            return match.groupValues[1].replace(WHITESPACE_RE, " ").trim()
+        }
+        SHOWING_LINES_RE.find(stripped)?.let { match ->
+            return "L${match.groupValues[1]} / ${match.groupValues[2]}"
+        }
+        val firstLine = stripped.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        if (firstLine.isEmpty()) return ""
+        if (looksLikeJsonPayload(firstLine)) return lang.pick(en = "Completed", zh = "已完成")
+        return if (firstLine.length > 100) "${firstLine.take(99)}…" else firstLine
+    }
+
+    private fun mergeToolCallAndResultDetail(
+        rawToolName: String,
+        callDetail: String,
+        rawResultText: String,
+        lang: UiLanguage,
+    ): String {
+        val baseDetail = callDetail.trim().trim('"').trim()
+        if (baseDetail.isEmpty()) return summarizeToolDetail(rawResultText, lang)
+
+        val stripped = stripToolResultBoilerplate(rawResultText)
+        val key = rawToolName.trim().lowercase()
+
+        if (key == "read_file" || key == "view_file") {
+            val reqMatch = READ_RANGE_CALL_RE.find(baseDetail)
+            val fileLabel = (reqMatch?.groupValues?.get(1) ?: baseDetail).trim().ifEmpty { baseDetail }
+            val reqRange = reqMatch?.groupValues?.get(2)
+            SHOWING_LINES_RE.find(stripped)?.let { shown ->
+                val range = shown.groupValues[1]
+                val total = shown.groupValues[2]
+                return if (range == "1-$total") "$fileLabel · L$range" else "$fileLabel · L$range / $total"
+            }
+            BINARY_FILE_RE.find(stripped)?.let { bin ->
+                return "$fileLabel · ${bin.groupValues[1]}"
+            }
+            if (ENCOUNTERED_ERROR_RE.containsMatchIn(stripped)) {
+                return "$fileLabel · ${lang.pick(en = "Read failed", zh = "读取失败")}"
+            }
+            return if (reqRange != null) "$fileLabel · L$reqRange" else fileLabel
+        }
+
+        if (key == "run_command" || key == "bash") {
+            EXIT_CODE_RE.find(stripped)?.let { exit ->
+                val code = exit.groupValues[1]
+                return if (code == "0") {
+                    "$baseDetail · ${lang.pick(en = "Done", zh = "完成")}"
+                } else {
+                    "$baseDetail · ${lang.pick(en = "Exit $code", zh = "退出码 $code")}"
+                }
+            }
+            if (BACKGROUND_TASK_RE.containsMatchIn(stripped)) {
+                return "$baseDetail · ${lang.pick(en = "Background", zh = "后台运行中")}"
+            }
+            if (ENCOUNTERED_ERROR_RE.containsMatchIn(stripped)) {
+                return "$baseDetail · ${lang.pick(en = "Failed", zh = "执行失败")}"
+            }
+            return baseDetail
+        }
+
+        if (key == "edit_file" || key == "multi_edit" || key == "write_file" ||
+            key == "replace_file_content" || key == "multi_replace_file_content"
+        ) {
+            EDIT_DIFF_RE.find(stripped)?.let { diff ->
+                return "$baseDetail · ${diff.groupValues[1]}"
+            }
+            if (ENCOUNTERED_ERROR_RE.containsMatchIn(stripped)) {
+                return "$baseDetail · ${lang.pick(en = "Write failed", zh = "写入失败")}"
+            }
+            return baseDetail
+        }
+
+        if (ENCOUNTERED_ERROR_RE.containsMatchIn(stripped)) {
+            return "$baseDetail · ${lang.pick(en = "Failed", zh = "失败")}"
+        }
+        return baseDetail
+    }
+
+    private class MutableActivityGroup(
+        val startIndex: Int,
+        var totalCount: Int = 0,
+        val items: MutableList<MutableActivityItem> = mutableListOf(),
+        val thinkingEntries: MutableList<String> = mutableListOf(),
+    )
+
+    private class MutableActivityItem(
+        val index: Int,
+        val rawToolName: String,
+        val label: String,
+        var detail: String,
+        val filePath: String? = null,
+        val startLine: Int? = null,
+        val endLine: Int? = null,
+    )
+
+    private data class PendingToolEntry(
+        val rawName: String,
+        val initialDetail: String,
+        val item: MutableActivityItem,
+    )
+
+    fun buildTranscriptBlocks(
+        steps: List<ExternalAgentStep>,
+        lang: UiLanguage = UiLanguage.ZH,
+    ): List<TranscriptBlock> {
+        val rawBlocks = ArrayList<Any>(steps.size)
+        val pendingToolQueue = ArrayDeque<PendingToolEntry>()
+
+        fun ensureGroup(stepIndex: Int): MutableActivityGroup {
+            val prev = rawBlocks.lastOrNull() as? MutableActivityGroup
+            if (prev != null) return prev
+            return MutableActivityGroup(startIndex = stepIndex).also { rawBlocks.add(it) }
+        }
+
+        fun enqueueToolCalls(step: ExternalAgentStep, fallbackRaw: String?) {
+            val calls: List<ExternalAgentToolCall> = if (step.toolCalls.isNotEmpty()) {
+                step.toolCalls.filter { it.name.isNotBlank() }
+            } else {
+                (step.toolName ?: fallbackRaw.orEmpty())
+                    .split(',')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .map { ExternalAgentToolCall(name = it) }
+            }
+            val meaningful = calls.filter { it.name.trim().lowercase() !in HOUSEKEEPING_TOOLS }
+            if (meaningful.isEmpty() && calls.isNotEmpty()) return
+            val effective = meaningful.ifEmpty { listOf(ExternalAgentToolCall(name = "tool")) }
+            val group = ensureGroup(step.index)
+            group.totalCount += effective.size
+            for (call in effective) {
+                val rawName = call.name.trim()
+                val rawDetail = call.detail?.trim().orEmpty()
+                val fileFallbackDetail = if (rawDetail.isEmpty() && !call.filePath.isNullOrBlank()) {
+                    val leaf = leafName(call.filePath)
+                    when {
+                        call.startLine != null && call.endLine != null -> "$leaf (L${call.startLine}-${call.endLine})"
+                        call.startLine != null -> "$leaf (L${call.startLine}+)"
+                        else -> leaf
+                    }
+                } else {
+                    rawDetail
+                }
+                val initialDetail = if (fileFallbackDetail.isNotEmpty()) {
+                    mergeToolCallAndResultDetail(rawName, fileFallbackDetail, "", lang)
+                } else {
+                    ""
+                }
+                val inferredFilePath = call.filePath?.takeIf { it.isNotBlank() }
+                    ?: if (rawName.lowercase() in FILE_TOOL_NAMES && rawDetail.isNotEmpty()) {
+                        READ_RANGE_CALL_RE.find(rawDetail)?.groupValues?.get(1)?.trim('"')?.trim()?.ifEmpty { null }
+                            ?: rawDetail.trim('"').trim().ifEmpty { null }
+                    } else {
+                        null
+                    }
+                val item = MutableActivityItem(
+                    index = step.index,
+                    rawToolName = rawName,
+                    label = friendlyToolName(rawName, lang),
+                    detail = initialDetail,
+                    filePath = inferredFilePath,
+                    startLine = call.startLine,
+                    endLine = call.endLine,
+                )
+                group.items.add(item)
+                pendingToolQueue.addLast(PendingToolEntry(rawName, fileFallbackDetail, item))
+            }
+        }
+
+        for (step in steps) {
+            val sourceRaw = (step.content?.takeIf { it.isNotBlank() } ?: step.summary).trim()
+            if (TASK_NOTIFICATION_RE.containsMatchIn(sourceRaw)) {
+                val group = ensureGroup(step.index)
+                group.totalCount += 1
+                val plain = sourceRaw.replace(XML_TAG_RE, " ").replace(WHITESPACE_RE, " ").trim()
+                group.items.add(
+                    MutableActivityItem(
+                        index = step.index,
+                        rawToolName = "subagent",
+                        label = friendlyToolName("subagent", lang),
+                        detail = summarizeToolDetail(plain, lang),
+                    ),
+                )
+                continue
+            }
+
+            val rawText = cleanStepText(sourceRaw)
+            val toolPrefixMatch = TOOL_PREFIX_RE.find(rawText)
+            val hasToolCalls = step.toolCalls.isNotEmpty() || !step.toolName.isNullOrBlank() || toolPrefixMatch != null
+            val trimmedContent = step.content?.let(::cleanStepText).orEmpty()
+            val trimmedThinking = step.thinking?.trim().orEmpty()
+            val isPureToolOrThinking = step.role == "assistant" &&
+                ((trimmedContent.isEmpty() && (hasToolCalls || trimmedThinking.isNotEmpty())) || toolPrefixMatch != null)
+
+            if (step.role == "user") {
+                pendingToolQueue.clear()
+                if (rawText.isNotEmpty()) {
+                    rawBlocks.add(TranscriptBlock.User(step.index, rawText, step.timestamp))
+                }
+                continue
+            }
+
+            if (step.role == "assistant" && !isPureToolOrThinking) {
+                pendingToolQueue.clear()
+                if (!hasToolCalls && trimmedThinking.isNotEmpty()) {
+                    ensureGroup(step.index).thinkingEntries.add(trimmedThinking)
+                }
+                if (rawText.isNotEmpty()) {
+                    rawBlocks.add(TranscriptBlock.Assistant(step.index, rawText, step.timestamp))
+                }
+                if (hasToolCalls) {
+                    if (trimmedThinking.isNotEmpty()) {
+                        ensureGroup(step.index).thinkingEntries.add(trimmedThinking)
+                    }
+                    enqueueToolCalls(step, toolPrefixMatch?.groupValues?.getOrNull(1))
+                }
+                continue
+            }
+
+            if (isPureToolOrThinking) {
+                if (trimmedThinking.isNotEmpty()) {
+                    ensureGroup(step.index).thinkingEntries.add(trimmedThinking)
+                }
+                if (hasToolCalls) {
+                    enqueueToolCalls(step, toolPrefixMatch?.groupValues?.getOrNull(1))
+                }
+                continue
+            }
+
+            // tool / system / other activity steps
+            val strippedRaw = stripToolResultBoilerplate(rawText)
+            if ((strippedRaw.isEmpty() || strippedRaw == "OK") && step.toolName.isNullOrBlank()) continue
+
+            val matched = if (pendingToolQueue.isNotEmpty()) pendingToolQueue.removeFirst() else null
+            if (matched != null) {
+                matched.item.detail = mergeToolCallAndResultDetail(matched.rawName, matched.initialDetail, rawText, lang)
+                continue
+            }
+
+            val rawLabel = step.toolName?.trim()?.substringBefore(',')?.trim().orEmpty().ifEmpty { "tool" }
+            val detail = summarizeToolDetail(rawText, lang)
+            if (rawLabel.lowercase() in HOUSEKEEPING_TOOLS && detail.isEmpty()) continue
+            val group = ensureGroup(step.index)
+            group.totalCount += 1
+            val label = if (rawLabel == "tool" && step.role == "tool") {
+                lang.pick(en = "Result", zh = "执行结果")
+            } else {
+                friendlyToolName(rawLabel, lang)
+            }
+            group.items.add(
+                MutableActivityItem(
+                    index = step.index,
+                    rawToolName = rawLabel,
+                    label = label,
+                    detail = detail,
+                ),
+            )
+        }
+
+        val genericSkip = setOf("执行结果", "Result", "system", "assistant")
+        return rawBlocks.mapNotNull { entry ->
+            when (entry) {
+                is TranscriptBlock -> entry
+                is MutableActivityGroup -> {
+                    if (entry.items.isEmpty() && entry.thinkingEntries.isEmpty()) return@mapNotNull null
+                    val counts = LinkedHashMap<String, Int>()
+                    for (item in entry.items) {
+                        if (item.label.isBlank() || item.label in genericSkip) continue
+                        counts[item.label] = (counts[item.label] ?: 0) + 1
+                    }
+                    val toolsLabel = counts.entries.take(3).joinToString(" · ") { (name, count) ->
+                        if (count > 1) "$name ×$count" else name
+                    }
+                    TranscriptBlock.ActivityGroup(
+                        startIndex = entry.startIndex,
+                        totalCount = maxOf(entry.totalCount, entry.items.size),
+                        toolsLabel = toolsLabel,
+                        items = entry.items.map { item ->
+                            ActivityItem(
+                                index = item.index,
+                                rawToolName = item.rawToolName,
+                                label = item.label,
+                                detail = item.detail,
+                                filePath = item.filePath,
+                                startLine = item.startLine,
+                                endLine = item.endLine,
+                            )
+                        },
+                        thinkingEntries = entry.thinkingEntries.toList(),
+                    )
+                }
+                else -> null
+            }
+        }
+    }
 
     fun programLabel(program: String): String = when (program.trim().lowercase()) {
         "claude", "claude-code" -> "Claude Code"
@@ -420,21 +941,35 @@ object Spaces {
     /** The title with separators deduplicated and a bare program name replaced by program · space. */
     fun title(agent: ExternalAgent): String {
         val label = programLabel(agent.program)
-        val generic = setOf(label.lowercase(), agent.program.trim().lowercase())
-        val parts = agent.title.replace(Regex("\\s+"), " ").trim()
-            .split(Regex("\\s*·\\s*|\\s+/\\s+"))
+        val generic = setOf(label.lowercase(), agent.program.trim().lowercase(), "antigravity cli", "claude code")
+        val cleaned = stripMarkdown(agent.title)
+        val parts = cleaned
+            .split(SPLIT_TITLE_RE)
             .map { it.trim() }
-            .filter { it.isNotEmpty() && it != "~" }
+            .filter { it.isNotEmpty() && it != "~" && !isRawHash(it) }
             .distinctBy { it.lowercase() }
         val kept = if (parts.size > 1) parts.filter { it.lowercase() !in generic }.ifEmpty { parts } else parts
         val joined = kept.joinToString(" · ")
         if (joined.isNotEmpty() && joined.lowercase() !in generic) return joined
-        val space = agent.space?.trim()?.takeIf { it.isNotEmpty() && it != "~" && it.lowercase() !in generic }
+        val space = agent.space?.trim()?.takeIf {
+            it.isNotEmpty() && it != "~" && it.lowercase() !in generic && !isRawHash(it)
+        }
         return if (space != null) "$label · $space" else label
     }
 
+    fun subtitle(agent: ExternalAgent): String? {
+        val raw = stripMarkdown(agent.statusMessage.orEmpty())
+        if (raw.isEmpty() || isRawHash(raw)) return null
+        val t = title(agent).trimEnd('…', '.').trim().lowercase()
+        val s = raw.trimEnd('…', '.').trim().lowercase()
+        if (t.isNotEmpty() && (s == t || s.startsWith(t) || t.startsWith(s) || s.contains(t) || t.contains(s))) {
+            return null
+        }
+        return raw
+    }
+
     fun relativeAge(updatedAt: String, nowMs: Long): String {
-        val then = runCatching { java.time.Instant.parse(updatedAt).toEpochMilli() }.getOrNull() ?: return ""
+        val then = parseInstantMs(updatedAt) ?: return ""
         val mins = maxOf(0L, (nowMs - then) / 60_000L)
         return when {
             mins < 1 -> "1m"

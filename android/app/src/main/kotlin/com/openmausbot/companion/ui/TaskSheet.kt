@@ -68,6 +68,7 @@ fun TaskSheet(
     onDeletedCurrent: () -> Unit = {},
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
+    val lang = LocalAppStrings.current.lang
     val session = LocalCompanion.current.session
     val scope = rememberCoroutineScope()
     val state by session.state.collectAsState()
@@ -97,7 +98,7 @@ fun TaskSheet(
     var error by remember { mutableStateOf<String?>(null) }
 
     fun failed() {
-        error = session.actionError ?: "Couldn't update this thread. Try again."
+        error = session.actionError ?: lang.pick(en = "Couldn't update this thread. Try again.", zh = "无法更新这个对话，请重试。")
         session.actionError = null
     }
 
@@ -167,13 +168,13 @@ fun TaskSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "${current.name}'s threads",
+                        text = lang.pick(en = "${current.name}'s threads", zh = "${current.name}的对话"),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f),
                     )
                     Icon(
                         imageVector = Icons.Filled.Add,
-                        contentDescription = "New thread",
+                        contentDescription = lang.pick(en = "New thread", zh = "新建对话"),
                         tint = if (TaskRules.canCreate(current)) {
                             MaterialTheme.colorScheme.onSurface
                         } else {
@@ -207,11 +208,11 @@ fun TaskSheet(
                     ChatAvatar(chat = current, size = 48.dp, state = MausState.IDLE, animated = false)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(current.name, style = MaterialTheme.typography.titleMedium)
-                        Text(TaskRules.subtitle(current), style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
+                        Text(TaskRules.subtitle(current, lang), style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
                     }
                 }
                 Text(
-                    text = TaskRules.CONTEXT_FOOTER,
+                    text = TaskRules.contextFooter(lang),
                     style = MaterialTheme.typography.bodyMedium,
                     color = secondaryTint,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
@@ -268,7 +269,7 @@ fun TaskSheet(
                     if (archived.isNotEmpty()) {
                         item(key = "archived") {
                             Text(
-                                "Archived",
+                                lang.pick(en = "Archived", zh = "已归档"),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = secondaryTint,
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -313,7 +314,7 @@ fun TaskSheet(
                         .padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = onDismiss, enabled = !saving) { Text(LocalAppStrings.current.lang.pick(en = "Done", zh = "完成")) }
+                    TextButton(onClick = onDismiss, enabled = !saving) { Text(lang.pick(en = "Done", zh = "完成")) }
                 }
             }
         }
@@ -321,11 +322,11 @@ fun TaskSheet(
 
     renaming?.let { task ->
         TaskTitleDialog(
-            heading = "Rename thread",
-            label = "Title",
+            heading = lang.pick(en = "Rename thread", zh = "重命名对话"),
+            label = lang.pick(en = "Title", zh = "标题"),
             title = title,
             onTitleChange = { title = it },
-            confirmText = "Save",
+            confirmText = LocalAppStrings.current.save,
             // An empty rename is allowed: the server labels it the untitled task,
             // and iOS submits the field as typed.
             confirmEnabled = !saving && TaskDialogRules.renameEnabled(current, title),
@@ -346,8 +347,8 @@ fun TaskSheet(
     pendingDelete?.let { task ->
         AlertDialog(
             onDismissRequest = { if (!saving) pendingDelete = null },
-            title = { Text(LocalAppStrings.current.lang.pick(en = "Delete ${TaskRules.title(task)}?", zh = "要删除“${TaskRules.title(task)}”吗？")) },
-            text = { Text(error ?: "This conversation will be deleted. Generated files are kept.") },
+            title = { Text(lang.pick(en = "Delete ${TaskRules.title(task, lang)}?", zh = "要删除“${TaskRules.title(task, lang)}”吗？")) },
+            text = { Text(error ?: lang.pick(en = "This conversation will be deleted. Generated files are kept.", zh = "这个对话将被删除，已生成的文件会保留。")) },
             confirmButton = {
                 TextButton(enabled = !saving && TaskRules.canDelete(task, current), onClick = {
                     if (!TaskRules.canDelete(task, current)) return@TextButton
@@ -378,14 +379,14 @@ fun TaskSheet(
         val working = TaskRules.isWorking(task)
         AlertDialog(
             onDismissRequest = { if (!saving) pendingSnooze = null },
-            title = { Text(LocalAppStrings.current.lang.pick(en = "Snooze ${TaskRules.title(task)}", zh = "稍后提醒“${TaskRules.title(task)}”")) },
+            title = { Text(lang.pick(en = "Snooze ${TaskRules.title(task, lang)}", zh = "稍后提醒“${TaskRules.title(task, lang)}”")) },
             text = {
                 Column {
                     error?.let {
                         Text(it, color = MaterialTheme.colorScheme.error)
                     }
                     if (working) {
-                        Text(LocalAppStrings.current.lang.pick(en = "Stop this thread before snoozing it.", zh = "设置稍后提醒前，请先停止这个对话。"), color = secondaryTint)
+                        Text(lang.pick(en = "Stop this thread before snoozing it.", zh = "设置稍后提醒前，请先停止这个对话。"), color = secondaryTint)
                     } else {
                         SnoozeRules.presets.forEach { preset ->
                             TextButton(
@@ -407,7 +408,7 @@ fun TaskSheet(
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text(preset.label) }
+                            ) { Text(preset.label(lang)) }
                         }
                         if (task.isSnoozed(now)) {
                             TextButton(
@@ -425,7 +426,7 @@ fun TaskSheet(
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text(SnoozeRules.STOP_SNOOZING) }
+                            ) { Text(lang.pick(en = SnoozeRules.STOP_SNOOZING, zh = "取消稍后提醒")) }
                         }
                     }
                 }
@@ -462,6 +463,7 @@ private fun TaskRow(
     onArchive: ((BotTask) -> Unit)? = null,
     onPin: (BotTask) -> Unit,
 ) {
+    val lang = LocalAppStrings.current.lang
     val current = TaskRules.isCurrent(task, chat)
     val canSwitch = enabled && TaskRules.canSwitch(task, chat)
     val canDelete = enabled && TaskRules.canDelete(task, chat)
@@ -475,36 +477,35 @@ private fun TaskRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val lang = LocalAppStrings.current.lang
         BotThreadRow(task, selected = current, modifier = Modifier.weight(1f), now = now, queued = queued, lang = lang)
 
-        val pinLabel = if (task.pinned == true) "Unpin" else "Pin"
+        val pinLabel = if (task.pinned == true) LocalAppStrings.current.unpin else LocalAppStrings.current.pin
         Text(
             text = pinLabel,
             style = MaterialTheme.typography.labelMedium,
             color = if (enabled) secondaryTint else secondaryTint.copy(alpha = 0.4f),
             modifier = Modifier
                 .clickable(enabled = enabled) { onPin(task) }
-                .semantics { contentDescription = "$pinLabel ${TaskRules.title(task)}" }
+                .semantics { contentDescription = "$pinLabel ${TaskRules.title(task, lang)}" }
                 .padding(horizontal = 8.dp),
         )
 
         if (onArchive != null) {
-            val label = if (task.isArchived) "Unarchive" else "Archive"
+            val label = if (task.isArchived) lang.pick(en = "Unarchive", zh = "取消归档") else LocalAppStrings.current.archive
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 color = if (canArchive) secondaryTint else secondaryTint.copy(alpha = 0.4f),
                 modifier = Modifier
                     .clickable(enabled = canArchive) { onArchive(task) }
-                    .semantics { contentDescription = "$label ${TaskRules.title(task)}" }
+                    .semantics { contentDescription = "$label ${TaskRules.title(task, lang)}" }
                     .padding(horizontal = 8.dp),
             )
         }
 
         Icon(
             imageVector = Icons.Filled.Edit,
-            contentDescription = "Rename ${TaskRules.title(task)}",
+            contentDescription = lang.pick(en = "Rename ${TaskRules.title(task, lang)}", zh = "重命名${TaskRules.title(task, lang)}"),
             tint = secondaryTint,
             modifier = Modifier
                 .size(48.dp)
@@ -515,7 +516,7 @@ private fun TaskRow(
         if (onSnooze != null) {
             Icon(
                 imageVector = Icons.Filled.Notifications,
-                contentDescription = "Snooze ${TaskRules.title(task)}",
+                contentDescription = lang.pick(en = "Snooze ${TaskRules.title(task, lang)}", zh = "稍后提醒${TaskRules.title(task, lang)}"),
                 tint = if (enabled && !TaskRules.isWorking(task)) secondaryTint
                 else secondaryTint.copy(alpha = 0.4f),
                 modifier = Modifier
@@ -527,7 +528,7 @@ private fun TaskRow(
 
         Icon(
             imageVector = Icons.Filled.Delete,
-            contentDescription = "Delete ${TaskRules.title(task)}",
+            contentDescription = LocalAppStrings.current.delete + TaskRules.title(task, lang),
             tint = if (canDelete) MaterialTheme.colorScheme.error else secondaryTint.copy(alpha = 0.4f),
             modifier = Modifier
                 .size(48.dp)

@@ -1,5 +1,6 @@
 package com.openmausbot.companion.sharing
 
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.ui.ShareLoadException
 import com.openmausbot.companion.ui.SharePolicy
 import kotlinx.coroutines.Dispatchers
@@ -27,12 +28,13 @@ internal object ShareHandoff {
         relaunch: () -> Unit,
         markFinishing: () -> Unit,
         deliver: (SharePayload) -> Unit,
+        lang: UiLanguage,
     ) {
         val payload = withContext(Dispatchers.IO) {
             runCatching(copy).getOrElse { error ->
                 SharePayload.Failed(
                     message = (error as? ShareLoadException)?.message
-                        ?: SharePolicy.generic(),
+                        ?: SharePolicy.generic(lang),
                 )
             }
         }

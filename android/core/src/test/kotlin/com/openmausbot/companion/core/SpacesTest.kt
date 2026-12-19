@@ -2,6 +2,11 @@ package com.openmausbot.companion.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.serialization.decodeFromString
 
 class SpacesTest {
@@ -14,9 +19,11 @@ class SpacesTest {
         title: String = "",
         updatedAt: String = "2026-12-17T10:00:00Z",
         unreadDone: Boolean = false,
+        statusMessage: String? = null,
     ) = ExternalAgent(
         id = id, source = "herdr", machine = "wsl", program = program, title = title, attention = attention,
         space = space, terminalId = terminalId, updatedAt = updatedAt, unreadDone = unreadDone,
+        statusMessage = statusMessage,
     )
 
     private val libtv = HerdrSpace(
@@ -143,5 +150,200 @@ class SpacesTest {
         assertEquals(listOf(step(0)), Spaces.mergeSteps(emptyList(), listOf(step(0))))
         val long = (0 until Spaces.MAX_STEPS).map { step(it) }
         assertEquals(Spaces.MAX_STEPS, Spaces.mergeSteps(long, listOf(step(Spaces.MAX_STEPS - 1), step(Spaces.MAX_STEPS)))!!.size)
+    }
+
+    @Test
+    fun stripsMarkdownRemovesHashesAndDeduplicatesSubtitle() {
+        assertEquals("Build passed", Spaces.stripMarkdown("## **Build** [passed](file:///tmp/out.log)"))
+        assertTrue(Spaces.isRawHash("wsl/sp9abc12"))
+        assertTrue(Spaces.isRawHash("123e4567-e89b-12d3-a456-426614174000"))
+        assertFalse(Spaces.isRawHash("Build project"))
+
+        val withHashTitle = agent("a", title = "Claude Code · wsl/sp9abc12 · Fix crash", statusMessage = "Fix crash...")
+        assertEquals("Fix crash", Spaces.title(withHashTitle))
+        assertNull(Spaces.subtitle(withHashTitle))
+
+        val distinctSub = agent("b", title = "Refactor auth", statusMessage = "`Waiting` for approval")
+        assertEquals("Waiting for approval", Spaces.subtitle(distinctSub))
+    }
+
+    @Test
+    fun isolatesHerdrCwdFallbackAndNormalizesPathsAndTimestamps() {
+        val herdrSameCwd = ExternalAgent(
+            id = "h1", source = "herdr", machine = "win32", program = "claude",
+            title = "Unspaced", space = "missing", cwd = "C:\\repo\\sub\\",
+        )
+        val standaloneSameCwd = ExternalAgent(
+            id = "s1", source = "claude-standalone", machine = "win32", program = "claude",
+            title = "Standalone", cwd = "C:\\repo\\sub\\",
+        )
+        val winSpace = HerdrSpace(id = "win32/sp1", machine = "win32", name = "Repo", cwd = "C:/repo/sub")
+        assertNull(Spaces.spaceFor(herdrSameCwd, listOf(winSpace)))
+        assertEquals("win32/sp1", Spaces.spaceFor(standaloneSameCwd, listOf(winSpace))?.id)
+
+        assertEquals("OpenMausBot", Spaces.leafName("/home/alice/OpenMausBot/"))
+        assertEquals("~/project/app", Spaces.shortenHomePath("/home/alice/project/app"))
+        assertEquals("~\\work\\repo", Spaces.shortenHomePath("C:\\Users\\bob\\work\\repo"))
+
+        val now = java.time.Instant.parse("2026-12-17T12:00:00Z").toEpochMilli()
+        assertEquals("4m", Spaces.relativeAge("2026-12-17T19:56:00+08:00", now))
+        assertTrue(Spaces.isStaleWorking(agent("w1", attention = "working", updatedAt = "2026-12-17T11:55:00Z"), now))
+        assertFalse(Spaces.isStaleWorking(agent("w2", attention = "idle", updatedAt = "2026-12-17T11:55:00Z"), now))
+
+        val sections = Spaces.sections(
+            agents = listOf(standaloneSameCwd.copy(statusMessage = "Waiting on test run")),
+            spaces = listOf(winSpace),
+            machines = emptyList(),
+            herdrConnected = true,
+        )
+        val hit = Spaces.filterSections(sections, SpacesFilter.ALL, query = "waiting on test")
+        assertEquals(listOf("s1"), hit.first { it.key == "win32" }.spaces.single().sessions.map { it.id })
+    }
+
+    @Test
+    fun buildsUnifiedTranscriptBlocksAndFoldsToolResultsAndThinking() {
+        val steps = listOf(
+            ExternalAgentStep(index = 1, role = "user", summary = "Check board", content = "<USER_REQUEST>\nCheck board\n</USER_REQUEST>"),
+            ExternalAgentStep(index = 2, role = "assistant", summary = "Run /swarm board (default shortcut alt+s) to open the live board.", content = "Run /swarm board (default shortcut alt+s) to open the live board."),
+            ExternalAgentStep(
+                index = 3,
+                role = "assistant",
+                summary = "Tool call: update_steps",
+                toolName = "update_steps",
+                toolCalls = listOf(ExternalAgentToolCall(name = "update_steps")),
+            ),
+            ExternalAgentStep(index = 4, role = "tool", summary = "OK", content = "OK"),
+            ExternalAgentStep(
+                index = 5,
+                role = "assistant",
+                summary = "Tool call: read_board, swarm, manage_subagents",
+                thinking = "Should inspect current board state first.",
+                toolName = "read_board, swarm, manage_subagents",
+                toolCalls = listOf(
+                    ExternalAgentToolCall(name = "read_board", detail = "since #40"),
+                    ExternalAgentToolCall(name = "swarm", detail = "status"),
+                    ExternalAgentToolCall(name = "manage_subagents", detail = "list"),
+                ),
+            ),
+            ExternalAgentStep(index = 6, role = "tool", summary = """{"messages":[],"head":40}""", content = """{"messages":[],"head":40}"""),
+            ExternalAgentStep(index = 7, role = "tool", summary = """{"title":"Fix layout","board":"local"}""", content = """{"title":"Fix layout","board":"local"}"""),
+            ExternalAgentStep(index = 8, role = "tool", summary = "You have 4 active subagent(s):", content = "You have 4 active subagent(s):\n- worker-1"),
+            ExternalAgentStep(
+                index = 9,
+                role = "assistant",
+                summary = "Tool call: read_file",
+                toolName = "read_file",
+                toolCalls = listOf(
+                    ExternalAgentToolCall(
+                        name = "read_file",
+                        detail = "transcript.jsonl (L1-132)",
+                        filePath = "/tmp/transcript.jsonl",
+                        startLine = 1,
+                        endLine = 132,
+                    ),
+                ),
+            ),
+            ExternalAgentStep(
+                index = 10,
+                role = "tool",
+                summary = "Partial read",
+                content = "Partial read (lines 1-132 of 132). Showing bytes 0-46080 of 245250 in this line range, truncated at the 46080-byte limit.",
+            ),
+            ExternalAgentStep(index = 11, role = "tool", summary = """{"orphaned":true}""", content = """{"orphaned":true}"""),
+            ExternalAgentStep(index = 12, role = "assistant", summary = "Done checking", thinking = "Ready to report.", content = "All checks complete."),
+            ExternalAgentStep(index = 13, role = "user", summary = "Summarize", content = "Summarize"),
+            ExternalAgentStep(index = 14, role = "assistant", summary = "Summary", thinking = "Double check final wording.", content = "Summary answer."),
+        )
+
+        val zhBlocks = Spaces.buildTranscriptBlocks(steps, UiLanguage.ZH)
+        // 0: User("Check board")
+        // 1: ActivityGroup (read_board, swarm, manage_subagents, read_file, orphan result; merged thinking)
+        // 2: Assistant("All checks complete.")
+        // 3: User("Summarize")
+        // 4: ActivityGroup (thinking-only "Double check final wording.")
+        // 5: Assistant("Summary answer.")
+        assertEquals(6, zhBlocks.size)
+        val user = assertIs<TranscriptBlock.User>(zhBlocks[0])
+        assertEquals("Check board", user.text)
+
+        val activity = assertIs<TranscriptBlock.ActivityGroup>(zhBlocks[1])
+        assertEquals(5, activity.totalCount)
+        assertEquals("读取看板 · 蜂群协作 · 子代理", activity.toolsLabel)
+        assertEquals(
+            listOf("Should inspect current board state first.", "Ready to report."),
+            activity.thinkingEntries,
+        )
+        assertEquals("since #40", activity.items[0].detail)
+        assertEquals("status", activity.items[1].detail)
+        assertEquals("list", activity.items[2].detail)
+        assertEquals("transcript.jsonl · L1-132", activity.items[3].detail)
+        assertEquals("/tmp/transcript.jsonl", activity.items[3].filePath)
+        assertEquals("已完成", activity.items[4].detail)
+
+        val reply = assertIs<TranscriptBlock.Assistant>(zhBlocks[2])
+        assertEquals("All checks complete.", reply.text)
+
+        val user2 = assertIs<TranscriptBlock.User>(zhBlocks[3])
+        assertEquals("Summarize", user2.text)
+
+        val thinkOnly = assertIs<TranscriptBlock.ActivityGroup>(zhBlocks[4])
+        assertTrue(thinkOnly.items.isEmpty())
+        assertEquals(listOf("Double check final wording."), thinkOnly.thinkingEntries)
+
+        val reply2 = assertIs<TranscriptBlock.Assistant>(zhBlocks[5])
+        assertEquals("Summary answer.", reply2.text)
+
+        val enBlocks = Spaces.buildTranscriptBlocks(steps, UiLanguage.EN)
+        val enActivity = assertIs<TranscriptBlock.ActivityGroup>(enBlocks[1])
+        assertEquals("Board · Swarm · Subagent", enActivity.toolsLabel)
+        assertEquals("Completed", enActivity.items[4].detail)
+    }
+
+    @Test
+    fun `mergeSteps preserves recent conversation steps past MAX_STEPS, maps mcp_agy-fast labels, and strips Antigravity CLI prefix`() {
+        val held = listOf(
+            ExternalAgentStep(index = 0, role = "user", summary = "Check logs", content = "Check logs"),
+            ExternalAgentStep(index = 1, role = "assistant", summary = "Investigating", content = "Investigating"),
+        ) + (2..100).map { idx ->
+            ExternalAgentStep(
+                index = idx,
+                role = if (idx % 2 == 0) "assistant" else "tool",
+                summary = if (idx % 2 == 0) "Tool call: mcp_agy-fast_fast_batch_search" else "result",
+                toolName = if (idx % 2 == 0) "mcp_agy-fast_fast_batch_search" else null,
+                content = if (idx % 2 == 0) null else "hit",
+            )
+        }
+        val fresh = (100..260).map { idx ->
+            ExternalAgentStep(
+                index = idx,
+                role = if (idx % 2 == 0) "assistant" else "tool",
+                summary = if (idx % 2 == 0) "Tool call: mcp_agy-fast_fast_batch_search" else "result",
+                toolName = if (idx % 2 == 0) "mcp_agy-fast_fast_batch_search" else null,
+                content = if (idx % 2 == 0) null else "hit",
+            )
+        }
+
+        val merged = Spaces.mergeSteps(held, fresh)
+        assertNotNull(merged)
+        assertEquals(listOf(0, 1), merged.take(2).map { it.index })
+
+        val blocks = Spaces.buildTranscriptBlocks(
+            listOf(
+                ExternalAgentStep(
+                    index = 10,
+                    role = "assistant",
+                    summary = "Tool call: mcp_agy-fast_fast_batch_search",
+                    toolName = "mcp_agy-fast_fast_batch_search",
+                    toolCalls = listOf(ExternalAgentToolCall(name = "mcp_agy-fast_fast_batch_search", detail = "pattern")),
+                ),
+            ),
+            UiLanguage.ZH,
+        )
+        val group = assertIs<TranscriptBlock.ActivityGroup>(blocks.single())
+        assertEquals("代码检索", group.toolsLabel)
+        assertEquals("代码检索", group.items.single().label)
+
+        val cliAgent = agent("herdr:wsl:t2bp", program = "antigravity", title = "Antigravity CLI · Android App Redesign Plan")
+        assertEquals("Android App Redesign Plan", Spaces.title(cliAgent))
     }
 }

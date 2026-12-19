@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui.spaces
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -45,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,7 +63,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.FsEntry
@@ -80,6 +85,8 @@ import com.openmausbot.companion.ui.LocalAppStrings
 import com.openmausbot.companion.ui.LocalCompanion
 import com.openmausbot.companion.ui.ProviderBadge
 import com.openmausbot.companion.ui.secondaryTint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -92,6 +99,7 @@ internal fun SpaceDetailScreen(
     spaceName: String,
     machine: String,
     cwd: String,
+    initialTab: Int = 0,
     onBack: () -> Unit,
     onOpenSession: (String) -> Unit,
     showBackButton: Boolean = true,
@@ -107,7 +115,8 @@ internal fun SpaceDetailScreen(
     val repo = environment.spacesRepository ?: remember(session) { SpacesRepository(scope, session) }
     val snapshot by repo.snapshot.collectAsStateWithLifecycle()
 
-    var selectedTab by rememberSaveable(spaceId) { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable(spaceId) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var sessionsRefreshing by remember { mutableStateOf(false) }
     var showingSpawn by remember { mutableStateOf(false) }
     var renamingAgent by remember { mutableStateOf<ExternalAgent?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -115,12 +124,24 @@ internal fun SpaceDetailScreen(
     var previewItem by remember { mutableStateOf<FilePreviewItem?>(null) }
     var previewLoading by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(30_000)
+                now = System.currentTimeMillis()
+            }
+        }
+    }
 
     // Changes tab state
     var gitChanges by remember(spaceId, cwd) { mutableStateOf<GitChangesResponse?>(null) }
     var gitLoading by remember(spaceId, cwd) { mutableStateOf(false) }
     var gitError by remember(spaceId, cwd) { mutableStateOf<String?>(null) }
     var gitRefreshNonce by remember { mutableIntStateOf(0) }
+    var gitFilter by remember(spaceId, cwd) { mutableStateOf("") }
 
     // Files tab state
     var relPath by rememberSaveable(spaceId) { mutableStateOf("") }
@@ -130,6 +151,11 @@ internal fun SpaceDetailScreen(
     var treeLoading by remember { mutableStateOf(false) }
     var treeError by remember { mutableStateOf<String?>(null) }
     var treeRefreshNonce by remember { mutableIntStateOf(0) }
+    var fileFilter by remember(spaceId, cwd, relPath) { mutableStateOf("") }
+
+    BackHandler(enabled = selectedTab == 2 && relPath.isNotEmpty()) {
+        relPath = relPath.substringBeforeLast('/', "")
+    }
 
     val matchingSessions = remember(snapshot.sections, snapshot.agents, spaceId, cwd) {
         val sectionSpace = snapshot.sections
@@ -188,17 +214,20 @@ internal fun SpaceDetailScreen(
         previewLoading = true
         actionError = null
         scope.launch {
-            loadWorkspaceFilePreview(
-                session = session,
-                path = path,
-                cwd = cwd.takeIf { it.isNotBlank() },
-                machine = effectiveMachine,
-            ).onSuccess { item ->
-                previewItem = item
-            }.onFailure { err ->
-                actionError = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
+            try {
+                loadWorkspaceFilePreview(
+                    session = session,
+                    path = path,
+                    cwd = cwd.takeIf { it.isNotBlank() },
+                    machine = effectiveMachine,
+                ).onSuccess { item ->
+                    previewItem = item
+                }.onFailure { err ->
+                    actionError = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
+                }
+            } finally {
+                previewLoading = false
             }
-            previewLoading = false
         }
     }
 
@@ -207,32 +236,44 @@ internal fun SpaceDetailScreen(
         previewLoading = true
         actionError = null
         scope.launch {
-            session.withExternalAgents {
-                gitDiff(
-                    cwd = cwd,
-                    path = change.path,
-                    group = change.group,
-                    machine = effectiveMachine,
-                )
-            }.onSuccess { diffRes ->
-                if (diffRes.binary) {
-                    openWorkspaceFile(change.path)
-                } else {
-                    val leaf = change.path.substringAfterLast('/').ifBlank { change.path }
-                    previewItem = FilePreviewItem.fromText(
-                        filename = "$leaf.diff",
-                        content = diffRes.diff,
-                        contentType = "text/x-diff",
-                        subtitlePath = change.path,
-                        diffStats = diffRes.additions to diffRes.deletions,
-                        forceKind = FilePreviewKind.DIFF,
-                        truncatedRemote = diffRes.truncated,
+            try {
+                session.withExternalAgents {
+                    gitDiff(
+                        cwd = cwd,
+                        path = change.path,
+                        group = change.group,
+                        machine = effectiveMachine,
                     )
+                }.onSuccess { diffRes ->
+                    if (diffRes.binary) {
+                        loadWorkspaceFilePreview(
+                            session = session,
+                            path = change.path,
+                            cwd = cwd.takeIf { it.isNotBlank() },
+                            machine = effectiveMachine,
+                        ).onSuccess { item ->
+                            previewItem = item
+                        }.onFailure { err ->
+                            actionError = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
+                        }
+                    } else {
+                        val leaf = Spaces.leafName(change.path)
+                        previewItem = FilePreviewItem.fromText(
+                            filename = "$leaf.diff",
+                            content = diffRes.diff,
+                            contentType = "text/x-diff",
+                            subtitlePath = change.path,
+                            diffStats = diffRes.additions to diffRes.deletions,
+                            forceKind = FilePreviewKind.DIFF,
+                            truncatedRemote = diffRes.truncated,
+                        )
+                    }
+                }.onFailure { err ->
+                    actionError = err.message ?: lang.pick(en = "Couldn't load diff", zh = "读取 Diff 失败")
                 }
-            }.onFailure { err ->
-                actionError = err.message ?: lang.pick(en = "Couldn't load diff", zh = "读取 Diff 失败")
+            } finally {
+                previewLoading = false
             }
-            previewLoading = false
         }
     }
 
@@ -265,12 +306,13 @@ internal fun SpaceDetailScreen(
                 )
                 val subtitle = listOfNotNull(
                     machine.takeIf { it.isNotBlank() },
-                    cwd.takeIf { it.isNotBlank() },
+                    cwd.takeIf { it.isNotBlank() }?.let(Spaces::shortenHomePath),
                 ).joinToString(" · ")
                 if (subtitle.isNotEmpty()) {
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
+                        fontFamily = if (cwd.isNotBlank()) FontFamily.Monospace else FontFamily.Default,
                         color = secondaryTint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -339,58 +381,73 @@ internal fun SpaceDetailScreen(
 
         when (selectedTab) {
             0 -> {
-                val now = System.currentTimeMillis()
                 PullToRefreshBox(
-                    isRefreshing = false,
-                    onRefresh = { scope.launch { repo.refresh() } },
+                    isRefreshing = sessionsRefreshing,
+                    onRefresh = {
+                        scope.launch {
+                            sessionsRefreshing = true
+                            repo.refresh()
+                            sessionsRefreshing = false
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    if (matchingSessions.isEmpty()) {
-                        EmptyState(
-                            title = lang.pick(en = "No active sessions", zh = "暂无活跃会话"),
-                            description = lang.pick(
-                                en = "Launch Claude Code, Codex, Antigravity, or a Terminal in this workspace.",
-                                zh = "可在此工作空间直接启动 Claude Code、Codex、Antigravity 或终端。",
-                            ),
-                        ) {
-                            FilledTonalButton(onClick = { showingSpawn = true }) {
-                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(
-                                    text = lang.pick(en = "Launch agent", zh = "启动代理"),
-                                    modifier = Modifier.padding(start = 6.dp),
-                                )
-                            }
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        snapshot.error?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
                         }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 8.dp),
-                        ) {
-                            items(matchingSessions, key = { it.id }, contentType = { "space-session" }) { agent ->
-                                SpaceSessionManageRow(
-                                    agent = agent,
-                                    now = now,
-                                    lang = lang,
-                                    onOpen = { onOpenSession(agent.id) },
-                                    onRename = if (agent.source == "herdr") {
-                                        {
-                                            renameText = Spaces.title(agent)
-                                            renamingAgent = agent
-                                        }
-                                    } else null,
-                                    onClose = if (agent.source == "herdr") {
-                                        { closingAgent = agent }
-                                    } else null,
-                                    onAdopt = if (agent.adoptedBotId == null) {
-                                        {
-                                            scope.launch {
-                                                repo.adoptAgent(agent.id).onFailure { err ->
-                                                    actionError = err.message
+                        if (matchingSessions.isEmpty()) {
+                            EmptyState(
+                                title = lang.pick(en = "No active sessions", zh = "暂无活跃会话"),
+                                description = lang.pick(
+                                    en = "Launch Claude Code, Codex, Antigravity, or a Terminal in this workspace.",
+                                    zh = "可在此工作空间直接启动 Claude Code、Codex、Antigravity 或终端。",
+                                ),
+                            ) {
+                                FilledTonalButton(onClick = { showingSpawn = true }) {
+                                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = lang.pick(en = "Launch agent", zh = "启动代理"),
+                                        modifier = Modifier.padding(start = 6.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(vertical = 8.dp),
+                            ) {
+                                items(matchingSessions, key = { it.id }, contentType = { "space-session" }) { agent ->
+                                    SpaceSessionManageRow(
+                                        agent = agent,
+                                        now = now,
+                                        lang = lang,
+                                        onOpen = { onOpenSession(agent.id) },
+                                        onRename = if (agent.source == "herdr") {
+                                            {
+                                                renameText = Spaces.title(agent)
+                                                renamingAgent = agent
+                                            }
+                                        } else null,
+                                        onClose = if (agent.source == "herdr") {
+                                            { closingAgent = agent }
+                                        } else null,
+                                        onAdopt = if (agent.adoptedBotId == null) {
+                                            {
+                                                scope.launch {
+                                                    repo.adoptAgent(agent.id).onFailure { err ->
+                                                        actionError = err.message
+                                                    }
                                                 }
                                             }
-                                        }
-                                    } else null,
-                                )
+                                        } else null,
+                                    )
+                                }
                             }
                         }
                     }
@@ -428,13 +485,44 @@ internal fun SpaceDetailScreen(
                                 } ?: cwd,
                             )
                         } else if (currentGit != null) {
-                            val mergeChanges = currentGit.changes.filter { it.group == "merge" }
-                            val stagedChanges = currentGit.changes.filter { it.group == "index" }
-                            val unstagedChanges = currentGit.changes.filter { it.group != "merge" && it.group != "index" }
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(vertical = 8.dp),
-                            ) {
+                            val gq = gitFilter.trim().lowercase()
+                            val filteredChanges = if (gq.isEmpty()) {
+                                currentGit.changes
+                            } else {
+                                currentGit.changes.filter { it.path.lowercase().contains(gq) }
+                            }
+                            val mergeChanges = filteredChanges.filter { it.group == "merge" }
+                            val stagedChanges = filteredChanges.filter { it.group == "index" }
+                            val unstagedChanges = filteredChanges.filter { it.group != "merge" && it.group != "index" }
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                gitError?.let { err ->
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = gitFilter,
+                                    onValueChange = { gitFilter = it },
+                                    singleLine = true,
+                                    placeholder = { Text(lang.pick(en = "Filter changed files", zh = "筛选变更文件")) },
+                                    trailingIcon = if (gitFilter.isNotEmpty()) {
+                                        {
+                                            IconButton(onClick = { gitFilter = "" }) {
+                                                Icon(Icons.Filled.Close, contentDescription = strings.closeLabel, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    } else null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                )
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    contentPadding = PaddingValues(vertical = 8.dp),
+                                ) {
                                 currentGit.branch?.let { branch ->
                                     item(key = "branch-header") {
                                         Row(
@@ -489,6 +577,7 @@ internal fun SpaceDetailScreen(
                                 }
                             }
                         }
+                        }
                     }
                 }
             }
@@ -542,78 +631,110 @@ internal fun SpaceDetailScreen(
                             TextButton(onClick = { showHidden = !showHidden }) {
                                 Text(
                                     text = if (showHidden) {
-                                        lang.pick(en = "Hide .", zh = "隐藏隐藏文件")
+                                        lang.pick(en = "Hide dotfiles", zh = "隐藏点文件")
                                     } else {
-                                        lang.pick(en = "Show .", zh = "显示隐藏文件")
+                                        lang.pick(en = "Show dotfiles", zh = "显示点文件")
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        OutlinedTextField(
+                            value = fileFilter,
+                            onValueChange = { fileFilter = it },
+                            singleLine = true,
+                            placeholder = { Text(lang.pick(en = "Filter files in folder", zh = "筛选当前目录文件")) },
+                            trailingIcon = if (fileFilter.isNotEmpty()) {
+                                {
+                                    IconButton(onClick = { fileFilter = "" }) {
+                                        Icon(Icons.Filled.Close, contentDescription = strings.closeLabel, modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            } else null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
 
                         PullToRefreshBox(
                             isRefreshing = treeLoading,
                             onRefresh = { treeRefreshNonce++ },
                             modifier = Modifier.fillMaxSize(),
                         ) {
+                            val fq = fileFilter.trim().lowercase()
+                            val visibleEntries = if (fq.isEmpty()) entries else entries.filter { it.name.lowercase().contains(fq) }
                             if (treeError != null && entries.isEmpty()) {
                                 EmptyState(
                                     title = lang.pick(en = "Couldn't read directory", zh = "无法读取目录"),
                                     description = treeError.orEmpty(),
                                 )
-                            } else if (!treeLoading && entries.isEmpty()) {
+                            } else if (treeLoading && entries.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                                }
+                            } else if (!treeLoading && visibleEntries.isEmpty()) {
                                 EmptyState(
                                     title = lang.pick(en = "Empty directory", zh = "空目录"),
                                     description = relPath.ifBlank { cwd },
                                 )
                             } else {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(vertical = 4.dp),
-                                ) {
-                                    if (relPath.isNotEmpty()) {
-                                        item(key = "up-dir") {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .heightIn(min = 46.dp)
-                                                    .clickable(role = Role.Button) {
-                                                        relPath = relPath.substringBeforeLast('/', "")
-                                                    }
-                                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                Text("..", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
-                                                Text(
-                                                    text = lang.pick(en = "Parent directory", zh = "返回上一级"),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = secondaryTint,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    items(entries, key = { it.path }, contentType = { "fs-entry" }) { entry ->
-                                        FsEntryRow(
-                                            entry = entry,
-                                            onClick = {
-                                                if (entry.isDir) {
-                                                    relPath = entry.path
-                                                } else {
-                                                    openWorkspaceFile(entry.path)
-                                                }
-                                            },
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    treeError?.let { err ->
+                                        Text(
+                                            text = err,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                         )
                                     }
-                                    if (treeTruncated) {
-                                        item(key = "truncated") {
-                                            Text(
-                                                text = lang.pick(en = "Directory listing truncated.", zh = "目录项过多，已截断显示。"),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = secondaryTint,
-                                                modifier = Modifier.padding(16.dp),
+                                    LazyColumn(
+                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                        contentPadding = PaddingValues(vertical = 4.dp),
+                                    ) {
+                                        if (relPath.isNotEmpty()) {
+                                            item(key = "up-dir") {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = 46.dp)
+                                                        .clickable(role = Role.Button) {
+                                                            relPath = relPath.substringBeforeLast('/', "")
+                                                        }
+                                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    Text("..", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                                                    Text(
+                                                        text = lang.pick(en = "Parent directory", zh = "返回上一级"),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = secondaryTint,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        items(visibleEntries, key = { it.path }, contentType = { "fs-entry" }) { entry ->
+                                            FsEntryRow(
+                                                entry = entry,
+                                                onClick = {
+                                                    if (entry.isDir) {
+                                                        relPath = entry.path
+                                                    } else {
+                                                        openWorkspaceFile(entry.path)
+                                                    }
+                                                },
                                             )
+                                        }
+                                        if (treeTruncated) {
+                                            item(key = "truncated") {
+                                                Text(
+                                                    text = lang.pick(en = "Directory listing truncated.", zh = "目录项过多，已截断显示。"),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = secondaryTint,
+                                                    modifier = Modifier.padding(16.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -710,9 +831,28 @@ internal fun SpaceDetailScreen(
     previewItem?.let { item ->
         FilePreviewSheet(
             item = item,
-            onDismiss = { previewItem = null },
+            onDismiss = {
+                previewItem = null
+                scope.launch(Dispatchers.IO) { filePreviews.dismiss(item) }
+            },
             onShare = { filePreviews.share(item, lang) },
             onOpen = { filePreviews.openWithSystem(item, lang) },
+            onLoadFullBytes = item.subtitlePath?.takeIf { item.truncatedRemote }?.let { relTarget ->
+                {
+                    session.withExternalAgents {
+                        fsRaw(path = relTarget, cwd = cwd.takeIf { it.isNotBlank() }, machine = effectiveMachine)
+                    }.getOrNull()?.data
+                }
+            },
+            onOpenComputerLink = { target ->
+                val resolvedPath = if (target.startsWith("/") || target.startsWith("\\") || (target.length > 2 && target[1] == ':')) {
+                    target
+                } else {
+                    val baseDir = item.subtitlePath?.replace('\\', '/')?.substringBeforeLast('/', "")
+                    if (baseDir.isNullOrEmpty()) target else "$baseDir/$target"
+                }
+                openWorkspaceFile(resolvedPath)
+            },
         )
     }
 }
@@ -750,7 +890,7 @@ private fun SpaceSessionManageRow(
             val meta = listOfNotNull(
                 Spaces.sourceLabel(agent.source),
                 Spaces.relativeAge(agent.updatedAt, now).takeIf { it.isNotEmpty() },
-                agent.statusMessage?.takeIf { it.isNotBlank() },
+                Spaces.subtitle(agent),
             ).joinToString(" · ")
             if (meta.isNotEmpty()) {
                 Text(
@@ -762,7 +902,7 @@ private fun SpaceSessionManageRow(
                 )
             }
         }
-        ExternalAgentStatusDot(agent)
+        ExternalAgentStatusDot(agent, now)
         if (hasMenu) {
             Box {
                 IconButton(onClick = { menuOpen = true }) {
@@ -849,14 +989,15 @@ private fun GitChangeRow(change: GitChange, onClick: () -> Unit) {
                 .padding(horizontal = 6.dp, vertical = 2.dp),
         )
         Column(modifier = Modifier.weight(1f)) {
+            val normalizedPath = change.path.replace('\\', '/')
             Text(
-                text = change.path.substringAfterLast('/'),
+                text = Spaces.leafName(change.path),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val dir = change.path.substringBeforeLast('/', "")
+            val dir = normalizedPath.substringBeforeLast('/', "")
             if (dir.isNotEmpty()) {
                 Text(
                     text = dir,

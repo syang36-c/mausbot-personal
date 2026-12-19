@@ -103,6 +103,12 @@ class Phase3SpacesUiTest {
             compose.onAllNodesWithText("Run suite").fetchSemanticsNodes().isEmpty()
         }
         compose.onNodeWithText("Fix build").assertIsDisplayed()
+
+        compose.onNodeWithText("With sessions").performClick()
+        compose.waitUntil(3_000) {
+            compose.onAllNodesWithText("Run suite").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Run suite").assertIsDisplayed()
     }
 
     @Test
@@ -166,7 +172,7 @@ class Phase3SpacesUiTest {
     }
 
     @Test
-    fun `ExternalSessionScreen shows thinking, tool call file ref, stop button, and quick keys`() {
+    fun `ExternalSessionScreen folds thinking and tool calls by default, expands to open file, and shows blocked actions`() {
         val sentPaths = mutableListOf<String>()
         val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
@@ -175,7 +181,7 @@ class Phase3SpacesUiTest {
                     sentPaths += "${request.method} $p"
                     return when {
                         p.startsWith("/api/external-agents/ext-1/screen") -> MockResponse().setBody(
-                            """{"agent":{"id":"ext-1","source":"herdr","machine":"wsl","program":"claude","title":"Debug build","attention":"blocked","cwd":"/repo","canSend":true,"canKeys":true,"canInterrupt":true},"steps":[{"index":1,"role":"assistant","summary":"Checked files","thinking":"Need to inspect App.kt","content":"Looking into App.kt","toolCalls":[{"name":"read_file","filePath":"src/App.kt","startLine":42}]}]}""",
+                            """{"agent":{"id":"ext-1","source":"herdr","machine":"wsl","program":"claude","title":"Debug build","attention":"blocked","statusMessage":"Approve command?","cwd":"/repo","canSend":true,"canKeys":true,"canInterrupt":true},"steps":[{"index":1,"role":"assistant","summary":"Run /swarm board (default shortcut alt+s) to open the live board.","content":"Run /swarm board (default shortcut alt+s) to open the live board."},{"index":2,"role":"assistant","summary":"Checked files","thinking":"Need to inspect App.kt","content":"Looking into App.kt","toolCalls":[{"name":"read_file","filePath":"src/App.kt","startLine":42}]},{"index":3,"role":"tool","summary":"{\"messages\":[]}","content":"{\"messages\":[]}"}]}""",
                         )
                         p.startsWith("/api/external-agents/fs/file") -> MockResponse().setBody(
                             """{"path":"src/App.kt","content":"package app\nfun main() {}","size":25,"binary":false,"truncated":false}""",
@@ -202,16 +208,23 @@ class Phase3SpacesUiTest {
             }
         }
         compose.runOnIdle { scene.session.connect() }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Thinking").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("1 step · Read file").fetchSemanticsNodes().isNotEmpty() }
 
+        compose.onNodeWithText("Looking into App.kt").assertIsDisplayed()
+        compose.onNodeWithText("Approve command?").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("Run /swarm board", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("\"messages\"", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("Need to inspect App.kt").fetchSemanticsNodes().isEmpty())
+
+        compose.onNodeWithText("1 step · Read file").performClick()
+        compose.onNodeWithText("App.kt · L42+").assertIsDisplayed()
         compose.onNodeWithText("Show").performClick()
         compose.onNodeWithText("Need to inspect App.kt").assertIsDisplayed()
-        compose.onNodeWithText("App.kt:42").assertIsDisplayed()
         compose.onNodeWithContentDescription("Stop").assertIsDisplayed()
         compose.onNodeWithText("Ctrl+C").assertIsDisplayed()
         compose.onNodeWithText("Tab").assertIsDisplayed()
 
-        compose.onNodeWithText("App.kt:42").performClick()
+        compose.onNodeWithText("App.kt · L42+").performClick()
         compose.waitUntil(5_000) { sentPaths.any { it.contains("/api/external-agents/fs/file") } }
         assertTrue(sentPaths.any { it.contains("path=src%2FApp.kt") })
 

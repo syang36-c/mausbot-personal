@@ -3,6 +3,7 @@ package com.openmausbot.companion.ui
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.ThreadCloser
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,8 +28,8 @@ class TaskRulesTest {
 
     @Test
     fun `an empty title reads as untitled rather than blank`() {
-        assertEquals("Untitled thread", TaskRules.title(task("t1", "")))
-        assertEquals("Research", TaskRules.title(task("t1", "Research")))
+        assertEquals("Untitled thread", TaskRules.title(task("t1", ""), UiLanguage.EN))
+        assertEquals("Research", TaskRules.title(task("t1", "Research"), UiLanguage.EN))
     }
 
     @Test
@@ -232,7 +233,8 @@ class TaskRulesTest {
         assertTrue(TaskRules.isCurrent(task("t1"), room))
         assertTrue(TaskRules.canSwitch(task("t2"), room))
         assertTrue(TaskRules.canDelete(task("t2"), room))
-        assertEquals("Group threads", TaskRules.subtitle(room))
+        assertEquals("Group threads", TaskRules.subtitle(room, UiLanguage.EN))
+        assertEquals("群聊的对话", TaskRules.subtitle(room, UiLanguage.ZH))
     }
 }
 

@@ -263,7 +263,13 @@ fun CompanionRoot(
         // clear of the status bar, the gesture bar, and the keyboard.
         Box(modifier = Modifier.fillMaxSize()) {
             Surface(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+                Box(
+                    modifier = if (route != OnboardingRoute.CHATS) {
+                        Modifier.fillMaxSize().safeDrawingPadding()
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
+                ) {
                     when (route) {
                         OnboardingRoute.WELCOME -> WelcomeScreen(
                             onConnect = ::startPairing,
@@ -517,13 +523,15 @@ private fun PairedScreen(
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         if (topDestination is Destination.Roster) {
                             val lang = LocalAppStrings.current.lang
-                            EmptyState(
-                                title = lang.pick(en = "Select a conversation", zh = "选择一个对话"),
-                                description = lang.pick(
-                                    en = "Choose a bot, group, or space from the left to get started.",
-                                    zh = "从左侧选择机器人、群组或空间即可开始。",
-                                ),
-                            )
+                            Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+                                EmptyState(
+                                    title = lang.pick(en = "Select a conversation", zh = "选择一个对话"),
+                                    description = lang.pick(
+                                        en = "Choose a bot, group, or space from the left to get started.",
+                                        zh = "从左侧选择机器人、群组或空间即可开始。",
+                                    ),
+                                )
+                            }
                         } else {
                             // Every other destination shares the right pane while the
                             // home shell stays visible; none of them needs a back button.
@@ -592,72 +600,79 @@ private fun PairedDestination(
             onSelectTab = onSelectHomeTab,
             twoPane = twoPane,
         )
-        Destination.Settings -> SettingsScreen(
-            onBack = navigator::pop,
-            onOpenRoutines = { navigator.push(Destination.Routines) },
-            onOpenConnectedApps = { navigator.push(Destination.ConnectedApps) },
-            showBackButton = !twoPane,
-        )
-        Destination.Routines -> TasksRoutinesScreen(
-            onBack = navigator::pop,
-            // A receipt's "Open task" pushes the chat above this screen, the way
-            // iOS appends it to the same navigation path.
-            onOpenChat = navigator::open,
-            showBackButton = !twoPane,
-        )
-        Destination.ConnectedApps -> ConnectedAppsScreen(
-            onBack = navigator::pop,
-            onOpenBot = { botId -> navigator.push(Destination.Overview(botId)) },
-            showBackButton = !twoPane,
-        )
-        // One branch for both shapes of chat address, so a notification's thread
-        // becoming an addressed chat re-reads the same screen instead of
-        // rebuilding it.
-        is Destination.Conversation -> ChatScreen(
-            destination = destination,
-            onResolved = { target ->
-                navigator.selectTask(destination, target)
-            },
-            onBack = navigator::pop,
-            onOpenComputer = { navigator.push(Destination.Computer(it)) },
-            onOpenOverview = { navigator.push(Destination.Overview(it)) },
-            onOpenConnectedApps = { navigator.push(Destination.ConnectedApps) },
-            onOpenRoutines = { navigator.push(Destination.Routines) },
-            // Push Computer keeps the chat under the top; pop to roster does not.
-            retainsDraft = navigator::retainsChatDraft,
-            onOpenChat = navigator::open,
-            twoPane = twoPane,
-        )
-        is Destination.Computer -> ComputerScreen(
-            botId = destination.botId,
-            onBack = navigator::pop,
-            showBackButton = !twoPane,
-        )
-        is Destination.Overview -> BotOverviewScreen(
-            botId = destination.botId,
-            onBack = navigator::pop,
-            showBackButton = !twoPane,
-        )
-        Destination.Spaces -> SpacesScreen(
-            onBack = navigator::pop,
-            onOpenSession = { navigator.push(Destination.ExternalSession(it)) },
-            onOpenSpace = navigator::push,
-        )
-        is Destination.SpaceDetail -> SpaceDetailScreen(
-            spaceId = destination.spaceId,
-            spaceName = destination.spaceName,
-            machine = destination.machine,
-            cwd = destination.cwd,
-            onBack = navigator::pop,
-            onOpenSession = { navigator.push(Destination.ExternalSession(it)) },
-            showBackButton = !twoPane,
-        )
-        is Destination.ExternalSession -> ExternalSessionScreen(
-            agentId = destination.agentId,
-            onBack = navigator::pop,
-            showBackButton = !twoPane,
-            onOpenSpace = navigator::push,
-        )
+        else -> Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+            when (destination) {
+                Destination.Roster -> Unit
+                Destination.Settings -> SettingsScreen(
+                    onBack = navigator::pop,
+                    onOpenRoutines = { navigator.push(Destination.Routines) },
+                    onOpenConnectedApps = { navigator.push(Destination.ConnectedApps) },
+                    showBackButton = !twoPane,
+                )
+                Destination.Routines -> TasksRoutinesScreen(
+                    onBack = navigator::pop,
+                    // A receipt's "Open task" pushes the chat above this screen, the way
+                    // iOS appends it to the same navigation path.
+                    onOpenChat = navigator::open,
+                    showBackButton = !twoPane,
+                )
+                Destination.ConnectedApps -> ConnectedAppsScreen(
+                    onBack = navigator::pop,
+                    onOpenBot = { botId -> navigator.push(Destination.Overview(botId)) },
+                    showBackButton = !twoPane,
+                )
+                // One branch for both shapes of chat address, so a notification's thread
+                // becoming an addressed chat re-reads the same screen instead of
+                // rebuilding it.
+                is Destination.Conversation -> ChatScreen(
+                    destination = destination,
+                    onResolved = { target ->
+                        navigator.selectTask(destination, target)
+                    },
+                    onBack = navigator::pop,
+                    onOpenComputer = { navigator.push(Destination.Computer(it)) },
+                    onOpenOverview = { navigator.push(Destination.Overview(it)) },
+                    onOpenConnectedApps = { navigator.push(Destination.ConnectedApps) },
+                    onOpenRoutines = { navigator.push(Destination.Routines) },
+                    // Push Computer keeps the chat under the top; pop to roster does not.
+                    retainsDraft = navigator::retainsChatDraft,
+                    onOpenChat = navigator::open,
+                    twoPane = twoPane,
+                    onOpenSpace = navigator::push,
+                )
+                is Destination.Computer -> ComputerScreen(
+                    botId = destination.botId,
+                    onBack = navigator::pop,
+                    showBackButton = !twoPane,
+                )
+                is Destination.Overview -> BotOverviewScreen(
+                    botId = destination.botId,
+                    onBack = navigator::pop,
+                    showBackButton = !twoPane,
+                )
+                Destination.Spaces -> SpacesScreen(
+                    onBack = navigator::pop,
+                    onOpenSession = { navigator.push(Destination.ExternalSession(it)) },
+                    onOpenSpace = navigator::push,
+                )
+                is Destination.SpaceDetail -> SpaceDetailScreen(
+                    spaceId = destination.spaceId,
+                    spaceName = destination.spaceName,
+                    machine = destination.machine,
+                    cwd = destination.cwd,
+                    initialTab = destination.initialTab,
+                    onBack = navigator::pop,
+                    onOpenSession = { navigator.push(Destination.ExternalSession(it)) },
+                    showBackButton = !twoPane,
+                )
+                is Destination.ExternalSession -> ExternalSessionScreen(
+                    agentId = destination.agentId,
+                    onBack = navigator::pop,
+                    showBackButton = !twoPane,
+                    onOpenSpace = navigator::push,
+                )
+            }
+        }
     }
 }
 
@@ -671,7 +686,7 @@ private fun ActionErrorDialog(session: Session) {
         title = { Text(lang.pick(en = "Something went wrong", zh = "出了点问题")) },
         text = { Text(text) },
         confirmButton = {
-            TextButton(onClick = { session.actionError = null }) { Text("OK") }
+            TextButton(onClick = { session.actionError = null }) { Text(lang.pick(en = "OK", zh = "确定")) }
         },
     )
 }

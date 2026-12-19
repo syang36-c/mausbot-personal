@@ -21,7 +21,11 @@ version_code=$((10#$ver_major * 10000 + 10#$ver_minor * 100 + 10#$ver_patch))
 dir=$(mktemp -d)
 apk=OpenMausBot-Android-$version.apk
 cp android/app/build/outputs/apk/release/app-release.apk "$dir/$apk"
-grep -qa 'OpenMausBot Android personal' "$dir/$apk" || { echo "the APK is not signed with the release key: $dir"; exit 1; }
+build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -n 1)
+[ -n "$build_tools" ] && [ -x "$build_tools/apksigner" ] && [ -x "$build_tools/zipalign" ] || { echo "Android build-tools (apksigner + zipalign) missing under $ANDROID_HOME/build-tools"; exit 1; }
+"$build_tools/zipalign" -c -P 16 4 "$dir/$apk" || { echo "APK failed 16KB zipalign check: $dir/$apk"; exit 1; }
+certs=$("$build_tools/apksigner" verify --print-certs "$dir/$apk") || { echo "APK failed apksigner cryptographic verification: $dir/$apk"; exit 1; }
+grep -q 'CN=OpenMausBot Android personal' <<< "$certs" || { echo "APK is not signed with the personal release key: $dir/$apk"; exit 1; }
 (cd "$dir" && sha256sum "$apk" > "$apk.sha256")
 gh release create "android-v$version" -R "$REPO" --prerelease --target "$(git rev-parse HEAD)" \
   --title "OpenMausBot Android $version" --notes "SHA-256: $(cut -d' ' -f1 "$dir/$apk.sha256")" "$dir/$apk" "$dir/$apk.sha256" > /dev/null

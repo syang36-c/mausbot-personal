@@ -1,12 +1,11 @@
 package com.openmausbot.companion.ui.spaces
 
 import androidx.compose.ui.graphics.Color
-import com.openmausbot.companion.core.APIError
 import com.openmausbot.companion.core.Session
+import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.ui.FilePreviewItem
 import com.openmausbot.companion.ui.FilePreviewKind
 import com.openmausbot.companion.ui.FilePreviewRules
-import java.io.File
 
 internal val WORKSPACE_COLORS = mapOf(
     "ansi6" to Color(0xFF22A99A),
@@ -32,7 +31,7 @@ internal suspend fun loadWorkspaceFilePreview(
     machine: String? = null,
     highlightLine: Int? = null,
 ): Result<FilePreviewItem> {
-    val filename = File(path).name.ifBlank { path.substringAfterLast('/').substringAfterLast('\\').ifBlank { "file" } }
+    val filename = Spaces.leafName(path).ifBlank { "file" }
     if (FilePreviewRules.kind("", filename) == FilePreviewKind.IMAGE) {
         return session.withExternalAgents { fsRaw(path = path, cwd = cwd, machine = machine) }
             .map { dl ->
@@ -62,17 +61,15 @@ internal suspend fun loadWorkspaceFilePreview(
     }
     return session.withExternalAgents { fsRaw(path = path, cwd = cwd, machine = machine) }
         .map { dl ->
+            val detected = FilePreviewRules.kind(dl.contentType, dl.filename)
             FilePreviewItem(
                 file = null,
                 filename = dl.filename,
                 contentType = dl.contentType,
                 data = dl.data,
                 subtitlePath = fileRes.relativePath ?: path,
+                forceKind = if (detected == FilePreviewKind.IMAGE) null else FilePreviewKind.OTHER,
                 remoteSizeBytes = fileRes.size,
             )
-        }
-        .recoverCatching { err ->
-            if (err is APIError) throw err
-            throw err
         }
 }

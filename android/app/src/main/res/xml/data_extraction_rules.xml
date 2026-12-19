@@ -25,6 +25,12 @@
         <exclude
             domain="sharedpref"
             path="__androidx_security_crypto_encrypted_prefs__.xml" />
+        <exclude
+            domain="file"
+            path="datastore/companion_connection.preferences_pb" />
+        <exclude
+            domain="sharedpref"
+            path="openmaus.device_connector.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude
@@ -39,5 +45,11 @@
         <exclude
             domain="sharedpref"
             path="__androidx_security_crypto_encrypted_prefs__.xml" />
+        <exclude
+            domain="file"
+            path="datastore/companion_connection.preferences_pb" />
+        <exclude
+            domain="sharedpref"
+            path="openmaus.device_connector.xml" />
     </device-transfer>
 </data-extraction-rules>

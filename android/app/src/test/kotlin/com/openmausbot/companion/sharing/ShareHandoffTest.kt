@@ -1,6 +1,7 @@
 package com.openmausbot.companion.sharing
 
 import com.openmausbot.companion.ui.ShareLoadException
+import com.openmausbot.companion.core.UiLanguage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -25,6 +26,7 @@ class ShareHandoffTest {
             relaunch = { order += "relaunch" },
             markFinishing = { order += "finish" },
             deliver = { order += "deliver" },
+            lang = UiLanguage.EN,
         )
         assertEquals(listOf("copy-start", "copy", "relaunch", "finish", "deliver"), order)
         assertTrue(order.indexOf("copy") < order.indexOf("finish"))
@@ -49,6 +51,7 @@ class ShareHandoffTest {
                 order += "deliver"
                 delivered = it
             },
+            lang = UiLanguage.EN,
         )
         assertEquals(listOf("copy", "relaunch", "finish", "deliver"), order)
         assertEquals("Send up to 4 items at a time.", (delivered as SharePayload.Failed).message)

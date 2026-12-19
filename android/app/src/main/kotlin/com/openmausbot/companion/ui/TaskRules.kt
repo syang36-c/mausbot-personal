@@ -19,18 +19,19 @@ import com.openmausbot.companion.core.threadGroups
  * are a compact sheet rather than a screen.
  */
 object TaskRules {
-    const val UNTITLED = "Untitled thread"
-
     /** The line that tells a task apart from a routine. */
-    const val CONTEXT_FOOTER =
-        "A thread is one conversation and result. Each routine keeps its results in one thread."
+    fun contextFooter(lang: UiLanguage): String = lang.pick(
+        en = "A thread is one conversation and result. Each routine keeps its results in one thread.",
+        zh = "一个对话对应一次交流和结果。每个例行任务的结果都保存在同一个对话里。",
+    )
 
     /** The agent's job, or what this sheet is for when it has none. */
-    fun subtitle(bot: Bot): String = bot.title.ifEmpty { "Agent threads" }
+    fun subtitle(bot: Bot, lang: UiLanguage): String =
+        bot.title.ifEmpty { lang.pick(en = "Agent threads", zh = "机器人的对话") }
 
-    fun subtitle(chat: Chat): String = when (chat) {
-        is Chat.BotChat -> subtitle(chat.bot)
-        is Chat.RoomChat -> "Group threads"
+    fun subtitle(chat: Chat, lang: UiLanguage): String = when (chat) {
+        is Chat.BotChat -> subtitle(chat.bot, lang)
+        is Chat.RoomChat -> lang.pick(en = "Group threads", zh = "群聊的对话")
     }
 
     /**
@@ -76,7 +77,7 @@ object TaskRules {
         is Chat.RoomChat -> listedThreads(chat.room.tasks.orEmpty())
     }
 
-    fun title(task: BotTask, lang: UiLanguage = UiLanguage.EN): String = task.localizedTitle(lang)
+    fun title(task: BotTask, lang: UiLanguage): String = task.localizedTitle(lang)
 
     fun isCurrent(task: BotTask, bot: Bot): Boolean = task.threadId == bot.threadId
 

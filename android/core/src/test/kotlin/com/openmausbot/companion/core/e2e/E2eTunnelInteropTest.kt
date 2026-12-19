@@ -106,6 +106,13 @@ class E2eTunnelInteropTest {
     }
 
     @Test
+    fun probeOfALiveSessionIsAnsweredByThePeer() {
+        val t = tunnel()
+        client(t).newCall(Request.Builder().url(url(t, "/api/health")).build()).execute().use { assertEquals(200, it.code) }
+        assertEquals(true, t.probe(5_000).get(6, TimeUnit.SECONDS))
+    }
+
+    @Test
     fun wrongKeyIsAHardStopThatStaysStopped() {
         val t = tunnel(route = "wrongKey")
         val http = client(t)

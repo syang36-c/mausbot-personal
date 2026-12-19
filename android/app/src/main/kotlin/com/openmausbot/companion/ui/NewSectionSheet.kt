@@ -97,10 +97,10 @@ internal fun NewSectionSheet(onDismiss: () -> Unit) {
                     modifier = Modifier.align(Alignment.CenterStart),
                 ) {
                     // Once something has been filed, leaving is finishing.
-                    Text(if (lastCreated == null) "Cancel" else "Done")
+                    Text(if (lastCreated == null) LocalAppStrings.current.cancel else lang.pick(en = "Done", zh = "完成"))
                 }
                 Text(
-                    text = "Organize bots",
+                    text = lang.pick(en = "Organize bots", zh = "整理机器人"),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -128,9 +128,9 @@ internal fun NewSectionSheet(onDismiss: () -> Unit) {
 
             lastCreated?.let { section ->
                 SectionNote(
-                    text = "$section is ready",
+                    text = lang.pick(en = "$section is ready", zh = "$section 已创建"),
                     // Android files by checkbox, so there is nothing to swipe together.
-                    detail = "Choose more bots for another section, or tap Done.",
+                    detail = lang.pick(en = "Choose more bots for another section, or tap Done.", zh = "可以再选择机器人创建另一个部门，或点“完成”。"),
                     container = MaterialTheme.colorScheme.secondaryContainer,
                     content = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
@@ -139,12 +139,16 @@ internal fun NewSectionSheet(onDismiss: () -> Unit) {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text(lang.pick(en = "Section name", zh = "分区名称")) },
+                label = { Text(lang.pick(en = "Section name", zh = "部门名称")) },
                 isError = trimmed.length > SectionRules.MAX_NAME_LENGTH,
                 supportingText = {
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = if (joinsExisting) "Adds to existing section" else "Creates a new section",
+                            text = if (joinsExisting) {
+                                lang.pick(en = "Adds to existing section", zh = "加入已有部门")
+                            } else {
+                                lang.pick(en = "Creates a new section", zh = "创建新部门")
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
@@ -166,14 +170,17 @@ internal fun NewSectionSheet(onDismiss: () -> Unit) {
 
             if (chiefConflict) {
                 SectionNote(
-                    text = SectionRules.CHIEF_CONFLICT,
+                    text = lang.pick(
+                        en = "A section can have one Chief. Go back and choose one Chief, or use a section without one.",
+                        zh = "一个部门只能有一个总协调机器人。请返回只选择一个，或改用没有总协调机器人的部门。",
+                    ),
                     container = MaterialTheme.colorScheme.tertiaryContainer,
                     content = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
             }
             if (pinnedSelection) {
                 Text(
-                    text = SectionRules.PINNED_STAY,
+                    text = lang.pick(en = "Pinned bots stay in Pinned until you unpin them.", zh = "置顶的机器人会一直留在置顶中，直到你取消置顶。"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = secondaryTint,
                     modifier = Modifier.padding(horizontal = 20.dp),
@@ -181,7 +188,7 @@ internal fun NewSectionSheet(onDismiss: () -> Unit) {
             }
 
             Text(
-                text = "Bots",
+                text = lang.pick(en = "Bots", zh = "机器人"),
                 style = MaterialTheme.typography.labelLarge,
                 color = secondaryTint,
                 modifier = Modifier.padding(horizontal = 20.dp),
@@ -190,9 +197,9 @@ internal fun NewSectionSheet(onDismiss: () -> Unit) {
             if (bots.size > SectionRules.MAX_BOTS) {
                 Text(
                     text = if (selected.size == SectionRules.MAX_BOTS) {
-                        SectionRules.AT_LIMIT
+                        lang.pick(en = "100 selected — that’s the section limit.", zh = "已选 100 个，已达部门上限。")
                     } else {
-                        SectionRules.UNDER_LIMIT
+                        lang.pick(en = "Choose up to 100 bots for one section.", zh = "一个部门最多选择 100 个机器人。")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = secondaryTint,
@@ -248,16 +255,6 @@ private fun SectionNote(
 internal object SectionRules {
     const val MAX_BOTS = 100
     const val MAX_NAME_LENGTH = 60
-
-    /** `ios/App/NewSectionSheet.swift:477-487`. */
-    const val CHIEF_CONFLICT =
-        "A section can have one Chief. Go back and choose one Chief, or use a section without one."
-
-    /** `ios/App/NewSectionSheet.swift:492-499` — why a pinned bot appears not to move. */
-    const val PINNED_STAY = "Pinned bots stay in Pinned until you unpin them."
-
-    const val AT_LIMIT = "100 selected — that’s the section limit."
-    const val UNDER_LIMIT = "Choose up to 100 bots for one section."
 
     fun selectable(state: CompanionState): List<Bot> = state.bots.filter { it.hidden != true }
 

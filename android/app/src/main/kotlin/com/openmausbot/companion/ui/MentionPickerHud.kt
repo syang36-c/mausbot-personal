@@ -32,6 +32,7 @@ internal fun MentionPickerHud(
     onSelect: (Bot) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val lang = LocalAppStrings.current.lang
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -41,7 +42,7 @@ internal fun MentionPickerHud(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
-            text = "MENTION",
+            text = lang.pick(en = "MENTION", zh = "提及"),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = secondaryTint,

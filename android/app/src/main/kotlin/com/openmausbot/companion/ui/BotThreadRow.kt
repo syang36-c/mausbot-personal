@@ -32,15 +32,25 @@ import com.openmausbot.companion.core.isSnoozed
 import com.openmausbot.companion.core.isWaitingOnTeammate
 import com.openmausbot.companion.core.isWorking
 import com.openmausbot.companion.core.listStamp
+import java.util.Locale
 
 /** The quiet status under a title: waiting states are never painted as work.
  * The queued flag is client state the harness reports out-of-band. */
-internal fun BotTask.runtimeLabel(queued: Boolean = false): String? = when {
-    activity == "waiting-on-you" -> "Waiting on you"
-    isWaitingOnTeammate -> "Waiting on teammate"
-    isWorking -> "Working"
-    activity == "queued" || queued -> "Queued"
+internal fun BotTask.runtimeState(queued: Boolean = false): ThreadRuntime? = when {
+    activity == "waiting-on-you" -> ThreadRuntime.WaitingOnYou
+    isWaitingOnTeammate -> ThreadRuntime.WaitingOnTeammate
+    isWorking -> ThreadRuntime.Working
+    activity == "queued" || queued -> ThreadRuntime.Queued
     else -> null
+}
+
+internal enum class ThreadRuntime(private val en: String, private val zh: String) {
+    WaitingOnYou("Waiting on you", "等你回复"),
+    WaitingOnTeammate("Waiting on teammate", "等队友"),
+    Working("Working", "工作中"),
+    Queued("Queued", "排队中");
+
+    fun label(lang: UiLanguage): String = lang.pick(en = en, zh = zh)
 }
 
 /** Shared by Home and the thread picker, with status taken from this thread alone. */
@@ -56,13 +66,13 @@ internal fun BotThreadRow(
     queued: Boolean = false,
     lang: UiLanguage = UiLanguage.EN,
 ) {
-    val runtime = task.runtimeLabel(queued)
+    val runtime = task.runtimeState(queued)
     val snoozed = task.isSnoozed(now)
     val dimmed = (task.isClosed || task.isArchived || snoozed) && runtime == null && task.unread != true
     val foldedState = when {
-        task.isClosed -> "Closed"
-        task.isArchived -> "Archived"
-        snoozed -> "Snoozed"
+        task.isClosed -> lang.pick(en = "Closed", zh = "已关闭")
+        task.isArchived -> lang.pick(en = "Archived", zh = "已归档")
+        snoozed -> lang.pick(en = "Snoozed", zh = "已稍后提醒")
         else -> null
     }
     Row(
@@ -94,19 +104,18 @@ internal fun BotThreadRow(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (runtime != null) {
                         Text(
-                            text = runtime,
+                            text = runtime.label(lang),
                             style = MaterialTheme.typography.labelMedium,
                             color = when (runtime) {
-                                "Waiting on you" -> MaterialTheme.colorScheme.error
-                                "Waiting on teammate" -> secondaryTint
-                                "Queued" -> secondaryTint
-                                else -> MaterialTheme.colorScheme.primary
+                                ThreadRuntime.WaitingOnYou -> MaterialTheme.colorScheme.error
+                                ThreadRuntime.WaitingOnTeammate, ThreadRuntime.Queued -> secondaryTint
+                                ThreadRuntime.Working -> MaterialTheme.colorScheme.primary
                             },
                         )
                     }
                     if (task.unread == true) {
                         Text(
-                            "Unread",
+                            lang.pick(en = "Unread", zh = "未读"),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -114,9 +123,12 @@ internal fun BotThreadRow(
                 }
             }
             val byline = listOfNotNull(
-                RelativeStamp.updated(task.listStamp).takeIf { it.isNotEmpty() },
-                "Pinned".takeIf { task.pinned == true },
-                task.bylineLabel(now),
+                RelativeStamp.updated(
+                    task.listStamp,
+                    locale = if (lang == UiLanguage.ZH) Locale.SIMPLIFIED_CHINESE else Locale.getDefault(),
+                ).takeIf { it.isNotEmpty() },
+                lang.pick(en = "Pinned", zh = "已置顶").takeIf { task.pinned == true },
+                task.bylineLabel(now, lang),
             ).joinToString(" · ")
             if (byline.isNotEmpty()) {
                 Text(

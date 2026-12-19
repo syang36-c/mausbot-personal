@@ -2,12 +2,16 @@ package com.openmausbot.companion.ui
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.os.Build
+import android.os.PersistableBundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -63,6 +67,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +86,7 @@ import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.ui.files.CodeDocumentView
 import com.openmausbot.companion.ui.files.UnifiedDiffView
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.UUID
@@ -115,7 +121,7 @@ object FilePreviewRules {
     const val TEXT_LIMIT_BYTES: Int = 2 * 1_024 * 1_024
     const val TRUNCATED_NOTE: String = "\n\n— Preview truncated. Share or open the file to read the rest. —"
 
-    val IMAGE_EXTENSIONS: Set<String> = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "ico")
+    val IMAGE_EXTENSIONS: Set<String> = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "heic", "avif")
     val DIFF_EXTENSIONS: Set<String> = setOf("diff", "patch")
     val CODE_EXTENSIONS: Set<String> = setOf(
         "json", "xml", "yaml", "yml", "toml", "ini", "cfg", "conf", "csv", "tsv",
@@ -142,7 +148,7 @@ object FilePreviewRules {
         if (mime.startsWith("image/") && mime != "image/svg+xml" || suffix in IMAGE_EXTENSIONS) {
             return FilePreviewKind.IMAGE
         }
-        if (mime == "text/markdown" || suffix == "md" || suffix == "markdown") {
+        if (mime == "text/markdown" || suffix == "md" || suffix == "markdown" || suffix == "mdx") {
             return FilePreviewKind.MARKDOWN
         }
         if (mime == "text/x-diff" || mime == "text/x-patch" || suffix in DIFF_EXTENSIONS) {
@@ -445,11 +451,20 @@ class FilePreviews(private val context: Context) {
     }
 
     /** Materialize an in-memory workspace preview onto cache disk before sharing or opening externally. */
-    private fun materializeFile(item: FilePreviewItem): File {
-        item.file?.takeIf { it.exists() }?.let { return it }
+    private suspend fun materializeFile(item: FilePreviewItem, overrideBytes: ByteArray? = null): File {
+        if (overrideBytes == null) {
+            item.file?.takeIf { it.exists() }?.let { return it }
+        }
+        staleCleanupComplete.await()
+        val bytes = overrideBytes ?: item.data
         val directory = File(root, UUID.randomUUID().toString()).apply { mkdirs() }
         val target = File(directory, sanitizePreviewFilename(item.filename, "file"))
-        target.writeBytes(item.data)
+        try {
+            target.writeBytes(bytes)
+        } catch (error: Throwable) {
+            directory.deleteRecursively()
+            throw error
+        }
         var replaced: File? = null
         synchronized(lock) {
             replaced = current
@@ -486,18 +501,36 @@ class FilePreviews(private val context: Context) {
     }
 
     /** Hand the file to the system. Returns the sentence to show when nothing will take it. */
-    fun openWithSystem(item: FilePreviewItem, lang: UiLanguage = UiLanguage.EN): String? {
+    suspend fun openWithSystem(
+        item: FilePreviewItem,
+        lang: UiLanguage = UiLanguage.EN,
+        overrideBytes: ByteArray? = null,
+    ): String? {
+        val uri = try {
+            withContext(Dispatchers.IO) { contentUri(item, overrideBytes) }
+        } catch (_: IOException) {
+            return lang.pick(en = "Couldn't prepare ${item.filename} for opening.", zh = "无法准备打开 ${item.filename}。")
+        }
         val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(contentUri(item), item.contentType)
+            .setDataAndType(uri, item.contentType)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         return launchChooser(intent, item.filename, FilePreviewRules.noViewer(item.filename, lang))
     }
 
     /** Share only the private content URI; neither the computer path nor its bearer token leaves the app. */
-    fun share(item: FilePreviewItem, lang: UiLanguage = UiLanguage.EN): String? {
+    suspend fun share(
+        item: FilePreviewItem,
+        lang: UiLanguage = UiLanguage.EN,
+        overrideBytes: ByteArray? = null,
+    ): String? {
+        val uri = try {
+            withContext(Dispatchers.IO) { contentUri(item, overrideBytes) }
+        } catch (_: IOException) {
+            return lang.pick(en = "Couldn't prepare ${item.filename} for sharing.", zh = "无法准备分享 ${item.filename}。")
+        }
         val intent = Intent(Intent.ACTION_SEND)
             .setType(item.contentType)
-            .putExtra(Intent.EXTRA_STREAM, contentUri(item))
+            .putExtra(Intent.EXTRA_STREAM, uri)
             .putExtra(Intent.EXTRA_TITLE, item.filename)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         return launchChooser(
@@ -510,8 +543,8 @@ class FilePreviews(private val context: Context) {
         )
     }
 
-    private fun contentUri(item: FilePreviewItem) =
-        FileProvider.getUriForFile(context, "${context.packageName}.$AUTHORITY_SUFFIX", materializeFile(item))
+    private suspend fun contentUri(item: FilePreviewItem, overrideBytes: ByteArray? = null) =
+        FileProvider.getUriForFile(context, "${context.packageName}.$AUTHORITY_SUFFIX", materializeFile(item, overrideBytes))
 
     private fun launchChooser(intent: Intent, title: String, failure: String): String? {
         val chooser = Intent.createChooser(intent, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -548,27 +581,64 @@ class FilePreviews(private val context: Context) {
 internal fun FilePreviewSheet(
     item: FilePreviewItem,
     onDismiss: () -> Unit,
-    onShare: (() -> String?)? = null,
-    onOpen: (() -> String?)? = null,
+    onShare: (suspend () -> String?)? = null,
+    onOpen: (suspend () -> String?)? = null,
+    onLoadFullBytes: (suspend () -> ByteArray?)? = null,
+    onOpenComputerLink: ((String) -> Unit)? = null,
 ) {
     val cacheKey = item.file?.absolutePath ?: "${item.subtitlePath ?: item.filename}:${item.data.size}"
+    var loadedFullItem by remember(cacheKey) { mutableStateOf<FilePreviewItem?>(null) }
+    val activeItem = loadedFullItem ?: item
     var actionError by remember(cacheKey) { mutableStateOf<String?>(null) }
-    var softWrap by remember(cacheKey, item.kind) {
-        mutableStateOf(item.kind == FilePreviewKind.TEXT)
+    var savedNotice by remember(cacheKey) { mutableStateOf<String?>(null) }
+    var loadingFull by remember(cacheKey) { mutableStateOf(false) }
+    var saving by remember(cacheKey) { mutableStateOf(false) }
+    var softWrap by remember(cacheKey, activeItem.kind) {
+        mutableStateOf(activeItem.kind == FilePreviewKind.TEXT)
     }
     var markdownRaw by remember(cacheKey) { mutableStateOf(false) }
     var copied by remember(cacheKey) { mutableStateOf(false) }
+    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val strings = LocalAppStrings.current
     val lang = strings.lang
-    val ext = remember(item.filename) { item.filename.substringAfterLast('.', "").lowercase(Locale.ROOT) }
-    val textContent = remember(cacheKey, item.kind, lang) {
-        when (item.kind) {
+    val ext = remember(activeItem.filename) { activeItem.filename.substringAfterLast('.', "").lowercase(Locale.ROOT) }
+    val textContent = remember(cacheKey, loadedFullItem, activeItem.kind, lang) {
+        when (activeItem.kind) {
             FilePreviewKind.MARKDOWN, FilePreviewKind.DIFF, FilePreviewKind.CODE, FilePreviewKind.TEXT ->
-                FilePreviewRules.text(item.data, lang)
+                FilePreviewRules.text(activeItem.data, lang)
             FilePreviewKind.IMAGE, FilePreviewKind.OTHER -> null
+        }
+    }
+
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(activeItem.contentType.ifBlank { "application/octet-stream" }),
+    ) { destUri ->
+        if (destUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            saving = true
+            savedNotice = null
+            actionError = null
+            try {
+                val bytes = if (activeItem.truncatedRemote && onLoadFullBytes != null) {
+                    onLoadFullBytes() ?: activeItem.data
+                } else {
+                    activeItem.data
+                }
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(destUri)?.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    } ?: throw IOException("Output stream unavailable")
+                }
+                savedNotice = lang.pick(en = "Saved ${activeItem.filename}", zh = "已保存 ${activeItem.filename}")
+            } catch (err: Throwable) {
+                actionError = err.message ?: lang.pick(en = "Couldn't save file.", zh = "保存文件失败。")
+            } finally {
+                saving = false
+            }
         }
     }
 
@@ -675,19 +745,70 @@ internal fun FilePreviewSheet(
                     }
                 }
                 HorizontalDivider()
-                if (item.truncatedRemote) {
-                    val sizeHint = item.remoteSizeBytes?.let { " (${AttachmentImportRules.formatBytes(it)})" }.orEmpty()
-                    Text(
-                        text = lang.pick(
-                            en = "Remote preview truncated$sizeHint.",
-                            zh = "远程文件预览已截断$sizeHint。",
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = secondaryTint,
+                if (activeItem.truncatedRemote) {
+                    val sizeHint = activeItem.remoteSizeBytes?.let { " (${AttachmentImportRules.formatBytes(it, lang)})" }.orEmpty()
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = lang.pick(
+                                en = "Remote preview truncated$sizeHint.",
+                                zh = "远程文件预览已截断$sizeHint。",
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = secondaryTint,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (onLoadFullBytes != null) {
+                            TextButton(
+                                enabled = !loadingFull,
+                                onClick = {
+                                    scope.launch {
+                                        loadingFull = true
+                                        actionError = null
+                                        try {
+                                            val full = onLoadFullBytes()
+                                            if (full != null) {
+                                                loadedFullItem = FilePreviewItem(
+                                                    file = null,
+                                                    filename = item.filename,
+                                                    contentType = item.contentType,
+                                                    data = full,
+                                                    subtitlePath = item.subtitlePath,
+                                                    highlightLine = item.highlightLine,
+                                                    diffStats = item.diffStats,
+                                                    forceKind = item.forceKind,
+                                                    truncatedRemote = false,
+                                                    remoteSizeBytes = full.size.toLong(),
+                                                )
+                                            } else {
+                                                actionError = lang.pick(en = "Couldn't load full file.", zh = "读取完整文件失败。")
+                                            }
+                                        } finally {
+                                            loadingFull = false
+                                        }
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    if (loadingFull) lang.pick(en = "Loading…", zh = "加载中…")
+                                    else lang.pick(en = "Load full file", zh = "加载完整文件"),
+                                )
+                            }
+                        }
+                    }
+                }
+                savedNotice?.let { notice ->
+                    Text(
+                        text = notice,
+                        color = AppColors.status.success,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
                 actionError?.let { message ->
@@ -700,8 +821,8 @@ internal fun FilePreviewSheet(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    when (item.kind) {
-                        FilePreviewKind.IMAGE -> FullScreenImage(item)
+                    when (activeItem.kind) {
+                        FilePreviewKind.IMAGE -> FullScreenImage(activeItem)
                         FilePreviewKind.MARKDOWN -> {
                             val text = textContent.orEmpty()
                             if (markdownRaw) {
@@ -710,27 +831,38 @@ internal fun FilePreviewSheet(
                                     extension = "md",
                                     syntaxHighlight = false,
                                     softWrap = true,
-                                    highlightLine = item.highlightLine,
+                                    highlightLine = activeItem.highlightLine,
                                 )
                             } else {
                                 SelectionContainer(modifier = Modifier.fillMaxSize()) {
                                     MarkdownText(
                                         source = text,
                                         openLink = { raw ->
-                                            val web = LocalMessageLink.resolve(raw) as? LocalMessageLink.Web
-                                            if (web == null) {
-                                                actionError = lang.pick(
-                                                    en = "Open links to other computer files from the original message.",
-                                                    zh = "请在原消息中打开指向其他电脑文件的链接。",
-                                                )
-                                            } else {
-                                                runCatching { uriHandler.openUri(web.url) }
-                                                    .onFailure {
+                                            val resolved = LocalMessageLink.resolve(raw)
+                                            when {
+                                                resolved is LocalMessageLink.DesktopFile -> {
+                                                    if (onOpenComputerLink != null) {
+                                                        onOpenComputerLink(resolved.path)
+                                                    } else {
                                                         actionError = lang.pick(
-                                                            en = "That link couldn't be opened on this phone.",
-                                                            zh = "无法在此手机上打开该链接。",
+                                                            en = "Open links to other computer files from the original message.",
+                                                            zh = "请在原消息中打开指向其他电脑文件的链接。",
                                                         )
                                                     }
+                                                }
+                                                resolved is LocalMessageLink.Web -> {
+                                                    runCatching { uriHandler.openUri(resolved.url) }
+                                                        .onFailure {
+                                                            actionError = lang.pick(
+                                                                en = "That link couldn't be opened on this phone.",
+                                                                zh = "无法在此手机上打开该链接。",
+                                                            )
+                                                        }
+                                                }
+                                                onOpenComputerLink != null && ':' !in raw && !raw.startsWith("//") -> {
+                                                    onOpenComputerLink(raw)
+                                                }
+                                                else -> Unit
                                             }
                                         },
                                         modifier = Modifier
@@ -747,74 +879,90 @@ internal fun FilePreviewSheet(
                         )
                         FilePreviewKind.CODE -> CodeDocumentView(
                             text = textContent.orEmpty(),
-                            extension = ext.ifEmpty { item.filename.lowercase(Locale.ROOT) },
+                            extension = ext.ifEmpty { activeItem.filename.lowercase(Locale.ROOT) },
                             syntaxHighlight = true,
                             softWrap = softWrap,
-                            highlightLine = item.highlightLine,
+                            highlightLine = activeItem.highlightLine,
                         )
                         FilePreviewKind.TEXT -> CodeDocumentView(
                             text = textContent.orEmpty(),
                             extension = "txt",
                             syntaxHighlight = false,
                             softWrap = softWrap,
-                            highlightLine = item.highlightLine,
+                            highlightLine = activeItem.highlightLine,
                         )
-                        FilePreviewKind.OTHER -> GenericFilePreview(item, lang)
+                        FilePreviewKind.OTHER -> GenericFilePreview(activeItem, lang)
                     }
                 }
 
                 // Thumb-zone bottom action bar
-                if (textContent != null || onShare != null || onOpen != null) {
-                    HorizontalDivider()
-                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (textContent != null) {
-                                TextButton(
-                                    onClick = {
-                                        scope.launch {
-                                            clipboard.setClipEntry(
-                                                ClipEntry(ClipData.newPlainText(item.filename, textContent)),
-                                            )
-                                            copied = true
+                HorizontalDivider()
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (textContent != null) {
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        val clipData = ClipData.newPlainText(activeItem.filename, textContent)
+                                        if (isSensitivePreviewFilename(activeItem.subtitlePath ?: activeItem.filename)) {
+                                            clipData.description.extras = PersistableBundle().apply {
+                                                val key = if (Build.VERSION.SDK_INT >= 33) {
+                                                    ClipDescription.EXTRA_IS_SENSITIVE
+                                                } else {
+                                                    "android.content.extra.IS_SENSITIVE"
+                                                }
+                                                putBoolean(key, true)
+                                            }
                                         }
-                                    },
-                                ) {
-                                    Text(
-                                        text = if (copied) {
-                                            lang.pick(en = "Copied", zh = "已复制")
-                                        } else {
-                                            lang.pick(en = "Copy", zh = "复制")
-                                        },
-                                        color = if (copied) AppColors.status.success else Color.Unspecified,
-                                    )
-                                }
-                            }
-                            onShare?.let { shareAction ->
-                                TextButton(onClick = { actionError = shareAction() }) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Share,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Text(strings.shareLabel)
+                                        clipboard.setClipEntry(ClipEntry(clipData))
+                                        copied = true
                                     }
+                                },
+                            ) {
+                                Text(
+                                    text = if (copied) {
+                                        lang.pick(en = "Copied", zh = "已复制")
+                                    } else {
+                                        lang.pick(en = "Copy", zh = "复制")
+                                    },
+                                    color = if (copied) AppColors.status.success else Color.Unspecified,
+                                )
+                            }
+                        }
+                        TextButton(
+                            enabled = !saving,
+                            onClick = { createDocumentLauncher.launch(activeItem.filename) },
+                        ) {
+                            Text(
+                                if (saving) lang.pick(en = "Saving…", zh = "保存中…")
+                                else lang.pick(en = "Save", zh = "保存"),
+                            )
+                        }
+                        onShare?.let { shareAction ->
+                            TextButton(onClick = { scope.launch { actionError = shareAction() } }) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Share,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(strings.shareLabel)
                                 }
                             }
-                            onOpen?.let { openAction ->
-                                TextButton(onClick = { actionError = openAction() }) {
-                                    Text(lang.pick(en = "Open", zh = "打开"))
-                                }
+                        }
+                        onOpen?.let { openAction ->
+                            TextButton(onClick = { scope.launch { actionError = openAction() } }) {
+                                Text(lang.pick(en = "Open", zh = "打开"))
                             }
                         }
                     }
@@ -963,7 +1111,7 @@ private fun GenericFilePreview(item: FilePreviewItem, lang: UiLanguage) {
             modifier = Modifier.padding(top = 18.dp),
         )
         Text(
-            text = "${AttachmentImportRules.formatBytes(sizeBytes)} · ${item.contentType}",
+            text = "${AttachmentImportRules.formatBytes(sizeBytes, lang)} · ${item.contentType}",
             color = secondaryTint,
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
@@ -982,7 +1130,15 @@ private fun GenericFilePreview(item: FilePreviewItem, lang: UiLanguage) {
     }
 }
 
-private fun sanitizePreviewFilename(raw: String, fallback: String): String {
+private val SENSITIVE_PREVIEW_FILENAME_RE = Regex(
+    """(^|/|\\)(\.env(\..+)?|.*\.(key|pem|p12|pfx)|.*(secret|token|credential|password).*)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun isSensitivePreviewFilename(pathOrName: String): Boolean =
+    SENSITIVE_PREVIEW_FILENAME_RE.matches(pathOrName.trim())
+
+internal fun sanitizePreviewFilename(raw: String, fallback: String): String {
     val leaf = raw.substringAfterLast('/').substringAfterLast('\\')
     val cleaned = buildString(leaf.length) {
         for (ch in leaf) {

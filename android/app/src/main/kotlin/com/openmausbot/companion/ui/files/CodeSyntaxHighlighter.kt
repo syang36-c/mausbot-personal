@@ -74,9 +74,16 @@ object CodeSyntaxHighlighter {
     )
 
     private val YAML_JSON_KEYWORDS = setOf("true", "false", "null", "yes", "no")
+    private val HASH_COMMENT_EXTS = setOf(
+        "py", "sh", "bash", "zsh", "yaml", "yml", "toml", "rb", "r", "pl",
+        "properties", "env", "conf", "cfg", "ini", "makefile", "dockerfile",
+    )
+    private val KEY_VALUE_EXTS = setOf("yaml", "yml", "toml", "ini", "properties", "env")
+    private const val MAX_HIGHLIGHT_LINE_LENGTH = 4_000
 
     fun highlightLine(line: String, extension: String, isDark: Boolean): AnnotatedString {
         if (line.isEmpty()) return AnnotatedString("")
+        if (line.length > MAX_HIGHLIGHT_LINE_LENGTH) return AnnotatedString(line)
         val ext = extension.lowercase()
         val palette = if (isDark) DarkPalette else LightPalette
         val keywords = when (ext) {
@@ -86,7 +93,7 @@ object CodeSyntaxHighlighter {
             "json", "yaml", "yml", "toml" -> YAML_JSON_KEYWORDS
             else -> C_LIKE_KEYWORDS
         }
-        val hashComments = ext in setOf("py", "sh", "bash", "zsh", "yaml", "yml", "toml", "rb", "r", "pl", "properties", "env", "conf", "cfg", "ini", "makefile", "dockerfile")
+        val hashComments = ext in HASH_COMMENT_EXTS
         val dashComments = ext == "sql"
         val slashComments = !hashComments && !dashComments
 
@@ -96,7 +103,7 @@ object CodeSyntaxHighlighter {
             val n = line.length
 
             // Highlight YAML/TOML/properties key at start of line
-            if (ext in setOf("yaml", "yml", "toml", "ini", "properties", "env")) {
+            if (ext in KEY_VALUE_EXTS) {
                 val trimmedStart = line.indexOfFirst { !it.isWhitespace() }
                 if (trimmedStart >= 0 && line[trimmedStart] != '#' && line[trimmedStart] != '-') {
                     val sep = line.indexOfAny(charArrayOf(':', '='), startIndex = trimmedStart)
@@ -145,8 +152,9 @@ object CodeSyntaxHighlighter {
                         }
                         j++
                     }
-                    val after = line.drop(j).trimStart()
-                    val isJsonKey = ext == "json" && quote == '"' && after.startsWith(':')
+                    var k = j
+                    while (k < n && line[k].isWhitespace()) k++
+                    val isJsonKey = ext == "json" && quote == '"' && k < n && line[k] == ':'
                     addStyle(
                         SpanStyle(color = if (isJsonKey) palette.key else palette.string),
                         i,

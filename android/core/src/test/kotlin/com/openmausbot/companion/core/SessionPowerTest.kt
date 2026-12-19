@@ -54,6 +54,37 @@ class SessionPowerTest {
     }
 
     @Test
+    fun alwaysOnBackgroundReconnectCapsAtThirtySeconds() = runTest {
+        var attempts = 0
+        val session = pairedSession(
+            alwaysOn = true,
+            eventsFn = { _, _, _ ->
+                flow {
+                    attempts += 1
+                    throw APIError.Transport("unreachable")
+                }
+            },
+        )
+        session.setBackground(true)
+        session.connect()
+        runCurrent()
+        assertEquals(1, attempts)
+
+        // 1 + 2 + 4 + 8 + 16 = 31s -> attempts 2..6; then the cap: 30s, not 32s.
+        advanceTimeBy(31_000)
+        runCurrent()
+        assertEquals(6, attempts)
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(7, attempts)
+        advanceTimeBy(30_000)
+        runCurrent()
+        assertEquals(8, attempts)
+
+        session.disconnect()
+    }
+
+    @Test
     fun reconnectPausesWhileNetworkUnavailableAndResumesImmediatelyWhenRestored() = runTest {
         var attempts = 0
         val networkAvailable = MutableStateFlow(false)
@@ -86,6 +117,7 @@ class SessionPowerTest {
 
     private fun TestScope.pairedSession(
         networkAvailable: MutableStateFlow<Boolean> = MutableStateFlow(true),
+        alwaysOn: Boolean = false,
         eventsFn: (CompanionClient, String?, Boolean) -> kotlinx.coroutines.flow.Flow<StreamFrame>,
     ): Session {
         val connection = Connection(id = "c1", name = "PC", host = "127.0.0.1", port = 8810)
@@ -110,6 +142,7 @@ class SessionPowerTest {
             hydrateFn = { _, _ -> Fleet(emptyList(), emptyList()) },
             metadataFn = { throw APIError.Status(404) },
             networkAvailable = networkAvailable,
+            alwaysOn = { alwaysOn },
         )
     }
 }

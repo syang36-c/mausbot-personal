@@ -37,6 +37,7 @@ import com.openmausbot.companion.core.BotThreadGroup
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.ChatSummary
 import com.openmausbot.companion.core.ThreadGroupKind
+import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.core.threadGroups
 
@@ -67,6 +68,7 @@ internal fun BotThreadTree(
     onOpen: (Chat) -> Unit,
     queuedThreadIds: Set<String> = emptySet(),
 ) {
+    val lang = LocalAppStrings.current.lang
     val searching = query.isNotBlank()
     val isExpanded = searching || expanded
     val now = rememberSnoozeNow(bot.tasks.orEmpty())
@@ -88,8 +90,11 @@ internal fun BotThreadTree(
                     .weight(1f)
                     .testTag("threads-toggle.${bot.id}")
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "${bot.name}'s threads"
-                        stateDescription = "${if (isExpanded) "Expanded" else "Collapsed"}, $count threads"
+                        contentDescription = lang.pick(en = "${bot.name}'s threads", zh = "${bot.name}的对话")
+                        stateDescription = lang.pick(
+                            en = "${if (isExpanded) "Expanded" else "Collapsed"}, $count threads",
+                            zh = "${if (isExpanded) "已展开" else "已折叠"}，$count 个对话",
+                        )
                     }
                     .clickable(enabled = !searching, role = Role.Button, onClick = onToggle)
                     .heightIn(min = 48.dp),
@@ -97,7 +102,7 @@ internal fun BotThreadTree(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DisclosureIcon(isExpanded)
-                Text("Threads", style = MaterialTheme.typography.labelLarge, color = secondaryTint)
+                Text(lang.pick(en = "Threads", zh = "对话"), style = MaterialTheme.typography.labelLarge, color = secondaryTint)
                 Text(count.toString(), style = MaterialTheme.typography.bodyMedium, color = secondaryTint)
             }
             if (isExpanded) {
@@ -105,14 +110,14 @@ internal fun BotThreadTree(
                     onClick = onCreate,
                     enabled = !creating,
                     size = 48.dp,
-                    contentDescription = "New thread with ${bot.name}",
+                    contentDescription = lang.pick(en = "New thread with ${bot.name}", zh = "与${bot.name}新建对话"),
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, tint = secondaryTint)
                 }
                 TouchTarget(
                     onClick = onManage,
                     size = 48.dp,
-                    contentDescription = "Manage ${bot.name}'s threads",
+                    contentDescription = lang.pick(en = "Manage ${bot.name}'s threads", zh = "管理${bot.name}的对话"),
                 ) {
                     Icon(Icons.Filled.MoreVert, contentDescription = null, tint = secondaryTint)
                 }
@@ -122,9 +127,9 @@ internal fun BotThreadTree(
             groups.forEach { group ->
                 val folder = group.project
                 if (group.kind == ThreadGroupKind.HELPER || group.kind == ThreadGroupKind.ARCHIVED) {
-                    CollapsedThreadGroup(group, searching, bot, now, queuedThreadIds, onOpen)
+                    CollapsedThreadGroup(group, searching, bot, now, queuedThreadIds, lang, onOpen)
                 } else if (folder == null) {
-                    ThreadLinks(group.tasks, bot, now, queuedThreadIds, onOpen)
+                    ThreadLinks(group.tasks, bot, now, queuedThreadIds, lang, onOpen)
                 } else {
                     val key = "${bot.id}:${folder.id}"
                     val folderExpanded = searching || key !in collapsedFolders
@@ -133,8 +138,11 @@ internal fun BotThreadTree(
                             .fillMaxWidth()
                             .testTag("thread-folder.$key")
                             .semantics(mergeDescendants = true) {
-                                contentDescription = "${folder.name} folder"
-                                stateDescription = if (folderExpanded) "Expanded" else "Collapsed"
+                                contentDescription = lang.pick(en = "${folder.name} folder", zh = "${folder.name} 文件夹")
+                                stateDescription = lang.pick(
+                                    en = if (folderExpanded) "Expanded" else "Collapsed",
+                                    zh = if (folderExpanded) "已展开" else "已折叠",
+                                )
                             }
                             .clickable(enabled = !searching, role = Role.Button) { onToggleFolder(key) }
                             .heightIn(min = 48.dp),
@@ -152,7 +160,7 @@ internal fun BotThreadTree(
                         )
                     }
                     if (folderExpanded) {
-                        Column(Modifier.padding(start = 8.dp)) { ThreadLinks(group.tasks, bot, now, queuedThreadIds, onOpen) }
+                        Column(Modifier.padding(start = 8.dp)) { ThreadLinks(group.tasks, bot, now, queuedThreadIds, lang, onOpen) }
                     }
                 }
             }
@@ -168,13 +176,14 @@ private fun CollapsedThreadGroup(
     bot: Bot,
     now: Long,
     queuedThreadIds: Set<String>,
+    lang: UiLanguage,
     onOpen: (Chat) -> Unit,
 ) {
     var opened by remember(group.id) { mutableStateOf(false) }
     val shown = searching || opened
     val label = when (group.kind) {
-        ThreadGroupKind.HELPER -> "Helpers"
-        else -> "Archived"
+        ThreadGroupKind.HELPER -> lang.pick(en = "Helpers", zh = "协助对话")
+        else -> lang.pick(en = "Archived", zh = "已归档")
     }
     Row(
         modifier = Modifier
@@ -182,7 +191,7 @@ private fun CollapsedThreadGroup(
             .testTag("thread-group.${group.id}")
             .semantics(mergeDescendants = true) {
                 contentDescription = label
-                stateDescription = if (shown) "Expanded" else "Collapsed"
+                stateDescription = lang.pick(en = if (shown) "Expanded" else "Collapsed", zh = if (shown) "已展开" else "已折叠")
             }
             .clickable(enabled = !searching, role = Role.Button) { opened = !opened }
             .heightIn(min = 48.dp),
@@ -195,7 +204,7 @@ private fun CollapsedThreadGroup(
     }
     if (shown) {
         Column(Modifier.padding(start = 8.dp)) {
-            ThreadLinks(group.tasks, bot, now, queuedThreadIds, onOpen)
+            ThreadLinks(group.tasks, bot, now, queuedThreadIds, lang, onOpen)
         }
     }
 }
@@ -206,6 +215,7 @@ private fun ThreadLinks(
     bot: Bot,
     now: Long,
     queuedThreadIds: Set<String>,
+    lang: UiLanguage,
     onOpen: (Chat) -> Unit,
 ) {
     tasks.forEach { task ->
@@ -215,6 +225,7 @@ private fun ThreadLinks(
                 task,
                 now = now,
                 queued = task.threadId in queuedThreadIds,
+                lang = lang,
                 modifier = Modifier
                     .testTag("thread.${task.threadId}")
                     .clickable(role = Role.Button) { onOpen(Chat.BotChat(projected)) }

@@ -1,5 +1,10 @@
 package com.openmausbot.companion.ui
 
+import android.os.SystemClock
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -29,6 +34,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +52,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -62,20 +72,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.openmausbot.companion.R
+import com.openmausbot.companion.core.ActivityItem
+import com.openmausbot.companion.core.AttachmentPolicy
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.ExternalAgentDetail
 import com.openmausbot.companion.core.ExternalAgentStep
 import com.openmausbot.companion.core.ExternalAgentToolCall
+import com.openmausbot.companion.core.LocalMessageLink
+import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.Spaces
+import com.openmausbot.companion.core.TranscriptBlock
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.ui.spaces.SpacesSnapshot
 import com.openmausbot.companion.ui.spaces.SpacesTabScreen
 import com.openmausbot.companion.ui.spaces.loadWorkspaceFilePreview
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -184,6 +205,11 @@ private val TERMINAL_KEYS = listOf(
  * non-destructive polling, SSE status overlay, auto-follow scroll, force send while busy/blocked,
  * collapsible thinking, clickable tool-call file refs, and Termius quick keys.
  */
+private sealed interface PendingExternalConfirm {
+    data class Key(val label: String, val key: String) : PendingExternalConfirm
+    data object Interrupt : PendingExternalConfirm
+}
+
 @Composable
 fun ExternalSessionScreen(
     agentId: String,
@@ -194,8 +220,11 @@ fun ExternalSessionScreen(
     val environment = LocalCompanion.current
     val session = environment.session
     val connection by session.connection.collectAsStateWithLifecycle()
+    val status by session.status.collectAsStateWithLifecycle()
     val lang = LocalAppStrings.current.lang
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val filePreviews = remember(context) { FilePreviews(context) }
     val scope = rememberCoroutineScope()
 
@@ -210,48 +239,72 @@ fun ExternalSessionScreen(
     }
 
     var detail by remember(agentId) { mutableStateOf<ExternalAgentDetail?>(null) }
+    var heldSteps by remember(agentId, connection?.id) { mutableStateOf<List<ExternalAgentStep>>(emptyList()) }
+    var lastPollCompletedMs by remember(agentId, connection?.id) { mutableLongStateOf(0L) }
+    var seenTurn by remember(agentId, connection?.id) { mutableStateOf<Int?>(null) }
     var failure by remember(agentId) { mutableStateOf<String?>(null) }
+    var uploadNotice by remember(agentId) { mutableStateOf<String?>(null) }
     var showScreen by rememberSaveable(agentId) { mutableStateOf<Boolean?>(null) }
     var draft by rememberSaveable(agentId) { mutableStateOf("") }
     var busy by remember(agentId) { mutableStateOf(false) }
+    var uploadingFile by remember(agentId) { mutableStateOf(false) }
     var previewItem by remember { mutableStateOf<FilePreviewItem?>(null) }
     var loadingPreview by remember { mutableStateOf(false) }
+    var pendingConfirm by remember(agentId) { mutableStateOf<PendingExternalConfirm?>(null) }
     val pollWake = remember(agentId) { Channel<Unit>(Channel.CONFLATED) }
 
-    LaunchedEffect(agentId, connection?.id) {
-        var seenTurn: Int? = null
-        var held = emptyList<ExternalAgentStep>()
-        while (true) {
-            var wait = true
-            try {
-                session.withExternalAgents { externalScreen(agentId, held.lastOrNull()?.index) }
-                    .onSuccess { fresh ->
-                        val steps = Spaces.mergeSteps(held, fresh.steps)
-                        if (steps == null) {
-                            held = emptyList()
-                            wait = false
-                            return@onSuccess
+    LaunchedEffect(liveRepoAgent?.attention, liveRepoAgent?.turn, liveRepoAgent?.updatedAt) {
+        if (liveRepoAgent != null) pollWake.trySend(Unit)
+    }
+
+    val isLive = status is Session.Status.Live
+    LaunchedEffect(agentId, connection?.id, isLive, lifecycleOwner) {
+        if (!isLive) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var wokeEarly = false
+            while (true) {
+                var wait = true
+                if (wokeEarly && lastPollCompletedMs > 0L) {
+                    val remaining = POLL_WAKE_MIN_INTERVAL_MS - (SystemClock.elapsedRealtime() - lastPollCompletedMs)
+                    if (remaining > 0L) kotlinx.coroutines.delay(remaining)
+                }
+                wokeEarly = false
+                pollWake.tryReceive()
+                try {
+                    session.withExternalAgents { externalScreen(agentId, heldSteps.lastOrNull()?.index) }
+                        .onSuccess { fresh ->
+                            val steps = Spaces.mergeSteps(heldSteps, fresh.steps)
+                            if (steps == null) {
+                                heldSteps = emptyList()
+                                wait = false
+                                return@onSuccess
+                            }
+                            heldSteps = steps
+                            lastPollCompletedMs = SystemClock.elapsedRealtime()
+                            val loaded = fresh.copy(steps = steps)
+                            if (detail != loaded) {
+                                detail = loaded
+                            }
+                            failure = null
+                            val agent = loaded.agent
+                            if ((agent.unreadDone || agent.attention == "done") && agent.turn != seenTurn) {
+                                seenTurn = agent.turn
+                                session.withExternalAgents { markExternalSeen(agentId, agent.turn) }
+                            }
                         }
-                        held = steps
-                        val loaded = fresh.copy(steps = steps)
-                        detail = loaded
-                        failure = null
-                        val agent = loaded.agent
-                        if ((agent.unreadDone || agent.attention == "done") && agent.turn != seenTurn) {
-                            seenTurn = agent.turn
-                            session.withExternalAgents { markExternalSeen(agentId, agent.turn) }
+                        .onFailure { err ->
+                            if (err is CancellationException) throw err
+                            lastPollCompletedMs = SystemClock.elapsedRealtime()
+                            failure = err.message ?: err.toString()
                         }
-                    }
-                    .onFailure { err ->
-                        if (err is CancellationException) throw err
-                        failure = err.message ?: err.toString()
-                    }
-            } catch (e: CancellationException) {
-                throw e
-            }
-            if (wait) {
-                withTimeoutOrNull(Spaces.detailPollMs(detail?.agent)) {
-                    pollWake.receive()
+                } catch (e: CancellationException) {
+                    throw e
+                }
+                if (wait) {
+                    wokeEarly = withTimeoutOrNull(Spaces.detailPollMs(detail?.agent)) {
+                        pollWake.receive()
+                        true
+                    } ?: false
                 }
             }
         }
@@ -283,18 +336,107 @@ fun ExternalSessionScreen(
         if (loadingPreview) return
         loadingPreview = true
         scope.launch {
-            loadWorkspaceFilePreview(
-                session = session,
-                path = path,
-                cwd = agent?.cwd,
-                machine = agent?.machine,
-                highlightLine = toolCall.startLine,
-            ).onSuccess { item ->
-                previewItem = item
-            }.onFailure { err ->
-                failure = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
+            try {
+                loadWorkspaceFilePreview(
+                    session = session,
+                    path = path,
+                    cwd = agent?.cwd,
+                    machine = agent?.machine,
+                    highlightLine = toolCall.startLine,
+                ).onSuccess { item ->
+                    previewItem = item
+                }.onFailure { err ->
+                    failure = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
+                }
+            } finally {
+                loadingPreview = false
             }
-            loadingPreview = false
+        }
+    }
+
+    fun openMarkdownLink(url: String) {
+        when (val resolved = LocalMessageLink.resolve(url)) {
+            is LocalMessageLink.Web -> runCatching { uriHandler.openUri(resolved.url) }
+            is LocalMessageLink.DesktopFile -> {
+                if (loadingPreview) return
+                loadingPreview = true
+                scope.launch {
+                    try {
+                        loadWorkspaceFilePreview(
+                            session = session,
+                            path = resolved.path,
+                            cwd = agent?.cwd,
+                            machine = agent?.machine,
+                        ).onSuccess { item ->
+                            previewItem = item
+                        }.onFailure { err ->
+                            failure = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件")
+                        }
+                    } finally {
+                        loadingPreview = false
+                    }
+                }
+            }
+            null -> Unit
+        }
+    }
+
+    val pickUploadFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            uploadingFile = true
+            uploadNotice = null
+            try {
+                val read = withContext(Dispatchers.IO) {
+                    val resolver = context.contentResolver
+                    val name = runCatching {
+                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) else null
+                        }
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                        ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                        ?: "file"
+                    val mime = resolver.getType(uri)?.takeIf { AttachmentPolicy.validMime(it) }
+                        ?: "application/octet-stream"
+                    val limit = AttachmentPolicy.MAXIMUM_FILE_BYTES
+                    resolver.openInputStream(uri)?.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(8_192)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            if (out.size() + n > limit) return@withContext Triple(null as ByteArray?, name, mime)
+                            out.write(buf, 0, n)
+                        }
+                        Triple(out.toByteArray(), name, mime)
+                    } ?: Triple(null, "", mime)
+                }
+                val bytes = read.first
+                val name = read.second
+                val mime = read.third
+                if (bytes == null) {
+                    failure = if (name.isEmpty()) {
+                        lang.pick(en = "Couldn't read that file.", zh = "无法读取该文件。")
+                    } else {
+                        lang.pick(en = "$name is larger than 25 MB.", zh = "$name 超过 25 MB 限制。")
+                    }
+                    return@launch
+                }
+                session.withExternalAgents { uploadFile(bytes, name, mime) }
+                    .onSuccess { uploaded ->
+                        draft = if (draft.isBlank()) uploaded.path else "${draft.trimEnd()}\n${uploaded.path}"
+                        uploadNotice = lang.pick(
+                            en = "Uploaded ${uploaded.name} -> ${uploaded.path}",
+                            zh = "已上传 ${uploaded.name} -> ${uploaded.path}",
+                        )
+                        failure = null
+                    }
+                    .onFailure { err ->
+                        failure = err.message ?: lang.pick(en = "Couldn't upload file.", zh = "文件上传失败。")
+                    }
+            } finally {
+                uploadingFile = false
+            }
         }
     }
 
@@ -317,8 +459,8 @@ fun ExternalSessionScreen(
                         onOpenSpace(
                             Destination.SpaceDetail(
                                 spaceId = matchingSpace?.id ?: agent.space ?: spaceCwd,
-                                spaceName = matchingSpace?.name ?: agent.space ?: spaceCwd.substringAfterLast('/'),
-                                machine = agent.machine,
+                                spaceName = matchingSpace?.name?.ifBlank { null } ?: Spaces.leafName(spaceCwd),
+                                machine = matchingSpace?.machine?.ifBlank { agent.machine } ?: agent.machine,
                                 cwd = matchingSpace?.cwd?.ifBlank { spaceCwd } ?: spaceCwd,
                             ),
                         )
@@ -344,25 +486,46 @@ fun ExternalSessionScreen(
             return@Column
         }
         failure?.let { InlineError(it) { failure = null } }
-        agent.statusMessage?.takeIf { it.isNotBlank() }?.let { statusMsg ->
-            Text(
-                text = statusMsg,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (agent.attention == "blocked") AppColors.status.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-            )
+        if ((agent.attention == "blocked" || agent.attention == "error") && !agent.statusMessage.isNullOrBlank()) {
+            Surface(
+                color = if (agent.attention == "blocked") {
+                    AppColors.status.warningContainer.copy(alpha = 0.72f)
+                } else {
+                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f)
+                },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = agent.statusMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (agent.attention == "blocked") {
+                        AppColors.status.onWarningContainer
+                    } else {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+            HorizontalDivider()
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (screenMode) {
                 ScreenText(current.screenText.orEmpty())
             } else {
-                StepList(
-                    steps = current.steps,
-                    lang = lang,
-                    onOpenToolFile = ::openToolCallFile,
-                )
+                key(agentId) {
+                    StepList(
+                        steps = current.steps,
+                        lang = lang,
+                        isWorking = agent.attention == "working",
+                        onOpenToolFile = ::openToolCallFile,
+                        onOpenLink = ::openMarkdownLink,
+                    )
+                }
             }
         }
         HorizontalDivider()
@@ -378,8 +541,15 @@ fun ExternalSessionScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 shownKeys.forEach { (label, key) ->
+                    val needsConfirm = key == "\u0003" || (agent.attention == "blocked" && label in listOf("1", "2", "3"))
                     OutlinedButton(
-                        onClick = { act({ sendExternalKeys(agentId, listOf(key)) }) },
+                        onClick = {
+                            if (needsConfirm) {
+                                pendingConfirm = PendingExternalConfirm.Key(label, key)
+                            } else {
+                                act({ sendExternalKeys(agentId, listOf(key)) })
+                            }
+                        },
                         enabled = !busy,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
@@ -389,7 +559,17 @@ fun ExternalSessionScreen(
             }
         }
         val canStop = (agent.attention == "working" || agent.attention == "blocked") && agent.canInterrupt
-        val willForce = agent.attention == "working" || agent.attention == "blocked"
+        val willForce = agent.attention == "working"
+        uploadNotice?.let { notice ->
+            Text(
+                text = notice,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -398,6 +578,19 @@ fun ExternalSessionScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            IconButton(
+                onClick = { pickUploadFile.launch(arrayOf("*/*")) },
+                enabled = !busy && !uploadingFile && agent.canSend,
+            ) {
+                if (uploadingFile) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_attach_file),
+                        contentDescription = lang.pick(en = "Attach file", zh = "上传文件"),
+                    )
+                }
+            }
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it },
@@ -415,14 +608,20 @@ fun ExternalSessionScreen(
                 modifier = Modifier.weight(1f),
             )
             if (canStop) {
-                IconButton(onClick = { act({ interruptExternal(agentId) }) }, enabled = !busy) {
+                IconButton(
+                    onClick = { pendingConfirm = PendingExternalConfirm.Interrupt },
+                    enabled = !busy,
+                ) {
                     Icon(Icons.Filled.Close, contentDescription = lang.pick(en = "Stop", zh = "停止"))
                 }
             }
             IconButton(
                 onClick = {
                     val text = draft.trim()
-                    act({ sendToExternal(agentId, text, force = willForce) }) { draft = "" }
+                    act({ sendToExternal(agentId, text, force = willForce) }) {
+                        draft = ""
+                        uploadNotice = null
+                    }
                 },
                 enabled = !busy && agent.canSend && draft.isNotBlank(),
             ) {
@@ -431,50 +630,153 @@ fun ExternalSessionScreen(
         }
     }
 
+    pendingConfirm?.let { confirm ->
+        AlertDialog(
+            onDismissRequest = { pendingConfirm = null },
+            title = {
+                Text(
+                    when (confirm) {
+                        is PendingExternalConfirm.Key -> lang.pick(
+                            en = "Send ${confirm.label}?",
+                            zh = "确认发送按键 ${confirm.label}？",
+                        )
+                        PendingExternalConfirm.Interrupt -> lang.pick(
+                            en = "Stop active session?",
+                            zh = "确认停止当前执行？",
+                        )
+                    },
+                )
+            },
+            text = {
+                Text(
+                    when (confirm) {
+                        is PendingExternalConfirm.Key -> if (confirm.key == "\u0003") {
+                            lang.pick(
+                                en = "This sends Ctrl+C (SIGINT) to interrupt the running command.",
+                                zh = "将向终端发送 Ctrl+C 以中断当前运行的命令。",
+                            )
+                        } else {
+                            lang.pick(
+                                en = "This sends choice \"${confirm.label}\" to the waiting prompt.",
+                                zh = "将向当前等待确认的提示发送选项「${confirm.label}」。",
+                            )
+                        }
+                        PendingExternalConfirm.Interrupt -> lang.pick(
+                            en = "This interrupts the running agent task.",
+                            zh = "将立即中断当前正在运行的代理任务。",
+                        )
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingConfirm = null
+                        when (confirm) {
+                            is PendingExternalConfirm.Key -> act({ sendExternalKeys(agentId, listOf(confirm.key)) })
+                            PendingExternalConfirm.Interrupt -> act({ interruptExternal(agentId) })
+                        }
+                    },
+                ) {
+                    Text(lang.pick(en = "Confirm", zh = "确认"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConfirm = null }) {
+                    Text(lang.pick(en = "Cancel", zh = "取消"))
+                }
+            },
+        )
+    }
+
     previewItem?.let { item ->
         FilePreviewSheet(
             item = item,
-            onDismiss = { previewItem = null },
+            onDismiss = {
+                previewItem = null
+                scope.launch(Dispatchers.IO) { filePreviews.dismiss(item) }
+            },
             onShare = { filePreviews.share(item, lang) },
             onOpen = { filePreviews.openWithSystem(item, lang) },
+            onLoadFullBytes = item.subtitlePath?.takeIf { item.truncatedRemote }?.let { relTarget ->
+                {
+                    session.withExternalAgents {
+                        fsRaw(path = relTarget, cwd = agent?.cwd, machine = agent?.machine)
+                    }.getOrNull()?.data
+                }
+            },
+            onOpenComputerLink = { target ->
+                val resolvedPath = if (target.startsWith("/") || target.startsWith("\\") || (target.length > 2 && target[1] == ':')) {
+                    target
+                } else {
+                    val baseDir = item.subtitlePath?.replace('\\', '/')?.substringBeforeLast('/', "")
+                    if (baseDir.isNullOrEmpty()) target else "$baseDir/$target"
+                }
+                if (!loadingPreview) {
+                    loadingPreview = true
+                    scope.launch {
+                        try {
+                            loadWorkspaceFilePreview(
+                                session = session,
+                                path = resolvedPath,
+                                cwd = agent?.cwd,
+                                machine = agent?.machine,
+                            ).onSuccess { previewItem = it }
+                                .onFailure { err -> failure = err.message ?: lang.pick(en = "Couldn't open file", zh = "无法打开文件") }
+                        } finally {
+                            loadingPreview = false
+                        }
+                    }
+                }
+            },
         )
     }
 }
+
+private const val POLL_WAKE_MIN_INTERVAL_MS = 1_200L
 
 @Composable
 private fun StepList(
     steps: List<ExternalAgentStep>,
     lang: UiLanguage,
+    isWorking: Boolean,
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
+    onOpenLink: ((String) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var autoFollow by remember { mutableStateOf(true) }
     var programmatic by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        snapshotFlow {
-            Triple(
-                listState.canScrollForward,
-                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
-                listState.layoutInfo.totalItemsCount,
-            )
-        }.collect { (canScrollForward, lastVisible, total) ->
-            if (!programmatic && total > 0) {
-                autoFollow = ScrollFollowPolicy.shouldAutoFollowScroll(
-                    canScrollForward = canScrollForward,
-                    lastVisibleItemIndex = lastVisible,
-                    totalItemsCount = total,
-                )
+    val blocks = remember(steps, lang) { Spaces.buildTranscriptBlocks(steps, lang) }
+    val keyedBlocks = remember(blocks) {
+        val seen = HashMap<String, Int>()
+        blocks.map { block ->
+            val baseKey = when (block) {
+                is TranscriptBlock.User -> "u-${block.index}"
+                is TranscriptBlock.Assistant -> "a-${block.index}"
+                is TranscriptBlock.ActivityGroup -> "g-${block.startIndex}"
             }
+            val dupCount = seen.getOrDefault(baseKey, 0)
+            seen[baseKey] = dupCount + 1
+            val uniqueKey = if (dupCount == 0) baseKey else "$baseKey#$dupCount"
+            uniqueKey to block
         }
     }
 
-    LaunchedEffect(steps.size) {
-        if (steps.isNotEmpty() && autoFollow) {
+    LaunchedEffect(Unit) {
+        snapshotFlow { (listState.isScrollInProgress && !programmatic) to listState.canScrollForward }
+            .collect { (userScrolling, canScrollForward) ->
+                autoFollow = ScrollFollowPolicy.followAfterScroll(userScrolling, canScrollForward, autoFollow)
+            }
+    }
+
+    val lastGroupCount = (blocks.lastOrNull() as? TranscriptBlock.ActivityGroup)?.totalCount
+    LaunchedEffect(blocks.size, lastGroupCount) {
+        if (blocks.isNotEmpty() && autoFollow) {
             programmatic = true
             try {
-                listState.scrollToItem(steps.lastIndex)
+                listState.scrollToItem(blocks.lastIndex)
             } finally {
                 programmatic = false
             }
@@ -492,18 +794,55 @@ private fun StepList(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(steps, key = { it.index }, contentType = { it.role }) { step ->
-                StepRow(step = step, lang = lang, onOpenToolFile = onOpenToolFile)
+            items(
+                count = keyedBlocks.size,
+                key = { idx -> keyedBlocks[idx].first },
+                contentType = { idx ->
+                    when (keyedBlocks[idx].second) {
+                        is TranscriptBlock.User -> "user"
+                        is TranscriptBlock.Assistant -> "assistant"
+                        is TranscriptBlock.ActivityGroup -> "activity"
+                    }
+                },
+            ) { idx ->
+                val (blockKey, block) = keyedBlocks[idx]
+                when (block) {
+                    is TranscriptBlock.User -> Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        SelectionContainer {
+                            Text(
+                                text = block.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier
+                                    .widthIn(max = 320.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+
+                    is TranscriptBlock.Assistant -> SelectionContainer {
+                        MarkdownText(source = block.text, openLink = onOpenLink)
+                    }
+
+                    is TranscriptBlock.ActivityGroup -> ActivityGroupRow(
+                        blockKey = blockKey,
+                        block = block,
+                        lang = lang,
+                        live = isWorking && idx == keyedBlocks.lastIndex,
+                        onOpenToolFile = onOpenToolFile,
+                    )
+                }
             }
         }
-        if (showJump && steps.isNotEmpty()) {
+        if (showJump && blocks.isNotEmpty()) {
             SmallFloatingActionButton(
                 onClick = {
                     autoFollow = true
                     scope.launch {
                         programmatic = true
                         try {
-                            listState.animateScrollToItem(steps.lastIndex)
+                            listState.animateScrollToItem(blocks.lastIndex)
                         } finally {
                             programmatic = false
                         }
@@ -523,152 +862,212 @@ private fun StepList(
 }
 
 @Composable
-private fun StepRow(
-    step: ExternalAgentStep,
+private fun ActivityGroupRow(
+    blockKey: String,
+    block: TranscriptBlock.ActivityGroup,
     lang: UiLanguage,
+    live: Boolean,
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
 ) {
-    val text = step.content?.takeIf { it.isNotBlank() } ?: step.summary
-    var thinkingExpanded by remember(step.index) { mutableStateOf(false) }
+    var expanded by remember(blockKey) { mutableStateOf(false) }
+    var thinkingExpanded by remember(blockKey) { mutableStateOf(false) }
 
-    when (step.role) {
-        "user" -> Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            SelectionContainer {
+    val summaryLabel = if (block.items.isNotEmpty()) {
+        val base = lang.pick(
+            en = "${block.totalCount} ${if (block.totalCount == 1) "step" else "steps"}",
+            zh = "已执行 ${block.totalCount} 步",
+        )
+        if (block.toolsLabel.isNotEmpty()) "$base · ${block.toolsLabel}" else base
+    } else {
+        lang.pick(en = "Thinking", zh = "思考过程")
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Surface(
+            color = if (live) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (live) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else AppColors.hairline,
+            ),
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(role = Role.Button) { expanded = !expanded },
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (live) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(AppColors.status.success),
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Filled.KeyboardArrowDown
+                    } else {
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight
+                    },
+                    contentDescription = null,
+                    tint = secondaryTint,
+                    modifier = Modifier.size(16.dp),
+                )
                 Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier
-                        .widthIn(max = 320.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    text = summaryLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = secondaryTint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
             }
         }
 
-        "assistant" -> Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            step.thinking?.takeIf { it.isNotBlank() }?.let { thinkingText ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
+        if (expanded) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, AppColors.hairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(role = Role.Button) { thinkingExpanded = !thinkingExpanded },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = lang.pick(en = "Thinking", zh = "思考过程"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = secondaryTint,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = if (thinkingExpanded) {
-                                    lang.pick(en = "Hide", zh = "收起")
-                                } else {
-                                    lang.pick(en = "Show", zh = "展开")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                    block.items.forEach { item ->
+                        ActivityItemRow(item = item, lang = lang, onOpenToolFile = onOpenToolFile)
+                    }
+                    if (block.thinkingEntries.isNotEmpty()) {
+                        val combinedThinking = remember(block.thinkingEntries) {
+                            block.thinkingEntries.joinToString("\n\n")
                         }
-                        if (thinkingExpanded) {
+                        if (block.items.isEmpty()) {
                             SelectionContainer {
                                 Text(
-                                    text = thinkingText,
+                                    text = combinedThinking,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = secondaryTint,
                                 )
                             }
+                        } else {
+                            HorizontalDivider(color = AppColors.hairline)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(role = Role.Button) { thinkingExpanded = !thinkingExpanded }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = lang.pick(en = "Thinking", zh = "思考过程"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = secondaryTint,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = if (thinkingExpanded) {
+                                        lang.pick(en = "Hide", zh = "收起")
+                                    } else {
+                                        lang.pick(en = "Show", zh = "展开")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            if (thinkingExpanded) {
+                                SelectionContainer {
+                                    Text(
+                                        text = combinedThinking,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = secondaryTint,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
-            if (text.isNotBlank()) {
-                SelectionContainer { MarkdownText(source = text) }
-            }
-            if (step.toolCalls.isNotEmpty()) {
-                ToolCallList(step.toolCalls, onOpenToolFile)
-            }
-        }
-
-        else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (step.toolCalls.isNotEmpty()) {
-                ToolCallList(step.toolCalls, onOpenToolFile)
-            } else {
-                Text(
-                    text = listOfNotNull(step.toolName, step.summary.ifBlank { null }).joinToString(" · ").ifEmpty { step.role },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
 }
 
 @Composable
-private fun ToolCallList(
-    toolCalls: List<ExternalAgentToolCall>,
+private fun ActivityItemRow(
+    item: ActivityItem,
+    lang: UiLanguage,
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        toolCalls.forEach { tc ->
-            val hasFile = !tc.filePath.isNullOrBlank()
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (hasFile) Modifier.clickable(role = Role.Button) { onOpenToolFile(tc) } else Modifier),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = tc.name.ifBlank { "tool" },
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    val subtitle = tc.filePath?.let { path ->
-                        val leaf = path.substringAfterLast('/').substringAfterLast('\\')
-                        if (tc.startLine != null) "$leaf:${tc.startLine}" else leaf
-                    } ?: tc.detail
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = if (hasFile) FontFamily.Monospace else FontFamily.Default,
-                            color = secondaryTint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Box(modifier = Modifier.weight(1f))
-                    }
-                    if (hasFile) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = secondaryTint,
-                            modifier = Modifier.size(16.dp),
+    val hasFile = !item.filePath.isNullOrBlank()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .then(
+                if (hasFile) {
+                    Modifier.clickable(role = Role.Button) {
+                        onOpenToolFile(
+                            ExternalAgentToolCall(
+                                name = item.rawToolName,
+                                detail = item.detail.ifBlank { null },
+                                filePath = item.filePath,
+                                startLine = item.startLine,
+                                endLine = item.endLine,
+                            ),
                         )
                     }
-                }
-            }
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(6.dp),
+        ) {
+            Text(
+                text = item.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        Text(
+            text = item.detail.ifBlank { lang.pick(en = "Done", zh = "已完成") },
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = if (hasFile) FontFamily.Monospace else FontFamily.Default,
+            color = if (hasFile) MaterialTheme.colorScheme.onSurface else secondaryTint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (hasFile) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = secondaryTint,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }
@@ -676,7 +1075,29 @@ private fun ToolCallList(
 @Composable
 private fun ScreenText(text: String) {
     val vertical = rememberScrollState()
-    LaunchedEffect(text) { vertical.scrollTo(vertical.maxValue) }
+    var autoFollow by remember { mutableStateOf(true) }
+    var programmatic by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow {
+            Triple(vertical.value, vertical.maxValue, vertical.canScrollForward)
+        }.collect { (_, maxVal, canForward) ->
+            if (!programmatic) {
+                autoFollow = maxVal == 0 || !canForward
+            }
+        }
+    }
+
+    LaunchedEffect(text) {
+        if (autoFollow) {
+            programmatic = true
+            try {
+                vertical.scrollTo(vertical.maxValue)
+            } finally {
+                programmatic = false
+            }
+        }
+    }
     SelectionContainer(
         modifier = Modifier.fillMaxSize().verticalScroll(vertical).horizontalScroll(rememberScrollState()).padding(12.dp),
     ) {

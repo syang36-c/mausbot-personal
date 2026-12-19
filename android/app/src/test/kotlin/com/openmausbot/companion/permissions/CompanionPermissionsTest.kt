@@ -1,6 +1,9 @@
 package com.openmausbot.companion.permissions
 
 import android.Manifest
+import com.openmausbot.companion.core.CompanionEndpoint
+import com.openmausbot.companion.core.CompanionEndpointKind
+import com.openmausbot.companion.core.Connection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,6 +29,21 @@ class CompanionPermissionsTest {
             "opening the list of nearby computers must not ask for notifications",
         )
         assertTrue(permissions.snapshot.value.discoveryNeedsRequest)
+    }
+
+    @Test
+    fun localNetworkIsNeededOnlyForAWifiRouteOnApi37WhileUngranted() {
+        val lan = Connection(name = "PC", host = "192.168.1.5", port = 8810)
+        val hostedOnly = lan.copy(endpoints = listOfNotNull(CompanionEndpoint.create("https://phone.example.net", CompanionEndpointKind.HOSTED, 0)))
+        val granted = mutableSetOf<String>()
+        val permissions = CompanionPermissions(sdkInt = 37, granted = { it in granted })
+
+        assertTrue(permissions.localNetworkNeeded(lan))
+        assertFalse(permissions.localNetworkNeeded(hostedOnly))
+        assertFalse(permissions.localNetworkNeeded(null))
+        assertFalse(CompanionPermissions(sdkInt = 36, granted = { false }).localNetworkNeeded(lan))
+        granted += CompanionPermissions.PERMISSION_ACCESS_LOCAL_NETWORK
+        assertFalse(permissions.localNetworkNeeded(lan))
     }
 
     @Test

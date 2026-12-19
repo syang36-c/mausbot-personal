@@ -12,6 +12,7 @@ import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.Spaces
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -23,7 +24,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class SpacesSnapshot(
@@ -37,8 +40,8 @@ data class SpacesSnapshot(
     val loaded: Boolean = false,
     val error: String? = null,
 ) {
-    val sections: List<MachineSection>
-        get() = Spaces.sections(
+    val sections: List<MachineSection> by lazy(LazyThreadSafetyMode.NONE) {
+        Spaces.sections(
             agents = agents,
             spaces = spaces,
             machines = machines,
@@ -46,6 +49,7 @@ data class SpacesSnapshot(
             agyProjects = agyProjects,
             includeShells = true,
         )
+    }
 
     val blockedOrErrorAgents: List<ExternalAgent>
         get() = agents.filter { it.attention == "blocked" || it.attention == "error" }
@@ -62,6 +66,7 @@ data class SpacesSnapshot(
 class SpacesRepository(
     private val scope: CoroutineScope,
     private val session: Session,
+    private val foreground: StateFlow<Boolean> = MutableStateFlow(true),
 ) {
     private val _snapshot = MutableStateFlow(SpacesSnapshot())
     val snapshot: StateFlow<SpacesSnapshot> = _snapshot.asStateFlow()
@@ -69,27 +74,47 @@ class SpacesRepository(
     @Volatile
     private var started = false
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun start() {
         if (started) return
         started = true
         scope.launch {
+            val lingeredForeground = foreground.transformLatest { fg ->
+                if (fg) {
+                    emit(true)
+                } else {
+                    delay(BACKGROUND_GRACE_MS)
+                    emit(false)
+                }
+            }
             combine(
                 session.connection.map { it?.id },
                 session.status.map { it is Session.Status.Live },
-            ) { connectionId, live -> connectionId to live }
+                lingeredForeground,
+            ) { connectionId, live, fg -> Triple(connectionId, live, fg) }
                 .distinctUntilChanged()
-                .collectLatest { (connectionId, live) ->
+                .collectLatest { (connectionId, live, fg) ->
                     if (connectionId == null) {
                         _snapshot.value = SpacesSnapshot()
                         return@collectLatest
                     }
-                    if (!live) return@collectLatest
+                    if (!live || !fg) return@collectLatest
                     streamLoop()
                 }
         }
     }
 
+    private suspend fun fetchTemplatesSafe(fetch: suspend () -> List<ExternalAgentTemplate>): List<ExternalAgentTemplate> =
+        try {
+            fetch()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
+
     private suspend fun streamLoop() {
+        var reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
         while (true) {
             try {
                 session.withExternalAgents {
@@ -98,34 +123,67 @@ class SpacesRepository(
                         val agentsDef = async { externalAgents() }
                         val spacesDef = async { herdrSpaces() }
                         val machinesDef = async { externalMachines() }
-                        val templatesDef = async { runCatching { externalTemplates() }.getOrNull()?.templates.orEmpty() }
+                        val cachedTemplates = _snapshot.value.templates
+                        val templatesDef = if (cachedTemplates.isNotEmpty()) {
+                            null
+                        } else {
+                            async { fetchTemplatesSafe { externalTemplates().templates } }
+                        }
 
-                        var agentList = agentsDef.await()
-                        var spaceList = spacesDef.await().spaces
+                        val initialAgents = agentsDef.await()
+                        val initialSpaces = spacesDef.await().spaces
                         val machineList = machinesDef.await().machines
-                        val templateList = templatesDef.await()
+                        val templateList = templatesDef?.await() ?: cachedTemplates
 
-                        while (true) {
-                            _snapshot.value = SpacesSnapshot(
-                                agents = agentList.agents,
-                                spaces = spaceList,
-                                machines = machineList,
-                                agyProjects = agentList.agyProjects,
-                                templates = templateList,
-                                herdrConnected = agentList.herdrConnected,
-                                agyConnected = agentList.agyConnected,
-                                loaded = true,
-                                error = null,
-                            )
-                            val received = events.receiveCatching()
-                            received.exceptionOrNull()?.let { throw it }
-                            val event = received.getOrNull() ?: break
-                            agentList = agentList.copy(agents = Spaces.apply(agentList.agents, event))
-                            if (event.docsChanged) {
-                                spaceList = herdrSpaces().spaces
+                        _snapshot.value = SpacesSnapshot(
+                            agents = initialAgents.agents,
+                            spaces = initialSpaces,
+                            machines = machineList,
+                            agyProjects = initialAgents.agyProjects,
+                            templates = templateList,
+                            herdrConnected = initialAgents.herdrConnected,
+                            agyConnected = initialAgents.agyConnected,
+                            loaded = true,
+                            error = null,
+                        )
+                        reconnectDelayMs = INITIAL_RECONNECT_DELAY_MS
+
+                        val fallbackPoll = launch {
+                            while (isActive) {
+                                delay(FALLBACK_POLL_MS)
+                                val fresh = externalAgents()
+                                _snapshot.update { cur ->
+                                    cur.copy(
+                                        agents = fresh.agents,
+                                        agyProjects = fresh.agyProjects,
+                                        herdrConnected = fresh.herdrConnected,
+                                        agyConnected = fresh.agyConnected,
+                                    )
+                                }
                             }
                         }
-                        events.cancel()
+
+                        try {
+                            while (true) {
+                                val received = events.receiveCatching()
+                                received.exceptionOrNull()?.let { throw it }
+                                val event = received.getOrNull() ?: break
+                                _snapshot.update { cur ->
+                                    cur.copy(
+                                        agents = Spaces.apply(cur.agents, event),
+                                        loaded = true,
+                                        error = null,
+                                    )
+                                }
+                                if (event.docsChanged) {
+                                    val freshSpaces = herdrSpaces().spaces
+                                    _snapshot.update { cur -> cur.copy(spaces = freshSpaces) }
+                                }
+                            }
+                        } finally {
+                            fallbackPoll.cancel()
+                            events.cancel()
+                        }
                     }
                 }.onFailure { err ->
                     if (err is CancellationException) throw err
@@ -136,7 +194,9 @@ class SpacesRepository(
             } catch (err: Throwable) {
                 _snapshot.update { it.copy(error = err.message ?: err.toString()) }
             }
-            delay(RECONNECT_DELAY_MS)
+            val jittered = (reconnectDelayMs * kotlin.random.Random.nextDouble(0.8, 1.2)).toLong()
+            delay(jittered)
+            reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(MAX_RECONNECT_DELAY_MS)
         }
     }
 
@@ -145,7 +205,15 @@ class SpacesRepository(
             val agentsDef = async { externalAgents() }
             val spacesDef = async { herdrSpaces() }
             val machinesDef = async { externalMachines() }
-            val templatesDef = async { runCatching { externalTemplates() }.getOrNull()?.templates }
+            val templatesDef = async {
+                try {
+                    externalTemplates().templates
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+            }
             val agentList = agentsDef.await()
             val spaceList = spacesDef.await().spaces
             val machineList = machinesDef.await().machines
@@ -235,6 +303,9 @@ class SpacesRepository(
     }
 
     private companion object {
-        const val RECONNECT_DELAY_MS = 4_000L
+        const val INITIAL_RECONNECT_DELAY_MS = 2_000L
+        const val MAX_RECONNECT_DELAY_MS = 60_000L
+        const val FALLBACK_POLL_MS = 30_000L
+        const val BACKGROUND_GRACE_MS = 25_000L
     }
 }

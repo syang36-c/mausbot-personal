@@ -124,7 +124,7 @@ fun ComputerScreen(
         if (currentImage != null) {
             Image(
                 bitmap = currentImage,
-                contentDescription = "${bot.name}'s computer",
+                contentDescription = lang.pick(en = "${bot.name}'s computer", zh = "${bot.name}的电脑"),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -135,15 +135,14 @@ fun ComputerScreen(
                 headline = when (waitingState) {
                     ComputerPolicy.WaitingState.TIMED_OUT ->
                         lang.pick(en = "No screen frame received yet", zh = "尚未收到屏幕画面")
-                    ComputerPolicy.WaitingState.LOADING -> ComputerPolicy.waitingHeadline(bot)
-                    ComputerPolicy.WaitingState.IDLE ->
-                        lang.pick(en = ComputerPolicy.waitingHeadline(bot), zh = "待机中")
+                    ComputerPolicy.WaitingState.LOADING -> ComputerPolicy.waitingHeadline(bot, lang)
+                    ComputerPolicy.WaitingState.IDLE -> lang.pick(en = ComputerPolicy.waitingHeadline(bot, lang), zh = "待机中")
                 },
                 explanation = when (waitingState) {
                     ComputerPolicy.WaitingState.TIMED_OUT ->
                         lang.pick(en = "This bot may not have an active screen output right now.", zh = "这个机器人当前可能没有正在输出的屏幕画面。")
                     ComputerPolicy.WaitingState.IDLE ->
-                        lang.pick(en = ComputerPolicy.IDLE_EXPLANATION, zh = "这个机器人的电脑仅在工作时才会获取屏幕画面。")
+                        ComputerPolicy.idleExplanation(lang)
                     ComputerPolicy.WaitingState.LOADING -> null
                 },
                 retryLabel = lang.pick(en = "Retry", zh = "重试"),
@@ -188,7 +187,7 @@ fun ComputerScreen(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = ComputerPolicy.statusLabel(bot),
+                text = ComputerPolicy.statusLabel(bot, lang),
                 style = MaterialTheme.typography.labelLarge,
                 color = if (bot.busy == true) {
                     Color(MausPalette.argb("green"))
@@ -227,11 +226,11 @@ fun ComputerScreen(
                             strokeWidth = 2.dp,
                         )
                     } else {
-                        Text(ComputerPolicy.OPEN_DESKTOP)
+                        Text(ComputerPolicy.openDesktop(lang))
                     }
                 }
                 Text(
-                    text = ComputerPolicy.VNC_NOTE,
+                    text = ComputerPolicy.vncNote(lang),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White.copy(alpha = 0.6f),
                     textAlign = TextAlign.Center,
@@ -243,8 +242,8 @@ fun ComputerScreen(
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
-            title = { Text(ComputerPolicy.CONFIRM_TITLE) },
-            text = { Text(ComputerPolicy.CONFIRM_MESSAGE) },
+            title = { Text(ComputerPolicy.confirmTitle(lang)) },
+            text = { Text(ComputerPolicy.confirmMessage(lang)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -259,13 +258,13 @@ fun ComputerScreen(
                                 failure = environment.openCloudDesktop(session.cloudDesktop(bot))
                             } catch (error: Throwable) {
                                 if (error is kotlinx.coroutines.CancellationException) throw error
-                                failure = error.message ?: "Could not open the cloud desktop."
+                                failure = error.message ?: lang.pick(en = "Could not open the cloud desktop.", zh = "无法打开云桌面。")
                             } finally {
                                 opening = false
                             }
                         }
                     },
-                ) { Text(LocalAppStrings.current.lang.pick(en = "Open desktop", zh = "打开桌面")) }
+                ) { Text(lang.pick(en = "Open desktop", zh = "打开桌面")) }
             },
             dismissButton = {
                 TextButton(onClick = { confirming = false }) { Text(LocalAppStrings.current.cancel) }

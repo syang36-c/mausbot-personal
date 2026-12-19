@@ -78,6 +78,7 @@ fun ConnectedAppsScreen(
     val session = environment.session
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val lang = LocalAppStrings.current.lang
 
     var catalog by remember { mutableStateOf<ConnectorCatalog?>(null) }
     var inventory by remember { mutableStateOf(ConnectedAppsInventory()) }
@@ -112,9 +113,9 @@ fun ConnectedAppsScreen(
                 // browser instead of placing them in our process.
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.toASCIIString())))
             } catch (_: ActivityNotFoundException) {
-                session.actionError = "This phone has no browser available to open the authorization page."
+                session.actionError = lang.pick(en = "This phone has no browser available to open the authorization page.", zh = "这部手机上没有可用来打开授权页面的浏览器。")
             } catch (_: SecurityException) {
-                session.actionError = "The authorization page could not be opened. Check your browser restrictions and try again."
+                session.actionError = lang.pick(en = "The authorization page could not be opened. Check your browser restrictions and try again.", zh = "无法打开授权页面。请检查浏览器的限制后重试。")
             }
         }
     }
@@ -178,7 +179,6 @@ fun ConnectedAppsScreen(
             ConnectedAppsPolicy.showSetupNotice(catalog, inventory.credentialStoreUnreadable)
         }
 
-        val lang = LocalAppStrings.current.lang
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
@@ -236,7 +236,10 @@ fun ConnectedAppsScreen(
                             ) {
                                 Text(LocalAppStrings.current.lang.pick(en = "Connected apps need setup", zh = "连接的应用需要先设置"), fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "Configure Composio on your computer first. Provider credentials are never returned to this phone.",
+                                    lang.pick(
+                                        en = "Configure Composio on your computer first. Provider credentials are never returned to this phone.",
+                                        zh = "请先在电脑上配置 Composio。服务商凭据绝不会传回手机。",
+                                    ),
                                     color = secondaryTint,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
@@ -314,7 +317,10 @@ fun ConnectedAppsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        "An alias makes the account explicit when an agent uses more than one ${target.label} account.",
+                        lang.pick(
+                            en = "An alias makes the account explicit when an agent uses more than one ${target.label} account.",
+                            zh = "当机器人使用多个${target.label}账号时，别名可以明确区分账号。",
+                        ),
                         color = secondaryTint,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -349,14 +355,21 @@ private val AliasTargetSaver = listSaver<AliasTarget?, String>(
 
 @Composable
 private fun CredentialStoreWarning(hasLastKnownInventory: Boolean) {
+    val lang = LocalAppStrings.current.lang
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(LocalAppStrings.current.lang.pick(en = "Accounts could not be re-checked", zh = "无法重新检查账号"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary)
             Text(
                 if (hasLastKnownInventory) {
-                    "Showing what was connected last time. Your computer could not open its credential store just now, so these accounts could not be re-checked. Nothing has been disconnected — restarting OpenMausBot on your computer usually clears this."
+                    lang.pick(
+                        en = "Showing what was connected last time. Your computer could not open its credential store just now, so these accounts could not be re-checked. Nothing has been disconnected — restarting OpenMausBot on your computer usually clears this.",
+                        zh = "显示的是上次连接的账号。你的电脑刚才无法打开凭据存储，所以无法重新检查这些账号。没有任何账号被断开——在电脑上重启 OpenMausBot 通常就能解决。",
+                    )
                 } else {
-                    "Your computer could not open its credential store, so it cannot say which accounts are connected. Nothing has been disconnected — restarting OpenMausBot on your computer usually clears this."
+                    lang.pick(
+                        en = "Your computer could not open its credential store, so it cannot say which accounts are connected. Nothing has been disconnected — restarting OpenMausBot on your computer usually clears this.",
+                        zh = "你的电脑无法打开凭据存储，所以无法确定哪些账号已连接。没有任何账号被断开——在电脑上重启 OpenMausBot 通常就能解决。",
+                    )
                 },
                 color = secondaryTint,
                 style = MaterialTheme.typography.bodyMedium,

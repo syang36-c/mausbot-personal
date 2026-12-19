@@ -12,9 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
@@ -55,11 +54,11 @@ internal fun BotStatusBadge(
     }
 
     val animationsEnabled = ValueAnimator.areAnimatorsEnabled()
-    val pulseScale: Float
-    val pulseAlpha: Float
+    val scaleState: State<Float>?
+    val alphaState: State<Float>?
     if (status == BotVisualStatus.WORKING && animationsEnabled) {
         val transition = rememberInfiniteTransition(label = "bot-status-pulse")
-        val p by transition.animateFloat(
+        scaleState = transition.animateFloat(
             initialValue = 0.85f,
             targetValue = 1.08f,
             animationSpec = infiniteRepeatable(
@@ -68,7 +67,7 @@ internal fun BotStatusBadge(
             ),
             label = "scale",
         )
-        val a by transition.animateFloat(
+        alphaState = transition.animateFloat(
             initialValue = 0.72f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
@@ -77,11 +76,9 @@ internal fun BotStatusBadge(
             ),
             label = "alpha",
         )
-        pulseScale = p
-        pulseAlpha = a
     } else {
-        pulseScale = 1f
-        pulseAlpha = 1f
+        scaleState = null
+        alphaState = null
     }
 
     val ringModifier = if (ringColor != null) {
@@ -96,10 +93,11 @@ internal fun BotStatusBadge(
     Box(
         modifier = ringModifier
             .graphicsLayer {
-                scaleX = pulseScale
-                scaleY = pulseScale
+                val scale = scaleState?.value ?: 1f
+                scaleX = scale
+                scaleY = scale
+                alpha = alphaState?.value ?: 1f
             }
-            .alpha(pulseAlpha)
             .background(dotColor, CircleShape),
     )
 }

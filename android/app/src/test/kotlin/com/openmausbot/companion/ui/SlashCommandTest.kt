@@ -222,8 +222,9 @@ class SlashCommandEntryTest {
         val holder = ChatDraftHolder()
         val typed = ChatComposerDraft(chatId, holder, initialSaveable = "")
         typed.onTypedChange("/dif")
-        // Leaving to the roster clears both halves before the pop.
-        typed.onLeaveToRoster()
+        // Leaving to the roster drops the holder entry (ChatScreen's dispose).
+        holder.register(chatId, chatId)
+        holder.clearOwner(chatId)
 
         val reopened = ChatComposerDraft(chatId, holder, initialSaveable = "")
         assertEquals("", reopened.text)

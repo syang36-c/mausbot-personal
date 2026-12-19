@@ -16,7 +16,7 @@ import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.openmausbot.companion.MainActivity
 import com.openmausbot.companion.R
-import com.openmausbot.companion.storage.AppLanguage
+import com.openmausbot.companion.storage.ChatPreferences
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -67,7 +67,7 @@ class CallForegroundService : Service() {
             .setImportant(true)
             .build()
 
-        val lang = AppLanguage.fromCode(null).ui
+        val lang = ChatPreferences(this).language.value.ui
         val baseBuilder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_phone)
             .setContentTitle(botName)
@@ -108,7 +108,7 @@ class CallForegroundService : Service() {
     private fun ensureChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        val lang = AppLanguage.fromCode(null).ui
+        val lang = ChatPreferences(this).language.value.ui
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,

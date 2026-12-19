@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +50,7 @@ import com.openmausbot.companion.core.BotMemoryTeamItem
 import com.openmausbot.companion.core.BotSkillItem
 import com.openmausbot.companion.core.BrowserSiteItem
 import com.openmausbot.companion.core.Session
+import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.ThreadEventRow
 import com.openmausbot.companion.core.UiLanguage
 import kotlinx.coroutines.launch
@@ -76,6 +78,7 @@ internal fun ProfileSubPageView(
     strings: AppStrings,
     lang: UiLanguage,
     onBack: () -> Unit,
+    onOpenSpace: ((Destination.SpaceDetail) -> Unit)? = null,
 ) {
     val title = when (page) {
         ProfileSubPage.MEMORY -> strings.memoryLabel
@@ -117,7 +120,7 @@ internal fun ProfileSubPageView(
         when (page) {
             ProfileSubPage.MEMORY -> MemorySubPage(bot, session, strings, lang)
             ProfileSubPage.SKILLS -> SkillsSubPage(bot, session, strings, lang)
-            ProfileSubPage.FOLDER -> FolderSubPage(bot, session, strings, lang)
+            ProfileSubPage.FOLDER -> FolderSubPage(bot, session, strings, lang, onOpenSpace = onOpenSpace)
             ProfileSubPage.USAGE -> UsageSubPage(bot, lang)
             ProfileSubPage.ACTIVITY -> ActivitySubPage(bot, session, strings, lang)
             ProfileSubPage.INSPECTOR -> InspectorSubPage(bot, session, strings, lang)
@@ -176,6 +179,7 @@ private fun MemorySubPage(
     var teamItems by remember(bot.id) { mutableStateOf<List<BotMemoryTeamItem>>(emptyList()) }
     var saving by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
+    var pendingDeleteTeamItem by remember { mutableStateOf<BotMemoryTeamItem?>(null) }
     val connectionStatus by session.status.collectAsState()
 
     LaunchedEffect(bot.id, bot.threadId, reloadKey) {
@@ -251,13 +255,11 @@ private fun MemorySubPage(
             }
             OutlinedButton(
                 onClick = {
-                    val tidied = memoryText
-                        .lines()
-                        .map { it.trimEnd() }
+                    val rawLines = memoryText.lines().map { it.trimEnd() }
+                    val tidied = rawLines
                         .filterIndexed { index, line ->
-                            line.isNotBlank() || (index > 0 && memoryText.lines()[index - 1].isNotBlank())
+                            line.isNotBlank() || (index > 0 && rawLines[index - 1].isNotBlank())
                         }
-                        .distinct()
                         .joinToString("\n")
                         .trim()
                     memoryText = tidied
@@ -323,18 +325,41 @@ private fun MemorySubPage(
                                 Text(item.detail, style = MaterialTheme.typography.bodySmall, color = secondaryTint)
                             }
                         }
-                        IconButton(onClick = {
-                            scope.launch {
-                                if (session.deleteTeamMemory(bot.id, item.id)) {
-                                    teamItems = teamItems.filterNot { it.id == item.id }
-                                }
-                            }
-                        }) {
+                        IconButton(onClick = { pendingDeleteTeamItem = item }) {
                             Icon(Icons.Filled.Delete, contentDescription = strings.delete, tint = secondaryTint)
                         }
                     }
                 }
             }
+        }
+        pendingDeleteTeamItem?.let { item ->
+            AlertDialog(
+                onDismissRequest = { pendingDeleteTeamItem = null },
+                title = { Text(lang.pick(en = "Delete team memory?", zh = "删除团队记忆？")) },
+                text = {
+                    Text(
+                        lang.pick(
+                            en = "Delete \"${item.name}\"? This removes it for teammates who share it.",
+                            zh = "确定删除“${item.name}”吗？共享此记忆的成员将无法继续读取。",
+                        ),
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingDeleteTeamItem = null
+                            scope.launch {
+                                if (session.deleteTeamMemory(bot.id, item.id)) {
+                                    teamItems = teamItems.filterNot { it.id == item.id }
+                                }
+                            }
+                        },
+                    ) { Text(strings.delete, color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeleteTeamItem = null }) { Text(strings.cancel) }
+                },
+            )
         }
     }
 }
@@ -350,6 +375,7 @@ private fun SkillsSubPage(
     var loading by remember(bot.id) { mutableStateOf(true) }
     var skills by remember(bot.id) { mutableStateOf<List<BotSkillItem>?>(null) }
     var reloadKey by remember { mutableStateOf(0) }
+    var pendingDeleteSkill by remember { mutableStateOf<BotSkillItem?>(null) }
 
     LaunchedEffect(bot.id, reloadKey) {
         loading = true
@@ -403,18 +429,41 @@ private fun SkillsSubPage(
                     }
                 }
                 if (skill.editable) {
-                    IconButton(onClick = {
-                        scope.launch {
-                            if (session.deleteBotSkill(bot.id, skill.name)) {
-                                skills = list.filterNot { it.name == skill.name }
-                            }
-                        }
-                    }) {
+                    IconButton(onClick = { pendingDeleteSkill = skill }) {
                         Icon(Icons.Filled.Delete, contentDescription = strings.delete, tint = secondaryTint)
                     }
                 }
             }
         }
+    }
+    pendingDeleteSkill?.let { skill ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteSkill = null },
+            title = { Text(lang.pick(en = "Delete skill?", zh = "删除技能？")) },
+            text = {
+                Text(
+                    lang.pick(
+                        en = "Delete skill \"${skill.name}\"?",
+                        zh = "确定删除技能“${skill.name}”吗？",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteSkill = null
+                        scope.launch {
+                            if (session.deleteBotSkill(bot.id, skill.name)) {
+                                skills = list.filterNot { it.name == skill.name }
+                            }
+                        }
+                    },
+                ) { Text(strings.delete, color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteSkill = null }) { Text(strings.cancel) }
+            },
+        )
     }
 }
 
@@ -424,6 +473,7 @@ private fun FolderSubPage(
     session: Session,
     strings: AppStrings,
     lang: UiLanguage,
+    onOpenSpace: ((Destination.SpaceDetail) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var pathDraft by remember(bot.id, bot.cwd) { mutableStateOf(bot.cwd.orEmpty()) }
@@ -476,6 +526,23 @@ private fun FolderSubPage(
                 ) {
                     Text(strings.privateLabel)
                 }
+            }
+        }
+        val resolvedCwd = bot.cwd
+        if (!resolvedCwd.isNullOrBlank() && onOpenSpace != null) {
+            OutlinedButton(
+                onClick = {
+                    onOpenSpace(
+                        Destination.SpaceDetail(
+                            spaceId = "dir:$resolvedCwd",
+                            spaceName = Spaces.leafName(resolvedCwd),
+                            cwd = resolvedCwd,
+                            initialTab = 2,
+                        ),
+                    )
+                },
+            ) {
+                Text(lang.pick(en = "Browse files", zh = "浏览文件"))
             }
         }
     }

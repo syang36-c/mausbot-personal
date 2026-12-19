@@ -17,7 +17,7 @@ The phone and this repo meet at these files. A change on one side lands with the
 | Spaces (herdr sessions) | `server/routes/external-agents.ts`, `shared/external-agents.ts` | `core/.../ExternalAgents.kt`, `app/.../SpacesScreen.kt` |
 | Chat event stream | `/api/events` frames | `core/.../Frames.kt`, `core/.../Sse.kt` |
 
-Tests that hold both sides: `companion/test/android-e2e-vectors.test.ts` (the vector copy), and `E2eTunnelInteropTest` in `android/`, which drives `companion/src/e2e/interop-server.ts`.
+Tests that hold both sides: `companion/test/android-e2e-vectors.test.ts` (the vector copy), `companion/test/android-routes-contract.test.ts` (`Client.kt` vs `companion/src/routes.ts`), and `E2eTunnelInteropTest` in `android/`, which drives `companion/src/e2e/interop-server.ts`.
 
 A server change reaches the phone after a commit and `scripts/win-install.sh`; a phone change after `scripts/android-release.sh <x.y.z>` and the owner installing the APK from that release page.
 

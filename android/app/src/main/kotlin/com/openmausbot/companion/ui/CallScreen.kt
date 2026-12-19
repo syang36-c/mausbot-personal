@@ -130,6 +130,8 @@ internal fun CallScreen(
     var liveMuted by remember { mutableStateOf(false) }
     var liveHeard by remember { mutableStateOf("") }
     var liveSaid by remember { mutableStateOf("") }
+    var releaseAudioRef by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var hangUpActionRef by remember { mutableStateOf<(() -> Unit)?>(null) }
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
@@ -174,6 +176,36 @@ internal fun CallScreen(
         val prevMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
         @Suppress("DEPRECATION")
         val prevSpeaker = audioManager?.isSpeakerphoneOn ?: false
+        var audioReleased = false
+        var mutedByFocusLoss = false
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        val focusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+            when (focusChange) {
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    if (!callEnded) {
+                        if (!liveMuted) {
+                            mutedByFocusLoss = true
+                            liveMuted = true
+                            liveClient?.setMuted(true)
+                        }
+                        microphone.stop()
+                        speaker.stop()
+                    }
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    if (mutedByFocusLoss && !callEnded) {
+                        mutedByFocusLoss = false
+                        liveMuted = false
+                        liveClient?.setMuted(false)
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    mutedByFocusLoss = false
+                    hangUpActionRef?.invoke()
+                }
+            }
+        }
         val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -181,6 +213,7 @@ internal fun CallScreen(
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
             )
+            .setOnAudioFocusChangeListener(focusListener, mainHandler)
             .build()
         runCatching { audioManager?.requestAudioFocus(focusRequest) }
         val commListener = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -209,9 +242,9 @@ internal fun CallScreen(
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
         }
-        applyAudioRoute(latestSpeakerOn)
-        onDispose {
-            CallForegroundService.stop(context)
+        fun releaseAudio() {
+            if (audioReleased) return
+            audioReleased = true
             runCatching { context.unregisterReceiver(noisyReceiver) }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && commListener != null) {
                 runCatching { audioManager?.removeOnCommunicationDeviceChangedListener(commListener) }
@@ -226,6 +259,13 @@ internal fun CallScreen(
                 }
                 audioManager?.mode = prevMode
             }
+        }
+        releaseAudioRef = ::releaseAudio
+        applyAudioRoute(latestSpeakerOn)
+        onDispose {
+            releaseAudioRef = null
+            CallForegroundService.stop(context)
+            releaseAudio()
         }
     }
 
@@ -320,6 +360,28 @@ internal fun CallScreen(
         if (current.busy == true) phase = CallPhase.WORKING else listen()
     }
 
+    fun endCallResources() {
+        if (callEnded && liveClient == null && liveCallId == null) return
+        callEnded = true
+        sayGeneration += 1
+        microphone.stop()
+        speaker.stop()
+        liveActive = false
+        liveClient?.close()
+        liveClient = null
+        CallForegroundService.stop(context)
+        val idToEnd = liveCallId
+        liveCallId = null
+        releaseAudioRef?.invoke()
+        if (idToEnd != null) {
+            // Must outlive the composable scope which is cancelled on dismiss!
+            val appScope = (context.applicationContext as? OpenMausApp)?.appScope
+            appScope?.launch(kotlinx.coroutines.Dispatchers.IO) {
+                session.endLiveCall(idToEnd)
+            }
+        }
+    }
+
     LaunchedEffect(micAllowed) {
         if (!micAllowed) return@LaunchedEffect
         if (started) return@LaunchedEffect
@@ -352,9 +414,7 @@ internal fun CallScreen(
                     },
                     onNotice = { msg -> note = msg },
                     onEnded = { reason ->
-                        liveActive = false
-                        liveClient = null
-                        callEnded = true
+                        endCallResources()
                         if (reason != "ended") {
                             note = when (reason) {
                                 "connection_lost" -> lang.pick(en = "The call connection was lost.", zh = "通话连接已断开。")
@@ -364,6 +424,7 @@ internal fun CallScreen(
                             }
                         }
                     },
+                    lang = lang,
                 )
                 liveClient = client
                 client.start()
@@ -372,6 +433,7 @@ internal fun CallScreen(
             res?.call?.callId?.let { id -> scope.launch { session.endLiveCall(id) } }
             if (wantsGeminiLive || attempt.isFailure) {
                 // Never silently drop to fake STT+TTS when Gemini Live is configured or session start failed.
+                endCallResources()
                 val err = attempt.exceptionOrNull()?.message
                 note = err ?: lang.pick(en = "Failed to start Gemini Live call.", zh = "无法开始 Gemini Live 通话。")
                 return@LaunchedEffect
@@ -414,31 +476,11 @@ internal fun CallScreen(
 
     LaunchedEffect(microphoneError) { microphoneError?.let { note = it } }
 
-    fun endCallResources() {
-        if (callEnded && liveClient == null && liveCallId == null) return
-        callEnded = true
-        sayGeneration += 1
-        microphone.stop()
-        speaker.stop()
-        liveActive = false
-        liveClient?.close()
-        liveClient = null
-        CallForegroundService.stop(context)
-        val idToEnd = liveCallId
-        liveCallId = null
-        if (idToEnd != null) {
-            // Must outlive the composable scope which is cancelled on dismiss!
-            val appScope = (context.applicationContext as? OpenMausApp)?.appScope
-            appScope?.launch(kotlinx.coroutines.Dispatchers.IO) {
-                session.endLiveCall(idToEnd)
-            }
-        }
-    }
-
     fun hangUp() {
         endCallResources()
         onDismiss()
     }
+    hangUpActionRef = ::hangUp
 
     LaunchedEffect(Unit) {
         CallForegroundService.endCallRequests.collect {
