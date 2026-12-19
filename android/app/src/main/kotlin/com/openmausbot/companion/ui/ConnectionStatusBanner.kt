@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.openmausbot.companion.core.Session
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -57,6 +58,15 @@ fun ConnectionStatusBanner(modifier: Modifier = Modifier) {
     var failure by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(status) { failure = ConnectionBannerRules.lastFailure(status, failure) }
     var showDetails by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(status, failure) {
+        val delayMs = ConnectionBannerRules.bannerDelayMs(status, failure)
+        shown = false
+        if (delayMs != null) {
+            delay(delayMs)
+            shown = true
+        }
+    }
 
     val failed = status is Session.Status.Offline || (status == Session.Status.Connecting && failure != null)
     val text: String? = when (status) {
@@ -72,7 +82,7 @@ fun ConnectionStatusBanner(modifier: Modifier = Modifier) {
             zh = "这部手机已在电脑端取消配对。",
         )
     }
-    if (text == null) return
+    if (text == null || !shown) return
 
     val tint = when {
         failed -> AppColors.status.warning

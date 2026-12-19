@@ -70,6 +70,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -419,6 +420,12 @@ fun RosterScreen(
                 )
             }
 
+            ConnectionStatusBanner(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (embeddedInHome) 0.dp else TOP_CLEARANCE + if (bar.searchOpen) SEARCH_CHIPS_CLEARANCE else 0.dp)
+                    .zIndex(1f),
+            )
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
@@ -426,8 +433,6 @@ fun RosterScreen(
                     bottom = if (embeddedInHome) 96.dp else BAR_CLEARANCE,
                 ),
             ) {
-                item(key = "status", contentType = "status") { ConnectionStatusBanner() }
-
                 if (paused?.all == true) {
                     item(key = "paused-all", contentType = "status") {
                         EveryBotPausedBanner(lang = lang, enabled = !changingPause, onResume = { setEveryBotPaused(false) })
@@ -439,7 +444,7 @@ fun RosterScreen(
                             selected = categoryFilter,
                             onSelect = { categoryFilter = it },
                             lang = lang,
-                            onPauseAll = if (paused != null && paused?.all != true) {
+                            onPauseAll = if (paused?.all != true) {
                                 { confirmingPauseAll = true }
                             } else {
                                 null

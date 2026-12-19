@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -777,6 +778,9 @@ data class Fleet(
      * reads as absent, never as an empty queue.
      */
     val botQueuedMessages: Map<String, List<QueuedSend>>? = null,
+    /** Department order and colours the list was drawn in. */
+    val sections: List<String> = emptyList(),
+    val departmentMeta: DepartmentMeta = DepartmentMeta(),
 )
 
 object FleetSerializer : KSerializer<Fleet> {
@@ -807,6 +811,9 @@ object FleetSerializer : KSerializer<Fleet> {
                     }
                 }
             }.getOrNull(),
+            sections = objectValue["sections"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty(),
+            departmentMeta = objectValue["departmentMeta"]
+                ?.let { input.json.decodeFromJsonElement(DepartmentMeta.serializer(), it) } ?: DepartmentMeta(),
         )
     }
 
@@ -823,6 +830,8 @@ object FleetSerializer : KSerializer<Fleet> {
                     }
                 })
             }
+            put("sections", JsonArray(value.sections.map(::JsonPrimitive)))
+            put("departmentMeta", output.json.encodeToJsonElement(DepartmentMeta.serializer(), value.departmentMeta))
         })
     }
 }
@@ -1560,10 +1569,6 @@ internal data class RoomResponse(val group: Room)
 /** The narrow sidebar organizer route returns just the affected bots. */
 @Serializable
 internal data class SidebarSectionResponse(val section: String, val bots: List<Bot>)
-
-/** `GET /api/sidebar-sections` — section names in the desktop's own order. */
-@Serializable
-internal data class SidebarSectionsResponse(val sections: List<String> = emptyList())
 
 @Serializable
 internal data class VoiceListResponse(val voices: List<Voice>, val error: String? = null)

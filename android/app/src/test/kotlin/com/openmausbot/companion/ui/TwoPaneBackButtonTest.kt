@@ -93,16 +93,16 @@ class TwoPaneBackButtonTest {
 
         // The chat pane sits beside the roster: no back pill.
         assertTrue(compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithContentDescription("Account and settings").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
 
         // Settings joins the right pane too; the roster stays and no back button appears.
-        compose.onNodeWithContentDescription("Account and settings").performClick()
+        compose.onNodeWithContentDescription("Settings").performClick()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Settings").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Settings").assertIsDisplayed()
         assertTrue(compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithContentDescription("Account and settings").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
     }
 
     @Test
@@ -115,9 +115,9 @@ class TwoPaneBackButtonTest {
         assertTrue(compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithContentDescription("Account and settings").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithContentDescription("Settings").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription("Account and settings").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
         assertTrue(compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty())
     }
 

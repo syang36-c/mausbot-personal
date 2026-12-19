@@ -480,7 +480,7 @@ describe("what it may not", () => {
     expect(allowed("POST", "/api/bots/bot_123/overview")).toBe(false);
     expect(allowed("GET", "/api/bots/bot_123/overview/extra")).toBe(false);
     expect(allowed("PATCH", "/api/bots/bot_123/profile/execution-policy")).toBe(false);
-    expect(allowed("GET", "/api/sidebar-sections")).toBe(true);
+    expect(allowed("GET", "/api/sidebar-sections")).toBe(false);
     expect(allowed("GET", "/api/bots/bot_123/memory/thread/th_1")).toBe(true);
     expect(allowed("DELETE", "/api/groups/room-1")).toBe(true);
     expect(allowed("GET", "/api/threads/th_1/events")).toBe(false);

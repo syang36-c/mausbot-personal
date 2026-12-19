@@ -63,6 +63,17 @@ class ExternalAgentsClientTest {
     }
 
     @Test
+    fun `screen limit asks for only the newest steps and encodes the agent id`() = runBlocking {
+        repeat(2) { server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"agent":{"id":"a"}}""")) }
+
+        client.externalScreen("herdr:wsl:t2ct", after = null, limit = 40)
+        client.externalScreen("a1", after = 7)
+
+        assertEquals("/api/external-agents/herdr%3Awsl%3At2ct/screen?limit=40", server.takeRequest().path)
+        assertEquals("/api/external-agents/a1/screen?after=7", server.takeRequest().path)
+    }
+
+    @Test
     fun `sendToExternal omits force when false and includes it when true`() = runBlocking {
         repeat(2) { server.enqueue(MockResponse().setBody("""{"ok":true}""")) }
         client.sendToExternal("a-1", "hello", force = false)

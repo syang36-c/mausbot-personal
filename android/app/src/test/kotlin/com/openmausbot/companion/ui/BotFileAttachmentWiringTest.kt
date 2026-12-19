@@ -128,7 +128,7 @@ class BotFileAttachmentWiringTest {
         }
         awaitConnected(wiring)
 
-        val description = "File attachment: $name. Tap to preview."
+        val description = "文件附件：$name。点按预览。"
         compose.onNodeWithContentDescription(description).assertIsDisplayed()
         compose.onNodeWithText(name).assertIsDisplayed()
         compose.onNodeWithText("点按预览").assertIsDisplayed()

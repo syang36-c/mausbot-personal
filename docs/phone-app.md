@@ -17,12 +17,16 @@ The phone and this repo meet at these files. A change on one side lands with the
 | Spaces (herdr sessions) | `server/routes/external-agents.ts`, `shared/external-agents.ts` | `core/.../ExternalAgents.kt`, `app/.../SpacesScreen.kt` |
 | Chat event stream | `/api/events` frames | `core/.../Frames.kt`, `core/.../Sse.kt` |
 
+Query parameters only the phone sends: `GET /api/bots?soul=0` drops each bot's `soul` text (the desktop still reads it, so without the parameter the reply is unchanged); `GET /api/external-agents/:id/screen?limit=N` returns the newest `N` steps when there is no `after` (parsed as an integer; above 200 reads as 200, zero, negative or non-numeric as absent). The phone takes department order and colours from the `sections` and `departmentMeta` of `/api/bots` and no longer calls the `/api/sidebar-sections` routes.
+
 Tests that hold both sides: `companion/test/android-e2e-vectors.test.ts` (the vector copy), `companion/test/android-routes-contract.test.ts` (`Client.kt` vs `companion/src/routes.ts`), and `E2eTunnelInteropTest` in `android/`, which drives `companion/src/e2e/interop-server.ts`.
 
 A server change reaches the phone after a commit and `scripts/win-install.sh`; a phone change after `scripts/android-release.sh <x.y.z>` and the owner installing the APK from that release page.
 
 ## Route
 
-phone → `OMB_COMPANION_HOSTED_URL` on the owner's VPS → Caddy (only `/v1/e2e` and `/api/health` pass) → ssh reverse tunnels to the companion's `:8810` and `:8812`. At home the phone also reaches `:8810` over Wi-Fi directly. Everything past the phone is E2E ciphertext, so the VPS never sees requests.
+Main: phone → Tailscale → the companion's `:8810`. The tailnet has a single DERP region, a self-hosted relay in Shanghai on the owner's VPS; the phone address is set by hand to the desktop's tailnet name. Over the relay the round trip is about 110–175 ms and throughput about 80–100 KB/s, so the phone keeps what it downloads small (`/api/bots?soul=0&messages=1`, `/screen?limit=40`) and shows its local roster snapshot before the link is up.
+
+Backup: phone → `OMB_COMPANION_HOSTED_URL` (Caddy on the same VPS, only `/v1/e2e` and `/api/health` pass) → ssh reverse tunnels to `:8810` and `:8812`. At home the phone also reaches `:8810` over Wi-Fi directly. Past the phone everything is E2E ciphertext or tailnet-encrypted, so the VPS never sees requests.
 
 The host names, ports, and Windows task behind it are in docs/phone-route.local.md, which lives only on the owner's machine (gitignored).

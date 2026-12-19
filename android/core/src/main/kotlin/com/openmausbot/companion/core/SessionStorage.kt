@@ -85,6 +85,26 @@ class InMemoryOnboardingStore(initial: Boolean = false) : OnboardingStore {
     }
 }
 
+/** Per-computer JSON of the last roster, drawn at cold start before the network answers. */
+interface RosterSnapshotStore {
+    fun read(id: String): String?
+    fun write(id: String, json: String)
+    fun remove(id: String)
+}
+
+object NoOpRosterSnapshotStore : RosterSnapshotStore {
+    override fun read(id: String): String? = null
+    override fun write(id: String, json: String) = Unit
+    override fun remove(id: String) = Unit
+}
+
+class InMemoryRosterSnapshotStore : RosterSnapshotStore {
+    private val files = java.util.concurrent.ConcurrentHashMap<String, String>()
+    override fun read(id: String): String? = files[id]
+    override fun write(id: String, json: String) { files[id] = json }
+    override fun remove(id: String) { files.remove(id) }
+}
+
 /** Local notification surface fed by live/replayed notify frames. */
 interface NotificationSink {
     fun deliver(notification: NotificationFrame, sequence: Int?)

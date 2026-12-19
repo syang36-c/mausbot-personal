@@ -18,6 +18,16 @@ internal object ConnectionBannerRules {
     }
 
     /**
+     * How long to wait before showing the bar, or null for none. A plain first "Connecting" is
+     * usually resolved by the snapshot within moments, so it waits; a failure shows at once.
+     */
+    fun bannerDelayMs(status: Session.Status, failure: String?): Long? = when (status) {
+        Session.Status.Live, Session.Status.Unpaired -> null
+        Session.Status.Connecting -> if (failure == null) 3000L else 0L
+        is Session.Status.Offline, Session.Status.Unauthorized -> 0L
+    }
+
+    /**
      * The route the client is on. After a failure the session has already rotated, so this is the
      * route being tried now, not necessarily the one that failed (the session exposes no more).
      */

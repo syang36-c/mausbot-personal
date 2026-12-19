@@ -67,6 +67,47 @@ class SessionStreamRecoveryTest {
         }
     }
 
+    @Test
+    fun helloDoesNotRequestTheDepartmentRoutesSeparately() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            val paths = java.util.concurrent.CopyOnWriteArrayList<String>()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    paths += path
+                    return when {
+                        path.startsWith("/api/events") -> MockResponse()
+                            .setHeader("Content-Type", "text/event-stream")
+                            .setBody("data: {\"kind\":\"hello\",\"cursor\":\"s:1\",\"resumed\":false}\n\n")
+                            .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.KEEP_OPEN)
+                        path.startsWith("/api/bots") -> MockResponse().setHeader("Content-Type", "application/json")
+                            .setBody("""{"bots":[],"groups":[],"sections":["A"],"departmentMeta":{"colors":{"A":"teal"}}}""")
+                        else -> MockResponse().setResponseCode(404)
+                    }
+                }
+            }
+            server.start()
+            val connection = requireNotNull(Connection.parse(server.url("/").toString())).copy(id = "fixture")
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val session = Session(scope, Store(connection), Tokens(), InMemoryOnboardingStore(), { "Fixture phone" },
+                instancesFn = { emptyList() },
+                metadataFn = { throw APIError.Status(404) },
+            )
+            try {
+                session.awaitRestored()
+                session.connect()
+                withTimeout(5_000) { session.status.first { it == Session.Status.Live } }
+                withTimeout(5_000) { session.state.first { it.sections == listOf("A") } }
+                delay(300)
+                assertEquals(true, paths.any { it.startsWith("/api/bots") })
+                assertEquals(emptyList<String>(), paths.filter { it.startsWith("/api/sidebar-sections") })
+            } finally {
+                session.disconnect()
+                scope.cancel()
+            }
+        }
+    }
+
     private class Store(var connection: Connection) : ConnectionStore {
         override suspend fun load() = connection
         override suspend fun save(connection: Connection) { this.connection = connection }

@@ -124,9 +124,6 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: "POST", path: /^\/api\/sidebar-sections$/ },
   // Display order only; the harness accepts just the departments the device can see.
   { method: "PUT", path: /^\/api\/sidebar-sections\/order$/ },
-  // Read-only: department names, order and colours.
-  { method: "GET", path: /^\/api\/sidebar-sections$/ },
-  { method: "GET", path: /^\/api\/sidebar-sections\/meta$/ },
   { method: "POST", path: /^\/api\/bots\/[\w-]+\/messages$/ },
   // Next-message suggestions for a conversation the caller reads and may write in, and whether they are on
   // (routes/suggested-reply.ts).

@@ -242,10 +242,6 @@ data class CompanionState(
             fleet.bots.forEach { put(it.threadId, it.messages.orEmpty()) }
             fleet.groups.forEach { put(it.threadId, it.messages.orEmpty()) }
         }
-        val hydratedHasMore = buildMap {
-            fleet.bots.filter { it.messages != null }.forEach { put(it.threadId, it.hasMore ?: false) }
-            fleet.groups.filter { it.messages != null }.forEach { put(it.threadId, it.hasMore ?: false) }
-        }
         // A hydrate can be the first thing this window sees after a turn
         // settled behind its back, so rows it still holds may already have
         // drained into these transcripts. The fleet route carries the whole
@@ -256,11 +252,13 @@ data class CompanionState(
             bots = fleet.bots,
             rooms = fleet.groups,
             messages = hydratedMessages,
-            hasMore = hydratedHasMore,
+            hasMore = emptyMap(),
             activeLeafIds = fleet.bots.associate { it.threadId to it.activeLeafId },
             streaming = emptyMap(),
             reasoning = emptyMap(),
             threadStatuses = emptyMap(),
+            sections = fleet.sections,
+            departmentMeta = fleet.departmentMeta,
         )
             .let { state -> fleet.botQueuedMessages?.let { state.replaceBotQueues(it) } ?: state }
             .reconcileAllQueued()

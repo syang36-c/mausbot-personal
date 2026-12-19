@@ -299,10 +299,10 @@ class CompanionClient(
     suspend fun connectionMetadata(): CompanionConnectionMetadata =
         send(makeRequest("GET", "/api/companion/endpoints"))
 
-    suspend fun fleet(messages: Int? = 50): Fleet = send(makeRequest(
+    suspend fun fleet(messages: Int? = 50, soul: Boolean = true): Fleet = send(makeRequest(
         method = "GET",
         path = "/api/bots",
-        query = messages?.let { listOf("messages" to it.toString()) }.orEmpty(),
+        query = messages?.let { listOf("messages" to it.toString()) }.orEmpty() + if (soul) emptyList() else listOf("soul" to "0"),
     ))
 
     suspend fun messages(threadId: String, before: String? = null, limit: Int = 50): ThreadPage {
@@ -441,8 +441,14 @@ class CompanionClient(
 
     suspend fun externalMachines(): ExternalMachines = send(makeRequest("GET", "/api/external-agents/machines"))
 
-    suspend fun externalScreen(agentId: String, after: Int? = null): ExternalAgentDetail =
-        send(makeRequest("GET", "/api/external-agents/${segment(agentId)}/screen", listOfNotNull(after?.let { "after" to it.toString() })))
+    suspend fun externalScreen(agentId: String, after: Int? = null, limit: Int? = null): ExternalAgentDetail =
+        send(
+            makeRequest(
+                "GET",
+                "/api/external-agents/${segment(agentId)}/screen",
+                listOfNotNull(after?.let { "after" to it.toString() }, limit?.let { "limit" to it.toString() }),
+            ),
+        )
 
     /** Ends when the computer closes the stream; the caller reconnects and reloads the list. */
     fun externalAgentEvents(): Flow<ExternalAgentEvent> = callbackFlow {
@@ -621,17 +627,6 @@ class CompanionClient(
             },
         ),
     ).bots
-
-    /** The desktop's sidebar section order — `GET /api/sidebar-sections`. */
-    suspend fun sidebarSections(): List<String> =
-        send<SidebarSectionsResponse>(makeRequest("GET", "/api/sidebar-sections")).sections
-
-    /**
-     * Department accents and the rule floor — `GET /api/sidebar-sections/meta`.
-     * Older computers answer 404; callers treat that as "nothing to add".
-     */
-    suspend fun departmentMeta(): DepartmentMeta =
-        send(makeRequest("GET", "/api/sidebar-sections/meta"))
 
     suspend fun updateProfile(botId: String, patch: BotProfilePatch): Bot {
         val body = CompanionJson.encodeToJsonElement(BotProfilePatch.serializer(), patch).jsonObject

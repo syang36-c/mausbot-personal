@@ -2,6 +2,7 @@ package com.openmausbot.companion.ui.spaces
 
 import androidx.compose.runtime.Stable
 import com.openmausbot.companion.core.ExternalAgent
+import com.openmausbot.companion.core.ExternalAgentDetail
 import com.openmausbot.companion.core.ExternalAgentProject
 import com.openmausbot.companion.core.ExternalAgentSpawnResult
 import com.openmausbot.companion.core.ExternalAgentTemplate
@@ -71,6 +72,16 @@ class SpacesRepository(
     private val _snapshot = MutableStateFlow(SpacesSnapshot())
     val snapshot: StateFlow<SpacesSnapshot> = _snapshot.asStateFlow()
 
+    /** Last detail shown per computer and agent, so reopening a session paints at once. */
+    private val details = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, ExternalAgentDetail>()
+
+    fun cachedDetail(connectionId: String?, agentId: String): ExternalAgentDetail? =
+        connectionId?.let { details[it to agentId] }
+
+    fun rememberDetail(connectionId: String?, agentId: String, detail: ExternalAgentDetail) {
+        connectionId?.let { details[it to agentId] = detail }
+    }
+
     @Volatile
     private var started = false
 
@@ -96,6 +107,7 @@ class SpacesRepository(
                 .collectLatest { (connectionId, live, fg) ->
                     if (connectionId == null) {
                         _snapshot.value = SpacesSnapshot()
+                        details.clear()
                         return@collectLatest
                     }
                     if (!live || !fg) return@collectLatest

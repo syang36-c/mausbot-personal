@@ -8,7 +8,7 @@ import { json, readBody } from "../harness/http.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { dispatchRoutes } from "./table.ts";
-import { createExternalAgentsRoutes, type ExternalAgentsRouteHost } from "./external-agents.ts";
+import { createExternalAgentsRoutes, selectScreenSteps, type ExternalAgentsRouteHost } from "./external-agents.ts";
 import type { ExternalAgentRecord, ExternalAgentUpdatedEvent } from "../../shared/external-agents.ts";
 
 const servers: Server[] = [];
@@ -234,6 +234,34 @@ describe("external-agents routes", () => {
       steps: Array<{ index: number }>;
     };
     expect(incrementalBody.steps.map((s) => s.index)).toEqual([250, 251]);
+  });
+
+  it("keeps only the newest limit steps, topping up to 12 conversation steps", () => {
+    const talk = Array.from({ length: 300 }, (_, index) => ({ index, role: "user" as const, summary: `s${index}`, content: `s${index}` }));
+    const cut = selectScreenSteps(talk, null, 40);
+    expect(cut).toHaveLength(40);
+    expect(cut[0]!.index).toBe(260);
+
+    const mixed = talk.map((step) => step.index < 20 ? step : { index: step.index, role: "tool" as const, summary: "t" });
+    const topped = selectScreenSteps(mixed, null, 40);
+    expect(topped).toHaveLength(52);
+    expect(topped[0]!.index).toBe(8);
+    expect(topped.filter((step) => step.role === "user")).toHaveLength(12);
+    expect(topped.slice(-40).map((step) => step.index)).toEqual(mixed.slice(-40).map((step) => step.index));
+  });
+
+  it("reads limit on /screen: a positive whole number up to 200, anything else means 200", async () => {
+    const { base, host } = await startFixture();
+    const steps = Array.from({ length: 300 }, (_, index) => ({ index, role: "user" as const, summary: `s${index}`, content: `s${index}` }));
+    const count = async (limit: string) => {
+      vi.mocked(host.readDetail).mockResolvedValueOnce({ agent: sampleAgent, screenText: "", steps });
+      const res = await fetch(`${base}/api/external-agents/${encodeURIComponent(sampleAgent.id)}/screen?limit=${limit}`);
+      return ((await res.json()) as { steps: unknown[] }).steps.length;
+    };
+    expect(await count("40")).toBe(40);
+    expect(await count("abc")).toBe(200);
+    expect(await count("0")).toBe(200);
+    expect(await count("500")).toBe(200);
   });
 
   it("refuses service-trust loopback or non-admin callers with 403", async () => {

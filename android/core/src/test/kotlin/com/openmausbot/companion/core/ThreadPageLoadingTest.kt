@@ -33,9 +33,9 @@ class ThreadPageLoadingTest {
     }
 
     @Test
-    fun hydrationAndNewOwnerFramesMarkOnlySuppliedPagesAsLoaded() {
+    fun hydrationNeverMarksAPageLoadedButOwnerFramesDo() {
         assertFalse(CompanionState().hydrate(Fleet(listOf(bot), emptyList())).hasLoadedPage("a"))
-        assertTrue(CompanionState().hydrate(Fleet(listOf(bot.copy(messages = emptyList())), emptyList())).hasLoadedPage("a"))
+        assertFalse(CompanionState().hydrate(Fleet(listOf(bot.copy(messages = emptyList())), emptyList())).hasLoadedPage("a"))
         val state = CompanionState().apply(Frame.Message("a", tail))
             .apply(Frame.Bot(bot.copy(messages = listOf(root), hasMore = true)))
         assertTrue(state.hasLoadedPage("a"))

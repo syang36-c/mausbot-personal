@@ -52,6 +52,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -142,15 +143,12 @@ internal fun SpacesTabScreen(
         },
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
     ) {
+        ConnectionStatusBanner(Modifier.align(Alignment.TopCenter).zIndex(1f))
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item(key = "status", contentType = "status") {
-                ConnectionStatusBanner()
-            }
-
             item(key = "spaces-filter-chips", contentType = "chips") {
                 SpacesFilterChipRow(
                     selected = filter,

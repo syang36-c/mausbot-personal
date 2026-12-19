@@ -6,6 +6,7 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -46,6 +47,7 @@ class Session(
      */
     private val onboardingStore: OnboardingStore,
     private val deviceNameProvider: () -> String,
+    private val rosterSnapshots: RosterSnapshotStore = NoOpRosterSnapshotStore,
     private val notificationSink: NotificationSink = NoOpNotificationSink,
     private val httpClient: OkHttpClient = OkHttpClient(),
     private val clientFactory: (Connection, String?) -> CompanionClient = { connection, token ->
@@ -69,7 +71,7 @@ class Session(
     private val eventsFn: ((CompanionClient, String?, Boolean) -> Flow<StreamFrame>)? = null,
     /** Test seam: override fleet hydrate. */
     private val hydrateFn: suspend (CompanionClient, Int?) -> Fleet = { client, messages ->
-        client.fleet(messages)
+        client.fleet(messages, soul = messages != 1)
     },
     /** Test seam: override the engine list read for composer wording. */
     private val instancesFn: suspend (CompanionClient) -> List<Instance> = { client ->
@@ -176,6 +178,8 @@ class Session(
     private val notificationGate = Mutex()
     private val attachmentDownloads = AttachmentDownloadCache(scope)
     private val restored = CompletableDeferred<Unit>()
+    /** Snapshot writes and removals queue here, so a removal can never be overtaken by an older write. */
+    private val snapshotIo = Dispatchers.IO.limitedParallelism(1)
     /** QR credentials authoritatively rejected or redeemed — never start a new request (§6). */
     private val spentQrCredentials = mutableSetOf<String>()
 
@@ -496,11 +500,29 @@ class Session(
         connect()
     }
 
+    /** State and connection id are read now; encoding and the file write happen off the caller's thread. */
+    private fun writeRosterSnapshot() {
+        val id = _connection.value?.id ?: return
+        val state = _state.value
+        // No cursor means nothing was fetched or restored: keep the stored snapshot rather than overwrite it with a blank one.
+        if (state.cursor == null) return
+        scope.launch(snapshotIo) {
+            rosterSnapshots.write(id, CompanionJson.encodeToString(RosterSnapshot.serializer(), state.rosterSnapshot()))
+        }
+    }
+
+    private fun removeRosterSnapshot(id: String) {
+        scope.launch(snapshotIo) { rosterSnapshots.remove(id) }
+    }
+
     /** Remove only the selected computer. Other saved computers remain usable. */
     private suspend fun unpairLocked() {
         val id = _connection.value?.id ?: registry.activeConnectionId
         stopActiveRuntimeLocked()
-        if (id != null) tokenStore.remove(id)
+        if (id != null) {
+            tokenStore.remove(id)
+            removeRosterSnapshot(id)
+        }
         registry = id?.let(registry::remove) ?: ConnectionRegistry()
         _connections.value = registry.connections
         connectionStore.saveRegistry(registry)
@@ -568,6 +590,7 @@ class Session(
                 val wasActive = registry.activeConnectionId == id
                 if (wasActive) stopActiveRuntimeLocked()
                 tokenStore.remove(id)
+                removeRosterSnapshot(id)
                 registry = registry.remove(id)
                 _connections.value = registry.connections
                 connectionStore.saveRegistry(registry)
@@ -622,6 +645,7 @@ class Session(
      */
     fun setBackground(background: Boolean) {
         inBackground = background
+        if (background) writeRosterSnapshot()
         if (!background) {
             reconnectDelaySeconds = 0
             if (sleepingForReconnect) {
@@ -831,6 +855,11 @@ class Session(
         client = clientFactory(first, storedToken)
         _restoreState.value = RestoreState.Ready
         _status.value = Status.Connecting
+        rosterSnapshots.read(saved.id)?.let { json ->
+            runCatching { CompanionJson.decodeFromString(RosterSnapshot.serializer(), json) }
+                .onSuccess { snapshot -> _state.update { it.restoring(snapshot) } }
+                .onFailure { rosterSnapshots.remove(saved.id) }
+        }
     }
 
     /** Update only the active record; never overwrite the other saved computers. */
@@ -988,10 +1017,9 @@ class Session(
                                 if (!payload.resumed) {
                                     hydrate()
                                     _state.update { it.resetCursor(payload.cursor) }
-                                    val viewed = openThreadId
-                                    if (viewed != null && viewed !in _state.value.messages) {
-                                        scope.launch { loadThreadPage(viewed, activeClient, _connection.value?.id) }
-                                    }
+                                    writeRosterSnapshot()
+                                } else {
+                                    refillViewedThread(activeClient, _connection.value?.id)
                                 }
                                 _status.value = Status.Live
                                 promoteWorkingRoute()
@@ -999,7 +1027,6 @@ class Session(
                                 if (!payload.resumed || nowMs - lastMetadataRefreshAtMs >= METADATA_REFRESH_COOLDOWN_MS) {
                                     lastMetadataRefreshAtMs = nowMs
                                     refreshConnectionMetadata(activeClient)
-                                    refreshSidebarMetadata(activeClient)
                                 }
                             }
                             is Frame.DeviceToolRequest -> {
@@ -1110,7 +1137,7 @@ class Session(
         val connectionId = expectedConnectionId ?: _connection.value?.id
         if (client !== activeClient || _connection.value?.id != connectionId) return
         val fleet = try {
-            hydrateFn(activeClient, 15)
+            hydrateFn(activeClient, 1)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -1119,8 +1146,16 @@ class Session(
         }
         currentCoroutineContext().ensureActive()
         if (client !== activeClient || _connection.value?.id != connectionId) return
-        _state.update { it.hydrate(fleet) }
+        _state.update { old ->
+            val fresh = old.hydrate(fleet)
+            val viewed = openThreadId
+            val shown = viewed?.let { old.messages[it] }
+            // The open chat keeps what it shows until refillViewedThread merges its newest page in.
+            if (viewed == null || shown.isNullOrEmpty()) fresh
+            else fresh.merge(ThreadPage(shown), viewed).let { it.copy(hasMore = it.hasMore - viewed) }
+        }
         notificationSink.setBadge(_state.value.unreadCount)
+        refillViewedThread(activeClient, connectionId)
         // Deliberately off hydrate's critical path: this only words the
         // composer, and the cursor commit — and with it the whole stream —
         // must not wait on a request that says nothing about the transcript.
@@ -1140,6 +1175,13 @@ class Session(
             if (client !== activeClient || _connection.value?.id != connectionId) return@launch
             _steeringInstanceIds.value = ids
         }
+    }
+
+    /** The fleet carries one preview message per thread, so the thread being looked at needs its newest page. */
+    private fun refillViewedThread(activeClient: CompanionClient, connectionId: String?) {
+        val viewed = openThreadId ?: return
+        if (_state.value.hasLoadedPage(viewed)) return
+        scope.launch { loadThreadPage(viewed, activeClient, connectionId) }
     }
 
     /**
@@ -1343,41 +1385,6 @@ class Session(
                 throw cancellation
             } catch (error: Exception) {
                 return@launch
-            }
-        }
-    }
-
-    /**
-     * The desktop's sidebar order and department meta, read on every hello.
-     *
-     * Both routes are newer than some paired computers, which answer 404; an
-     * absent answer is "keep what the fleet said", not an error, so failures
-     * are swallowed one by one and never touch the stream or its status. Both
-     * writes are dropped when the active connection moved while the request
-     * was in flight, so one computer's order cannot land on another's roster.
-     */
-    private fun refreshSidebarMetadata(source: CompanionClient) {
-        val connectionId = _connection.value?.id
-        scope.launch {
-            try {
-                val sections = source.sidebarSections()
-                if (_connection.value?.id == connectionId) {
-                    _state.update { it.copy(sections = sections) }
-                }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                // An older computer has no order to offer.
-            }
-            try {
-                val meta = source.departmentMeta()
-                if (_connection.value?.id == connectionId) {
-                    _state.update { it.copy(departmentMeta = meta) }
-                }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                // Accents are decorative; the roster reads fine without them.
             }
         }
     }

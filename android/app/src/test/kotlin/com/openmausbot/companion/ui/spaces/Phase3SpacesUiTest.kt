@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.ExternalAgent
+import com.openmausbot.companion.core.ExternalAgentDetail
 import com.openmausbot.companion.core.ExternalAgentProject
 import com.openmausbot.companion.core.Fleet
 import com.openmausbot.companion.core.Frame
@@ -35,6 +36,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -42,6 +45,21 @@ import kotlin.test.assertTrue
 class Phase3SpacesUiTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun `a remembered session detail is shown again only on the computer it came from`() {
+        val scene = WiringScene(language = AppLanguage.EN)
+        val repo = SpacesRepository(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), scene.session)
+        val detail = ExternalAgentDetail(
+            agent = ExternalAgent(id = "herdr:wsl:t2ct", source = "herdr", machine = "wsl", program = "claude", title = "Fix build", attention = "idle"),
+        )
+
+        repo.rememberDetail("c1", "herdr:wsl:t2ct", detail)
+
+        assertEquals(detail, repo.cachedDetail("c1", "herdr:wsl:t2ct"))
+        assertNull(repo.cachedDetail("c2", "herdr:wsl:t2ct"))
+        assertNull(repo.cachedDetail(null, "herdr:wsl:t2ct"))
+    }
 
     @Test
     fun `SpacesTabScreen displays herdr spaces agy projects standalone sessions and filters cleanly`() {

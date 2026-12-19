@@ -26,8 +26,43 @@ class StoreTest {
         state.bots.forEach { assertNotNull(state.messages[it.threadId]) }
         state.rooms.forEach {
             assertEquals(it.messages?.size, state.transcript(it.threadId).size)
-            assertEquals(it.hasMore, state.hasMore[it.threadId])
+            assertNull(state.hasMore[it.threadId])
         }
+    }
+
+    @Test
+    fun fleetCarriesDepartmentOrderAndColorsIntoTheState() {
+        val json = """{"bots":[],"groups":[],"sections":["研究后台","公众号编辑部"],"departmentMeta":{"colors":{"研究后台":"teal"}}}"""
+        val state = CompanionState().hydrate(CompanionJson.decodeFromString(FleetSerializer, json))
+        assertEquals(listOf("研究后台", "公众号编辑部"), state.sections)
+        assertEquals("teal", state.departmentMeta.colors["研究后台"])
+    }
+
+    @Test
+    fun aRestoredSnapshotKeepsTheHeldSends() {
+        val live = CompanionState().hydrate(
+            CompanionJson.decodeFromString(
+                FleetSerializer,
+                """{"bots":[{"id":"b1","threadId":"t1"}],"groups":[],"botQueuedMessages":{"t1":[{"queueId":"q1","text":"稍后发"}]}}""",
+            ),
+        )
+        val stored = CompanionJson.decodeFromString(
+            RosterSnapshot.serializer(),
+            CompanionJson.encodeToString(RosterSnapshot.serializer(), live.rosterSnapshot()),
+        )
+
+        val restored = CompanionState().restoring(stored)
+
+        assertEquals(setOf("t1"), restored.queuedThreadIds)
+        assertEquals(listOf(QueuedSend("q1", "稍后发")), restored.pendingQueued["t1"])
+    }
+
+    @Test
+    fun aFleetWithoutDepartmentsClearsTheOldOrderAndColors() {
+        val state = CompanionState(sections = listOf("旧"), departmentMeta = DepartmentMeta(colors = mapOf("旧" to "teal")))
+            .hydrate(CompanionJson.decodeFromString(FleetSerializer, """{"bots":[],"groups":[]}"""))
+        assertEquals(emptyList(), state.sections)
+        assertEquals(DepartmentMeta(), state.departmentMeta)
     }
 
     @Test

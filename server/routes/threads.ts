@@ -127,13 +127,16 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       if (tail === null) return json(res, 400, { error: "tail must be a non-negative whole number" });
       const open = new Set(url.searchParams.get("open")?.split(",") ?? []);
       const pageThreads = asksForThreadPages(url);
+      const leanSoul = url.searchParams.get("soul") === "0";
       const shownBots = (deps.botOrderFor?.(auth, store.bots) ?? store.bots).filter((bot) => visible.bot(bot.id));
       const queued = publicBotQueuedMessages();
       const cursor = deps.streamCursor?.();
       return json(res, 200, {
         ...(cursor === undefined ? {} : { cursor }),
         bots: shownBots.map((bot) => {
-          const shown = shownBot(bot, visible, limit, open.has(bot.id) ? undefined : tail);
+          const full = shownBot(bot, visible, limit, open.has(bot.id) ? undefined : tail);
+          const { soul: _soul, ...lean } = full;
+          const shown = leanSoul ? lean : full;
           if (!pageThreads || !shown.tasks) return shown;
           const paged = pageBotTasks(shown.tasks, { keep: [shown.threadId, shown.mainThreadId], guards: deps.threadGuards?.(bot.id) });
           return { ...shown, tasks: paged.tasks, threadCounts: paged.threadCounts };

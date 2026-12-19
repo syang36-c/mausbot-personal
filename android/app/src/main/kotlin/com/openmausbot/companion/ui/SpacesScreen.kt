@@ -238,8 +238,10 @@ fun ExternalSessionScreen(
         repoSnapshot.agents.firstOrNull { it.id == agentId }
     }
 
-    var detail by remember(agentId) { mutableStateOf<ExternalAgentDetail?>(null) }
-    var heldSteps by remember(agentId, connection?.id) { mutableStateOf<List<ExternalAgentStep>>(emptyList()) }
+    val cachedDetail = environment.spacesRepository?.cachedDetail(connection?.id, agentId)
+    var detail by remember(agentId, connection?.id) { mutableStateOf(cachedDetail) }
+    var heldSteps by remember(agentId, connection?.id) { mutableStateOf(cachedDetail?.steps.orEmpty()) }
+    var needsFull by remember(agentId, connection?.id) { mutableStateOf(heldSteps.isEmpty()) }
     var lastPollCompletedMs by remember(agentId, connection?.id) { mutableLongStateOf(0L) }
     var seenTurn by remember(agentId, connection?.id) { mutableStateOf<Int?>(null) }
     var failure by remember(agentId) { mutableStateOf<String?>(null) }
@@ -271,9 +273,14 @@ fun ExternalSessionScreen(
                 wokeEarly = false
                 pollWake.tryReceive()
                 try {
-                    session.withExternalAgents { externalScreen(agentId, heldSteps.lastOrNull()?.index) }
+                    // First open: newest 40 steps paint fast, the next poll fetches everything.
+                    val quick = heldSteps.isEmpty() && needsFull
+                    session.withExternalAgents {
+                        externalScreen(agentId, if (needsFull) null else heldSteps.lastOrNull()?.index, if (quick) 40 else null)
+                    }
                         .onSuccess { fresh ->
-                            val steps = Spaces.mergeSteps(heldSteps, fresh.steps)
+                            val steps = if (needsFull) fresh.steps else Spaces.mergeSteps(heldSteps, fresh.steps)
+                            if (!quick || fresh.steps.isEmpty()) needsFull = false else wait = false
                             if (steps == null) {
                                 heldSteps = emptyList()
                                 wait = false
@@ -285,6 +292,7 @@ fun ExternalSessionScreen(
                             if (detail != loaded) {
                                 detail = loaded
                             }
+                            environment.spacesRepository?.rememberDetail(connection?.id, agentId, loaded)
                             failure = null
                             val agent = loaded.agent
                             if ((agent.unreadDone || agent.attention == "done") && agent.turn != seenTurn) {

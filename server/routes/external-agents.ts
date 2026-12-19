@@ -114,15 +114,16 @@ function isConversationStep(step: ExternalAgentStep): boolean {
 export function selectScreenSteps(
   steps: readonly ExternalAgentStep[],
   after: string | null,
+  limit: number = SCREEN_STEPS,
 ): ExternalAgentStep[] {
   if (after !== null) {
     const anchor = steps.findIndex((step) => step.index === Number(after));
     if (anchor >= 0) {
-      return steps.slice(anchor).slice(-SCREEN_STEPS);
+      return steps.slice(anchor).slice(-limit);
     }
   }
-  if (steps.length <= SCREEN_STEPS) return [...steps];
-  const splitAt = steps.length - SCREEN_STEPS;
+  if (steps.length <= limit) return [...steps];
+  const splitAt = steps.length - limit;
   const tail = steps.slice(splitAt);
   const tailConv = tail.filter(isConversationStep).length;
   if (tailConv >= MIN_CONVERSATION_STEPS) return tail;
@@ -522,7 +523,9 @@ export function createExternalAgentsRoutes(
           if (!detail) return json(res, 404, { error: "External agent not found." });
           if (!detail.steps) return json(res, 200, detail);
           const after = url.searchParams.get("after");
-          return json(res, 200, { ...detail, steps: selectScreenSteps(detail.steps, after) });
+          const asked = Number.parseInt(url.searchParams.get("limit") ?? "", 10);
+          const limit = asked > 0 ? Math.min(asked, SCREEN_STEPS) : SCREEN_STEPS;
+          return json(res, 200, { ...detail, steps: selectScreenSteps(detail.steps, after, limit) });
         }
         if (action === "send" && method === "POST") {
           const parsed = sendSchema.safeParse((await readBody(req)) ?? {});

@@ -37,7 +37,7 @@ async function serve(store: Store, hidden: string): Promise<string> {
     workspaceAccess: () => null, desktopMutationToken: () => undefined, companionMutationToken: () => undefined, cliOwnerToken: () => undefined,
     groupUsageReader: { refresh: () => {} },
     pageSize, defaultPage: 50, ...messagePages(store),
-    wireBot: (bot: BotRecord) => ({ id: bot.id, threadId: bot.threadId, name: bot.name }),
+    wireBot: (bot: BotRecord) => ({ id: bot.id, threadId: bot.threadId, name: bot.name, soul: "长篇人设" }),
     publicBotQueuedMessages: () => ({}),
     publicGroupState: () => ({}),
     botComputerControlSnapshot: () => ({ held: false, helpReason: null }),
@@ -53,6 +53,24 @@ async function serve(store: Store, hidden: string): Promise<string> {
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
+
+describe("GET /api/bots?soul=0", () => {
+  it("leaves the persona text out only when asked", async () => {
+    const store = new Store(() => sonnet);
+    store.createBot({ name: "Scout" }, { seedMessages: false });
+    const base = await serve(store, "none");
+    const list = async (query: string) => (await (await fetch(`${base}/api/bots?${query}`)).json() as { bots: Array<Record<string, unknown>> }).bots;
+    const lean = await list("messages=1&soul=0");
+    expect(lean.length).toBe(1);
+    for (const bot of lean) {
+      expect("soul" in bot).toBe(false);
+      expect(bot.id).toBeTypeOf("string");
+      expect(bot.threadId).toBeTypeOf("string");
+      expect(bot.messages).toBeInstanceOf(Array);
+    }
+    expect((await list("messages=1"))[0]!.soul).toBe("长篇人设");
+  });
+});
 
 describe("GET /api/bots/:id", () => {
   it("answers one bot as the list does, with only its own newest messages", async () => {

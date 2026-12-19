@@ -34,6 +34,7 @@ import com.openmausbot.companion.sharing.ShareInbox
 import com.openmausbot.companion.storage.AlwaysOnPreferences
 import com.openmausbot.companion.storage.ChatPreferences
 import com.openmausbot.companion.storage.DataStoreConnectionStore
+import com.openmausbot.companion.storage.FileRosterSnapshotStore
 import com.openmausbot.companion.storage.DeviceConnectorPreferences
 import com.openmausbot.companion.storage.OnboardingPreferences
 import com.openmausbot.companion.storage.KeystoreTokenStore
@@ -141,6 +142,7 @@ class OpenMausApp : Application() {
             connectionStore = DataStoreConnectionStore(this),
             tokenStore = KeystoreTokenStore(this),
             onboardingStore = onboarding,
+            rosterSnapshots = FileRosterSnapshotStore(this),
             deviceNameProvider = deviceNameProvider,
             notificationSink = notifications,
             networkAvailable = networkAvailable,

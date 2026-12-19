@@ -760,12 +760,10 @@ private fun LoadedChat(
     LaunchedEffect(threadId) {
         if (chat is Chat.BotChat) session.sawChat(threadId, typing = false)
     }
-    // A non-resumable reconnect replaces the fleet snapshot and invalidates
-    // history for nonactive threads. The open chat's ID has not changed, but
-    // it must fetch its page again instead of waiting for the user to reopen it.
+    // After a reconnect the session itself refills the open chat's newest page.
     var pageAttempt by remember(threadId) { mutableIntStateOf(0) }
     var pageFailed by remember(threadId) { mutableStateOf(false) }
-    LaunchedEffect(threadId, state.hasLoadedPage(threadId), pageAttempt) {
+    LaunchedEffect(threadId, pageAttempt) {
         pageFailed = false
         session.loadThreadIfNeeded(threadId)
         pageFailed = !session.state.value.hasLoadedPage(threadId)

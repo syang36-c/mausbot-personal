@@ -400,11 +400,9 @@ class ClientTest {
         assertEquals(actionCallTimeout, seen[0].callTimeoutNanos)
         assertEquals(0L, seen[1].callTimeoutNanos)
         assertEquals(0L, seen[2].callTimeoutNanos)
-        seen.forEach { timeouts ->
-            assertEquals(20_000, timeouts.connectMs)
-            assertEquals(20_000, timeouts.readMs)
-            assertEquals(20_000, timeouts.writeMs)
-        }
+        seen.forEach { assertEquals(20_000, it.connectMs) }
+        assertEquals(listOf(20_000, 60_000, 60_000), seen.map { it.readMs })
+        assertEquals(listOf(20_000, 60_000, 60_000), seen.map { it.writeMs })
     }
 
     @Test

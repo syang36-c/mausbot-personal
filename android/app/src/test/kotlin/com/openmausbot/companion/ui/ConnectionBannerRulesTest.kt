@@ -24,6 +24,16 @@ class ConnectionBannerRulesTest {
     }
 
     @Test
+    fun `plain Connecting waits 3s while failures and revoked pairing show at once`() {
+        assertEquals(3000L, ConnectionBannerRules.bannerDelayMs(Session.Status.Connecting, null))
+        assertEquals(0L, ConnectionBannerRules.bannerDelayMs(Session.Status.Connecting, "超时"))
+        assertEquals(0L, ConnectionBannerRules.bannerDelayMs(Session.Status.Offline("断开"), null))
+        assertEquals(0L, ConnectionBannerRules.bannerDelayMs(Session.Status.Unauthorized, null))
+        assertNull(ConnectionBannerRules.bannerDelayMs(Session.Status.Live, null))
+        assertNull(ConnectionBannerRules.bannerDelayMs(Session.Status.Unpaired, "x"))
+    }
+
+    @Test
     fun `first connect has no failure`() {
         assertNull(ConnectionBannerRules.lastFailure(Session.Status.Connecting, null))
     }
