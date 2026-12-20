@@ -1,5 +1,8 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.storage.AppLanguage
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -47,20 +50,24 @@ class BotThreadTreeTest {
         ),
     )
 
+    private fun show(content: @Composable () -> Unit) = compose.setContent {
+        CompositionLocalProvider(LocalCompanion provides WiringScene(language = AppLanguage.EN).environment) {
+            CompanionTheme(darkTheme = false) { content() }
+        }
+    }
+
     @Test
     fun `expanding a bot exposes its folders and opens the exact child thread`() {
         var expanded by mutableStateOf(false)
         var collapsed by mutableStateOf(emptySet<String>())
         var opened: Chat? = null
-        compose.setContent {
-            CompanionTheme(darkTheme = false) {
-                BotThreadTree(
-                    fixture, query = "", expanded = expanded, collapsedFolders = collapsed, creating = false,
-                    onToggle = { expanded = !expanded },
-                    onToggleFolder = { key -> collapsed = if (key in collapsed) collapsed - key else collapsed + key },
-                    onCreate = {}, onManage = {}, onOpen = { opened = it },
-                )
-            }
+        show {
+            BotThreadTree(
+                fixture, query = "", expanded = expanded, collapsedFolders = collapsed, creating = false,
+                onToggle = { expanded = !expanded },
+                onToggleFolder = { key -> collapsed = if (key in collapsed) collapsed - key else collapsed + key },
+                onCreate = {}, onManage = {}, onOpen = { opened = it },
+            )
         }
 
         compose.onNodeWithTag("thread.second").assertDoesNotExist()
@@ -78,14 +85,12 @@ class BotThreadTreeTest {
     @Test
     fun `folder search reveals closed threads without changing saved expansion`() {
         var query by mutableStateOf("launch")
-        compose.setContent {
-            CompanionTheme(darkTheme = false) {
-                BotThreadTree(
-                    fixture, query = query, expanded = false,
-                    collapsedFolders = setOf("${fixture.id}:launch"), creating = false,
-                    onToggle = {}, onToggleFolder = {}, onCreate = {}, onManage = {}, onOpen = {},
-                )
-            }
+        show {
+            BotThreadTree(
+                fixture, query = query, expanded = false,
+                collapsedFolders = setOf("${fixture.id}:launch"), creating = false,
+                onToggle = {}, onToggleFolder = {}, onCreate = {}, onManage = {}, onOpen = {},
+            )
         }
 
         compose.onNodeWithTag("threads-toggle.${fixture.id}").assertIsNotEnabled()
@@ -103,13 +108,11 @@ class BotThreadTreeTest {
     fun `a live child update refreshes status unread and the opened projection`() {
         var liveBot by mutableStateOf(fixture)
         var opened: Chat? = null
-        compose.setContent {
-            CompanionTheme(darkTheme = false) {
-                BotThreadTree(
-                    liveBot, query = "", expanded = true, collapsedFolders = emptySet(), creating = false,
-                    onToggle = {}, onToggleFolder = {}, onCreate = {}, onManage = {}, onOpen = { opened = it },
-                )
-            }
+        show {
+            BotThreadTree(
+                liveBot, query = "", expanded = true, collapsedFolders = emptySet(), creating = false,
+                onToggle = {}, onToggleFolder = {}, onCreate = {}, onManage = {}, onOpen = { opened = it },
+            )
         }
         compose.onNodeWithText("Waiting on you").assertDoesNotExist()
         compose.runOnIdle {
@@ -128,13 +131,11 @@ class BotThreadTreeTest {
 
     @Test
     fun `creation stays disabled while its request is pending`() {
-        compose.setContent {
-            CompanionTheme(darkTheme = false) {
-                BotThreadTree(
-                    fixture, query = "Release", expanded = false, collapsedFolders = emptySet(), creating = true,
-                    onToggle = {}, onToggleFolder = {}, onCreate = {}, onManage = {}, onOpen = {},
-                )
-            }
+        show {
+            BotThreadTree(
+                fixture, query = "Release", expanded = false, collapsedFolders = emptySet(), creating = true,
+                onToggle = {}, onToggleFolder = {}, onCreate = {}, onManage = {}, onOpen = {},
+            )
         }
         compose.onNodeWithContentDescription("New thread with ${fixture.name}").assertIsNotEnabled()
     }
@@ -153,13 +154,11 @@ class BotThreadTreeTest {
             ),
         )
         var query by mutableStateOf("")
-        compose.setContent {
-            CompanionTheme(darkTheme = false) {
-                BotThreadTree(
-                    grouped, query = query, expanded = true, collapsedFolders = emptySet(), creating = false,
-                    onToggle = {}, onToggleFolder = {}, onCreate = {}, onManage = {}, onOpen = {},
-                )
-            }
+        show {
+            BotThreadTree(
+                grouped, query = query, expanded = true, collapsedFolders = emptySet(), creating = false,
+                onToggle = {}, onToggleFolder = {}, onCreate = {}, onManage = {}, onOpen = {},
+            )
         }
 
         compose.onNodeWithTag("thread.main").assertIsDisplayed()
