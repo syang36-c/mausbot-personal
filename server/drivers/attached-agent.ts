@@ -419,7 +419,7 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
           knownSessions.add(turn.threadId);
           emit(turn.threadId, turnId, {
             type: "session.started",
-            sessionId: agent.sessionId ?? agent.terminalId ?? agent.id,
+            sessionId: null,
             model: agent.program,
           });
           emit(turn.threadId, turnId, { type: "turn.started" });

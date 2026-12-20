@@ -213,6 +213,29 @@ describe("AttachedAgentDriver", () => {
     await instance.dispose();
   });
 
+  it("keeps the adopted target intact: session.started carries no session id to overwrite it", async () => {
+    const harness = makeHarness({
+      agent: {
+        id: "agy:conv-9", source: "agy-desktop", machine: "win32", program: "antigravity", title: "Desktop AGY",
+        attention: "working", sessionId: "conv-9", updatedAt: "2026-11-27T06:00:00.000Z",
+        canSend: true, canKeys: false, canInterrupt: true,
+      },
+    });
+    const instance = await AttachedAgentDriver.create({
+      instanceId: "attached-agent", displayName: "Attached Agent", environment: {}, enabled: true,
+      config: { bridge: harness.bridge, pollMs: 60_000 },
+    });
+    const events: RuntimeEvent[] = [];
+    instance.adapter.onEvent((event) => events.push(event));
+    await instance.adapter.sendTurn({
+      threadId: "thread-agy", text: "go",
+      resumeCursor: { targetKind: "agy-desktop", machine: "win32", sessionId: "conv-9", agentId: "agy:conv-9" },
+    });
+    const started = events.find((e) => e.type === "session.started");
+    expect(started).toMatchObject({ type: "session.started", sessionId: null });
+    await instance.dispose();
+  });
+
   it("resolves bindingForThread when resumeCursor is undefined, strips harness wrappers via rawUserText, and settles shell output", async () => {
     const harness = makeHarness({
       agent: {
