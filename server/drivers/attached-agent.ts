@@ -536,7 +536,12 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
           const state = activeTurns.get(threadId);
           if (!state) return;
           const bridge = getBridge();
-          await bridge?.interrupt(state.agentId).catch(() => {});
+          const stopped = await bridge?.interrupt(state.agentId).catch(() => null);
+          // An unconfirmed Stop leaves the turn as it is: the terminal may still be running.
+          if (!stopped?.ok) {
+            emit(threadId, state.turnId, { type: "runtime.error", message: "Could not reach the external agent to stop it. It may still be running." });
+            return;
+          }
           settleTurn(state, { ok: false, stopReason: "interrupted" });
         },
         async respondToRequest(
@@ -548,14 +553,17 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
           const bridge = getBridge();
           if (!state || state.openRequestId !== requestId || !bridge) return "unavailable";
           state.openRequestId = null;
+          // The card stays actionable until the terminal confirms what it was told.
+          const unavailable = (): RequestOutcome => { if (!state.settled) state.openRequestId = requestId; return "unavailable"; };
+          const failed = { ok: false };
           const detail = await bridge.readDetail(state.agentId).catch(() => null);
           const agent = detail?.agent;
 
           if (decision.behavior === "allow") {
             const ok = agent?.canKeys
-              ? (await bridge.sendKeys(state.agentId, { keys: ["Enter"] })).ok
-              : (await bridge.send(state.agentId, { text: decision.message?.trim() || "yes", force: true })).ok;
-            if (!ok) return "unavailable";
+              ? (await bridge.sendKeys(state.agentId, { keys: ["Enter"] }).catch(() => failed)).ok
+              : (await bridge.send(state.agentId, { text: decision.message?.trim() || "yes", force: true }).catch(() => failed)).ok;
+            if (!ok) return unavailable();
             emit(threadId, state.turnId, {
               type: "request.resolved",
               requestId,
@@ -566,11 +574,10 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
           }
 
           if (decision.behavior === "deny") {
-            if (agent?.canKeys) {
-              await bridge.sendKeys(state.agentId, { keys: ["Escape"] }).catch(() => {});
-            } else if (agent?.canInterrupt) {
-              await bridge.interrupt(state.agentId).catch(() => {});
-            }
+            const denied = agent?.canKeys
+              ? (await bridge.sendKeys(state.agentId, { keys: ["Escape"] }).catch(() => failed)).ok
+              : agent?.canInterrupt && (await bridge.interrupt(state.agentId).catch(() => failed)).ok;
+            if (!denied) return unavailable();
             emit(threadId, state.turnId, {
               type: "request.resolved",
               requestId,
@@ -581,8 +588,8 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
           }
 
           const answerText = decision.message?.trim() ?? "";
-          const sent = await bridge.send(state.agentId, { text: answerText, force: true });
-          if (!sent.ok) return "unavailable";
+          const sent = await bridge.send(state.agentId, { text: answerText, force: true }).catch(() => failed);
+          if (!sent.ok) return unavailable();
           emit(threadId, state.turnId, {
             type: "request.resolved",
             requestId,

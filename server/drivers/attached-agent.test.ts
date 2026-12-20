@@ -169,6 +169,43 @@ describe("AttachedAgentDriver", () => {
     await instance.dispose();
   });
 
+  it("keeps a blocked card actionable when Deny or Stop cannot reach the terminal", async () => {
+    const harness = makeHarness({
+      agent: {
+        id: "herdr:wsl/t4", source: "herdr", machine: "wsl", program: "claude", title: "Worker", attention: "idle",
+        terminalId: "wsl/t4", turn: 2, updatedAt: "2026-11-27T06:00:00.000Z", canSend: true, canKeys: true, canInterrupt: true,
+      },
+      screenText: "$ claude\nReady",
+    });
+    let reachable = false;
+    const bridge: AttachedAgentBridge = {
+      ...harness.bridge,
+      sendKeys: async (id, req) => (reachable ? harness.bridge.sendKeys(id, req) : { ok: false }),
+      interrupt: async (id) => (reachable ? harness.bridge.interrupt(id) : { ok: false }),
+    };
+    const instance = await AttachedAgentDriver.create({
+      instanceId: "attached-agent", displayName: "Attached Agent", environment: {}, enabled: true,
+      config: { bridge, pollMs: 60_000 },
+    });
+    const events: RuntimeEvent[] = [];
+    instance.adapter.onEvent((event) => events.push(event));
+    await instance.adapter.sendTurn({ threadId: "thread-1", text: "go", resumeCursor: { targetKind: "herdr", machine: "wsl", terminalId: "wsl/t4" } });
+    harness.pushUpdate({ attention: "blocked", blockedKind: "permission", statusMessage: "Allow Bash(rm)?" });
+    await vi.waitFor(() => expect(events.some((e) => e.type === "request.opened")).toBe(true));
+    const requestId = events.find((e) => e.type === "request.opened")!.requestId!;
+
+    expect(await instance.adapter.respondToRequest("thread-1", requestId, { behavior: "deny" })).toBe("unavailable");
+    expect(events.some((e) => e.type === "request.resolved")).toBe(false);
+    await instance.adapter.interruptTurn("thread-1");
+    expect(events.some((e) => e.type === "turn.completed")).toBe(false);
+    expect(events).toContainEqual(expect.objectContaining({ type: "runtime.error" }));
+
+    reachable = true;
+    expect(await instance.adapter.respondToRequest("thread-1", requestId, { behavior: "deny" })).toBe("rejected");
+    expect(events).toContainEqual(expect.objectContaining({ type: "request.resolved", requestId, behavior: "deny" }));
+    await instance.dispose();
+  });
+
   it("supports steering and interrupting an active attached turn", async () => {
     const harness = makeHarness({
       agent: {
