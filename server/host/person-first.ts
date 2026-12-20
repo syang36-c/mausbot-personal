@@ -19,6 +19,8 @@ export interface PersonWait {
    * (what was stopped, for the model; on the newest one only) after the person's words. Absent when it already waits in
    * the queue. */
   requeue?(note?: string): void;
+  /** Whether it still waits in the queue; a message the person cancelled, took back or sent on by hand no longer holds the turn. */
+  queued?(): boolean;
 }
 
 export interface PersonFirstDeps {
@@ -109,6 +111,7 @@ export function createPersonFirst(deps: PersonFirstDeps) {
     const watch = watches.get(threadId);
     if (!watch) return;
     disarm(watch);
+    watch.waits = watch.waits.filter((wait) => wait.queued?.() !== false);
     if (watch.acted || watch.waits.length === 0) return;
     let oldest: RunningTool | null = null;
     for (const tool of watch.tools.values()) if (!oldest || tool.at < oldest.at) oldest = tool;

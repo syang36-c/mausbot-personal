@@ -51,6 +51,18 @@ function harness(options: { waiting?: () => boolean } = {}) {
 }
 
 describe("the person's message goes first", () => {
+  it("does not stop the turn for a queued message that was cancelled before the minute ran out", async () => {
+    const h = harness();
+    let stillQueued = true;
+    h.turnStarted();
+    h.toolStarted("poll");
+    h.first.wait(T, { queued: () => stillQueued });
+    await h.advance(30_000);
+    stillQueued = false;
+    await h.advance(2 * MIN);
+    expect(h.stops).toEqual([]);
+  });
+
   it("stops a tool call that has already held them a minute, and runs their message next with what was stopped", async () => {
     const h = harness();
     h.turnStarted();

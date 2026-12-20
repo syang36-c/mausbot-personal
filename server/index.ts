@@ -7250,7 +7250,7 @@ async function acceptDirectSend(
           callId,
           first: personsOwn || chose === "restart", aheadOfOthers: runOwners.askerFirst(threadId),
         });
-        if (personsOwn && !chose) personFirst.wait(threadId, {});
+        if (personsOwn && !chose) personFirst.wait(threadId, { queued: () => isSteeredMessageQueued(botId, threadId, queued.id) });
         if (chose === "restart") await restartForPerson(botId, threadId, trigger);
         return { ok: true as const, queued: true as const, queueId: queued.id, threadId, at: queued.queuedAt, ...(busyAdmission.action === "queue" && busyAdmission.blockedBy === "images" ? { blockedBy: "images" as const } : {}) };
       }
