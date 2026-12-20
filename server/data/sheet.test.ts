@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -103,6 +103,24 @@ describe("DataSheetStore", () => {
     await sheet.addCard({ kind: "table", title: "e", by: "bot", status: "ready", result: "c_5" });
     expect(sheet.cards().map((card) => card.id)).toEqual(["c_3", "c_4", "c_5"]);
     expect(dropped).toEqual(["c_2", "c_1"]);
+  });
+
+  it("keeps the saved card, and its table, when a save fails", async () => {
+    const dir = freshDir();
+    const { sheet, dropped } = store(dir);
+    await sheet.addCard({ kind: "table", title: "Orders", sql: "SELECT 1", by: "bot", status: "ready", result: "c_1" });
+    const file = join(dir, SHEET_FILE);
+    rmSync(file);
+    mkdirSync(file); // a rename cannot replace a folder: every save fails until it is gone
+    expect(() => sheet.updateCard("c_1", { title: "Edited", status: "ready", result: "c_1_new" })).toThrow();
+    expect(sheet.card("c_1")).toMatchObject({ title: "Orders", result: "c_1" });
+    await expect(sheet.removeCard("c_1")).rejects.toThrow();
+    expect(sheet.card("c_1")).toBeDefined();
+    await expect(sheet.addCard({ kind: "table", title: "More", by: "bot" })).rejects.toThrow();
+    expect(sheet.cards().map((card) => card.id)).toEqual(["c_1"]);
+    expect(dropped).toEqual([]);
+    rmSync(file, { recursive: true });
+    expect(sheet.updateCard("c_1", { title: "Edited" })).toMatchObject({ title: "Edited" });
   });
 
   it("starts empty from an unreadable or foreign file instead of failing the turn", () => {

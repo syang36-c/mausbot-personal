@@ -85,10 +85,17 @@ export class DataSheetStore {
     return this.stored;
   }
 
-  private save(): void {
-    const stored = this.load();
-    stored.updatedAt = this.now();
-    this.persist();
+  /** Changes the sheet and saves it; a save that fails leaves the sheet as it was, so memory never names what the disk does not. */
+  private commit(change: (stored: StoredSheet) => void | false): void {
+    const stored = this.load(), before = structuredClone(stored);
+    try {
+      if (change(stored) === false) return;
+      stored.updatedAt = this.now();
+      this.persist();
+    } catch (error) {
+      this.stored = this.unreadable ? null : before;
+      throw error;
+    }
     this.deps.broadcast?.({ kind: "data", botId: this.botId, sheet: this.sheet() });
   }
 
@@ -125,59 +132,67 @@ export class DataSheetStore {
   }
 
   async addCard(input: NewCard): Promise<DataCard> {
-    const stored = this.load();
-    stored.seq += 1;
     const now = this.now();
-    const card: DataCard = { ...input, id: `c_${stored.seq}`, status: input.status ?? "running", createdAt: now, updatedAt: now };
-    stored.cards.push(card);
-    await this.prune();
-    this.save();
+    let card!: DataCard;
+    const pruned: DataCard[] = [];
+    this.commit((stored) => {
+      stored.seq += 1;
+      card = { ...input, id: `c_${stored.seq}`, status: input.status ?? "running", createdAt: now, updatedAt: now };
+      stored.cards.push(card);
+      pruned.push(...this.prune(stored));
+    });
+    for (const old of pruned) await this.dropResultOf(old);
     return card;
   }
 
   updateCard(id: string, patch: Partial<Omit<DataCard, "id" | "createdAt">>): DataCard | undefined {
-    const stored = this.load();
-    const index = stored.cards.findIndex((card) => card.id === id);
-    if (index === -1) return undefined;
-    const card: DataCard = { ...stored.cards[index]!, ...patch, id, createdAt: stored.cards[index]!.createdAt, updatedAt: this.now() };
-    stored.cards[index] = card;
-    this.save();
+    let card: DataCard | undefined;
+    this.commit((stored) => {
+      const index = stored.cards.findIndex((one) => one.id === id);
+      if (index === -1) return false;
+      card = { ...stored.cards[index]!, ...patch, id, createdAt: stored.cards[index]!.createdAt, updatedAt: this.now() };
+      stored.cards[index] = card;
+    });
     return card;
   }
 
   async removeCard(id: string): Promise<boolean> {
-    const stored = this.load();
-    const index = stored.cards.findIndex((card) => card.id === id);
-    if (index === -1) return false;
-    const [card] = stored.cards.splice(index, 1);
-    await this.dropResultOf(card!);
-    this.save();
+    let removed: DataCard | undefined;
+    this.commit((stored) => {
+      const index = stored.cards.findIndex((card) => card.id === id);
+      if (index === -1) return false;
+      [removed] = stored.cards.splice(index, 1);
+    });
+    if (!removed) return false;
+    await this.dropResultOf(removed);
     return true;
   }
 
   recordSource(source: DataSource): void {
-    const stored = this.load();
-    const index = stored.sources.findIndex((entry) => entry.name === source.name);
-    if (index === -1) stored.sources.push(source);
-    else stored.sources[index] = source;
-    this.save();
+    this.commit((stored) => {
+      const index = stored.sources.findIndex((entry) => entry.name === source.name);
+      if (index === -1) stored.sources.push(source);
+      else stored.sources[index] = source;
+    });
   }
 
   removeSource(name: string): void {
-    const stored = this.load();
-    const before = stored.sources.length;
-    stored.sources = stored.sources.filter((entry) => entry.name !== name);
-    if (stored.sources.length !== before) this.save();
+    this.commit((stored) => {
+      const kept = stored.sources.filter((entry) => entry.name !== name);
+      if (kept.length === stored.sources.length) return false;
+      stored.sources = kept;
+    });
   }
 
-  private async prune(): Promise<void> {
-    const stored = this.load();
+  /** The cards past the limit, taken out of the sheet; their tables are dropped once the sheet that no longer names them is saved. */
+  private prune(stored: StoredSheet): DataCard[] {
     const max = this.deps.cardsMax ?? DATA_LIMITS.sheetCardsMax;
+    const pruned: DataCard[] = [];
     while (stored.cards.length > max) {
       const index = Math.max(0, stored.cards.slice(0, -1).findIndex((card) => !card.pinned));
-      const [card] = stored.cards.splice(index, 1);
-      await this.dropResultOf(card!);
+      pruned.push(...stored.cards.splice(index, 1));
     }
+    return pruned;
   }
 
   private async dropResultOf(card: DataCard): Promise<void> {
