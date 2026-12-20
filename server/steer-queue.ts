@@ -3,6 +3,7 @@
 import { newId } from "./contracts.ts";
 import { chatFollowups, saveChatFollowup, settleChatFollowups, type FollowupPayload } from "./message-db.ts";
 import { drainCoalesceHead } from "./admission.ts";
+import { fitsTurnImages } from "./turn-images.ts";
 import { spokenLineFields } from "./live-call-record.ts";
 import { workOriginSchema, type WorkOrigin } from "./peer-provenance.ts";
 import type { BotQueuedMessages, ResolvedSender, SteerQueueReason } from "../shared/wire.ts";
@@ -228,7 +229,7 @@ export function drainSteeredMessages(
     if (bot.busy || isBlocked?.(entry.botId, threadId, entry.items[0])) continue;
     // isBlocked can re-enter this drain; if a nested drain took this entry, it is stale.
     if (queues.get(threadId) !== entry) continue;
-    const group = drainCoalesceHead(entry.items, coalesceIdentity, (item) => item.queuedAt);
+    const group = drainCoalesceHead(entry.items, coalesceIdentity, (item) => item.queuedAt, undefined, (candidate) => fitsTurnImages(candidate.map((item) => item.prompt)));
     const ids = group.map((item) => item.messageId);
     settleChatFollowups(ids, "dispatching");
     const rest = entry.items.slice(group.length);

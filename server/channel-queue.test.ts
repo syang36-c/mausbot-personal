@@ -1,4 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+
+import { ATTACHMENTS_DIR } from "./attachments.ts";
 
 import {
   _queuedChannelCount,
@@ -40,6 +45,30 @@ describe("channel queue batches", () => {
         items: [first, second].slice(0, count).map(({ id }) => expect.objectContaining({ id })),
       }));
     } finally {
+      cancelChannelMessage(groupId, first.id);
+      cancelChannelMessage(groupId, second.id);
+    }
+  });
+
+  it("drains only as many image messages together as one turn can carry", () => {
+    mkdirSync(ATTACHMENTS_DIR, { recursive: true });
+    const files: string[] = [];
+    const withImages = (count: number) => Array.from({ length: count }, () => {
+      const id = randomUUID(), path = join(ATTACHMENTS_DIR, `${id}.png`);
+      writeFileSync(path, Buffer.alloc(4, 1));
+      files.push(path);
+      return `<attached-image path="${path}" name="${id}.png" />`;
+    }).join("\n");
+    const groupId = "group-image-budget", threadId = "thread-image-budget";
+    const first = queueChannelMessage(groupId, threadId, `six\n${withImages(6)}`, { sendId: "image-budget-first" });
+    const second = queueChannelMessage(groupId, threadId, `five\n${withImages(5)}`, { sendId: "image-budget-second" });
+    const run = vi.fn();
+    try {
+      drainChannelMessages((_groupId, candidate) => candidate !== threadId, run);
+      expect(run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ items: [expect.objectContaining({ id: first.id })] }));
+      expect(queuedChannelMessage(groupId, threadId, "image-budget-second")).toBeTruthy();
+    } finally {
+      for (const file of files) rmSync(file, { force: true });
       cancelChannelMessage(groupId, first.id);
       cancelChannelMessage(groupId, second.id);
     }

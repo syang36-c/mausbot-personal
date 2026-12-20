@@ -1,12 +1,14 @@
 // The e2e half runs the fake ACP CLI in echo-gated mode: turns stay open until a gate file exists, and the echo carries the full prompt.
 import { spawn, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { ATTACHMENTS_DIR } from "./attachments.ts";
 import { chatFollowups, saveChatFollowup } from "./message-db.ts";
 import { killCliTree } from "./procs.ts";
 import {
@@ -85,6 +87,34 @@ describe("steer-queue module", () => {
     drainSteeredMessages(store, run);
     expect(run.mock.calls[0][2]).toBe(prompt);
     expect(store.messages[0].text).toBe(prompt);
+  });
+
+  it("drains only as many queued image messages together as one turn can carry, and leaves the rest queued", () => {
+    mkdirSync(ATTACHMENTS_DIR, { recursive: true });
+    const files: string[] = [];
+    const withImages = (count: number) => Array.from({ length: count }, () => {
+      const id = randomUUID(), path = join(ATTACHMENTS_DIR, `${id}.png`);
+      writeFileSync(path, Buffer.alloc(4, 1));
+      files.push(path);
+      return `<attached-image path="${path}" name="${id}.png" />`;
+    }).join("\n");
+    let queuedLater = "";
+    try {
+      const bot = fakeBot("bot-image-budget", "thread-image-budget", false);
+      const store = fakeStore([bot]);
+      const run = vi.fn();
+      const first = `six pictures\n${withImages(6)}`, second = `five more\n${withImages(5)}`;
+      queueSteeredMessage(bot.id, bot.threadId, first);
+      const later = queueSteeredMessage(bot.id, bot.threadId, second);
+      queuedLater = later.id;
+      drainSteeredMessages(store, run);
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(run.mock.calls[0][2]).toBe(first);
+      expect(isSteeredMessageQueued(bot.id, bot.threadId, later.id)).toBe(true);
+    } finally {
+      for (const file of files) rmSync(file, { force: true });
+      cancelSteeredMessage("bot-image-budget", queuedLater, "thread-image-budget");
+    }
   });
 
   // After a crash the first coordinator read opens the job runtime, whose restart changes drain the queue from inside it.

@@ -4,6 +4,7 @@
 import { newId } from "./contracts.ts";
 import { chatFollowups, saveChatFollowup, settleChatFollowups } from "./message-db.ts";
 import { drainCoalesceHead, DRAIN_COALESCE_MAX_ITEMS } from "./admission.ts";
+import { fitsTurnImages } from "./turn-images.ts";
 import type { ResolvedSender } from "../shared/wire.ts";
 import type { UsageTrigger } from "./usage-ledger.ts";
 import type { RoomPick } from "./room-pointed.ts";
@@ -208,7 +209,7 @@ export function drainChannelMessages(
     }
     // A drained turn shares one routing target; an explicit steer keeps each line's reply context.
     const group = drainCoalesceHead(entry.items, (item) => JSON.stringify([coalesceIdentity(item), item.replyToId ?? null]),
-      (item) => item.queuedAt, DRAIN_COALESCE_MAX_ITEMS);
+      (item) => item.queuedAt, DRAIN_COALESCE_MAX_ITEMS, fitsChannelTurn);
     const ids = group.map((item) => item.id);
     settleChatFollowups(ids, "dispatching");
     entry.items.splice(0, group.length);
@@ -223,8 +224,10 @@ export function drainChannelMessages(
   }
 }
 
+const fitsChannelTurn = (group: readonly ChannelQueueItem[]) => fitsTurnImages(group.map((item) => item.text));
+
 export function headChannelGroup(items: readonly ChannelQueueItem[]): ChannelQueueItem[] {
-  return drainCoalesceHead(items, coalesceIdentity, (item) => item.queuedAt, DRAIN_COALESCE_MAX_ITEMS);
+  return drainCoalesceHead(items, coalesceIdentity, (item) => item.queuedAt, DRAIN_COALESCE_MAX_ITEMS, fitsChannelTurn);
 }
 
 function coalesceIdentity(item: ChannelQueueItem): string {

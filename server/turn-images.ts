@@ -239,6 +239,16 @@ export async function turnMedia(lines: readonly { images: readonly TurnImageInpu
   return { images, videos };
 }
 
+/** Whether `texts`, joined into one prompt, stay within the images one turn may carry. */
+export function fitsTurnImages(texts: readonly string[]): boolean {
+  try {
+    extractTurnImages(texts.join("\n\n"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function extractSteerImages(
   texts: readonly string[],
   options: ExtractTurnImagesOptions = {},

@@ -28,6 +28,8 @@ export function drainCoalesceHead<T>(
   identityOf: (item: T) => string,
   queuedAtOf: (item: T) => number,
   maxItems?: number,
+  /** Whether the group with one more item still fits what one turn can carry. */
+  fits?: (group: readonly T[]) => boolean,
 ): T[] {
   const head: T[] = [];
   let previousIdentity: string | undefined;
@@ -37,7 +39,7 @@ export function drainCoalesceHead<T>(
     const identity = identityOf(item);
     const at = queuedAtOf(item);
     const gap = at - (previousAt ?? at);
-    if (head.length === 0 || (identity === previousIdentity && gap >= 0 && gap <= DRAIN_COALESCE_WINDOW_MS)) {
+    if (head.length === 0 || (identity === previousIdentity && gap >= 0 && gap <= DRAIN_COALESCE_WINDOW_MS && (fits?.([...head, item]) ?? true))) {
       head.push(item);
     } else {
       break;
