@@ -98,6 +98,7 @@ class SpacesRepository(
                     emit(false)
                 }
             }
+            var snapshotOwner: String? = null
             combine(
                 session.connection.map { it?.id },
                 session.status.map { it is Session.Status.Live },
@@ -105,8 +106,12 @@ class SpacesRepository(
             ) { connectionId, live, fg -> Triple(connectionId, live, fg) }
                 .distinctUntilChanged()
                 .collectLatest { (connectionId, live, fg) ->
-                    if (connectionId == null) {
+                    // The snapshot and its templates belong to one computer; another computer starts empty.
+                    if (connectionId != snapshotOwner) {
+                        snapshotOwner = connectionId
                         _snapshot.value = SpacesSnapshot()
+                    }
+                    if (connectionId == null) {
                         details.clear()
                         return@collectLatest
                     }
