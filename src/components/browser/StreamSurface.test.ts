@@ -156,6 +156,24 @@ describe("the picture and the page", () => {
     expect(page.disabled).toBe(true);
   });
 
+  it("takes no click on the old picture after a reconnect until a new frame is painted", async () => {
+    const { input, canvas, events, show } = await mount();
+    await show(control("you"));
+    await act(async () => { events().onConnectedChange(false); });
+    await act(async () => { events().onConnectedChange(true); events().onViewport({ width: 1600, height: 1000 }); events().onControl?.(control("you")); });
+    await flush();
+    input.mockClear();
+    await pointer(canvas, "pointerdown", 400, 250);
+    expect(input).not.toHaveBeenCalled();
+    expect(host.querySelector(".animate-spin")).not.toBeNull();
+    await act(async () => { events().onFrame(new ArrayBuffer(8)); });
+    await flush();
+    expect(host.querySelector(".animate-spin")).toBeNull();
+    expect(input).not.toHaveBeenCalled();
+    await pointer(canvas, "pointerdown", 400, 250);
+    expect(input).toHaveBeenCalledWith(expect.objectContaining({ type: "mouse", action: "down" }));
+  });
+
   it("returns to the app's controls on Shift+Escape, and keeps Escape alone in the page", async () => {
     const { input, onLeave, page, show } = await mount();
     await show(control("you"));

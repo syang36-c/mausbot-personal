@@ -217,6 +217,8 @@ export function StreamSurface(props: {
   const viewportRef = useRef<PreviewStreamViewport | null>(null);
   const sizeRef = useRef<{ width: number; height: number } | null>(null);
   const hasFrameRef = useRef(false);
+  // The picture still shows the page as it was before the connection dropped.
+  const staleRef = useRef(false);
   const controlRef = useRef<PreviewStreamControl | null>(null);
   const [control, setControl] = useState<PreviewStreamControl | null>(null);
   const [connected, setConnected] = useState(false);
@@ -407,6 +409,7 @@ export function StreamSurface(props: {
     const painter = createPreviewFramePainter(canvas, () => {
       if (hasFrameRef.current) return;
       hasFrameRef.current = true;
+      staleRef.current = false;
       setPainted(true);
       propsRef.current.onFirstFrame?.();
       sendEarlyPress();
@@ -483,6 +486,10 @@ export function StreamSurface(props: {
           setConnected(next);
           propsRef.current.onConnectedChange?.(next);
           if (next) return;
+          hasFrameRef.current = false;
+          staleRef.current = true;
+          earlyPressRef.current = null;
+          setPainted(false);
           setFileChooser(null);
           setSelect(null);
           setAuthPrompt(null);
@@ -628,6 +635,7 @@ export function StreamSurface(props: {
   /** Before the view can place a press, its first one waits, briefly, with whether it was let go. */
   const keepEarlyPress = (event: PointerEvent<HTMLCanvasElement>) => {
     const early = earlyPressRef.current;
+    if (staleRef.current) return;
     if (event.type === "pointerdown" && (event.isPrimary || event.pointerType !== "touch") && !early) {
       earlyPressRef.current = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, button: event.pointerType === "touch" ? 0 : event.button, buttons: event.pointerType === "touch" ? 1 : event.buttons, modifiers: previewStreamModifiers(event), at: event.timeStamp || performance.now(), released: false };
     } else if ((event.type === "pointerup" || event.type === "pointercancel") && early?.pointerId === event.pointerId) {
