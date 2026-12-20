@@ -20,7 +20,7 @@ function world({ shown = CLOUD, supported = true, mayNotify = true, picture = as
     close() { this.closed = true; this.emit("close"); }
     static isSupported() { return supported; }
   }
-  const at = { shown, now: 1_000 };
+  const at = { shown, now: 1_000, profile: null };
   const mainFrame = { url: `${shown}/` };
   const webContents = {
     mainFrame, isLoadingMainFrame: () => at.shown === null, getURL: () => `${at.shown}/somewhere`,
@@ -34,7 +34,7 @@ function world({ shown = CLOUD, supported = true, mayNotify = true, picture = as
     nativeImage: { createFromBuffer: (buffer) => ({ isEmpty: () => buffer.length === 0, bytes: buffer.length }) },
     fetch: async (url) => { asked.push(url); const body = await picture(url); return { ok: body !== null, arrayBuffer: async () => new TextEncoder().encode(body ?? "").buffer }; },
     window: () => ({ isDestroyed: () => false, webContents }), mayNotify: () => mayNotify,
-    reveal: () => log.push("reveal"), openPlace: (origin) => log.push(`place ${origin}`), now: () => at.now,
+    reveal: () => log.push("reveal"), openPlace: (origin, profile) => log.push(`place ${origin}${profile ? ` ${profile}` : ""}`), profile: () => at.profile, now: () => at.now,
     platform, windowsOff, openExternal: (url) => opened.push(url), stateFile: () => "state.json",
     fs: { readFileSync: (file) => { if (!files.has(file)) throw new Error("ENOENT"); return files.get(file); }, writeFileSync: (file, text) => files.set(file, text) },
   });
@@ -167,6 +167,28 @@ test("the same bot and thread id in two places are two banners, and each click o
   w.log.length = 0;
   w.banners[1].emit("click");
   assert.deepEqual(w.log, ["reveal", `place ${CLOUD}`]);
+});
+
+test("two workspaces of this computer share an origin and are still two places: a click opens the banner's own", async () => {
+  const w = world({ shown: COMPUTER });
+  w.at.profile = "work";
+  await w.show();
+  w.at.profile = "home";
+  w.banners[0].emit("click");
+  assert.deepEqual(w.log, ["show", "reveal", `place ${COMPUTER} work`], "the other workspace's page is never told");
+  w.arrived();
+  assert.equal(w.log.some((line) => line.startsWith("open")), false);
+  w.at.profile = "work";
+  w.arrived();
+  assert.equal(w.log.at(-1), "open scout/work-thread");
+  const tagged = world({ shown: COMPUTER });
+  tagged.at.profile = "work";
+  await tagged.show();
+  tagged.at.profile = "home";
+  await tagged.show();
+  tagged.at.profile = "work";
+  await tagged.show();
+  assert.deepEqual(tagged.banners.map((banner) => banner.closed), [true, false, false], "a banner is replaced only within its own workspace");
 });
 
 test("a bot's picture comes only from the page's own origin, and a failed one still shows the banner", async () => {

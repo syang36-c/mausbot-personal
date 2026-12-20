@@ -76,7 +76,8 @@ const originOf = (url) => { try { return new URL(url).origin; } catch { return n
  *   window: () => any,
  *   mayNotify: (contents: unknown, url: string) => boolean,
  *   reveal: () => void,
- *   openPlace: (origin: string) => unknown,
+ *   openPlace: (origin: string, profile: string | null) => unknown,
+ *   profile?: () => string | null,
  *   openExternal?: (url: string) => unknown,
  *   stateFile?: () => string,
  *   platform?: string,
@@ -84,10 +85,11 @@ const originOf = (url) => { try { return new URL(url).origin; } catch { return n
  *   windowsOff?: () => Promise<boolean | null>,
  *   now?: () => number }} deps
  * `window`: the main window, if any. `mayNotify`: the same rule that lets its page use `new Notification`. `reveal`: raises
- * the window. `openPlace`: main's own switch to the place at an origin. `stateFile`: where the system's last answer is kept.
+ * the window. `openPlace`: main's own switch to the place at an origin; `profile`: which workspace of this
+ * computer is open (they share one origin), so a banner opens its own, not whichever is on screen when it is clicked. `stateFile`: where the system's last answer is kept.
  */
 export function installDesktopNotifications({
-  ipcMain, Notification, nativeImage, fetch, window, mayNotify, reveal, openPlace, openExternal = () => false, stateFile = null,
+  ipcMain, Notification, nativeImage, fetch, window, mayNotify, reveal, openPlace, profile = () => null, openExternal = () => false, stateFile = null,
   platform = process.platform, fs = nodeFs, windowsOff = () => readWindowsNotificationsOff(), now = Date.now,
 }) {
   // Electron drops a notification's handlers once nothing holds it, so each is held until it is replaced or dismissed.
@@ -132,12 +134,12 @@ export function installDesktopNotifications({
   };
   const open = (target) => page()?.send("desktop-notifications:open", target);
 
-  const bring = (origin, target) => {
+  const shownHere = (place) => shownOrigin() === place.origin && profile() === place.profile;
+  const bring = (place, target) => {
     reveal();
-    const shown = shownOrigin();
-    if (shown === origin) { waiting = null; open(target); return; }
-    waiting = { origin, target, at: now(), asked: shown !== null };
-    if (waiting.asked) void openPlace(origin);
+    if (shownHere(place)) { waiting = null; open(target); return; }
+    waiting = { place, target, at: now(), asked: shownOrigin() !== null };
+    if (waiting.asked) void openPlace(place.origin, place.profile);
   };
 
   const pictureOf = async (origin, raw) => {
@@ -165,14 +167,15 @@ export function installDesktopNotifications({
     if (wantsPage && !(typeof kbPath === "string" && KB_PAGE.test(kbPath) && !kbPath.split("/").includes(".."))) return false;
     if (!text(title) || (!("capture" in target) && (typeof botId !== "string" || typeof threadId !== "string" || !ID.test(botId) || !ID.test(threadId)))) return false;
     const click = wantsPage ? { kbPath } : target;
-    const key = `${origin}\n${text(tag) || ("capture" in target ? target.capture.id : threadId)}`;
+    const place = { origin, profile: profile() };
+    const key = `${origin}\n${place.profile ?? ""}\n${text(tag) || ("capture" in target ? target.capture.id : threadId)}`;
     const image = await pictureOf(origin, picture);
     const shown = new Notification({ title: text(title), body: text(body), silent: silent === true, ...(image ? { icon: image } : {}) });
     const replaced = live.get(key);
     live.set(key, shown);
     replaced?.close();
     shown.on("close", () => { if (live.get(key) === shown) live.delete(key); });
-    shown.on("click", () => { if (live.get(key) === shown) live.delete(key); bring(origin, click); });
+    shown.on("click", () => { if (live.get(key) === shown) live.delete(key); bring(place, click); });
     watch(shown);
     shown.show();
     return true;
@@ -207,8 +210,8 @@ export function installDesktopNotifications({
     arrived() {
       if (!waiting) return;
       if (now() - waiting.at > PLACE_WAIT_MS) { waiting = null; return; }
-      if (shownOrigin() !== waiting.origin) {
-        if (!waiting.asked) { waiting.asked = true; void openPlace(waiting.origin); }
+      if (!shownHere(waiting.place)) {
+        if (!waiting.asked) { waiting.asked = true; void openPlace(waiting.place.origin, waiting.place.profile); }
         return;
       }
       const { target } = waiting;
