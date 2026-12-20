@@ -6,7 +6,6 @@ import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
 import { openRoomThreadThen } from "@/lib/room-feed";
 import type { RoutineRun } from "@/lib/routines";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { loadWebhookCredentials, removeWebhookCredential, saveWebhookCredential, webhookCredentialStore } from "@/lib/webhook-credentials";
 import type { WebhookCredential } from "@/lib/webhooks";
 import { api, ApiError, openBotThread } from "@/state/store";
@@ -14,7 +13,6 @@ import { useStoreRef } from "@/state/store-ref";
 
 export function useAutomationActions() {
   const store = useStoreRef(), dispatch = store.dispatch;
-  const showThreads = useShowThreads();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   /** What the error is about, e.g. "toggle:<id>", so it shows beside the thing that was clicked. */
@@ -100,7 +98,7 @@ export function useAutomationActions() {
       return;
     }
     const bot = store.state().bots.find((candidate) => candidate.id === run.botId);
-    if (bot) openBotThread(dispatch, bot, run.threadId, showThreads);
+    if (bot) openBotThread(dispatch, bot, run.threadId);
   };
 
   /** Stops a run that waits on the person, for when the question it waits on was settled somewhere else. */

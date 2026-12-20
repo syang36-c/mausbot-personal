@@ -126,7 +126,7 @@ export function useChatMoreItems(profile: Bot, phoneHeader = false): { items: Si
       label: localizedTaskTitle(task.title || t("task.newShort")),
         active: task.threadId === bot.threadId,
         trailing: task.threadId === profile.mainThreadId ? <MainThreadMark threadTitle={localizedTaskTitle(task.title || t("task.newShort"))} /> : undefined,
-        onSelect: () => openBotThread(dispatch, profile, task.threadId, showThreads),
+        onSelect: () => openBotThread(dispatch, profile, task.threadId),
       })),
       onSelect: () => {},
     } satisfies SidebarMenuItem]),

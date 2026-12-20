@@ -53,7 +53,7 @@ export function openBot(
   threadsShown: boolean,
 ) {
   openBotDestination(dispatch, bot, threadsShown, (threadId, switchTask) => {
-    if (switchTask) openBotThread(dispatch, bot, threadId, threadsShown);
+    if (switchTask) openBotThread(dispatch, bot, threadId);
     else dispatch({ type: "select", id: bot.id });
   });
 }
@@ -100,22 +100,22 @@ export function openBotRow(
   threadsShown: boolean,
   onScreen: boolean,
 ) {
-  const open = (threadId: string, switchTask: boolean) => openBotThreadFocused(dispatch, bot, threadId, threadsShown, switchTask);
+  const open = (threadId: string, switchTask: boolean) => openBotThreadFocused(dispatch, bot, threadId, switchTask);
   const marked = teamChats() ? null : markedThread(bot, threadsShown);
   if (!marked || marked === botOpensTo(bot, threadsShown) || (onScreen && marked === bot.threadId)) openBotDestination(dispatch, bot, threadsShown, open);
   else open(marked, true);
 }
 
 export function openTaskRow(dispatch: (action: Action) => void, bot: BotRow, threadId: string) {
-  openBotThreadFocused(dispatch, bot, threadId, false, threadId !== bot.threadId);
+  openBotThreadFocused(dispatch, bot, threadId, threadId !== bot.threadId);
 }
 
-function openBotThreadFocused(dispatch: (action: Action) => void, bot: BotRow, threadId: string, threadsShown: boolean, switchTask: boolean) {
+function openBotThreadFocused(dispatch: (action: Action) => void, bot: BotRow, threadId: string, switchTask: boolean) {
   const waiting = waitingThread(bot, threadId);
   const loaded = threadId === bot.threadId && bot.switchingTo === undefined;
   const messageId = waiting && loaded ? waitingMessageId(bot) : undefined;
   const focusWait = waiting && (switchTask || !loaded || (!messageId && bot.hasMore === true));
-  if (switchTask || focusWait) return openBotThread(dispatch, bot, threadId, threadsShown, focusWait);
+  if (switchTask || focusWait) return openBotThread(dispatch, bot, threadId, focusWait);
   dispatch({ type: "select", id: bot.id });
   if (messageId) dispatch({ type: "focusMessage", threadId, messageId });
 }
@@ -148,15 +148,14 @@ export function focusSwitchedWait(dispatch: (action: Action) => void, state: App
   else if (bot.hasMore === true) loadWhole?.({ type: "switchTask", botId, threadId, whole: true, focusWait: true });
 }
 
-/** With threads hidden the switch alone selects the bot, so the thread left behind keeps its unread mark. */
+/** The switch alone selects the bot, so the thread left behind keeps its unread mark. */
 export function openBotThread(
   dispatch: (action: Action) => void,
   bot: Pick<NotificationThreadOwner, "id" | "threadId">,
   threadId: string,
-  threadsShown: boolean,
   focusWait = false,
 ) {
-  if (threadsShown || threadId === bot.threadId) dispatch({ type: "select", id: bot.id });
+  if (threadId === bot.threadId) dispatch({ type: "select", id: bot.id });
   dispatch({ type: "switchTask", botId: bot.id, threadId, ...(focusWait ? { focusWait: true } : {}) });
 }
 
@@ -206,7 +205,7 @@ export function openThread(
     dispatch({ type: "select", id: group.id });
     if (roomFeedShows(state.config, group)) dispatch(openFeedThread(group.id, target.threadId));
     else if (group.threadId !== target.threadId) dispatch({ type: "switchGroupTask", groupId: group.id, threadId: target.threadId });
-  } else if (owner) openBotThread(dispatch, owner, target.threadId, threadsShown);
+  } else if (owner) openBotThread(dispatch, owner, target.threadId);
   else if (named) openBot(dispatch, named, threadsShown);
   dispatch({ type: "revealThread", threadId: target.threadId });
   if (group || owner) return true;

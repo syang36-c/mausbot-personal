@@ -245,7 +245,7 @@ function useBotThreads(bot: Bot) {
   }, [dispatch]);
   const select = useCallback((task: { threadId: string }) => {
     const current = latest.current.bot;
-    if (task.threadId !== current.threadId) openBotThread(dispatch, current, task.threadId, false);
+    if (task.threadId !== current.threadId) openBotThread(dispatch, current, task.threadId);
     closeOnPhone();
   }, [dispatch, closeOnPhone]);
   return { conversations, ended, archived, select, instances: state.instances, transcriptGeneration: state.transcriptGeneration };

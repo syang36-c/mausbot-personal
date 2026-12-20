@@ -1215,7 +1215,7 @@ export function EventDetails({
     if (isRoomTarget && goalGroupId) {
       openRoomThreadThen(dispatch, store.state(), goalGroupId, executionThreadId, onOpenRoom);
     } else if (primary) {
-      openBotThread(dispatch, primary, executionThreadId, showThreads);
+      openBotThread(dispatch, primary, executionThreadId);
     }
     onClose();
   };

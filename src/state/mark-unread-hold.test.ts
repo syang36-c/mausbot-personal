@@ -101,11 +101,11 @@ it("reads it again once a newer message arrives", async () => {
   expect(reads).toEqual(["/api/bots/B/read"]);
 });
 
-it("stops holding it once the person opens a blank new chat", async () => {
+it("does not read it behind a blank new chat the person opened", async () => {
   await act({ type: "newTask", botId: "B" });
   expect(seen.newChat?.botId).toBe("B");
   await announceUnread();
-  expect(reads).toEqual(["/api/bots/B/read"]);
+  expect(reads).toEqual([]);
 });
 
 it("reads it again after the person went to Files and came back", async () => {

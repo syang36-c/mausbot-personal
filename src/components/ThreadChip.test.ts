@@ -60,7 +60,6 @@ describe("ThreadChip", () => {
     expect((findType(tree, BotAvatar)!.props.bot as Bot).id).toBe("ada");
     findElement(tree, "data-thread-chip")!.props.onClick!();
     expect(fixture.dispatch.mock.calls.map(([action]) => action)).toEqual([
-      { type: "select", id: "scout" },
       { type: "switchTask", botId: "scout", threadId: "octopus" },
       { type: "revealThread", threadId: "octopus" },
     ]);
@@ -100,7 +99,6 @@ describe("ThreadChip", () => {
     renderToStaticMarkup(createElement(Capture));
     findElement(tree, "data-thread-chip")!.props.onClick!();
     expect(fixture.dispatch.mock.calls.map(([action]) => action)).toEqual([
-      { type: "select", id: "scout" },
       { type: "switchTask", botId: "scout", threadId: "qa-245" },
       { type: "revealThread", threadId: "qa-245" },
     ]);

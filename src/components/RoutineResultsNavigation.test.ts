@@ -99,7 +99,6 @@ describe("routine results navigation", () => {
     expect(buttons.has("Open results thread")).toBe(true);
     buttons.get("Open results thread")!.onClick!();
     expect(fixture.dispatch.mock.calls).toEqual([
-      [{ type: "select", id: bot.id }],
       [{ type: "switchTask", botId: bot.id, threadId: "original-source" }],
       [{ type: "revealThread", threadId: "original-source" }],
     ]);
@@ -145,7 +144,7 @@ describe("routine results navigation", () => {
     ]);
   });
 
-  it("with threads hidden opens the run's thread or its results by the switch alone, leaving the thread the bot was on unread", () => {
+  it("opens the run's thread or its results by the switch alone, leaving the thread the bot was on unread", () => {
     fixture.showThreads = false;
     const { buttons } = details();
     buttons.get("Open results thread")!.onClick!();
@@ -157,10 +156,7 @@ describe("routine results navigation", () => {
     fixture.showThreads = true;
     fixture.dispatch.mockClear();
     details().buttons.get("Open thread")!.onClick!();
-    expect(fixture.dispatch.mock.calls).toEqual([
-      [{ type: "select", id: bot.id }],
-      [{ type: "switchTask", botId: bot.id, threadId: "execution" }],
-    ]);
+    expect(fixture.dispatch.mock.calls).toEqual([[{ type: "switchTask", botId: bot.id, threadId: "execution" }]]);
   });
 
   it("omits Back to results when the execution's recorded destination was deleted", () => {

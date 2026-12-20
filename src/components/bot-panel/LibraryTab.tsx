@@ -44,7 +44,7 @@ export function LibraryTab({ bot, onOpened }: { bot: Bot; onOpened?: () => void 
   const showInChat = (threadId: string, messageId: string) => {
     // The window over every bot's Library may belong to another bot: its own open chat only needs the bot selected,
     // which keeps the loaded messages, so the focus below finds the item.
-    if (threadId !== bot.threadId) openBotThread(dispatch, bot, threadId, showThreads);
+    if (threadId !== bot.threadId) openBotThread(dispatch, bot, threadId);
     else if (onOpened) dispatch({ type: "select", id: bot.id });
     dispatch({ type: "focusMessage", threadId, messageId });
     if (phone) dispatch({ type: "toggleSettings", open: false });

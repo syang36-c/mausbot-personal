@@ -7,7 +7,6 @@ import type { CalendarCall } from "@/lib/calendar-calls";
 import { cn } from "@/lib/cn";
 import { botInDepartment } from "@/lib/department-filter";
 import { activeLocale, t } from "@/lib/i18n";
-import { useShowThreads } from "@/lib/thread-preferences";
 import { addDays, calendarRangeLabel, omittedReceipts, projectCalls, projectedRoutineItems, scheduleAt, startOfDay, startOfWeek } from "@/lib/routine-calendar";
 import { resetMarkers, useEngineLimits, type ResetMarker } from "@/lib/limit-resets";
 import { automationsFrom, automationStatus } from "@/lib/automations";
@@ -42,7 +41,7 @@ export function AutomationsCalendar({ botFilter, department = "all", selectedAut
   const [pendingFailed, setPendingFailed] = useState(false);
   const [pendingRead, setPendingRead] = useState(0);
   const rereadPending = useCallback(() => setPendingRead((count) => count + 1), []);
-  const showThreads = useShowThreads(), actions = useAutomationActions();
+  const actions = useAutomationActions();
   const working = useStoreSelector((state) => state.bots.flatMap((bot) => (bot.tasks ?? []).filter((task) => task.busy || task.activity === "working").map((task) => task.threadId)).join());
   const [quick, setQuick] = useState<EventSeed | null>(null);
   const [editor, setEditor] = useState<EventSeed | null>(null);
@@ -114,7 +113,7 @@ export function AutomationsCalendar({ botFilter, department = "all", selectedAut
   }, [pending, botFilter, visibleBots, department, routinesOnly]);
   const openPending = (item: PendingOnCalendar) => {
     const bot = bots.find((candidate) => candidate.id === item.botId);
-    if (bot) openBotThread(dispatch, bot, item.threadId, showThreads);
+    if (bot) openBotThread(dispatch, bot, item.threadId);
   };
 
   const liveSelected = selected?.kind === "call"
