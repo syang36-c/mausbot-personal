@@ -406,7 +406,6 @@ function importLegacy(threadId: string, legacyFile: string): ThreadRows {
   try {
     raw = JSON.parse(readFileSync(legacyFile, "utf8"));
   } catch (error) {
-    // Only an absent file is an empty thread: an unread one would be shadowed for good by the first message saved after it.
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { messages, activeLeafId };
     throw new Error(`${basename(legacyFile)} could not be read, so this conversation was not opened: ${error instanceof Error ? error.message : String(error)}`);
   }

@@ -182,6 +182,7 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
   /** The account each app with several was last read as by this routine's checks, so later reads for it name the same. */
   inUse(routineId: string): AppAccounts;
   sleepReads(routine: Routine): SleepReads;
+  stale(run: RoutineRun): boolean;
 } {
   const file = join(deps.dataDir, CHECKS_FILE);
   const now = deps.now ?? Date.now;
@@ -425,7 +426,6 @@ export function createRoutineChecks(deps: RoutineChecksDeps): RoutineChecks & {
           const judged = new Set([...(entry.judged ?? []), ...held]);
           const plan = planMail({ now: at, emails, judged });
           const waiting = plan.waiting.length;
-          // Mail an earlier run still holds keeps the cursor back, so a run that fails or is cancelled gives it back to be read again.
           const heldMail = Object.values(entry.pending ?? {}).some((one) => one.mail.length > 0);
           const advanced = waiting || more || mailFailed || skippedMail || heldMail ? undefined : at;
           const helpers = brief && deps.inbox?.ready() === true;

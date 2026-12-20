@@ -85,7 +85,6 @@ export class DataSheetStore {
     return this.stored;
   }
 
-  /** Changes the sheet and saves it; a save that fails leaves the sheet as it was, so memory never names what the disk does not. */
   private commit(change: (stored: StoredSheet) => void | false): void {
     const stored = this.load(), before = structuredClone(stored);
     try {
@@ -184,7 +183,6 @@ export class DataSheetStore {
     });
   }
 
-  /** The cards past the limit, taken out of the sheet; their tables are dropped once the sheet that no longer names them is saved. */
   private prune(stored: StoredSheet): DataCard[] {
     const max = this.deps.cardsMax ?? DATA_LIMITS.sheetCardsMax;
     const pruned: DataCard[] = [];

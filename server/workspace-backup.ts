@@ -160,7 +160,6 @@ function entryExists(path: string): boolean {
 }
 const privateJson = (path: string): unknown => JSON.parse(privateText(path));
 const rosterText = (path: string) => privateText(path, MAX_WORKSPACE_BACKUP_BYTES);
-/** Routine run history grows with use (2,000 rows each carrying the prompt), so routines.json gets the data-sized budget at both ends. */
 const ROUTINES_FILE = "routines.json";
 function privateText(path: string, limit = MAX_METADATA_BYTES): string {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -751,7 +750,7 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest, preflig
     if (!record(value)) throw new Error("Invalid routine definitions in workspace backup.");
     if (Array.isArray(value.routines)) for (const routine of value.routines) if (record(routine)) {
       routine.enabled = false;
-      delete routine.heldFor; // a held routine is switched back on when its hold ends; a restored one waits for the owner
+      delete routine.heldFor;
       // A restore is a change to the routine: nothing may read its old stamp as the moment something else switched it off.
       routine.updatedAt = Math.max(Date.now(), (typeof routine.updatedAt === "number" ? routine.updatedAt : 0) + 1);
       if (typeof routine.prompt === "string") routine.prompt = paths.text(routine.prompt);
@@ -765,7 +764,6 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest, preflig
       }
     }
   });
-  // Like waits, a pending check-back belongs to the moment it was set: it would run late, again, on the next start.
   changeJson("check-backs.json", (value) => {
     if (!record(value)) throw new Error("Invalid check-backs in workspace backup.");
     value.checkBacks = [];

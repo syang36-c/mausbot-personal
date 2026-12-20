@@ -196,7 +196,6 @@ export class WaitManager {
   private stopped = false;
   private ticking = false;
   private unreadable = false;
-  /** Rows this version does not accept, written back as they were. */
   private unaccepted: unknown[] = [];
   private pageTail: Promise<unknown> = Promise.resolve();
   private pagesQueued = 0;
@@ -214,7 +213,6 @@ export class WaitManager {
     this.load();
   }
 
-  /** Reads the file; one that cannot be read is retried before any write and never replaced by what is in memory. */
   private load(): void {
     const read = readListFile(this.file, "waits");
     this.unreadable = read === "unreadable";

@@ -25,7 +25,7 @@ export const lastTick = (routine: Pick<Routine, "schedule" | "enabled" | "nextRu
 
 /** The run row a repeating scheduled script leaves where nothing else would show it, or null: one row when a failure
  * streak starts (missed, so it is in the run history and To review without holding back its later sends), and none for
- * the failures after it. A one-time script is a queued row from its tick on (RoutineManager.tick), so it settles there. */
+ * the failures after it. */
 export function scriptLostRun(routine: Pick<Routine, "script">, result: RoutineCheckResult, scheduled: boolean): { line: string; status: "missed" } | null {
   if (!scheduled || !routine.script || result.run) return null;
   return result.trouble && result.script?.failures === 1 ? { line: result.trouble, status: "missed" } : null;

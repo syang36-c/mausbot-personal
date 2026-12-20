@@ -1023,7 +1023,6 @@ export class RoutineManager {
           for (const routine of dueRoutines) {
             // A routine with checks never misses: however late, one check reads everything since the last.
             if (codeFirst(routine)) {
-              // A one-time script has no later tick: its occurrence is a queued row, which a restart settles like a Run now.
               if (!this.checking.has(routine.id)) {
                 if (routine.script && runsOnce(routine.schedule)) scheduledRuns.push(this.newRun(routine, routine.nextRunAt ?? now, false, allocations));
                 else checks.push({ id: routine.id, hold: checkHold(this.runs, routine.id, now) });
@@ -1205,7 +1204,6 @@ export class RoutineManager {
       if (result.run) hook.release(result.run.key);
       return this.settleUnrunScript(this.closing ? undefined : queued?.id, { dropped: true });
     }
-    // A schedule that ran out of occurrences switches itself off before its last check; the owner switching it off (or editing it) changes updatedAt.
     if (this.closing || !current || !codeFirst(current) || (manual === undefined ? !current.enabled && !ran && current.updatedAt !== revision : !queued)) {
       if (result.run) hook.release(result.run.key);
       return;
@@ -1216,7 +1214,6 @@ export class RoutineManager {
     }
     const allocations: ResultsThreadAllocation[] = [];
     const lost = scriptLostRun(current, result, manual === undefined);
-    // A one-time script's send that was held back has no next tick to be sent at.
     const dropped = queued?.triggerSource === "schedule" && runsOnce(current.schedule) && result.script?.outcome === "held" ? result.quiet?.output : undefined;
     let run: RoutineRun | undefined, lostRun: RoutineRun | undefined;
     try {

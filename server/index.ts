@@ -10938,7 +10938,6 @@ function deliverCalendarCall(call: CalendarCall, scheduledFor: number): void {
   try {
     group = ensureCalendarCallRoom(call);
   } catch (error) {
-    // A room that can never be made (a roster conflict) ends this occurrence; any other failure leaves it due, retried while its window is open.
     if ((error as { status?: number }).status !== 400) throw error;
     console.warn(`calendar call "${call.name}" did not start: ${error instanceof Error ? error.message : String(error)}`);
     return;

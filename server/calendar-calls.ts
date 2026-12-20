@@ -93,10 +93,6 @@ const callSchema = z.object({
   createdAt: z.number().finite().nonnegative(),
   updatedAt: z.number().finite().nonnegative(),
 });
-const fileSchema = z.object({
-  version: z.literal(1),
-  calls: z.array(z.unknown()),
-});
 
 function cloneSchedule(schedule: CalendarCallSchedule): CalendarCallSchedule {
   return schedule.type === "once"
@@ -183,7 +179,6 @@ export class CalendarCallManager {
   private timer: DueTimer | null = null;
   private ticking = false;
   private unreadable = false;
-  /** Rows this version does not accept, written back as they were. */
   private unaccepted: unknown[] = [];
 
   constructor(options: CalendarCallManagerOptions) {
@@ -194,7 +189,6 @@ export class CalendarCallManager {
     this.load();
   }
 
-  /** Reads the file; one that cannot be read is retried before any write and never replaced by what is in memory. */
   private load(): void {
     const read = readListFile(this.file, "calls");
     this.unreadable = read === "unreadable";

@@ -355,7 +355,6 @@ export function createSideJobs(deps: SideJobsDeps): SideJobs {
     const model = helper.model ?? (job === "thread-title" && deps.modelAllowed ? helper.instance.models.default : undefined);
     if (job === "thread-title" && deps.modelAllowed && (!model || !deps.modelAllowed({ instanceId: helper.instance.instanceId, model }))) return null;
     const write = booked(job, bot, helper.instance, helper.call, { kind: "helper", botId: bot.id, job }, () => (model ? { model } : {}));
-    // The switch is read when the call starts: one that waited for a slot, or the next of several, follows the owner's latest choice.
     return { via: "helper", generateText: (prompt, options) => {
       const now = deps.bot(bot.id);
       if (!now || !helperModelAllowed(now)) return Promise.reject(new Error("This bot no longer uses the helper model."));

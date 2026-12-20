@@ -87,7 +87,6 @@ export function createCheckBacks(deps: CheckBackDeps) {
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((text: string) => console.error(text));
   let unreadable = false;
-  /** Rows this version does not accept, written back as they were. */
   let unaccepted: unknown[] = [];
   let records: CheckBackRecord[] = load();
   const waitUntil = new Map<string, number>();
@@ -95,7 +94,6 @@ export function createCheckBacks(deps: CheckBackDeps) {
   let running = false;
   let recovered = false;
 
-  /** Reads the file; one that cannot be read is retried before any write and never replaced by what is in memory. */
   function load(): CheckBackRecord[] {
     const read = readListFile(file, "checkBacks");
     unreadable = read === "unreadable";
