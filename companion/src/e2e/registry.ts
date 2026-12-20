@@ -200,9 +200,10 @@ export class E2ERegistry {
   }
 
   /** A pairing session that redeemed the window now speaks for the new device. */
-  paired(context: E2EContext, deviceId: string): void {
+  paired(context: E2EContext, deviceId: string): E2ESession<Peer> | undefined {
     context.peer = { kind: "device", id: deviceId };
     this.#devices.markE2E(deviceId);
+    for (const live of this.#live) if (live.context === context) return live.session;
   }
 
   /** Removal: the phone hears 4001 ("removed from your computer"). A narrowed route closes only relay sessions. */

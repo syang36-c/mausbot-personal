@@ -262,20 +262,27 @@ export function startPhoneRelay(options: PhoneRelayOptions): PhoneRelay | null {
   /** One phone (or one pairing window) holds a few live sessions; a new one closes its oldest, so a phone that lost its
    * sessions without the relay noticing can still come back. */
   const held = new Map<string, E2ESession<Peer>[]>();
-  const holdSession = (session: E2ESession<Peer>) => {
-    const peer = session.peer;
-    if (!peer) return;
+  const heldKey = new Map<E2ESession<Peer>, string>();
+  const releaseSession = (session: E2ESession<Peer>) => {
+    const key = heldKey.get(session);
+    if (!key) return;
+    heldKey.delete(session);
+    const list = held.get(key)!;
+    list.splice(list.indexOf(session), 1);
+    if (!list.length) held.delete(key);
+  };
+  const holdSession = (session: E2ESession<Peer>, peer: Peer) => {
     const key = peer.kind === "device" ? `device ${peer.id}` : `window ${peer.admHash}`;
     const list = held.get(key) ?? [];
     list.push(session);
     held.set(key, list);
+    heldKey.set(session, key);
     const limit = peer.kind === "device" ? MAX_SESSIONS_PER_PHONE : MAX_SESSIONS_PER_WINDOW;
-    while (list.length > limit) list.shift()!.shutdown();
-    void session.closed.then(() => {
-      const index = list.indexOf(session);
-      if (index >= 0) list.splice(index, 1);
-      if (!list.length && held.get(key) === list) held.delete(key);
-    });
+    while (list.length > limit) {
+      const oldest = list[0];
+      releaseSession(oldest);
+      oldest.shutdown();
+    }
   };
 
   function applyGrant(grant: RelayGrant | null): void {
@@ -293,7 +300,10 @@ export function startPhoneRelay(options: PhoneRelayOptions): PhoneRelay | null {
       admissionSet: () => e2e.admissionSet(),
       accept: (transport) => {
         const session = e2e.accept(transport, TRANSPORT_RELAY, "relay", (context) => origin.connect(context));
-        void session?.ready.then(() => holdSession(session), () => {});
+        void session?.ready.then(() => {
+          if (session.peer) holdSession(session, session.peer);
+          void session.closed.then(() => releaseSession(session));
+        }, () => {});
         return session && { receive: (data, binary) => session.receive(data, binary), transportClosed: (code) => session.transportClosed(code) };
       },
       tokenRejected: () => void tokens.refreshNow(),
@@ -350,7 +360,11 @@ export function startPhoneRelay(options: PhoneRelayOptions): PhoneRelay | null {
     if (context?.peer.kind !== "pairing") return;
     phones.add(session.id);
     savePhones();
-    e2e.paired(context, session.id);
+    const promoted = e2e.paired(context, session.id);
+    if (promoted && heldKey.has(promoted)) {
+      releaseSession(promoted);
+      holdSession(promoted, context.peer);
+    }
     relay?.refreshAdmission();
   });
   const stopRevoked = sessions.onSessionRevoked((sessionId) => {

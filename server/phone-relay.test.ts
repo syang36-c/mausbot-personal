@@ -520,6 +520,15 @@ describe("phones through MausBot Relay on a server", () => {
     expect((await http(sessions.at(-1)!, "GET", "/api/auth/session", { token: phone.token })).status).toBe(200);
   });
 
+  it("counts the session that paired a phone among that phone's sessions", async () => {
+    const server = await startServer();
+    await connected(server);
+    const phone = await pairPhone(server);
+    for (let n = 0; n < MAX_SESSIONS_PER_PHONE; n += 1) await waitFor(() => viaRelay(server, phone.k, phone.token).catch(() => null), 6_000);
+    await Promise.race([phone.session.closed, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+    expect(phone.session.state).not.toBe("open");
+  });
+
   it("ends a stream that stalls in its request headers or body", async () => {
     const server = await startServer({ streamDeadlines: { headersMs: 300, requestMs: 600 } });
     await connected(server);
