@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 
 import { DATA_DIR } from "./config.ts";
@@ -405,8 +405,10 @@ function importLegacy(threadId: string, legacyFile: string): ThreadRows {
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(legacyFile, "utf8"));
-  } catch {
-    return { messages, activeLeafId };
+  } catch (error) {
+    // Only an absent file is an empty thread: an unread one would be shadowed for good by the first message saved after it.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { messages, activeLeafId };
+    throw new Error(`${basename(legacyFile)} could not be read, so this conversation was not opened: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (Array.isArray(raw)) messages = raw as Message[];
   else if (raw && typeof raw === "object") {

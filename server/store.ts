@@ -517,7 +517,8 @@ export class Store {
     mdb.resumeThreadPurges(knownThreads);
     for (const threadId of knownThreads) {
       const legacyFile = messagesFile(threadId);
-      if (existsSync(legacyFile)) mdb.readThread(threadId, legacyFile);
+      if (!existsSync(legacyFile)) continue;
+      try { mdb.readThread(threadId, legacyFile); } catch (error) { console.error(`store: could not migrate ${legacyFile}; it stays unopened`, error); }
     }
     // After the transcript migration, so each stamp sees its thread's newest message.
     this.repairThreadUpdatedAts();

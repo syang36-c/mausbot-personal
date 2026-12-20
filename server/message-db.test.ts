@@ -163,6 +163,15 @@ describe("message-db", () => {
     expect(readThread("t2", legacy("t2")).messages).toEqual([]);
   });
 
+  it("refuses to read a thread whose legacy file is damaged, rather than showing it empty, and imports it once repaired", () => {
+    const good = JSON.stringify({ activeLeafId: "b", messages: [msg("a", "old"), msg("b", "older")] });
+    writeFileSync(legacy("t4"), good.slice(0, 30));
+    expect(() => readThread("t4", legacy("t4"))).toThrow(/messages-t4\.json/);
+    expect(() => readThreadTail("t4", legacy("t4"), 10)).toThrow(/messages-t4\.json/);
+    writeFileSync(legacy("t4"), good);
+    expect(readThread("t4", legacy("t4")).messages.map((m) => m.id)).toEqual(["a", "b"]);
+  });
+
   it("imports a pre-branching flat array file", () => {
     writeFileSync(legacy("t3"), JSON.stringify([msg("a", "one"), msg("b", "two")]));
     const imported = readThread("t3", legacy("t3"));
