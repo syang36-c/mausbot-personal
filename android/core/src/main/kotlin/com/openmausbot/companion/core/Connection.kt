@@ -204,7 +204,10 @@ data class Connection(
         val refreshedActive = previousActive?.let { active ->
             refreshedEndpoints.firstOrNull { it.url == active.url }
         }
+        // A protected route that carried this session is not "upgraded" away just because the
+        // desktop no longer advertises it (a hand-entered tailnet name it does not know).
         val protectedReplacement = refreshedEndpoints.firstOrNull { it.protectsCredentials }
+            ?.takeIf { previousActive?.protectsCredentials != true }
         val retained = previousActive?.let { CompanionEndpoint.create(it.url, it.kind, priority = 0) }
         val active = refreshedActive ?: protectedReplacement ?: retained ?: refreshedEndpoints.firstOrNull()
         val routes = if (refreshedActive == null && protectedReplacement == null && retained != null) {

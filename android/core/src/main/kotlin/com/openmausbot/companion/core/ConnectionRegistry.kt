@@ -43,17 +43,22 @@ data class ConnectionRegistry(
         return ConnectionRegistryUnchecked(next, active).value.normalized()
     }
 
-    /** The saved pairing of the same computer: by its pinned key or server environment, by shared routes only for a pairing with neither. */
+    /**
+     * The saved pairing for the same computer. A pinned key or server environment is the identity;
+     * a shared private address never is. Only pairings with neither fall back to overlapping routes.
+     */
     fun matchingConnection(candidate: Connection): Connection? {
-        candidate.e2e?.let { pin -> return connections.firstOrNull { it.e2e == pin } }
-        candidate.serverEnvironmentId?.let { id -> return connections.firstOrNull { it.serverEnvironmentId == id } }
+        val identity = candidate.identity
+        if (identity != null) return connections.firstOrNull { it.identity == identity }
         val candidateRoutes = candidate.orderedEndpoints.map { it.url }.toSet()
         if (candidateRoutes.isEmpty()) return null
         return connections.firstOrNull { saved ->
-            saved.e2e == null && saved.serverEnvironmentId == null &&
-                saved.orderedEndpoints.any { it.url in candidateRoutes }
+            saved.identity == null && saved.orderedEndpoints.any { it.url in candidateRoutes }
         }
     }
+
+    private val Connection.identity: String?
+        get() = e2e?.let { "e2e:${it.key}" } ?: serverEnvironmentId?.let { "env:$it" }
 
     companion object {
         /** Decode untrusted persisted data while repairing duplicate/missing selection. */

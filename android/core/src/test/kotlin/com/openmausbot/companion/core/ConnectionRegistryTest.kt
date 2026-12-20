@@ -50,6 +50,17 @@ class ConnectionRegistryTest {
     }
 
     @Test
+    fun matchingNeverMergesComputersWithDifferentPinnedIdentities() {
+        val home = Connection(id = "home", name = "Home", host = "192.168.1.5", port = 8810, e2e = E2ePin("key-a"))
+        val registry = ConnectionRegistry(listOf(home), home.id)
+        val sameAddressOtherComputer = Connection(name = "Office", host = "192.168.1.5", port = 8810, e2e = E2ePin("key-b"))
+        val sameComputerNewAddress = Connection(name = "Home", host = "home.tail.ts.net", port = 8810, e2e = E2ePin("key-a"))
+
+        assertNull(registry.matchingConnection(sameAddressOtherComputer))
+        assertEquals(home, registry.matchingConnection(sameComputerNewAddress))
+    }
+
+    @Test
     fun restoringNormalizesBadPersistedSelectionAndDuplicates() {
         val raw = CompanionJson.encodeToString(
             ConnectionRegistry(connections = listOf(air, air, pro), activeConnectionId = "missing"),

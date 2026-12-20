@@ -1888,6 +1888,9 @@ class CompanionClient(
                     }
                     val response = pair(connection, credential, deviceName, pairRequestId, client, tunnel, replacesToken)
                     return PairingOutcome(response, connection)
+                } catch (error: APIError.Transport) {
+                    // A dropped dial or a lost reply does not show whether the computer redeemed; the same request id replays safely.
+                    throw PairingRouteError(connection.e2eRoutes.map { it.toString() })
                 } finally {
                     tunnel.close()
                 }

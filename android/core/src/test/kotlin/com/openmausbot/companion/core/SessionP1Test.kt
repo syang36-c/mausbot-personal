@@ -166,6 +166,31 @@ class SessionP1Test {
     }
 
     @Test
+    fun anOptionCardWithoutARequestSettlesOnlyAfterTheComputerAcceptsTheChoice() = runTest {
+        val session = session()
+        val bot = bot("b1", "task-1", "task-1")
+        val chat = Chat.BotChat(bot)
+        val card = OptionCard(title = "Pick", options = listOf("Red", "Blue"))
+        val row = Message("card-1", Message.Role.BOT, Message.Kind.TEXT, 1.0, text = "Pick", card = card)
+        server.enqueue(json(CompanionJson.encodeToString(ThreadPage(listOf(row)))))
+        session.loadThread("task-1")
+        server.takeRequest()
+
+        server.enqueue(json("""{"error":"offline"}""", code = 500))
+        session.answer(chat, card, card.choice("Red"), messageId = "card-1")
+
+        assertEquals(null, session.state.value.transcript("task-1").single().card?.answered)
+
+        server.enqueue(json("{}"))
+        server.enqueue(json("{}"))
+        session.answer(chat, card, card.choice("Red"), messageId = "card-1")
+
+        assertEquals("Red", session.state.value.transcript("task-1").single().card?.answered)
+        assertEquals(listOf("/api/bots/b1/messages", "/api/bots/b1/messages", "/api/bots/b1/cards/card-1"),
+            List(3) { server.takeRequest().path })
+    }
+
+    @Test
     fun questionAnswersSendOnlyTheLiteralOptionsTheCardOffered() = runTest {
         val session = session()
         val chat = Chat.RoomChat(room("room-1", "room-thread"))
@@ -641,6 +666,44 @@ class SessionP1Test {
         assertEquals(true, session.state.value.hasMore["task-1"])
         assertEquals(1, server.requestCount)
         assertEquals("GET", server.takeRequest().method)
+    }
+
+    @Test
+    fun aLiveChangeDuringTheRosterFetchDoesNotMakeTheTappedTaskMissing() = runTest {
+        lateinit var session: Session
+        session = session {
+            // A frame for some other conversation lands while the roster is still downloading.
+            server.enqueue(json(CompanionJson.encodeToString(ThreadPage(listOf(Message("live", Message.Role.BOT, Message.Kind.TEXT, 1.0, text = "reply"))))))
+            session.loadThread("other-thread")
+            Fleet(listOf(bot("b1", "task-1", "task-1", "task-2")), emptyList())
+        }
+
+        val opened = session.openNotification(target("b1", "task-2"))
+
+        assertEquals("task-2", assertIs<Chat.BotChat>(opened).threadId)
+        assertNull(session.actionError)
+    }
+
+    @Test
+    fun aSearchHitFarBehindTheLoadedTailIsPagedIntoTheVisibleBranch() = runTest {
+        val session = session { Fleet(listOf(bot("b1", "task-1", "task-1")), emptyList()) }
+        fun row(n: Int) = Message("m$n", if (n % 2 == 1) Message.Role.USER else Message.Role.BOT, Message.Kind.TEXT, n.toDouble(),
+            text = "row $n", parentId = if (n == 1) null else "m${n - 1}")
+        fun page(range: IntRange, hasMore: Boolean) =
+            json(CompanionJson.encodeToString(ThreadPage((range).map(::row), hasMore = hasMore, activeLeafId = "m12")))
+        val hit = SearchHit("task-1", "m3", 3.0, Message.Role.USER, Message.Kind.TEXT, "row 3", 0, 3,
+            botId = "b1", name = "b1", onActivePath = true)
+        server.enqueue(page(9..12, hasMore = true))
+        session.loadThread("task-1")
+        server.enqueue(page(2..4, hasMore = true))
+        server.enqueue(page(5..8, hasMore = true))
+        server.enqueue(page(1..4, hasMore = false))
+
+        val opened = session.open(hit)
+
+        assertEquals("task-1", opened?.threadId)
+        assertEquals(true, session.state.value.visibleTranscript("task-1").any { it.id == "m3" })
+        assertEquals("m3", session.focusedMessageId.value)
     }
 
     @Test

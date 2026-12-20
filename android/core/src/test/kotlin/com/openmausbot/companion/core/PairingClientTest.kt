@@ -32,6 +32,18 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 @OptIn(ExperimentalCoroutinesApi::class)
 class PairingClientTest {
     @Test
+    fun anEncryptedDialThatFailsKeepsTheAttemptRetryable() = runBlocking {
+        val closedPort = java.net.ServerSocket(0).use { it.localPort }
+        val pin = E2ePin(com.openmausbot.companion.core.e2e.b64u(ByteArray(65).also { it[0] = 0x04 }))
+        val connection = Connection(name = "PC", host = "127.0.0.1", port = closedPort, e2e = pin)
+
+        assertFailsWith<PairingRouteError> {
+            CompanionClient.pairFirstReachable(connection, CREDENTIAL, "Pixel")
+        }
+        Unit
+    }
+
+    @Test
     fun protectedInviteNeverProbesOrRedeemsLanOrBonjour() = runBlocking {
         val stub = PairingStub { request ->
             if (request.url.host == "192.168.1.42") StubAction.reply(200, HEALTH)

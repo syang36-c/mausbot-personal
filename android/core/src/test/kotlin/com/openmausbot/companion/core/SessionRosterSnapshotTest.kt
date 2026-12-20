@@ -76,6 +76,36 @@ class SessionRosterSnapshotTest {
     }
 
     @Test
+    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+    fun theStoredRosterIsReadAndDecodedOffTheCallersThread() {
+        val readOn = java.util.concurrent.atomic.AtomicReference<String>()
+        val store = object : RosterSnapshotStore {
+            override fun read(id: String): String? {
+                readOn.set(Thread.currentThread().name)
+                return snapshotJson()
+            }
+            override fun write(id: String, json: String) = Unit
+            override fun remove(id: String) = Unit
+        }
+        val appThread = kotlinx.coroutines.newSingleThreadContext("app-thread")
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + appThread)
+            val session = Session(scope, Store(connection), Tokens(), InMemoryOnboardingStore(), { "Phone" },
+                eventsFn = { _, _, _ -> flow { awaitCancellation() } },
+                rosterSnapshots = store,
+            )
+            try {
+                session.awaitRestored()
+                assertEquals(listOf("b1"), session.state.value.bots.map { it.id })
+                kotlin.test.assertFalse(readOn.get().startsWith("app-thread"), readOn.get())
+            } finally {
+                scope.cancel()
+                appThread.close()
+            }
+        }
+    }
+
+    @Test
     fun brokenSnapshotIsDroppedAndShowsNothing() {
         val store = InMemoryRosterSnapshotStore().apply { write("c1", "{broken") }
         withSession(store) { session ->

@@ -489,6 +489,31 @@ class ConnectionTest {
     }
 
     @Test
+    fun aRefreshThatOmitsTheHandEnteredTailnetNameKeepsItAsTheLeadingRoute() {
+        val tailnet = assertNotNull(
+            CompanionEndpoint.create("http://mac.tail1234.ts.net:8810", CompanionEndpointKind.TAILNET, 0),
+        )
+        val connection = Connection(
+            name = "Mac",
+            host = tailnet.host,
+            port = tailnet.port,
+            activeEndpoint = tailnet,
+            endpoints = listOf(tailnet),
+        )
+        val metadata = CompanionJson.decodeFromString<CompanionConnectionMetadata>(
+            """{"serverName":"Mac","endpoints":[{"url":"https://mac.companion.example","kind":"hosted","priority":0}]}""",
+        )
+
+        val reconciled = connection.reconciling(metadata)
+
+        assertEquals(tailnet.url, reconciled.activeEndpoint?.url)
+        assertEquals(
+            listOf(tailnet.url, "https://mac.companion.example"),
+            reconciled.orderedEndpoints.map { it.url },
+        )
+    }
+
+    @Test
     fun existingLocalPairingLearnsHostedWithoutRepairing() {
         val local = assertNotNull(
             CompanionEndpoint.create("http://192.168.1.42:8810", CompanionEndpointKind.LAN, 200),

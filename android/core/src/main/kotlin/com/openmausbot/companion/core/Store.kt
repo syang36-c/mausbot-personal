@@ -276,10 +276,43 @@ data class CompanionState(
             .reconcileAllQueued()
     }
 
-    fun hydrateBesideStream(fleet: Fleet): CompanionState =
-        messages.entries.fold(hydrate(fleet)) { state, (threadId, kept) ->
-            if (threadId in state.messages && kept.isNotEmpty()) state.mergeRows(ThreadPage(kept), threadId) else state
+    /**
+     * A refresh while the stream is live. The fleet carries only each bot's and room's selected
+     * thread, so every other loaded thread keeps its rows, history boundary and leaf, and a leaf
+     * the stream already moved past the snapshot's stays.
+     */
+    fun hydrateBesideStream(fleet: Fleet): CompanionState {
+        val fresh = hydrate(fleet)
+        return messages.entries.fold(fresh) { state, (threadId, kept) ->
+            when {
+                threadId in state.messages -> {
+                    val merged = if (kept.isNotEmpty()) state.mergeRows(ThreadPage(kept), threadId) else state
+                    val live = effectiveLeafId(threadId)
+                    val snapshot = merged.effectiveLeafId(threadId)
+                    if (live != null && snapshot != null && live != snapshot && merged.descends(live, snapshot, threadId)) {
+                        merged.copy(activeLeafIds = merged.activeLeafIds + (threadId to live))
+                    } else merged
+                }
+                state.botForThread(threadId) == null && state.roomOwningTask(threadId) == null -> state
+                else -> state.copy(
+                    messages = state.messages + (threadId to kept),
+                    history = history[threadId]?.let { state.history + (threadId to it) } ?: state.history,
+                    activeLeafIds = activeLeafIds[threadId]?.let { state.activeLeafIds + (threadId to it) } ?: state.activeLeafIds,
+                )
+            }
         }.copy(streaming = streaming, reasoning = reasoning, threadStatuses = threadStatuses, liveTurns = liveTurns)
+    }
+
+    private fun descends(messageId: String, ancestorId: String, threadId: String): Boolean {
+        val byId = transcript(threadId).associateBy(Message::id)
+        val seen = mutableSetOf<String>()
+        var parent = byId[messageId]?.parentId
+        while (parent != null && seen.add(parent)) {
+            if (parent == ancestorId) return true
+            parent = byId[parent]?.parentId
+        }
+        return false
+    }
 
     fun prepend(page: ThreadPage, threadId: String): CompanionState =
         prependPages(listOf(page), threadId)

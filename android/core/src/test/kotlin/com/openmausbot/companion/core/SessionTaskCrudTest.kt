@@ -138,6 +138,34 @@ class SessionTaskCrudTest {
     }
 
     @Test
+    fun aTaskSettingResponseNeverReplacesTheLoadedTranscript() = runTest {
+        val host = bot("b1", "task-1", "task-1", "task-2")
+        val room = room("r1", "room-task", "room-task")
+        val session = session { Fleet(listOf(host), listOf(room)) }
+        // Seed the bot into state through a room write's roster refresh.
+        server.enqueue(json("""{"task":{"threadId":"room-task","title":"R","createdAt":1,"pinned":true}}"""))
+        session.pinTask(BotTask("room-task", "R", 1.0), Chat.RoomChat(room), true)
+        server.takeRequest()
+        val rows = (1..3).map { Message("m$it", Message.Role.USER, Message.Kind.TEXT, it.toDouble(), text = "row $it") }
+        server.enqueue(json(CompanionJson.encodeToString(ThreadPage(rows, hasMore = true))))
+        session.loadThread("task-1")
+        server.takeRequest()
+        assertEquals(rows, session.state.value.transcript("task-1"))
+
+        // The desktop answers every task PATCH with the selected thread's newest page.
+        val newestOnly = host.copy(
+            messages = rows.takeLast(1),
+            hasMore = true,
+            tasks = host.tasks!!.map { if (it.threadId == "task-2") it.copy(pinned = true) else it },
+        )
+        server.enqueue(json("""{"bot":${CompanionJson.encodeToString(newestOnly)}}"""))
+        assertEquals(true, session.pinTask(BotTask("task-2", "Task 2", 2.0), Chat.BotChat(host), true))
+
+        assertEquals(rows, session.state.value.transcript("task-1"))
+        assertEquals(true, session.state.value.bot("b1")?.tasks?.first { it.threadId == "task-2" }?.pinned)
+    }
+
+    @Test
     fun cancellationAfterTheErrorWriteStillThrowsRatherThanYieldingTheFallback() = runTest {
         val session = session()
         val caller = Job()

@@ -25,6 +25,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import okhttp3.OkHttpClient
@@ -842,7 +843,7 @@ class Session(
         }
     }
 
-    private fun configureActiveConnectionLocked(saved: Connection, storedToken: String) {
+    private suspend fun configureActiveConnectionLocked(saved: Connection, storedToken: String) {
         _connection.value = saved
         token = storedToken
         // A restored pairing walks the desktop's advertised priority, and it walks
@@ -854,11 +855,15 @@ class Session(
         client = clientFactory(first, storedToken)
         _restoreState.value = RestoreState.Ready
         _status.value = Status.Connecting
-        rosterSnapshots.read(saved.id)?.let { json ->
-            runCatching { CompanionJson.decodeFromString(RosterSnapshot.serializer(), json) }
-                .onSuccess { snapshot -> _state.update { it.restoring(snapshot) } }
-                .onFailure { rosterSnapshots.remove(saved.id) }
+        // The file read and JSON decode stay off the thread the app draws on.
+        val snapshot = withContext(snapshotIo) {
+            rosterSnapshots.read(saved.id)?.let { json ->
+                runCatching { CompanionJson.decodeFromString(RosterSnapshot.serializer(), json) }
+                    .onFailure { rosterSnapshots.remove(saved.id) }
+                    .getOrNull()
+            }
         }
+        snapshot?.let { restored -> _state.update { it.restoring(restored) } }
     }
 
     /** Update only the active record; never overwrite the other saved computers. */
@@ -1903,6 +1908,8 @@ class Session(
             val activeClient = client ?: return
             val resolvedMessageId = messageId
                 ?: _state.value.transcript(chat.threadId).lastOrNull { it.card == card }?.id
+            // The card settles only once the computer has the answer; a failed send leaves it to try again.
+            if (!send(choice, chat)) return
             if (resolvedMessageId != null) {
                 val targetMessage = _state.value.transcript(chat.threadId)
                     .firstOrNull { it.id == resolvedMessageId }
@@ -1932,7 +1939,6 @@ class Session(
                     }
                 }
             }
-            send(choice, chat)
             return
         }
         if (rememberingPermission && behavior == "allow" && chat is Chat.BotChat) {
@@ -2277,14 +2283,25 @@ class Session(
         currentCoroutineContext().ensureActive()
         return gate.withLock {
             if (client !== activeClient) return@withLock false
-            // A newer live frame wins over this HTTP snapshot, including when
-            // a fresh connection has not established an SSE cursor yet.
+            // A bot or room a live frame changed while this request ran keeps the
+            // frame's newer version; every other entry takes the snapshot.
             _state.update { current ->
-                if (current !== before) current else current.copy(bots = fleet.bots, rooms = fleet.groups)
+                current.copy(
+                    bots = reconcileRoster(before.bots, current.bots, fleet.bots, Bot::id),
+                    rooms = reconcileRoster(before.rooms, current.rooms, fleet.groups, Room::id),
+                )
             }
             notificationSink.setBadge(_state.value.unreadCount)
             true
         }
+    }
+
+    private fun <T> reconcileRoster(before: List<T>, current: List<T>, fetched: List<T>, id: (T) -> String): List<T> {
+        val earlier = before.associateBy(id)
+        val live = current.associateBy(id)
+        val merged = fetched.map { entry -> live[id(entry)]?.takeIf { it != earlier[id(entry)] } ?: entry }
+        val ids = merged.mapTo(mutableSetOf(), id)
+        return merged + current.filter { id(it) !in earlier && id(it) !in ids }
     }
 
     /** A room notification can name any channel task, not just the active one. */
@@ -2387,7 +2404,7 @@ class Session(
 
     suspend fun renameTask(task: BotTask, forBot: Bot, title: String): Boolean = mutateTask(false) { client ->
         val updated = client.renameTask(forBot.id, task.threadId, title)
-        _state.update { it.apply(Frame.Bot(updated)) }
+        _state.update { it.apply(Frame.Bot(updated.withoutPage())) }
         true
     }
 
@@ -2395,7 +2412,7 @@ class Session(
         when (chat) {
             is Chat.BotChat -> {
                 val updated = client.setTaskPinned(chat.bot.id, task.threadId, pinned)
-                _state.update { it.apply(Frame.Bot(updated)) }
+                _state.update { it.apply(Frame.Bot(updated.withoutPage())) }
             }
             is Chat.RoomChat -> {
                 client.setRoomTaskPinned(chat.room.id, task.threadId, pinned)
@@ -2405,9 +2422,12 @@ class Session(
         true
     }
 
+    /** A task setting does not change which messages the phone shows, though the desktop attaches the selected thread's newest page to its reply. */
+    private fun Bot.withoutPage(): Bot = copy(messages = null, hasMore = null, activeLeafId = null)
+
     suspend fun archiveTask(task: BotTask, forBot: Bot, archivedAt: Double?): Boolean = mutateTask(false) { client ->
         val updated = client.setTaskArchived(forBot.id, task.threadId, archivedAt)
-        _state.update { it.apply(Frame.Bot(updated)) }
+        _state.update { it.apply(Frame.Bot(updated.withoutPage())) }
         true
     }
 
@@ -2419,7 +2439,7 @@ class Session(
 
     suspend fun snoozeTask(task: BotTask, forBot: Bot, snoozedUntil: Long?): Boolean = mutateTask(false) { client ->
         val updated = client.snoozeTask(forBot.id, task.threadId, snoozedUntil)
-        _state.update { it.apply(Frame.Bot(updated)) }
+        _state.update { it.apply(Frame.Bot(updated.withoutPage())) }
         true
     }
 
