@@ -88,8 +88,8 @@ class DeviceToolDispatcher(
 
         return try {
             val result = when (tool) {
-                "PHONE_LIST_EVENTS" -> executor.phoneListEvents(args)
-                "PHONE_SEARCH_CONTACTS" -> executor.phoneSearchContacts(args)
+                PHONE_LIST_EVENTS -> executor.phoneListEvents(args)
+                PHONE_SEARCH_CONTACTS -> executor.phoneSearchContacts(args)
                 else -> when (kind) {
                     ConnectorToolKind.CALENDAR -> executor.calendarList(args)
                     ConnectorToolKind.CONTACTS -> executor.contactsSearch(args)
@@ -112,5 +112,11 @@ class DeviceToolDispatcher(
                 error = "Tool '$tool' failed",
             )
         }
+    }
+
+    companion object {
+        private const val PHONE_LIST_EVENTS = "PHONE_LIST_EVENTS"
+        private const val PHONE_SEARCH_CONTACTS = "PHONE_SEARCH_CONTACTS"
+        val PHONE_JOB_TOOLS = listOf(PHONE_LIST_EVENTS, PHONE_SEARCH_CONTACTS)
     }
 }

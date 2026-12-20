@@ -130,6 +130,7 @@ class PhoneJobCoordinator(
             appVersion = appVersionProvider()?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX_APP_VERSION_LENGTH),
             timeZone = timeZoneProvider().trim().takeIf { it.isNotEmpty() }?.take(MAX_TIMEZONE_LENGTH),
             capabilities = desired.capabilities,
+            tools = DeviceToolDispatcher.PHONE_JOB_TOOLS,
         )
 
         pollJob = scope.launch {

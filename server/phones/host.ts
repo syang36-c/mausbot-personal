@@ -58,6 +58,7 @@ const byUse = (a: PhoneRecord, b: PhoneRecord) =>
   a.lastUsedAt !== null && b.lastUsedAt !== null ? b.lastUsedAt - a.lastUsedAt
     : a.lastUsedAt !== null ? -1 : b.lastUsedAt !== null ? 1 : b.registeredAt - a.registeredAt;
 const allows = (phone: PhoneRecord, cap: PhoneCapability) => Boolean(phone.registration.capabilities[cap]);
+const supports = (phone: PhoneRecord, name: string) => phone.registration.tools?.some((tool) => tool === name) ?? true;
 const target = (phone: PhoneRecord): PhoneTarget => ({ key: phone.key, name: phone.registration.name, platform: phone.registration.platform });
 const notAllowed = (phone: string, name: PhoneToolName): PhoneRefusal =>
   ({ ok: false, code: "denied", text: `${phone} does not allow ${capName(phoneToolCapability(name))}.` });
@@ -84,7 +85,7 @@ export function createPhoneHost(deps: PhoneHostDeps): PhoneHost {
     const owner = deps.owner();
     if (owner === null) return false;
     const phones = phonesOf(owner);
-    return phones.length > 0 && phoneAccess(bot, merged(phones), name).ok;
+    return phoneAccess(bot, merged(phones.filter((phone) => supports(phone, name))), name).ok;
   };
   return {
     mounts,
@@ -113,7 +114,7 @@ export function createPhoneHost(deps: PhoneHostDeps): PhoneHost {
         const phones = owner === null ? [] : phonesOf(owner);
         const verdict = owner === null ? denied(name, NOT_OWNER_TEXT, "phone:not-owner", "chat.notice.phone.notOwner")
           : phones.length === 0 ? denied(name, PHONE_NO_PHONE_TEXT, "phone:no-phone", "chat.notice.phone.noPhone")
-            : phoneAccess(bot, merged(phones), name);
+            : phoneAccess(bot, merged(phones.filter((phone) => supports(phone, name))), name);
         for (const row of verdict.rows) {
           appendDecision(deps.dataDir, { threadId: capability.threadId, botId: bot.id, botName: bot.name, tool: row.tool, decision: row.decision, source: "connector-scope", rule: row.rule, ...(row.summary ? { summary: row.summary, summaryCode: row.summaryCode, summaryParams: row.summaryParams } : {}) });
         }
@@ -133,14 +134,14 @@ export function createPhoneHost(deps: PhoneHostDeps): PhoneHost {
           const owner = deps.turnOwner(capability);
           const phones = owner === null ? [] : registry.forOwner(owner).sort(byUse);
           if (preferred === undefined) {
-            const chosen = phones.find((phone) => allows(phone, phoneToolCapability(name)));
+            const chosen = phones.find((phone) => allows(phone, phoneToolCapability(name)) && supports(phone, name));
             return chosen ? target(chosen) : null;
           }
           if (phones.length === 0) return null;
           const wanted = preferred.trim().toLowerCase();
           const match = phones.find((phone) => phone.registration.name.trim().toLowerCase() === wanted);
           if (!match) return { ok: false, code: "no_phone", text: `${PHONE_NO_PHONE_TEXT} Available phones: ${phones.map((phone) => phone.registration.name).join(", ")}.` };
-          return allows(match, phoneToolCapability(name)) ? target(match) : notAllowed(match.registration.name, name);
+          return allows(match, phoneToolCapability(name)) && supports(match, name) ? target(match) : notAllowed(match.registration.name, name);
         },
         run: async (phone, name, args) => {
           const owner = deps.turnOwner(capability);

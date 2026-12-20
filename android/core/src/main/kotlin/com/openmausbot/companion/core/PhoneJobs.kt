@@ -20,6 +20,8 @@ data class PhoneRegistration(
     val timeZone: String? = null,
     @EncodeDefault
     val capabilities: Map<String, String> = emptyMap(),
+    /** The tools this phone implements; the computer offers a bot no others of its apps. */
+    val tools: List<String>? = null,
 )
 
 /**

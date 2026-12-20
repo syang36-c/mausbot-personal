@@ -107,6 +107,7 @@ class PhoneJobCoordinatorTest {
 
         assertEquals(1, registrations.size)
         assertEquals(mapOf("calendar" to "full"), registrations.single().capabilities)
+        assertEquals(listOf("PHONE_LIST_EVENTS", "PHONE_SEARCH_CONTACTS"), registrations.single().tools)
         assertEquals(1, submitted.size)
         assertEquals("job-1", submitted.single().first)
         assertTrue(submitted.single().second.ok)

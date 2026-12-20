@@ -2,13 +2,16 @@
 // (PUT /api/phones/self), takes jobs (GET /api/phones/self/jobs) and answers each one.
 import { z } from "zod";
 
-import { PHONE_CAPABILITIES, PHONE_PLATFORMS } from "./phone-apps.ts";
+import { PHONE_CAPABILITIES, PHONE_PLATFORMS, PHONE_TOOL_NAMES } from "./phone-apps.ts";
 
 const KNOWN_CAPABILITIES: readonly string[] = PHONE_CAPABILITIES;
 /** Only the apps this server knows: a newer phone's extra app is dropped, never a reason to refuse the rest. */
 const knownCapabilities = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value)
   ? Object.fromEntries(Object.entries(value).filter(([capability]) => KNOWN_CAPABILITIES.includes(capability)))
   : value);
+
+/** The tools this phone implements, among those its apps could offer; a phone that sends none implements every tool of its apps. */
+const knownTools = (value: unknown) => (Array.isArray(value) ? value.filter((name) => (PHONE_TOOL_NAMES as readonly unknown[]).includes(name)) : value);
 
 /** The phones ship on their own schedule, so a field this server does not know yet is stripped, not refused. */
 export const phoneRegistration = z.object({
@@ -19,6 +22,7 @@ export const phoneRegistration = z.object({
   timeZone: z.string().max(64),
   /** Capability → the OS grant the phone holds ("full", "limited", "when_in_use", "send", "listener"); present means allowed. */
   capabilities: z.preprocess(knownCapabilities, z.partialRecord(z.enum(PHONE_CAPABILITIES), z.string().min(1).max(32))),
+  tools: z.preprocess(knownTools, z.array(z.enum(PHONE_TOOL_NAMES))).optional(),
 });
 export type PhoneRegistration = z.infer<typeof phoneRegistration>;
 
