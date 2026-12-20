@@ -8,7 +8,6 @@ import type { ModelSelection } from "../contracts.ts";
 import { json, readBody } from "../harness/http.ts";
 import { cancelChannelMessage, queueChannelMessage, queuedChannelSnapshot } from "../channel-queue.ts";
 import { messagePages, pageSize } from "../host/message-pages.ts";
-import { cancelChannelMessage, queueChannelMessage } from "../channel-queue.ts";
 import { closeMessageDb } from "../message-db.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { Store, type BotRecord } from "../store.ts";
