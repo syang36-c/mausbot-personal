@@ -497,6 +497,7 @@ class Session(
 
     fun signOut() {
         attachmentSendIds.clear()
+        creationSendIds.clear()
         streamJob?.cancel()
         streamJob = null
         scope.launch {
@@ -1540,6 +1541,7 @@ class Session(
     )
 
     private val attachmentSendIds = LinkedHashMap<AttachmentDraftKey, String>()
+    private val creationSendIds = HashMap<String, String>()
 
     /**
      * Send a composer draft with app-owned attachments — the port of
@@ -2367,8 +2369,15 @@ class Session(
         }
     }
 
-    suspend fun createTask(forBot: Bot, title: String?): Bot? = mutateTask(null) { client ->
-        client.createTask(forBot.id, title).also { updated ->
+    /** One id per creation intent: a retry after a lost reply names the task the first try made, and success retires it. */
+    private suspend fun <T : Any> creating(key: String, create: suspend (CompanionClient, String) -> T): T? =
+        mutateTask(null) { client ->
+            val sendId = creationSendIds.getOrPut(key) { UUID.randomUUID().toString() }
+            create(client, sendId).also { creationSendIds.remove(key) }
+        }
+
+    suspend fun createTask(forBot: Bot, title: String?): Bot? = creating("bot:${forBot.id}:$title") { client, sendId ->
+        client.createTask(forBot.id, title, sendId).also { updated ->
             _state.update { it.apply(Frame.Bot(updated)) }
         }
     }
@@ -2420,8 +2429,8 @@ class Session(
         true
     }
 
-    suspend fun createTask(forRoom: Room, title: String?): Room? = mutateTask(null) { client ->
-        client.createRoomTask(forRoom.id, title).also { updated ->
+    suspend fun createTask(forRoom: Room, title: String?): Room? = creating("room:${forRoom.id}:$title") { client, sendId ->
+        client.createRoomTask(forRoom.id, title, sendId).also { updated ->
             _state.update { it.apply(Frame.Room(updated)) }
         }
     }

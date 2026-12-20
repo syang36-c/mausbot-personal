@@ -1119,9 +1119,10 @@ class CompanionClient(
             body = jsonBody("messageId" to messageId, "threadId" to threadId),
         )).activeLeafId
 
-    suspend fun createTask(botId: String, title: String? = null): Bot {
+    suspend fun createTask(botId: String, title: String? = null, sendId: String? = null): Bot {
         val body = buildJsonObject {
             title?.takeIf(String::isNotEmpty)?.let { put("title", it) }
+            sendId?.let { put("sendId", it) }
         }
         return send<BotResponse>(makeRequest("POST", "/api/bots/${segment(botId)}/tasks", body = body)).bot
     }
@@ -1175,9 +1176,10 @@ class CompanionClient(
         makeRequest("DELETE", "/api/bots/${segment(botId)}/tasks/${segment(threadId)}"),
     ).bot
 
-    suspend fun createRoomTask(groupId: String, title: String? = null): Room {
+    suspend fun createRoomTask(groupId: String, title: String? = null, sendId: String? = null): Room {
         val body = buildJsonObject {
             title?.takeIf(String::isNotEmpty)?.let { put("title", it) }
+            sendId?.let { put("sendId", it) }
         }
         return send<RoomResponse>(
             makeRequest("POST", "/api/groups/${segment(groupId)}/tasks", body = body),

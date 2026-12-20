@@ -92,6 +92,30 @@ class SessionTaskCrudTest {
     }
 
     @Test
+    fun aRetriedCreateReusesItsSendIdUntilItSucceeds() = runTest {
+        val host = bot("b1", "task-1", "task-1")
+        val room = room("r1", "task-1", "task-1")
+        val session = session { Fleet(listOf(host), listOf(room)) }
+        fun sendId(body: String) = Regex("\"sendId\":\"([^\"]+)\"").find(body)!!.groupValues[1]
+
+        server.enqueue(json("""{"error":"lost"}""", code = 500))
+        server.enqueue(json("""{"bot":${CompanionJson.encodeToString(host)}}"""))
+        server.enqueue(json("""{"bot":${CompanionJson.encodeToString(host)}}"""))
+        assertNull(session.createTask(host, "Plan"))
+        assertEquals("b1", session.createTask(host, "Plan")?.id)
+        assertEquals("b1", session.createTask(host, "Plan")?.id)
+        val ids = List(3) { sendId(server.takeRequest().body.readUtf8()) }
+        assertEquals(ids[0], ids[1])
+        assert(ids[2] != ids[1]) { "a new intent after success needs a new id" }
+
+        server.enqueue(json("""{"error":"lost"}""", code = 500))
+        server.enqueue(json("""{"group":${CompanionJson.encodeToString(room)}}"""))
+        assertNull(session.createTask(room, null))
+        assertEquals("r1", session.createTask(room, null)?.id)
+        assertEquals(sendId(server.takeRequest().body.readUtf8()), sendId(server.takeRequest().body.readUtf8()))
+    }
+
+    @Test
     fun taskSettingsLandWithoutReopeningTheStream() = runTest {
         val host = bot("b1", "task-1", "task-1", "task-2")
         val room = room("r1", "task-1", "task-1", "task-2")
