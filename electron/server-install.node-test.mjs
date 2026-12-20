@@ -372,3 +372,109 @@ test("uninstall while a setup still runs there says busy and forgets nothing", a
   assert.deepEqual(await install.uninstall("kept"), { ok: false, problem: "busy" });
   assert.deepEqual(tunnels.stopped, []);
 });
+
+const installId = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+const savedBox = { id: "kept", ssh: { target: "box", sshPort: 2222, remotePort: 8799, localPort: 47555, install: installKey({ install_id: installId, user: "maus" }) } };
+const installingBox = (id) => fakeClient({ install: [`@@fact install_id=${id}`, "@@fact port=8799", "@@done"] });
+
+test("different SSH ports preserve both places", async () => {
+  for (const sshPort of [2223, undefined]) {
+    const run = setup({ environments: [savedBox], client: installingBox("1f1e2d3c4b5a69788796a5b4c3d2e1f0") });
+    run.tunnels.ensure("kept", savedBox.ssh);
+    run.install.start({ target: "box", sshPort });
+    assert.equal((await run.settled()).status, "done");
+    assert.deepEqual([...run.tunnels.opened.keys()], ["kept", "new-id"]);
+    assert.deepEqual([run.saved[0].ssh.localPort, run.saved[0].ssh.sshPort], [47001, sshPort]);
+  }
+  const alias = setup({ environments: [savedBox], client: installingBox(installId) });
+  alias.install.start({ target: "alias" });
+  await alias.settled();
+  assert.deepEqual([alias.saved[0].id, alias.saved[0].ssh.localPort], ["kept", 47555]);
+});
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test("cancel during pairing prevents save and done", async () => {
+  for (const stage of ["ready", "mint", "redeem"]) {
+    const pending = Promise.withResolvers();
+    const tunnelsForRun = fakeTunnels();
+    let signal;
+    const block = (s) => { signal = s; return pending.promise; };
+    if (stage === "ready") tunnelsForRun.ready = (_id, _ms, s) => block(s);
+    const net = fakeFetch();
+    const fetch = net.fetch;
+    if (stage === "mint") net.fetch = (url, init) => url.endsWith("/pairing") ? block(init.signal) : fetch(url, init);
+    if (stage === "redeem") net.session = (_url, init) => block(init.signal);
+    const { install, saved, views, tunnels, settled } = setup({ tunnels: tunnelsForRun, net });
+    install.start({ target: "old" });
+    await tick();
+    install.cancel();
+    assert.equal(tunnels.opened.size, 0, stage);
+    assert.ok(signal.aborted);
+    install.start({ target: "next" });
+    await tick();
+    pending.resolve(stage === "ready" ? true : json(200, { code: "code" }));
+    assert.equal((await settled()).status, "done");
+    await tick();
+    assert.deepEqual(saved.map((entry) => entry.ssh.target), ["next"]);
+    assert.equal(views.filter((view) => view.status === "done").length, 1);
+    assert.equal(tunnels.opened.get("new-id").target, "next");
+    assert.equal(net.calls.filter(({ url }) => url.endsWith("/pair")).length, stage === "redeem" ? 0 : 1);
+  }
+});
+
+function controlledTunnels() {
+  const tasks = new Map();
+  const children = [];
+  const health = Promise.withResolvers();
+  const tunnels = createSshTunnels({
+    timers: { setTimeout(fn, ms) { tasks.set(ms, fn); return ms; }, clearTimeout(ms) { tasks.delete(ms); } },
+    client: { forward(target) { const child = fakeChild(); children.push({ target, child }); return child; } },
+    fetch: () => health.promise,
+  });
+  tunnels.sync([savedBox]);
+  return { tunnels, tasks, children, health };
+}
+
+test("failed repair restores saved forward", async () => {
+  for (const reason of ["tunnel", "protected", "cancel"]) {
+    const { tunnels, tasks, children, health } = controlledTunnels();
+    const run = setup({ tunnels, environments: [savedBox], client: installingBox(installId), net: fakeFetch({ mint: json(403, {}) }) });
+    run.install.start({ target: "alias" });
+    await tick();
+    assert.equal(children.at(-1).target, "alias");
+    if (reason === "cancel") run.install.cancel();
+    else {
+      if (reason === "tunnel") tasks.get(25000)();
+      else {
+        health.resolve(json(200, { app: "openmausbot" }));
+        await tasks.get(500)();
+      }
+      assert.equal((await run.settled()).failure.code, reason);
+    }
+    assert.ok(tunnels.reconnect("kept"));
+    assert.equal(children.at(-1).target, "box", reason);
+    tunnels.sync([]);
+    assert.deepEqual(tunnels.view(), {});
+  }
+  const fresh = setup({ net: fakeFetch({ mint: json(403, {}) }) });
+  fresh.install.start({ target: "box" });
+  await fresh.settled();
+  assert.equal(fresh.tunnels.opened.size, 0);
+});
+
+test("closed child cannot resolve readiness", async () => {
+  const { tunnels, tasks, children, health } = controlledTunnels();
+  let ready;
+  const waiting = tunnels.ready("kept").then((value) => { ready = value; });
+  const poll = tasks.get(500)();
+  children[0].child.emit("close", 255);
+  health.resolve(json(200, { app: "openmausbot" }));
+  await poll;
+  assert.equal(tunnels.view().kept.state, "down");
+  assert.equal(ready, undefined);
+  tasks.get(2000)();
+  await tasks.get(500)();
+  await waiting;
+  assert.equal(ready, true);
+});

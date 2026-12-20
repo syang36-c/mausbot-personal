@@ -84,51 +84,64 @@ export function createServerInstall({ client, tunnels, environments, save, fetch
     return facts;
   }
 
-  async function signedIn(origin) {
+  async function signedIn(origin, signal) {
     try {
-      const response = await sessionFetch(`${origin}/api/auth/session`, { credentials: "include", cache: "no-store", redirect: "error" });
+      const response = await sessionFetch(`${origin}/api/auth/session`, { signal, credentials: "include", cache: "no-store", redirect: "error" });
       return response.ok && (await response.json())?.kind === "session";
     } catch { return false; }
   }
 
   /** `install`: installKey of the install's id there. The same install reached by another name (an ssh config alias,
-   * then user@address) is the entry already saved: one row, one tunnel, one sign-in. So is the same target and folder
+   * then user@address) is the entry already saved: one row, one tunnel, one sign-in. So is the same target, ssh port and folder
    * whatever its id (the same place, its install replaced, as after a wipe and Set up again). Two installs reached by
    * different targets (machines cloned from one template) stay two. */
-  async function pair({ id, target, sshPort, remotePort, folder, name, install }) {
+  async function pair({ id, target, sshPort, remotePort, folder, name, install }, signal) {
     const here = environments().filter((entry) => entry.ssh && (entry.ssh.folder ?? DEFAULT_INSTALL_FOLDER) === folder);
-    const existing = (install ? here.find((entry) => entry.ssh.install === install) : undefined) ?? here.find((entry) => entry.ssh.target === target);
+    const existing = (install ? here.find((entry) => entry.ssh.install === install) : undefined) ?? here.find((entry) => entry.ssh.target === target && (entry.ssh.sshPort ?? null) === sshPort);
     const localPort = existing?.ssh?.localPort ?? await freePort();
     const ssh = { target, ...(sshPort ? { sshPort } : {}), remotePort, localPort, folder, ...(install ? { install } : {}) };
     const entryId = existing?.id ?? id;
-    tunnels.ensure(entryId, ssh);
-    if (!(await tunnels.ready(entryId, 25_000))) {
-      if (!existing) tunnels.stop(entryId);
-      throw new Stop("tunnel", tunnels.view()[entryId]?.problem ?? "");
-    }
+    signal.throwIfAborted();
+    const restore = () => {
+      if (controller?.signal !== signal) return;
+      const saved = environments().find((entry) => entry.id === entryId)?.ssh;
+      if (saved) tunnels.ensure(entryId, saved, false);
+      else tunnels.stop(entryId);
+    };
+    signal.addEventListener("abort", restore);
     const origin = `http://127.0.0.1:${localPort}`;
     try {
-      const descriptor = await (await fetchImpl(`${origin}/.well-known/openmausbot/environment`, { signal: AbortSignal.timeout(6_000) })).json();
+      tunnels.ensure(entryId, ssh);
+      if (!(await tunnels.ready(entryId, 25_000, signal))) throw new Stop("tunnel", tunnels.view()[entryId]?.problem ?? "");
+      signal.throwIfAborted();
+      const descriptor = await (await fetchImpl(`${origin}/.well-known/openmausbot/environment`, { signal: AbortSignal.any([signal, AbortSignal.timeout(6_000)]) })).json();
       if (typeof descriptor?.environmentId !== "string") throw new Stop("notMausBot");
       if (descriptor.environmentId === await ownEnvironmentId()) throw new Stop("itself");
       // The Host name the person picked is the name they know it by; an address typed in is not.
       const label = name || existing?.name || (target.includes("@") ? descriptor.label || target : target);
       // Set up again on a server this app is still signed in to: no new sign-in to pile up there.
-      if (existing && await signedIn(origin)) return { id: save({ id: entryId, origin, name: label, ssh }), name: label, version: descriptor.version ?? null };
-      const minted = await fetchImpl(`${origin}/api/auth/pairing`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ label: deviceLabel }), signal: AbortSignal.timeout(10_000) });
-      const body = await minted.json().catch(() => ({}));
-      if (minted.status === 401 || minted.status === 403) throw new Stop("protected");
-      if (!minted.ok || typeof body.code !== "string") throw new Stop("mint", String(minted.status));
-      const redeemed = await sessionFetch(`${origin}/api/auth/pair`, {
-        method: "POST", credentials: "include", redirect: "error", cache: "no-store",
-        headers: { "content-type": "application/json", origin },
-        body: JSON.stringify({ code: body.code, cookie: true, label: deviceLabel }),
-      });
-      if (!redeemed.ok) throw new Stop("redeem", String(redeemed.status));
+      signal.throwIfAborted();
+      if (!existing || !(await signedIn(origin, signal))) {
+        signal.throwIfAborted();
+        const minted = await fetchImpl(`${origin}/api/auth/pairing`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ label: deviceLabel }), signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) });
+        const body = await minted.json().catch(() => ({}));
+        if (minted.status === 401 || minted.status === 403) throw new Stop("protected");
+        if (!minted.ok || typeof body.code !== "string") throw new Stop("mint", String(minted.status));
+        signal.throwIfAborted();
+        const redeemed = await sessionFetch(`${origin}/api/auth/pair`, {
+          signal, method: "POST", credentials: "include", redirect: "error", cache: "no-store",
+          headers: { "content-type": "application/json", origin },
+          body: JSON.stringify({ code: body.code, cookie: true, label: deviceLabel }),
+        });
+        if (!redeemed.ok) throw new Stop("redeem", String(redeemed.status));
+      }
+      if (controller?.signal !== signal || signal.aborted) throw new Stop("cancelled");
       return { id: save({ id: entryId, origin, name: label, ssh }), name: label, version: descriptor.version ?? null };
     } catch (error) {
-      if (!existing) tunnels.stop(entryId);
+      if (!signal.aborted) restore();
       throw error instanceof Stop ? error : new Stop("pair", error?.message ?? "");
+    } finally {
+      signal.removeEventListener("abort", restore);
     }
   }
 
@@ -159,7 +172,7 @@ export function createServerInstall({ client, tunnels, environments, save, fetch
       if (started.linger === "yes") view = { ...view, notes: view.notes.filter((note) => note !== "linger") };
     }
     emit({ type: "step", step: "pair" });
-    return pair({ id: newId(), target, sshPort, remotePort, folder, name, install: installKey({ install_id: installed.install_id, user: facts.user }) });
+    return pair({ id: newId(), target, sshPort, remotePort, folder, name, install: installKey({ install_id: installed.install_id, user: facts.user }) }, signal);
   }
 
   return {
@@ -177,7 +190,7 @@ export function createServerInstall({ client, tunnels, environments, save, fetch
       controller = new AbortController();
       const signal = controller.signal;
       void run({ target: parsed.target, sshPort, folder, port, name }, signal)
-        .then((result) => emit({ type: "done", result }))
+        .then((result) => { if (controller?.signal === signal && !signal.aborted) emit({ type: "done", result }); })
         .catch((error) => { if (!signal.aborted) emit({ type: "fail", code: error instanceof Stop ? error.code : "unexpected", detail: error instanceof Stop ? error.detail : error?.message }); })
         .finally(() => { if (controller?.signal === signal) controller = null; });
       return view;

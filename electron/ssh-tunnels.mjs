@@ -43,13 +43,10 @@ export function createSshTunnels({ client, fetch: fetchImpl = fetch, onChange = 
     const started = Date.now();
     const poll = async () => {
       if (tunnel.child !== child || tunnel.stopped) return;
-      if (await answers(tunnel.ssh.localPort)) {
-        set(tunnel, "up");
-        if (tunnel.child === child) tunnel.poll = timers.setTimeout(poll, RECHECK_MS);
-        return;
-      }
-      if (tunnel.child !== child) return;
-      if (Date.now() - started > HEALTH_FOR_MS) set(tunnel, "noServer");
+      const healthy = await answers(tunnel.ssh.localPort);
+      if (tunnel.child !== child || tunnel.stopped) return;
+      if (healthy) set(tunnel, "up");
+      else if (Date.now() - started > HEALTH_FOR_MS) set(tunnel, "noServer");
       tunnel.poll = timers.setTimeout(poll, tunnel.state === "connecting" ? HEALTH_EVERY_MS : RECHECK_MS);
     };
     tunnel.poll = timers.setTimeout(poll, HEALTH_EVERY_MS);
@@ -119,7 +116,7 @@ export function createSshTunnels({ client, fetch: fetchImpl = fetch, onChange = 
       for (const [id, ssh] of wanted) ensure(id, ssh, false);
     },
     /** Opens one for an entry about to be saved. */
-    ensure: (id, ssh) => ensure(id, ssh, true),
+    ensure,
     stop,
     /** Drops the connection and opens it again now. */
     reconnect(id) {
@@ -134,13 +131,22 @@ export function createSshTunnels({ client, fetch: fetchImpl = fetch, onChange = 
       return true;
     },
     /** Resolves true once the server answers through the tunnel, false after `ms`. */
-    ready(id, ms = 15_000) {
+    ready(id, ms = 15_000, signal) {
       const tunnel = tunnels.get(id);
-      if (!tunnel) return Promise.resolve(false);
+      if (!tunnel || signal?.aborted) return Promise.resolve(false);
       if (tunnel.state === "up") return Promise.resolve(true);
       return new Promise((resolve) => {
-        const timer = timers.setTimeout(() => { tunnel.waiters = tunnel.waiters.filter((waiter) => waiter !== finish); resolve(false); }, ms);
-        const finish = (value) => { timers.clearTimeout(timer); resolve(value); };
+        const cancel = () => {
+          tunnel.waiters = tunnel.waiters.filter((waiter) => waiter !== finish);
+          finish(false);
+        };
+        const timer = timers.setTimeout(cancel, ms);
+        const finish = (value) => {
+          timers.clearTimeout(timer);
+          signal?.removeEventListener("abort", cancel);
+          resolve(value);
+        };
+        signal?.addEventListener("abort", cancel);
         tunnel.waiters.push(finish);
       });
     },
