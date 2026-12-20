@@ -493,7 +493,14 @@ export interface UnifiedTranscriptViewProps {
   className?: string;
 }
 
-export function UnifiedTranscriptView({
+/** Unsent composer text by conversation, kept across pane, tab and view-mode changes. */
+const unsentDrafts = new Map<string, string>();
+
+export function UnifiedTranscriptView(props: UnifiedTranscriptViewProps) {
+  return <ConversationTranscript key={props.agent.id} {...props} />;
+}
+
+function ConversationTranscript({
   agent, steps, screenText, error, busyAction = null, bubbleColor = "chrome",
   onSendMessage, onSendKeys, onInterrupt, onSwitchToTerminal, onOpenSwarm, hideComposer = false, className,
 }: UnifiedTranscriptViewProps) {
@@ -501,7 +508,11 @@ export function UnifiedTranscriptView({
   const colorBubbles = useColorUserBubbles();
   const ownBubbleStyle = useMemo(() => (colorBubbles ? userBubbleStyle(bubbleColor) : undefined), [colorBubbles, bubbleColor]);
 
-  const [draft, setDraft] = useState("");
+  const [draft, setDraftState] = useState(() => unsentDrafts.get(agent.id) ?? "");
+  const setDraft = (text: string) => {
+    if (text) unsentDrafts.set(agent.id, text); else unsentDrafts.delete(agent.id);
+    setDraftState(text);
+  };
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -575,15 +586,17 @@ export function UnifiedTranscriptView({
 
     stickToBottomRef.current = true;
     setShowJumpToLatest(false);
+    const sent = draft;
+    setDraft("");
+    if (textareaRef.current) textareaRef.current.style.height = "auto";
     try {
       await onSendMessage(trimmed, {
         force: agent.attention === "blocked" || agent.attention === "working",
       });
     } catch {
-      return; // the draft stays to send again; the caller shows the error through `error`
+      // The caller shows the error through `error`; the message returns to the composer unless the user already typed the next one.
+      if (!unsentDrafts.has(agent.id)) setDraft(sent);
     }
-    setDraft("");
-    if (textareaRef.current) textareaRef.current.style.height = "auto";
   };
 
   const handleFormSubmit = (e: FormEvent) => { e.preventDefault(); void submitDraft(); };
