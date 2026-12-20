@@ -317,7 +317,6 @@ internal fun SpacesTabScreen(
             repository = repo,
             session = session,
             initialSpaceId = target.spaceId,
-            initialSpaceName = target.spaceName,
             initialCwd = target.cwd,
             initialMachine = target.machine,
             onSpawned = { agentId ->

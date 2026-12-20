@@ -58,8 +58,7 @@ internal data class SpawnTargetOption(
     val label: String,
     val machine: String,
     val cwd: String,
-    val spaceName: String?,
-    val source: String?,
+    val spaceId: String?,
 )
 
 private val PROGRAM_OPTIONS = listOf(
@@ -76,7 +75,6 @@ internal fun SpawnAgentSheet(
     repository: SpacesRepository?,
     session: Session,
     initialSpaceId: String? = null,
-    initialSpaceName: String? = null,
     initialCwd: String? = null,
     initialMachine: String? = null,
     onSpawned: (String) -> Unit,
@@ -96,22 +94,20 @@ internal fun SpawnAgentSheet(
                         label = sp.name.ifBlank { sp.id },
                         machine = sp.machine.ifBlank { "win32" },
                         cwd = sp.cwd,
-                        spaceName = sp.name.ifBlank { sp.id },
-                        source = "herdr",
+                        spaceId = sp.id,
                     ),
                 )
             }
             snapshot.agyProjects.forEach { proj ->
                 val projCwd = proj.cwd.orEmpty()
-                if (projCwd.isNotBlank() && none { it.cwd.equals(projCwd, ignoreCase = true) }) {
+                if (projCwd.isNotBlank() && none { it.machine == "win32" && it.cwd.equals(projCwd, ignoreCase = true) }) {
                     add(
                         SpawnTargetOption(
                             id = "agy:${proj.id}",
                             label = proj.name.ifBlank { proj.id },
                             machine = "win32",
                             cwd = projCwd,
-                            spaceName = null,
-                            source = "agy-desktop",
+                            spaceId = null,
                         ),
                     )
                 }
@@ -119,12 +115,13 @@ internal fun SpawnAgentSheet(
         }
     }
 
-    val initialTargetId = remember(targets, initialSpaceId, initialSpaceName, initialCwd) {
-        targets.firstOrNull { target ->
-            (initialSpaceId != null && (target.id == "space:$initialSpaceId" || target.id == "agy:$initialSpaceId")) ||
-                (initialCwd != null && initialCwd.isNotBlank() && target.cwd.equals(initialCwd, ignoreCase = true)) ||
-                (initialSpaceName != null && target.spaceName == initialSpaceName)
-        }?.id ?: targets.firstOrNull()?.id
+    val initialTargetId = remember(targets, initialSpaceId, initialMachine, initialCwd) {
+        if (initialSpaceId == null) targets.firstOrNull()?.id
+        else targets.firstOrNull { it.id == "space:$initialSpaceId" || it.id == "agy:$initialSpaceId" }?.id
+            ?: targets.firstOrNull {
+                it.machine == initialMachine && !initialCwd.isNullOrBlank() &&
+                    it.cwd.equals(initialCwd, ignoreCase = it.machine == "win32")
+            }?.id
     }
 
     var selectedTargetId by remember(initialTargetId) { mutableStateOf(initialTargetId) }
@@ -140,11 +137,11 @@ internal fun SpawnAgentSheet(
 
     fun launchSelected() {
         val effectiveCwd = selectedTarget?.cwd ?: initialCwd
-        val effectiveSpace = selectedTarget?.spaceName ?: initialSpaceName
+        val effectiveSpace = selectedTarget?.spaceId
         val effectiveMachine = selectedTarget?.machine ?: initialMachine
         val effectiveSource = when {
+            effectiveSpace != null -> "herdr"
             program == "agy" && effectiveMachine == "win32" -> "agy-desktop"
-            selectedTarget?.source == "herdr" -> "herdr"
             else -> null
         }
         launching = true

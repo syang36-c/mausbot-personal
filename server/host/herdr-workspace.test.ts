@@ -52,6 +52,58 @@ describe("shared split-tree helpers", () => {
 });
 
 describe("createHerdrWorkspaceHost", () => {
+  it("groups saved panes and phone launches into one space per machine folder", async () => {
+    const cwd = "/home/yangshuo/project/StoraGent";
+    const agents = [
+      sampleAgent({ id: "herdr:wsl:t1", terminalId: "wsl/t1", program: "antigravity", space: "wsl/sp1" }),
+      sampleAgent({ id: "herdr:wsl:t2ct", terminalId: "wsl/t2ct", program: "shell", space: "wsl/sp2", cwd: cwd + "/" }),
+      sampleAgent({ space: "wsl/StoraGent" }),
+    ];
+    const tab = (terminal: string) => ({ id: "tab-" + terminal, root: { type: "block", content: { terminal } } });
+    let version = 1;
+    let value: unknown = { spaces: [
+      { id: "sp1", folder: cwd, color: "ansi1", tabs: [tab("t1")] },
+      { id: "sp2", tabs: [tab("t2ct")] },
+      { id: "sp3", folder: cwd.toLowerCase(), tabs: [] },
+    ] };
+    const closed: string[] = [];
+    const host = createHerdrWorkspaceHost({
+      herdrClient: {
+        wslMachineName: "wsl", endpoint: () => ({ kind: "socket", path: "", hostKind: "wsl-local" }),
+        listAgents: async () => agents, listMachines: async () => [],
+        spawn: async request => {
+          expect(request).toMatchObject({ space: "sp1", machine: "wsl", cwd, program: "codex" });
+          return { ok: true, terminalId: "wsl/t4" };
+        },
+        closeAgent: async id => { closed.push(id); return { ok: true }; },
+      },
+      rpcCall: async <T>(method: string, params: Record<string, unknown>) => {
+        if (method === "doc.get") return { version, value: structuredClone(value) } as T;
+        if (method === "doc.set") {
+          value = structuredClone(params.value);
+          return { version: ++version } as T;
+        }
+        return { code: 128 } as T;
+      },
+    });
+
+    const { spaces } = await host.listSpaces();
+    expect(spaces.map(s => s.id)).toEqual(["wsl/sp1", "wsl/sp3"]);
+    const space = spaces[0]!;
+    expect(space).toMatchObject({ version: 1, color: "ansi1", cwd });
+    expect(space.tabs.flatMap(t => collectHerdrLeafPanes(t.root).map(p => p.agentId))).toEqual([
+      "herdr:wsl:t1", "herdr:wsl:t2ct", "herdr:wsl:t36",
+    ]);
+    await host.updateSpace(space.id, { version: space.version, tabs: space.tabs });
+    const reopened = await host.createSpace({ machine: "wsl", cwd, program: "codex" });
+    expect(reopened.id).toBe("wsl/sp1");
+    expect(reopened.tabs).toHaveLength(4);
+    expect((await host.listSpaces()).spaces.map(s => [s.id, s.tabs.length])).toEqual([["wsl/sp1", 4], ["wsl/sp3", 0]]);
+    await host.deleteSpace(space.id);
+    expect(closed.sort()).toEqual(["wsl/t1", "wsl/t2ct", "wsl/t36", "wsl/t4"]);
+    expect(value).toEqual({ spaces: [{ id: "sp3", folder: cwd.toLowerCase(), tabs: [] }] });
+  });
+
   it("cleans up only an uncommitted launch and reuses its verified worktree on retry", async () => {
     const closeAgent = vi.fn(async () => ({ ok: true }));
     const worktree = "/home/test/.herdr/worktrees/repo/feature";
@@ -60,7 +112,7 @@ describe("createHerdrWorkspaceHost", () => {
     const host = createHerdrWorkspaceHost({
       herdrClient: { wslMachineName: "wsl",
         endpoint: () => ({ kind: "socket", path: "", hostKind: "win32-bridge" }),
-        listAgents: vi.fn(), listMachines: vi.fn(), closeAgent,
+        listAgents: async () => [], listMachines: vi.fn(), closeAgent,
         spawn: async () => ({ ok: true, terminalId: "wsl/t" + ++attempts }),
       },
       rpcCall: async <T>(method: string, params: Record<string, unknown>) => {

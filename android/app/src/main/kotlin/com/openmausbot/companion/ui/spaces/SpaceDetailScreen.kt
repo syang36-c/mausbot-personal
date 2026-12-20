@@ -752,7 +752,6 @@ internal fun SpaceDetailScreen(
             repository = repo,
             session = session,
             initialSpaceId = spaceId,
-            initialSpaceName = spaceName,
             initialCwd = cwd,
             initialMachine = machine,
             onSpawned = { agentId ->
