@@ -58,13 +58,14 @@ function rememberDocPayload(id: string, payload: CachedDocPayload): void {
 }
 
 /** Unsaved edits by doc id, so moving to another file and back keeps them. */
-const docDrafts = new Map<string, string>();
+interface DocDraft { text: string; base: string; revision: object }
+const docDrafts = new Map<string, DocDraft>();
 const draftListeners = new Set<() => void>();
 let draftIdsVersion = 0;
 
-function writeDocDraft(id: string, text: string | null): void {
+function writeDocDraft(id: string, draft: DocDraft | null): void {
   const had = docDrafts.has(id);
-  if (text === null) docDrafts.delete(id); else docDrafts.set(id, text);
+  if (draft === null) docDrafts.delete(id); else docDrafts.set(id, draft);
   if (had === docDrafts.has(id)) return;
   draftIdsVersion++;
   for (const listener of draftListeners) listener();
@@ -146,12 +147,15 @@ function DocumentView({
   const [payload, setPayload] = useState<CachedDocPayload | null>(seeded);
   const [loading, setLoading] = useState(seeded === null && !isDirectMedia);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraftState] = useState<string | null>(() => docDrafts.get(doc.id) ?? null);
-  const draftRef = useRef(draft);
-  const setDraft = useCallback((id: string, text: string | null) => {
-    writeDocDraft(id, text);
-    draftRef.current = text;
-    setDraftState(text);
+  const [draftRecord, setDraftState] = useState<DocDraft | null>(() => docDrafts.get(doc.id) ?? null);
+  const draft = draftRecord?.text ?? null;
+  const draftRef = useRef(draftRecord);
+  const setDraft = useCallback((id: string, text: string | null, base?: string) => {
+    const current = docDrafts.get(id);
+    const next = text === null ? null : { text, base: current?.base ?? base ?? "", revision: {} };
+    writeDocDraft(id, next);
+    draftRef.current = next;
+    setDraftState(next);
   }, []);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -180,6 +184,7 @@ function DocumentView({
     const show = (next: CachedDocPayload) => {
       rememberDocPayload(id, next);
       if (shownDocId.current !== id) return;
+      if (docDrafts.has(id)) return;
       setPayload((prev) => (prev && prev.text === next.text && prev.binary === next.binary && prev.truncated === next.truncated && prev.readOnly === next.readOnly ? prev : next));
     };
     try {
@@ -270,26 +275,36 @@ function DocumentView({
 
   const handleEdit = useCallback((text: string) => {
     setSaveError(null);
-    setDraft(doc.id, !saving && text === editorText ? null : text);
-  }, [doc.id, editorText, setDraft, saving]);
+    setDraft(doc.id, !saving && text === editorText ? null : text, payload?.text);
+  }, [doc.id, editorText, payload?.text, setDraft, saving]);
 
   const saveDraft = useCallback(async () => {
-    const text = draftRef.current;
-    if (text === null || saving || !payload) return;
+    const revision = draftRef.current;
+    if (revision === null || saving) return;
+    const text = revision.text;
     const id = doc.id;
-    const saved = payload.text.includes("\r\n") ? text.replace(/\n/g, "\r\n") : text;
+    const saved = revision.base.includes("\r\n") ? text.replace(/\n/g, "\r\n") : text;
     setSaving(true);
     setSaveError(null);
     try {
       await api("/api/external-agents/fs/file", {
         method: "PUT",
-        body: JSON.stringify({ cwd: doc.cwd, path: doc.path, ...(doc.machine ? { machine: doc.machine } : {}), content: saved, base: payload.text }),
+        body: JSON.stringify({ cwd: doc.cwd, path: doc.path, ...(doc.machine ? { machine: doc.machine } : {}), content: saved, base: revision.base }),
       });
-      const next = { ...payload, text: saved, size: new TextEncoder().encode(saved).byteLength };
+      const next = { ...(payload ?? { binary: false, truncated: false }), text: saved, size: new TextEncoder().encode(saved).byteLength };
       rememberDocPayload(id, next);
       if (shownDocId.current === id) setPayload(next);
       // Typing after Save was pressed is a new edit, kept as the draft.
-      if (docDrafts.get(id) === text) setDraft(id, null);
+      if (docDrafts.get(id)?.revision === revision.revision) setDraft(id, null);
+      else {
+        const current = docDrafts.get(id);
+        if (current) {
+          const next = { ...current, base: saved };
+          writeDocDraft(id, next);
+          draftRef.current = next;
+          if (shownDocId.current === id) setDraftState(next);
+        }
+      }
     } catch (err) {
       if (shownDocId.current !== id) return;
       setSaveError(err instanceof ApiError && err.status === 409

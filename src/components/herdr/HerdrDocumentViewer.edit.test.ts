@@ -70,6 +70,23 @@ it("keeps the edit on screen through a re-read, and says so when the file change
   expect(saveButton()).not.toBeNull();
 });
 
+it("keeps the original save base when a focus read completes after typing", async () => {
+  let release!: (value: string) => void;
+  let reads = 0;
+  doc = { ...doc, id: `race-${n}`, path: "race.txt" };
+  await show(() => "A\r\n");
+  const fetchFileImpl = vi.fn(() => ++reads === 1 ? Promise.resolve("A\r\n") : new Promise<string>((resolve) => { release = resolve; }));
+  await act(async () => root.render(createElement(HerdrDocumentViewer, { doc, onClose: () => {}, fetchFileImpl })));
+  await vi.waitFor(() => expect(reads).toBe(1));
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  type("mine");
+  await act(async () => release("B\r\n"));
+  apiMock.mockResolvedValue({ ok: true });
+  await act(async () => saveButton()!.click());
+  expect(JSON.parse(apiMock.mock.calls[0]![1].body)).toMatchObject({ base: "A\r\n", content: "A\r\nmine" });
+  expect(editor().state.doc.toString()).toBe("A\nmine");
+});
+
 it("brings an unsaved edit back when the file is opened again", async () => {
   await show(() => "x");
   type("y");
