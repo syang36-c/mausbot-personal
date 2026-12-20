@@ -9,7 +9,7 @@ type GroupPatch = Partial<Group> & { id: string };
 /** A room frame's fields that describe the room as a whole, not the thread the server has open. */
 function roomFieldsOnly({
   threadId: _threadId, pinnedCwd: _pinnedCwd, pinnedMessageId: _pinnedMessageId, usage: _usage,
-  memberContext: _memberContext, busyBotId: _busyBotId, turnStartedAt: _turnStartedAt, ...room
+  memberContext: _memberContext, busyBotId: _busyBotId, turnStartedAt: _turnStartedAt, messages: _messages, hasMore: _hasMore, ...room
 }: GroupPatch): GroupPatch {
   return { ...room, section: room.section };
 }
@@ -31,11 +31,25 @@ function foldSnapshotOntoStreamed(
   return [...snapshot.map((message) => streamed.get(message.id) ?? message), ...tail];
 }
 
+/** The thread each room was last asked to switch to by this window, until the server answers; "*" for a new one. */
+const switching = new Map<string, string>();
+export const noteRoomSwitch = (groupId: string, threadId: string) => void switching.set(groupId, threadId);
+export const endRoomSwitch = (groupId: string, threadId: string) => { if (switching.get(groupId) === threadId) switching.delete(groupId); };
+
+/** Whether a room frame moves this window to the thread it names. The server keeps one open thread per room, so another
+ * device's switch reaches every window as a frame with that thread's transcript; the window follows only its own switches,
+ * or the server moving it off a thread that was deleted. */
+export function followsRoomFrame(shown: Pick<Group, "threadId"> | undefined, group: GroupPatch & { tasks?: Array<{ threadId: string }> }): boolean {
+  if (!shown || !group.messages || typeof group.threadId !== "string" || group.threadId === shown.threadId) return true;
+  const own = switching.get(group.id);
+  return own === "*" || own === group.threadId || !group.tasks?.some((task) => task.threadId === shown.threadId);
+}
+
 /** The rooms after a room frame or answer. The caller fences the transcript generation when it carries messages. */
-export function patchedGroups(groups: Group[], group: GroupPatch): Group[] {
+export function patchedGroups(groups: Group[], group: GroupPatch, follows = true): Group[] {
   const shown = groups.find((g) => g.id === group.id);
   // The server sends a transcript whenever a room changes thread, so a frame naming another thread without one is stale.
-  const patch = shown && !group.messages && typeof group.threadId === "string" && group.threadId !== shown.threadId
+  const patch = shown && (!follows || (!group.messages && typeof group.threadId === "string" && group.threadId !== shown.threadId))
     ? roomFieldsOnly(group)
     : group;
   if (!shown) return [{ ...(patch.description === null ? { ...patch, description: undefined } : patch) as Group, messages: patch.messages ?? [] }, ...groups];

@@ -170,3 +170,24 @@ describe("a thread open beside the chat when the live stream asks for a new snap
     await vi.waitFor(() => expect(seen.forkPanel?.messages.map((message) => message.id)).toEqual(["side2"]));
   });
 });
+
+describe("another device switching the room's thread", () => {
+  it("leaves this window on the thread it shows, whose draft and sends it keeps", async () => {
+    const mine = shown().threadId, theirs = tasks.find((task) => task.threadId !== mine)!.threadId;
+    const messages = shown().messages;
+    await send({ kind: "group", group: room(theirs, [line("far", theirs)]) });
+    expect(shown().threadId).toBe(mine);
+    expect(shown().messages).toBe(messages);
+    expect(shown().tasks).toBeDefined();
+  });
+
+  it("is still followed when it is this window's own switch, or when the thread this window shows is deleted", async () => {
+    const mine = shown().threadId, theirs = tasks.find((task) => task.threadId !== mine)!.threadId;
+    await switchTo(theirs);
+    await send({ kind: "group", group: room(theirs, [line("own", theirs)]) });
+    expect(shown().threadId).toBe(theirs);
+    await answer(switchPath(theirs), { group: room(theirs, [line("own", theirs)]) });
+    await send({ kind: "group", group: { ...room(mine, [line("moved", mine)]), tasks: tasks.filter((task) => task.threadId !== theirs) } });
+    expect(shown().threadId).toBe(mine);
+  });
+});

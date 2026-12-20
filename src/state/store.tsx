@@ -23,7 +23,7 @@ import { botOpensTo, closeTrayUnlessShown, closeUnpinnedTray, dropPendingSwitch,
 import { patchGroupTask } from "./thread-edits"; import { unreadBeyondFrame, wholeBotFrame } from "./bot-thread-frame";
 import type { EngineInstall } from "./engine-install"; import { holdRestoredUnread, launchNavigation } from "./read-visible";
 import { leafAfterOptimisticRollback, optimisticMessageId, optimisticUserMessage, sendArrived, sendReconciled } from "./optimistic-send";
-import { patchedGroups, roomAnswers, snapshotPatch } from "./room-frames";
+import { endRoomSwitch, followsRoomFrame, noteRoomSwitch, patchedGroups, roomAnswers, snapshotPatch } from "./room-frames";
 import { savedStateAction, type SavedOwner, type SavedSnapshot } from "./saved-state";
 import { hydratedSelectedId, keepBotNavigation, keepGroupNavigation, navigatedSince, reconcileSwitchRead, replaySwitchEvents, switchedBot, switchBotBranch, visibleMessages } from "./snapshot-navigation";
 export { visibleMessages } from "./snapshot-navigation";
@@ -620,7 +620,7 @@ export type Action =
   | { type: "runRoutine"; routineId: string; onStarted?: (run: RoutineRun) => void; onError?: (error: unknown) => void; onSettled?: () => void }
   | { type: "cancelRoutineRun"; runId: string }
   | { type: "markRoutineRunSeen"; runId: string }
-  | { type: "groupPatched"; group: Partial<Group> & { id: string } }
+  | { type: "groupPatched"; group: Partial<Group> & { id: string }; /** A live frame naming a thread another device opened: this window stays on its own. */ foreign?: true }
   | {
       type: "groupSnapshot";
       group: Partial<Group> & { id: string };
@@ -1017,8 +1017,8 @@ function reduceApp(state: AppState, action: Action): AppState {
       return { ...state, webhookAttempts: attempts.slice(-2_000) };
     }
     case "groupPatched": {
-      const fenced = action.group.messages ? bumpTranscriptGeneration(state, action.group.threadId) : state;
-      const groups = patchedGroups(state.groups, action.group), held = action.group.messages && groups.find((g) => g.id === action.group.id && g.threadId === state.unreadDivider?.threadId);
+      const fenced = action.group.messages && !action.foreign ? bumpTranscriptGeneration(state, action.group.threadId) : state;
+      const groups = patchedGroups(state.groups, action.group, !action.foreign), held = action.group.messages && !action.foreign && groups.find((g) => g.id === action.group.id && g.threadId === state.unreadDivider?.threadId);
       return { ...fenced, groups, ...(held ? { unreadDivider: placeUnreadDivider(state.unreadDivider, held.threadId, visibleMessages(held), Boolean(held.hasMore)) } : {}) };
     }
     case "groupSnapshot": {
@@ -2777,14 +2777,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .catch(showError);
           break;
         case "newGroupTask":
+          noteRoomSwitch(action.groupId, "*");
           api<{ group?: Partial<Group> & { id: string } }>(`/api/groups/${action.groupId}/tasks`, { method: "POST", body: "{}" })
             .then(roomAnswer(action.groupId, true))
-            .catch(showError);
+            .catch(showError)
+            .finally(() => endRoomSwitch(action.groupId, "*"));
           break;
         case "switchGroupTask":
+          noteRoomSwitch(action.groupId, action.threadId);
           api<{ group?: Partial<Group> & { id: string } }>(`/api/groups/${action.groupId}/tasks/${action.threadId}?messages=${SWITCH_MESSAGE_COUNT}`, { method: "POST" })
             .then(roomAnswer(action.groupId, true))
-            .catch((error) => (error instanceof ApiError && error.status === 404 ? rawDispatch({ type: "notice", notice: { kind: "thread-gone", botName: null } }) : showError(error)));
+            .catch((error) => (error instanceof ApiError && error.status === 404 ? rawDispatch({ type: "notice", notice: { kind: "thread-gone", botName: null } }) : showError(error)))
+            .finally(() => endRoomSwitch(action.groupId, action.threadId));
           break;
         case "renameGroupTask":
         case "pinGroupTask":
@@ -3095,7 +3099,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         case "group": {
           const group = frame.group as Partial<Group> & { id: string };
           markVisibleGroupThreadsRead(stateRef.current, group, document.hasFocus());
-          rawDispatch({ type: "groupPatched", group });
+          rawDispatch({ type: "groupPatched", group, ...(followsRoomFrame(stateRef.current.groups.find((known) => known.id === group.id), group) ? {} : { foreign: true as const }) });
           break;
         }
         case "notify":
