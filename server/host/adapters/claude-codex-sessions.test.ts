@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -107,6 +107,18 @@ describe("Claude and Codex JSONL parsers", () => {
     });
   });
 
+  it("keeps local command arguments and leaves literal or partial markup alone", () => {
+    const command = "<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args>keep <notes>\nonly</command-args>";
+    const partial = command.slice(0, -1);
+    const rows = [
+      { type: "user", rowSource: "local", message: { content: command } },
+      { type: "user", rowSource: "local", message: { content: partial } },
+      { type: "user", message: { content: command } },
+    ];
+    expect(parseClaudeTranscriptJsonl(rows.map(row => JSON.stringify(row)).join("\n")).steps.map(step => step.content))
+      .toEqual(["/compact keep <notes>\nonly", partial, command]);
+  });
+
   it("parses Claude background job state.json + timeline.jsonl when project JSONL was cleaned up", () => {
     const stateRaw = JSON.stringify({
       cwd: "/home/yangshuo/project/StoraGent",
@@ -188,6 +200,40 @@ describe("Claude and Codex JSONL parsers", () => {
 });
 
 describe("createClaudeCodexSessionsAdapter", () => {
+  it("keeps the compact command and queued turn across incremental Claude reads", async () => {
+    const wslClaudeDir = makeTempDir("omb-compact-");
+    const cwd = "/work";
+    const sessionId = "session-one";
+    const project = join(wslClaudeDir, "projects", claudeProjectSlug(cwd));
+    mkdirSync(project, { recursive: true });
+    mkdirSync(join(wslClaudeDir, "sessions"));
+    writeFileSync(join(wslClaudeDir, "sessions", "42.json"), JSON.stringify({ sessionId, cwd, status: "busy" }));
+    const file = join(project, sessionId + ".jsonl");
+    const adapter = createClaudeCodexSessionsAdapter({ wslClaudeDir, winHomeDir: "" });
+    const read = () => adapter.correlateTerminal({ machine: "wsl", program: "claude", pid: 42, steps: true });
+    const append = (...rows: object[]) => appendFileSync(file, rows.map(row => JSON.stringify({ sessionId, ...row }) + "\n").join(""));
+    append({ type: "assistant", message: { content: "previous" } });
+    const before = await read();
+    append({ type: "queue-operation", operation: "enqueue" });
+    expect((await read())?.steps).toEqual(before?.steps);
+    append(
+      { type: "queue-operation", operation: "dequeue" },
+      { type: "system", subtype: "compact_boundary", content: "Conversation compacted" },
+      { type: "user", isCompactSummary: true, message: { content: "internal context" } },
+      { type: "user", isMeta: true, message: { content: "<local-command-caveat>local</local-command-caveat>" } },
+      { type: "user", rowSource: "local", message: { content: "<command-name>/compact</command-name>\n  <command-message>compact</command-message>\n  <command-args></command-args>" } },
+      { type: "user", rowSource: "local", message: { content: "<local-command-stdout>Compacted</local-command-stdout>" } },
+      { type: "user", promptSource: "queued", message: { content: "设置监控" } },
+    );
+    const compacted = await read();
+    expect(compacted?.sessionId).toBe(sessionId);
+    expect(compacted?.steps.map(step => [step.index, step.role, step.content])).toEqual([
+      [0, "assistant", "previous"], [1, "user", "/compact"], [2, "user", "设置监控"],
+    ]);
+    append({ type: "assistant", message: { content: "monitoring" } });
+    expect((await read())?.steps).toEqual([...compacted!.steps, expect.objectContaining({ index: 3, role: "assistant", content: "monitoring" })]);
+  });
+
   // The adapter plays a WSL host (platform "linux"): it finds the Windows codex.exe under /mnt/<drive>/, which a Windows file system lacks.
   it.skipIf(process.platform === "win32")("clamps dead stale sessions (>90s without live PID) to finished, resolves prefix/job transcripts, and correlates live panes", async () => {
     const root = makeTempDir("omb-cc-codex-");

@@ -148,6 +148,12 @@ function parseClaudeCostMetrics(rawSlice: string): { costUsd?: number; tokensUse
   return { ...(costUsd !== undefined ? { costUsd } : {}), ...(tokensUsed !== undefined ? { tokensUsed } : {}) };
 }
 
+function claudeLocalCommand(content: string): string {
+  const name = /^<command-name>(\/[^\s<]+)<\/command-name>/.exec(content)?.[1];
+  const args = /<command-args>([\s\S]*)<\/command-args>$/.exec(content)?.[1];
+  return name && args !== undefined ? [name, args.trim()].filter(Boolean).join(" ") : content;
+}
+
 export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<ClaudeStepsResult>): ClaudeStepsResult {
   const steps: ExternalAgentStep[] = [...(previous?.value.steps ?? [])];
   const metrics = { ...(previous?.value.costUsd !== undefined ? { costUsd: previous.value.costUsd } : {}), ...(previous?.value.tokensUsed !== undefined ? { tokensUsed: previous.value.tokensUsed } : {}), ...parseClaudeCostMetrics(raw) };
@@ -162,11 +168,14 @@ export function parseClaudeTranscriptJsonl(raw: string, previous?: JsonlParse<Cl
     if (!cwd && typeof entry.cwd === "string" && entry.cwd) cwd = entry.cwd;
     const type = typeof entry.type === "string" ? entry.type : "";
     if (type !== "user" && type !== "assistant") continue;
+    if (entry.isCompactSummary === true) continue;
 
     const timestamp = typeof entry.timestamp === "string" ? entry.timestamp : undefined;
     const rawContent = (entry.message as { content?: unknown } | undefined)?.content ?? entry.content;
     if (typeof rawContent === "string") {
-      const cleaned = cleanHarnessStepText(rawContent, type);
+      if (entry.isMeta === true && rawContent.startsWith("<local-command-caveat>")) continue;
+      const text = type === "user" && entry.rowSource === "local" ? claudeLocalCommand(rawContent) : rawContent;
+      const cleaned = cleanHarnessStepText(text, type);
       if (cleaned) steps.push({ index: stepIndex++, role: type, summary: summarizeLine(cleaned, `${type} message`), content: cleaned, timestamp });
       continue;
     }

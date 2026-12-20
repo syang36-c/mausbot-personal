@@ -5,6 +5,7 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +28,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
@@ -63,6 +63,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -349,7 +351,7 @@ fun ExternalSessionScreen(
     }
 
     val current = detail
-    val agent: ExternalAgent? = liveRepoAgent ?: current?.agent
+    val agent = Spaces.sessionAgent(current, liveRepoAgent)
     val screenMode = showScreen ?: current?.steps.isNullOrEmpty()
 
     fun openToolCallFile(toolCall: ExternalAgentToolCall) {
@@ -552,7 +554,7 @@ fun ExternalSessionScreen(
                         steps = current.steps,
                         program = program,
                         lang = lang,
-                        isWorking = agent.attention == "working",
+                        agent = agent,
                         onOpenToolFile = ::openToolCallFile,
                         onOpenLink = ::openMarkdownLink,
                     )
@@ -588,7 +590,9 @@ fun ExternalSessionScreen(
                 }
             }
         }
-        val canStop = (agent.attention == "working" || agent.attention == "blocked") && agent.canInterrupt
+        val interrupt = if (!busy && agent.canInterrupt && (agent.attention == "working" || agent.attention == "blocked")) {
+            { pendingConfirm = PendingExternalConfirm.Interrupt }
+        } else null
         val willForce = agent.attention == "working"
         uploadNotice?.let { notice ->
             Text(
@@ -601,10 +605,22 @@ fun ExternalSessionScreen(
             )
         }
         val canSend = canSendDraft(composer.text, busy, agent.canSend, uploadingFile)
-        Column(Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp)) {
-            if (uploadingFile) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            dictationError?.let {
-                Text(SpeechDictation.localized(it, lang), color = MaterialTheme.colorScheme.error)
+        if (uploadingFile) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        dictationError?.let {
+            Text(SpeechDictation.localized(it, lang), color = MaterialTheme.colorScheme.error)
+        }
+        Row(
+            Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            if (canSend && interrupt != null) {
+                IconButton(onClick = interrupt) {
+                    Box(
+                        Modifier.size(14.dp)
+                            .background(MaterialTheme.colorScheme.onSurface, RoundedCornerShape(2.dp))
+                            .semantics { contentDescription = lang.pick(en = "Interrupt", zh = "中断") },
+                    )
+                }
             }
             ConversationComposer(
                 name = Spaces.title(agent),
@@ -633,9 +649,7 @@ fun ExternalSessionScreen(
                     val sent = composer.text
                     act({ sendToExternal(agentId, sent.trim(), force = willForce) }, sent)
                 },
-                onInterrupt = if (canStop && !busy && !canSend) {
-                    { pendingConfirm = PendingExternalConfirm.Interrupt }
-                } else null,
+                onInterrupt = if (canSend) null else interrupt,
             )
         }
     }
@@ -775,7 +789,7 @@ private fun StepList(
     steps: List<ExternalAgentStep>,
     program: String?,
     lang: UiLanguage,
-    isWorking: Boolean,
+    agent: ExternalAgent,
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
     onOpenLink: ((String) -> Unit)? = null,
 ) {
@@ -786,6 +800,7 @@ private fun StepList(
 
     val blocks = remember(steps, lang) { externalChatRows(steps, lang) }
     val nowMs = remember(blocks.size) { System.currentTimeMillis() }
+    val isWorking = agent.attention == "working"
     val bottom = if (isWorking) blocks.size else blocks.lastIndex
 
     LaunchedEffect(Unit) {
@@ -851,9 +866,12 @@ private fun StepList(
                 }
             }
             if (isWorking) item(key = "working") {
-                WorkingBubble(name = program.orEmpty(), color = "blue", avatar = {
-                    ProviderBadge(program, size = 30.dp)
-                })
+                WorkingBubble(
+                    name = program.orEmpty(),
+                    color = "blue",
+                    activity = agent.statusMessage.takeIf { agent.isCompacting },
+                    avatar = { ProviderBadge(program, size = 30.dp) },
+                )
             }
         }
         if (showJump && blocks.isNotEmpty()) {

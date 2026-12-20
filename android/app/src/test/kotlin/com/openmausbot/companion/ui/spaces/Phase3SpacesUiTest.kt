@@ -4,11 +4,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.ExternalAgentDetail
@@ -22,6 +24,7 @@ import com.openmausbot.companion.ui.CompanionTheme
 import com.openmausbot.companion.ui.ExternalSessionScreen
 import com.openmausbot.companion.ui.LocalCompanion
 import com.openmausbot.companion.ui.WiringScene
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -187,6 +190,57 @@ class Phase3SpacesUiTest {
 
         scene.session.disconnect()
         server.shutdown()
+    }
+
+    @Test
+    fun showsClaudeCompactionAndKeepsStopWithADraft() {
+        val resumed = AtomicBoolean()
+        val server = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = MockResponse().setBody(
+                    if (resumed.get() && request.path == "/api/external-agents/ext-1/screen?after=1") {
+                        """{"agent":{"id":"ext-1","source":"herdr","program":"claude","title":"Review","attention":"idle","canSend":true},"steps":[{"index":1,"role":"assistant","content":"Previous reply"},{"index":2,"role":"user","content":"/compact"},{"index":3,"role":"user","content":"Start monitoring"},{"index":4,"role":"assistant","content":"Watching"}]}"""
+                    } else {
+                        """{"agent":{"id":"ext-1","source":"herdr","program":"claude","title":"Review","attention":"working","statusMessage":"compacting","canSend":true,"canInterrupt":true},"steps":[{"index":1,"role":"assistant","content":"Previous reply"}]}"""
+                    },
+                )
+            }
+            start()
+        }
+        val scene = WiringScene(
+            connection = Connection(id = "compact", name = "Dev", host = "127.0.0.1", port = server.port),
+            language = AppLanguage.EN,
+            events = { flow { emit(StreamFrame(Frame.Hello("compact:1", false), 1)); awaitCancellation() } },
+        )
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalCompanion provides scene.environment) {
+                    CompanionTheme(darkTheme = false) {
+                        Surface { ExternalSessionScreen(agentId = "ext-1", onBack = {}) }
+                    }
+                }
+            }
+            compose.runOnIdle { scene.session.connect() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Previous reply").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription("Interrupt").assertIsDisplayed()
+            compose.onNode(hasSetTextAction()).performTextInput("monitor")
+            compose.onNodeWithContentDescription("Send").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Interrupt").assertIsDisplayed().performClick()
+            compose.onNodeWithText("Stop active session?").assertIsDisplayed()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("monitor").assertIsDisplayed()
+            compose.onNodeWithText("Summarizing earlier messages…").assertIsDisplayed()
+            resumed.set(true)
+            compose.waitUntil(7_000) { compose.onAllNodesWithText("Watching").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Previous reply").assertIsDisplayed()
+            compose.onNodeWithText("/compact").assertIsDisplayed()
+            compose.onNodeWithText("Start monitoring").assertIsDisplayed()
+            compose.onNodeWithText("Summarizing earlier messages…").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Interrupt").assertDoesNotExist()
+        } finally {
+            scene.session.disconnect()
+            server.shutdown()
+        }
     }
 
     @Test

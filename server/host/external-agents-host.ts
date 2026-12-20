@@ -101,6 +101,14 @@ function normalizeProvidersConfig(raw: unknown): ExternalDesktopProvidersConfig 
   };
 }
 
+function bestEffortClaudeCompaction(screen: string): boolean {
+  const lines = screen.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const last = lines.at(-1);
+  const prompt = lines.findLastIndex((line, i) => line.startsWith("❯") && lines[i - 1]?.startsWith("──"));
+  const status = last?.includes("esc to interrupt") || last?.startsWith("──") ? lines[prompt - 2] : last;
+  return /^[·✢✳✶✻✽*] Compacting conversation…(?: \([^)]*\))?$/.test(status ?? "");
+}
+
 function matchesBinding(agent: ExternalAgentRecord, binding: ExternalAgentTargetBinding): boolean {
   if (binding.targetKind === "herdr" && (agent.source !== "herdr" || agent.machine !== binding.machine ||
     (binding.program && binding.program !== "shell" && agent.program !== binding.program))) return false;
@@ -599,6 +607,10 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
     let agent = withAdoptionAndSeen(herdrDetail.agent);
     let steps = herdrDetail.steps;
 
+    if (agent.program === "claude" && (agent.attention === "idle" || agent.attention === "done" || agent.attention === "working")
+      && herdrDetail.screenText && bestEffortClaudeCompaction(herdrDetail.screenText)) {
+      agent = { ...agent, attention: "working", statusMessage: "compacting", unreadDone: false };
+    }
     if (agent.program === "claude" || agent.program === "codex") {
       const match = await sessions
         .correlateTerminal({

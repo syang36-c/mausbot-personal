@@ -138,6 +138,21 @@ class SpacesTest {
     }
 
     @Test
+    fun compactionFollowsTheCurrentScreenUntilANewerTerminalEvent() {
+        val idle = agent("a").copy(canInterrupt = true)
+        val compacting = idle.copy(attention = "working", statusMessage = "compacting")
+        val screen = ExternalAgentDetail(compacting)
+        assertEquals(compacting, Spaces.sessionAgent(screen, idle))
+        assertEquals(3_000L, Spaces.detailPollMs(Spaces.sessionAgent(screen, idle)))
+        val blocked = idle.copy(attention = "blocked", updatedAt = "2026-12-17T10:01:00Z")
+        assertEquals(blocked, Spaces.sessionAgent(screen, blocked))
+        val finished = idle.copy(attention = "finished", canInterrupt = false)
+        assertEquals(finished, Spaces.sessionAgent(screen, finished))
+        assertEquals(idle, Spaces.sessionAgent(ExternalAgentDetail(idle), compacting))
+        assertEquals(compacting, Spaces.sessionAgent(screen, null))
+    }
+
+    @Test
     fun mergesStepsOnlyWhenTheyContinueTheHeldOnes() {
         fun step(index: Int, summary: String = "s$index") = ExternalAgentStep(index = index, summary = summary)
         val held = (0..2).map { step(it) }

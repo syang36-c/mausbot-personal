@@ -33,7 +33,10 @@ data class ExternalAgent(
     val canInterrupt: Boolean = false,
     val adoptedBotId: String? = null,
     val adoptedThreadId: String? = null,
-)
+) {
+    val isCompacting: Boolean
+        get() = program == "claude" && attention == "working" && statusMessage == "compacting"
+}
 
 @Serializable
 data class ExternalAgentProject(
@@ -514,6 +517,14 @@ object Spaces {
         if (first.index != anchor.index) return fresh
         if (first != anchor) return null
         return trimSteps(held.dropLast(1) + fresh)
+    }
+
+    fun sessionAgent(detail: ExternalAgentDetail?, live: ExternalAgent?): ExternalAgent? {
+        val screen = detail?.agent ?: return live
+        if (live == null) return screen
+        if (live.attention == "finished" || live.updatedAt > screen.updatedAt) return live
+        if (screen.isCompacting || live.isCompacting) return screen
+        return live
     }
 
     fun detailPollMs(agent: ExternalAgent?): Long =
