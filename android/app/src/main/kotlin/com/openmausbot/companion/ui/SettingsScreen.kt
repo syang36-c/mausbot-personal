@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.openmausbot.companion.R
 import com.openmausbot.companion.core.ActivityDetail
+import com.openmausbot.companion.core.AddressUpdate
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.SseDiagnostics
@@ -542,13 +543,18 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (session.updateAddress(addressText)) {
-                            editingAddress = false
-                        } else {
-                            addressError = lang.pick(
-                                en = AddressEdit.INVALID,
-                                zh = "请输入有效的地址。",
-                            )
+                        scope.launch {
+                            when (session.updateAddressAndAwait(addressText)) {
+                                AddressUpdate.Saved -> editingAddress = false
+                                AddressUpdate.Invalid -> addressError = lang.pick(
+                                    en = AddressEdit.INVALID,
+                                    zh = "请输入有效的地址。",
+                                )
+                                AddressUpdate.OtherServer -> addressError = lang.pick(
+                                    en = "That address belongs to a different server. Your pairing was not changed.",
+                                    zh = "这个地址属于另一台服务器，已配对的内容没有改动。",
+                                )
+                            }
                         }
                     },
                 ) { Text(strings.save) }

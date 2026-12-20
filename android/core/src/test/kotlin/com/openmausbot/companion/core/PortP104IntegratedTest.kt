@@ -214,7 +214,7 @@ class PortP104IntegratedTest {
                 first.session.awaitRestored()
                 first.session.connect()
                 awaitLive(first.session)
-                assertTrue(first.session.updateAddressAndAwait("$EXPLICIT_LAN:${sidecar.httpPort}"))
+                assertEquals(AddressUpdate.Saved, first.session.updateAddressAndAwait("$EXPLICIT_LAN:${sidecar.httpPort}"))
                 eventually { sidecar.requests(EXPLICIT_LAN, "/api/events").size == 1 }
                 eventually {
                     first.session.status.value == Session.Status.Live &&

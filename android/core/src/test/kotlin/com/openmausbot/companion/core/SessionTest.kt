@@ -791,7 +791,7 @@ class SessionTest {
         runCurrent()
         assertEquals(Session.Status.Live, first.status.value)
 
-        assertTrue(first.updateAddressAndAwait("192.168.1.42"))
+        assertEquals(AddressUpdate.Saved, first.updateAddressAndAwait("192.168.1.42"))
         runCurrent()
 
         // The typed route is dialed, refuses, and the walk upgrades within the same tick.
@@ -949,7 +949,7 @@ class SessionTest {
         )
         session.awaitRestored()
 
-        assertTrue(session.updateAddressAndAwait("https://new.example:9443"))
+        assertEquals(AddressUpdate.Saved, session.updateAddressAndAwait("https://new.example:9443"))
 
         val updated = assertNotNull(connections.saved)
         assertEquals(original.id, updated.id)
@@ -992,7 +992,7 @@ class SessionTest {
         )
         session.awaitRestored()
 
-        assertTrue(session.updateAddressAndAwait("192.168.1.42:8810"))
+        assertEquals(AddressUpdate.Saved, session.updateAddressAndAwait("192.168.1.42:8810"))
 
         // Everything below reads the record that reached the store, not a filtered view of it.
         val stored = assertNotNull(connections.saved)

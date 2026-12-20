@@ -126,6 +126,28 @@ class ServerSessionPairingTest {
     }
 
     @Test
+    fun editingTheAddressToAnotherServerKeepsTheSavedPairing() = runBlocking<Unit> {
+        val saved = assertNotNull(Connection.parse("https://mini.example")).copy(serverEnvironmentId = "old-env")
+        Fixture(saved = saved).use { f ->
+            f.session.awaitRestored()
+            assertEquals(AddressUpdate.OtherServer, f.session.updateAddressAndAwait("https://other.example"))
+            assertEquals(saved, f.store.saved)
+            assertEquals(saved, f.session.connection.value)
+            assertTrue(f.requests.all { it.header("Authorization") == null })
+        }
+    }
+
+    @Test
+    fun editingTheAddressOfTheSameServerSavesIt() = runBlocking<Unit> {
+        val saved = assertNotNull(Connection.parse("https://mini.example")).copy(serverEnvironmentId = "env-fixture")
+        Fixture(saved = saved).use { f ->
+            f.session.awaitRestored()
+            assertEquals(AddressUpdate.Saved, f.session.updateAddressAndAwait("https://other.example"))
+            assertEquals("https://other.example", f.store.saved?.baseUrl.toString().trimEnd('/'))
+        }
+    }
+
+    @Test
     fun authenticatedActionsOnSavedConnectionsVerifyIdentityBeforeSendingTheBearer() = runBlocking<Unit> {
         val saved = assertNotNull(Connection.parse("https://mini.example")).copy(serverEnvironmentId = "old-env")
         Fixture().use { f ->

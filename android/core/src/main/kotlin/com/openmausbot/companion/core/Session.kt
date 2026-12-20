@@ -1411,35 +1411,27 @@ class Session(
         return if (winner == null) routes else listOf(winner) + routes.filterNot { it.url == winner.url }
     }
 
-    /** Replace the stored address by hand, keeping the pairing and its token. */
-    fun updateAddress(text: String): Boolean {
-        val parsed = Connection.parse(text) ?: return false
-        val current = _connection.value ?: return false
+    /**
+     * Replace the stored address by hand, keeping the pairing and its token. A server pairing is
+     * kept apart from a different server: that address is refused here, before anything is saved,
+     * rather than found out later as a pairing the computer is said to have revoked.
+     */
+    suspend fun updateAddressAndAwait(text: String): AddressUpdate {
+        val parsed = Connection.parse(text) ?: return AddressUpdate.Invalid
+        val current = _connection.value ?: return AddressUpdate.Invalid
         val endpoint = parsed.activeEndpoint
             ?: CompanionEndpoint.direct(parsed.host, parsed.port, priority = 0)
-            ?: return false
+            ?: return AddressUpdate.Invalid
         val updated = current.resettingRoutePolicy(endpoint)
-        scope.launch {
-            gate.withLock {
-                persistActiveConnectionLocked(updated)
-                rotation = CandidateRotation(liveRoutes(updated, endpoint))
-                val activeToken = token
-                if (activeToken != null) {
-                    client = clientFactory(updated, activeToken)
-                }
-                restartStreamLocked()
+        current.serverEnvironmentId?.let { expected ->
+            val found = try {
+                clientFactory(updated, null).environment().environmentId
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                expected
             }
+            if (found != expected) return AddressUpdate.OtherServer
         }
-        return true
-    }
-
-    suspend fun updateAddressAndAwait(text: String): Boolean {
-        val parsed = Connection.parse(text) ?: return false
-        val current = _connection.value ?: return false
-        val endpoint = parsed.activeEndpoint
-            ?: CompanionEndpoint.direct(parsed.host, parsed.port, priority = 0)
-            ?: return false
-        val updated = current.resettingRoutePolicy(endpoint)
         gate.withLock {
             persistActiveConnectionLocked(updated)
             rotation = CandidateRotation(liveRoutes(updated, endpoint))
@@ -1449,7 +1441,7 @@ class Session(
             }
             restartStreamLocked()
         }
-        return true
+        return AddressUpdate.Saved
     }
 
     // MARK: - Actions
@@ -3162,3 +3154,5 @@ sealed interface ClaudeUpdateResult {
     data class Updated(val version: String) : ClaudeUpdateResult
     data class Failed(val message: String) : ClaudeUpdateResult
 }
+
+enum class AddressUpdate { Saved, Invalid, OtherServer }
