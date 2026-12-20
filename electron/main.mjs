@@ -1899,11 +1899,12 @@ function createWindow({ deferNavigation = false, hidden = false } = {}) {
   page.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame || errorCode === -3 /* aborted by a newer navigation */) return;
     const remote = activeRemote(environmentsState);
-    if (!remote) return;
     let origin = null;
     try {
       origin = new URL(validatedURL).origin;
     } catch {}
+    // A reload while the local server restarts fails: the window waits for the server's return like one made without it.
+    if (!remote) { if (!serverReady && origin === rendererOrigin()) serverUnavailableWindows.add(win); return; }
     if (origin !== remote.origin) return;
     if (homeWindow.failed(validatedURL, errorCode)) return;
     slog(`remote server unreachable (${errorDescription}); back to Local`);
