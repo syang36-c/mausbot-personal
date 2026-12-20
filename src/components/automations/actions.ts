@@ -9,7 +9,7 @@ import type { RoutineRun } from "@/lib/routines";
 import { useShowThreads } from "@/lib/thread-preferences";
 import { loadWebhookCredentials, removeWebhookCredential, saveWebhookCredential, webhookCredentialStore } from "@/lib/webhook-credentials";
 import type { WebhookCredential } from "@/lib/webhooks";
-import { api, openBotThread } from "@/state/store";
+import { api, ApiError, openBotThread } from "@/state/store";
 import { useStoreRef } from "@/state/store-ref";
 
 export function useAutomationActions() {
@@ -74,8 +74,11 @@ export function useAutomationActions() {
   const copyAddress = (webhookId: string, replace = false) => attempt(`copy:${webhookId}`, async () => {
     let credential: WebhookCredential | undefined;
     if (!replace) {
-      credential = await api(`/api/webhooks/${webhookId}/address`).then((response) => response.credential as WebhookCredential, () => undefined)
-        ?? loadWebhookCredentials(webhookCredentialStore())[webhookId];
+      credential = await api(`/api/webhooks/${webhookId}/address`).then((response) => response.credential as WebhookCredential, (cause: unknown) => {
+        const cached = loadWebhookCredentials(webhookCredentialStore())[webhookId];
+        if (cached || (cause instanceof ApiError && cause.body?.kept === false)) return cached;
+        throw cause;
+      });
       if (credential) saveWebhookCredential(webhookCredentialStore(), webhookId, credential);
     }
     if (!credential) {

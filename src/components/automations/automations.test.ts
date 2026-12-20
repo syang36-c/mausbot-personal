@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { saveWebhookCredential } from "@/lib/webhook-credentials";
+import { ApiError } from "@/state/api";
 import type { Bot } from "@/state/store";
 
 const fixture = vi.hoisted(() => ({
@@ -222,7 +223,7 @@ describe("Copy address", () => {
 
   it("makes a new one only for an address from before addresses were kept that nothing here holds", async () => {
     fixture.api.mockImplementation(async (path: unknown) => {
-      if (path === "/api/webhooks/hook-1/address") throw Object.assign(new Error("this address was made before addresses were kept"), { status: 404 });
+      if (path === "/api/webhooks/hook-1/address") throw new ApiError("this address was made before addresses were kept", 404, { kept: false });
       return { webhook, credential: fresh };
     });
     const container = panel();

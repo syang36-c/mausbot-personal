@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Automation } from "@/lib/automations";
+import { ApiError } from "@/state/api";
 import type { RoutineRun } from "@/lib/routines";
 
 const fixture = vi.hoisted(() => ({
@@ -109,6 +110,17 @@ describe("the automation actions with app events added", () => {
     fixture.api.mockRejectedValue(new Error("The webhook is gone"));
     flushSync(() => { void actions.copyAddress("hook-1"); });
     expect(await shown()).toEqual({ error: "The webhook is gone", errorFor: "copy:hook-1" });
+  });
+
+  it("keeps a webhook's address when reading it fails, and replaces only one made before addresses were kept", async () => {
+    const readFails = (failure: Error) => fixture.api.mockImplementation(async (path: unknown) => { if (String(path).endsWith("/address")) throw failure; return {}; });
+    readFails(new Error("The server is restarting"));
+    flushSync(() => { void actions.copyAddress("hook-1"); });
+    expect(await shown()).toEqual({ error: "The server is restarting", errorFor: "copy:hook-1" });
+    expect(fixture.api).not.toHaveBeenCalledWith("/api/webhooks/hook-1/rotate", expect.anything());
+    readFails(new ApiError("this address was made before addresses were kept", 404, { kept: false }));
+    flushSync(() => { void actions.copyAddress("hook-1"); });
+    await vi.waitFor(() => expect(fixture.api).toHaveBeenCalledWith("/api/webhooks/hook-1/rotate", { method: "POST" }));
   });
 
   it("drops a refused switch's refusal once the person confirms deleting a schedule", async () => {
