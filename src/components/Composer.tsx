@@ -540,7 +540,10 @@ export function Composer({
   };
   const send = (followUp: FollowUp | undefined = followUpFor(false), fromCiteCard = false, emailAsked = false) => {
     if (locked || attachmentPending) return;
-    if (threadCommand && !freshPrompt) { setDismissedSlashAt(slash?.start ?? 0); runThreadCommand(); return; } if (side.command && sideRoute?.sameName) return void dispatch({ type: "error", message: sameNameNotice(sideRoute.sameName) });
+    const newMessage = threadCommand === "new" && !group && bot && (freshPrompt || attachments.length > 0) ? freshPrompt : null;
+    if (threadCommand && newMessage === null) { setDismissedSlashAt(slash?.start ?? 0); runThreadCommand(); return; }
+    if (side.command && attachments.length) return void dispatch({ type: "error", message: t("sideQuestion.textOnly") });
+    if (side.command && sideRoute?.sameName) return void dispatch({ type: "error", message: sameNameNotice(sideRoute.sameName) });
     if (fork.command || side.command) {
       setDismissedSlashAt(slash?.start ?? 0);
       (fork.command ? fork : side).submit();
@@ -558,10 +561,10 @@ export function Composer({
       dispatch({ type: "error", message: t("composer.error.noImages") });
       return;
     }
-    const sentThread = freshPrompt && startedThread && bot ? newChatThreadId(bot.id) : threadId, sentDraftId = sentThread === threadId ? draftId : `bot:${bot?.id ?? ""}:${sentThread}`;
+    const sentThread = newMessage !== null && startedThread && bot ? newChatThreadId(bot.id) : threadId, sentDraftId = sentThread === threadId ? draftId : `bot:${bot?.id ?? ""}:${sentThread}`;
     const { sent: sentAttachments, left: leftPictures } = picturesForSend(threadId, attachments, !bot || Boolean(group) || (effectiveChannelMode !== "goal" && sentThread === threadId));
-    const composed = composeMessage(serializeThreadRefs(freshPrompt || effectiveText, threads, currentBotId), sentAttachments);
-    if (!composed && !commentsQueued) return; if (!emailAsked && devsEmail.asks(freshPrompt || effectiveText, [...bots.map((one) => one.name), ...(store.state().sections ?? [])], () => send(followUp, fromCiteCard, true))) return;
+    const composed = composeMessage(serializeThreadRefs(newMessage ?? effectiveText, threads, currentBotId), sentAttachments);
+    if (!composed && !commentsQueued) return; if (!emailAsked && devsEmail.asks(newMessage ?? effectiveText, [...bots.map((one) => one.name), ...(store.state().sections ?? [])], () => send(followUp, fromCiteCard, true))) return;
     stopDictation();
     const points = !group && effectiveChannelMode !== "goal" ? takeAllPointed(sentThread, attachments) : null;
     const restored = takeRestoredSend(sentDraftId, points?.commentIds ?? []);
@@ -573,7 +576,7 @@ export function Composer({
       draftId: sentDraftId,
       revision: draftRevision(sentDraftId),
       sendId: restored?.sendId ?? randomUuid(),
-      text: freshPrompt || text,
+      text: newMessage ?? text,
       requestText: body,
       dataContext, openPage: page,
       ...(points ? { pointed: points.pointed, commentIds: points.commentIds } : {}),
@@ -600,7 +603,7 @@ export function Composer({
       });
       roomMessageSent(effectiveChannelMode, busy);
     } else if (bot) {
-      if (freshPrompt && startedThread) dispatch({ type: "newTask", botId: bot.id });
+      if (newMessage !== null && startedThread) dispatch({ type: "newTask", botId: bot.id });
       const pointed = points?.pointed;
       if (fromCiteCard) keepReadingPlaceFor(sentDraft.sendId);
       dispatch({

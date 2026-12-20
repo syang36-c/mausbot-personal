@@ -1,5 +1,7 @@
 import { ArrowUp, GitFork, MessageCircleQuestion, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { SIDE_QUESTION_MAX_CHARS } from "../../shared/side-question";
+import { sendsMessage, useSendKey } from "@/lib/send-key";
 import { cn } from "@/lib/cn";
 import { sideQuestionFromComposer } from "@/lib/composer-commands";
 import { t } from "@/lib/i18n";
@@ -11,6 +13,11 @@ import { useStoreDispatch } from "@/state/store-select";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ELEVATED_CARD } from "./elevated";
 
+function questionLengthError(question: string) {
+  const count = question.trim().length - SIDE_QUESTION_MAX_CHARS;
+  return count > 0 ? t(count === 1 ? "sideQuestion.tooLong.one" : "sideQuestion.tooLong.many", { count }) : null;
+}
+
 /** `/btw <question>` in a bot's chat or a room asks beside it; a bare `/btw` opens the drawer to type there. */
 export function useComposerSideQuestion({ target, text, editText, stopDictation, focusComposer }: {
   target?: SideQuestionTarget;
@@ -19,12 +26,15 @@ export function useComposerSideQuestion({ target, text, editText, stopDictation,
   stopDictation: () => void;
   focusComposer: () => void;
 }) {
+  const dispatch = useStoreDispatch();
   const question = target ? sideQuestionFromComposer(text) : null;
   const open = useSideQuestion();
   const drawerTarget = target && open?.threadId === target.threadId ? { botId: open.botId, threadId: open.threadId } : target;
 
   function submit() {
     if (!target || question === null) return;
+    const message = questionLengthError(question);
+    if (message) return dispatch({ type: "error", message });
     stopDictation();
     const open = currentSideQuestion();
     // One question at a time: a second one waits in the composer while the first is answered.
@@ -44,6 +54,7 @@ export function SideQuestionDrawer({ target, onClosed, forkable = true, answerer
 }) {
   const state = useSideQuestion();
   const dispatch = useStoreDispatch();
+  const sendKey = useSendKey();
   const [draft, setDraft] = useState("");
   // A follow-up typed into a closed conversation does not come back with the next one.
   const [draftSession, setDraftSession] = useState(state?.session);
@@ -67,8 +78,9 @@ export function SideQuestionDrawer({ target, onClosed, forkable = true, answerer
   if (!shown) return null;
 
   const busy = shown.status !== "idle";
+  const lengthError = questionLengthError(draft);
   const ask = () => {
-    if (busy || !draft.trim()) return;
+    if (busy || lengthError || !draft.trim()) return;
     void askSideQuestion(target, draft);
     setDraft("");
   };
@@ -113,18 +125,19 @@ export function SideQuestionDrawer({ target, onClosed, forkable = true, answerer
           </div>
         )}
       </div>
+      {lengthError && <p role="alert" className="px-3 py-1 text-[13px] text-danger">{lengthError}</p>}
       <div className="flex shrink-0 items-end gap-2 border-t border-hairline px-3 py-2">
         <textarea ref={fieldRef} dir="auto" rows={1} value={draft} aria-label={turns ? t("sideQuestion.followUp") : t("sideQuestion.field")}
           placeholder={turns ? t("sideQuestion.followUp") : t("sideQuestion.field")}
           className="max-h-24 min-h-7 min-w-0 flex-1 resize-none bg-transparent py-1 text-[13px] leading-[18px] text-ink outline-none placeholder:text-ink-tertiary"
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            if (!sendsMessage(event.nativeEvent, sendKey)) return;
             event.preventDefault();
             ask();
           }} />
         <button type="button" className="ui-icon-button shrink-0" aria-label={t("sideQuestion.send")} title={t("sideQuestion.send")}
-          disabled={busy || !draft.trim()} onClick={ask}>
+          disabled={busy || !!lengthError || !draft.trim()} onClick={ask}>
           <ArrowUp size={16} aria-hidden="true" />
         </button>
       </div>

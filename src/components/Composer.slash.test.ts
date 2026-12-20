@@ -5,8 +5,9 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Group } from "@/state/store";
-import { getDraft, getDraftAttachments, restoreComposerDraft } from "@/lib/drafts";
+import { getDraft, getDraftAttachments, markDraftEdited, restoreComposerDraft } from "@/lib/drafts";
 import { mentionPicksFor } from "@/lib/mention-picks";
+import { readSendKey, setSendKey } from "@/lib/send-key";
 import { newChatThreadId } from "@/state/new-chat";
 
 const dispatch = vi.hoisted(() => vi.fn());
@@ -211,6 +212,74 @@ describe("the / menu in the composer", () => {
     expect(dispatch.mock.calls.map(([action]) => action.type)).toEqual(["forkMessage", "forkMessage"]);
   });
 
+  function typeQuestion(value: string) {
+    const field = container.querySelector<HTMLTextAreaElement>("[data-side-question] textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+    flushSync(() => field.dispatchEvent(new Event("input", { bubbles: true })));
+    return field;
+  }
+
+  it("keeps btw text and attachments together when blocked", () => {
+    const text = "/btw explain this";
+    const file = { id: "file", kind: "file" as const, name: "plan.txt", path: "/fixture/plan.txt", size: 10 };
+    const input = fill(text);
+    flushSync(() => restoreComposerDraft(draftId, { text, attachments: [file] }));
+    press(input, "Enter");
+    expect(sideApi).not.toHaveBeenCalled();
+    expect(dispatch.mock.calls).toEqual([[{ type: "error", message: "Side questions only support text. Remove attachments to ask." }]]);
+    expect(input.value).toBe(text);
+    expect(getDraftAttachments(localStorage, draftId)).toEqual([file]);
+    flushSync(() => container.querySelector<HTMLButtonElement>('[aria-label="Remove file"]')!.click());
+    sideApi.mockResolvedValueOnce({ sideId: "side", text: "OK" });
+    press(input, "Enter");
+    expect(JSON.parse(sideApi.mock.calls[0]![1].body).text).toBe("explain this");
+  });
+
+  it("respects the configured send key in side questions", async () => {
+    press(fill("/btw"), "Enter");
+    const previous = readSendKey();
+    try {
+      for (const mode of ["enter", "mod-enter", "shift-enter"] as const) {
+        flushSync(() => setSendKey(mode));
+        const field = typeQuestion(mode);
+        const enter = (options: KeyboardEventInit) => flushSync(() =>
+          field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options })));
+        const send = { ctrlKey: mode === "mod-enter", shiftKey: mode === "shift-enter" };
+        expect(enter({ ...send, keyCode: 229 })).toBe(true);
+        expect(enter({ shiftKey: mode === "enter" })).toBe(true);
+        expect(sideApi).not.toHaveBeenCalled();
+        sideApi.mockResolvedValueOnce({ sideId: "side", text: "OK" });
+        expect(enter(send)).toBe(false);
+        expect(sideApi).toHaveBeenCalledOnce();
+        await vi.waitFor(() => expect(field.value).toBe(""));
+        sideApi.mockClear();
+      }
+    } finally {
+      flushSync(() => setSendKey(previous));
+    }
+  });
+
+  it("keeps oversized side questions editable at both entry points", async () => {
+    const limit = "x".repeat(4000);
+    const input = fill(`/btw ${limit}x`);
+    press(input, "Enter");
+    expect(sideApi).not.toHaveBeenCalled();
+    expect(input.value).toBe(`/btw ${limit}x`);
+    expect(dispatch).toHaveBeenCalledWith({ type: "error", message: "Shorten your question by 1 character." });
+    sideApi.mockResolvedValueOnce({ sideId: "side", text: "OK" });
+    press(fill(`/btw   ${limit}  `), "Enter");
+    expect(JSON.parse(sideApi.mock.calls[0]![1].body).text).toBe(limit);
+    await vi.waitFor(() => expect(container.textContent).toContain("OK"));
+    const field = typeQuestion(limit + "x");
+    press(field, "Enter");
+    expect(field.value).toBe(limit + "x");
+    expect(sideApi).toHaveBeenCalledOnce();
+    expect(container.querySelector('[data-side-question] [role="alert"]')?.textContent).toBe("Shorten your question by 1 character.");
+    sideApi.mockResolvedValueOnce({ sideId: "side", text: "OK" });
+    press(typeQuestion(`  ${limit}  `), "Enter");
+    expect(JSON.parse(sideApi.mock.calls[1]![1].body).text).toBe(limit);
+  });
+
   it("asks a /btw question beside the chat instead of sending it, even while the bot works", async () => {
     flushSync(() => root.render(createElement(Composer, { bot: { ...bot, busy: true } })));
     sideApi.mockResolvedValueOnce({ sideId: "side-1", text: "A **test** copy of the site." });
@@ -389,6 +458,28 @@ describe("the / menu in the composer", () => {
     expect(dispatch.mock.calls.some(([action]) => action.type === "newTask")).toBe(false);
   });
 
+  it("sends a paste-only new thread prompt and restores it on failure", () => {
+    const started: Bot = { ...bot, messages: [{ id: "visible-leaf", role: "user", kind: "text", text: "Earlier", at: 1 }] };
+    flushSync(() => root.render(createElement(Composer, { bot: started })));
+    const input = fill("/new ");
+    const text = Array.from({ length: 12 }, (_, i) => String(i)).join("\n");
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { files: [], items: [], types: ["text/plain"], getData: () => text } });
+    flushSync(() => input.dispatchEvent(paste));
+    const attachments = getDraftAttachments(localStorage, draftId);
+    expect(attachments).toMatchObject([{ kind: "paste", text }]);
+    press(input, "Enter");
+    const sends = dispatch.mock.calls.map(([action]) => action).filter((action) => action.type === "send");
+    expect(sends).toMatchObject([{ threadId: newChatThreadId(bot.id), text: `<pasted-text index="1">\n${text}\n</pasted-text>` }]);
+    expect(dispatch).toHaveBeenCalledWith({ type: "newTask", botId: bot.id });
+    flushSync(() => sends[0].onError());
+    const nextDraft = `bot:${bot.id}:${newChatThreadId(bot.id)}`;
+    expect(getDraft(localStorage, nextDraft)).toBe("");
+    expect(getDraftAttachments(localStorage, nextDraft)).toEqual(attachments);
+    markDraftEdited(nextDraft);
+    restoreComposerDraft(nextDraft, { text: "", attachments: [] });
+  });
+
   it("sends an attached file with the /new prompt, and puts both back when the send fails", () => {
     const started: Bot = { ...bot, messages: [{ id: "visible-leaf", role: "user", kind: "text", text: "Earlier", at: 1 }] };
     flushSync(() => root.render(createElement(Composer, { bot: started })));
@@ -406,6 +497,7 @@ describe("the / menu in the composer", () => {
     expect(getDraft(localStorage, nextDraft)).toBe("ship the notes");
     expect(getDraftAttachments(localStorage, nextDraft)).toEqual([file]);
     expect(input.value).toBe("");
+    markDraftEdited(nextDraft);
     restoreComposerDraft(nextDraft, { text: "", attachments: [] });
   });
 
