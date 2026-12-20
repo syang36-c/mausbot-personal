@@ -131,6 +131,12 @@ describe("a click on a thread's row in the sidebar", () => {
   const question: Message = { id: "question", at: 1, role: "bot", kind: "options", card: { title: "Which report?", subtitle: "", options: ["Weekly"], requestId: "request" } };
   const waitingMain = { ...chief([]), tasks: [{ threadId: "main", activity: "waiting-on-you" }] };
 
+  it("switches back to the open thread while another one's page is still on its way", () => {
+    const pending = { ...chief([{ threadId: "work" }]), switchingTo: "work" };
+    expect(rowOpened(pending, "main")).toEqual([{ type: "select", id: "cos" }, { type: "switchTask", botId: "cos", threadId: "main" }]);
+    expect(rowOpened(chief([{ threadId: "work" }]), "main")).toEqual([{ type: "select", id: "cos" }]);
+  });
+
   it("switches to another thread waiting on the person and focuses its card", () => {
     expect(rowOpened(chief([{ threadId: "work", activity: "waiting-on-you" }]), "work")).toEqual([
       { type: "switchTask", botId: "cos", threadId: "work", focusWait: true },
