@@ -68,6 +68,7 @@ class SessionP2Test {
                 "{}",
             ).forEach { server.enqueue(json(it)) }
 
+            val before = System.currentTimeMillis()
             val loaded = session.loadRoutines()
             val routine = assertNotNull(loaded.routines.firstOrNull())
             val input = RoutineInput(
@@ -82,16 +83,20 @@ class SessionP2Test {
             assertEquals("task-1", session.runRoutine(routine)?.threadId)
             assertTrue(session.deleteRoutine(routine))
 
+            val window = 14L * 24 * 60 * 60_000
+            val requests = List(6) { server.takeRequest() }.map { "${it.method} ${it.path}" }
+            val since = Regex("""GET /api/routines\?since=(\d+)""").matchEntire(requests.first())?.groupValues?.get(1)?.toLong()
+            assertNotNull(since)
+            assertTrue(since in (before - window - 60_000)..(System.currentTimeMillis() - window))
             assertEquals(
                 listOf(
-                    "GET /api/routines",
                     "POST /api/routines",
                     "PATCH /api/routines/routine-1",
                     "PATCH /api/routines/routine-1",
                     "POST /api/routines/routine-1/run",
                     "DELETE /api/routines/routine-1",
                 ),
-                List(6) { server.takeRequest() }.map { "${it.method} ${it.path}" },
+                requests.drop(1),
             )
         } finally {
             server.shutdown()

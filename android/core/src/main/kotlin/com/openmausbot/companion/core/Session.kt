@@ -2854,7 +2854,7 @@ class Session(
     suspend fun loadRoutines(): RoutinesResponse {
         val activeClient = client ?: return RoutinesResponse(emptyList(), emptyList())
         return try {
-            activeClient.routines()
+            activeClient.routines(System.currentTimeMillis() - ROUTINE_RUNS_WINDOW_MS)
         } catch (error: Throwable) {
             if (error is kotlinx.coroutines.CancellationException) throw error
             _actionError.value = readable(error)
@@ -3066,6 +3066,7 @@ class Session(
         const val BACKGROUND_MAX_RECONNECT_DELAY_SECONDS = 120L
         const val ALWAYS_ON_MAX_RECONNECT_DELAY_SECONDS = 30L
         private const val METADATA_REFRESH_COOLDOWN_MS = 5 * 60_000L
+        private const val ROUTINE_RUNS_WINDOW_MS = 14L * 24 * 60 * 60_000
         const val STORAGE_UNAVAILABLE_MESSAGE =
             "This phone couldn't read its saved connection just now."
         const val SPENT_QR_MESSAGE =

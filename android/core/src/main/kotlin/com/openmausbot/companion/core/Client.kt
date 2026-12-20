@@ -433,7 +433,7 @@ class CompanionClient(
         makeRequest("GET", "/api/tts/voices"),
     ).voices
 
-    suspend fun routines(): RoutinesResponse = send(makeRequest("GET", "/api/routines"))
+    suspend fun routines(sinceMs: Long): RoutinesResponse = send(makeRequest("GET", "/api/routines", query = listOf("since" to sinceMs.toString())))
 
     suspend fun externalAgents(): ExternalAgentList = send(makeRequest("GET", "/api/external-agents"))
 

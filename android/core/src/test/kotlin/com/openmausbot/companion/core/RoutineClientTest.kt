@@ -45,7 +45,7 @@ class RoutineClientTest {
             "{}",
         ).forEach { server.enqueue(json(it)) }
 
-        val listed = client.routines()
+        val listed = client.routines(123L)
         assertEquals(listOf("routine-1"), listed.routines.map(Routine::id))
         assertEquals(listOf("run-1"), listed.runs.map(RoutineRun::id))
         assertEquals(null, listed.routines.single().timeoutMinutes)
@@ -95,7 +95,7 @@ class RoutineClientTest {
         val requests = List(7) { server.takeRequest() }
         assertEquals(
             listOf(
-                "GET /api/routines",
+                "GET /api/routines?since=123",
                 "POST /api/routines",
                 "PATCH /api/routines/routine-1",
                 "PATCH /api/routines/routine-1",
