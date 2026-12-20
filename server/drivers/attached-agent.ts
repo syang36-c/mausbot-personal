@@ -151,6 +151,8 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
     const listeners = new Set<RuntimeEventListener>();
     const activeTurns = new Map<string, ActiveTurnState>();
     const knownSessions = new Set<string>();
+    /** Turns still reading their target; a Stop in that window has no active turn to settle, so it is flagged here. */
+    const starting = new Map<string, { stopped: boolean }>();
     const pollMs = input.config.pollMs ?? 1_200;
     const turnTimeoutMs = input.config.turnTimeoutMs ?? 30 * 60_000;
     const getBridge = (): AttachedAgentBridge | null => input.config.bridge ?? activeBridge;
@@ -404,17 +406,31 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
           if (!binding) {
             throw new TurnNotStartedError(turnId, "This conversation is not attached to an external agent session.");
           }
-          const agent = await bridge.resolveAgent(binding);
-          if (!agent) {
-            throw new TurnNotStartedError(turnId, "The attached external agent session is no longer running.");
-          }
+          const launch = { stopped: false };
+          starting.set(turn.threadId, launch);
+          const stoppedBeforeSend = () => {
+            if (!launch.stopped) return false;
+            emit(turn.threadId, turnId, { type: "turn.completed", ok: false, stopReason: "interrupted", cost: null });
+            return true;
+          };
+          let agent: ExternalAgentRecord | null, beforeDetail: ExternalAgentDetail | null;
+          try {
+            agent = await bridge.resolveAgent(binding);
+            if (stoppedBeforeSend()) return { turnId, resumeCursor: binding };
+            if (!agent) {
+              throw new TurnNotStartedError(turnId, "The attached external agent session is no longer running.");
+            }
 
-          const existing = activeTurns.get(turn.threadId);
-          if (existing) {
-            settleTurn(existing, { ok: false, stopReason: "superseded" });
-          }
+            const existing = activeTurns.get(turn.threadId);
+            if (existing) {
+              settleTurn(existing, { ok: false, stopReason: "superseded" });
+            }
 
-          const beforeDetail = await bridge.readDetail(agent.id).catch(() => null);
+            beforeDetail = await bridge.readDetail(agent.id).catch(() => null);
+            if (stoppedBeforeSend()) return { turnId, resumeCursor: binding };
+          } finally {
+            if (starting.get(turn.threadId) === launch) starting.delete(turn.threadId);
+          }
           const initialSteps = beforeDetail?.steps ?? [];
           knownSessions.add(turn.threadId);
           emit(turn.threadId, turnId, {
@@ -515,6 +531,8 @@ export const AttachedAgentDriver: ProviderDriver<AttachedAgentDriverConfig> = {
           return { turnId, resumeCursor: binding };
         },
         async interruptTurn(threadId: string) {
+          const launch = starting.get(threadId);
+          if (launch) launch.stopped = true;
           const state = activeTurns.get(threadId);
           if (!state) return;
           const bridge = getBridge();

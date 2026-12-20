@@ -236,6 +236,35 @@ describe("AttachedAgentDriver", () => {
     await instance.dispose();
   });
 
+  it("a Stop while the target is still being read keeps the instruction from reaching the terminal", async () => {
+    const harness = makeHarness({
+      agent: {
+        id: "agy:conv-9", source: "agy-desktop", machine: "win32", program: "antigravity", title: "Desktop AGY",
+        attention: "idle", sessionId: "conv-9", updatedAt: "2026-11-27T06:00:00.000Z",
+        canSend: true, canKeys: false, canInterrupt: true,
+      },
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const bridge: AttachedAgentBridge = { ...harness.bridge, readDetail: async (id) => { await gate; return harness.bridge.readDetail(id); } };
+    const instance = await AttachedAgentDriver.create({
+      instanceId: "attached-agent", displayName: "Attached Agent", environment: {}, enabled: true,
+      config: { bridge, pollMs: 60_000 },
+    });
+    const events: RuntimeEvent[] = [];
+    instance.adapter.onEvent((event) => events.push(event));
+    const starting = instance.adapter.sendTurn({
+      threadId: "thread-agy", text: "delete everything",
+      resumeCursor: { targetKind: "agy-desktop", machine: "win32", sessionId: "conv-9", agentId: "agy:conv-9" },
+    });
+    await instance.adapter.interruptTurn("thread-agy");
+    release();
+    const { turnId } = await starting;
+    expect(harness.sent).toEqual([]);
+    expect(events).toContainEqual(expect.objectContaining({ type: "turn.completed", turnId, ok: false, stopReason: "interrupted" }));
+    await instance.dispose();
+  });
+
   it("resolves bindingForThread when resumeCursor is undefined, strips harness wrappers via rawUserText, and settles shell output", async () => {
     const harness = makeHarness({
       agent: {
