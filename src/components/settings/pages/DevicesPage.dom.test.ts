@@ -1772,11 +1772,22 @@ describe("the map view", () => {
 
 describe("sharing this computer", () => {
   let links: unknown[] = [];
-  beforeEach(() => { links = []; });
+  const pending = new Map<string, Promise<Response>>();
+  beforeEach(() => { links = []; pending.clear(); });
+  function delay(path: string) {
+    const response = Promise.withResolvers<Response>();
+    pending.set(path, response.promise);
+    return response;
+  }
   const shareFetch = (addresses: unknown[], seen: Array<{ method: string; path: string; body: string }>) => vi.mocked(fetch).mockImplementation(async (input, init) => {
     const path = new URL(String(input), "http://127.0.0.1").pathname;
     const method = init?.method ?? "GET";
     seen.push({ method, path, body: String(init?.body ?? "") });
+    const delayed = pending.get(path);
+    if (delayed) {
+      pending.delete(path);
+      return delayed;
+    }
     if (path === "/api/auth/session") return Response.json(session);
     if (path === "/api/auth/sessions") return Response.json({ sessions, current: null });
     if (path === "/api/auth/pairing") return Response.json({ pairings: links });
@@ -1813,6 +1824,81 @@ describe("sharing this computer", () => {
     expect($("[data-access-row=link] [data-access-line]")?.textContent).toMatch(/^Not used yet · Works once, until /);
     await click("[data-access-row=link] [data-access-remove]");
     expect(seen.some((one) => one.method === "DELETE" && one.path === "/api/auth/pairing/share-1")).toBe(true);
+  });
+
+  it("revokes a late full access link after switching to guest", async () => {
+    const seen: Array<{ method: string; path: string; body: string }> = [];
+    const address = "https://maus.example.com";
+    shareFetch([{ kind: "https", origin: address }], seen);
+    await render({ here: true, advanced: true });
+    await openThisComputer();
+    await click("[data-share-open]");
+    const admin = delay("/api/share/link");
+    await click("[data-share-create]");
+    expect(JSON.parse(seen.at(-1)!.body)).toEqual({ address, audience: "own", scope: "full" });
+    await click("[data-share-audience=guest]");
+    const hidden = () => expect($("[data-share-link], [data-share-copy], [data-share-qr]")).toBeNull();
+    hidden();
+    await act(async () => admin.resolve(Response.json({ id: "late-admin", code: "ABCD-EFGH-IJKL", expiresAt: NOW + 600_000, link: address + "/pair#code=ABCD-EFGH-IJKL" })));
+    await settle();
+    hidden();
+    expect(seen.filter((one) => one.method === "DELETE").map((one) => one.path)).toEqual(["/api/auth/pairing/late-admin"]);
+    await click("[data-share-create]");
+    expect(seen.filter((one) => one.path === "/api/share/link").map((one) => JSON.parse(one.body))).toEqual([
+      { address, audience: "own", scope: "full" }, { address, audience: "guest", scope: "chat" },
+    ]);
+    expect($("[data-share-qr] svg")?.getAttribute("data-qr-value")).toBe(address + "/pair#code=7KQ2-M9XD-H4TP");
+  });
+
+  it("ignores obsolete share setup and polls after scope or address changes", async () => {
+    const seen: Array<{ method: string; path: string; body: string }> = [];
+    const address = "https://maus.example.com";
+    shareFetch([{ kind: "tailnet", origin: "http://ada.tail1.ts.net:8799" }, { kind: "https", origin: address }], seen);
+    await render({ here: true, advanced: true });
+    await openThisComputer();
+    await click("[data-share-open]");
+    const scope = $<HTMLSelectElement>("[data-share-scope]")!;
+    const chooseScope = (value: string) => act(() => { scope.value = value; scope.dispatchEvent(new Event("change", { bubbles: true })); });
+    const setup = delay("/api/auth/sessions");
+    await click("[data-share-create]");
+    expect(pending.size).toBe(0);
+    chooseScope("chat");
+    chooseScope("full");
+    await act(async () => setup.resolve(Response.json({ sessions: [] })));
+    await settle();
+    expect(seen.filter((one) => one.path === "/api/share/link")).toHaveLength(0);
+
+    chooseScope("chat");
+    await click("[data-share-create]");
+    const poll = delay("/api/auth/sessions");
+    await wait(2_150);
+    expect(pending.size).toBe(0);
+    await click("[data-share-option=https] input");
+    expect($("[data-share-link]")).toBeNull();
+    const next = delay("/api/share/link");
+    await click("[data-share-create]");
+    expect(JSON.parse(seen.at(-1)!.body)).toEqual({ address, audience: "own", scope: "chat" });
+    const link = address + "/pair#code=MNOP-QRST-UVWX";
+    await act(async () => next.resolve(Response.json({ id: "share-2", code: "MNOP-QRST-UVWX", expiresAt: NOW + 600_000, link })));
+    await settle();
+    await act(async () => poll.resolve(Response.json({ sessions: [{ id: "other", label: "Other computer" }] })));
+    await settle();
+    expect($("[data-pair-state]")?.getAttribute("data-pair-state")).toBe("waiting");
+    expect($("[data-share-link]")?.textContent).toBe(link);
+    await click("[data-share-option=tailnet] input");
+    expect(seen.filter((one) => one.method === "DELETE").map((one) => one.path)).toEqual(["/api/auth/pairing/share-1", "/api/auth/pairing/share-2"]);
+
+    const refreshing = delay("/api/auth/sessions");
+    await click("[data-share-create]");
+    const addresses = delay("/api/share/addresses");
+    await click("[data-share-refresh]");
+    await act(async () => addresses.resolve(Response.json({ port: 8799, addresses: [{ kind: "https", origin: address }] })));
+    await settle();
+    expect($("[data-share-address]")?.getAttribute("data-share-address")).toBe("https");
+    await act(async () => refreshing.resolve(Response.json({ sessions: [] })));
+    await settle();
+    expect(seen.filter((one) => one.path === "/api/share/link")).toHaveLength(2);
+    expect($("[data-share-link]")).toBeNull();
   });
 
   it("changing who connects cancels the link made for the other", async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, Copy, Link2, Loader2, RotateCw } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { productName } from "@/lib/brand";
@@ -25,6 +25,16 @@ const LABEL = "text-[13px] font-medium leading-[18px] text-ink";
 type Audience = "own" | "guest";
 type Scope = "full" | "chat";
 interface Offer { id: string; code: string; expiresAt: number; link: string }
+
+type Invitation = {
+  readonly audience: Audience;
+  readonly scope: Scope;
+  readonly key: string;
+  readonly request: number;
+} & (
+  | { phase: "creating"; starting: PrivateNetwork | null }
+  | { phase: "made"; offer: Offer; known: Set<string> }
+);
 
 const CUSTOM = "custom";
 const TAILNET_TRIES = 5;
@@ -91,93 +101,133 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
   const [picking, setPicking] = useState(false);
   const [custom, setCustom] = useState("");
   const [scope, setScope] = useState<Scope>("full");
-  const [offer, setOffer] = useState<Offer | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connected, setConnected] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const open = useRef<Offer | null>(null);
-  const known = useRef<Set<string> | null>(null);
+  const request = useRef(0);
+  const addressRequest = useRef(0);
   const heading = useRef<HTMLDivElement>(null);
   const customId = useId();
 
   const load = useCallback(async () => {
+    const current = ++addressRequest.current;
     setLoading(true);
-    try {
-      const next = await api<ShareAddresses>("/api/share/addresses");
-      setListed(next);
-      return next;
-    } catch {
-      setListed(null);
-      return null;
-    } finally {
-      setLoading(false);
-    }
+    const next = await api<ShareAddresses>("/api/share/addresses").catch(() => null);
+    if (current !== addressRequest.current) return;
+    setListed(next);
+    setLoading(false);
   }, []);
   useEffect(() => { void load(); }, [load]);
-
-  const cancelOpen = useCallback(() => {
-    const unused = open.current;
+  useLayoutEffect(() => () => {
+    request.current++;
+    addressRequest.current++;
     open.current = null;
-    if (unused) void api(`/api/auth/pairing/${encodeURIComponent(unused.id)}`, { method: "DELETE" }).catch(() => {}).then(onChanged);
-  }, [onChanged]);
-  const reset = () => { cancelOpen(); setOffer(null); setConnected(null); setError(null); };
+  }, []);
 
-  const options = shareOptions(listed, network);
+  const revoke = (id: string) => {
+    void api(`/api/auth/pairing/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {}).then(onChanged);
+  };
+  const reset = () => {
+    request.current++;
+    if (listed && loading) {
+      addressRequest.current++;
+      setLoading(false);
+    }
+    if (open.current) revoke(open.current.id);
+    open.current = null;
+    setInvitation(null);
+    setConnected(null);
+    setError(null);
+  };
+
+  const starting = invitation?.phase === "creating" ? invitation.starting : null;
+  const options = shareOptions(listed, starting && starting.name === network?.name ? starting : network);
   const customUsable = advanced && listed !== null;
   const useCustom = customUsable && (picked === CUSTOM || !options.length);
   const chosen = useCustom ? null : options.find((option) => optionKey(option) === picked) ?? options[0] ?? null;
   const typed = useCustom ? customOrigin(custom) : null;
   const typedProblem = useCustom ? customProblem(custom) : null;
-  const ready = useCustom ? Boolean(typed) : Boolean(chosen);
+  const key = useCustom ? typed : chosen && optionKey(chosen);
+  const access = audience === "guest" ? "chat" : advanced ? scope : "full";
+  const matches = invitation && invitation.audience === audience && invitation.scope === access && invitation.key === key;
+  const active = matches && invitation.phase === "made" ? invitation : null;
+  const offer = active?.offer ?? null;
+  const recipient = active?.audience ?? audience;
+  const busy = invitation?.phase === "creating";
+  const ready = !loading && (useCustom ? Boolean(typed) : Boolean(chosen));
   const showPicker = advanced || picking || options.length === 0;
 
+  useLayoutEffect(() => {
+    if (invitation && !matches) reset();
+  });
+
   const create = async () => {
-    if (busy || !ready) return;
-    setBusy(true);
-    setError(null);
-    setConnected(null);
-    cancelOpen();
+    if (busy || !ready || !key) return;
+    reset();
+    const current = request.current;
+    const choice = { request: current, audience, scope: access, key } as const;
+    setInvitation({ ...choice, phase: "creating", starting: chosen?.turnOn ? network : null });
     try {
-      let origin = useCustom ? typed : chosen?.origin ?? null;
-      if (!useCustom && chosen?.turnOn) {
+      let address = typed ?? chosen?.origin;
+      let resolved = key;
+      if (chosen?.turnOn) {
         await onShareTailnet();
-        // The private network's listener comes up a moment after the switch: ask a few times before saying it didn't.
-        for (let attempt = 0; attempt < TAILNET_TRIES && !origin; attempt++) {
+        for (let attempt = 0; attempt < TAILNET_TRIES; attempt++) {
           if (attempt) await new Promise((resolve) => window.setTimeout(resolve, TAILNET_WAIT_MS));
-          origin = (await load())?.addresses.find((address) => address.kind === "tailnet")?.origin ?? null;
+          if (current !== request.current) return;
+          const next = await api<ShareAddresses>("/api/share/addresses").catch(() => null);
+          if (current !== request.current) return;
+          const tailnet = shareOptions(next, null).find((option) => option.kind === "tailnet");
+          if (!tailnet?.origin) continue;
+          if (new URL(tailnet.origin).hostname !== chosen.host.toLowerCase()) break;
+          address = tailnet.origin;
+          resolved = optionKey(tailnet);
+          setListed(next);
+          setPicked(resolved);
+          setInvitation({ ...choice, key: resolved, phase: "creating", starting: null });
+          break;
         }
-        if (!origin) { setError(t("devices.share.error.privateNotReady")); return; }
+      }
+      if (!address) {
+        setError(t("devices.share.error.privateNotReady"));
+        return;
       }
       const before = await api<{ sessions?: Array<{ id: string }> }>("/api/auth/sessions");
-      known.current = new Set((before.sessions ?? []).map((one) => one.id));
-      const made = await api<Offer>("/api/share/link", { method: "POST", body: JSON.stringify({ address: origin, audience, scope: audience === "own" && advanced ? scope : audience === "own" ? "full" : "chat" }) });
+      if (current !== request.current) return;
+      const made = await api<Offer>("/api/share/link", { method: "POST", body: JSON.stringify({ address, audience: choice.audience, scope: choice.scope }) });
+      if (current !== request.current) return revoke(made.id);
       open.current = made;
-      setOffer(made);
+      const known = new Set((before.sessions ?? []).map((one) => one.id));
+      setInvitation({ ...choice, key: resolved, phase: "made", offer: made, known });
       setNow(Date.now());
       onChanged();
     } catch (cause) {
+      if (current !== request.current) return;
       setError(t("devices.share.error.failed", { error: cause instanceof Error ? cause.message : String(cause) }));
     } finally {
-      setBusy(false);
+      if (current === request.current) setInvitation((active) => active?.phase === "creating" ? null : active);
     }
   };
 
   // Like a phone's code: once the link is used, the device that signed in with it is the new session.
   useEffect(() => {
-    if (!offer || connected) return;
+    if (!active || connected) return;
+    const { known, offer } = active;
     const poll = () => {
-      if (document.visibilityState === "hidden") return;
+      if (document.visibilityState === "hidden" || open.current !== offer) return;
       setNow(Date.now());
       void Promise.all([
         api<{ sessions?: Array<{ id: string; label: string; person?: string }> }>("/api/auth/sessions", { background: true }),
         api<{ pairings?: Array<{ id: string }> }>("/api/auth/pairing", { background: true }),
       ]).then(([body, codes]) => {
+        if (active.request !== request.current || open.current !== offer) return;
         if ((codes.pairings ?? []).some((pairing) => pairing.id === offer.id)) {
-          known.current = new Set([...(known.current ?? []), ...(body.sessions ?? []).map((one) => one.id)]);
+          for (const one of body.sessions ?? []) known.add(one.id);
           return;
         }
-        const fresh = (body.sessions ?? []).find((one) => known.current && !known.current.has(one.id));
+        const fresh = (body.sessions ?? []).find((one) => !known.has(one.id));
         if (!fresh) return;
         open.current = null;
         setConnected(fresh.person ?? fresh.label);
@@ -186,7 +236,7 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
     };
     const timer = window.setInterval(poll, PAIR_WATCH_MS);
     return () => window.clearInterval(timer);
-  }, [offer, connected, onChanged]);
+  }, [active, connected, onChanged]);
 
   const backRef = useRef(onBack);
   backRef.current = onBack;
@@ -233,7 +283,7 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
         <div data-share-address={chosen?.kind ?? (useCustom ? CUSTOM : "none")} className="flex flex-col gap-2">
           <span className="flex items-center justify-between gap-3">
             <span className={LABEL}>{t("devices.share.address")}</span>
-            {(showPicker || loading) && <button type="button" data-share-refresh="" disabled={loading} onClick={() => void load()} className="settings-quiet inline-flex cursor-pointer items-center gap-1">
+            {(showPicker || loading) && <button type="button" data-share-refresh="" disabled={loading || Boolean(starting)} onClick={() => { if (busy) reset(); void load(); }} className="settings-quiet inline-flex cursor-pointer items-center gap-1">
               <RotateCw size={12} aria-hidden="true" className={cn(loading && "motion-safe:animate-spin")} />{t("devices.share.refresh")}
             </button>}
           </span>
@@ -249,7 +299,7 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
             : <div role="radiogroup" aria-label={t("devices.share.address")} className="flex flex-col gap-1">
               {options.length === 0 && <p data-share-none="" className={BODY}>{t("devices.share.none")} {t("devices.share.noneDo")}</p>}
               {[...options.map((option) => ({ key: optionKey(option), option })), ...(customUsable ? [{ key: CUSTOM, option: null }] : [])].map(({ key, option }) => {
-                const on = (picked ?? (options[0] ? optionKey(options[0]) : CUSTOM)) === key;
+                const on = option ? option === chosen : useCustom;
                 return <label key={key} data-share-option={option?.kind ?? CUSTOM} className="flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 hover:bg-ink/[0.04]">
                   <input type="radio" name="share-address" checked={on} onChange={() => { reset(); setPicked(key); }} className="mt-0.5 accent-(--color-accent)" />
                   {option ? <OptionLine option={option} /> : <span className="text-[13px] leading-[18px] text-ink">{t("devices.share.kind.custom")}</span>}
@@ -275,7 +325,7 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
           </Select>
         </div>}
 
-        <p data-share-safety={audience} className="text-[12px] leading-4 text-ink-secondary">{t(audience === "own" ? "devices.share.safety" : "devices.share.guestCan", { app: productName() })}</p>
+        <p data-share-safety={recipient} className="text-[12px] leading-4 text-ink-secondary">{t(recipient === "own" ? "devices.share.safety" : "devices.share.guestCan", { app: productName() })}</p>
 
         {error && <p role="alert" className="text-[13px] leading-[18px] text-danger">{error}</p>}
         {!offer || expired ? <div className="flex flex-col items-start gap-2">
@@ -286,10 +336,10 @@ export function ShareComputerPanel({ network, advanced, onBack, onShareTailnet, 
         </div> : <div data-share-offer="" className="flex flex-col gap-3">
           <LinkBox link={offer.link} />
           <span data-share-until="" className="text-[12px] leading-4 text-ink-tertiary">{codeUntil(offer.expiresAt)}</span>
-          {audience === "guest" && <div data-share-qr="" className="self-start rounded-[12px] bg-white p-3 shadow-[inset_0_0_0_0.5px_var(--settings-edge)]">
+          {recipient === "guest" && <div data-share-qr="" className="self-start rounded-[12px] bg-white p-3 shadow-[inset_0_0_0_0.5px_var(--settings-edge)]">
             <QRCodeSVG value={offer.link} size={132} level="M" bgColor="#ffffff" fgColor="#111111" />
           </div>}
-          <p className={BODY}>{audience === "guest" ? t("devices.share.guestStep", { app: productName() }) : t("devicesPage.addFlow.computerPasteOther", { app: productName() })}</p>
+          <p className={BODY}>{recipient === "guest" ? t("devices.share.guestStep", { app: productName() }) : t("devicesPage.addFlow.computerPasteOther", { app: productName() })}</p>
           <Waiting connected={connected} />
         </div>}
       </div>
