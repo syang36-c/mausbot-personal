@@ -61,3 +61,10 @@ it("reads a shown diff again only when the window comes back, not on a timer, wh
     vi.useRealTimers();
   }
 });
+
+it("says when a diff shows only its beginning", async () => {
+  const diff: WorkspaceDocItem = { id: "diff:/repo/a.ts", kind: "diff", path: "a.ts", title: "a.ts", cwd: "/repo", group: "workingTree" };
+  const fetchDiffImpl = async () => ({ diff: "@@ -1 +1 @@\n-a\n+b\n", additions: 9000, deletions: 1, truncated: true });
+  await act(async () => { root.render(createElement(HerdrDocumentViewer, { doc: diff, onClose: () => {}, fetchDiffImpl })); });
+  expect(host.querySelector('[role="status"]')?.textContent).toContain("This diff is large");
+});

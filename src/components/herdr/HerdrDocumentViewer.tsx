@@ -545,9 +545,9 @@ function DocumentView({
         </div>
       </header>
 
-      {doc.kind === "file" && payload?.truncated && !mediaPreview && !isUnhandledBinary && (
+      {payload?.truncated && !mediaPreview && !isUnhandledBinary && (
         <div role="status" className="shrink-0 border-b border-hairline bg-warning/10 px-3.5 py-1.5 text-[12px] leading-4 text-ink-secondary">
-          {t("externalAgents.doc.truncated")}
+          {t(doc.kind === "file" ? "externalAgents.doc.truncated" : "externalAgents.doc.diffTruncated")}
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-app">

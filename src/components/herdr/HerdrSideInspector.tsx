@@ -114,6 +114,7 @@ function normalizeGitStatus(raw: unknown): HerdrGitStatusResponse {
     isRepo: rec.isRepo !== false, branch: typeof rec.branch === "string" ? rec.branch : undefined,
     detached: Boolean(rec.detached), ahead: typeof rec.ahead === "number" ? rec.ahead : undefined,
     behind: typeof rec.behind === "number" ? rec.behind : undefined, changes,
+    ...(rec.truncated === true ? { truncated: true } : {}),
   };
 }
 
@@ -242,6 +243,8 @@ export function HerdrSideInspector({
   /** `<group>:<folder path>` of folders opened in the Changes tree; an agent's run can change hundreds of files, so they start closed. */
   const [expandedChangeDirs, setExpandedChangeDirs] = useState<ReadonlySet<string>>(() => new Set());
   const [dirMap, setDirMap] = useState<Record<string, HerdrFileEntry[]>>({});
+  /** Folders whose listing the server cut short. */
+  const [clippedDirs, setClippedDirs] = useState<ReadonlySet<string>>(() => new Set());
   const [loadingTree, setLoadingTree] = useState(false);
   const [treeError, setTreeError] = useState<string | null>(null);
   const [gitStatus, setGitStatus] = useState<HerdrGitStatusResponse>({ isRepo: true, changes: [] });
@@ -292,6 +295,11 @@ export function HerdrSideInspector({
       ? await fetchTreeImpl({ cwd: rootPath, path: dirPath, machine: machineParam })
       : await api(`/api/external-agents/fs/tree?${query.toString()}`, { background: true });
     setDirMap((prev) => ({ ...prev, [dirPath]: normalizeFileEntries(raw, dirPath) }));
+    setClippedDirs((prev) => {
+      const next = new Set(prev);
+      if ((raw as { truncated?: unknown } | null)?.truncated === true) next.add(dirPath); else next.delete(dirPath);
+      return next;
+    });
   }, [rootPath, machineParam, fetchTreeImpl]);
 
   const refreshRootTree = useCallback(async (openDirs: Iterable<string> = []) => {
@@ -323,6 +331,7 @@ export function HerdrSideInspector({
   useEffect(() => {
     setExpandedDirs(new Set());
     setDirMap({});
+    setClippedDirs(new Set());
     setChangesFilter("");
     if (!rootPath) return;
     if (mode === "files") void refreshRootTree();
@@ -373,7 +382,7 @@ export function HerdrSideInspector({
   const renderTreeNodes = (dirPath: string, depth: number) => {
     const entries = shownEntries(dirPath);
 
-    return entries.map((entry) => {
+    const rows = entries.map((entry) => {
       const isExpanded = expandedDirs.has(entry.path);
       const tone = entry.gitStatus ? statusBadgeTone(entry.gitStatus) : null;
       return (
@@ -397,6 +406,9 @@ export function HerdrSideInspector({
         </div>
       );
     });
+    return clippedDirs.has(dirPath)
+      ? [...rows, <p key="clipped" role="status" style={{ paddingInlineStart: `${treeIndent(depth)}px` }} className="py-1 pe-3 text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.inspector.filesTruncated")}</p>]
+      : rows;
   };
 
   const renderChangeNodes = (group: HerdrGitChangeGroup, nodes: GitChangeTreeNode[], depth: number): ReactNode => nodes.map((node) => {
@@ -544,6 +556,9 @@ export function HerdrSideInspector({
               <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{gitError}</span>
             </div>
+          )}
+          {gitStatus.truncated && (
+            <div role="status" className="shrink-0 border-b border-hairline bg-warning/10 px-3 py-1.5 text-[12px] leading-4 text-ink-secondary">{t("externalAgents.inspector.changesTruncated")}</div>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto py-2">
             {filteredChanges.length === 0 && !loadingGit && !gitError ? (

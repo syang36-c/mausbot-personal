@@ -73,3 +73,18 @@ it("distinguishes zero matches from no changes and keeps the filter after refres
   await click(refreshButton());
   expect(host.textContent).toContain("No changes");
 });
+
+describe("a listing the server clipped", () => {
+  it("says that only the first changes are listed", async () => {
+    const fetchChangesImpl = async () => ({ changes: [{ group: "workingTree", status: "M", path: "a.ts" }], truncated: true });
+    await act(async () => root.render(createElement(HerdrSideInspector, { mode: "changes", cwd: "/repo", fetchChangesImpl })));
+    expect(host.textContent).toContain("Only the first 1,000 changes are listed.");
+  });
+
+  it("says that only the first entries of a folder are listed", async () => {
+    await act(async () => root.render(createElement(HerdrSideInspector, {
+      mode: "files", cwd: "/repo", fetchTreeImpl: async () => ({ entries: [{ name: "a.ts", isDir: false }], truncated: true }),
+    })));
+    expect(host.textContent).toContain("Only the first 500 entries of this folder are listed.");
+  });
+});

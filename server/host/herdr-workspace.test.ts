@@ -564,3 +564,41 @@ describe("createHerdrWorkspaceHost", () => {
     expect(gitHomeCall).toBeDefined();
   });
 });
+
+describe("a Git read that failed or was clipped", () => {
+  const gitHost = (git: (argv: string[]) => { code: number; stdout?: string; stderr?: string }) => createHerdrWorkspaceHost({
+    herdrClient: { wslMachineName: "wsl",
+      endpoint: () => ({ kind: "command", command: "hc.exe", args: ["connect"], hostKind: "win32-bridge" }),
+      listAgents: async () => [], listMachines: async () => [], spawn: vi.fn(), closeAgent: vi.fn(),
+    },
+    rpcCall: async <T>(method: string, params: Record<string, unknown>): Promise<T> => {
+      const argv = params.argv as string[];
+      if (method !== "machine.exec" || argv[0] !== "git") throw new Error(`Unexpected RPC ${method}`);
+      const { code, stdout = "", stderr = "" } = argv.includes("--show-toplevel") ? { code: 0, stdout: "/repo\n" }
+        : argv.includes("--git-common-dir") ? { code: 0, stdout: "/repo/.git\n" }
+        : argv.includes("symbolic-ref") ? { code: 0, stdout: "refs/heads/main\n" }
+        : argv.includes("--verify") ? { code: 0, stdout: "abc123\n" }
+        : argv.includes("ls-files") ? { code: 0 }
+        : git(argv);
+      return { code, stdout: b64(stdout), stderr: b64(stderr) } as T;
+    },
+  });
+
+  it("is an error, not an empty change list", async () => {
+    const host = gitHost((argv) => argv.includes("status") ? { code: 128, stderr: "fatal: index file corrupt" } : { code: 0 });
+    await expect(host.getGitChanges({ machine: "wsl", cwd: "/repo" })).rejects.toThrow("fatal: index file corrupt");
+  });
+
+  it("is an error, not an empty diff", async () => {
+    const host = gitHost(() => ({ code: 128, stderr: "fatal: bad object" }));
+    await expect(host.getGitDiff({ machine: "wsl", cwd: "/repo", path: "a.txt" })).rejects.toThrow("fatal: bad object");
+  });
+
+  it("counts a clipped diff's additions over the whole diff", async () => {
+    const lines = Array.from({ length: 20_000 }, (_, i) => `+line ${i} of the new text`);
+    const host = gitHost(() => ({ code: 0, stdout: ["--- a/a.txt", "+++ b/a.txt", "@@ -0,0 +1,20000 @@", ...lines, ""].join("\n") }));
+    const diff = await host.getGitDiff({ machine: "wsl", cwd: "/repo", path: "a.txt" });
+    expect(diff).toMatchObject({ truncated: true, additions: 20_000, deletions: 0 });
+  });
+});
+

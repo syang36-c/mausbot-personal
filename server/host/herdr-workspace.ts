@@ -773,7 +773,8 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
       const detached = symRes.code !== 0, branch = detached ? "detached" : symRes.stdout.trim().replace(/^refs\/heads\//, "");
       const normTop = root.replace(/\\/g, "/").replace(/\/+$/, ""), normCommon = commonRes.stdout.trim().replace(/\\/g, "/").replace(/\/+$/, "");
       const [ahead, behind] = countsRes.code === 0 ? countsRes.stdout.trim().split(/\s+/).map((n) => Number(n) || 0) : [0, 0];
-      const { changes, truncated } = statusRes.code === 0 ? parseGitPorcelainZ(statusRes.stdout, 1000) : { changes: [], truncated: false };
+      if (statusRes.code !== 0) throw new Error(statusRes.stderr.trim() || "Cannot read Git status.");
+      const { changes, truncated } = parseGitPorcelainZ(statusRes.stdout, 1000);
       return {
         isRepo: true, root, branch, detached, linkedWorktree: Boolean(normCommon && normCommon !== `${normTop}/.git`),
         ahead: ahead ?? 0, behind: behind ?? 0, changes, ...(truncated ? { truncated: true } : {}),
@@ -799,12 +800,14 @@ export function createHerdrWorkspaceHost(deps: HerdrWorkspaceHostDeps): HerdrWor
         : options.group ? []
         : (await execCmd(machine, "git", [...GIT_READ_FLAGS, "rev-parse", "--verify", "HEAD"], root, 6)).code === 0 ? ["HEAD"] : ["--cached"];
       const diffArgs = [...GIT_READ_FLAGS, "diff", ...base, "--no-ext-diff", "--no-textconv", "--no-color", "--", filePath];
-      const rawDiff = (await execCmd(machine, "git", diffArgs, root, 15)).stdout;
+      const diffRes = await execCmd(machine, "git", diffArgs, root, 15);
+      if (diffRes.code !== 0) throw new Error(diffRes.stderr.trim() || "Cannot read Git diff.");
+      const rawDiff = diffRes.stdout;
       if (/^Binary files .* differ$/m.test(rawDiff)) return { path: filePath, diff: "Binary file changed", additions: 0, deletions: 0, binary: true, truncated: false };
       const rawBytes = Buffer.byteLength(rawDiff, "utf8"), truncated = rawBytes > MAX_PREVIEW_BYTES;
       const diff = truncated ? Buffer.from(rawDiff, "utf8").subarray(0, MAX_PREVIEW_BYTES).toString("utf8") : rawDiff;
       let additions = 0, deletions = 0;
-      for (const line of diff.split("\n")) {
+      for (const line of rawDiff.split("\n")) {
         if (line.startsWith("+") && !line.startsWith("+++")) additions += 1;
         else if (line.startsWith("-") && !line.startsWith("---")) deletions += 1;
       }
