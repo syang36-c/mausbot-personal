@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -1138,7 +1139,7 @@ class Session(
             val shown = viewed?.let { old.messages[it] }
             // The open chat keeps what it shows until refillViewedThread merges its newest page in.
             if (viewed == null || shown.isNullOrEmpty()) fresh
-            else fresh.merge(ThreadPage(shown), viewed).let { it.copy(hasMore = it.hasMore - viewed) }
+            else fresh.mergeRows(ThreadPage(shown), viewed)
         }
         notificationSink.setBadge(_state.value.unreadCount)
         refillViewedThread(activeClient, connectionId)
@@ -1207,13 +1208,12 @@ class Session(
         val connectionId = expectedConnectionId ?: _connection.value?.id
         if (client !== activeClient || _connection.value?.id != connectionId) return null
         return try {
-            val leaf = _state.value.effectiveLeafId(threadId)
+            val initial = _state.value
             val page = activeClient.messages(threadId, limit = 50)
             currentCoroutineContext().ensureActive()
             if (client !== activeClient || _connection.value?.id != connectionId) return null
             _state.update { state ->
-                val history = if (state.effectiveLeafId(threadId) == leaf) page else page.copy(activeLeafId = null)
-                state.merge(history, threadId)
+                state.merge(state.resolvePage(threadId, page, initial), threadId)
             }
             Result.success(Unit)
         } catch (error: CancellationException) {
@@ -2076,48 +2076,51 @@ class Session(
         if (!_state.value.hasLoadedPage(threadId)) loadThread(threadId)
     }
 
+    private fun CompanionState.resolvePage(threadId: String, page: ThreadPage, initial: CompanionState): ThreadPage {
+        val original = initial.transcript(threadId)
+        val current = transcript(threadId)
+        val rows = if (original === current) page.messages else {
+            val prior = original.associateBy(Message::id)
+            val live = current.associateBy(Message::id)
+            page.messages.map { row -> live[row.id]?.takeIf { it != prior[row.id] } ?: row }
+        }
+        return page.copy(
+            messages = rows,
+            activeLeafId = page.activeLeafId.takeIf { effectiveLeafId(threadId) == initial.effectiveLeafId(threadId) },
+        )
+    }
+
     suspend fun loadOlder(
         threadId: String,
         reportError: Boolean = true,
         maxPages: Int = 6,
     ): Result<Int> {
         val activeClient = client ?: return Result.failure(APIError.Transport(offlineComputerMessage()))
+        val connectionId = _connection.value?.id
         var addedCount = 0
-        var pagesFetched = 0
-        val fetchedPages = mutableListOf<ThreadPage>()
+        val requested = mutableSetOf<String>()
         return try {
-            val initial = _state.value
-            val initialVisible = initial.visibleTranscript(threadId)
-            val initialRaw = initial.transcript(threadId)
-            var oldestId = (initialVisible.firstOrNull { !it.id.startsWith("local-") }
-                ?: initialRaw.firstOrNull { !it.id.startsWith("local-") }
-                ?: initialRaw.firstOrNull())?.id
-            val knownIds = initialRaw.mapTo(mutableSetOf(), Message::id)
-
-            while (pagesFetched < maxPages && oldestId != null) {
-                val page = activeClient.messages(threadId, before = oldestId, limit = 100)
-                val freshMessages = page.messages.filterNot { it.id in knownIds }
-                freshMessages.forEach { knownIds += it.id }
-                fetchedPages += page
-                pagesFetched++
-
-                addedCount += freshMessages.size
-                val hasVisibleFresh = freshMessages.any { !isActivityReceipt(it) }
-                val stillHasMore = page.hasMore == true
-                if (hasVisibleFresh || !stillHasMore || freshMessages.isEmpty()) {
-                    break
+            while (requested.size < maxPages) {
+                val initial = _state.value
+                val boundary = initial.history[threadId] ?: break
+                val before = boundary.before ?: break
+                if (!boundary.hasMore || !requested.add(before)) break
+                val page = activeClient.messages(threadId, before = before, limit = 100)
+                currentCoroutineContext().ensureActive()
+                if (client !== activeClient || _connection.value?.id != connectionId) break
+                if (page.messages.firstOrNull()?.id in requested) break
+                val updated = _state.updateAndGet { state ->
+                    if (state.history[threadId] != boundary) state
+                    else state.prepend(state.resolvePage(threadId, page, initial), threadId)
                 }
-                oldestId = freshMessages.firstOrNull { !it.id.startsWith("local-") }?.id
-                    ?: page.messages.firstOrNull { !it.id.startsWith("local-") }?.id
-            }
-            if (fetchedPages.isNotEmpty()) {
-                _state.update { it.prependPages(fetchedPages, threadId) }
+                val fresh = page.messages.mapTo(mutableSetOf(), Message::id)
+                initial.transcript(threadId).forEach { fresh.remove(it.id) }
+                addedCount += fresh.size
+                if (page.messages.isEmpty() || page.hasMore != true ||
+                    updated.visibleTranscript(threadId).any { it.id in fresh && !isActivityReceipt(it) }) break
             }
             Result.success(addedCount)
         } catch (error: Throwable) {
-            if (fetchedPages.isNotEmpty()) {
-                _state.update { it.prependPages(fetchedPages, threadId) }
-            }
             if (error is kotlinx.coroutines.CancellationException) throw error
             if (reportError) _actionError.value = readable(error)
             Result.failure(error)
@@ -2158,8 +2161,9 @@ class Session(
                     val leaf = activeClient.setActiveBranch(bot.id, hit.messageId, hit.threadId)
                     _state.update { it.apply(Frame.Thread(hit.threadId, leaf)) }
                 }
+                val initial = _state.value
                 val page = activeClient.messagesAround(hit.threadId, hit.messageId)
-                _state.update { it.merge(page, hit.threadId) }
+                _state.update { it.mergeRows(it.resolvePage(hit.threadId, page, initial), hit.threadId) }
                 _focusedMessageId.value = hit.messageId
                 return _state.value.chat(ChatTarget.Bot(bot.id, hit.threadId))
             }
@@ -2170,8 +2174,9 @@ class Session(
                     room = activeClient.switchRoomTask(room.id, hit.threadId)
                     _state.update { it.apply(Frame.Room(room)) }
                 }
+                val initial = _state.value
                 val page = activeClient.messagesAround(hit.threadId, hit.messageId)
-                _state.update { it.merge(page, hit.threadId) }
+                _state.update { it.mergeRows(it.resolvePage(hit.threadId, page, initial), hit.threadId) }
                 _focusedMessageId.value = hit.messageId
                 return _state.value.chat(ChatTarget.Room(groupId, hit.threadId))
             }

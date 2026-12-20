@@ -6,9 +6,11 @@ import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.first
@@ -298,5 +300,89 @@ class SessionRosterSnapshotTest {
             withTimeout(5_000) { session.state.first { state -> state.transcript("t1").any { it.id == "m2" } } }
             assertEquals(listOf("m0", "m1", "m2"), session.state.value.transcript("t1").map { it.id })
         }
+    }
+
+    private fun withHistory(block: suspend (Session, MockWebServer, Channel<StreamFrame>) -> Unit) = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.start()
+            val live = requireNotNull(Connection.parse(server.url("/").toString())).copy(id = "c1")
+            val frames = Channel<StreamFrame>(Channel.UNLIMITED)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val session = Session(scope, Store(live), Tokens(), InMemoryOnboardingStore(), { "Phone" },
+                eventsFn = { _, _, _ -> frames.consumeAsFlow() },
+                hydrateFn = { _, _ -> Fleet(emptyList(), listOf(Room("room", "t1", "Room"))) },
+                instancesFn = { emptyList() },
+                metadataFn = { throw APIError.Status(404) },
+            )
+            try {
+                session.awaitRestored()
+                block(session, server, frames)
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    private fun row(i: Int) = Message("$i", kind = Message.Kind.TEXT, at = i.toDouble(), text = "$i")
+
+    private fun MockWebServer.page(rows: List<Message>, more: Boolean, leaf: String? = null) {
+        enqueue(MockResponse().setBody(CompanionJson.encodeToString(ThreadPage.serializer(), ThreadPage(rows, more, leaf))))
+    }
+
+    private fun MockWebServer.before() = requireNotNull(takeRequest(5, java.util.concurrent.TimeUnit.SECONDS))
+        .requestUrl!!.queryParameter("before")
+
+    @Test
+    fun olderPagesAdvanceAcrossHiddenBranch() = withHistory { session, server, _ ->
+        server.page(listOf(row(202).copy(parentId = "1")), true, "202")
+        session.loadThread("t1")
+        assertNull(server.before())
+        for (start in listOf(102, 2, 1)) {
+            val end = if (start == 1) 1 else start + 99
+            server.page((start..end).map { row(it).copy(parentId = if (it == 1) null else "${it - 1}") }, start > 1)
+            session.loadOlder("t1", maxPages = 1).getOrThrow()
+            assertEquals("${end + 1}", server.before())
+        }
+        assertEquals(listOf("1", "202"), session.state.value.visibleTranscript("t1").map(Message::id))
+    }
+
+    @Test
+    fun freshHelloPagesAcrossRoomGap() = withHistory { session, server, frames ->
+        server.page((1..20).map(::row), false)
+        session.loadThread("t1")
+        assertNull(server.before())
+        server.page((51..100).map(::row), true)
+        frames.send(StreamFrame(Frame.Hello("s:5", resumed = false), seq = 5))
+        session.connect()
+        withTimeout(5_000) { session.state.first { it.transcript("t1").lastOrNull()?.id == "100" } }
+        assertNull(server.before())
+        server.page((11..50).map(::row), true)
+        session.loadOlder("t1").getOrThrow()
+        assertEquals("51", server.before())
+        assertEquals((1..100).map(Int::toString), session.state.value.visibleTranscript("t1").map(Message::id))
+    }
+
+    @Test
+    fun latePageKeepsConcurrentReactionAndRefreshesUnchangedRows() = withHistory { session, server, frames ->
+        frames.send(StreamFrame(Frame.Hello("s:5", resumed = false), seq = 5))
+        session.goLive()
+        server.page(listOf(row(1), row(2)), false)
+        session.loadThread("t1")
+        assertNull(server.before())
+        val patched = row(1).copy(reactions = listOf(Reaction("👍", "me")))
+        coroutineScope {
+            val loading = async(Dispatchers.Default) { session.loadThread("t1") }
+            assertNull(server.before())
+            frames.send(StreamFrame(Frame.MessagePatch("t1", patched), seq = 6))
+            withTimeout(5_000) { session.state.first { it.cursor == "s:6" } }
+            server.page(listOf(row(1), row(2).copy(text = "updated")), false)
+            loading.await()
+        }
+        assertEquals("s:6", session.state.value.cursor)
+        assertEquals("updated", session.state.value.transcript("t1").last().text)
+        assertEquals(patched.reactions, session.state.value.transcript("t1").first().reactions)
+        session.leaveThread("t1")
+        session.loadThreadIfNeeded("t1")
+        assertEquals(patched.reactions, session.state.value.transcript("t1").first().reactions)
     }
 }

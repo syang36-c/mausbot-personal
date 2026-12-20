@@ -53,11 +53,13 @@ object SidebarOrder {
     }
 }
 
+data class HistoryBoundary(val before: String?, val hasMore: Boolean)
+
 data class CompanionState(
     val bots: List<Bot> = emptyList(),
     val rooms: List<Room> = emptyList(),
     val messages: Map<String, List<Message>> = emptyMap(),
-    val hasMore: Map<String, Boolean> = emptyMap(),
+    val history: Map<String, HistoryBoundary> = emptyMap(),
     val cursor: String? = null,
     val notifications: List<NotificationFrame> = emptyList(),
     val streaming: Map<String, String> = emptyMap(),
@@ -99,8 +101,10 @@ data class CompanionState(
 
     val transcriptInputs: List<Any?> get() = listOf(messages, activeLeafIds, pendingEdits, bots, rooms)
 
+    val hasMore: Map<String, Boolean> get() = history.mapValues { it.value.hasMore }
+
     /** An SSE tail is partial history; only a fetched page establishes its boundary. */
-    fun hasLoadedPage(threadId: String): Boolean = hasMore.containsKey(threadId)
+    fun hasLoadedPage(threadId: String): Boolean = threadId in history
 
     /**
      * The active branch. An edit in flight shows in place of the message it
@@ -255,7 +259,7 @@ data class CompanionState(
             bots = fleet.bots,
             rooms = fleet.groups,
             messages = hydratedMessages,
-            hasMore = emptyMap(),
+            history = emptyMap(),
             activeLeafIds = fleet.bots.associate { it.threadId to it.activeLeafId },
             streaming = emptyMap(),
             reasoning = emptyMap(),
@@ -269,37 +273,42 @@ data class CompanionState(
 
     fun hydrateBesideStream(fleet: Fleet): CompanionState =
         messages.entries.fold(hydrate(fleet)) { state, (threadId, kept) ->
-            if (threadId in state.messages && kept.isNotEmpty()) state.merge(ThreadPage(kept), threadId) else state
-        }.copy(hasMore = emptyMap(), streaming = streaming, reasoning = reasoning, threadStatuses = threadStatuses)
+            if (threadId in state.messages && kept.isNotEmpty()) state.mergeRows(ThreadPage(kept), threadId) else state
+        }.copy(streaming = streaming, reasoning = reasoning, threadStatuses = threadStatuses)
 
     fun prepend(page: ThreadPage, threadId: String): CompanionState =
         prependPages(listOf(page), threadId)
 
     fun prependPages(pages: List<ThreadPage>, threadId: String): CompanionState {
         if (pages.isEmpty()) return this
-        val existing = messages[threadId].orEmpty()
-        val known = existing.mapTo(mutableSetOf(), Message::id)
-        val prepended = ArrayList<Message>()
-        for (page in pages.asReversed()) {
-            for (message in page.messages) {
-                if (known.add(message.id)) {
-                    prepended += message
-                }
-            }
+        val existing = transcript(threadId)
+        val before = history[threadId]?.before
+        val index = existing.indexOfFirst { it.id == before }.coerceAtLeast(0)
+        val rows = pages.asReversed().flatMap { it.messages }.distinctBy(Message::id)
+        val ids = rows.mapTo(mutableSetOf(), Message::id)
+        val merged = buildList {
+            existing.subList(0, index).filterNotTo(this) { it.id in ids }
+            addAll(rows)
+            existing.subList(index, existing.size).filterNotTo(this) { it.id in ids }
         }
+        val boundary = HistoryBoundary(rows.firstOrNull()?.id ?: before, pages.last().hasMore == true)
         return copy(
-            messages = messages + (threadId to (prepended + existing)),
-            hasMore = hasMore + (threadId to (pages.last().hasMore ?: false)),
+            messages = messages + (threadId to merged),
+            history = history + (threadId to boundary),
         )
     }
 
     fun merge(page: ThreadPage, threadId: String): CompanionState {
+        val boundary = HistoryBoundary(page.messages.firstOrNull()?.id, page.hasMore ?: history[threadId]?.hasMore ?: false)
+        return mergeRows(page, threadId).copy(history = history + (threadId to boundary))
+    }
+
+    internal fun mergeRows(page: ThreadPage, threadId: String): CompanionState {
         val byId = transcript(threadId).associateByTo(linkedMapOf(), Message::id)
         page.messages.forEach { byId[it.id] = it }
         val merged = byId.values.sortedWith(compareBy<Message> { it.at }.thenBy { it.id })
         return copy(
             messages = messages + (threadId to merged),
-            hasMore = hasMore + (threadId to (page.hasMore ?: hasMore[threadId] ?: false)),
             activeLeafIds = page.activeLeafId?.let { activeLeafIds + (threadId to it) } ?: activeLeafIds,
         ).reconcileQueued(threadId)
     }
@@ -544,7 +553,7 @@ data class CompanionState(
         val result = copy(
             bots = bots.replacing(index, stamped.copy(messages = bot.messages)),
             messages = messages + (bot.threadId to bot.messages),
-            hasMore = hasMore + (bot.threadId to (bot.hasMore ?: false)),
+            history = history + (bot.threadId to HistoryBoundary(bot.messages.firstOrNull()?.id, bot.hasMore == true)),
             activeLeafIds = activeLeafIds + (bot.threadId to bot.activeLeafId),
         ).clearSettledTaskStreams(bot)
         // A replacement bypasses `append`, which is what normally retires a
@@ -566,7 +575,7 @@ data class CompanionState(
         return copy(
             bots = bots.filterNot { it.id == botId },
             messages = messages - threads.toSet(),
-            hasMore = hasMore - threads.toSet(),
+            history = history - threads.toSet(),
             activeLeafIds = activeLeafIds - threads.toSet(),
             streaming = streaming - threads.toSet(),
             reasoning = reasoning - threads.toSet(),
@@ -599,7 +608,7 @@ data class CompanionState(
         var result = copy(
             rooms = rooms.replacing(index, stamped.copy(messages = room.messages)),
             messages = messages + (room.threadId to room.messages),
-            hasMore = hasMore + (room.threadId to (room.hasMore ?: false)),
+            history = history + (room.threadId to HistoryBoundary(room.messages.firstOrNull()?.id, room.hasMore == true)),
         ).clearStream(previous.threadId)
         if (previous.threadId != room.threadId) result = result.clearStream(room.threadId)
         return result
@@ -610,7 +619,7 @@ data class CompanionState(
         return copy(
             rooms = rooms.filterNot { it.id == groupId },
             messages = messages - room.threadId,
-            hasMore = hasMore - room.threadId,
+            history = history - room.threadId,
             streaming = streaming - room.threadId,
             reasoning = reasoning - room.threadId,
             threadStatuses = threadStatuses - room.threadId,
