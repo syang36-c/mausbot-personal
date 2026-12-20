@@ -1180,8 +1180,8 @@ class CompanionClient(
         ).group
     }
 
-    suspend fun switchRoomTask(groupId: String, threadId: String): Room = send<RoomResponse>(
-        makeRequest("POST", "/api/groups/${segment(groupId)}/tasks/${segment(threadId)}"),
+    suspend fun switchRoomTask(groupId: String, threadId: String, messages: Int = 50): Room = send<RoomResponse>(
+        makeRequest("POST", "/api/groups/${segment(groupId)}/tasks/${segment(threadId)}", listOf("messages" to messages.toString())),
     ).group
 
     suspend fun renameRoomTask(groupId: String, threadId: String, title: String) {

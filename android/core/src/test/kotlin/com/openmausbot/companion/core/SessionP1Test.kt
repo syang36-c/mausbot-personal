@@ -460,7 +460,7 @@ class SessionP1Test {
 
         assertEquals("room-task-2", assertIs<Chat.RoomChat>(opened).threadId)
         assertEquals("room-task-2", session.state.value.rooms.single().threadId)
-        assertEquals("POST /api/groups/room-1/tasks/room-task-2", server.takeRequest().let { "${it.method} ${it.path}" })
+        assertEquals("POST /api/groups/room-1/tasks/room-task-2?messages=50", server.takeRequest().let { "${it.method} ${it.path}" })
 
         server.enqueue(json("""{"error":"Task not found."}""", code = 404))
         val fallback = session.openNotification(target("asker", "room-task-1"))
@@ -497,7 +497,7 @@ class SessionP1Test {
         assertEquals(listOf("matched"), session.state.value.transcript("room-task-2").map(Message::id))
         assertEquals(
             listOf(
-                "POST /api/groups/room-1/tasks/room-task-2",
+                "POST /api/groups/room-1/tasks/room-task-2?messages=50",
                 "GET /api/threads/room-task-2/messages?limit=50&around=matched",
             ),
             List(2) { server.takeRequest().let { "${it.method} ${it.path}" } },

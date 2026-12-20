@@ -244,7 +244,7 @@ class ClientTest {
                 "PATCH /api/bots/b1/tasks/t2",
                 "DELETE /api/bots/b1/tasks/t2",
                 "POST /api/groups/g1/tasks",
-                "POST /api/groups/g1/tasks/gt2",
+                "POST /api/groups/g1/tasks/gt2?messages=50",
                 "PATCH /api/groups/g1/tasks/gt2",
                 "DELETE /api/groups/g1/tasks/gt2",
                 "POST /api/bots/b1/interrupt",

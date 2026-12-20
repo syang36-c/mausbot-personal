@@ -81,7 +81,7 @@ class SessionTaskCrudTest {
         server.enqueue(json("""{"group":${CompanionJson.encodeToString(switchedRoom)}}"""))
         assertEquals("task-2", session.switchTask(BotTask("task-2", "Task 2", 2.0), initialRoom)?.threadId)
         assertEquals("task-2", session.state.value.rooms.single().threadId)
-        assertEquals("POST /api/groups/r1/tasks/task-2", server.takeRequest().let { "${it.method} ${it.path}" })
+        assertEquals("POST /api/groups/r1/tasks/task-2?messages=50", server.takeRequest().let { "${it.method} ${it.path}" })
         assertNull(session.actionError)
 
         // Failure: a create reports the server's error and leaves the fleet alone.

@@ -2065,6 +2065,20 @@ class Session(
         if (!_state.value.hasLoadedPage(threadId)) loadThread(threadId)
     }
 
+    /** A switch response is a snapshot of the new thread: rows that changed on the stream while it was in flight win. */
+    private suspend fun switchRoomThread(activeClient: CompanionClient, roomId: String, threadId: String): Room {
+        val initial = _state.value
+        val switched = activeClient.switchRoomTask(roomId, threadId)
+        currentCoroutineContext().ensureActive()
+        if (client !== activeClient) throw CancellationException("The active computer changed.")
+        _state.update { state ->
+            val page = ThreadPage(switched.messages.orEmpty(), switched.hasMore)
+            state.apply(Frame.Room(switched.copy(messages = null)))
+                .merge(state.resolvePage(threadId, page, initial), threadId)
+        }
+        return switched
+    }
+
     private fun CompanionState.resolvePage(threadId: String, page: ThreadPage, initial: CompanionState): ThreadPage {
         val original = initial.transcript(threadId)
         val current = transcript(threadId)
@@ -2160,8 +2174,7 @@ class Session(
             if (groupId != null) {
                 var room = _state.value.rooms.firstOrNull { it.id == groupId } ?: return null
                 if (room.threadId != hit.threadId) {
-                    room = activeClient.switchRoomTask(room.id, hit.threadId)
-                    _state.update { it.apply(Frame.Room(room)) }
+                    room = switchRoomThread(activeClient, room.id, hit.threadId)
                 }
                 val initial = _state.value
                 val page = activeClient.messagesAround(hit.threadId, hit.messageId)
@@ -2238,10 +2251,7 @@ class Session(
         threadId: String,
     ): Chat.RoomChat {
         if (room.threadId == threadId) return Chat.RoomChat(room)
-        val switched = activeClient.switchRoomTask(room.id, threadId)
-        currentCoroutineContext().ensureActive()
-        if (client !== activeClient) throw CancellationException("The active computer changed.")
-        _state.update { it.apply(Frame.Room(switched)) }
+        val switched = switchRoomThread(activeClient, room.id, threadId)
         return Chat.RoomChat(_state.value.rooms.firstOrNull { it.id == room.id } ?: switched)
     }
 
@@ -2372,9 +2382,7 @@ class Session(
     suspend fun switchTask(task: BotTask, forRoom: Room): Room? {
         if (task.threadId == forRoom.threadId) return forRoom
         return mutateTask(null) { client ->
-            client.switchRoomTask(forRoom.id, task.threadId).also { updated ->
-                _state.update { it.apply(Frame.Room(updated)) }
-            }
+            switchRoomThread(client, forRoom.id, task.threadId)
         }
     }
 

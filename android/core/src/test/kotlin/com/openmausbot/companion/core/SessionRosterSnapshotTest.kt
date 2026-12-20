@@ -385,4 +385,28 @@ class SessionRosterSnapshotTest {
         session.loadThreadIfNeeded("t1")
         assertEquals(patched.reactions, session.state.value.transcript("t1").first().reactions)
     }
+
+    @Test
+    fun taskSwitchPageKeepsMessageStreamedBeforeItArrives() = withHistory { session, server, frames ->
+        frames.send(StreamFrame(Frame.Hello("s:5", resumed = false), seq = 5))
+        session.goLive()
+        val room = session.state.value.rooms.single()
+        coroutineScope {
+            val switching = async(Dispatchers.Default) { session.switchTask(BotTask("t2", "Second", 2.0), room) }
+            val request = requireNotNull(server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("50", request.requestUrl!!.queryParameter("messages"))
+            frames.send(StreamFrame(Frame.Message("t2", row(3)), seq = 6))
+            withTimeout(5_000) { session.state.first { it.cursor == "s:6" } }
+            server.enqueue(
+                MockResponse().setBody(
+                    CompanionJson.encodeToString(
+                        RoomResponse.serializer(),
+                        RoomResponse(Room("room", "t2", "Room", messages = listOf(row(1), row(2)), hasMore = false)),
+                    ),
+                ),
+            )
+            switching.await()
+        }
+        assertEquals(listOf("1", "2", "3"), session.state.value.transcript("t2").map(Message::id))
+    }
 }
