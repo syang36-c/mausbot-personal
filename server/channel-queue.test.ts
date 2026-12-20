@@ -8,6 +8,7 @@ import { ATTACHMENTS_DIR } from "./attachments.ts";
 import {
   _queuedChannelCount,
   cancelChannelMessage,
+  channelQueueSnapshot,
   claimHeldChannelQueueHead,
   drainChannelMessages,
   editChannelMessage,
@@ -224,6 +225,19 @@ describe("channel queue", () => {
     const run = vi.fn();
     drainChannelMessages(() => false, run);
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ items: [expect.objectContaining({ id: keep.id, text: "keep" })] }));
+  });
+
+  it("lists the words still held per conversation, a lifted queue included", () => {
+    const first = queueChannelMessage("group-snap", "thread-snap", "first");
+    const second = queueChannelMessage("group-snap", "thread-snap", "second");
+    expect(channelQueueSnapshot()["thread-snap"]).toEqual([{ queueId: first.id, text: "first" }, { queueId: second.id, text: "second" }]);
+
+    const held = holdChannelQueue("group-snap", "thread-snap", first.id);
+    expect(channelQueueSnapshot()["thread-snap"]).toEqual([{ queueId: first.id, text: "first" }, { queueId: second.id, text: "second" }]);
+
+    settleHeldChannelQueueHead(held!);
+    cancelChannelMessage("group-snap", second.id);
+    expect(channelQueueSnapshot()["thread-snap"]).toBeUndefined();
   });
 
   it("lifts the whole queue atomically for a live steer, so a settle cannot drain it too", () => {

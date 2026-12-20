@@ -97,6 +97,8 @@ export interface WireComputerControl {
 export interface BotsResponse<Message = WireMessage> {
   bots: Array<WireBot & WireMessagePage<Message>>;
   botQueuedMessages: BotQueuedMessages;
+  /** Words still held in each room conversation, by thread id: a phone drops its own held rows that are no longer listed. */
+  roomQueuedMessages?: Record<string, Array<{ queueId: string; text: string }>>;
   sections: string[];
   departmentMeta?: DepartmentMetaSnapshot;
   groups: Array<WireGroup & WireMessagePage<Message>>;

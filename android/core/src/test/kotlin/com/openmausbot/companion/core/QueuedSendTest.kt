@@ -160,6 +160,27 @@ class QueuedSendTest {
         assertEquals(emptySet(), late.queuedThreadIds)
     }
 
+    @Test
+    fun `a room send the desktop delivered while this phone was away is forgotten on reconnect`() {
+        val away = CompanionState()
+            .apply(Frame.Room(room()))
+            .rememberQueued(QueuedSend("r1", "delivered while away"), "gt1")
+            .rememberQueued(QueuedSend("r2", "still held"), "gt1")
+        val fleet = json.decodeFromString<Fleet>(
+            """{"bots":[],"groups":[${json.encodeToString(Room.serializer(), room())}],""" +
+                """"roomQueuedMessages":{"gt1":[{"queueId":"r2","text":"still held"}]}}""",
+        )
+
+        val reconnected = away.hydrate(fleet)
+
+        assertEquals(listOf("r2"), reconnected.pendingQueued["gt1"]?.map { it.queueId })
+        // The delivered id is tombstoned, so a late receipt cannot bring its row back.
+        assertEquals(
+            listOf("r2"),
+            reconnected.rememberQueued(QueuedSend("r1", "delivered while away"), "gt1").pendingQueued["gt1"]?.map { it.queueId },
+        )
+    }
+
     // MARK: - The fold
 
     @Test

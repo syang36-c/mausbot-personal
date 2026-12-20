@@ -8,6 +8,7 @@ import type { ModelSelection } from "../contracts.ts";
 import { json, readBody } from "../harness/http.ts";
 import { cancelChannelMessage, queueChannelMessage, queuedChannelSnapshot } from "../channel-queue.ts";
 import { messagePages, pageSize } from "../host/message-pages.ts";
+import { cancelChannelMessage, queueChannelMessage } from "../channel-queue.ts";
 import { closeMessageDb } from "../message-db.ts";
 import type { RequestAuth } from "../request-auth.ts";
 import { Store, type BotRecord } from "../store.ts";
@@ -100,6 +101,17 @@ describe("GET /api/bots with a tail for the conversations not open", () => {
     }
     expect(await get("messages=200&tail=500")).toEqual(await get("messages=200"));
     expect(await get("tail=20")).toEqual(await get(""));
+  });
+
+  it("lists the words held in rooms beside the bots' queues", async () => {
+    const base = await serve(fleet(1, 3).store);
+    const queued = queueChannelMessage("room-1", "room-thread-1", "held words");
+    try {
+      const answer = (await (await fetch(`${base}/api/bots?messages=0`)).json()) as { roomQueuedMessages: unknown };
+      expect(answer.roomQueuedMessages).toEqual({ "room-thread-1": [{ queueId: queued.id, text: "held words" }] });
+    } finally {
+      cancelChannelMessage("room-1", queued.id);
+    }
   });
 
   it("refuses a tail that is not a whole number", async () => {

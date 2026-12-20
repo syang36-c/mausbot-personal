@@ -273,6 +273,7 @@ data class CompanionState(
             departmentMeta = fleet.departmentMeta,
         )
             .let { state -> fleet.botQueuedMessages?.let { state.replaceBotQueues(it) } ?: state }
+            .let { state -> fleet.roomQueuedMessages?.let { state.replaceRoomQueues(it) } ?: state }
             .reconcileAllQueued()
     }
 
@@ -495,6 +496,31 @@ data class CompanionState(
             pendingQueued = next,
             drainedQueueIds = tombstones.takeLast(MAX_DRAINED_QUEUE_IDS),
         )
+    }
+
+    /**
+     * The fleet's held room sends are the whole truth for rooms: a send delivered while this phone
+     * was away is no longer listed, and its row goes with a tombstone, as for bot queues.
+     */
+    private fun replaceRoomQueues(queues: Map<String, List<QueuedSend>>): CompanionState {
+        val roomThreads = buildSet {
+            rooms.forEach { room ->
+                add(room.threadId)
+                room.tasks.orEmpty().forEach { add(it.threadId) }
+            }
+        }
+        val liveIds = queues.values.flatMapTo(mutableSetOf()) { list -> list.map(QueuedSend::queueId) }
+        var tombstones = drainedQueueIds
+        val next = buildMap {
+            pendingQueued.forEach { (threadId, entries) ->
+                if (threadId !in roomThreads) put(threadId, entries)
+                else entries.filter { it.queueId !in liveIds }.forEach { tombstones += it.queueId }
+            }
+            queues.forEach { (threadId, entries) ->
+                if (threadId in roomThreads && entries.isNotEmpty()) put(threadId, (get(threadId).orEmpty() + entries).distinctBy(QueuedSend::queueId))
+            }
+        }
+        return copy(pendingQueued = next, drainedQueueIds = tombstones.takeLast(MAX_DRAINED_QUEUE_IDS))
     }
 
     /** Leave a tombstone for a queue the server already settled. */

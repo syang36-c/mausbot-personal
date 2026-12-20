@@ -865,6 +865,8 @@ data class Fleet(
      * reads as absent, never as an empty queue.
      */
     val botQueuedMessages: Map<String, List<QueuedSend>>? = null,
+    /** Held sends per room conversation; a computer that omits it says nothing about them. */
+    val roomQueuedMessages: Map<String, List<QueuedSend>>? = null,
     /** Department order and colours the list was drawn in. */
     val sections: List<String> = emptyList(),
     val departmentMeta: DepartmentMeta = DepartmentMeta(),
@@ -898,6 +900,13 @@ object FleetSerializer : KSerializer<Fleet> {
                     }
                 }
             }.getOrNull(),
+            roomQueuedMessages = runCatching {
+                objectValue["roomQueuedMessages"]?.jsonObject?.mapValues { (_, entries) ->
+                    entries.jsonArray.mapNotNull { element ->
+                        runCatching { element.jsonObject.queuedSendOrNull() }.getOrNull()
+                    }
+                }
+            }.getOrNull(),
             sections = objectValue["sections"]?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty(),
             departmentMeta = objectValue["departmentMeta"]
                 ?.let { input.json.decodeFromJsonElement(DepartmentMeta.serializer(), it) } ?: DepartmentMeta(),
@@ -912,6 +921,13 @@ object FleetSerializer : KSerializer<Fleet> {
             put("groups", JsonArray(value.groups.map { output.json.encodeToJsonElement(Room.serializer(), it) }))
             value.botQueuedMessages?.let { queues ->
                 put("botQueuedMessages", buildJsonObject {
+                    queues.forEach { (threadId, sends) ->
+                        put(threadId, JsonArray(sends.map { it.toJsonObject() }))
+                    }
+                })
+            }
+            value.roomQueuedMessages?.let { queues ->
+                put("roomQueuedMessages", buildJsonObject {
                     queues.forEach { (threadId, sends) ->
                         put(threadId, JsonArray(sends.map { it.toJsonObject() }))
                     }

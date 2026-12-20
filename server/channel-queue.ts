@@ -116,6 +116,15 @@ export function queuedChannelMessage(
   return entry.items.find((item) => item.sendId === sendId) ?? null;
 }
 
+/** The words still held in each room conversation, lifted ones included: what a phone should still show as waiting. */
+export function channelQueueSnapshot(): Record<string, { queueId: string; text: string }[]> {
+  const waiting: Record<string, { queueId: string; text: string }[]> = {};
+  for (const [threadId, entry] of [...queues, ...heldQueues]) {
+    waiting[threadId] = [...(waiting[threadId] ?? []), ...entry.items.map((item) => ({ queueId: item.id, text: item.text }))];
+  }
+  return waiting;
+}
+
 /** The waiting line under that id, and the conversation it waits in. */
 export function channelQueueItem(groupId: string, queueId: string): { threadId: string; item: ChannelQueueItem } | null {
   for (const [threadId, entry] of [...queues, ...heldQueues]) {

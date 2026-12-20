@@ -32,6 +32,7 @@ import { ownerOrAdmin, resolveRequestAuth, type RequestAuth, type ResolveOptions
 import type { queuedSteerSnapshot } from "../steer-queue.ts";
 import type { BotRecord, GroupRecord, Message, Store } from "../store.ts";
 import { answerAsleep, backgroundWhileAsleep } from "../cloud-power.ts";
+import { channelQueueSnapshot } from "../channel-queue.ts";
 import { heldTail } from "../host/snapshot-tail.ts";
 import { createJobRoutes } from "./jobs.ts";
 import { PASS, type RouteContext, type RouteHandler } from "./table.ts";
@@ -143,6 +144,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
           return { ...shown, tasks: paged.tasks, threadCounts: paged.threadCounts };
         }),
         botQueuedMessages: visible.everything ? queued : Object.fromEntries(Object.entries(queued).filter(([threadId]) => visible.thread(threadId))),
+        roomQueuedMessages: Object.fromEntries(Object.entries(channelQueueSnapshot()).filter(([threadId]) => visible.everything || visible.thread(threadId))),
         sections: visible.sections(store.sections),
         departmentMeta: visible.everything || !visible.member ? readDepartmentMeta() : readDepartmentMeta(visible.sections(store.sections)),
         groups: store.groups.filter((g) => visible.group(g.id)).map((g) => {
