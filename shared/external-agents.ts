@@ -227,6 +227,8 @@ export interface ExternalAgentSpawnRequest {
   template?: string;
   space?: string;
   tab?: string;
+  /** The Antigravity project a desktop conversation starts in. */
+  projectId?: string;
   model?: string;
   keep?: boolean;
 }

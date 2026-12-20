@@ -169,6 +169,7 @@ const spawnSchema = z.object({
   template: z.string().max(120).optional(),
   space: z.string().max(120).optional(),
   tab: z.string().max(120).optional(),
+  projectId: z.string().min(1).max(160).optional(),
   model: z.string().max(160).optional(),
   keep: z.boolean().optional(),
 }).strict();

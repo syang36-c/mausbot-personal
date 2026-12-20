@@ -803,6 +803,7 @@ export function createExternalAgentsHost(deps: ExternalAgentsHostDeps = {}): Ext
         title: req.name,
         prompt: req.task,
         model: req.model,
+        projectId: req.projectId,
       });
     } else {
       spawned = await herdr.spawn(req);

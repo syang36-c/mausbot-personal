@@ -521,9 +521,10 @@ describe("createExternalAgentsHost integration", () => {
     expect(secondAdopt).toEqual(firstAdopt);
     expect(tasks).toHaveLength(1);
 
-    const spawnedAgy = await host.spawn({ machine: "win32", program: "agy", task: "Inspect UI" });
+    const spawnedAgy = await host.spawn({ machine: "win32", program: "agy", task: "Inspect UI", projectId: "proj-7" });
     expect(spawnedAgy.sessionId).toBe("conv-new");
     expect(agy.createConversation).toHaveBeenCalledOnce();
+    expect(agy.createConversation).toHaveBeenCalledWith(expect.objectContaining({ prompt: "Inspect UI", projectId: "proj-7" }));
 
     await host.close();
   });
