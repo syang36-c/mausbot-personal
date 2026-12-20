@@ -1207,10 +1207,14 @@ class Session(
         val connectionId = expectedConnectionId ?: _connection.value?.id
         if (client !== activeClient || _connection.value?.id != connectionId) return null
         return try {
+            val leaf = _state.value.effectiveLeafId(threadId)
             val page = activeClient.messages(threadId, limit = 50)
             currentCoroutineContext().ensureActive()
             if (client !== activeClient || _connection.value?.id != connectionId) return null
-            _state.update { it.merge(page, threadId) }
+            _state.update { state ->
+                val history = if (state.effectiveLeafId(threadId) == leaf) page else page.copy(activeLeafId = null)
+                state.merge(history, threadId)
+            }
             Result.success(Unit)
         } catch (error: CancellationException) {
             throw error
@@ -2328,13 +2332,17 @@ class Session(
     }
 
     suspend fun renameTask(task: BotTask, forBot: Bot, title: String): Boolean = mutateTask(false) { client ->
-        _state.update { it.apply(Frame.Bot(client.renameTask(forBot.id, task.threadId, title))) }
+        val updated = client.renameTask(forBot.id, task.threadId, title)
+        _state.update { it.apply(Frame.Bot(updated)) }
         true
     }
 
     suspend fun pinTask(task: BotTask, chat: Chat, pinned: Boolean): Boolean = mutateTask(false) { client ->
         when (chat) {
-            is Chat.BotChat -> _state.update { it.apply(Frame.Bot(client.setTaskPinned(chat.bot.id, task.threadId, pinned))) }
+            is Chat.BotChat -> {
+                val updated = client.setTaskPinned(chat.bot.id, task.threadId, pinned)
+                _state.update { it.apply(Frame.Bot(updated)) }
+            }
             is Chat.RoomChat -> {
                 client.setRoomTaskPinned(chat.room.id, task.threadId, pinned, task.title)
                 hydrate(silent = true, source = client)
@@ -2344,7 +2352,8 @@ class Session(
     }
 
     suspend fun archiveTask(task: BotTask, forBot: Bot, archivedAt: Double?): Boolean = mutateTask(false) { client ->
-        _state.update { it.apply(Frame.Bot(client.setTaskArchived(forBot.id, task.threadId, archivedAt))) }
+        val updated = client.setTaskArchived(forBot.id, task.threadId, archivedAt)
+        _state.update { it.apply(Frame.Bot(updated)) }
         true
     }
 
@@ -2355,7 +2364,8 @@ class Session(
     }
 
     suspend fun snoozeTask(task: BotTask, forBot: Bot, snoozedUntil: Long?): Boolean = mutateTask(false) { client ->
-        _state.update { it.apply(Frame.Bot(client.snoozeTask(forBot.id, task.threadId, snoozedUntil))) }
+        val updated = client.snoozeTask(forBot.id, task.threadId, snoozedUntil)
+        _state.update { it.apply(Frame.Bot(updated)) }
         true
     }
 

@@ -141,12 +141,13 @@ data class CompanionState(
         )
     }
 
+    internal fun effectiveLeafId(threadId: String): String? =
+        if (activeLeafIds.containsKey(threadId)) activeLeafIds[threadId] else botForThread(threadId)?.activeLeafId
+
     private fun activeBranch(threadId: String): List<Message> {
         val all = transcript(threadId)
         if (roomOwningTask(threadId) != null) return all
-        val leafId = if (activeLeafIds.containsKey(threadId)) activeLeafIds[threadId]
-            else botForThread(threadId)?.activeLeafId
-        if (leafId == null) return all
+        val leafId = effectiveLeafId(threadId) ?: return all
         val byId = all.associateBy(Message::id)
         var current = byId[leafId] ?: return all
         val visible = mutableListOf<Message>()
@@ -310,8 +311,7 @@ data class CompanionState(
 
         is Frame.Message -> {
             val isRoomThread = roomOwningTask(frame.threadId) != null
-            val leaf = if (activeLeafIds.containsKey(frame.threadId)) activeLeafIds[frame.threadId]
-                else botForThread(frame.threadId)?.activeLeafId
+            val leaf = effectiveLeafId(frame.threadId)
             var result = copy(
                 messages = append(messages, frame.threadId, frame.message),
                 activeLeafIds = if (!isRoomThread && frame.message.parentId == leaf)

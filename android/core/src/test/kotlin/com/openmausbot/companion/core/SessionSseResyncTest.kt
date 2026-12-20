@@ -49,6 +49,77 @@ class SessionSseResyncTest {
     }
 
     @Test
+    fun taskMutationsRunOnceDuringStream() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val frames = Channel<StreamFrame>()
+        val session = session(scope, events = { _, _, _, _ -> flow { for (frame in frames) emit(frame) } })
+        val task = BotTask("t2", "Task", 1.0)
+        val bot = Bot(id = "b1", threadId = "t1", name = "Bot", tasks = listOf(task))
+        val operations = listOf<suspend () -> Boolean>(
+            { session.renameTask(task, bot, "New") },
+            { session.pinTask(task, Chat.BotChat(bot), true) },
+            { session.archiveTask(task, bot, 2.0) },
+            { session.snoozeTask(task, bot, 3000L) },
+        )
+        try {
+            session.connect()
+            operations.forEachIndexed { index, operation ->
+                val result = scope.async { operation() }
+                val request = assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                assertEquals("PATCH", request.method)
+                assertEquals("/api/bots/b1/tasks/t2", request.path)
+                val message = Message("m$index", Message.Role.USER, Message.Kind.TEXT, index.toDouble(), text = "hi")
+                withTimeout(5_000) { frames.send(StreamFrame(Frame.Message("other", message))) }
+                awaitCondition { session.state.value.transcript("other").contains(message) }
+                val updated = bot.copy(name = "updated$index")
+                server.enqueue(MockResponse().setBody("""{"bot":${CompanionJson.encodeToString(updated)}}"""))
+                awaitCondition { result.isCompleted || server.requestCount > index + 1 }
+                assertEquals(index + 1, server.requestCount)
+                assertTrue(result.await())
+                assertEquals(updated.name, session.state.value.bot("b1")?.name)
+                assertEquals(message, session.state.value.transcript("other").last())
+            }
+        } finally {
+            scope.cancel()
+            session.disconnect()
+        }
+    }
+
+    @Test
+    fun latePageKeepsStreamLeaf() = checkPageDuringStream("t1", listOf("A", "B"))
+
+    @Test
+    fun unchangedLeafAcceptsPage() = checkPageDuringStream("other", listOf("A", "C"))
+
+    private fun checkPageDuringStream(streamThread: String, expected: List<String>) = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val frames = Channel<StreamFrame>()
+        val session = session(scope, events = { _, _, _, _ -> flow { for (frame in frames) emit(frame) } })
+        val a = Message("A", Message.Role.USER, Message.Kind.TEXT, 1.0, text = "hi")
+        val b = Message("B", Message.Role.BOT, Message.Kind.TEXT, 2.0, text = "ok", parentId = "A".takeIf { streamThread == "t1" })
+        try {
+            session.connect()
+            withTimeout(5_000) { frames.send(StreamFrame(Frame.Message("t1", a))) }
+            awaitCondition { session.state.value.activeLeafIds["t1"] == "A" }
+            val load = scope.async { session.loadThread("t1") }
+            assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+            withTimeout(5_000) { frames.send(StreamFrame(Frame.Message(streamThread, b))) }
+            awaitCondition { session.state.value.transcript(streamThread).contains(b) }
+            val c = b.copy(id = "C", parentId = "A")
+            val page = ThreadPage(listOf(a.copy(text = "history"), c), hasMore = true, activeLeafId = if (streamThread == "t1") "A" else "C")
+            server.enqueue(MockResponse().setBody(CompanionJson.encodeToString(page)))
+            withTimeout(5_000) { load.await() }
+            val state = session.state.value
+            assertEquals(true, state.hasMore["t1"])
+            assertEquals("history", state.transcript("t1").first().text)
+            assertEquals(expected, state.visibleTranscript("t1").map { it.id })
+        } finally {
+            session.disconnect()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `a decode failure with a known thread id reloads that thread silently`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val gate = SseResyncGate(clock = { 0L })
