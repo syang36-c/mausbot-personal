@@ -119,3 +119,12 @@ it("marks a message hit that lies on another version of its thread before it is 
   const rows = [...document.querySelectorAll('[role="dialog"] button')].filter((button) => button.textContent?.includes("needle"));
   expect(rows.map((row) => row.textContent?.includes("other version"))).toEqual([false, true]);
 });
+
+it("opens the entry whose button has the keyboard focus on Enter, not the one the cursor last sat on", async () => {
+  open("midnight");
+  const theme = command()!;
+  flushSync(() => theme.focus());
+  flushSync(() => theme.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+  await settle();
+  expect(values.get("omb-skin")).toBe("daylight");
+});

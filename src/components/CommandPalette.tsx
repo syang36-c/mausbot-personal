@@ -160,6 +160,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
       onClick={onPick}
       // mousemove, not mouseenter: rows shifting under a resting pointer must not steal the keyboard selection.
       onMouseMove={() => setCursor(index)}
+      onFocus={() => setCursor(index)}
       className={cn(
         "flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left",
         twoLine && "flex-col items-stretch gap-0.5",
