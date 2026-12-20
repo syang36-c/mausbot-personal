@@ -24,6 +24,12 @@ describe("thread tabs", () => {
     expect(threadTabs(bot(tasks, { threadId: "mine", switchingTo: "run" })).map((tab) => tab.threadId)).toEqual(["mine", "run"]);
   });
 
+  it("drops a pinned thread once it is archived, unless it is open", () => {
+    const tasks = [task("mine", 9), task("pin", 8, { pinned: true, archivedAt: 1 })];
+    expect(threadTabs(bot(tasks, { threadId: "mine" })).map((tab) => tab.threadId)).toEqual(["mine"]);
+    expect(threadTabs(bot(tasks, { threadId: "pin" })).map((tab) => tab.threadId)).toEqual(["pin", "mine"]);
+  });
+
   it("counts a thread another bot opened while it is still going, so a bot whose work comes from teammates gets its switcher", () => {
     const lead = { botId: "lead", name: "Lead", at: 1 };
     const tasks = [task("main", 1, { openedBy: lead }), task("steer", 3, { openedBy: lead }), task("gemini", 2, { openedBy: lead }), task("done", 4, { openedBy: lead, closedBy: lead })];

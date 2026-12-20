@@ -26,7 +26,7 @@ export const openTabId = (bot: Pick<Bot, "threadId" | "switchingTo">): string =>
 const stillOpen = (task: Task) => !task.routineRunId && !task.openedBy?.burstId && !isArchived(task) && !isSnoozed(task) && !task.closedBy;
 
 const tabbed = (task: Task, open: string, main: string | undefined) =>
-  task.threadId === open || task.threadId === main || task.pinned === true || stillOpen(task);
+  task.threadId === open || task.threadId === main || (task.pinned === true && !isArchived(task)) || stillOpen(task);
 
 /**
  * A bot's threads as tabs, in its sidebar order: pinned first, then by recent use. The blank New thread chat sits where
