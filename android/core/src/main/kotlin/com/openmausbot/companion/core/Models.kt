@@ -1727,19 +1727,22 @@ data class MessageImageAttachment(
 )
 
 @Serializable
+data class InboxOrigin(
+    val botId: String,
+    val threadId: String,
+    val groupId: String? = null,
+    val title: String? = null,
+    val messageId: String? = null,
+)
+
+@Serializable
 data class InboxRow(
     val id: String,
-    val botId: String? = null,
-    val threadId: String? = null,
-    val title: String? = null,
+    val origin: InboxOrigin? = null,
     val text: String? = null,
     val kind: String? = null,
     val tab: String? = null,
     val at: Double = 0.0,
-    val seen: Boolean? = null,
-    val done: Boolean? = null,
-    val requestId: String? = null,
-    val fromName: String? = null,
 )
 
 @Serializable

@@ -18,9 +18,12 @@ import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.Fleet
 import com.openmausbot.companion.core.Frame
+import com.openmausbot.companion.core.InboxOrigin
 import com.openmausbot.companion.core.InboxRow
 import com.openmausbot.companion.core.InboxView
+import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.OptionCard
+import com.openmausbot.companion.core.Room
 import com.openmausbot.companion.core.StreamFrame
 import com.openmausbot.companion.storage.AppLanguage
 import com.openmausbot.companion.ui.home.CreateSessionSheet
@@ -52,9 +55,9 @@ class Phase2HomeUiTest {
         val updates = listOf(ChatUpdate(chat = chatA, kind = UpdateKind.NEEDS_YOU, line = "Allow ls", card = card))
         val serverInbox = InboxView(
             rows = listOf(
-                InboxRow(id = "r1", botId = "b1", threadId = chatA.threadId, tab = "needs-you", text = "dup"),
-                InboxRow(id = "r2", botId = "b2", threadId = "t-2", tab = "needs-you", text = "Second item"),
-                InboxRow(id = "r3", botId = "b3", threadId = "t-3", tab = "info", kind = "result", text = "Done"),
+                InboxRow(id = "r1", origin = InboxOrigin("b1", chatA.threadId), tab = "needs-you", text = "dup"),
+                InboxRow(id = "r2", origin = InboxOrigin("b2", "t-2"), tab = "needs-you", text = "Second item"),
+                InboxRow(id = "r3", origin = InboxOrigin("b3", "t-3"), tab = "info", kind = "result", text = "Done"),
             ),
         )
         val external = listOf(
@@ -62,6 +65,16 @@ class Phase2HomeUiTest {
             ExternalAgent(id = "ext-2", attention = "working"),
         )
         assertEquals(3, countInboxNeedsYou(updates, serverInbox, external))
+    }
+
+    @Test
+    fun `countInboxNeedsYou counts a server ask by its room origin when no local update shows it`() {
+        val room = Room(id = "g1", threadId = "room-t", name = "Plan")
+        val state = CompanionState(bots = listOf(bot(id = "b1")), rooms = listOf(room))
+        val serverInbox = InboxView(
+            rows = listOf(InboxRow(id = "r1", origin = InboxOrigin("b1", "room-t", groupId = "g1"), tab = "needs-you", text = "Which?")),
+        )
+        assertEquals(1, countInboxNeedsYou(emptyList(), serverInbox, emptyList(), state = state))
     }
 
     @Test

@@ -77,6 +77,22 @@ class Phase2ApiClientTest {
     }
 
     @Test
+    fun `inbox decodes the server row shape with its nested origin`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"botId":null,"threadId":null,"anchor":null,"rows":[{"id":"m1","kind":"ask","tab":"needs-you","from":{"name":"Scout","botId":"b1"},"origin":{"botId":"b1","threadId":"t1","title":"Plan","groupId":"g1","messageId":"m1"},"text":"Which?","at":5,"unread":true}]}""",
+            ),
+        )
+        val row = client.inbox().rows.single()
+        assertEquals("m1", row.id)
+        assertEquals("needs-you", row.tab)
+        assertEquals("b1", row.origin?.botId)
+        assertEquals("t1", row.origin?.threadId)
+        assertEquals("g1", row.origin?.groupId)
+        assertEquals("Plan", row.origin?.title)
+    }
+
+    @Test
     fun `limitResets and continueAfterLimitReset hit limit-resets endpoints`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(

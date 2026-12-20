@@ -101,13 +101,12 @@ internal fun countInboxNeedsYou(
         if (state != null) it.chat.conversationId else it.chat.threadId
     }.toMutableSet()
     val extraServerRows = inboxView?.rows.orEmpty().count { row ->
-        if (row.done == true) return@count false
         if (row.tab != "needs-you" && !(row.tab == "info" && row.kind != "result")) return@count false
         if (state != null) {
             val chat = resolveChatForInboxRow(state, row) ?: return@count false
             seenKeys.add(chat.conversationId)
         } else {
-            val key = row.threadId ?: row.id
+            val key = row.origin?.threadId ?: row.id
             key !in markedReadIds && seenKeys.add(key)
         }
     }
@@ -160,11 +159,11 @@ internal fun InboxTabScreen(
     val updates = remember(state, approvals, lang) { state.updates(approvals, lang) }
     val q = query.trim().lowercase()
 
-    val rowIdByConv = remember(effectiveInbox, state.bots, state.rooms) {
+    val rowIdsByConv = remember(effectiveInbox, state.bots, state.rooms) {
         effectiveInbox?.rows.orEmpty().mapNotNull { row ->
             val chat = resolveChatForInboxRow(state, row) ?: return@mapNotNull null
             chat.conversationId to row.id
-        }.toMap()
+        }.groupBy({ it.first }, { it.second })
     }
 
     val needsYouChats = remember(updates, effectiveInbox, state.bots, state.rooms, q, lang) {
@@ -172,8 +171,7 @@ internal fun InboxTabScreen(
         val seen = local.map { it.chat.conversationId }.toMutableSet()
         val serverRows = effectiveInbox?.rows.orEmpty()
             .filter { row ->
-                row.done != true &&
-                    (row.tab == "needs-you" || (row.tab == "info" && row.kind != "result"))
+                row.tab == "needs-you" || (row.tab == "info" && row.kind != "result")
             }
             .sortedByDescending { it.at }
             .mapNotNull { row ->
@@ -183,7 +181,7 @@ internal fun InboxTabScreen(
                     chat = chat,
                     kind = UpdateKind.NEEDS_YOU,
                     line = row.text?.takeIf { it.isNotBlank() }
-                        ?: row.title?.takeIf { it.isNotBlank() }
+                        ?: row.origin?.title?.takeIf { it.isNotBlank() }
                         ?: lang.pick(en = "Needs your input", zh = "需要你处理"),
                 )
             }
@@ -206,7 +204,7 @@ internal fun InboxTabScreen(
         }
         val seen = local.map { it.chat.conversationId }.toMutableSet()
         val serverRows = effectiveInbox?.rows.orEmpty()
-            .filter { row -> row.done != true && row.tab == "info" && row.kind == "result" }
+            .filter { row -> row.tab == "info" && row.kind == "result" }
             .sortedByDescending { it.at }
             .mapNotNull { row ->
                 val chat = resolveChatForInboxRow(state, row) ?: return@mapNotNull null
@@ -217,7 +215,7 @@ internal fun InboxTabScreen(
                     chat = chat,
                     kind = UpdateKind.TO_REVIEW,
                     line = row.text?.takeIf { it.isNotBlank() }
-                        ?: row.title?.takeIf { it.isNotBlank() }
+                        ?: row.origin?.title?.takeIf { it.isNotBlank() }
                         ?: lang.pick(en = "Activity", zh = "动态"),
                 )
             }
@@ -366,7 +364,7 @@ internal fun InboxTabScreen(
                                     onMarkedRead(ids)
                                     scope.launch {
                                         session.markRead(update.chat)
-                                        rowIdByConv[update.chat.conversationId]?.let { rid ->
+                                        rowIdsByConv[update.chat.conversationId].orEmpty().forEach { rid ->
                                             session.markInboxDone(rid)?.let { updated ->
                                                 localInboxView = updated
                                                 onInboxViewUpdated(updated)
@@ -418,7 +416,7 @@ internal fun InboxTabScreen(
                                 onMarkedRead(ids)
                                 scope.launch {
                                     session.markRead(update.chat)
-                                    rowIdByConv[update.chat.conversationId]?.let { rid ->
+                                    rowIdsByConv[update.chat.conversationId].orEmpty().forEach { rid ->
                                         session.markInboxDone(rid)?.let { updated ->
                                             localInboxView = updated
                                             onInboxViewUpdated(updated)
@@ -441,17 +439,15 @@ private fun matchesQuery(update: ChatUpdate, query: String, lang: UiLanguage): B
         update.line.lowercase().contains(query)
 }
 
-private fun resolveChatForInboxRow(state: CompanionState, row: InboxRow): Chat? =
-    row.botId?.let { bid ->
-        val bot = state.bots.firstOrNull { it.id == bid } ?: return@let null
-        val tid = row.threadId
-        Chat.BotChat(if (tid != null) bot.forTask(tid) ?: bot else bot)
-    } ?: row.threadId?.let { tid ->
-        state.bots.firstOrNull { b -> b.threadId == tid || b.tasks.orEmpty().any { it.threadId == tid } }
-            ?.let { b -> Chat.BotChat(b.forTask(tid) ?: b) }
-            ?: state.rooms.firstOrNull { r -> r.threadId == tid || r.tasks.orEmpty().any { it.threadId == tid } }
-                ?.let { r -> state.chat(ChatTarget.Room(r.id, tid)) ?: Chat.RoomChat(r) }
+private fun resolveChatForInboxRow(state: CompanionState, row: InboxRow): Chat? {
+    val origin = row.origin ?: return null
+    origin.groupId?.let { gid ->
+        val room = state.rooms.firstOrNull { it.id == gid } ?: return null
+        return state.chat(ChatTarget.Room(room.id, origin.threadId)) ?: Chat.RoomChat(room)
     }
+    val bot = state.bots.firstOrNull { it.id == origin.botId } ?: return null
+    return Chat.BotChat(bot.forTask(origin.threadId) ?: bot)
+}
 
 @Composable
 private fun SegmentPill(
