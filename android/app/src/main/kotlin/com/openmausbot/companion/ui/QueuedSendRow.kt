@@ -52,6 +52,7 @@ fun QueuedSendRow(
      * a room — so the button is not offered rather than offered and broken.
      */
     onSteer: (() -> Unit)?,
+    steerLabel: String = "Steer",
     /**
      * The interrupt is in flight. Engines take their time noticing one — codex
      * needs about six seconds — and a button that looks untouched for six
@@ -106,7 +107,7 @@ fun QueuedSendRow(
                     text = if (steering) {
                         lang.pick(en = "Steering…", zh = "正在引导…")
                     } else {
-                        lang.pick(en = "Steer", zh = "立即引导")
+                        steerLabel
                     },
                     style = MaterialTheme.typography.titleSmall,
                 )

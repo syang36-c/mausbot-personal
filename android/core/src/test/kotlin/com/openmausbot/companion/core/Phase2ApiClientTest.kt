@@ -48,7 +48,7 @@ class Phase2ApiClientTest {
 
     @Test
     fun `steerQueued posts to bot and group queue steer routes`() = runBlocking {
-        server.enqueue(MockResponse().setBody("""{"ok":true,"steered":true,"threadId":"t-1"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"steered":true,"threadId":"t-1","queueIds":["q-1","q-2"]}"""))
         server.enqueue(MockResponse().setBody("""{"ok":true,"queued":true,"blockedBy":"images"}"""))
 
         val botRes = client.steerQueued("q-1", MessageDestination.Bot("bot-1", "t-1"))
@@ -56,6 +56,7 @@ class Phase2ApiClientTest {
         assertEquals("POST", botReq.method)
         assertEquals("/api/bots/bot-1/queue/q-1/steer", botReq.path)
         assertTrue(botRes.steered)
+        assertEquals(listOf("q-1", "q-2"), botRes.queueIds)
 
         val roomRes = client.steerQueued("q-2", MessageDestination.Room("room-1", "t-2"))
         val roomReq = server.takeRequest()

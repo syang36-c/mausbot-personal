@@ -2023,4 +2023,5 @@ data class SteerResponse(
     val queued: Boolean = false,
     val threadId: String? = null,
     val blockedBy: String? = null,
+    val queueIds: List<String> = emptyList(),
 )

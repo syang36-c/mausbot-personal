@@ -347,12 +347,8 @@ private fun LoadedChat(
         dictation.stop()
         steering = true
         scope.launch {
-            val steered = session.steerQueued(queued, chat)
-            if (!steered && steerTarget != null) {
-                session.interrupt(steerTarget)
-            } else if (!steered) {
-                steering = false
-            }
+            session.steerQueued(queued, chat)
+            steering = false
         }
     }
     var showingTasks by remember { mutableStateOf(false) }
@@ -1515,6 +1511,7 @@ private fun LoadedChat(
                 busy = chat.busy,
                 engineCanSteer = engineCanSteer,
                 queuedSends = queuedSends,
+                steerAllQueued = roomChat == null,
                 steering = steering,
                 onSteerQueued = steerQueuedNow,
                 onCancelQueued = { queued ->
@@ -2801,6 +2798,7 @@ private fun Composer(
     busy: Boolean,
     engineCanSteer: Boolean,
     queuedSends: List<QueuedSend>,
+    steerAllQueued: Boolean,
     steering: Boolean,
     onSteerQueued: (QueuedSend) -> Unit,
     onCancelQueued: (QueuedSend) -> Unit,
@@ -2886,10 +2884,12 @@ private fun Composer(
         }
         // Everything the computer is holding, stacked straight above the chat
         // bar in the order it was sent.
-        queuedSends.forEach { queued ->
+        queuedSends.forEachIndexed { index, queued ->
             QueuedSendRow(
                 send = queued,
-                onSteer = { onSteerQueued(queued) },
+                onSteer = if (index == 0) ({ onSteerQueued(queued) }) else null,
+                steerLabel = if (steerAllQueued) lang.pick(en = "Steer all queued", zh = "引导全部排队项")
+                    else lang.pick(en = "Steer next batch", zh = "引导下一批"),
                 steering = steering,
                 onEdit = { onEditQueued(queued) },
                 onCancel = { onCancelQueued(queued) },

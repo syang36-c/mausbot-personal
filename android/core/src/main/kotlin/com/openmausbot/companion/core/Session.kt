@@ -2538,7 +2538,10 @@ class Session(
             val response = activeClient.steerQueued(send.queueId, destination)
             if (client !== activeClient) return false
             if (response.steered) {
-                _state.update { it.forgetQueued(send.queueId, chat.threadId) }
+                val acknowledged = response.queueIds.ifEmpty { listOf(send.queueId) }.toSet()
+                _state.update { state ->
+                    acknowledged.fold(state) { current, id -> current.forgetQueued(id, chat.threadId) }
+                }
             }
             response.steered
         } catch (error: CancellationException) {
