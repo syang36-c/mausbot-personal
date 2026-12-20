@@ -30,9 +30,7 @@ import {
   prependComposerDraft,
   recoverFailedComposerSend,
   rememberFailedComposerSend, forgetUnsentInBox,
-  restoredSendId,
-  restoredSendIdFor,
-  restoredRequestText,
+  takeRestoredSend,
   useComposerDraft,
   useComposerChannelMode,
   useDraftAttachmentPending, useSendOnRequest, keepReadingPlaceFor,
@@ -45,7 +43,7 @@ import { SlashCommandMenu } from "./SlashCommandMenu"; import { ComposerFailedSe
 import { MentionTextarea, revealCaret } from "./MentionTextarea"; import { useSuggestedReply } from "./use-suggested-reply"; import { SUGGESTION_HINT_ID, SuggestedReplyGhost } from "./SuggestedReplyGhost";
 import { ComposerAttachments, localPathForFile, pathForFile } from "./ComposerAttachments";
 import { PointedChips } from "./app/PointedChips"; import { SetupRequestChip, setupRequestPlaceholder } from "./SetupOffer";
-import { requeueFileComments, takePointedChips, useFileComments } from "@/lib/pointed-chips";
+import { pointedChipCount, requeueFileComments, takePointedChips, useFileComments } from "@/lib/pointed-chips";
 import { picturesForSend, takeAllPointed, usePickPictureIntake } from "@/lib/browser-picks";
 import { openPageFor } from "@/lib/open-page";
 import { splitTranscriptCitations, type CitationAttachment } from "@/lib/citations";
@@ -535,9 +533,9 @@ export function Composer({
       },
     };
     if (group) {
-      (onSendGroup ?? dispatch)({ type: "sendGroup", groupId: group.id, mode: failedMode, ...(failed.followUp ? { followUp: failed.followUp } : {}), ...retry });
+      (onSendGroup ?? dispatch)({ type: "sendGroup", groupId: group.id, mode: failedMode, pointed: failed.pointed?.filter((item) => "appId" in item), ...(failed.followUp ? { followUp: failed.followUp } : {}), ...retry });
     } else if (bot) {
-      dispatch({ type: "send", botId: bot.id, mode: failedMode, followUp: failed.followUp, ...(failed.pointed ? { pointed: failed.pointed } : {}), ...appsField(failed.requestText, appChoices, bots), ...retry });
+      dispatch({ type: "send", botId: bot.id, mode: failedMode, dataContext: failed.dataContext, openPage: failed.openPage, followUp: failed.followUp, ...(failed.pointed ? { pointed: failed.pointed } : {}), ...appsField(failed.requestText, appChoices, bots), ...retry });
     }
   };
   const send = (followUp: FollowUp | undefined = followUpFor(false), fromCiteCard = false, emailAsked = false) => {
@@ -565,15 +563,20 @@ export function Composer({
     const composed = composeMessage(serializeThreadRefs(freshPrompt || effectiveText, threads, currentBotId), sentAttachments);
     if (!composed && !commentsQueued) return; if (!emailAsked && devsEmail.asks(freshPrompt || effectiveText, [...bots.map((one) => one.name), ...(store.state().sections ?? [])], () => send(followUp, fromCiteCard, true))) return;
     stopDictation();
-    const body = restoredRequestText(draftId) ?? composed;
+    const points = !group && effectiveChannelMode !== "goal" ? takeAllPointed(sentThread, attachments) : null;
+    const restored = takeRestoredSend(sentDraftId, points?.commentIds ?? []);
+    const body = restored?.requestText ?? composed;
     forgetUnsentInBox(draftId);
-    const dataContext = dataContextFor(body, store.state().computerOpen ? store.state().dataView : null, !group && bot ? { botId: bot.id, threadId: sentThread } : undefined);
+    const dataContext = restored ? restored.dataContext : dataContextFor(body, store.state().computerOpen ? store.state().dataView : null, !group && bot ? { botId: bot.id, threadId: sentThread } : undefined);
+    const page = restored ? restored.openPage : effectiveChannelMode === "goal" || group ? undefined : openPageFor(sentThread);
     const sentDraft: ComposerDraftSnapshot = {
       draftId: sentDraftId,
       revision: draftRevision(sentDraftId),
-      sendId: restoredSendId(sentDraftId) ?? randomUuid(),
+      sendId: restored?.sendId ?? randomUuid(),
       text: freshPrompt || text,
       requestText: body,
+      dataContext, openPage: page,
+      ...(points ? { pointed: points.pointed, commentIds: points.commentIds } : {}),
       attachments: sentThread === threadId ? [...attachments] : sentAttachments,
       reply: sentThread === threadId ? replyTo ?? null : null,
       replyToId: sentThread === threadId ? replyTo?.id : undefined,
@@ -581,7 +584,9 @@ export function Composer({
       channelMode: effectiveChannelMode, mentions: picks.ids(body), followUp,
     };
     if (group) {
-      const points = effectiveChannelMode === "goal" ? null : takePointedChips(threadId, { files: false }); if (fromCiteCard) keepReadingPlaceFor(sentDraft.sendId);
+      const points = effectiveChannelMode === "goal" ? null : takePointedChips(threadId, { files: false });
+      if (points) sentDraft.pointed = points.pointed;
+      if (fromCiteCard) keepReadingPlaceFor(sentDraft.sendId);
       (onSendGroup ?? dispatch)({
         type: "sendGroup",
         groupId: group.id,
@@ -591,21 +596,17 @@ export function Composer({
         threadId,
         mode: effectiveChannelMode, mentions: sentDraft.mentions,
         ...(points ? { pointed: points.pointed } : {}), ...(followUp ? { followUp } : {}),
-        onError: (reason) => { points?.restore(); restoreDraft(sentDraft, false, reason); },
+        onError: (reason) => { if (restoreDraft(sentDraft, !!points && pointedChipCount(threadId) > 0, reason) === "restored") points?.restore(); },
       });
       roomMessageSent(effectiveChannelMode, busy);
     } else if (bot) {
       if (freshPrompt && startedThread) dispatch({ type: "newTask", botId: bot.id });
-      const points = effectiveChannelMode === "goal" ? null : takeAllPointed(sentThread, attachments); const page = effectiveChannelMode === "goal" ? undefined : openPageFor(sentThread);
       const pointed = points?.pointed;
-      const sending: ComposerDraftSnapshot = {
-        ...sentDraft, ...(points ? { pointed: points.pointed, commentIds: points.commentIds } : {}),
-        sendId: restoredSendId(sentDraftId) === undefined ? sentDraft.sendId : restoredSendIdFor(sentDraftId, points?.commentIds ?? []) ?? randomUuid(),
-      }; if (fromCiteCard) keepReadingPlaceFor(sending.sendId);
+      if (fromCiteCard) keepReadingPlaceFor(sentDraft.sendId);
       dispatch({
-        type: "send", botId: bot.id, text: body, sendId: sending.sendId, replyToId: sentThread === threadId ? replyTo?.id : undefined, threadId: sentThread, dataContext, mode: effectiveChannelMode, mentions: sentDraft.mentions,
+        type: "send", botId: bot.id, text: body, sendId: sentDraft.sendId, replyToId: sentThread === threadId ? replyTo?.id : undefined, threadId: sentThread, dataContext, mode: effectiveChannelMode, mentions: sentDraft.mentions,
         ...(pointed ? { pointed } : {}), ...(page ? { openPage: page } : {}), ...(followUp ? { followUp } : {}), ...appsField(body, appChoices, bots),
-        onError: (reason) => { if (restoreDraft(sending, points ? !points.fits() : false, reason) === "restored") points?.restore(); },
+        onError: (reason) => { if (restoreDraft(sentDraft, points ? !points.fits() : false, reason) === "restored") points?.restore(); },
       });
       directMessageSent(state.instances, bot.modelSelection?.instanceId, busy && followUp !== "steer");
     }

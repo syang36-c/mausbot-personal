@@ -28,6 +28,8 @@ export interface FailedComposerSend {
   text: string;
   requestText: string;
   replyToId?: string;
+  dataContext?: import("../../shared/data-context.js").DataContext;
+  openPage?: import("./open-page.js").OpenPage;
   threadId: string;
   channelMode?: "chat" | "goal";
   /** Bot ids picked from the @ list. */
@@ -50,7 +52,7 @@ export interface ComposerSendSnapshot extends Omit<FailedComposerSendInput, "rea
 }
 const failedSends = new Map<string, FailedComposerSend[]>();
 const failedSendListeners = new Map<string, Set<(sends: FailedComposerSend[]) => void>>();
-type RestoredSend = { sendId: string; requestText?: string; commentIds?: string[] };
+type RestoredSend = Pick<FailedComposerSend, "sendId" | "commentIds" | "dataContext" | "openPage"> & { requestText?: string };
 const restoredSends = new Map<string, RestoredSend>();
 let failedSendSequence = 0;
 
@@ -290,11 +292,14 @@ export function restoredRequestText(draftId: string): string | undefined {
 
 /** The send identity a restored draft may reuse with these file comments: the server answers a reused identity with
  * the first send's receipt, so a different set of comments needs a new one. */
-export function restoredSendIdFor(draftId: string, commentIds: readonly string[]): string | undefined {
+export function takeRestoredSend(draftId: string, commentIds: readonly string[]): RestoredSend | undefined {
   const send = restoredSend(draftId);
-  const before = [...(send?.commentIds ?? [])].sort();
+  if (!send) return undefined;
+  restoredSends.delete(draftId);
+  setStoredSendId(getStore(), draftId, undefined);
+  const before = [...(send.commentIds ?? [])].sort();
   const now = [...commentIds].sort();
-  return send && before.length === now.length && before.every((id, index) => id === now[index]) ? send.sendId : undefined;
+  return before.length === now.length && before.every((id, index) => id === now[index]) ? send : undefined;
 }
 function restoredSend(draftId: string): RestoredSend | undefined {
   const memory = restoredSends.get(draftId);
@@ -593,6 +598,8 @@ export function recoverFailedComposerSend(sent: ComposerSendSnapshot, keepBeside
       text: sent.text,
       requestText: sent.requestText,
       replyToId: sent.replyToId,
+      dataContext: sent.dataContext,
+      openPage: sent.openPage,
       threadId: sent.threadId,
       channelMode: sent.channelMode,
       mentions: sent.mentions,
@@ -610,7 +617,7 @@ export function recoverFailedComposerSend(sent: ComposerSendSnapshot, keepBeside
   });
   // The response may have vanished after the server accepted it: the next Send reuses this identity.
   const retry = { sendId: sent.sendId, requestText: sent.requestText, ...(sent.commentIds?.length ? { commentIds: sent.commentIds } : {}) };
-  restoredSends.set(sent.draftId, retry);
+  restoredSends.set(sent.draftId, { ...retry, dataContext: sent.dataContext, openPage: sent.openPage });
   setStoredSendId(getStore(), sent.draftId, retry);
   if (reason) rememberFailedComposerSend(sent.draftId, { sendId: sent.sendId, text: sent.text, requestText: sent.requestText, threadId: sent.threadId, ...why, inBox: true });
   return "restored";

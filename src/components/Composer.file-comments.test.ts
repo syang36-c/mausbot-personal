@@ -3,12 +3,16 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bot } from "@/state/store";
+import type { Bot, Group } from "@/state/store";
 import { markDraftEdited, restoreComposerDraft } from "@/lib/drafts";
-import { addFileComment, addPointedChip, forgetPointedChips } from "@/lib/pointed-chips";
+import { addFileComment, addPointedChip, forgetPointedChips, usePointedChips } from "@/lib/pointed-chips";
 import type { FileComment } from "../../shared/file-comment";
 
-const fixture = vi.hoisted(() => ({ dispatch: vi.fn() }));
+const fixture = vi.hoisted(() => ({ dispatch: vi.fn(), context: { cardId: "original-result", draftSql: "select 1" } }));
+vi.mock("@/lib/composer-attachments", async (original) => ({
+  ...await original<typeof import("@/lib/composer-attachments")>(),
+  dataContextFor: () => fixture.context,
+}));
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
   return { ...original, useStore: () => ({ state: { ...original.initialState, bots: [bot] }, dispatch: fixture.dispatch }) };
@@ -18,6 +22,7 @@ vi.mock("./ModelPicker", () => ({ ModelPicker: () => null }));
 vi.mock("@/lib/use-owner-or-admin", () => ({ useOwnerOrAdmin: () => false }));
 vi.mock("./CallView", () => ({ CallButton: () => null }));
 
+import { closePage, openPage } from "@/lib/open-page";
 import { Composer } from "./Composer";
 
 const bot: Bot = {
@@ -36,6 +41,7 @@ describe("a message with comments on files and no typed words", () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
     restoreComposerDraft(draftId, { text: "", attachments: [] });
@@ -48,6 +54,9 @@ describe("a message with comments on files and no typed words", () => {
     flushSync(() => root.unmount());
     container.remove();
     forgetPointedChips();
+    closePage(bot.threadId, "new-page");
+    closePage(bot.threadId, "original-page");
+    markDraftEdited(draftId);
     restoreComposerDraft(draftId, { text: "", attachments: [] });
     vi.clearAllMocks();
     vi.restoreAllMocks();
@@ -104,6 +113,88 @@ describe("a message with comments on files and no typed words", () => {
     enter();
     expect(fixture.dispatch.mock.calls[2]![0].pointed).toHaveLength(2);
     expect(fixture.dispatch.mock.calls[2]![0].sendId).not.toBe(first.sendId);
+  });
+
+  it("commentOnlyAfterRetryUsesFreshBody", () => {
+    restoreComposerDraft(draftId, { text: "old instruction", attachments: [] });
+    render();
+    enter();
+    const first = fixture.dispatch.mock.calls[0]![0];
+    flushSync(() => first.onError());
+    enter();
+    expect(fixture.dispatch.mock.calls[1]![0].sendId).toBe(first.sendId);
+    flushSync(() => addFileComment(bot.threadId, comment));
+    enter();
+    expect(fixture.dispatch.mock.calls[2]![0].text).toBe("");
+    expect(fixture.dispatch.mock.calls[2]![0].sendId).not.toBe(first.sendId);
+  });
+
+  it("changedCommentsInvalidateRetry", () => {
+    restoreComposerDraft(draftId, { text: "old instruction", attachments: [] });
+    render();
+    enter();
+    flushSync(() => fixture.dispatch.mock.calls[0]![0].onError());
+    flushSync(() => {
+      restoreComposerDraft(draftId, { text: "", attachments: [] });
+      addFileComment(bot.threadId, comment);
+    });
+    enter();
+    expect(fixture.dispatch.mock.calls[1]![0].text).toBe("");
+    expect(fixture.dispatch.mock.calls[1]![0].sendId).not.toBe(fixture.dispatch.mock.calls[0]![0].sendId);
+  });
+
+  it("retryRetainsOriginalContext", () => {
+    fixture.context = { cardId: "original-result", draftSql: "select 1" };
+    openPage(bot.threadId, { appId: "original-page", rev: 1 });
+    restoreComposerDraft(draftId, { text: "fix query", attachments: [] });
+    render();
+    enter();
+    const first = fixture.dispatch.mock.calls[0]![0];
+    flushSync(() => markDraftEdited(draftId));
+    flushSync(() => first.onError());
+    fixture.context = { cardId: "new-result", draftSql: "select 2" };
+    openPage(bot.threadId, { appId: "new-page", rev: 2 });
+    const retry = () => flushSync(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "Retry")!.click());
+    retry();
+    const second = fixture.dispatch.mock.calls[1]![0];
+    expect(second.dataContext).toEqual({ cardId: "original-result", draftSql: "select 1" });
+    expect(second.openPage).toEqual({ appId: "original-page", rev: 1 });
+    flushSync(() => second.onError());
+    retry();
+    expect(fixture.dispatch.mock.calls[2]![0].dataContext).toEqual(first.dataContext);
+    expect(fixture.dispatch.mock.calls[2]![0].openPage).toEqual(first.openPage);
+  });
+
+  const group: Group = { id: "room", threadId: "room-thread", name: "Room", memberIds: [], defaultResponder: { kind: "everyone" }, bulletin: "", unread: false, createdAt: 0, messages: [] };
+  const chip = { appId: "page", rev: 0, tag: "button", role: "button", text: "Old", selector: "button", html: "<button>Old</button>", title: "Page" };
+  function Selection() { return createElement("output", null, usePointedChips(group.threadId).map((item) => item.text).join(",")); }
+  const renderGroup = () => flushSync(() => root.render(createElement("div", null, createElement(Composer, { group }), createElement(Selection))));
+
+  it.each([true, false])("groupRetryOwnsSelection edited=%s", (edited) => {
+    const id = `group:${group.id}:${group.threadId}`;
+    restoreComposerDraft(id, { text: "old request", attachments: [] });
+    addPointedChip(group.threadId, chip);
+    renderGroup();
+    enter();
+    const first = fixture.dispatch.mock.calls[0]![0];
+    flushSync(() => { if (edited) markDraftEdited(id); addPointedChip(group.threadId, { ...chip, text: "New", selector: "input" }); });
+    flushSync(() => first.onError());
+    expect(container.querySelector("output")!.textContent).toBe("New");
+    flushSync(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "Retry")!.click());
+    expect(first.pointed).toMatchObject([{ text: "Old" }]);
+    expect(fixture.dispatch.mock.calls[1]![0].pointed).toEqual(first.pointed);
+    expect(container.querySelector("output")!.textContent).toBe("New");
+  });
+
+  it("groupRestoreReturnsSelection", () => {
+    restoreComposerDraft(`group:${group.id}:${group.threadId}`, { text: "old request", attachments: [] });
+    addPointedChip(group.threadId, chip);
+    renderGroup();
+    enter();
+    flushSync(() => fixture.dispatch.mock.calls[0]![0].onError());
+    expect(container.querySelector("output")!.textContent).toBe("Old");
+    enter();
+    expect(fixture.dispatch.mock.calls[1]![0].pointed).toEqual(fixture.dispatch.mock.calls[0]![0].pointed);
   });
 
   it("still needs words to go with parts of a page", () => {
