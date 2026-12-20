@@ -222,6 +222,21 @@ describe("ClaudeDriver turns (fake CLI)", () => {
     expect(JSON.parse(readFileSync(join(fx.scratch, "idle-dump.json"), "utf8")).argv).toContain("--resume");
   }, 30_000);
 
+  it("a correction sent while Claude is still starting reaches the relaunched turn", async () => {
+    const prompts = join(fx.scratch, "startup-prompts.jsonl");
+    process.env.FAKE_CLAUDE_PROMPTS = prompts;
+    process.env.FAKE_CLAUDE_STARTUP_FAIL_ONCE = join(fx.scratch, "startup-failed");
+    process.env.FAKE_CLAUDE_RETRY_SCALE = "0.001";
+    await fx.create();
+    const turn = await fx.instance.adapter.sendTurn({ threadId: "t-startup-steer", text: "original ask" });
+    expect(await fx.instance.adapter.steer!("t-startup-steer", "also the correction")).toBe("steered");
+    await fx.recorder.until((e) => e.type === "turn.completed" && e.turnId === turn.turnId);
+    const received = readFileSync(prompts, "utf8").trim().split("\n").map((line) => JSON.stringify(JSON.parse(line)));
+    expect(received).toHaveLength(1);
+    expect(received[0]).toContain("original ask");
+    expect(received[0]).toContain("also the correction");
+  });
+
   it("an exit before result becomes runtime.error + failed turn", async () => {
     await fx.create("exit-early");
     await fx.instance.adapter.sendTurn({ threadId: "t-crash", text: "go" });

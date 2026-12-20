@@ -363,6 +363,14 @@ type ClaudeUserMessage = {
   message: { role: "user"; content: string | ClaudeUserContent[] };
 };
 
+/** A launch that is replaced before the CLI took in its steers carries those words into the relaunch. */
+function withPendingSteers(turn: SendTurnInput, steers: ReadonlyMap<string, { text: string; images?: readonly ClaudeImage[] }>): SendTurnInput {
+  if (!steers.size) return turn;
+  const added = [...steers.values()], join = (text: string) => [text, ...added.map((steer) => steer.text)].join("\n\n");
+  const images = [...(turn.images ?? []), ...added.flatMap((steer) => steer.images ?? [])];
+  return { ...turn, text: join(turn.text), ...(turn.recoveryText !== undefined ? { recoveryText: join(turn.recoveryText) } : {}), ...(images.length ? { images } : {}) };
+}
+
 function claudeUserMessage(
   text: string,
   images: readonly ClaudeImage[] | undefined,
@@ -528,7 +536,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
         interruptTimer?: ReturnType<typeof setTimeout> | null;
         /** Steer uuids no model call has taken in yet. Without --replay-user-messages the CLI never
          * says whether a steer was folded in or runs next. */
-        pendingSteers: Set<string>;
+        pendingSteers: Map<string, { text: string; images?: readonly ClaudeImage[] }>;
         deferred: NativeTurnResult | null;
         continuationGrace: ReturnType<typeof setTimeout> | null;
         armGrace?: () => void;
@@ -898,7 +906,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       if (!turn.sessionReset && !imagesOver && live && !live.turn && !live.closing && live.child.exitCode === null && live.argsKey === argsKey && (sessionId ? sessionId === live.sessionId : !live.resumed)) {
         stopIdleClose(`${instanceId}\0${threadId}`, live.idleTimer); // busy again: no longer idle
         const engineStart = live.spare ? "prestarted" : "warm"; if (live.spare) { live.spare = false; live.resumed = undefined; live.take?.(turnId); appendNative(threadId, { dir: "out", source: "claude.session", msg: { took: "prestarted" } }); }
-        live.turn = { turnId, input: turn, retryAbort, settled: false, sawStreamDelta: false, awaitingInit: true, pendingSteers: new Set(), deferred: null, continuationGrace: null, continuationSilence: null };
+        live.turn = { turnId, input: turn, retryAbort, settled: false, sawStreamDelta: false, awaitingInit: true, pendingSteers: new Map(), deferred: null, continuationGrace: null, continuationSilence: null };
         active.set(threadId, { stop: () => interrupt(threadId, live, retry, retryAbort), turnId, asks: live.asks });
         emit({ ...base(threadId, turnId), type: "turn.started", engineStart });
         const volatile = turn.systemVolatile ?? "", roster = turn.systemRoster ?? "", same = !turn.mentionTurn && (volatile === live.volatile || (live.volatile === null && !volatile.trim()));
@@ -1078,7 +1086,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
         sawInit: false,
         nativePermissionMode: null,
         replaysUserMessages,
-        turn: spare ? null : { turnId, input: turn, retryAbort, settled: false, sawStreamDelta: false, pendingSteers: new Set(), deferred: null, continuationGrace: null, continuationSilence: null },
+        turn: spare ? null : { turnId, input: turn, retryAbort, settled: false, sawStreamDelta: false, pendingSteers: new Map(), deferred: null, continuationGrace: null, continuationSilence: null },
         idleTimer: null,
         closing: false, spare, take: (taker) => { turnId = taker; }, ...(spare ? { tools: spareTools.forProcess(query, started), spareMs, spareAt: Date.now(), ...(sessionId ? { resumed: sessionId } : {}) } : {}),
         stderr: "",
@@ -1416,7 +1424,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
             settleResult({ ...held, ok: false, stopReason: "exit_before_result" });
           }
         } else if (session.turn && !session.turn.settled) {
-          const { turnId, input: turn, retryAbort } = session.turn;
+          const { turnId, input: launched, retryAbort } = session.turn, turn = withPendingSteers(launched, session.turn.pendingSteers);
           // Commander prints this at launch, before init; only a launch that passed the flag counts, so the flag-less relaunch can't loop.
           const refusedAutocompact = session.passedAutocompact && !session.sawInit && /unknown option '--autocompact'/.test(session.stderr);
           if (refusedAutocompact) { if (session.cliVersion !== null) autocompactRefusedBy.add(session.cliVersion); if (session.cliVersion === cliHelpVersion) cliHasAutocompact = false; }
@@ -1586,14 +1594,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeConfig> = {
       }
       // Counted before the write: a `result` read while the words are in flight must hold for them.
       const id = randomUUID();
-      turn.pendingSteers.add(id);
+      turn.pendingSteers.set(id, { text, images });
       const written = writeUser(s, threadId, { ...message, uuid: id });
       // Still starting up: the words wait in order behind the turn's own message, as they would in the CLI's stdin. A
       // CLI that never starts fails the turn, which offers them again.
-      if (!s.startedYet) {
-        void written.then((ok) => { if (!ok) turn.pendingSteers.delete(id); });
-        return "steered";
-      }
+      if (!s.startedYet) return "steered";
       if (!(await written)) {
         turn.pendingSteers.delete(id);
         return "refused";

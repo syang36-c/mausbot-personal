@@ -87,6 +87,7 @@
 //     claude.ai link and writes it from the pasted code (`alice-…` signs in alice@example.com, `bad-…` is refused),
 //     `auth logout` removes it
 //   FAKE_CLAUDE_AUTO_UNAVAILABLE_MODELS  --model values where `--permission-mode auto` runs "default" (2.1.266)
+//   FAKE_CLAUDE_STARTUP_FAIL_ONCE  path: the first launch to find it missing creates it and exits 300 ms into `initialize`, before answering
 //   FAKE_CLAUDE_STEER_LOG  JSON-lines file every steered line's text is appended to
 //   FAKE_CLAUDE_LATE_STEER_GATE  path: a late steer runs as the next native turn (2.1.282), replying once it exists
 //   FAKE_CLAUDE_LATE_STEER_INIT_GATE  path: that late turn's `init` also waits for it
@@ -1671,6 +1672,8 @@ function answerSdkControl(control: { request_id: unknown; request: Record<string
   const request = control.request ?? {};
   switch (request.subtype) {
     case "initialize": {
+      const failOnce = process.env.FAKE_CLAUDE_STARTUP_FAIL_ONCE;
+      if (failOnce && !existsSync(failOnce)) { writeFileSync(failOnce, ""); setTimeout(() => { process.stderr.write("claude: API error (503): service temporarily unavailable\n"); process.exit(5); }, 300); return true; }
       // Claude Code reads its --settings and --mcp-config files as it starts; the harness may remove them after the turn.
       try { readLaunchFiles(); } catch {}
       if (process.env.FAKE_CLAUDE_PROBE_LOG) appendFileSync(process.env.FAKE_CLAUDE_PROBE_LOG, `init ${process.pid}\n`);

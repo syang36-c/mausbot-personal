@@ -142,7 +142,7 @@ export function claudeSubagentFrame(subagents: ReturnType<typeof createClaudeSub
 
 export function handleClaudeUserFrame(input: {
   frame: any;
-  pendingSteers?: Set<string>;
+  pendingSteers?: Map<string, unknown>;
   unshownTools?: Set<string>;
   subagents: ReturnType<typeof createClaudeSubagents>;
   ownScreenToolIds: Set<string>;
