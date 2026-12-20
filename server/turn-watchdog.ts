@@ -176,8 +176,12 @@ export class TurnWatchdog {
     turn.lastEventAt = this.now();
     if (event.type === "request.opened" && !event.advisory) { turn.blocking.add(event.requestId ?? ""); turn.waitingOnHuman = true; }
     else if (event.type === "request.resolved" && !event.advisory) { turn.blocking.delete(event.requestId ?? ""); turn.waitingOnHuman = turn.blocking.size > 0; }
-    if ((event.type !== "item.started" && event.type !== "item.completed") || event.itemType !== "tool" || !event.itemId) return;
-    if (event.type === "item.completed") turn.runningTools.delete(event.itemId);
+    if ((event.type !== "item.started" && event.type !== "item.completed" && event.type !== "item.updated") || event.itemType !== "tool" || !event.itemId) return;
+    if (event.type === "item.updated") {
+      // An engine may name the command after the tool started: the clock keeps the start.
+      const running = turn.runningTools.get(event.itemId);
+      if (running && event.summary) running.command = event.summary;
+    } else if (event.type === "item.completed") turn.runningTools.delete(event.itemId);
     else turn.runningTools.set(event.itemId, { startedAt: turn.lastEventAt, ...(event.summary ? { command: event.summary } : {}) });
   }
 

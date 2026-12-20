@@ -609,6 +609,21 @@ describe("a shell command past the command limit", () => {
     expect(r.dog.watching("t1")).toBe(false);
   });
 
+  it("counts a command whose text arrives after its tool started from the tool's start", async () => {
+    let cpuMs = 0;
+    const r = rig({ commandCpuMs: async () => (cpuMs += 1_000) });
+    r.dog.watch("t1", "bot1");
+    r.dog.observe(toolStarted("tool-1"));
+    await busy(r, COMMAND_LIMIT_MS / 2);
+    r.dog.observe({ ...base, type: "item.updated", itemType: "tool", itemId: "tool-1", summary: "npm test" });
+    await busy(r, COMMAND_LIMIT_MS / 2 - STALL);
+    expect(r.stalls).toHaveLength(0);
+    await busy(r, STALL);
+    expect(r.stalls).toEqual([expect.objectContaining({ threadId: "t1" })]);
+    expect(stallNotice(r.stalls[0]!, r.limits[0]!, COMMAND_LIMIT_MS)).toEqual({ key: "chat.notice.stalledCommand",
+      params: { command: "npm test", minutes: COMMAND_LIMIT_MS / 60_000 } });
+  });
+
   it("leaves a tool that runs no shell command, and a turn parked on the person, to their own limits", async () => {
     const r = rig();
     r.dog.watch("t1", "bot1");
