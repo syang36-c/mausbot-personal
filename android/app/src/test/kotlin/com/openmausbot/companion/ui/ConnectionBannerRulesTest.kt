@@ -34,6 +34,14 @@ class ConnectionBannerRulesTest {
     }
 
     @Test
+    fun `a retry already running is joined, not restarted by another tap`() {
+        assertTrue(ConnectionBannerRules.retryEnabled(offline, "boom", reconnecting = false))
+        assertTrue(ConnectionBannerRules.retryEnabled(Session.Status.Connecting, null, reconnecting = false))
+        assertEquals(false, ConnectionBannerRules.retryEnabled(Session.Status.Connecting, "boom", reconnecting = false))
+        assertEquals(false, ConnectionBannerRules.retryEnabled(offline, "boom", reconnecting = true))
+    }
+
+    @Test
     fun `first connect has no failure`() {
         assertNull(ConnectionBannerRules.lastFailure(Session.Status.Connecting, null))
     }

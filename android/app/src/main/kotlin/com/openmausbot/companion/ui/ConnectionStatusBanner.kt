@@ -94,6 +94,7 @@ fun ConnectionStatusBanner(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val label = lang.pick(en = "Reconnect", zh = "重新连接")
     val busy = reconnecting || (failed && status == Session.Status.Connecting)
+    val retryEnabled = ConnectionBannerRules.retryEnabled(status, failure, reconnecting)
 
     Row(
         modifier = modifier
@@ -124,7 +125,7 @@ fun ConnectionStatusBanner(modifier: Modifier = Modifier) {
                     .widthIn(min = 48.dp)
                     .pressable(
                         onClick = {
-                            if (!reconnecting) {
+                            if (retryEnabled) {
                                 scope.launch {
                                     reconnecting = true
                                     try {
@@ -135,7 +136,7 @@ fun ConnectionStatusBanner(modifier: Modifier = Modifier) {
                                 }
                             }
                         },
-                        enabled = !reconnecting,
+                        enabled = retryEnabled,
                         role = Role.Button,
                     )
                     .semantics { contentDescription = label }

@@ -27,6 +27,10 @@ internal object ConnectionBannerRules {
         is Session.Status.Offline, Session.Status.Unauthorized -> 0L
     }
 
+    /** A retry already running, tapped or automatic, is joined rather than restarted. */
+    fun retryEnabled(status: Session.Status, failure: String?, reconnecting: Boolean): Boolean =
+        !reconnecting && !(status == Session.Status.Connecting && failure != null)
+
     /**
      * The route the client is on. After a failure the session has already rotated, so this is the
      * route being tried now, not necessarily the one that failed (the session exposes no more).
