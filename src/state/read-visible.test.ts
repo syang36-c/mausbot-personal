@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeAgentAtelier, openAgentAtelier } from "@/lib/external-agents-store";
 import { visibleNotificationThread } from "./thread-navigation";
 import { holdMarkedUnread, markVisibleBotThreadsRead, markVisibleGroupThreadsRead, shownChatHeldUnread } from "./read-visible";
-import { visibleNotificationThread } from "./thread-navigation";
 import type { Action, AppState, BotAnnouncement, Group } from "./store";
 
 it("marks both visible bot threads read while leaving a hidden task unread", () => {
