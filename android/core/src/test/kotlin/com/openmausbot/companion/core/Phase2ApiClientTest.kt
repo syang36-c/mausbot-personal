@@ -67,6 +67,42 @@ class Phase2ApiClientTest {
     }
 
     @Test
+    fun `sign-in and connector cards post to their own scoped routes`() = runBlocking {
+        repeat(3) { server.enqueue(MockResponse().setBody("{}")) }
+
+        client.settleSignInCard("bot-1", "t-1", "m-1", done = true)
+        client.settleSignInCard("bot-1", "t-1", "m-2", done = false)
+        client.connectorCardAction("bot-1", "t-1", "m-3", "resume")
+
+        val seen = List(3) { server.takeRequest() }
+        assertEquals(
+            listOf(
+                "/api/bots/bot-1/sign-in-cards/m-1/done",
+                "/api/bots/bot-1/sign-in-cards/m-2/cancel",
+                "/api/bots/bot-1/connector-cards/m-3/resume",
+            ),
+            seen.map { it.path },
+        )
+        assertTrue(seen.all { it.method == "POST" && it.body.readUtf8().contains(""""threadId":"t-1"""") })
+    }
+
+    @Test
+    fun `sign-in and connector messages decode as cards and settle by their flags`() {
+        val signIn = CompanionJson.decodeFromString<Message>(
+            """{"id":"m1","role":"bot","kind":"signin","at":1,"text":"Sign in","signIn":{"url":"https://a.com","site":"a.com","place":"browser","done":true}}""",
+        )
+        assertEquals(Message.Kind.SIGNIN, signIn.kind)
+        assertEquals("a.com", signIn.signIn?.site)
+        assertEquals(false, signIn.signIn?.isPending)
+        val connector = CompanionJson.decodeFromString<Message>(
+            """{"id":"m2","role":"bot","kind":"connector","at":1,"text":"Connect","connector":{"slug":"gmail","label":"Gmail","description":"","status":"connected","resumeKey":"k"}}""",
+        )
+        assertEquals(Message.Kind.CONNECTOR, connector.kind)
+        assertEquals(true, connector.connector?.isPending)
+        assertEquals(true, connector.connector?.isConnected)
+    }
+
+    @Test
     fun `markAllInboxRead posts inbox read-all`() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"rows":[]}"""))
         val view = client.markAllInboxRead()

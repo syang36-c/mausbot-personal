@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -814,6 +815,8 @@ private fun MessageContent(
         Message.Kind.WIDGET -> message.widget == null
         Message.Kind.OPTIONS -> !QuestionCardRules.drawsQuestionCard(message)
         Message.Kind.SECRET -> !SecretCardPolicy.drawsSecretCard(message)
+        Message.Kind.SIGNIN -> !RequestCardPolicy.drawsSignIn(message)
+        Message.Kind.CONNECTOR -> !RequestCardPolicy.drawsConnector(message)
         else -> false
     }
     Box(
@@ -889,6 +892,16 @@ private fun MessageContent(
                 openLink = openLink,
                 textSelectable = textSelectable,
             )
+        } else if (!message.text.isNullOrEmpty()) {
+            TextBubble(chat.threadId, message, endsRun, openLink, openAttachment, textSelectable)
+        }
+        Message.Kind.SIGNIN -> if (RequestCardPolicy.drawsSignIn(message)) {
+            SignInCardView(chat, message, textSelectable)
+        } else if (!message.text.isNullOrEmpty()) {
+            TextBubble(chat.threadId, message, endsRun, openLink, openAttachment, textSelectable)
+        }
+        Message.Kind.CONNECTOR -> if (RequestCardPolicy.drawsConnector(message)) {
+            ConnectorCardView(chat, message, textSelectable)
         } else if (!message.text.isNullOrEmpty()) {
             TextBubble(chat.threadId, message, endsRun, openLink, openAttachment, textSelectable)
         }
@@ -2766,6 +2779,176 @@ private fun SecretCardView(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RequestCardFrame(pending: Boolean, textSelectable: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(secondaryTint.copy(alpha = 0.13f), RoundedCornerShape(22.dp))
+            .then(
+                if (textSelectable || pending) {
+                    Modifier.border(
+                        if (textSelectable) 2.dp else 1.5.dp,
+                        MaterialTheme.colorScheme.primary,
+                        RoundedCornerShape(22.dp),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
+}
+
+/** The two buttons of a pending request card; the first is the one that moves the bot on. */
+@Composable
+private fun RequestCardActions(
+    primary: String,
+    secondary: String,
+    primaryEnabled: Boolean,
+    busy: Boolean,
+    error: String?,
+    onPrimary: () -> Unit,
+    onSecondary: () -> Unit,
+) {
+    if (!error.isNullOrBlank()) {
+        Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(onClick = onPrimary, enabled = primaryEnabled && !busy) {
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            } else {
+                Text(primary)
+            }
+        }
+        OutlinedButton(onClick = onSecondary, enabled = !busy) { Text(secondary) }
+    }
+}
+
+@Composable
+private fun SignInCardView(chat: Chat, message: Message, textSelectable: Boolean) {
+    val card = message.signIn ?: return
+    val session = LocalCompanion.current.session
+    val scope = rememberCoroutineScope()
+    val lang = LocalAppStrings.current.lang
+    val botId = RequestCardPolicy.targetBotId(chat, message)
+    var busy by remember(message.id) { mutableStateOf(false) }
+    var error by remember(message.id) { mutableStateOf<String?>(null) }
+    fun settle(done: Boolean) {
+        val target = botId ?: return
+        busy = true
+        error = null
+        scope.launch {
+            session.settleSignInCard(target, chat.threadId, message.id, done)
+                .onFailure { error = it.message ?: lang.pick(en = "Could not send that", zh = "发送失败") }
+            busy = false
+        }
+    }
+    RequestCardFrame(card.isPending, textSelectable) {
+        Text(
+            text = if (card.isHandoff) lang.pick(en = "Needs you", zh = "需要你处理")
+            else lang.pick(en = "Sign in to ${card.site}", zh = "登录 ${card.site}"),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        val body = card.instruction ?: card.reason ?: message.text
+        if (!body.isNullOrBlank()) {
+            SelectableBody(textSelectable) { Text(body, style = MaterialTheme.typography.bodyMedium, color = secondaryTint) }
+        }
+        val ended = when {
+            card.done == true -> lang.pick(en = "Done", zh = "已完成")
+            card.cancelled == true -> lang.pick(en = "Skipped", zh = "已跳过")
+            card.expired == true -> lang.pick(en = "Expired", zh = "已过期")
+            card.superseded == true -> lang.pick(en = "Replaced by a newer request", zh = "已被更新的请求取代")
+            card.answeredInChat == true -> lang.pick(en = "Answered in the chat", zh = "已在对话中回复")
+            card.stopped == true -> lang.pick(en = "Stopped with its task", zh = "随任务停止而结束")
+            else -> null
+        }
+        if (ended != null) {
+            Text(ended, style = MaterialTheme.typography.labelLarge, color = secondaryTint)
+        } else {
+            Text(
+                lang.pick(en = "Do this on your computer, then tell the bot.", zh = "请在电脑上完成，然后告诉机器人。"),
+                style = MaterialTheme.typography.bodySmall,
+                color = secondaryTint,
+            )
+            RequestCardActions(
+                primary = lang.pick(en = "Done", zh = "已完成"),
+                secondary = if (card.isHandoff) lang.pick(en = "Skip", zh = "跳过") else lang.pick(en = "Cancel", zh = "取消"),
+                primaryEnabled = botId != null,
+                busy = busy,
+                error = error ?: card.error,
+                onPrimary = { settle(true) },
+                onSecondary = { settle(false) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConnectorCardView(chat: Chat, message: Message, textSelectable: Boolean) {
+    val card = message.connector ?: return
+    val session = LocalCompanion.current.session
+    val scope = rememberCoroutineScope()
+    val lang = LocalAppStrings.current.lang
+    val botId = RequestCardPolicy.targetBotId(chat, message)
+    var busy by remember(message.id) { mutableStateOf(false) }
+    var error by remember(message.id) { mutableStateOf<String?>(null) }
+    fun act(action: String) {
+        val target = botId ?: return
+        busy = true
+        error = null
+        scope.launch {
+            session.connectorCardAction(target, chat.threadId, message.id, action)
+                .onFailure { error = it.message ?: lang.pick(en = "Could not send that", zh = "发送失败") }
+            busy = false
+        }
+    }
+    RequestCardFrame(card.isPending, textSelectable) {
+        Text(
+            text = card.label.ifBlank { lang.pick(en = "Connect an app", zh = "连接应用") } +
+                (card.alias?.let { " · $it" } ?: ""),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        val body = card.description.ifBlank { message.text.orEmpty() }
+        if (body.isNotBlank()) {
+            SelectableBody(textSelectable) { Text(body, style = MaterialTheme.typography.bodyMedium, color = secondaryTint) }
+        }
+        val ended = when {
+            card.resumed == true -> lang.pick(en = "Connected, the bot carried on", zh = "已连接，机器人已继续")
+            card.dismissed == true -> lang.pick(en = "Dismissed", zh = "已忽略")
+            card.superseded == true -> lang.pick(en = "Replaced by a newer request", zh = "已被更新的请求取代")
+            card.stopped == true -> lang.pick(en = "Stopped with its task", zh = "随任务停止而结束")
+            else -> null
+        }
+        if (ended != null) {
+            Text(ended, style = MaterialTheme.typography.labelLarge, color = secondaryTint)
+        } else {
+            Text(
+                text = if (card.isConnected) lang.pick(en = "Connected. Let the bot carry on.", zh = "已连接，可以让机器人继续。")
+                else lang.pick(en = "Connect it in OpenMausBot on your computer.", zh = "请在电脑版 OpenMausBot 中连接。"),
+                style = MaterialTheme.typography.bodySmall,
+                color = secondaryTint,
+            )
+            RequestCardActions(
+                primary = lang.pick(en = "Continue", zh = "继续"),
+                secondary = lang.pick(en = "Dismiss", zh = "忽略"),
+                primaryEnabled = botId != null && card.isConnected,
+                busy = busy,
+                error = error ?: card.error,
+                onPrimary = { act("resume") },
+                onSecondary = { act("dismiss") },
+            )
         }
     }
 }

@@ -1045,6 +1045,30 @@ class CompanionClient(
         )
     }
 
+    /** The person finished (or skipped) the step a sign-in or hand-off card waits on. */
+    suspend fun settleSignInCard(botId: String, threadId: String, messageId: String, done: Boolean) {
+        if (!isSafeRouteId(threadId)) throw APIError.BadUrl
+        sendUnit(
+            makeRequest(
+                "POST",
+                "/api/bots/${segment(botId)}/sign-in-cards/${segment(messageId)}/${if (done) "done" else "cancel"}",
+                body = buildJsonObject { put("threadId", threadId) },
+            ),
+        )
+    }
+
+    /** [action] is `resume` once every requested app is connected, or `dismiss`. */
+    suspend fun connectorCardAction(botId: String, threadId: String, messageId: String, action: String) {
+        if (!isSafeRouteId(threadId)) throw APIError.BadUrl
+        sendUnit(
+            makeRequest(
+                "POST",
+                "/api/bots/${segment(botId)}/connector-cards/${segment(messageId)}/$action",
+                body = buildJsonObject { put("threadId", threadId) },
+            ),
+        )
+    }
+
     suspend fun respond(
         threadId: String,
         requestId: String,

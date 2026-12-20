@@ -132,7 +132,7 @@ private fun CompanionState.workingLine(threadId: String, lang: UiLanguage): Stri
 private fun CompanionState.lastLine(threadId: String, lang: UiLanguage): String {
     val last = visibleTranscript(threadId).lastOrNull() ?: return ""
     return when (last.kind) {
-        Message.Kind.TEXT, Message.Kind.UNKNOWN -> last.text.orEmpty()
+        Message.Kind.TEXT, Message.Kind.SIGNIN, Message.Kind.CONNECTOR, Message.Kind.UNKNOWN -> last.text.orEmpty()
         Message.Kind.OPTIONS -> last.card?.title.orEmpty()
         Message.Kind.ACTIVITY -> last.tool?.name.orEmpty()
         Message.Kind.SCREEN -> lang.pick(en = "Screenshot", zh = "截图")

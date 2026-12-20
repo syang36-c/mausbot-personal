@@ -169,7 +169,7 @@ internal fun previewText(message: Message, lang: UiLanguage = UiLanguage.EN): St
     Message.Kind.SECRET -> message.secret?.label?.takeIf { it.isNotBlank() }
         ?: message.text?.takeIf { it.isNotBlank() }
         ?: lang.pick(en = "Credential request", zh = "凭据请求")
-    Message.Kind.UNKNOWN -> message.text.orEmpty()
+    Message.Kind.SIGNIN, Message.Kind.CONNECTOR, Message.Kind.UNKNOWN -> message.text.orEmpty()
 }
 
 /**

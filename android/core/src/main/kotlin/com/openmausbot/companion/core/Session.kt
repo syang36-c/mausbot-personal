@@ -1892,6 +1892,29 @@ class Session(
         }
     }
 
+    suspend fun settleSignInCard(botId: String, threadId: String, messageId: String, done: Boolean): Result<Unit> =
+        cardRequest { it.settleSignInCard(botId, threadId, messageId, done) }
+
+    suspend fun connectorCardAction(botId: String, threadId: String, messageId: String, action: String): Result<Unit> =
+        cardRequest { it.connectorCardAction(botId, threadId, messageId, action) }
+
+    private suspend fun cardRequest(request: suspend (CompanionClient) -> Unit): Result<Unit> {
+        val activeClient = client ?: return Result.failure(APIError.Transport(offlineComputerMessage()))
+        return try {
+            request(activeClient)
+            Result.success(Unit)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: APIError) {
+            if (error.isUnauthorized) _status.value = Status.Unauthorized
+            _actionError.value = readable(error)
+            Result.failure(error)
+        } catch (error: Throwable) {
+            _actionError.value = readable(error)
+            Result.failure(error)
+        }
+    }
+
     suspend fun answer(
         chat: Chat,
         card: OptionCard,

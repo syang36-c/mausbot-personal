@@ -398,13 +398,17 @@ data class Message(
     val widget: WidgetPayload? = null,
     /** `kind == SECRET`: server-authored credential/password input card. */
     val secret: SecretCardPayload? = null,
+    /** `kind == SIGNIN`: a site sign-in or a step the bot hands to the person. */
+    val signIn: SignInCardPayload? = null,
+    /** `kind == CONNECTOR`: an app or server the bot needs connected. */
+    val connector: ConnectorCardPayload? = null,
     val serverCard: Boolean? = null,
     /** Set when the message or its turn was aborted/cancelled mid-flight. */
     val aborted: Boolean? = null,
     val cancelled: Boolean? = null,
 ) {
     @Serializable(with = MessageKindSerializer::class)
-    enum class Kind { TEXT, OPTIONS, ACTIVITY, SCREEN, DIGEST, COMPACTION, WIDGET, SECRET, UNKNOWN }
+    enum class Kind { TEXT, OPTIONS, ACTIVITY, SCREEN, DIGEST, COMPACTION, WIDGET, SECRET, SIGNIN, CONNECTOR, UNKNOWN }
 
     @Serializable(with = MessageRoleSerializer::class)
     enum class Role { BOT, USER }
@@ -428,6 +432,8 @@ object MessageKindSerializer : KSerializer<Message.Kind> {
             "compaction" -> Message.Kind.COMPACTION
             "widget" -> Message.Kind.WIDGET
             "secret" -> Message.Kind.SECRET
+            "signin" -> Message.Kind.SIGNIN
+            "connector" -> Message.Kind.CONNECTOR
             else -> Message.Kind.UNKNOWN
         }
     }
@@ -463,6 +469,42 @@ data class SecretCardPayload(
     val isClosed: Boolean
         get() = dismissed == true || superseded == true || stopped == true || isSaved
     val isPending: Boolean get() = !isClosed
+}
+
+@Serializable
+data class SignInCardPayload(
+    val site: String = "",
+    val reason: String? = null,
+    val instruction: String? = null,
+    val done: Boolean? = null,
+    val cancelled: Boolean? = null,
+    val expired: Boolean? = null,
+    val superseded: Boolean? = null,
+    val answeredInChat: Boolean? = null,
+    val stopped: Boolean? = null,
+    val error: String? = null,
+) {
+    val isHandoff: Boolean get() = !instruction.isNullOrBlank()
+    val isPending: Boolean
+        get() = done != true && cancelled != true && expired != true && superseded != true &&
+            answeredInChat != true && stopped != true
+}
+
+@Serializable
+data class ConnectorCardPayload(
+    val label: String = "",
+    val description: String = "",
+    val status: String = "required",
+    val alias: String? = null,
+    val error: String? = null,
+    val dismissed: Boolean? = null,
+    val superseded: Boolean? = null,
+    val resumed: Boolean? = null,
+    val stopped: Boolean? = null,
+) {
+    val isConnected: Boolean get() = status == "connected"
+    val isPending: Boolean
+        get() = dismissed != true && superseded != true && stopped != true && resumed != true
 }
 
 object MessageRoleSerializer : KSerializer<Message.Role> {

@@ -617,7 +617,7 @@ object MessageActions {
         // A tool chip is context, a screenshot is pixels, a digest is a log line.
         Message.Kind.ACTIVITY, Message.Kind.SCREEN, Message.Kind.DIGEST -> null
         Message.Kind.COMPACTION -> message.compaction?.summary ?: message.text?.takeIf { it.isNotBlank() }
-        Message.Kind.WIDGET -> message.text?.takeIf { it.isNotBlank() }
+        Message.Kind.WIDGET, Message.Kind.SIGNIN, Message.Kind.CONNECTOR -> message.text?.takeIf { it.isNotBlank() }
         Message.Kind.SECRET -> message.secret
             ?.let { s -> listOf(s.label, s.description).filter { it.isNotBlank() } }
             ?.takeIf { it.isNotEmpty() }
@@ -1012,6 +1012,16 @@ object RoomCopy {
         en = "Message $name (continue the conversation)",
         zh = "给 $name 发消息（继续对话）",
     )
+}
+
+/** Rules for the sign-in and connector cards: which bot to settle them as, and which actions are open. */
+object RequestCardPolicy {
+    fun targetBotId(chat: Chat, message: Message): String? =
+        (chat as? Chat.BotChat)?.bot?.id ?: message.from?.botId
+
+    fun drawsSignIn(message: Message): Boolean = message.kind == Message.Kind.SIGNIN && message.signIn != null
+
+    fun drawsConnector(message: Message): Boolean = message.kind == Message.Kind.CONNECTOR && message.connector != null
 }
 
 /** Rules for rendering and submitting `kind == "secret"` credential cards. */
