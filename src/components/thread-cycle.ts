@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { getAgentAtelierOpen, hasWorkspaceSelection } from "@/lib/external-agents-store";
 import { threadCycleStep } from "@/lib/keyboard-shortcuts";
 import { newChatThreadId } from "@/state/new-chat";
 import type { AppState } from "@/state/store";
@@ -34,7 +35,7 @@ export function useThreadCycleKeys(): void {
     if (!target) return;
     const onKey = (event: KeyboardEvent) => {
       const step = threadCycleStep(event);
-      if (step === null) return;
+      if (step === null || hasWorkspaceSelection() || getAgentAtelierOpen()) return;
       event.preventDefault();
       if (event.repeat) return;
       const next = nextCycleThread(target.order, target.open, step);

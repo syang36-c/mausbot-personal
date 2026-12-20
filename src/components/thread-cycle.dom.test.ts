@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { closeAgentAtelier, openAgentAtelier } from "@/lib/external-agents-store";
 import { initialState, StoreContext, type Action, type AppState, type Bot, type Task } from "@/state/store";
 import { useThreadCycleKeys } from "./thread-cycle";
 
@@ -58,4 +59,13 @@ it("does nothing away from a bot's chat", async () => {
   const dispatch = await show("a", { activeView: "routines" });
   press(document.body, {});
   expect(dispatch).not.toHaveBeenCalled();
+});
+
+it("leaves the key alone while Agent Atelier covers the chat", async () => {
+  openAgentAtelier();
+  try {
+    const dispatch = await show("a");
+    expect(press(document.body, {}).defaultPrevented).toBe(false);
+    expect(dispatch).not.toHaveBeenCalled();
+  } finally { closeAgentAtelier(); }
 });
