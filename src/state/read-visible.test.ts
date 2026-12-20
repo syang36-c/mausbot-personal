@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { closeAgentAtelier, openAgentAtelier } from "@/lib/external-agents-store";
 import { visibleNotificationThread } from "./thread-navigation";
 import { holdMarkedUnread, markVisibleBotThreadsRead, markVisibleGroupThreadsRead, shownChatHeldUnread } from "./read-visible";
+import { visibleNotificationThread } from "./thread-navigation";
 import type { Action, AppState, BotAnnouncement, Group } from "./store";
 
 it("marks both visible bot threads read while leaving a hidden task unread", () => {
@@ -269,5 +270,23 @@ describe("a conversation a reloaded page put back on screen unread", () => {
     const group = { id: "room", unread: true } as Partial<Group> & { id: string };
     page.markVisibleGroupThreadsRead(state, group, true, () => {});
     expect(group.unread).toBe(true);
+  });
+});
+
+describe("a blank new chat of the bot whose conversation is still open underneath", () => {
+  const bot = () => ({ id: "bot", unread: true, tasks: [{ threadId: "main", unread: true, updatedAt: 10 }] }) as unknown as BotAnnouncement;
+  const blank = { selectedId: "bot", activeView: "chat", forkPanel: null, newChat: { botId: "bot", session: 0, held: [] },
+    bots: [{ id: "bot", threadId: "main" }] } as unknown as AppState;
+
+  it("does not mark the conversation behind it read", () => {
+    const read: string[] = [];
+    const announced = bot();
+    markVisibleBotThreadsRead(blank, announced, true, (_path, threadId) => read.push(threadId));
+    expect(read).toEqual([]);
+    expect(announced.tasks?.[0]?.unread).toBe(true);
+  });
+
+  it("does not hold back a notification for it", () => {
+    expect(visibleNotificationThread({ ...blank, groups: [] } as never, "main")).toBeNull();
   });
 });

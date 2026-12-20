@@ -115,7 +115,8 @@ function openBotThreadFocused(dispatch: (action: Action) => void, bot: BotRow, t
   const loaded = threadId === bot.threadId && bot.switchingTo === undefined;
   const messageId = waiting && loaded ? waitingMessageId(bot) : undefined;
   const focusWait = waiting && (switchTask || !loaded || (!messageId && bot.hasMore === true));
-  if (switchTask || focusWait) return openBotThread(dispatch, bot, threadId, focusWait);
+  // Another thread's page on its way would win over this click unless a switch of its own supersedes it.
+  if (switchTask || focusWait || (bot.switchingTo !== undefined && bot.switchingTo !== threadId)) return openBotThread(dispatch, bot, threadId, focusWait);
   dispatch({ type: "select", id: bot.id });
   if (messageId) dispatch({ type: "focusMessage", threadId, messageId });
 }
