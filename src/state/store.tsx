@@ -17,7 +17,7 @@ import { reorderIfMoved, reorderNamesIfMoved } from "../../shared/bot-order";
 import { withOneChief } from "../../shared/bot-owner";
 import { DATA_ROUTES, type DataSheet, type DataTable } from "../../shared/data-surface";
 import type { NotificationLogEntry } from "../../shared/notification";
-import { isNotificationFeedAction, reduceNotificationFeed, type NotificationFeedAction } from "./notification-feed";
+import { clearedBeforeAfter, isNotificationFeedAction, reduceNotificationFeed, type NotificationFeedAction } from "./notification-feed";
 import { bumpThreadUpdatedAt, mergeTaskStamps, rewindThreadUpdatedAt } from "./thread-stamps";
 import { botOpensTo, closeTrayUnlessShown, closeUnpinnedTray, dropPendingSwitch, focusSwitchedWait, openBot, openNotificationTarget, openThread, visibleNotificationThread, withRememberedTrayPin } from "./thread-navigation";
 import { patchGroupTask } from "./thread-edits"; import { unreadBeyondFrame, wholeBotFrame } from "./bot-thread-frame";
@@ -535,6 +535,7 @@ export interface AppState {
   notifications: NotificationLogEntry[];
   /** The server's notification list has arrived at least once; until then an empty `notifications` says nothing. */
   notificationsLoaded: boolean;
+  notificationsClearedBefore: number | null;
   appSettingsOpen: boolean;
   appSettingsSection: AppSettingsSection;
   appSettingsCloudLink: number;
@@ -881,7 +882,7 @@ function reduceApp(state: AppState, action: Action): AppState {
     }
   }
   if (isNotificationFeedAction(action)) {
-    return { ...state, notifications: reduceNotificationFeed(state.notifications, action), ...(action.type === "notificationsHydrated" ? { notificationsLoaded: true } : {}) };
+    return { ...state, notifications: reduceNotificationFeed(state.notifications, action, state.notificationsClearedBefore), notificationsClearedBefore: clearedBeforeAfter(state.notificationsClearedBefore, action), ...(action.type === "notificationsHydrated" ? { notificationsLoaded: true } : {}) };
   }
   switch (action.type) {
     case "hydrate": {
@@ -1833,6 +1834,7 @@ export const initialState: AppState = {
   notificationsPinned: false,
   notifications: [],
   notificationsLoaded: false,
+  notificationsClearedBefore: null,
   appSettingsOpen: false,
   appSettingsSection: "overview",
   appSettingsCloudLink: 0,

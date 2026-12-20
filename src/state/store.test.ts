@@ -898,7 +898,6 @@ describe("notification routing", () => {
       const dispatch = vi.fn();
       openThread(dispatch, { botId: "runner", threadId: "detached-thread" }, { bots: [...named, { id: "runner", name: "Runner", threadId: "runner-thread", tasks: [] }], groups }, true);
       expect(dispatch.mock.calls.map(([action]) => action)).toEqual([
-        { type: "select", id: "bot-1" },
         { type: "switchTask", botId: "bot-1", threadId: "detached-thread" },
         { type: "revealThread", threadId: "detached-thread" },
       ]);
@@ -914,11 +913,10 @@ describe("notification routing", () => {
       expect(reducer(covered, { type: "revealThread", threadId: "t" })).toMatchObject({ appSettingsOpen: false, shortcutsOpen: false, pluginsOpen: false });
     });
 
-    it("selects the bot, switches the view to the thread and reveals its row", () => {
+    it("switches the view to the thread and reveals its row", () => {
       const dispatch = vi.fn();
       expect(openThread(dispatch, { botId: "bot-1", threadId: "detached-thread" }, { bots: named, groups }, true)).toBe(true);
       expect(dispatch.mock.calls.map(([action]) => action)).toEqual([
-        { type: "select", id: "bot-1" },
         { type: "switchTask", botId: "bot-1", threadId: "detached-thread" },
         { type: "revealThread", threadId: "detached-thread" },
       ]);
@@ -1011,9 +1009,8 @@ describe("notification routing", () => {
       ]);
     });
 
-    it("opens a thread a notification names as before while threads are shown", () => {
+    it("opens a thread a notification names by the switch alone while threads are shown too", () => {
       expect(followed("later-chat", true)).toEqual([
-        { type: "select", id: "bot-1" },
         { type: "switchTask", botId: "bot-1", threadId: "later-chat" },
       ]);
     });
@@ -3470,6 +3467,17 @@ describe("notifications feed", () => {
     expect(state.notifications.map((n) => n.id)).toEqual(["n3", "n2"]);
     state = reducer(state, { type: "notificationsCleared" });
     expect(state.notifications).toEqual([]);
+  });
+
+  it("keeps a clear the server has not heard of yet out of a snapshot that arrives meanwhile", () => {
+    const all = [entry("n1", 1), entry("n2", 2)];
+    let state = reducer(initialState, { type: "notificationsHydrated", notifications: all });
+    state = reducer(state, { type: "notificationsCleared", before: 3 });
+    state = reducer(state, { type: "notificationsHydrated", notifications: all });
+    expect(state.notifications).toEqual([]);
+    state = reducer(state, { type: "notificationsClearSettled" });
+    state = reducer(state, { type: "notificationsHydrated", notifications: all });
+    expect(state.notifications.map((n) => n.id)).toEqual(["n2", "n1"]);
   });
 
   it("marks the entries a conversation read elsewhere, and only those", () => {

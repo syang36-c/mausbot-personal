@@ -116,6 +116,10 @@ export async function postNotificationRead(path: string, dispatch: (action: Acti
   } catch {
     // The resync below shows what the server kept.
   }
+  return resyncNotifications(dispatch);
+}
+
+async function resyncNotifications(dispatch: (action: Action) => void): Promise<void> {
   try {
     const { notifications } = await api<{ notifications?: unknown }>("/api/notifications");
     if (Array.isArray(notifications)) dispatch({ type: "notificationsHydrated", notifications });
@@ -142,7 +146,8 @@ export function NotificationsPanel() {
     const before = pendingClear.current;
     if (before === null) return;
     pendingClear.current = null;
-    void postNotificationRead(`/api/notifications/clear?before=${before}`, dispatch);
+    const settle = () => dispatch({ type: "notificationsClearSettled" });
+    void api(`/api/notifications/clear?before=${before}`, { method: "POST" }).then(settle, () => { settle(); return resyncNotifications(dispatch); });
   }, [dispatch]);
   useEffect(() => {
     if (!toast) commitClear();
@@ -198,6 +203,7 @@ export function NotificationsPanel() {
       text: t("notifications.cleared"),
       undo: () => {
         pendingClear.current = null;
+        dispatch({ type: "notificationsClearSettled" });
         dispatch({ type: "notificationsHydrated", notifications: cleared });
       },
     });
