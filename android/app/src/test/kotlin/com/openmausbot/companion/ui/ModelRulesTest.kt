@@ -48,9 +48,29 @@ class ModelRulesTest {
 
     @Test
     fun `effort levels drop blanks and duplicates, and are empty without capabilities`() {
-        assertEquals(listOf("low", "medium", "high"), ModelRules.effortLevels(codex))
-        assertEquals(emptyList(), ModelRules.effortLevels(claude))
-        assertEquals(emptyList(), ModelRules.effortLevels(null))
+        assertEquals(listOf("low", "medium", "high"), ModelRules.effortLevels(codex, "gpt-5"))
+        assertEquals(emptyList(), ModelRules.effortLevels(claude, "claude-opus"))
+        assertEquals(emptyList(), ModelRules.effortLevels(null, null))
+    }
+
+    @Test
+    fun `a model's own effort levels replace the provider's, and gate applying`() {
+        val engine = instance("codex", "gpt-5", listOf("gpt-5" to "GPT-5", "gpt-5-ultra" to "Ultra"), efforts = listOf("low", "high")).let {
+            it.copy(
+                models = it.models.copy(
+                    options = listOf(
+                        ModelOption("gpt-5", "GPT-5", effortLevels = listOf("low")),
+                        ModelOption("gpt-5-ultra", "Ultra", effortLevels = listOf("low", "high", "ultra")),
+                    ),
+                ),
+            )
+        }
+        assertEquals(listOf("low", "high", "ultra"), ModelRules.effortLevels(engine, "gpt-5-ultra"))
+        assertEquals(listOf("low"), ModelRules.effortLevels(engine, "gpt-5"))
+        assertEquals(listOf("low", "high"), ModelRules.effortLevels(engine, "unlisted"))
+        val saved = ModelSelection("codex", "gpt-5", null)
+        assertEquals(false, ModelRules.canApply(true, false, engine, ModelSelection("codex", "gpt-5", "high"), saved))
+        assertEquals(true, ModelRules.canApply(true, false, engine, ModelSelection("codex", "gpt-5-ultra", "ultra"), saved))
     }
 
     @Test

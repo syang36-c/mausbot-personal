@@ -1149,15 +1149,11 @@ class CompanionClient(
         body = buildJsonObject { put("pinned", pinned) },
     )).bot
 
-    /** Title is echoed so an older server does not rename the thread to empty. */
-    suspend fun setRoomTaskPinned(groupId: String, threadId: String, pinned: Boolean, title: String) {
+    suspend fun setRoomTaskPinned(groupId: String, threadId: String, pinned: Boolean) {
         sendUnit(makeRequest(
             "PATCH",
             "/api/groups/${segment(groupId)}/tasks/${segment(threadId)}",
-            body = buildJsonObject {
-                put("pinned", pinned)
-                put("title", title)
-            },
+            body = buildJsonObject { put("pinned", pinned) },
         ))
     }
 
@@ -1307,7 +1303,7 @@ class CompanionClient(
             makeRequest(
                 "PUT",
                 "/api/bots/${segment(botId)}/memory/file",
-                body = jsonBody("path" to path, "content" to content),
+                body = jsonBody("path" to path, "text" to content),
             ),
         )
     }
@@ -1320,7 +1316,7 @@ class CompanionClient(
             makeRequest(
                 "PUT",
                 "/api/bots/${segment(botId)}/memory/thread/${segment(threadId)}",
-                body = jsonBody("content" to content),
+                body = jsonBody("text" to content),
             ),
         )
     }
@@ -1328,18 +1324,8 @@ class CompanionClient(
     suspend fun botMemoryMine(botId: String): BotMemoryMineResponse =
         send(makeRequest("GET", "/api/bots/${segment(botId)}/memory/mine"))
 
-    suspend fun teamMemory(botId: String): BotMemoryTeamResponse =
-        send(makeRequest("GET", "/api/bots/${segment(botId)}/memory/team"))
-
-    suspend fun deleteTeamMemory(botId: String, itemId: String) {
-        sendUnit(makeRequest("DELETE", "/api/bots/${segment(botId)}/memory/team/${segment(itemId)}"))
-    }
-
     suspend fun botActivity(botId: String, limit: Int = 300): BotActivityResponse =
         send(makeRequest("GET", "/api/bots/${segment(botId)}/activity", listOf("limit" to limit.toString())))
-
-    suspend fun threadEvents(threadId: String, limit: Int = 400): ThreadEventsResponse =
-        send(makeRequest("GET", "/api/threads/${segment(threadId)}/events", listOf("limit" to limit.toString())))
 
     suspend fun botLibrary(botId: String): BotLibraryResponse =
         send(makeRequest("GET", "/api/bots/${segment(botId)}/library"))
@@ -1817,6 +1803,7 @@ class CompanionClient(
             pairRequestId: String? = null,
             client: OkHttpClient = OkHttpClient(),
             tunnel: E2eTunnel? = null,
+            replacesToken: String? = null,
         ): PairResponse {
             val field = if (credential.length == 6 && credential.all { it in '0'..'9' }) {
                 "code"
@@ -1828,6 +1815,7 @@ class CompanionClient(
                 add(field to credential)
                 add("deviceName" to deviceName)
                 pairRequestId?.let { add("pairRequestId" to it) }
+                replacesToken?.let { add("replacesToken" to it) }
             }
             val pairClient = (tunnel?.let { client.newBuilder().socketFactory(it.socketFactory).build() } ?: client).newBuilder()
                 .dns(companion.endpoint?.dns ?: client.dns)
@@ -1873,13 +1861,14 @@ class CompanionClient(
             deviceName: String,
             pairRequestId: String = UUID.randomUUID().toString(),
             client: OkHttpClient = OkHttpClient(),
+            replacesToken: String? = null,
         ): PairingOutcome {
             connection.e2e?.let { pin ->
                 // An encrypted pairing never touches a plain route: the pairing credential keys the handshake itself.
                 val key = com.openmausbot.companion.core.e2e.fromB64u(pin.key) ?: throw APIError.BadUrl
                 val tunnel = E2eTunnel(key, credential, connection.e2eRoutes, client)
                 try {
-                    val response = pair(connection, credential, deviceName, pairRequestId, client, tunnel)
+                    val response = pair(connection, credential, deviceName, pairRequestId, client, tunnel, replacesToken)
                     return PairingOutcome(response, connection)
                 } finally {
                     tunnel.close()

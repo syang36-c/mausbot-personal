@@ -156,6 +156,16 @@ class SessionP1Test {
     }
 
     @Test
+    fun aFormAnswerReportsWhetherTheComputerAcceptedIt() = runTest {
+        val session = session()
+        server.enqueue(json("""{"error":"invalid"}""", code = 400))
+        assertEquals(false, session.answer("task-1", "req-1", "6", isPermission = false))
+        assertEquals("invalid", session.actionError)
+        server.enqueue(json("{}"))
+        assertEquals(true, session.answer("task-1", "req-1", "3", isPermission = false))
+    }
+
+    @Test
     fun questionAnswersSendOnlyTheLiteralOptionsTheCardOffered() = runTest {
         val session = session()
         val chat = Chat.RoomChat(room("room-1", "room-thread"))

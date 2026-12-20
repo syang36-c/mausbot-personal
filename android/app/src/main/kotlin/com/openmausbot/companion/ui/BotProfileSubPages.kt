@@ -50,17 +50,12 @@ import com.openmausbot.companion.core.UsageFigures
 import com.openmausbot.companion.core.UsageInsights
 import com.openmausbot.companion.core.BotActivityRow
 import com.openmausbot.companion.core.BotLibraryResponse
-import com.openmausbot.companion.core.BotMemoryTeamItem
 import com.openmausbot.companion.core.BotSkillItem
 import com.openmausbot.companion.core.BrowserSiteItem
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.Spaces
-import com.openmausbot.companion.core.ThreadEventRow
 import com.openmausbot.companion.core.UiLanguage
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -71,7 +66,6 @@ internal enum class ProfileSubPage {
     FOLDER,
     USAGE,
     ACTIVITY,
-    INSPECTOR,
     WHERE_WORKS,
     SIGNED_IN_SITES,
 }
@@ -92,7 +86,6 @@ internal fun ProfileSubPageView(
         ProfileSubPage.FOLDER -> strings.workFolderLabel
         ProfileSubPage.USAGE -> strings.usageLabel
         ProfileSubPage.ACTIVITY -> strings.activityLabel
-        ProfileSubPage.INSPECTOR -> strings.inspectorLabel
         ProfileSubPage.WHERE_WORKS -> strings.whereWorksLabel
         ProfileSubPage.SIGNED_IN_SITES -> strings.signedInSitesLabel
     }
@@ -126,11 +119,10 @@ internal fun ProfileSubPageView(
         when (page) {
             ProfileSubPage.MEMORY -> MemorySubPage(bot, session, strings, lang)
             ProfileSubPage.SKILLS -> SkillsSubPage(bot, session, strings, lang)
-            ProfileSubPage.FOLDER -> FolderSubPage(bot, session, strings, lang, onOpenSpace = onOpenSpace)
+            ProfileSubPage.FOLDER -> FolderSubPage(bot, strings, lang, onOpenSpace = onOpenSpace)
             ProfileSubPage.USAGE -> UsageSubPage(bot, session, lang)
             ProfileSubPage.ACTIVITY -> ActivitySubPage(bot, session, strings, lang)
-            ProfileSubPage.INSPECTOR -> InspectorSubPage(bot, session, strings, lang)
-            ProfileSubPage.WHERE_WORKS -> WhereWorksSubPage(bot, session, lang, onBack)
+            ProfileSubPage.WHERE_WORKS -> WhereWorksSubPage(bot, lang)
             ProfileSubPage.SIGNED_IN_SITES -> SignedInSitesSubPage(bot, session, strings, lang)
         }
     }
@@ -182,30 +174,19 @@ private fun MemorySubPage(
     var failed by remember(bot.id) { mutableStateOf(false) }
     var memoryText by remember(bot.id) { mutableStateOf("") }
     var threadMemoryText by remember(bot.id) { mutableStateOf("") }
-    var teamItems by remember(bot.id) { mutableStateOf<List<BotMemoryTeamItem>>(emptyList()) }
     var saving by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
-    var pendingDeleteTeamItem by remember { mutableStateOf<BotMemoryTeamItem?>(null) }
-    val connectionStatus by session.status.collectAsState()
 
     LaunchedEffect(bot.id, bot.threadId, reloadKey) {
         loading = true
         failed = false
-        val errorBefore = session.actionError
         val mainMem = session.fetchBotMemoryFile(bot.id, "MEMORY.md")
         val threadMem = session.fetchBotThreadMemory(bot.id, bot.threadId)
-        val teamMem = session.fetchTeamMemory(bot.id)
-        if (mainMem == null && threadMem == null && teamMem == null) {
-            // "Nothing saved yet" answers 404, which the fetches swallow
-            // without raising actionError — so a null trio with no fresh
-            // error is an empty memory to edit, not a failure. Offline and
-            // real errors keep the retry screen.
-            val freshError = session.actionError?.takeIf { it != errorBefore }
-            failed = freshError != null || connectionStatus is Session.Status.Offline
+        if (mainMem == null && threadMem == null) {
+            failed = true
         } else {
-            memoryText = mainMem?.content.orEmpty()
-            threadMemoryText = threadMem?.content.orEmpty()
-            teamItems = teamMem?.items.orEmpty()
+            memoryText = mainMem?.text.orEmpty()
+            threadMemoryText = threadMem?.text.orEmpty()
         }
         loading = false
     }
@@ -218,9 +199,8 @@ private fun MemorySubPage(
         SubPageError(strings) { reloadKey++ }
         return
     }
-    // All three fetches came back empty without an error: nothing saved yet.
-    // Say so explicitly rather than showing three blank fields in silence.
-    val nothingSaved = memoryText.isBlank() && threadMemoryText.isBlank() && teamItems.isEmpty()
+    // Say so explicitly rather than showing blank fields in silence.
+    val nothingSaved = memoryText.isBlank() && threadMemoryText.isBlank()
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -305,67 +285,6 @@ private fun MemorySubPage(
             enabled = !saving,
         ) {
             Text(strings.save)
-        }
-
-        if (teamItems.isNotEmpty()) {
-            HorizontalDivider(color = AppColors.hairline)
-            Text(
-                text = lang.pick(en = "Team memory", zh = "团队共享记忆"),
-                style = MaterialTheme.typography.labelLarge,
-                color = secondaryTint,
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                teamItems.forEach { item ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(item.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            if (item.detail.isNotBlank()) {
-                                Text(item.detail, style = MaterialTheme.typography.bodySmall, color = secondaryTint)
-                            }
-                        }
-                        IconButton(onClick = { pendingDeleteTeamItem = item }) {
-                            Icon(Icons.Filled.Delete, contentDescription = strings.delete, tint = secondaryTint)
-                        }
-                    }
-                }
-            }
-        }
-        pendingDeleteTeamItem?.let { item ->
-            AlertDialog(
-                onDismissRequest = { pendingDeleteTeamItem = null },
-                title = { Text(lang.pick(en = "Delete team memory?", zh = "删除团队记忆？")) },
-                text = {
-                    Text(
-                        lang.pick(
-                            en = "Delete \"${item.name}\"? This removes it for teammates who share it.",
-                            zh = "确定删除“${item.name}”吗？共享此记忆的成员将无法继续读取。",
-                        ),
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            pendingDeleteTeamItem = null
-                            scope.launch {
-                                if (session.deleteTeamMemory(bot.id, item.id)) {
-                                    teamItems = teamItems.filterNot { it.id == item.id }
-                                }
-                            }
-                        },
-                    ) { Text(strings.delete, color = MaterialTheme.colorScheme.error) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingDeleteTeamItem = null }) { Text(strings.cancel) }
-                },
-            )
         }
     }
 }
@@ -476,66 +395,19 @@ private fun SkillsSubPage(
 @Composable
 private fun FolderSubPage(
     bot: Bot,
-    session: Session,
     strings: AppStrings,
     lang: UiLanguage,
     onOpenSpace: ((Destination.SpaceDetail) -> Unit)? = null,
 ) {
-    val scope = rememberCoroutineScope()
-    var pathDraft by remember(bot.id, bot.cwd) { mutableStateOf(bot.cwd.orEmpty()) }
-    var saving by remember { mutableStateOf(false) }
-
+    val resolvedCwd = bot.cwd?.takeIf { it.isNotBlank() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(resolvedCwd ?: strings.privateLabel, style = MaterialTheme.typography.bodyLarge)
         Text(
-            text = lang.pick(en = "Leave blank to use this bot's private working folder.", zh = "留空则使用这个机器人专属的私有工作文件夹。"),
+            text = lang.pick(en = "Set on the computer.", zh = "请在电脑上设置。"),
             style = MaterialTheme.typography.bodySmall,
             color = secondaryTint,
         )
-        OutlinedTextField(
-            value = pathDraft,
-            onValueChange = { pathDraft = it },
-            label = { Text(strings.workFolderLabel) },
-            placeholder = { Text(strings.privateLabel) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = {
-                    scope.launch {
-                        saving = true
-                        val trimmed = pathDraft.trim()
-                        session.patchBot(
-                            bot.id,
-                            buildJsonObject {
-                                put("cwd", if (trimmed.isEmpty()) JsonNull else JsonPrimitive(trimmed))
-                            },
-                        )
-                        saving = false
-                    }
-                },
-                enabled = !saving,
-            ) {
-                Text(strings.save)
-            }
-            if (!bot.cwd.isNullOrBlank()) {
-                OutlinedButton(
-                    onClick = {
-                        pathDraft = ""
-                        scope.launch {
-                            saving = true
-                            session.patchBot(bot.id, buildJsonObject { put("cwd", JsonNull) })
-                            saving = false
-                        }
-                    },
-                    enabled = !saving,
-                ) {
-                    Text(strings.privateLabel)
-                }
-            }
-        }
-        val resolvedCwd = bot.cwd
-        if (!resolvedCwd.isNullOrBlank() && onOpenSpace != null) {
+        if (resolvedCwd != null && onOpenSpace != null) {
             OutlinedButton(
                 onClick = {
                     onOpenSpace(
@@ -610,21 +482,17 @@ private fun UsageSubPage(bot: Bot, session: Session, lang: UiLanguage) {
 
     UsageHeading(lang.pick(en = "This bot's threads", zh = "这个 bot 的对话合计"))
     val tasks = bot.tasks.orEmpty()
-    val totalInput = tasks.sumOf { it.usage?.inputTokens ?: 0L }
-    val totalOutput = tasks.sumOf { it.usage?.outputTokens ?: 0L }
-    val totalCache = tasks.sumOf { it.usage?.cacheReadTokens ?: 0L }
-    val totalCost = tasks.sumOf { it.usage?.costUsd ?: it.usage?.cost ?: 0.0 }
-    val totalTurns = tasks.sumOf { it.usage?.turns ?: 0 }
+    val totals = UsageRules.threadTotals(tasks)
 
     UsageCard {
         UsageRow(lang.pick(en = "Threads", zh = "对话数"), tasks.size.toString())
-        UsageRow(lang.pick(en = "Turns", zh = "轮数"), totalTurns.toString())
-        UsageRow(lang.pick(en = "Input tokens", zh = "输入 token"), "%,d".format(Locale.US, totalInput))
-        UsageRow(lang.pick(en = "Output tokens", zh = "输出 token"), "%,d".format(Locale.US, totalOutput))
-        if (totalCache > 0L) {
-            UsageRow(lang.pick(en = "Cache read", zh = "缓存读取"), "%,d".format(Locale.US, totalCache))
+        UsageRow(lang.pick(en = "Turns", zh = "轮数"), totals.turns.toString())
+        UsageRow(lang.pick(en = "Input tokens", zh = "输入 token"), "%,d".format(Locale.US, totals.input))
+        UsageRow(lang.pick(en = "Output tokens", zh = "输出 token"), "%,d".format(Locale.US, totals.output))
+        if (totals.cachedInput > 0L) {
+            UsageRow(lang.pick(en = "Cache read", zh = "缓存读取"), "%,d".format(Locale.US, totals.cachedInput))
         }
-        UsageRow(lang.pick(en = "Estimated cost", zh = "预估费用"), "$%.4f".format(Locale.US, totalCost))
+        UsageRow(lang.pick(en = "Estimated cost", zh = "预估费用"), UsageRules.cost(totals.costUsd))
     }
 }
 
@@ -745,118 +613,27 @@ private fun ActivitySubPage(
     }
 }
 
-@Composable
-private fun InspectorSubPage(
-    bot: Bot,
-    session: Session,
-    strings: AppStrings,
-    lang: UiLanguage,
-) {
-    var loading by remember(bot.threadId) { mutableStateOf(true) }
-    var events by remember(bot.threadId) { mutableStateOf<List<ThreadEventRow>?>(null) }
-    var reloadKey by remember { mutableStateOf(0) }
-
-    LaunchedEffect(bot.threadId, reloadKey) {
-        loading = true
-        events = session.fetchThreadEvents(bot.threadId, limit = 150)?.events
-        loading = false
-    }
-
-    if (loading) {
-        SubPageLoading(strings)
-        return
-    }
-    val list = events
-    if (list == null) {
-        SubPageError(strings) { reloadKey++ }
-        return
-    }
-    if (list.isEmpty()) {
-        EmptyState(
-            title = strings.inspectorLabel,
-            description = lang.pick(en = "No events in this thread yet.", zh = "这个对话还没有事件。"),
-        )
-        return
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        list.takeLast(60).reversed().forEach { ev ->
-            val name = ev.type ?: "event"
-            val sub = listOfNotNull(ev.tool, ev.activity, ev.target, ev.detail).joinToString(" · ")
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (sub.isNotBlank()) {
-                    Text(
-                        text = sub,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = secondaryTint,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+internal object WhereItWorks {
+    fun label(computer: String?, lang: UiLanguage): String = when (computer) {
+        null -> lang.pick(en = "Let it choose", zh = "让它自己选")
+        "local" -> lang.pick(en = "This computer", zh = "这台电脑")
+        "vm" -> lang.pick(en = "Virtual machine", zh = "虚拟机")
+        "cloud" -> lang.pick(en = "Cloud", zh = "云端")
+        "browser" -> lang.pick(en = "Browser", zh = "浏览器")
+        "off" -> lang.pick(en = "Off", zh = "关闭")
+        else -> computer
     }
 }
 
 @Composable
-private fun WhereWorksSubPage(
-    bot: Bot,
-    session: Session,
-    lang: UiLanguage,
-    onDone: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    val options = listOf(
-        null to lang.pick(en = "Let it choose (default)", zh = "让它自己选（默认）"),
-        "maus" to lang.pick(en = "This computer", zh = "这台电脑"),
-        "cloud" to lang.pick(en = "Cloud", zh = "云端"),
-        "browser" to lang.pick(en = "Browser", zh = "浏览器"),
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { (value, label) ->
-            val selected = bot.computer == value
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.surfaceVariant
-                        else MaterialTheme.colorScheme.surfaceContainerLow,
-                    )
-                    .clickable {
-                        scope.launch {
-                            session.patchBot(
-                                bot.id,
-                                buildJsonObject {
-                                    put("computer", if (value == null) JsonNull else JsonPrimitive(value))
-                                },
-                            )
-                            onDone()
-                        }
-                    }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(label, style = MaterialTheme.typography.bodyMedium)
-                if (selected) {
-                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
-            }
-        }
+private fun WhereWorksSubPage(bot: Bot, lang: UiLanguage) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(WhereItWorks.label(bot.computer, lang), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            text = lang.pick(en = "Set on the computer.", zh = "请在电脑上设置。"),
+            style = MaterialTheme.typography.bodySmall,
+            color = secondaryTint,
+        )
     }
 }
 

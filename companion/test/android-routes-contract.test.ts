@@ -24,9 +24,6 @@ const DIRECT_OR_CLOUD_ONLY_ROUTES = new Set<string>([
 // Do not add entries here; remove an entry once companion/src/routes.ts permits it.
 const PRE_EXISTING_UNALLOWLISTED_RATCHET = new Set<string>([
   "GET /api/bots/id1/memory/mine",
-  "GET /api/bots/id1/memory/team",
-  "DELETE /api/bots/id1/memory/team/id1",
-  "GET /api/threads/id1/events",
   "POST /api/bots/id1/tasks/id1/share",
   "POST /api/device/tool-result",
 ]);

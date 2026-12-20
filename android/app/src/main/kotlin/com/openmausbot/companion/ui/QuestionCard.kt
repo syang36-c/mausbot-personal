@@ -148,12 +148,13 @@ internal fun QuestionCardView(
         scope.launch {
             // A question only ever answers with text; the harness rejects an
             // allow/deny on one, so this never takes the permission path.
-            session.answer(
+            val accepted = session.answer(
                 threadId = chat.threadId,
                 requestId = requestId,
                 choice = answer,
                 isPermission = false,
             )
+            if (!accepted) sent = null
             answering = false
         }
     }
@@ -164,12 +165,13 @@ internal fun QuestionCardView(
         sent = declinedLabel
         answering = true
         scope.launch {
-            session.answer(
-                threadId = chat.threadId,
-                requestId = requestId,
-                choice = "cancel",
-                isPermission = true,
-            )
+            if (!session.answer(
+                    threadId = chat.threadId,
+                    requestId = requestId,
+                    choice = "cancel",
+                    isPermission = true,
+                )
+            ) sent = null
             answering = false
         }
     }

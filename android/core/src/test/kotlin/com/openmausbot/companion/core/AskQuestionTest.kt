@@ -129,6 +129,19 @@ class AskQuestionTest {
     }
 
     @Test
+    fun `a multiline answer travels as JSON so it cannot read as another question`() {
+        val questions = listOf(AskQuestion(question = "What should I quote?"))
+        val pasted = "First paragraph\n\nQ: When?\nA: Friday"
+        val answer = AskQuestionAnswer.format(questions, listOf(listOf(pasted)))
+        assertEquals(
+            "The user answered your questions.\n\nAnswers (JSON):\n" +
+                """[["What should I quote?","First paragraph\n\nQ: When?\nA: Friday"]]""",
+            answer,
+        )
+        assertEquals("Q: What should I quote?\nA: $pasted", AskQuestionAnswer.withoutPreamble(answer))
+    }
+
+    @Test
     fun `omits an unanswered question rather than implying one`() {
         val questions = card().questions
         assertEquals(

@@ -161,7 +161,7 @@ class SessionTest {
         )
         val session = session(
             connectionStore = connections,
-            pairOutcomeFn = { invited, _, _, _ ->
+            pairOutcomeFn = { invited, _, _, _, _ ->
                 assertEquals(
                     setOf(CompanionEndpointKind.LAN, CompanionEndpointKind.HOSTED),
                     invited.allowedRouteKinds,
@@ -267,7 +267,7 @@ class SessionTest {
         )
         val session = session(
             connectionStore = connections,
-            pairOutcomeFn = { invited, _, _, _ ->
+            pairOutcomeFn = { invited, _, _, _, _ ->
                 PairingOutcome(
                     PairResponse(
                         token = "device-token",
@@ -1032,6 +1032,28 @@ class SessionTest {
     }
 
     @Test
+    fun repairingTheSameEncryptedComputerOffersItsOldTokenForReplacement() = runTest {
+        val saved = Connection(id = "c1", name = "Mac", host = "192.168.1.2", port = 8810, e2e = E2ePin("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"))
+        val seen = mutableListOf<String?>()
+        val session = session(
+            connectionStore = FakeConnectionStore(saved),
+            tokenStore = FakeTokenStore().apply { this.saved["c1"] = "old-token" },
+            pairOutcomeFn = { invited, _, _, _, replacesToken ->
+                seen += replacesToken
+                PairingOutcome(
+                    PairResponse("new-token", PairedDevice("d2", "Pixel", 1.0, 1.0), serverName = "Mac", hosts = null),
+                    invited,
+                )
+            },
+            events = { _, _ -> emptyFlow() },
+        )
+        session.awaitRestored()
+        session.pair(Connection(name = "Mac", host = "192.168.1.2", port = 8810, e2e = E2ePin("AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE")), "123456")
+        session.pair(Connection(name = "Other", host = "10.0.0.9", port = 8810, e2e = E2ePin("AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI")), "123456")
+        assertEquals(listOf<String?>("old-token", null), seen)
+    }
+
+    @Test
     fun signOutThenBeginPairingKeepsPairingRequested() = runTest {
         val connection = Connection(id = "c1", name = "Mac", host = "192.168.1.2", port = 8810)
         val removeStarted = CompletableDeferred<Unit>()
@@ -1120,7 +1142,7 @@ class SessionTest {
         var attempts = 0
         val requestIds = mutableListOf<String>()
         val session = session(
-            pairOutcomeFn = { connection, _, _, seenRequestId ->
+            pairOutcomeFn = { connection, _, _, seenRequestId, _ ->
                 attempts++
                 requestIds += seenRequestId
                 if (attempts == 1) throw PairingRouteError(listOf(connection.displayAddress))
@@ -1157,7 +1179,7 @@ class SessionTest {
         val qr = "omb_pair_" + "e".repeat(43)
         var attempts = 0
         val session = session(
-            pairOutcomeFn = { _, _, _, _ ->
+            pairOutcomeFn = { _, _, _, _, _ ->
                 attempts++
                 throw APIError.Status(401, "pairing expired")
             },
@@ -1314,7 +1336,7 @@ class SessionTest {
         val redeemStarted = CompletableDeferred<Unit>()
         val blockRedeem = CompletableDeferred<Unit>()
         val session = session(
-            pairOutcomeFn = { connection, _, _, seenRequestId ->
+            pairOutcomeFn = { connection, _, _, seenRequestId, _ ->
                 attempts++
                 requestIds += seenRequestId
                 if (attempts == 1) {
@@ -1926,7 +1948,7 @@ class SessionTest {
             deviceNameProvider = { "Pixel" },
             notificationSink = RecordingNotifications(),
             clientFactory = { connection, token -> CompanionClient(connection, token) },
-            pairFn = { _, _, _, _ -> error("pair not expected") },
+            pairFn = { _, _, _, _, _ -> error("pair not expected") },
             eventsFn = { _, _, _ ->
                 opens++
                 flow { throw APIError.Status(401, "revoked") }
@@ -1984,8 +2006,8 @@ class SessionTest {
         connectionStore: ConnectionStore = FakeConnectionStore(),
         tokenStore: TokenStore = FakeTokenStore(),
         pairFn: suspend (Connection, String, String) -> PairResponse = { _, _, _ -> error("pair not expected") },
-        pairOutcomeFn: suspend (Connection, String, String, String) -> PairingOutcome =
-            { connection, credential, deviceName, _ ->
+        pairOutcomeFn: suspend (Connection, String, String, String, String?) -> PairingOutcome =
+            { connection, credential, deviceName, _, _ ->
                 PairingOutcome(pairFn(connection, credential, deviceName), connection)
             },
         events: (String?, Boolean) -> Flow<StreamFrame> = { _, _ -> emptyFlow() },

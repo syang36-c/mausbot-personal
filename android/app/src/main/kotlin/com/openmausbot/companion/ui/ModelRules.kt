@@ -65,9 +65,10 @@ object ModelRules {
         return out
     }
 
-    /** The reasoning levels a provider offers, blanks dropped, each once. */
-    fun effortLevels(instance: Instance?): List<String> =
-        (instance?.capabilities?.effortLevels ?: emptyList()).filter { it.isNotEmpty() }.distinct()
+    /** The reasoning levels `model` offers on a provider, blanks dropped, each once; the model's own list, even an empty one, wins over the provider's. */
+    fun effortLevels(instance: Instance?, model: String?): List<String> =
+        (instance?.models?.options?.firstOrNull { it.id == model }?.effortLevels ?: instance?.capabilities?.effortLevels ?: emptyList())
+            .filter { it.isNotEmpty() }.distinct()
 
     /**
      * Whether "Apply model" may send: the catalog has loaded, the bot is idle,
@@ -84,7 +85,7 @@ object ModelRules {
         if (!loaded || botBusy == true || instance == null || !instance.snapshot.isAvailable) return false
         val modelOffered = draft.model == instance.models.defaultModel ||
             instance.models.options.any { it.id == draft.model }
-        val effortOffered = draft.effort?.let { it in effortLevels(instance) } ?: true
+        val effortOffered = draft.effort?.let { it in effortLevels(instance, draft.model) } ?: true
         return modelOffered && effortOffered && draft != saved
     }
 
@@ -98,7 +99,7 @@ object ModelRules {
             ModelSelection(
                 instanceId = instance.instanceId,
                 model = saved.model,
-                effort = saved.effort?.takeIf { it in (instance.capabilities?.effortLevels ?: emptyList()) },
+                effort = saved.effort?.takeIf { it in effortLevels(instance, saved.model) },
             )
         } else {
             ModelSelection(instanceId = instance.instanceId, model = instance.models.defaultModel, effort = null)

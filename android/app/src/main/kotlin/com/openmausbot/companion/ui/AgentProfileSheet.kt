@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
@@ -608,12 +607,6 @@ internal fun AgentProfileSheet(
                                 trailing = null,
                                 onClick = { subPage = ProfileSubPage.ACTIVITY },
                             )
-                            ProfileNavRow(
-                                icon = Icons.Filled.Search,
-                                title = strings.inspectorLabel,
-                                trailing = null,
-                                onClick = { subPage = ProfileSubPage.INSPECTOR },
-                            )
                         }
                     }
                     1 -> {
@@ -647,12 +640,7 @@ internal fun AgentProfileSheet(
                             ProfileNavRow(
                                 iconPainter = painterResource(R.drawable.ic_cloud),
                                 title = strings.whereWorksLabel,
-                                trailing = when (current.computer) {
-                                    "maus" -> lang.pick(en = "This computer", zh = "这台电脑")
-                                    "cloud" -> lang.pick(en = "Cloud", zh = "云端")
-                                    "browser" -> lang.pick(en = "Browser", zh = "浏览器")
-                                    else -> lang.pick(en = "Let it choose", zh = "让它自己选")
-                                },
+                                trailing = WhereItWorks.label(current.computer, lang),
                                 onClick = { subPage = ProfileSubPage.WHERE_WORKS },
                             )
                             HorizontalDivider(color = AppColors.hairline)
@@ -706,7 +694,7 @@ internal fun AgentProfileSheet(
                     val currentInstance = instances.firstOrNull { it.instanceId == savedSelection.instanceId }
                     val effortNote = if (modelsLoaded) ModelRules.note(openedTask.busy, currentInstance, lang) else null
                     val options = mutableListOf<Pair<String?, String>>().apply {
-                        ModelRules.effortLevels(currentInstance).forEach { level ->
+                        ModelRules.effortLevels(currentInstance, savedSelection.model).forEach { level ->
                             val label = when (lang) {
                                 UiLanguage.EN -> ModelRules.effortLabel(level)
                                 UiLanguage.ZH -> when (level) {

@@ -1,5 +1,7 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.BotTask
+import com.openmausbot.companion.core.CompanionJson
 import com.openmausbot.companion.core.PlanWindow
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.UsageFigures
@@ -25,6 +27,18 @@ class UsageRulesTest {
         val insights = UsageInsights(bots = listOf(UsageFigures(key = "bot:b1", turns = 3), UsageFigures(key = "bot:b10", turns = 9)))
         assertEquals(3, UsageRules.botFigures(insights, "b1")?.turns)
         assertNull(UsageRules.botFigures(insights, "b2"))
+    }
+
+    @Test
+    fun `thread totals add the counters the computer sends, and leave an unreported cost unknown`() {
+        val tasks = CompanionJson.decodeFromString<List<BotTask>>(
+            """[{"threadId":"t1","usage":{"input":1200,"output":300,"cachedInput":800,"costUsd":null,"turns":2}},
+                {"threadId":"t2","usage":{"input":100,"output":50,"costUsd":null,"turns":1}},
+                {"threadId":"t3"}]""",
+        )
+        assertEquals(ThreadTotals(turns = 3, input = 1300, output = 350, cachedInput = 800, costUsd = null), UsageRules.threadTotals(tasks))
+        val priced = tasks.take(1).map { it.copy(usage = it.usage!!.copy(costUsd = 0.25)) }
+        assertEquals(0.25, UsageRules.threadTotals(priced).costUsd)
     }
 
     @Test

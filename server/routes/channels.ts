@@ -334,16 +334,14 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
       }
       const parsedLimit = limiting ? parseConversationTurnTimeout(body.turnTimeoutMinutes) : null;
       if (parsedLimit && !parsedLimit.ok) return json(res, 400, { error: parsedLimit.error });
-      // Older clients echo the title with a pin or unpin request.
-      const titleChange = renaming && (!pinning || body.title !== existing.title);
-      const notYours = titleChange ? cloudThreadRefusal(auth, m[2]) : null;
+      const notYours = renaming ? cloudThreadRefusal(auth, m[2]) : null;
       if (notYours) return json(res, 403, { error: notYours });
       // A rename may land mid-turn: the turn's automatic titles skip a title a person chose.
       const patch: GroupTaskPatch = {
         ...(parsedLimit?.ok ? { turnTimeoutMinutes: parsedLimit.minutes } : {}),
         ...(pinning ? { pinned: body.pinned === true } : {}),
         ...(archiving ? { archivedAt: body.archivedAt as number | null } : {}),
-        ...(titleChange ? { title: body.title } : {}),
+        ...(renaming ? { title: body.title } : {}),
         // Anyone who may post in the room may close or reopen any of its threads; who did comes from the session, never the body.
         ...(closing && body.closed !== (existing.closedAt !== undefined) ? { closed: body.closed ? { at: Date.now(), by: personCloser(auth, m[2]) } : null } : {}),
         ...(owning ? { owner: resolvedOwner } : {}),

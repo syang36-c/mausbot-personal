@@ -93,6 +93,47 @@ class Phase2ApiClientTest {
     }
 
     @Test
+    fun `memory files read the server text and save it as text`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"path":"MEMORY.md","text":"- likes tea","hash":"h1","exists":true}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        server.enqueue(MockResponse().setBody("""{"path":"memory/thread/t-1.md","text":"notes","hash":"h2","exists":true}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+
+        assertEquals("- likes tea", client.botMemoryFile("bot-1").text)
+        server.takeRequest()
+        client.saveBotMemoryFile("bot-1", "MEMORY.md", "- likes coffee")
+        val file = server.takeRequest()
+        assertEquals("PUT", file.method)
+        assertEquals("""{"path":"MEMORY.md","text":"- likes coffee"}""", file.body.readUtf8())
+
+        assertEquals("notes", client.botThreadMemory("bot-1", "t-1").text)
+        server.takeRequest()
+        client.saveBotThreadMemory("bot-1", "t-1", "new notes")
+        val thread = server.takeRequest()
+        assertEquals("/api/bots/bot-1/memory/thread/t-1", thread.path)
+        assertEquals("""{"text":"new notes"}""", thread.body.readUtf8())
+    }
+
+    @Test
+    fun `pair names the token it replaces`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"token":"new","device":{"id":"d","name":"Pixel","createdAt":1,"lastSeenAt":1},"serverName":"Mac"}"""))
+        val connection = requireNotNull(Connection.parse(server.url("/").toString()))
+        CompanionClient.pair(connection, "123456", "Pixel", "request-id-0123456789", replacesToken = "old-token")
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(""""replacesToken":"old-token"""" in body, body)
+    }
+
+    @Test
+    fun `pinning a room task sends only the pin`() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        client.setRoomTaskPinned("g1", "t1", true)
+        val req = server.takeRequest()
+        assertEquals("PATCH", req.method)
+        assertEquals("/api/groups/g1/tasks/t1", req.path)
+        assertEquals("""{"pinned":true}""", req.body.readUtf8())
+    }
+
+    @Test
     fun `limitResets and continueAfterLimitReset hit limit-resets endpoints`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(

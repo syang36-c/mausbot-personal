@@ -156,7 +156,7 @@ fun ModelPickerBody(
                 )
             }
 
-            val effortLevels = ModelRules.effortLevels(currentInstance)
+            val effortLevels = ModelRules.effortLevels(currentInstance, savedSelection.model)
             if (effortLevels.isNotEmpty()) {
                 val effortOptions = buildList<Pair<String?, String>> {
                     effortLevels.forEach { level ->
@@ -250,7 +250,7 @@ fun ModelPickerBody(
                             // A provider change drops the saved effort (the `defaultsFor` rule);
                             // staying on the provider keeps it only while the provider still offers it.
                             val nextEffort = if (inst.instanceId == savedSelection.instanceId) {
-                                savedSelection.effort?.takeIf { it in ModelRules.effortLevels(inst) }
+                                savedSelection.effort?.takeIf { it in ModelRules.effortLevels(inst, choice.id) }
                             } else {
                                 null
                             }

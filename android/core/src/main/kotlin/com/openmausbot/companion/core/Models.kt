@@ -457,7 +457,7 @@ data class SecretCardPayload(
     val savedAt: Double? = null,
     val error: String? = null,
 ) {
-    val isCustom: Boolean get() = target == "custom"
+    val isCustom: Boolean get() = target == "customSecret"
     val isEmail: Boolean get() = delivery == "email"
     val isSaved: Boolean get() = provided == true || savedAt != null
     val isClosed: Boolean
@@ -662,14 +662,13 @@ data class BotTask(
 
 @Serializable
 data class TaskUsage(
-    val inputTokens: Long? = null,
-    val outputTokens: Long? = null,
-    val cacheReadTokens: Long? = null,
-    val cacheWriteTokens: Long? = null,
-    val totalTokens: Long? = null,
+    val input: Long = 0,
+    val output: Long = 0,
+    /** The share of [input] the model re-read from cache. */
+    val cachedInput: Long? = null,
+    /** Null until any turn reported a cost. */
     val costUsd: Double? = null,
-    val cost: Double? = null,
-    val turns: Int? = null,
+    val turns: Int = 0,
 )
 
 /** The time the thread list sorts and stamps by. Desktop order is
@@ -1112,7 +1111,7 @@ data class ProviderSnapshot(
 }
 
 @Serializable
-data class ModelOption(val id: String, val label: String)
+data class ModelOption(val id: String, val label: String, val effortLevels: List<String>? = null)
 
 @Serializable
 data class ModelCatalog(
@@ -1770,7 +1769,7 @@ data class BotSkillsResponse(
 @Serializable
 data class BotMemoryFileResponse(
     val path: String? = null,
-    val content: String = "",
+    val text: String = "",
     val exists: Boolean? = null,
 )
 
@@ -1784,19 +1783,6 @@ data class BotMemoryTopicItem(
 @Serializable
 data class BotMemoryMineResponse(
     val files: List<BotMemoryTopicItem> = emptyList(),
-)
-
-@Serializable
-data class BotMemoryTeamItem(
-    val id: String,
-    val kind: String? = null,
-    val name: String = "",
-    val detail: String = "",
-)
-
-@Serializable
-data class BotMemoryTeamResponse(
-    val items: List<BotMemoryTeamItem> = emptyList(),
 )
 
 @Serializable
@@ -1818,24 +1804,6 @@ data class BotActivityRow(
 @Serializable
 data class BotActivityResponse(
     val rows: List<BotActivityRow> = emptyList(),
-)
-
-@Serializable
-data class ThreadEventRow(
-    val type: String? = null,
-    val at: String? = null,
-    val ts: Double? = null,
-    val tool: String? = null,
-    val activity: String? = null,
-    val detail: String? = null,
-    val target: String? = null,
-    val streamKind: String? = null,
-    val raw: JsonObject? = null,
-)
-
-@Serializable
-data class ThreadEventsResponse(
-    val events: List<ThreadEventRow> = emptyList(),
 )
 
 @Serializable

@@ -1,5 +1,6 @@
 package com.openmausbot.companion.ui
 
+import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.PlanWindow
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.UsageFigures
@@ -8,6 +9,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+
+data class ThreadTotals(val turns: Int, val input: Long, val output: Long, val cachedInput: Long, val costUsd: Double?)
 
 /** What the usage page reads from the computer's plan windows and insights. */
 object UsageRules {
@@ -31,6 +34,18 @@ object UsageRules {
             ?: return percent
         val at = RelativeStamp.dateAndTime(resets, zone, locale)
         return percent + lang.pick(en = " · resets $at", zh = " · $at 重置")
+    }
+
+    /** What a bot's threads have spent together; the cost is null when no thread reported one. */
+    fun threadTotals(tasks: List<BotTask>): ThreadTotals {
+        val usages = tasks.mapNotNull { it.usage }
+        return ThreadTotals(
+            turns = usages.sumOf { it.turns },
+            input = usages.sumOf { it.input },
+            output = usages.sumOf { it.output },
+            cachedInput = usages.sumOf { it.cachedInput ?: 0L },
+            costUsd = usages.mapNotNull { it.costUsd }.takeIf { it.isNotEmpty() }?.sum(),
+        )
     }
 
     fun cost(costUsd: Double?): String = costUsd?.let { "$%.2f".format(Locale.US, it) } ?: "—"

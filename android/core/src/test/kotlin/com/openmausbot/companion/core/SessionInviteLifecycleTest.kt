@@ -54,7 +54,7 @@ class SessionInviteLifecycleTest {
         val redeeming = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val session = session(
-            pairOutcomeFn = { _, _, _, _ ->
+            pairOutcomeFn = { _, _, _, _, _ ->
                 redeeming.complete(Unit)
                 release.await()
                 throw APIError.Transport("the network went away")
@@ -97,7 +97,7 @@ class SessionInviteLifecycleTest {
         val session = session(
             connectionStore = RecordingConnectionStore(),
             tokenStore = RecordingTokenStore(),
-            pairOutcomeFn = { connection, _, _, _ ->
+            pairOutcomeFn = { connection, _, _, _, _ ->
                 redeeming.complete(Unit)
                 release.await()
                 paired(connection)
@@ -132,7 +132,7 @@ class SessionInviteLifecycleTest {
 
     @Test
     fun aSuccessfulPairingEmptiesTheQueueBeforeStatusEverCatchesUp() = runTest {
-        val session = session(pairOutcomeFn = { connection, _, _, _ -> paired(connection) })
+        val session = session(pairOutcomeFn = { connection, _, _, _, _ -> paired(connection) })
         session.awaitRestored()
         // A six-digit invite: nothing burns it, so only the end of the attempt
         // can take it out of the queue.
@@ -163,7 +163,7 @@ class SessionInviteLifecycleTest {
         val redeeming = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val session = session(
-            pairOutcomeFn = { _, _, _, _ ->
+            pairOutcomeFn = { _, _, _, _, _ ->
                 redeeming.complete(Unit)
                 release.await()
                 throw APIError.Status(401, "pairing expired")
@@ -233,7 +233,7 @@ class SessionInviteLifecycleTest {
         val redeeming = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val session = session(
-            pairOutcomeFn = { _, _, _, _ ->
+            pairOutcomeFn = { _, _, _, _, _ ->
                 redeeming.complete(Unit)
                 release.await()
                 throw APIError.Transport("the network went away")
@@ -294,8 +294,8 @@ class SessionInviteLifecycleTest {
     private fun TestScope.session(
         connectionStore: ConnectionStore = RecordingConnectionStore(),
         tokenStore: TokenStore = RecordingTokenStore(),
-        pairOutcomeFn: suspend (Connection, String, String, String) -> PairingOutcome =
-            { _, _, _, _ -> error("pair not expected") },
+        pairOutcomeFn: suspend (Connection, String, String, String, String?) -> PairingOutcome =
+            { _, _, _, _, _ -> error("pair not expected") },
     ): Session = Session(
         scope = backgroundScope,
         connectionStore = connectionStore,

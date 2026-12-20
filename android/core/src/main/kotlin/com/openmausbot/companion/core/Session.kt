@@ -54,13 +54,14 @@ class Session(
     private val clientFactory: (Connection, String?) -> CompanionClient = { connection, token ->
         CompanionClient(connection, token, httpClient)
     },
-    private val pairFn: suspend (Connection, String, String, String) -> PairingOutcome =
-        { connection, credential, deviceName, pairRequestId ->
+    private val pairFn: suspend (Connection, String, String, String, String?) -> PairingOutcome =
+        { connection, credential, deviceName, pairRequestId, replacesToken ->
             CompanionClient.pairFirstReachable(
                 connection = connection,
                 credential = credential,
                 deviceName = deviceName,
                 pairRequestId = pairRequestId,
+                replacesToken = replacesToken,
                 client = httpClient,
             )
         },
@@ -323,6 +324,12 @@ class Session(
         connect()
     }
 
+    private suspend fun tokenOfSameComputer(invited: Connection): String? {
+        val key = invited.e2e?.key ?: return null
+        val saved = registry.connections.firstOrNull { it.e2e?.key == key } ?: return null
+        return (tokenStore.read(saved.id) as? TokenStore.ReadResult.Found)?.token
+    }
+
     private suspend fun redeemPairing(
         invited: Connection,
         credential: String,
@@ -349,7 +356,7 @@ class Session(
                 serverScopes = paired.session.scopes,
             ) to paired.token
         }
-        val outcome = pairFn(invited, credential, deviceName, requestId)
+        val outcome = pairFn(invited, credential, deviceName, requestId, tokenOfSameComputer(invited))
         val paired = outcome.response
         var stored = outcome.connection.copy(
             allowedRouteKinds = invited.allowedRouteKinds,
@@ -1939,9 +1946,9 @@ class Session(
         }
     }
 
-    suspend fun answer(threadId: String, requestId: String, choice: String, isPermission: Boolean) {
-        val behavior = OptionCard.responseBehavior(choice, isPermission) ?: return
-        perform {
+    suspend fun answer(threadId: String, requestId: String, choice: String, isPermission: Boolean): Boolean {
+        val behavior = OptionCard.responseBehavior(choice, isPermission) ?: return false
+        return perform {
             it.respond(threadId, requestId, behavior, message = choice.takeIf { behavior == "answer" })
         }
     }
@@ -2065,7 +2072,6 @@ class Session(
         if (!_state.value.hasLoadedPage(threadId)) loadThread(threadId)
     }
 
-    /** A switch response is a snapshot of the new thread: rows that changed on the stream while it was in flight win. */
     private suspend fun switchRoomThread(activeClient: CompanionClient, roomId: String, threadId: String): Room {
         val initial = _state.value
         val switched = activeClient.switchRoomTask(roomId, threadId)
@@ -2348,7 +2354,7 @@ class Session(
                 _state.update { it.apply(Frame.Bot(updated)) }
             }
             is Chat.RoomChat -> {
-                client.setRoomTaskPinned(chat.room.id, task.threadId, pinned, task.title)
+                client.setRoomTaskPinned(chat.room.id, task.threadId, pinned)
                 hydrate(silent = true, source = client)
             }
         }
@@ -2604,17 +2610,8 @@ class Session(
     suspend fun fetchBotMemoryMine(botId: String): BotMemoryMineResponse? =
         runCatchingApi(suppressNotFound = true) { it.botMemoryMine(botId) }
 
-    suspend fun fetchTeamMemory(botId: String): BotMemoryTeamResponse? =
-        runCatchingApi(suppressNotFound = true) { it.teamMemory(botId) }
-
-    suspend fun deleteTeamMemory(botId: String, itemId: String): Boolean =
-        runCatchingApi { it.deleteTeamMemory(botId, itemId); true } ?: false
-
     suspend fun fetchBotActivity(botId: String, limit: Int = 300): BotActivityResponse? =
         runCatchingApi { it.botActivity(botId, limit) }
-
-    suspend fun fetchThreadEvents(threadId: String, limit: Int = 400): ThreadEventsResponse? =
-        runCatchingApi { it.threadEvents(threadId, limit) }
 
     suspend fun fetchBotLibrary(botId: String): BotLibraryResponse? =
         runCatchingApi(suppressNotFound = true) { it.botLibrary(botId) }
@@ -3043,11 +3040,12 @@ class Session(
         activeClient.submitPhoneJobResult(jobId, result)
     }
 
-    private suspend fun perform(quietly: Boolean = false, body: suspend (CompanionClient) -> Unit) {
-        val activeClient = client ?: return
+    private suspend fun perform(quietly: Boolean = false, body: suspend (CompanionClient) -> Unit): Boolean {
+        val activeClient = client ?: return false
         val connectionId = _connection.value?.id
         try {
             body(activeClient)
+            return true
         } catch (error: APIError) {
             if (error.isUnauthorized || error.isE2eHardStop()) {
                 if (error.isE2eHardStop()) E2eTunnels.closeFor(activeClient.connection, null)
@@ -3067,6 +3065,7 @@ class Session(
             if (error is CancellationException) throw error
             if (!quietly) _actionError.value = readable(error)
         }
+        return false
     }
 
     companion object {

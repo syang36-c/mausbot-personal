@@ -126,7 +126,7 @@ describe("harness HTTP API", () => {
       await expect.poll(title, { timeout: 5_000 }).toBe("Login | timeout fix");
       await expect.poll(async () => (await api("GET", "/api/bots?messages=0")).body.groups.find((candidate: { id: string }) => candidate.id === room.id)?.working, { timeout: 10_000 }).toBe(false);
       rmSync(fakeClaudeRelease, { force: true });
-      const pinned = await api("PATCH", `/api/groups/${room.id}/tasks/${room.threadId}`, { pinned: true, title: "Login | timeout fix" });
+      const pinned = await api("PATCH", `/api/groups/${room.id}/tasks/${room.threadId}`, { pinned: true });
       expect(pinned.body.task).toMatchObject({ pinned: true, title: "Login | timeout fix", titleMode: "automatic" });
       const unpinned = await api("PATCH", `/api/groups/${room.id}/tasks/${room.threadId}`, { pinned: false });
       expect(unpinned.body.task).toMatchObject({ title: "Login | timeout fix", titleMode: "automatic" });

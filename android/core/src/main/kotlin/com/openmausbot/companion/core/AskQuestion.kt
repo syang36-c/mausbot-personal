@@ -2,6 +2,10 @@ package com.openmausbot.companion.core
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Structured questions raised by a provider's own "ask the human" tool —
@@ -78,20 +82,30 @@ object AskQuestionAnswer {
      */
     const val PREAMBLE = "The user answered your questions."
 
+    private const val JSON_LEAD = "Answers (JSON):\n"
+
     fun format(questions: List<AskQuestion>, answers: List<List<String>>): String {
-        val blocks = questions.mapIndexedNotNull { index, question ->
+        val pairs = questions.mapIndexedNotNull { index, question ->
             val picked = answers.getOrElse(index) { emptyList() }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
-            if (picked.isEmpty()) null else "Q: ${question.question}\nA: ${picked.joinToString(", ")}"
+            if (picked.isEmpty()) null else question.question to picked.joinToString(", ")
         }
-        if (blocks.isEmpty()) return ""
-        return "$PREAMBLE\n\n${blocks.joinToString("\n\n")}"
+        if (pairs.isEmpty()) return ""
+        // A newline inside a question or answer could read as the next Q:/A: header; JSON keeps it as text.
+        if (pairs.any { (asked, answer) -> "\n" in asked + answer || "\r" in asked + answer }) {
+            val json = JsonArray(pairs.map { (asked, answer) -> JsonArray(listOf(JsonPrimitive(asked), JsonPrimitive(answer))) })
+            return "$PREAMBLE\n\n$JSON_LEAD$json"
+        }
+        return "$PREAMBLE\n\n${pairs.joinToString("\n\n") { (asked, answer) -> "Q: $asked\nA: $answer" }}"
     }
 
     /** The same answer without the model-facing lead-in, for a settled card. */
     fun withoutPreamble(answer: String): String {
         val lead = "$PREAMBLE\n\n"
-        return if (answer.startsWith(lead)) answer.removePrefix(lead) else answer
+        val body = if (answer.startsWith(lead)) answer.removePrefix(lead) else answer
+        if (!body.startsWith(JSON_LEAD)) return body
+        val pairs = runCatching { CompanionJson.parseToJsonElement(body.removePrefix(JSON_LEAD)).jsonArray }.getOrNull() ?: return body
+        return pairs.joinToString("\n\n") { "Q: ${it.jsonArray[0].jsonPrimitive.content}\nA: ${it.jsonArray[1].jsonPrimitive.content}" }
     }
 }

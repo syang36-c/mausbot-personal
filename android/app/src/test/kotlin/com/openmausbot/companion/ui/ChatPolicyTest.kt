@@ -857,7 +857,7 @@ class SecretCardPolicyTest {
             role = Message.Role.BOT,
             kind = Message.Kind.SECRET,
             at = 1.0,
-            secret = SecretCardPayload(target = "custom", label = "API Key"),
+            secret = SecretCardPayload(target = "customSecret", label = "API Key"),
         )
         val missingPayload = Message(
             id = "s2",
@@ -888,9 +888,9 @@ class SecretCardPolicyTest {
 
     @Test
     fun `mobile submission allowed only for pending custom secret cards`() {
-        val pendingCustom = SecretCardPayload(target = "custom", label = "Password")
-        val savedCustom = SecretCardPayload(target = "custom", label = "Password", provided = true)
-        val dismissedCustom = SecretCardPayload(target = "custom", label = "Password", dismissed = true)
+        val pendingCustom = SecretCardPayload(target = "customSecret", label = "Password")
+        val savedCustom = SecretCardPayload(target = "customSecret", label = "Password", provided = true)
+        val dismissedCustom = SecretCardPayload(target = "customSecret", label = "Password", dismissed = true)
         val settingsCard = SecretCardPayload(target = "openaiApiKey", label = "OpenAI API Key")
 
         assertTrue(SecretCardPolicy.canSubmitFromMobile(pendingCustom))

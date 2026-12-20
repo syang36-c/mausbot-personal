@@ -740,11 +740,11 @@ class DecodingTest {
     fun decodesSecretCredentialCardPayloadAndLifecycleFlags() {
         val pending = CompanionJson.decodeFromString<Message>(
             """{"id":"m10","role":"bot","kind":"secret","at":4,"text":"Open OpenMausBot on your computer to enter GitHub Token.",
-               "secret":{"target":"custom","label":"GitHub Token","description":"Used to push.",
+               "secret":{"target":"customSecret","label":"GitHub Token","description":"Used to push.",
                          "placeholder":"ghp_...","delivery":"ref","requestKey":"rk-1"}}""",
         )
         assertEquals(Message.Kind.SECRET, pending.kind)
-        assertEquals("custom", pending.secret?.target)
+        assertEquals("customSecret", pending.secret?.target)
         assertEquals("GitHub Token", pending.secret?.label)
         assertEquals("ghp_...", pending.secret?.placeholder)
         assertEquals(true, pending.secret?.isCustom)
@@ -753,7 +753,7 @@ class DecodingTest {
 
         val saved = CompanionJson.decodeFromString<Message>(
             """{"id":"m11","role":"bot","kind":"secret","at":5,
-               "secret":{"target":"custom","label":"GitHub Token","description":"Used to push.",
+               "secret":{"target":"customSecret","label":"GitHub Token","description":"Used to push.",
                          "delivery":"ref","savedAt":1700000000000,"provided":true,"resumed":true}}""",
         )
         assertEquals(Message.Kind.SECRET, saved.kind)
