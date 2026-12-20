@@ -122,3 +122,32 @@ describe("a file dropped while a thread panel is open", () => {
     expect(onNoticeMain).not.toHaveBeenCalled();
   });
 });
+
+describe("a file dropped, then another thread's composer takes the place before the upload ends", () => {
+  it("finishes against the draft it was dropped on", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const upload = Promise.withResolvers<Attachment | null>();
+    const first = { onAdd: vi.fn(), onNotice: vi.fn(), onPendingChange: vi.fn() };
+    const second = { onAdd: vi.fn(), onNotice: vi.fn(), onPendingChange: vi.fn() };
+    const render = (own: typeof first) => act(async () => root.render(createElement(ComposerAttachments, {
+      items: [], onRemove: () => {}, onChangeCitation: () => {}, onDisplayInChatBox: () => {}, allowImages: true, notice: null,
+      uploadImage: () => upload.promise, ...own,
+    })));
+    await render(first);
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "photo.png", { type: "image/png" });
+    await act(async () => {
+      document.body.dispatchEvent(Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { clientX: 10, clientY: 10, dataTransfer: { types: ["Files"], files: [file] } }));
+    });
+    await render(second);
+    await act(async () => upload.resolve({ kind: "image", id: "photo.png", name: "photo.png" } as unknown as Attachment));
+    expect(first.onAdd).toHaveBeenCalledTimes(1);
+    expect(first.onPendingChange.mock.calls).toEqual([[true], [false]]);
+    expect(second.onAdd).not.toHaveBeenCalled();
+    expect(second.onPendingChange).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    document.body.replaceChildren();
+  });
+});
+

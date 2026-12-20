@@ -137,22 +137,24 @@ export function ComposerAttachments({
         return;
       }
       const operation = Symbol("attachment-drop");
+      // The draft it was dropped on: the composer may show another thread's by the time the upload ends.
+      const dropped = callbacks.current;
       pendingDrops.current.add(operation);
-      callbacks.current.onPendingChange?.(true);
+      dropped.onPendingChange?.(true);
       try {
         const { attachments, problems } = await intakeFiles(files, {
-          allowImages: callbacks.current.allowImages,
+          allowImages: dropped.allowImages,
           getPath: pathForFile,
           localPath: localPathForFile,
-          uploadImage: callbacks.current.uploadImage,
-          imageSlots: callbacks.current.imageSlots,
-          imageBytes: callbacks.current.imageBytes,
+          uploadImage: dropped.uploadImage,
+          imageSlots: dropped.imageSlots,
+          imageBytes: dropped.imageBytes,
         });
-        if (attachments.length) callbacks.current.onAdd(attachments);
+        if (attachments.length) dropped.onAdd(attachments);
         const message = attachNoticeText(problems);
-        if (message) callbacks.current.onNotice(message);
+        if (message) dropped.onNotice(message);
       } finally {
-        if (pendingDrops.current.delete(operation)) callbacks.current.onPendingChange?.(false);
+        if (pendingDrops.current.delete(operation)) dropped.onPendingChange?.(false);
       }
     };
 
