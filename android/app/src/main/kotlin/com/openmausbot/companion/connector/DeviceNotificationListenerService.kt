@@ -3,6 +3,7 @@ package com.openmausbot.companion.connector
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.openmausbot.companion.OpenMausApp
 
 /**
  * Listens for posted system notifications when the user grants notification access
@@ -16,25 +17,25 @@ class DeviceNotificationListenerService : NotificationListenerService() {
         val sourcePackage = statusBarNotification.packageName ?: return
         if (sourcePackage == packageName) return
 
-        val extras = statusBarNotification.notification?.extras
-        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)
-            ?.toString()
-            ?.takeIf { it.isNotBlank() }
-        val text = (extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)
-            ?: extras?.getCharSequence(Notification.EXTRA_TEXT))
-            ?.toString()
-            ?.takeIf { it.isNotBlank() }
-        val postedAtMs = statusBarNotification.postTime
-            .takeIf { it > 0L }
-            ?: System.currentTimeMillis()
+        (application as OpenMausApp).deviceConnectorPreferences.recordNotification {
+            val extras = statusBarNotification.notification?.extras
+            val title = extras?.getCharSequence(Notification.EXTRA_TITLE)
+                ?.toString()
+                ?.takeIf { it.isNotBlank() }
+            val text = (extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                ?: extras?.getCharSequence(Notification.EXTRA_TEXT))
+                ?.toString()
+                ?.takeIf { it.isNotBlank() }
+            val postedAtMs = statusBarNotification.postTime
+                .takeIf { it > 0L }
+                ?: System.currentTimeMillis()
 
-        DeviceNotificationBuffer.shared.record(
             BufferedNotification(
                 packageName = sourcePackage,
                 title = title,
                 text = text,
                 postedAtMs = postedAtMs,
-            ),
-        )
+            )
+        }
     }
 }

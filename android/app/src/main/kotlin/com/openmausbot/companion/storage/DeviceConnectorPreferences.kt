@@ -2,6 +2,8 @@ package com.openmausbot.companion.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.openmausbot.companion.connector.BufferedNotification
+import com.openmausbot.companion.connector.DeviceNotificationBuffer
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,12 +61,27 @@ class DeviceConnectorPreferences(private val prefs: SharedPreferences) {
 
     fun isEnabled(kind: ConnectorToolKind): Boolean = _config.value.isEnabled(kind)
 
+    @Synchronized
+    fun recordNotification(read: () -> BufferedNotification) {
+        if (isEnabled(ConnectorToolKind.NOTIFICATIONS)) DeviceNotificationBuffer.shared.record(read())
+    }
+
     /** Persists the toggle synchronously via `commit()` and updates [config]. */
+    @Synchronized
     fun setEnabled(kind: ConnectorToolKind, enabled: Boolean): Boolean {
         if (isEnabled(kind) == enabled) return true
         val saved = prefs.edit().putBoolean(keyFor(kind), enabled).commit()
         if (saved) {
-            _config.value = readConfig()
+            val current = _config.value
+            _config.value = when (kind) {
+                ConnectorToolKind.CALENDAR -> current.copy(calendarEnabled = enabled)
+                ConnectorToolKind.CONTACTS -> current.copy(contactsEnabled = enabled)
+                ConnectorToolKind.NOTIFICATIONS -> {
+                    if (!enabled) DeviceNotificationBuffer.shared.clear()
+                    current.copy(notificationsEnabled = enabled)
+                }
+                ConnectorToolKind.PHONE_DIAL -> current.copy(phoneDialEnabled = enabled)
+            }
         }
         return saved
     }

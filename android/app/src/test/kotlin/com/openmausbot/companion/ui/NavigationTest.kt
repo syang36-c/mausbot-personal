@@ -353,6 +353,25 @@ class PendingThreadNavigationTest {
 class CameraLifecycleTest {
 
     @Test
+    fun lateProviderAfterReleaseDoesNotStart() {
+        val lifecycle = CameraLifecycle()
+        lifecycle.release()
+        var created = 0
+        var bound = 0
+        var failures = 0
+        val started = lifecycle.startAnalyzing(
+            createAnalyzer = { created++ },
+            releaseAnalyzer = {},
+            bind = { bound++ },
+            onFailure = { failures++ },
+        )
+        assertEquals(0, created)
+        assertEquals(0, bound)
+        assertEquals(0, failures)
+        assertFalse(started)
+    }
+
+    @Test
     fun `binding then leaving releases once`() {
         var released = 0
         val lifecycle = CameraLifecycle()

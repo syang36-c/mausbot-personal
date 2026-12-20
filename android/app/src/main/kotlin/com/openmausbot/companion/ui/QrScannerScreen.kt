@@ -165,9 +165,10 @@ private fun ScannerSurface(
                 val providerFuture = ProcessCameraProvider.getInstance(viewContext)
                 providerFuture.addListener(
                     {
+                        if (cameraLifecycle.released) return@addListener
                         try {
                             val provider = providerFuture.get()
-                            val started = cameraLifecycle.startAnalyzing(
+                            cameraLifecycle.startAnalyzing(
                                 createAnalyzer = {
                                     QrCodeAnalyzer { payload ->
                                         latched.compareAndSet(null, payload)
@@ -188,9 +189,9 @@ private fun ScannerSurface(
                                 },
                                 onFailure = { error ->
                                     Log.w("PairingScanner", "could not bind the camera", error)
+                                    onCameraFailure(cameraUnavailable(lang))
                                 },
                             )
-                            if (!started) onCameraFailure(cameraUnavailable(lang))
                         } catch (error: Exception) {
                             Log.w("PairingScanner", "camera unavailable", error)
                             onCameraFailure(cameraUnavailable(lang))
@@ -230,7 +231,8 @@ private fun ScannerSurface(
  */
 internal class CameraLifecycle {
     private var pendingRelease: (() -> Unit)? = null
-    private var released = false
+    var released = false
+        private set
 
     fun bound(release: () -> Unit) {
         if (released) {
@@ -266,6 +268,7 @@ internal fun <A> CameraLifecycle.startAnalyzing(
     bind: (A) -> Unit,
     onFailure: (Exception) -> Unit = {},
 ): Boolean {
+    if (released) return false
     val analyzer = createAnalyzer()
     bound { releaseAnalyzer(analyzer) }
     return try {

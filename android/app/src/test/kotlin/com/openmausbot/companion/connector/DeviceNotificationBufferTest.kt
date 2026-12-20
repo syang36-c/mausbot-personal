@@ -1,9 +1,81 @@
 package com.openmausbot.companion.connector
 
+import android.content.SharedPreferences
+import com.openmausbot.companion.storage.ConnectorToolKind
+import com.openmausbot.companion.storage.DeviceConnectorPreferences
+import java.lang.reflect.Proxy
+import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 
 class DeviceNotificationBufferTest {
+    private val notifications = ConnectorToolKind.NOTIFICATIONS
+    private val buffer = DeviceNotificationBuffer.shared
+
+    @AfterTest
+    fun clearBuffer() = buffer.clear()
+
+    private fun preferences(): DeviceConnectorPreferences {
+        val values = mutableMapOf<String, Boolean>()
+        val prefs = Proxy.newProxyInstance(
+            javaClass.classLoader,
+            arrayOf(SharedPreferences::class.java, SharedPreferences.Editor::class.java),
+        ) { proxy, method, args ->
+            when (method.name) {
+                "getBoolean" -> values[args[0]] ?: args[1]
+                "edit" -> proxy
+                "putBoolean" -> {
+                    values[args[0] as String] = args[1] as Boolean
+                    proxy
+                }
+                "commit" -> saveSucceeds
+                else -> error(method.name)
+            }
+        }
+        return DeviceConnectorPreferences(prefs as SharedPreferences)
+    }
+
+    private var saveSucceeds = true
+
+    @Test
+    fun disabledIntervalNeverCollectsContent() {
+        val prefs = preferences()
+        val parsed = mutableListOf<String>()
+        fun post(text: String) {
+            prefs.recordNotification {
+                parsed.add(text)
+                BufferedNotification("pkg", null, text, System.currentTimeMillis())
+            }
+        }
+        post("default")
+        assertTrue(parsed.isEmpty())
+        assertTrue(prefs.setEnabled(notifications, true))
+        post("A")
+        assertEquals("A", buffer.recent().single().text)
+        assertTrue(prefs.setEnabled(notifications, false))
+        assertTrue(buffer.recent().isEmpty())
+        post("B")
+        assertTrue(prefs.setEnabled(notifications, true))
+        post("C")
+        assertEquals(listOf("A", "C"), parsed)
+        assertEquals("C", buffer.recent().single().text)
+    }
+
+    @Test
+    fun failedDisablePreservesEnabledState() {
+        val prefs = preferences()
+        assertTrue(prefs.setEnabled(notifications, true))
+        prefs.recordNotification { BufferedNotification("pkg", null, "A", System.currentTimeMillis()) }
+        saveSucceeds = false
+        assertFalse(prefs.setEnabled(notifications, false))
+        assertTrue(prefs.isEnabled(notifications))
+        saveSucceeds = true
+        assertTrue(prefs.setEnabled(ConnectorToolKind.CALENDAR, true))
+        assertTrue(prefs.isEnabled(notifications))
+        assertEquals("A", buffer.recent().single().text)
+    }
 
     @Test
     fun `evicts oldest entries when maxEntries is exceeded`() {
