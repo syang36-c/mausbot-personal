@@ -316,6 +316,47 @@ describe("a routine's script on the scheduler", () => {
     expect(h.manager.routineById(routine.id)).toMatchObject({ enabled: false, scriptRun: { outcome: "sent" } });
   });
 
+  it("leaves a failed receipt when a one-time script's app quits during its read, and does not run it again", async () => {
+    const h = harness();
+    let release!: () => void;
+    h.hold.wait = new Promise<void>((resolve) => { release = resolve; });
+    const routine = h.create('await tools.app("github", "GITHUB_ONCE", {}); return { send: { prompt: "once" } };', { schedule: { type: "once", at: h.now() + CHECK_BOOT_HOLD_MS + MINUTE } });
+    await first(h);
+    expect(h.calls).toEqual(["github:GITHUB_ONCE"]);
+    h.manager.close();
+    release();
+    await h.drain();
+    h.restart();
+    await h.tick();
+    expect(h.calls).toEqual(["github:GITHUB_ONCE"]);
+    expect(h.started).toEqual([]);
+    expect(h.manager.listRuns()).toMatchObject([{ routineId: routine.id, status: "failed", error: expect.stringContaining("restarted") }]);
+  });
+
+  it("fails a one-time script's send that was held back, since it has no next tick", async () => {
+    const h = harness();
+    const routine = h.create("return { send: { prompt: 'once' } };", { schedule: { type: "once", at: h.now() + CHECK_BOOT_HOLD_MS + MINUTE } });
+    h.manager.runNow(routine.id);
+    await h.tick();
+    expect(h.started).toHaveLength(1);
+    h.advance(CHECK_BOOT_HOLD_MS + 2 * MINUTE);
+    await h.tick();
+    expect(h.started).toHaveLength(1);
+    expect(h.manager.listRuns().filter((run) => run.triggerSource === "schedule")).toMatchObject([{ status: "failed", error: expect.any(String) }]);
+  });
+
+  it("is busy for the workspace backup while a scheduled script reads", async () => {
+    const h = harness();
+    let release!: () => void;
+    h.hold.wait = new Promise<void>((resolve) => { release = resolve; });
+    h.create('await tools.app("github", "GITHUB_SLOW", {}); return;');
+    await first(h);
+    expect(h.manager.isTicking).toBe(true);
+    release();
+    await h.drain();
+    expect(h.manager.isTicking).toBe(false);
+  });
+
   it("refuses a script whose code changed since it was approved", async () => {
     const h = harness();
     const routine = h.create("return { send: { prompt: 'approved' } };");

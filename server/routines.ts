@@ -928,7 +928,7 @@ export class RoutineManager {
     return { ...schedule, at: limitResetOccurrence(this.options.limitResetAt?.(schedule.engine) ?? null, last) };
   }
 
-  get isTicking(): boolean { return this.ticking; }
+  get isTicking(): boolean { return this.ticking || this.checking.size > 0; }
   private tickInBackground(): void { this.tick().catch((error) => console.error("routines: a scheduler pass failed", error)); }
 
   start() {
@@ -1022,7 +1022,11 @@ export class RoutineManager {
           for (const routine of dueRoutines) {
             // A routine with checks never misses: however late, one check reads everything since the last.
             if (codeFirst(routine)) {
-              if (!this.checking.has(routine.id)) checks.push({ id: routine.id, hold: checkHold(this.runs, routine.id, now) });
+              // A one-time script has no later tick: its occurrence is a queued row, which a restart settles like a Run now.
+              if (!this.checking.has(routine.id)) {
+                if (routine.script && runsOnce(routine.schedule)) scheduledRuns.push(this.newRun(routine, routine.nextRunAt ?? now, false, allocations));
+                else checks.push({ id: routine.id, hold: checkHold(this.runs, routine.id, now) });
+              }
               if (routine.nextRunAt != null && routine.nextRunAt <= now) this.advancePastOccurrence(routine, now, routine.nextRunAt);
               delete routine.wakeAt;
               continue;
@@ -1209,6 +1213,8 @@ export class RoutineManager {
     }
     const allocations: ResultsThreadAllocation[] = [];
     const lost = scriptLostRun(current, result, manual === undefined);
+    // A one-time script's send that was held back has no next tick to be sent at.
+    const dropped = queued?.triggerSource === "schedule" && runsOnce(current.schedule) && result.script?.outcome === "held" ? result.quiet?.output : undefined;
     let run: RoutineRun | undefined, lostRun: RoutineRun | undefined;
     try {
       this.commitMutation(() => {
@@ -1223,7 +1229,7 @@ export class RoutineManager {
           });
           if (run.timeoutMinutes === undefined) delete run.timeoutMinutes;
           Object.assign(run, { prompt: result.run.prompt, checkKey: result.run.key });
-        } else if (queued && !result.trouble) {
+        } else if (queued && !result.trouble && dropped === undefined) {
           Object.assign(queued, { status: "completed", ...(result.quiet ?? nothingNewLine(current, result.read, hold !== undefined)), report: { state: "quiet" }, finishedAt: this.now() } satisfies Partial<RoutineRun>);
         }
       }, () => this.discardResultsThreads(allocations));
@@ -1232,7 +1238,7 @@ export class RoutineManager {
       return console.error(`routines: could not save the checks of ${routineId}`, error);
     }
     this.emitRoutine(current);
-    if (queued && !result.run && result.trouble) this.failRun(queued, result.trouble);
+    if (queued && !result.run && (result.trouble ?? dropped)) this.failRun(queued, (result.trouble ?? dropped)!);
     else if (run ?? queued) this.emitRun((run ?? queued)!);
     if (lostRun && lost) this.failRun(lostRun, lost.line, lost.status);
     if (run) queueMicrotask(() => this.tickInBackground());
@@ -1249,7 +1255,7 @@ export class RoutineManager {
     }
     const queued = manual === undefined ? undefined : this.runs.find((run) => run.id === manual && run.status === "queued");
     if (!queued) return;
-    if ("failed" in why) return this.failRun(queued, why.failed);
+    if ("failed" in why) return (queued.triggerSource ?? (queued.manual ? "manual" : "schedule")) !== "manual" && this.options.held?.(queued.botId) ? void this.cancelRun(queued.id, why.failed) : this.failRun(queued, why.failed);
     const line = { output: routineLine("routines.server.scriptDropped"), outputCode: "routines.server.scriptDropped" as const };
     Object.assign(queued, { status: "completed", ...line, report: { state: "quiet" }, finishedAt: this.now() } satisfies Partial<RoutineRun>);
     this.saveLater();
