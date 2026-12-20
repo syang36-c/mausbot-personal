@@ -109,8 +109,12 @@ class NotificationTapCoordinator {
     }
 
     companion object {
-        /** Statuses where [PairedScreen] is not composed — the bond is gone. */
-        fun leavesBond(status: Session.Status): Boolean =
-            status is Session.Status.Unpaired || status is Session.Status.Unauthorized
+        /**
+         * Statuses where [PairedScreen] is not composed — the bond is gone. A cold start reads
+         * Unpaired until the saved pairing has been read, which says nothing about the bond.
+         */
+        fun leavesBond(status: Session.Status, restore: Session.RestoreState): Boolean =
+            restore !is Session.RestoreState.Pending &&
+                (status is Session.Status.Unpaired || status is Session.Status.Unauthorized)
     }
 }

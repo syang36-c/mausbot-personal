@@ -129,8 +129,12 @@ class NotificationTapCoordinatorTest {
         val bondGeneration = 0
         val saved = CompanionNavigator.encodeWithBond(navigator.stack, bondGeneration)
 
-        assertTrue(NotificationTapCoordinator.leavesBond(Session.Status.Unauthorized))
-        assertTrue(NotificationTapCoordinator.leavesBond(Session.Status.Unpaired))
+        assertTrue(NotificationTapCoordinator.leavesBond(Session.Status.Unauthorized, Session.RestoreState.Ready))
+        assertTrue(NotificationTapCoordinator.leavesBond(Session.Status.Unpaired, Session.RestoreState.Unpaired))
+        assertFalse(
+            NotificationTapCoordinator.leavesBond(Session.Status.Unpaired, Session.RestoreState.Pending),
+            "the Unpaired a cold start reads before the saved pairing is loaded must not drop the saved chat",
+        )
         coordinator.discardResolved()
         val nextBondGeneration = bondGeneration + 1
 

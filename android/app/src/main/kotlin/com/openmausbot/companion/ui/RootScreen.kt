@@ -203,8 +203,8 @@ fun CompanionRoot(
     // Unauthorized/Unpaired was landing cannot restore after the next pair (§6).
     var bondGeneration by rememberSaveable { mutableIntStateOf(0) }
 
-    LaunchedEffect(status) {
-        if (NotificationTapCoordinator.leavesBond(status)) {
+    LaunchedEffect(status, restoreState) {
+        if (NotificationTapCoordinator.leavesBond(status, restoreState)) {
             tapCoordinator.discardResolved()
             bondGeneration += 1
         }
@@ -216,8 +216,8 @@ fun CompanionRoot(
 
     val rootContext = LocalContext.current
     val rootLang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
-    LaunchedEffect(pendingChiefCall, route) {
-        if (pendingChiefCall && route != OnboardingRoute.CHATS) {
+    LaunchedEffect(pendingChiefCall, route, restoreState) {
+        if (pendingChiefCall && restoreState !is Session.RestoreState.Pending && route != OnboardingRoute.CHATS) {
             android.widget.Toast.makeText(
                 rootContext,
                 rootLang.pick(en = "Pair with a computer to start a voice call", zh = "请先与电脑配对，再发起语音通话"),
