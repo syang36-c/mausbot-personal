@@ -1127,7 +1127,7 @@ class CompanionClient(
     }
 
     suspend fun switchTask(botId: String, threadId: String): Bot = send<BotResponse>(
-        makeRequest("POST", "/api/bots/${segment(botId)}/tasks/${segment(threadId)}"),
+        makeRequest("POST", "/api/bots/${segment(botId)}/tasks/${segment(threadId)}", listOf("messages" to SWITCH_PAGE.toString())),
     ).bot
 
     suspend fun renameTask(botId: String, threadId: String, title: String): Bot = send<BotResponse>(makeRequest(
@@ -1184,8 +1184,8 @@ class CompanionClient(
         ).group
     }
 
-    suspend fun switchRoomTask(groupId: String, threadId: String, messages: Int = 50): Room = send<RoomResponse>(
-        makeRequest("POST", "/api/groups/${segment(groupId)}/tasks/${segment(threadId)}", listOf("messages" to messages.toString())),
+    suspend fun switchRoomTask(groupId: String, threadId: String): Room = send<RoomResponse>(
+        makeRequest("POST", "/api/groups/${segment(groupId)}/tasks/${segment(threadId)}", listOf("messages" to SWITCH_PAGE.toString())),
     ).group
 
     suspend fun renameRoomTask(groupId: String, threadId: String, title: String) {
@@ -1963,6 +1963,8 @@ class CompanionClient(
             values.forEach { (name, value) -> value?.let { put(name, it) } }
         }
 
+        /** A switch answers with this many newest rows, as the page it opens on; the server's reply to none is the whole transcript. */
+        private const val SWITCH_PAGE = 50
         private const val PROBE_TIMEOUT_SECONDS = 4L
         private const val PAIR_TIMEOUT_SECONDS = 8L
     }

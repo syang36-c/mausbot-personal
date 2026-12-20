@@ -240,7 +240,7 @@ class ClientTest {
                 "POST /api/bots/b1/messages/m1/edit",
                 "POST /api/bots/b1/active-branch",
                 "POST /api/bots/b1/tasks",
-                "POST /api/bots/b1/tasks/t2",
+                "POST /api/bots/b1/tasks/t2?messages=50",
                 "PATCH /api/bots/b1/tasks/t2",
                 "DELETE /api/bots/b1/tasks/t2",
                 "POST /api/groups/g1/tasks",
