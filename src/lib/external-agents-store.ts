@@ -600,6 +600,18 @@ export function removeExternalAgentOptimistically(agentId: string): void {
   notify();
 }
 
+/** Hides the terminal's row at once and closes it. A failed close shows the row again from a fresh read, then rethrows. */
+export async function closeExternalAgent(agentId: string): Promise<void> {
+  removeExternalAgentOptimistically(agentId);
+  try {
+    await api(`/api/external-agents/${encodeURIComponent(agentId)}/close`, { method: "POST", body: "{}" });
+  } catch (error) {
+    recentlyClosedAgentIds.delete(agentId);
+    await fetchSnapshot();
+    throw error;
+  }
+}
+
 export function removeWorkspaceSpace(spaceId: string): void {
   if (selectedWorkspaceSpaceId === spaceId) {
     selectedWorkspaceSpaceId = null;

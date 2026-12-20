@@ -177,6 +177,25 @@ describe("a space's agent row", () => {
   });
 });
 
+it("keeps the row and the pane when closing a terminal fails", async () => {
+  const quiet = { ...agent, attention: "idle" as const };
+  fixture.api.mockImplementation(async (path: string) => {
+    if (path === "/api/external-agents") return { agents: [quiet], herdrConnected: true };
+    if (path === "/api/external-agents/spaces") return { spaces: [space], versions: {} };
+    if (path === "/api/external-agents/machines") return { machines: [] };
+    if (path.endsWith("/close")) throw new Error("herdr is not responding");
+    return null;
+  });
+  await act(async () => {
+    root.render(createElement(SidebarExternalAgents, { density: "comfortable", query: "", mode: "workspace" }));
+  });
+  await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
+  await act(async () => host.querySelector<HTMLButtonElement>(`[data-sidebar-external-agent="${agent.id}"] ~ [aria-haspopup="menu"]`)!.click());
+  await act(async () => document.body.querySelector<HTMLButtonElement>('[role="menu"] [role="menuitem"]')!.click());
+  await vi.waitFor(() => expect(host.querySelector(`[data-sidebar-external-agent="${agent.id}"]`)).not.toBeNull());
+  expect(fixture.api.mock.calls.some(([path, init]) => String(path).startsWith("/api/external-agents/spaces/") && init?.method === "PUT")).toBe(false);
+});
+
 it("starts Windows Antigravity in the selected Herdr space", async () => {
   const target = { ...space, id: "a", machine: "win32", cwd: "C:/repo" };
   await act(async () => root.render(createElement(SpawnExternalAgentDialog, {

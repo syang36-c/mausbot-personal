@@ -35,7 +35,7 @@ import {
   moveAgentToSpace,
   normalizeWorkspaceMachineBucket,
   refreshWorkspaceSpaces,
-  removeExternalAgentOptimistically,
+  closeExternalAgent,
   removeWorkspaceSpace,
   resolveSpaceForAgent,
   revealWorkspaceAgent,
@@ -289,18 +289,14 @@ export function SidebarExternalAgents({
   const handleCloseTerminal = async (agent: ExternalAgentRecord) => {
     if (closingAgentId) return;
     setClosingAgentId(agent.id);
-    removeExternalAgentOptimistically(agent.id);
     try {
       const ownerSpace = resolveSpaceForAgent(agent, spaces);
       const detached = ownerSpace ? detachHerdrAgentPane(ownerSpace.tabs, agent.id, agent.terminalId) : null;
-      if (ownerSpace && detached) void saveWorkspaceSpaceTabs(ownerSpace, detached.tabs).catch(() => {});
-      await api(`/api/external-agents/${encodeURIComponent(agent.id)}/close`, {
-        method: "POST",
-        body: "{}",
-      });
+      await closeExternalAgent(agent.id);
+      if (ownerSpace && detached) await saveWorkspaceSpaceTabs(ownerSpace, detached.tabs);
       await refresh();
-    } catch {
-      // ignore close race
+    } catch (cause) {
+      showError(cause);
     } finally {
       setClosingAgentId(null);
     }

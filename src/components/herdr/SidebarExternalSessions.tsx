@@ -14,7 +14,7 @@ import {
   isProjectTabAgent,
   openNewProjectSessionDialog,
   projectFolderForAgent,
-  removeExternalAgentOptimistically,
+  closeExternalAgent,
   selectWorkspaceSpace,
   shortenAgentHomePath,
   updateExternalDesktopProviders,
@@ -230,9 +230,8 @@ export function SidebarExternalSessions({
 
   const closeTerminal = async (agent: ExternalAgentRecord) => {
     setClosingBusy(null);
-    removeExternalAgentOptimistically(agent.id);
     try {
-      await api(`/api/external-agents/${encodeURIComponent(agent.id)}/close`, { method: "POST", body: "{}" });
+      await closeExternalAgent(agent.id);
     } catch (cause) {
       showError(cause);
     }

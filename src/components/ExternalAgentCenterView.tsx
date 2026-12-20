@@ -12,7 +12,7 @@ import { HerdrWorkspaceHeader, WorkspaceDocTabPills } from "@/components/herdr/H
 import { UnifiedTranscriptView } from "@/components/herdr/UnifiedTranscriptView";
 import { WorkspaceFileContext } from "@/components/herdr/UniversalFilePreview";
 import { cn } from "@/lib/cn";
-import { agentRevealed, clearWorkspaceSelection, formatAgentDisplay, removeExternalAgentOptimistically, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToReveal, useExternalAgentsStore } from "@/lib/external-agents-store";
+import { agentRevealed, clearWorkspaceSelection, closeExternalAgent, formatAgentDisplay, removeWorkspaceSpace, resolveSpaceForAgent, saveWorkspaceSpaceTabs, selectExternalAgent, selectWorkspaceSpace, shortenAgentHomePath, upsertExternalAgentSnapshot, upsertWorkspaceSpace, useAgentToReveal, useExternalAgentsStore } from "@/lib/external-agents-store";
 import { t } from "@/lib/i18n";
 import { usePageVisible } from "@/lib/page-visible";
 import { PHONE_LAYOUT, useMediaQuery } from "@/lib/use-media-query";
@@ -386,16 +386,13 @@ export function ExternalAgentCenterView({
   /** Closes the agents' terminals; false, with the error shown and the list read again, when one could not be closed. */
   const closeAgents = useCallback(
     async (ids: readonly string[]): Promise<boolean> => {
-      for (const id of ids) removeExternalAgentOptimistically(id);
-      const results = await Promise.allSettled(ids.map((id) =>
-        api(`/api/external-agents/${encodeURIComponent(id)}/close`, { method: "POST", body: "{}" })));
+      const results = await Promise.allSettled(ids.map(closeExternalAgent));
       const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
       if (!failed) return true;
       reportError(failed.reason);
-      await refresh();
       return false;
     },
-    [refresh, reportError],
+    [reportError],
   );
   /** Runs `close` at once, or after the person confirms when one of the agents is working or waiting for an answer. */
   const confirmCloseIfBusy = useCallback((targets: ReadonlyArray<ExternalAgentRecord | undefined>, close: () => void) => {
