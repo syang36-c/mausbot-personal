@@ -3369,7 +3369,6 @@
   "attach.previewOutsideWorkspace": "Questo file è fuori dalla cartella di lavoro di questa chat, quindi qui non si può aprire. Chiedi al bot che l'ha salvato di allegarne una copia.",
   "attach.previewImageAria": "Anteprima dell'immagine allegata {name}",
   "attach.externalHidden": "Immagine esterna nascosta per la privacy",
-  "attach.savedTo": "Salvato in {path}",
   "attach.saveAria": "Salva una copia di {name}",
   "attach.retrySaveAria": "Riprova a salvare {name}",
   "attach.downloading": "Scaricamento…",

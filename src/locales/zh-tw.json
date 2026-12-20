@@ -2983,7 +2983,6 @@
   "attach.previewOutsideWorkspace": "這個檔案不在此聊天的工作資料夾中，因此無法在這裡開啟。請儲存它的機器人附上一份副本。",
   "attach.previewImageAria": "預覽附加的圖片 {name}",
   "attach.externalHidden": "為保護隱私，已隱藏外部圖片",
-  "attach.savedTo": "已儲存至 {path}",
   "attach.saveAria": "儲存 {name} 的副本",
   "attach.retrySaveAria": "重試儲存 {name}",
   "attach.downloading": "下載中…",

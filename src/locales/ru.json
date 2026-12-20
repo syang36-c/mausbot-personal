@@ -2499,7 +2499,6 @@
   "attach.previewOutsideWorkspace": "Этот файл находится вне рабочей папки этого чата, поэтому его нельзя открыть здесь. Попросите бота, который его сохранил, прикрепить копию.",
   "attach.previewImageAria": "Просмотр прикреплённого изображения {name}",
   "attach.externalHidden": "Внешнее изображение скрыто из соображений приватности",
-  "attach.savedTo": "Сохранено в {path}",
   "attach.saveAria": "Сохранить копию файла {name}",
   "attach.retrySaveAria": "Повторить сохранение {name}",
   "attach.downloading": "Загрузка…",

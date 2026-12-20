@@ -3543,7 +3543,6 @@
   "attach.previewOutsideWorkspace": "File ini berada di luar folder kerja percakapan ini, sehingga tidak dapat dibuka di sini. Minta bot yang menyimpannya untuk melampirkan salinannya.",
   "attach.previewImageAria": "Pratinjau gambar terlampir {name}",
   "attach.externalHidden": "Gambar eksternal disembunyikan demi privasi",
-  "attach.savedTo": "Disimpan ke {path}",
   "attach.saveAria": "Simpan salinan {name}",
   "attach.retrySaveAria": "Coba simpan {name} lagi",
   "attach.downloading": "Mengunduh…",

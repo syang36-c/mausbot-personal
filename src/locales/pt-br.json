@@ -3436,7 +3436,6 @@
   "attach.previewOutsideWorkspace": "Este arquivo está fora da pasta de trabalho desta conversa, então não pode ser aberto aqui. Peça ao bot que o salvou para anexar uma cópia.",
   "attach.previewImageAria": "Ver prévia da imagem anexada {name}",
   "attach.externalHidden": "Imagem externa oculta para proteger sua privacidade",
-  "attach.savedTo": "Salvo em {path}",
   "attach.saveAria": "Salvar uma cópia de {name}",
   "attach.retrySaveAria": "Tentar salvar {name} novamente",
   "attach.downloading": "Baixando…",

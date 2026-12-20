@@ -1014,7 +1014,6 @@ describe("ChatMarkdown attachments", () => {
     const save = vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
       state: "idle",
       reason: "",
-      savedTo: "",
       outsideWorkspace: false,
       canOpenOutside: false,
       retryable: false,
@@ -1037,6 +1036,25 @@ describe("ChatMarkdown attachments", () => {
     }
   });
 
+  it("says a saved copy's download started, not that it finished or where it went", () => {
+    const save = vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
+      state: "saved", reason: "", outsideWorkspace: false, canOpenOutside: false, retryable: false, folder: null,
+      save: vi.fn(async () => undefined),
+    });
+    const probe = vi.spyOn(OutsideWorkspaceProbe, "useMessageFileOutsideWorkspace").mockReturnValue(false);
+    try {
+      const html = renderToStaticMarkup(createElement(ChatMarkdown, {
+        text: "[ollama-gen.js](C:\\Users\\Maus\\_draft\\ollama-gen.js)", message: { threadId: "thread-1", messageId: "message-1" },
+      }));
+      expect(html).toContain("Download started");
+      expect(html).not.toContain("Downloaded");
+      expect(html).not.toContain("Saved to");
+    } finally {
+      save.mockRestore();
+      probe.mockRestore();
+    }
+  });
+
   describe("a file link outside the conversation's workspace", () => {
     const filePath = "C:\\Users\\Maus\\_draft\\ollama-gen.js";
     const render = (
@@ -1049,7 +1067,6 @@ describe("ChatMarkdown attachments", () => {
       const save = vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
         state: saveFailed ? "failed" : "idle",
         reason: outsideWorkspace ? "the linked file is outside this conversation's workspace" : "",
-        savedTo: "",
         outsideWorkspace,
         canOpenOutside: false,
         retryable: !outsideWorkspace,
@@ -1119,7 +1136,7 @@ describe("ChatMarkdown attachments", () => {
       const outsideSave = () => {
         vi.spyOn(OutsideWorkspaceProbe, "useMessageFileOutsideWorkspace").mockReturnValue(null);
         return vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
-          state: "failed", reason: "", savedTo: "", outsideWorkspace: true, canOpenOutside: false, retryable: false, folder: null,
+          state: "failed", reason: "", outsideWorkspace: true, canOpenOutside: false, retryable: false, folder: null,
           save: vi.fn(async () => undefined),
         });
       };
@@ -1152,7 +1169,7 @@ describe("ChatMarkdown attachments", () => {
         const reveal = vi.fn(async () => "shown" as const);
         (window as { ogb?: unknown }).ogb = { revealInFolder: reveal, remoteClient: { active: false } };
         vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
-          state: "idle", reason: "", savedTo: "", outsideWorkspace: false, canOpenOutside: false, retryable: false, folder: null,
+          state: "idle", reason: "", outsideWorkspace: false, canOpenOutside: false, retryable: false, folder: null,
           save: vi.fn(async () => undefined),
         });
         const host = document.createElement("div");
@@ -1179,7 +1196,6 @@ describe("ChatMarkdown attachments", () => {
       const save = vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
         state: "failed",
         reason: "the linked file is outside this conversation's workspace",
-        savedTo: "",
         outsideWorkspace: false,
         canOpenOutside: false,
         retryable: true,
@@ -1206,7 +1222,6 @@ describe("ChatMarkdown attachments", () => {
       const save = vi.spyOn(AttachmentPreview, "useLocalFileSave").mockReturnValue({
         state: "failed",
         reason: "the linked file is outside this conversation's workspace",
-        savedTo: "",
         outsideWorkspace: true,
         canOpenOutside: true,
         retryable: false,

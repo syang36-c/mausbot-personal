@@ -3442,7 +3442,6 @@
   "attach.previewOutsideWorkspace": "このファイルはこのチャットの作業フォルダー外にあるため、ここでは開けません。保存したボットにコピーを添付するよう頼んでください。",
   "attach.previewImageAria": "添付画像 {name} をプレビュー",
   "attach.externalHidden": "プライバシー保護のため外部画像を非表示にしています",
-  "attach.savedTo": "{path} に保存しました",
   "attach.saveAria": "{name} のコピーを保存",
   "attach.retrySaveAria": "{name} を再保存",
   "attach.downloading": "ダウンロード中…",

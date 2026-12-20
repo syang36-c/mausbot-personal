@@ -78,7 +78,7 @@ function DownloadClip({ clip, message }: { clip: MediaCardFile; message: Message
     <>
       <button type="button" className="ui-button ui-button-sm shrink-0" disabled={save.state === "saving"} onClick={() => void save.save()}>
         <Download size={14} aria-hidden="true" />
-        {save.state === "saving" ? t("attach.downloading") : save.state === "saved" ? t("attach.downloaded") : t("attach.download")}
+        {save.state === "saving" ? t("attach.downloading") : save.state === "saved" ? t("attach.downloadStarted") : t("attach.download")}
       </button>
       {save.state === "failed" && <p role="alert" className="basis-full text-[12px] leading-4 text-danger">{saveFailureText(save)}</p>}
     </>

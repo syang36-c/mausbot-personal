@@ -426,7 +426,7 @@ function LocalFileLink({ filePath, shownPath, shownName, name, source, children,
   const label = save.state === "saving"
     ? t("common.saving")
     : save.state === "saved"
-      ? t("common.saved")
+      ? t("attach.downloadStarted")
       : save.state === "failed" && (!revealOnClick || save.canOpenOutside)
         ? t("chat.retry")
         : null;

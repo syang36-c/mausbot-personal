@@ -3372,7 +3372,6 @@
   "attach.previewOutsideWorkspace": "ไฟล์นี้อยู่นอกโฟลเดอร์ทำงานของแชตนี้ จึงเปิดที่นี่ไม่ได้ ขอให้บอทที่บันทึกไฟล์แนบสำเนามา",
   "attach.previewImageAria": "ดูตัวอย่างรูปภาพที่แนบ {name}",
   "attach.externalHidden": "ซ่อนรูปภาพภายนอกเพื่อความเป็นส่วนตัว",
-  "attach.savedTo": "บันทึกไว้ที่ {path}",
   "attach.saveAria": "บันทึกสำเนาของ {name}",
   "attach.retrySaveAria": "ลองบันทึก {name} อีกครั้ง",
   "attach.downloading": "กำลังดาวน์โหลด…",

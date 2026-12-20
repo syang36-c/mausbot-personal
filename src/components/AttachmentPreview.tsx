@@ -262,7 +262,6 @@ export function useLocalFileSave(filePath: string, name?: string, message?: Mess
   const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [folder, setFolder] = useState<MessageFolderListing | null>(null);
   const [reason, setReason] = useState("");
-  const [savedTo, setSavedTo] = useState("");
   const [failureCode, setFailureCode] = useState<unknown>(undefined);
   const [canOpenOutside, setCanOpenOutside] = useState(false);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -284,7 +283,6 @@ export function useLocalFileSave(filePath: string, name?: string, message?: Mess
     request.current = null;
     saving.current = false;
     setReason("");
-    setSavedTo("");
     setFailureCode(undefined);
     setCanOpenOutside(false);
     setFolder(null);
@@ -349,7 +347,6 @@ export function useLocalFileSave(filePath: string, name?: string, message?: Mess
         revokeObjectUrlLater(url);
       }
       if (!mounted.current || controller.signal.aborted) return;
-      setSavedTo(saved);
       setState("saved");
       if (resetTimer.current) clearTimeout(resetTimer.current);
       resetTimer.current = setTimeout(() => {
@@ -370,7 +367,7 @@ export function useLocalFileSave(filePath: string, name?: string, message?: Mess
   }, [filePath, entry, message?.messageId, message?.threadId, name]);
 
   const outsideWorkspace = failureCode === "outside_workspace"; // Retrying can't move a file into the folder or make it smaller.
-  return { state, reason, savedTo, outsideWorkspace, canOpenOutside, retryable: state === "failed" && !outsideWorkspace && failureCode !== "file_too_large", folder, save };
+  return { state, reason, outsideWorkspace, canOpenOutside, retryable: state === "failed" && !outsideWorkspace && failureCode !== "file_too_large", folder, save };
 }
 
 export function saveFailureText(save: { reason: string; outsideWorkspace: boolean }): string {
@@ -774,7 +771,7 @@ export function AttachedFileChip({ file, message, linked = false, compact = fals
   }
   return (
     <div
-      title={save.state === "saved" && save.savedTo ? t("attach.savedTo", { path: save.savedTo }) : file.name}
+      title={file.name}
       className={cn("max-w-full sm:max-w-[280px] overflow-hidden rounded-lg border border-hairline/40 bg-inset/70 text-[12px] text-ink-secondary", className)}
     >
       <div className="flex items-center pe-1">
@@ -809,7 +806,7 @@ export function AttachedFileChip({ file, message, linked = false, compact = fals
           {save.state === "saving"
             ? t("attach.downloading")
             : save.state === "saved"
-              ? t("attach.downloaded")
+              ? t("attach.downloadStarted")
               : saveFailureText(save)}
           {failed && save.outsideWorkspace && (
             <div className="mt-1 flex flex-wrap items-center gap-x-1.5">
@@ -851,7 +848,7 @@ function CompactFileChip({ file, message, linked, save, preview, className, icon
   return (
     <span className="inline-flex max-w-full flex-col items-start gap-1">
       <span
-        title={save.state === "saved" && save.savedTo ? t("attach.savedTo", { path: save.savedTo }) : file.name}
+        title={file.name}
         className={cn(FILE_CHIP, "file-chip pe-0.5", className)}
       >
         <button
@@ -888,7 +885,7 @@ function CompactFileChip({ file, message, linked, save, preview, className, icon
           )}
         </span>
       )}
-      {save.state === "saved" && <span role="status" className="sr-only">{t("attach.downloaded")}</span>}
+      {save.state === "saved" && <span role="status" className="sr-only">{t("attach.downloadStarted")}</span>}
     </span>
   );
 }
