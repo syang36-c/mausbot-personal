@@ -31,9 +31,11 @@ interface ChannelQueueEntry {
 }
 
 const queues = new Map<string, ChannelQueueEntry>();
+const heldQueues = new Map<string, HeldChannelQueue>();
 
 export function restoreChannelMessages(): void {
   queues.clear();
+  heldQueues.clear();
   for (const row of chatFollowups("channel")) {
     if (row.status !== "pending") continue;
     const entry = queues.get(row.threadId) ?? { groupId: row.ownerId, items: [] };
@@ -99,14 +101,14 @@ export function queuedChannelMessage(
   threadId: string,
   sendId: string,
 ): ChannelQueueItem | null {
-  const entry = queues.get(threadId);
+  const entry = queues.get(threadId) ?? heldQueues.get(threadId);
   if (!entry || entry.groupId !== groupId) return null;
   return entry.items.find((item) => item.sendId === sendId) ?? null;
 }
 
 /** The waiting line under that id, and the conversation it waits in. */
 export function channelQueueItem(groupId: string, queueId: string): { threadId: string; item: ChannelQueueItem } | null {
-  for (const [threadId, entry] of queues) {
+  for (const [threadId, entry] of [...queues, ...heldQueues]) {
     const item = entry.groupId === groupId ? entry.items.find((candidate) => candidate.id === queueId) : undefined;
     if (item) return { threadId, item };
   }
@@ -138,11 +140,14 @@ export function holdChannelQueue(groupId: string, threadId: string, queueId: str
   const entry = queues.get(threadId);
   if (!entry || entry.groupId !== groupId || entry.items[0]?.id !== queueId) return null;
   queues.delete(threadId);
-  return { groupId, threadId, items: entry.items };
+  const held = { groupId, threadId, items: entry.items };
+  heldQueues.set(threadId, held);
+  return held;
 }
 
 /** Words queued while the hold was open keep their place behind the restored items. */
 export function restoreHeldChannelQueue(held: HeldChannelQueue): void {
+  heldQueues.delete(held.threadId);
   const existing = queues.get(held.threadId);
   if (existing && existing.groupId !== held.groupId) throw new Error("queued task belongs to another channel");
   queues.set(held.threadId, {
@@ -171,6 +176,7 @@ export function settleHeldChannelQueueHead(held: HeldChannelQueue): void {
   const head = headChannelGroup(held.items);
   const rest = held.items.slice(head.length);
   settleChatFollowups(head.map((item) => item.id), null);
+  heldQueues.delete(held.threadId);
   if (rest.length === 0) return;
   const existing = queues.get(held.threadId);
   if (existing && existing.groupId !== held.groupId) throw new Error("queued task belongs to another channel");
@@ -178,6 +184,15 @@ export function settleHeldChannelQueueHead(held: HeldChannelQueue): void {
     groupId: held.groupId,
     items: existing ? [...rest, ...existing.items] : rest,
   });
+}
+
+export function claimHeldChannelQueueHead(held: HeldChannelQueue): void {
+  settleChatFollowups(headChannelGroup(held.items).map((item) => item.id), "dispatching");
+}
+
+export function refuseHeldChannelQueueHead(held: HeldChannelQueue): void {
+  settleChatFollowups(headChannelGroup(held.items).map((item) => item.id), "pending");
+  restoreHeldChannelQueue(held);
 }
 
 /** Removing first makes repeated settle notifications harmless. */
@@ -221,6 +236,10 @@ function coalesceIdentity(item: ChannelQueueItem): string {
 
 export function queuedChannelSends(threadId: string): number {
   return queues.get(threadId)?.items.length ?? 0;
+}
+
+export function channelQueueIsHeld(threadId: string): boolean {
+  return heldQueues.has(threadId);
 }
 
 export const _queuedChannelCount = queuedChannelSends;

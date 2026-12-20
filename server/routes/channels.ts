@@ -7,6 +7,9 @@ import {
   channelQueueItem,
   headChannelGroup,
   holdChannelQueue,
+  claimHeldChannelQueueHead,
+  refuseHeldChannelQueueHead,
+  channelQueueIsHeld,
   queueChannelMessage,
   queuedChannelMessage,
   resolveHeldReplyTarget,
@@ -563,7 +566,9 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
           const board = channelMode === "chat" && !via && (trigger.kind === "user" || trigger.kind === "owner") ? deps.boardReply?.(current.id, threadId, text) ?? null : null;
           const lineText = board?.text ?? text, lineMentions = board ? [...new Set([...(mentions ?? []), board.botId])] : mentions;
           const threadWorking = groupThreadIsWorking(current.id, threadId);
-          const decision = admit("room", {}, { roomWorking: threadWorking, threadWorking });
+          const decision = channelQueueIsHeld(threadId)
+            ? { action: "queue" as const }
+            : admit("room", {}, { roomWorking: threadWorking, threadWorking });
           if (decision.action === "queue") {
             const queued = queueChannelMessage(current.id, threadId, lineText, {
               replyToId: replyTo?.id,
@@ -685,6 +690,12 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
         restoreHeldChannelQueue(held);
         throw error;
       }
+      try {
+        claimHeldChannelQueueHead(held);
+      } catch (error) {
+        restoreHeldChannelQueue(held);
+        throw error;
+      }
       const steered: SteerOutcome = instance?.adapter.steer
         ? await (steerInput.images.length > 0 && instance.adapter.capabilities.steerImages
             ? instance.adapter.steer(targetThreadId, foldedPrompt, steerInput.images)
@@ -713,6 +724,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
           sender: item.sender,
         }));
         settleHeldChannelQueueHead(held);
+        if (!groupThreadIsWorking(after.id, targetThreadId)) drainQueuedChannelSends();
         return json(res, 200, {
           ok: true,
           steered: true,
@@ -726,7 +738,8 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
         settleHeldChannelQueueHead(held);
         return json(res, 404, { error: "no such room" });
       }
-      restoreHeldChannelQueue(held);
+      if (steered === "refused") refuseHeldChannelQueueHead(held);
+      else restoreHeldChannelQueue(held);
       if (after && !groupThreadIsWorking(after.id, targetThreadId)) drainQueuedChannelSends();
       if (!channelQueueItem(current.id, m[2])) return json(res, 200, { ok: true, threadId: targetThreadId });
       const turnMoved = steered === "refused" && !(after && afterSpeakerBotId === speakerBotId && groupThreadIsWorking(after.id, targetThreadId));

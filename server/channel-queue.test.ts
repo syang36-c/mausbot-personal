@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   _queuedChannelCount,
   cancelChannelMessage,
+  claimHeldChannelQueueHead,
   drainChannelMessages,
   headChannelGroup,
   holdChannelQueue,
@@ -201,6 +202,18 @@ describe("channel queue", () => {
     // Leave the shared map clean for the tests that follow.
     for (const item of held!.items) cancelChannelMessage("group-c", item.id);
     expect(_queuedChannelCount("thread-c")).toBe(0);
+  });
+
+  it("room steer claims only the head before delivery and deduplicates held sends", () => {
+    const head = queueChannelMessage("group-claim", "thread-claim", "head", { sendId: "head_send_123456" });
+    const tail = queueChannelMessage("group-claim", "thread-claim", "tail", { sendId: "tail_send_123456", sender: { name: "Priya" } });
+    const held = holdChannelQueue("group-claim", "thread-claim", head.id)!;
+    expect(queuedChannelMessage("group-claim", "thread-claim", "head_send_123456")?.id).toBe(head.id);
+    claimHeldChannelQueueHead(held);
+    expect(chatFollowups("channel").filter((row) => row.threadId === "thread-claim").map((row) => row.status)).toEqual(["dispatching", "pending"]);
+    restoreHeldChannelQueue(held);
+    cancelChannelMessage("group-claim", head.id);
+    cancelChannelMessage("group-claim", tail.id);
   });
 
   it("refuses to lift the queue when the request names a later item, not the head", () => {
