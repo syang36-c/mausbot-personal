@@ -9905,6 +9905,7 @@
   "skins.tagline.halloween": "入夜后的梅紫色，点亮南瓜橙。蝙蝠可选。",
   "skins.tagline.diwali": "靛蓝夜色，点亮万寿菊金与油灯的光。烟花可选。",
   "skins.tagline.aurora": "近乎纯黑，一道绿光横贯其上，玻璃质感。",
+  "automations.calendar.omittedRuns": "此范围内还有 {count} 次较早的已完成运行没有画出。打开某个自动化可查看它最近的运行。",
   "automations.calendar.cronMove": "打开这个自动化即可更改它的重复安排。",
   "automations.calendar.moveSeries": "要移动每一次重复吗？",
   "automations.address.copyAddressFailed": "无法拷贝地址",
