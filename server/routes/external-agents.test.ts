@@ -189,6 +189,50 @@ describe("external-agents routes", () => {
     expect(await spawnRes.json()).toEqual({ ok: true, terminalId: "wsl/t9", firstMessageSent: true });
   });
 
+  function postAction(base: string, action: string, body?: unknown) {
+    return fetch(`${base}/api/external-agents/${encodeURIComponent(sampleAgent.id)}/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("rejects a negative send receipt without echoing the command", async () => {
+    const { base, host } = await startFixture();
+    const text = "private draft";
+    vi.mocked(host.send).mockResolvedValueOnce({ ok: false, status: `Command failed: codex exec resume session "${text}"` });
+
+    const res = await postAction(base, "send", { text });
+    expect(host.send).toHaveBeenCalledOnce();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "The external agent did not accept the message." });
+  });
+
+  it("rejects unsupported keys and a failed interrupt", async () => {
+    const { base, host } = await startFixture();
+    vi.mocked(host.sendKeys).mockResolvedValueOnce({ ok: false, status: "unsupported" });
+    vi.mocked(host.interrupt).mockResolvedValueOnce({ ok: false, outcome: "stop_failed" });
+
+    const keys = await postAction(base, "keys", { keys: ["Enter"] });
+    const interrupt = await postAction(base, "interrupt");
+    expect(host.sendKeys).toHaveBeenCalledOnce();
+    expect(host.interrupt).toHaveBeenCalledOnce();
+    expect([keys.status, interrupt.status]).toEqual([409, 409]);
+    expect(await keys.json()).toEqual({ error: "The external agent did not accept the keystrokes." });
+    expect(await interrupt.json()).toEqual({ error: "The external agent did not accept the stop request." });
+  });
+
+  it("accepts a queued send without a started flag", async () => {
+    const { base, host } = await startFixture();
+    const receipt = { ok: true, turn: 6, started: null, status: "queued" };
+    vi.mocked(host.send).mockResolvedValueOnce(receipt);
+
+    const res = await postAction(base, "send", { text: "Continue" });
+    expect(host.send).toHaveBeenCalledOnce();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(receipt);
+  });
+
   it("sends a transcript pane its last 200 steps, each with its own index", async () => {
     const { base, host } = await startFixture();
     const steps = Array.from({ length: 2_000 }, (_, index) => ({ index, role: "assistant" as const, summary: `step ${index}` }));

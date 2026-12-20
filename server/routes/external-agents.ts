@@ -527,17 +527,21 @@ export function createExternalAgentsRoutes(
           const limit = asked > 0 ? Math.min(asked, SCREEN_STEPS) : SCREEN_STEPS;
           return json(res, 200, { ...detail, steps: selectScreenSteps(detail.steps, after, limit) });
         }
+        const replyWithReceipt = (receipt: { ok: boolean }, input: string) =>
+          receipt.ok === true
+            ? json(res, 200, receipt)
+            : json(res, 409, { error: `The external agent did not accept the ${input}.` });
         if (action === "send" && method === "POST") {
           const parsed = sendSchema.safeParse((await readBody(req)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid send request." });
-          return json(res, 200, await host.send(agentId, parsed.data));
+          return replyWithReceipt(await host.send(agentId, parsed.data), "message");
         }
         if (action === "keys" && method === "POST") {
           const parsed = keysSchema.safeParse((await readBody(req)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid keys request." });
-          return json(res, 200, await host.sendKeys(agentId, parsed.data));
+          return replyWithReceipt(await host.sendKeys(agentId, parsed.data), "keystrokes");
         }
-        if (action === "interrupt" && method === "POST") return json(res, 200, await host.interrupt(agentId));
+        if (action === "interrupt" && method === "POST") return replyWithReceipt(await host.interrupt(agentId), "stop request");
         if (action === "seen" && method === "POST") {
           const parsed = seenSchema.safeParse((await readBody(req)) ?? {});
           if (!parsed.success) return json(res, 400, { error: parsed.error.issues[0]?.message ?? "Invalid seen request." });
