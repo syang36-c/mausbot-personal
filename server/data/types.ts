@@ -67,6 +67,7 @@ export interface BotDatabase {
   describe(target: string, options: RunOptions): Promise<DescribeResult>;
   stats(table: string, options?: { signal?: AbortSignal }): Promise<DataColumnStats>;
   histogram(table: string, column: string, options?: { bins?: number; signal?: AbortSignal }): Promise<DataHistogram>;
+  listTables(mode: "names"): Promise<Array<{ name: string }>>;
   listTables(): Promise<Array<{ name: string; sqlName?: string; rowCount: number; columns: DataColumn[] }>>;
   interrupt(connection: DataConnection): void;
   /** Resolves a bare or qualified identifier; `table_not_found` with candidates otherwise. */

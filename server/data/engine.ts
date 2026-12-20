@@ -683,26 +683,31 @@ FROM ${from} AS omb_source, omb_range WHERE ${finite} GROUP BY 1 ORDER BY bin`;
     const offset = Math.max(0, Math.floor(options.offset) || 0);
     const limit = Math.max(1, Math.min(PAGE_LIMIT_MAX, Math.floor(options.limit) || DATA_LIMITS.pageSize));
 
+    const isTable = entry.type !== "VIEW";
+    const aliases = isTable && columns.some((column) => column.name.toLowerCase() === "rowid")
+      ? columns.map((_, index) => `omb_col_${index}`)
+      : undefined;
+    const source = aliases ? `${from} AS omb_source(${aliases.join(", ")})` : from;
+    const columnSql = (column: DataColumn) => aliases ? aliases[columns.indexOf(column)] : quoteIdentifier(column.name);
     const filterColumns = options.filterColumn === undefined ? columns : columns.filter((column) => column.name === options.filterColumn);
     if (options.filterColumn !== undefined && !filterColumns.length) throw new DataFailure({ code: "invalid_input", message: `Cannot filter by "${options.filterColumn}": not a column of ${this.displayName(entry)}.`, candidates: closeNames(options.filterColumn, columns.map((column) => column.name)) });
     const filter = options.filter?.trim();
     const where = filter
-      ? ` WHERE ${filterColumns.map((column) => `CAST(${quoteIdentifier(column.name)} AS VARCHAR) ILIKE ${quoteLiteral(likePattern(filter))} ESCAPE '\\'`).join(" OR ")}`
+      ? ` WHERE ${filterColumns.map((column) => `CAST(${columnSql(column)} AS VARCHAR) ILIKE ${quoteLiteral(likePattern(filter))} ESCAPE '\\'`).join(" OR ")}`
       : "";
 
     // With preserve_insertion_order off a scan's order is not fixed: rowid keeps a table's pages stable. Views have no rowid.
-    const tiebreak = entry.type === "VIEW" ? [] : ["rowid"];
     const order: string[] = [];
     if (options.sort) {
       const sortColumn = columns.find((c) => c.name === options.sort!.column) ?? columns.find((c) => c.name.toLowerCase() === options.sort!.column.toLowerCase());
       if (!sortColumn) throw new DataFailure({ code: "invalid_input", message: `Cannot sort by "${options.sort.column}": not a column of ${this.displayName(entry)}.`, candidates: closeNames(options.sort.column, columns.map((c) => c.name)) });
-      order.push(`${quoteIdentifier(sortColumn.name)} ${options.sort.direction === "desc" ? "DESC" : "ASC"} NULLS LAST`);
+      order.push(`${columnSql(sortColumn)} ${options.sort.direction === "desc" ? "DESC" : "ASC"} NULLS LAST`);
     }
-    order.push(...tiebreak);
+    if (isTable) order.push(aliases ? "omb_source.rowid" : "rowid");
     const orderBy = order.length ? ` ORDER BY ${order.join(", ")}` : "";
 
-    const countSql = `SELECT count(*) FROM ${from}${where}`;
-    const pageSql = `SELECT * FROM ${from}${where}${orderBy} LIMIT ${limit} OFFSET ${offset}`;
+    const countSql = `SELECT count(*) FROM ${source}${where}`;
+    const pageSql = `SELECT * FROM ${source}${where}${orderBy} LIMIT ${limit} OFFSET ${offset}`;
     const sql = `${countSql};\n${pageSql}`;
     return this.statement("panel", sql, options, async (o, conn) => {
       const count = await this.read(o, conn, countSql);
@@ -711,8 +716,11 @@ FROM ${from} AS omb_source, omb_range WHERE ${finite} GROUP BY 1 ORDER BY bin`;
     });
   }
 
-  async listTables(): Promise<Array<{ name: string; sqlName?: string; rowCount: number; columns: DataColumn[] }>> {
+  listTables(mode: "names"): Promise<Array<{ name: string }>>;
+  listTables(): Promise<Array<{ name: string; sqlName?: string; rowCount: number; columns: DataColumn[] }>>;
+  async listTables(mode?: "names") {
     const entries = (await this.catalog()).filter((entry) => entry.schema !== DATA_RESULTS_SCHEMA);
+    if (mode === "names") return entries.map((entry) => ({ name: this.displayName(entry) }));
     if (!entries.length) return [];
     const open = await this.open();
     const columnsSql = "SELECT table_schema, table_name, column_name, data_type FROM information_schema.columns WHERE table_catalog = current_database() ORDER BY table_schema, table_name, ordinal_position";
@@ -724,18 +732,35 @@ FROM ${from} AS omb_source, omb_range WHERE ${finite} GROUP BY 1 ORDER BY bin`;
       list.push({ name: String(row[2]), type: String(row[3]) });
       columnsByTable.set(key, list);
     }
-    const countSql = `SELECT ${entries.map((entry) => `(SELECT count(*) FROM ${this.qualified(entry, open.reserved)})`).join(", ")}`;
-    const counts = await this.statement("panel", countSql, {}, (o, conn) => this.read(o, conn, countSql));
-    const countRow = counts.rows[0] ?? [];
-    return entries.map((entry, i) => {
+    const tables = entries.filter((entry) => entry.type !== "VIEW");
+    const countSql = `SELECT ${tables.map((entry) => `(SELECT count(*) FROM ${this.qualified(entry, open.reserved)})`).join(", ")}`;
+    const counts = tables.length ? await this.statement("panel", countSql, {}, (o, conn) => this.read(o, conn, countSql)) : undefined;
+    const countRow = counts?.rows[0] ?? [];
+    const result = [];
+    let tableIndex = 0;
+    for (const entry of entries) {
       const qualified = this.qualified(entry, open.reserved);
-      return {
+      let rowCount: number;
+      if (entry.type === "VIEW") {
+        const sql = `SELECT count(*) FROM ${qualified}`;
+        try {
+          const count = await this.statement("panel", sql, {}, (o, conn) => this.read(o, conn, sql));
+          rowCount = toCount(count.rows[0][0]);
+        } catch (error) {
+          if (error instanceof DataFailure && (error.error.code === "sql_error" || error.error.code === "table_not_found")) continue;
+          throw error;
+        }
+      } else {
+        rowCount = toCount(countRow[tableIndex++]);
+      }
+      result.push({
         name: this.displayName(entry),
         sqlName: entry.schema === "main" ? qualified.slice("main.".length) : qualified,
-        rowCount: toCount(countRow[i] ?? 0),
+        rowCount,
         columns: columnsByTable.get(`${entry.schema}\u0000${entry.name}`) ?? [],
-      };
-    });
+      });
+    }
+    return result;
   }
 
   interrupt(connection: DataConnection): void {

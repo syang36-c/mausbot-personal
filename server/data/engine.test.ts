@@ -385,6 +385,18 @@ describe("a bot's database", () => {
     expect((await failure(db.run(`SELECT * FROM ${DATA_RESULTS_SCHEMA}.aside`, panel))).error.code).toBe("table_not_found");
   });
 
+  it("shadowedRowIdKeepsPageOrder", async () => {
+    await ready;
+    const { table } = await db.materialise('SELECT (i // 3)::INTEGER AS "RoWiD", i::INTEGER AS id FROM range(6) t(i) ORDER BY i DESC', "shadowed", bot);
+    const first = await db.page(table, { offset: 0, limit: 2 });
+    expect(first.columns.map((column) => column.name)).toEqual(["RoWiD", "id"]);
+    const second = await db.page(table, { offset: 2, limit: 2 });
+    const third = await db.page(table, { offset: 4, limit: 2 });
+    expect([...first.rows, ...second.rows, ...third.rows]).toEqual([[1, 5], [1, 4], [1, 3], [0, 2], [0, 1], [0, 0]]);
+    expect((await db.page(table, { offset: 1, limit: 3, sort: { column: "rowid", direction: "asc" } })).rows).toEqual([[0, 1], [0, 0], [1, 5]]);
+    expect(await db.page(table, { offset: 1, limit: 2, filterColumn: "RoWiD", filter: "1" })).toMatchObject({ rowCount: 3, rows: [[1, 4], [1, 3]] });
+  });
+
   it("pages with a stable order, sorts, and filters by text across every column", async () => {
     await ready;
     const asc = await db.page("sales", { offset: 10, limit: 5, sort: { column: "id", direction: "asc" } });

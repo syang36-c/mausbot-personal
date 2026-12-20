@@ -1,5 +1,5 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { rename, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -16,6 +16,7 @@ import { chartRenderer } from "./render.ts";
 import { createDataRoutes } from "./routes.ts";
 import { dataRpc } from "./rpc.ts";
 import { DataSheetStore } from "./sheet.ts";
+import { loadData } from "./tools.ts";
 import type { DataEngine } from "./types.ts";
 import { validateVegaLite } from "./vega-lite-validator.ts";
 
@@ -64,7 +65,8 @@ async function serve() {
     return result;
   };
   return {
-    sql,
+    sql, source, api,
+    context: { database, sheet, ...services, exportRoots: () => [root], signal: new AbortController().signal, connection: "bot", by: "bot" } as const,
     replace: (csv = "id,amount\n1,5\n2,9\n") => writeFileSync(source, csv),
     stats: (table: string) => api<DataColumnStats>(`/tables/${encodeURIComponent(table)}/stats`),
     page: (table: string) => api<DataPage>("/page", { table, offset: 0, limit: 10, sort: { column: "id", direction: "asc" } }),
@@ -111,4 +113,20 @@ it("keeps a physical table's snapshot when only its former source file changes",
   h.replace();
   expect(await h.stats("frozen_counts")).toEqual(before);
   expect((await h.page("frozen_counts")).rows).toEqual([["1", "1"], ["2", null]]);
+});
+
+it("missingViewDoesNotBlockSheetOrImport", async () => {
+  const h = await serve();
+  await h.sql("CREATE TABLE frozen AS SELECT * FROM live_counts");
+  await h.sql("CREATE VIEW valid AS SELECT * FROM frozen WHERE amount IS NOT NULL");
+  const source = h.source + ".moved.csv";
+  await rename(h.source, source);
+  expect(await h.api("")).toMatchObject({ tables: [
+    { name: "frozen", rowCount: 2 },
+    { name: "valid", rowCount: 1 },
+  ] });
+  expect(await loadData(h.context, { source, name: "fresh" })).toMatchObject({ tables: [{ name: "fresh", rowCount: 2 }] });
+  expect(await loadData(h.context, { source, name: "live_counts", replace: false })).toMatchObject({ tables: [{ name: "live_counts_2", rowCount: 2 }] });
+  h.replace();
+  expect(amount(await h.stats("live_counts"))).toMatchObject({ max: "9" });
 });
