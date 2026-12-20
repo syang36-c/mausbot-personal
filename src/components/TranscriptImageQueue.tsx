@@ -182,76 +182,88 @@ function appendMarkdownImages(
   visit(tree);
 }
 
+/** The previewable images of one message. */
+function messageImages(threadId: string, m: Message, approvedExternal?: ReadonlySet<string>): TranscriptImageEntry[] {
+  const entries: TranscriptImageEntry[] = [];
+  if (m.kind === "screen") {
+    if (m.hasImage || m.png) {
+      entries.push({
+        key: `screen:${m.id}`,
+        messageId: m.id,
+        kind: "screen",
+        matchKey: m.id,
+        image: screenFramePreview({ threadId, messageId: m.id }, m.mime),
+      });
+    }
+    return entries;
+  }
+  if (m.media) {
+    const file = mediaFile(m as MediaMessage);
+    if (file?.kind === "image") {
+      const baseImage = previewImage(file.path, mediaFileName(m.media));
+      if (baseImage) {
+        const name = isWorkingFile(m.media) ? (m.media.savedAs ?? m.media.prompt) : baseImage.name;
+        entries.push({
+          key: `media:${m.id}`,
+          messageId: m.id,
+          kind: "media",
+          matchKey: m.id,
+          image: name === baseImage.name ? baseImage : { ...baseImage, name },
+        });
+      }
+    }
+    return entries;
+  }
+  if (m.kind === "activity") {
+    if (m.handoff && m.attachments?.length) {
+      const attached = splitMessageAttachments(m.attachments);
+      appendAttachmentImages(entries, m.id, attached.images);
+    }
+    return entries;
+  }
+  if (m.kind !== "text" || m.publishedPage || m.template) return entries;
+  const rawText = m.text ?? "";
+  const isUser = m.role === "user" && !m.from && !m.peerAsk && !m.roomRequest;
+  if (isUser) {
+    // User bubbles render text through ThreadRefText rather than ChatMarkdown, so only actual attachments are previewable.
+    const cited = rawText ? splitTranscriptCitations(rawText) : null;
+    const attached = splitTranscriptAttachments(cited?.display ?? rawText);
+    if (attached.images.length > 0) {
+      appendAttachmentImages(entries, m.id, attached.images);
+    }
+    return entries;
+  }
+  if (isPureLeakedSystemHarnessMessage(m.text) && !m.attachments?.length) return entries;
+  const botText = stripLeakedSystemHarnessMessages(rawText);
+  const live = isLiveReply(m);
+  if (botText.includes("![")) {
+    appendMarkdownImages(entries, botText, threadId, m.id, approvedExternal, !live);
+  }
+  if (!live && m.attachments?.length) {
+    const attached = splitMessageAttachments(m.attachments);
+    if (attached.images.length > 0) {
+      appendAttachmentImages(entries, m.id, attached.images);
+    }
+  }
+  return entries;
+}
+
+/** A streaming turn replaces one message at a time: every other message keeps its object, so its images are found once. */
+const imagesByMessage = new WeakMap<Message, { threadId: string; approvedExternal?: ReadonlySet<string>; entries: TranscriptImageEntry[] }>();
+
 /** Collect every previewable image in a thread's transcript in visual reading order. */
 export function collectTranscriptImages(
   threadId: string,
   messages: readonly Message[],
   approvedExternal?: ReadonlySet<string>,
 ): TranscriptImageEntry[] {
-  const entries: TranscriptImageEntry[] = [];
-  for (const m of messages) {
-    if (m.kind === "screen") {
-      if (m.hasImage || m.png) {
-        entries.push({
-          key: `screen:${m.id}`,
-          messageId: m.id,
-          kind: "screen",
-          matchKey: m.id,
-          image: screenFramePreview({ threadId, messageId: m.id }, m.mime),
-        });
-      }
-      continue;
-    }
-    if (m.media) {
-      const file = mediaFile(m as MediaMessage);
-      if (file?.kind === "image") {
-        const baseImage = previewImage(file.path, mediaFileName(m.media));
-        if (baseImage) {
-          const name = isWorkingFile(m.media) ? (m.media.savedAs ?? m.media.prompt) : baseImage.name;
-          entries.push({
-            key: `media:${m.id}`,
-            messageId: m.id,
-            kind: "media",
-            matchKey: m.id,
-            image: name === baseImage.name ? baseImage : { ...baseImage, name },
-          });
-        }
-      }
-      continue;
-    }
-    if (m.kind === "activity") {
-      if (m.handoff && m.attachments?.length) {
-        const attached = splitMessageAttachments(m.attachments);
-        appendAttachmentImages(entries, m.id, attached.images);
-      }
-      continue;
-    }
-    if (m.kind !== "text" || m.publishedPage || m.template) continue;
-    const rawText = m.text ?? "";
-    const isUser = m.role === "user" && !m.from && !m.peerAsk && !m.roomRequest;
-    if (isUser) {
-      // User bubbles render text through ThreadRefText rather than ChatMarkdown, so only actual attachments are previewable.
-      const cited = rawText ? splitTranscriptCitations(rawText) : null;
-      const attached = splitTranscriptAttachments(cited?.display ?? rawText);
-      if (attached.images.length > 0) {
-        appendAttachmentImages(entries, m.id, attached.images);
-      }
-      continue;
-    }
-    if (isPureLeakedSystemHarnessMessage(m.text) && !m.attachments?.length) continue;
-    const botText = stripLeakedSystemHarnessMessages(rawText);
-    const live = isLiveReply(m);
-    if (botText.includes("![")) {
-      appendMarkdownImages(entries, botText, threadId, m.id, approvedExternal, !live);
-    }
-    if (!live && m.attachments?.length) {
-      const attached = splitMessageAttachments(m.attachments);
-      if (attached.images.length > 0) {
-        appendAttachmentImages(entries, m.id, attached.images);
-      }
-    }
-  }
-  return entries;
+  return messages.flatMap((m) => {
+    const known = imagesByMessage.get(m);
+    if (known?.threadId === threadId && known.approvedExternal === approvedExternal) return known.entries;
+    const entries = messageImages(threadId, m, approvedExternal);
+    imagesByMessage.set(m, { threadId, approvedExternal, entries });
+    return entries;
+  });
 }
 
 export function TranscriptImageQueueProvider({

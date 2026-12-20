@@ -254,6 +254,17 @@ describe("collectTranscriptImages", () => {
     expect(approved).toHaveLength(unapproved.length + 1);
   });
 
+  it("finds a message's images once however often the transcript around it changes", () => {
+    const picture = textMsg({ id: "p1", role: "bot", text: "![chart](/Users/me/chart.png)" });
+    const first = collectTranscriptImages("t1", [picture]);
+    const streamed = collectTranscriptImages("t1", [picture, textMsg({ id: "p2", role: "bot", text: "![next](/Users/me/next.png)" })]);
+    expect(streamed).toHaveLength(2);
+    expect(streamed[0]).toBe(first[0]);
+    const edited = collectTranscriptImages("t1", [{ ...picture, text: "![other](/Users/me/other.png)" }]);
+    expect(edited[0]!.image.name).toBe("other");
+    expect(collectTranscriptImages("t2", [picture])[0]).not.toBe(first[0]);
+  });
+
   it("disambiguates identical image URLs across different messages and resolves split-block offset collisions", () => {
     const messages: Message[] = [
       textMsg({ id: "m1", role: "user", text: `<attached-image path="${SAME_PHOTO}" name="one.png" />` }),
