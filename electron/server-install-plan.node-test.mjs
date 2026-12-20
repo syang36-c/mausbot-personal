@@ -127,6 +127,24 @@ test("the start script carries the service file in a here-document it can't brea
   assert.throws(() => startScript({ keep: "cron", layout, port: 8799 }), /keep/);
 });
 
+test("each install folder has a service of its own, from setup through uninstall; the default folder keeps the original names", () => {
+  const home = "/home/u";
+  const other = serviceLayout({ home, folder: "second/omb", port: 8801 });
+  const main = serviceLayout({ home, port: 8799 });
+  assert.equal(main.unit, "openmausbot-server.service");
+  assert.equal(main.label, "com.openmausbot.server");
+  assert.notEqual(other.unit, main.unit);
+  assert.match(other.unit, /^openmausbot-server-[0-9a-f]{8}\.service$/);
+  assert.match(userLaunchdPlist(other), new RegExp(`<string>${other.label.replaceAll(".", "\\.")}</string>`));
+  const start = startScript({ keep: "systemd", layout: other, port: 8801 });
+  assert.match(start, new RegExp(`systemctl --user restart ${other.unit.replaceAll(".", "\\.")}`));
+  assert.doesNotMatch(start, /openmausbot-server\.service/);
+  const stop = uninstallScript({ folder: "second/omb" });
+  assert.match(stop, new RegExp(`disable --now ${other.unit.replaceAll(".", "\\.")}`));
+  assert.match(stop, new RegExp(`bootout "gui/\\$U/${other.label.replaceAll(".", "\\.")}"`));
+  assert.doesNotMatch(stop, /openmausbot-server\.service|com\.openmausbot\.server(\.plist|")/);
+});
+
 test("script output lines, with codes and tokens taken out", () => {
   assert.deepEqual(parseLine("@@step package"), { kind: "step", step: "package" });
   assert.deepEqual(parseLine("@@fact port=8799"), { kind: "fact", key: "port", value: "8799" });

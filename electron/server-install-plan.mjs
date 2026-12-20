@@ -18,8 +18,13 @@ export const NODE_PIN = {
 
 export const DEFAULT_INSTALL_FOLDER = ".openmausbot-server";
 export const DEFAULT_REMOTE_PORT = 8799;
-export const SYSTEMD_USER_UNIT = "openmausbot-server.service";
-export const LAUNCHD_SERVER_LABEL = "com.openmausbot.server";
+
+/** The service of one install folder: the default folder keeps the original names, any other gets its own, so two
+ * folders of one remote user never replace or remove each other's service. */
+function serviceNames(folder) {
+  const suffix = folder === DEFAULT_INSTALL_FOLDER ? "" : createHash("sha256").update(folder).digest("hex").slice(0, 8);
+  return { unit: `openmausbot-server${suffix && `-${suffix}`}.service`, label: `com.openmausbot.server${suffix && `.${suffix}`}` };
+}
 /** Free space the install needs: Node.js, the server package and room for its data to start. */
 export const MIN_FREE_MB = 1024;
 
@@ -423,7 +428,7 @@ export function serviceLayout({ home, folder = DEFAULT_INSTALL_FOLDER, port }) {
   const node = `${root}/node/${NODE_PIN.version}/bin/node`;
   const dataDir = `${root}/data`;
   return {
-    root, dataDir,
+    root, dataDir, ...serviceNames(folder),
     command: [node, `${root}/current/node_modules/openmausbot/dist-server/openmausbot.js`, "serve", "--port", String(port), "--data-dir", dataDir],
     env: { HOME: home, OMB_DATA_DIR: dataDir, OMB_INSTALLED_BY: "desktop-ssh", PATH: `${root}/node/${NODE_PIN.version}/bin:${home}/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin` },
     log: `${root}/logs/service.log`,
@@ -463,7 +468,7 @@ export function userLaunchdPlist(layout) {
     '<plist version="1.0">',
     "<dict>",
     "\t<key>Label</key>",
-    `\t<string>${LAUNCHD_SERVER_LABEL}</string>`,
+    `\t<string>${layout.label}</string>`,
     "\t<key>ProgramArguments</key>",
     "\t<array>",
     ...layout.command.map((arg) => `\t\t<string>${xml(assertLine(arg))}</string>`),
@@ -503,25 +508,25 @@ export function startScript({ keep, layout, port, waitSeconds = 120 }) {
     lines.push(
       "[ -n \"${XDG_RUNTIME_DIR:-}\" ] || export XDG_RUNTIME_DIR=/run/user/$(id -u)",
       "D=\"$HOME/.config/systemd/user\"; mkdir -p \"$D\"",
-      hereDoc(`"$D/${SYSTEMD_USER_UNIT}"`, userSystemdUnit(layout)),
+      hereDoc(`"$D/${layout.unit}"`, userSystemdUnit(layout)),
       "systemctl --user daemon-reload || fail service \"systemctl --user didn't answer\"",
-      `systemctl --user enable ${SYSTEMD_USER_UNIT} >/dev/null 2>&1`,
-      `systemctl --user restart ${SYSTEMD_USER_UNIT} || fail service "$(systemctl --user status ${SYSTEMD_USER_UNIT} --no-pager 2>&1 | tail -n 4)"`,
+      `systemctl --user enable ${layout.unit} >/dev/null 2>&1`,
+      `systemctl --user restart ${layout.unit} || fail service "$(systemctl --user status ${layout.unit} --no-pager 2>&1 | tail -n 4)"`,
       "if have loginctl; then loginctl enable-linger \"$(id -un)\" >/dev/null 2>&1; fact linger \"$(loginctl show-user \"$(id -un)\" -p Linger --value 2>/dev/null || echo unknown)\"; fi",
     );
   } else if (keep === "launchd") {
     lines.push(
       "D=\"$HOME/Library/LaunchAgents\"; mkdir -p \"$D\"",
-      hereDoc(`"$D/${LAUNCHD_SERVER_LABEL}.plist"`, userLaunchdPlist(layout)),
-      `launchctl bootout "gui/$U/${LAUNCHD_SERVER_LABEL}" >/dev/null 2>&1 || launchctl bootout "user/$U/${LAUNCHD_SERVER_LABEL}" >/dev/null 2>&1`,
-      `launchctl bootstrap "gui/$U" "$D/${LAUNCHD_SERVER_LABEL}.plist" 2>/dev/null || launchctl bootstrap "user/$U" "$D/${LAUNCHD_SERVER_LABEL}.plist" || fail service "launchctl couldn't start it"`,
+      hereDoc(`"$D/${layout.label}.plist"`, userLaunchdPlist(layout)),
+      `launchctl bootout "gui/$U/${layout.label}" >/dev/null 2>&1 || launchctl bootout "user/$U/${layout.label}" >/dev/null 2>&1`,
+      `launchctl bootstrap "gui/$U" "$D/${layout.label}.plist" 2>/dev/null || launchctl bootstrap "user/$U" "$D/${layout.label}.plist" || fail service "launchctl couldn't start it"`,
     );
   } else throw new Error("keep");
   const restart = keep === "systemd"
-    ? `systemctl --user restart ${SYSTEMD_USER_UNIT}`
-    : `launchctl kickstart -k "gui/$U/${LAUNCHD_SERVER_LABEL}" 2>/dev/null || launchctl kickstart -k "user/$U/${LAUNCHD_SERVER_LABEL}"`;
+    ? `systemctl --user restart ${layout.unit}`
+    : `launchctl kickstart -k "gui/$U/${layout.label}" 2>/dev/null || launchctl kickstart -k "user/$U/${layout.label}"`;
   const logTail = keep === "systemd"
-    ? `$(journalctl --user -u ${SYSTEMD_USER_UNIT} -n 6 --no-pager 2>/dev/null || tail -n 6 "$LOG" 2>/dev/null)`
+    ? `$(journalctl --user -u ${layout.unit} -n 6 --no-pager 2>/dev/null || tail -n 6 "$LOG" 2>/dev/null)`
     : "$(tail -n 6 \"$LOG\" 2>/dev/null)";
   lines.push(
     "say step wait",
@@ -543,6 +548,7 @@ export function startScript({ keep, layout, port, waitSeconds = 120 }) {
 /** Stops and removes the service. The data stays unless `removeData`. Waits for a setup running there, like another
  * setup does (`busy`). */
 export function uninstallScript({ folder = DEFAULT_INSTALL_FOLDER, removeData = false, lockWaitSeconds = 30 }) {
+  const { unit, label } = serviceNames(folder);
   const lockTries = Math.max(1, Math.ceil(Number(lockWaitSeconds) / 2) || 1);
   return [
     ...SCRIPT_HEAD,
@@ -551,12 +557,12 @@ export function uninstallScript({ folder = DEFAULT_INSTALL_FOLDER, removeData = 
     `if [ -d "$ROOT" ]; then takelock ${lockTries}; fi`,
     "if [ \"$(uname -s)\" = Darwin ]; then",
     "  U=$(id -u)",
-    `  launchctl bootout "gui/$U/${LAUNCHD_SERVER_LABEL}" >/dev/null 2>&1 || launchctl bootout "user/$U/${LAUNCHD_SERVER_LABEL}" >/dev/null 2>&1`,
-    `  rm -f "$HOME/Library/LaunchAgents/${LAUNCHD_SERVER_LABEL}.plist"`,
+    `  launchctl bootout "gui/$U/${label}" >/dev/null 2>&1 || launchctl bootout "user/$U/${label}" >/dev/null 2>&1`,
+    `  rm -f "$HOME/Library/LaunchAgents/${label}.plist"`,
     "else",
     "  [ -n \"${XDG_RUNTIME_DIR:-}\" ] || export XDG_RUNTIME_DIR=/run/user/$(id -u)",
-    `  systemctl --user disable --now ${SYSTEMD_USER_UNIT} >/dev/null 2>&1`,
-    `  rm -f "$HOME/.config/systemd/user/${SYSTEMD_USER_UNIT}"`,
+    `  systemctl --user disable --now ${unit} >/dev/null 2>&1`,
+    `  rm -f "$HOME/.config/systemd/user/${unit}"`,
     "  systemctl --user daemon-reload >/dev/null 2>&1",
     "fi",
     removeData
