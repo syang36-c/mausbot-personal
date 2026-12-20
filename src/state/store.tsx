@@ -2194,7 +2194,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const bot = stateRef.current.bots.find((candidate) => candidate.id === action.botId);
         const threadId = action.threadId ?? bot?.threadId;
         const panel = stateRef.current.forkPanel;
-        return { threadId, leafId: panel?.kind === "bot" && panel.threadId === threadId ? panel.activeLeafId : bot?.threadId === threadId ? bot.activeLeafId : undefined };
+        return { threadId, leafId: panel?.kind === "bot" && panel.threadId === threadId ? panel.activeLeafId : bot && bot.threadId === threadId ? bot.activeLeafId : undefined };
       })() : undefined;
       const executionBotsBeforeAction = (() => {
         if (action.type === "editMessage" || action.type === "answerCard") {
@@ -2728,7 +2728,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               // A page of the other version would be read as the whole branch: reach back to the selected leaf.
               const leafOutside = r.bot.hasMore && r.bot.activeLeafId && !r.bot.messages?.some((message) => message.id === r.bot.activeLeafId) ? r.bot.activeLeafId : undefined;
               const through = action.type === "switchTask" ? action.through ?? leafOutside : undefined;
-              const bot = through ? await messagesThrough(r.bot, through, action.signal) : r.bot;
+              const bot = through && action.type === "switchTask" ? await messagesThrough(r.bot, through, action.signal) : r.bot;
               if (navigation.get(action.botId) !== revision) return;
               dispatch({ type: "taskSwitched", bot, taskAtStart });
               if (selectsAfterCreation) rawDispatch({ type: "select", id: action.botId });
