@@ -2,7 +2,7 @@
 // "Request was aborted.", a gateway's "context canceled"). After a Stop that sentence is the stop. When nothing asked
 // this engine to stop, it is a failure, and the person must read that in words, not see "Stopped" as if they had.
 import { clientCancellation } from "../../shared/client-cancel.ts";
-import type { ProviderInstance, RuntimeEvent } from "../contracts.ts";
+import { newEventId, type ProviderInstance, type RuntimeEvent } from "../contracts.ts";
 import { noticeFailure } from "../chat-notices.ts";
 
 const SAID_CHARS = 120;
@@ -33,7 +33,15 @@ export function withUnaskedStops(instance: ProviderInstance): ProviderInstance {
   };
   (instance as { adapter: ProviderInstance["adapter"] }).adapter = {
     ...adapter,
-    onEvent: (listener) => adapter.onEvent((item) => listener(shown(item))),
+    onEvent: (listener) => adapter.onEvent((item) => {
+      // A turn an engine reports as cancelled, with no Stop asked of it, did not finish: it ends as the failure it is.
+      const unasked = item.type === "turn.completed" && item.ok && item.stopReason === "cancelled" && !asked.has(item.threadId);
+      const out = shown(item);
+      if (!unasked) return listener(out);
+      const { eventId: _eventId, ...at } = item;
+      listener({ ...at, eventId: newEventId(), type: "runtime.error", terminal: true, ...unaskedStopFailure("cancelled") } as RuntimeEvent);
+      listener({ ...out, ok: false } as RuntimeEvent);
+    }),
     sendTurn: async (input) => {
       starting.add(input.threadId);
       try {
@@ -51,6 +59,11 @@ export function withUnaskedStops(instance: ProviderInstance): ProviderInstance {
       for (const threadId of running) asked.add(threadId);
       return adapter.stopAll();
     },
+  };
+  const dispose = instance.dispose;
+  instance.dispose = async () => {
+    for (const threadId of running) asked.add(threadId);
+    return dispose();
   };
   return instance;
 }

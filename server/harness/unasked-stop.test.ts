@@ -19,6 +19,7 @@ function engine() {
       stopAll: async () => {},
       onEvent: (listener: RuntimeEventListener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     },
+    dispose: async () => {},
   } as unknown as ProviderInstance;
   const decorated = withUnaskedStops(instance);
   const seen: RuntimeEvent[] = [];
@@ -83,6 +84,25 @@ describe("an engine that ends a turn saying only that its request was aborted", 
     await Promise.all([starting, stopped]);
     emit("t1", { type: "runtime.error", message: "Request was aborted." });
     expect(lastError()).toBe("Request was aborted.");
+  });
+
+  it("fails a turn the engine reports as cancelled when no Stop was asked, and keeps a Stop's as it was", async () => {
+    const { decorated, emit, seen } = engine();
+    emit("t1", { type: "turn.started" });
+    emit("t1", { type: "turn.completed", ok: true, stopReason: "cancelled" });
+    expect(seen.map((event) => event.type).slice(-2)).toEqual(["runtime.error", "turn.completed"]);
+    expect(seen.at(-1)).toMatchObject({ ok: false, stopReason: "cancelled" });
+    expect(seen.at(-2)).toMatchObject({ text: { key: "chat.notice.unaskedStop" } });
+
+    emit("t2", { type: "turn.started" });
+    await decorated.adapter.interruptTurn("t2");
+    emit("t2", { type: "turn.completed", ok: true, stopReason: "cancelled" });
+    expect(seen.at(-1)).toMatchObject({ type: "turn.completed", threadId: "t2", ok: true, stopReason: "cancelled" });
+
+    emit("t3", { type: "turn.started" });
+    await decorated.dispose();
+    emit("t3", { type: "turn.completed", ok: true, stopReason: "cancelled" });
+    expect(seen.at(-1)).toMatchObject({ type: "turn.completed", threadId: "t3", ok: true });
   });
 
   it("leaves every other error as the engine wrote it", () => {
