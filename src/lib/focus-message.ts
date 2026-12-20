@@ -7,6 +7,7 @@ import type { SearchHit } from "@/lib/search-hit";
 import { t } from "@/lib/i18n";
 import { scrollToCenter } from "@/lib/scroll-within";
 import { clearWorkspaceSelection } from "@/lib/external-agents-store";
+import { openFeedThread, roomFeedShows } from "@/lib/room-feed";
 
 const FLASH_CLASSES = ["ring-2", "ring-accent/70", "rounded-2xl", "transition-shadow"];
 
@@ -28,7 +29,7 @@ const searches = new WeakMap<React.Dispatch<Action>, AbortController>();
 
 export async function landOnSearchHit(
   hit: SearchHit,
-  state: Pick<AppState, "bots" | "groups" | "transcriptGeneration">,
+  state: Pick<AppState, "bots" | "groups" | "transcriptGeneration" | "config">,
   dispatch: React.Dispatch<Action>,
   threadsShown: boolean,
 ): Promise<void> {
@@ -44,7 +45,7 @@ export async function landOnSearchHit(
 }
 
 async function openHit(
-  hit: SearchHit, state: Pick<AppState, "bots" | "groups" | "transcriptGeneration">, dispatch: React.Dispatch<Action>,
+  hit: SearchHit, state: Pick<AppState, "bots" | "groups" | "transcriptGeneration" | "config">, dispatch: React.Dispatch<Action>,
   threadsShown: boolean, signal: AbortSignal,
 ) {
   const ownerId = hit.botId ?? hit.groupId;
@@ -63,11 +64,14 @@ async function openHit(
     const result = await api(`/api/bots/${bot.id}/tasks/${hit.threadId}?${throughHit}`, { method: "POST", signal });
     if (result?.bot) dispatch({ type: "taskSwitched", bot: await messagesThrough(result.bot, hit.messageId, signal) });
   }
-  if (group && group.threadId !== hit.threadId) {
+  // A feed room's thread opens beside the feed rather than becoming the room's current thread, which is everyone's.
+  const inFeed = group !== undefined && roomFeedShows(state.config, group);
+  if (inFeed) dispatch(openFeedThread(group.id, hit.threadId));
+  else if (group && group.threadId !== hit.threadId) {
     const result = await api(`/api/groups/${group.id}/tasks/${hit.threadId}?${throughHit}`, { method: "POST", signal });
     if (result?.group) dispatch({ type: "groupPatched", group: await messagesThrough(result.group, hit.messageId, signal) });
   }
-  const open = bot?.threadId === hit.threadId ? bot : group?.threadId === hit.threadId ? group : undefined;
+  const open = bot?.threadId === hit.threadId ? bot : !inFeed && group?.threadId === hit.threadId ? group : undefined;
   if (open) await loadThroughMessage(open, hit.messageId, state.transcriptGeneration[hit.threadId] ?? 0, dispatch, signal, branch?.activeLeafId ?? bot?.activeLeafId);
   signal.throwIfAborted();
   if (branch) dispatch({ type: "threadActive", threadId: hit.threadId, activeLeafId: branch.activeLeafId });

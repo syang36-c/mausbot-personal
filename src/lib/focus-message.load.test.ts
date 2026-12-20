@@ -117,6 +117,14 @@ describe("landing on a search hit older than the loaded page", () => {
     expect(actions[2]).toMatchObject({ type: "focusMessage", threadId: "rt", messageId: "m50" });
   });
 
+  it("opens a feed room's thread beside the feed instead of switching the room, then focuses the hit", async () => {
+    const feedState = { ...state, config: { features: { roomFeed: true } } } as unknown as AppState;
+    await landOnSearchHit({ ...hit, groupId: "room", threadId: "other-thread" }, feedState, dispatch, true);
+    expect(fixture.api).not.toHaveBeenCalled();
+    expect(actions.map((action) => action.type)).toEqual(["select", "openForkPanel", "focusMessage"]);
+    expect(actions[1]).toMatchObject({ kind: "group", ownerId: "room", threadId: "other-thread" });
+  });
+
   it("stops at the page that holds the hit", async () => {
     await landOnSearchHit({ ...hit, botId: "scout", threadId: "t", messageId: "m300" }, state, dispatch, true);
     expect(fixture.api).toHaveBeenCalledOnce();
