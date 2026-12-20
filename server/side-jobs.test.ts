@@ -718,6 +718,23 @@ describe("memory upkeep through the resolver", () => {
 });
 
 describe("background engine calls across bots", () => {
+  it("sends nothing to the helper for a call that waited past the bot's helper switch being turned off", async () => {
+    const slots = createJobSlots(1);
+    const { jobs, state, claude } = setup({ slots });
+    let release = () => {};
+    state.instances.set("openrouter", { ...state.instances.get("openrouter")!, generateText: () => new Promise<string>((resolve) => { release = () => resolve("ok"); }) });
+    const busy = jobs.text("memory", "openrouter")!.generateText("occupies the slot");
+    const queued = jobs.text("memory", "pi")!;
+    expect(queued.via).toBe("helper");
+    const waiting = queued.generateText("the conversation").then(() => null, (error: Error) => error.message);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    state.bots.set("pi", { ...bot("pi", "pi"), helperModel: false });
+    release();
+    await busy;
+    expect(await waiting).toMatch(/helper/i);
+    expect(claude.calls).toEqual([]);
+  });
+
   it("run a few at once, while the ones a turn or a person waits on start at once", async () => {
     let open = 0, most = 0;
     const releases: Array<() => void> = [];
