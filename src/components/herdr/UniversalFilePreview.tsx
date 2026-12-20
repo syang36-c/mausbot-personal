@@ -1,11 +1,12 @@
 import {
-  createContext, useContext, useEffect, useSyncExternalStore,
-  type MouseEvent as ReactMouseEvent, type ReactNode,
+  createContext, useContext, useEffect, useRef, useSyncExternalStore,
+  type ComponentProps, type MouseEvent as ReactMouseEvent, type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { AppWindow, Copy, Eye, FileText, FolderOpen, Loader2 } from "lucide-react";
 import { copyText } from "@/lib/copy-text";
 import { t } from "@/lib/i18n";
+import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { api } from "@/state/api";
 import type { HerdrRevealResponse } from "../../../shared/herdr-workspace-types";
 import { HerdrDocumentViewer, type WorkspaceDocItem } from "./HerdrDocumentViewer";
@@ -378,15 +379,20 @@ export function InlineFileCodeChip({ children }: { children?: ReactNode }) {
   return (
     <code
       dir="ltr" data-file-chip={text}
+      role="button" tabIndex={0}
       title={t("fileLink.hint")}
       onClick={(e: ReactMouseEvent<HTMLElement>) => {
         if (selectingText()) return;
         e.preventDefault(); e.stopPropagation(); void openFileReferenceOnClick(text, ctx, e);
       }}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault(); e.stopPropagation(); void openFileReferenceOnClick(text, ctx, e);
+      }}
       onContextMenu={(e: ReactMouseEvent<HTMLElement>) => {
         e.preventDefault(); e.stopPropagation(); openFileReferenceMenu(e.clientX, e.clientY, text, ctx);
       }}
-      className="ui-code-chip cursor-pointer break-words decoration-accent/55 underline-offset-2 transition-colors hover:bg-accent/10 hover:text-ink hover:underline [unicode-bidi:isolate]"
+      className="ui-code-chip cursor-pointer break-words focus-visible:outline-2 focus-visible:outline-focus decoration-accent/55 underline-offset-2 transition-colors hover:bg-accent/10 hover:text-ink hover:underline [unicode-bidi:isolate]"
     >
       {children}
     </code>
@@ -433,6 +439,13 @@ export function WorkspaceLocalFileLink({ shownPath, legacyTitle, children }: { s
   );
 }
 
+/** Keeps Tab inside the preview and gives focus back to what opened it when it closes. */
+function PreviewDialog(props: ComponentProps<"div">) {
+  const ref = useRef<HTMLDivElement>(null);
+  useModalDialog(ref, () => (getSnapshot().menu ? closeFileReferenceMenu() : closeUniversalFilePreview()));
+  return <div ref={ref} tabIndex={-1} {...props} />;
+}
+
 /** Singleton root overlay hosting the universal file preview modal, right-click file menu, and status toast. */
 export function UniversalFilePreviewHost() {
   const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
@@ -457,7 +470,7 @@ export function UniversalFilePreviewHost() {
   return createPortal(
     <>
       {snap.doc && (
-        <div
+        <PreviewDialog
           data-testid="universal-file-preview-modal" role="dialog" aria-modal="true" aria-label={snap.doc.title}
           onMouseDown={(e) => { if (e.target === e.currentTarget) closeUniversalFilePreview(); }}
           className="fixed inset-0 z-[100] flex items-center justify-center bg-ink/35 p-4 backdrop-blur-[2px] max-md:p-2"
@@ -487,7 +500,7 @@ export function UniversalFilePreviewHost() {
               className="min-h-0 flex-1"
             />
           </div>
-        </div>
+        </PreviewDialog>
       )}
 
       {snap.menu && (

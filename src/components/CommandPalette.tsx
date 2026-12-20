@@ -1,6 +1,6 @@
 import { groupDisplayName } from "@/lib/group-name";
 import { t } from "@/lib/i18n";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type ComponentProps } from "react";
 import { GitBranch, MessageSquare, Search, Sparkles, SunMoon, Users } from "lucide-react";
 import { BotAvatar } from "./Avatar";
 import { api, openBot } from "@/state/store";
@@ -15,6 +15,7 @@ import type { SearchHit } from "@/lib/search-hit";
 import { landOnSearchHit } from "@/lib/focus-message";
 import { clearWorkspaceSelection } from "@/lib/external-agents-store";
 import { imeComposing } from "@/lib/send-key";
+import { useModalDialog } from "@/hooks/use-modal-dialog";
 import { readColorScheme } from "@/lib/color-scheme";
 import { applySkinChoice, THEME_SKINS } from "@/lib/skins";
 
@@ -31,6 +32,13 @@ export function openCommandPalette() {
   window.dispatchEvent(new Event(OPEN_EVENT));
 }
 
+/** Keeps Tab inside the palette and gives focus back to what opened it when it closes. */
+function ModalSurface({ onClose, ...props }: ComponentProps<"div"> & { onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useModalDialog(ref, onClose);
+  return <div ref={ref} tabIndex={-1} {...props} />;
+}
+
 export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
   const store = useStoreRef(), dispatch = store.dispatch, allBots = useBotsApartFromTurns(), groups = useGroupsApartFromTurns();
   useActiveLocale();
@@ -40,6 +48,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
   const [messageHits, setMessageHits] = useState<SearchHit[]>([]);
   const [cursor, setCursor] = useState(0);
   const selectedRef = useRef<HTMLButtonElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -56,6 +65,11 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
       window.removeEventListener(OPEN_EVENT, onOpen);
     };
   }, []);
+
+  // After the dialog has recorded where focus was, so closing returns there.
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -178,7 +192,8 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
       onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}
       onKeyDown={onKeyDown}
     >
-      <div
+      <ModalSurface
+        onClose={() => setOpen(false)}
         role="dialog" data-look="dialog"
         aria-modal="true"
         aria-label={t("palette.label")}
@@ -187,7 +202,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
         <div className="flex items-center gap-3 border-b border-hairline/40 px-4 py-3">
           <Search size={16} className="shrink-0 text-ink-secondary" />
           <input
-            autoFocus
+            ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             aria-label={t("commandPalette.searchLabel")}
@@ -297,7 +312,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
               );
             })}
         </div>
-      </div>
+      </ModalSurface>
     </div>
   );
 });

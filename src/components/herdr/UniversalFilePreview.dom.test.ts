@@ -16,7 +16,7 @@ import * as clipboard from "@/lib/copy-text";
 import * as stateApi from "@/state/api";
 import { setLocale } from "@/lib/i18n";
 import { ChatMarkdown } from "../ChatMarkdown";
-import { findTerminalFileLinks, InlineFileCodeChip, UniversalFilePreviewHost, pathCandidateExists, WorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
+import { closeUniversalFilePreview, findTerminalFileLinks, InlineFileCodeChip, UniversalFilePreviewHost, pathCandidateExists, WorkspaceFileContext, type TerminalRowText } from "./UniversalFilePreview";
 
 let container: HTMLDivElement, root: Root;
 beforeEach(() => {
@@ -134,4 +134,22 @@ it("previews a file chip on click, and opens it in its default program on Ctrl+c
     { path: "/api/external-agents/fs/resolve", body: { rawRef: "film.mp4", cwd: "/p" } },
     { path: "/api/external-agents/fs/reveal", body: { machine: "wsl", cwd: "/p", path: "film.mp4", open: true } },
   ]);
+});
+
+it("opens a file chip from the keyboard, keeps focus in its preview and returns it to the chip on Escape", async () => {
+  closeUniversalFilePreview();
+  sent.existing.add("notes.md");
+  await act(async () => root.render(createElement(WorkspaceFileContext, { value: { cwd: "/p" } },
+    createElement(InlineFileCodeChip, null, "notes.md"), createElement(UniversalFilePreviewHost))));
+  const chip = container.querySelector<HTMLElement>("code")!;
+  expect(chip.tabIndex).toBe(0);
+  expect(chip.getAttribute("role")).toBe("button");
+  await act(async () => { chip.focus(); chip.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(sent.calls.map((c) => c.path)).toEqual(["/api/external-agents/fs/resolve"]);
+
+  const dialog = document.querySelector<HTMLElement>('[data-testid="universal-file-preview-modal"]');
+  expect(dialog?.contains(document.activeElement)).toBe(true);
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  expect(document.querySelector('[data-testid="universal-file-preview-modal"]')).toBeNull();
+  expect(document.activeElement).toBe(chip);
 });
