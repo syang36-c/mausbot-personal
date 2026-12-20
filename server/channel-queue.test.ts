@@ -10,6 +10,7 @@ import {
   cancelChannelMessage,
   claimHeldChannelQueueHead,
   drainChannelMessages,
+  editChannelMessage,
   headChannelGroup,
   holdChannelQueue,
   queuedChannelMessage,
@@ -159,6 +160,20 @@ describe("channel queue", () => {
       items: [expect.objectContaining({ text: "second follow-up", mode: "goal" })],
     }));
     expect(_queuedChannelCount("thread-a")).toBe(0);
+  });
+
+  it("edits a waiting line where it stands, through a restart too, and not once it has started", () => {
+    const first = queueChannelMessage("group-edit", "thread-edit", "Ship the repot", { mode: "goal", replyToId: "reply-a", mentions: ["bot-a"] });
+    queueChannelMessage("group-edit", "thread-edit", "Then say hello");
+    expect(editChannelMessage("group-other", first.id, "wrong room")).toBe(false);
+    expect(editChannelMessage("group-edit", first.id, "Ship the report")).toBe(true);
+    restoreChannelMessages();
+    const run = vi.fn();
+    drainChannelMessages(() => false, run);
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({
+      items: [expect.objectContaining({ id: first.id, text: "Ship the report", mode: "goal", replyToId: "reply-a", mentions: ["bot-a"] })],
+    }));
+    expect(editChannelMessage("group-edit", first.id, "too late")).toBe(false);
   });
 
   it("hands the drain who sent a queued message, through a restart too", () => {

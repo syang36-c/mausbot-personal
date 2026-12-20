@@ -1,4 +1,4 @@
-// Room queue actions that talk to the server, kept out of the store file: cancelling a queued room message
+// Room queue actions that talk to the server, kept out of the store file: cancelling or editing a queued room message
 // and steering the queue head into the running room turn. A quiet steer (Enter in a busy room) says nothing
 // when it cannot steer: the message just stays queued.
 import { t } from "../lib/i18n";
@@ -23,6 +23,19 @@ export function cancelGroupQueued(
       send.dispatch(action);
       action.onCancelled?.();
     })
+    .catch((error) => {
+      send.showError(error);
+      action.onError?.();
+    });
+}
+
+/** The words of a waiting line change where it stands: it keeps its place, mode and reply target. */
+export function editGroupQueued(
+  action: Extract<Action, { type: "editGroupQueued" }>,
+  send: Send,
+): void {
+  void api(`/api/groups/${action.groupId}/queue/${action.queueId}`, { method: "PATCH", body: JSON.stringify({ text: action.text }) })
+    .then(() => send.dispatch({ type: "groupQueuedEdited", threadId: action.threadId, queueId: action.queueId, text: action.text }))
     .catch((error) => {
       send.showError(error);
       action.onError?.();

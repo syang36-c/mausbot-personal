@@ -1,6 +1,6 @@
 import { cloudAsleep, onCloudPower } from "../lib/cloud-power";
 import { api, ApiError, retryRequest, snapshotArrays } from "./api"; import { serverFetch } from "@/lib/relay-server";
-import { cancelGroupQueued, steerGroupQueued } from "./group-queue-actions"; import { claudeSignInWay, type ClaudeSignInWay } from "@/lib/claude-sign-in";
+import { cancelGroupQueued, editGroupQueued, steerGroupQueued } from "./group-queue-actions"; import { claudeSignInWay, type ClaudeSignInWay } from "@/lib/claude-sign-in";
 import { capHeldInBackground, loadOlderPage, messagesThrough, MESSAGE_PAGE_SIZE, olderThanHeld, reduceOlderMessages, reduceTrimHeldMessages } from "./message-history"; import { EMPTY_DEPARTMENT_META, type DepartmentMetaSnapshot } from "../../shared/departments";
 import { loadSnapshotBoundary, normalizeSnapshotFailure, readChatSnapshot } from "./chat-snapshot";
 import { openAfterFirstSnapshot } from "./first-snapshot";
@@ -679,6 +679,8 @@ export type Action =
   | { type: "cancelQueued"; botId: string; queueId: string; threadId?: string; onCancelled?: () => void; onError?: () => void }
   | { type: "steerQueued"; botId: string; queueId: string; threadId?: string; onError?: () => void; onSettled?: () => void }
   | { type: "cancelGroupQueued"; groupId: string; threadId: string; queueId: string; onCancelled?: () => void; onError?: () => void }
+  | { type: "editGroupQueued"; groupId: string; threadId: string; queueId: string; text: string; onError?: () => void }
+  | { type: "groupQueuedEdited"; threadId: string; queueId: string; text: string }
   | { type: "steerGroupQueued"; groupId: string; queueId: string; threadId?: string; quiet?: boolean; onError?: () => void; onSettled?: () => void }
   | { type: "editMessage"; botId: string; messageId: string; text: string; threadId?: string; sendId?: string; onError?: () => void; /** Redo this step: its files go back first (server/routes/put-back-files.ts). */ redoTurnId?: string }
   | { type: "switchBranch"; botId: string; messageId: string; threadId?: string }
@@ -1639,6 +1641,10 @@ function reduceApp(state: AppState, action: Action): AppState {
       else delete pendingQueued[action.threadId];
       return { ...state, pendingQueued, consumedQueueIds: rememberConsumedQueueId(state.consumedQueueIds, action.queueId) };
     }
+    case "editGroupQueued":
+      return state;
+    case "groupQueuedEdited":
+      return { ...state, pendingQueued: { ...state.pendingQueued, [action.threadId]: (state.pendingQueued[action.threadId] ?? []).map((entry) => entry.queueId === action.queueId ? { ...entry, text: action.text } : entry) } };
     case "send": {
       const animated = addForkOptimistic(withMascotMotion(
         dismissOnboardingCard(state, action.botId),
@@ -2311,6 +2317,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           break;
         case "cancelGroupQueued":
           cancelGroupQueued(action, { dispatch: rawDispatch, notice: wrapped, showError });
+          break;
+        case "editGroupQueued":
+          editGroupQueued(action, { dispatch: rawDispatch, notice: wrapped, showError });
           break;
         case "steerGroupQueued":
           steerGroupQueued(action, { dispatch: rawDispatch, notice: wrapped, showError });

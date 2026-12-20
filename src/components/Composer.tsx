@@ -449,17 +449,16 @@ export function Composer({
     appendDraftAttachments(draftId, [...cited.citations, ...draftAttachmentsFrom(attached)]);
   };
   const editQueued = (queueId: string, text: string) => {
+    if (group) return dispatch({ type: "editGroupQueued", groupId: group.id, threadId, queueId, text, onError: () => restoreQueuedEdit(text) });
     const onCancelled = () => {
       const sendId = randomUuid();
       const send = { text, threadId, sendId, followUp: "queue" as const, onError: (reason?: string) => rememberFailedComposerSend(draftId, {
         sendId, text: replySnippet(text), requestText: text, threadId, followUp: "queue", ...(reason ? { reason } : {}),
       }) };
-      if (group) (onSendGroup ?? dispatch)({ type: "sendGroup", groupId: group.id, ...send });
-      else if (bot) dispatch({ type: "send", botId: bot.id, ...send, ...appsField(text, appChoices, bots) });
+      if (bot) dispatch({ type: "send", botId: bot.id, ...send, ...appsField(text, appChoices, bots) });
     };
     const onError = () => restoreQueuedEdit(text);
-    if (group) dispatch({ type: "cancelGroupQueued", groupId: group.id, threadId, queueId, onCancelled, onError });
-    else if (bot) dispatch({ type: "cancelQueued", botId: bot.id, threadId, queueId, onCancelled, onError });
+    if (bot) dispatch({ type: "cancelQueued", botId: bot.id, threadId, queueId, onCancelled, onError });
   };
   useEffect(() => {
     if (!busy || pendingCount === 0) {

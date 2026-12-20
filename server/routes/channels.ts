@@ -4,6 +4,7 @@ import type { ResolvedSender, RoomTaskCreateResponse, RoomTaskUpdateResponse, Ro
 import { admit } from "../admission.ts";
 import {
   cancelChannelMessage,
+  editChannelMessage,
   channelQueueItem,
   headChannelGroup,
   holdChannelQueue,
@@ -592,6 +593,19 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
       return json(res, 202, receipt);
     }
     m = path.match(/^\/api\/groups\/([\w-]+)\/queue\/([\w-]+)$/);
+    // Rewrites a waiting line where it stands: its place, mode, reply target and mentions are kept.
+    if (m && method === "PATCH") {
+      const body = await readBody(req);
+      const text = typeof body?.text === "string" ? body.text.trim() : "";
+      if (!text) return json(res, 400, { error: "text must be a non-empty string" });
+      const group = store.group(m[1]);
+      if (!group) return json(res, 404, { error: "no such group" });
+      const waiting = channelQueueItem(group.id, m[2]);
+      const notYours = waiting && owners.removeRefusal(auth, waiting.threadId, waiting.item.sender);
+      if (notYours) return json(res, 403, { error: notYours, code: "queued_not_yours" });
+      if (!editChannelMessage(group.id, m[2], text)) return json(res, 404, { error: "no such queued message" });
+      return json(res, 200, { ok: true });
+    }
     if (m && method === "DELETE") {
       const group = store.group(m[1]);
       if (!group) return json(res, 404, { error: "no such group" });

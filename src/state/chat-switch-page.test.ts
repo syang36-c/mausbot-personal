@@ -152,3 +152,18 @@ it("puts the chat back on the version the server holds when switching versions i
   expect(state.bots[0]!.activeLeafId).toBe("b1");
   await vi.waitFor(() => expect(state.bots[0]!.activeLeafId).toBe("a1"));
 });
+
+it("edits a waiting room line in place, and puts the words back in the box when the room refuses", async () => {
+  flushSync(() => dispatch({ type: "pendingQueued", threadId: "room-thread", queueId: "q1", text: "Ship the repot" }));
+  flushSync(() => dispatch({ type: "pendingQueued", threadId: "room-thread", queueId: "q2", text: "Then say hello" }));
+  requests.mockImplementation((path) => String(path) === "/api/groups/room/queue/q1" ? Promise.resolve(Response.json({ ok: true })) : new Promise(() => {}));
+  flushSync(() => dispatch({ type: "editGroupQueued", groupId: "room", threadId: "room-thread", queueId: "q1", text: "Ship the report" }));
+  await vi.waitFor(() => expect(state.pendingQueued["room-thread"]).toEqual([{ queueId: "q1", text: "Ship the report" }, { queueId: "q2", text: "Then say hello" }]));
+  expect(requests).toHaveBeenCalledWith("/api/groups/room/queue/q1", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ text: "Ship the report" }) }));
+
+  const refused = vi.fn();
+  requests.mockImplementation(() => Promise.resolve(Response.json({ error: "gone" }, { status: 404 })));
+  flushSync(() => dispatch({ type: "editGroupQueued", groupId: "room", threadId: "room-thread", queueId: "q2", text: "Then say goodbye", onError: refused }));
+  await vi.waitFor(() => expect(refused).toHaveBeenCalled());
+  expect(state.pendingQueued["room-thread"]?.[1]?.text).toBe("Then say hello");
+});

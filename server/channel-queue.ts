@@ -2,7 +2,7 @@
 // to answer words it never saw.
 
 import { newId } from "./contracts.ts";
-import { chatFollowups, saveChatFollowup, settleChatFollowups } from "./message-db.ts";
+import { chatFollowups, editChatFollowupPayload, saveChatFollowup, settleChatFollowups } from "./message-db.ts";
 import { drainCoalesceHead, DRAIN_COALESCE_MAX_ITEMS } from "./admission.ts";
 import { fitsTurnImages } from "./turn-images.ts";
 import type { BotQueuedMessages, ResolvedSender } from "../shared/wire.ts";
@@ -123,6 +123,19 @@ export function channelQueueItem(groupId: string, queueId: string): { threadId: 
     if (item) return { threadId, item };
   }
   return null;
+}
+
+/** Rewrites the words of a line still waiting where it stands, with its place, mode, reply target and mentions kept.
+ * False when no such line waits any more (it started, or was cancelled). */
+export function editChannelMessage(groupId: string, queueId: string, text: string): boolean {
+  for (const entry of queues.values()) {
+    const item = entry.groupId === groupId ? entry.items.find((candidate) => candidate.id === queueId) : undefined;
+    if (!item) continue;
+    item.text = text;
+    editChatFollowupPayload(item.id, item);
+    return true;
+  }
+  return false;
 }
 
 export function cancelChannelMessage(groupId: string, queueId: string): boolean {
