@@ -138,14 +138,14 @@ export function createExternalAgentWatchManager(deps: ExternalAgentWatchManagerD
     if (agent.attention === "blocked") return settleEntry(entry, agent, "blocked", prefetched);
     if (agent.attention === "error") return settleEntry(entry, agent, "error", prefetched);
     if (agent.attention === "done" || agent.attention === "idle" || agent.attention === "finished") {
-      let detail = prefetched;
+      const detail = prefetched ?? (await deps.host.readDetail(entry.watch.agentId).catch(() => null));
+      if (detail?.agent.attention === "working") { entry.watch.sawActivity = true; return; }
       if (!entry.watch.sawActivity) {
-        detail = detail ?? (await deps.host.readDetail(entry.watch.agentId).catch(() => null));
         const stepAdvanced = (detail?.steps?.length ?? 0) > entry.watch.baselineStepCount;
         const screenAdvanced = entry.baselineScreen !== undefined && detail?.screenText !== undefined && detail.screenText.trim() !== entry.baselineScreen.trim();
         if (stepAdvanced || screenAdvanced) entry.watch.sawActivity = true;
       }
-      if (entry.watch.sawActivity) await settleEntry(entry, agent, "done", detail);
+      if (entry.watch.sawActivity) await settleEntry(entry, detail?.agent ?? agent, "done", detail);
     }
   };
 

@@ -50,6 +50,30 @@ describe("external-agent-watches", () => {
     }
   });
 
+  it("keeps watching when an idle summary is corrected to working by the detail read", async () => {
+    let clock = 1_000;
+    const listeners = new Set<(ev: ExternalAgentUpdatedEvent) => void>();
+    const compacting: ExternalAgentDetail = { agent: makeAgent({ attention: "working", statusMessage: "compacting" }), screenText: "", steps: [] };
+    const readDetail = vi.fn().mockResolvedValue(compacting);
+    const onSettled = vi.fn();
+    const manager = createExternalAgentWatchManager({
+      host: { list: vi.fn(), readDetail, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } },
+      onSettled, pollMs: 60_000, graceMs: 100, now: () => clock,
+    });
+    try {
+      manager.armWatch({ agentId: "herdr:wsl:t2n", botId: "b", threadId: "thread", taskText: "task" });
+      clock += 5_000;
+      for (const listener of listeners) listener({ type: "external_agent.updated", agent: makeAgent({ attention: "working" }), at: "" });
+      await Promise.resolve();
+      for (const listener of listeners) listener({ type: "external_agent.updated", agent: makeAgent({ attention: "idle" }), at: "" });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(onSettled).not.toHaveBeenCalled();
+      expect(manager.listWatches()).toHaveLength(1);
+    } finally {
+      manager.close();
+    }
+  });
+
   it("lets go of the host's updates once the last watch is cancelled, and takes them again on the next", () => {
     const listeners = new Set<(ev: ExternalAgentUpdatedEvent) => void>();
     const manager = createExternalAgentWatchManager({
