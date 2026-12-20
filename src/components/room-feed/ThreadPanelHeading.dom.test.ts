@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Group, GroupTask } from "@/state/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const fixture = vi.hoisted(() => ({ dispatch: vi.fn(), find: vi.fn(), team: false }));
-vi.mock("@/state/api", async (original) => ({ ...(await original<typeof import("@/state/api")>()), api: vi.fn(() => new Promise(() => {})) }));
+const fixture = vi.hoisted(() => ({ dispatch: vi.fn(), find: vi.fn(), team: false, api: vi.fn((..._args: unknown[]) => new Promise(() => {})), download: vi.fn() }));
+vi.mock("@/state/api", async (original) => ({ ...(await original<typeof import("@/state/api")>()), api: fixture.api }));
+vi.mock("@/lib/export-transcript", async (original) => ({ ...(await original<typeof import("@/lib/export-transcript")>()), downloadMarkdownTranscript: fixture.download }));
 vi.mock("@/lib/chat-find", async (original) => ({ ...(await original<typeof import("@/lib/chat-find")>()), requestChatFind: fixture.find }));
 vi.mock("@/state/store", async (original) => {
   const real = await original<typeof import("@/state/store")>();
@@ -21,13 +22,13 @@ const group = { id: "room", name: "Launch room", threadId: "current", memberIds:
   defaultResponder: { kind: "auto" }, tasks: [{ threadId: "current", title: "", createdAt: 1 }, task] } as unknown as Group;
 
 let root: Root | null = null;
-afterEach(() => { act(() => root?.unmount()); root = null; document.body.innerHTML = ""; fixture.dispatch.mockClear(); fixture.find.mockClear(); });
-const show = (work?: { kind: "needs" | "done"; label: string }) => {
+afterEach(() => { act(() => root?.unmount()); root = null; document.body.innerHTML = ""; fixture.dispatch.mockClear(); fixture.find.mockClear(); fixture.api.mockReset(); fixture.download.mockClear(); });
+const show = (work?: { kind: "needs" | "done"; label: string }, extra: Partial<Parameters<typeof ThreadPanelHeading>[0]> = {}) => {
   root = createRoot(document.body.appendChild(document.createElement("header")));
-  act(() => root!.render(createElement(ThreadPanelHeading, { group, task, messages: [], working: false, work, onClose: vi.fn() })));
+  act(() => root!.render(createElement(ThreadPanelHeading, { group, task, messages: [], working: false, work, onClose: vi.fn(), ...extra })));
 };
-const open = () => {
-  show();
+const open = (extra: Partial<Parameters<typeof ThreadPanelHeading>[0]> = {}) => {
+  show(undefined, extra);
   act(() => document.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
 };
 const menuItem = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("[data-thread-overlay] button")].find((button) => button.textContent?.trim() === label);
@@ -72,5 +73,20 @@ describe("the menu of a room thread beside its feed", () => {
     expect(menuItem("60 minutes")!.getAttribute("aria-pressed")).toBe("true");
     act(() => menuItem("120 minutes")!.click());
     expect(fixture.dispatch).toHaveBeenCalledWith({ type: "setConversationTurnLimit", groupId: "room", threadId: "side", minutes: 120, dm: false });
+  });
+});
+
+describe("exporting a room thread whose older messages are still loading", () => {
+  const message = (id: string, text: string, parentId?: string) => ({ id, role: "user", kind: "text", text, at: 1, ...(parentId ? { parentId } : {}) }) as never;
+
+  it("downloads the whole thread, not only the page shown so far", async () => {
+    fixture.api.mockImplementation(async (path: unknown) => String(path).startsWith("/api/threads/side/messages")
+      ? { messages: [message("m1", "Older question"), message("m2", "Newest question", "m1")], hasMore: false, activeLeafId: "m2" } : new Promise(() => {}));
+    open({ messages: [message("m2", "Newest question", "m1")], olderPending: true, activeLeafId: "m2" });
+    await act(async () => { menuItem("Download as .md")!.click(); });
+    await vi.waitFor(() => expect(fixture.download).toHaveBeenCalled());
+    const content = fixture.download.mock.calls[0]![1] as string;
+    expect(content).toContain("Older question");
+    expect(content).toContain("Newest question");
   });
 });

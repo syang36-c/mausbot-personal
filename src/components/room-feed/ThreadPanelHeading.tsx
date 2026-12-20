@@ -2,7 +2,8 @@ import { groupDisplayName } from "@/lib/group-name";
 import { useMemo, useRef, useState } from "react";
 import { Check, Copy, Download, MoreHorizontal, Search, Timer, UserCheck } from "lucide-react";
 import { requestChatFind } from "@/lib/chat-find";
-import { copyTranscriptToClipboard, downloadMarkdownTranscript, formatTranscriptMarkdown, slugifyTranscriptFilename } from "@/lib/export-transcript";
+import { conversationTranscript } from "@/lib/conversation-transcript";
+import { copyTranscriptToClipboard, downloadMarkdownTranscript, slugifyTranscriptFilename } from "@/lib/export-transcript";
 import { t } from "@/lib/i18n";
 import { localizedTaskTitle } from "@/lib/task-title";
 import { threadRowCloser } from "@/lib/room-thread-close";
@@ -22,7 +23,9 @@ const ITEM = "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left te
 /** The title of a room thread open beside its feed, and its menu: what the feed row's menu offers, and what the room's
  * header and menu offered for its one thread before the feed: find, the export (its lines are loaded here) and its
  * time per turn. Under the title, where its piece of work stands when a bot split it off as one. */
-export function ThreadPanelHeading({ group, task, messages, working, work, onClose, roomShown = true }: { group: Group; task: GroupTask; messages: readonly Message[]; working: boolean; work?: WorkStatus | null; onClose: () => void;
+export function ThreadPanelHeading({ group, task, messages, olderPending = false, activeLeafId, working, work, onClose, roomShown = true }: { group: Group; task: GroupTask; messages: readonly Message[];
+  /** Older pages of the thread are still loading, so an export fetches the whole thread rather than the rows shown. */
+  olderPending?: boolean; activeLeafId?: string | null; working: boolean; work?: WorkStatus | null; onClose: () => void;
   /** The room's own header, which says who reads it, is on screen beside the thread. */
   roomShown?: boolean }) {
   const store = useStoreRef();
@@ -39,7 +42,7 @@ export function ThreadPanelHeading({ group, task, messages, working, work, onClo
   const teamPeople = useTeamPeople();
   const canOwn = useThreadOwnerChoices(group.id, task.threadId, menu !== null);
   const ownerChoices = useMemo(() => (canOwn ? (teamPeople?.people ?? []).filter((person) => canOwn.has(person.email.toLowerCase())) : []), [teamPeople, canOwn]);
-  const markdown = () => formatTranscriptMarkdown({ title: task.title, messages, isGroup: true });
+  const markdown = () => conversationTranscript({ threadId: task.threadId, hasMore: olderPending, activeLeafId, title: task.title, messages, isGroup: true });
   const limit = useConversationTurnLimit({ ...group, threadId: task.threadId });
   const limits: Array<{ key: string; minutes: number | null; label: string }> = [
     { key: "default", minutes: null, label: t("room.turnLimit.default", { minutes: limit.globalMinutes }) },
@@ -62,7 +65,7 @@ export function ThreadPanelHeading({ group, task, messages, working, work, onClo
         <Copy size={16} aria-hidden="true" />{t("chat.export.copy")}
       </button>
       <button type="button" disabled={messages.length === 0} className={ITEM}
-        onClick={() => { done(); downloadMarkdownTranscript(slugifyTranscriptFilename(task.title || groupDisplayName(group)), markdown()); }}>
+        onClick={() => { done(); void Promise.resolve(markdown()).then((content) => downloadMarkdownTranscript(slugifyTranscriptFilename(task.title || groupDisplayName(group)), content), (cause) => dispatch({ type: "error", message: cause instanceof Error ? cause.message : String(cause) })); }}>
         <Download size={16} aria-hidden="true" />{t("chat.export.download")}
       </button>
       {ownerChoices.length > 0 && <div data-thread-owner-menu="" className="px-2 pt-1">
