@@ -186,7 +186,7 @@ val Message.failedTurnCause: String?
  * Port of `isActivityReceipt` in `ChatPreferences.swift`.
  */
 fun isActivityReceipt(message: Message): Boolean = when (message.kind) {
-    Message.Kind.ACTIVITY -> message.failedTurnCause == null
+    Message.Kind.ACTIVITY -> message.failedTurnCause == null && message.attachedFiles.isEmpty()
     Message.Kind.DIGEST, Message.Kind.COMPACTION -> true
     Message.Kind.OPTIONS -> message.card?.let { it.isPermission && !it.isPending } == true
     else -> false
@@ -238,7 +238,7 @@ fun transcriptRows(messages: List<Message>, detail: ActivityDetail): List<Transc
                 add(turn)
             } else if (message.id in hiddenIds || (detail == ActivityDetail.HIDDEN && isActivityReceipt(message))) {
                 // The reversible turn fold owns narration; Hidden owns tools.
-            } else if (detail != ActivityDetail.REDUCED || message.kind != Message.Kind.ACTIVITY) {
+            } else if (detail != ActivityDetail.REDUCED || message.kind != Message.Kind.ACTIVITY || message.attachedFiles.isNotEmpty()) {
                 flush()
                 add(TranscriptRow.Single(message))
             } else if (message.tool?.ok == false) {

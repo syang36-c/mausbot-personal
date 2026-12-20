@@ -835,6 +835,7 @@ private fun MessageContent(
         Message.Kind.ACTIVITY -> {
             val cause = message.failedTurnCause
             if (cause != null) FailedTurnRow(cause, textSelectable) else ActivityChip(message, chat.threadId, openThread)
+            message.attachedFiles.forEach { SharedAttachmentView(chat.threadId, message, it, openAttachment) }
             // Claude Code too old for the model: offer the update on the
             // engine this bot's thread runs on. Rooms have no single engine.
             val claudeInstance = (chat as? Chat.BotChat)?.bot

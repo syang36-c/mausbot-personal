@@ -45,6 +45,19 @@ class TranscriptPresentationTest {
     }
 
     @Test
+    fun aTeammatesResultRowKeepsItsFilesInEveryActivityMode() {
+        val messages = messages("""
+            [
+              {"id":"result","role":"bot","kind":"activity","at":1000,"tool":{"name":"Scout finished","ok":true},"attachments":[{"kind":"file","path":"/tmp/table.csv","name":"table.csv"}]},
+              {"id":"plain","role":"bot","kind":"activity","at":2000,"tool":{"name":"Read","ok":true}}
+            ]
+        """)
+        for (detail in ActivityDetail.entries) {
+            assertTrue(transcriptRows(messages, detail).any { it.id == "result" }, "detail=$detail")
+        }
+    }
+
+    @Test
     fun failedTurnSurvivesHiddenActivity() {
         val messages = messages("""
             [
