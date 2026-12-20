@@ -107,7 +107,7 @@ export function removeForkOptimistic(state: AppState, action: Extract<Action, { 
 
 type ForkEffect = Extract<Action, { type: "forkMessage" | "openForkPanel" | "closeForkPanel" }>;
 export function runForkEffect(action: ForkEffect, dispatch: (action: Action) => void,
-  rawDispatch: (action: Action) => void, showError: (error: unknown) => void): void {
+  rawDispatch: (action: Action) => void, showError: (error: unknown) => void, shown: (loadId: string) => boolean = () => true): void {
   if (action.type === "closeForkPanel") { panelLoads += 1; return; }
   if (action.type === "forkMessage") {
     const owner = action.kind === "bot" ? "bots" : "groups";
@@ -130,14 +130,15 @@ export function runForkEffect(action: ForkEffect, dispatch: (action: Action) => 
   }
   const owner = action.kind === "bot" ? "bots" : "groups";
   void api(`/api/${owner}/${action.ownerId}/read`, { method: "POST", body: JSON.stringify({ threadId: action.threadId }) }).catch(() => {});
-  void loadForkPanel(action.threadId, action.loadId ?? "", rawDispatch, showError);
+  void loadForkPanel(action.threadId, action.loadId ?? "", rawDispatch, showError, () => shown(action.loadId ?? ""));
 }
 
 export const FORK_PANEL_PAGES_PER_UPDATE = 25;
 let panelLoads = 0;
 
+/** `onScreen`: whether this load's panel is still the one shown; another chat opening drops the panel without closing it. */
 export async function loadForkPanel(threadId: string, loadId: string, rawDispatch: (action: Action) => void,
-  showError: (error: unknown) => void): Promise<void> {
+  showError: (error: unknown) => void, onScreen: () => boolean = () => true): Promise<void> {
   const load = ++panelLoads;
   let pages = 0;
   let latest: ThreadPagesLoaded | null = null;
@@ -145,13 +146,13 @@ export async function loadForkPanel(threadId: string, loadId: string, rawDispatc
     rawDispatch({ type: "forkPanelLoaded", threadId, loadId, messages, activeLeafId, olderPending });
   try {
     for await (const loaded of threadPagesNewestFirst(threadId)) {
-      if (load !== panelLoads) return;
+      if (load !== panelLoads || !onScreen()) return;
       pages += 1;
       latest = loaded;
       if (pages === 1 || !loaded.hasMore || pages % FORK_PANEL_PAGES_PER_UPDATE === 0) show(loaded, loaded.hasMore);
     }
   } catch (error) {
-    if (load !== panelLoads) return;
+    if (load !== panelLoads || !onScreen()) return;
     // What did load is shown, and no older page is coming any more.
     if (latest) show(latest, false);
     else rawDispatch({ type: "forkPanelLoadFailed", threadId, loadId });

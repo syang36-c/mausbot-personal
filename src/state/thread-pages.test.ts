@@ -109,6 +109,26 @@ describe("the fork panel on a long thread", () => {
     expect(older).toHaveLength(1);
   });
 
+  it("stops paging once the panel is no longer on screen, though nothing closed it", async () => {
+    serveThread(8);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const first = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(async (path: string) => {
+      if (path.includes("before=")) await held;
+      return first(path);
+    });
+    let onScreen = true;
+    const actions: Action[] = [];
+    const done = loadForkPanel("t", "load-1", (action) => actions.push(action), () => {}, () => onScreen);
+    await vi.waitFor(() => expect(actions).toHaveLength(1));
+    onScreen = false;
+    release();
+    await done;
+    expect(actions).toHaveLength(1);
+    expect(apiMock).toHaveBeenCalledTimes(2);
+  });
+
   it("stops paging and says nothing once the panel closes", async () => {
     serveThread(8);
     let fail!: () => void;

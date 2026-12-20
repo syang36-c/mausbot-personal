@@ -2748,7 +2748,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           break;
         }
         case "forkMessage": case "openForkPanel": case "closeForkPanel": {
-          runForkEffect(action, dispatch, rawDispatch, showError);
+          runForkEffect(action, dispatch, rawDispatch, showError, (loadId) => store.getState().forkPanel?.loadId === loadId);
           break;
         }
         case "renameTask":
@@ -3175,7 +3175,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           // Frames buffered before a non-resumable stream belong to an abandoned generation, and so do the turns they named.
           pendingFrames.splice(0);
           forgetLiveTurns();
-          return hydrate();
+          return hydrate().then((loaded) => {
+            // The thread open beside the chat is not in the snapshot: what it missed is read again.
+            const panel = stateRef.current.forkPanel;
+            if (loaded && alive && panel) dispatch({ type: "openForkPanel", kind: panel.kind, ownerId: panel.ownerId, threadId: panel.threadId, focusComposer: false });
+            return loaded;
+          });
         },
         onFrame: placeFrames((frame) => { // a bot open in place feeds the store the same way (src/lib/place-chat.ts)
           publishLiveFrame(frame as ServerFrame);

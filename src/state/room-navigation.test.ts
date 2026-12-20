@@ -28,6 +28,7 @@ const answers: Record<string, unknown> = {
   "/api/webhooks": { webhooks: [], attempts: [] },
 };
 const held = new Map<string, (body: unknown) => void>();
+let sideReads = 0;
 const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body)));
 const answer = async (path: string, body: unknown) => {
   held.get(path)!(body);
@@ -61,6 +62,10 @@ beforeAll(async () => {
   vi.stubGlobal("EventSource", FixtureEventSource);
   vi.stubGlobal("fetch", (path: string) => {
     if (path.startsWith("/api/bots?")) return json({ bots: [], groups: [room("one", [line("o1", "one")])] });
+    if (path.startsWith("/api/threads/side/messages")) {
+      sideReads += 1;
+      return json({ messages: [line(`side${sideReads}`, "side")], hasMore: false, activeLeafId: `side${sideReads}` });
+    }
     if (path.startsWith("/api/groups/")) {
       return new Promise<Response>((resolve) => { held.set(path, (body) => resolve(new Response(JSON.stringify(body)))); });
     }
@@ -154,5 +159,14 @@ describe("switching a room's thread", () => {
     expect(shown().messages.map((message) => message.id)).toEqual(["optimistic-s2", "r1"]);
     await answer(switchPath("one"), { group: room("one", [line("r1", "one")]) });
     expect(shown().messages.map((message) => message.id)).toEqual(["r1", "optimistic-s2"]);
+  });
+});
+
+describe("a thread open beside the chat when the live stream asks for a new snapshot", () => {
+  it("is read again, so replies it missed are there", async () => {
+    flushSync(() => dispatch({ type: "openForkPanel", kind: "group", ownerId: "room", threadId: "side" }));
+    await vi.waitFor(() => expect(seen.forkPanel?.messages.map((message) => message.id)).toEqual(["side1"]));
+    await send({ kind: "hello", resumed: false, cursor: "run:99" });
+    await vi.waitFor(() => expect(seen.forkPanel?.messages.map((message) => message.id)).toEqual(["side2"]));
   });
 });
