@@ -13712,6 +13712,7 @@
   "externalAgents.viewAria": "Session output view",
   "externalAgents.noScreen": "No terminal output yet.",
   "externalAgents.noSteps": "No structured steps recorded for this session yet.",
+  "externalAgents.transcript.clipped": "Earlier steps are not shown here.",
   "externalAgents.blockedPrompt": "This session is waiting for your confirmation.",
   "externalAgents.approveEnter": "Approve (Enter)",
   "externalAgents.approveYes": "Yes (y)",

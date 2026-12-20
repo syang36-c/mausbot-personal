@@ -519,7 +519,9 @@ function ConversationTranscript({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stickToBottomRef = useRef(true);
 
-  const blocks = useMemo(() => buildUnifiedTranscriptBlocks(windowTranscriptSteps(steps)), [steps]);
+  const windowed = useMemo(() => windowTranscriptSteps(steps), [steps]);
+  const blocks = useMemo(() => buildUnifiedTranscriptBlocks(windowed), [windowed]);
+  const clipped = windowed.length < steps.length;
   const joins = useMemo(() => {
     const slots: TranscriptSlot[] = blocks.map((b, idx) => ({
       group: b.kind === "user" ? "user" : b.kind === "assistant" ? "bot" : null,
@@ -628,6 +630,7 @@ function ConversationTranscript({
             </div>
           )}
 
+          {clipped && <div role="status" className="text-center text-[12px] leading-4 text-ink-tertiary">{t("externalAgents.transcript.clipped")}</div>}
           {blocks.length > 0 ? (
             blocks.map((block, idx) => {
               if (block.kind === "user") return <UserMessageRow key={`u-${block.index}`} block={block} join={joins[idx] ?? { above: false, below: false }} ownBubbleStyle={ownBubbleStyle} />;

@@ -189,3 +189,23 @@ it("reads an open chat pane once, not again when an unrelated terminal changes",
   await render();
   expect(screens()).toEqual(["/api/external-agents/right/screen"]);
 });
+
+it("keeps a finished conversation's unread marker until its steps have been read", async () => {
+  vi.useFakeTimers();
+  const finished: ExternalAgentRecord = { id: "agy:1", source: "agy-desktop", title: "agy", machine: "win32", program: "agy", attention: "done", unreadDone: true, turn: 2, updatedAt: "", canSend: true, canKeys: false, canInterrupt: false };
+  agents = [finished];
+  let reads = 0;
+  api.mockImplementation(async (path: string) => {
+    if (!path.endsWith("/screen")) return null;
+    if (reads++ === 0) throw new Error("slow read failed");
+    return { agent: finished, steps: [{ index: 0, role: "assistant", summary: "done" }] };
+  });
+  await render("agy:1", null);
+  await act(async () => vi.advanceTimersByTimeAsync(900).then(() => {}));
+  const seen = () => api.mock.calls.filter(([path]) => String(path).endsWith("/seen"));
+  expect(seen()).toHaveLength(0);
+  await act(async () => vi.advanceTimersByTimeAsync(25_000).then(() => {}));
+  expect(seen()).toHaveLength(0);
+  await act(async () => vi.advanceTimersByTimeAsync(900).then(() => {}));
+  expect(seen()).toHaveLength(1);
+});

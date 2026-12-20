@@ -1002,6 +1002,7 @@ describe("a project conversation's own actions", () => {
     );
     expect(html).toContain("检查问题");
     expect(html).toContain("收到，开始排查");
+    expect(html).toContain("Earlier steps are not shown here.");
   });
 });
 

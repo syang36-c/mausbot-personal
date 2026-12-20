@@ -192,22 +192,6 @@ export function ExternalAgentCenterView({
     [effectiveCwd, effectiveMachine, handleOpenWorkbenchDoc],
   );
   const agentVisible = usePageVisible() && (!activeDoc || splitDocBeside) && !(phone && inspectorMode) && !swarmOpen;
-  useEffect(() => {
-    if (!agentVisible || !activeAgent || (!activeAgent.unreadDone && activeAgent.attention !== "done")) return;
-    const targetId = activeAgent.id;
-    const targetTurn = activeAgent.turn;
-    const timer = setTimeout(() => {
-      upsertExternalAgentSnapshot({
-        ...activeAgent,
-        unreadDone: false,
-        attention: activeAgent.attention === "done" ? "idle" : activeAgent.attention,
-      });
-      void api(`/api/external-agents/${encodeURIComponent(targetId)}/seen`, {
-        method: "POST", background: true, body: JSON.stringify(typeof targetTurn === "number" ? { seenTurn: targetTurn } : {}),
-      }).catch(() => {});
-    }, 800);
-    return () => clearTimeout(timer);
-  }, [activeAgent, agentVisible]);
   const handleOpenFileDoc = useCallback(
     (entry: HerdrFileEntry) => {
       if (entry.isDir || !effectiveCwd) return;
@@ -283,6 +267,26 @@ export function ExternalAgentCenterView({
     return [...ids].sort().join("\n");
   }, [syntheticTab, activeAgent, agentsById, agentsByTerminal]);
   const detailAgentIds = useMemo(() => (detailIdsKey ? detailIdsKey.split("\n") : []), [detailIdsKey]);
+  useEffect(() => {
+    if (!agentVisible || !activeAgent || (!activeAgent.unreadDone && activeAgent.attention !== "done")) return;
+    // A conversation shown from its steps counts as seen only once those steps, for its latest turn, have been read.
+    const shown = detailAgentIds.includes(activeAgent.id);
+    const read = detailsById[activeAgent.id];
+    if (shown && (!read || (read.agent.turn ?? 0) < (activeAgent.turn ?? 0))) return;
+    const targetId = activeAgent.id;
+    const targetTurn = activeAgent.turn;
+    const timer = setTimeout(() => {
+      upsertExternalAgentSnapshot({
+        ...activeAgent,
+        unreadDone: false,
+        attention: activeAgent.attention === "done" ? "idle" : activeAgent.attention,
+      });
+      void api(`/api/external-agents/${encodeURIComponent(targetId)}/seen`, {
+        method: "POST", background: true, body: JSON.stringify(typeof targetTurn === "number" ? { seenTurn: targetTurn } : {}),
+      }).catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [activeAgent, agentVisible, detailAgentIds, detailsById]);
   const detailReads = useRef(new Map<string, Promise<void>>());
   const pendingDetails = useRef(new Set<string>());
   const fetchAgentDetail = useCallback(function fetchDetail(targetId: string): Promise<void> {
