@@ -108,6 +108,7 @@ export interface BotMessageRouteDeps {
   activeGroupTurnForBot(botId: string, threadId?: string): { group: GroupRecord; threadId: string } | null;
   runningTurnInstance(bot: BotRecord | null | undefined, threadId: string): RunningInstance;
   engineSteersImages(instance: RunningInstance | undefined): boolean;
+  steerWithAttachments(text: string, instance: { driverKind: string }, threadId: string): string;
   resolveReplyTarget(threadId: string, value: unknown): Message | undefined;
   turnSelection(botId: string, threadId: string): ModelSelection | undefined;
   policyModelRefusal(instance: { instanceId: string; driverKind: string }): string | undefined;
@@ -215,7 +216,7 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
     desktopManaged: DESKTOP_MANAGED, cloudHome: CLOUD_HOME, DirectSendRefused,
     acceptDirectSend, directSendRefusal, startTurn, usageTriggerFor, messageSender, cloudGuestSendRefusal, cloudThreadRefusal,
     cardAnswerRefusal, commandRememberRefusal, requestBehavior, requestedTaskBot, botForThread, threadBusy,
-    botAtThreadCapacity, parksBehindCoordination, activeGroupTurnForBot, runningTurnInstance, engineSteersImages, resolveReplyTarget,
+    botAtThreadCapacity, parksBehindCoordination, activeGroupTurnForBot, runningTurnInstance, engineSteersImages, steerWithAttachments, resolveReplyTarget,
     turnSelection, policyModelRefusal, clearUnattended, drainQueuedSends, answeringCardAs, resolveAndSendTrust, resolveAndSendTeamSetup, resolveAndSendMcp,
     resolveAndSendRoutine, resolveAndSendProfile, resolveAndSendModel, resolveSkillRequest, sendSkillResolution, answerRequest,
     deliverLateQuestionAnswer, stopThreadForPerson, cancelDirectTurnDispatch, revokeInternalCapabilitiesForThread,
@@ -511,7 +512,8 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
         restoreHeldSteeredQueue(held);
         return json(res, 200, { ok: true, queued: true, threadId: bot.threadId, blockedBy: steerAdmission.blockedBy });
       }
-      const prompt = (steerInput?.texts ?? held.items.map((item) => item.prompt)).join("\n\n");
+      const folded = (steerInput?.texts ?? held.items.map((item) => item.prompt)).join("\n\n");
+      const prompt = instance ? steerWithAttachments(folded, instance, bot.threadId) : folded;
       const images = steerInput?.images ?? [];
       const steerTarget = handoffs.current(bot.threadId);
       const queueIds = held.items.map((item) => item.messageId);

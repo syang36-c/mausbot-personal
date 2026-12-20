@@ -105,6 +105,7 @@ export interface ChannelRouteDeps {
   resolveReplyTarget(threadId: string, value: unknown): Message | undefined;
   runningTurnInstance(bot: BotRecord | null | undefined, threadId: string): ProviderInstance | null;
   engineSteersImages(instance: ProviderInstance | null | undefined): boolean;
+  steerWithAttachments(text: string, instance: { driverKind: string }, threadId: string): string;
   startGroupTurn(
     groupId: string,
     text: string,
@@ -142,7 +143,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
     store, cfg, broadcast, notificationListed, actorKey, threadStarters, phoneSecretSubmissions, sendSequencer, roomMemberContexts, skillReview,
     groupSpeakers, groupTurnOperations, lastReply, cloudThreadRefusal, messageSender, usageTriggerFor, publicGroupState,
     groupWithThread, updateChannel, groupIsWorking, groupThreadIsWorking, readCursor, pageSize, messagePage,
-    resolveReplyTarget, runningTurnInstance, startGroupTurn, engineSteersImages, applyRoomHoldsFromMessage, cancelGroupTurnOperations,
+    resolveReplyTarget, runningTurnInstance, startGroupTurn, engineSteersImages, steerWithAttachments, applyRoomHoldsFromMessage, cancelGroupTurnOperations,
     drainQueuedChannelSends, clearTurnDigestState, closeOpenApprovals, revokeInternalCapabilitiesForThread,
     stagedSkillCleanupsForThread, rejectDeletedThreadSkillStages, speakerOnHandedWork,
   } = deps; const owners = routeRunOwners(deps.runOwners, deps.runActor);
@@ -686,6 +687,7 @@ export function createChannelRoutes(deps: ChannelRouteDeps): RouteHandler {
             ),
           )
           .join("\n\n");
+        if (instance) foldedPrompt = steerWithAttachments(foldedPrompt, instance, targetThreadId);
       } catch (error) {
         restoreHeldChannelQueue(held);
         throw error;

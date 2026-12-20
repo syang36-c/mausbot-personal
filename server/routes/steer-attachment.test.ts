@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { withAttachmentContents } from "../attachment-contents.ts";
 import { ATTACHMENTS_DIR } from "../attachments.ts";
 import { cancelChannelMessage, queueChannelMessage, _queuedChannelCount } from "../channel-queue.ts";
 import { DATA_DIR } from "../config.ts";
@@ -73,6 +74,7 @@ async function manualSteer() {
     clearUnattended: vi.fn(),
     runningTurnInstance: () => ({ adapter: { capabilities: { queueing: true }, steer } }),
     engineSteersImages: () => false,
+    steerWithAttachments: (text: string) => text,
   } as unknown as BotMessageRouteDeps)]);
   const post = () => fetch(`${base}/api/bots/${id}/queue/${first.id}/steer`, {
     method: "POST", body: JSON.stringify({ threadId }),
@@ -156,6 +158,7 @@ describe("explicit steer of a picture queued with a video", () => {
       requestedTaskBot: (botId: string, threadId: unknown) => store.projectBotForTask(botId, String(threadId))!,
       runningTurnInstance: () => ({ adapter: { capabilities: { queueing: true, steerImages: true, nativeImageInput: true }, steer } }),
       engineSteersImages: () => true,
+      steerWithAttachments: (text: string) => text,
     } as unknown as BotMessageRouteDeps)]);
 
     const response = await fetch(`${base}/api/bots/${bot.id}/queue/${image.id}/steer`, {
@@ -195,6 +198,7 @@ describe("explicit steer of a picture queued with a video", () => {
       runningTurnInstance: () => ({ adapter: { capabilities: { queueing: true, steerImages: true, nativeImageInput: true }, steer } }),
       engineSteersImages: () => true,
       speakerOnHandedWork: () => false,
+      steerWithAttachments: (text: string) => text,
     } as unknown as ChannelRouteDeps)]);
 
     const response = await fetch(`${base}/api/groups/${room.id}/queue/${image.id}/steer`, {
@@ -209,5 +213,68 @@ describe("explicit steer of a picture queued with a video", () => {
     expect(store.messagesFor(room.threadId).some((message) => message.steered)).toBe(false);
     cancelChannelMessage(room.id, image.id);
     cancelChannelMessage(room.id, video.id);
+  });
+});
+
+describe("explicit steer of a queued file into an engine that cannot open files", () => {
+  const CSV_NAME = "123e4567-e89b-42d3-a456-426614174012.csv";
+  const inlined = (text: string) => withAttachmentContents(text, true, ATTACHMENTS_DIR);
+  const queuedCsv = () => {
+    mkdirSync(ATTACHMENTS_DIR, { recursive: true });
+    const path = `${ATTACHMENTS_DIR}/${CSV_NAME}`;
+    writeFileSync(path, "region,total\nnorth,42\n");
+    return `what is the north total?\n\n<attached-file path="${path}" name="sales.csv" />`;
+  };
+
+  it("sends the bot's queued file with its contents", async () => {
+    const store = new Store(() => selection);
+    const bot = store.createBot({ name: "Scout" });
+    store.setTaskActivity(bot.id, bot.threadId, "working");
+    const queued = queueSteeredMessage(bot.id, bot.threadId, queuedCsv());
+    const sent: unknown[][] = [];
+    const base = await listen([createBotMessageRoutes({
+      store,
+      routines: () => null,
+      requestedTaskBot: (botId: string, threadId: unknown) => store.projectBotForTask(botId, String(threadId))!,
+      handoffs: { current: () => undefined, steered: vi.fn() },
+      clearUnattended: vi.fn(),
+      runningTurnInstance: () => ({ driverKind: "openai", adapter: { capabilities: { queueing: true }, steer: async (...args: unknown[]) => { sent.push(args); return "steered"; } } }),
+      engineSteersImages: () => false,
+      steerWithAttachments: inlined,
+    } as unknown as BotMessageRouteDeps)]);
+    const response = await fetch(`${base}/api/bots/${bot.id}/queue/${queued.id}/steer`, {
+      method: "POST", body: JSON.stringify({ threadId: bot.threadId }),
+    });
+    expect(response.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]![1]).toContain("north,42");
+  });
+
+  it("sends the room's queued file with its contents", async () => {
+    const store = new Store(() => selection);
+    const bot = store.createBot({ name: "Scout" });
+    const room = store.createGroup("Sales", [bot.id], false, undefined, { bulletin: "", defaultResponder: { kind: "member", botId: bot.id } });
+    store.patchGroup(room.id, { busyBotId: bot.id });
+    const queued = queueChannelMessage(room.id, room.threadId, queuedCsv());
+    const sent: unknown[][] = [];
+    const base = await listen([createChannelRoutes({
+      store,
+      routines: () => null,
+      groupSpeakers: new Map(),
+      userName: () => "Ada",
+      groupThreadIsWorking: () => true,
+      drainQueuedChannelSends: vi.fn(),
+      resolveReplyTarget: () => undefined,
+      runningTurnInstance: () => ({ driverKind: "openai", adapter: { capabilities: { queueing: true }, steer: async (...args: unknown[]) => { sent.push(args); return "steered"; } } }),
+      engineSteersImages: () => false,
+      speakerOnHandedWork: () => false,
+      steerWithAttachments: inlined,
+    } as unknown as ChannelRouteDeps)]);
+    const response = await fetch(`${base}/api/groups/${room.id}/queue/${queued.id}/steer`, {
+      method: "POST", body: JSON.stringify({ threadId: room.threadId }),
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]![1]).toContain("north,42");
   });
 });
