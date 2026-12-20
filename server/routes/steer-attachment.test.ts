@@ -1,15 +1,16 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ATTACHMENTS_DIR } from "../attachments.ts";
 import { cancelChannelMessage, queueChannelMessage, _queuedChannelCount } from "../channel-queue.ts";
 import { DATA_DIR } from "../config.ts";
 import type { ModelSelection, SteerOutcome } from "../contracts.ts";
 import { json, readBody } from "../harness/http.ts";
+import { chatFollowups, prepared } from "../message-db.ts";
 import type { RequestAuth } from "../request-auth.ts";
-import { cancelSteeredMessage, queueSteeredMessage, _queuedCount } from "../steer-queue.ts";
+import { cancelSteeredMessage, queueSteeredMessage, restoreSteeredMessages, _queuedCount } from "../steer-queue.ts";
 import { Store } from "../store.ts";
 import { createBotMessageRoutes, type BotMessageRouteDeps } from "./bot-messages.ts";
 import { createChannelRoutes, type ChannelRouteDeps } from "./channels.ts";
@@ -54,6 +55,87 @@ async function listen(routes: Parameters<typeof dispatchRoutes>[0]): Promise<str
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
+
+async function manualSteer() {
+  const store = new Store(() => selection);
+  const bot = store.createBot({ name: "Scout" });
+  const { id, threadId } = bot;
+  store.setTaskActivity(id, threadId, "working");
+  const first = queueSteeredMessage(id, threadId, "first");
+  queueSteeredMessage(id, threadId, "second");
+  const steer = vi.fn<() => Promise<SteerOutcome>>();
+  const drainQueuedSends = vi.fn();
+  const base = await listen([createBotMessageRoutes({
+    store, drainQueuedSends,
+    routines: () => null,
+    requestedTaskBot: () => bot,
+    handoffs: { current: () => undefined, steered: vi.fn() },
+    clearUnattended: vi.fn(),
+    runningTurnInstance: () => ({ adapter: { capabilities: { queueing: true }, steer } }),
+    engineSteersImages: () => false,
+  } as unknown as BotMessageRouteDeps)]);
+  const post = () => fetch(`${base}/api/bots/${id}/queue/${first.id}/steer`, {
+    method: "POST", body: JSON.stringify({ threadId }),
+  });
+  const statuses = () => chatFollowups("bot").filter((row) => row.threadId === threadId).map((row) => row.status);
+  return { store, id, threadId, steer, drainQueuedSends, post, statuses };
+}
+
+it("manual steer persists dispatch before adapter and restores on refusal", async () => {
+  const { steer, post, statuses, threadId } = await manualSteer();
+  let refuse!: () => void;
+  steer.mockReturnValue(new Promise((resolve) => { refuse = () => resolve("refused"); }));
+  const response = post();
+  await vi.waitFor(() => expect(steer).toHaveBeenCalledOnce());
+  try {
+    expect(statuses()).toEqual(["dispatching", "dispatching"]);
+    restoreSteeredMessages();
+    expect(_queuedCount(threadId)).toBe(0);
+  } finally {
+    refuse();
+    await response;
+  }
+  expect(statuses()).toEqual(["pending", "pending"]);
+  expect(_queuedCount(threadId)).toBe(2);
+});
+
+it("manual steer restores the queue if dispatch cannot be saved", async () => {
+  const { steer, post, statuses, threadId } = await manualSteer();
+  steer.mockResolvedValue("steered");
+  prepared("CREATE TEMP TRIGGER fail_dispatch BEFORE UPDATE ON chat_followups WHEN NEW.status = 'dispatching' BEGIN SELECT RAISE(ABORT, 'write failed'); END").run();
+  try {
+    expect((await post()).status).toBe(500);
+    expect(steer).not.toHaveBeenCalled();
+    expect(statuses()).toEqual(["pending", "pending"]);
+    expect(_queuedCount(threadId)).toBe(2);
+  } finally {
+    prepared("DROP TRIGGER fail_dispatch").run();
+  }
+});
+
+it.each(["steered", "indeterminate"] as const)("late steer never requeues after idle (%s)", async (outcome) => {
+  const { store, id, threadId, steer, drainQueuedSends, post, statuses } = await manualSteer();
+  steer.mockImplementation(async (): Promise<SteerOutcome> => {
+    store.setTaskActivity(id, threadId, "idle");
+    return outcome;
+  });
+  expect(await (await post()).json()).toMatchObject({ steered: true });
+  expect(store.messagesFor(threadId).filter((m) => m.steered).map((m) => m.text)).toEqual(["first", "second"]);
+  expect(statuses()).toEqual([]);
+  expect(_queuedCount(threadId)).toBe(0);
+  expect(drainQueuedSends).not.toHaveBeenCalled();
+});
+
+it("late steer success never requeues after target deletion", async () => {
+  const { store, id, threadId, steer, post, statuses } = await manualSteer();
+  steer.mockImplementation(async (): Promise<SteerOutcome> => {
+    store.deleteBot(id);
+    return "steered";
+  });
+  expect((await post()).status).toBe(409);
+  expect(statuses()).toEqual([]);
+  expect(_queuedCount(threadId)).toBe(0);
+});
 
 describe("explicit steer of a picture queued with a video", () => {
   it("holds the bot queue and does not send the picture", async () => {

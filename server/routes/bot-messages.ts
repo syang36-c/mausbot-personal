@@ -32,6 +32,7 @@ import type { RequestAuth } from "../request-auth.ts";
 import type { RoutineManager } from "../routines.ts";
 import { acceptedSendMatch, parseSendId } from "../send-idempotency.ts";
 import type { DirectSendInput, DirectSendReceipt } from "../direct-send.ts";
+import { settleChatFollowups } from "../message-db.ts";
 import { cancelSteeredMessage, holdSteeredQueue, queuedSteerSender, queuedSteeredMessage, restoreHeldSteeredQueue, settleHeldSteeredQueue } from "../steer-queue.ts";
 import { routeRunOwners, type Actor, type RouteRunOwners } from "../host/run-owner.ts";
 import type { BotRecord, GroupRecord, Message, Store } from "../store.ts";
@@ -507,21 +508,26 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
       const prompt = (steerInput?.texts ?? held.items.map((item) => item.prompt)).join("\n\n");
       const images = steerInput?.images ?? [];
       const steerTarget = handoffs.current(bot.threadId);
+      const queueIds = held.items.map((item) => item.messageId);
       let steered: SteerOutcome = "refused";
       if (steerAdmission.action === "steer" && instance?.adapter.steer) {
-        steered = await (images.length > 0 && instance.adapter.capabilities.steerImages
-          ? instance.adapter.steer(bot.threadId, prompt, images)
-          : instance.adapter.steer(bot.threadId, prompt))
-          .catch((): SteerOutcome => "indeterminate");
+        try {
+          settleChatFollowups(queueIds, "dispatching");
+        } catch (error) {
+          restoreHeldSteeredQueue(held);
+          throw error;
+        }
+        try {
+          steered = await (images.length > 0 && instance.adapter.capabilities.steerImages
+            ? instance.adapter.steer(bot.threadId, prompt, images)
+            : instance.adapter.steer(bot.threadId, prompt));
+        } catch {
+          steered = "indeterminate";
+        }
+        if (steered === "refused") settleChatFollowups(queueIds, "pending");
       }
-      // The steer awaited adapter work: re-read every ownership invariant before writing anything.
       const current = store.projectBotForTask(bot.id, bot.threadId);
-      // "indeterminate" never restores: the words may already be in the live turn, and a replay would run them twice.
-      if (
-        (steered === "steered" && current?.busy ||
-          steered === "indeterminate" && current) &&
-        store.taskByThread(bot.id, bot.threadId)
-      ) {
+      if (steered !== "refused" && current && store.taskByThread(bot.id, bot.threadId)) {
         if (auth.kind === "session" || DESKTOP_MANAGED) clearUnattended(bot.threadId);
         const messages = held.items.map((item) => store.appendMessage(bot.threadId, {
           role: "user",
@@ -541,11 +547,10 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
         const asked = messages.filter((_, index) => !held.items[index]?.unattended && !held.items[index]?.peerAsk).at(-1);
         if (asked) store.setTaskAskedAt(bot.id, bot.threadId, asked.at, { reopen: true });
         for (const message of messages) handoffs.steered(bot.threadId, steerTarget, instance?.instanceId, message.id);
-        const queueIds = held.items.map((item) => item.messageId);
         settleHeldSteeredQueue(held);
         return json(res, 200, { ok: true, steered: true, threadId: bot.threadId, messages, queueIds });
       }
-      if (steered === "indeterminate") {
+      if (steered !== "refused") {
         // No destination left: settle, so a restart cannot replay words a dead turn may have run.
         settleHeldSteeredQueue(held);
         if (!store.taskByThread(bot.id, bot.threadId)) {

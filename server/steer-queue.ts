@@ -53,6 +53,7 @@ interface QueueEntry {
 export type SteerQueueHead = Pick<QueueEntry["items"][number], "trigger" | "sender" | "peerAsk" | "origin" | "mentions">;
 
 const queues = new Map<string, QueueEntry>();
+const heldQueues = new Set<HeldSteerQueue>();
 
 export interface HeldSteerQueue {
   botId: string;
@@ -296,8 +297,11 @@ export function queuedSteeredMessage(
   sendId: string,
 ): { id: string; text: string; queuedAt: number; replyToId?: string; reason?: SteerQueueReason; blockedBy?: "images" } | null {
   const entry = queues.get(threadId);
-  if (!entry || entry.botId !== botId) return null;
-  const item = entry.items.find((candidate) => candidate.sendId === sendId);
+  let item = entry?.botId === botId ? entry.items.find((candidate) => candidate.sendId === sendId) : undefined;
+  for (const held of heldQueues) {
+    if (item) break;
+    if (held.botId === botId && held.threadId === threadId) item = held.items.find((candidate) => candidate.sendId === sendId);
+  }
   return item ? { id: item.messageId, text: item.text, queuedAt: item.queuedAt, replyToId: item.replyToId, ...(item.reason ? { reason: item.reason } : {}), ...(item.blockedBy ? { blockedBy: item.blockedBy } : {}) } : null;
 }
 
@@ -326,14 +330,17 @@ export function cancelSteeredMessage(botId: string, messageId: string, expectedT
 export function holdSteeredQueue(botId: string, threadId: string, queueId: string): HeldSteerQueue | null {
   const entry = queues.get(threadId);
   if (!entry || entry.botId !== botId || !entry.items.some((item) => item.messageId === queueId)) return null;
+  const held = { botId, threadId, items: entry.items };
   queues.delete(threadId);
+  heldQueues.add(held);
   changed();
-  return { botId, threadId, items: entry.items };
+  return held;
 }
 
 export function restoreHeldSteeredQueue(held: HeldSteerQueue): void {
   const existing = queues.get(held.threadId);
   if (existing && existing.botId !== held.botId) throw new Error("queued task belongs to another bot");
+  heldQueues.delete(held);
   queues.set(held.threadId, {
     botId: held.botId,
     items: existing ? [...held.items, ...existing.items] : held.items,
@@ -343,6 +350,7 @@ export function restoreHeldSteeredQueue(held: HeldSteerQueue): void {
 
 export function settleHeldSteeredQueue(held: HeldSteerQueue): void {
   settleChatFollowups(held.items.map((item) => item.messageId), null);
+  heldQueues.delete(held);
 }
 
 export function _queuedCount(threadId: string): number {

@@ -604,6 +604,25 @@ describe("steer-queue module", () => {
     expect(_queuedCount("thread-a")).toBe(0);
   });
 
+  it("held send retains receipt until settlement", () => {
+    const bot = "bot-held";
+    const thread = "thread-held";
+    const first = queueSteeredMessage(bot, thread, "original", { sendId: "one", replyToId: "reply" });
+    const held = holdSteeredQueue(bot, thread, first.id)!;
+    const second = queueSteeredMessage(bot, thread, "later", { sendId: "two" });
+    expect(queuedSteeredMessage(bot, thread, "one")).toEqual({ ...first, text: "original", replyToId: "reply" });
+    expect(queuedSteeredMessage("other", thread, "one")).toBeNull();
+    expect(queuedSteeredMessage(bot, "other", "one")).toBeNull();
+    const later = holdSteeredQueue(bot, thread, second.id)!;
+    expect(queuedSteeredMessage(bot, thread, "two")?.id).toBe(second.id);
+    restoreHeldSteeredQueue(held);
+    expect(cancelSteeredMessage(bot, first.id, thread)).toBe(true);
+    expect(queuedSteeredMessage(bot, thread, "one")).toBeNull();
+    expect(queuedSteeredMessage(bot, thread, "two")?.id).toBe(second.id);
+    settleHeldSteeredQueue(later);
+    expect(queuedSteeredMessage(bot, thread, "two")).toBeNull();
+  });
+
   it("keeps a stable client receipt while a send waits to drain", () => {
     const bot = fakeBot("bot-receipt", "thread-receipt", true);
     const store = fakeStore([bot]);
