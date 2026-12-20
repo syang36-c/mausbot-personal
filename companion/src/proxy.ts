@@ -19,7 +19,7 @@ import {
   denyReason,
   isBrowserControlAccess,
   isCloudDesktopAccess,
-  isMessageFileDownload,
+  isFileDownload,
 } from "./routes.ts";
 import { createJsonScrubber } from "./json-scrub.ts";
 import { acceptsGzip, gzipCandidate, sendTunnelJson, varyOnEncoding } from "./tunnel-gzip.ts";
@@ -715,7 +715,7 @@ export function createProxyHandler(options: ProxyOptions) {
           .trim()
           .toLowerCase();
         if (
-          isMessageFileDownload(method, path)
+          isFileDownload(method, path, harness.statusCode)
           || !isJson(String(contentType ?? ""))
           || (encoding && encoding !== "identity")
         ) {

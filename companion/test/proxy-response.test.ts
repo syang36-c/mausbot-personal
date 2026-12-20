@@ -276,6 +276,68 @@ describe("preparing a harness response for a device", () => {
     expect(response.headers.get("cdn-cache-control")).toBe("no-store");
   });
 
+  it("preserves workspace JSON and notebook bytes", async () => {
+    const bytes = Buffer.from('{\n  "n": 9007199254740993,\n  "sshAlias": "home",\n  "ok": true\n}\n');
+    for (const [name, mime] of [
+      ["note.json", "application/json; charset=utf-8"],
+      ["note.ipynb", "application/x-ipynb+json; charset=utf-8"],
+    ]) {
+      respond = (res) => {
+        res.writeHead(200, { "content-type": mime, "content-length": String(bytes.length) });
+        res.end(bytes);
+      };
+      const response = await fetch(`http://127.0.0.1:${sidecarPort}/api/external-agents/fs/raw?path=${name}&cwd=%2Frepo`, {
+        headers: { authorization: `Bearer ${TOKEN}` },
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe(mime);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("content-length")).toBe(String(bytes.length));
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+    }
+  });
+
+  it("preserves a workspace JSON byte range", async () => {
+    const file = Buffer.from("[9007199254740993]");
+    const bytes = file.subarray(1, 17);
+    respond = (res) => {
+      res.writeHead(206, {
+        "content-type": "application/json",
+        "content-length": String(bytes.length),
+        "accept-ranges": "bytes",
+        "content-range": "bytes 1-16/18",
+      });
+      res.end(bytes);
+    };
+    const response = await fetch(`http://127.0.0.1:${sidecarPort}/api/external-agents/fs/raw?path=note.json&cwd=%2Frepo`, {
+      headers: { authorization: `Bearer ${TOKEN}`, range: "bytes=1-16" },
+    });
+    expect(companionRange).toBe("bytes=1-16");
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe("bytes 1-16/18");
+    expect(response.headers.get("accept-ranges")).toBe("bytes");
+    expect(response.headers.get("content-length")).toBe(String(bytes.length));
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("scrubs workspace metadata and raw download errors", async () => {
+    respond = (res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ sshAlias: "hidden", name: "workspace" }));
+    };
+    const metadata = await device("/api/external-agents/fs/file?path=note.json");
+    expect(metadata.status).toBe(200);
+    expect(JSON.parse(metadata.text)).toEqual({ name: "workspace" });
+    respond = (res) => {
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end(JSON.stringify({ sshAlias: "hidden", error: "missing" }));
+    };
+    const error = await device("/api/external-agents/fs/raw?path=missing.json");
+    expect(error.status).toBe(404);
+    expect(JSON.parse(error.text)).toEqual({ error: "missing" });
+  });
+
   it("passes an application/json message file through byte-for-byte", async () => {
     const bytes = '{\n  "resumeCursors": { "this-is-file-content": true },\n  "n": 1\n}\n';
     respond = (res) => {

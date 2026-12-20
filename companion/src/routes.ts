@@ -25,6 +25,11 @@ export const MESSAGE_FILE_ROUTE = {
   path: /^\/api\/threads\/[\w-]+\/messages\/[\w-]+\/file$/,
 } as const;
 
+const WORKSPACE_RAW_ROUTE = {
+  method: "GET",
+  path: /^\/api\/external-agents\/fs\/raw$/,
+} as const;
+
 export const CLOUD_DESKTOP_CONTROL_ROUTE = {
   method: "POST",
   path: /^\/api\/bots\/[\w-]+\/computer\/(?:control|screenshot|viewer-close)$/,
@@ -58,8 +63,9 @@ export function isCloudDesktopJoin(method: string, path: string): boolean {
   return method === CLOUD_DESKTOP_JOIN_ROUTE.method && CLOUD_DESKTOP_JOIN_ROUTE.path.test(path);
 }
 
-export function isMessageFileDownload(method: string, path: string): boolean {
-  return method === MESSAGE_FILE_ROUTE.method && MESSAGE_FILE_ROUTE.path.test(path);
+export function isFileDownload(method: string, path: string, status: number | undefined): boolean {
+  return (method === MESSAGE_FILE_ROUTE.method && MESSAGE_FILE_ROUTE.path.test(path))
+    || ((status === 200 || status === 206) && method === WORKSPACE_RAW_ROUTE.method && WORKSPACE_RAW_ROUTE.path.test(path));
 }
 
 /** Needs the device's computer-access capability, not just a token. */
@@ -354,7 +360,8 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   // External sub-agents fleet & Herdr workspace: list, SSE, PTY stream, spaces, files, git, spawn, steer, close.
   { method: "GET", path: /^\/api\/external-agents$/ },
   { method: "GET", path: /^\/api\/external-agents\/(?:events|machines|templates|spaces|project-context)$/ },
-  { method: "GET", path: /^\/api\/external-agents\/fs\/(?:tree|file|raw)$/ },
+  { method: "GET", path: /^\/api\/external-agents\/fs\/(?:tree|file)$/ },
+  WORKSPACE_RAW_ROUTE,
   { method: "POST", path: /^\/api\/external-agents\/fs\/reveal$/ },
   { method: "GET", path: /^\/api\/external-agents\/git\/(?:changes|diff)$/ },
   { method: "POST", path: /^\/api\/external-agents\/(?:spawn|prune|machines|spaces)$/ },
