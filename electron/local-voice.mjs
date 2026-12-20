@@ -152,7 +152,15 @@ export function createLocalVoice({ models, helper, speech, supported, here = () 
           remove(file);
           if (listener && newest.get(win) === session) listener.replaced();
         },
-        whenGone: (gone) => {
+        whenGone: (stop) => {
+          // The page can't end its own session, and speech.mjs stops it without saying so: it is let go here.
+          const gone = () => {
+            if (dictations.get(win) === owner) dictations.delete(win);
+            newest.delete(win);
+            remove(file);
+            keepAwhile();
+            stop();
+          };
           if (listener) return listener.whenGone?.(gone) ?? (() => {});
           const contents = pageOf(win);
           win.on("closed", gone);

@@ -11,7 +11,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 function harness({ installed = true, supported = true, up = true, call = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "local-voice-"));
-  const sent = [], started = [], stopped = [], finished = [], life = [];
+  const sent = [], started = [], stopped = [], finished = [], life = [], idle = [];
   let running = up;
   const inUse = installed ? { id: "parakeet-v3", engine: "parakeet", folder: "/models/parakeet-v3" } : null;
   const models = { inUse: () => inUse, chosen: () => true, state: () => ({ inUse: inUse?.id ?? null, models: [] }), close() {}, install: async () => true, use() {}, remove() {}, cancel() {} };
@@ -20,13 +20,26 @@ function harness({ installed = true, supported = true, up = true, call = false }
     send: (type, fields) => { if (!running) return false; sent.push({ type, ...fields }); return true; },
   };
   const speech = { start: (owner, options) => started.push({ owner, options }), stop: (owner) => stopped.push(owner), finish: (owner) => finished.push(owner), busy: () => false };
-  const voice = createLocalVoice({ models, helper, speech, supported: () => supported, voiceInUse: () => call, tmpdir: dir, setTimer: (run, ms) => setTimeout(run, ms).unref(), pid: 4242 });
+  const voice = createLocalVoice({ models, helper, speech, supported: () => supported, voiceInUse: () => call, tmpdir: dir, setTimer: (run, ms) => { idle.push(run); return setTimeout(run, ms).unref(); }, pid: 4242 });
   const win = Object.assign(new EventEmitter(), {
     webContents: Object.assign(new EventEmitter(), { sent: [], send(channel, body) { this.sent.push([channel, body]); } }),
     isDestroyed: () => false,
   });
-  return { dir, voice, sent, started, stopped, finished, life, win, upNow: () => { running = true; voice.helperStarted(); }, done: () => rmSync(dir, { recursive: true, force: true }) };
+  return { dir, voice, idle, sent, started, stopped, finished, life, win, upNow: () => { running = true; voice.helperStarted(); }, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
+
+test("a page that goes away mid-dictation lets the helper rest once the idle time passes", () => {
+  const h = harness();
+  try {
+    h.voice.start(h.win, {});
+    const { owner } = h.started[0];
+    owner.whenGone(() => h.stopped.push(owner));
+    h.win.webContents.emit("render-process-gone");
+    assert.deepEqual(h.stopped, [owner]);
+    h.idle.at(-1)();
+    assert.deepEqual(h.life, ["start", "stop"]);
+  } finally { h.done(); }
+});
 
 test("a mic with a model in use shows the system's live words, then the model's at the end, and deletes the audio", async () => {
   const h = harness();
