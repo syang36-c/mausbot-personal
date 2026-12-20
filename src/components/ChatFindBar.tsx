@@ -28,11 +28,12 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, 
   }, []);
 
   const visibleHits = useEffectEvent((results: SearchHit[]) => {
+    const older = hasMore || (inForkPanel && Boolean(storeRef.state().forkPanel?.olderPending));
     const rows = new Map(messages.map((m) => [m.id, m]));
     return results.filter((hit) => {
       if (!hit.onActivePath || hit.threadId !== threadId) return false;
       const row = rows.get(hit.messageId);
-      if (!row) return hasMore && hit.at <= messages[0]?.at && (hit.kind !== "activity" || showToolCalls);
+      if (!row) return older && hit.at <= messages[0]?.at && (hit.kind !== "activity" || showToolCalls);
       return hit.groupId && row.kind === "activity" ? roomActivityVisible(row, showToolCalls) : !quietRow(row, showToolCalls);
     });
   });

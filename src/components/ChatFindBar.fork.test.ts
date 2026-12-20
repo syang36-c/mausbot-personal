@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-const fixture = vi.hoisted(() => ({ dispatch: vi.fn(), navigate: vi.fn(), api: vi.fn() }));
+const fixture = vi.hoisted(() => ({ dispatch: vi.fn(), navigate: vi.fn(), api: vi.fn(), olderPending: false }));
 vi.mock("@/lib/focus-message", () => ({ landOnSearchHit: fixture.navigate }));
 vi.mock("@/state/store", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/state/store")>();
@@ -11,14 +11,14 @@ vi.mock("@/state/store", async (importOriginal) => {
     ...original,
     useStore: () => ({ state: { ...original.initialState,
       forkPanel: { kind: "bot", ownerId: "bot", threadId: "fork", messages: [], activeLeafId: null,
-        loading: false, loadId: "load", loadFailed: false } }, dispatch: fixture.dispatch }),
+        loading: false, loadId: "load", loadFailed: false, olderPending: fixture.olderPending } }, dispatch: fixture.dispatch }),
     api: fixture.api,
   };
 });
 
 import { ChatFindBar } from "./ChatFindBar";
 
-afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { fixture.olderPending = false; vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 it("focuses a fork search hit without selecting or switching the main conversation", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -90,3 +90,23 @@ it("says nothing about a search that fails after the bar closed", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(fixture.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
 });
+
+it.each([{ olderPending: true, shown: "1 of 1" }, { olderPending: false, shown: "No results" }])(
+  "counts a match in a fork panel's older pages still on their way: $olderPending", async ({ olderPending, shown }) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    fixture.olderPending = olderPending;
+    fixture.api.mockResolvedValue({ hits: [{ botId: "bot", threadId: "fork", messageId: "old", kind: "text", at: 1, onActivePath: true, snippet: "Matching", matchStart: 0, matchLength: 8 }] });
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(ChatFindBar, { threadId: "fork", inForkPanel: true, onClose: () => {}, showToolCalls: false,
+        messages: [{ id: "new", role: "bot", at: 9, kind: "text", text: "newest" }] })));
+      const input = host.querySelector("input")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Matching");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => vi.waitFor(() => expect(fixture.api).toHaveBeenCalled()));
+      expect(host.textContent).toContain(shown);
+    } finally { await act(async () => root.unmount()); }
+  });
