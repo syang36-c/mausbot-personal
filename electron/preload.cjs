@@ -558,6 +558,7 @@ const bridge = {
   serverInstall: {
     hosts: () => ipcRenderer.invoke("server-install:hosts"),
     start: (input) => ipcRenderer.invoke("server-install:start", input),
+    retry: () => ipcRenderer.invoke("server-install:retry"),
     cancel: () => ipcRenderer.invoke("server-install:cancel"),
     reconnect: (id) => ipcRenderer.invoke("server-install:reconnect", String(id)),
     uninstall: (id, removeData) => ipcRenderer.invoke("server-install:uninstall", String(id), removeData === true),

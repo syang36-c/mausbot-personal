@@ -184,7 +184,6 @@ export function ServerSetup({ advanced, manual, byHand, onByHand, onFinished }: 
   const [port, setPort] = useState("");
   const [folder, setFolder] = useState("");
   const [homeOffers, setHomeOffers] = useState<string[]>([]);
-  const lastInput = useRef<InstallInput | null>(null);
   useEffect(() => bridge?.onState(setView), [bridge]);
   useEffect(() => {
     if (!bridge) return;
@@ -220,7 +219,7 @@ export function ServerSetup({ advanced, manual, byHand, onByHand, onFinished }: 
     ...(advanced && numberOr(port, undefined) !== undefined ? { port: numberOr(port, undefined) } : {}),
     ...(advanced && folder.trim() ? { folder: folder.trim() } : {}),
   };
-  const start = (with_: InstallInput) => { lastInput.current = with_; void bridge.start(with_).then(setView); };
+  const start = (with_: InstallInput) => void bridge.start(with_).then(setView);
   const reset = () => void bridge.cancel().then(setView);
 
   if (view && view.status !== "idle") {
@@ -243,7 +242,7 @@ export function ServerSetup({ advanced, manual, byHand, onByHand, onFinished }: 
         <span className="flex flex-wrap items-center gap-2">
           {view.status === "running" && <button type="button" data-setup-cancel="" className="ui-button" onClick={reset}>{t("common.cancel")}</button>}
           {view.status === "failed" && <>
-            <button type="button" data-setup-retry="" className="ui-button ui-button-primary" onClick={() => start(lastInput.current ?? { target: view.target ?? "" })}>{t("serverSetup.tryAgain")}</button>
+            <button type="button" data-setup-retry="" className="ui-button ui-button-primary" onClick={() => void bridge.retry().then(setView)}>{t("serverSetup.tryAgain")}</button>
             {failure && BY_HAND.has(failure.code) && <button type="button" className="ui-button" onClick={() => { reset(); onByHand(true); }}>{t("serverSetup.byHand")}</button>}
             <CopyDetails text={setupDetails(view, window.ogb?.app?.version ?? null)} />
             <button type="button" data-setup-back="" className="settings-quiet cursor-pointer" onClick={reset}>{t("serverSetup.change")}</button>

@@ -175,26 +175,33 @@ export function createServerInstall({ client, tunnels, environments, save, fetch
     return pair({ id: newId(), target, sshPort, remotePort, folder, name, install: installKey({ install_id: installed.install_id, user: facts.user }) }, signal);
   }
 
+  /** What the last accepted start was given, for `retry`. */
+  let last = null;
+  function start(input) {
+    if (view.status === "running") return view;
+    const parsed = sshTarget(input?.target);
+    const folder = input?.folder || DEFAULT_INSTALL_FOLDER;
+    const port = input?.port ?? DEFAULT_REMOTE_PORT;
+    const sshPort = input?.sshPort ?? null;
+    if (!parsed.ok) return emit({ type: "fail", code: `target-${parsed.problem}` });
+    if (!validFolder(folder) || !validPort(port) || (sshPort !== null && !(Number.isInteger(sshPort) && sshPort > 0 && sshPort < 65536))) return emit({ type: "fail", code: "options" });
+    const name = typeof input?.name === "string" ? input.name.trim().slice(0, 60) : "";
+    last = { target: parsed.target, name, sshPort, port, folder };
+    controller = new AbortController();
+    const signal = controller.signal;
+    void run({ target: parsed.target, sshPort, folder, port, name }, signal)
+      .then((result) => { if (controller?.signal === signal && !signal.aborted) emit({ type: "done", result }); })
+      .catch((error) => { if (!signal.aborted) emit({ type: "fail", code: error instanceof Stop ? error.code : "unexpected", detail: error instanceof Stop ? error.detail : error?.message }); })
+      .finally(() => { if (controller?.signal === signal) controller = null; });
+    return view;
+  }
+
   return {
     view: () => view,
     /** `input`: `{ target, name?, sshPort?, port?, folder? }` as typed; refused unless every value is one a script may hold. */
-    start(input) {
-      if (view.status === "running") return view;
-      const parsed = sshTarget(input?.target);
-      const folder = input?.folder || DEFAULT_INSTALL_FOLDER;
-      const port = input?.port ?? DEFAULT_REMOTE_PORT;
-      const sshPort = input?.sshPort ?? null;
-      if (!parsed.ok) return emit({ type: "fail", code: `target-${parsed.problem}` });
-      if (!validFolder(folder) || !validPort(port) || (sshPort !== null && !(Number.isInteger(sshPort) && sshPort > 0 && sshPort < 65536))) return emit({ type: "fail", code: "options" });
-      const name = typeof input?.name === "string" ? input.name.trim().slice(0, 60) : "";
-      controller = new AbortController();
-      const signal = controller.signal;
-      void run({ target: parsed.target, sshPort, folder, port, name }, signal)
-        .then((result) => { if (controller?.signal === signal && !signal.aborted) emit({ type: "done", result }); })
-        .catch((error) => { if (!signal.aborted) emit({ type: "fail", code: error instanceof Stop ? error.code : "unexpected", detail: error instanceof Stop ? error.detail : error?.message }); })
-        .finally(() => { if (controller?.signal === signal) controller = null; });
-      return view;
-    },
+    start,
+    /** The last start again, exactly as it was given. */
+    retry: () => (last ? start(last) : view),
     cancel() {
       controller?.abort();
       controller = null;
@@ -228,6 +235,7 @@ export function installServerInstall({ ipcMain, guard, send, install, tunnels, c
     ...(Number.isInteger(input.port) ? { port: input.port } : {}),
     ...(typeof input.folder === "string" && input.folder ? { folder: input.folder } : {}),
   } : {})));
+  ipcMain.handle("server-install:retry", guard("server-install:retry", () => install.retry()));
   ipcMain.handle("server-install:cancel", guard("server-install:cancel", () => install.cancel()));
   ipcMain.handle("server-install:tunnels", guard("server-install:tunnels", () => tunnels.view()));
   ipcMain.handle("server-install:reconnect", guard("server-install:reconnect", (_event, id) => tunnels.reconnect(String(id))));

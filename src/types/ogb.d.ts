@@ -592,6 +592,8 @@ const __APP_VERSION__: string;
       serverInstall?: {
         hosts(): Promise<import("../../shared/server-setup.ts").SshHost[]>;
         start(input: import("../../shared/server-setup.ts").InstallInput): Promise<import("../../shared/server-setup.ts").InstallView>;
+        /** The last start again with every option it was given; the setup page's Try Again. */
+        retry(): Promise<import("../../shared/server-setup.ts").InstallView>;
         cancel(): Promise<import("../../shared/server-setup.ts").InstallView>;
         reconnect(id: string): Promise<boolean>;
         uninstall(id: string, removeData?: boolean): Promise<{ ok: true } | { ok: false; problem: string }>;

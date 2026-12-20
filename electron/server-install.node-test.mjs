@@ -392,6 +392,20 @@ test("different SSH ports preserve both places", async () => {
   assert.deepEqual([alias.saved[0].id, alias.saved[0].ssh.localPort], ["kept", 47555]);
 });
 
+test("retry runs the failed attempt again with the folder, ports and name it was started with", async () => {
+  let refuse = true;
+  const inner = fakeClient();
+  const client = { runs: inner.runs, run: async (target, script, options) => (refuse && script.startsWith("printf '@@done") ? { code: 255, stderr: "ssh: connect to host box port 2222: Connection timed out" } : inner.run(target, script, options)) };
+  const { install, settled, saved } = setup({ client });
+  install.start({ target: "maus@box", name: "Spare", sshPort: 2222, port: 9000, folder: "spare/omb" });
+  assert.equal((await settled()).status, "failed");
+  refuse = false;
+  install.retry();
+  assert.equal((await settled()).status, "done");
+  assert.deepEqual([saved[0].ssh.sshPort, saved[0].ssh.folder, saved[0].name], [2222, "spare/omb", "Spare"]);
+  assert.match(inner.runs.find((run) => /fact os/.test(run.script)).script, /spare\/omb/);
+});
+
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 test("cancel during pairing prevents save and done", async () => {

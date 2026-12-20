@@ -7,6 +7,7 @@ export declare function nextView(view: InstallView, event: { type: string; [key:
 export declare function createServerInstall(deps: Record<string, unknown>): {
   view(): InstallView;
   start(input: InstallInput): InstallView;
+  retry(): InstallView;
   cancel(): InstallView;
   uninstall(id: string, removeData?: boolean): Promise<{ ok: true } | { ok: false; problem: string }>;
 };

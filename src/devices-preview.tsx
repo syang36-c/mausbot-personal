@@ -172,6 +172,7 @@ const serverInstall = {
     }, SETUP_STEPS.length * 1200);
     return showSetup(begin);
   },
+  retry: async () => serverInstall.start({ target: "pi" }),
   cancel: async () => showSetup({ status: "idle", steps: stepsAt(-1), notes: [] }),
   reconnect: async (id: string) => { showTunnel(id, { state: "connecting" }); window.setTimeout(() => showTunnel(id, { state: "up" }), 4000); return true; },
   uninstall: async (id: string) => { environments.splice(environments.findIndex((entry) => entry.id === id), 1); return { ok: true as const }; },
