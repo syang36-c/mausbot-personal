@@ -105,7 +105,7 @@ describe("desktop notifications", () => {
     const { notices } = installNotification("granted");
     showNotification(frame, vi.fn());
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({ title: frame.title, options: { body: frame.body, tag: `openmausbot:${frame.botId}` } });
+    expect(notices[0]).toMatchObject({ title: frame.title, options: { body: frame.body, tag: `openmausbot:${frame.botId}:${frame.threadId}` } });
   });
 
   it("stays quiet only when the exact target thread is already visible", () => {
@@ -160,7 +160,7 @@ describe("desktop notifications", () => {
     });
   });
 
-  it("groups under the bot, not the thread", () => {
+  it("replaces a banner only for the same thread, so another thread's failure is not closed", () => {
     const { notices } = installNotification("granted");
 
     showNotification(frame, vi.fn());
@@ -169,10 +169,12 @@ describe("desktop notifications", () => {
       vi.fn(),
     );
 
-    expect(notices[0]?.options?.tag).toBe(`openmausbot:${frame.botId}`);
-    expect(notices[1]?.options?.tag).toBe(`openmausbot:${frame.botId}`);
+    showNotification({ ...frame, body: "Again" }, vi.fn());
+    expect(notices[0]?.options?.tag).toBe(`openmausbot:${frame.botId}:${frame.threadId}`);
+    expect(notices[1]?.options?.tag).toBe(`openmausbot:${frame.botId}:thread-2`);
+    expect(notices[2]?.options?.tag).toBe(notices[0]?.options?.tag);
     showNotification({ ...frame, botId: "bot-2" }, vi.fn());
-    expect(notices[2]?.options?.tag).toBe(`openmausbot:bot-2`);
+    expect(notices[3]?.options?.tag).toBe(`openmausbot:bot-2:${frame.threadId}`);
   });
 
   it("carries the bot's avatar when its profile has one", () => {
@@ -201,7 +203,7 @@ describe("on the desktop app, where main shows the banner so its click outlives 
     showNotification(frame, vi.fn(), "/api/attachments/face.png");
     await flush();
     expect(show).toHaveBeenCalledWith({
-      title: frame.title, body: frame.body, tag: "openmausbot:bot-1", silent: false, picture: "/api/attachments/face.png", botId: "bot-1", threadId: "thread-1",
+      title: frame.title, body: frame.body, tag: "openmausbot:bot-1:thread-1", silent: false, picture: "/api/attachments/face.png", botId: "bot-1", threadId: "thread-1",
     });
     expect(notices).toHaveLength(0);
   });

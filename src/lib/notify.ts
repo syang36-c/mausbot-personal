@@ -36,7 +36,7 @@ export function showNotification(
 
   // Entries saved before the harness spoke plain text still carry Markdown.
   const body = plainPreviewText(frame.body);
-  const tag = spend ? "openmausbot:spend" : `openmausbot:${frame.botId}`;
+  const tag = spend ? "openmausbot:spend" : `openmausbot:${frame.botId}:${frame.threadId}`;
   deliverNotification({ title: frame.title, body, tag, picture: spend ? undefined : avatarUrl ?? undefined, silent: !notificationSoundsEnabled(), target: { botId: frame.botId, threadId: frame.threadId } }, onOpen);
 }
 
