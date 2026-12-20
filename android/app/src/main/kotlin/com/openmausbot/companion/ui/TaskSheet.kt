@@ -528,7 +528,7 @@ private fun TaskRow(
 
         Icon(
             imageVector = Icons.Filled.Delete,
-            contentDescription = LocalAppStrings.current.delete + TaskRules.title(task, lang),
+            contentDescription = lang.pick(en = "Delete ${TaskRules.title(task, lang)}", zh = "删除${TaskRules.title(task, lang)}"),
             tint = if (canDelete) MaterialTheme.colorScheme.error else secondaryTint.copy(alpha = 0.4f),
             modifier = Modifier
                 .size(48.dp)

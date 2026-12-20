@@ -137,8 +137,9 @@ class AndroidThreadNavigationTest {
 
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Fixture Home").assertIsDisplayed()
-        assertEquals("Draft for the first thread", scene.environment.chatDrafts.get("first")?.text)
-        assertEquals("Draft for the second thread", scene.environment.chatDrafts.get("second")?.text)
+        // Leaving to the roster frees the in-memory drafts (4d4f0cd42f); typed text lives on in preferences.
+        assertNull(scene.environment.chatDrafts.get("first"))
+        assertNull(scene.environment.chatDrafts.get("second"))
         assertEquals("Draft for the first thread", scene.environment.chatPreferences.threadDraft("first"))
         assertEquals("Draft for the second thread", scene.environment.chatPreferences.threadDraft("second"))
     }
@@ -163,7 +164,8 @@ class AndroidThreadNavigationTest {
         compose.onNodeWithText(fixture.name).performClick()
         compose.onNodeWithText("Second thread").assertIsDisplayed()
         assertEquals("first", scene.session.state.value.bot(fixture.id)?.threadId)
-        assertTrue(requests.none { it.method == "POST" })
+        // Opening a chat reports presence (bb42de128b); nothing may create or switch a task.
+        assertTrue(requests.none { it.method == "POST" && it.path != "/api/presence/active" })
     }
 
     @Test
