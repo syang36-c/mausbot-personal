@@ -220,7 +220,7 @@ object AttachmentImport {
     private fun transcodeJpeg(resolver: ContentResolver, uri: Uri): ByteArray? {
         fun open(): InputStream? = runCatching { resolver.openInputStream(uri) }.getOrNull()
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        open()?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        (open() ?: return null).use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / sample > PHOTO_MAX_PIXELS) sample *= 2

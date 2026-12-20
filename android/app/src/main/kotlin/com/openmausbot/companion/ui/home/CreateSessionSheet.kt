@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -70,6 +71,8 @@ import com.openmausbot.companion.ui.rememberHaptics
 import com.openmausbot.companion.ui.secondaryTint
 import kotlinx.coroutines.launch
 
+private enum class QuickAsk { Ready, Sending, Failed }
+
 /**
  * Unified creation & quick capture sheet opened by the home FAB.
  * Supports:
@@ -96,7 +99,12 @@ internal fun CreateSessionSheet(
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var quickAsk by remember { mutableStateOf(QuickAsk.Ready) }
+    val sending = quickAsk == QuickAsk.Sending
+    val dismissGate = remember {
+        { value: SheetValue -> value != SheetValue.Hidden || quickAsk != QuickAsk.Sending }
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = dismissGate)
     val visibleBots = remember(state.bots, state.pinnedBots) {
         val visible = state.bots.filter { it.hidden != true }
         val chief = visible.filter { it.chiefOfStaff == true }
@@ -117,16 +125,22 @@ internal fun CreateSessionSheet(
     fun sendQuick() {
         val target = chiefBot ?: return
         val trimmed = quickMessage.trim()
-        if (trimmed.isEmpty()) return
-        quickMessage = ""
+        if (trimmed.isEmpty() || quickAsk == QuickAsk.Sending || creatingBot) return
+        quickAsk = QuickAsk.Sending
         val chat = Chat.BotChat(target)
-        scope.launch { session.send(trimmed, chat) }
-        onDismiss()
-        onOpenChat(chat)
+        scope.launch {
+            if (session.send(trimmed, chat)) {
+                quickMessage = ""
+                onDismiss()
+                onOpenChat(chat)
+            } else {
+                quickAsk = QuickAsk.Failed
+            }
+        }
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (quickAsk != QuickAsk.Sending) onDismiss() },
         sheetState = sheetState,
     ) {
         Column(
@@ -236,6 +250,7 @@ internal fun CreateSessionSheet(
                                 )
                                 if (callController != null) {
                                     IconButton(
+                                        enabled = !sending,
                                         onClick = {
                                             onDismiss()
                                             callController.start(chiefBot)
@@ -253,7 +268,14 @@ internal fun CreateSessionSheet(
                             }
                             OutlinedTextField(
                                 value = quickMessage,
-                                onValueChange = { quickMessage = it },
+                                enabled = !sending,
+                                onValueChange = {
+                                    if (quickAsk != QuickAsk.Sending) {
+                                        quickMessage = it
+                                        quickAsk = QuickAsk.Ready
+                                    }
+                                },
+                                isError = quickAsk == QuickAsk.Failed,
                                 singleLine = true,
                                 placeholder = {
                                     Text(
@@ -265,7 +287,7 @@ internal fun CreateSessionSheet(
                                 },
                                 trailingIcon = {
                                     IconButton(
-                                        enabled = quickMessage.trim().isNotEmpty(),
+                                        enabled = !sending && !creatingBot && quickMessage.isNotBlank(),
                                         onClick = ::sendQuick,
                                     ) {
                                         Icon(
@@ -279,6 +301,13 @@ internal fun CreateSessionSheet(
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            if (quickAsk == QuickAsk.Failed) {
+                                Text(
+                                    lang.pick(en = "Couldn't send this message. Try again.", zh = "无法发送这条消息，请重试。"),
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                         }
                     }
                 }
@@ -290,12 +319,13 @@ internal fun CreateSessionSheet(
                         en = "Start a fresh topic while keeping old history",
                         zh = "选择机器人开启独立新对话",
                     ),
-                    enabled = visibleBots.isNotEmpty(),
+                    enabled = !sending && visibleBots.isNotEmpty(),
                     onClick = { pickingBotForThread = true },
                 )
 
                 CreateOptionPainterRow(
                     painter = painterResource(R.drawable.ic_display),
+                    enabled = !sending,
                     title = lang.pick(en = "Launch CLI agent in Space", zh = "在空间启动 CLI 代理"),
                     subtitle = lang.pick(
                         en = "Claude Code, Codex, Antigravity, or Terminal",
@@ -312,6 +342,7 @@ internal fun CreateSessionSheet(
                 CreateOptionRow(
                     icon = Icons.Filled.Person,
                     title = strings.newGroup,
+                    enabled = !sending,
                     subtitle = lang.pick(en = "Multi-bot room for collaboration", zh = "创建多机器人协作群聊"),
                     onClick = {
                         haptics.play(TactileAction.START_NEW_GROUP)
@@ -324,7 +355,7 @@ internal fun CreateSessionSheet(
                     icon = Icons.Filled.Create,
                     title = strings.newBot,
                     subtitle = lang.pick(en = "Create a brand-new assistant", zh = "创建一个新的专属机器人"),
-                    enabled = !creatingBot,
+                    enabled = !sending && !creatingBot,
                     trailingLoading = creatingBot,
                     onClick = {
                         if (!creatingBot) {
@@ -395,6 +426,7 @@ private fun CreateOptionRow(
 @Composable
 private fun CreateOptionPainterRow(
     painter: Painter,
+    enabled: Boolean,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
@@ -403,7 +435,7 @@ private fun CreateOptionPainterRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
