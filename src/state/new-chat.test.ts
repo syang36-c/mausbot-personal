@@ -339,6 +339,33 @@ describe("a new conversation opens blank and is made by its first send", () => {
     expect(failed).not.toHaveBeenCalled();
   });
 
+  it("keeps failed A recoverable when B creates the chat", async () => {
+    createAnswer = Promise.resolve(json({ error: "offline" }, 500));
+    const failedA = vi.fn();
+    openBlank();
+    send("A", { onError: failedA });
+    await vi.waitFor(() => expect(state.newChat?.pending?.failed).toBeTruthy());
+    createAnswer = null;
+    send("B");
+    await vi.waitFor(() => expect(sends).toHaveLength(1));
+    expect(failedA).toHaveBeenCalledOnce();
+    expect(sends[0]).toMatchObject({ text: "B" });
+    expect(state.newChat?.pending).toBeUndefined();
+  });
+
+  it("keeps both first sends when creation fails twice", async () => {
+    createAnswer = Promise.resolve(json({ error: "offline" }, 500));
+    const failedA = vi.fn(), failedB = vi.fn();
+    openBlank();
+    send("A", { onError: failedA });
+    await vi.waitFor(() => expect(state.newChat?.pending?.failed).toBeTruthy());
+    send("B", { onError: failedB });
+    await vi.waitFor(() => expect(state.newChat?.pending?.message.text).toBe("B"));
+    expect(failedA).toHaveBeenCalledOnce();
+    flushSync(() => dispatch({ type: "select", id: "other" }));
+    await vi.waitFor(() => expect(failedB).toHaveBeenCalledOnce());
+  });
+
   it("gives the first message back when the bot limit refuses its conversation, as before", async () => {
     createAnswer = Promise.resolve(json({ error: "no room", code: BOT_LIMIT_CODE }, 409));
     const failed = vi.fn();

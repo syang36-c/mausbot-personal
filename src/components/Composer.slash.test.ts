@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bot, Group } from "@/state/store";
-import { getDraft, getDraftAttachments, markDraftEdited, restoreComposerDraft } from "@/lib/drafts";
+import { failedComposerSends, getDraft, getDraftAttachments, markDraftEdited, rememberFailedComposerSend, restoreComposerDraft } from "@/lib/drafts";
 import { mentionPicksFor } from "@/lib/mention-picks";
 import { readSendKey, setSendKey } from "@/lib/send-key";
 import { newChatThreadId } from "@/state/new-chat";
@@ -478,6 +478,21 @@ describe("the / menu in the composer", () => {
     expect(getDraftAttachments(localStorage, nextDraft)).toEqual(attachments);
     markDraftEdited(nextDraft);
     restoreComposerDraft(nextDraft, { text: "", attachments: [] });
+  });
+
+  it("new command never consumes another drafts failed request", () => {
+    flushSync(() => root.render(createElement(Composer, { bot: { ...bot, messages: [{ id: "visible-leaf", role: "user", kind: "text", text: "Earlier", at: 1 }] } })));
+    const nextDraft = `bot:${bot.id}:${newChatThreadId(bot.id)}`;
+    const old = rememberFailedComposerSend(nextDraft, {
+      sendId: "old-send", text: "A", requestText: "A with old context", threadId: newChatThreadId(bot.id),
+      dataContext: { stale: true } as never,
+    });
+    const input = fill("/new B");
+    press(input, "Enter");
+    const sent = dispatch.mock.calls.map(([action]) => action).find((action) => action.type === "send");
+    expect(sent).toMatchObject({ text: "B", threadId: newChatThreadId(bot.id) });
+    expect(sent.sendId).not.toBe(old.sendId);
+    expect(failedComposerSends(nextDraft)).toContain(old);
   });
 
   it("sends an attached file with the /new prompt, and puts both back when the send fails", () => {

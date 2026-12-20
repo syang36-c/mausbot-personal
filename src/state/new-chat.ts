@@ -172,6 +172,7 @@ export function createNewChat(effects: Effects) {
     const sending = { ...action, sendId: action.sendId ?? randomUuid() };
     const first = !open.pending || open.pending.failed ? sending : null;
     if (first) {
+      if (open.pending?.failed && failed.delete(open.session)) firstSends.get(open.session)?.onError?.();
       firstSends.set(open.session, first);
       effects.rawDispatch({ type: "newChatPending", session: open.session, pending: { message: optimisticUserMessage(first.text, first.sendId) } });
     }

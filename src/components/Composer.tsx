@@ -567,7 +567,7 @@ export function Composer({
     if (!composed && !commentsQueued) return; if (!emailAsked && devsEmail.asks(newMessage ?? effectiveText, [...bots.map((one) => one.name), ...(store.state().sections ?? [])], () => send(followUp, fromCiteCard, true))) return;
     stopDictation();
     const points = !group && effectiveChannelMode !== "goal" ? takeAllPointed(sentThread, attachments) : null;
-    const restored = takeRestoredSend(sentDraftId, points?.commentIds ?? []);
+    const restored = newMessage === null ? takeRestoredSend(sentDraftId, points?.commentIds ?? []) : null;
     const body = restored?.requestText ?? composed;
     forgetUnsentInBox(draftId);
     const dataContext = restored ? restored.dataContext : dataContextFor(body, store.state().computerOpen ? store.state().dataView : null, !group && bot ? { botId: bot.id, threadId: sentThread } : undefined);
