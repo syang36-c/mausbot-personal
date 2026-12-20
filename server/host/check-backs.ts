@@ -6,13 +6,14 @@
 // A check-back starts at most once. The start is saved before the turn is asked for; a record found mid-start after a
 // restart is closed, never started again. Time missed while the computer slept or the app was closed runs it once, late.
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 
 import { CHECK_BACK_LIMITS, type CheckBackLine, type CheckBackStatus } from "../../shared/check-back.ts";
 import { writeFileAtomic } from "../atomic.ts";
 import { startDueTimer, type DueTimer } from "../due-timer.ts";
+import { readListFile } from "../list-file.ts";
 import { workOriginSchema, type WorkOrigin } from "../peer-provenance.ts";
 import { wallClockLabel } from "./check-back-time.ts";
 
@@ -41,7 +42,6 @@ const recordSchema = z.object({
   startingAt: z.number().optional(),
   tries: z.number().int().optional(),
 });
-const fileSchema = z.object({ version: z.literal(1), checkBacks: z.array(z.unknown()) });
 export type CheckBackRecord = z.infer<typeof recordSchema>;
 
 export interface NewCheckBack {
@@ -86,30 +86,39 @@ export function createCheckBacks(deps: CheckBackDeps) {
   const file = deps.file ?? join(deps.dataDir, CHECK_BACK_FILE);
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((text: string) => console.error(text));
+  let unreadable = false;
+  /** Rows this version does not accept, written back as they were. */
+  let unaccepted: unknown[] = [];
   let records: CheckBackRecord[] = load();
   const waitUntil = new Map<string, number>();
   let timer: DueTimer | null = null;
   let running = false;
   let recovered = false;
 
+  /** Reads the file; one that cannot be read is retried before any write and never replaced by what is in memory. */
   function load(): CheckBackRecord[] {
-    try {
-      const parsed = fileSchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
-      return parsed.success ? parsed.data.checkBacks.flatMap((candidate) => {
-        const record = recordSchema.safeParse(candidate);
-        return record.success ? [record.data] : [];
-      }) : [];
-    } catch {
-      return [];
-    }
+    const read = readListFile(file, "checkBacks");
+    unreadable = read === "unreadable";
+    unaccepted = [];
+    return read === "unreadable" ? [] : read.rows.flatMap((candidate) => {
+      const record = recordSchema.safeParse(candidate);
+      if (!record.success) { unaccepted.push(candidate); return []; }
+      return [record.data];
+    });
+  }
+
+  function ready(): void {
+    if (unreadable) records = load();
+    if (unreadable) throw new Error("check-backs.json is unreadable, so check-backs cannot be changed until it can be read");
   }
 
   function save(): void {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileAtomic(file, JSON.stringify({ version: 1, checkBacks: records }, null, 2), { mode: 0o600 });
+    writeFileAtomic(file, JSON.stringify({ version: 1, checkBacks: [...records, ...unaccepted] }, null, 2), { mode: 0o600 });
   }
 
   function commit(mutate: () => void): void {
+    ready();
     const before = records.map((record) => ({ ...record }));
     try {
       mutate();
@@ -189,6 +198,8 @@ export function createCheckBacks(deps: CheckBackDeps) {
     if (running) return;
     running = true;
     try {
+      if (unreadable) records = load();
+      if (unreadable) return;
       live();
       const at = now();
       for (const record of records.slice()) {

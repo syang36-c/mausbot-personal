@@ -93,6 +93,21 @@ function harness(options: Partial<WaitManagerOptions> = {}) {
 }
 
 describe("WaitManager", () => {
+  it("never replaces a waits file it could not read, and keeps its waits once it can", async () => {
+    const h = harness();
+    h.stamp = null;
+    await h.create({ kind: "file_exists", path: "/tmp/a" });
+    const good = readFileSync(h.file, "utf8");
+    writeFileSync(h.file, good.slice(0, good.length - 20));
+    const blind = h.reload();
+    expect(blind.list("bot-1")).toEqual([]);
+    await expect(h.create({ kind: "file_exists", path: "/tmp/b" })).rejects.toThrow(/unreadable/);
+    expect(readFileSync(h.file, "utf8")).toBe(good.slice(0, good.length - 20));
+    writeFileSync(h.file, good);
+    await h.create({ kind: "file_exists", path: "/tmp/c" });
+    expect(JSON.parse(readFileSync(h.file, "utf8")).waits).toHaveLength(2);
+  });
+
   it.each([
     ["ended", ""], ["new generation", ""], ["different run", ""],
     ["ended", "done"], ["new generation", "done"], ["different run", "done"],

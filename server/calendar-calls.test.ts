@@ -45,6 +45,27 @@ afterEach(() => {
 });
 
 describe("CalendarCallManager", () => {
+  it("keeps an unreadable file and rows it cannot read when it saves, and takes the file up once it can be read", () => {
+    const file = tempFile();
+    const first = manager(file).create(input());
+    const saved = JSON.parse(readFileSync(file, "utf8"));
+    const unknown = { id: "from-a-newer-version", kind: "unknown" };
+    writeFileSync(file, JSON.stringify({ ...saved, calls: [...saved.calls, unknown] }));
+    expect(manager(file).list().map((call) => call.id)).toEqual([first.id]);
+    expect(() => { const calls = manager(file); calls.create(input({ name: "Second" })); }).not.toThrow();
+    expect(JSON.parse(readFileSync(file, "utf8")).calls).toContainEqual(unknown);
+
+    const text = readFileSync(file, "utf8");
+    writeFileSync(file, text.slice(0, text.length - 40));
+    const blind = manager(file);
+    expect(blind.list()).toEqual([]);
+    expect(() => blind.create(input({ name: "Lost the others" }))).toThrow(/unreadable/);
+    expect(readFileSync(file, "utf8")).toBe(text.slice(0, text.length - 40));
+    writeFileSync(file, text);
+    expect(blind.create(input({ name: "Third" })).name).toBe("Third");
+    expect(JSON.parse(readFileSync(file, "utf8")).calls).toHaveLength(4);
+  });
+
   it("persists calls and returns defensive copies", () => {
     const file = tempFile();
     const calls = manager(file);

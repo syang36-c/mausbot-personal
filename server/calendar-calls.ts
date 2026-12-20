@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 
 import { writeFileAtomic } from "./atomic.ts";
 import { DATA_DIR } from "./config.ts";
 import { startDueTimer, type DueTimer } from "./due-timer.ts";
+import { readListFile } from "./list-file.ts";
 import { nextOccurrence } from "./routines.ts";
 
 export type CalendarCallSchedule =
@@ -57,7 +58,7 @@ export interface CalendarCallManagerOptions {
 
 interface CalendarCallFile {
   version: 1;
-  calls: CalendarCall[];
+  calls: unknown[];
 }
 
 const MAX_BOTS = 100;
@@ -181,29 +182,32 @@ export class CalendarCallManager {
   private calls: CalendarCall[] = [];
   private timer: DueTimer | null = null;
   private ticking = false;
+  private unreadable = false;
+  /** Rows this version does not accept, written back as they were. */
+  private unaccepted: unknown[] = [];
 
   constructor(options: CalendarCallManagerOptions) {
     this.file = options.file ?? join(DATA_DIR, "calendar-calls.json");
     this.now = options.now ?? Date.now;
     this.botExists = options.botExists;
     this.onDue = options.onDue;
+    this.load();
+  }
+
+  /** Reads the file; one that cannot be read is retried before any write and never replaced by what is in memory. */
+  private load(): void {
+    const read = readListFile(this.file, "calls");
+    this.unreadable = read === "unreadable";
+    if (read === "unreadable") { this.calls = []; this.unaccepted = []; return; }
     let migrated = false;
-    try {
-      const parsed = fileSchema.safeParse(JSON.parse(readFileSync(this.file, "utf8")));
-      this.calls = parsed.success
-        ? parsed.data.calls.flatMap((candidate) => {
-            const call = callSchema.safeParse(candidate);
-            if (!call.success) return [];
-            if (call.data.nextRunAt === undefined) migrated = true;
-            const nextRunAt = call.data.nextRunAt === undefined
-              ? this.loadedOccurrence(call.data.schedule)
-              : call.data.nextRunAt;
-            return [cloneCall({ ...call.data, nextRunAt })];
-          })
-        : [];
-    } catch {
-      this.calls = [];
-    }
+    this.unaccepted = [];
+    this.calls = read.rows.flatMap((candidate) => {
+      const call = callSchema.safeParse(candidate);
+      if (!call.success) { this.unaccepted.push(candidate); return []; }
+      if (call.data.nextRunAt === undefined) migrated = true;
+      const nextRunAt = call.data.nextRunAt === undefined ? this.loadedOccurrence(call.data.schedule) : call.data.nextRunAt;
+      return [cloneCall({ ...call.data, nextRunAt })];
+    });
     if (migrated) {
       try {
         this.save();
@@ -211,6 +215,11 @@ export class CalendarCallManager {
         console.error("calendar calls: could not persist schedule migration", error);
       }
     }
+  }
+
+  private ready(): void {
+    if (this.unreadable) this.load();
+    if (this.unreadable) throw new Error("calendar-calls.json is unreadable, so calls cannot be changed until it can be read");
   }
 
   list(): CalendarCall[] {
@@ -344,6 +353,8 @@ export class CalendarCallManager {
     if (this.ticking) return;
     this.ticking = true;
     try {
+      if (this.unreadable) this.load();
+      if (this.unreadable) return;
       const now = this.now();
       for (const call of this.calls) {
         if (call.nextRunAt == null || call.nextRunAt > now) continue;
@@ -381,6 +392,7 @@ export class CalendarCallManager {
   }
 
   private commit(mutate: () => void): void {
+    this.ready();
     const before = this.calls.map(cloneCall);
     try {
       mutate();
@@ -394,7 +406,7 @@ export class CalendarCallManager {
 
   private save(): void {
     mkdirSync(dirname(this.file), { recursive: true });
-    writeFileAtomic(this.file, JSON.stringify({ version: 1, calls: this.calls } satisfies CalendarCallFile, null, 2), {
+    writeFileAtomic(this.file, JSON.stringify({ version: 1, calls: [...this.calls, ...this.unaccepted] } satisfies CalendarCallFile, null, 2), {
       mode: 0o600,
     });
   }

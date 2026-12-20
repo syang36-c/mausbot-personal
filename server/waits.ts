@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import { writeFileAtomic } from "./atomic.ts";
 import { chatNotice } from "./chat-notices.ts";
 import { DATA_DIR } from "./config.ts";
 import { startDueTimer, type DueTimer } from "./due-timer.ts";
+import { readListFile } from "./list-file.ts";
 import {
   expandHome,
   fetchPageText,
@@ -125,7 +126,6 @@ const recordSchema = z.object({
   followUpRetryAt: z.number().optional(),
   followUpTries: z.number().optional(),
 });
-const fileSchema = z.object({ version: z.literal(1), waits: z.array(z.unknown()) });
 
 export function describeCondition(condition: NewWaitCondition | WaitCondition): string {
   switch (condition.kind) {
@@ -195,6 +195,9 @@ export class WaitManager {
   private running = false;
   private stopped = false;
   private ticking = false;
+  private unreadable = false;
+  /** Rows this version does not accept, written back as they were. */
+  private unaccepted: unknown[] = [];
   private pageTail: Promise<unknown> = Promise.resolve();
   private pagesQueued = 0;
 
@@ -208,17 +211,24 @@ export class WaitManager {
       processes: () => listProcesses(),
       ...options.probes,
     };
-    try {
-      const parsed = fileSchema.safeParse(JSON.parse(readFileSync(this.file, "utf8")));
-      this.waits = parsed.success
-        ? parsed.data.waits.flatMap((candidate) => {
-            const record = recordSchema.safeParse(candidate);
-            return record.success ? [record.data as WaitRecord] : [];
-          })
-        : [];
-    } catch {
-      this.waits = [];
-    }
+    this.load();
+  }
+
+  /** Reads the file; one that cannot be read is retried before any write and never replaced by what is in memory. */
+  private load(): void {
+    const read = readListFile(this.file, "waits");
+    this.unreadable = read === "unreadable";
+    this.unaccepted = [];
+    this.waits = read === "unreadable" ? [] : read.rows.flatMap((candidate) => {
+      const record = recordSchema.safeParse(candidate);
+      if (!record.success) { this.unaccepted.push(candidate); return []; }
+      return [record.data as WaitRecord];
+    });
+  }
+
+  private ready(): void {
+    if (this.unreadable) this.load();
+    if (this.unreadable) throw new Error("waits.json is unreadable, so waits cannot be changed until it can be read");
   }
 
   /**
@@ -385,6 +395,8 @@ export class WaitManager {
     if (this.running) return;
     this.running = true;
     try {
+      if (this.unreadable) this.load();
+      if (this.unreadable) return;
       const alive = this.waits.filter((w) => this.options.sourceAlive(w.botId, w.threadId));
       if (alive.length !== this.waits.length) {
         this.waits = alive;
@@ -547,6 +559,7 @@ export class WaitManager {
   }
 
   private commit(mutate: () => void): void {
+    this.ready();
     const before = this.waits.map(cloneWait);
     const identity = this.waits.slice();
     try {
@@ -565,6 +578,6 @@ export class WaitManager {
 
   private save(): void {
     mkdirSync(dirname(this.file), { recursive: true });
-    writeFileAtomic(this.file, JSON.stringify({ version: 1, waits: this.waits }, null, 2), { mode: 0o600 });
+    writeFileAtomic(this.file, JSON.stringify({ version: 1, waits: [...this.waits, ...this.unaccepted] }, null, 2), { mode: 0o600 });
   }
 }

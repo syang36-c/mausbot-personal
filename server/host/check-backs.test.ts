@@ -58,6 +58,20 @@ const asked = (over: Partial<NewCheckBack> = {}): NewCheckBack => ({
 });
 
 describe("check-backs", () => {
+  it("never replaces a file it could not read, and keeps its check-backs once it can", () => {
+    const first = harness();
+    first.manager.create(asked());
+    const file = join(first.h.dir, CHECK_BACK_FILE);
+    const good = readFileSync(file, "utf8");
+    writeFileSync(file, good.slice(0, good.length - 20));
+    const { manager } = harness({}, first.h.dir);
+    expect(() => manager.create(asked({ threadId: "t2" }))).toThrow(/unreadable/);
+    expect(readFileSync(file, "utf8")).toBe(good.slice(0, good.length - 20));
+    writeFileSync(file, good);
+    expect(manager.create(asked({ threadId: "t2" })).ok).toBe(true);
+    expect(JSON.parse(readFileSync(file, "utf8")).checkBacks).toHaveLength(2);
+  });
+
   it("names the bot's conversations with one pending, and no other bot's", () => {
     const { manager } = harness();
     expect(manager.threads("scout")).toEqual([]);
