@@ -27,6 +27,14 @@ function storeFor(botId: string, threadId: string): SteerStore & { messages: Mes
 }
 
 describe("durable accepted follow-ups", () => {
+  it("names the uploads a waiting follow-up still needs, and none once it is cancelled or settled", () => {
+    const name = "123e4567-e89b-42d3-a456-426614174010.txt";
+    const queued = queueSteeredMessage("bot", "thread", "read this", { prompt: `read this\n<attached-file path="C:\\data\\attachments\\${name}" />` });
+    expect([...journal.followupAttachmentNames()]).toEqual([name]);
+    expect(cancelSteeredMessage("bot", queued.id)).toBe(true);
+    expect([...journal.followupAttachmentNames()]).toEqual([]);
+  });
+
   it("restores bot order, receipt, attachments, reply context, unattended provenance and who to bill", async () => {
     const text = 'inspect this\n\n<attached-image path="/fixture/picture.png" name="picture.png" />';
     const first = queueSteeredMessage("bot", "thread", text, {

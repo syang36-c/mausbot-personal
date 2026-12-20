@@ -10,7 +10,7 @@ import type { Message } from "./store.ts";
 import type { UsageTrigger } from "./usage-ledger.ts";
 import { BOT_TEXT_MESSAGE_INDEXES_SQL } from "./message-db-bot-text-indexes.ts";
 import { GOAL_MESSAGE_INDEXES_SQL } from "./message-db-goals.ts";
-import { ensureMemoryIndex } from "./message-db-memory-index.ts"; import { createAttachmentNameIndex, STORED_UPLOAD_NAME } from "./message-db-attachment-names.ts";
+import { ensureMemoryIndex } from "./message-db-memory-index.ts"; import { createAttachmentNameIndex, NAME_IN_JSON, STORED_UPLOAD_NAME } from "./message-db-attachment-names.ts";
 import { cjkSearchText, cjkTokenParts, ensureSearchIndex, ftsPhrase, hasCjk, withoutSearchMarks } from "./cjk-search.ts";
 import { attentionSelect } from "./message-db-attention.ts";
 import { ensureCommandReceipts } from "./message-db-receipts.ts";
@@ -341,6 +341,12 @@ export function settleChatFollowups(ids: string[], status: FollowupStatus | null
       else statement.run(status, id);
     }
   });
+}
+
+/** Stored uploads the accepted follow-ups still waiting or interrupted name: their input, which a Clear must leave. */
+export function followupAttachmentNames(): Set<string> {
+  const rows = prepared("SELECT payload FROM chat_followups").all() as Array<{ payload: string }>;
+  return new Set(rows.flatMap((row) => row.payload.match(NAME_IN_JSON) ?? []));
 }
 
 export function chatFollowups(kind?: ChatFollowup["kind"]): ChatFollowup[] {
