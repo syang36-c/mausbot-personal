@@ -202,6 +202,13 @@ const CONTEXT_BREAKDOWN_WAIT_MS = 5_000;
 const reviewLineState = (report: ReviewReport): "nothing" | "queued" | "failed" | null =>
   report.state === "applied" ? null : report.state === "nothing" ? "nothing" : report.state === "queued" || report.state === "deferred" ? "queued" : "failed";
 
+export function committedSendReceipt(messages: Message[], threadId: string, sendId: string, text: string, replyToId?: string, mode?: "chat" | "goal") {
+  const accepted = acceptedSendMatch(messages, sendId, text, replyToId, mode);
+  if (accepted.kind === "conflict") throw Object.assign(new Error("sendId already belongs to another message"), { status: 409 });
+  if (accepted.kind === "none") return null;
+  return { ok: true as const, threadId, message: accepted.message, ...(accepted.message.steered ? { steered: true as const } : {}) };
+}
+
 export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler {
   const {
     store, registry, handoffs, liveTurn, phoneSecretSubmissions, directTurnDispatchClaims, groupSpeakers,
@@ -293,12 +300,11 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
       if (body.mode === "goal") {
         if (guarded || pressed || fromAnApp || pointing || browserPageSent) return json(res, 400, { error: "a goal is a plain typed message" });
         if (!store.taskByThread(bot.id, threadId)) return json(res, 404, userError("serverError.chat.missingConversation"));
+        const goalSendId = parseSendId(body.sendId);
+        const receipt = goalSendId && committedSendReceipt(store.messagesFor(threadId), threadId, goalSendId, typed, body.replyToId || undefined, "goal");
+        if (receipt) return json(res, 202, receipt);
         const goalRefused = directSendRefusal(bot.id, threadId);
         if (goalRefused) return json(res, goalRefused.status, goalRefused.body);
-        const goalSendId = parseSendId(body.sendId);
-        const accepted = goalSendId ? acceptedSendMatch(store.messagesFor(threadId), goalSendId, typed, undefined, "goal") : null;
-        if (accepted?.kind === "conflict") return json(res, 409, { error: "sendId already belongs to another message" });
-        if (accepted?.kind === "match") return json(res, 202, { ok: true, threadId, message: accepted.message });
         if (answerNever && waitsOnCard(store.activePath(threadId))) return json(res, 409, CARD_WAITING_BODY);
         const message = goals.start(bot.id, threadId, typed, { sendId: goalSendId, sender: messageSender(auth) });
         return json(res, 202, { ok: true, threadId, message });
@@ -310,20 +316,12 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
         ? { kind: "user", ...(onBehalfOf.email ? { email: onBehalfOf.email } : {}), ...(onBehalfOf.name ? { label: onBehalfOf.name } : {}) }
         : usageTriggerFor(auth);
       // Security invariant: another bot's thread answers like a missing one, before anything reads a widget in it.
-      if (pressed && !store.taskByThread(bot.id, threadId)) return json(res, 409, { error: "the bot switched tasks before it could receive the message" });
+      if (!store.taskByThread(bot.id, threadId)) return json(res, 409, { error: "the bot switched tasks before it could receive the message" });
       const phone = fromPhone(auth);
       // A phone's send without an id gets one, so the turn it starts can be known as the phone's.
       const sendId = parseSendId(body.sendId) ?? (phone ? randomUUID() : undefined);
       const press = pressed ? prepareWidgetPress(store, threadId, body.widgetAction, sendId) : null;
       if (press && !press.ok) return json(res, press.status, { error: press.error });
-      const answered = press ? serverPress(bot, threadId, press.messageId, press.action, auth) : null;
-      if (answered === "handled") return json(res, 202, { ok: true, threadId, handled: true });
-      if (answered === "refused") return json(res, 403, userError("serverError.chat.ownerOrAdmin"));
-      // acceptDirectSend checks these again; nothing awaits between.
-      const refused = directSendRefusal(bot.id, threadId);
-      if (refused) return json(res, refused.status, refused.body);
-      const alreadySent = Boolean(sendId && (store.messagesFor(threadId).some((message) => message.sendId === sendId) || queuedSteeredMessage(bot.id, threadId, sendId)));
-      if (answerNever && !alreadySent && waitsOnCard(store.activePath(threadId))) return json(res, 409, CARD_WAITING_BODY);
       const appSent = fromAnApp ? prepareAppMessage(store, threadId, body.appMessage) : null;
       if (appSent && !appSent.ok) return json(res, appSent.status, { error: appSent.error });
       const pointed = pointing ? preparePointed(store, threadId, body.pointed) : null;
@@ -336,8 +334,16 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
       const text = press ? press.text : appSent ? appSent.text : typed;
       const target = resolveReplyTarget(threadId, press ? press.messageId : appSent ? appSent.messageId : body.replyToId);
       if (relayed && target?.role !== "bot") return json(res, 400, { error: "a relayed reaction answers a bot's message" });
-      const passedBack = !guarded && !press && !appSent && !pointed && !pageAttached && target ? deps.inboxReply?.(auth, threadId, target.id, text, { sendId, sender: messageSender(auth) }) : null;
+      const receipt = sendId && committedSendReceipt(store.messagesFor(threadId), threadId, sendId, text, target?.id);
+      if (receipt) return json(res, 202, browserPage ? { ...receipt, page: true } : receipt);
+      const answered = press ? serverPress(bot, threadId, press.messageId, press.action, auth) : null;
+      if (answered === "handled") return json(res, 202, { ok: true, threadId, handled: true });
+      if (answered === "refused") return json(res, 403, userError("serverError.chat.ownerOrAdmin"));
+      const refused = directSendRefusal(bot.id, threadId);
+      if (refused) return json(res, refused.status, refused.body);
       const queuedAgain = Boolean(sendId && queuedSteeredMessage(bot.id, threadId, sendId));
+      if (answerNever && !queuedAgain && waitsOnCard(store.activePath(threadId))) return json(res, 409, CARD_WAITING_BODY);
+      const passedBack = !guarded && !press && !appSent && !pointed && !pageAttached && target ? deps.inboxReply?.(auth, threadId, target.id, text, { sendId, sender: messageSender(auth) }) : null;
       const typedAnswer = answerNever || passedBack || guarded || press || appSent || pointed || pageAttached || queuedAgain ? null : await deps.typedCardAnswer?.(auth, threadId, text, target, { sendId, sender: messageSender(auth) });
       const answeredBack = passedBack ?? typedAnswer;
       if (answeredBack) return json(res, answeredBack.status, answeredBack.message ? { ok: true, threadId, message: answeredBack.message } : refusalText(answeredBack.error ?? ""));
@@ -681,8 +687,14 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
       const rerunInstance = registry.get(rerunSelection.instanceId)!;
       const rerunRefusal = policyModelRefusal(rerunInstance);
       if (rerunRefusal) return json(res, 409, { error: rerunRefusal });
-      const redoRefused = typeof body.redoTurnId === "string" ? await redoStep(store, putBackTurnFiles, bot, body.redoTurnId, messageId, anyBotBusy, () => threadBusy(bot.id, bot.threadId), cloudThreadRefusal(auth, bot.threadId)) : null;
-      if (redoRefused) return json(res, redoRefused.status, redoRefused.body);
+      if (typeof body.redoTurnId === "string") {
+        const denied = cloudThreadRefusal(auth, bot.threadId);
+        if (denied) return json(res, 403, { error: denied });
+        const refused = directSendRefusal(bot.id, bot.threadId);
+        if (refused) return json(res, refused.status, refused.body);
+        const redoRefused = await redoStep(store, putBackTurnFiles, bot, body.redoTurnId, messageId, anyBotBusy, () => threadBusy(bot.id, bot.threadId));
+        if (redoRefused) return json(res, redoRefused.status, redoRefused.body);
+      }
       // The same words again on a caller's line: the caller's message again, never the person's own.
       const apiRetry = source.via === "api" && text === source.text?.trim() ? await deps.botApiRetry?.(bot.id, bot.threadId, source, sendId) : null;
       if (apiRetry) return json(res, 202, { ok: true, message: apiRetry });

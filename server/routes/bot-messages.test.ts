@@ -1300,6 +1300,22 @@ describe("putting a turn's files back", () => {
     expect((await edit(request.id, { threadId, text: request.text })).status).toBe(202);
   });
 
+  it("refuses capped redo before putting files back", async () => {
+    let workspace = "edited";
+    const putBackFiles = vi.fn(async () => { workspace = "original"; return { ok: true as const }; });
+    const refusal = { status: 409, body: { error: "limit reached", code: "spend_cap" } };
+    const { store, bot, threadId, state, edit } = await fixture({ putBackFiles, directSendRefusal: () => refusal });
+    const request = store.appendMessage(threadId, { role: "user", kind: "text", text: "Tidy the report" });
+    const step = digestOf(store, threadId, bot.id, "turn-latest", { kept: true });
+    store.patchMessage(threadId, step.id, { requestMessageId: request.id });
+    const before = structuredClone(filesOf(store, threadId, step.id));
+    expect(await edit(request.id, { threadId, text: request.text, redoTurnId: "turn-latest", sendId: SEND })).toMatchObject(refusal);
+    expect(putBackFiles).not.toHaveBeenCalled();
+    expect(state.started).toEqual([]);
+    expect(filesOf(store, threadId, step.id)).toEqual(before);
+    expect(workspace).toBe("edited");
+  });
+
   it("redoes the latest step: puts its kept files back, then runs its request again with the same words", async () => {
     const calls: unknown[][] = [];
     let result: { ok: true } | { ok: false; reason: "failed" } = { ok: false, reason: "failed" };

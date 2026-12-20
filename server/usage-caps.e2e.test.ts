@@ -185,3 +185,37 @@ it("lets a run that already started carry on when its hand-off comes back after 
   const testLines = ((await ok("GET", `/api/threads/${(await tested()).threadId}/messages?limit=200`)).messages as any[]);
   expect(testLines.filter((line) => line.role === "bot" && line.kind === "text").map((line) => line.text)).toContain("Test run done.");
 }, hostTimeout(240_000));
+
+it("returns committed chat and goal receipts after reaching the cap", async () => {
+  fixture = await launchVerificationServer({ ...process.env, FAKE_CLAUDE_VERSION: "2.1.284" }, undefined, undefined, undefined, undefined, { scripted: true });
+  const { url, dataDir } = fixture.info;
+  const { call, ok } = client(url);
+  const { id, activeTaskId: threadId } = await newBot(url, "Scout");
+  writeFileSync(join(dataDir, "room-plan.json"), JSON.stringify({
+    [id]: { script: [
+      { key: "chat", match: ["Hello"], reply: "Hi." },
+      { key: "goal", match: ["Write a report"], reply: 'Done.\n<openmaus-goal>{"status":"completed","detail":"Report written."}</openmaus-goal>' },
+    ] },
+  }));
+  const path = `/api/bots/${id}/messages`;
+  const chat = { threadId, mode: "chat", text: "Hello", sendId: randomUUID() };
+  const goal = { threadId, mode: "goal", text: "Write a report", sendId: randomUUID() };
+  const idle = async () => !(await ok("GET", "/api/bots?messages=0")).bots.find((bot: any) => bot.id === id).busy;
+  const first = await ok("POST", path, chat);
+  await expect.poll(() => replies(ok, threadId), { timeout: hostTimeout(30_000) }).toBe(1);
+  await expect.poll(idle, { timeout: hostTimeout(30_000) }).toBe(true);
+  const second = await ok("POST", path, goal);
+  await expect.poll(() => replies(ok, threadId), { timeout: hostTimeout(30_000) }).toBe(2);
+  await expect.poll(idle, { timeout: hostTimeout(30_000) }).toBe(true);
+  expect((await ok("PUT", "/api/usage/caps", { stops: "everything", server: { dailyTokens: 1 } })).caps[0].reached).toBe(true);
+  for (const [body, receipt] of [[chat, first], [goal, second]] as const) {
+    expect(await call("POST", path, body)).toMatchObject({ status: 202, body: receipt });
+    for (const change of [{ text: "Changed" }, { replyToId: first.message.id }, { mode: body === chat ? "goal" : "chat" }]) {
+      expect(await call("POST", path, { ...body, ...change })).toMatchObject({ status: 409, body: { error: "sendId already belongs to another message" } });
+    }
+    expect(await call("POST", path, { ...body, sendId: randomUUID() })).toMatchObject({ status: 409, body: { code: "spend_cap" } });
+  }
+  const { messages } = await ok("GET", `/api/threads/${threadId}/messages?limit=200`);
+  expect(messages.filter((line: any) => line.role === "user").map((line: any) => line.id)).toEqual([first.message.id, second.message.id]);
+  expect(await replies(ok, threadId)).toBe(3);
+}, hostTimeout(120_000));
