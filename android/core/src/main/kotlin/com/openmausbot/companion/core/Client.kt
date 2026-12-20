@@ -305,10 +305,12 @@ class CompanionClient(
         query = messages?.let { listOf("messages" to it.toString()) }.orEmpty() + if (soul) emptyList() else listOf("soul" to "0"),
     ))
 
-    suspend fun messages(threadId: String, before: String? = null, limit: Int = 50): ThreadPage {
+    /** [through] asks the computer to reach back at least to that message (it may return more than [limit] rows). */
+    suspend fun messages(threadId: String, before: String? = null, limit: Int = 50, through: String? = null): ThreadPage {
         val query = buildList {
             add("limit" to limit.toString())
             before?.let { add("before" to it) }
+            through?.let { add("through" to it) }
         }
         return send(makeRequest("GET", "/api/threads/${segment(threadId)}/messages", query))
     }
@@ -893,6 +895,10 @@ class CompanionClient(
         }
         return send<CreatedRoom>(makeRequest("POST", "/api/groups", body = body)).group
     }
+
+    /** The computer's own ensure-the-team-room operation: returns the existing "Everyone" room, or makes it. */
+    suspend fun ensureTeamRoom(): Room =
+        send<CreatedRoom>(makeRequest("POST", "/api/groups/default", body = buildJsonObject { put("kind", JsonPrimitive("team")) })).group
 
     suspend fun deleteRoom(groupId: String) {
         sendUnit(makeRequest("DELETE", "/api/groups/${segment(groupId)}"))

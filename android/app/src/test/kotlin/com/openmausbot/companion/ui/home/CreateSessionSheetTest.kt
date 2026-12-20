@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import com.openmausbot.companion.core.BotTask
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.Fleet
@@ -82,6 +83,7 @@ class CreateSessionSheetTest {
                     CreateSessionSheet(
                         onOpenChat = { actions.add((it as Chat.BotChat).bot.id) },
                         onOpenNewGroup = {},
+                        onOpenNewSection = { actions.add("section") },
                         onLaunchCliAgent = {},
                         onDismiss = { actions.add("dismiss") },
                     )
@@ -96,6 +98,22 @@ class CreateSessionSheetTest {
         receipt.countDown()
         if (::scene.isInitialized) scene.session.disconnect()
         server.shutdown()
+    }
+
+    @Test
+    fun theCreateMenuOffersANewDepartment() {
+        showSheet()
+        compose.onNodeWithText("New department").performClick()
+        assertEquals(listOf("dismiss", "section"), actions)
+    }
+
+    @Test
+    fun quickAskKeepsTheThreadItWasStartedOnWhenTheDesktopSwitchesAway() {
+        val tasks = listOf(BotTask("t1", "One", 1.0), BotTask("t2", "Two", 2.0))
+        val onT2 = scout.copy(threadId = "t2", tasks = tasks)
+        assertEquals("t1", quickAskTarget(onT2, "t1")?.threadId)
+        assertEquals("t2", quickAskTarget(onT2, null)?.threadId)
+        assertEquals(null, quickAskTarget(onT2, "gone"))
     }
 
     @Test

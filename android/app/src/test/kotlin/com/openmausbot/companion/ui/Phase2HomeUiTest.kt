@@ -8,12 +8,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.openmausbot.companion.core.Chat
+import com.openmausbot.companion.core.CompanionState
 import com.openmausbot.companion.core.Connection
 import com.openmausbot.companion.core.ExternalAgent
 import com.openmausbot.companion.core.Fleet
@@ -29,8 +31,10 @@ import com.openmausbot.companion.storage.AppLanguage
 import com.openmausbot.companion.ui.home.CreateSessionSheet
 import com.openmausbot.companion.ui.home.HomeShell
 import com.openmausbot.companion.ui.home.countInboxNeedsYou
+import com.openmausbot.companion.ui.home.resolveChatForInboxRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flow
 import okhttp3.mockwebserver.Dispatcher
@@ -75,6 +79,18 @@ class Phase2HomeUiTest {
             rows = listOf(InboxRow(id = "r1", origin = InboxOrigin("b1", "room-t", groupId = "g1"), tab = "needs-you", text = "Which?")),
         )
         assertEquals(1, countInboxNeedsYou(emptyList(), serverInbox, emptyList(), state = state))
+    }
+
+    @Test
+    fun `a bot's own message line counts for the badge and resolves to its conversation`() {
+        val scout = bot(id = "b1")
+        val state = CompanionState(bots = listOf(scout))
+        val line = InboxRow(
+            id = "m1", kind = "message", tab = "info", unread = true, text = "FYI",
+            origin = InboxOrigin(botId = "b1", threadId = scout.threadId, title = "Main"),
+        )
+        assertEquals(scout.threadId, resolveChatForInboxRow(state, line)?.threadId)
+        assertEquals(1, countInboxNeedsYou(emptyList(), InboxView(rows = listOf(line)), emptyList(), state = state))
     }
 
     @Test
@@ -141,6 +157,38 @@ class Phase2HomeUiTest {
     }
 
     @Test
+    fun `a connection failure banner takes its own row above the category chips`() {
+        val scene = WiringScene(
+            connection = Connection(id = "p15", name = "Dev Mac", host = "127.0.0.1", port = 1),
+            language = AppLanguage.EN,
+            events = { flow { throw java.io.IOException("refused") } },
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalCompanion provides scene.environment) {
+                CompanionTheme(darkTheme = false) {
+                    Surface {
+                        RosterScreen(
+                            navigator = CompanionNavigator(),
+                            embeddedInHome = true,
+                            externalQuery = "",
+                            externalSearchOpen = false,
+                        )
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { scene.session.connect() }
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Can't reach your computer, retrying").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val banner = compose.onNodeWithText("Can't reach your computer, retrying").getBoundsInRoot()
+        val chip = compose.onNodeWithText("All").getBoundsInRoot()
+        assertTrue(banner.bottom <= chip.top, "banner $banner overlaps the chips $chip")
+        scene.session.disconnect()
+    }
+
+    @Test
     fun `CreateSessionSheet includes CLI launch and excludes Space or Worktree creation`() {
         val server = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
@@ -169,6 +217,7 @@ class Phase2HomeUiTest {
                             CreateSessionSheet(
                                 onOpenChat = {},
                                 onOpenNewGroup = {},
+                                onOpenNewSection = {},
                                 onLaunchCliAgent = {},
                                 onDismiss = {},
                             )

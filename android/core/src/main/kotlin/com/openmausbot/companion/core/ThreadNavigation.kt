@@ -165,8 +165,18 @@ fun Bot.sidebarTabs(
     .filter { it.kind != ThreadGroupKind.HELPER && it.kind != ThreadGroupKind.ARCHIVED }
     .flatMap { it.tasks }
 
+/**
+ * The few rows an expanded Chats card shows: the sidebar's own order (main first,
+ * then pins and recent activity, snoozed and archived left out) cut to [limit].
+ */
+fun Bot.compactThreads(
+    now: Long = System.currentTimeMillis(),
+    queuedThreadIds: Set<String> = emptySet(),
+    limit: Int = 3,
+): List<BotTask> = sidebarTabs(now, queuedThreadIds).take(limit)
+
 /** Saved [mainThreadId] when that thread is still a real conversation, else [canonicalMainThreadId]. */
-private fun Bot.sidebarMainThreadId(): String {
+fun Bot.sidebarMainThreadId(): String {
     val saved = mainThreadId?.takeIf { id ->
         visibleTasks.any { it.threadId == id }
     }

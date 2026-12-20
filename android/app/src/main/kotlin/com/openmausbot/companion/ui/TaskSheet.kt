@@ -66,6 +66,7 @@ fun TaskSheet(
     onDismiss: () -> Unit,
     onSelectTask: (ChatTarget) -> Unit,
     onDeletedCurrent: () -> Unit = {},
+    onScreen: Boolean = true,
     nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     val lang = LocalAppStrings.current.lang
@@ -235,6 +236,7 @@ fun TaskSheet(
                             TaskRow(
                                 task = task,
                                 chat = current,
+                                onScreen = onScreen,
                                 enabled = !saving,
                                 now = now,
                                 queued = task.threadId in state.queuedThreadIds,
@@ -279,6 +281,7 @@ fun TaskSheet(
                             TaskRow(
                                 task = task,
                                 chat = current,
+                                onScreen = onScreen,
                                 enabled = !saving,
                                 now = now,
                                 queued = task.threadId in state.queuedThreadIds,
@@ -453,6 +456,7 @@ internal fun snoozeTarget(bot: Bot?, threadId: String): BotTask? =
 private fun TaskRow(
     task: BotTask,
     chat: Chat,
+    onScreen: Boolean,
     enabled: Boolean,
     now: Long,
     queued: Boolean,
@@ -465,7 +469,7 @@ private fun TaskRow(
 ) {
     val lang = LocalAppStrings.current.lang
     val current = TaskRules.isCurrent(task, chat)
-    val canSwitch = enabled && TaskRules.canSwitch(task, chat)
+    val canSwitch = enabled && TaskRules.canSwitch(task, chat, onScreen)
     val canDelete = enabled && TaskRules.canDelete(task, chat)
     val canArchive = enabled && TaskRules.canArchive(task, chat)
 

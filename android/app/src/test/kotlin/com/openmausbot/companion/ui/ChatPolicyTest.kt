@@ -562,6 +562,25 @@ internal fun room(id: String = "room-1") = Room(
     createdAt = 0.0,
 )
 
+class SearchNothingToShowTest {
+    private val botRow = ChatSummary(Chat.BotChat(bot(id = "b1")), preview = "", lastActivity = 0.0, pinned = false)
+
+    @Test
+    fun `a search still waiting on the computer never reads as empty`() {
+        assertFalse(SearchPolicy.nothingToShow(SearchFilter.MESSAGES, emptyList(), emptyList(), fetching = true))
+        assertTrue(SearchPolicy.nothingToShow(SearchFilter.MESSAGES, emptyList(), emptyList(), fetching = false))
+    }
+
+    @Test
+    fun `emptiness follows the chosen scope, not everything the query matched`() {
+        // Only a local bot matched: the Messages scope has nothing, and says so instead of going blank.
+        assertTrue(SearchPolicy.nothingToShow(SearchFilter.MESSAGES, listOf(botRow), emptyList(), fetching = false))
+        assertFalse(SearchPolicy.nothingToShow(SearchFilter.BOTS, listOf(botRow), emptyList(), fetching = false))
+        assertTrue(SearchPolicy.nothingToShow(SearchFilter.GROUPS, listOf(botRow), emptyList(), fetching = false))
+        assertFalse(SearchPolicy.nothingToShow(SearchFilter.ALL, listOf(botRow), emptyList(), fetching = false))
+    }
+}
+
 /** GAP-03: the role a hit carries must survive into what the row shows. */
 class SearchHitRoleTest {
     @Test

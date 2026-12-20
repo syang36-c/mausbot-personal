@@ -148,6 +148,11 @@ class Session(
         set(value) { _actionError.value = value }
     val actionErrorFlow: StateFlow<String?> = _actionError.asStateFlow()
 
+    private val _configChanges = MutableStateFlow(0)
+
+    /** Counts `config` frames: the computer says a setting changed (the every-bot pause among them) without saying which. */
+    val configChanges: StateFlow<Int> = _configChanges.asStateFlow()
+
     private val _focusedMessageId = MutableStateFlow<String?>(null)
     val focusedMessageId: StateFlow<String?> = _focusedMessageId.asStateFlow()
 
@@ -1045,6 +1050,7 @@ class Session(
                             else -> {
                                 _state.update { it.apply(frame).advance(frame.seq) }
                                 notificationSink.setBadge(_state.value.unreadCount)
+                                if (payload is Frame.Config) _configChanges.update { it + 1 }
                                 if (payload is Frame.Notify) {
                                     notificationSink.deliver(payload.notification, frame.seq)
                                 }
@@ -1984,6 +1990,19 @@ class Session(
         }
     }
 
+    suspend fun ensureTeamRoom(): Room? {
+        val activeClient = client ?: return null
+        return try {
+            val room = activeClient.ensureTeamRoom()
+            _state.update { it.apply(Frame.Room(room)) }
+            room
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            _actionError.value = readable(error)
+            null
+        }
+    }
+
     suspend fun deleteRoom(room: Room): Boolean {
         val activeClient = client ?: return false
         return try {
@@ -2053,6 +2072,14 @@ class Session(
         }
     }
 
+    /** A card's "Mark as Read": its unread dot is the bot's whole fleet of threads, not only the one the desktop has selected. */
+    suspend fun markBotRead(bot: Bot) {
+        val unreadThreads = bot.visibleTasks.filter { it.unread == true }.map { it.threadId }
+        perform(quietly = true) { client ->
+            unreadThreads.ifEmpty { listOf(bot.threadId) }.forEach { client.markBotRead(bot.id, it) }
+        }
+    }
+
     suspend fun sawChat(threadId: String, typing: Boolean) {
         perform(quietly = true) { it.presence(threadId, typing) }
     }
@@ -2103,6 +2130,7 @@ class Session(
         threadId: String,
         reportError: Boolean = true,
         maxPages: Int = 6,
+        through: String? = null,
     ): Result<Int> {
         val activeClient = client ?: return Result.failure(APIError.Transport(offlineComputerMessage()))
         val connectionId = _connection.value?.id
@@ -2114,7 +2142,7 @@ class Session(
                 val boundary = initial.history[threadId] ?: break
                 val before = boundary.before ?: break
                 if (!boundary.hasMore || !requested.add(before)) break
-                val page = activeClient.messages(threadId, before = before, limit = 100)
+                val page = activeClient.messages(threadId, before = before, limit = 100, through = through)
                 currentCoroutineContext().ensureActive()
                 if (client !== activeClient || _connection.value?.id != connectionId) break
                 if (page.messages.firstOrNull()?.id in requested) break
@@ -2125,8 +2153,10 @@ class Session(
                 val fresh = page.messages.mapTo(mutableSetOf(), Message::id)
                 initial.transcript(threadId).forEach { fresh.remove(it.id) }
                 addedCount += fresh.size
-                if (page.messages.isEmpty() || page.hasMore != true ||
-                    updated.visibleTranscript(threadId).any { it.id in fresh && !isActivityReceipt(it) }) break
+                val reached = updated.visibleTranscript(threadId).any {
+                    if (through != null) it.id == through else it.id in fresh && !isActivityReceipt(it)
+                }
+                if (page.messages.isEmpty() || page.hasMore != true || reached) break
             }
             Result.success(addedCount)
         } catch (error: Throwable) {
@@ -2173,6 +2203,7 @@ class Session(
                 val initial = _state.value
                 val page = activeClient.messagesAround(hit.threadId, hit.messageId)
                 _state.update { it.mergeRows(it.resolvePage(hit.threadId, page, initial), hit.threadId) }
+                bridgeToTail(hit.threadId, hit.messageId)
                 _focusedMessageId.value = hit.messageId
                 return _state.value.chat(ChatTarget.Bot(bot.id, hit.threadId))
             }
@@ -2193,6 +2224,14 @@ class Session(
             if (error is CancellationException) throw error
             _actionError.value = readable(error)
             null
+        }
+    }
+
+    /** The window around a hit is disjoint from the loaded newest page; the hit only shows once older pages join the two. */
+    private suspend fun bridgeToTail(threadId: String, messageId: String) {
+        if (!_state.value.hasLoadedPage(threadId)) loadThread(threadId)
+        if (_state.value.visibleTranscript(threadId).none { it.id == messageId }) {
+            loadOlder(threadId, reportError = false, maxPages = 20, through = messageId)
         }
     }
 

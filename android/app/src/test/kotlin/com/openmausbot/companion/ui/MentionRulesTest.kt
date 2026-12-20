@@ -20,11 +20,13 @@ class MentionRulesTest {
         id: String = "room-1",
         name: String = "Launch",
         memberIds: List<String> = emptyList(),
+        defaultKind: String? = null,
     ) = Room(
         id = id,
         threadId = "rt-1",
         name = name,
         memberIds = memberIds,
+        defaultKind = defaultKind,
     )
 
     @Test
@@ -63,11 +65,11 @@ class MentionRulesTest {
         )
         assertEquals(
             listOf(scout, atlas),
-            MentionRules.mentionableBots(room(name = "Everyone", memberIds = emptyList()), allBots),
+            MentionRules.mentionableBots(room(name = "Everyone", memberIds = emptyList(), defaultKind = "team"), allBots),
         )
         assertEquals(
             listOf(scout),
-            MentionRules.mentionableBots(room(name = "Everyone", memberIds = listOf("scout")), allBots),
+            MentionRules.mentionableBots(room(name = "Everyone", memberIds = listOf("scout"), defaultKind = "team"), allBots),
         )
     }
 

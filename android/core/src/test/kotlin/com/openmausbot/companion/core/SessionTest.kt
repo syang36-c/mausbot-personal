@@ -560,6 +560,30 @@ class SessionTest {
     }
 
     @Test
+    fun aConfigFrameFromTheComputerIsCountedSoScreensCanReadSettingsAgain() = runTest {
+        val local = assertNotNull(CompanionEndpoint.create("http://192.168.1.42:8810", CompanionEndpointKind.LAN, 200))
+        val saved = Connection(id = "local", name = "Mac", host = local.host, port = local.port, activeEndpoint = local, endpoints = listOf(local))
+        val session = session(
+            connectionStore = FakeConnectionStore(saved),
+            tokenStore = FakeTokenStore().apply { this.saved["local"] = "device-token" },
+            events = { _, _ ->
+                flow {
+                    emit(StreamFrame(Frame.Hello(cursor = "s:1", resumed = true), seq = 1))
+                    emit(StreamFrame(Frame.Config, seq = 2))
+                    awaitCancellation()
+                }
+            },
+        )
+        session.awaitRestored()
+        assertEquals(0, session.configChanges.value)
+
+        session.connect()
+        runCurrent()
+
+        assertEquals(1, session.configChanges.value)
+    }
+
+    @Test
     fun aLearnedHostedRouteBecomesTheUpgradeWhenTheChosenLocalRouteFails() = runTest {
         val local = assertNotNull(
             CompanionEndpoint.create("http://192.168.1.42:8810", CompanionEndpointKind.LAN, 200),

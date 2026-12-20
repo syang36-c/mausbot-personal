@@ -14,6 +14,7 @@ import com.openmausbot.companion.core.OptionCard
 import com.openmausbot.companion.core.PendingApproval
 import com.openmausbot.companion.core.Reaction
 import com.openmausbot.companion.core.Room
+import com.openmausbot.companion.core.SearchHit
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.chat
 import com.openmausbot.companion.core.TranscriptRow
@@ -172,6 +173,24 @@ object SearchPolicy {
 
     fun filter(summaries: List<ChatSummary>, query: String): List<ChatSummary> =
         if (query.isEmpty()) summaries else summaries.filter { matches(it, query) }
+
+    /**
+     * Whether the chosen scope has nothing to list. A search still waiting on the
+     * computer has not answered yet, so it never counts as empty.
+     */
+    internal fun nothingToShow(filter: SearchFilter, rows: List<ChatSummary>, hits: List<SearchHit>, fetching: Boolean): Boolean {
+        if (fetching) return false
+        val chats = rows.any {
+            when (filter) {
+                SearchFilter.ALL -> true
+                SearchFilter.MESSAGES -> false
+                SearchFilter.BOTS -> it.chat is Chat.BotChat
+                SearchFilter.GROUPS -> it.chat is Chat.RoomChat
+            }
+        }
+        val messages = (filter == SearchFilter.ALL || filter == SearchFilter.MESSAGES) && hits.isNotEmpty()
+        return !chats && !messages
+    }
 }
 
 /**

@@ -439,11 +439,11 @@ private fun matchesQuery(update: ChatUpdate, query: String, lang: UiLanguage): B
         update.line.lowercase().contains(query)
 }
 
-private fun resolveChatForInboxRow(state: CompanionState, row: InboxRow): Chat? {
+internal fun resolveChatForInboxRow(state: CompanionState, row: InboxRow): Chat? {
     val origin = row.origin ?: return null
-    origin.groupId?.let { gid ->
-        val room = state.rooms.firstOrNull { it.id == gid } ?: return null
-        return state.chat(ChatTarget.Room(room.id, origin.threadId)) ?: Chat.RoomChat(room)
+    origin.groupId?.let { groupId ->
+        return state.rooms.firstOrNull { it.id == groupId }
+            ?.let { state.chat(ChatTarget.Room(it.id, origin.threadId)) ?: Chat.RoomChat(it) }
     }
     val bot = state.bots.firstOrNull { it.id == origin.botId } ?: return null
     return Chat.BotChat(bot.forTask(origin.threadId) ?: bot)

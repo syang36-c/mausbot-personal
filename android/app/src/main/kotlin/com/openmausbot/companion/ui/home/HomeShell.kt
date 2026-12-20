@@ -70,6 +70,7 @@ import com.openmausbot.companion.ui.InboxTrayIcon
 import com.openmausbot.companion.ui.LocalAppStrings
 import com.openmausbot.companion.ui.LocalCompanion
 import com.openmausbot.companion.ui.NewGroupSheet
+import com.openmausbot.companion.ui.NewSectionSheet
 import com.openmausbot.companion.ui.PAGE_MARGIN
 import com.openmausbot.companion.ui.RosterScreen
 import com.openmausbot.companion.ui.SpacesScreen
@@ -107,6 +108,7 @@ internal fun HomeShell(
     var showingCreateSheet by remember { mutableStateOf(false) }
     var showingSpawnSheet by remember { mutableStateOf(false) }
     var showingNewGroup by remember { mutableStateOf(false) }
+    var showingNewSection by remember { mutableStateOf(false) }
     var inboxView by remember { mutableStateOf<InboxView?>(null) }
     var markedReadConvIds by remember { mutableStateOf(emptySet<String>()) }
 
@@ -335,6 +337,7 @@ internal fun HomeShell(
                 navigator.open(chat)
             },
             onOpenNewGroup = { showingNewGroup = true },
+            onOpenNewSection = { showingNewSection = true },
             onLaunchCliAgent = {
                 showingSpawnSheet = true
             },
@@ -353,6 +356,10 @@ internal fun HomeShell(
             },
             onDismiss = { showingSpawnSheet = false },
         )
+    }
+
+    if (showingNewSection) {
+        NewSectionSheet(onDismiss = { showingNewSection = false })
     }
 
     if (showingNewGroup) {

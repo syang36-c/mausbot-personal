@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
@@ -60,11 +61,13 @@ import com.openmausbot.companion.R
 import com.openmausbot.companion.core.Bot
 import com.openmausbot.companion.core.Chat
 import com.openmausbot.companion.core.UiLanguage
+import com.openmausbot.companion.core.forTask
 import com.openmausbot.companion.ui.BotAvatar
 import com.openmausbot.companion.ui.LocalAppStrings
 import com.openmausbot.companion.ui.LocalCallController
 import com.openmausbot.companion.ui.LocalCompanion
 import com.openmausbot.companion.ui.MausState
+import com.openmausbot.companion.ui.SectionRules
 import com.openmausbot.companion.ui.TactileAction
 import com.openmausbot.companion.ui.play
 import com.openmausbot.companion.ui.rememberHaptics
@@ -72,6 +75,14 @@ import com.openmausbot.companion.ui.secondaryTint
 import kotlinx.coroutines.launch
 
 private enum class QuickAsk { Ready, Sending, Failed }
+
+/**
+ * The bot a Quick Ask goes to, on the thread it had when typing began: the
+ * desktop switching that bot to another thread mid-draft must not redirect the
+ * message. Null when that thread has since gone.
+ */
+internal fun quickAskTarget(chief: Bot?, draftThreadId: String?): Bot? =
+    if (chief == null || draftThreadId == null) chief else chief.forTask(draftThreadId)
 
 /**
  * Unified creation & quick capture sheet opened by the home FAB.
@@ -87,6 +98,7 @@ private enum class QuickAsk { Ready, Sending, Failed }
 internal fun CreateSessionSheet(
     onOpenChat: (Chat) -> Unit,
     onOpenNewGroup: () -> Unit,
+    onOpenNewSection: () -> Unit,
     onLaunchCliAgent: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -117,15 +129,20 @@ internal fun CreateSessionSheet(
     }
 
     var quickMessage by rememberSaveable { mutableStateOf("") }
+    var draftThreadId by remember { mutableStateOf<String?>(null) }
     var pickingBotForThread by remember { mutableStateOf(false) }
     var botFilter by remember { mutableStateOf("") }
     var busyBotId by remember { mutableStateOf<String?>(null) }
     var creatingBot by remember { mutableStateOf(false) }
 
     fun sendQuick() {
-        val target = chiefBot ?: return
         val trimmed = quickMessage.trim()
         if (trimmed.isEmpty() || quickAsk == QuickAsk.Sending || creatingBot) return
+        val target = quickAskTarget(chiefBot, draftThreadId)
+        if (target == null) {
+            quickAsk = QuickAsk.Failed
+            return
+        }
         quickAsk = QuickAsk.Sending
         val chat = Chat.BotChat(target)
         scope.launch {
@@ -273,6 +290,7 @@ internal fun CreateSessionSheet(
                                     if (quickAsk != QuickAsk.Sending) {
                                         quickMessage = it
                                         quickAsk = QuickAsk.Ready
+                                        draftThreadId = if (it.isBlank()) null else draftThreadId ?: chiefBot.threadId
                                     }
                                 },
                                 isError = quickAsk == QuickAsk.Failed,
@@ -348,6 +366,18 @@ internal fun CreateSessionSheet(
                         haptics.play(TactileAction.START_NEW_GROUP)
                         onDismiss()
                         onOpenNewGroup()
+                    },
+                )
+
+                CreateOptionRow(
+                    icon = Icons.AutoMirrored.Filled.List,
+                    title = strings.newSection,
+                    enabled = !sending && SectionRules.selectable(state).isNotEmpty(),
+                    subtitle = lang.pick(en = "Group existing bots under a heading", zh = "把现有机器人归到一个部门"),
+                    onClick = {
+                        haptics.play(TactileAction.START_NEW_SECTION)
+                        onDismiss()
+                        onOpenNewSection()
                     },
                 )
 

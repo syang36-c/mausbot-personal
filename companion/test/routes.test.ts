@@ -108,6 +108,7 @@ describe("what the app may do", () => {
     ["POST", "/api/bots/bot_123/computer/viewer-close"],
     ["POST", "/api/bots/bot_123/local-computer/screenshot"],
     ["POST", "/api/bots/bot_123/local-computer/join"],
+    ["POST", "/api/groups/default"],
     ["POST", "/api/groups/room-1/messages"],
     ["POST", "/api/groups/room-1/interrupt"],
     ["DELETE", "/api/groups/room-1/queue/queue_1"],

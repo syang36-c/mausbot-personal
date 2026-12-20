@@ -188,6 +188,14 @@ class TaskRulesTest {
     }
 
     @Test
+    fun `from Home the desktop-selected task can be opened like any other`() {
+        val tasks = listOf(task("t1"), task("t2"))
+        val chat = Chat.BotChat(bot(tasks, current = "t1"))
+        assertFalse(TaskRules.canSwitch(task("t1"), chat, onScreen = true))
+        assertTrue(TaskRules.canSwitch(task("t1"), chat, onScreen = false))
+    }
+
+    @Test
     fun `a task the bot no longer lists cannot be deleted`() {
         val subject = bot(listOf(task("t1"), task("t2")))
         assertFalse(TaskRules.canDelete(task("gone"), subject))

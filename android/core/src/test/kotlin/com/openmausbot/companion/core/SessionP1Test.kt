@@ -307,7 +307,7 @@ class SessionP1Test {
         val session = session { Fleet(listOf(scout), emptyList()) }
         session.openThread(ThreadRef("scout", "task-1", "Task 1"))
         val message = Message("match", Message.Role.USER, Message.Kind.TEXT, 2.0, text = "Find me")
-        server.enqueue(json(CompanionJson.encodeToString(ThreadPage(listOf(message)))))
+        repeat(2) { server.enqueue(json(CompanionJson.encodeToString(ThreadPage(listOf(message))))) }
 
         val opened = session.open(SearchHit(
             threadId = "task-2", messageId = "match", at = 2.0, role = message.role, kind = message.kind,
@@ -317,11 +317,51 @@ class SessionP1Test {
         assertEquals("task-2", opened?.threadId)
         assertEquals("task-1", session.state.value.bot("scout")?.threadId)
         assertEquals(listOf(message), session.state.value.transcript("task-2"))
-        assertEquals(1, server.requestCount)
+        // The window, then the newest page the chat would load anyway.
+        assertEquals(2, server.requestCount)
         val request = server.takeRequest()
         assertEquals("GET", request.method)
         assertTrue(request.path!!.startsWith("/api/threads/task-2/messages?"))
         assertTrue(request.path!!.contains("around=match"))
+    }
+
+    @Test
+    fun anOlderSearchHitIsBridgedToTheLoadedTailSoItIsVisible() = runTest {
+        val scout = bot("scout", "task-1", "task-1")
+        val session = session { Fleet(listOf(scout), emptyList()) }
+        fun row(i: Int) = Message("m$i", Message.Role.USER, Message.Kind.TEXT, i.toDouble(), text = "row $i", parentId = if (i == 0) null else "m${i - 1}")
+        fun page(range: IntRange, hasMore: Boolean) =
+            json(CompanionJson.encodeToString(ThreadPage(range.map(::row), hasMore, "m199")))
+        server.enqueue(page(150..199, hasMore = true))
+        session.loadThread("task-1")
+        server.enqueue(page(0..49, hasMore = false))
+        server.enqueue(page(50..149, hasMore = false))
+
+        session.open(SearchHit(
+            threadId = "task-1", messageId = "m20", at = 20.0, role = Message.Role.USER, kind = Message.Kind.TEXT,
+            snippet = "row 20", matchStart = 0, matchLength = 3, botId = "scout", name = "Scout", onActivePath = true,
+        ))
+
+        assertTrue(session.state.value.visibleTranscript("task-1").any { it.id == "m20" })
+        server.takeRequest()
+        server.takeRequest()
+        val bridge = server.takeRequest().path!!
+        assertTrue("before=m150" in bridge && "through=m20" in bridge, bridge)
+    }
+
+    @Test
+    fun markingABotCardReadClearsEveryUnreadThreadNotJustTheSelectedOne() = runTest {
+        val scout = bot("scout", "task-a", "task-a", "task-b", "task-c").let { base ->
+            base.copy(unread = true, tasks = base.tasks!!.map { it.copy(unread = it.threadId == "task-c") })
+        }
+        val session = session()
+        server.enqueue(json("{}"))
+
+        session.markBotRead(scout)
+
+        val request = server.takeRequest()
+        assertEquals("/api/bots/scout/read", request.path)
+        assertEquals("task-c", body(request)["threadId"])
     }
 
     @Test

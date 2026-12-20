@@ -54,6 +54,10 @@ internal fun rosterThreadRows(
     }
 }
 
+/** The threads a search matched by title or folder, so a card can open the match itself rather than the bot's remembered thread. */
+internal fun matchingThreads(bot: Bot, query: String, queuedThreadIds: Set<String> = emptySet()): List<BotTask> =
+    if (query.isBlank()) emptyList() else bot.threadGroups(matching = query, queuedThreadIds = queuedThreadIds).flatMap { it.tasks }
+
 @Composable
 internal fun BotThreadTree(
     bot: Bot,

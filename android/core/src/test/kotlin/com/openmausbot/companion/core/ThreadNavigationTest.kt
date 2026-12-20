@@ -39,6 +39,21 @@ class ThreadNavigationTest {
     }
 
     @Test
+    fun theCompactCardListsMainThenPinnedThenTheSelectedThreadAndSkipsSnoozedOnes() {
+        val tasks = listOf(
+            BotTask("main", "Main", 1.0),
+            BotTask("older-pinned", "Pinned", 2.0, pinned = true),
+            BotTask("selected", "Selected", 5.0),
+            BotTask("snoozed-newer", "Snoozed", 9.0, snoozedUntil = 0.0),
+            BotTask("quiet", "Quiet", 4.0),
+        )
+        val card = bot.copy(threadId = "selected", mainThreadId = "main", tasks = tasks)
+
+        assertEquals(listOf("main", "older-pinned", "selected"), card.compactThreads().map { it.threadId })
+        assertEquals("main", card.sidebarMainThreadId())
+    }
+
+    @Test
     fun searchMatchesFolderNamesOrTrimmedThreadTitlesAndIncludesClosedThreads() {
         val grouped = bot.copy(
             projects = listOf(BotProject("research", "Research")),

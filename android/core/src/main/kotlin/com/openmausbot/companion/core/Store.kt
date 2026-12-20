@@ -181,31 +181,33 @@ data class CompanionState(
      * Chiefs, then channels. A manual section ordering is not a server feature,
      * so this client does not make a local order look shared.
      */
-    val sidebarSections: List<SidebarSection>
-        get() {
-            val visibleBots = bots.filter { it.hidden != true }
-            val visibleChannels = rooms.filter { it.dm != true }
-            val sectionChiefs = visibleBots.filter {
-                it.chiefOfStaff == true && !isSidebarPinned(it) && sectionName(it.section) != null
-            }
-            val sectionBots = visibleBots.filter {
-                it.chiefOfStaff != true && !isSidebarPinned(it) && sectionName(it.section) != null
-            }
-            val names = buildList {
-                (sectionChiefs.map(Bot::section) + visibleChannels.map(Room::section) +
-                    sectionBots.map(Bot::section)).forEach { raw ->
-                    sectionName(raw)?.takeIf { it !in this }?.let(::add)
-                }
-            }
-            return SidebarOrder.order(names, sections).map { name ->
-                SidebarSection(
-                    name = name,
-                    chiefs = sectionChiefs.filter { sectionName(it.section) == name },
-                    bots = sectionBots.filter { sectionName(it.section) == name },
-                    channels = visibleChannels.filter { sectionName(it.section) == name },
-                )
+    val sidebarSections: List<SidebarSection> get() = sidebarSections(includePinned = false)
+
+    /** [includePinned] keeps pinned bots in their department, for a view that has no pinned tiles to show them in. */
+    fun sidebarSections(includePinned: Boolean): List<SidebarSection> {
+        val visibleBots = bots.filter { it.hidden != true }
+        val visibleChannels = rooms.filter { it.dm != true }
+        val sectionChiefs = visibleBots.filter {
+            it.chiefOfStaff == true && (includePinned || !isSidebarPinned(it)) && sectionName(it.section) != null
+        }
+        val sectionBots = visibleBots.filter {
+            it.chiefOfStaff != true && (includePinned || !isSidebarPinned(it)) && sectionName(it.section) != null
+        }
+        val names = buildList {
+            (sectionChiefs.map(Bot::section) + visibleChannels.map(Room::section) +
+                sectionBots.map(Bot::section)).forEach { raw ->
+                sectionName(raw)?.takeIf { it !in this }?.let(::add)
             }
         }
+        return SidebarOrder.order(names, sections).map { name ->
+            SidebarSection(
+                name = name,
+                chiefs = sectionChiefs.filter { sectionName(it.section) == name },
+                bots = sectionBots.filter { sectionName(it.section) == name },
+                channels = visibleChannels.filter { sectionName(it.section) == name },
+            )
+        }
+    }
 
     val unsectionedChief: Bot?
         get() = bots.firstOrNull {

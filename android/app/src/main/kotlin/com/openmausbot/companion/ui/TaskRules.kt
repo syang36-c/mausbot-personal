@@ -107,9 +107,10 @@ object TaskRules {
     /** Already being on a task is not a switch; legacy desktops still serialize. */
     fun canSwitch(task: BotTask, bot: Bot): Boolean = tasks(bot).any { it.threadId == task.threadId } && !isCurrent(task, bot)
 
-    fun canSwitch(task: BotTask, chat: Chat): Boolean = when (chat) {
-        is Chat.BotChat -> canSwitch(task, chat.bot)
-        is Chat.RoomChat -> canCreate(chat) && !isCurrent(task, chat)
+    /** [onScreen]: the chat is open, so its own task is already there. From Home nothing is open, and the selected task is a destination like any other. */
+    fun canSwitch(task: BotTask, chat: Chat, onScreen: Boolean = true): Boolean = when (chat) {
+        is Chat.BotChat -> tasks(chat.bot).any { it.threadId == task.threadId } && (!onScreen || !isCurrent(task, chat.bot))
+        is Chat.RoomChat -> canCreate(chat) && (!onScreen || !isCurrent(task, chat))
     }
 
     /** Renaming is allowed while busy: it touches the label, not the thread. */

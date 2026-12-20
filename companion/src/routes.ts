@@ -235,6 +235,8 @@ const ALLOWED: ReadonlyArray<{ method: string; path: RegExp }> = [
   // Behind the same capability, while a person holds the computer.
   LOCAL_VM_JOIN_ROUTE,
   { method: "POST", path: /^\/api\/groups$/ },
+  // The desktop's own ensure-the-team-room operation: the phone's "Everyone" opens it instead of creating an ordinary group.
+  { method: "POST", path: /^\/api\/groups\/default$/ },
   // The desktop's own group delete, as for bots above.
   { method: "DELETE", path: /^\/api\/groups\/[\w-]+$/ },
   { method: "POST", path: /^\/api\/groups\/[\w-]+\/messages$/ },

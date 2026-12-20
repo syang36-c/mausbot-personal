@@ -131,8 +131,7 @@ internal fun CrownBadge(
  * changes.
  */
 @OptIn(ExperimentalFoundationApi::class)
-internal fun Room.isEveryoneRoom(): Boolean =
-    name.equals("Everyone", ignoreCase = true) || name == "全員" || id == "default-group:team"
+internal fun Room.isEveryoneRoom(): Boolean = defaultKind == "team"
 
 /** A group filed under a department. Everyone, unsectioned rooms, and DMs stay on Home. */
 internal fun Room.isDepartmentGroupChat(): Boolean =

@@ -15,10 +15,16 @@ class DepartmentGroupChatTest {
 
     @Test
     fun everyoneRoomsAreNotDepartmentChats() {
-        assertFalse(room(name = "Everyone", section = "Research").isDepartmentGroupChat())
-        assertFalse(room(name = "everyone").isDepartmentGroupChat())
-        assertFalse(room(name = "全員", section = "Ops").isDepartmentGroupChat())
-        assertFalse(room(id = "default-group:team", name = "Team", section = "Ops").isDepartmentGroupChat())
+        assertFalse(room(name = "Everyone", section = "Research", defaultKind = "team").isDepartmentGroupChat())
+        assertFalse(room(name = "所有人", section = "Ops", defaultKind = "team").isDepartmentGroupChat())
+    }
+
+    @Test
+    fun theTeamRoomIsKnownByItsKindNotByItsName() {
+        assertTrue(room(name = "所有人", defaultKind = "team").isEveryoneRoom())
+        assertTrue(room(name = "Anything", defaultKind = "team").isEveryoneRoom())
+        // A personal group that merely carries the name stays an ordinary, deletable group.
+        assertFalse(room(name = "Everyone").isEveryoneRoom())
     }
 
     @Test
@@ -42,8 +48,8 @@ class DepartmentGroupChatTest {
         // An older computer omits it, so the section rule still decides.
         assertTrue(room(name = "Launch", section = "Research", defaultKind = null).isDepartmentGroupChat())
         // A future, unknown kind still falls back to what this build knows.
-        assertTrue(room(name = "Launch", section = "Research", defaultKind = "team").isDepartmentGroupChat())
-        assertFalse(room(name = "Launch", section = null, defaultKind = "team").isDepartmentGroupChat())
+        assertTrue(room(name = "Launch", section = "Research", defaultKind = "future-kind").isDepartmentGroupChat())
+        assertFalse(room(name = "Launch", section = null, defaultKind = "future-kind").isDepartmentGroupChat())
     }
 
     @Test
@@ -60,7 +66,7 @@ class DepartmentGroupChatTest {
         )
         assertTrue(room(name = "Launch", section = "Research", defaultKind = null).belongsToDepartmentSection())
         // Everyone and DMs are never department rows.
-        assertFalse(room(name = "Everyone", section = "Research").belongsToDepartmentSection())
+        assertFalse(room(name = "Everyone", section = "Research", defaultKind = "team").belongsToDepartmentSection())
         assertFalse(room(name = "Scout", section = "Research", dm = true).belongsToDepartmentSection())
     }
 

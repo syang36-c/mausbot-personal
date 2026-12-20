@@ -1725,23 +1725,25 @@ data class MessageImageAttachment(
     val name: String? = null,
 )
 
+/** The conversation an inbox line came from; `groupId` is set when that is a room, whichever bot wrote it. */
 @Serializable
 data class InboxOrigin(
     val botId: String,
     val threadId: String,
-    val groupId: String? = null,
     val title: String? = null,
+    val groupId: String? = null,
     val messageId: String? = null,
 )
 
 @Serializable
 data class InboxRow(
     val id: String,
-    val origin: InboxOrigin? = null,
-    val text: String? = null,
     val kind: String? = null,
     val tab: String? = null,
+    val origin: InboxOrigin? = null,
+    val text: String? = null,
     val at: Double = 0.0,
+    val unread: Boolean = false,
 )
 
 @Serializable

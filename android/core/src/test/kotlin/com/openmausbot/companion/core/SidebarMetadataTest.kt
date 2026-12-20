@@ -41,6 +41,18 @@ class SidebarMetadataTest {
     }
 
     @Test
+    fun `a pinned bot stays in its department when the view has no pinned tiles`() {
+        val solo = Bot(
+            "solo", "t1", "Solo", "", "", true, "blue", false,
+            ModelSelection("default", "default"), 1.0, section = "Research", pinned = true,
+        )
+        val state = CompanionState(bots = listOf(solo))
+
+        assertEquals(emptyList(), state.sidebarSections)
+        assertEquals(listOf("solo"), state.sidebarSections(includePinned = true).single().bots.map { it.id })
+    }
+
+    @Test
     fun `an older computer's missing meta fields decode to defaults`() {
         val meta = CompanionJson.decodeFromString<DepartmentMeta>("{}")
         assertEquals(emptyMap(), meta.colors)

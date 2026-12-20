@@ -174,6 +174,15 @@ class BotThreadTreeTest {
     }
 
     @Test
+    fun `a title or folder match yields the matched threads to open, not the bot's remembered one`() {
+        assertEquals(listOf("second"), matchingThreads(fixture, "release notes").map { it.threadId })
+        // A folder name matches every thread filed in it, closed ones included.
+        assertEquals(listOf("second", "closed"), matchingThreads(fixture, "Launch").map { it.threadId })
+        assertEquals(emptyList(), matchingThreads(fixture, "kangaroo"))
+        assertEquals(emptyList(), matchingThreads(fixture, "  "))
+    }
+
+    @Test
     fun `roster filtering keeps bots matched by a thread or folder`() {
         val summary = ChatSummary(Chat.BotChat(fixture), preview = "", lastActivity = 0.0, pinned = false)
         assertEquals(listOf(summary), rosterThreadRows(listOf(summary), "RELEASE NOTES"))
