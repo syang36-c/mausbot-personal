@@ -153,6 +153,7 @@ import com.openmausbot.companion.core.Message
 import com.openmausbot.companion.core.ModelSelection
 import com.openmausbot.companion.core.PendingMessageAttachment
 import com.openmausbot.companion.core.QueuedSend
+import com.openmausbot.companion.core.Room
 import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.ThreadRef
 import com.openmausbot.companion.core.TranscriptRow
@@ -306,6 +307,7 @@ private fun LoadedChat(
     // `supportsTasks` is the same gate the slash commands and task sheet use.
     val supportsRoomTasks = roomChat?.let(RoomFeedPolicy::usesThreadFeed) == true
     var roomFeedOpen by rememberSaveable(roomChat?.room?.id ?: "") { mutableStateOf(supportsRoomTasks) }
+    var startedThread by remember(roomChat?.room?.id) { mutableStateOf<Room?>(null) }
     var roomSummaries by remember(roomChat?.room?.id) { mutableStateOf<List<com.openmausbot.companion.core.RoomThreadSummary>?>(null) }
     var roomSummariesLoading by remember(roomChat?.room?.id) { mutableStateOf(supportsRoomTasks) }
     LaunchedEffect(roomChat?.room?.id, roomChat?.room?.tasks?.size, roomFeedOpen, supportsRoomTasks) {
@@ -1156,28 +1158,32 @@ private fun LoadedChat(
                         loading = roomSummariesLoading,
                         onOpenThread = { tid ->
                             scope.launch {
-                                roomChat.room.tasks?.firstOrNull { it.threadId == tid }?.let { task ->
-                                    session.switchTask(task, roomChat.room)
+                                // A refused switch leaves the room on its current thread, so the feed stays for another try.
+                                val task = roomChat.room.tasks?.firstOrNull { it.threadId == tid }
+                                if (task != null && session.switchTask(task, roomChat.room) != null) {
+                                    onSelectTask(ChatTarget.Room(roomChat.room.id, tid))
+                                    roomFeedOpen = false
                                 }
-                                onSelectTask(ChatTarget.Room(roomChat.room.id, tid))
-                                roomFeedOpen = false
                             }
                         },
                         onCreateThreadAndSend = { text ->
-                            scope.launch {
+                            // A post that failed after its thread was made retries into that thread, not a second one.
+                            val room = startedThread ?: run {
                                 val previousIds = roomChat.room.tasks.orEmpty().map { it.threadId }.toSet()
                                 val updatedRoom = session.createTask(roomChat.room, null)
                                 val newTid = updatedRoom?.tasks.orEmpty()
                                     .firstOrNull { it.threadId !in previousIds }?.threadId
                                     ?: updatedRoom?.tasks.orEmpty().maxByOrNull { it.createdAt }?.threadId
                                     ?: updatedRoom?.threadId
-                                if (updatedRoom != null && newTid != null) {
-                                    val targetRoom = updatedRoom.copy(threadId = newTid)
-                                    session.send(text, Chat.RoomChat(targetRoom))
-                                    onSelectTask(ChatTarget.Room(updatedRoom.id, newTid))
-                                    roomFeedOpen = false
-                                }
+                                if (updatedRoom != null && newTid != null) updatedRoom.copy(threadId = newTid).also { startedThread = it } else null
                             }
+                            val sent = room != null && session.send(text, Chat.RoomChat(room))
+                            if (sent && room != null) {
+                                startedThread = null
+                                onSelectTask(ChatTarget.Room(room.id, room.threadId))
+                                roomFeedOpen = false
+                            }
+                            sent
                         },
                         modifier = Modifier
                             .align(Alignment.Center)

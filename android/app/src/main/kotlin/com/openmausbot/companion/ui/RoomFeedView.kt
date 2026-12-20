@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -66,6 +67,7 @@ import com.openmausbot.companion.core.RoomThreadSpeaker
 import com.openmausbot.companion.core.RoomThreadSummary
 import com.openmausbot.companion.core.UiLanguage
 import com.openmausbot.companion.core.localizedTitle
+import kotlinx.coroutines.launch
 
 /**
  * PC-aligned thread feed view for rooms (including "Everyone" / "全員").
@@ -81,7 +83,7 @@ internal fun RoomFeedView(
     summaries: List<RoomThreadSummary>,
     loading: Boolean,
     onOpenThread: (String) -> Unit,
-    onCreateThreadAndSend: (String) -> Unit,
+    onCreateThreadAndSend: suspend (String) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -161,11 +163,20 @@ internal fun RoomFeedView(
         activeMention?.let { MentionRules.filterBots(mentionCandidates, it.query) }.orEmpty()
     }
     val sendOnlyWithShiftEnter by LocalCompanion.current.chatPreferences.sendOnlyWithShiftEnter.collectAsState()
+    val scope = rememberCoroutineScope()
+    var starting by remember(room.id) { mutableStateOf(false) }
     val submitDraft = {
         val text = draftValue.text.trim()
-        if (text.isNotEmpty()) {
-            draftValue = TextFieldValue("")
-            onCreateThreadAndSend(text)
+        if (text.isNotEmpty() && !starting) {
+            starting = true
+            scope.launch {
+                try {
+                    // The words stay in the field until the thread has taken them.
+                    if (onCreateThreadAndSend(text) && draftValue.text.trim() == text) draftValue = TextFieldValue("")
+                } finally {
+                    starting = false
+                }
+            }
         }
     }
 
@@ -299,7 +310,7 @@ internal fun RoomFeedView(
                         },
                 )
             }
-            val canSend = draftValue.text.trim().isNotEmpty()
+            val canSend = draftValue.text.trim().isNotEmpty() && !starting
             Box(
                 modifier = Modifier
                     .size(44.dp)
