@@ -5,6 +5,7 @@ import com.openmausbot.companion.core.ConfigStatus
 import com.openmausbot.companion.core.Message
 import com.openmausbot.companion.core.OptionCard
 import com.openmausbot.companion.core.ToolActivity
+import com.openmausbot.companion.core.UiLanguage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -96,5 +97,38 @@ class CallRulesTest {
         assertFalse(VoiceSettingsRules.canSave("sk", saving = true))
         assertTrue(VoiceSettingsRules.canRemove(ready, saving = false))
         assertFalse(VoiceSettingsRules.canRemove(null, saving = false))
+    }
+
+    @Test
+    fun endedCallRejectsReplyAndDictation() {
+        val mode = CallMode.ENDED
+        val reply = if (mode.allowsTurns) react(fresh = listOf(text("late"))) else CallAction.None
+        assertEquals(CallAction.None, reply)
+        assertFalse(mode.allowsTurns)
+        assertNull(mode.dictation("late"))
+        assertNull(mode.dictation(""))
+        assertFalse(mode.canInterrupt(CallPhase.SPEAKING))
+        assertFalse(CallMode.STARTING.allowsTurns)
+        assertTrue(CallMode.START_FAILED.ended)
+        assertFalse(CallMode.START_FAILED.allowsTurns)
+        assertFalse(CallMode.LIVE.allowsTurns)
+    }
+
+    @Test
+    fun activeFallbackStillListens() {
+        assertTrue(CallMode.TURN.allowsTurns)
+        assertEquals("hello", CallMode.TURN.dictation(" hello "))
+        assertEquals(CallAction.Listen, react())
+        assertTrue(CallMode.TURN.canInterrupt(CallPhase.SPEAKING))
+        assertFalse(CallMode.TURN.canInterrupt(CallPhase.LISTENING))
+    }
+
+    @Test
+    fun mutedLiveCallShowsMutedState() {
+        val listening = CallRules.phaseText(CallPhase.LISTENING, "Scout")
+        assertEquals("Muted", CallMode.LIVE.label(listening, true, UiLanguage.EN))
+        assertEquals("已静音", CallMode.LIVE.label(listening, true, UiLanguage.ZH))
+        assertEquals(listening, CallMode.LIVE.label(listening, false, UiLanguage.EN))
+        assertEquals("Call ended", CallMode.ENDED.label(listening, true, UiLanguage.EN))
     }
 }

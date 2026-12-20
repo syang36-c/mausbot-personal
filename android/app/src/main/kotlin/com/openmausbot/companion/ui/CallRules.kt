@@ -148,3 +148,21 @@ object CallRules {
         return CallAction.None
     }
 }
+
+internal enum class CallMode {
+    WAITING, STARTING, LIVE, TURN, START_FAILED, ENDED;
+
+    val ended: Boolean get() = this == ENDED || this == START_FAILED
+
+    val allowsTurns: Boolean get() = this == TURN
+
+    fun dictation(heard: String) = if (allowsTurns) heard.trim() else null
+
+    fun canInterrupt(phase: CallPhase) = allowsTurns && phase == CallPhase.SPEAKING
+
+    fun label(phaseLabel: String, muted: Boolean, lang: UiLanguage) = when {
+        this == ENDED -> lang.pick(en = "Call ended", zh = "通话已结束")
+        this == LIVE && muted -> lang.pick(en = "Muted", zh = "已静音")
+        else -> phaseLabel
+    }
+}

@@ -116,17 +116,15 @@ internal fun CallScreen(
     // ignored — a call must not open by reciting the backlog.
     val spokenIds = remember { mutableSetOf<String>() }
     val announcedRequests = remember { mutableSetOf<String>() }
-    var started by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(CallMode.WAITING) }
     var sayGeneration by remember { mutableStateOf(0) }
     var speakerOn by remember { mutableStateOf(UiPreferences.callSpeakerOn.value) }
     val latestSpeakerOn by rememberUpdatedState(speakerOn)
     var micAllowed by remember { mutableStateOf(environment.permissions.recordAudioGranted()) }
     var micDenied by remember { mutableStateOf(false) }
-    var callEnded by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableStateOf(0) }
     var liveClient by remember { mutableStateOf<GeminiLiveClient?>(null) }
     var liveCallId by remember { mutableStateOf<String?>(null) }
-    var liveActive by remember { mutableStateOf(false) }
     var liveMuted by remember { mutableStateOf(false) }
     var liveHeard by remember { mutableStateOf("") }
     var liveSaid by remember { mutableStateOf("") }
@@ -161,8 +159,8 @@ internal fun CallScreen(
         }
     }
 
-    LaunchedEffect(callEnded) {
-        while (!callEnded) {
+    LaunchedEffect(mode.ended) {
+        while (!mode.ended) {
             delay(1_000L)
             elapsedSeconds += 1
         }
@@ -183,7 +181,7 @@ internal fun CallScreen(
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                    if (!callEnded) {
+                    if (!mode.ended) {
                         if (!liveMuted) {
                             mutedByFocusLoss = true
                             liveMuted = true
@@ -194,7 +192,7 @@ internal fun CallScreen(
                     }
                 }
                 AudioManager.AUDIOFOCUS_GAIN -> {
-                    if (mutedByFocusLoss && !callEnded) {
+                    if (mutedByFocusLoss && !mode.ended) {
                         mutedByFocusLoss = false
                         liveMuted = false
                         liveClient?.setMuted(false)
@@ -270,15 +268,16 @@ internal fun CallScreen(
     }
 
     fun listen() {
+        if (!mode.allowsTurns) return
         phase = CallPhase.LISTENING
         note = null
         microphone.listenForTurn(CallRules.ENDPOINT_GAP_MILLIS) { heard ->
-            val said = heard.trim()
+            val said = mode.dictation(heard) ?: return@listenForTurn
             if (said.isEmpty()) {
                 listen()
             } else {
                 phase = CallPhase.SENDING
-                scope.launch { session.send(said, Chat.BotChat(current)) }
+                scope.launch { if (mode.allowsTurns) session.send(said, Chat.BotChat(current)) }
             }
         }
     }
@@ -316,7 +315,7 @@ internal fun CallScreen(
     }
 
     LaunchedEffect(micAllowed, current.id) {
-        if (micAllowed && !callEnded) CallForegroundService.start(context, current.name)
+        if (micAllowed && !mode.ended) CallForegroundService.start(context, current.name)
     }
 
     /**
@@ -324,12 +323,14 @@ internal fun CallScreen(
      * still the one that asked (an interrupt or hang-up bumps the generation).
      */
     suspend fun say(text: String): Boolean {
+        if (!mode.allowsTurns) return false
         sayGeneration += 1
         val mine = sayGeneration
         phase = CallPhase.SPEAKING
         microphone.stop()
         return try {
             val prepared = session.prepareSpeech(text, current.voice)
+            if (sayGeneration != mine) return false
             if (!prepared.ready) {
                 note = CallRules.noVoiceNote(current.name)
                 return sayGeneration == mine
@@ -344,6 +345,7 @@ internal fun CallScreen(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
+            if (sayGeneration != mine) return false
             note = error.message ?: lang.pick(en = "Couldn't speak that.", zh = "无法播放语音。")
             sayGeneration == mine
         }
@@ -356,17 +358,12 @@ internal fun CallScreen(
         }
     }
 
-    fun startTurnFallback() {
-        if (current.busy == true) phase = CallPhase.WORKING else listen()
-    }
-
     fun endCallResources() {
-        if (callEnded && liveClient == null && liveCallId == null) return
-        callEnded = true
+        if (mode.ended && liveClient == null && liveCallId == null) return
+        mode = if (mode == CallMode.STARTING) CallMode.START_FAILED else CallMode.ENDED
         sayGeneration += 1
         microphone.stop()
         speaker.stop()
-        liveActive = false
         liveClient?.close()
         liveClient = null
         CallForegroundService.stop(context)
@@ -383,27 +380,32 @@ internal fun CallScreen(
     }
 
     LaunchedEffect(micAllowed) {
-        if (!micAllowed) return@LaunchedEffect
-        if (started) return@LaunchedEffect
-        started = true
+        if (!micAllowed || mode != CallMode.WAITING) return@LaunchedEffect
+        mode = CallMode.STARTING
         spokenIds += messages.map { it.id }
         val liveCfg = session.configStatus()?.live
+        if (mode.ended) return@LaunchedEffect
         val wantsGeminiLive = liveCfg?.provider == "gemini" || (liveCfg?.configured == true && liveCfg.provider == null)
         if (wantsGeminiLive || liveCfg == null) {
             phase = CallPhase.WORKING
             val attempt = runCatching { session.startLiveSession(current.id, current.threadId) }
             val res = attempt.getOrNull()
+            if (mode.ended) {
+                liveCallId = res?.call?.callId
+                endCallResources()
+                return@LaunchedEffect
+            }
             val gemini = res?.transport?.session
             if (res != null && res.transport.type == "gemini" && gemini != null) {
                 liveCallId = res.call.callId
-                liveActive = true
+                mode = CallMode.LIVE
                 val client = GeminiLiveClient(
                     session = session,
                     liveSession = gemini,
                     relayToken = res.transport.relayToken,
-                    onConnected = { phase = CallPhase.LISTENING },
+                    onConnected = { if (mode == CallMode.LIVE) phase = CallPhase.LISTENING },
                     onSpeakingChanged = { isSpeaking ->
-                        phase = if (isSpeaking) CallPhase.SPEAKING else CallPhase.LISTENING
+                        if (mode == CallMode.LIVE) phase = if (isSpeaking) CallPhase.SPEAKING else CallPhase.LISTENING
                     },
                     onHeard = { text ->
                         liveHeard = text
@@ -412,8 +414,9 @@ internal fun CallScreen(
                     onSaid = { text ->
                         liveSaid = text
                     },
-                    onNotice = { msg -> note = msg },
-                    onEnded = { reason ->
+                    onNotice = { msg -> if (mode == CallMode.LIVE) note = msg },
+                    onEnded = ended@{ reason ->
+                        if (mode != CallMode.LIVE) return@ended
                         endCallResources()
                         if (reason != "ended") {
                             note = when (reason) {
@@ -439,11 +442,12 @@ internal fun CallScreen(
                 return@LaunchedEffect
             }
         }
-        startTurnFallback()
+        mode = CallMode.TURN
+        if (current.busy == true) phase = CallPhase.WORKING else listen()
     }
 
-    LaunchedEffect(messages, current.busy) {
-        if (!started || liveActive) return@LaunchedEffect
+    LaunchedEffect(mode, messages, current.busy) {
+        if (!mode.allowsTurns) return@LaunchedEffect
         val fresh = messages.filter { it.id !in spokenIds }
         spokenIds += fresh.map { it.id }
         val pendingCard = messages.lastOrNull { it.card?.isPending == true }
@@ -474,7 +478,7 @@ internal fun CallScreen(
         }
     }
 
-    LaunchedEffect(microphoneError) { microphoneError?.let { note = it } }
+    LaunchedEffect(microphoneError) { if (mode.allowsTurns) microphoneError?.let { note = it } }
 
     fun hangUp() {
         endCallResources()
@@ -489,13 +493,13 @@ internal fun CallScreen(
     }
 
     fun interrupt() {
-        if (liveActive) {
+        if (mode == CallMode.LIVE) {
             val next = !liveMuted
             liveMuted = next
             liveClient?.setMuted(next)
             return
         }
-        if (phase != CallPhase.SPEAKING) return
+        if (!mode.canInterrupt(phase)) return
         sayGeneration += 1
         speaker.stop()
         listen()
@@ -511,12 +515,15 @@ internal fun CallScreen(
     }
 
     val tint = Color(MausPalette.argb(current.color))
-    val phaseLabel = when (phase) {
+    val liveActive = mode == CallMode.LIVE
+    val micIcon = if (liveMuted) R.drawable.ic_mic_off else R.drawable.ic_mic
+    val phaseText = when (phase) {
         CallPhase.LISTENING -> strings.callListening
         CallPhase.SPEAKING -> strings.callSpeaking
         CallPhase.SENDING -> strings.callSending
         CallPhase.WORKING -> if (liveActive) strings.callInProgress else CallRules.phaseText(phase, current.name, lang)
     }
+    val phaseLabel = mode.label(phaseText, liveMuted, lang)
     val elapsedLabel = String.format("%02d:%02d", elapsedSeconds / 60, elapsedSeconds % 60)
 
     if (minimized) {
@@ -583,7 +590,7 @@ internal fun CallScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_mic),
+                                    painter = painterResource(micIcon),
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -625,12 +632,12 @@ internal fun CallScreen(
     )
     val (leftIcon, leftLabel, leftEnabled) = if (liveActive) {
         Triple(
-            R.drawable.ic_mic,
+            micIcon,
             if (liveMuted) strings.unmuteLabel else strings.muteLabel,
             true,
         )
     } else {
-        Triple(R.drawable.ic_pan_tool, strings.interruptAndSpeakLabel, phase == CallPhase.SPEAKING)
+        Triple(R.drawable.ic_pan_tool, strings.interruptAndSpeakLabel, mode.canInterrupt(phase))
     }
     Box(
         modifier = Modifier
@@ -686,7 +693,7 @@ internal fun CallScreen(
                 val displayTranscript = when {
                     liveActive && phase == CallPhase.SPEAKING && liveSaid.isNotEmpty() -> liveSaid
                     liveActive && liveHeard.isNotEmpty() -> liveHeard
-                    !liveActive && transcript.isNotEmpty() && phase == CallPhase.LISTENING -> transcript
+                    mode.allowsTurns && transcript.isNotEmpty() && phase == CallPhase.LISTENING -> transcript
                     else -> ""
                 }
                 if (displayTranscript.isNotEmpty()) {
@@ -730,6 +737,7 @@ internal fun CallScreen(
                             applyAudioRoute(next)
                         },
                         size = 68.dp,
+                        enabled = !mode.ended,
                         contentDescription = if (speakerOn) strings.speakerOnLabel else strings.earpieceLabel,
                     ) {
                         Box(

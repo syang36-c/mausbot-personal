@@ -318,19 +318,22 @@ fun ExternalSessionScreen(
         }
     }
 
-    fun act(call: suspend com.openmausbot.companion.core.CompanionClient.() -> Unit, onDone: () -> Unit = {}) {
+    fun act(call: suspend com.openmausbot.companion.core.CompanionClient.() -> Unit, sent: String? = null) {
         if (busy) return
         busy = true
         scope.launch {
-            session.withExternalAgents(call)
+            val result = session.withExternalAgents(call)
                 .onSuccess {
                     failure = null
-                    onDone()
                     pollWake.trySend(Unit)
                 }
                 .onFailure { err ->
                     failure = err.message ?: err.toString()
                 }
+            if (shouldClearDraft(sent, draft, result)) {
+                draft = ""
+                uploadNotice = null
+            }
             busy = false
         }
     }
@@ -625,13 +628,10 @@ fun ExternalSessionScreen(
             }
             IconButton(
                 onClick = {
-                    val text = draft.trim()
-                    act({ sendToExternal(agentId, text, force = willForce) }) {
-                        draft = ""
-                        uploadNotice = null
-                    }
+                    val sent = draft
+                    act({ sendToExternal(agentId, sent.trim(), force = willForce) }, sent)
                 },
-                enabled = !busy && agent.canSend && draft.isNotBlank(),
+                enabled = canSendDraft(draft, busy, agent.canSend, uploadingFile),
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = lang.pick(en = "Send", zh = "发送"))
             }
@@ -1112,3 +1112,9 @@ private fun ScreenText(text: String) {
         Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp, softWrap = false)
     }
 }
+
+internal fun canSendDraft(draft: String, busy: Boolean, canSend: Boolean, uploadingFile: Boolean) =
+    !busy && !uploadingFile && canSend && draft.isNotBlank()
+
+internal fun shouldClearDraft(sent: String?, current: String, result: Result<Unit>) =
+    result.isSuccess && sent == current
