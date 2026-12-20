@@ -220,9 +220,10 @@ export function NewProjectSessionDialog({
         method: "POST",
         body: JSON.stringify({
           machine: machine === "win32" ? "win32" : "wsl",
+          source: "herdr",
           program: launchKind,
           ...(cwd ? { cwd } : {}),
-          ...(initialTask.trim() ? { task: initialTask.trim() } : {}),
+          ...(launchKind !== "shell" && initialTask.trim() ? { task: initialTask.trim() } : {}),
           keep: true,
         }),
       })) as ExternalAgentSpawnResult;
@@ -463,7 +464,7 @@ export function NewProjectSessionDialog({
                 className="ui-field h-9 text-[13px]"
               />
             </label>
-          ) : (
+          ) : launchKind !== "shell" && (
             <label className="block">
               <span className="mb-1 block text-[12px] font-medium text-ink-secondary">
                 {t("externalAgents.spawn.task")}
