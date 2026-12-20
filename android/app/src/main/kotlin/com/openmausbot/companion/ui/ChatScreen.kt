@@ -295,7 +295,6 @@ private fun LoadedChat(
             session.leaveThread(threadId)
         }
     }
-    val lifecycleOwner = LocalLifecycleOwner.current
     val roomChat = chat as? Chat.RoomChat
     val roomMembers = remember(roomChat?.room?.memberIds, state.bots) {
         roomChat?.room?.let { RosterLayout.memberBots(state, it) }.orEmpty()
@@ -707,30 +706,9 @@ private fun LoadedChat(
         hudOpen = SlashCommands.opensOnDraft(composerDraft.text)
     }
 
-    // Bind dictation to this chat's lifecycle: leaving the screen (including
-    // pushing Computer) and process background both stop capture.
-    DisposableEffect(lifecycleOwner, threadId) {
-        dictation.bind(lifecycleOwner)
-        onDispose { dictation.unbind(lifecycleOwner) }
-    }
-
-    // Always join against the text frozen at capture start. A newer partial
-    // then replaces the older partial instead of duplicating it. Skip the
-    // first emission: StateFlow replays a sticky transcript from a prior
-    // session, and applying that on open would clobber this chat's draft.
-    // Merged text stays in the volatile draft / holder — never in the
-    // saveable typed snapshot.
-    LaunchedEffect(threadId, dictation) {
-        var first = true
-        dictation.transcript.collect { next ->
-            if (first) {
-                first = false
-                return@collect
-            }
-            val merged = Dictation.draft(base = dictation.base, transcript = next)
-            composer.onDictation(merged)
-            publishFrom(composer)
-        }
+    ConversationDictation(threadId) { merged ->
+        composer.onDictation(merged)
+        publishFrom(composer)
     }
     LaunchedEffect(dictationListening) {
         if (dictationListening) focusManager.clearFocus()
@@ -1276,24 +1254,7 @@ private fun LoadedChat(
                             // A gap in time is worth marking; a timestamp on every
                             // message is just noise.
                             if (TranscriptLayout.startsNewRowStretch(transcript, index)) {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = RelativeStamp.separator(
-                                            message.at,
-                                            nowMs,
-                                            locale = Locale.getDefault(),
-                                            lang = lang,
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = secondaryTint,
-                                        modifier = Modifier
-                                            .background(secondaryTint.copy(alpha = 0.08f), CircleShape)
-                                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                                    )
-                                }
+                                ConversationTime(message.at, nowMs, lang)
                             }
                             when (message) {
                                 is TranscriptRow.Single -> {
@@ -1995,19 +1956,9 @@ private fun ChatHeader(
                     ),
                 ),
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 10.dp, end = 10.dp, top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showBackButton) {
-                BackPill(unreadElsewhere = unreadElsewhere, onBack = onBack)
-                Spacer(Modifier.width(4.dp))
-            }
-            Box(modifier = Modifier.weight(1f)) {
-                NamePill(chat = chat, face = face, onOpen = onOpenProfile, members = roomMembers)
-            }
+        ConversationHeader(showBackButton, onBack, unreadElsewhere, name = {
+            NamePill(chat = chat, face = face, onOpen = onOpenProfile, members = roomMembers)
+        }) {
             if (chat is Chat.RoomChat && roomMembers.isNotEmpty()) {
                 Spacer(Modifier.width(4.dp))
                 RoomMemberFaces(members = roomMembers)
@@ -2016,6 +1967,79 @@ private fun ChatHeader(
                 Spacer(Modifier.width(4.dp))
                 ModelPickerPill(bot = bot, onClick = onOpenModelPicker)
             }
+        }
+    }
+}
+
+@Composable
+internal fun ConversationHeader(
+    showBackButton: Boolean,
+    onBack: () -> Unit,
+    unreadElsewhere: Int = 0,
+    name: @Composable () -> Unit,
+    actions: @Composable () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 10.dp, end = 10.dp, top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showBackButton) {
+            BackPill(unreadElsewhere = unreadElsewhere, onBack = onBack)
+            Spacer(Modifier.width(4.dp))
+        }
+        Box(modifier = Modifier.weight(1f)) { name() }
+        actions()
+    }
+}
+
+@Composable
+internal fun ConversationTime(at: Double, nowMs: Long, lang: UiLanguage) {
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = RelativeStamp.separator(
+                at,
+                nowMs,
+                locale = Locale.getDefault(),
+                lang = lang,
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = secondaryTint,
+            modifier = Modifier
+                .background(secondaryTint.copy(alpha = 0.08f), CircleShape)
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+        )
+    }
+}
+
+@Composable
+internal fun ConversationDictation(threadId: String, onTranscript: (String) -> Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val dictation = LocalCompanion.current.dictation
+    // Bind dictation to this chat's lifecycle: leaving the screen (including
+    // pushing Computer) and process background both stop capture.
+    DisposableEffect(lifecycleOwner, threadId) {
+        dictation.bind(lifecycleOwner)
+        onDispose { dictation.unbind(lifecycleOwner) }
+    }
+
+    // Always join against the text frozen at capture start. A newer partial
+    // then replaces the older partial instead of duplicating it. Skip the
+    // first emission: StateFlow replays a sticky transcript from a prior
+    // session, and applying that on open would clobber this chat's draft.
+    LaunchedEffect(threadId, dictation) {
+        var first = true
+        dictation.transcript.collect { next ->
+            if (first) {
+                first = false
+                return@collect
+            }
+            val merged = Dictation.draft(base = dictation.base, transcript = next)
+            onTranscript(merged)
         }
     }
 }
@@ -2060,22 +2084,25 @@ internal fun ModelPickerPill(bot: Bot, onClick: () -> Unit) {
     val modelName = ModelRules.shortModelLabel(bot.modelSelection.model).ifBlank {
         lang.pick(en = "Model", zh = "模型")
     }
+    EnginePill(modelName, "${bot.modelSelection.instanceId} ${bot.modelSelection.model}", onClick)
+}
+
+@Composable
+internal fun EnginePill(modelName: String, provider: String, onClick: (() -> Unit)? = null) {
+    val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     Row(
         modifier = Modifier
             .height(CHROME_BUTTON)
             .chromeCapsule()
-            .pressable(
+            .then(if (onClick == null) Modifier else Modifier.pressable(
                 onClick = onClick,
                 onClickLabel = lang.pick(en = "Select model", zh = "选择模型"),
-            )
+            ))
             .padding(start = 8.dp, end = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProviderBadge(
-            provider = "${bot.modelSelection.instanceId} ${bot.modelSelection.model}",
-            size = 16.dp,
-        )
+        ProviderBadge(provider = provider, size = 16.dp)
         Text(
             text = modelName,
             style = MaterialTheme.typography.labelLarge.copy(
@@ -2086,7 +2113,7 @@ internal fun ModelPickerPill(bot: Bot, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 104.dp),
         )
-        Icon(
+        if (onClick != null) Icon(
             imageVector = Icons.Filled.KeyboardArrowDown,
             contentDescription = null,
             tint = secondaryTint,
@@ -2174,18 +2201,17 @@ private fun NamePill(
 ) {
     val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
     val displayName = chat.displayName(lang)
-    Row(
-        modifier = Modifier
-            .height(CHROME_BUTTON)
-            .chromeCapsule()
-            .pressable(
-                onClick = onOpen,
-                onClickLabel = lang.pick(en = "Open $displayName profile", zh = "打开 ${displayName} 的资料"),
-            )
-            .padding(start = 6.dp, end = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val activeThreadTitle = (chat as? Chat.BotChat)?.let { botChat ->
+        if (botChat.threadId != botChat.bot.threadId) {
+            botChat.bot.tasks.orEmpty()
+                .firstOrNull { it.threadId == botChat.threadId }
+                ?.takeIf { it.title.isNotBlank() }
+                ?.localizedTitle(lang)
+        } else {
+            null
+        }
+    }
+    ConversationName(displayName, activeThreadTitle, onOpen) {
         ChatAvatar(
             chat = chat,
             size = 22.dp,
@@ -2193,20 +2219,34 @@ private fun NamePill(
             animated = false,
             members = members,
         )
+    }
+}
+
+@Composable
+internal fun ConversationName(
+    displayName: String,
+    activeThreadTitle: String? = null,
+    onOpen: (() -> Unit)? = null,
+    avatar: @Composable () -> Unit,
+) {
+    val lang = LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle().value.ui
+    Row(
+        modifier = Modifier
+            .height(CHROME_BUTTON)
+            .chromeCapsule()
+            .then(if (onOpen == null) Modifier else Modifier.pressable(
+                onClick = onOpen,
+                onClickLabel = lang.pick(en = "Open $displayName profile", zh = "打开 ${displayName} 的资料"),
+            ))
+            .padding(start = 6.dp, end = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        avatar()
         val scaledFontSize = when {
             displayName.length >= 9 -> 11.sp
             displayName.length >= 7 -> 12.sp
             else -> 13.5.sp
-        }
-        val activeThreadTitle = (chat as? Chat.BotChat)?.let { botChat ->
-            if (botChat.threadId != botChat.bot.threadId) {
-                botChat.bot.tasks.orEmpty()
-                    .firstOrNull { it.threadId == botChat.threadId }
-                    ?.takeIf { it.title.isNotBlank() }
-                    ?.localizedTitle(lang)
-            } else {
-                null
-            }
         }
         Column(modifier = Modifier.weight(1f, fill = false)) {
             Text(
@@ -2792,13 +2832,6 @@ private fun Composer(
     val canSend = AttachmentImportRules.canSend(draft, attachments.size, preparing, sending)
     val interrupt = !canSend && busy && onInterrupt != null
     val inFlight = preparing || sending
-    // Held as the state rather than unwrapped with `by`: read inside the layer
-    // block, the turn is a new frame, not a new composition of the composer.
-    val turn = animateFloatAsState(
-        targetValue = if (plusOpen) PLUS_TURN_DEGREES else 0f,
-        animationSpec = tween(PLUS_MILLIS),
-        label = "plus",
-    )
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -2909,231 +2942,277 @@ private fun Composer(
         replyTarget?.let { target ->
             ReplyTargetChip(target = target, onDismiss = onDismissReply)
         }
-        // The reference's composer: one pill with everything inside it — a round
-        // + on the raised grey, the field, the mic, and one white round action
-        // that is voice while the field is empty and send once there is
-        // something to send. Corners stay at half the one-line height as the
-        // draft grows, so five lines do not become a giant pill.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .chromeSheet(cornerRadius = COMPOSER_HEIGHT / 2)
-                .heightIn(min = COMPOSER_HEIGHT)
-                .padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            TouchTarget(
-                onClick = onTogglePlus,
-                modifier = Modifier.focusProperties { canFocus = false },
-                size = COMPOSER_HEIGHT,
-                contentDescription = if (plusOpen) lang.pick(en = "Close", zh = "关闭") else lang.pick(en = "More", zh = "更多"),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(COMPOSER_GLYPH_TILE)
-                        .background(
-                            if (plusOpen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = null,
-                        tint = if (plusOpen) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .size(19.dp)
-                            .graphicsLayer { rotationZ = turn.value },
-                    )
-                }
-            }
+        val voice = !interrupt && !canSend && !sending && !preparing && draft.isBlank() && attachments.isEmpty() && onVoice != null
+        ConversationComposer(
+            name = name,
+            lang = lang,
+            draftValue = draftValue,
+            onDraftValueChange = onDraftValueChange,
+            placeholder = ComposerPromise.placeholder(name = name, busy = busy, engineCanSteer = engineCanSteer,
+                sending = sending, listening = dictationListening, isDmRoom = isDmRoom, lang = lang),
+            plusOpen = plusOpen,
+            onTogglePlus = onTogglePlus,
+            dictationListening = dictationListening,
+            dictationLocked = dictationLocked,
+            onToggleDictation = onToggleDictation,
+            canSend = canSend,
+            onSend = onSend,
+            onInterrupt = if (interrupt) onInterrupt else null,
+            onVoice = if (voice) onVoice else null,
+            shiftEnterOnly = shiftEnterOnly,
+        )
+    }
+}
 
+@Composable
+internal fun ConversationComposer(
+    name: String,
+    lang: UiLanguage,
+    draftValue: TextFieldValue,
+    onDraftValueChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+    onTogglePlus: () -> Unit,
+    dictationListening: Boolean,
+    dictationLocked: Boolean,
+    onToggleDictation: () -> Unit,
+    canSend: Boolean,
+    onSend: () -> Unit,
+    onInterrupt: (() -> Unit)?,
+    enabled: Boolean = true,
+    plusOpen: Boolean = false,
+    plusEnabled: Boolean = true,
+    plusLabel: String? = null,
+    onVoice: (() -> Unit)? = null,
+    shiftEnterOnly: Boolean = false,
+) {
+    val draft = draftValue.text
+    val voice = onVoice != null
+    val interrupt = onInterrupt != null
+    // Held as the state rather than unwrapped with `by`: read inside the layer
+    // block, the turn is a new frame, not a new composition of the composer.
+    val turn = animateFloatAsState(
+        targetValue = if (plusOpen) PLUS_TURN_DEGREES else 0f,
+        animationSpec = tween(PLUS_MILLIS),
+        label = "plus",
+    )
+    // The reference's composer: one pill with everything inside it — a round
+    // + on the raised grey, the field, the mic, and one white round action
+    // that is voice while the field is empty and send once there is
+    // something to send. Corners stay at half the one-line height as the
+    // draft grows, so five lines do not become a giant pill.
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .chromeSheet(cornerRadius = COMPOSER_HEIGHT / 2)
+            .heightIn(min = COMPOSER_HEIGHT)
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        TouchTarget(
+            onClick = onTogglePlus,
+            enabled = plusEnabled,
+            modifier = Modifier.focusProperties { canFocus = false },
+            size = COMPOSER_HEIGHT,
+            contentDescription = plusLabel ?: if (plusOpen) lang.pick(en = "Close", zh = "关闭") else lang.pick(en = "More", zh = "更多"),
+        ) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 2.dp, top = 12.dp, bottom = 12.dp),
-            ) {
-                if (draft.isEmpty()) {
-                    Text(
-                        text = ComposerPromise.placeholder(
-                            name = name,
-                            busy = busy,
-                            engineCanSteer = engineCanSteer,
-                            sending = sending,
-                            listening = dictationListening,
-                            isDmRoom = isDmRoom,
-                            lang = lang,
-                        ),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.outline,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                BasicTextField(
-                    value = draftValue,
-                    onValueChange = onDraftValueChange,
-                    // Partials rebuild from a frozen base; prevent competing
-                    // edits without dimming the text.
-                    readOnly = dictationLocked,
-                    maxLines = 5,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
+                    .size(COMPOSER_GLYPH_TILE)
+                    .background(
+                        if (plusOpen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        CircleShape,
                     ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    // The software keyboard's Return breaks the line, like
-                    // Messages; the round action is the one send. A hardware
-                    // Return still sends and Shift+Return breaks the line. Some
-                    // soft keyboards deliver their Return as a key event too, so
-                    // the rule also asks where it came from.
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = null,
+                    tint = if (plusOpen) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        // Arrow keys move the cursor, never the focus: the +,
-                        // mic and round action beside the field stay touchable
-                        // (and TalkBack-reachable), but a DPAD Left/Right/Up/
-                        // Down must not pull the cursor out of the draft.
-                        // Tab still moves on — these only trap directions.
-                        .focusProperties {
-                            left = FocusRequester.Cancel
-                            right = FocusRequester.Cancel
-                            up = FocusRequester.Cancel
-                            down = FocusRequester.Cancel
+                        .size(19.dp)
+                        .graphicsLayer { rotationZ = turn.value },
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 2.dp, top = 12.dp, bottom = 12.dp),
+        ) {
+            if (draft.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.outline,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = draftValue,
+                onValueChange = onDraftValueChange,
+                // Partials rebuild from a frozen base; prevent competing
+                // edits without dimming the text.
+                enabled = enabled,
+                readOnly = dictationLocked,
+                maxLines = 5,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                // The software keyboard's Return breaks the line, like
+                // Messages; the round action is the one send. A hardware
+                // Return still sends and Shift+Return breaks the line. Some
+                // soft keyboards deliver their Return as a key event too, so
+                // the rule also asks where it came from.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // Arrow keys move the cursor, never the focus: the +,
+                    // mic and round action beside the field stay touchable
+                    // (and TalkBack-reachable), but a DPAD Left/Right/Up/
+                    // Down must not pull the cursor out of the draft.
+                    // Tab still moves on — these only trap directions.
+                    .focusProperties {
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                        up = FocusRequester.Cancel
+                        down = FocusRequester.Cancel
+                    }
+                    .onPreviewKeyEvent { event ->
+                        val isReturnKey = event.key == Key.Enter || event.key == Key.NumPadEnter
+                        val keyDown = event.type == KeyEventType.KeyDown
+                        val shift = event.isShiftPressed
+                        val sends = ComposerReturn.sends(
+                            isReturnKey = isReturnKey,
+                            keyDown = keyDown,
+                            shift = shift,
+                            fromSoftwareKeyboard =
+                                event.nativeKeyEvent.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD,
+                            shiftEnterOnly = shiftEnterOnly,
+                        )
+                        if (sends) {
+                            onSend()
+                            return@onPreviewKeyEvent true
                         }
-                        .onPreviewKeyEvent { event ->
-                            val isReturnKey = event.key == Key.Enter || event.key == Key.NumPadEnter
-                            val keyDown = event.type == KeyEventType.KeyDown
-                            val shift = event.isShiftPressed
-                            val sends = ComposerReturn.sends(
+                        if (ComposerReturn.insertsNewline(
                                 isReturnKey = isReturnKey,
                                 keyDown = keyDown,
                                 shift = shift,
-                                fromSoftwareKeyboard =
-                                    event.nativeKeyEvent.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD,
                                 shiftEnterOnly = shiftEnterOnly,
                             )
-                            if (sends) {
-                                onSend()
-                                return@onPreviewKeyEvent true
-                            }
-                            if (ComposerReturn.insertsNewline(
-                                    isReturnKey = isReturnKey,
-                                    keyDown = keyDown,
-                                    shift = shift,
-                                    shiftEnterOnly = shiftEnterOnly,
-                                )
-                            ) {
-                                val (updatedText, cursor) = ComposerReturn.insertNewline(
-                                    text = draftValue.text,
-                                    selectionStart = draftValue.selection.start,
-                                    selectionEnd = draftValue.selection.end,
-                                )
-                                onDraftValueChange(
-                                    draftValue.copy(
-                                        text = updatedText,
-                                        selection = TextRange(cursor),
-                                    ),
-                                )
-                                return@onPreviewKeyEvent true
-                            }
-                            false
+                        ) {
+                            val (updatedText, cursor) = ComposerReturn.insertNewline(
+                                text = draftValue.text,
+                                selectionStart = draftValue.selection.start,
+                                selectionEnd = draftValue.selection.end,
+                            )
+                            onDraftValueChange(
+                                draftValue.copy(
+                                    text = updatedText,
+                                    selection = TextRange(cursor),
+                                ),
+                            )
+                            return@onPreviewKeyEvent true
+                        }
+                        false
+                    },
+            )
+        }
+
+        TouchTarget(
+            onClick = onToggleDictation,
+            enabled = enabled,
+            modifier = Modifier.focusProperties { canFocus = false },
+            size = COMPOSER_HEIGHT,
+            contentDescription = if (dictationListening) {
+                lang.pick(en = "Stop dictation", zh = "停止听写")
+            } else {
+                lang.pick(en = "Start dictation", zh = "开始听写")
+            },
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(COMPOSER_GLYPH_TILE)
+                    .then(
+                        if (dictationListening) {
+                            Modifier.background(MaterialTheme.colorScheme.errorContainer, CircleShape)
+                        } else {
+                            Modifier
                         },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_mic),
+                    contentDescription = null,
+                    tint = if (dictationListening) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(21.dp),
                 )
             }
+        }
 
-            TouchTarget(
-                onClick = onToggleDictation,
-                modifier = Modifier.focusProperties { canFocus = false },
-                size = COMPOSER_HEIGHT,
-                contentDescription = if (dictationListening) {
-                    lang.pick(en = "Stop dictation", zh = "停止听写")
-                } else {
-                    lang.pick(en = "Start dictation", zh = "开始听写")
-                },
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(COMPOSER_GLYPH_TILE)
-                        .then(
-                            if (dictationListening) {
-                                Modifier.background(MaterialTheme.colorScheme.errorContainer, CircleShape)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_mic),
-                        contentDescription = null,
-                        tint = if (dictationListening) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(21.dp),
-                    )
+        // The stop while a turn runs (where it can be stopped); otherwise
+        // voice while there is nothing to send (where the chat has a
+        // voice), send otherwise. Always the one white circle.
+        TouchTarget(
+            onClick = {
+                when {
+                    interrupt -> onInterrupt?.invoke()
+                    voice -> onVoice?.invoke()
+                    else -> onSend()
                 }
-            }
-
-            // The stop while a turn runs (where it can be stopped); otherwise
-            // voice while there is nothing to send (where the chat has a
-            // voice), send otherwise. Always the one white circle.
-            val voice = !interrupt && !canSend && !sending && !preparing && draft.isBlank() && attachments.isEmpty() && onVoice != null
-            TouchTarget(
-                onClick = {
-                    when {
-                        interrupt -> onInterrupt?.invoke()
-                        voice -> onVoice?.invoke()
-                        else -> onSend()
-                    }
-                },
-                modifier = Modifier.focusProperties { canFocus = false },
-                enabled = interrupt || voice || canSend,
-                size = COMPOSER_HEIGHT,
+            },
+            modifier = Modifier.focusProperties { canFocus = false },
+            enabled = interrupt || voice || canSend,
+            size = COMPOSER_HEIGHT,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(COMPOSER_GLYPH_TILE)
+                    .background(
+                        if (interrupt || voice || canSend) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                        },
+                        CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(COMPOSER_GLYPH_TILE)
-                        .background(
-                            if (interrupt || voice || canSend) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                            },
-                            CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (interrupt) {
-                        // The stop square, drawn: the core icon set carries
-                        // no stop glyph and `-extended` is deliberately
-                        // unused, so this one box is the whole icon.
-                        Box(
-                            modifier = Modifier
-                                .size(12.dp)
-                                .clip(RoundedCornerShape(2.5.dp))
-                                .background(MaterialTheme.colorScheme.onPrimary)
-                                .semantics { contentDescription = lang.pick(en = "Interrupt", zh = "中断") },
-                        )
-                    } else if (voice) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_voice_wave),
-                            contentDescription = lang.pick(en = "Talk to $name", zh = "与 $name 语音通话"),
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(17.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = lang.pick(en = "Send", zh = "发送"),
-                            tint = if (canSend) {
-                                MaterialTheme.colorScheme.onPrimary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            },
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
+                if (interrupt) {
+                    // The stop square, drawn: the core icon set carries
+                    // no stop glyph and `-extended` is deliberately
+                    // unused, so this one box is the whole icon.
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(RoundedCornerShape(2.5.dp))
+                            .background(MaterialTheme.colorScheme.onPrimary)
+                            .semantics { contentDescription = lang.pick(en = "Interrupt", zh = "中断") },
+                    )
+                } else if (voice) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_voice_wave),
+                        contentDescription = lang.pick(en = "Talk to $name", zh = "与 $name 语音通话"),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = lang.pick(en = "Send", zh = "发送"),
+                        tint = if (canSend) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        },
+                        modifier = Modifier.size(15.dp),
+                    )
                 }
             }
         }

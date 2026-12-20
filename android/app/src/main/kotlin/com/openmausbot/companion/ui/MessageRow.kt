@@ -944,8 +944,180 @@ private fun TextBubble(
     // A card brings its own surface, so it drops the bubble — and with it the
     // tail, which is a bubble's chin and not a card's.
     val bubble = card == null && !peerChip
-    // No face beside the bubble: the bot's face is in the header, and in a room
-    // the name line says who spoke. The bubble sits at the edge.
+    ConversationBubble(mine, bubble, textSelectable) {
+        // Sender avatar + name are rendered above the bubble by MessageRow
+        // when showSenderHeader is active (matching PC ChatView/GroupView).
+        // Voice notes sit above the attachment gallery, as they do on the
+        // desktop transcript: the note is the message, not an appendix to it.
+        message.voiceNotes.forEach { note ->
+            VoiceNoteAttachmentView(threadId, message, note)
+        }
+        message.generatedImages.forEach { attachment ->
+            SharedAttachmentView(threadId, message, attachment, openAttachment)
+        }
+        // Bot-attached files (`attach_file`) render as file cards. User
+        // lines carry their attachments in legacy `<attached-file>` tags
+        // inside `attached` below, so only bots get the structured kind.
+        if (!mine) {
+            message.attachedFiles.forEach { attachment ->
+                SharedAttachmentView(threadId, message, attachment, openAttachment)
+            }
+        }
+        // Bots get markdown, you do not — the same split the desktop makes.
+        // Markdown you did not intend is worse than markdown you did: a
+        // message about `**` should show the asterisks.
+        // The body is selectable only while this message is the selection
+        // target. The live bubble below is deliberately left out: selecting
+        // text that is still growing fights the reader.
+        if (mine && message.steered == true) {
+            Text(
+                text = lang.pick(en = "Sent mid-turn", zh = "中途发送"),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = BubbleColor.mineText.copy(alpha = 0.9f),
+                modifier = Modifier
+                    .background(
+                        BubbleColor.mineText.copy(alpha = 0.16f),
+                        RoundedCornerShape(6.dp),
+                    )
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        when (card) {
+            is TranscriptCard.Diff -> DiffCard(card, lang = lang)
+            is TranscriptCard.Table -> MarkdownTableBlock(
+                headers = card.headers,
+                rows = card.rows,
+                muted = secondaryTint,
+                openLink = openLink?.let { open -> { url -> open(url, message) } },
+            )
+            null -> if (peer != null) {
+                if (peerChip) {
+                    PeerCompactChip(
+                        peer = peer,
+                        lang = lang,
+                        onExpand = { peerExpanded = true },
+                    )
+                } else {
+                    // Full body on the non-user bubble surface, markdown like any bot reply.
+                    SelectableBody(textSelectable) {
+                        MarkdownText(
+                            source = peer.body,
+                            openLink = openLink?.let { open -> { url -> open(url, message) } },
+                            textDecoration = cancelledDecoration,
+                            modifier = Modifier.alpha(cancelledAlpha),
+                        )
+                    }
+                }
+            } else if (webhook != null) {
+                WebhookMessageBody(webhook, selectable = textSelectable)
+            } else if (mine) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    attached.attachments.forEach { attachment ->
+                        SharedAttachmentView(
+                            threadId = threadId,
+                            message = message,
+                            attachment = attachment,
+                            onOpen = openAttachment,
+                        )
+                    }
+                    if (attached.text.isNotEmpty()) {
+                        val (quoteSnippet, bodyText) = remember(attached.text) { splitMineReplyQuote(attached.text) }
+                        if (quoteSnippet != null) {
+                            Row(
+                                modifier = Modifier
+                                    .height(IntrinsicSize.Min)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(BubbleColor.mineText.copy(alpha = 0.12f))
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.5.dp)
+                                        .fillMaxHeight()
+                                        .background(BubbleColor.mineText.copy(alpha = 0.55f), RoundedCornerShape(2.dp)),
+                                )
+                                Text(
+                                    text = quoteSnippet,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = BubbleColor.mineText.copy(alpha = 0.85f * cancelledAlpha),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (bodyText.isNotEmpty()) {
+                            SelectableBody(textSelectable) {
+                                UserBubbleText(bodyText, cancelledDecoration, cancelledAlpha)
+                            }
+                        }
+                    }
+                }
+            } else {
+                // An attachment-only reply has no body to draw; skipping
+                // the empty markdown column also drops its extra spacing.
+                val attachmentOnly = message.text.orEmpty().isEmpty() && (
+                    message.voiceNotes.isNotEmpty() ||
+                        message.generatedImages.isNotEmpty() ||
+                        message.attachedFiles.isNotEmpty()
+                    )
+                if (!attachmentOnly) {
+                    SelectableBody(textSelectable) {
+                        MarkdownText(
+                            source = message.text.orEmpty(),
+                            openLink = openLink?.let { open -> { url -> open(url, message) } },
+                            textDecoration = cancelledDecoration,
+                            modifier = Modifier.alpha(cancelledAlpha),
+                        )
+                    }
+                }
+            }
+        }
+        if (peer != null && peerCompact && !peerChip) {
+            // Collapsible peer bodies offer the desktop's "Show less" way back to the chip.
+            TextButton(onClick = { peerExpanded = false }) {
+                Text(
+                    text = lang.pick(en = "Show less", zh = "收起"),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = secondaryTint,
+                )
+            }
+        }
+        if (isCancelled) {
+            Text(
+                text = lang.pick(en = "Cancelled", zh = "已取消"),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (mine) BubbleColor.mineText.copy(alpha = 0.72f) else secondaryTint,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun UserBubbleText(bodyText: String, cancelledDecoration: TextDecoration? = null, cancelledAlpha: Float = 1f) {
+    val chatFontSize = LocalChatFontSize.current
+    Text(
+        text = bodyText,
+        style = MaterialTheme.typography.bodyLarge.copy(
+            fontSize = chatFontSize.fontSp.sp,
+            lineHeight = chatFontSize.lineHeightSp.sp,
+            textDecoration = cancelledDecoration,
+        ),
+        color = BubbleColor.mineText.copy(alpha = cancelledAlpha),
+    )
+}
+
+@Composable
+internal fun ConversationBubble(
+    mine: Boolean,
+    bubble: Boolean = true,
+    textSelectable: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
@@ -981,166 +1153,8 @@ private fun TextBubble(
                     },
                 ),
             verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            // Sender avatar + name are rendered above the bubble by MessageRow
-            // when showSenderHeader is active (matching PC ChatView/GroupView).
-            // Voice notes sit above the attachment gallery, as they do on the
-            // desktop transcript: the note is the message, not an appendix to it.
-            message.voiceNotes.forEach { note ->
-                VoiceNoteAttachmentView(threadId, message, note)
-            }
-            message.generatedImages.forEach { attachment ->
-                SharedAttachmentView(threadId, message, attachment, openAttachment)
-            }
-            // Bot-attached files (`attach_file`) render as file cards. User
-            // lines carry their attachments in legacy `<attached-file>` tags
-            // inside `attached` below, so only bots get the structured kind.
-            if (!mine) {
-                message.attachedFiles.forEach { attachment ->
-                    SharedAttachmentView(threadId, message, attachment, openAttachment)
-                }
-            }
-            // Bots get markdown, you do not — the same split the desktop makes.
-            // Markdown you did not intend is worse than markdown you did: a
-            // message about `**` should show the asterisks.
-            // The body is selectable only while this message is the selection
-            // target. The live bubble below is deliberately left out: selecting
-            // text that is still growing fights the reader.
-            if (mine && message.steered == true) {
-                Text(
-                    text = lang.pick(en = "Sent mid-turn", zh = "中途发送"),
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = BubbleColor.mineText.copy(alpha = 0.9f),
-                    modifier = Modifier
-                        .background(
-                            BubbleColor.mineText.copy(alpha = 0.16f),
-                            RoundedCornerShape(6.dp),
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-            when (card) {
-                is TranscriptCard.Diff -> DiffCard(card, lang = lang)
-                is TranscriptCard.Table -> MarkdownTableBlock(
-                    headers = card.headers,
-                    rows = card.rows,
-                    muted = secondaryTint,
-                    openLink = openLink?.let { open -> { url -> open(url, message) } },
-                )
-                null -> if (peer != null) {
-                    if (peerChip) {
-                        PeerCompactChip(
-                            peer = peer,
-                            lang = lang,
-                            onExpand = { peerExpanded = true },
-                        )
-                    } else {
-                        // Full body on the non-user bubble surface, markdown like any bot reply.
-                        SelectableBody(textSelectable) {
-                            MarkdownText(
-                                source = peer.body,
-                                openLink = openLink?.let { open -> { url -> open(url, message) } },
-                                textDecoration = cancelledDecoration,
-                                modifier = Modifier.alpha(cancelledAlpha),
-                            )
-                        }
-                    }
-                } else if (webhook != null) {
-                    WebhookMessageBody(webhook, selectable = textSelectable)
-                } else if (mine) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        attached.attachments.forEach { attachment ->
-                            SharedAttachmentView(
-                                threadId = threadId,
-                                message = message,
-                                attachment = attachment,
-                                onOpen = openAttachment,
-                            )
-                        }
-                        if (attached.text.isNotEmpty()) {
-                            val chatFontSize = LocalChatFontSize.current
-                            val (quoteSnippet, bodyText) = remember(attached.text) { splitMineReplyQuote(attached.text) }
-                            if (quoteSnippet != null) {
-                                Row(
-                                    modifier = Modifier
-                                        .height(IntrinsicSize.Min)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(BubbleColor.mineText.copy(alpha = 0.12f))
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(2.5.dp)
-                                            .fillMaxHeight()
-                                            .background(BubbleColor.mineText.copy(alpha = 0.55f), RoundedCornerShape(2.dp)),
-                                    )
-                                    Text(
-                                        text = quoteSnippet,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = BubbleColor.mineText.copy(alpha = 0.85f * cancelledAlpha),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                            if (bodyText.isNotEmpty()) {
-                                SelectableBody(textSelectable) {
-                                    Text(
-                                        text = bodyText,
-                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                            fontSize = chatFontSize.fontSp.sp,
-                                            lineHeight = chatFontSize.lineHeightSp.sp,
-                                            textDecoration = cancelledDecoration,
-                                        ),
-                                        color = BubbleColor.mineText.copy(alpha = cancelledAlpha),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    // An attachment-only reply has no body to draw; skipping
-                    // the empty markdown column also drops its extra spacing.
-                    val attachmentOnly = message.text.orEmpty().isEmpty() && (
-                        message.voiceNotes.isNotEmpty() ||
-                            message.generatedImages.isNotEmpty() ||
-                            message.attachedFiles.isNotEmpty()
-                        )
-                    if (!attachmentOnly) {
-                        SelectableBody(textSelectable) {
-                            MarkdownText(
-                                source = message.text.orEmpty(),
-                                openLink = openLink?.let { open -> { url -> open(url, message) } },
-                                textDecoration = cancelledDecoration,
-                                modifier = Modifier.alpha(cancelledAlpha),
-                            )
-                        }
-                    }
-                }
-            }
-            if (peer != null && peerCompact && !peerChip) {
-                // Collapsible peer bodies offer the desktop's "Show less" way back to the chip.
-                TextButton(onClick = { peerExpanded = false }) {
-                    Text(
-                        text = lang.pick(en = "Show less", zh = "收起"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = secondaryTint,
-                    )
-                }
-            }
-            if (isCancelled) {
-                Text(
-                    text = lang.pick(en = "Cancelled", zh = "已取消"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (mine) BubbleColor.mineText.copy(alpha = 0.72f) else secondaryTint,
-                )
-            }
-        }
+            content = { content() },
+        )
         if (!mine && bubble) Spacer(Modifier.width(12.dp))
     }
 }
@@ -1664,19 +1678,27 @@ private fun ReceiptChip(label: String, detail: String, textSelectable: Boolean =
 @Composable
 fun ActivityRunChip(items: List<Message>, threadId: String, openThread: ((ThreadRef) -> Unit)? = null) {
     if (items.isEmpty()) return
+    ActivityGroupChip(items.first().id, items.size, items.any { it.tool?.ok == null }) {
+        items.forEach { item -> ActivityChip(item, threadId, openThread) }
+    }
+}
+
+@Composable
+internal fun ActivityGroupChip(id: String, count: Int, running: Boolean, content: @Composable () -> Unit) {
     val haptics = rememberHaptics()
     // Keyed on the run's identity — the same one the LazyColumn keys the row by
     // (`TranscriptRow.ActivityRun.id = "run.${head.id}"`). Keying on the last id
     // too would throw the reader's disclosure away on every receipt that lands
     // while the run is still going. iOS holds a `@State` with no key at all.
-    var expanded by remember(items.first().id) { mutableStateOf(false) }
-    val running = items.any { it.tool?.ok == null }
+    var expanded by remember(id) { mutableStateOf(false) }
     val language by LocalCompanion.current.chatPreferences.language.collectAsStateWithLifecycle()
     val lang = language.ui
-    val summary = if (running) {
-        lang.pick(en = "Running ${items.size} steps", zh = "正在执行 ${items.size} 个步骤")
+    val summary = if (count == 0) {
+        lang.pick(en = "Thinking", zh = "思考过程")
+    } else if (running) {
+        lang.pick(en = "Running $count steps", zh = "正在执行 $count 个步骤")
     } else {
-        lang.pick(en = "Ran ${items.size} steps", zh = "已执行 ${items.size} 个步骤")
+        lang.pick(en = "Ran $count steps", zh = "已执行 $count 个步骤")
     }
     Column(
         modifier = Modifier.padding(start = 4.dp),
@@ -1728,7 +1750,7 @@ fun ActivityRunChip(items: List<Message>, threadId: String, openThread: ((Thread
         }
         if (expanded) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items.forEach { item -> ActivityChip(item, threadId, openThread) }
+                content()
             }
         }
     }
@@ -2151,6 +2173,7 @@ fun WorkingBubble(
     runtimeStatus: com.openmausbot.companion.core.ThreadRuntimeStatus? = null,
     threadTitle: String? = null,
     rawTranscript: List<Message> = emptyList(),
+    avatar: (@Composable () -> Unit)? = null,
 ) {
     val clock = remember { MausFrameClock() }
     val haptics = rememberHaptics()
@@ -2233,7 +2256,9 @@ fun WorkingBubble(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (chat != null) {
+            if (avatar != null) {
+                avatar()
+            } else if (chat != null) {
                 ChatAvatar(chat = chat, size = 30.dp, state = MausState.WORKING)
             } else {
                 MausAvatar(color = color, size = 30.dp, state = MausState.WORKING)

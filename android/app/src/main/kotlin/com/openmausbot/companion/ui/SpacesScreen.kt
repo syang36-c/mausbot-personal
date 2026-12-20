@@ -5,7 +5,6 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,17 +14,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -43,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,11 +59,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,7 +75,6 @@ import com.openmausbot.companion.R
 import com.openmausbot.companion.core.ActivityItem
 import com.openmausbot.companion.core.AttachmentPolicy
 import com.openmausbot.companion.core.ExternalAgent
-import com.openmausbot.companion.core.ExternalAgentDetail
 import com.openmausbot.companion.core.ExternalAgentStep
 import com.openmausbot.companion.core.ExternalAgentToolCall
 import com.openmausbot.companion.core.LocalMessageLink
@@ -88,10 +82,13 @@ import com.openmausbot.companion.core.Session
 import com.openmausbot.companion.core.Spaces
 import com.openmausbot.companion.core.TranscriptBlock
 import com.openmausbot.companion.core.UiLanguage
+import com.openmausbot.companion.dictation.SpeechDictation
 import com.openmausbot.companion.ui.spaces.SpacesSnapshot
 import com.openmausbot.companion.ui.spaces.SpacesTabScreen
 import com.openmausbot.companion.ui.spaces.loadWorkspaceFilePreview
 import java.io.ByteArrayOutputStream
+import java.time.Instant
+import java.time.format.DateTimeParseException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -247,7 +244,19 @@ fun ExternalSessionScreen(
     var failure by remember(agentId) { mutableStateOf<String?>(null) }
     var uploadNotice by remember(agentId) { mutableStateOf<String?>(null) }
     var showScreen by rememberSaveable(agentId) { mutableStateOf<Boolean?>(null) }
-    var draft by rememberSaveable(agentId) { mutableStateOf("") }
+    val drafts = remember(agentId) { ChatDraftHolder() }
+    val composer = rememberSaveable(agentId, saver = ChatComposerDraft.saver(agentId, drafts)) {
+        drafts.composer(agentId)
+    }
+    val dictation = environment.dictation
+    val listening by dictation.isListening.collectAsStateWithLifecycle()
+    val starting by dictation.isStarting.collectAsStateWithLifecycle()
+    val dictationError by dictation.error.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
+    ConversationDictation(agentId, composer::onDictation)
+    LaunchedEffect(listening) {
+        if (listening) focusManager.clearFocus()
+    }
     var busy by remember(agentId) { mutableStateOf(false) }
     var uploadingFile by remember(agentId) { mutableStateOf(false) }
     var previewItem by remember { mutableStateOf<FilePreviewItem?>(null) }
@@ -330,8 +339,8 @@ fun ExternalSessionScreen(
                 .onFailure { err ->
                     failure = err.message ?: err.toString()
                 }
-            if (shouldClearDraft(sent, draft, result)) {
-                draft = ""
+            if (shouldClearDraft(sent, composer.text, result)) {
+                composer.onSend()
                 uploadNotice = null
             }
             busy = false
@@ -435,7 +444,8 @@ fun ExternalSessionScreen(
                 }
                 session.withExternalAgents { uploadFile(bytes, name, mime) }
                     .onSuccess { uploaded ->
-                        draft = if (draft.isBlank()) uploaded.path else "${draft.trimEnd()}\n${uploaded.path}"
+                        val draft = composer.text
+                        composer.onTypedChange(if (draft.isBlank()) uploaded.path else "${draft.trimEnd()}\n${uploaded.path}")
                         uploadNotice = lang.pick(
                             en = "Uploaded ${uploaded.name} -> ${uploaded.path}",
                             zh = "已上传 ${uploaded.name} -> ${uploaded.path}",
@@ -452,10 +462,18 @@ fun ExternalSessionScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
-        ScreenHeader(
-            title = agent?.let(Spaces::title) ?: "",
-            onBack = onBack,
-            showBackButton = showBackButton,
+        val program = agent?.program?.takeIf { it.isNotBlank() }?.let(Spaces::programLabel)
+        ConversationHeader(showBackButton, onBack, name = {
+            ConversationName(agent?.let(Spaces::title).orEmpty()) {
+                ProviderBadge(program, size = 22.dp)
+            }
+        }) {
+            if (program != null) EnginePill(program, program)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             if (loadingPreview) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -531,6 +549,7 @@ fun ExternalSessionScreen(
                 key(agentId) {
                     StepList(
                         steps = current.steps,
+                        program = program,
                         lang = lang,
                         isWorking = agent.attention == "working",
                         onOpenToolFile = ::openToolCallFile,
@@ -539,7 +558,6 @@ fun ExternalSessionScreen(
                 }
             }
         }
-        HorizontalDivider()
         if (agent.canKeys) {
             val shownKeys = remember(agent.attention) {
                 if (agent.attention == "blocked") BLOCKED_CHOICE_KEYS + TERMINAL_KEYS else TERMINAL_KEYS
@@ -581,60 +599,43 @@ fun ExternalSessionScreen(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            IconButton(
-                onClick = { pickUploadFile.launch(arrayOf("*/*")) },
-                enabled = !busy && !uploadingFile && agent.canSend,
-            ) {
-                if (uploadingFile) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_attach_file),
-                        contentDescription = lang.pick(en = "Attach file", zh = "上传文件"),
-                    )
-                }
+        val canSend = canSendDraft(composer.text, busy, agent.canSend, uploadingFile)
+        Column(Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 8.dp)) {
+            if (uploadingFile) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            dictationError?.let {
+                Text(SpeechDictation.localized(it, lang), color = MaterialTheme.colorScheme.error)
             }
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
+            ConversationComposer(
+                name = Spaces.title(agent),
+                lang = lang,
+                draftValue = composer.value,
+                onDraftValueChange = composer::onValueChange,
                 enabled = agent.canSend,
-                placeholder = {
-                    Text(
-                        if (willForce) {
-                            lang.pick(en = "Interrupt & send message…", zh = "插话或发送指令…")
-                        } else {
-                            lang.pick(en = "Message", zh = "发消息")
-                        },
-                    )
+                placeholder = if (willForce) {
+                    lang.pick(en = "Interrupt & send message…", zh = "插话或发送指令…")
+                } else {
+                    lang.pick(en = "Message", zh = "发消息")
                 },
-                maxLines = 5,
-                modifier = Modifier.weight(1f),
-            )
-            if (canStop) {
-                IconButton(
-                    onClick = { pendingConfirm = PendingExternalConfirm.Interrupt },
-                    enabled = !busy,
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = lang.pick(en = "Stop", zh = "停止"))
-                }
-            }
-            IconButton(
-                onClick = {
-                    val sent = draft
+                plusEnabled = !busy && !uploadingFile && agent.canSend,
+                plusLabel = lang.pick(en = "Attach file", zh = "上传文件"),
+                onTogglePlus = {
+                    dictation.stop()
+                    pickUploadFile.launch(arrayOf("*/*"))
+                },
+                dictationListening = listening,
+                dictationLocked = listening || starting,
+                onToggleDictation = { dictation.toggle(capturing = composer.text) },
+                canSend = canSend,
+                onSend = {
+                    if (!canSend) return@ConversationComposer
+                    dictation.stop()
+                    val sent = composer.text
                     act({ sendToExternal(agentId, sent.trim(), force = willForce) }, sent)
                 },
-                enabled = canSendDraft(draft, busy, agent.canSend, uploadingFile),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = lang.pick(en = "Send", zh = "发送"))
-            }
+                onInterrupt = if (canStop && !busy && !canSend) {
+                    { pendingConfirm = PendingExternalConfirm.Interrupt }
+                } else null,
+            )
         }
     }
 
@@ -743,9 +744,42 @@ fun ExternalSessionScreen(
 
 private const val POLL_WAKE_MIN_INTERVAL_MS = 1_200L
 
+internal data class ExternalChatRow(val key: String, val block: TranscriptBlock, val separator: Double?)
+
+internal fun externalChatRows(steps: List<ExternalAgentStep>, lang: UiLanguage): List<ExternalChatRow> {
+    var previous: Double? = null
+    val seen = HashMap<String, Int>()
+    return Spaces.buildTranscriptBlocks(steps, lang).map { block ->
+        val baseKey = when (block) {
+            is TranscriptBlock.User -> "u-${block.index}"
+            is TranscriptBlock.Assistant -> "a-${block.index}"
+            is TranscriptBlock.ActivityGroup -> "g-${block.startIndex}"
+        }
+        val dupCount = seen.getOrDefault(baseKey, 0)
+        seen[baseKey] = dupCount + 1
+        val uniqueKey = if (dupCount == 0) baseKey else "$baseKey#$dupCount"
+        val timestamp = when (block) {
+            is TranscriptBlock.User -> block.timestamp
+            is TranscriptBlock.Assistant -> block.timestamp
+            is TranscriptBlock.ActivityGroup -> null
+        }
+        val at = timestamp?.let {
+            try {
+                Instant.parse(it).toEpochMilli().toDouble()
+            } catch (_: DateTimeParseException) {
+                null
+            }
+        }
+        val last = previous
+        if (at != null) previous = at
+        ExternalChatRow(uniqueKey, block, at?.takeIf { last == null || it - last > TranscriptLayout.GAP_MILLIS })
+    }
+}
+
 @Composable
 private fun StepList(
     steps: List<ExternalAgentStep>,
+    program: String?,
     lang: UiLanguage,
     isWorking: Boolean,
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
@@ -756,21 +790,9 @@ private fun StepList(
     var autoFollow by remember { mutableStateOf(true) }
     var programmatic by remember { mutableStateOf(false) }
 
-    val blocks = remember(steps, lang) { Spaces.buildTranscriptBlocks(steps, lang) }
-    val keyedBlocks = remember(blocks) {
-        val seen = HashMap<String, Int>()
-        blocks.map { block ->
-            val baseKey = when (block) {
-                is TranscriptBlock.User -> "u-${block.index}"
-                is TranscriptBlock.Assistant -> "a-${block.index}"
-                is TranscriptBlock.ActivityGroup -> "g-${block.startIndex}"
-            }
-            val dupCount = seen.getOrDefault(baseKey, 0)
-            seen[baseKey] = dupCount + 1
-            val uniqueKey = if (dupCount == 0) baseKey else "$baseKey#$dupCount"
-            uniqueKey to block
-        }
-    }
+    val blocks = remember(steps, lang) { externalChatRows(steps, lang) }
+    val nowMs = remember(blocks.size) { System.currentTimeMillis() }
+    val bottom = if (isWorking) blocks.size else blocks.lastIndex
 
     LaunchedEffect(Unit) {
         snapshotFlow { (listState.isScrollInProgress && !programmatic) to listState.canScrollForward }
@@ -779,12 +801,12 @@ private fun StepList(
             }
     }
 
-    val lastGroupCount = (blocks.lastOrNull() as? TranscriptBlock.ActivityGroup)?.totalCount
-    LaunchedEffect(blocks.size, lastGroupCount) {
-        if (blocks.isNotEmpty() && autoFollow) {
+    val lastGroupCount = (blocks.lastOrNull()?.block as? TranscriptBlock.ActivityGroup)?.totalCount
+    LaunchedEffect(blocks.size, lastGroupCount, isWorking) {
+        if (bottom >= 0 && autoFollow) {
             programmatic = true
             try {
-                listState.scrollToItem(blocks.lastIndex)
+                listState.scrollToItem(bottom)
             } finally {
                 programmatic = false
             }
@@ -799,48 +821,45 @@ private fun StepList(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(
-                count = keyedBlocks.size,
-                key = { idx -> keyedBlocks[idx].first },
+                count = blocks.size,
+                key = { idx -> blocks[idx].key },
                 contentType = { idx ->
-                    when (keyedBlocks[idx].second) {
+                    when (blocks[idx].block) {
                         is TranscriptBlock.User -> "user"
                         is TranscriptBlock.Assistant -> "assistant"
                         is TranscriptBlock.ActivityGroup -> "activity"
                     }
                 },
             ) { idx ->
-                val (blockKey, block) = keyedBlocks[idx]
+                val (blockKey, block, separator) = blocks[idx]
+                if (separator != null) ConversationTime(separator, nowMs, lang)
                 when (block) {
-                    is TranscriptBlock.User -> Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                        SelectionContainer {
-                            Text(
-                                text = block.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier
-                                    .widthIn(max = 320.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
+                    is TranscriptBlock.User -> ConversationBubble(mine = true) {
+                        SelectionContainer { UserBubbleText(block.text) }
+                    }
+                    is TranscriptBlock.Assistant -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ProviderBadge(program, size = 22.dp)
+                        ConversationBubble(mine = false) {
+                            SelectionContainer { MarkdownText(source = block.text, openLink = onOpenLink) }
                         }
                     }
-
-                    is TranscriptBlock.Assistant -> SelectionContainer {
-                        MarkdownText(source = block.text, openLink = onOpenLink)
-                    }
-
                     is TranscriptBlock.ActivityGroup -> ActivityGroupRow(
                         blockKey = blockKey,
                         block = block,
                         lang = lang,
-                        live = isWorking && idx == keyedBlocks.lastIndex,
+                        live = isWorking && idx == blocks.lastIndex,
                         onOpenToolFile = onOpenToolFile,
                     )
                 }
+            }
+            if (isWorking) item(key = "working") {
+                WorkingBubble(name = program.orEmpty(), color = "blue", avatar = {
+                    ProviderBadge(program, size = 30.dp)
+                })
             }
         }
         if (showJump && blocks.isNotEmpty()) {
@@ -850,7 +869,7 @@ private fun StepList(
                     scope.launch {
                         programmatic = true
                         try {
-                            listState.animateScrollToItem(blocks.lastIndex)
+                            listState.animateScrollToItem(bottom)
                         } finally {
                             programmatic = false
                         }
@@ -877,136 +896,70 @@ private fun ActivityGroupRow(
     live: Boolean,
     onOpenToolFile: (ExternalAgentToolCall) -> Unit,
 ) {
-    var expanded by remember(blockKey) { mutableStateOf(false) }
     var thinkingExpanded by remember(blockKey) { mutableStateOf(false) }
-
-    val summaryLabel = if (block.items.isNotEmpty()) {
-        val base = lang.pick(
-            en = "${block.totalCount} ${if (block.totalCount == 1) "step" else "steps"}",
-            zh = "已执行 ${block.totalCount} 步",
-        )
-        if (block.toolsLabel.isNotEmpty()) "$base · ${block.toolsLabel}" else base
-    } else {
-        lang.pick(en = "Thinking", zh = "思考过程")
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    ActivityGroupChip(blockKey, block.totalCount, live) {
         Surface(
-            color = if (live) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
-            shape = RoundedCornerShape(999.dp),
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (live) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else AppColors.hairline,
-            ),
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .clickable(role = Role.Button) { expanded = !expanded },
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, AppColors.hairline),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (live) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(AppColors.status.success),
-                    )
+                block.items.forEach { item ->
+                    ActivityItemRow(item = item, lang = lang, onOpenToolFile = onOpenToolFile)
                 }
-                Icon(
-                    imageVector = if (expanded) {
-                        Icons.Filled.KeyboardArrowDown
-                    } else {
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight
-                    },
-                    contentDescription = null,
-                    tint = secondaryTint,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = summaryLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = secondaryTint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
-        }
-
-        if (expanded) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, AppColors.hairline),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    block.items.forEach { item ->
-                        ActivityItemRow(item = item, lang = lang, onOpenToolFile = onOpenToolFile)
+                if (block.thinkingEntries.isNotEmpty()) {
+                    val combinedThinking = remember(block.thinkingEntries) {
+                        block.thinkingEntries.joinToString("\n\n")
                     }
-                    if (block.thinkingEntries.isNotEmpty()) {
-                        val combinedThinking = remember(block.thinkingEntries) {
-                            block.thinkingEntries.joinToString("\n\n")
+                    if (block.items.isEmpty()) {
+                        SelectionContainer {
+                            Text(
+                                text = combinedThinking,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = secondaryTint,
+                            )
                         }
-                        if (block.items.isEmpty()) {
+                    } else {
+                        HorizontalDivider(color = AppColors.hairline)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(role = Role.Button) { thinkingExpanded = !thinkingExpanded }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = lang.pick(en = "Thinking", zh = "思考过程"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = secondaryTint,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = if (thinkingExpanded) {
+                                    lang.pick(en = "Hide", zh = "收起")
+                                } else {
+                                    lang.pick(en = "Show", zh = "展开")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (thinkingExpanded) {
                             SelectionContainer {
                                 Text(
                                     text = combinedThinking,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = secondaryTint,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 )
-                            }
-                        } else {
-                            HorizontalDivider(color = AppColors.hairline)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(role = Role.Button) { thinkingExpanded = !thinkingExpanded }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = lang.pick(en = "Thinking", zh = "思考过程"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = secondaryTint,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = if (thinkingExpanded) {
-                                        lang.pick(en = "Hide", zh = "收起")
-                                    } else {
-                                        lang.pick(en = "Show", zh = "展开")
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            if (thinkingExpanded) {
-                                SelectionContainer {
-                                    Text(
-                                        text = combinedThinking,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = secondaryTint,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
                             }
                         }
                     }
