@@ -67,6 +67,8 @@ data class CompanionState(
     val threadStatuses: Map<String, ThreadRuntimeStatus> = emptyMap(),
     /** Each thread's turn that started and has not ended, so a Stop can name it. */
     val liveTurns: Map<String, String> = emptyMap(),
+    /** Threads whose live reply lost its opening to a reconnect: their words resume at the next turn. */
+    val streamGaps: Set<String> = emptySet(),
     val activeLeafIds: Map<String, String?> = emptyMap(),
     val screens: Map<String, ScreenFrame> = emptyMap(),
     /**
@@ -269,6 +271,7 @@ data class CompanionState(
             reasoning = emptyMap(),
             threadStatuses = emptyMap(),
             liveTurns = emptyMap(),
+            streamGaps = streamGaps + streaming.keys + reasoning.keys + threadStatuses.keys,
             sections = fleet.sections,
             departmentMeta = fleet.departmentMeta,
         )
@@ -301,7 +304,7 @@ data class CompanionState(
                     activeLeafIds = activeLeafIds[threadId]?.let { state.activeLeafIds + (threadId to it) } ?: state.activeLeafIds,
                 )
             }
-        }.copy(streaming = streaming, reasoning = reasoning, threadStatuses = threadStatuses, liveTurns = liveTurns)
+        }.copy(streaming = streaming, reasoning = reasoning, threadStatuses = threadStatuses, liveTurns = liveTurns, streamGaps = streamGaps)
     }
 
     private fun descends(messageId: String, ancestorId: String, threadId: String): Boolean {
@@ -425,6 +428,7 @@ data class CompanionState(
         streaming = streaming - threadId,
         reasoning = reasoning - threadId,
         threadStatuses = threadStatuses - threadId,
+        streamGaps = streamGaps - threadId,
     )
 
     // MARK: - Held mid-turn sends
@@ -706,6 +710,7 @@ data class CompanionState(
         return when (event.type) {
             "turn.started" -> copy(
                 threadStatuses = threadStatuses - event.threadId,
+                streamGaps = streamGaps - event.threadId,
                 liveTurns = event.turnId?.let { liveTurns + (event.threadId to it) } ?: liveTurns,
             )
             "turn.progress" -> copy(
@@ -724,7 +729,7 @@ data class CompanionState(
             )
             "content.delta" -> {
                 val delta = event.delta
-                if (delta.isNullOrEmpty()) {
+                if (delta.isNullOrEmpty() || event.threadId in streamGaps) {
                     this
                 } else {
                     when (event.streamKind) {

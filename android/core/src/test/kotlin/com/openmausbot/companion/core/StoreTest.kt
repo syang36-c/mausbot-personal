@@ -527,6 +527,17 @@ class StreamingTest {
         Frame.Runtime(RuntimeEvent("content.delta", thread, text, kind))
 
     @Test
+    fun aReplyWhoseOpeningWasLostToAReconnectDoesNotStartMidSentence() {
+        val reconnected = CompanionState().apply(delta("Hello, wo")).hydrate(Fleet(emptyList(), emptyList()))
+
+        val rest = reconnected.apply(delta("rld"))
+        assertNull(rest.streaming["t1"])
+
+        val next = rest.apply(Frame.Runtime(RuntimeEvent("turn.started", "t1"))).apply(delta("Fresh"))
+        assertEquals("Fresh", next.streaming["t1"])
+    }
+
+    @Test
     fun deltasAccumulateIntoLiveText() {
         val state = CompanionState().apply(delta("Hel")).apply(delta("lo, ")).apply(delta("world"))
         assertEquals("Hello, world", state.streaming["t1"])
