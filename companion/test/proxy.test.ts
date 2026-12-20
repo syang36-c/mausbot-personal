@@ -561,6 +561,47 @@ describe("the sidecar in front of an unmodified harness", () => {
     }
   });
 
+  it.each(["slowAttachmentGetsFullResponseBudget", "earlyResponseDoesNotRearm"])("%s", async (scenario) => {
+    const early = scenario === "earlyResponseDoesNotRearm";
+    const origin = createServer((req, res) => {
+      res.statusCode = early ? 413 : 201;
+      if (early) res.flushHeaders();
+      req.resume();
+      req.on("end", () => setTimeout(() => res.end("done"), early ? 250 : 20));
+    });
+    await new Promise<void>((resolve) => origin.listen(0, "127.0.0.1", resolve));
+    const proxy = createServer(createProxyHandler({
+      harnessPort: (origin.address() as { port: number }).port,
+      authenticate: () => ({ cloudDesktopAccess: true, browserControlAccess: false }),
+      redeem: () => ({ error: "no", code: "pairing_code_wrong" }),
+      serverName: () => "Test computer",
+      headersTimeoutMs: 100,
+    }));
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+    try {
+      const result = await new Promise<[number | undefined, string]>((resolve, reject) => {
+        const upload = request({
+          hostname: "127.0.0.1", port: (proxy.address() as { port: number }).port,
+          method: "POST", path: "/api/attachments", headers: { authorization: `Bearer ${TOKEN}` },
+        }, (res) => {
+          let body = "";
+          res.on("data", (chunk) => body += chunk);
+          res.on("error", reject);
+          res.on("end", () => resolve([res.statusCode, body]));
+        });
+        upload.on("error", reject);
+        upload.write("first");
+        setTimeout(() => upload.end("last"), 250);
+      });
+      expect(result).toEqual([early ? 413 : 201, "done"]);
+    } finally {
+      proxy.closeAllConnections();
+      origin.closeAllConnections();
+      proxy.close();
+      origin.close();
+    }
+  });
+
   it("gives up on a harness that accepts a connection and then goes quiet", async () => {
     const mute = createServer(() => {
     });

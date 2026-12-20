@@ -143,6 +143,34 @@ describe("the relay client", () => {
     await waitFor(() => first.instance.status === "off");
   });
 
+  it.each(["scheduled", "in flight"])("restartRetiresPrimaryProbe (%s)", async (phase) => {
+    const sockets: WebSocket[] = [];
+    const primary = await scriptedRelay((socket) => {
+      sockets.push(socket);
+      if (sockets.length === 1) socket.close(1011);
+    });
+    let backup!: WebSocket;
+    const fallback = await scriptedRelay((socket) => {
+      backup = socket;
+      socket.send(hello);
+    });
+    const { instance } = client({ primary, fallback }, { timing: { firstNodeRetryMs: 100 } });
+    instance.start();
+    await waitFor(() => instance.node === "fallback");
+    const inFlight = phase === "in flight";
+    if (inFlight) await waitFor(() => sockets.length === 2);
+    backup.send(JSON.stringify({ t: "restarting", reconnectInMs: 250, tryForMs: 2 }));
+    await waitFor(() => instance.problem === "busy");
+    await pause(160);
+    expect(primary.dials()).toBe(inFlight ? 2 : 1);
+    if (inFlight) expect(sockets[1].readyState).toBe(WebSocket.CLOSED);
+    await waitFor(() => sockets.length === (inFlight ? 3 : 2));
+    expect(sockets.filter((socket) => socket.readyState === WebSocket.OPEN)).toHaveLength(1);
+    sockets.at(-1)!.send(hello);
+    await waitFor(() => instance.node === "primary");
+    expect(instance.status).toBe("connected");
+  });
+
   it("reconnects after the relay announces a restart", async () => {
     const relay = await relayAt();
     const { instance, statuses } = client({ "relay1.openmausbot.com": relay });

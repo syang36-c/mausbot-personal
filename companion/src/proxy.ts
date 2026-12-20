@@ -554,7 +554,7 @@ export function createProxyHandler(options: ProxyOptions) {
         headers: forwardHeaders(req, device?.id, mutationToken ?? undefined),
       },
       (harness) => {
-        clearTimeout(headersDeadline);
+        cancelHeadersDeadline();
         // A grant revoked while the native browser opens must not expose frames.
         const refusal = browserRefusal();
         if (refusal) {
@@ -809,14 +809,23 @@ export function createProxyHandler(options: ProxyOptions) {
     // `http.request` has no deadline of its own for the headers phase.
     let timedOut = false;
     const headersTimeoutMs = proxyHeadersTimeoutMs(req.url ?? "", options.headersTimeoutMs);
-    const headersDeadline = setTimeout(() => {
-      timedOut = true;
-      upstream.destroy(new Error("the harness sent no response headers"));
-    }, headersTimeoutMs);
-    headersDeadline.unref?.();
+    let headersDeadline: ReturnType<typeof setTimeout> | undefined;
+    const startHeadersDeadline = () => {
+      headersDeadline = setTimeout(() => {
+        timedOut = true;
+        upstream.destroy(new Error("the harness sent no response headers"));
+      }, headersTimeoutMs);
+      headersDeadline.unref?.();
+    };
+    const cancelHeadersDeadline = () => {
+      upstream.off("finish", startHeadersDeadline);
+      clearTimeout(headersDeadline);
+    };
+    upstream.once("finish", startHeadersDeadline);
+    upstream.once("close", cancelHeadersDeadline);
 
     upstream.on("error", () => {
-      clearTimeout(headersDeadline);
+      cancelHeadersDeadline();
       // Headers already sent: writeHead would throw ERR_HTTP_HEADERS_SENT out
       // of an event handler and take the sidecar down, so drop the socket.
       if (res.headersSent || res.writableEnded) {

@@ -158,9 +158,7 @@ export class RelayClient {
     for (const interval of this.#intervals) clearInterval(interval);
     this.#intervals = [];
     this.#control?.close(1000);
-    this.#probe?.terminate();
     this.#control = null;
-    this.#probe = null;
     this.#setStatus("off");
   }
 
@@ -184,11 +182,8 @@ export class RelayClient {
     if (this.#stopped) return;
     this.#clearTimers();
     const old = this.#control;
-    const probe = this.#probe;
     this.#control = null;
-    this.#probe = null;
     old?.close(1000);
-    probe?.terminate();
     this.#attempt = 0;
     this.#setStatus("connecting");
     this.#connect(0);
@@ -227,15 +222,18 @@ export class RelayClient {
   }
 
   #clearTimers(): void {
-    for (const timer of [this.#retryTimer, this.#firstNodeTimer, this.#probeTimer]) if (timer) clearTimeout(timer);
+    for (const timer of [this.#retryTimer, this.#probeTimer]) if (timer) clearTimeout(timer);
     this.#retryTimer = null;
-    this.#firstNodeTimer = null;
     this.#probeTimer = null;
+    const probe = this.#probe;
+    this.#probe = null;
+    probe?.terminate();
     this.#clearSocketTimers();
   }
 
   #clearSocketTimers(): void {
-    for (const timer of [this.#stableTimer, this.#ackTimer, this.#livenessTimer]) if (timer) clearTimeout(timer);
+    for (const timer of [this.#stableTimer, this.#ackTimer, this.#livenessTimer, this.#firstNodeTimer]) if (timer) clearTimeout(timer);
+    this.#firstNodeTimer = null;
     this.#stableTimer = null;
     this.#ackTimer = null;
     this.#livenessTimer = null;
@@ -270,7 +268,7 @@ export class RelayClient {
     if (socket !== this.#control || this.#stopped) return;
     const wasConnected = this.#status === "connected";
     this.#control = null;
-    this.#clearSocketTimers();
+    this.#clearTimers();
     socket.close(1000);
     this.#problem = "no_answer";
     this.#setStatus("connecting");
@@ -289,6 +287,7 @@ export class RelayClient {
     if (this.#stopped || this.#nodes.length === 0) return;
     const nodeIndex = index % this.#nodes.length;
     const url = this.#url(this.#nodes[nodeIndex], "/v1/host");
+    if (!probe) this.#clearTimers();
     const first = probe ? new ProbeSocket(url, [RELAY_PROTOCOL]) : null;
     const socket = first ?? new WebSocket(url, [RELAY_PROTOCOL]);
     if (first) {
@@ -303,7 +302,6 @@ export class RelayClient {
     } else {
       this.#control = socket;
       this.#controlNode = nodeIndex;
-      this.#clearSocketTimers();
       this.#ackTimer = this.#timer(() => this.#unanswered(socket), this.#timing.helloTimeoutMs);
     }
     socket.onopen = () => socket.send(JSON.stringify({ t: "auth", v: 1, token: this.#token }));
@@ -361,7 +359,7 @@ export class RelayClient {
     if (message.t === "restarting") {
       const wait = (Number(message.reconnectInMs) || 0) + this.#random() * (Number(message.tryForMs) || 15_000);
       this.#control = null;
-      this.#clearSocketTimers();
+      this.#clearTimers();
       socket.close(1000);
       this.#problem = "busy";
       this.#setStatus("connecting");
@@ -378,7 +376,8 @@ export class RelayClient {
     }
     if (socket !== this.#control || this.#stopped) return;
     this.#control = null;
-    this.#clearSocketTimers();
+    if (code === 4401 || code === 4503 || code === 4429) this.#clearTimers();
+    else this.#clearSocketTimers();
     if (code === 4409) {
       this.stop();
       this.#problem = "replaced";
@@ -418,7 +417,7 @@ export class RelayClient {
   #scheduleFirstNode(): void {
     if (this.#firstNodeTimer) clearTimeout(this.#firstNodeTimer);
     this.#firstNodeTimer = null;
-    if (this.#controlNode === 0 || this.#stopped) return;
+    if (this.#controlNode === 0 || !this.#control || this.#stopped) return;
     this.#firstNodeTimer = setTimeout(() => {
       this.#firstNodeTimer = null;
       if (!this.#probe && this.#controlNode !== 0) this.#connect(0, true);
