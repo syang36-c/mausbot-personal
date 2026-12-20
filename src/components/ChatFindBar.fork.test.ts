@@ -110,3 +110,26 @@ it.each([{ olderPending: true, shown: "1 of 1" }, { olderPending: false, shown: 
       expect(host.textContent).toContain(shown);
     } finally { await act(async () => root.unmount()); }
   });
+
+it("reads older pages of matches until enough are visible, as hidden tool calls fill the first", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const tool = (n: number) => ({ botId: "bot", threadId: "fork", messageId: `tool${n}`, kind: "activity", at: 1000 - n, onActivePath: true, snippet: "Bash", matchStart: 0, matchLength: 4 });
+  const pages = [Array.from({ length: 100 }, (_, n) => tool(n)),
+    [{ botId: "bot", threadId: "fork", messageId: "text", kind: "text", at: 5, onActivePath: true, snippet: "Bash", matchStart: 0, matchLength: 4 }]];
+  fixture.api.mockImplementation(async (path: string) => ({ hits: path.includes("before=") ? pages[1] : pages[0] }));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(ChatFindBar, { threadId: "fork", inForkPanel: true, onClose: () => {}, showToolCalls: false,
+      messages: [{ id: "text", role: "user", at: 5, kind: "text", text: "Bash" }, ...pages[0].map((hit) => ({ id: hit.messageId, role: "bot" as const, at: hit.at, kind: "activity" as const, tool: { name: "Bash", ok: true } }))] })));
+    const input = host.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Bash");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => vi.waitFor(() => expect(fixture.api).toHaveBeenCalledTimes(2)));
+    await act(async () => {});
+    expect(host.textContent).toContain("1 of 1");
+    expect(fixture.api.mock.calls[1]![0]).toContain("before=901");
+  } finally { await act(async () => root.unmount()); }
+});

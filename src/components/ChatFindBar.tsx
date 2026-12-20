@@ -10,6 +10,8 @@ import { quietRow } from "./chat-bubble";
 import { roomActivityVisible } from "@/lib/room-activity";
 import { useStoreRef } from "@/state/store-ref";
 
+const FIND_PAGE = 100, MAX_FIND_PAGES = 10;
+
 export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, showToolCalls, hasMore }: {
   threadId: string; onClose: () => void; inForkPanel?: boolean; messages: Message[]; showToolCalls: boolean; hasMore?: boolean;
 }) {
@@ -49,10 +51,26 @@ export function ChatFindBar({ threadId, onClose, inForkPanel = false, messages, 
     }
     setLoading(true);
     const timer = window.setTimeout(() => {
-      void api(`/api/search?q=${encodeURIComponent(trimmed)}&limit=100&threadId=${encodeURIComponent(threadId)}`)
-        .then((body) => {
-          if (request !== requestRef.current) return;
-          setHits(Array.isArray(body?.hits) ? visibleHits(body.hits) : []);
+      // The server caps a page before this panel drops what it does not draw, so older pages are read until enough visible matches are in.
+      const read = async () => {
+        const seen = new Set<string>(), kept: SearchHit[] = [];
+        let before = "";
+        for (let page = 0; page < MAX_FIND_PAGES; page++) {
+          const body = await api(`/api/search?q=${encodeURIComponent(trimmed)}&limit=${FIND_PAGE}&threadId=${encodeURIComponent(threadId)}${before}`);
+          if (request !== requestRef.current) return null;
+          const rows: SearchHit[] = Array.isArray(body?.hits) ? body.hits : [];
+          const fresh = rows.filter((hit) => !seen.has(hit.messageId));
+          kept.push(...visibleHits(fresh));
+          for (const hit of fresh) seen.add(hit.messageId);
+          if (rows.length < FIND_PAGE || fresh.length === 0 || kept.length >= FIND_PAGE) break;
+          before = `&before=${rows.at(-1)!.at}`;
+        }
+        return kept.slice(0, FIND_PAGE);
+      };
+      void read()
+        .then((found) => {
+          if (!found) return;
+          setHits(found);
           setIndex(0);
         })
         .catch((error) => {

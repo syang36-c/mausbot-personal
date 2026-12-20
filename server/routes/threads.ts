@@ -573,7 +573,11 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       if (threadId && ((!store.botByThread(threadId) && !store.groupByThread(threadId)) || !visible.thread(threadId))) {
         return json(res, 404, { error: "no such conversation" });
       }
-      const found = await searchMessagesAsync(q, visible.everything ? limit : Math.min(limit * 10, 1_000), threadId);
+      const rawBefore = url.searchParams.get("before");
+      const before = rawBefore === null ? undefined : Number(rawBefore);
+      if (before !== undefined && !Number.isFinite(before)) return json(res, 400, { error: "before must be a time in milliseconds" });
+      const found = await searchMessagesAsync(q, visible.everything ? limit : Math.min(limit * 10, 1_000), threadId,
+        { ...(before === undefined ? {} : { before }), ...(url.searchParams.get("activity") === "0" ? { activity: false } : {}) });
       // A scan may outlive a revocation or audience edit: authorize again after the await.
       if (HOSTED_WORKSPACE && auth.kind === "session") {
         const failure = workspaceAccess ? await workspaceAccess.authorize(req, auth)

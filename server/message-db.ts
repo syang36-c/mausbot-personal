@@ -17,7 +17,7 @@ import { ensureCommandReceipts } from "./message-db-receipts.ts";
 import { ensureNotificationLog } from "./message-db-notification-schema.ts";
 import { ensureThreadPurges, pendingThreadPurges, queueThreadPurges } from "./thread-purges.ts";
 import { MessageSearchWorker } from "./message-search-worker.ts"; import { messageWritten } from "./message-writes.ts";
-import { searchMessagesInDatabase, type SearchHit } from "./message-search-query.ts";
+import { searchMessagesInDatabase, type SearchHit, type SearchScope } from "./message-search-query.ts";
 import type { Notification, NotificationLogEntry } from "../shared/notification.ts";
 export type { SearchHit } from "./message-search-query.ts";
 export { workingGoalRunMessages } from "./message-db-goals.ts";
@@ -685,15 +685,15 @@ export function threadsReferencing(fragment: string): string[] {
   return (prepared("SELECT DISTINCT thread_id FROM messages WHERE instr(json, ?) > 0").all(fragment) as Array<{ thread_id: string }>).map((row) => row.thread_id);
 }
 
-export function searchMessages(query: string, limit = 40, threadId?: string): SearchHit[] {
-  return searchMessagesInDatabase(db(), query, limit, threadId);
+export function searchMessages(query: string, limit = 40, threadId?: string, scope?: SearchScope): SearchHit[] {
+  return searchMessagesInDatabase(db(), query, limit, threadId, scope);
 }
 
-export function searchMessagesAsync(query: string, limit = 40, threadId?: string): Promise<SearchHit[]> {
+export function searchMessagesAsync(query: string, limit = 40, threadId?: string, scope?: SearchScope): Promise<SearchHit[]> {
   if (!query.trim()) return Promise.resolve([]);
   db(); // The owner initializes/migrates the schema before any read-only scan.
   searchWorker ??= new MessageSearchWorker(DB_FILE());
-  return searchWorker.search(query, limit, threadId);
+  return searchWorker.search(query, limit, threadId, scope);
 }
 
 export interface RecallHit {

@@ -9,12 +9,13 @@ import type { SearchHit } from "@/lib/search-hit";
 import { landOnSearchHit } from "@/lib/focus-message";
 import { readAheadIntent } from "@/state/use-thread-prefetch";
 import { t } from "@/lib/i18n";
+import { useToolCalls } from "./ChatActivity";
 
 const DEBOUNCE_MS = 250;
 
 export function SearchResults({ query, onLanded }: { query: string; onLanded: () => void }) {
   const bots = useStoreSelector((state) => state.bots);
-  const store = useStoreRef();
+  const store = useStoreRef(), toolCalls = useToolCalls();
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const q = query.trim();
@@ -25,7 +26,7 @@ export function SearchResults({ query, onLanded }: { query: string; onLanded: ()
     if (!q) return;
     let alive = true;
     const t = setTimeout(() => {
-      api(`/api/search?q=${encodeURIComponent(q)}&limit=40`)
+      api(`/api/search?q=${encodeURIComponent(q)}&limit=40${toolCalls ? "" : "&activity=0"}`)
         .then((r: { hits: SearchHit[] }) => alive && (setHits(r.hits), setError(null)))
         .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)));
     }, DEBOUNCE_MS);
@@ -33,7 +34,7 @@ export function SearchResults({ query, onLanded }: { query: string; onLanded: ()
       alive = false;
       clearTimeout(t);
     };
-  }, [q]);
+  }, [q, toolCalls]);
 
   if (!q) return null;
 

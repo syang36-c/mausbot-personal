@@ -128,3 +128,11 @@ it("opens the entry whose button has the keyboard focus on Enter, not the one th
   await settle();
   expect(values.get("omb-skin")).toBe("daylight");
 });
+
+it("leaves tool calls out of the search while they are hidden, so every row it lists can be opened", async () => {
+  vi.mocked(api).mockClear();
+  type(open("daylight"), "edit");
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const searched = vi.mocked(api).mock.calls.map(([path]) => String(path)).find((path) => path.startsWith("/api/search?"));
+  expect(searched).toContain("activity=0");
+});

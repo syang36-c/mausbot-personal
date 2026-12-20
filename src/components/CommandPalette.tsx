@@ -9,6 +9,7 @@ import { useStoreRef } from "@/state/store-ref";
 import { useActiveLocale } from "@/lib/use-active-locale";
 import { rankByName } from "@/lib/palette-rank";
 import { useShowThreads } from "@/lib/thread-preferences";
+import { useToolCalls } from "./ChatActivity";
 import { cn } from "@/lib/cn";
 import type { SearchHit } from "@/lib/search-hit";
 import { landOnSearchHit } from "@/lib/focus-message";
@@ -33,7 +34,7 @@ export function openCommandPalette() {
 export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
   const store = useStoreRef(), dispatch = store.dispatch, allBots = useBotsApartFromTurns(), groups = useGroupsApartFromTurns();
   useActiveLocale();
-  const showThreads = useShowThreads();
+  const showThreads = useShowThreads(), toolCalls = useToolCalls();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [messageHits, setMessageHits] = useState<SearchHit[]>([]);
@@ -77,7 +78,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
     setMessageHits([]);
     let alive = true;
     const timer = setTimeout(() => {
-      api(`/api/search?q=${encodeURIComponent(q)}&limit=12`)
+      api(`/api/search?q=${encodeURIComponent(q)}&limit=12${toolCalls ? "" : "&activity=0"}`)
         .then((result: { hits?: SearchHit[] }) => alive && setMessageHits(result.hits ?? []))
         .catch(() => alive && setMessageHits([]));
     }, 150);
@@ -85,7 +86,7 @@ export const CommandPalette = memo(function CommandPalette({ onOpenChange }: { o
       alive = false;
       clearTimeout(timer);
     };
-  }, [open, q]);
+  }, [open, q, toolCalls]);
 
   useEffect(() => setCursor(0), [q]);
 
