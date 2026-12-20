@@ -264,7 +264,8 @@ export function preflightScript({ folder = DEFAULT_INSTALL_FOLDER, port = DEFAUL
     "  fact installed \"$(sed -n 's/^ *\"version\": *\"\\([0-9A-Za-z.+-]*\\)\".*/\\1/p' \"$ROOT/current/node_modules/openmausbot/package.json\" | head -n 1)\"",
     "else fact installed none; fi",
     "if [ -f \"$ROOT/port\" ]; then fact port \"$(cat \"$ROOT/port\")\"; P=$(cat \"$ROOT/port\"); else fact port none; P=$PORT; fi",
-    "if health \"$P\" | grep -q '\"app\":\"openmausbot\"'; then fact running yes; else fact running no; fi",
+    "H=$(health \"$P\")",
+    "if printf '%s' \"$H\" | grep -q '\"app\":\"openmausbot\"'; then fact running yes; fact running_version \"$(printf '%s' \"$H\" | sed -n 's/.*\"version\":\"\\([0-9A-Za-z.+-]*\\)\".*/\\1/p' | head -n 1)\"; else fact running no; fi",
     "say done",
   ].join("\n") + "\n";
 }

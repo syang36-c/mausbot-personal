@@ -121,7 +121,7 @@ test("a server picked by its Host name is called that; one typed as an address, 
 
 test("running it again on a server already up to date skips the restart and keeps the saved entry and port", async () => {
   const environments = [{ id: "kept", name: "Box", origin: "http://127.0.0.1:47555", ssh: { target: "box", remotePort: 8801, localPort: 47_555, folder: ".openmausbot-server" } }];
-  const facts = LINUX.map((fact) => (fact === "installed=none" ? "installed=0.1.193" : fact === "running=no" ? "running=yes" : fact === "port=none" ? "port=8801" : fact));
+  const facts = LINUX.map((fact) => (fact === "installed=none" ? "installed=0.1.193" : fact === "running=no" ? "running=yes\nrunning_version=0.1.193" : fact === "port=none" ? "port=8801" : fact)).flatMap((fact) => fact.split("\n"));
   const { install, client, saved, net, settled } = setup({ environments, net: fakeFetch({ signedIn: true }), client: fakeClient({ facts, install: ["@@fact port=8801", "@@fact version=0.1.193", "@@done"] }) });
   install.start({ target: "box" });
   const view = await settled();
@@ -131,6 +131,14 @@ test("running it again on a server already up to date skips the restart and keep
   assert.equal(saved[0].ssh.localPort, 47_555);
   assert.equal(saved[0].name, "Box");
   assert.equal(net.calls.some((call) => call.url.endsWith("/api/auth/pairing")), false, "still signed in: no new sign-in there");
+});
+
+test("an update whose package link switched but whose service never restarted is restarted when set up again", async () => {
+  const facts = withFacts({ installed: "0.1.193", running: "yes", running_version: "0.1.192", port: "8801" });
+  const { install, client, settled } = setup({ client: fakeClient({ facts, install: ["@@fact port=8801", "@@fact version=0.1.193", "@@done"] }) });
+  install.start({ target: "box" });
+  assert.equal((await settled()).status, "done");
+  assert.equal(client.runs.some((run) => /systemctl --user restart/.test(run.script)), true, "the old version was still serving");
 });
 
 test("a MausBot already answering there that this app didn't set up is left alone: installed beside it", async () => {
@@ -248,7 +256,7 @@ const floorIn = (client) => /FLOOR='([^']*)'/.exec(client.runs.find((run) => /np
 
 test("a server already newer than this app is kept, never downgraded, and the page says so", async () => {
   for (const newer of ["0.1.200", "3.0.0-beta.1"]) {
-    const facts = withFacts({ installed: newer, running: "yes", port: "8801" });
+    const facts = withFacts({ installed: newer, running: "yes", running_version: newer, port: "8801" });
     const { install, client, views, settled } = setup({ client: fakeClient({ facts, install: ["@@fact port=8801", `@@fact version=${newer}`, "@@done"] }) });
     install.start({ target: "box" });
     const view = await settled();

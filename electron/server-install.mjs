@@ -166,7 +166,7 @@ export function createServerInstall({ client, tunnels, environments, save, fetch
     const remotePort = Number(installed.port);
     if (!validPort(remotePort)) throw new Stop("port");
     emit({ type: "step", step: "start" });
-    const upToDate = facts.port !== "none" && facts.running === "yes" && facts.installed === installed.version;
+    const upToDate = facts.port !== "none" && facts.running === "yes" && facts.running_version === installed.version;
     if (!upToDate) {
       const started = await script(target, startScript({ keep: verdict.keep, layout: serviceLayout({ home: facts.home, folder, port: remotePort }), port: remotePort }), { sshPort, step: "start", signal, connected: true });
       if (started.linger === "yes") view = { ...view, notes: view.notes.filter((note) => note !== "linger") };
