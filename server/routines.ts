@@ -631,6 +631,7 @@ export class RoutineManager {
       if (patch.enabled === false) stopped = cancelUnfinishedRuns(this.runs, routine.id, this.now(), "paused");
       if (request) this.rememberRoutineRequest(request, routine.id, now);
     }, discardResults);
+    for (const run of stopped?.cancelled ?? []) this.manualScripts.get(run.id)?.abort();
     for (const run of stopped?.cancelled ?? []) this.emitRun(run); for (const run of clearedLent) if (run.status === "queued") this.emitRun(run);
     interruptRunTurns(stopped?.waited ?? [], this.options);
     this.emitRoutine(routine);
@@ -654,6 +655,7 @@ export class RoutineManager {
       stopped = cancelUnfinishedRuns(this.runs, id, this.now(), "deleted");
       if (request) this.rememberRoutineRequest(request, id, this.now());
     });
+    for (const run of stopped!.cancelled) this.manualScripts.get(run.id)?.abort();
     for (const run of [...stopped!.cancelled, ...changedRuns]) this.emitRun(run);
     interruptRunTurns(stopped!.waited, this.options);
     this.options.emit?.({ kind: "routine.deleted", routineId: id });
@@ -817,6 +819,7 @@ export class RoutineManager {
   async cancelRun(id: string, reason?: string): Promise<RoutineRun | null> {
     const run = this.runs.find((r) => r.id === id);
     if (!run || !["queued", "running", "waiting"].includes(run.status)) return null;
+    const wasActive = run.status === "running" || run.status === "waiting";
     run.status = "cancelled";
     this.manualScripts.get(id)?.abort();
     if (run.target === "room-goal") run.goalStatus = "stopped";
@@ -825,7 +828,7 @@ export class RoutineManager {
     if (reason) run.error = reason;
     this.saveLater();
     this.emitRun(run);
-    if (run.threadId) {
+    if (wasActive && run.threadId) {
       if (run.target !== "bot") {
         await this.options.interruptGoal?.(run.groupId, run.threadId).catch(() => {});
       } else {

@@ -221,6 +221,22 @@ describe("an unattended run that fails for a passing reason", () => {
     expect(h.started).toHaveLength(2);
   });
 
+  it("cancelling a queued rate limit retry never interrupts its previous thread", async () => {
+    const interrupts: string[] = [];
+    const h = harness({ interruptTurn: async (_botId, threadId) => { interrupts.push(threadId); } });
+    const run = await h.start(h.routine().id);
+    h.fail(run.threadId!, "Claude hit a rate limit (HTTP 429). Wait a minute, then run it again.");
+    expect(h.run(run.id)).toMatchObject({ status: "queued", retried: "rate_limited" });
+    await h.manager.cancelRun(run.id);
+    await h.advance(2 * MINUTE);
+    expect(h.attempts).toHaveLength(1);
+    expect(interrupts).toEqual([]);
+
+    const active = await h.start(h.routine("maus-2").id);
+    await h.manager.cancelRun(active.id);
+    expect(interrupts).toEqual([active.threadId]);
+  });
+
   it("starts again once after its engine stalled, ignores the stalled turn's own end, and fails on a second stall", async () => {
     const h = harness();
     const run = await h.start(h.routine().id);

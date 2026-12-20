@@ -214,6 +214,47 @@ describe("a routine's script on the scheduler", () => {
     for (const run of busy) expect(h.manager.runById(run.id)?.status).toBe("completed");
   });
 
+  it.each(["pause", "deletion"] as const)("%s withdraws manual scripts before a worker opens", async (action) => {
+    const h = harness();
+    let release!: () => void;
+    h.hold.wait = new Promise<void>((resolve) => { release = resolve; });
+    const routines = Array.from({ length: SCRIPTS_PER_BOT + 1 }, (_, index) => h.create(`await tools.app("github", "GITHUB_${index}", {}); return;`));
+    const busy = routines.slice(0, SCRIPTS_PER_BOT).map((routine) => h.manager.runNow(routine.id)!);
+    await h.tick();
+    const target = h.manager.runNow(routines.at(-1)!.id)!;
+    await h.tick();
+    expect(h.manager.runById(target.id)?.scriptStarted).toBe(true);
+    if (action === "pause") h.manager.update(routines.at(-1)!.id, { enabled: false });
+    else h.manager.remove(routines.at(-1)!.id);
+    release();
+    await h.drain();
+    expect(h.calls).toHaveLength(SCRIPTS_PER_BOT);
+    expect(h.calls).toEqual(expect.arrayContaining(busy.map((_, index) => `github:GITHUB_${index}`)));
+    expect(h.manager.runById(target.id)?.status).toBe("cancelled");
+    for (const run of busy) expect(h.manager.runById(run.id)?.status).toBe("completed");
+    h.restart();
+    await h.tick();
+    expect(h.calls).toHaveLength(SCRIPTS_PER_BOT);
+    expect(h.manager.runById(target.id)?.status).toBe("cancelled");
+  });
+
+  it.each(["pause", "deletion"] as const)("%s stops the next tool of a running manual script", async (action) => {
+    const h = harness();
+    let release!: () => void;
+    h.hold.wait = new Promise<void>((resolve) => { release = resolve; });
+    const routine = h.create('await tools.app("github", "GITHUB_FIRST", {}); await tools.app("github", "GITHUB_NEXT", {});');
+    const run = h.manager.runNow(routine.id)!;
+    await h.tick();
+    expect(h.calls).toEqual(["github:GITHUB_FIRST"]);
+    if (action === "pause") h.manager.update(routine.id, { enabled: false });
+    else h.manager.remove(routine.id);
+    release();
+    h.hold.wait = Promise.resolve();
+    await h.drain();
+    expect(h.calls).toEqual(["github:GITHUB_FIRST"]);
+    expect(h.manager.runById(run.id)?.status).toBe("cancelled");
+  });
+
   it("interrupts manual scripts on close without calling another tool or replaying on restart", async () => {
     const h = harness();
     let release!: () => void;

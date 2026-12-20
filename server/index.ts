@@ -8604,12 +8604,16 @@ async function interruptRoutineGroupGoal(
   threadId: string,
   outcome?: { status: "stopped" | "limit-reached"; detail: string },
 ): Promise<void> {
+  const routineRun = routines?.runForThread(threadId);
   if (!groupId) {
+    if (routineRun && !oneOnOneGoals.isLive(threadId, routineRun.id)) return;
     oneOnOneGoals.stop(threadId, outcome);
     const owner = store.botByThread(threadId);
     if (owner && directRequestOwners.get(threadId)?.origin?.kind !== "user") await interruptDirectThread(owner.id, threadId, SYSTEM_STOP.goal);
     return;
   }
+  if (routineRun && ![...(groupTurnOperations.get(groupId) ?? [])].some((operation) =>
+    !operation.cancelled && operation.threadId === threadId && (operation.routineRunId === routineRun.id || operation.goalRun?.runId === routineRun.id))) return;
   const speaker = groupSpeakers.get(threadId);
   const bot = speaker ? store.bot(speaker.botId) : undefined;
   cancelGroupTurnOperations(groupId, threadId, outcome);
@@ -8736,6 +8740,10 @@ routines = new RoutineManager({
     }); if (target === "room-message" && ![...(groupTurnOperations.get(groupId) ?? [])].some((operation) => operation.routineRunId === runId)) onDispatchError("The room has no available responder");
   },
   interruptTurn: async (botId, threadId) => {
+    const request = directRequestOwners.get(threadId);
+    const active = activeRoutineRunForThread(threadId);
+    if (request?.origin?.kind === "user" || (request && active && request.automationRunId !== active.id)) return;
+    const generation = directTurnGenerationByThread.get(threadId);
     const bot = botForThread(botId, threadId);
     cancelDirectTurnDispatch(botId, threadId);
     revokeInternalCapabilitiesForThread(threadId);
@@ -8744,7 +8752,9 @@ routines = new RoutineManager({
     try {
       await runningTurnInstance(bot, threadId)?.adapter.interruptTurn(threadId);
     } finally {
-      closeOpenApprovals(threadId);
+      const current = directRequestOwners.get(threadId);
+      const stillRoutine = activeRoutineRunForThread(threadId);
+      if (current?.origin?.kind !== "user" && (!stillRoutine || current?.automationRunId === stillRoutine.id) && directTurnGenerationByThread.get(threadId) === generation) closeOpenApprovals(threadId);
     }
   },
   interruptGoal: interruptRoutineGroupGoal,
