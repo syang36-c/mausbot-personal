@@ -88,7 +88,9 @@ export function TeamFilesPage() {
   const activeScope = scope === "all" || departments.includes(scope) ? scope : "all";
   const scopeRoot = useMemo(() => departmentRootPath(activeScope), [activeScope]);
   const [folder, setFolder] = useState("");
-  const [listing, setListing] = useState<TeamFilesListing | null>(null);
+  const [loaded, setListing] = useState<TeamFilesListing | null>(null);
+  // Rows of the folder last opened never stand under the breadcrumb of the one being opened.
+  const listing = loaded?.path === folder ? loaded : null;
   const [failed, setFailed] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
@@ -147,7 +149,7 @@ export function TeamFilesPage() {
       setFailed(true);
     }
   }, []);
-  useEffect(() => { void load(folder, scopeRoot); }, [folder, scopeRoot, load]);
+  useEffect(() => { void load(folder, scopeRoot); setEditing(null); }, [folder, scopeRoot, load]);
   useEffect(() => () => loading.current?.abort(), []);
   useEffect(() => { back.current?.focus({ preventScroll: true }); }, []);
 

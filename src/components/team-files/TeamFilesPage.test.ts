@@ -208,3 +208,27 @@ describe("its words", () => {
     send.mockRestore();
   });
 });
+
+describe("moving between folders", () => {
+  const input = () => host.querySelector<HTMLInputElement>("form input");
+  const click = (target: Element) => act(async () => { (target as HTMLElement).click(); });
+
+  it("ends a rename when another folder is opened, so Save cannot move the file there", async () => {
+    await render();
+    await click(button("Rename"));
+    expect(input()).not.toBeNull();
+    await click(button("Open payroll"));
+    expect(input()).toBeNull();
+    expect(calls.filter((call) => call.path.endsWith("/rename"))).toEqual([]);
+  });
+
+  it("shows no rows of the previous folder while the next one loads", async () => {
+    await render();
+    const next = Promise.withResolvers<TeamFilesListing>();
+    fixture.api.mockImplementation(async (path: string) => path.endsWith("path=payroll") ? next.promise : listings[""]);
+    await click(button("Open payroll"));
+    expect(host.querySelectorAll("[data-team-file]")).toHaveLength(0);
+    await act(async () => next.resolve(listings.payroll!));
+    expect([...host.querySelectorAll("[data-team-file]")].map((row) => row.getAttribute("data-team-file"))).toEqual(["payroll/nov.csv"]);
+  });
+});
