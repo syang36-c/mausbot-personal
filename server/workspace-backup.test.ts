@@ -286,6 +286,18 @@ describe("encrypted full workspace backups", () => {
     expect(backup.summary.warnings.join(" ")).toContain(join(source, "kb-library"));
   });
 
+  it("round-trips routine run history larger than 16 MiB", async () => {
+    const source = directory(), target = directory();
+    const prompt = "p".repeat(10_000);
+    const runs = Array.from({ length: 1700 }, (_, i) => ({ id: `run${i}`, routineId: "routine", status: "completed", prompt }));
+    json(join(source, "routines.json"), { version: 1, routines: [{ id: "routine", enabled: true, prompt }], runs });
+    const saved = await createWorkspaceBackupSnapshot(source, { password: PASSWORD });
+    const staged = await stageWorkspaceBackup(target, saved.path, { password: PASSWORD });
+    commitPendingWorkspaceRestore(target, staged.id);
+    expect(applyPendingWorkspaceRestore(target).restored).toBe(true);
+    expect(readJson(join(target, "routines.json")).runs).toHaveLength(1700);
+  });
+
   it("leaves waits out of backups and Cloud sends", () => expect(omittedFromWorkspaceBackup("waits.json")).toBe(true));
   it("leaves the Grok Bot connector's key out of backups and Cloud sends", () => expect(omittedFromWorkspaceBackup("grok-connector-key")).toBe(true));
 

@@ -160,6 +160,8 @@ function entryExists(path: string): boolean {
 }
 const privateJson = (path: string): unknown => JSON.parse(privateText(path));
 const rosterText = (path: string) => privateText(path, MAX_WORKSPACE_BACKUP_BYTES);
+/** Routine run history grows with use (2,000 rows each carrying the prompt), so routines.json gets the data-sized budget at both ends. */
+const ROUTINES_FILE = "routines.json";
 function privateText(path: string, limit = MAX_METADATA_BYTES): string {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
@@ -368,7 +370,7 @@ export async function createWorkspaceBackupSnapshot(dataDir: string, options: Cr
               if (!library) delete portable.kb;
               writeJson(destination, portable);
             }
-            else if (path === "routines.json") writeJson(destination, routinesWithoutTeamPrivate(privateJson(source), options.inlineRegistry?.bots ?? readRegistryFolder(root, { read: rosterText }).records("bots"), privacy!));
+            else if (path === ROUTINES_FILE) writeJson(destination, routinesWithoutTeamPrivate(JSON.parse(rosterText(source)), options.inlineRegistry?.bots ?? readRegistryFolder(root, { read: rosterText }).records("bots"), privacy!), MAX_WORKSPACE_BACKUP_BYTES);
             else {
               const value = privateJson(source); if (!record(value)) throw new Error("Invalid webhook definitions in workspace backup.");
               if (Array.isArray(value.webhooks)) for (const webhook of value.webhooks) if (record(webhook)) { delete webhook.secretHash; delete webhook.sealedSecret; }
@@ -697,9 +699,10 @@ function prepareRestore(dataDir: string, id: string, manifest: Manifest, preflig
   const changeJson = (name: string, change: (value: unknown) => void, part?: RegistryPart) => {
     const path = join(prepared, name);
     if (!existsSync(path)) return;
-    const value = part ? readRegistryFolder(prepared, { read: rosterText }).records(part) : privateJson(path);
+    const large = part !== undefined || name === ROUTINES_FILE;
+    const value = part ? readRegistryFolder(prepared, { read: rosterText }).records(part) : JSON.parse(large ? rosterText(path) : privateText(path));
     change(value);
-    writeJson(path, value, part ? MAX_WORKSPACE_BACKUP_BYTES : MAX_METADATA_BYTES);
+    writeJson(path, value, large ? MAX_WORKSPACE_BACKUP_BYTES : MAX_METADATA_BYTES);
   };
   const paths = restoreWorkspacePaths(manifest.sourceDataDir, resolve(dataDir));
   changeJson("bots.json", (value) => {
