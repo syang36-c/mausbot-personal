@@ -607,3 +607,20 @@ describe("a send still unanswered when the page reloads", () => {
   });
 });
 
+
+describe("a reply chosen for a draft", () => {
+  it("is still chosen after the page reloads, until the message is sent or the reply dropped", async () => {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: memoryStorage() });
+    const { rememberReplyDraft } = await import("./drafts");
+    rememberReplyDraft("task-a", "message-1");
+    rememberReplyDraft("task-b", "message-2");
+    vi.resetModules();
+    const reloaded = await import("./drafts");
+    expect(reloaded.replyDraft("task-a")).toBe("message-1");
+    reloaded.clearReplyDraft("task-a");
+    vi.resetModules();
+    const again = await import("./drafts");
+    expect(again.replyDraft("task-a")).toBeUndefined();
+    expect(again.replyDraft("task-b")).toBe("message-2");
+  });
+});

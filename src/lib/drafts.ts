@@ -10,6 +10,7 @@ const KEY = "omb-drafts";
 const ATTACHMENTS_KEY = "omb-draft-attachments";
 const SEND_IDS_KEY = "omb-draft-send-ids";
 const CHANNEL_MODES_KEY = "omb-draft-channel-modes";
+const REPLIES_KEY = "omb-draft-replies";
 // Outside React, so a late failure from an unmounted composer cannot overwrite a newer draft.
 const draftRevisions = new Map<string, number>();
 const replyDrafts = new Map<string, string>();
@@ -190,16 +191,29 @@ export function setDraftAttachments(store: Store, id: string, attachments: Attac
   }
 }
 
+function saveReply(threadId: string, messageId: string | undefined): void {
+  const store = getStore(), saved = read(store, REPLIES_KEY);
+  if (messageId) saved[threadId] = messageId;
+  else delete saved[threadId];
+  try {
+    store?.setItem(REPLIES_KEY, JSON.stringify(saved));
+  } catch {
+  }
+}
+
 export function rememberReplyDraft(threadId: string, messageId: string): void {
   replyDrafts.set(threadId, messageId);
+  saveReply(threadId, messageId);
 }
 
 export function replyDraft(threadId: string): string | undefined {
-  return replyDrafts.get(threadId);
+  const stored = read(getStore(), REPLIES_KEY)[threadId];
+  return replyDrafts.get(threadId) ?? (typeof stored === "string" ? stored : undefined);
 }
 
 export function clearReplyDraft(threadId: string): void {
   replyDrafts.delete(threadId);
+  saveReply(threadId, undefined);
 }
 
 export function selectReplyDraft(draftId: string, threadId: string, messageId: string): void {
