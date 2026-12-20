@@ -64,7 +64,8 @@ export interface ThreadRouteDeps {
   messagePage(threadId: string, limit: number | undefined): MessagePage;
   messagePageBefore(threadId: string, before: string, limit: number, through?: string): MessagePage | null;
   messageWindow(threadId: string, messageId: string, limit: number): { messages: Array<Message | Record<string, unknown>>; hasMore: boolean; activeLeafId: string | null } | null;
-  publicBotQueuedMessages(): ReturnType<typeof queuedSteerSnapshot>;
+  /** The waiting lines of every bot and room: what a window that was not there when they were queued shows as chips. */
+  queuedMessagesSnapshot(): ReturnType<typeof queuedSteerSnapshot>;
   publicGroupState(record: GroupRecord): WireGroup;
   wireBot(bot: BotRecord): WireBot;
   botComputerControlSnapshot(botId: string): ReturnType<ComputerControl["snapshot"]>;
@@ -94,7 +95,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
   const {
     store, userName: userNameFor, sessions, groupUsageReader, lendingEnabled,
     hostedWorkspace: HOSTED_WORKSPACE, sessionCookie: SESSION_COOKIE, loopback: LOOPBACK, defaultPage: DEFAULT_PAGE,
-    pageSize, messagePage, messagePageBefore, messageWindow, publicBotQueuedMessages, publicGroupState, wireBot,
+    pageSize, messagePage, messagePageBefore, messageWindow, queuedMessagesSnapshot, publicGroupState, wireBot,
     botComputerControlSnapshot, messageFileRootsForThread, viewerFor, visibleTo,
   } = deps;
   const mediaLinks = new MessageMediaLinks();
@@ -129,7 +130,7 @@ export function createThreadRoutes(deps: ThreadRouteDeps): RouteHandler {
       const pageThreads = asksForThreadPages(url);
       const leanSoul = url.searchParams.get("soul") === "0";
       const shownBots = (deps.botOrderFor?.(auth, store.bots) ?? store.bots).filter((bot) => visible.bot(bot.id));
-      const queued = publicBotQueuedMessages();
+      const queued = queuedMessagesSnapshot();
       const cursor = deps.streamCursor?.();
       return json(res, 200, {
         ...(cursor === undefined ? {} : { cursor }),

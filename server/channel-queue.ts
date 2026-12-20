@@ -5,7 +5,7 @@ import { newId } from "./contracts.ts";
 import { chatFollowups, saveChatFollowup, settleChatFollowups } from "./message-db.ts";
 import { drainCoalesceHead, DRAIN_COALESCE_MAX_ITEMS } from "./admission.ts";
 import { fitsTurnImages } from "./turn-images.ts";
-import type { ResolvedSender } from "../shared/wire.ts";
+import type { BotQueuedMessages, ResolvedSender } from "../shared/wire.ts";
 import type { UsageTrigger } from "./usage-ledger.ts";
 import type { RoomPick } from "./room-pointed.ts";
 
@@ -52,6 +52,15 @@ export function restoreChannelMessages(): void {
     });
     queues.set(row.threadId, entry);
   }
+}
+
+/** The room lines still waiting, by thread, as the chips a window that was not there when they were queued shows. `shownSender`:
+ * where several people write, who a line is shown as coming from. */
+export function queuedChannelSnapshot(shownSender: (threadId: string, sender: ResolvedSender) => ResolvedSender | undefined = () => undefined): BotQueuedMessages {
+  return Object.fromEntries([...queues].map(([threadId, entry]) => [threadId, entry.items.map((item) => {
+    const sender = item.sender && shownSender(threadId, item.sender);
+    return { queueId: item.id, text: item.text, ...(sender ? { sender } : {}) };
+  })]));
 }
 
 export interface QueuedChannelMessage {

@@ -2077,6 +2077,14 @@ describe("pending queued chip", () => {
     expect(late.pendingQueued).toEqual(state.pendingQueued);
   });
 
+  it("shows a room's waiting lines that the snapshot lists to a window that never queued them", () => {
+    const group: Group = { id: "team", name: "Team", threadId: "team-thread", memberIds: [], createdAt: 1,
+      defaultResponder: { kind: "everyone" }, bulletin: "", unread: false, messages: [] };
+    const queues = { "team-thread": [{ queueId: "team-q", text: "after this, check the logs" }] };
+    const hydrated = reducer(initialState, { type: "hydrate", bots: [], groups: [group], computerControl: {}, botQueuedMessages: queues });
+    expect(hydrated.pendingQueued).toEqual(queues);
+  });
+
   it("folds queue snapshots without duplicating a later send response or reviving drained work", () => {
     const queues = { t1: [{ queueId: "remote-q", text: "remote send" }] };
     const restored = reducer(reducer(initialState, { type: "botPatched", bot }), { type: "botQueues", queues });

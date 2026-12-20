@@ -38,7 +38,7 @@ async function serve(store: Store, hidden: string): Promise<string> {
     groupUsageReader: { refresh: () => {} },
     pageSize, defaultPage: 50, ...messagePages(store),
     wireBot: (bot: BotRecord) => ({ id: bot.id, threadId: bot.threadId, name: bot.name, soul: "长篇人设" }),
-    publicBotQueuedMessages: () => ({}),
+    queuedMessagesSnapshot: () => ({}),
     publicGroupState: () => ({}),
     botComputerControlSnapshot: () => ({ held: false, helpReason: null }),
   } as unknown as ThreadRouteDeps;

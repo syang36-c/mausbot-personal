@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DATA_DIR } from "../config.ts";
 import type { ModelSelection } from "../contracts.ts";
 import { json, readBody } from "../harness/http.ts";
+import { cancelChannelMessage, queueChannelMessage, queuedChannelSnapshot } from "../channel-queue.ts";
 import { messagePages, pageSize } from "../host/message-pages.ts";
 import { closeMessageDb } from "../message-db.ts";
 import type { RequestAuth } from "../request-auth.ts";
@@ -35,7 +36,7 @@ async function serve(store: Store): Promise<string> {
     groupUsageReader: { refresh: () => {} },
     pageSize, defaultPage: 50, ...messagePages(store),
     wireBot: (bot: BotRecord) => ({ id: bot.id, threadId: bot.threadId, name: bot.name }),
-    publicBotQueuedMessages: () => ({}),
+    queuedMessagesSnapshot: () => queuedChannelSnapshot(),
     publicGroupState: () => ({}),
     botComputerControlSnapshot: () => ({ held: false, helpReason: null }),
   } as unknown as ThreadRouteDeps;
@@ -107,3 +108,17 @@ describe("GET /api/bots with a tail for the conversations not open", () => {
     expect(answer.status).toBe(400);
   });
 });
+
+describe("GET /api/bots and the room lines still waiting", () => {
+  it("lists what a busy room has queued, by thread, for a window that was not there when it was queued", async () => {
+    const queued = queueChannelMessage("room-1", "room-1-thread", "after this one, check the logs");
+    try {
+      const base = await serve(fleet(1, 3).store);
+      const answer = (await (await fetch(`${base}/api/bots?messages=200`)).json()) as { botQueuedMessages: Record<string, Array<{ queueId: string; text: string }>> };
+      expect(answer.botQueuedMessages["room-1-thread"]).toEqual([{ queueId: queued.id, text: "after this one, check the logs" }]);
+    } finally {
+      cancelChannelMessage("room-1", queued.id);
+    }
+  });
+});
+
