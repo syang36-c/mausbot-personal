@@ -1,20 +1,23 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import type { RoutineRun } from "@/lib/routines";
 import { api } from "./store";
 import { useStoreDispatch, useStoreSelector } from "./store-select";
 
-/** Loads the runs scheduled from `start` up to where the app's window begins, once a view shows dates before it. */
-export function useRoutineRunsFrom(start: number): void {
-  const since = useStoreSelector((state) => state.routineRunsSince), dispatch = useStoreDispatch();
+/** The runs scheduled in a view's range `start` to `end` that fall before the app's window. They are the view's own,
+ * not merged into the app's capped run list, which would evict them as the oldest. */
+export function useRoutineRunsFrom(start: number, end: number): RoutineRun[] {
+  const since = useStoreSelector((state) => state.routineRunsSince);
+  const [viewed, setViewed] = useState<RoutineRun[]>([]);
   useEffect(() => {
-    if (since === null || start >= since) return;
+    if (since === null || start >= since) { setViewed((current) => current.length ? [] : current); return; }
     let live = true;
-    api(`/api/routines?from=${start}&to=${since}`)
-      .then(({ runs }) => { if (live && Array.isArray(runs)) dispatch({ type: "routineRunsLoaded", runs, from: start, to: since }); })
+    api(`/api/routines?from=${start}&to=${Math.min(end, since)}`)
+      .then(({ runs }) => { if (live && Array.isArray(runs)) setViewed(runs); })
       .catch(() => {});
     return () => { live = false; };
-  }, [start, since, dispatch]);
+  }, [start, end, since]);
+  return viewed;
 }
 
 /** The run that worked in this conversation; one older than the app's window is loaded when the thread is a run's. */
