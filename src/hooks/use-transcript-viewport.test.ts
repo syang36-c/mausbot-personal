@@ -702,6 +702,48 @@ describe("transcript viewport", () => {
   });
 });
 
+describe("an older page that failed to load", () => {
+  const sentinelSeen = () => intersections.at(-1)!([{ isIntersecting: true }]);
+
+  it("is asked for again by the reader's next move, not by the sentinel coming back into view", () => {
+    const view = mount({ messages: rows(50), hasMore: true });
+    view.act(() => view.current.scrollHandlers.onWheel({ deltaY: -40 } as never));
+    view.act(sentinelSeen);
+    expect(dispatched).toEqual([{ type: "loadOlderMessages", threadId: "thread" }]);
+
+    store.state.loadingOlder = { thread: true };
+    view.rerender({});
+    store.state.loadingOlder = {};
+    view.rerender({});
+    dispatched = [];
+    view.act(sentinelSeen);
+    expect(dispatched).toEqual([]);
+
+    view.act(() => {
+      scroller.scrollTop = 150;
+      view.current.scrollHandlers.onWheel({ deltaY: -40 } as never);
+      view.current.scrollHandlers.onScroll();
+    });
+    expect(dispatched).toEqual([{ type: "loadOlderMessages", threadId: "thread" }]);
+  });
+
+  it("does not stop a page that arrived from being followed by the next", () => {
+    const view = mount({ messages: rows(30, 30), hasMore: true });
+    view.act(() => view.current.scrollHandlers.onWheel({ deltaY: -40 } as never));
+    view.act(sentinelSeen);
+    store.state.loadingOlder = { thread: true };
+    view.rerender({});
+    store.state.loadingOlder = {};
+    view.rerender({ messages: [...rows(30, 0), ...rows(30, 30)] });
+    view.act(() => {});
+    dispatched = [];
+    view.act(sentinelSeen);
+    expect(view.current.hiddenCount).toBe(0);
+    view.act(sentinelSeen);
+    expect(dispatched).toEqual([{ type: "loadOlderMessages", threadId: "thread" }]);
+  });
+});
+
 describe("a long conversation read from its end to its start and back", () => {
   const topId = (view: ReturnType<typeof mount>) => view.current.windowedMessages[Math.floor(scroller.scrollTop / ROW)]!.id;
   const scrollTo = (view: ReturnType<typeof mount>, top: number) => view.act(() => {

@@ -433,8 +433,14 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     dispatch({ type: "loadOlderMessages", threadId });
   };
 
+  // The first row when the last page was asked for, and the one a page that came back without a new first row failed at.
+  const askedFrom = useRef<string | undefined>(undefined);
+  const failedFrom = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!olderPending) expandingRef.current = false;
+    if (olderPending) return;
+    expandingRef.current = false;
+    failedFrom.current = askedFrom.current !== undefined && askedFrom.current === messages[0]?.id ? askedFrom.current : undefined;
+    askedFrom.current = undefined;
   }, [olderPending]);
 
   // Leaving a conversation lets go of the rows paged in above the window the reader left.
@@ -447,7 +453,9 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
     leaving.current = { threadId, keepFromId: messages[startIndex]?.id };
   });
 
-  const triggerAutoEarlier = useCallback(() => {
+  // `sentinel`: the top of the list came into view by itself. After a failed page it would ask again at once, forever;
+  // only the reader's next move toward the top asks again.
+  const triggerAutoEarlier = useCallback((sentinel = false) => {
     if (expandingRef.current || drawFromRef.current) return;
     if (hiddenCount > 0) {
       const el = scrollRef.current;
@@ -456,7 +464,9 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
       setBottomFollow(false);
       expandingRef.current = stepWindow(windowEarlier);
     } else if (hasMore && !olderPending) {
+      if (sentinel && failedFrom.current === messages[0]?.id) return;
       expandingRef.current = true;
+      askedFrom.current = messages[0]?.id;
       holdRowForPrepend();
       dispatch({ type: "loadOlderMessages", threadId });
     }
@@ -478,7 +488,7 @@ export function useTranscriptViewport<T extends { id: string; role?: string }>({
         // An observer can report between a step's commit and this effect re-running: the step it made would start
         // from the window before, ask for the window already drawn, and hold every later step forever.
         if (entry?.isIntersecting && !followRef.current && !movingDown.current) {
-          latestAutoEarlier.current();
+          latestAutoEarlier.current(true);
         }
       },
       { root, rootMargin: `${STEP_AHEAD_VIEWS * 100}% 0px 0px 0px` },
